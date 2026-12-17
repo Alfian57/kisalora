@@ -36,3 +36,8 @@ Retain qualifying friction even if it is later fixed or worked around; record th
 Before the final response, run one reporting pass. If candidates remain, run `npx --no-install next internal agent-feedback-instructions` once from the directory whose `package.json` declares `next` without piping or truncating its output. Follow its output or error guidance. If a network sandbox blocks it, retry with network access; if it still returns no output, continue normally.
 
 <!-- END:nextjs-agent-feedback -->
+
+<!-- BEGIN my-skill-gweh -->
+<!-- my-skill-gweh-sha256:0f242328aed198d985fab26ef86591b5d198dca1357952389636f8c1f7599931 -->
+Start with the [index](docs/README.md). Before editing code, read the [my-skill-gweh skill](.agents/skills/my-skill-gweh/SKILL.md) and follow its matching section; read only the relevant skill guide linked from that section. Open the [project workflow](docs/project/workflow.md) before running checks or changing Git state, and follow more specific repository instructions. For database work, ask whether production may be reset: if yes, edit existing migrations; if no, add a data-preserving migration.
+<!-- END my-skill-gweh -->
