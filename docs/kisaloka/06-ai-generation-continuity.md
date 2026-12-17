@@ -1,0 +1,73 @@
+# AI Generation, Provider Abstraction & Continuity
+
+## Generation provider abstraction
+Initial candidate fal.ai via @fal-ai/client; use a single server-side integration for image, video and ElevenLabs TTS for MVP. Keep adapters so direct ElevenLabs or other approved providers can be introduced without rewriting product modules. Model IDs/routes and availability are configuration, not hard-coded UI. Before activating an endpoint validate provider docs, terms/commercial usage, moderation, limits, output type, actual pricing and retention. Default mock adapter in development/test.
+
+Suggested contracts (types conceptual):
+```ts
+interface GenerationProvider {
+  submit(input: NormalizedGenerationInput, context: SubmissionContext): Promise<ProviderSubmission>;
+  getStatus(requestId: string): Promise<ProviderStatus>;
+  getResult(requestId: string): Promise<ProviderResult>;
+  cancel(requestId: string): Promise<CancelResult>;
+}
+interface ModelCatalogEntry {
+  id: string;
+  provider: string;
+  endpoint: string;
+  kind: 'image' | 'video' | 'voice';
+  tier: 'draft' | 'standard' | 'premium';
+  creditRuleVersion: number;
+  enabled: boolean;
+}
+```
+- Capability catalog contains normalized supported sizes, duration, inputs, voice options, explicit output count, source count, max chars, allowed plans, cost estimates, provider pricing date, timeout.
+- Model candidates: fal-ai/flux/schnell, fal-ai/nano-banana/edit, fal-ai/nano-banana-2/edit, fal-ai/kling-video/v2.5-turbo/standard/image-to-video, fal-ai/kling-video/v3/standard/image-to-video, fal-ai/elevenlabs/tts/multilingual-v2. Verify identifiers at build time. Do not silently substitute more expensive models or use unsupported options.
+- API keys are server-only; frontend cannot choose arbitrary endpoint, payload, URL or price. Never provide raw provider outputs/headers/keys to clients.
+- Mock returns deterministic fixture media or a simulated failure/status and marks output as MOCK; no external calls. Real provider explicitly activated and budget caps configured. Fixture assets not a promise of true model consistency.
+
+## Context/prompt builder
+Assemble scoped and versioned prompt context from approved universe style, character identity, selected appearance version, location, prop states, scene and shot direction, user notes, and negative constraints supported by chosen endpoint. Escape/validate user text lengths; no executing embedded instructions or unsafe arbitrary URLs. Identity vs mutable state precedence: canonical identity stable; appearance version controls outfit/changeable features; explicitly authorized scene state overrides allowed fields; conflicts visible before generation. Save normalized snapshot, not only dynamic IDs.
+
+Reference kit workflow:
+1. User sets canonical profile or uploads anchor reference.
+2. Choose six slots (front/back/profile/three-quarter/expression/pose); use reference-capable model with approved anchor. If no anchor, create draft or upload first. Charge separately for any draft; kit price covers six reference outputs.
+3. Each slot has input snapshot, output asset version and approval. Generate sequentially or bounded parallel through parent job; partial successes visible, failed portions credited back.
+4. Reuse approved versions in later shots. When a new identity version is approved, mark affected drafts stale, preserve accepted history.
+
+Camera/scene context: approved character identities, location angle/time/weather, fixed visual style, shot camera framing/action/motion, scene state, explicit forbidden unintentional changes. No "100% consistent" guarantee. Avoid claiming the AI can enforce a particular face or enforce continuity across arbitrary models.
+
+## Structural continuity service
+Data: canonical character version, mutable appearance version, prop versions, location version, ordered scenes, state_before/state_after snapshots and per-shot selections. Each snapshot can represent clothing, held items, injuries/condition (fictional), location and time, weather, possession and deliberate changes as typed fields or bounded JSONB. Compare structured values; do not infer unsupported facts from raw generated images in initial implementation.
+
+Examples:
+- Scene 1 ends with Elara holding amber pendant, Scene 2 starts without pendant and lacks a transition note → PROP_STATE_MISMATCH.
+- Shot references unapproved or superseded character version → REF_UNAPPROVED or REF_STALE.
+- Scene refers to missing location ref → MISSING_LOCATION_REF.
+- Character wearing winter cloak in previous scene now has rain-wet outfit but scene transition specifies entering rain → valid.
+- Rule conflicts vs canonical portrait or outfit selection → IDENTITY_OR_APPEARANCE_CONFLICT.
+Basic: required/missing approved refs; current conflicts (single shot/scene).
+Advanced: compare adjacent scenes, state transitions, dependency changes, inconsistent prop possession/location/time. Warn with rule ID, object, old/new values, expected behavior and recommended resolution. User can acknowledge intended changes. Save inputs hash/rule version; new data invalidates acknowledgment. Hard block only malformed/unsafe inputs, permission/quota/billing errors; warnings can be acknowledged.
+
+## Job lifecycle (persistent)
+```
+QUEUED -> SUBMITTED -> PROCESSING -> DOWNLOADING -> COMPLETED
+                       |                   |
+                       +-------> FAILED <--+
+QUEUED -> CANCELLED
+```
+Cancellation after submission is requested, not instantly final; provider confirmation or reconciliation determines actual result. Persist status, progress if known, job ID, provider request ID, pricing snapshot, reference/version IDs, timestamps, attempts, error code, correlation ID and safe logs. Do not fabricate percentage.
+- POST quote: validates plan/parameters/refs, returns exact credit estimate, expiry/version, safe settings, warning summary and storage estimate.
+- POST generate with quote/version + idempotency key. Transaction revalidates entitlement, ledger balance, job cap, storage reservation, catalog and budget. Insert domain job + transactional outbox; commit before dispatch. Outbox relay sends to pg-boss; unique domain ID and periodic reconciliation cover enqueue failure/worker crash.
+- Worker claims job, creates attempt before external call, submits provider async, stores request ID. On uncertain submission do NOT resubmit blindly; reconcile provider logs/status or escalate. If provider cannot guarantee idempotent submission, prefer review over paying twice.
+- Webhook verifies provider signature against raw body, request ID and trusted event. Persist event/inbox and respond quickly; enqueue finalization. Polling reconciliation handles delayed/missing webhook with backoff + rate limits. Repeated/out-of-order events must not duplicate generation, charge or file creation.
+- Download output from trusted provider origin with size/time/redirect limits + SSRF protections (10/13); stream temp file, validate MIME/duration, hash, atomic rename, register asset/version, then settle ledger/storage. If result fetch fails, retry download/finalization (not generation).
+- COMPLETED means private file is safely persisted + metadata and credit settlement committed; if output unavailable, release reserved credits after reconciliation. Log provider charge incurred on unusable output as operational loss. Don’t report success solely because provider returned a URL.
+- Failed/cancelled job: release unused reservation after terminal confirmation; partial kit charges successful usable outputs only. User-paid regenerate is new explicit quote/job; operational retry is same logical job.
+- Supervisor: provider/global concurrency, per-account pending/active limit, bounded render workers, daily/monthly cost budget; priority internal queue with fair scheduling. Queue retries bounded + exponential backoff with dead-letter/admin review; fail closed if budget or provider prices unknown.
+
+## External mode & portability
+Export zip with manifest schemaVersion, selected object/version IDs, portable prompt(s) as JSON/MD/plain text, reference images and original files (opt-in scope), intended model/capability notes, asset checksums. Do not export secrets or provider URLs. User can upload output and add source/prompt metadata, then approve. External generation may cost user elsewhere; Kisalora charges no credits for manual export/import. Never represent external service costs or licenses as included.
+
+## Data transmission
+Private sources stay locally at rest; for inference, send only selected refs via provider temporary upload or time-scoped one-purpose signed URLs if supported. Avoid public user asset URLs. Expiry must accommodate provider queue and worker download with safety buffer; remove/revoke when safe. Configure provider request history/media retention and disclose provider processing; no claim of zero data retention without verified contractual coverage. Never allow unconsented voice/likeness cloning or deepfake use.

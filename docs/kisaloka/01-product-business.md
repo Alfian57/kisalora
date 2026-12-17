@@ -1,0 +1,49 @@
+# Product & Business Context
+
+## Identity
+- Name: **Kisalora** (working blend of Indonesian *kisah* and the idea of lore; accepted brand name).
+- Category: AI Creative Universe Studio / AI Creative Production Workspace.
+- Tagline: **Every world begins with a story.** / **Setiap dunia berawal dari sebuah kisah.**
+- Purpose: Make creative storytelling accessible to everyone.
+- Vision: Empower anyone to create original worlds and bring their stories to life through AI.
+- Brand archetypes: Creator + Magician; imaginative, empowering, approachable, not elitist.
+
+## Problem and market
+Many beginners are interested in creating content or starting digital projects with AI but lack audience, existing business, illustration skill, or a clear workflow. They can generate isolated images but struggle to keep a character recognizable across shots, remember outfits/props, maintain consistent locations, organize output and reuse prompts, connect videos and voice, and finish a story. Switching between tools causes repeated setup, wasted generation budget and lost context.
+
+Primary persona: novice solo creator, wants to start (not a company with existing workflows). Secondary: faceless story/video channels using fictional characters; AI-assisted animators and authors; hobbyist worldbuilders; independent digital creators. International-first, Indonesian also first-class. No promise of earnings, virality, audience growth or flawless AI identity.
+
+## Value proposition
+A persistent creative universe with approved character/world references, canonical traits and editable scene states, a structured storyboard, generation jobs and exports. Reuse the same creative context across images, clips and voices; reduce workflow friction and avoid preventable contradictions before paying for generation. Kisalora guides the first story rather than merely listing AI model options.
+
+- **Universe master data:** characters, references, world locations, lore, visual style, props, identity vs appearance, relationships.
+- **Production context:** stories, scenes, shots, dialogue, scene state and approved asset versions.
+- **Continuity:** structural checks (outfit, prop ownership, location, state); visual consistency remains best-effort based on references, not guaranteed.
+- **Hybrid workflow:** manual asset creation/upload, external AI prompt + reference export/import, integrated AI image/video/voice with credits.
+- **Portability:** original media download, structured project exports, prompts and reference files. Avoid lock-in by default.
+
+Similar capabilities exist in other creative AI products. Do not claim that no competitor has these features. Differentiate on beginner onboarding, reusable character/world context, explicit approvals, dependency/versioning, cost visibility, bilingual UX and portable workflows.
+
+## Product principles
+1. Start with a small universe and first scene; tutorials inside onboarding, not documentation walls.
+2. Always let customers use their own assets and continue working when credits are depleted.
+3. Show costs before generation. Retain previous approved assets when regenerating. Transparent statuses and errors.
+4. Do not market a generic image generator. Show the journey from character to completed story.
+5. Preserve creator ownership/access to exports; avoid unconsented likeness/voice cloning, copyrighted assets without permission, unsafe content or deception.
+6. Keep MVP single-user; no enterprise teams, marketplace, social network, monetization analytics, auto posting, full editor or custom model training.
+
+## Business model
+B2C freemium + paid subscription with recurring workspace entitlements and included credits + optional top-up. Marketplace (commission on original templates/assets), one-project pass, regional/annual pricing and teams are later validation ideas, not launch promises. Pricing and limits are canonical in 05-plans-pricing-credits.md.
+
+Customer upgrades when producing more: more universes, assets, versions, story/shot capacity, advanced continuity, video access, more credits, premium generation and export limits. Keep real value available on free tier through manual work and a small verified one-time AI trial.
+
+## Product success metrics (proposed)
+- Activation: created first universe, canonical character, approved reference and storyboard within first session/week.
+- Time to first approved asset; time to first finished scene; percentage of activated users returning in 7/30 days.
+- Approved outputs / paid generations, regenerate rate, continuity warning resolution, prompt-pack exports/imports.
+- Paid conversion, churn/retention, ARPU, MRR, credit spend per plan, gross/contribution margin, free trial cost, refund/chargeback rate.
+- Survey whether time spent organizing context decreased, and whether customers would pay. Validate with real creator interviews and a landing waitlist before scaling advertising.
+- Never publish fabricated results, testimonials, usage statistics or "perfect consistency" claims.
+
+## Launch/demo story
+The Verdant Archive is an original fictional demo universe. Elara, an adult forest archivist/adventurer, explores an ancient hidden library. Use sample art from assets/demo. Demo should teach how to approve references, select outfit/location, check scene state, export a prompt and create clips without spending live credits in development.

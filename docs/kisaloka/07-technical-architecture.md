@@ -1,0 +1,104 @@
+# Technical Architecture — Full-stack Next.js
+
+## Architecture decisions
+Modular monolith; one repository, one PostgreSQL database, two app processes (web and worker) on a single VPS. Nginx terminates HTTPS and serves private media only after authorization; both app processes share persistent local storage. No separate backend project, Redis, S3, MinIO, microservices, GPU hosting, or Kubernetes for MVP. Node.js runtime (not static-only or Edge) for routes needing FS, PG, video processing, payment signatures.
+
+```mermaid
+flowchart TD
+  U[Browser EN/ID] --> NG[Nginx TLS reverse proxy]
+  NG --> WEB[Next.js App Router web + REST handlers]
+  WEB --> PG[(PostgreSQL + pg-boss)]
+  WEB --> FS[(Persistent local filesystem)]
+  PG --> W[Node.js background worker]
+  W --> FS
+  W --> PG
+  W --> F[fal.ai image/video/voice]
+  WEB --> PAY[Payment provider checkout]
+  F -->|verified webhook| WEB
+  PAY -->|verified webhook| WEB
+  NG -->|authorized internal file transfer| FS
+  PG --> B[Coordinated encrypted backup]
+  FS --> B
+  B --> OFF[Separate backup host over SFTP/SSH]
+```
+
+## Stack (initial)
+Next.js App Router / strict TypeScript / Node.js LTS (pin compatible version, e.g. Node 22.12+ if relevant for installed pg-boss version); pnpm + committed lockfile; Tailwind CSS v4, shadcn/ui, Lucide, next/font; next-intl; TanStack Query for remote query cache/client mutations; Zustand only UI/editor state; React Hook Form + Zod; PostgreSQL (supported version, pin image major), Drizzle ORM + migrations; Better Auth; pg-boss; local stream filesystem; Sharp, FFmpeg/FFprobe; fal.ai JS SDK; Dodo checkout candidate behind adapter; Resend transactional email; Pino structured logs; Vitest, Playwright, ESLint, Prettier, Docker Compose, Nginx, GitHub Actions + GHCR. Choose stable compatible versions at implementation; do not pin fake/obsolete packages based on mockups.
+
+## Repository layout
+```text
+app/
+  [locale]/
+    (marketing)/
+    (auth)/
+    (studio)/
+    (admin)/
+  api/auth/[...all]/route.ts
+  api/v1/...
+  api/webhooks/...
+components/{ui,layout,shared}/
+modules/{universe,character,world,asset,story,storyboard,continuity,generation,voice,rendering,subscription,credit,storage,admin}/
+lib/{auth,ai,payment,queue,storage,email,config,logger,http}/
+db/{schema,migrations,seeders}/
+workers/
+stores/
+hooks/
+i18n/
+messages/{en.json,id.json}
+public/brand/       # public approved branding only, never user files
+tests/{unit,integration,e2e,fixtures}/
+scripts/            # ops/backup/restore helpers; protected/safe
+docs/
+assets/             # design references/demo sources (don't ship heavy mockups as public)
+Dockerfile
+docker-compose.yml
+.env.example
+next.config.ts
+AGENTS.md
+```
+No src/. Group routes with App Router route groups; admin pages role-gated. Use modules/domain service / repo / schemas / types / contract where necessary, explicit constructor/factory DI to enable tests. Avoid service calling HTTP endpoint inside same process. Server Components read via server-only domain service with authenticated context; client actions via REST route handlers (no business logic in hooks). Next auth handler/webhooks separate from REST version group. No data fetch in client for server-only secrets. Use server-only imports for sensitive modules.
+
+## Request pattern
+Route Handler receives request → auth/context (userId/role, request/trace ID, locale) → Zod validation DTO → service rules and transaction → repository / provider adapter → safe typed response. Server-only error mapping, generic 500 + requestId. Page cache public only; private content no shared caching, user-specific data not leaked via SSR caching. For Studio state, TanStack Query key includes scoped identifiers; invalidate after mutation, optimistic changes only safe for reversible operations (never credits/payment). Abort long reads as appropriate; UI generation uses persisted jobs/status polling with backoff.
+
+## Internationalization
+next-intl locale prefix /en or /id, default en; use URL locale + persisted preference, fallback to English. Preserve route when switching language, no redirect loop. Translate validation via safe error codes/message keys; email/templates and billing labels localized. Format time/currency using Intl, display timezone local while store UTC. Project languages independent from UI. No duplicated pages per language; shared translation dictionary.
+
+## Configuration
+Use server-side validated config (Zod), fail fast on missing production settings. Example .env.example keys only (no values/secrets):
+```dotenv
+NODE_ENV=development
+APP_URL=http://localhost:3000
+DATABASE_URL=
+BETTER_AUTH_SECRET=
+BETTER_AUTH_URL=
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+STORAGE_ROOT=/srv/kisalora/storage
+STORAGE_MAX_DISK_BYTES=
+STORAGE_MIN_FREE_BYTES=
+AI_PROVIDER_MODE=mock
+FAL_KEY=
+AI_DAILY_BUDGET_USD=
+AI_MONTHLY_BUDGET_USD=
+PAYMENT_PROVIDER_MODE=mock
+DODO_PAYMENTS_API_KEY=
+DODO_WEBHOOK_SECRET=
+RESEND_API_KEY=
+MAIL_FROM=
+JOB_WORKER_CONCURRENCY=2
+RENDER_WORKER_CONCURRENCY=1
+LOG_LEVEL=info
+```
+Provider-specific variable names adapt to verified SDK; webhook signature verification keys as required by actual provider. CI/test environment uses isolated DB, temp storage, mocks. Production permits only explicit live mode with approved catalog, spending caps, credentials and confirmed account. No NEXT_PUBLIC_ secrets. Use HTTPS secure cookies only when deployment configured. Use env file / secret volume on VPS, never Docker build arg for secrets.
+
+## Processes and consistency
+- web serves UI, routes, auth, webhooks; accepts streaming uploads and authorization; responds quickly. worker handles pg-boss domain jobs, provider submit/reconcile/download, Sharp, FFmpeg, export, retention cleanup and backup-safe housekeeping.
+- Persist domain job plus outbox atomically; process jobs idempotently, request ID + attempt records; no in-memory-only queue.
+- DB and FS cannot have one atomic transaction: write to staging temp, checksum/validate, atomically move into immutable destination, commit metadata/finalization transaction; orphan reconciliation for crash between operations. Use job-specific storage keys and safe retries.
+- DB transaction, lock/conditional update for quota/ledger/jobs, unique keys and FKs. Avoid long DB transactions around external API calls. External operations are at-least-once with reconciliation; do not claim exactly-once remote execution.
+- Production process restart policies, graceful shutdown (stop taking jobs, finish or checkpoint), health/liveness/readiness endpoints. PostgreSQL local private network only.
+- Scale vertically first; local disk makes arbitrary multi-node horizontal deployment unsafe. If expanding, migrate via StorageProvider to shared/object storage and coordinate queue, cache and DB; not part of MVP.
+
+## Development quality
+pnpm dev (web), worker:dev, lint, typecheck, test, test:integration, test:e2e, build, db:migrate, db:seed:dev, db:seed:prod; orchestrate scripts in package.json. Dev and production seeders explicit, migrations versioned reviewed. Mock mode + seeded demo actors/projects; no passwords committed. Logs structured with correlation/job/event IDs, redact payloads and secrets. See 12 for production and backup, 13 for release criteria.

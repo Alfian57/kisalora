@@ -1,0 +1,7 @@
+---
+alwaysApply: true
+---
+<!-- BEGIN my-skill-gweh -->
+<!-- my-skill-gweh-sha256:bb72ce150d7ada1dd7199d9e475b4306464af8249d95bea61dfcd42869d1eaac -->
+Start with the [index](../../docs/README.md). Before editing code, read the [my-skill-gweh skill](../../.agents/skills/my-skill-gweh/SKILL.md) and follow its matching section; read only the relevant skill guide linked from that section. Open the [project workflow](../../docs/project/workflow.md) before running checks or changing Git state, and follow more specific repository instructions. For database work, ask whether production may be reset: if yes, edit existing migrations; if no, add a data-preserving migration.
+<!-- END my-skill-gweh -->
