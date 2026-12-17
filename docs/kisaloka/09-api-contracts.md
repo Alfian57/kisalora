@@ -1,0 +1,107 @@
+# API Contracts (v1)
+
+Base /api/v1, JSON except multipart upload, private streaming/download and signed provider webhooks. Session cookies via Better Auth same-origin. Server components may call services directly; do not expose unnecessary endpoints. User / locale inferred from authenticated context, no client owner ID. API fields English stable identifiers; localized display messages in UI via codes. Standard ISO8601 UTC; UUID; integer credits/bytes; price numeric cents and currency, never floating monetary balances.
+
+## Response and status
+Success 200/201/202:
+```json
+{"data":{"id":"uuid","status":"QUEUED"},"meta":{"requestId":"uuid"}}
+```
+List:
+```json
+{"data":[],"meta":{"nextCursor":null,"hasMore":false,"requestId":"uuid"}}
+```
+Error:
+```json
+{"error":{"code":"INSUFFICIENT_CREDITS","messageKey":"errors.insufficientCredits","details":{"required":50,"available":30}},"meta":{"requestId":"uuid"}}
+```
+400 malformed/invalid; 401 unauthenticated; 403 unauthorized/plan restricted (or 404 for cross-owner object to avoid enumeration); 404 scoped not found; 409 revision/idempotency/state conflict; 413 payload too large; 415 unsupported media; 422 domain validation; 429 rate/job limit with Retry-After when appropriate; 503 budget/maintenance/storage unavailable. Code examples VALIDATION_ERROR, PLAN_LIMIT_REACHED, STORAGE_QUOTA_EXCEEDED, MODEL_DISABLED, QUOTE_EXPIRED, CONTINUITY_WARNING, GENERATION_FAILED, PROVIDER_UNAVAILABLE. Don't return SQL/stack/secret.
+Pagination cursor + limit default 20 max 100; filters validated and scoped; stable sorting, capped query complexity. No sensitive fields.
+
+## Routes (representative, implement in roadmap order)
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | /me | safe profile, locale, role, plan summary |
+| PATCH | /me | display name / locale |
+| GET,POST | /universes | scoped list / create |
+| GET,PATCH,DELETE | /universes/:id | read/update/soft-delete |
+| POST | /universes/:id/archive or /restore | state change |
+| GET,POST | /universes/:id/styles | visual style versions |
+| GET,POST | /universes/:id/characters | list/create |
+| GET,PATCH,DELETE | /characters/:id | character metadata (scope via universe) |
+| GET,POST | /characters/:id/versions | draft/approved versions |
+| POST | /character-versions/:id/approve | approve explicit version |
+| GET,POST | /characters/:id/appearances | mutable version |
+| GET,POST | /character-versions/:id/references | attach refs |
+| POST | /references/:id/approve | approve reference |
+| GET,POST | /universes/:id/locations | list/create |
+| GET,PATCH,DELETE | /locations/:id | read/update |
+| GET,POST | /locations/:id/versions | version + refs |
+| GET,POST | /universes/:id/props | reusable props |
+| GET,POST | /universes/:id/world-rules | lore |
+| GET,POST | /universes/:id/assets | list/manual metadata creation |
+| POST | /universes/:id/uploads | streaming multipart upload |
+| GET,PATCH,DELETE | /assets/:id | asset details/metadata/archive |
+| GET,POST | /assets/:id/versions | version list/new file ref |
+| GET | /assets/:id/content | authorized active original |
+| GET | /asset-versions/:id/content | authorized immutable content (/download option) |
+| POST | /asset-versions/:id/approve | active approved version |
+| GET,POST | /universes/:id/stories | list/create |
+| GET,PATCH,DELETE | /stories/:id | revision-aware story |
+| GET,POST | /stories/:id/scenes | list/create scene |
+| PATCH,DELETE | /scenes/:id | scene state/location/cast |
+| POST | /stories/:id/scenes/reorder | ordered IDs + revision |
+| GET,POST | /scenes/:id/shots | list/create |
+| PATCH,DELETE | /shots/:id | action/camera/ref state |
+| POST | /scenes/:id/shots/reorder | ordered IDs + revision |
+| POST | /scenes/:id/continuity/check | current check result |
+| POST | /continuity-checks/:id/acknowledge | acknowledge current warning |
+| GET,POST | /universes/:id/voice-profiles | licensed voice selection |
+| GET,POST | /scenes/:id/dialogues | dialogue list/create |
+| PATCH,DELETE | /dialogues/:id | edit/reorder line |
+| GET | /ai/models | enabled allowed models & capability/credit rules, no keys |
+| POST | /generation/quote | exact server quote + warnings |
+| POST | /generation/jobs | reserve, enqueue, 202 |
+| GET | /generation/jobs | scoped status list |
+| GET | /generation/jobs/:id | current status, output IDs, pending credits |
+| POST | /generation/jobs/:id/cancel | request cancellation, 202 |
+| POST | /render/jobs | paid plan render async |
+| GET | /render/jobs/:id | render status/output |
+| POST | /universes/:id/exports | JSON/prompt pack async if large |
+| GET | /exports/:id | job status, authorized download |
+| GET | /plans | versioned public price/feature comparison |
+| GET | /billing/usage | plan, cycle, current and reserved credits, project/storage/render usage |
+| GET | /billing/ledger | paginated safe credit history |
+| POST | /billing/checkout | provider-confirmed plan/pack SKU, 201 safe checkout URL/client token |
+| POST | /billing/portal | provider customer portal verified scope |
+| POST | /billing/change-plan | confirm/schedule provider change, no local unlock |
+| POST | /billing/cancel | schedule cancel |
+| POST | /account/export | request account data export |
+| POST | /account/delete | reauthentication/confirm, async |
+| GET | /admin/overview | privileged budget/queue/storage summary |
+| PATCH | /admin/models/:id | validated catalog version + audit |
+| GET | /admin/jobs or /admin/webhooks | scoped admin monitoring |
+| GET | /admin/backups | status/run IDs, no credentials |
+
+Auth handler /api/auth/[...all] managed by Better Auth; only safe configured callbacks. Webhooks /api/webhooks/fal and /api/webhooks/payment: raw body bounded, verify signatures/replay rules as documented, durable insert/inbox, idempotent processing; no user cookie requirement on signed integrations. Health /healthz and /readyz minimal safe outputs; do not leak config.
+
+## Generation quote request sample
+```json
+{
+  "universeId":"uuid",
+  "shotId":"uuid",
+  "modelCode":"video-kling-standard",
+  "kind":"video",
+  "parameters":{"durationSeconds":5,"motion":"Slow camera push-in"},
+  "referenceVersionIds":["uuid"]
+}
+```
+Response: quote ID, expiresAt, model/ruleVersion, creditAmount 50, estimatedStorageBytes, availableCredits, canGenerate, required warnings/ack IDs, validated parameters preview. The client never sets provider endpoint/cost/owner. Quote expiry proposed 5 minutes; revalidate price/rules at acceptance; if changed return new quote required instead of surprise charge.
+
+POST /generation/jobs with Idempotency-Key header (unique per operation) and body {quoteId, acknowledgedWarningIds}. Return 202 {jobId,status,creditsReserved,statusUrl}; repeated same key+same normalized payload returns original job, conflicting reuse returns 409. Price/credit/ownership/refs/quotas checked inside transaction. UI poll with jitter/backoff, e.g. initial 2 seconds then up to 10 seconds, stop terminal or unmounted; optional SSE later.
+
+## Upload / render / checkout specifics
+- Upload stream to local staging; set content bounds before buffering, check MIME by signature, enforce account reservation and file limits (10). Metadata DTO title/type optional, idempotency on finalization; stream errors clean partial files.
+- Render payload references owned immutable asset versions, clips trims in ms, ratios, output resolution, dialogue/subtitles; validate entire timeline and source existence, quote count/duration, reserve slot and storage; never accept arbitrary ffmpeg args/path.
+- Billing request only a known server-mapped plan/pack code, no client prices or external customer IDs. Do not mark subscription active or credit purchased based on return URL; wait for verified webhooks.
+- Revision-aware PATCH uses revision/If-Match, 409 if stale; user can reload/merge explicitly. Confirm destructive operations in UI, authorize server-side. Every state change has corresponding tests.

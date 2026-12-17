@@ -1,0 +1,62 @@
+# Functional Requirements
+
+## Actors and ownership
+Visitor (marketing pages), verified user (single-owner universes), administrator (limited privileged admin functions). No team collaboration initially. All domain objects belong to a universe and/or account; authorization flows through parent ownership, never client-supplied owner IDs. See pricing for entitlements.
+
+## Core journey
+Visitor views landing/pricing → register/verify or Google login → onboarding (goal: story/short video/characters, language preference) → create first universe (blank or sample template) → create a character and approve references → add location/props/world style → write story, break into scenes/shots → select approved references and scene state → continuity check → generate or external export → import/approve outputs → compile clips/dialogue when available → download/export. User can stop/revisit every step. Empty states offer an actionable next step, not a forced wizard.
+
+## Universe Studio
+- CRUD universe with name, summary, cover, genre, languages, visual style, canonical notes. Wizard optional with starter kit (sample project or blank).
+- Universe overview: characters, locations, assets, stories, recent activity, actionable continuation and quota. Show storage usage and generation status.
+- Archive/restore (archive does not bypass plan limits while retained); explicit deletion, confirm and recycle bin. Provide export and safe deletion.
+- Visual style: medium, palette, lens/camera hints, mood, lighting, aspect ratio, default negative constraints; editable independently of project language.
+- Lore/world rules, chronology, tags, recurring themes. Rich plaintext/structured fields; no automatic internet scraping.
+
+## Character Studio
+- Character identity (stable): name, adult/age as applicable, description, body/face/hair traits, distinguishing features, identity constraints, backstory, goals, personality. Relationship edges within universe.
+- Appearance versions (mutable): outfit, accessories, hairstyle variants, props, emotional state; approved identity changes create a new immutable approved version.
+- Reference kit: front, back, profile, 3/4, expression, pose (configurable slots); user can import references, generate a set, approve individual images, switch active versions. Store reference provenance and metadata; no implied perfect consistency.
+- Manual creation/export always works without AI credits. Draft image optional; reference-based images use approved assets. Never overwrite approved references on regeneration; show before/after/select.
+- Link character to voice profile (licensed provider ID + versioned settings). No cloning feature at launch.
+
+## World Studio
+- Locations: name, description, interiors/exteriors, setting, landmarks, time/weather/light presets, reference images, versions.
+- Props: reusable item with description, reference and version; ownership/state in scene separate from master item.
+- Lore: rules of world, continuity constraints, optional chronology. Reference relationship to characters/locations/props.
+- CRUD, version/approval, browse, attach to shots. Avoid deleting versions still referenced; soft delete or explain dependency.
+
+## Asset Studio
+- Unified image/video/audio references, uploads and generated assets; grid/list/filter/search by type, universe, source, tag, approval and date.
+- Preview metadata, original source, dependencies, versions, generation cost/parameters (safe fields), download, replace version, select for scene, archive/delete.
+- Files are private, storage quota enforced (10). A logical asset may have several versions; versions reference immutable stored files.
+- External AI import: upload generated image/video/audio from another tool, optionally paste prompt/provider metadata. Do not automatically fetch arbitrary remote URLs in MVP.
+- Export prompts and selected refs to ZIP with manifest. Original downloads always available to owner (even after downgrade). No added watermark.
+
+## Story & Storyboard Studio
+- Story title, synopsis, narrative, style, language. Manual editor, auto-save explicit status; conflict and unsaved-change handling. No LLM script writing in initial MVP.
+- Ordered scenes (location, time, cast, objective, description, state before/after), ordered shots per scene (shot type, camera angle/motion, desired duration, action, prompt notes, approved assets).
+- Drag reorder with keyboard alternative and transactional ordering. Shot-level regeneration; status/progress/draft without disrupting other shots or approved assets.
+- Dialogue lines (speaker, text, spoken language, voice profile version, timing/shot association); voice generation may batch compatible lines without losing individual user control.
+- Storyboard cards show shot thumbnails, duration, current status, warnings; editor detail and reference selector. Can export prompt pack per shot/scene or project. No direct promise of studio film-quality output.
+
+## Continuity Engine
+- Store per-scene state snapshots and constraints. Basic plan: selected references, required-field and missing-reference checks, visible conflicts for canonical vs explicitly assigned appearance. Advanced: compare adjacent scenes for outfits, prop possession, location/time/state transitions and missing dependencies; explain each warning and allow user to resolve or acknowledge.
+- Acknowledgment is persisted with check ID/version; editing inputs invalidates affected checks. Good-faith override for intentional creative changes, not a claim consistency was verified visually.
+- Show risk before paid generation. Hard block only invalid input, authorization/quota/moderation/cost failures; consistency warnings may be acknowledged.
+- Keep selected asset version reproducible; changed master identity marks dependent draft shots stale, not destructive rewrite. See 06.
+
+## Integrated Motion & Voice Studio
+- Select approved image/shot, model, duration (5 or 10 seconds), motion prompt. Output is a new video asset/version. Premium models only allowed on eligible plans; show exact quotes. Save model, parameters, output, source version.
+- Voice: licensed voices, preview (charge if actual provider call; use fixed demo sample for free preview), text, language and available stability/speed settings, versioned voice profile. Cost per block per pricing; regeneration is new charge. No unconsented impersonation or custom cloning.
+- Generation jobs are asynchronous, persistent, restart-safe. Show queued, processing, downloading/saving, completed, failed/cancelled; real progress if provider provides it, otherwise indeterminate. Keep output after refresh. Retry operation safely; explicit paid regenerate vs system retry.
+
+## Scene Sequencer & Export
+- Paid plans: simple scene-order clip timeline, trim within clip, dialogue/narration, subtitle track, final MP4 up to plan duration/resolution/count. Simple cuts/transitions only. Audio levels and basic preview; no CapCut clone, multi-user collaborative editor, lip sync, complex effects or music generation initially.
+- Export original files, portable pack (JSON schemaVersion + prompts/refs + assets selected), regular downloads allowed all plans. Create large export in background, retain/expire temp files deliberately.
+- Rendering limits apply per successful final MP4 within monthly period (reserve while pending); retries of same failed system job must not deduct twice. No final MP4 render on Explorer. Original uploaded/generated videos downloadable.
+- Video composition aspect ratio choices 16:9, 9:16, 1:1, resolution cap plan; actual source quality remains source quality.
+
+## Account and admin
+Account: profile, locale, account deletion/export, settings, plan/usage, credit history, checkout, invoices/portal link. Show exact quota period start/end, plan, balance, pending reserved. Upgrade/downgrade handled per 05/11.
+Admin: role-gated, user lookup, plan/catalog configure (audited), spending/budget view, queue/jobs and provider failures, disk usage, billing webhook/reconciliation status, backups last-success/restore result, moderation/report review. No raw secrets or arbitrary user file access through admin UI; minimal access and audit trail.

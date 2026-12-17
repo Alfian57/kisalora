@@ -1,0 +1,86 @@
+# Database Schema Specification
+
+PostgreSQL + Drizzle. This is a conceptual schema for implementation, not final SQL. Migration files in repository become source of truth after owner review. Use UUID primary keys (server-generated), timestamptz UTC, created_at/updated_at, deleted_at when soft delete, immutable records where indicated. Money integer cents (USD) or integer micro-USD for API accounting with explicit currency; credits integer; bytes bigint; duration integer milliseconds. Do not use floats for balances/money. Avoid storing user files as BYTEA.
+
+## Core tables
+| Table | Key columns / relationships |
+|---|---|
+| users | id, email unique normalized, name, locale, role user/admin, verification, auth-maintained fields |
+| sessions, accounts, verifications | Better Auth schema as required; use its migration strategy, don't duplicate passwords/sessions |
+| universes | id, owner_user_id FK, name, description, genre, project_language, cover_asset_version_id nullable, archived_at, deleted_at |
+| universe_styles | id, universe_id FK, version_no, medium, palette JSONB, lighting, mood, camera notes, aspect_ratio, negative_constraints, approved_at |
+| characters | id, universe_id FK, name, summary, active_version_id nullable, archived_at |
+| character_versions | id, character_id FK, version_no, identity JSONB typed schema (traits/backstory), status draft/approved, approved_at, immutable once approved |
+| character_appearances | id, character_id FK, version_no, character_version_id FK, outfit/accessories/appearance JSONB, approved_at |
+| character_references | id, character_version_id FK, appearance_id nullable, slot, asset_version_id FK, status, approved_at, active flag |
+| character_relationships | universe_id, source_character_id, target_character_id, type, description; unique scoped relation where appropriate, no cross universe/self unless explicitly allowed |
+| locations | id, universe_id, name, active_version_id, archived_at |
+| location_versions | location_id, version_no, typed content, status, approved_at |
+| location_references | location_version_id, slot/view, asset_version_id, approval |
+| world_rules | universe_id, title, description, category, order |
+| props | universe_id, name, description, active_version_id nullable |
+| prop_versions | prop_id, version_no, description, reference asset_version_id, approved_at |
+| stories | id, universe_id, title, synopsis, content, language, revision, archived_at |
+| scenes | story_id, position, title, summary, location_version_id, time_of_day, constraints, revision |
+| shots | scene_id, position, title, action, camera, desired_duration_ms, prompt_notes, active_image_version_id/video_version_id nullable, revision, status |
+| shot_characters | shot_id, character_version_id, appearance_id, optional role; unique shot+character |
+| shot_props | shot_id, prop_version_id, intended state |
+| scene_states | scene_id, character/prop/location snapshot references or typed state JSONB, before/after, revision, inputs_hash |
+| continuity_checks | scene_id, shot_id nullable, rule_code, rule_version, input_hash, severity, safe details, status open/resolved/acknowledged, acknowledged_by/at |
+
+Use immutable approved versions and typed JSONB for evolving creative fields (validate on all reads/writes, schemaVersion). Model actual relationships via FK; do not put ownership or ledger only in JSON. All selected refs belong to same universe; composite FK or service + tested transaction checks. Unique (entity_id, version_no); retain historical versions selected by a shot. Approved ref selection explicitly active; prefer partial unique index for only one active slot per appropriate version/appearance. Enforce stable ordering with unique position within parent or rank keys; reorder transaction, row lock or optimistic revision. Cycle-safe dependency traversal.
+
+## Asset & storage
+| Table | Fields / constraints |
+|---|---|
+| stored_files | id, owner_user_id, universe_id nullable for user exports, storage_key unique, original_filename, detected_mime, bytes, sha256, width/height, duration_ms, state staging/ready/deleting, timestamps |
+| assets | id, universe_id, type image/video/audio/etc, title, source upload/generated/import/mock, active_version_id nullable, archived_at, tags |
+| asset_versions | id, asset_id, version_no, file_id FK, source_job_id nullable, prompt/provider safe provenance, status, approved_at |
+| asset_dependencies | source_asset_version_id, target_asset_version_id, relation type, unique pair+relation; immutable provenance graph |
+| storage_usage | owner_user_id unique, committed_bytes, reserved_bytes counters (reconcile from file references), updated_at |
+| storage_reservations | owner_user_id, job_id/upload_id unique, estimated_bytes, status, expires_at, settled_bytes |
+| export_jobs | owner_user_id, universe_id, spec JSONB, status, output_file_id, expiry, request ID |
+
+No global cross-user dedup (privacy risk). Dedup within account only if safe reference counting and quota policy support it; simplest initial one immutable file per version. A stored file referenced by approved or active versions cannot be physically deleted before dependencies resolved. Commit/download/delete reconciled; no orphan counted twice. Recycle bin counts until permanent purge; reaper respects dependency and active job reservations. Export temp expiry visible.
+
+## Voice, generation, rendering
+| Table | Fields / constraints |
+|---|---|
+| voice_profiles | universe_id, character_id nullable, name, active_version_id |
+| voice_profile_versions | voice_profile_id, version_no, licensed provider_voice_id, model, supported locale/language, settings validated JSONB, approved |
+| dialogues | scene_id, shot_id optional, position, character_id, voice_profile_version_id, language, script, timing_ms, output_asset_version_id |
+| ai_models | stable model code, provider, endpoint, kind, enabled, capabilities JSONB, allowed_tier, credit_rule_version, rate estimate microUSD, updated_by/at |
+| generation_quotes | owner, model/version, normalized params hash, credits, estimated API microUSD, expires_at, storage estimate |
+| generation_jobs | id, owner, universe, shot/character/location target optional, parent_batch_id, quote snapshot, kind/model, context_snapshot JSONB, state, idempotency_key, request_id/correlation, provider_request_id nullable, reserve ID, result/error, timestamps |
+| generation_attempts | job_id, attempt_no, submission state, provider request ID, safe response info, measured provider cost, retry timestamps |
+| generation_outputs | job_id, asset_version_id, logical output index, unique job+index |
+| render_jobs | owner, story, input manifest/version references, state, period + reservation ID, duration/resolution, idempotency key |
+| render_outputs | render_job_id unique, asset_version_id/file_id, bytes/duration |
+| quota_reservations | owner, quota_kind, period_key, resource/job id unique, state, amount |
+| outbox_events | id, event_type, domain_id, payload limited safe, created_at, attempts, published_at, dedup key |
+| webhook_events | provider, event_id unique per provider, payload_hash, verified received_at, state/proc attempts, correlation, safe metadata (raw payload only if required, encrypted/retention) |
+
+Make provider_request_id unique per provider when non-null. Unique owner+operation+idempotency_key; fingerprint detects different payload reuse. Status transitions validated/locked, no disabling constraints for retry. Durable job domain state separate from pg-boss schema. Avoid storing raw secrets, full customer payment/card info or public provider URLs indefinitely.
+
+## Plans, billing, ledger
+| Table | Fields / constraints |
+|---|---|
+| plans | code explorer/starter/creator/studio unique, name_key, currency, price_cents, version, active |
+| plan_limits | plan_id/version, key, integer or explicit boolean, unique plan/version/key |
+| subscriptions | user_id, provider, external_customer_id, external_subscription_id unique, plan version, state, period start/end UTC, scheduled_change, provider_updated_at |
+| payments | user_id, external_transaction_id unique/provider, kind subscription/topup, amount_cents, currency, product code, status, refund info, settled_at |
+| credit_grants | id, owner, source welcome/subscription/topup/adjustment, source event unique, total_credits, expires_at nullable, created_at, applicable feature tier, payment/subscription period ref |
+| credit_accounts | owner_user_id unique, optional materialized available/reserved counters for atomic checks; reconcile against ledger and grant allocations |
+| credit_reservations | id, owner, job_id unique, total, state, created_at, settlement time |
+| credit_allocations | reservation_id, grant_id, amount, committed/released amounts; per-grant accounting and no use of expired grant |
+| credit_ledger | id, owner, grant/reservation/job/payment refs as applicable, event key unique, type, amount signed integer and available/reserved effects, created_at, actor/reason; append-only |
+| audit_logs | actor, action, entity type/id, safe before/after or hashes, request ID, created_at |
+| system_settings | typed key/value, version, updated_by/at (budgets, feature flags, limits); never raw secrets |
+
+Ledger design validated by invariants: total grants minus effective expirations/commits/adjustments = available + active reserved; each grant allocation ≤ grant total; no negative available; each job committed/released at most once per output. Expired allocation released after period end not resurrected. Preserve payment events and credits across data restore/reconciliation. See 11.
+
+## Indices, transaction and deletion
+- Index FKs and frequently filtered owner/universe/type/status/created_at; keyset paginate stable created_at+id, ordering by position within parent. Queries always scoped ownership.
+- Lock relevant owner/quota account or use atomic conditional writes in transaction to enforce concurrent counts and bytes. Unique check constraints for positive sizes/credits and valid enum. Never rely solely on preflight UI.
+- Soft delete when relation referenced; explicit permanent deletion workflow with dependency validation and FS deletion job. Preserve invoice/ledger audit per reviewed retention obligations without exposing deleted PII; anonymize if permitted. Account deletion/export state machine; cancel pending jobs safely.
+- Production migration rehearsed on restored staging, backup before change; do not use schema push/drop on production. Production seeder: upsert config, catalog disabled until validated, plans, admin bootstrap via protected task (no default passwords). Dev seeder covers all implemented tables, each plan, characters/scenes, jobs in states, imports, ledger scenarios, and demo local files using mocks; fixture IDs and deterministic data. Seed test-specific scenario on isolated DB.

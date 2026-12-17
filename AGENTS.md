@@ -41,3 +41,23 @@ Before the final response, run one reporting pass. If candidates remain, run `np
 <!-- my-skill-gweh-sha256:0f242328aed198d985fab26ef86591b5d198dca1357952389636f8c1f7599931 -->
 Start with the [index](docs/README.md). Before editing code, read the [my-skill-gweh skill](.agents/skills/my-skill-gweh/SKILL.md) and follow its matching section; read only the relevant skill guide linked from that section. Open the [project workflow](docs/project/workflow.md) before running checks or changing Git state, and follow more specific repository instructions. For database work, ask whether production may be reset: if yes, edit existing migrations; if no, add a data-preserving migration.
 <!-- END my-skill-gweh -->
+
+## Kisalora project context
+
+Build Kisalora as an approachable bilingual creative universe studio for beginners and independent creators. Help users develop original characters and worlds, organize assets, plan stories, and produce media from approved creative references. This is a guided creative workspace, not merely a prompt-to-image wrapper.
+
+The specifications in [`docs/kisaloka/`](docs/kisaloka/) are the agreed planning baseline. Before changing a product domain, read its relevant specification and visual references. Treat financial, provider, capacity, and launch details as assumptions until validated. If specifications conflict, stop and raise the conflict rather than choosing silently; update an authoritative document only after an owner decision.
+
+### Product and engineering constraints
+
+- Keep a single full-stack Next.js App Router codebase with strict TypeScript, Node.js runtime where required, no `src/` directory, and a modular monolith. The repository currently uses Bun; do not switch package managers without an owner decision. Keep business logic in domain services rather than route handlers or React components.
+- The planned MVP uses PostgreSQL with Drizzle and separate web and Node.js worker processes in Docker Compose, with pg-boss backed by PostgreSQL. Do not introduce a separate API service, Redis, Kubernetes, or object storage for the MVP.
+- Validate API boundaries with Zod and DTOs; client operations and external integrations use `/api/v1/` route handlers, while Server Components may call server services directly. Keep authorization, ownership, entitlement, quota, and rate-limit checks on the server. Use database transactions, constraints, idempotency, and explicit state transitions for sensitive workflows; never trust client-supplied plan, price, user, or owner IDs.
+- Store user media on persistent private storage under `/srv/kisalora/storage`, shared by web and worker. Do not persist private user files in `public/`, container writable layers, build output, or temporary provider CDN URLs. Enforce storage quotas server-side; serve private media only through authorized streaming with the `X-Accel-Redirect` design in the storage specification.
+- Support English and Indonesian at `/en` and `/id`, with English as the default. Localize user-facing UI and keep interface locale separate from story, prompt, and voice language.
+- Follow the approved identity and visual direction in `docs/kisaloka/02-brand-design-system.md`: forest green, antique gold, and ivory; no purple; modern fantasy marketing with a clear, productivity-focused studio. Mockups and demo images are references, not UI screenshots or evidence of implemented behavior.
+- Keep AI and billing credentials server-side. Development and tests use deterministic mock providers by default, with mock output clearly labeled. Enable paid AI calls or real checkout only when explicitly configured and authorized by the owner.
+- Keep the credit ledger append-only. Reserve credits before generation and commit or release each reservation exactly once. Enforce entitlements, rate limits, job limits, storage quotas, and ownership on the server.
+- Treat coordinated database and media backups, encrypted offsite retention, monitoring, and restore testing as required before production, as specified in `docs/kisaloka/12-deployment-backup-restore.md`.
+
+For checks, Git operations, and task workflow, follow [`docs/project/workflow.md`](docs/project/workflow.md) and the relevant project guides. Detailed product, API, security, storage, and rollout requirements belong to their corresponding specifications under `docs/kisaloka/`.
