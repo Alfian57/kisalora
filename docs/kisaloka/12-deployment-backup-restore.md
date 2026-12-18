@@ -16,6 +16,25 @@ compose services:
 - Env files on VPS with mode 0600; use secrets management as needed; no secrets baked into image or GitHub log. Backups of secrets handled encrypted separately from code, access restricted.
 - Health: /healthz liveness minimal; /readyz readiness DB/config/storage, independent provider status; worker heartbeat. Maintenance mode blocks new writes/generations with explicit retry message. Graceful drain/checkpoint, restart policy, log rotation.
 
+## Manual Studio deployment (staging)
+
+The current deployment manifest runs the web app, PostgreSQL, and Nginx. Build the Dockerfile's `web` and `database` targets from the same source revision and record their image digests. Set `KISALORA_WEB_IMAGE` and `KISALORA_DATABASE_IMAGE` to those immutable images in a protected copy of `.env.production.example`. In Compose, use `postgres` as the database hostname and use the HTTPS site origin for `APP_URL`.
+
+Prepare the storage mount and TLS directory on the host before starting services. UID/GID 1000 must be able to write to the storage root in the web container and read the TLS key in the Nginx container. Supply `fullchain.pem` and `privkey.pem` in the TLS directory. Nginx mounts storage read-only and exposes originals through its internal location after web authorization. With `KISALORA_ENV=staging`, account verification and reset messages are written to the protected `mail` directory in the persistent storage root.
+
+Run these commands when the images, environment file, DNS, certificates, and persistent mount are available:
+
+```bash
+docker compose --env-file .env.production -f compose.deploy.yaml up -d --wait postgres
+docker compose --env-file .env.production -f compose.deploy.yaml run --rm migrate
+docker compose --env-file .env.production -f compose.deploy.yaml run --rm migrate bun run db:seed:prod
+docker compose --env-file .env.production -f compose.deploy.yaml up -d --wait web nginx
+```
+
+The readiness endpoint returns `200` with `{"status":"ready"}` after auth configuration, the plan seed, and writable storage are available. It returns `503` with `{"status":"unavailable"}` on failure. Current image imports cover JPEG, PNG, and WebP.
+
+For isolated staging, build the Dockerfile's `worker` target from the same revision and set `KISALORA_WORKER_IMAGE`. The default acceptance deployment uses `AI_PROVIDER_MODE=mock` and `PAYMENT_PROVIDER_MODE=mock`; start `docker compose --env-file .env.production -f compose.deploy.yaml --profile simulation up -d worker web` after migrations and catalog seed. To test the Dodo adapter, use a dedicated staging database and HTTPS webhook URL, set `PAYMENT_PROVIDER_MODE=test`, and supply only Dodo Test credentials and Test product IDs. Keep `AI_PROVIDER_MODE=mock` unless a separately approved Fal spend test is arranged. The web and worker share private storage; the worker initializes pg-boss and polls the PostgreSQL outbox. No production credentials belong in staging. Paid production requires the release gates below, including a verified offsite backup and restore rehearsal.
+
 ## CI/CD
 PR: lint, formatting, tsc --noEmit, test unit/integration (Postgres service), build; selected E2E mocked providers. Main: build Docker image, scan dependencies/image, tag commit SHA, push GHCR. Deployment approval (manual first), SSH deploy restricted key/script, capture current tag, run coordinated pre-migration backup, migration once under lock, start services with pinned tag, health check + smoke, rollback app only if schema backward-compatible. No destructive auto migrate or production seeder on every request. DB schema incompatible migration → reviewed restore or forward fix with billing reconciliation; avoid automatic destructive rollback. Immutable version/environment record. Production config/model enablement manual after validation; startup checks prevent accidental mock/live mislabel.
 
@@ -41,8 +60,12 @@ Initial practical approach: short coordinated maintenance/drain rather than pret
 5. Verify restic command success, snapshot ID, manifest/hash/dump listing and remote repository check; record backup run metadata and schedule drill. Flush logs safe. Resume web/worker/cleanup using trap/failure handling on all exit paths; catch up webhook/provider reconciliation. On failure, report alert, do NOT prune previous good backups.
 6. Delete temporary staging after confirmed backup and safe conditions. Run retention/prune with separate privileged credentials, not blindly after failure. Prevent overlapping backup/restore and deploy.
 
-### Command-level outline (illustrative, not a deployable script)
-Use existing container service names and secure env, no secrets inline. Agent should create tested, parameterized scripts under scripts/ops with locking, traps, timeout, dry-run/validation, explicit path/confirmation guards and alerts. Actual commands depend on compose configuration, backup host, filesystem and installed restic version.
+### Implemented backup commands
+`scripts/ops/backup.sh` and `scripts/ops/restore-drill.sh` implement the coordinated backup and isolated restore workflow. They use the configured Compose services by default; `KISALORA_BACKUP_DB_MODE=url` and `KISALORA_COMPOSE_CONTROL=0` support local drills. The backup script closes the shared maintenance gate, pauses the worker, dumps PostgreSQL, checks the dump, hashes private media, writes a manifest, and stores one coherent snapshot in Restic. The restore script requires `KISALORA_RESTORE_ISOLATED=YES`, a fresh empty target directory and an empty isolated database; it verifies the dump and all ready asset hashes, restores without cleaning existing objects, and checks the credit-reservation invariant. It leaves restored data in the isolated target.
+
+Both scripts completed a local end-to-end drill with a disposable Restic repository, PostgreSQL database, and private media fixture. This verifies the scripts and local Restic flow; it does not verify SFTP/offsite credentials, a separate failure domain, production disk capacity, scheduled backups, or alerting. Those remain required before paid launch.
+
+The following command block is an operator outline, not a substitute for the scripts. Keep credentials out of command arguments and logs. Actual service names, backup host, filesystem, and Restic version must be configured and verified for the deployment.
 ```bash
 # after maintenance/drain + manifest creation:
 # postgres service has configured DB user/database securely

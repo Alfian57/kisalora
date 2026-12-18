@@ -1,0 +1,37 @@
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import { getDatabase } from "@/db/client";
+import { user } from "@/db/schema";
+import { routing } from "@/i18n/routing";
+import { requireApiAccount } from "@/lib/auth/session";
+import { apiResponse, readJson, requireSameOrigin } from "@/lib/http";
+import { readEffectivePlan } from "@/modules/plans/entitlements";
+
+const updateProfile = z.strictObject({
+  name: z.string().trim().min(1).max(120),
+  locale: z.enum(routing.locales),
+}).partial().refine((value) => Object.keys(value).length > 0);
+
+const profile = { id: user.id, name: user.name, email: user.email, locale: user.locale, role: user.role };
+
+export function GET() {
+  return apiResponse(async () => {
+    const { id, name, email, locale, role } = await requireApiAccount();
+    const plan = await getDatabase().transaction((tx) => readEffectivePlan(tx, id));
+    return { id, name, email, locale, role, plan: plan.code };
+  });
+}
+
+export function PATCH(request: Request) {
+  return apiResponse(async () => {
+    requireSameOrigin(request);
+    const { id } = await requireApiAccount();
+    const input = updateProfile.parse(await readJson(request));
+    return getDatabase().transaction(async (tx) => {
+      const [account] = await tx.update(user).set({ ...input, updatedAt: new Date() })
+        .where(eq(user.id, id)).returning(profile);
+      const plan = await readEffectivePlan(tx, id);
+      return { ...account, plan: plan.code };
+    });
+  });
+}

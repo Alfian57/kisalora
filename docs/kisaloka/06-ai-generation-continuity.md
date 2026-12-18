@@ -3,6 +3,11 @@
 ## Generation provider abstraction
 Initial candidate fal.ai via @fal-ai/client; use a single server-side integration for image, video and ElevenLabs TTS for MVP. Keep adapters so direct ElevenLabs or other approved providers can be introduced without rewriting product modules. Model IDs/routes and availability are configuration, not hard-coded UI. Before activating an endpoint validate provider docs, terms/commercial usage, moderation, limits, output type, actual pricing and retention. Default mock adapter in development/test.
 
+### Implemented provider slice
+The server/worker adapter currently maps `image-draft` to Flux Schnell, `image-reference` to Nano Banana Edit, 5/10-second image-to-video to Kling 2.5 Turbo Standard, and English/Indonesian text-to-speech to ElevenLabs Multilingual v2 through fal.ai. Approved reference images are uploaded to fal storage with a one-day expiry; output URLs are downloaded into private local storage and never sent to the browser. The worker persists the fal request ID before polling and tags submissions with the Kisalora job ID. If submission outcome is uncertain before an ID is stored, it holds the credit reservation in `RECONCILIATION` rather than submitting twice.
+
+The local adapter has deterministic mock images, a tonal mock audio file, and an MP4 built from an approved still image. Those media are explicitly marked mock; mock speech is not synthesized speech. The provider models and current credit amounts are implementation candidates, not verified commercial pricing. No provider call has been made: account access, acceptable-use approval, spend limits, retention settings, and actual generated output still require owner/provider validation. Fal processing consent is required in the UI before the prompt and selected reference are sent.
+
 Suggested contracts (types conceptual):
 ```ts
 interface GenerationProvider {

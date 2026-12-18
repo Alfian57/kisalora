@@ -1,0 +1,150 @@
+name: kisalora
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: kisalora
+      POSTGRES_USER: kisalora
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "kisalora", "-d", "kisalora"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  migrate:
+    image: ${KISALORA_DATABASE_IMAGE:?set KISALORA_DATABASE_IMAGE}
+    profiles: ["maintenance"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
+
+  web:
+    image: ${KISALORA_WEB_IMAGE:?set KISALORA_WEB_IMAGE}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_URL: ${APP_URL:?set APP_URL}
+      KISALORA_ENV: ${KISALORA_ENV:-staging}
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET}
+      STORAGE_ROOT: /srv/kisalora/storage
+      AI_PROVIDER_MODE: ${AI_PROVIDER_MODE:-off}
+      PAYMENT_PROVIDER_MODE: ${PAYMENT_PROVIDER_MODE:-off}
+      FAL_KEY: ${FAL_KEY:-}
+      FAL_TTS_VOICE_ID: ${FAL_TTS_VOICE_ID:-Rachel}
+      MAINTENANCE_GATE_FILE: /run/kisalora-ops/maintenance.gate
+      DODO_PAYMENTS_API_KEY_TEST: ${DODO_PAYMENTS_API_KEY_TEST:-}
+      DODO_PAYMENTS_WEBHOOK_KEY_TEST: ${DODO_PAYMENTS_WEBHOOK_KEY_TEST:-}
+      DODO_PAYMENTS_API_KEY_LIVE: ${DODO_PAYMENTS_API_KEY_LIVE:-}
+      DODO_PAYMENTS_WEBHOOK_KEY_LIVE: ${DODO_PAYMENTS_WEBHOOK_KEY_LIVE:-}
+      DODO_PRODUCT_SUB_STARTER_TEST: ${DODO_PRODUCT_SUB_STARTER_TEST:-}
+      DODO_PRODUCT_SUB_CREATOR_TEST: ${DODO_PRODUCT_SUB_CREATOR_TEST:-}
+      DODO_PRODUCT_SUB_STUDIO_TEST: ${DODO_PRODUCT_SUB_STUDIO_TEST:-}
+      DODO_PRODUCT_TOPUP_SMALL_TEST: ${DODO_PRODUCT_TOPUP_SMALL_TEST:-}
+      DODO_PRODUCT_TOPUP_MEDIUM_TEST: ${DODO_PRODUCT_TOPUP_MEDIUM_TEST:-}
+      DODO_PRODUCT_TOPUP_LARGE_TEST: ${DODO_PRODUCT_TOPUP_LARGE_TEST:-}
+      DODO_PRODUCT_SUB_STARTER_LIVE: ${DODO_PRODUCT_SUB_STARTER_LIVE:-}
+      DODO_PRODUCT_SUB_CREATOR_LIVE: ${DODO_PRODUCT_SUB_CREATOR_LIVE:-}
+      DODO_PRODUCT_SUB_STUDIO_LIVE: ${DODO_PRODUCT_SUB_STUDIO_LIVE:-}
+      DODO_PRODUCT_TOPUP_SMALL_LIVE: ${DODO_PRODUCT_TOPUP_SMALL_LIVE:-}
+      DODO_PRODUCT_TOPUP_MEDIUM_LIVE: ${DODO_PRODUCT_TOPUP_MEDIUM_LIVE:-}
+      DODO_PRODUCT_TOPUP_LARGE_LIVE: ${DODO_PRODUCT_TOPUP_LARGE_LIVE:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+    volumes:
+      - type: bind
+        source: ${KISALORA_STORAGE_HOST:-/srv/kisalora/storage}
+        target: /srv/kisalora/storage
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${KISALORA_OPERATIONS_HOST:-/srv/kisalora/operations}
+        target: /run/kisalora-ops
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 8s
+      retries: 6
+
+  worker:
+    image: ${KISALORA_WORKER_IMAGE:-kisalora-worker:local}
+    profiles: ["simulation"]
+    restart: unless-stopped
+    stop_grace_period: 46m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      KISALORA_ENV: ${KISALORA_ENV:-staging}
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
+      STORAGE_ROOT: /srv/kisalora/storage
+      AI_PROVIDER_MODE: ${AI_PROVIDER_MODE:-off}
+      FAL_KEY: ${FAL_KEY:-}
+      FAL_TTS_VOICE_ID: ${FAL_TTS_VOICE_ID:-Rachel}
+      MAINTENANCE_GATE_FILE: /run/kisalora-ops/maintenance.gate
+    volumes:
+      - type: bind
+        source: ${KISALORA_STORAGE_HOST:-/srv/kisalora/storage}
+        target: /srv/kisalora/storage
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${KISALORA_OPERATIONS_HOST:-/srv/kisalora/operations}
+        target: /run/kisalora-ops
+        read_only: true
+        bind:
+          create_host_path: false
+
+  nginx:
+    image: nginx:1.28-alpine
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    ports:
+      - "80:8080"
+      - "443:8443"
+    environment:
+      KISALORA_DOMAIN: ${KISALORA_DOMAIN:?set KISALORA_DOMAIN}
+    user: "1000:1000"
+    entrypoint: []
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        case "$$KISALORA_DOMAIN" in
+          ''|*[!a-zA-Z0-9.-]*) exit 1;;
+        esac
+        envsubst '$${KISALORA_DOMAIN}' < /run/kisalora/nginx.conf.template > /tmp/kisalora.conf
+        exec nginx -c /tmp/kisalora.conf -g 'daemon off;'
+    volumes:
+      - ./deploy/nginx.conf.template:/run/kisalora/nginx.conf.template:ro
+      - type: bind
+        source: ${KISALORA_TLS_DIR:?set KISALORA_TLS_DIR}
+        target: /run/tls
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${KISALORA_STORAGE_HOST:-/srv/kisalora/storage}
+        target: /srv/kisalora/storage
+        read_only: true
+        bind:
+          create_host_path: false
+
+volumes:
+  postgres_data:

@@ -2,8 +2,11 @@
 
 Use small, verifiable milestones; plan needs to stay coherent with 03–13. This is build order, not promise of all features on initial public deployment. A feature advertised on public pricing must actually work or be omitted/clearly future. All external services remain mock or disabled until approval. No one-shot unverified "build all".
 
+## Current implementation checkpoint
+The repo now has a bilingual Next.js studio, PostgreSQL-backed media generation jobs and credit reservations, deterministic mock image/video/audio, a Fal adapter for image/video/TTS, Dodo hosted checkout/webhook handling, private MP4 export, and coordinated Restic backup/isolated restore scripts. Local PostgreSQL integration checks, a local backup/restore drill, and headless Chrome smoke checks for the public `/en` and `/id` pages passed. This is implementation progress, not production acceptance: Fal requests and Dodo Test Mode could not be exercised without provider credentials/product IDs; authenticated browser flows and staging deployment were not verified; Docker, domain/TLS/VPS, offsite backup, Dodo subscription management, merchant approval, and live acceptance remain open.
+
 ## Milestone 0: Project Bootstrap
-- Initialize full-stack Next.js App Router, strict TS/no src, pnpm lock, Tailwind v4/shadcn, lint, format, test, CI skeleton, .env.example, next-intl, route groups and module structure.
+- Initialize full-stack Next.js App Router, strict TS/no src, Bun with `bun.lock`, Tailwind v4/shadcn, lint, format, test, CI skeleton, .env.example, next-intl, route groups and module structure.
 - Docker Compose dev PG, web/worker design, Drizzle migration/scripts; validate config; basic /healthz.
 - Import approved logo and hero/demo assets that belong in public; retain mockups in assets as references only. Implement theme CSS variables/fonts, reusable Button/Input/Card/Dialog/Empty/Error/Badge patterns. Do not change logo.
 - Inspect all relevant image refs, verify landing UI against 02/04, no screenshot-based UI or decorative fake controls.
@@ -18,7 +21,7 @@ Use small, verifiable milestones; plan needs to stay coherent with 03–13. This
 Phase exit: user can create first project, character, location, shot, import asset, approve and export; both languages, storage/ownership tests, no fake generation buttons. Backups/Persistent mount proven before paid launch.
 
 ## Phase 2: AI Integration & Monetization
-- Implement adapters/approved catalog, deterministic mock generation, server quotes, credit ledger/grants, reservation and transactional outbox, async pg-boss worker, webhook verification, download and recovery, UI jobs/status. Start draft/reference images.
+- Implement adapters/approved catalog, deterministic mock generation, server quotes, credit ledger/grants, reservation and transactional outbox, async pg-boss worker, provider request recovery, private download and UI jobs/status. Initial image/video/voice paths are implemented; provider acceptance, spend caps and sandbox/live validation remain open.
 - Character six-view kit parent + partial output handling; approval/regenerate/version dependencies, external workflow export/import. Add provider live tests only with explicit spend approval, verify endpoint prices/licensing/retention.
 - Subscription/credit top-up checkout adapter/mock flows, idempotent payment events, entitlements and grants/expiry, plan changes/refunds/reconciliation, usage/admin budget. Apply one-time welcome after verification.
 - Approval gate: real payment merchant/compliance, current provider docs/rates, verified sandbox/webhooks, no customer money until advertised MVP features match actual service.
@@ -26,10 +29,10 @@ Phase exit: mock purchase → reserve → generate example output → local pers
 
 ## Phase 3: Creative Production
 - Finish storyboard workflow: scene/shot ordering, dialogue and continuity snapshots (basic/advanced), stale refs and warning acknowledgments, individual-shot regeneration.
-- Standard/premium video and licensed TTS generation via queue, output files/metadata and voice profiles/versioning. Verify model endpoints, cost assumptions, actual output quality and terms. Plan controls and exact quotes.
-- Scene Sequencer: simple ordered clips, trim, dialogue/audio, subtitles, MP4 caps and count, FFmpeg/FFprobe constrained worker, responsive preview; project archive with checksums. No custom editor/voice cloning.
+- Initial queued image-to-video and bilingual TTS adapters, private output files, and an MP4 export worker are implemented. Verify provider approvals, costs, actual output quality, voice terms, and live settings; richer voice profiles/versioning remain.
+- A single-clip MP4 export UI supports trim duration, audio, subtitles, aspect ratio and resolution. A multi-clip Scene Sequencer, dialogue timeline, responsive preview, and project archive remain. No custom editor/voice cloning.
 - Full billing feature gating and plan comparison in 05, accessible UI, tests, capacity/load, user acquisition/beta.
-Phase exit: original story demo from character to 25s assembled sequence, no unsupported promises, backup/restore rehearsal, real sandbox and reviewed limited live beta. Public paid launch only after QA/provider approval and production security gates.
+Phase exit: original story demo from character to 25s assembled sequence, no unsupported promises, backup/restore rehearsal, provider sandbox verification, and controlled internal live smoke checks. Open paid access to the public once production acceptance, provider approval, and security gates pass.
 
 ## Phase 4: Later, not promised for MVP
 - AI-assisted story writing (LLM, cost model/approval separate), visual consistency analysis, richer continuity, lip sync, additional provider models, more editing.

@@ -1,0 +1,378 @@
+import { createHash, randomUUID } from "node:crypto";
+import { constants } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
+import { link, open, rm, stat, writeFile } from "node:fs/promises";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { execFile as execFileCallback } from "node:child_process";
+import { promisify } from "node:util";
+import { and, asc, eq, gt, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { fromDrizzle, PgBoss } from "pg-boss";
+import sharp from "sharp";
+import { z } from "zod";
+import type { Database, Transaction } from "@/db/connect";
+import { generationJobs, generationOutbox, generationQuotes, storedImages, universes, user } from "@/db/schema";
+import { assetFiles } from "@/modules/asset/storage";
+import { settleCredits } from "@/modules/credit/ledger";
+import { generationModels, terminalStatuses } from "./contracts";
+import type { ModelCode } from "./fal-provider";
+import { assertFalConfigured, falEndpoint, submitFalGeneration, waitForFalResult } from "./fal-provider";
+import { renderMockVideo, renderMockVoice } from "./mock-media";
+import { renderMockImage } from "./mock-image";
+import { releaseGeneration } from "./service";
+
+export const generationQueue = "generation-media";
+const maxAttempts = 3;
+const leaseMs = 30 * 60_000;
+const execFile = promisify(execFileCallback);
+const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+
+type MediaKind = "image" | "audio" | "video";
+type OutputMetadata = { assetType: MediaKind; mime: string; width: number | null; height: number | null; durationMs: number | null };
+
+export async function dispatchGeneration(db: Database, boss: PgBoss, now = new Date()) {
+  return db.transaction(async (tx) => {
+    const pending = await tx.select({ id: generationOutbox.jobId }).from(generationOutbox)
+      .where(and(isNull(generationOutbox.publishedAt), lte(generationOutbox.notBefore, now)))
+      .orderBy(asc(generationOutbox.createdAt)).limit(25).for("update", { skipLocked: true });
+    for (const { id } of pending) {
+      const queued = await boss.send(generationQueue, { jobId: id }, { db: fromDrizzle(tx, sql) });
+      if (!queued) throw new Error("Queue insert did not return an identifier.");
+      await tx.update(generationOutbox).set({ publishedAt: now }).where(eq(generationOutbox.jobId, id));
+    }
+    return pending.length;
+  });
+}
+
+async function lockJob(tx: Transaction, ownerId: string, id: string) {
+  await tx.select({ id: user.id }).from(user).where(eq(user.id, ownerId)).for("update");
+  const [job] = await tx.select().from(generationJobs).where(eq(generationJobs.id, id)).for("update");
+  return job;
+}
+
+async function claimJob(db: Database, id: string, now: Date) {
+  const [entry] = await db.select({ ownerId: generationJobs.ownerUserId, providerMode: generationQuotes.providerMode })
+    .from(generationJobs).innerJoin(generationQuotes, eq(generationQuotes.id, generationJobs.quoteId))
+    .where(eq(generationJobs.id, id));
+  if (!entry) return null;
+  return db.transaction(async (tx) => {
+    const job = await lockJob(tx, entry.ownerId, id);
+    if (!job || terminalStatuses.has(job.status) || (job.leaseUntil && job.leaseUntil > now)) return null;
+    if (job.providerState === "SUBMITTING" && !job.providerRequestId) {
+      await tx.update(generationJobs).set({
+        status: "RECONCILIATION", providerState: "UNKNOWN", errorCode: "PROVIDER_SUBMISSION_UNKNOWN",
+        leaseUntil: null, attemptToken: null, updatedAt: now,
+      }).where(eq(generationJobs.id, id));
+      return null;
+    }
+    if (entry.providerMode === "fal" && job.attempts >= maxAttempts && job.providerRequestId) {
+      await tx.update(generationJobs).set({
+        status: "RECONCILIATION", providerState: "UNKNOWN", errorCode: "PROVIDER_RESULT_REQUIRES_RECONCILIATION",
+        leaseUntil: null, attemptToken: null, updatedAt: now,
+      }).where(eq(generationJobs.id, id));
+      return null;
+    }
+    if ((job.cancelRequestedAt && !(entry.providerMode === "fal" && job.providerRequestId)) || job.attempts >= maxAttempts) {
+      await cleanupOutput(tx, job.ownerUserId, job.universeId, id, job.attemptToken);
+      await releaseGeneration(tx, entry.ownerId, id,
+        job.cancelRequestedAt ? "CANCELLED" : "FAILED", now,
+        job.cancelRequestedAt ? null : "GENERATION_FAILED");
+      return null;
+    }
+    if (job.attemptToken) await cleanupOutput(tx, job.ownerUserId, job.universeId, id, job.attemptToken, false);
+    const token = randomUUID();
+    const [claim] = await tx.update(generationJobs).set({
+      status: "PROCESSING", attemptToken: token, attempts: job.attempts + 1,
+      leaseUntil: new Date(now.getTime() + leaseMs), updatedAt: now,
+    }).where(eq(generationJobs.id, id)).returning();
+    return { ...claim, attemptToken: token };
+  });
+}
+
+async function cleanupOutput(
+  tx: Transaction, ownerId: string, universeId: string, id: string, token: string | null, includeOriginal = true,
+) {
+  const [asset] = await tx.select({ id: storedImages.id, assetType: storedImages.assetType }).from(storedImages)
+    .where(and(eq(storedImages.generationJobId, id), isNull(storedImages.readyAt)));
+  if (!asset) return;
+  try {
+    const paths = await assetFiles(ownerId, universeId, asset.assetType, asset.id);
+    if (token) await rm(`${paths.temporary}.${token}`, { force: true });
+    if (includeOriginal) await rm(paths.original, { force: true });
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+  }
+}
+
+async function publishOriginal(temporary: string, original: string, expectedBytes: number, expectedHash: string) {
+  try {
+    await link(temporary, original);
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+    const handle = await open(original, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      const file = await handle.readFile();
+      if ((await handle.stat()).size !== expectedBytes || digest(file) !== expectedHash) {
+        throw new Error("Recovered output does not match the expected media file.");
+      }
+    } finally {
+      await handle.close();
+    }
+  }
+}
+
+async function downloadFalFile(url: string, outputPath: string, maximumBytes: number) {
+  const parsed = new URL(url);
+  if (parsed.protocol !== "https:" || !(parsed.hostname === "fal.media" || parsed.hostname.endsWith(".fal.media"))) {
+    throw new Error("fal.ai returned an untrusted output host.");
+  }
+  const response = await fetch(parsed, { redirect: "error", signal: AbortSignal.timeout(120_000) });
+  if (!response.ok || !response.body) throw new Error("fal.ai output download failed.");
+  const headerLength = Number(response.headers.get("content-length"));
+  if (Number.isFinite(headerLength) && headerLength > maximumBytes) throw new Error("fal.ai output exceeds its storage reservation.");
+  const hash = createHash("sha256");
+  let bytes = 0;
+  const meter = new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      bytes += chunk.length;
+      if (bytes > maximumBytes) return callback(new Error("fal.ai output exceeds its storage reservation."));
+      hash.update(chunk);
+      callback(null, chunk);
+    },
+  });
+  await pipeline(Readable.from(response.body as unknown as AsyncIterable<Uint8Array>), meter,
+    createWriteStream(outputPath, { flags: "wx", mode: 0o640 }));
+  if (!bytes) throw new Error("fal.ai returned an empty output file.");
+  return { bytes, sha256: hash.digest("hex") };
+}
+
+async function probeOutput(path: string, kind: MediaKind): Promise<OutputMetadata> {
+  if (kind === "image") {
+    const image = await sharp(path, { limitInputPixels: 24_000_000, failOn: "warning" }).metadata();
+    if (!image.width || !image.height || !["png", "jpeg", "webp"].includes(image.format ?? "")) {
+      throw new Error("Generated image failed media validation.");
+    }
+    return { assetType: "image", mime: image.format === "jpeg" ? "image/jpeg" : `image/${image.format}`, width: image.width, height: image.height, durationMs: null };
+  }
+  const { stdout } = await execFile("ffprobe", ["-v", "error", "-show_entries", "format=format_name,duration:stream=codec_type,codec_name,width,height", "-of", "json", path], {
+    timeout: 30_000, maxBuffer: 256_000,
+  });
+  const parsed = JSON.parse(stdout) as {
+    format?: { format_name?: string; duration?: string };
+    streams?: Array<{ codec_type?: string; codec_name?: string; width?: number; height?: number }>;
+  };
+  const durationMs = Math.round(Number(parsed.format?.duration) * 1000);
+  const streams = parsed.streams ?? [];
+  if (!Number.isSafeInteger(durationMs) || durationMs < 100) throw new Error("Generated media has an invalid duration.");
+  if (kind === "audio") {
+    if (!streams.some((stream) => stream.codec_type === "audio" && ["mp3", "aac", "opus"].includes(stream.codec_name ?? ""))) {
+      throw new Error("Generated audio failed codec validation.");
+    }
+    return { assetType: "audio", mime: "audio/mpeg", width: null, height: null, durationMs };
+  }
+  const video = streams.find((stream) => stream.codec_type === "video");
+  const containers = parsed.format?.format_name?.split(",") ?? [];
+  if (!video?.width || !video.height || !containers.some((container) => ["mov", "mp4"].includes(container))) {
+    throw new Error("Generated video failed codec validation.");
+  }
+  return { assetType: "video", mime: "video/mp4", width: video.width, height: video.height, durationMs };
+}
+
+type GenerationInput = {
+  prompt: string;
+  parameters: { prompt?: string; text?: string; language?: "en" | "id" };
+  kind: MediaKind;
+  modelCode: ModelCode;
+  providerMode: "mock" | "fal";
+  referenceId: string | null;
+  referenceMime: string | null;
+  imageId: string;
+  limit: number;
+};
+
+async function readGenerationInput(db: Database, claim: Awaited<ReturnType<typeof claimJob>>): Promise<GenerationInput | null> {
+  if (!claim) return null;
+  const referenceAsset = alias(storedImages, "generation_reference_asset");
+  const [row] = await db.select({
+    prompt: generationQuotes.prompt, parameters: generationQuotes.parameters,
+    kind: generationQuotes.kind, modelCode: generationQuotes.modelCode,
+    providerMode: generationQuotes.providerMode, referenceId: generationQuotes.referenceId,
+    imageId: storedImages.id, referenceMime: referenceAsset.mime, limit: storedImages.bytes,
+  }).from(generationQuotes).innerJoin(storedImages, eq(storedImages.generationJobId, claim.id))
+    .leftJoin(referenceAsset, eq(referenceAsset.id, generationQuotes.referenceId))
+    .where(eq(generationQuotes.id, claim.quoteId));
+  if (!row) return null;
+  const modelCode = z.enum(["image-draft", "image-reference", "video-5s", "video-10s", "voice-en", "voice-id"]).safeParse(row.modelCode);
+  const kind = z.enum(["image", "audio", "video"]).safeParse(row.kind);
+  const providerMode = z.enum(["mock", "fal"]).safeParse(row.providerMode);
+  if (!modelCode.success || !kind.success || !providerMode.success || generationModels[modelCode.data].kind !== kind.data) return null;
+  return { ...row, modelCode: modelCode.data, kind: kind.data, providerMode: providerMode.data };
+}
+
+async function createFalOutput(db: Database, claim: NonNullable<Awaited<ReturnType<typeof claimJob>>>, input: GenerationInput, referencePath: string | undefined) {
+  assertFalConfigured();
+  const endpoint = falEndpoint(input.modelCode);
+  let requestId = claim.providerRequestId;
+  if (!requestId) {
+    if (claim.providerState !== "NOT_SUBMITTED") throw new Error("The provider submission needs reconciliation.");
+    await db.update(generationJobs).set({
+      providerState: "SUBMITTING", providerEndpoint: endpoint, leaseUntil: new Date(Date.now() + leaseMs), updatedAt: new Date(),
+    }).where(and(eq(generationJobs.id, claim.id), eq(generationJobs.attemptToken, claim.attemptToken)));
+    const submission = await submitFalGeneration({
+      jobId: claim.id, modelCode: input.modelCode, parameters: input.parameters, referencePath: referencePath ?? undefined,
+      referenceMime: input.referenceMime ?? undefined,
+    });
+    requestId = submission.requestId;
+    const [saved] = await db.update(generationJobs).set({
+      providerState: "SUBMITTED", providerEndpoint: submission.endpoint, providerRequestId: requestId,
+      leaseUntil: new Date(Date.now() + leaseMs), updatedAt: new Date(),
+    }).where(and(eq(generationJobs.id, claim.id), eq(generationJobs.attemptToken, claim.attemptToken))).returning({ id: generationJobs.id });
+    if (!saved) throw new Error("Could not persist fal.ai request state.");
+  } else if (claim.providerEndpoint !== endpoint) {
+    throw new Error("Saved fal.ai request points to a different model endpoint.");
+  }
+  const url = await waitForFalResult(endpoint, requestId);
+  await db.update(generationJobs).set({ providerState: "SUCCEEDED", leaseUntil: new Date(Date.now() + leaseMs), updatedAt: new Date() })
+    .where(and(eq(generationJobs.id, claim.id), eq(generationJobs.attemptToken, claim.attemptToken)));
+  return url;
+}
+
+function extension(kind: MediaKind) {
+  return kind === "image" ? "png" : kind === "audio" ? "mp3" : "mp4";
+}
+
+export async function processGeneration(db: Database, id: string) {
+  const claim = await claimJob(db, id, new Date());
+  if (!claim) return;
+  let temporary: string | undefined;
+  try {
+    const input = await readGenerationInput(db, claim);
+    if (!input) throw new Error("Generation input or file reservation is missing.");
+    const output = await assetFiles(claim.ownerUserId, claim.universeId, input.kind, input.imageId, true);
+    temporary = `${output.temporary}.${claim.attemptToken}`;
+    const reference = input.referenceId
+      ? await assetFiles(claim.ownerUserId, claim.universeId, "image", input.referenceId)
+      : undefined;
+    if (input.providerMode === "fal") {
+      const outputUrl = await createFalOutput(db, claim, input, reference?.original);
+      const downloaded = await downloadFalFile(outputUrl, temporary, input.limit);
+      const metadata = await probeOutput(temporary, input.kind);
+      await saveOutput(db, claim, input, output, temporary, downloaded.bytes, downloaded.sha256, metadata);
+    } else {
+      let metadata: OutputMetadata;
+      if (input.kind === "image") {
+        const bytes = await renderMockImage(input.prompt, reference?.original);
+        await writeFile(temporary, bytes, { flag: "wx", mode: 0o640 });
+        metadata = await probeOutput(temporary, "image");
+      } else if (input.kind === "video") {
+        if (!reference) throw new Error("Approved reference image is required for mock video generation.");
+        const model = generationModels[input.modelCode];
+        if (model.kind !== "video") throw new Error("Generation model does not support video output.");
+        await renderMockVideo(reference.original, model.durationSeconds, temporary);
+        metadata = await probeOutput(temporary, "video");
+      } else {
+        await renderMockVoice(3, temporary);
+        metadata = await probeOutput(temporary, "audio");
+      }
+      const file = await stat(temporary);
+      if (!file.size || file.size > input.limit) throw new Error("Generated media exceeds the storage reservation.");
+      const hash = createHash("sha256");
+      for await (const chunk of createReadStream(temporary)) hash.update(chunk);
+      await saveOutput(db, claim, input, output, temporary, file.size, hash.digest("hex"), metadata);
+    }
+  } catch {
+    await db.transaction(async (tx) => {
+      const current = await lockJob(tx, claim.ownerUserId, id);
+      if (current?.attemptToken !== claim.attemptToken) return;
+      const now = new Date();
+      if (current.providerState === "SUBMITTING" && !current.providerRequestId) {
+        await tx.update(generationJobs).set({
+          status: "RECONCILIATION", providerState: "UNKNOWN", errorCode: "PROVIDER_SUBMISSION_UNKNOWN",
+          leaseUntil: null, attemptToken: null, updatedAt: now,
+        }).where(eq(generationJobs.id, id));
+      } else if (current.cancelRequestedAt || current.attempts >= maxAttempts) {
+        await cleanupOutput(tx, claim.ownerUserId, claim.universeId, id, claim.attemptToken).catch(() => {
+          console.error("[generation] Private output needs storage reconciliation.", { jobId: id });
+        });
+        await releaseGeneration(tx, claim.ownerUserId, id,
+          current.cancelRequestedAt ? "CANCELLED" : "FAILED", now,
+          current.cancelRequestedAt ? null : "GENERATION_FAILED");
+      } else {
+        await tx.update(generationJobs).set({ leaseUntil: now, updatedAt: now }).where(eq(generationJobs.id, id));
+        await tx.update(generationOutbox).set({
+          publishedAt: null, notBefore: new Date(now.getTime() + 1000 * 2 ** current.attempts),
+        }).where(eq(generationOutbox.jobId, id));
+      }
+    });
+  } finally {
+    if (temporary) await rm(temporary, { force: true }).catch(() => {
+      console.error("[generation] Temporary media needs storage reconciliation.", { jobId: id });
+    });
+  }
+}
+
+async function saveOutput(
+  db: Database, claim: NonNullable<Awaited<ReturnType<typeof claimJob>>>, input: GenerationInput,
+  paths: Awaited<ReturnType<typeof assetFiles>>, stagedFile: string, bytes: number, hash: string, metadata: OutputMetadata,
+) {
+  if (metadata.assetType !== input.kind || bytes > input.limit) throw new Error("Generated output does not match its reservation.");
+  await db.update(generationJobs).set({ status: "SAVING", updatedAt: new Date() })
+    .where(and(eq(generationJobs.id, claim.id), eq(generationJobs.attemptToken, claim.attemptToken)));
+  await db.transaction(async (tx) => {
+    const current = await lockJob(tx, claim.ownerUserId, claim.id);
+    if (current?.attemptToken !== claim.attemptToken) return;
+    const [project] = await tx.select({ id: universes.id }).from(universes).where(and(
+      eq(universes.id, claim.universeId), isNull(universes.deletedAt),
+    )).for("update");
+    const now = new Date();
+    if (!project || (current.cancelRequestedAt && input.providerMode === "mock")) {
+      await cleanupOutput(tx, claim.ownerUserId, claim.universeId, claim.id, claim.attemptToken);
+      await releaseGeneration(tx, claim.ownerUserId, claim.id, "CANCELLED", now, null);
+      return;
+    }
+    await publishOriginal(stagedFile, paths.original, bytes, hash);
+    await tx.update(storedImages).set({
+      originalName: `kisalora-${input.providerMode}-${claim.id}.${extension(input.kind)}`,
+      assetType: input.kind, renderSource: input.providerMode, mime: metadata.mime, bytes, sha256: hash,
+      width: metadata.width, height: metadata.height, durationMs: metadata.durationMs, readyAt: now,
+    }).where(and(eq(storedImages.id, input.imageId), isNull(storedImages.readyAt)));
+    if (!await settleCredits(tx, claim.ownerUserId, claim.id, "COMMIT", now)) {
+      throw new Error("Credit reservation already settled.");
+    }
+    await tx.update(generationJobs).set({
+      status: "COMPLETED", providerState: "SUCCEEDED", attemptToken: null, leaseUntil: null, updatedAt: now,
+    }).where(eq(generationJobs.id, claim.id));
+  });
+}
+
+export async function recoverGeneration(db: Database, now = new Date()) {
+  const delayed = new Date(now.getTime() - 90_000);
+  await db.update(generationOutbox).set({ publishedAt: null, notBefore: now }).where(and(
+    lt(generationOutbox.publishedAt, delayed),
+    inArray(generationOutbox.jobId, db.select({ id: generationJobs.id }).from(generationJobs).where(or(
+      eq(generationJobs.status, "QUEUED"),
+      and(
+        inArray(generationJobs.status, ["PROCESSING", "SAVING"]),
+        lte(generationJobs.leaseUntil, now), gt(generationJobs.attempts, 0),
+      ),
+    ))),
+  ));
+}
+
+export async function startGenerationWorker(db: Database, connectionString: string) {
+  const boss = new PgBoss({ connectionString, max: 3 });
+  boss.on("error", () => console.error("[generation] Queue operation failed."));
+  await boss.start();
+  try {
+    await boss.createQueue(generationQueue, { retryLimit: 0, expireInSeconds: 60 });
+    await boss.work<unknown, void>(generationQueue, async ([job]) => {
+      const input = z.object({ jobId: z.uuid() }).parse(job.data);
+      await processGeneration(db, input.jobId);
+    });
+  } catch (error) {
+    await boss.stop();
+    throw error;
+  }
+  return boss;
+}

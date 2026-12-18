@@ -1,0 +1,87 @@
+import DodoPayments from "dodopayments";
+import { z } from "zod";
+import { getAuthConfig, getPaymentProviderMode, paymentAvailable } from "@/lib/config";
+
+export type DodoMode = "test" | "live";
+const modeSchema = z.enum(["test", "live"]);
+
+export function dodoMode(): DodoMode {
+  const mode = modeSchema.parse(getPaymentProviderMode());
+  if (!paymentAvailable()) throw new Error("Dodo Payments is unavailable in this deployment mode.");
+  return mode;
+}
+
+function requiredEnv(name: string) {
+  const value = process.env[name]?.trim();
+  if (!value) throw new Error(`Missing ${name}.`);
+  return value;
+}
+
+export function dodoClient(mode = dodoMode()) {
+  return new DodoPayments({
+    bearerToken: requiredEnv(`DODO_PAYMENTS_API_KEY_${mode.toUpperCase()}`),
+    webhookKey: requiredEnv(`DODO_PAYMENTS_WEBHOOK_KEY_${mode.toUpperCase()}`),
+    environment: mode === "test" ? "test_mode" : "live_mode",
+    maxRetries: 1,
+  });
+}
+
+export function productCode(kind: "subscription" | "topup", code: string, mode = dodoMode()) {
+  const group = kind === "subscription" ? "SUB" : "TOPUP";
+  return requiredEnv(`DODO_PRODUCT_${group}_${code.toUpperCase()}_${mode.toUpperCase()}`);
+}
+
+export function checkoutReturnUrl(locale: "en" | "id", outcome: "complete" | "cancel") {
+  const { url } = getAuthConfig();
+  return `${url}/${locale}/studio/billing?checkout=${outcome}`;
+}
+
+export async function createDodoSession(input: {
+  mode: DodoMode;
+  kind: "subscription" | "topup";
+  code: string;
+  expectedPriceCents: number;
+  intentId: string;
+  email: string;
+  name: string;
+  locale: "en" | "id";
+}) {
+  const client = dodoClient(input.mode);
+  const productId = productCode(input.kind, input.code, input.mode);
+  const product = await client.products.retrieve(productId);
+  if (product.product_id !== productId || product.is_recurring !== (input.kind === "subscription")) {
+    throw new Error("Dodo product mapping is invalid.");
+  }
+  const price = product.price;
+  if (input.kind === "subscription") {
+    if (price.type !== "recurring_price" || price.currency !== "USD" || price.price !== input.expectedPriceCents
+      || price.payment_frequency_interval !== "Month" || price.payment_frequency_count !== 1) {
+      throw new Error("Dodo subscription product does not match the monthly USD catalog.");
+    }
+  } else if (price.type !== "one_time_price" || price.currency !== "USD" || price.price !== input.expectedPriceCents) {
+    throw new Error("Dodo top-up product does not match the one-time USD catalog.");
+  }
+
+  const returnUrl = checkoutReturnUrl(input.locale, "complete");
+  const request: DodoPayments.CheckoutSessions.CheckoutSessionCreateParams = {
+    product_cart: [{ product_id: productId, quantity: 1 }],
+    customer: { email: input.email, name: input.name },
+    metadata: { kisalora_intent_id: input.intentId },
+    return_url: returnUrl,
+    cancel_url: checkoutReturnUrl(input.locale, "cancel"),
+    customization: { force_language: input.locale },
+  };
+  const session = await client.checkoutSessions.create(request, { idempotencyKey: `kisalora-${input.intentId}` });
+  if (!session.checkout_url || !session.session_id) throw new Error("Dodo did not return a hosted checkout URL.");
+  return { sessionId: session.session_id, checkoutUrl: session.checkout_url, productId, price };
+}
+
+export function unwrapDodoWebhook(rawBody: string, headers: Headers, mode: DodoMode) {
+  return dodoClient(mode).webhooks.unwrap(rawBody, {
+    headers: {
+      "webhook-id": headers.get("webhook-id") ?? "",
+      "webhook-signature": headers.get("webhook-signature") ?? "",
+      "webhook-timestamp": headers.get("webhook-timestamp") ?? "",
+    },
+  });
+}

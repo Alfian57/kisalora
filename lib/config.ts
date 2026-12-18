@@ -1,0 +1,121 @@
+import { isAbsolute, resolve } from "node:path";
+import { z } from "zod";
+
+const databaseUrl = z.url({ protocol: /^postgres(?:ql)?$/ });
+const optional = z.string().trim().min(1).optional();
+const generationMode = z.enum(["off", "mock", "fal"]);
+const paymentMode = z.enum(["off", "mock", "test", "live"]);
+
+function readEnv(name: string) {
+  return process.env[name]?.trim() || undefined;
+}
+
+function deploymentName() {
+  return readEnv("KISALORA_ENV")
+    ?? (process.env.NODE_ENV === "production" ? "production" : "development");
+}
+
+export function getGenerationProviderMode() {
+  const deployment = deploymentName();
+  const fallback = deployment === "development" || deployment === "test" ? "mock" : "off";
+  return generationMode.parse(readEnv("AI_PROVIDER_MODE") ?? fallback);
+}
+
+export function getPaymentProviderMode() {
+  const deployment = deploymentName();
+  const fallback = deployment === "development" || deployment === "test" ? "mock" : "off";
+  return paymentMode.parse(readEnv("PAYMENT_PROVIDER_MODE") ?? fallback);
+}
+
+export function simulationEnabled(feature: "generation" | "payment") {
+  const deployment = readEnv("KISALORA_ENV")
+    ?? (process.env.NODE_ENV === "production" ? "production" : "development");
+  if (!["development", "staging", "test"].includes(deployment)) return false;
+  if (process.env.NODE_ENV === "production" && deployment !== "staging") return false;
+  return feature === "generation"
+    ? getGenerationProviderMode() === "mock"
+    : getPaymentProviderMode() === "mock";
+}
+
+export function generationAvailable() {
+  const deployment = readEnv("KISALORA_ENV")
+    ?? (process.env.NODE_ENV === "production" ? "production" : "development");
+  const mode = getGenerationProviderMode();
+  if (deployment === "production") return process.env.NODE_ENV === "production" && mode === "fal";
+  return ["development", "staging", "test"].includes(deployment) && mode !== "off";
+}
+
+export function paymentAvailable() {
+  const deployment = readEnv("KISALORA_ENV")
+    ?? (process.env.NODE_ENV === "production" ? "production" : "development");
+  const mode = getPaymentProviderMode();
+  if (deployment === "production") return process.env.NODE_ENV === "production" && mode === "live";
+  if (deployment === "staging") return mode === "mock" || mode === "test";
+  return ["development", "test"].includes(deployment) && (mode === "mock" || mode === "test");
+}
+
+export function getDatabaseUrl() {
+  const parsed = databaseUrl.safeParse(readEnv("DATABASE_URL"));
+  if (!parsed.success) {
+    throw new Error("Set DATABASE_URL to a PostgreSQL connection URL.");
+  }
+  return parsed.data;
+}
+
+export function getStorageRoot() {
+  const path = readEnv("STORAGE_ROOT");
+  if (path) {
+    if (!isAbsolute(path)) {
+      throw new Error("STORAGE_ROOT must be an absolute path.");
+    }
+    return path;
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("Set STORAGE_ROOT to an absolute path in production.");
+  }
+  return resolve(".local/storage");
+}
+
+const authConfig = z.object({
+  url: z.url({ protocol: /^https?$/ }),
+  secret: z.string().min(32),
+  googleClientId: optional,
+  googleClientSecret: optional,
+  resendApiKey: optional,
+  mailFrom: optional,
+  deployment: z.enum(["development", "staging", "production"]),
+});
+
+export function getAuthConfig() {
+  const production = process.env.NODE_ENV === "production";
+  const parsed = authConfig.safeParse({
+    url: readEnv("APP_URL") ?? (production ? undefined : "http://localhost:3000"),
+    secret: readEnv("BETTER_AUTH_SECRET"),
+    googleClientId: readEnv("GOOGLE_CLIENT_ID"),
+    googleClientSecret: readEnv("GOOGLE_CLIENT_SECRET"),
+    resendApiKey: readEnv("RESEND_API_KEY"),
+    mailFrom: readEnv("MAIL_FROM"),
+    deployment: readEnv("KISALORA_ENV") ?? (production ? "production" : "development"),
+  });
+
+  if (!parsed.success) {
+    throw new Error("Check APP_URL and BETTER_AUTH_SECRET.");
+  }
+
+  const settings = parsed.data;
+  const url = new URL(settings.url);
+  if (url.href !== `${url.origin}/` || (production && url.protocol !== "https:")) {
+    throw new Error("APP_URL must be a site origin and must use HTTPS in production.");
+  }
+  if (Boolean(settings.googleClientId) !== Boolean(settings.googleClientSecret)) {
+    throw new Error("Set both Google OAuth credentials or leave both empty.");
+  }
+  if (production && settings.deployment === "development") {
+    throw new Error("Choose staging or production when running a built app.");
+  }
+  if (settings.deployment === "production" && (!settings.resendApiKey || !settings.mailFrom)) {
+    throw new Error("Set RESEND_API_KEY and MAIL_FROM in production.");
+  }
+
+  return { ...settings, url: url.origin, production };
+}

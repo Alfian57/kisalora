@@ -2,6 +2,11 @@
 
 ## Payment provider decision
 Candidate: Dodo Payments (Merchant of Record), because product targets international consumers and seller is in Indonesia. Candidate must be approved for AI image/video/voice generation and credit top-ups. Indonesian merchant eligibility does not guarantee KYC/payout/product approval. Verify current terms, cost, refund/chargeback, settlement currency, payout availability and voice/likeness/content restrictions before live launch. Standard published pricing observed Dec 2026 from 4% + $0.40, additional fees possible; 05 uses conservative reserve not exact fee. No live transactions or credential setup without owner consent. Lemon Squeezy not recommended for new store (official shutdown notice March 2027). Paddle is a potential alternative only after verifying acceptable use and plan/credits constraints; do not integrate multiple payment providers at MVP. Keep adapter.
+
+### Implemented Dodo checkout status
+The Dodo adapter creates hosted checkout sessions from server-mapped Test/Live product IDs, and verifies the configured product price and billing frequency before returning the hosted URL. Signed webhooks are checked against the raw body; successful payments create subscription/top-up grants once, while refunds/disputes remove unused purchased credit and place spent/reserved balances under review. Dodo Test Mode is available in development/staging only; staging cannot select Live Mode. The UI shows provider checkout options, labels Test Mode, and waits for webhook confirmation before crediting.
+
+This integration has not been exercised against Dodo because test credentials, product IDs, merchant/product approval, and a reachable webhook URL are not available in the workspace. Subscription cancellation, plan changes, customer portal, and provider-side reconciliation are still mock-only/not implemented for Dodo. Do not open paid access until those lifecycle controls and webhook/idempotency behavior pass against the approved Dodo sandbox and the owner confirms merchant approval.
  
 ```ts
 interface PaymentProvider {

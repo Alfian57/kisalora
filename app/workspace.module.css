@@ -1,0 +1,268 @@
+.page {
+  min-block-size: 100vh;
+}
+
+.bar {
+  background: var(--forest-950);
+  color: var(--ivory-100);
+  --focus-ring: var(--gold-400);
+}
+
+.barInner,
+.content {
+  inline-size: min(70rem, calc(100% - 2rem));
+  margin-inline: auto;
+}
+
+.barInner {
+  display: flex;
+  min-block-size: 4.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  padding-block: 0.25rem;
+}
+
+.bar a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+}
+
+.brand {
+  font-family: var(--heading-font);
+  font-size: 2rem;
+  font-weight: 700;
+}
+
+.navigation,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem 1rem;
+}
+
+.navigation {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.content {
+  padding-block: clamp(2rem, 6vw, 5rem);
+}
+
+.title {
+  font-size: clamp(2.6rem, 7vw, 4.8rem);
+  letter-spacing: -0.035em;
+  line-height: 1;
+}
+
+.intro {
+  max-inline-size: 44rem;
+  margin-block: 0.75rem 1.75rem;
+  color: var(--text-muted);
+  line-height: 1.65;
+}
+
+.panel {
+  padding: clamp(1rem, 4vw, 2rem);
+  border: 1px solid var(--border-light);
+  border-radius: 1rem;
+  background: #fffdf6;
+}
+
+.narrow {
+  max-inline-size: 34rem;
+  margin-inline: auto;
+}
+
+.form {
+  display: grid;
+  gap: 1rem;
+}
+
+.form label {
+  display: grid;
+  gap: 0.4rem;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.form input,
+.form textarea,
+.form select {
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--text-muted);
+  border-radius: 0.5rem;
+  background: var(--surface-light);
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.form textarea {
+  min-block-size: 6rem;
+  resize: vertical;
+}
+
+.form .checkRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  line-height: 1.5;
+}
+
+.form .checkRow input {
+  inline-size: 1.125rem;
+  min-inline-size: 1.125rem;
+  min-block-size: 1.125rem;
+  margin-block-start: 0.15rem;
+  padding: 0;
+  accent-color: var(--forest-700);
+}
+
+.primary,
+.secondary,
+.danger {
+  display: inline-flex;
+  min-block-size: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0.5rem 1rem;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+}
+
+.primary {
+  background: var(--gold-400);
+  color: var(--forest-950);
+}
+
+.secondary {
+  border-color: var(--text-muted);
+  background: transparent;
+  color: var(--text-strong);
+}
+
+.bar .secondary {
+  border-color: var(--sage-400);
+  color: var(--ivory-100);
+}
+
+.danger,
+.error {
+  color: #8c2f26;
+}
+
+.danger {
+  border-color: currentColor;
+}
+
+.primary:disabled,
+.secondary:disabled,
+.danger:disabled {
+  opacity: 0.68;
+  cursor: progress;
+}
+
+.links,
+.data {
+  display: grid;
+  gap: 0.375rem;
+  margin-block-start: 1rem;
+  font-size: 0.875rem;
+}
+
+.links a,
+.data a {
+  display: inline-flex;
+  min-block-size: 2.75rem;
+  align-items: center;
+  text-underline-offset: 0.24em;
+  text-decoration: underline;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 1rem;
+  margin-block-start: 1.5rem;
+}
+
+.cardTitle {
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.cardText {
+  margin-block: 0.75rem;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+
+.price {
+  margin-block: 0.75rem;
+  font-weight: 700;
+}
+
+.form .links {
+  margin-block-start: 0;
+}
+
+.error {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.breadcrumb {
+  display: inline-flex;
+  min-block-size: 2.75rem;
+  align-items: center;
+  margin-block-end: 1rem;
+  color: var(--text-muted);
+  text-decoration: underline;
+  text-underline-offset: 0.24em;
+}
+
+.section {
+  margin-block-start: 1.5rem;
+}
+
+.stack {
+  display: grid;
+  gap: 1rem;
+  margin-block-start: 1rem;
+}
+
+.assetImage {
+  inline-size: 100%;
+  block-size: 12rem;
+  object-fit: contain;
+  border-radius: 0.5rem;
+  background: var(--ivory-100);
+}
+
+.tableScroll {
+  overflow-x: auto;
+}
+
+.table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  text-align: start;
+}
+
+.table th,
+.table td {
+  border-block-end: 1px solid var(--border-light);
+  padding: 0.75rem;
+  text-align: start;
+}

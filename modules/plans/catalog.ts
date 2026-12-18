@@ -1,0 +1,78 @@
+import { z } from "zod";
+
+export const planCodes = ["explorer", "starter", "creator", "studio"] as const;
+
+const count = z.number().int().nonnegative();
+export const planLimits = z.object({
+  universes: count,
+  characters: count,
+  locations: count,
+  stories: count,
+  scenes: count,
+  shots: count,
+  storageBytes: count,
+  versions: count,
+  jobs: count,
+  credits: count,
+  creditPeriod: z.enum(["once", "month"]),
+  renders: count,
+  maxRenderSeconds: count,
+  maxRenderHeight: count,
+  fullReferenceKit: z.boolean(),
+  advancedContinuity: z.boolean(),
+  standardVideo: z.boolean(),
+  premiumGeneration: z.boolean(),
+  individualShotRegeneration: z.boolean(),
+  sequencer: z.boolean(),
+  priorityQueue: z.boolean(),
+});
+
+export type PlanLimits = z.infer<typeof planLimits>;
+export type PlanCode = (typeof planCodes)[number];
+export type Plan = {
+  code: PlanCode;
+  currency: "USD";
+  priceCents: number;
+  version: number;
+  limits: PlanLimits;
+};
+
+const explorer: PlanLimits = {
+  universes: 1, characters: 3, locations: 3, stories: 1, scenes: 10, shots: 5,
+  storageBytes: 250_000_000, versions: 2, jobs: 1, credits: 30, creditPeriod: "once",
+  renders: 0, maxRenderSeconds: 0, maxRenderHeight: 0,
+  fullReferenceKit: false, advancedContinuity: false, standardVideo: false,
+  premiumGeneration: false, individualShotRegeneration: false, sequencer: false,
+  priorityQueue: false,
+};
+
+const starter: PlanLimits = {
+  ...explorer,
+  universes: 3, characters: 10, locations: 10, stories: 5, scenes: 50, shots: 15,
+  storageBytes: 1_000_000_000, versions: 5, jobs: 2, credits: 400, creditPeriod: "month",
+  renders: 10, maxRenderSeconds: 60, maxRenderHeight: 720,
+  fullReferenceKit: true, standardVideo: true, individualShotRegeneration: true,
+  sequencer: true,
+};
+
+const creator: PlanLimits = {
+  ...starter,
+  universes: 10, characters: 30, locations: 30, stories: 15, scenes: 150, shots: 30,
+  storageBytes: 5_000_000_000, versions: 15, jobs: 4, credits: 1200,
+  renders: 30, maxRenderSeconds: 180, maxRenderHeight: 1080,
+  advancedContinuity: true, premiumGeneration: true, priorityQueue: true,
+};
+
+const studio: PlanLimits = {
+  ...creator,
+  universes: 30, characters: 100, locations: 100, stories: 50, scenes: 300, shots: 50,
+  storageBytes: 15_000_000_000, versions: 30, jobs: 8, credits: 3000,
+  renders: 60, maxRenderSeconds: 300,
+};
+
+export const plansCatalog: readonly Plan[] = [
+  { code: "explorer", currency: "USD", priceCents: 0, version: 1, limits: explorer },
+  { code: "starter", currency: "USD", priceCents: 900, version: 1, limits: starter },
+  { code: "creator", currency: "USD", priceCents: 1900, version: 1, limits: creator },
+  { code: "studio", currency: "USD", priceCents: 3900, version: 1, limits: studio },
+];

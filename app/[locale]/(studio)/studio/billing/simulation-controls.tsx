@@ -1,0 +1,99 @@
+import { getFormatter, getLocale, getMessages, getTranslations } from "next-intl/server";
+import { z } from "zod";
+import styles from "@/app/workspace.module.css";
+import { getDatabase } from "@/db/client";
+import { plansCatalog } from "@/modules/plans/catalog";
+import { billingActivity } from "@/modules/billing/service";
+import { checkoutStates, paidPlans, topUpCodes, topUps } from "@/modules/billing/contracts";
+import { BillingAction, CheckoutButton } from "./billing-actions";
+
+export async function BillingControls({ ownerId, currentPlan, underReview, mode }: {
+  ownerId: string;
+  currentPlan: string;
+  underReview: boolean;
+  mode: "mock" | "test" | "live";
+}) {
+  const [locale, { billing: copy }, t, pricing, format, activity] = await Promise.all([
+    getLocale(), getMessages(), getTranslations("billing"), getTranslations("pricing"),
+    getFormatter(), billingActivity(getDatabase(), ownerId),
+  ]);
+  const { purchases, subscription, scheduledPlan } = activity;
+  const simulation = mode === "mock";
+  const paid = currentPlan !== "explorer";
+  const canRenew = subscription && !subscription.endedAt && !subscription.cancelAtPeriodEnd
+    && subscription.periodEnd <= new Date();
+  const money = (priceCents: number, currency = "USD") =>
+    format.number(priceCents / 100, { style: "currency", currency, currencyDisplay: "code" });
+
+  return (
+    <section className={styles.section} aria-labelledby="simulation-title">
+      <h2 className={styles.cardTitle} id="simulation-title">{simulation ? copy.simulateBilling : copy.purchaseOptions}</h2>
+      <p className={styles.cardText}>{simulation ? copy.mockDescription : mode === "test" ? copy.dodoTestDescription : copy.dodoLiveDescription}</p>
+      {paid && subscription && (
+        <p className={styles.cardText}>
+          {t("cycleEnds", { date: format.dateTime(subscription.periodEnd, { dateStyle: "medium" }) })}
+          {" · "}{subscription.cancelAtPeriodEnd ? copy.cancelsAtEnd : scheduledPlan ? t("scheduled", { plan: pricing(scheduledPlan) }) : copy.noChange}
+        </p>
+      )}
+      {!underReview && (
+        <div className={styles.grid}>
+          {paidPlans.map((code) => {
+            const plan = plansCatalog.find((item) => item.code === code);
+            if (!plan) return null;
+            return (
+              <article className={styles.panel} key={code}>
+                <h3 className={styles.cardTitle}>{pricing(code)}</h3>
+                <p className={styles.cardText}>{money(plan.priceCents)} · {t("creditsCount", { count: plan.limits.credits })}</p>
+                {paid
+                  ? simulation && code !== currentPlan && (
+                    <BillingAction copy={copy} path="/api/v1/billing/change-plan" body={{ code }} label={copy.schedule} />
+                  )
+                  : <CheckoutButton copy={copy} locale={locale} input={{ kind: "subscription", code }}
+                    label={simulation ? copy.startCheckout : copy.providerCheckout} />}
+              </article>
+            );
+          })}
+          {paid && topUpCodes.map((code) => (
+            <article className={styles.panel} key={code}>
+              <h3 className={styles.cardTitle}>{t(`packs.${code}`)}</h3>
+              <p className={styles.cardText}>{money(topUps[code].priceCents)} · {t("creditsCount", { count: topUps[code].credits })}</p>
+                <CheckoutButton copy={copy} locale={locale} input={{ kind: "topup", code }}
+                  label={simulation ? copy.startCheckout : copy.providerCheckout} />
+            </article>
+          ))}
+        </div>
+      )}
+      {!simulation && paid && (
+        <p className={styles.cardText}>{copy.subscriptionManagementUnavailable}</p>
+      )}
+      {simulation && <div className={`${styles.actions} ${styles.section}`}>
+        {paid && !subscription?.cancelAtPeriodEnd && (
+          <BillingAction copy={copy} path="/api/v1/billing/cancel" label={copy.cancelSubscription} confirmation={copy.cancelSubscriptionConfirm} />
+        )}
+        {!underReview && canRenew && (
+          <BillingAction copy={copy} path="/api/v1/billing/simulate-renewal"
+            body={{ periodEnd: subscription.periodEnd.toISOString() }} label={copy.renew} />
+        )}
+      </div>}
+      {purchases.length > 0 && (
+        <section className={styles.section} aria-labelledby="checkout-history-title">
+          <h3 className={styles.cardTitle} id="checkout-history-title">{simulation ? copy.purchases : copy.providerPurchases}</h3>
+          <ul className={styles.stack} role="list">
+            {purchases.map((item) => {
+              const state = z.enum(checkoutStates).parse(item.status);
+              const name = item.kind === "topup"
+                ? t(`packs.${z.enum(topUpCodes).parse(item.code)}`)
+                : pricing(z.enum(paidPlans).parse(item.code));
+              return (
+                <li className={styles.actions} key={item.id}>
+                  <span>{name} · {money(item.priceCents, item.currency)} · {t(`status.${state}`)}</span>
+                  <a className={styles.secondary} href={`/${locale}/studio/billing/checkout/${item.id}`}>{copy.details}</a>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+    </section>
+  );
+}

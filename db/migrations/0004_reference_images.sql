@@ -1,0 +1,4 @@
+ALTER TABLE "character_versions" ADD COLUMN "image_id" uuid;--> statement-breakpoint
+ALTER TABLE "location_versions" ADD COLUMN "image_id" uuid;--> statement-breakpoint
+ALTER TABLE "character_versions" ADD CONSTRAINT "character_versions_image_id_stored_images_id_fk" FOREIGN KEY ("image_id") REFERENCES "public"."stored_images"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "location_versions" ADD CONSTRAINT "location_versions_image_id_stored_images_id_fk" FOREIGN KEY ("image_id") REFERENCES "public"."stored_images"("id") ON DELETE no action ON UPDATE no action;
