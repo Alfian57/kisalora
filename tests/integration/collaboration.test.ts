@@ -25,14 +25,16 @@ describe("project collaboration", () => {
   it("accepts email-bound editor links, shares project access, and revokes editor access", async () => {
     const owner = await fixture(setup.db);
     const editor = await fixture(setup.db);
+    const outsider = await fixture(setup.db);
     const invitation = await createInvitation(owner.account.id, owner.project.id, {
       email: editor.account.email, role: "editor",
     }, "en");
     const token = invitation.invitePath.split("/").at(-1)!;
     await expect(acceptInvitation(editor.account.id, "x".repeat(40))).rejects.toMatchObject({ status: 404 });
-    await expect(acceptInvitation((await fixture(setup.db)).account.id, token)).rejects.toMatchObject({ status: 404 });
+    await expect(acceptInvitation(outsider.account.id, token)).rejects.toMatchObject({ status: 404 });
     await expect(acceptInvitation(editor.account.id, token)).resolves.toMatchObject({ role: "editor", universeId: owner.project.id });
-    expect(await listUniverses(editor.account.id, { limit: 20 })).toMatchObject({ items: [{ id: owner.project.id }] });
+    const editorProjects = await listUniverses(editor.account.id, { limit: 20 });
+    expect(editorProjects.items.map(({ id }) => id).sort()).toEqual([editor.project.id, owner.project.id].sort());
     await expect(getUniverse(editor.account.id, owner.project.id)).resolves.toMatchObject({ ownerUserId: owner.account.id });
     await createStory(editor.account.id, owner.project.id, { title: "A shared scene", synopsis: "" });
     const roster = await listCollaborators(owner.account.id, owner.project.id);

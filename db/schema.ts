@@ -127,7 +127,7 @@ export const universeMembers = pgTable("universe_members", {
   userId: uuid("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
   role: universeMemberRole("role").notNull(),
   invitedBy: uuid("invited_by").notNull().references(() => user.id),
-  joinedAt: createdAt(),
+  joinedAt: time("joined_at").notNull().defaultNow(),
 }, (table) => [
   primaryKey({ columns: [table.universeId, table.userId], name: "universe_members_pk" }),
   index("universe_members_user_idx").on(table.userId, table.universeId),
