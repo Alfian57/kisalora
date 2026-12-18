@@ -1,0 +1,73 @@
+import { randomUUID } from "node:crypto";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { Pool } from "pg";
+import { vi } from "vitest";
+import { z } from "zod";
+import { connectDatabase, type Database } from "@/db/connect";
+import { plans, universes, user } from "@/db/schema";
+import { plansCatalog } from "@/modules/plans/catalog";
+
+const connectionString = process.env.TEST_DATABASE_URL
+  ?? "postgresql://kisalora_test:kisalora-test-local@127.0.0.1:55432/kisalora_test";
+const journal = z.object({ entries: z.array(z.object({ tag: z.string() }).passthrough()) }).passthrough();
+
+export async function startTestDatabase(upgrade = false) {
+  const base = new URL(connectionString);
+  if (!["127.0.0.1", "localhost"].includes(base.hostname) || base.pathname !== "/kisalora_test") {
+    throw new Error("Use a disposable PostgreSQL instance with a local kisalora_test database.");
+  }
+  const root = await mkdtemp(join(tmpdir(), "kisalora-integration-"));
+  vi.stubEnv("KISALORA_ENV", "test");
+  vi.stubEnv("AI_PROVIDER_MODE", "mock");
+  vi.stubEnv("PAYMENT_PROVIDER_MODE", "mock");
+  vi.stubEnv("STORAGE_ROOT", root);
+  const admin = new Pool({ connectionString });
+  const databaseName = `integration_${randomUUID().replaceAll("-", "")}`;
+  await admin.query(`CREATE DATABASE ${databaseName}`);
+  base.pathname = `/${databaseName}`;
+  const { db, pool } = connectDatabase(6, base.href);
+
+  async function close() {
+    await pool.end();
+    try {
+      await admin.query(`DROP DATABASE ${databaseName} WITH (FORCE)`);
+    } finally {
+      await admin.end();
+      await rm(root, { recursive: true, force: true });
+      vi.unstubAllEnvs();
+    }
+  }
+
+  try {
+    let legacy: undefined | Awaited<ReturnType<typeof fixture>>;
+    if (upgrade) {
+      const folder = join(root, "legacy-migrations");
+      await mkdir(join(folder, "meta"), { recursive: true });
+      const manifest = journal.parse(JSON.parse(await readFile("db/migrations/meta/_journal.json", "utf8")));
+      manifest.entries = manifest.entries.filter(({ tag }) => tag < "0006");
+      await writeFile(join(folder, "meta/_journal.json"), JSON.stringify(manifest));
+      await Promise.all(manifest.entries.map(({ tag }) => copyFile(`db/migrations/${tag}.sql`, join(folder, `${tag}.sql`))));
+      await migrate(db, { migrationsFolder: folder });
+      legacy = await fixture(db);
+    }
+    await migrate(db, { migrationsFolder: "db/migrations" });
+    await db.insert(plans).values([...plansCatalog]);
+    return { db, pool, url: base.href, root, legacy, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+export async function fixture(db: Database, verified = true) {
+  const [account] = await db.insert(user).values({
+    name: "Integration creator", email: `${randomUUID()}@example.test`, emailVerified: verified,
+  }).returning();
+  const [project] = await db.insert(universes).values({
+    name: "A private universe", projectLanguage: "en", ownerUserId: account.id,
+  }).returning();
+  return { account, project };
+}

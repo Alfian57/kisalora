@@ -23,7 +23,7 @@ flowchart TD
 ```
 
 ## Stack (initial)
-Next.js App Router / strict TypeScript / Node.js LTS (pin compatible version, e.g. Node 22.12+ if relevant for installed pg-boss version); pnpm + committed lockfile; Tailwind CSS v4, shadcn/ui, Lucide, next/font; next-intl; TanStack Query for remote query cache/client mutations; Zustand only UI/editor state; React Hook Form + Zod; PostgreSQL (supported version, pin image major), Drizzle ORM + migrations; Better Auth; pg-boss; local stream filesystem; Sharp, FFmpeg/FFprobe; fal.ai JS SDK; Dodo checkout candidate behind adapter; Resend transactional email; Pino structured logs; Vitest, Playwright, ESLint, Prettier, Docker Compose, Nginx, GitHub Actions + GHCR. Choose stable compatible versions at implementation; do not pin fake/obsolete packages based on mockups.
+Next.js App Router / strict TypeScript / Node.js LTS (pin compatible version, e.g. Node 22.12+ if relevant for installed pg-boss version); Bun with committed `bun.lock`; Tailwind CSS v4, shadcn/ui, Lucide, next/font; next-intl; TanStack Query for remote query cache/client mutations; Zustand only UI/editor state; React Hook Form + Zod; PostgreSQL (supported version, pin image major), Drizzle ORM + migrations; Better Auth; pg-boss; local stream filesystem; Sharp, FFmpeg/FFprobe; fal.ai JS SDK; Dodo checkout candidate behind adapter; Resend transactional email; Pino structured logs; Vitest, Playwright, ESLint, Prettier, Docker Compose, Nginx, GitHub Actions + GHCR. Choose stable compatible versions at implementation; do not pin fake/obsolete packages based on mockups.
 
 ## Repository layout
 ```text
@@ -101,4 +101,4 @@ Provider-specific variable names adapt to verified SDK; webhook signature verifi
 - Scale vertically first; local disk makes arbitrary multi-node horizontal deployment unsafe. If expanding, migrate via StorageProvider to shared/object storage and coordinate queue, cache and DB; not part of MVP.
 
 ## Development quality
-pnpm dev (web), worker:dev, lint, typecheck, test, test:integration, test:e2e, build, db:migrate, db:seed:dev, db:seed:prod; orchestrate scripts in package.json. Dev and production seeders explicit, migrations versioned reviewed. Mock mode + seeded demo actors/projects; no passwords committed. Logs structured with correlation/job/event IDs, redact payloads and secrets. See 12 for production and backup, 13 for release criteria.
+Use `bun run` for package scripts. See the root README and `package.json` for current commands. Planned scripts include `worker:dev`, `test`, `test:integration`, `test:e2e`, `db:migrate`, `db:seed:dev`, and `db:seed:prod`. Keep development and production seeders explicit and review versioned migrations. Mock mode + seeded demo actors/projects; no passwords committed. Logs structured with correlation/job/event IDs, redact payloads and secrets. See 12 for production and backup, 13 for release criteria.

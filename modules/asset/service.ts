@@ -1,0 +1,198 @@
+import "server-only";
+import { link, rm } from "node:fs/promises";
+import { and, desc, eq, isNotNull, isNull, lt } from "drizzle-orm";
+import { getDatabase } from "@/db/client";
+import { storedImages, universes } from "@/db/schema";
+import { ApiError } from "@/lib/http";
+import { editUniverseContent, getUniverse } from "@/modules/universe/service";
+import { imageReservationSize, receiveImage } from "./receive-image";
+import { assetFiles, imageFiles, internalAssetKey, openDevelopmentAsset } from "./storage";
+import { reserveImageBytes } from "./capacity";
+import { enforceAccountCapacity } from "@/modules/plans/entitlements";
+import { mediaReservationSize, receiveMedia } from "./receive-media";
+
+const safeFields = {
+  id: storedImages.id,
+  generationJobId: storedImages.generationJobId,
+  assetType: storedImages.assetType,
+  renderSource: storedImages.renderSource,
+  originalName: storedImages.originalName,
+  mime: storedImages.mime,
+  bytes: storedImages.bytes,
+  width: storedImages.width,
+  height: storedImages.height,
+  durationMs: storedImages.durationMs,
+  sha256: storedImages.sha256,
+  approvedAt: storedImages.approvedAt,
+  createdAt: storedImages.createdAt,
+};
+
+export async function listImages(ownerId: string, universeId: string) {
+  await getUniverse(ownerId, universeId);
+  return getDatabase().select(safeFields).from(storedImages)
+    .where(and(eq(storedImages.ownerUserId, ownerId), eq(storedImages.universeId, universeId),
+      eq(storedImages.assetType, "image"), isNotNull(storedImages.readyAt)))
+    .orderBy(desc(storedImages.createdAt), desc(storedImages.id)).limit(100);
+}
+
+export async function listAssets(ownerId: string, universeId: string) {
+  await getUniverse(ownerId, universeId);
+  return getDatabase().select(safeFields).from(storedImages)
+    .where(and(eq(storedImages.ownerUserId, ownerId), eq(storedImages.universeId, universeId), isNotNull(storedImages.readyAt)))
+    .orderBy(desc(storedImages.createdAt), desc(storedImages.id)).limit(100);
+}
+
+async function reserveImage(ownerId: string, universeId: string, bytes: number) {
+  return editUniverseContent(ownerId, universeId, async (tx, limits) => {
+    const cutoff = new Date(Date.now() - 30 * 60_000);
+    const overdue = await tx.select({ id: storedImages.id, universeId: storedImages.universeId }).from(storedImages).where(and(
+      eq(storedImages.ownerUserId, ownerId), isNull(storedImages.readyAt),
+      isNull(storedImages.generationJobId), lt(storedImages.createdAt, cutoff),
+    )).for("update").limit(10);
+    for (const entry of overdue) {
+      const paths = await imageFiles(ownerId, entry.universeId, entry.id, true);
+      await Promise.all([rm(paths.temporary, { force: true }), rm(paths.original, { force: true })]);
+      await tx.delete(storedImages).where(eq(storedImages.id, entry.id));
+    }
+    await enforceAccountCapacity(tx, ownerId, limits);
+    return reserveImageBytes(tx, ownerId, universeId, bytes, limits);
+  });
+}
+
+export async function uploadImage(ownerId: string, universeId: string, request: Request) {
+  const reserved = imageReservationSize(request);
+  const id = await reserveImage(ownerId, universeId, reserved);
+  let paths: Awaited<ReturnType<typeof imageFiles>> | undefined;
+  let committed = false;
+
+  try {
+    paths = await imageFiles(ownerId, universeId, id, true);
+    const image = await receiveImage(request, paths.temporary, reserved);
+    await link(paths.temporary, paths.original);
+    const result = await editUniverseContent(ownerId, universeId, async (tx) => {
+      const [file] = await tx.update(storedImages).set({ ...image, readyAt: new Date() })
+        .where(and(eq(storedImages.id, id), isNull(storedImages.readyAt))).returning(safeFields);
+      if (!file) throw new ApiError(409, "UPLOAD_EXPIRED", "errors.uploadExpired");
+      return file;
+    });
+    committed = true;
+    return result;
+  } finally {
+    if (!committed) {
+      try {
+        const [released] = await getDatabase().delete(storedImages)
+          .where(and(eq(storedImages.id, id), isNull(storedImages.readyAt))).returning({ id: storedImages.id });
+        if (released && paths) await rm(paths.original, { force: true });
+      } catch {
+        console.error("[storage] Image reservation requires recovery.");
+      }
+    }
+    if (paths) {
+      await rm(paths.temporary, { force: true }).catch(() => console.error("[storage] Temporary image cleanup failed."));
+    }
+  }
+}
+
+export async function uploadMedia(ownerId: string, universeId: string, request: Request, type: "audio" | "video") {
+  const reserved = mediaReservationSize(request, type);
+  const id = await editUniverseContent(ownerId, universeId, async (tx, limits) => {
+    await enforceAccountCapacity(tx, ownerId, limits);
+    return reserveImageBytes(tx, ownerId, universeId, reserved, limits, undefined, type, "upload");
+  });
+  const paths = await assetFiles(ownerId, universeId, type, id, true);
+  let committed = false;
+  try {
+    const media = await receiveMedia(request, paths.temporary, reserved, type);
+    await link(paths.temporary, paths.original);
+    const saved = await editUniverseContent(ownerId, universeId, async (tx) => {
+      const [file] = await tx.update(storedImages).set({ ...media, readyAt: new Date() })
+        .where(and(eq(storedImages.id, id), isNull(storedImages.readyAt))).returning(safeFields);
+      if (!file) throw new ApiError(409, "UPLOAD_EXPIRED", "errors.uploadExpired");
+      return file;
+    });
+    committed = true;
+    return saved;
+  } finally {
+    if (!committed) {
+      try {
+        await getDatabase().delete(storedImages).where(and(eq(storedImages.id, id), isNull(storedImages.readyAt)));
+        await rm(paths.original, { force: true });
+      } catch {
+        console.error("[storage] Media reservation requires recovery.");
+      }
+    }
+    await rm(paths.temporary, { force: true }).catch(() => console.error("[storage] Temporary media cleanup failed."));
+  }
+}
+
+async function getImage(ownerId: string, id: string) {
+  const [file] = await getDatabase().select({ ...safeFields, universeId: storedImages.universeId }).from(storedImages)
+    .innerJoin(universes, eq(storedImages.universeId, universes.id)).where(and(
+      eq(storedImages.id, id), eq(storedImages.ownerUserId, ownerId), eq(universes.ownerUserId, ownerId),
+      eq(storedImages.assetType, "image"), isNotNull(storedImages.readyAt), isNull(universes.deletedAt),
+    ));
+  if (!file || !file.mime || !file.originalName) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+  return { ...file, mime: file.mime, originalName: file.originalName };
+}
+
+async function getAsset(ownerId: string, id: string) {
+  const [file] = await getDatabase().select({ ...safeFields, universeId: storedImages.universeId }).from(storedImages)
+    .innerJoin(universes, eq(storedImages.universeId, universes.id)).where(and(
+      eq(storedImages.id, id), eq(storedImages.ownerUserId, ownerId), eq(universes.ownerUserId, ownerId),
+      isNotNull(storedImages.readyAt), isNull(universes.deletedAt),
+    ));
+  if (!file || !file.mime || !file.originalName) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+  return { ...file, mime: file.mime, originalName: file.originalName };
+}
+
+export async function approveImage(ownerId: string, id: string) {
+  const file = await getImage(ownerId, id);
+  return editUniverseContent(ownerId, file.universeId, async (tx) => {
+    await tx.update(storedImages).set({ approvedAt: new Date() }).where(and(
+      eq(storedImages.id, id), isNull(storedImages.approvedAt),
+    ));
+    return { id, approved: true };
+  });
+}
+
+export async function serveImage(ownerId: string, id: string, download: boolean, head: boolean) {
+  return serveAsset(ownerId, id, download, head, "image");
+}
+
+export async function serveAsset(
+  ownerId: string, id: string, download: boolean, head: boolean,
+  requiredType?: "image", rangeHeader?: string | null,
+) {
+  const file = requiredType ? await getImage(ownerId, id) : await getAsset(ownerId, id);
+  const rangeMatch = rangeHeader?.match(/^bytes=(\d*)-(\d*)$/);
+  if (rangeHeader && !rangeMatch) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${file.bytes}` } });
+  let byteRange: { start: number; end: number } | undefined;
+  if (rangeMatch) {
+    const start = rangeMatch[1] ? Number(rangeMatch[1]) : Math.max(0, file.bytes - Number(rangeMatch[2] || 0));
+    const end = rangeMatch[2] && rangeMatch[1] ? Math.min(file.bytes - 1, Number(rangeMatch[2])) : file.bytes - 1;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= file.bytes || end < start) {
+      return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${file.bytes}` } });
+    }
+    byteRange = { start, end };
+  }
+  const name = encodeURIComponent(file.originalName).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16)}`);
+  const headers = new Headers({
+    "Cache-Control": "private, no-store",
+    "Content-Type": file.mime,
+    "Accept-Ranges": "bytes",
+    "Content-Disposition": `${download ? "attachment" : "inline"}; filename*=UTF-8''${name}`,
+    "X-Content-Type-Options": "nosniff",
+  });
+  if (process.env.NODE_ENV === "production") {
+    headers.set("X-Accel-Redirect", `/_private_media/${internalAssetKey(ownerId, file.universeId, file.assetType, id)}`);
+    return new Response(null, { headers });
+  }
+  headers.set("Content-Length", String(file.bytes));
+  if (byteRange) {
+    headers.set("Content-Length", String(byteRange.end - byteRange.start + 1));
+    headers.set("Content-Range", `bytes ${byteRange.start}-${byteRange.end}/${file.bytes}`);
+  }
+  return new Response(head ? null : await openDevelopmentAsset(ownerId, file.universeId, file.assetType, id, byteRange), {
+    status: byteRange ? 206 : 200, headers,
+  });
+}

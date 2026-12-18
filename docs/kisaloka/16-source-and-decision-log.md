@@ -5,11 +5,13 @@
 - Hybrid model (manual/external workflow and integrated paid AI generation). AI video and AI voice such as ElevenLabs. Name Kisalora, approved original logo from brainstorming.
 - Indonesian and English website; no purple; subtle modern fantasy landing. Brand and palette are primary creative direction.
 - Full-stack Next.js, own-server file storage first (no AWS S3 or similar object storage).
+- Keep Bun as the repository package manager and use the committed `bun.lock`.
+- Open the paid MVP to the public after production acceptance and controlled internal live smoke checks.
 - Deliver separate Markdown files, attached images and an explicit backup context for Codex.
 
 ## Refined implementation proposals (owner can revise)
 - Four monthly plans Explorer/Starter/Creator/Studio at $0/$9/$19/$39 with precise entitlements and credits; credit catalog, top-up packs and contribution estimates (05), no annual/regional plans yet. Pricing not validated with customers. Clarified archive counts, top-up bucket preservation on downgrade, decimal bytes, partial kit cost, and period handling to avoid implementation ambiguity. Plan entitlements canonical in 05 even if mockup values differ.
-- PostgreSQL + Drizzle, Better Auth, pg-boss instead of Redis, local private persistent bind mount, Nginx authorized streaming, Node.js worker, FFmpeg, CI/CD GitHub Actions/GHCR; default pnpm, proposed selected versions validated at implementation.
+- PostgreSQL + Drizzle, Better Auth, pg-boss instead of Redis, local private persistent bind mount, Nginx authorized streaming, Node.js worker, FFmpeg, CI/CD GitHub Actions/GHCR; proposed versions validated at implementation.
 - fal.ai as unified first AI adapter; ElevenLabs TTS through fal, candidate models per 05/06. Mock default. No custom voice cloning. Merchant of Record candidate Dodo Payments pending product, credits, KYC/payout approval. Do not build live on unsupported assumptions.
 - VPS 4vCPU / 8GB / 160GB initially; no benchmark proof. Disk quota must account all users and physical capacity. Backup restic/SFTP separate host + coordinated pg_dump; RPO 24h, RTO 4h targets, 7 daily/4 weekly/6 monthly retention and restore rehearsal are proposals not SLA.
 - English agent-facing docs to optimize portability across coding agents; bilingual live product copy and locale specs included. Layout mockups and fictional sample media are new visual interpretations, not approved pixel-perfect production screen. Mockups are generated and may have illustrative numbers, not executable UI. Approved logo is preserved; clean vector/transparent version still needed.

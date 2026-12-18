@@ -1,0 +1,24 @@
+import { execFile as execFileCallback } from "node:child_process";
+import { promisify } from "node:util";
+
+const execFile = promisify(execFileCallback);
+
+export async function renderMockVideo(referencePath: string, durationSeconds: number, outputPath: string) {
+  const frames = durationSeconds * 24;
+  await execFile("ffmpeg", [
+    "-hide_banner", "-nostdin", "-y", "-threads", "2", "-loop", "1", "-framerate", "24", "-i", referencePath,
+    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=" + durationSeconds,
+    "-t", String(durationSeconds), "-vf",
+    `scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,zoompan=z='min(zoom+0.0005,1.05)':d=${frames}:s=1280x720:fps=24,format=yuv420p`,
+    "-c:v", "libx264", "-preset", "veryfast", "-crf", "27", "-c:a", "aac", "-b:a", "96k",
+    "-movflags", "+faststart", "-f", "mp4", outputPath,
+  ], { timeout: 120_000, maxBuffer: 2_000_000 });
+}
+
+export async function renderMockVoice(durationSeconds: number, outputPath: string) {
+  await execFile("ffmpeg", [
+    "-hide_banner", "-nostdin", "-y", "-f", "lavfi", "-i",
+    `sine=frequency=440:sample_rate=44100:duration=${durationSeconds}`,
+    "-af", "volume=0.08", "-codec:a", "libmp3lame", "-b:a", "96k", "-f", "mp3", outputPath,
+  ], { timeout: 30_000, maxBuffer: 1_000_000 });
+}

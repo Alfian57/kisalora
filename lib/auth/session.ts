@@ -1,0 +1,29 @@
+import "server-only";
+import { cache } from "react";
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
+import type { Locale } from "@/i18n/routing";
+import { ApiError } from "@/lib/http";
+import { getAuth } from "./server";
+
+export const getAccount = cache(async () => {
+  const requestHeaders = await headers();
+  const session = await getAuth().api.getSession({ headers: requestHeaders });
+  return session?.user.emailVerified ? session.user : null;
+});
+
+export async function requireAccount(locale: Locale) {
+  const account = await getAccount();
+  if (!account) {
+    redirect(`/${locale}/sign-in`);
+  }
+  return account;
+}
+
+export async function requireApiAccount() {
+  const account = await getAccount();
+  if (!account) {
+    throw new ApiError(401, "UNAUTHENTICATED", "errors.unauthenticated");
+  }
+  return account;
+}

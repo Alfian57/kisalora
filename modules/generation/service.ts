@@ -1,0 +1,216 @@
+import { and, count, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
+import type { Database, Transaction } from "@/db/connect";
+import {
+  billingReviews, creditReservations, generationJobs, generationOutbox, generationQuotes, storedImages, universes,
+} from "@/db/schema";
+import { ApiError } from "@/lib/api-error";
+import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
+import { reserveImageBytes } from "@/modules/asset/capacity";
+import { expireAndReadCredit, lockVerifiedOwner, reserveCredits, settleCredits, welcomeCredit } from "@/modules/credit/ledger";
+import { enforceAccountCapacity, readEffectivePlan } from "@/modules/plans/entitlements";
+import { generationModels, imageSize, modelCodes, terminalStatuses, type jobInput, type pageInput, type quoteInput } from "./contracts";
+
+const activeStatuses = ["QUEUED", "PROCESSING", "SAVING", "RECONCILIATION"] as const;
+
+function missing() {
+  return new ApiError(404, "NOT_FOUND", "errors.notFound");
+}
+
+function ensureGeneration() {
+  if (!generationAvailable()) throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
+}
+
+export function listModels() {
+  const mode = getGenerationProviderMode();
+  if (!generationAvailable() || mode === "off") return [];
+  return modelCodes.map((code) => ({
+    code, provider: mode, ...generationModels[code],
+    ...(generationModels[code].kind === "image" ? { width: imageSize, height: imageSize } : {}),
+  }));
+}
+
+async function requireGenerationProject(
+  tx: Transaction, ownerId: string, universeId: string, referenceId: string | null,
+) {
+  const [project] = await tx.select({ id: universes.id }).from(universes).where(and(
+    eq(universes.id, universeId), eq(universes.ownerUserId, ownerId),
+    isNull(universes.archivedAt), isNull(universes.deletedAt),
+  )).for("update");
+  if (!project) throw missing();
+
+  if (referenceId) {
+    const [image] = await tx.select({ id: storedImages.id }).from(storedImages).where(and(
+      eq(storedImages.id, referenceId), eq(storedImages.ownerUserId, ownerId),
+      eq(storedImages.universeId, universeId), isNotNull(storedImages.readyAt), isNotNull(storedImages.approvedAt),
+    ));
+    if (!image) throw missing();
+  }
+  const [review] = await tx.select({ id: billingReviews.intentId }).from(billingReviews)
+    .where(eq(billingReviews.ownerUserId, ownerId));
+  if (review) throw new ApiError(403, "BILLING_REVIEW", "errors.billingReview");
+}
+
+export async function createQuote(db: Database, ownerId: string, input: z.infer<typeof quoteInput>, now = new Date()) {
+  ensureGeneration();
+  return db.transaction(async (tx) => {
+    await lockVerifiedOwner(tx, ownerId);
+    const referenceId = input.referenceVersionIds[0] ?? null;
+    await requireGenerationProject(tx, ownerId, input.universeId, referenceId);
+    const { limits } = await readEffectivePlan(tx, ownerId, now);
+    await enforceAccountCapacity(tx, ownerId, limits);
+    if (input.kind === "video" && !limits.standardVideo) {
+      throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+    }
+    const [{ recent }] = await tx.select({ recent: count() }).from(generationQuotes).where(and(
+      eq(generationQuotes.ownerUserId, ownerId), gt(generationQuotes.createdAt, new Date(now.getTime() - 60_000)),
+    ));
+    if (recent >= 30) throw new ApiError(429, "RATE_LIMITED", "errors.rateLimited", 60);
+
+    const mode = getGenerationProviderMode();
+    const model = generationModels[input.modelCode];
+    if (mode === "fal" && input.providerProcessingAccepted !== true) {
+      throw new ApiError(422, "PROVIDER_CONSENT_REQUIRED", "errors.providerConsentRequired");
+    }
+    const prompt = input.parameters.prompt ?? input.parameters.text;
+    if (!prompt) throw new ApiError(422, "VALIDATION_ERROR", "errors.validation");
+    await welcomeCredit(tx, ownerId, 30);
+    const balances = await expireAndReadCredit(tx, ownerId, now);
+    const [quote] = await tx.insert(generationQuotes).values({
+      ownerUserId: ownerId, universeId: input.universeId, modelCode: input.modelCode,
+      modelVersion: model.version, kind: model.kind, providerMode: mode,
+      providerConsentVersion: mode === "fal" ? "fal-processing-v1" : null,
+      parameters: { ...input.parameters }, prompt, referenceId,
+      credits: model.credits, estimatedStorageBytes: model.bytes, expiresAt: new Date(now.getTime() + 300_000),
+      createdAt: now,
+    }).returning({ id: generationQuotes.id, expiresAt: generationQuotes.expiresAt });
+    return {
+      quoteId: quote.id, expiresAt: quote.expiresAt, modelCode: input.modelCode, modelVersion: model.version,
+      creditAmount: model.credits, estimatedStorageBytes: model.bytes, availableCredits: balances.available,
+      canGenerate: balances.available >= model.credits, warnings: [], provider: mode,
+    };
+  });
+}
+
+function jobAccepted(id: string, status: typeof generationJobs.$inferSelect.status, creditsReserved: number) {
+  return { jobId: id, status, creditsReserved, statusUrl: `/api/v1/generation/jobs/${id}` };
+}
+
+export async function submitJob(
+  db: Database, ownerId: string, input: z.infer<typeof jobInput>, key: string, now = new Date(),
+) {
+  ensureGeneration();
+  return db.transaction(async (tx) => {
+    await lockVerifiedOwner(tx, ownerId);
+    const [previous] = await tx.select({
+      id: generationJobs.id, quoteId: generationJobs.quoteId, status: generationJobs.status,
+      credits: generationQuotes.credits,
+    }).from(generationJobs).innerJoin(generationQuotes, eq(generationJobs.quoteId, generationQuotes.id))
+      .where(and(eq(generationJobs.ownerUserId, ownerId), eq(generationJobs.idempotencyKey, key)));
+    if (previous) {
+      if (previous.quoteId !== input.quoteId) throw new ApiError(409, "IDEMPOTENCY_CONFLICT", "errors.idempotencyConflict");
+      return jobAccepted(previous.id, previous.status, terminalStatuses.has(previous.status) ? 0 : previous.credits);
+    }
+    const [quote] = await tx.select().from(generationQuotes).where(and(
+      eq(generationQuotes.id, input.quoteId), eq(generationQuotes.ownerUserId, ownerId),
+    ));
+    if (!quote) throw missing();
+    if (quote.expiresAt <= now) throw new ApiError(409, "QUOTE_EXPIRED", "errors.quoteExpired");
+    const code = z.enum(modelCodes).safeParse(quote.modelCode);
+    if (!code.success || generationModels[code.data].version !== quote.modelVersion
+      || generationModels[code.data].credits !== quote.credits || generationModels[code.data].kind !== quote.kind
+      || quote.providerMode !== getGenerationProviderMode()) {
+      throw new ApiError(409, "QUOTE_EXPIRED", "errors.quoteExpired");
+    }
+    const [usedQuote] = await tx.select({ id: generationJobs.id }).from(generationJobs)
+      .where(eq(generationJobs.quoteId, quote.id));
+    if (usedQuote) throw new ApiError(409, "QUOTE_USED", "errors.quoteUsed");
+
+    await requireGenerationProject(tx, ownerId, quote.universeId, quote.referenceId);
+    const { limits } = await readEffectivePlan(tx, ownerId, now);
+    await enforceAccountCapacity(tx, ownerId, limits);
+    const [{ active }] = await tx.select({ active: count() }).from(generationJobs).where(and(
+      eq(generationJobs.ownerUserId, ownerId), inArray(generationJobs.status, activeStatuses),
+    ));
+    if (active >= limits.jobs) throw new ApiError(429, "JOB_LIMIT_REACHED", "errors.jobLimit", 2);
+    const [job] = await tx.insert(generationJobs).values({
+      ownerUserId: ownerId, universeId: quote.universeId, quoteId: quote.id, idempotencyKey: key,
+      createdAt: now, updatedAt: now,
+    }).returning({ id: generationJobs.id, status: generationJobs.status });
+    await reserveCredits(tx, ownerId, job.id, quote.credits, now);
+    await reserveImageBytes(tx, ownerId, quote.universeId, quote.estimatedStorageBytes, limits,
+      job.id, quote.kind as "image" | "audio" | "video", quote.providerMode);
+    await tx.insert(generationOutbox).values({ jobId: job.id });
+    return jobAccepted(job.id, job.status, quote.credits);
+  });
+}
+
+const jobFields = {
+  id: generationJobs.id, universeId: generationJobs.universeId, status: generationJobs.status,
+  modelCode: generationQuotes.modelCode, providerMode: generationQuotes.providerMode, creditAmount: generationQuotes.credits,
+  cancelRequestedAt: generationJobs.cancelRequestedAt, errorCode: generationJobs.errorCode,
+  createdAt: generationJobs.createdAt, updatedAt: generationJobs.updatedAt,
+  assetId: storedImages.id, reservationState: creditReservations.state,
+};
+
+type JobRow = { assetId: string | null; creditAmount: number; reservationState: string | null; providerMode: string };
+
+function publicJob<T extends JobRow>(row: T) {
+  const { reservationState, providerMode, ...publicFields } = row;
+  return { ...publicFields, creditsReserved: reservationState === "RESERVED" ? row.creditAmount : 0,
+    provider: z.enum(["mock", "fal"]).parse(providerMode) };
+}
+
+function selectJobs(db: Database) {
+  return db.select(jobFields).from(generationJobs)
+    .innerJoin(generationQuotes, eq(generationQuotes.id, generationJobs.quoteId))
+    .leftJoin(storedImages, and(eq(storedImages.generationJobId, generationJobs.id), isNotNull(storedImages.readyAt)))
+    .leftJoin(creditReservations, eq(creditReservations.jobId, generationJobs.id));
+}
+
+export async function getJob(db: Database, ownerId: string, id: string) {
+  const [job] = await selectJobs(db).where(and(eq(generationJobs.ownerUserId, ownerId), eq(generationJobs.id, id))).limit(1);
+  if (!job) throw missing();
+  return publicJob(job);
+}
+
+export async function listJobs(db: Database, ownerId: string, page: z.infer<typeof pageInput>) {
+  const items = await selectJobs(db).where(and(
+    eq(generationJobs.ownerUserId, ownerId),
+    page.cursor ? sql`(${generationJobs.createdAt}, ${generationJobs.id}) < (
+      SELECT created_at, id FROM generation_jobs WHERE owner_user_id = ${ownerId} AND id = ${page.cursor}
+    )` : undefined,
+  )).orderBy(desc(generationJobs.createdAt), desc(generationJobs.id)).limit(page.limit + 1);
+  return {
+    items: items.slice(0, page.limit).map(publicJob),
+    nextCursor: items.length > page.limit ? items[page.limit - 1].id : null,
+  };
+}
+
+export async function releaseGeneration(
+  tx: Transaction, ownerId: string, id: string, status: "FAILED" | "CANCELLED", now: Date, errorCode: string | null,
+) {
+  await settleCredits(tx, ownerId, id, "RELEASE", now);
+  await tx.delete(storedImages).where(and(eq(storedImages.generationJobId, id), isNull(storedImages.readyAt)));
+  await tx.update(generationJobs).set({
+    status, leaseUntil: null, attemptToken: null, errorCode, updatedAt: now,
+  }).where(eq(generationJobs.id, id));
+}
+
+export async function requestCancellation(db: Database, ownerId: string, id: string, now = new Date()) {
+  await db.transaction(async (tx) => {
+    await lockVerifiedOwner(tx, ownerId);
+    const [job] = await tx.select({ status: generationJobs.status, providerState: generationJobs.providerState })
+      .from(generationJobs).where(and(eq(generationJobs.ownerUserId, ownerId), eq(generationJobs.id, id))).for("update");
+    if (!job) throw missing();
+    if (job.providerState !== "NOT_SUBMITTED") {
+      throw new ApiError(409, "PROVIDER_JOB_CANNOT_CANCEL", "errors.providerCancelUnavailable");
+    }
+    if (job.status === "QUEUED") {
+      await releaseGeneration(tx, ownerId, id, "CANCELLED", now, null);
+    } else if (!terminalStatuses.has(job.status)) {
+      await tx.update(generationJobs).set({ cancelRequestedAt: now, updatedAt: now }).where(eq(generationJobs.id, id));
+    }
+  });
+  return getJob(db, ownerId, id);
+}

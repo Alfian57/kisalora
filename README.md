@@ -6,14 +6,45 @@ The product and engineering documents in [`docs/kisaloka/`](docs/kisaloka/) are 
 
 ## Getting started
 
-This repository uses Bun. Install dependencies and start the development server with:
+Use Bun 1.4.5, Node.js 24 LTS, and Docker Compose for local development. Copy `.env.example` to `.env.local` and set `BETTER_AUTH_SECRET` to a unique value of at least 32 characters. For example, generate one with `openssl rand -base64 48`.
 
 ```bash
 bun install
+mkdir -p .local/storage
+docker compose --env-file .env.local up -d --wait postgres
+bun run db:migrate
+bun run db:seed:dev
 bun run dev
 ```
 
-The current app is a Next.js App Router project. Check `package.json` for the available scripts and installed dependency versions.
+Open [http://localhost:3000](http://localhost:3000) for the landing page. From `/en` or `/id`, create an account, open its verification message in `.local/mail/`, and sign in. The studio supports blank projects and an editable Verdant Archive example. You can upload a private reference image, approve it, attach it to a character or location version, add scenes and shots, and download the project's JSON and prompts. Original images download separately from the asset library.
+
+Run `bun run worker:dev` in a second terminal to process queued image, video, voice, and render jobs. In mock mode, media is generated locally and labeled as mock; video is a still-image animation and audio is a tone. In staging, Dodo Test Mode can be enabled with dedicated test credentials, product IDs, and a reachable webhook endpoint. Dodo credits are granted only after a verified webhook. Subscription management through Dodo is not yet connected. Paid plans can export private H.264/AAC MP4 files with optional audio and burned subtitles.
+
+Operators can run `scripts/ops/backup.sh` and `scripts/ops/restore-drill.sh` with the documented Restic and isolated PostgreSQL settings. The local backup/restore drill passed; an offsite repository and scheduled monitoring still need deployment configuration.
+
+`/healthz` reports process liveness. `/readyz` checks auth configuration, the seeded database, and writable storage. Public pricing shows the proposed tiers as a preview.
+
+An operator with database access can grant an existing verified account access to the aggregate-only `/en/admin` and `/id/admin` views using `bun run db:grant-admin <email>`.
+
+Run the static checks with:
+
+```bash
+bun run lint
+bun run typecheck
+bun run build
+```
+
+Run PostgreSQL integration checks against a separate local database:
+
+```bash
+docker compose -f compose.test.yaml up -d --wait postgres
+bun run test:integration
+```
+
+The suite defaults to port 55432 and the `kisalora_test` database. To use another local PostgreSQL 17 instance, set `TEST_DATABASE_URL` to its `kisalora_test` database using a role that can create disposable test databases.
+
+The [deployment guide](docs/kisaloka/12-deployment-backup-restore.md#manual-studio-deployment-staging) describes the staging container configuration for the current studio.
 
 ## Project documents
 

@@ -35,6 +35,7 @@ Pagination cursor + limit default 20 max 100; filters validated and scoped; stab
 | GET,POST | /character-versions/:id/references | attach refs |
 | POST | /references/:id/approve | approve reference |
 | GET,POST | /universes/:id/locations | list/create |
+| POST | /location-versions/:id/approve | approve explicit version |
 | GET,PATCH,DELETE | /locations/:id | read/update |
 | GET,POST | /locations/:id/versions | version + refs |
 | GET,POST | /universes/:id/props | reusable props |
@@ -85,18 +86,26 @@ Pagination cursor + limit default 20 max 100; filters validated and scoped; stab
 
 Auth handler /api/auth/[...all] managed by Better Auth; only safe configured callbacks. Webhooks /api/webhooks/fal and /api/webhooks/payment: raw body bounded, verify signatures/replay rules as documented, durable insert/inbox, idempotent processing; no user cookie requirement on signed integrations. Health /healthz and /readyz minimal safe outputs; do not leak config.
 
+The current manual studio accepts a single multipart `file` per upload. It stores JPEG, PNG, and WebP originals as immutable images. The initial logical asset and its single immutable version share an ID. `GET /assets/:id/content?download` serves the original as an attachment. Storyboard project exports return JSON with `schemaVersion`, project structure, reference metadata, and per-shot prompts. Download the originals separately.
+
+The current generation catalog exposes `image-draft`, `image-reference`, `video-5s`, `video-10s`, `voice-en`, and `voice-id`. A quote accepts a prompt or TTS text and at most one approved private image version from the same universe. Video requires that reference; voice accepts English or Indonesian text. `providerProcessingAccepted: true` is required when Fal is enabled. Mock and Fal results share the persistent job status contract: `QUEUED`, `PROCESSING`, `SAVING`, `COMPLETED`, `FAILED`, `CANCELLED`, or `RECONCILIATION`. Mock files are local outputs and are marked as mock media.
+
+`POST /billing/checkout` accepts a server-known subscription tier or top-up code and an `Idempotency-Key`. In mock mode, `GET /billing/checkout/:id` reads the owner's intent; `POST /billing/checkout/:id/simulate` accepts `confirm`, `cancel`, or `refund`; and `/billing/simulate-renewal` applies a simulated renewal once the stored period ends. In Dodo Test or Live mode, checkout creates a hosted Dodo session after retrieving and validating the configured product and price. A verified payment webhook—not the return URL—settles credits. Test mode is allowed in development/staging; live mode is accepted only by a built production deployment configured for production. The UI labels test transactions and hides mock confirmation/refund controls for Dodo intents.
+
+The Dodo adapter currently processes successful payments, refunds, and disputes. Provider subscription plan changes/cancellations and the customer portal are not yet connected; those controls remain mock-only and are unavailable for Dodo accounts. Live release therefore still requires completing and verifying subscription management, alongside merchant approval and real webhook delivery.
+
 ## Generation quote request sample
 ```json
 {
   "universeId":"uuid",
   "shotId":"uuid",
-  "modelCode":"video-kling-standard",
+  "modelCode":"video-5s",
   "kind":"video",
-  "parameters":{"durationSeconds":5,"motion":"Slow camera push-in"},
+  "parameters":{"prompt":"Slow camera push-in"},
   "referenceVersionIds":["uuid"]
 }
 ```
-Response: quote ID, expiresAt, model/ruleVersion, creditAmount 50, estimatedStorageBytes, availableCredits, canGenerate, required warnings/ack IDs, validated parameters preview. The client never sets provider endpoint/cost/owner. Quote expiry proposed 5 minutes; revalidate price/rules at acceptance; if changed return new quote required instead of surprise charge.
+Response: quote ID, expiresAt, model/ruleVersion, creditAmount 30, estimatedStorageBytes, availableCredits, canGenerate, required warnings/ack IDs, validated parameters preview. The client never sets provider endpoint/cost/owner. Quote expiry proposed 5 minutes; revalidate price/rules at acceptance; if changed return new quote required instead of surprise charge.
 
 POST /generation/jobs with Idempotency-Key header (unique per operation) and body {quoteId, acknowledgedWarningIds}. Return 202 {jobId,status,creditsReserved,statusUrl}; repeated same key+same normalized payload returns original job, conflicting reuse returns 409. Price/credit/ownership/refs/quotas checked inside transaction. UI poll with jitter/backoff, e.g. initial 2 seconds then up to 10 seconds, stop terminal or unmounted; optional SSE later.
 

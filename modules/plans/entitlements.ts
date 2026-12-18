@@ -1,0 +1,44 @@
+import { and, count, eq, gt, isNull, lte, sql } from "drizzle-orm";
+import type { Transaction } from "@/db/connect";
+import { mockSubscriptions, plans, storedImages, universes } from "@/db/schema";
+import { ApiError } from "@/lib/api-error";
+import { getPaymentProviderMode } from "@/lib/config";
+import { planLimits, type PlanLimits } from "./catalog";
+
+export type { Transaction } from "@/db/connect";
+
+export async function readEffectivePlan(tx: Transaction, ownerId: string, now = new Date()) {
+  const mode = getPaymentProviderMode();
+  const [paid] = mode !== "off" ? await tx.select({
+    code: plans.code, limits: plans.limits, periodStart: mockSubscriptions.periodStart,
+    periodEnd: mockSubscriptions.periodEnd, cancelAtPeriodEnd: mockSubscriptions.cancelAtPeriodEnd,
+  }).from(mockSubscriptions).innerJoin(plans, eq(plans.id, mockSubscriptions.planId)).where(and(
+    eq(mockSubscriptions.ownerUserId, ownerId), lte(mockSubscriptions.periodStart, now),
+    gt(mockSubscriptions.periodEnd, now), isNull(mockSubscriptions.endedAt), eq(mockSubscriptions.paymentMode, mode),
+  )).limit(1) : [];
+  const [explorer] = await tx.select({ code: plans.code, limits: plans.limits }).from(plans)
+    .where(and(eq(plans.code, "explorer"), eq(plans.active, true))).limit(1);
+  const plan = paid ?? (explorer && { ...explorer, periodStart: null, periodEnd: null, cancelAtPeriodEnd: false });
+  const limits = planLimits.safeParse(plan?.limits);
+  if (!plan || !limits.success) {
+    throw new ApiError(503, "PLAN_UNAVAILABLE", "errors.unavailable");
+  }
+  return { ...plan, limits: limits.data };
+}
+
+export function enforceCount(used: number, limit: number) {
+  if (used >= limit) {
+    throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+  }
+}
+
+export async function enforceAccountCapacity(tx: Transaction, ownerId: string, limits: PlanLimits) {
+  const [[{ projects }], [{ bytes }]] = await Promise.all([
+    tx.select({ projects: count() }).from(universes).where(eq(universes.ownerUserId, ownerId)),
+    tx.select({ bytes: sql<number>`coalesce(sum(${storedImages.bytes}), 0)`.mapWith(Number) })
+      .from(storedImages).where(eq(storedImages.ownerUserId, ownerId)),
+  ]);
+  if (projects > limits.universes || bytes > limits.storageBytes) {
+    throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+  }
+}
