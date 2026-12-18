@@ -1,10 +1,11 @@
 import "server-only";
 import { link, rm } from "node:fs/promises";
-import { and, desc, eq, isNotNull, isNull, lt } from "drizzle-orm";
+import { and, desc, eq, ilike, isNotNull, isNull, lt, notExists, or, sql } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
-import { storedImages, universes } from "@/db/schema";
+import { renderJobs, storedImages, universes } from "@/db/schema";
+import type { AssetMetadata, AssetQuery } from "./library";
 import { ApiError } from "@/lib/http";
-import { editUniverseContent, getUniverse } from "@/modules/universe/service";
+import { editUniverseContent, getUniverse, requireUniverseOwner, universeAccessCondition } from "@/modules/universe/service";
 import { imageReservationSize, receiveImage } from "./receive-image";
 import { assetFiles, imageFiles, internalAssetKey, openDevelopmentAsset } from "./storage";
 import { reserveImageBytes } from "./capacity";
@@ -17,6 +18,11 @@ const safeFields = {
   assetType: storedImages.assetType,
   renderSource: storedImages.renderSource,
   originalName: storedImages.originalName,
+  title: storedImages.title,
+  tags: storedImages.tags,
+  originPrompt: storedImages.originPrompt,
+  originProvider: storedImages.originProvider,
+  archivedAt: storedImages.archivedAt,
   mime: storedImages.mime,
   bytes: storedImages.bytes,
   width: storedImages.width,
@@ -28,29 +34,62 @@ const safeFields = {
 };
 
 export async function listImages(ownerId: string, universeId: string) {
-  await getUniverse(ownerId, universeId);
+  const project = await getUniverse(ownerId, universeId);
   return getDatabase().select(safeFields).from(storedImages)
-    .where(and(eq(storedImages.ownerUserId, ownerId), eq(storedImages.universeId, universeId),
-      eq(storedImages.assetType, "image"), isNotNull(storedImages.readyAt)))
+    .where(and(eq(storedImages.ownerUserId, project.ownerUserId), eq(storedImages.universeId, universeId),
+      eq(storedImages.assetType, "image"), isNotNull(storedImages.readyAt), isNull(storedImages.archivedAt)))
     .orderBy(desc(storedImages.createdAt), desc(storedImages.id)).limit(100);
 }
 
 export async function listAssets(ownerId: string, universeId: string) {
-  await getUniverse(ownerId, universeId);
+  const project = await getUniverse(ownerId, universeId);
   return getDatabase().select(safeFields).from(storedImages)
-    .where(and(eq(storedImages.ownerUserId, ownerId), eq(storedImages.universeId, universeId), isNotNull(storedImages.readyAt)))
+    .where(and(eq(storedImages.ownerUserId, project.ownerUserId), eq(storedImages.universeId, universeId), isNotNull(storedImages.readyAt), isNull(storedImages.archivedAt)))
     .orderBy(desc(storedImages.createdAt), desc(storedImages.id)).limit(100);
+}
+
+export async function browseAssets(ownerId: string, universeId: string, query: AssetQuery) {
+  const project = await getUniverse(ownerId, universeId);
+  const pattern = `%${query.q.replace(/[\\%_]/g, "\\$&")}%`;
+  const rows = await getDatabase().select(safeFields).from(storedImages).where(and(
+    eq(storedImages.ownerUserId, project.ownerUserId), eq(storedImages.universeId, universeId), isNotNull(storedImages.readyAt),
+    query.archived ? isNotNull(storedImages.archivedAt) : isNull(storedImages.archivedAt),
+    query.type ? eq(storedImages.assetType, query.type) : undefined,
+    query.source ? eq(storedImages.renderSource, query.source) : undefined,
+    query.approved === "yes" ? isNotNull(storedImages.approvedAt) : query.approved === "no" ? isNull(storedImages.approvedAt) : undefined,
+    query.tag ? sql`${storedImages.tags} @> ${JSON.stringify([query.tag])}::jsonb` : undefined,
+    query.q ? or(ilike(storedImages.title, pattern), ilike(storedImages.originalName, pattern), ilike(storedImages.originProvider, pattern)) : undefined,
+    query.cursor ? sql`(${storedImages.createdAt}, ${storedImages.id}) < (
+      SELECT created_at, id FROM stored_images WHERE id = ${query.cursor} AND owner_user_id = ${project.ownerUserId} AND universe_id = ${universeId}
+    )` : undefined,
+  )).orderBy(desc(storedImages.createdAt), desc(storedImages.id)).limit(query.limit + 1);
+  const items = rows.slice(0, query.limit);
+  return { items, nextCursor: rows.length > query.limit ? items.at(-1)?.id ?? null : null };
+}
+
+export async function organizeAsset(ownerId: string, assetId: string, metadata: AssetMetadata) {
+  const file = await getAsset(ownerId, assetId);
+  const { archived, ...fields } = metadata;
+  return editUniverseContent(ownerId, file.universeId, async (tx) => {
+    const [saved] = await tx.update(storedImages).set({
+      ...fields,
+      ...(archived === undefined ? {} : { archivedAt: archived ? new Date() : null }),
+    }).where(and(eq(storedImages.id, assetId), eq(storedImages.ownerUserId, file.storageOwnerId))).returning(safeFields);
+    if (!saved) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    return saved;
+  });
 }
 
 async function reserveImage(ownerId: string, universeId: string, bytes: number) {
   return editUniverseContent(ownerId, universeId, async (tx, limits) => {
     const cutoff = new Date(Date.now() - 30 * 60_000);
-    const overdue = await tx.select({ id: storedImages.id, universeId: storedImages.universeId }).from(storedImages).where(and(
+    const overdue = await tx.select({ id: storedImages.id, universeId: storedImages.universeId, type: storedImages.assetType }).from(storedImages).where(and(
       eq(storedImages.ownerUserId, ownerId), isNull(storedImages.readyAt),
       isNull(storedImages.generationJobId), lt(storedImages.createdAt, cutoff),
+      notExists(tx.select({ id: renderJobs.id }).from(renderJobs).where(eq(renderJobs.outputAssetId, storedImages.id))),
     )).for("update").limit(10);
     for (const entry of overdue) {
-      const paths = await imageFiles(ownerId, entry.universeId, entry.id, true);
+      const paths = await assetFiles(ownerId, entry.universeId, entry.type, entry.id, true);
       await Promise.all([rm(paths.temporary, { force: true }), rm(paths.original, { force: true })]);
       await tx.delete(storedImages).where(eq(storedImages.id, entry.id));
     }
@@ -60,6 +99,7 @@ async function reserveImage(ownerId: string, universeId: string, bytes: number) 
 }
 
 export async function uploadImage(ownerId: string, universeId: string, request: Request) {
+  await requireUniverseOwner(ownerId, universeId);
   const reserved = imageReservationSize(request);
   const id = await reserveImage(ownerId, universeId, reserved);
   let paths: Awaited<ReturnType<typeof imageFiles>> | undefined;
@@ -94,6 +134,7 @@ export async function uploadImage(ownerId: string, universeId: string, request: 
 }
 
 export async function uploadMedia(ownerId: string, universeId: string, request: Request, type: "audio" | "video") {
+  await requireUniverseOwner(ownerId, universeId);
   const reserved = mediaReservationSize(request, type);
   const id = await editUniverseContent(ownerId, universeId, async (tx, limits) => {
     await enforceAccountCapacity(tx, ownerId, limits);
@@ -126,9 +167,9 @@ export async function uploadMedia(ownerId: string, universeId: string, request: 
 }
 
 async function getImage(ownerId: string, id: string) {
-  const [file] = await getDatabase().select({ ...safeFields, universeId: storedImages.universeId }).from(storedImages)
+  const [file] = await getDatabase().select({ ...safeFields, universeId: storedImages.universeId, storageOwnerId: storedImages.ownerUserId }).from(storedImages)
     .innerJoin(universes, eq(storedImages.universeId, universes.id)).where(and(
-      eq(storedImages.id, id), eq(storedImages.ownerUserId, ownerId), eq(universes.ownerUserId, ownerId),
+      eq(storedImages.id, id), universeAccessCondition(ownerId),
       eq(storedImages.assetType, "image"), isNotNull(storedImages.readyAt), isNull(universes.deletedAt),
     ));
   if (!file || !file.mime || !file.originalName) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
@@ -136,9 +177,9 @@ async function getImage(ownerId: string, id: string) {
 }
 
 async function getAsset(ownerId: string, id: string) {
-  const [file] = await getDatabase().select({ ...safeFields, universeId: storedImages.universeId }).from(storedImages)
+  const [file] = await getDatabase().select({ ...safeFields, universeId: storedImages.universeId, storageOwnerId: storedImages.ownerUserId }).from(storedImages)
     .innerJoin(universes, eq(storedImages.universeId, universes.id)).where(and(
-      eq(storedImages.id, id), eq(storedImages.ownerUserId, ownerId), eq(universes.ownerUserId, ownerId),
+      eq(storedImages.id, id), universeAccessCondition(ownerId),
       isNotNull(storedImages.readyAt), isNull(universes.deletedAt),
     ));
   if (!file || !file.mime || !file.originalName) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
@@ -184,7 +225,7 @@ export async function serveAsset(
     "X-Content-Type-Options": "nosniff",
   });
   if (process.env.NODE_ENV === "production") {
-    headers.set("X-Accel-Redirect", `/_private_media/${internalAssetKey(ownerId, file.universeId, file.assetType, id)}`);
+    headers.set("X-Accel-Redirect", `/_private_media/${internalAssetKey(file.storageOwnerId, file.universeId, file.assetType, id)}`);
     return new Response(null, { headers });
   }
   headers.set("Content-Length", String(file.bytes));
@@ -192,7 +233,7 @@ export async function serveAsset(
     headers.set("Content-Length", String(byteRange.end - byteRange.start + 1));
     headers.set("Content-Range", `bytes ${byteRange.start}-${byteRange.end}/${file.bytes}`);
   }
-  return new Response(head ? null : await openDevelopmentAsset(ownerId, file.universeId, file.assetType, id, byteRange), {
+  return new Response(head ? null : await openDevelopmentAsset(file.storageOwnerId, file.universeId, file.assetType, id, byteRange), {
     status: byteRange ? 206 : 200, headers,
   });
 }

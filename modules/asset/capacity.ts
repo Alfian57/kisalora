@@ -1,7 +1,7 @@
 import { statfs } from "node:fs/promises";
 import { eq, isNull, sql } from "drizzle-orm";
 import type { Transaction } from "@/db/connect";
-import { storedImages } from "@/db/schema";
+import { renderJobs, storedImages } from "@/db/schema";
 import type { StoredAssetType } from "./storage";
 import { ApiError } from "@/lib/api-error";
 import { getStorageRoot } from "@/lib/config";
@@ -14,7 +14,9 @@ export async function reserveImageBytes(
   await tx.execute(sql`SELECT pg_advisory_xact_lock(382414034)`);
   const [{ usage, active }] = await tx.select({
     usage: sql<number>`coalesce(sum(${storedImages.bytes}), 0)`.mapWith(Number),
-    active: sql<number>`count(*) FILTER (WHERE ${storedImages.readyAt} IS NULL)`.mapWith(Number),
+    active: sql<number>`count(*) FILTER (WHERE ${storedImages.readyAt} IS NULL AND NOT EXISTS (
+      SELECT 1 FROM ${renderJobs} WHERE output_asset_id = ${storedImages.id} AND status = 'FAILED'
+    ))`.mapWith(Number),
   }).from(storedImages).where(eq(storedImages.ownerUserId, ownerUserId));
   if (usage + bytes > limits.storageBytes) {
     throw new ApiError(403, "STORAGE_QUOTA_EXCEEDED", "errors.storageQuota");

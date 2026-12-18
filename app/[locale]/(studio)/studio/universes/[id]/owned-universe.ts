@@ -4,7 +4,7 @@ import { getLocale } from "next-intl/server";
 import { requireAccount } from "@/lib/auth/session";
 import { ApiError } from "@/lib/http";
 import { universeId } from "@/modules/universe/schemas";
-import { getUniverse } from "@/modules/universe/service";
+import { getUniverse, getUniverseRole } from "@/modules/universe/service";
 
 export async function ownedUniverse(id: string) {
   const locale = await getLocale();
@@ -15,5 +15,6 @@ export async function ownedUniverse(id: string) {
     if (error instanceof ApiError && error.status === 404) notFound();
     throw error;
   });
-  return { ownerId, universe, path: `/${locale}/studio/universes/${universe.id}` };
+  const role = await getUniverseRole(ownerId, parsed.data);
+  return { ownerId, role, universe, path: `/${locale}/studio/universes/${universe.id}` };
 }

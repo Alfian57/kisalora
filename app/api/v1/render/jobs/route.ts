@@ -14,7 +14,7 @@ export function GET() {
 
 export function POST(request: Request) {
   return accountMutation(request, async (ownerId) => createRenderJob(
-    getDatabase(), ownerId, renderInput.parse(await readJson(request)),
+    getDatabase(), ownerId, renderInput.parse(await readJson(request, 320_000)),
     renderIdempotencyKey.parse(request.headers.get("Idempotency-Key")),
   ), 202);
 }

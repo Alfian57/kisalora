@@ -1,7 +1,7 @@
 # Functional Requirements
 
 ## Actors and ownership
-Visitor (marketing pages), verified user (single-owner universes), administrator (limited privileged admin functions). No team collaboration initially. All domain objects belong to a universe and/or account; authorization flows through parent ownership, never client-supplied owner IDs. See pricing for entitlements.
+Visitor (marketing pages), verified user, project owner, project editor, project reviewer, administrator (limited privileged admin functions). A universe has one permanent owner; that owner can invite verified accounts by email as Editor or Reviewer using a seven-day, single-use link. Editors can change creative project content. Reviewers have read-only project access. Upload, AI generation, rendering, billing, project lifecycle, and invitation management remain owner-only. All domain objects belong to a universe and/or account; authorization flows through parent ownership or explicit project membership, never client-supplied owner IDs. See pricing for entitlements.
 
 ## Core journey
 Visitor views landing/pricing → register/verify or Google login → onboarding (goal: story/short video/characters, language preference) → create first universe (blank or sample template) → create a character and approve references → add location/props/world style → write story, break into scenes/shots → select approved references and scene state → continuity check → generate or external export → import/approve outputs → compile clips/dialogue when available → download/export. User can stop/revisit every step. Empty states offer an actionable next step, not a forced wizard.
@@ -37,7 +37,7 @@ Visitor views landing/pricing → register/verify or Google login → onboarding
 - Story title, synopsis, narrative, style, language. Manual editor, auto-save explicit status; conflict and unsaved-change handling. No LLM script writing in initial MVP.
 - Ordered scenes (location, time, cast, objective, description, state before/after), ordered shots per scene (shot type, camera angle/motion, desired duration, action, prompt notes, approved assets).
 - Drag reorder with keyboard alternative and transactional ordering. Shot-level regeneration; status/progress/draft without disrupting other shots or approved assets.
-- Dialogue lines (speaker, text, spoken language, voice profile version, timing/shot association); voice generation may batch compatible lines without losing individual user control.
+- Dialogue lines store speaker, text, spoken language, selected voice profile code/version, and timing within a shot. Lines are editable with optimistic revision checks and included in storyboard JSON. Voice generation batches and placing generated tracks on the export timeline remain follow-up work.
 - Storyboard cards show shot thumbnails, duration, current status, warnings; editor detail and reference selector. Can export prompt pack per shot/scene or project. No direct promise of studio film-quality output.
 
 ## Continuity Engine
@@ -60,3 +60,14 @@ Visitor views landing/pricing → register/verify or Google login → onboarding
 ## Account and admin
 Account: profile, locale, account deletion/export, settings, plan/usage, credit history, checkout, invoices/portal link. Show exact quota period start/end, plan, balance, pending reserved. Upgrade/downgrade handled per 05/11.
 Admin: role-gated, user lookup, plan/catalog configure (audited), spending/budget view, queue/jobs and provider failures, disk usage, billing webhook/reconciliation status, backups last-success/restore result, moderation/report review. No raw secrets or arbitrary user file access through admin UI; minimal access and audit trail.
+
+## Optional public creator portfolio
+- A creator explicitly opts in to a public profile and publishes a separate text-only preview for each chosen project. Private media, prompts, storyboards, filenames, and original project fields are not included by default.
+- Comments are held for moderation before publication. Authenticated visitors can submit one report per profile; admins can approve/reject comments and review/dismiss reports.
+- Hiding the profile or a preview removes it from public reads immediately. Public creator pages are separate from the private studio routes.
+
+## Project collaboration
+- The owner creates per-project invitation links for a normalized email and selects Editor or Reviewer. The token is shown once, stored only as a hash, expires after seven days, and can be revoked before acceptance.
+- Acceptance requires a verified Kisalora account whose email matches the invitation. A project has one owner; membership cannot transfer ownership. The owner can see and revoke joined members and pending invitations.
+- Editors can read and edit storyboards, character/location versions, world records, dialogue, and asset metadata/approval. Reviewers can read project and private media content but cannot mutate it. Upload, paid generation, final rendering, billing, project archive/delete, and collaborator administration stay owner-only.
+- Removing membership immediately blocks subsequent authorized reads and writes. Invite links are bearer credentials and should only be sent to the intended email account.

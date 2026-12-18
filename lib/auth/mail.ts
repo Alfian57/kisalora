@@ -33,7 +33,9 @@ export async function sendAuthMail(
   const text = `${instructions}\n\n${link}\n`;
 
   if (settings.deployment !== "production") {
-    const folder = settings.deployment === "staging" ? resolve(getStorageRoot(), "mail") : resolve(".local/mail");
+    const folder = settings.deployment === "staging"
+      ? resolve(getStorageRoot(), "mail")
+      : resolve(/*turbopackIgnore: true*/ process.env.KISALORA_LOCAL_MAIL_DIR?.trim() || ".local/mail");
     await mkdir(folder, { recursive: true, mode: 0o700 });
     await writeFile(resolve(folder, `${Date.now()}-${randomUUID()}.txt`), `To: ${to}\nSubject: ${subject}\n\n${text}`, {
       mode: 0o600,

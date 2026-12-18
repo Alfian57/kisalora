@@ -161,6 +161,14 @@ const execFile = promisify(execFileCallback);
       ownerUserId: account.id, planId: starter.id,
       periodStart: new Date(Date.now() - 60_000), periodEnd: new Date(Date.now() + 60_000),
     });
+    await db.insert(creditGrants).values({
+      ownerUserId: account.id, source: "TOPUP", mode: "mock", sourceEvent: `manual:${account.id}`, totalCredits: 20,
+    }).returning().then(async ([grant]) => {
+      await db.insert(creditLedger).values({
+        ownerUserId: account.id, grantId: grant.id, eventKey: `grant:${grant.id}`,
+        type: "GRANT", availableDelta: 20, reservedDelta: 0,
+      });
+    });
     const referenceId = await reference(account.id, project.id);
     const referencePaths = await imageFiles(account.id, project.id, referenceId, true);
     await writeFile(referencePaths.original, await renderMockImage("Ancient archive reference"));
@@ -199,13 +207,18 @@ const execFile = promisify(execFileCallback);
     expect(asset).toMatchObject({ assetType: "audio", renderSource: "mock", mime: "audio/mpeg" });
     const { stdout } = await execFile("ffprobe", ["-v", "error", "-show_entries", "stream=codec_name", "-of", "json", paths.original]);
     expect(stdout).toContain("mp3");
-    expect(await readUsage(db, account.id)).toMatchObject({ available: 26, reserved: 0, reservedStorageBytes: 0 });
+    expect(await readUsage(db, account.id)).toMatchObject({ available: 5, reserved: 0, reservedStorageBytes: 0 });
   });
 
   it("requires consent for fal processing and holds ambiguous provider submissions for review", async () => {
     const { db } = setup;
     const { account, project } = await fixture(db);
     vi.stubEnv("AI_PROVIDER_MODE", "fal");
+    vi.stubEnv("FAL_ENABLED_MODELS", "image-draft");
+    vi.stubEnv("FAL_COST_MICRO_USD_IMAGE_DRAFT", "3000");
+    vi.stubEnv("FAL_MAX_JOB_MICRO_USD", "5000");
+    vi.stubEnv("FAL_DAILY_BUDGET_MICRO_USD", "5000");
+    vi.stubEnv("FAL_MONTHLY_BUDGET_MICRO_USD", "10000");
     const input = {
       universeId: project.id, modelCode: "image-draft" as const, kind: "image" as const,
       parameters: { prompt }, referenceVersionIds: [],

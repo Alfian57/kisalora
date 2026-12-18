@@ -36,6 +36,7 @@ export default async function StudioPage() {
                     date: format.dateTime(universe.updatedAt, { dateStyle: "medium" }),
                   })}
                 </p>
+                {universe.ownerUserId !== ownerId && <p className={styles.cardText}>{t("sharedProject")}</p>}
                 <a className={styles.secondary} href={`${studio}/universes/${universe.id}`}>
                   {universe.archivedAt ? t("archived") : t("edit")}
                 </a>

@@ -19,6 +19,9 @@ export function assertFalConfigured() {
 export function falEndpoint(modelCode: ModelCode) {
   switch (modelCode) {
     case "image-draft": return "fal-ai/flux/schnell";
+    case "image-premium": return "fal-ai/nano-banana-2/edit";
+    case "video-premium-5s":
+    case "video-premium-10s": return "fal-ai/kling-video/v3/standard/image-to-video";
     case "image-reference": return "fal-ai/nano-banana/edit";
     case "video-5s":
     case "video-10s": return "fal-ai/kling-video/v2.5-turbo/standard/image-to-video";
@@ -66,6 +69,27 @@ export async function submitFalGeneration(input: {
         input: {
           image_urls: [await uploadReference(input.referencePath, input.referenceMime)],
           prompt: input.parameters.prompt ?? "", num_images: 1, output_format: "png", limit_generations: true,
+        }, storageSettings: { expiresIn: "1d" }, tags,
+      });
+      break;
+    case "image-premium":
+      if (!input.referencePath || !input.referenceMime) throw new Error("Approved image reference is required.");
+      response = await client.queue.submit(endpoint, {
+        input: {
+          image_urls: [await uploadReference(input.referencePath, input.referenceMime)],
+          prompt: input.parameters.prompt ?? "", num_images: 1, output_format: "png",
+          resolution: "1K", limit_generations: true, enable_web_search: false, enable_image_search: false,
+        }, storageSettings: { expiresIn: "1d" }, tags,
+      });
+      break;
+    case "video-premium-5s":
+    case "video-premium-10s":
+      if (!input.referencePath || !input.referenceMime) throw new Error("Approved image reference is required.");
+      response = await client.queue.submit(endpoint, {
+        input: {
+          start_image_url: await uploadReference(input.referencePath, input.referenceMime),
+          prompt: input.parameters.prompt ?? "", duration: input.modelCode === "video-premium-5s" ? "5" : "10",
+          generate_audio: false, enable_safety_checker: true,
         }, storageSettings: { expiresIn: "1d" }, tags,
       });
       break;

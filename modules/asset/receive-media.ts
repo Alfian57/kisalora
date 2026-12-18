@@ -58,7 +58,7 @@ function safeName(name: string) {
 }
 
 async function probeMedia(path: string, type: "audio" | "video") {
-  const { stdout } = await execFile("ffprobe", ["-v", "error", "-show_entries", "format=format_name,duration:stream=codec_type,codec_name,width,height", "-of", "json", path], {
+  const { stdout } = await execFile("ffprobe", ["-v", "error", "-protocol_whitelist", "file,pipe", "-show_entries", "format=format_name,duration:stream=codec_type,codec_name,width,height", "-of", "json", path], {
     timeout: 20_000, maxBuffer: 256_000,
   });
   const result = JSON.parse(stdout) as {

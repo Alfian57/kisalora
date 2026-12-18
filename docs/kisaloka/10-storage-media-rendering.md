@@ -1,7 +1,10 @@
 # Storage, Media Pipeline & Export
 
 ## Storage decision
-Keep files permanently on own VPS; no AWS S3, MinIO, object storage or public/uploads. Database stores metadata + immutable local key, not binary content. Nginx authorized internal sendfile/Range; app and worker share bind mount. Design storage adapter for future migration without requiring object storage now.
+For the MVP, keep files on the VPS and use private local storage. Database stores metadata + immutable local key, not binary content. Nginx authorized internal sendfile/Range; app and worker share bind mount. The optional post-MVP adapter below prepares migration to S3-compatible object storage without changing the default.
+
+### Optional S3-compatible migration tooling
+The runtime default remains `STORAGE_BACKEND=local`. `modules/asset/storage-adapter.ts` provides private S3-compatible put/get/range/head/delete operations using an operator-configured endpoint and credentials. `bun run storage:migrate copy` validates each ready local file against its database size and SHA-256 before copying it to the private `users/{owner}/{universe}/{type}/{asset}` key; `verify` streams each remote object back through a fresh hash check. Both commands require `KISALORA_STORAGE_MIGRATION_QUIESCED=YES`, a configured maintenance gate containing `CLOSED`, no active generation/render jobs, `STORAGE_BACKEND=s3`, and valid database/S3 settings. Copy is safe to repeat and does not delete local files. A disposable Moto S3-compatible endpoint verified copy, streamed checksum verification, and a 16-byte ranged object read for two app-uploaded PNGs. Keep the application on local storage until its media serving, upload, generation, render, export, and backup paths are switched and verified as one release; these migration commands alone are not a storage cutover.
 
 ```text
 /srv/kisalora/

@@ -22,6 +22,9 @@ export function AuthForm({ copy, flow, google, locale }: {
   const [status, setStatus] = useState("");
   const [error, setError] = useState(search.has("error") ? copy.invalidLink : "");
   const prefix = `/${locale}`;
+  const requestedCallback = search.get("callbackURL");
+  const callbackURL = requestedCallback?.startsWith(`${prefix}/`) && !requestedCallback.startsWith("//") && !requestedCallback.includes("\\")
+    ? requestedCallback : `${prefix}/studio`;
   const options = { headers: { "x-kisalora-locale": locale } };
   const resetToken = search.get("token");
 
@@ -41,18 +44,18 @@ export function AuthForm({ copy, flow, google, locale }: {
           setError(copy.invalidName);
           return;
         }
-        const result = await auth.signUp.email({ name, email, password, callbackURL: `${prefix}/sign-in` }, options);
+        const result = await auth.signUp.email({ name, email, password, callbackURL }, options);
         if (result.error) {
           setError(copy.requestFailed);
         } else {
           router.push(`${prefix}/verify-email`);
         }
       } else if (flow === "sign-in") {
-        const result = await auth.signIn.email({ email, password, callbackURL: `${prefix}/studio` }, options);
+        const result = await auth.signIn.email({ email, password, callbackURL }, options);
         if (result.error) {
           setError(result.error.code === "EMAIL_NOT_VERIFIED" ? copy.unverified : copy.invalidSignIn);
         } else {
-          router.push(`${prefix}/studio`);
+          router.push(callbackURL);
           router.refresh();
         }
       } else if (flow === "verify-email") {
@@ -79,7 +82,7 @@ export function AuthForm({ copy, flow, google, locale }: {
     setBusy(true);
     setError("");
     try {
-      const result = await auth.signIn.social({ provider: "google", callbackURL: `${prefix}/studio` }, options);
+      const result = await auth.signIn.social({ provider: "google", callbackURL }, options);
       if (result.error) setError(copy.requestFailed);
     } catch {
       setError(copy.requestFailed);

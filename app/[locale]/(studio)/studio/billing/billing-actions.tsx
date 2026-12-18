@@ -65,12 +65,13 @@ export function CheckoutButton({ copy, locale, input, label }: {
   );
 }
 
-export function BillingAction({ copy, label, path, body, confirmation }: {
+export function BillingAction({ copy, label, path, body, confirmation, portalLocale }: {
   copy: typeof messages.billing;
   label: string;
   path: string;
   body?: { code: string } | { periodEnd: string } | { action: "confirm" | "cancel" | "refund" };
   confirmation?: string;
+  portalLocale?: "en" | "id";
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -85,11 +86,19 @@ export function BillingAction({ copy, label, path, body, confirmation }: {
     try {
       const response = await fetch(path, {
         method: "POST",
-        ...(body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+        headers: body ? { "Content-Type": "application/json" } : portalLocale ? { "x-kisalora-locale": portalLocale } : undefined,
+        body: body ? JSON.stringify(body) : undefined,
       });
       if (!response.ok) {
         const code = await requestError(response);
         setError(code === "BILLING_REVIEW" ? copy.underReview : copy.failed);
+        return;
+      }
+      if (portalLocale) {
+        const { data } = checkoutRedirect.parse(await response.json());
+        const portal = new URL(data.checkoutUrl);
+        if (portal.protocol !== "https:" || !portal.hostname.endsWith(".dodopayments.com")) throw new Error();
+        window.location.assign(portal);
         return;
       }
       setSaved(true);

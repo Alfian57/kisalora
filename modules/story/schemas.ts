@@ -35,3 +35,59 @@ export const shotInput = z.strictObject({
   durationMs: z.number().int().min(100).max(60_000),
   characterVersionId: z.uuid().nullable().default(null),
 });
+
+export const sceneStateFields = ["outfit", "props", "time", "condition"] as const;
+const stateValue = z.string().trim().max(240).optional();
+const sceneState = z.strictObject({ outfit: stateValue, props: stateValue, time: stateValue, condition: stateValue });
+export const revisionInput = z.strictObject({ revision: z.number().int().positive() });
+
+const language = z.string().trim().min(2).max(35).transform((value, context) => {
+  try {
+    return Intl.getCanonicalLocales(value)[0];
+  } catch {
+    context.addIssue({ code: "custom", message: "Invalid language tag." });
+    return z.NEVER;
+  }
+});
+
+export const storyUpdate = storyInput.extend({
+  revision: revisionInput.shape.revision,
+  language,
+  narrative: z.string().trim().max(6000),
+  style: z.string().trim().max(160),
+});
+
+export const sceneUpdate = sceneInput.extend({
+  revision: revisionInput.shape.revision,
+  before: sceneState,
+  after: sceneState,
+  transition: z.string().trim().max(500),
+});
+
+export const shotUpdate = shotInput.extend({ revision: revisionInput.shape.revision });
+
+const spokenLanguage = z.string().trim().min(2).max(35).transform((value, context) => {
+  try {
+    return Intl.getCanonicalLocales(value)[0];
+  } catch {
+    context.addIssue({ code: "custom", message: "Invalid language tag." });
+    return z.NEVER;
+  }
+});
+
+export const dialogueInput = z.strictObject({
+  shotId: z.uuid(),
+  speaker: z.string().trim().min(1).max(120),
+  text: z.string().trim().min(1).max(2000),
+  spokenLanguage,
+  voiceProfileCode: z.string().trim().min(1).max(80).regex(/^[a-zA-Z0-9._-]+$/).default("default"),
+  voiceProfileVersion: z.number().int().positive().default(1),
+  startMs: z.number().int().nonnegative().max(1_800_000),
+  endMs: z.number().int().positive().max(1_800_000),
+}).refine((line) => line.endMs > line.startMs, { path: ["endMs"], message: "End time must be after start time." });
+
+export const dialogueUpdate = dialogueInput.extend({ revision: revisionInput.shape.revision });
+
+export const reorderInput = revisionInput.extend({
+  ids: z.array(z.uuid()).min(1).max(300).refine((ids) => new Set(ids).size === ids.length),
+});

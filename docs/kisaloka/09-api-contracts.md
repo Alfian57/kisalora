@@ -25,6 +25,10 @@ Pagination cursor + limit default 20 max 100; filters validated and scoped; stab
 | PATCH | /me | display name / locale |
 | GET,POST | /universes | scoped list / create |
 | GET,PATCH,DELETE | /universes/:id | read/update/soft-delete |
+| GET,POST | /universes/:id/collaborators | owner reads roster or issues an email-bound Editor/Reviewer invitation link |
+| DELETE | /universes/:id/collaborators/:memberId | owner removes project access |
+| DELETE | /universes/:id/collaborators/invitations/:invitationId | owner revokes a pending invite |
+| POST | /invitations/accept | verified account accepts a one-time invitation using `{token}` |
 | POST | /universes/:id/archive or /restore | state change |
 | GET,POST | /universes/:id/styles | visual style versions |
 | GET,POST | /universes/:id/characters | list/create |
@@ -93,6 +97,21 @@ The current generation catalog exposes `image-draft`, `image-reference`, `video-
 `POST /billing/checkout` accepts a server-known subscription tier or top-up code and an `Idempotency-Key`. In mock mode, `GET /billing/checkout/:id` reads the owner's intent; `POST /billing/checkout/:id/simulate` accepts `confirm`, `cancel`, or `refund`; and `/billing/simulate-renewal` applies a simulated renewal once the stored period ends. In Dodo Test or Live mode, checkout creates a hosted Dodo session after retrieving and validating the configured product and price. A verified payment webhook—not the return URL—settles credits. Test mode is allowed in development/staging; live mode is accepted only by a built production deployment configured for production. The UI labels test transactions and hides mock confirmation/refund controls for Dodo intents.
 
 The Dodo adapter currently processes successful payments, refunds, and disputes. Provider subscription plan changes/cancellations and the customer portal are not yet connected; those controls remain mock-only and are unavailable for Dodo accounts. Live release therefore still requires completing and verifying subscription management, alongside merchant approval and real webhook delivery.
+
+### Public portfolio endpoints
+- `GET/PATCH /api/v1/portfolio/profile` reads or saves the signed-in creator's opt-in profile. Public slugs are unique and never expose account email.
+- `POST/DELETE /api/v1/universes/:id/portfolio` creates/updates or hides a text-only preview for an owned universe. Publication is rejected while the creator profile is private.
+- `POST /api/v1/creators/:slug/comments` stores an authenticated comment as pending moderation; `POST /api/v1/creators/:slug/reports` stores one authenticated report per profile and reporter.
+- `GET/PATCH /api/v1/admin/portfolio` is admin-only and returns pending comments/reports with no reporter email or private project data. Public pages include only public profiles, published preview text, and approved comments. The preview strings are rendered as text, not HTML or Markdown.
+
+### Project collaboration
+- Invitations are scoped to the authenticated owner's universe, a normalized recipient email, and the selected `editor` or `reviewer` role. Creation returns one link; only its digest is persisted. Links expire after seven days and can be revoked before acceptance.
+- Acceptance requires a verified session whose normalized email matches the invitation. The response returns the project ID and assigned role. Owner-only list operations return member names/roles and pending recipient email/role/expiry; they never return token hashes.
+- Server authorization permits editors to change creative content and reviewers to read project content. Upload, generation, rendering, billing, project lifecycle, and collaborator management stay owner-only. Cross-project IDs return 404.
+
+### Dialogue endpoints
+- `GET/POST /api/v1/stories/:id/dialogue` lists or creates a dialogue line for an owned story. `PATCH/DELETE /api/v1/dialogue/:id` uses ownership checks; edits include the line revision and return a conflict when stale.
+- Dialogue payloads contain a shot ID, speaker, text, canonical spoken language, voice profile code/version, and start/end milliseconds. Both times must fit within the referenced shot and the shot must belong to the story. Storyboard and project JSON include these records.
 
 ## Generation quote request sample
 ```json

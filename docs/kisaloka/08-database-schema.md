@@ -8,6 +8,8 @@ PostgreSQL + Drizzle. This is a conceptual schema for implementation, not final 
 | users | id, email unique normalized, name, locale, role user/admin, verification, auth-maintained fields |
 | sessions, accounts, verifications | Better Auth schema as required; use its migration strategy, don't duplicate passwords/sessions |
 | universes | id, owner_user_id FK, name, description, genre, project_language, cover_asset_version_id nullable, archived_at, deleted_at |
+| universe_members | universe_id FK, user_id FK, role editor/reviewer, invited_by, joined_at; unique project+user |
+| universe_invitations | universe_id FK, normalized email, role editor/reviewer, unique token hash, invited_by, expires_at, accepted_at, revoked_at; one active invite per project+email |
 | universe_styles | id, universe_id FK, version_no, medium, palette JSONB, lighting, mood, camera notes, aspect_ratio, negative_constraints, approved_at |
 | characters | id, universe_id FK, name, summary, active_version_id nullable, archived_at |
 | character_versions | id, character_id FK, version_no, identity JSONB typed schema (traits/backstory), status draft/approved, approved_at, immutable once approved |
@@ -84,3 +86,5 @@ Ledger design validated by invariants: total grants minus effective expirations/
 - Lock relevant owner/quota account or use atomic conditional writes in transaction to enforce concurrent counts and bytes. Unique check constraints for positive sizes/credits and valid enum. Never rely solely on preflight UI.
 - Soft delete when relation referenced; explicit permanent deletion workflow with dependency validation and FS deletion job. Preserve invoice/ledger audit per reviewed retention obligations without exposing deleted PII; anonymize if permitted. Account deletion/export state machine; cancel pending jobs safely.
 - Production migration rehearsed on restored staging, backup before change; do not use schema push/drop on production. Production seeder: upsert config, catalog disabled until validated, plans, admin bootstrap via protected task (no default passwords). Dev seeder covers all implemented tables, each plan, characters/scenes, jobs in states, imports, ledger scenarios, and demo local files using mocks; fixture IDs and deterministic data. Seed test-specific scenario on isolated DB.
+
+Project memberships are granted only by accepting an owner-created, email-bound invitation. Persist only a SHA-256 token digest; raw tokens are returned once to the owner for sharing. Enforce seven-day expiry, one-time acceptance, revocation, verified matching account email, and role checks in server services. Ownership stays on `universes.owner_user_id`; membership cannot grant billing, quota, generation, render, or project lifecycle authority.

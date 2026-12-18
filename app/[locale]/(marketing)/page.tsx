@@ -1,3 +1,4 @@
+import { PublicFooter } from "./site-information";
 import type { Metadata } from "next";
 import Image from "next/image";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -75,14 +76,7 @@ export default async function LandingPage() {
         <WorldExample />
       </main>
 
-      <footer className={styles.footer}>
-        <div className={styles.container}>
-          <small>Kisalora</small>
-          <a href="#top">
-            {t("navigation.backToTop")} <span aria-hidden="true">↑</span>
-          </a>
-        </div>
-      </footer>
+      <PublicFooter />
     </>
   );
 }

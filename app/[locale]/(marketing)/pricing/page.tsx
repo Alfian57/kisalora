@@ -1,5 +1,6 @@
+import { PublicFooter } from "../site-information";
 import type { Metadata } from "next";
-import { getFormatter, getLocale, getTranslations } from "next-intl/server";
+import { getFormatter, getLocale, getMessages, getTranslations } from "next-intl/server";
 import styles from "@/app/workspace.module.css";
 import { plansCatalog } from "@/modules/plans/catalog";
 import { LandingHeader } from "../landing-header";
@@ -10,7 +11,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function PricingPage() {
-  const [locale, t, format] = await Promise.all([getLocale(), getTranslations("pricing"), getFormatter()]);
+  const [locale, t, format, { publicInfo }] = await Promise.all([getLocale(), getTranslations("pricing"), getFormatter(), getMessages()]);
 
   return (
     <>
@@ -43,7 +44,34 @@ export default async function PricingPage() {
             );
           })}
         </div>
+        <section className={styles.section}>
+          <h2 className={styles.cardTitle}>{publicInfo.comparison}</h2>
+          <div className={styles.tableScroll}>
+            <table className={styles.table}>
+              <thead><tr><th scope="col">{publicInfo.feature}</th>
+                {plansCatalog.map(({ code }) => <th key={code} scope="col">{t(code)}</th>)}
+              </tr></thead>
+              <tbody>{(["locations", "stories", "scenes", "shots", "versions", "jobs", "renders",
+                "maxRenderSeconds", "maxRenderHeight", "standardVideo", "premiumGeneration",
+                "advancedContinuity", "sequencer", "priorityQueue"] as const).map((key) => (
+                <tr key={key}><th scope="row">{publicInfo.features[key]}</th>
+                  {plansCatalog.map(({ code, limits }) => <td key={code}>
+                    {typeof limits[key] === "boolean" ? (limits[key] ? publicInfo.yes : "—")
+                      : format.number(Number(limits[key]))}
+                  </td>)}
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </section>
+        <section className={styles.section}>
+          <h2 className={styles.cardTitle}>{publicInfo.faqTitle}</h2>
+          {publicInfo.faq.map(({ question, answer }) => <details key={question}>
+            <summary>{question}</summary><p>{answer}</p>
+          </details>)}
+        </section>
       </main>
+      <PublicFooter />
     </>
   );
 }

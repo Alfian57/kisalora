@@ -7,27 +7,34 @@ import styles from "@/app/workspace.module.css";
 import type messages from "@/messages/en.json";
 import { requestError } from "../../../studio-actions";
 
+const warningCode = z.enum(["missingLocation", "missingCharacter", "staleCharacter", "staleLocation", "locationChanged", "outfit", "props", "time", "condition"]);
 const quoteResponse = z.object({ data: z.object({
   quoteId: z.uuid(), expiresAt: z.string(), creditAmount: z.number(),
   availableCredits: z.number(), canGenerate: z.boolean(),
+  warnings: z.array(z.object({ id: z.string(), code: warningCode, before: z.string().optional(), after: z.string().optional(), acknowledged: z.boolean() })),
 }) });
 
 type Quote = z.infer<typeof quoteResponse>["data"];
 
-export function GenerateImage({ copy, images, jobsPath, provider, universeId }: {
+export function GenerateImage({ copy, images, jobsPath, provider, universeId, premiumAvailable = false, shotId, initialReference = "" }: {
   copy: typeof messages.generation;
   images: { id: string; title: string }[];
   jobsPath: string;
   provider: "mock" | "fal";
   universeId: string;
+  premiumAvailable?: boolean;
+  shotId?: string;
+  initialReference?: string;
 }) {
   const router = useRouter();
   const [quote, setQuote] = useState<(Quote & { key: string }) | null>(null);
+  const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [prompt, setPrompt] = useState("");
-  const [reference, setReference] = useState("");
+  const [reference, setReference] = useState(initialReference);
   const [kind, setKind] = useState<"image" | "video" | "audio">("image");
+  const [premium, setPremium] = useState(false);
   const [duration, setDuration] = useState<5 | 10>(5);
   const [language, setLanguage] = useState<"en" | "id">("en");
   const [providerConsent, setProviderConsent] = useState(false);
@@ -37,18 +44,19 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId }: 
     setBusy(true);
     setError("");
     setQuote(null);
+    setAcknowledged(false);
     try {
       const response = await fetch("/api/v1/generation/quote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          universeId,
+          universeId, shotId,
           kind,
           ...(provider === "fal" && providerConsent ? { providerProcessingAccepted: true } : {}),
           parameters: kind === "audio" ? { text: prompt, language } : { prompt },
           modelCode: kind === "audio" ? (language === "id" ? "voice-id" : "voice-en")
-            : kind === "video" ? (duration === 10 ? "video-10s" : "video-5s")
-              : reference ? "image-reference" : "image-draft",
+            : kind === "video" ? (premium ? `video-premium-${duration}s` : `video-${duration}s`)
+              : premium ? "image-premium" : reference ? "image-reference" : "image-draft",
           referenceVersionIds: reference && (kind === "image" || kind === "video") ? [reference] : [],
         }),
       });
@@ -73,7 +81,7 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId }: 
       const response = await fetch("/api/v1/generation/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Idempotency-Key": quote.key },
-        body: JSON.stringify({ quoteId: quote.quoteId }),
+        body: JSON.stringify({ quoteId: quote.quoteId, acknowledgedWarningIds: acknowledged ? quote.warnings.map(({ id }) => id) : [] }),
       });
       if (!response.ok) {
         const code = await requestError(response);
@@ -108,7 +116,8 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId }: 
         <label>{copy.output}
           <select disabled={busy} value={kind} onChange={(event) => {
             setQuote(null);
-            setReference("");
+            setReference(initialReference);
+            setPremium(false);
             setKind(event.target.value as "image" | "video" | "audio");
           }}>
             <option value="image">{copy.image}</option>
@@ -127,6 +136,12 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId }: 
             </select>
           </label>
         )}
+        {premiumAvailable && images.length > 0 && kind !== "audio" && <label className={styles.checkRow}>
+          <input type="checkbox" checked={premium} disabled={busy} onChange={(event) => {
+            setQuote(null);
+            setPremium(event.target.checked);
+          }} />{copy.premium}
+        </label>}
         {kind === "audio" && (
           <label>{copy.language}
             <select disabled={busy} value={language} onChange={(event) => {
@@ -146,11 +161,11 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId }: 
         </label>
         {(kind === "video" || kind === "image" && images.length > 0) && (
           <label>{copy.reference}
-            <select disabled={busy} required={kind === "video"} value={reference} onChange={(event) => {
+            <select disabled={busy} required={kind === "video" || premium} value={reference} onChange={(event) => {
               setQuote(null);
               setReference(event.target.value);
             }}>
-              {kind === "image" && <option value="">{copy.draft}</option>}
+              <option value="" disabled={kind === "video" || premium}>{kind === "image" && !premium ? copy.draft : copy.chooseReference}</option>
               {images.map((image) => <option key={image.id} value={image.id}>{image.title}</option>)}
             </select>
           </label>
@@ -165,9 +180,9 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId }: 
           </label>
         )}
         <div className={styles.actions}>
-          <button className={styles.secondary} disabled={busy} type="submit">{copy.estimate}</button>
+          <button className={styles.secondary} disabled={busy || (kind === "video" || premium) && !reference} type="submit">{copy.estimate}</button>
           {quote && (
-            <button className={styles.primary} disabled={busy || !quote.canGenerate} type="button" onClick={generate}>
+            <button className={styles.primary} disabled={busy || !quote.canGenerate || quote.warnings.some((warning) => !warning.acknowledged) && !acknowledged} type="button" onClick={generate}>
               {copy.confirm}
             </button>
           )}
@@ -179,6 +194,15 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId }: 
               <dt>{copy.available}</dt><dd>{quote.availableCredits}</dd>
             </dl>
             {!quote.canGenerate && <p>{copy.insufficient}</p>}
+            {quote.warnings.length > 0 && <ul>
+              {quote.warnings.map(({ id, code, before, after }) => <li key={id}>
+                {copy.warnings[code]} {before && after ? `${before} → ${after}` : ""}
+              </li>)}
+            </ul>}
+            {quote.warnings.some((warning) => !warning.acknowledged) && <label className={styles.checkRow}>
+              <input type="checkbox" checked={acknowledged} disabled={busy} onChange={(event) => setAcknowledged(event.target.checked)} />
+              {copy.acknowledge}
+            </label>}
           </div>
         )}
         {busy && <p role="status">{copy.working}</p>}

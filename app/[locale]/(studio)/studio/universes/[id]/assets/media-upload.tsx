@@ -6,7 +6,14 @@ import styles from "@/app/workspace.module.css";
 import type messages from "@/messages/en.json";
 import { requestError } from "../../../studio-actions";
 
-export function ImageUpload({ copy, path }: { copy: typeof messages.assets; path: string }) {
+const formats = {
+  image: "image/jpeg,image/png,image/webp",
+  audio: ".mp3,.wav,.aac,.m4a",
+  video: ".mp4,.webm",
+};
+
+export function MediaUpload({ copy, universeId }: { copy: typeof messages.assets; universeId: string }) {
+  const [type, setType] = useState<keyof typeof formats>("image");
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -19,11 +26,14 @@ export function ImageUpload({ copy, path }: { copy: typeof messages.assets; path
     setBusy(true);
     const form = event.currentTarget;
     try {
+      const base = `/api/v1/universes/${universeId}`;
+      const path = type === "image" ? `${base}/uploads` : `${base}/media?type=${type}`;
       const response = await fetch(path, { method: "POST", body: new FormData(form) });
       if (!response.ok) {
         const code = await requestError(response);
         const errors = new Map([
           ["INVALID_IMAGE", copy.invalidImage],
+          ["UNSUPPORTED_MEDIA", copy.invalidMedia],
           ["PAYLOAD_TOO_LARGE", copy.tooLarge],
           ["STORAGE_QUOTA_EXCEEDED", copy.quota],
           ["JOB_LIMIT_REACHED", copy.quota],
@@ -43,8 +53,18 @@ export function ImageUpload({ copy, path }: { copy: typeof messages.assets; path
 
   return (
     <form className={styles.form} onSubmit={upload}>
+      <label>{copy.mediaType}
+        <select disabled={busy} value={type} onChange={(event) => {
+          const value = event.target.value;
+          if (value === "image" || value === "audio" || value === "video") setType(value);
+        }}>
+          <option value="image">{copy.image}</option>
+          <option value="audio">{copy.audio}</option>
+          <option value="video">{copy.video}</option>
+        </select>
+      </label>
       <label>{copy.choose}
-        <input accept="image/jpeg,image/png,image/webp" name="file" required type="file" />
+        <input key={type} accept={formats[type]} disabled={busy} name="file" required type="file" />
       </label>
       {error && <p className={styles.error} role="alert">{error}</p>}
       {status && <p role="status">{status}</p>}

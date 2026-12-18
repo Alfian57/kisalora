@@ -26,7 +26,7 @@ async function LoginFields({ flow }: { flow: AuthFlow }) {
   return <AuthForm copy={messages.auth} flow={flow} google={google} locale={locale} />;
 }
 
-export default async function AuthPage({ params }: PageProps<"/[locale]/[flow]">) {
+async function AuthPageContent({ params }: PageProps<"/[locale]/[flow]">) {
   const { flow } = await params;
   if (!isAuthFlow(flow)) notFound();
   const [locale, t] = await Promise.all([getLocale(), getTranslations("auth")]);
@@ -59,4 +59,11 @@ export default async function AuthPage({ params }: PageProps<"/[locale]/[flow]">
       </main>
     </div>
   );
+}
+
+export default async function AuthPage(props: PageProps<"/[locale]/[flow]">) {
+  const t = await getTranslations("auth");
+  return <Suspense fallback={<main className={styles.content}><p role="status">{t("loading")}</p></main>}>
+    <AuthPageContent {...props} />
+  </Suspense>;
 }

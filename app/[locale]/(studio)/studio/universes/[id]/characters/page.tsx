@@ -1,3 +1,4 @@
+import { referenceSlots } from "@/db/schema";
 import { getMessages, getTranslations } from "next-intl/server";
 import { listImages } from "@/modules/asset/service";
 import { listReferences } from "@/modules/story/references";
@@ -6,8 +7,9 @@ import { CreativeAction, CreativeForm } from "../creative-controls";
 import { ownedUniverse } from "../owned-universe";
 
 export default async function CharactersPage({ params }: PageProps<"/[locale]/studio/universes/[id]/characters">) {
-  const [{ id }, { creative: copy }, t] = await Promise.all([params, getMessages(), getTranslations("creative")]);
-  const { ownerId, universe, path } = await ownedUniverse(id);
+  const [{ id }, { creative: copy, characterKit }, t] = await Promise.all([params, getMessages(), getTranslations("creative")]);
+  const { ownerId, role, universe, path } = await ownedUniverse(id);
+  const canEdit = role !== "reviewer";
   const [{ characters }, assets] = await Promise.all([listReferences(ownerId, id), listImages(ownerId, id)]);
   const images = assets.filter((asset) => asset.approvedAt).map((asset) => ({
     value: asset.id, label: asset.originalName ?? copy.image,
@@ -29,10 +31,26 @@ export default async function CharactersPage({ params }: PageProps<"/[locale]/st
               {t("version", { version: character.version })} · {character.approvedAt ? copy.approved : copy.draft}
             </p>
             {character.imageId && <a className={styles.secondary} href={`/api/v1/assets/${character.imageId}/content`}>{copy.image}</a>}
-            {!character.approvedAt && !universe.archivedAt && (
+            <details className={styles.section}>
+              <summary>{characterKit.title}</summary>
+              <p>{characterKit.description}</p>
+              <ul className={styles.stack}>
+                {referenceSlots.map((slot) => {
+                  const selected = character.slots.find((ref) => ref.slot === slot);
+                  return <li key={slot}>
+                    {selected && <a href={`/api/v1/assets/${selected.assetId}/content`}>{characterKit[slot]}</a>}
+                    {canEdit && !character.approvedAt && !universe.archivedAt && <CreativeForm copy={copy}
+                      label={characterKit.save} path={`/api/v1/character-versions/${character.versionId}/references`}
+                      fields={[{ kind: "reference", name: "assetId", label: characterKit[slot], options: images, optional: true,
+                        initial: selected?.assetId }]} extra={{ slot }} />}
+                  </li>;
+                })}
+              </ul>
+            </details>
+            {canEdit && !character.approvedAt && !universe.archivedAt && (
               <CreativeAction copy={copy} label={copy.approve} path={`/api/v1/character-versions/${character.versionId}/approve`} />
             )}
-            {!universe.archivedAt && latest.get(character.id) === character.version && (
+            {canEdit && !universe.archivedAt && latest.get(character.id) === character.version && (
               <details className={styles.section}>
                 <summary>{copy.createVersion}</summary>
                 <CreativeForm
@@ -50,7 +68,7 @@ export default async function CharactersPage({ params }: PageProps<"/[locale]/st
           </article>
         ))}
       </div>
-      {!universe.archivedAt && (
+      {canEdit && !universe.archivedAt && (
         <section className={`${styles.panel} ${styles.section}`}>
           <h2 className={styles.cardTitle}>{copy.createCharacter}</h2>
           <div className={styles.section}>

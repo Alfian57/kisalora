@@ -36,6 +36,34 @@ export function checkoutReturnUrl(locale: "en" | "id", outcome: "complete" | "ca
   return `${url}/${locale}/studio/billing?checkout=${outcome}`;
 }
 
+export async function validateDodoProduct(
+  client: DodoPayments, productId: string, kind: "subscription" | "topup", expectedPriceCents: number,
+) {
+  const product = await client.products.retrieve(productId);
+  if (product.product_id !== productId || product.is_recurring !== (kind === "subscription")) {
+    throw new Error("Dodo product mapping is invalid.");
+  }
+  const price = product.price;
+  if (kind === "subscription") {
+    if (price.type !== "recurring_price" || price.currency !== "USD" || price.price !== expectedPriceCents
+      || price.payment_frequency_interval !== "Month" || price.payment_frequency_count !== 1) {
+      throw new Error("Dodo subscription product does not match the monthly USD catalog.");
+    }
+  } else if (price.type !== "one_time_price" || price.currency !== "USD" || price.price !== expectedPriceCents) {
+    throw new Error("Dodo top-up product does not match the one-time USD catalog.");
+  }
+
+  return price;
+}
+
+export function dodoHostedUrl(value: string) {
+  const url = new URL(value);
+  if (url.protocol !== "https:" || !url.hostname.endsWith(".dodopayments.com") || url.username || url.password || url.port) {
+    throw new Error("Unexpected Dodo hosted URL.");
+  }
+  return url.href;
+}
+
 export async function createDodoSession(input: {
   mode: DodoMode;
   kind: "subscription" | "topup";
@@ -48,19 +76,7 @@ export async function createDodoSession(input: {
 }) {
   const client = dodoClient(input.mode);
   const productId = productCode(input.kind, input.code, input.mode);
-  const product = await client.products.retrieve(productId);
-  if (product.product_id !== productId || product.is_recurring !== (input.kind === "subscription")) {
-    throw new Error("Dodo product mapping is invalid.");
-  }
-  const price = product.price;
-  if (input.kind === "subscription") {
-    if (price.type !== "recurring_price" || price.currency !== "USD" || price.price !== input.expectedPriceCents
-      || price.payment_frequency_interval !== "Month" || price.payment_frequency_count !== 1) {
-      throw new Error("Dodo subscription product does not match the monthly USD catalog.");
-    }
-  } else if (price.type !== "one_time_price" || price.currency !== "USD" || price.price !== input.expectedPriceCents) {
-    throw new Error("Dodo top-up product does not match the one-time USD catalog.");
-  }
+  const price = await validateDodoProduct(client, productId, input.kind, input.expectedPriceCents);
 
   const returnUrl = checkoutReturnUrl(input.locale, "complete");
   const request: DodoPayments.CheckoutSessions.CheckoutSessionCreateParams = {
@@ -73,7 +89,7 @@ export async function createDodoSession(input: {
   };
   const session = await client.checkoutSessions.create(request, { idempotencyKey: `kisalora-${input.intentId}` });
   if (!session.checkout_url || !session.session_id) throw new Error("Dodo did not return a hosted checkout URL.");
-  return { sessionId: session.session_id, checkoutUrl: session.checkout_url, productId, price };
+  return { sessionId: session.session_id, checkoutUrl: dodoHostedUrl(session.checkout_url), productId, price };
 }
 
 export function unwrapDodoWebhook(rawBody: string, headers: Headers, mode: DodoMode) {
