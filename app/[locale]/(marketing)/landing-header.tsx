@@ -6,7 +6,7 @@ import styles from "./landing.module.css";
 
 const languages = { en: "English", id: "Bahasa Indonesia" };
 
-export async function LandingHeader({ path = "" }: { path?: "/pricing" | "" }) {
+export async function LandingHeader({ path = "" }: { path?: "" | `/${string}` }) {
   const t = await getTranslations("navigation");
   const locale = await getLocale();
 

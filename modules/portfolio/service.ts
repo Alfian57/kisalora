@@ -1,0 +1,220 @@
+import "server-only";
+import { and, asc, count, desc, eq, gt, isNull, ne } from "drizzle-orm";
+import { z } from "zod";
+import { getDatabase } from "@/db/client";
+import { creatorProfiles, portfolioComments, portfolioEntries, portfolioReports, universes, user } from "@/db/schema";
+import { ApiError } from "@/lib/api-error";
+
+export const profileInput = z.strictObject({
+  slug: z.string().trim().toLowerCase().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(48),
+  displayName: z.string().trim().min(1).max(80),
+  bio: z.string().trim().max(500),
+  isPublic: z.boolean(),
+});
+
+export const entryInput = z.strictObject({
+  title: z.string().trim().min(1).max(100),
+  preview: z.string().trim().min(1).max(2400),
+  published: z.boolean(),
+});
+
+export const commentInput = z.strictObject({ body: z.string().trim().min(2).max(1000) });
+export const reportInput = z.strictObject({
+  reason: z.enum(["spam", "copyright", "harassment", "privacy", "other"]),
+  details: z.string().trim().max(1000).default(""),
+});
+export const moderationInput = z.strictObject({
+  kind: z.enum(["comment", "report"]),
+  id: z.uuid(),
+  status: z.enum(["approved", "rejected", "reviewed", "dismissed"]),
+});
+
+function unavailable() {
+  return new ApiError(404, "NOT_FOUND", "errors.notFound");
+}
+
+function publicText(value: string) {
+  return value.normalize("NFC").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim();
+}
+
+function slugFor(title: string) {
+  const slug = title.normalize("NFKD").replace(/\p{Diacritic}/gu, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 64).replace(/-+$/g, "");
+  return slug || "project";
+}
+
+function isUniqueConflict(error: unknown) {
+  let current = error;
+  for (let depth = 0; depth < 3; depth += 1) {
+    if (!current || typeof current !== "object") return false;
+    if ("code" in current && current.code === "23505") return true;
+    current = "cause" in current ? current.cause : undefined;
+  }
+  return false;
+}
+
+export async function readPortfolioWorkspace(ownerId: string) {
+  const db = getDatabase();
+  const [profile] = await db.select({
+    id: creatorProfiles.id, slug: creatorProfiles.slug, displayName: creatorProfiles.displayName,
+    bio: creatorProfiles.bio, isPublic: creatorProfiles.isPublic,
+  }).from(creatorProfiles).where(eq(creatorProfiles.ownerUserId, ownerId)).limit(1);
+  const entries = profile ? await db.select({
+    id: portfolioEntries.id, universeId: portfolioEntries.universeId, slug: portfolioEntries.slug,
+    title: portfolioEntries.title, preview: portfolioEntries.preview, published: portfolioEntries.published,
+    universeName: universes.name,
+  }).from(portfolioEntries).innerJoin(universes, eq(portfolioEntries.universeId, universes.id))
+    .where(and(eq(portfolioEntries.profileId, profile.id), eq(universes.ownerUserId, ownerId), isNull(universes.deletedAt)))
+    .orderBy(asc(portfolioEntries.createdAt)) : [];
+  return { profile: profile ?? null, entries };
+}
+
+export async function savePortfolioProfile(ownerId: string, input: z.infer<typeof profileInput>) {
+  const normalized = { ...input, bio: publicText(input.bio), displayName: publicText(input.displayName) };
+  if (!normalized.displayName) throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
+  try {
+    return await getDatabase().transaction(async (tx) => {
+      await tx.select({ id: user.id }).from(user).where(eq(user.id, ownerId)).for("update");
+      const [existing] = await tx.select({ id: creatorProfiles.id }).from(creatorProfiles)
+        .where(eq(creatorProfiles.ownerUserId, ownerId)).for("update");
+      const [slugOwner] = await tx.select({ ownerUserId: creatorProfiles.ownerUserId }).from(creatorProfiles)
+        .where(and(eq(creatorProfiles.slug, normalized.slug), existing ? ne(creatorProfiles.ownerUserId, ownerId) : undefined));
+      if (slugOwner) throw new ApiError(409, "PORTFOLIO_SLUG_TAKEN", "portfolio.slugTaken");
+      const [saved] = existing
+        ? await tx.update(creatorProfiles).set({ ...normalized, updatedAt: new Date() })
+          .where(eq(creatorProfiles.ownerUserId, ownerId)).returning({ id: creatorProfiles.id })
+        : await tx.insert(creatorProfiles).values({ ...normalized, ownerUserId: ownerId }).returning({ id: creatorProfiles.id });
+      return { id: saved!.id, ...normalized };
+    });
+  } catch (error) {
+    if (isUniqueConflict(error)) throw new ApiError(409, "PORTFOLIO_SLUG_TAKEN", "portfolio.slugTaken");
+    throw error;
+  }
+}
+
+export async function savePortfolioEntry(ownerId: string, universeId: string, input: z.infer<typeof entryInput>) {
+  const title = publicText(input.title);
+  const preview = publicText(input.preview);
+  if (!title || !preview) throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
+  return getDatabase().transaction(async (tx) => {
+    const [project] = await tx.select({ id: universes.id }).from(universes).where(and(
+      eq(universes.id, universeId), eq(universes.ownerUserId, ownerId), isNull(universes.deletedAt), isNull(universes.archivedAt),
+    )).for("update");
+    if (!project) throw unavailable();
+    const [profile] = await tx.select({ id: creatorProfiles.id, isPublic: creatorProfiles.isPublic })
+      .from(creatorProfiles).where(eq(creatorProfiles.ownerUserId, ownerId)).for("update");
+    if (!profile) throw new ApiError(409, "PORTFOLIO_PROFILE_REQUIRED", "portfolio.profileRequired");
+    if (input.published && !profile.isPublic) throw new ApiError(409, "PORTFOLIO_PRIVATE", "portfolio.profilePrivate");
+    const [existing] = await tx.select({ id: portfolioEntries.id, slug: portfolioEntries.slug }).from(portfolioEntries)
+      .where(eq(portfolioEntries.universeId, universeId)).for("update");
+    const slug = existing?.slug ?? slugFor(title);
+    const values = { profileId: profile.id, universeId, slug, title, preview, published: input.published, updatedAt: new Date() };
+    const [saved] = existing
+      ? await tx.update(portfolioEntries).set(values).where(eq(portfolioEntries.id, existing.id)).returning({ id: portfolioEntries.id })
+      : await tx.insert(portfolioEntries).values(values).returning({ id: portfolioEntries.id });
+    return { id: saved!.id, ...values };
+  });
+}
+
+export async function unpublishPortfolioEntry(ownerId: string, universeId: string) {
+  const [entry] = await getDatabase().update(portfolioEntries).set({ published: false, updatedAt: new Date() })
+    .from(universes).where(and(
+      eq(portfolioEntries.universeId, universeId), eq(portfolioEntries.universeId, universes.id),
+      eq(universes.ownerUserId, ownerId),
+    )).returning({ id: portfolioEntries.id });
+  if (!entry) throw unavailable();
+  return { id: entry.id, published: false };
+}
+
+export async function publicPortfolio(slug: string) {
+  const db = getDatabase();
+  const [profile] = await db.select({
+    id: creatorProfiles.id, slug: creatorProfiles.slug, displayName: creatorProfiles.displayName, bio: creatorProfiles.bio,
+  }).from(creatorProfiles).where(and(eq(creatorProfiles.slug, slug), eq(creatorProfiles.isPublic, true))).limit(1);
+  if (!profile) return null;
+  const [entries, comments] = await Promise.all([
+    db.select({ slug: portfolioEntries.slug, title: portfolioEntries.title, preview: portfolioEntries.preview })
+      .from(portfolioEntries).innerJoin(universes, eq(portfolioEntries.universeId, universes.id)).where(and(
+        eq(portfolioEntries.profileId, profile.id), eq(portfolioEntries.published, true),
+        isNull(universes.deletedAt), isNull(universes.archivedAt),
+      )).orderBy(asc(portfolioEntries.createdAt)),
+    db.select({ body: portfolioComments.body, createdAt: portfolioComments.createdAt })
+      .from(portfolioComments).where(and(eq(portfolioComments.profileId, profile.id), eq(portfolioComments.status, "approved")))
+      .orderBy(desc(portfolioComments.createdAt)).limit(30),
+  ]);
+  return { profile, entries, comments };
+}
+
+async function visibleProfile(slug: string) {
+  const [profile] = await getDatabase().select({ id: creatorProfiles.id, ownerUserId: creatorProfiles.ownerUserId }).from(creatorProfiles)
+    .where(and(eq(creatorProfiles.slug, slug), eq(creatorProfiles.isPublic, true))).limit(1);
+  if (!profile) throw unavailable();
+  return profile;
+}
+
+export async function addPortfolioComment(authorId: string, slug: string, body: string) {
+  const profile = await visibleProfile(slug);
+  if (profile.ownerUserId === authorId) throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+  const text = publicText(body);
+  if (text.length < 2 || text.length > 1000) throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
+  return getDatabase().transaction(async (tx) => {
+    await tx.select({ id: user.id }).from(user).where(eq(user.id, authorId)).for("update");
+    const [{ recent }] = await tx.select({ recent: count() }).from(portfolioComments).where(and(
+      eq(portfolioComments.authorUserId, authorId), gt(portfolioComments.createdAt, new Date(Date.now() - 60 * 60_000)),
+    ));
+    if (recent >= 5) throw new ApiError(429, "RATE_LIMITED", "errors.rateLimited", 3600);
+    const [comment] = await tx.insert(portfolioComments).values({ profileId: profile.id, authorUserId: authorId, body: text })
+      .returning({ id: portfolioComments.id, status: portfolioComments.status });
+    return comment!;
+  });
+}
+
+export async function reportPortfolio(reporterId: string, slug: string, input: z.infer<typeof reportInput>) {
+  const profile = await visibleProfile(slug);
+  if (profile.ownerUserId === reporterId) throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+  const details = publicText(input.details);
+  try {
+    const [report] = await getDatabase().insert(portfolioReports).values({
+      profileId: profile.id, reporterUserId: reporterId, reason: input.reason, details,
+    }).returning({ id: portfolioReports.id, status: portfolioReports.status });
+    return report!;
+  } catch (error) {
+    if (isUniqueConflict(error)) throw new ApiError(409, "REPORT_ALREADY_SENT", "portfolio.reportAlreadySent");
+    throw error;
+  }
+}
+
+export async function moderatePortfolio(role: string, input: z.infer<typeof moderationInput>) {
+  if (role !== "admin") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+  const db = getDatabase();
+  const now = new Date();
+  if (input.kind === "comment" && (input.status === "approved" || input.status === "rejected")) {
+    const [item] = await db.update(portfolioComments).set({ status: input.status, reviewedAt: now })
+      .where(eq(portfolioComments.id, input.id)).returning({ id: portfolioComments.id, status: portfolioComments.status });
+    if (!item) throw unavailable();
+    return item;
+  }
+  if (input.kind === "report" && (input.status === "reviewed" || input.status === "dismissed")) {
+    const [item] = await db.update(portfolioReports).set({ status: input.status, reviewedAt: now })
+      .where(eq(portfolioReports.id, input.id)).returning({ id: portfolioReports.id, status: portfolioReports.status });
+    if (!item) throw unavailable();
+    return item;
+  }
+  throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
+}
+
+export async function portfolioModerationQueue(role: string) {
+  if (role !== "admin") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+  const db = getDatabase();
+  const [comments, reports] = await Promise.all([
+    db.select({ id: portfolioComments.id, body: portfolioComments.body, createdAt: portfolioComments.createdAt,
+      slug: creatorProfiles.slug, displayName: creatorProfiles.displayName })
+      .from(portfolioComments).innerJoin(creatorProfiles, eq(portfolioComments.profileId, creatorProfiles.id))
+      .where(eq(portfolioComments.status, "pending")).orderBy(asc(portfolioComments.createdAt)).limit(50),
+    db.select({ id: portfolioReports.id, reason: portfolioReports.reason, details: portfolioReports.details,
+      createdAt: portfolioReports.createdAt, slug: creatorProfiles.slug, displayName: creatorProfiles.displayName })
+      .from(portfolioReports).innerJoin(creatorProfiles, eq(portfolioReports.profileId, creatorProfiles.id))
+      .where(eq(portfolioReports.status, "pending")).orderBy(asc(portfolioReports.createdAt)).limit(50),
+  ]);
+  return { comments, reports };
+}

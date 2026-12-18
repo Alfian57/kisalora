@@ -1,0 +1,12 @@
+[Unit]
+Description=Kisalora coordinated database and media backup
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/kisalora/release
+EnvironmentFile=/etc/kisalora/backup.env
+ExecStart=/srv/kisalora/release/scripts/ops/backup.sh
+TimeoutStartSec=4h
+UMask=0077

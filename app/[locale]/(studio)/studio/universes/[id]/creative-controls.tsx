@@ -13,7 +13,7 @@ type Field = {
   optional?: boolean;
 } & (
   | { kind: "text" | "textarea"; max: number; initial?: string }
-  | { kind: "duration" }
+  | { kind: "duration"; initial?: number }
   | { kind: "reference"; options: { value: string; label: string }[]; initial?: string }
 );
 
@@ -27,11 +27,13 @@ async function failure(response: Response, copy: Copy) {
   return copy.failed;
 }
 
-export function CreativeForm({ copy, fields, label, path }: {
+export function CreativeForm({ copy, fields, label, path, edit, extra }: {
   copy: Copy;
   fields: Field[];
   label: string;
   path: string;
+  edit?: { revision: number; conflict: string };
+  extra?: Record<string, string>;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -42,26 +44,27 @@ export function CreativeForm({ copy, fields, label, path }: {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
-    const body = Object.fromEntries(fields.map((field) => {
+    const values = Object.fromEntries(fields.map((field) => {
       const value = String(data.get(field.name) ?? "");
       if (field.kind === "duration") return [field.name, Math.round(Number(value) * 1000)];
       if (field.kind === "reference") return [field.name, value || null];
       return [field.name, value];
     }));
+    const body = { ...values, ...extra, ...(edit && { revision: edit.revision }) };
     setBusy(true);
     setError("");
     setStatus("");
     try {
       const response = await fetch(path, {
-        method: "POST",
+        method: edit ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
       if (!response.ok) {
-        setError(await failure(response, copy));
+        setError(response.status === 409 && edit ? edit.conflict : await failure(response, copy));
         return;
       }
-      form.reset();
+      if (!edit) form.reset();
       setStatus(copy.saved);
       router.refresh();
     } catch {
@@ -76,15 +79,15 @@ export function CreativeForm({ copy, fields, label, path }: {
       {fields.map((field) => (
         <label key={field.name}>{field.label}
           {field.kind === "reference" ? (
-            <select defaultValue={field.initial ?? ""} name={field.name} required={!field.optional}>
+            <select disabled={busy} defaultValue={field.initial ?? ""} name={field.name} required={!field.optional}>
               <option value="">{copy.noReference}</option>
               {field.options.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
             </select>
           ) : field.kind === "textarea" ? (
-            <textarea defaultValue={field.initial} maxLength={field.max} name={field.name} required={!field.optional} />
+            <textarea disabled={busy} defaultValue={field.initial} maxLength={field.max} name={field.name} required={!field.optional} />
           ) : field.kind === "duration" ? (
-            <input defaultValue={5} min={0.1} max={60} name={field.name} required step={0.1} type="number" />
-          ) : <input defaultValue={field.initial} maxLength={field.max} name={field.name} required={!field.optional} />}
+            <input disabled={busy} defaultValue={field.initial ?? 5} min={0.1} max={60} name={field.name} required step={0.1} type="number" />
+          ) : <input disabled={busy} defaultValue={field.initial} maxLength={field.max} name={field.name} required={!field.optional} />}
         </label>
       ))}
       {error && <p className={styles.error} role="alert">{error}</p>}
@@ -94,9 +97,10 @@ export function CreativeForm({ copy, fields, label, path }: {
   );
 }
 
-export function CreativeAction({ copy, file, label, path }: {
+export function CreativeAction({ copy, file, label, path, payload }: {
   copy: Copy;
   file?: string;
+  payload?: Record<string, string>;
   label: string;
   path: string;
 }) {
@@ -108,7 +112,7 @@ export function CreativeAction({ copy, file, label, path }: {
     setBusy(true);
     setError("");
     try {
-      const response = await fetch(path, { method: "POST" });
+      const response = await fetch(path, { method: "POST", ...(payload && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }) });
       if (!response.ok) {
         setError(await failure(response, copy));
         return;

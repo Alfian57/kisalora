@@ -9,7 +9,10 @@ import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
 import { reserveImageBytes } from "@/modules/asset/capacity";
 import { expireAndReadCredit, lockVerifiedOwner, reserveCredits, settleCredits, welcomeCredit } from "@/modules/credit/ledger";
 import { enforceAccountCapacity, readEffectivePlan } from "@/modules/plans/entitlements";
-import { generationModels, imageSize, modelCodes, terminalStatuses, type jobInput, type pageInput, type quoteInput } from "./contracts";
+import { generationModels, generationCreditCost, isPremiumModel, imageSize, modelCodes, terminalStatuses, type jobInput, type pageInput, type quoteInput } from "./contracts";
+
+import { acknowledgeShotQuote, shotContinuity } from "@/modules/story/continuity";
+import { budgetQuote, configuredModelCost, reserveProviderBudget } from "./budget";
 
 const activeStatuses = ["QUEUED", "PROCESSING", "SAVING", "RECONCILIATION"] as const;
 
@@ -24,7 +27,7 @@ function ensureGeneration() {
 export function listModels() {
   const mode = getGenerationProviderMode();
   if (!generationAvailable() || mode === "off") return [];
-  return modelCodes.map((code) => ({
+  return modelCodes.filter((code) => mode !== "fal" || configuredModelCost(code)).map((code) => ({
     code, provider: mode, ...generationModels[code],
     ...(generationModels[code].kind === "image" ? { width: imageSize, height: imageSize } : {}),
   }));
@@ -42,7 +45,7 @@ async function requireGenerationProject(
   if (referenceId) {
     const [image] = await tx.select({ id: storedImages.id }).from(storedImages).where(and(
       eq(storedImages.id, referenceId), eq(storedImages.ownerUserId, ownerId),
-      eq(storedImages.universeId, universeId), isNotNull(storedImages.readyAt), isNotNull(storedImages.approvedAt),
+      eq(storedImages.universeId, universeId), isNotNull(storedImages.readyAt), isNotNull(storedImages.approvedAt), isNull(storedImages.archivedAt),
     ));
     if (!image) throw missing();
   }
@@ -59,7 +62,7 @@ export async function createQuote(db: Database, ownerId: string, input: z.infer<
     await requireGenerationProject(tx, ownerId, input.universeId, referenceId);
     const { limits } = await readEffectivePlan(tx, ownerId, now);
     await enforceAccountCapacity(tx, ownerId, limits);
-    if (input.kind === "video" && !limits.standardVideo) {
+    if (isPremiumModel(input.modelCode) && !limits.premiumGeneration) {
       throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
     }
     const [{ recent }] = await tx.select({ recent: count() }).from(generationQuotes).where(and(
@@ -72,22 +75,33 @@ export async function createQuote(db: Database, ownerId: string, input: z.infer<
     if (mode === "fal" && input.providerProcessingAccepted !== true) {
       throw new ApiError(422, "PROVIDER_CONSENT_REQUIRED", "errors.providerConsentRequired");
     }
-    const prompt = input.parameters.prompt ?? input.parameters.text;
+    if (input.shotId && !limits.individualShotRegeneration) throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+    const context = input.shotId ? await shotContinuity(tx, ownerId, input.universeId, input.shotId, limits.advancedContinuity) : null;
+    const requestedPrompt = input.parameters.prompt ?? input.parameters.text;
+    const prompt = input.kind === "audio" || !context ? requestedPrompt
+      : [requestedPrompt, context.prompt].filter(Boolean).join("\n\n").slice(0, 4000);
     if (!prompt) throw new ApiError(422, "VALIDATION_ERROR", "errors.validation");
     await welcomeCredit(tx, ownerId, 30);
     const balances = await expireAndReadCredit(tx, ownerId, now);
+    const credits = generationCreditCost(input.modelCode, input.parameters.text);
+    if (mode === "fal") budgetQuote(input.modelCode, credits);
+    const purchasedOnly = input.kind === "video" && !limits.standardVideo;
+    const available = purchasedOnly ? balances.grants.filter((grant) => grant.source === "TOPUP")
+      .reduce((total, grant) => total + grant.available, 0) : balances.available;
+    if (purchasedOnly && available < credits) throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
     const [quote] = await tx.insert(generationQuotes).values({
+      shotId: input.shotId, contextDigest: context?.stamp,
       ownerUserId: ownerId, universeId: input.universeId, modelCode: input.modelCode,
       modelVersion: model.version, kind: model.kind, providerMode: mode,
       providerConsentVersion: mode === "fal" ? "fal-processing-v1" : null,
-      parameters: { ...input.parameters }, prompt, referenceId,
-      credits: model.credits, estimatedStorageBytes: model.bytes, expiresAt: new Date(now.getTime() + 300_000),
+      parameters: { ...input.parameters, ...(input.kind === "audio" ? {} : { prompt }) }, prompt, referenceId,
+      credits, estimatedStorageBytes: model.bytes, expiresAt: new Date(now.getTime() + 300_000),
       createdAt: now,
     }).returning({ id: generationQuotes.id, expiresAt: generationQuotes.expiresAt });
     return {
       quoteId: quote.id, expiresAt: quote.expiresAt, modelCode: input.modelCode, modelVersion: model.version,
-      creditAmount: model.credits, estimatedStorageBytes: model.bytes, availableCredits: balances.available,
-      canGenerate: balances.available >= model.credits, warnings: [], provider: mode,
+      creditAmount: credits, estimatedStorageBytes: model.bytes, availableCredits: available,
+      canGenerate: available >= credits, warnings: context?.warnings ?? [], provider: mode,
     };
   });
 }
@@ -118,7 +132,7 @@ export async function submitJob(
     if (quote.expiresAt <= now) throw new ApiError(409, "QUOTE_EXPIRED", "errors.quoteExpired");
     const code = z.enum(modelCodes).safeParse(quote.modelCode);
     if (!code.success || generationModels[code.data].version !== quote.modelVersion
-      || generationModels[code.data].credits !== quote.credits || generationModels[code.data].kind !== quote.kind
+      || generationCreditCost(code.data, quote.parameters.text) !== quote.credits || generationModels[code.data].kind !== quote.kind
       || quote.providerMode !== getGenerationProviderMode()) {
       throw new ApiError(409, "QUOTE_EXPIRED", "errors.quoteExpired");
     }
@@ -129,15 +143,22 @@ export async function submitJob(
     await requireGenerationProject(tx, ownerId, quote.universeId, quote.referenceId);
     const { limits } = await readEffectivePlan(tx, ownerId, now);
     await enforceAccountCapacity(tx, ownerId, limits);
+    if (isPremiumModel(code.data) && !limits.premiumGeneration) {
+      throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+    }
     const [{ active }] = await tx.select({ active: count() }).from(generationJobs).where(and(
       eq(generationJobs.ownerUserId, ownerId), inArray(generationJobs.status, activeStatuses),
     ));
     if (active >= limits.jobs) throw new ApiError(429, "JOB_LIMIT_REACHED", "errors.jobLimit", 2);
+    if (quote.shotId && !limits.individualShotRegeneration) throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+    await acknowledgeShotQuote(tx, quote, input.acknowledgedWarningIds, limits.advancedContinuity);
+    const providerBudget = quote.providerMode === "fal" ? budgetQuote(code.data, quote.credits) : null;
+    if (providerBudget !== null) await reserveProviderBudget(tx, providerBudget, now);
     const [job] = await tx.insert(generationJobs).values({
-      ownerUserId: ownerId, universeId: quote.universeId, quoteId: quote.id, idempotencyKey: key,
+      providerBudget, priority: limits.priorityQueue ? 1 : 0, ownerUserId: ownerId, universeId: quote.universeId, quoteId: quote.id, idempotencyKey: key,
       createdAt: now, updatedAt: now,
     }).returning({ id: generationJobs.id, status: generationJobs.status });
-    await reserveCredits(tx, ownerId, job.id, quote.credits, now);
+    await reserveCredits(tx, ownerId, job.id, quote.credits, now, quote.kind === "video" && !limits.standardVideo);
     await reserveImageBytes(tx, ownerId, quote.universeId, quote.estimatedStorageBytes, limits,
       job.id, quote.kind as "image" | "audio" | "video", quote.providerMode);
     await tx.insert(generationOutbox).values({ jobId: job.id });

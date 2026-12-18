@@ -1,0 +1,9 @@
+[Unit]
+Description=Kisalora coordinated backup every night
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

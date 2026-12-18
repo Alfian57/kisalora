@@ -1,3 +1,4 @@
+import { configuredModelCost } from "./budget";
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { createReadStream, createWriteStream } from "node:fs";
@@ -6,7 +7,7 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { execFile as execFileCallback } from "node:child_process";
 import { promisify } from "node:util";
-import { and, asc, eq, gt, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { fromDrizzle, PgBoss } from "pg-boss";
 import sharp from "sharp";
@@ -34,8 +35,10 @@ type OutputMetadata = { assetType: MediaKind; mime: string; width: number | null
 export async function dispatchGeneration(db: Database, boss: PgBoss, now = new Date()) {
   return db.transaction(async (tx) => {
     const pending = await tx.select({ id: generationOutbox.jobId }).from(generationOutbox)
+      .innerJoin(generationJobs, eq(generationJobs.id, generationOutbox.jobId))
       .where(and(isNull(generationOutbox.publishedAt), lte(generationOutbox.notBefore, now)))
-      .orderBy(asc(generationOutbox.createdAt)).limit(25).for("update", { skipLocked: true });
+      .orderBy(sql`${generationOutbox.createdAt} - ${generationJobs.priority} * interval '30 seconds'`).limit(25)
+      .for("update", { of: generationOutbox, skipLocked: true });
     for (const { id } of pending) {
       const queued = await boss.send(generationQueue, { jobId: id }, { db: fromDrizzle(tx, sql) });
       if (!queued) throw new Error("Queue insert did not return an identifier.");
@@ -155,7 +158,7 @@ async function probeOutput(path: string, kind: MediaKind): Promise<OutputMetadat
     }
     return { assetType: "image", mime: image.format === "jpeg" ? "image/jpeg" : `image/${image.format}`, width: image.width, height: image.height, durationMs: null };
   }
-  const { stdout } = await execFile("ffprobe", ["-v", "error", "-show_entries", "format=format_name,duration:stream=codec_type,codec_name,width,height", "-of", "json", path], {
+  const { stdout } = await execFile("ffprobe", ["-v", "error", "-protocol_whitelist", "file,pipe", "-show_entries", "format=format_name,duration:stream=codec_type,codec_name,width,height", "-of", "json", path], {
     timeout: 30_000, maxBuffer: 256_000,
   });
   const parsed = JSON.parse(stdout) as {
@@ -215,6 +218,9 @@ async function createFalOutput(db: Database, claim: NonNullable<Awaited<ReturnTy
   const endpoint = falEndpoint(input.modelCode);
   let requestId = claim.providerRequestId;
   if (!requestId) {
+    if (configuredModelCost(input.modelCode) === null || claim.providerBudget === null) {
+      throw new Error("The provider model or cost has not been approved.");
+    }
     if (claim.providerState !== "NOT_SUBMITTED") throw new Error("The provider submission needs reconciliation.");
     await db.update(generationJobs).set({
       providerState: "SUBMITTING", providerEndpoint: endpoint, leaseUntil: new Date(Date.now() + leaseMs), updatedAt: new Date(),

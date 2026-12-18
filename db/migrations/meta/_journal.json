@@ -78,6 +78,62 @@
       "when": 1797561442912,
       "tag": "0010_multimedia_generation",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797561542912,
+      "tag": "0011_storyboard_editing",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797561642912,
+      "tag": "0012_provider_budget",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797561742912,
+      "tag": "0013_asset_organization",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797561842912,
+      "tag": "0014_world_records",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797561942912,
+      "tag": "0015_character_reference_slots",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797562042912,
+      "tag": "0016_creator_portfolio",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797562142912,
+      "tag": "0017_story_dialogue",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797562242912,
+      "tag": "0018_universe_collaboration",
+      "breakpoints": true
     }
   ]
 }

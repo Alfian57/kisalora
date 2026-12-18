@@ -1,0 +1,29 @@
+name: Build release images
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [web, worker, database]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          tags: kisalora-${{ matrix.target }}:${{ github.sha }}
+          outputs: type=docker,dest=/tmp/kisalora-${{ matrix.target }}.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kisalora-${{ matrix.target }}-${{ github.sha }}
+          path: /tmp/kisalora-${{ matrix.target }}.tar
+          compression-level: 0
+          retention-days: 7

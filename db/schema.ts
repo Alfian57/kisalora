@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
-  check, index, integer, jsonb, pgEnum, pgTable, text, timestamp,
+  check, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp,
   uniqueIndex, uuid, varchar, boolean, bigint,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
@@ -120,6 +120,93 @@ export const universes = pgTable("universes", {
   updatedAt: updatedAt(),
 }, (table) => [index("universes_owner_created_idx").on(table.ownerUserId, table.createdAt, table.id)]);
 
+export const universeMemberRole = pgEnum("universe_member_role", ["editor", "reviewer"]);
+
+export const universeMembers = pgTable("universe_members", {
+  universeId: uuid("universe_id").notNull().references(() => universes.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  role: universeMemberRole("role").notNull(),
+  invitedBy: uuid("invited_by").notNull().references(() => user.id),
+  joinedAt: createdAt(),
+}, (table) => [
+  primaryKey({ columns: [table.universeId, table.userId], name: "universe_members_pk" }),
+  index("universe_members_user_idx").on(table.userId, table.universeId),
+]);
+
+export const universeInvitations = pgTable("universe_invitations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  universeId: uuid("universe_id").notNull().references(() => universes.id, { onDelete: "cascade" }),
+  email: varchar("email", { length: 320 }).notNull(),
+  role: universeMemberRole("role").notNull(),
+  tokenHash: varchar("token_hash", { length: 64 }).notNull().unique(),
+  invitedBy: uuid("invited_by").notNull().references(() => user.id),
+  expiresAt: time("expires_at").notNull(),
+  acceptedAt: time("accepted_at"),
+  revokedAt: time("revoked_at"),
+  createdAt: createdAt(),
+}, (table) => [
+  uniqueIndex("universe_invitations_active_email").on(table.universeId, table.email)
+    .where(sql`${table.acceptedAt} IS NULL AND ${table.revokedAt} IS NULL`),
+  index("universe_invitations_project_idx").on(table.universeId, table.createdAt),
+  check("universe_invitations_expiry_check", sql`${table.expiresAt} > ${table.createdAt}`),
+]);
+
+export const creatorProfiles = pgTable("creator_profiles", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ownerUserId: uuid("owner_user_id").notNull().references(() => user.id, { onDelete: "cascade" }).unique(),
+  slug: varchar("slug", { length: 48 }).notNull().unique(),
+  displayName: varchar("display_name", { length: 80 }).notNull(),
+  bio: varchar("bio", { length: 500 }).notNull().default(""),
+  isPublic: boolean("is_public").notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [check("creator_profiles_slug_check", sql`${table.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`)]);
+
+export const portfolioEntries = pgTable("portfolio_entries", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  profileId: uuid("profile_id").notNull().references(() => creatorProfiles.id, { onDelete: "cascade" }),
+  universeId: uuid("universe_id").notNull().references(() => universes.id, { onDelete: "cascade" }).unique(),
+  slug: varchar("slug", { length: 64 }).notNull(),
+  title: varchar("title", { length: 100 }).notNull(),
+  preview: varchar("preview", { length: 2400 }).notNull(),
+  published: boolean("published").notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  uniqueIndex("portfolio_entries_profile_slug").on(table.profileId, table.slug),
+  index("portfolio_entries_public_idx").on(table.profileId, table.published, table.createdAt),
+]);
+
+export const portfolioComments = pgTable("portfolio_comments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  profileId: uuid("profile_id").notNull().references(() => creatorProfiles.id, { onDelete: "cascade" }),
+  authorUserId: uuid("author_user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  body: varchar("body", { length: 1000 }).notNull(),
+  status: varchar("status", { length: 16 }).notNull().default("pending"),
+  createdAt: createdAt(),
+  reviewedAt: time("reviewed_at"),
+}, (table) => [
+  index("portfolio_comments_review_idx").on(table.status, table.createdAt),
+  check("portfolio_comments_status_check", sql`${table.status} IN ('pending', 'approved', 'rejected')`),
+  check("portfolio_comments_body_check", sql`length(trim(${table.body})) > 0`),
+]);
+
+export const portfolioReports = pgTable("portfolio_reports", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  profileId: uuid("profile_id").notNull().references(() => creatorProfiles.id, { onDelete: "cascade" }),
+  reporterUserId: uuid("reporter_user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  reason: varchar("reason", { length: 24 }).notNull(),
+  details: varchar("details", { length: 1000 }).notNull().default(""),
+  status: varchar("status", { length: 16 }).notNull().default("pending"),
+  createdAt: createdAt(),
+  reviewedAt: time("reviewed_at"),
+}, (table) => [
+  uniqueIndex("portfolio_reports_once").on(table.profileId, table.reporterUserId),
+  index("portfolio_reports_review_idx").on(table.status, table.createdAt),
+  check("portfolio_reports_reason_check", sql`${table.reason} IN ('spam', 'copyright', 'harassment', 'privacy', 'other')`),
+  check("portfolio_reports_status_check", sql`${table.status} IN ('pending', 'reviewed', 'dismissed')`),
+]);
+
 export const characters = pgTable("characters", {
   id: uuid("id").primaryKey().defaultRandom(),
   universeId: uuid("universe_id").notNull().references(() => universes.id),
@@ -160,11 +247,16 @@ export const stories = pgTable("stories", {
   universeId: uuid("universe_id").notNull().references(() => universes.id),
   title: varchar("title", { length: 120 }).notNull(),
   synopsis: text("synopsis").notNull().default(""),
+  narrative: text("narrative").notNull().default(""),
+  style: varchar("style", { length: 160 }).notNull().default(""),
+  deletedAt: time("deleted_at"),
   language: varchar("language", { length: 35 }).notNull(),
   revision: integer("revision").notNull().default(1),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (table) => [index("stories_universe_idx").on(table.universeId)]);
+
+export type SceneState = { outfit?: string; props?: string; time?: string; condition?: string };
 
 export const scenes = pgTable("scenes", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -173,6 +265,11 @@ export const scenes = pgTable("scenes", {
   title: varchar("title", { length: 120 }).notNull(),
   summary: text("summary").notNull().default(""),
   locationVersionId: uuid("location_version_id").references(() => locationVersions.id),
+  before: jsonb("state_before").$type<SceneState>().notNull().default({}),
+  after: jsonb("state_after").$type<SceneState>().notNull().default({}),
+  transition: text("transition").notNull().default(""),
+  revision: integer("revision").notNull().default(1),
+  deletedAt: time("deleted_at"),
   createdAt: createdAt(),
 }, (table) => [uniqueIndex("scenes_order_idx").on(table.storyId, table.position)]);
 
@@ -185,10 +282,41 @@ export const shots = pgTable("shots", {
   camera: varchar("camera", { length: 160 }).notNull().default(""),
   durationMs: integer("duration_ms").notNull(),
   characterVersionId: uuid("character_version_id").references(() => characterVersions.id),
+  revision: integer("revision").notNull().default(1),
+  deletedAt: time("deleted_at"),
   createdAt: createdAt(),
 }, (table) => [
   uniqueIndex("shots_order_idx").on(table.sceneId, table.position),
   check("shots_duration_check", sql`${table.durationMs} > 0`),
+]);
+
+export const dialogueLines = pgTable("dialogue_lines", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  storyId: uuid("story_id").notNull().references(() => stories.id, { onDelete: "cascade" }),
+  shotId: uuid("shot_id").notNull().references(() => shots.id, { onDelete: "cascade" }),
+  speaker: varchar("speaker", { length: 120 }).notNull(),
+  text: varchar("text", { length: 2000 }).notNull(),
+  spokenLanguage: varchar("spoken_language", { length: 35 }).notNull(),
+  voiceProfileCode: varchar("voice_profile_code", { length: 80 }).notNull(),
+  voiceProfileVersion: integer("voice_profile_version").notNull(),
+  startMs: integer("start_ms").notNull(),
+  endMs: integer("end_ms").notNull(),
+  revision: integer("revision").notNull().default(1),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  index("dialogue_lines_shot_order_idx").on(table.shotId, table.startMs, table.id),
+  check("dialogue_lines_time_check", sql`${table.startMs} >= 0 AND ${table.endMs} > ${table.startMs}`),
+  check("dialogue_lines_revision_check", sql`${table.revision} > 0 AND ${table.voiceProfileVersion} > 0`),
+]);
+
+export const storyAcknowledgments = pgTable("story_acknowledgments", {
+  ownerId: uuid("owner_id").notNull().references(() => user.id),
+  shotId: uuid("shot_id").notNull().references(() => shots.id),
+  warningId: varchar("warning_id", { length: 64 }).notNull(),
+  createdAt: createdAt(),
+}, (table) => [
+  uniqueIndex("story_acknowledgments_owner_shot_warning").on(table.ownerId, table.shotId, table.warningId),
 ]);
 
 export const storedImages = pgTable("stored_images", {
@@ -199,6 +327,11 @@ export const storedImages = pgTable("stored_images", {
   assetType: assetType("asset_type").notNull().default("image"),
   renderSource: varchar("render_source", { length: 16 }).notNull().default("upload"),
   originalName: varchar("original_name", { length: 180 }),
+  title: varchar("title", { length: 120 }).notNull().default(""),
+  tags: jsonb("tags").$type<string[]>().notNull().default([]),
+  originPrompt: text("origin_prompt").notNull().default(""),
+  originProvider: varchar("origin_provider", { length: 120 }).notNull().default(""),
+  archivedAt: time("archived_at"),
   mime: varchar("mime", { length: 40 }),
   bytes: bigint("bytes", { mode: "number" }).notNull(),
   sha256: varchar("sha256", { length: 64 }),
@@ -222,6 +355,39 @@ export const storedImages = pgTable("stored_images", {
   `),
 ]);
 
+export const referenceSlots = ["front", "back", "profile", "threeQuarter", "expression", "pose"] as const;
+export const characterReferenceSlots = pgTable("character_reference_slots", {
+  versionId: uuid("character_version_id").notNull().references(() => characterVersions.id),
+  slot: varchar("slot", { length: 16, enum: referenceSlots }).notNull(),
+  assetId: uuid("asset_id").notNull().references(() => storedImages.id),
+  createdAt: createdAt(),
+}, (table) => [primaryKey({ columns: [table.versionId, table.slot] })]);
+
+export const worldRecordKinds = ["style", "prop", "lore"] as const;
+export type WorldDetails = {
+  medium?: string; palette?: string; camera?: string; mood?: string; lighting?: string;
+  aspectRatio?: string; constraints?: string; chronology?: string;
+};
+export const worldRecords = pgTable("world_records", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  universeId: uuid("universe_id").notNull().references(() => universes.id),
+  kind: varchar("kind", { length: 16, enum: worldRecordKinds }).notNull(),
+  activeVersion: integer("active_version"),
+  archivedAt: time("archived_at"),
+  createdAt: createdAt(),
+}, (table) => [index("world_records_universe").on(table.universeId, table.kind)]);
+export const worldRecordVersions = pgTable("world_record_versions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  recordId: uuid("record_id").notNull().references(() => worldRecords.id),
+  version: integer("version_number").notNull(),
+  title: varchar("title", { length: 120 }).notNull(),
+  description: text("description").notNull().default(""),
+  details: jsonb("details").$type<WorldDetails>().notNull().default({}),
+  referenceId: uuid("reference_id").references(() => storedImages.id),
+  approvedAt: time("approved_at"),
+  createdAt: createdAt(),
+}, (table) => [uniqueIndex("world_record_versions_number").on(table.recordId, table.version)]);
+
 export const renderJobs = pgTable("render_jobs", {
   id: uuid("id").primaryKey().defaultRandom(),
   ownerUserId: uuid("owner_user_id").notNull().references(() => user.id),
@@ -229,6 +395,7 @@ export const renderJobs = pgTable("render_jobs", {
   outputAssetId: uuid("output_asset_id").notNull().unique().references(() => storedImages.id),
   idempotencyKey: varchar("idempotency_key", { length: 128 }).notNull(),
   status: varchar("status", { length: 16 }).notNull().default("QUEUED"),
+  attempt: uuid("attempt"),
   manifest: jsonb("manifest").$type<RenderManifest>().notNull(),
   errorCode: varchar("error_code", { length: 48 }),
   createdAt: createdAt(),
@@ -264,6 +431,8 @@ export const generationQuotes = pgTable("generation_quotes", {
   id: uuid("id").primaryKey().defaultRandom(),
   ownerUserId: uuid("owner_user_id").notNull().references(() => user.id),
   universeId: uuid("universe_id").notNull().references(() => universes.id),
+  shotId: uuid("shot_id").references(() => shots.id),
+  contextDigest: varchar("context_digest", { length: 64 }),
   modelCode: varchar("model_code", { length: 40 }).notNull(),
   modelVersion: integer("model_version").notNull(),
   kind: varchar("kind", { length: 16 }).notNull().default("image"),
@@ -293,6 +462,8 @@ export const generationJobs = pgTable("generation_jobs", {
   leaseUntil: time("lease_until"),
   cancelRequestedAt: time("cancel_requested_at"),
   providerState: varchar("provider_state", { length: 24 }).notNull().default("NOT_SUBMITTED"),
+  priority: integer("priority").notNull().default(0),
+  providerBudget: bigint("provider_budget_micro_usd", { mode: "number" }),
   providerEndpoint: varchar("provider_endpoint", { length: 120 }),
   providerRequestId: varchar("provider_request_id", { length: 120 }),
   errorCode: varchar("error_code", { length: 48 }),

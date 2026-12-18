@@ -1,16 +1,28 @@
 import { z } from "zod";
 
-export const modelCodes = ["image-draft", "image-reference", "video-5s", "video-10s", "voice-en", "voice-id"] as const;
+export const modelCodes = ["image-draft", "image-reference", "image-premium", "video-5s", "video-10s", "video-premium-5s", "video-premium-10s", "voice-en", "voice-id"] as const;
 export const imageSize = 768;
 
 export const generationModels = {
   "image-draft": { version: 1, kind: "image", credits: 2, referenceImages: 0, bytes: 2_500_000 },
   "image-reference": { version: 1, kind: "image", credits: 10, referenceImages: 1, bytes: 2_500_000 },
-  "video-5s": { version: 1, kind: "video", credits: 30, referenceImages: 1, bytes: 100_000_000, durationSeconds: 5 },
-  "video-10s": { version: 1, kind: "video", credits: 55, referenceImages: 1, bytes: 180_000_000, durationSeconds: 10 },
-  "voice-en": { version: 1, kind: "audio", credits: 4, referenceImages: 0, bytes: 20_000_000, language: "en" },
-  "voice-id": { version: 1, kind: "audio", credits: 4, referenceImages: 0, bytes: 20_000_000, language: "id" },
+  "image-premium": { version: 1, kind: "image", credits: 20, referenceImages: 1, bytes: 12_000_000 },
+  "video-premium-5s": { version: 1, kind: "video", credits: 100, referenceImages: 1, bytes: 100_000_000, durationSeconds: 5 },
+  "video-premium-10s": { version: 1, kind: "video", credits: 200, referenceImages: 1, bytes: 180_000_000, durationSeconds: 10 },
+  "video-5s": { version: 2, kind: "video", credits: 50, referenceImages: 1, bytes: 100_000_000, durationSeconds: 5 },
+  "video-10s": { version: 2, kind: "video", credits: 100, referenceImages: 1, bytes: 180_000_000, durationSeconds: 10 },
+  "voice-en": { version: 2, kind: "audio", credits: 25, referenceImages: 0, bytes: 20_000_000, language: "en" },
+  "voice-id": { version: 2, kind: "audio", credits: 25, referenceImages: 0, bytes: 20_000_000, language: "id" },
 } as const;
+
+export function isPremiumModel(modelCode: typeof modelCodes[number]) {
+  return modelCode === "image-premium" || modelCode === "video-premium-5s" || modelCode === "video-premium-10s";
+}
+
+export function generationCreditCost(modelCode: typeof modelCodes[number], text = "") {
+  const model = generationModels[modelCode];
+  return model.kind === "audio" ? model.credits * Math.max(1, Math.ceil(Array.from(text).length / 1000)) : model.credits;
+}
 
 export const imageModels = {
   "image-draft": generationModels["image-draft"],
@@ -25,6 +37,7 @@ const generationParameters = z.strictObject({
 
 export const quoteInput = z.strictObject({
   universeId: z.uuid(),
+  shotId: z.uuid().optional(),
   modelCode: z.enum(modelCodes),
   kind: z.enum(["image", "video", "audio"]),
   providerProcessingAccepted: z.literal(true).optional(),
@@ -41,7 +54,7 @@ export const quoteInput = z.strictObject({
 
 export const jobInput = z.strictObject({
   quoteId: z.uuid(),
-  acknowledgedWarningIds: z.array(z.uuid()).max(0).default([]),
+  acknowledgedWarningIds: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(10).default([]),
 });
 
 export const idempotencyKey = z.string().regex(/^[A-Za-z0-9.:_-]{1,128}$/);

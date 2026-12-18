@@ -45,8 +45,8 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode 
                 <h3 className={styles.cardTitle}>{pricing(code)}</h3>
                 <p className={styles.cardText}>{money(plan.priceCents)} · {t("creditsCount", { count: plan.limits.credits })}</p>
                 {paid
-                  ? simulation && code !== currentPlan && (
-                    <BillingAction copy={copy} path="/api/v1/billing/change-plan" body={{ code }} label={copy.schedule} />
+                  ? code !== currentPlan && (!scheduledPlan || simulation) && !subscription?.cancelAtPeriodEnd && (
+                    <BillingAction copy={copy} path="/api/v1/billing/change-plan" body={{ code }} label={copy.schedule} confirmation={copy.scheduleConfirm} />
                   )
                   : <CheckoutButton copy={copy} locale={locale} input={{ kind: "subscription", code }}
                     label={simulation ? copy.startCheckout : copy.providerCheckout} />}
@@ -63,18 +63,16 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode 
           ))}
         </div>
       )}
-      {!simulation && paid && (
-        <p className={styles.cardText}>{copy.subscriptionManagementUnavailable}</p>
-      )}
-      {simulation && <div className={`${styles.actions} ${styles.section}`}>
-        {paid && !subscription?.cancelAtPeriodEnd && (
+      <div className={`${styles.actions} ${styles.section}`}>
+        {paid && !subscription?.cancelAtPeriodEnd && (!scheduledPlan || simulation) && (
           <BillingAction copy={copy} path="/api/v1/billing/cancel" label={copy.cancelSubscription} confirmation={copy.cancelSubscriptionConfirm} />
         )}
-        {!underReview && canRenew && (
+        {!simulation && subscription && <BillingAction copy={copy} path="/api/v1/billing/portal" label={copy.portal} portalLocale={locale === "id" ? "id" : "en"} />}
+        {simulation && !underReview && canRenew && (
           <BillingAction copy={copy} path="/api/v1/billing/simulate-renewal"
             body={{ periodEnd: subscription.periodEnd.toISOString() }} label={copy.renew} />
         )}
-      </div>}
+      </div>
       {purchases.length > 0 && (
         <section className={styles.section} aria-labelledby="checkout-history-title">
           <h3 className={styles.cardTitle} id="checkout-history-title">{simulation ? copy.purchases : copy.providerPurchases}</h3>

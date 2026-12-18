@@ -8,14 +8,15 @@ import { SignOut } from "./studio-actions";
 export const metadata: Metadata = { robots: { index: false } };
 
 async function AccountActions() {
-  const [locale, t, generation, billing] = await Promise.all([
-    getLocale(), getTranslations("studio"), getTranslations("generation"), getTranslations("billing"),
+  const [locale, t, generation, billing, portfolio] = await Promise.all([
+    getLocale(), getTranslations("studio"), getTranslations("generation"), getTranslations("billing"), getTranslations("portfolio"),
   ]);
   await requireAccount(locale);
   return (
     <>
       <a href={`/${locale}/studio/jobs`}>{generation("jobs")}</a>
       <a href={`/${locale}/studio/billing`}>{billing("title")}</a>
+      <a href={`/${locale}/studio/portfolio`}>{portfolio("settingsTitle")}</a>
       <SignOut destination={`/${locale}/sign-in`} failed={t("signOutFailed")} label={t("signOut")} />
     </>
   );

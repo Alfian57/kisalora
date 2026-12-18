@@ -5,6 +5,7 @@ const databaseUrl = z.url({ protocol: /^postgres(?:ql)?$/ });
 const optional = z.string().trim().min(1).optional();
 const generationMode = z.enum(["off", "mock", "fal"]);
 const paymentMode = z.enum(["off", "mock", "test", "live"]);
+const storageBackend = z.enum(["local", "s3"]);
 
 function readEnv(name: string) {
   return process.env[name]?.trim() || undefined;
@@ -74,6 +75,44 @@ export function getStorageRoot() {
     throw new Error("Set STORAGE_ROOT to an absolute path in production.");
   }
   return resolve(".local/storage");
+}
+
+export function getStorageBackend() {
+  return storageBackend.parse(readEnv("STORAGE_BACKEND") ?? "local");
+}
+
+export function getS3StorageConfig() {
+  const parsed = z.object({
+    endpoint: z.url({ protocol: /^https?$/ }).optional(),
+    region: z.string().trim().min(1).default("us-east-1"),
+    bucket: z.string().trim().min(3).max(63),
+    accessKeyId: z.string().trim().min(1),
+    secretAccessKey: z.string().min(1),
+    forcePathStyle: z.boolean().default(true),
+  }).safeParse({
+    endpoint: readEnv("S3_ENDPOINT"),
+    region: readEnv("S3_REGION") ?? "us-east-1",
+    bucket: readEnv("S3_BUCKET"),
+    accessKeyId: readEnv("S3_ACCESS_KEY_ID"),
+    secretAccessKey: process.env.S3_SECRET_ACCESS_KEY,
+    forcePathStyle: readEnv("S3_FORCE_PATH_STYLE") !== "false",
+  });
+  if (!parsed.success) throw new Error("Check S3_ENDPOINT, S3_REGION, S3_BUCKET, and S3 credentials.");
+  const settings = parsed.data;
+  const deployment = deploymentName();
+  if (process.env.NODE_ENV === "production" && settings.endpoint && new URL(settings.endpoint).protocol !== "https:") {
+    throw new Error("S3_ENDPOINT must use HTTPS in production.");
+  }
+  if (settings.endpoint && new URL(settings.endpoint).username) {
+    throw new Error("S3_ENDPOINT must not include credentials.");
+  }
+  if (settings.endpoint && new URL(settings.endpoint).password) {
+    throw new Error("S3_ENDPOINT must not include credentials.");
+  }
+  if (!settings.endpoint && deployment !== "development" && deployment !== "test") {
+    return settings;
+  }
+  return settings;
 }
 
 const authConfig = z.object({

@@ -52,8 +52,7 @@ async function respond<T>(
   }
 }
 
-export async function readJson(request: Request): Promise<unknown> {
-  const maxBytes = 16_384;
+export async function readJson(request: Request, maxBytes = 16_384): Promise<unknown> {
   if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
     throw new ApiError(415, "UNSUPPORTED_MEDIA", "errors.validation");
   }

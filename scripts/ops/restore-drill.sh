@@ -61,7 +61,7 @@ while IFS=$'\t' read -r owner_id universe_id asset_dir asset_id expected_hash; d
   [[ "$owner_id" =~ ^[a-f0-9-]{36}$ && "$universe_id" =~ ^[a-f0-9-]{36}$ && "$asset_id" =~ ^[a-f0-9-]{36}$ && "$expected_hash" =~ ^[a-f0-9]{64}$ ]] || {
     printf 'Restored asset metadata contains an invalid key or checksum.\n' >&2; exit 1;
   }
-  asset_file="$restored_storage/$owner_id/$universe_id/$asset_dir/$asset_id/$asset_id"
+  asset_file="$restored_storage/$owner_id/$universe_id/$asset_dir/$asset_id"
   [[ -f "$asset_file" && ! -L "$asset_file" ]] || {
     printf 'A database asset is missing from restored storage: %s\n' "$asset_id" >&2; exit 1;
   }
@@ -73,5 +73,28 @@ rm -f "$asset_manifest"
 invalid_reservations="$(psql -X -A -t -v ON_ERROR_STOP=1 "$RESTORE_DATABASE_URL" -c \
   "SELECT count(*) FROM credit_reservations WHERE state <> 'RESERVED' AND settled_at IS NULL")"
 [[ "$invalid_reservations" == "0" ]] || { printf 'Credit ledger reservation invariant failed.\n' >&2; exit 1; }
+invalid_balances="$(psql -X -A -t -v ON_ERROR_STOP=1 "$RESTORE_DATABASE_URL" -c \
+  "WITH ledger AS (
+    SELECT owner_user_id, sum(available_delta) AS available, sum(reserved_delta) AS reserved
+    FROM credit_ledger GROUP BY owner_user_id
+  ), active AS (
+    SELECT owner_user_id, sum(total) AS reserved FROM credit_reservations WHERE state = 'RESERVED' GROUP BY owner_user_id
+  )
+  SELECT count(*) FROM users u
+  LEFT JOIN ledger l ON l.owner_user_id = u.id
+  LEFT JOIN active a ON a.owner_user_id = u.id
+  WHERE coalesce(l.available, 0) < 0
+     OR coalesce(l.reserved, 0) < 0
+     OR coalesce(l.reserved, 0) <> coalesce(a.reserved, 0)")"
+[[ "$invalid_balances" == "0" ]] || { printf 'Restored credit balances do not match their append-only ledger.\n' >&2; exit 1; }
+invalid_grants="$(psql -X -A -t -v ON_ERROR_STOP=1 "$RESTORE_DATABASE_URL" -c \
+  "SELECT count(*) FROM (
+    SELECT g.id FROM credit_grants g
+    LEFT JOIN credit_ledger l ON l.grant_id = g.id
+    GROUP BY g.id, g.total_credits
+    HAVING coalesce(sum(l.available_delta + l.reserved_delta), 0) < 0
+        OR coalesce(sum(l.available_delta + l.reserved_delta), 0) > g.total_credits
+  ) invalid")"
+[[ "$invalid_grants" == "0" ]] || { printf 'Restored credit grant totals violate the ledger.\n' >&2; exit 1; }
 printf 'Restore drill passed for snapshot %s. Restored files and database remain isolated at %s.\n' \
   "$RESTORE_SNAPSHOT_ID" "$RESTORE_ROOT"

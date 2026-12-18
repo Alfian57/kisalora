@@ -1,9 +1,9 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { execFile as execFileCallback } from "node:child_process";
 import { createReadStream } from "node:fs";
 import { link, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
-import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
 import type { Database } from "@/db/connect";
 import { renderJobs, storedImages, universes } from "@/db/schema";
 import type { RenderManifest } from "@/db/schema";
@@ -52,12 +52,15 @@ async function mediaPath(asset: SourceAsset) {
 
 async function claimRender(db: Database) {
   return db.transaction(async (tx) => {
-    const [pending] = await tx.select().from(renderJobs).where(eq(renderJobs.status, "QUEUED"))
+    const now = new Date();
+    const cutoff = new Date(now.getTime() - renderTimeoutMs - 5 * 60_000);
+    const [pending] = await tx.select().from(renderJobs).where(or(eq(renderJobs.status, "QUEUED"),
+      and(eq(renderJobs.status, "PROCESSING"), lt(renderJobs.updatedAt, cutoff))))
       .orderBy(asc(renderJobs.createdAt), asc(renderJobs.id)).limit(1).for("update", { skipLocked: true });
     if (!pending) return null;
-    const [claim] = await tx.update(renderJobs).set({ status: "PROCESSING", updatedAt: new Date() })
-      .where(and(eq(renderJobs.id, pending.id), eq(renderJobs.status, "QUEUED"))).returning();
-    return claim ?? null;
+    const [claim] = await tx.update(renderJobs).set({ status: "PROCESSING", attempt: randomUUID(), updatedAt: now })
+      .where(eq(renderJobs.id, pending.id)).returning();
+    return claim ? { ...claim, previousAttempt: pending.attempt, recovered: pending.status === "PROCESSING" } : null;
   });
 }
 
@@ -72,6 +75,7 @@ async function renderCommand(manifest: RenderManifest, assets: Map<string, Sourc
     if (!asset) throw new Error("Render source is missing.");
     const path = await mediaPath(asset);
     const duration = clip.trimEndMs - clip.trimStartMs;
+    args.push("-protocol_whitelist", "file,pipe");
     if (asset.assetType === "image") {
       args.push("-loop", "1", "-framerate", "30", "-t", seconds(duration), "-i", path);
     } else if (asset.assetType === "video") {
@@ -97,7 +101,7 @@ async function renderCommand(manifest: RenderManifest, assets: Map<string, Sourc
     if (!asset || asset.assetType !== "audio") throw new Error("Render audio source is missing.");
     const path = await mediaPath(asset);
     const duration = track.endMs - track.startMs;
-    args.push("-t", seconds(duration), "-i", path);
+    args.push("-protocol_whitelist", "file,pipe", "-t", seconds(duration), "-i", path);
     const delay = Math.round(track.startMs);
     const label = `audio${audioLabels.length}`;
     filter.push(`[${index}:a]volume=${track.gain.toFixed(3)},adelay=${delay}|${delay},apad,atrim=duration=${seconds(manifest.durationMs)}[${label}]`);
@@ -122,7 +126,7 @@ async function renderCommand(manifest: RenderManifest, assets: Map<string, Sourc
 }
 
 async function probe(path: string) {
-  const { stdout } = await execFile("ffprobe", ["-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height", "-of", "json", path], {
+  const { stdout } = await execFile("ffprobe", ["-v", "error", "-protocol_whitelist", "file,pipe", "-show_entries", "format=duration:stream=codec_type,width,height", "-of", "json", path], {
     timeout: 30_000, maxBuffer: 256_000,
   });
   const parsed = JSON.parse(stdout) as {
@@ -139,11 +143,16 @@ async function probe(path: string) {
 async function finalize(db: Database, claim: RenderClaim, paths: Awaited<ReturnType<typeof assetFiles>>, metadata: Awaited<ReturnType<typeof probe>>, outputBytes: number, digest: string) {
   const now = new Date();
   await db.transaction(async (tx) => {
+    const [owned] = await tx.select({ id: renderJobs.id }).from(renderJobs).where(and(
+      eq(renderJobs.id, claim.id), eq(renderJobs.status, "PROCESSING"), eq(renderJobs.attempt, claim.attempt!),
+    )).for("update");
+    if (!owned) return;
     const [project] = await tx.select({ id: universes.id }).from(universes).where(and(
       eq(universes.id, claim.universeId), eq(universes.ownerUserId, claim.ownerUserId),
       isNull(universes.deletedAt),
     ));
     if (!project) throw new Error("Render project was removed.");
+    await rm(paths.original, { force: true });
     await link(paths.temporary, paths.original);
     const [asset] = await tx.update(storedImages).set({
       assetType: "video", renderSource: "render", originalName: `render-${claim.id}.mp4`,
@@ -156,15 +165,16 @@ async function finalize(db: Database, claim: RenderClaim, paths: Awaited<ReturnT
   });
 }
 
-async function fail(db: Database, claim: RenderClaim, paths: Awaited<ReturnType<typeof assetFiles>>) {
-  await rm(paths.temporary, { force: true }).catch(() => undefined);
-  await rm(paths.original, { force: true }).catch(() => undefined);
+async function fail(db: Database, claim: RenderClaim, paths?: Awaited<ReturnType<typeof assetFiles>>) {
   await db.transaction(async (tx) => {
+    const [owned] = await tx.update(renderJobs).set({ status: "FAILED", errorCode: "RENDER_FAILED", updatedAt: new Date() })
+      .where(and(eq(renderJobs.id, claim.id), eq(renderJobs.status, "PROCESSING"), eq(renderJobs.attempt, claim.attempt!)))
+      .returning({ id: renderJobs.id });
+    if (!owned) return;
+    if (paths) await rm(paths.original, { force: true });
     await tx.update(storedImages).set({ bytes: 1 }).where(and(
       eq(storedImages.id, claim.outputAssetId), isNull(storedImages.readyAt),
     ));
-    await tx.update(renderJobs).set({ status: "FAILED", errorCode: "RENDER_FAILED", updatedAt: new Date() })
-      .where(and(eq(renderJobs.id, claim.id), eq(renderJobs.status, "PROCESSING")));
   });
 }
 
@@ -174,7 +184,14 @@ export async function processNextRender(db: Database) {
   let paths: Awaited<ReturnType<typeof assetFiles>> | undefined;
   let subtitlePath: string | undefined;
   try {
-    const manifest = claim.manifest as RenderManifest;
+    const manifest = claim.manifest;
+    const destination = await assetFiles(claim.ownerUserId, claim.universeId, "video", claim.outputAssetId, true);
+    paths = { ...destination, temporary: `${destination.temporary}.${claim.attempt}` };
+    if (claim.recovered) {
+      const previous = claim.previousAttempt ? `${destination.temporary}.${claim.previousAttempt}` : destination.temporary;
+      await rm(previous, { force: true });
+      await rm(`${previous}.srt`, { force: true });
+    }
     const ids = [...new Set([...manifest.clips.map((clip) => clip.assetId), ...manifest.audio.map((track) => track.assetId)])];
     const sourceRows = await db.select({
       id: storedImages.id, ownerUserId: storedImages.ownerUserId, universeId: storedImages.universeId,
@@ -186,7 +203,6 @@ export async function processNextRender(db: Database) {
     ));
     if (sourceRows.length !== ids.length) throw new Error("Render sources changed before processing.");
     const assets = new Map(sourceRows.map((asset) => [asset.id, asset]));
-    paths = await assetFiles(claim.ownerUserId, claim.universeId, "video", claim.outputAssetId, true);
     subtitlePath = `${paths.temporary}.srt`;
     if (manifest.subtitles.length) await writeFile(subtitlePath, subtitleDocument(manifest), { flag: "wx", mode: 0o600 });
     await renderCommand(manifest, assets, paths.temporary, subtitlePath);
@@ -203,7 +219,7 @@ export async function processNextRender(db: Database) {
     const digest = hash.digest("hex");
     await finalize(db, claim, paths, metadata, fileStats.size, digest);
   } catch {
-    if (paths) await fail(db, claim, paths).catch(() => console.error("[render] Failed render needs storage reconciliation.", { jobId: claim.id }));
+    await fail(db, claim, paths).catch(() => console.error("[render] Failed render needs storage reconciliation.", { jobId: claim.id }));
   } finally {
     if (paths) await rm(paths.temporary, { force: true }).catch(() => undefined);
     if (subtitlePath) await rm(subtitlePath, { force: true }).catch(() => undefined);

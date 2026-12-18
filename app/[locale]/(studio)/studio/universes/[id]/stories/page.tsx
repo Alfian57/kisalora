@@ -6,7 +6,7 @@ import { ownedUniverse } from "../owned-universe";
 
 export default async function StoriesPage({ params }: PageProps<"/[locale]/studio/universes/[id]/stories">) {
   const [{ id }, { creative: copy }] = await Promise.all([params, getMessages()]);
-  const { ownerId, universe, path } = await ownedUniverse(id);
+  const { ownerId, role, universe, path } = await ownedUniverse(id);
   const stories = await listStories(ownerId, id);
   return (
     <>
@@ -22,7 +22,7 @@ export default async function StoriesPage({ params }: PageProps<"/[locale]/studi
           </article>
         ))}
       </div>
-      {!universe.archivedAt && (
+      {role !== "reviewer" && !universe.archivedAt && (
         <section className={`${styles.panel} ${styles.section}`}>
           <h2 className={styles.cardTitle}>{copy.createStory}</h2>
           <div className={styles.section}>
