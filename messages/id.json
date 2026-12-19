@@ -83,22 +83,22 @@
     "subscriptionComparison": {
       "title": "Satu langganan untuk alur kreatifmu.",
       "description": "Bandingkan biaya Starter dengan tiga langganan terpisah untuk membuat gambar, klip video, dan narasi suara.",
-      "difference": "{price} lebih rendah per bulan dalam contoh ini",
+      "difference": "{price} lebih hemat per bulan dibanding tiga layanan terpisah",
       "workspace": "Susun storyboard dengan referensi karakter dan lokasi yang tersimpan di proyek",
       "sharedCredits": "{total, number} kredit AI per bulan untuk gambar, video standar, dan suara dari satu saldo",
       "viewPlans": "Lihat paket Kisalora",
       "separatePlans": "Langganan terpisah",
-      "example": "Contoh total tiga paket berbayar",
+      "example": "Total tiga paket berbayar",
       "midjourney": "Untuk membuat gambar",
       "runway": "Untuk membuat klip video",
       "elevenlabs": "Untuk membuat narasi suara",
-      "method": "Harga bulanan reguler dalam USD sebelum pajak, di luar promo dan diskon tahunan. Fitur bisa tumpang tindih, dan model, kuota, serta lisensi berbeda di tiap paket.",
+      "method": "Harga bulanan reguler sebelum pajak, di luar promo dan diskon tahunan. Harga Rupiah merupakan perkiraan dari USD (kurs tetap Rp17.000/USD); pembayaran ditagih dalam USD. Cakupan fitur, model, kuota, dan lisensi berbeda di tiap paket.",
       "checkedOn": "Harga layanan lain diperiksa pada {date}."
     },
     "plans": {
       "label": "Harga",
       "title": "Pilih paket untuk produksimu.",
-      "preview": "Mulai storyboard gratis dengan Explorer. Harga dan kapasitas Starter, Creator, dan Studio ditampilkan sebagai pratinjau.",
+      "preview": "Mulai storyboard gratis dengan Explorer. Harga dan kapasitas Starter, Creator, dan Studio ditampilkan sebagai pratinjau; nominal Rupiah merupakan perkiraan (kurs tetap Rp17.000/USD) dan pembayaran ditagih dalam USD.",
       "previewLabel": "Pratinjau paket berbayar",
       "perMonth": "/ bulan",
       "recommended": "Rekomendasi",
@@ -206,7 +206,12 @@
     "invalidLink": "Tautan tidak tersedia, kedaluwarsa, atau tidak valid. Minta tautan baru.",
     "invalidName": "Masukkan nama tampilan.",
     "invalidSignIn": "Gagal masuk. Periksa email dan kata sandi.",
-    "mailSent": "Jika alamat email sesuai dengan akun yang memenuhi syarat, tautan akan dikirim."
+    "mailSent": "Jika alamat email sesuai dengan akun yang memenuhi syarat, tautan akan dikirim.",
+    "panel": {
+      "kicker": "The Verdant Archive",
+      "title": "Setiap dunia berawal dari satu catatan.",
+      "description": "Simpan karakter, lokasi, storyboard, dan klip videomu dalam satu ruang kerja kreatif."
+    }
   },
   "pricing": {
     "title": "Paket dan harga",
@@ -523,6 +528,7 @@
     "purchaseOptions": "Paket dan kredit",
     "dodoTestDescription": "Dodo Test Mode aktif. Transaksi ini hanya transaksi uji dan tidak menagih uang sungguhan.",
     "dodoLiveDescription": "Dodo Payments dikonfigurasi. Kredit hanya ditambahkan setelah notifikasi pembayaran terverifikasi.",
+    "currencyEstimate": "Harga Rupiah merupakan perkiraan (kurs tetap Rp17.000/USD); transaksi dan checkout ditagih dalam USD.",
     "subscriptionManagementUnavailable": "Perubahan paket dan pembatalan langganan belum tersedia di Kisalora.",
     "cycleEnds": "Periode aktif berakhir {date}",
     "cancelsAtEnd": "Pembatalan terjadwal",

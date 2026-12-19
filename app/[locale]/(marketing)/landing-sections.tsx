@@ -3,6 +3,7 @@ import Image from "next/image";
 import { getFormatter, getLocale, getMessages, getTranslations } from "next-intl/server";
 import { homePath } from "@/i18n/routing";
 import { plansCatalog } from "@/modules/plans/catalog";
+import { localizedPrice } from "@/modules/plans/pricing-display";
 import closeCard from "@/public/marketing/landing/shot-s03.webp";
 import wideCard from "@/public/marketing/landing/shot-s01.webp";
 import mediumCard from "@/public/marketing/landing/shot-s02.webp";
@@ -93,15 +94,16 @@ export async function PricingSection() {
   ]);
   const { plans } = landing;
   const signUp = `${homePath(locale)}/sign-up`;
-  const cards = plansCatalog.map(({ code, priceCents, currency, limits }) => {
-    const price = format.number(priceCents / 100, { maximumFractionDigits: 2 });
+  const cards = plansCatalog.map(({ code, priceCents, limits }) => {
+    const { amount, prefix, numberOptions } = localizedPrice(priceCents, locale);
+    const price = format.number(amount, numberOptions);
     const storage = limits.storageBytes;
     const size = format.number(storage < 1e9 ? storage / 1e6 : storage / 1e9, {
       style: "unit", unit: storage < 1e9 ? "megabyte" : "gigabyte",
     });
     return {
       code,
-      currency: priceCents ? currency : null,
+      currency: priceCents ? prefix : null,
       price: priceCents ? price : t("free"),
       features: [
         [plans.worlds, format.number(limits.universes)],

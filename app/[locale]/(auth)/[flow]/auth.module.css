@@ -9,8 +9,119 @@
 .art {
   position: sticky;
   inset-block-start: 0;
+  isolation: isolate;
+  overflow: hidden;
   block-size: 100dvh;
-  background: var(--forest-950) url("/marketing/landing/observatory-portrait.webp") 50% 48% / cover no-repeat;
+  background: #0c1210 url("/marketing/landing/auth-elara-window.webp") 50% 56% / cover no-repeat;
+  color: var(--ivory-100);
+}
+
+.artVideo {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  object-position: 50% 56%;
+}
+
+.artScrim {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(0deg, rgb(12 18 16 / 0.94) 0%, rgb(12 18 16 / 0.76) 22%, transparent 46%);
+  pointer-events: none;
+}
+
+.artContent {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  block-size: 100%;
+  padding: clamp(1.5rem, 3.2vw, 2.5rem);
+}
+
+.artBottom {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.5rem;
+}
+
+.artCopy {
+  display: grid;
+  gap: 0.625rem;
+  min-inline-size: 0;
+}
+
+.artKicker {
+  color: var(--gold-400);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.artTitle {
+  max-inline-size: 22ch;
+  color: var(--ivory-100);
+  font-family: var(--heading-font);
+  font-size: clamp(1.75rem, 2.5vw, 2.375rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+  text-wrap: balance;
+}
+
+.artDescription {
+  max-inline-size: 40ch;
+  color: #d6dcd3;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.artToggle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  border: 1px solid rgb(241 237 224 / 0.44);
+  border-radius: 50%;
+  background: rgb(12 18 16 / 0.65);
+  color: var(--ivory-100);
+  cursor: pointer;
+  transition: color 200ms ease, border-color 200ms ease;
+}
+
+.artToggle:hover,
+.artToggle:focus-visible {
+  color: var(--gold-400);
+  border-color: currentColor;
+}
+
+.artToggle:focus-visible {
+  outline: 2px solid var(--gold-400);
+  outline-offset: 2px;
+}
+
+.artToggle::before {
+  margin-inline-start: 0.125rem;
+  border-block: 0.375rem solid transparent;
+  border-inline-start: 0.625rem solid currentColor;
+  content: "";
+}
+
+.artToggle[data-playing="true"]::before {
+  inline-size: 0.625rem;
+  block-size: 0.75rem;
+  margin: 0;
+  border: 0;
+  border-inline: 0.1875rem solid currentColor;
 }
 
 .pane {
@@ -269,6 +380,5 @@
 
   .art {
     display: none;
-    background-image: none;
   }
 }

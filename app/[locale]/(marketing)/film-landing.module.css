@@ -339,6 +339,16 @@
   scroll-margin-block-start: clamp(0.75rem, 5svh, 3.5rem);
 }
 
+@media (min-width: 48.01rem) {
+  .shotList {
+    padding-block-start: clamp(6rem, 22svh, 13rem);
+  }
+
+  .shot:first-child {
+    scroll-margin-block-start: calc(clamp(0.75rem, 5svh, 3.5rem) + clamp(6rem, 22svh, 13rem));
+  }
+}
+
 .shotNote {
   display: grid;
   gap: 0.75rem;
@@ -535,6 +545,11 @@
 
 .productionSteps li:first-child img {
   object-position: 42% 18%;
+}
+
+.productionFrame video {
+  object-position: 62% 0%;
+  background-position: 62% 0%;
 }
 
 .productionFrame button {

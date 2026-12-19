@@ -1,5 +1,7 @@
-import { getFormatter, getTranslations } from "next-intl/server";
+import Image from "next/image";
+import { getFormatter, getLocale, getTranslations } from "next-intl/server";
 import { plansCatalog } from "@/modules/plans/catalog";
+import { localizedPrice } from "@/modules/plans/pricing-display";
 import layout from "./film-landing.module.css";
 import styles from "./subscription-comparison.module.css";
 
@@ -8,18 +10,21 @@ const separateSubscriptions = [
   {
     id: "midjourney",
     plan: "Midjourney Basic",
+    logo: "/marketing/brands/midjourney.svg",
     priceCents: 1000,
     source: "https://docs.midjourney.com/hc/en-us/articles/27870484040333-Comparing-Midjourney-Plans",
   },
   {
     id: "runway",
     plan: "Runway Standard",
+    logo: "/marketing/brands/runway.svg",
     priceCents: 1500,
     source: "https://runway.com/pricing",
   },
   {
     id: "elevenlabs",
     plan: "ElevenLabs Starter",
+    logo: "/marketing/brands/elevenlabs.svg",
     priceCents: 600,
     source: "https://elevenlabs.io/pricing",
   },
@@ -29,7 +34,8 @@ export async function SubscriptionComparison() {
   const starter = plansCatalog.find(({ code }) => code === "starter");
   if (!starter) return null;
 
-  const [t, plans, pricing, format] = await Promise.all([
+  const [locale, t, plans, pricing, format] = await Promise.all([
+    getLocale(),
     getTranslations("landing.subscriptionComparison"),
     getTranslations("landing.plans"),
     getTranslations("pricing"),
@@ -37,13 +43,10 @@ export async function SubscriptionComparison() {
   ]);
   const total = separateSubscriptions.reduce((sum, { priceCents }) => sum + priceCents, 0);
   const difference = total - starter.priceCents;
-  const price = (cents: number) => format.number(cents / 100, {
-    style: "currency",
-    currency: "USD",
-    currencyDisplay: "code",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  });
+  const price = (cents: number) => {
+    const { amount, options } = localizedPrice(cents, locale);
+    return format.number(amount, options);
+  };
   const checkedDate = format.dateTime(new Date(pricingCheckedOn), { dateStyle: "long", timeZone: "UTC" });
 
   return (
@@ -82,11 +85,16 @@ export async function SubscriptionComparison() {
               <strong>{price(total)}</strong> {plans("perMonth")}
             </p>
             <dl className={styles.breakdown}>
-              {separateSubscriptions.map(({ id, plan, priceCents, source }) => (
+              {separateSubscriptions.map(({ id, plan, logo, priceCents, source }) => (
                 <div key={id}>
-                  <dt>
-                    <a href={source}>{plan} <span aria-hidden="true">↗</span></a>
-                    <span className={styles.caption}>{t(id)}</span>
+                  <dt className={styles.service}>
+                    <span aria-hidden="true" className={styles.logoBadge}>
+                      <Image alt="" height={20} src={logo} unoptimized width={20} />
+                    </span>
+                    <div className={styles.serviceInfo}>
+                      <a href={source}>{plan} <span aria-hidden="true">↗</span></a>
+                      <span className={styles.caption}>{t(id)}</span>
+                    </div>
                   </dt>
                   <dd>{price(priceCents)}</dd>
                 </div>

@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { homePath, routing } from "@/i18n/routing";
+import { AuthAmbientPanel } from "./auth-ambient-panel";
 import { AuthForm } from "./auth-form";
 import styles from "./auth.module.css";
 import { authFlows, isAuthFlow, type AuthFlow } from "./flows";
@@ -31,13 +32,17 @@ async function LoginFields({ flow }: { flow: AuthFlow }) {
 async function AuthPageContent({ params }: PageProps<"/[locale]/[flow]">) {
   const { flow } = await params;
   if (!isAuthFlow(flow)) notFound();
-  const [locale, { auth, navigation, publicInfo }] = await Promise.all([getLocale(), getMessages()]);
+  const [locale, { auth, hero, navigation, publicInfo }] = await Promise.all([getLocale(), getMessages()]);
   const home = homePath(locale);
   const { title, description } = auth.pages[flow];
 
   return (
     <div className={styles.page}>
-      <div className={styles.art} aria-hidden="true" />
+      <AuthAmbientPanel
+        copy={auth.panel}
+        pauseLabel={hero.pauseVideo}
+        playLabel={hero.playVideo}
+      />
       <div className={styles.pane}>
         <header className={styles.header}>
           <a className={styles.brand} href={home}>Kisalora</a>

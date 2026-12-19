@@ -137,9 +137,15 @@ test("compare Starter preview pricing with a sourced example of separate subscri
 
   const comparison = page.getByRole("region", { name: copy.landing.subscriptionComparison.title });
   await expect(comparison.getByText(copy.landing.plans.previewLabel)).toBeVisible();
-  await expect(comparison.getByText(/^USD\s+9$/)).toBeVisible();
-  await expect(comparison.getByText(/^USD\s+31$/)).toBeVisible();
-  await expect(comparison.getByText(/USD\s+22/)).toBeVisible();
+  if (locale === "id") {
+    await expect(comparison.getByText(/^Rp\s+153\.000$/)).toBeVisible();
+    await expect(comparison.getByText(/^Rp\s+527\.000$/)).toBeVisible();
+    await expect(comparison.getByText(/Rp\s+374\.000/)).toBeVisible();
+  } else {
+    await expect(comparison.getByText(/^USD\s+9$/)).toBeVisible();
+    await expect(comparison.getByText(/^USD\s+31$/)).toBeVisible();
+    await expect(comparison.getByText(/USD\s+22/)).toBeVisible();
+  }
   await expect(comparison.getByRole("link", { name: "Midjourney Basic" }))
     .toHaveAttribute("href", /^https:\/\/docs\.midjourney\.com\//);
   await expect(comparison.getByRole("link", { name: "Runway Standard" }))

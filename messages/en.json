@@ -83,16 +83,16 @@
     "subscriptionComparison": {
       "title": "One subscription for your creative workflow.",
       "description": "Compare Starter with the cost of subscribing to three services for images, video clips, and voiceovers.",
-      "difference": "{price} lower per month in this example",
+      "difference": "{price} less per month than three separate plans",
       "workspace": "Storyboard with character and location references saved in your project",
       "sharedCredits": "{total, number} monthly AI credits shared across images, standard video, and voice",
       "viewPlans": "See Kisalora plans",
       "separatePlans": "Separate subscriptions",
-      "example": "Example total for three paid plans",
+      "example": "Total for three paid plans",
       "midjourney": "For generating images",
       "runway": "For generating video clips",
       "elevenlabs": "For generating voiceovers",
-      "method": "Regular monthly prices in USD before tax, excluding promotions and annual discounts. Features may overlap, and models, quotas, and licenses vary by plan.",
+      "method": "Regular monthly prices in USD before tax, excluding promotions and annual discounts. Features, models, quotas, and licenses vary by plan.",
       "checkedOn": "External prices checked on {date}."
     },
     "plans": {
@@ -206,7 +206,12 @@
     "invalidLink": "This link is missing, expired, or invalid. Request a new one.",
     "invalidName": "Enter a display name.",
     "invalidSignIn": "We could not sign you in. Check your email and password.",
-    "mailSent": "If the email address matches an eligible account, you’ll receive a link."
+    "mailSent": "If the email address matches an eligible account, you’ll receive a link.",
+    "panel": {
+      "kicker": "The Verdant Archive",
+      "title": "Every world begins with a single note.",
+      "description": "Keep your characters, locations, storyboards, and video clips in one creative workspace."
+    }
   },
   "pricing": {
     "title": "Plans and pricing",
@@ -523,6 +528,7 @@
     "purchaseOptions": "Plans and credit packs",
     "dodoTestDescription": "Dodo Test Mode is active. Transactions are test transactions and do not charge real money.",
     "dodoLiveDescription": "Dodo Payments is configured. Credits are added only after a verified payment notification.",
+    "currencyEstimate": "IDR amounts are estimates at a fixed Rp17,000/USD rate; transactions and checkout are billed in USD.",
     "subscriptionManagementUnavailable": "Subscription changes and cancellation are not available in Kisalora yet.",
     "cycleEnds": "Current period ends {date}",
     "cancelsAtEnd": "Cancellation scheduled",
