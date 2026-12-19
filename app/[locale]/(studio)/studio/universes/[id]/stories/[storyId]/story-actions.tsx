@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState, type DragEvent, type FormEvent } from "react";
 import type messages from "@/messages/en.json";
+import { FieldCaption } from "@/app/form-fields";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import styles from "@/app/workspace.module.css";
 import { sceneStateFields } from "@/modules/story/schemas";
 import type { SceneState } from "@/db/schema";
@@ -20,7 +22,6 @@ export function OrderControls({ items, path, revision, copy }: {
   items: Ordered[]; path: string; revision: number; copy: Copy;
 }) {
   const router = useRouter();
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
 
@@ -30,13 +31,12 @@ export function OrderControls({ items, path, revision, copy }: {
     const [moved] = ids.splice(from, 1);
     ids.splice(to, 0, moved);
     setBusy(true);
-    setError("");
     try {
       const response = await mutate(path, "POST", { ids, revision });
-      if (!response.ok) setError(response.status === 409 ? copy.conflict : copy.failed);
+      if (!response.ok) notifyError(response.status === 409 ? copy.conflict : copy.failed);
       else router.refresh();
     } catch {
-      setError(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setBusy(false);
     }
@@ -64,7 +64,6 @@ export function OrderControls({ items, path, revision, copy }: {
         </div>
       </li>)}
     </ol>
-    {error && <p role="alert" className={styles.error}>{error}</p>}
   </details>;
 }
 
@@ -74,18 +73,16 @@ export function RemoveItem({ name, path, revision, copy, destination }: {
   const router = useRouter();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
 
   async function remove() {
     setBusy(true);
-    setError("");
     try {
       const response = await mutate(path, "DELETE", { revision });
-      if (!response.ok) setError(response.status === 409 ? copy.conflict : copy.failed);
+      if (!response.ok) notifyError(response.status === 409 ? copy.conflict : copy.failed);
       else if (destination) router.replace(destination);
       else router.refresh();
     } catch {
-      setError(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setBusy(false);
     }
@@ -97,10 +94,9 @@ export function RemoveItem({ name, path, revision, copy, destination }: {
         <p>{copy.confirm} <strong>{name}</strong></p>
         <div className={styles.actions}>
           <button type="button" className={styles.secondary} disabled={busy} onClick={() => void remove()}>{copy.remove}</button>
-          <button type="button" className={styles.secondary} disabled={busy} onClick={() => { setConfirm(false); setError(""); }}>{copy.cancel}</button>
+          <button type="button" className={styles.secondary} disabled={busy} onClick={() => setConfirm(false)}>{copy.cancel}</button>
         </div>
       </div>}
-    {error && <p role="alert" className={styles.error}>{error}</p>}
   </div>;
 }
 
@@ -110,8 +106,6 @@ export function SceneEditor({ scene, copy, locations }: {
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState("");
-  const [error, setError] = useState("");
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -120,17 +114,15 @@ export function SceneEditor({ scene, copy, locations }: {
       return Object.fromEntries(sceneStateFields.map((field) => [field, String(data.get(`${phase}-${field}`) ?? "")]));
     }
     setBusy(true);
-    setError("");
-    setStatus("");
     try {
       const response = await mutate(`/api/v1/scenes/${scene.id}`, "PATCH", {
         revision: scene.revision, title: data.get("title"), summary: data.get("summary"),
         locationVersionId: data.get("location") || null, before: state("before"), after: state("after"), transition: data.get("transition"),
       });
-      if (!response.ok) setError(response.status === 409 ? copy.conflict : copy.failed);
-      else { setStatus(copy.saved); router.refresh(); }
+      if (!response.ok) notifyError(response.status === 409 ? copy.conflict : copy.failed);
+      else { notifySuccess(copy.saved); router.refresh(); }
     } catch {
-      setError(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setBusy(false);
     }
@@ -139,22 +131,20 @@ export function SceneEditor({ scene, copy, locations }: {
   return <form className={styles.form} onSubmit={save}>
     <fieldset className={styles.form} disabled={busy}>
       <legend>{copy.sceneDetails}</legend>
-      <label>{copy.title}<input name="title" required maxLength={120} defaultValue={scene.title} /></label>
-      <label>{copy.synopsis}<textarea name="summary" maxLength={1000} defaultValue={scene.summary} /></label>
-      <label>{copy.location}<select name="location" defaultValue={scene.locationVersionId ?? ""}>
+      <label><FieldCaption required>{copy.title}</FieldCaption><input name="title" required maxLength={120} defaultValue={scene.title} placeholder={copy.fieldPlaceholder.replace("{field}", copy.title.toLocaleLowerCase())} /></label>
+      <label><FieldCaption>{copy.synopsis}</FieldCaption><textarea name="summary" maxLength={1000} defaultValue={scene.summary} placeholder={copy.fieldPlaceholder.replace("{field}", copy.synopsis.toLocaleLowerCase())} /></label>
+      <label><FieldCaption>{copy.location}</FieldCaption><select name="location" defaultValue={scene.locationVersionId ?? ""}>
         <option value="">{copy.noLocation}</option>
         {locations.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
       </select></label>
       {(["before", "after"] as const).map((phase) => <fieldset key={phase} className={styles.form}>
         <legend>{copy[phase]}</legend>
-        {sceneStateFields.map((field) => <label key={field}>{copy[field]}
-          <input name={`${phase}-${field}`} defaultValue={scene[phase][field]} maxLength={240} />
+        {sceneStateFields.map((field) => <label key={field}><FieldCaption>{copy[field]}</FieldCaption>
+          <input name={`${phase}-${field}`} defaultValue={scene[phase][field]} maxLength={240} placeholder={copy.fieldPlaceholder.replace("{field}", copy[field].toLocaleLowerCase())} />
         </label>)}
       </fieldset>)}
-      <label>{copy.transition}<input name="transition" maxLength={500} defaultValue={scene.transition} /></label>
+      <label><FieldCaption>{copy.transition}</FieldCaption><input name="transition" maxLength={500} defaultValue={scene.transition} placeholder={copy.fieldPlaceholder.replace("{field}", copy.transition.toLocaleLowerCase())} /></label>
       <button type="submit" className={styles.primary}>{copy.save}</button>
     </fieldset>
-    {status && <p role="status">{status}</p>}
-    {error && <p role="alert" className={styles.error}>{error}</p>}
   </form>;
 }

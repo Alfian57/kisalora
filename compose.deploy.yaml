@@ -24,6 +24,9 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
+      KISALORA_ENV: ${KISALORA_ENV:-staging}
+      KISALORA_SEED_USER_PASSWORD: ${KISALORA_SEED_USER_PASSWORD:-}
+      KISALORA_SEED_ADMIN_PASSWORD: ${KISALORA_SEED_ADMIN_PASSWORD:-}
 
   web:
     image: ${KISALORA_WEB_IMAGE:?set KISALORA_WEB_IMAGE}

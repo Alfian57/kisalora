@@ -4,9 +4,12 @@ import { connection } from "next/server";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { homePath, routing } from "@/i18n/routing";
-import styles from "@/app/workspace.module.css";
+import { AuthAmbientPanel } from "./auth-ambient-panel";
 import { AuthForm } from "./auth-form";
+import styles from "./auth.module.css";
 import { authFlows, isAuthFlow, type AuthFlow } from "./flows";
+
+const languages = { en: "English", id: "Bahasa Indonesia" };
 
 export function generateStaticParams() {
   return authFlows.map((flow) => ({ flow }));
@@ -29,41 +32,76 @@ async function LoginFields({ flow }: { flow: AuthFlow }) {
 async function AuthPageContent({ params }: PageProps<"/[locale]/[flow]">) {
   const { flow } = await params;
   if (!isAuthFlow(flow)) notFound();
-  const [locale, t] = await Promise.all([getLocale(), getTranslations("auth")]);
-  const alternate = routing.locales.find((value) => value !== locale);
+  const [locale, { auth, hero, navigation, publicInfo }] = await Promise.all([getLocale(), getMessages()]);
+  const home = homePath(locale);
+  const { title, description } = auth.pages[flow];
 
   return (
     <div className={styles.page}>
-      <header className={styles.bar}>
-        <nav className={styles.barInner}>
-          <a className={styles.brand} href={homePath(locale)}>Kisalora</a>
-          {alternate && <a href={`/${alternate}/${flow}`} hrefLang={alternate}>{alternate.toUpperCase()}</a>}
-        </nav>
-      </header>
-      <main className={styles.content}>
-        <div className={`${styles.panel} ${styles.narrow}`}>
-          <h1 className={styles.title}>{t(`pages.${flow}.title`)}</h1>
-          <p className={styles.intro}>{t(`pages.${flow}.description`)}</p>
-          <Suspense fallback={<p role="status">{t("loading")}</p>}>
-            <LoginFields flow={flow} />
-          </Suspense>
-          <div className={styles.links}>
-            {flow !== "sign-in" && <a href={`/${locale}/sign-in`}>{t("pages.sign-in.title")}</a>}
-            {flow === "sign-in" && <a href={`/${locale}/sign-up`}>{t("pages.sign-up.title")}</a>}
-            {(flow === "sign-in" || flow === "reset-password") && (
-              <a href={`/${locale}/forgot-password`}>{t("pages.forgot-password.title")}</a>
-            )}
-            {flow === "sign-in" && <a href={`/${locale}/verify-email`}>{t("resend")}</a>}
+      <AuthAmbientPanel
+        copy={auth.panel}
+        pauseLabel={hero.pauseVideo}
+        playLabel={hero.playVideo}
+      />
+      <div className={styles.pane}>
+        <header className={styles.header}>
+          <a className={styles.brand} href={home}>Kisalora</a>
+          <nav aria-label={navigation.language} className={styles.languages}>
+            {routing.locales.map((language) => language === locale ? (
+              <span aria-current="page" key={language} lang={language}>
+                <span aria-hidden="true">{language.toUpperCase()}</span>
+                <span className="sr-only">{languages[language]}</span>
+              </span>
+            ) : (
+              <a
+                aria-label={languages[language]}
+                href={`${homePath(language)}/${flow}`}
+                hrefLang={language}
+                key={language}
+                lang={language}
+              >
+                {language.toUpperCase()}
+              </a>
+            ))}
+          </nav>
+        </header>
+        <main className={styles.content}>
+          <div className={styles.formArea}>
+            <header className={styles.intro}>
+              <h1 className={styles.title}>{title}</h1>
+              <p>{description}</p>
+            </header>
+            <Suspense fallback={<p className={styles.loading} role="status">{auth.loading}</p>}>
+              <LoginFields flow={flow} />
+            </Suspense>
+            <div className={styles.links}>
+              {flow === "sign-in" ? (
+                <p>{auth.noAccount} <a href={`${home}/sign-up`}>{auth.pages["sign-up"].title}</a></p>
+              ) : flow === "sign-up" ? (
+                <p>{auth.haveAccount} <a href={`${home}/sign-in`}>{auth.pages["sign-in"].title}</a></p>
+              ) : (
+                <>
+                  <a href={`${home}/sign-in`}>{auth.backToSignIn}</a>
+                  {flow === "reset-password" && (
+                    <a href={`${home}/forgot-password`}>{auth.requestResetLink}</a>
+                  )}
+                </>
+              )}
+            </div>
           </div>
-        </div>
-      </main>
+        </main>
+        <footer className={styles.footer}>
+          <a href={`${home}/support`}>{publicInfo.pages.support.title}</a>
+          <a href={`${home}/privacy`}>{publicInfo.pages.privacy.title}</a>
+        </footer>
+      </div>
     </div>
   );
 }
 
 export default async function AuthPage(props: PageProps<"/[locale]/[flow]">) {
   const t = await getTranslations("auth");
-  return <Suspense fallback={<main className={styles.content}><p role="status">{t("loading")}</p></main>}>
+  return <Suspense fallback={<main className={styles.page}><p className={styles.loading} role="status">{t("loading")}</p></main>}>
     <AuthPageContent {...props} />
   </Suspense>;
 }

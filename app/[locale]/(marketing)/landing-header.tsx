@@ -6,27 +6,37 @@ import styles from "./landing.module.css";
 
 const languages = { en: "English", id: "Bahasa Indonesia" };
 
-export async function LandingHeader({ path = "" }: { path?: "" | `/${string}` }) {
+export async function LandingHeader({
+  path = "",
+  landing = false,
+}: {
+  path?: "" | `/${string}`;
+  landing?: boolean;
+}) {
   const t = await getTranslations("navigation");
   const locale = await getLocale();
+  const home = homePath(locale);
+  const sectionBase = landing ? "" : home;
+  const signUp = `${home}/sign-up`;
 
   const sectionLinks = (
     <>
-      <a href={`${homePath(locale)}#workflow`}>{t("workflow")}</a>
-      <a href={`${homePath(locale)}#example`}>{t("example")}</a>
-      <a href={`/${locale}/pricing`}>{t("pricing")}</a>
-      <a href={`/${locale}/sign-in`}>{t("signIn")}</a>
+      {landing && <a href="#features">{t("features")}</a>}
+      <a href={`${sectionBase}#workflow`}>{t("workflow")}</a>
+      <a href={`${sectionBase}#example`}>{t("example")}</a>
+      <a href={`${sectionBase}#pricing`}>{t("pricing")}</a>
+      <a href={`${home}/sign-in`}>{t("signIn")}</a>
     </>
   );
 
   return (
-    <header className={styles.header} id="top">
+    <header className={landing ? `${styles.header} ${styles.landingHeader}` : styles.header} id="top">
       <div className={styles.headerInner}>
-        <a className={styles.brand} href={homePath(locale)}>
+        <a className={styles.brand} href={home}>
           <Image
             alt="Kisalora"
             className={styles.brandImage}
-            sizes="(max-width: 760px) 134px, 188px"
+            sizes={landing ? "188px" : "(max-width: 760px) 134px, 188px"}
             src={logo}
           />
         </a>
@@ -51,10 +61,12 @@ export async function LandingHeader({ path = "" }: { path?: "" | `/${string}` })
             ))}
           </nav>
 
-          <details className={styles.mobileMenu}>
+          {/* The browser can toggle the native disclosure before hydration. */}
+          <details className={styles.mobileMenu} suppressHydrationWarning>
             <summary>{t("menu")}</summary>
             <nav aria-label={t("primary")} className={styles.mobileNav}>
               {sectionLinks}
+              {landing && <a href={signUp}>{t("start")}</a>}
             </nav>
           </details>
         </div>

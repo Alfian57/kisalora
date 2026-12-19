@@ -1,7 +1,7 @@
 # Deployment, Backup, Disaster Recovery & Operations
 
 ## Initial topology
-Single VPS (proposed 4 vCPU, 8 GB RAM, 160 GB SSD, no GPU; adjust using load/disk data). Ubuntu/Debian supported LTS, Docker Engine + Compose, Nginx TLS reverse proxy. Web, worker, postgres, nginx containers; dedicated private network, only ports 80/443 public; restrict SSH to owner/key access via firewall. No public database ports, no root app container, no Docker socket in app. Pin image versions and GHCR immutable SHA tags; one production environment; staging optional separate namespace/VPS. Domain not checked/reserved — use configured APP_URL.
+Single VPS (proposed 4 vCPU, 8 GB RAM, 160 GB SSD, no GPU; adjust using load/disk data). Ubuntu/Debian supported LTS, Docker Engine + Compose, Nginx TLS reverse proxy. Web, worker, postgres, nginx containers; dedicated private network, only ports 80/443 public; restrict SSH to owner/key access via firewall. No public database ports, no root app container, no Docker socket in app. Pin image versions and GHCR immutable SHA tags; one production environment; staging optional separate namespace/VPS. Domain not checked or reserved. Use configured APP_URL.
 
 ```text
 compose services:
@@ -30,6 +30,8 @@ docker compose --env-file .env.production -f compose.deploy.yaml run --rm migrat
 docker compose --env-file .env.production -f compose.deploy.yaml run --rm migrate bun run db:seed:prod
 docker compose --env-file .env.production -f compose.deploy.yaml up -d --wait web nginx
 ```
+
+Before `db:seed:prod`, set distinct 12–128 character values for `KISALORA_SEED_USER_PASSWORD` and `KISALORA_SEED_ADMIN_PASSWORD` in the protected deployment environment. Seed-created email addresses remain unverified until their owners complete email verification. The accounts must then rotate their temporary passwords before studio or admin features are available. Staging must use staging-only secrets.
 
 The readiness endpoint returns `200` with `{"status":"ready"}` after auth configuration, the plan seed, and writable storage are available. It returns `503` with `{"status":"unavailable"}` on failure. Current image imports cover JPEG, PNG, and WebP.
 

@@ -7,9 +7,12 @@ Use the approved PNG logo first, palette and live text from 02, actual hero illu
 | Path after locale | Page |
 |---|---|
 | / | Public landing |
-| /pricing | Plan cards, limits, credit economics, FAQ |
-| /about, /privacy, /terms, /acceptable-use | Product/support/legal draft pages (review before publication) |
+| /#pricing | Plan cards, expandable limits comparison, and nearby FAQ. Old `/pricing` links redirect here. |
+| /about | Product introduction, example scene and Explorer sign-up |
+| /support | Self-service help for accounts, projects, billing and portfolio reporting |
+| /privacy, /terms, /acceptable-use | Draft policies with section links (review before publication) |
 | /sign-in, /sign-up, /verify-email, /forgot-password, /reset-password | Auth |
+| /change-password | Required, non-dismissible password-change dialog for seeded accounts still using their seed password |
 | /onboarding | New user + universe choice |
 | /studio | Dashboard / your universes |
 | /studio/universes/new | Universe creation |
@@ -28,7 +31,20 @@ Use the approved PNG logo first, palette and live text from 02, actual hero illu
 
 Actual feature availability follows roadmap; unavailable routes should not pretend functionality. Routes may use nested template segments, preserve stable navigation.
 
-## Landing page layout (desktop)
+## Landing page layout
+
+The landing header shows the gold portal emblem at the upper left, cropped in CSS from the approved logo. It links to the current locale’s home page. On short landscape screens the emblem sits beside the playback control. The hero retains its oversized Kisalora wordmark, centered desktop navigation and gold sign-up action. Portrait screens up to a 3:4 aspect ratio open on a vertical still with manual playback of the existing film. Wider screens play the muted loop when visible.
+
+The [landing page positioning](02-brand-design-system.md#landing-page-positioning) comes through in the opening section after the hero. The library interior and three linked frames introduce a sample first episode of *The Verdant Archive*. The storyboard pins the preview and marks the active shot as the reader scrolls. Elara’s pendant illustrates how a creator can carry a visual detail into a later episode.
+
+Below the hero, a repeating background pattern combines the ferns, crescent, pendant and filmstrip of *The Verdant Archive*. The tile scales down on narrow screens. Larger ornaments still mark individual sections, including Elara’s pendant beside the storyboard and the crescent in the closing panel. Plan cards and media previews use solid surfaces. The production artwork fades into the patterned background at the edges. See the [ornament assets](15-assets-and-design-references.md#usage).
+
+The production stage holds each phase in view and transitions between complete panels as the reader scrolls. Visitors can also select any phase with the numbered buttons. Short screens and reduced-motion mode show the phases vertically. The four pricing cards show key limits, with video availability, monthly exports and continuity checks in the expandable comparison. Starter is the recommended preview. The closing section pairs the lantern bridge with the same sign-up action. With reduced motion, anchor navigation is immediate and videos wait for a playback request. See [the current landing artwork](15-assets-and-design-references.md).
+
+Before the pricing cards, the landing compares the Starter preview with an example purchase of three separate monthly subscriptions. The Starter figure comes from the plan catalog. The comparison lists the roles, regular monthly prices, source links, and price check date for the selected plans. When updating the [external price snapshot](<../../app/[locale]/(marketing)/subscription-comparison.tsx>), verify all three official sources and update the check date.
+
+### Original concept reference
+
 Refer to assets/mockups/landing-desktop.png.
 1. Slim navigation: logo left, Features, How it works, Pricing, EN/ID switch, Sign in, Get started right. Mobile nav drawer.
 2. Hero: full-width deep forest, cinematic portal image on right with dark left negative space. H1 and concise subtitle from 02 in live HTML; prominent gold CTA and secondary understated CTA. No fake claims or reviews. Use responsive typography and overlay.
@@ -40,6 +56,10 @@ Refer to assets/mockups/landing-desktop.png.
 8. Final CTA + footer: locale toggle, pricing, terms, privacy, acceptable use, contact. No fabricated social proof/trust badges.
 
 Landing light content sections can use warm ivory; subtle gold/forest separators, avoid excessive decorative ornament.
+
+## Authentication
+
+The five auth routes share a warm ivory form pane with language navigation and links to Support and Privacy. The observatory artwork appears alongside the form on wide screens. The minimum password length is shown next to the field on registration and reset. An invalid reset link offers a path to request a new one. After an email/password sign-in returns `EMAIL_NOT_VERIFIED`, the user goes straight to email verification. The submitted address is held in session storage until the verification form reads it, then removed. No verification address appears in the URL.
 
 ## Dashboard / studio shell
 Refer to assets/mockups/dashboard-desktop.png.

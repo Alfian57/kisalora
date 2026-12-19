@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { FieldCaption } from "@/app/form-fields";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import styles from "@/app/workspace.module.css";
 
 type Profile = { slug: string; displayName: string; bio: string; isPublic: boolean } | null;
@@ -18,12 +20,10 @@ async function send(path: string, method: "PATCH" | "POST" | "DELETE", body?: un
 export function PortfolioProfileForm({ profile, copy }: { profile: Profile; copy: Record<string, string> }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
-  const [status, setStatus] = useState("");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setPending(true);
-    setStatus("");
     const values = new FormData(event.currentTarget);
     try {
       const response = await send("/api/v1/portfolio/profile", "PATCH", {
@@ -31,23 +31,22 @@ export function PortfolioProfileForm({ profile, copy }: { profile: Profile; copy
         isPublic: values.get("isPublic") === "on",
       });
       if (!response.ok) throw new Error("save");
-      setStatus(copy.saved);
+      notifySuccess(copy.saved);
       router.refresh();
     } catch {
-      setStatus(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setPending(false);
     }
   }
 
   return <form className={styles.form} onSubmit={submit}>
-    <label>{copy.slug}<input autoComplete="off" defaultValue={profile?.slug ?? ""} maxLength={48} name="slug" pattern="[a-z0-9]+(-[a-z0-9]+)*" required /></label>
-    <label>{copy.displayName}<input defaultValue={profile?.displayName ?? ""} maxLength={80} name="displayName" required /></label>
-    <label>{copy.bio}<textarea defaultValue={profile?.bio ?? ""} maxLength={500} name="bio" /></label>
-    <label className={styles.checkRow}><input defaultChecked={profile?.isPublic ?? false} name="isPublic" type="checkbox" />{copy.makePublic}</label>
+    <label><FieldCaption required>{copy.slug}</FieldCaption><input autoComplete="off" defaultValue={profile?.slug ?? ""} maxLength={48} name="slug" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder={copy.slugPlaceholder} required /></label>
+    <label><FieldCaption required>{copy.displayName}</FieldCaption><input defaultValue={profile?.displayName ?? ""} maxLength={80} name="displayName" placeholder={copy.displayNamePlaceholder} required /></label>
+    <label><FieldCaption>{copy.bio}</FieldCaption><textarea defaultValue={profile?.bio ?? ""} maxLength={500} name="bio" placeholder={copy.bioPlaceholder} /></label>
+    <label className={styles.checkRow}><input defaultChecked={profile?.isPublic ?? false} name="isPublic" type="checkbox" /><FieldCaption>{copy.makePublic}</FieldCaption></label>
     <p className={styles.cardText}>{copy.privacy}</p>
     <button className={styles.primary} disabled={pending} type="submit">{pending ? copy.working : copy.save}</button>
-    {status && <p aria-live="polite" className={styles.cardText} role="status">{status}</p>}
   </form>;
 }
 
@@ -56,22 +55,20 @@ export function PortfolioEntryForm({ entry, universeId, universeName, profilePub
 }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
-  const [status, setStatus] = useState("");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setPending(true);
-    setStatus("");
     const values = new FormData(event.currentTarget);
     try {
       const response = await send(`/api/v1/universes/${universeId}/portfolio`, "POST", {
         title: values.get("title"), preview: values.get("preview"), published: values.get("published") === "on",
       });
       if (!response.ok) throw new Error("save");
-      setStatus(copy.saved);
+      notifySuccess(copy.saved);
       router.refresh();
     } catch {
-      setStatus(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setPending(false);
     }
@@ -82,10 +79,10 @@ export function PortfolioEntryForm({ entry, universeId, universeName, profilePub
     try {
       const response = await send(`/api/v1/universes/${universeId}/portfolio`, "DELETE");
       if (!response.ok) throw new Error("save");
-      setStatus(copy.hidden);
+      notifySuccess(copy.hidden);
       router.refresh();
     } catch {
-      setStatus(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setPending(false);
     }
@@ -94,13 +91,12 @@ export function PortfolioEntryForm({ entry, universeId, universeName, profilePub
   return <article className={styles.panel}>
     <h3 className={styles.cardTitle}>{universeName}</h3>
     <form className={styles.form} onSubmit={submit}>
-      <label>{copy.entryTitle}<input defaultValue={entry?.title ?? universeName} maxLength={100} name="title" required /></label>
-      <label>{copy.preview}<textarea defaultValue={entry?.preview ?? ""} maxLength={2400} name="preview" required /></label>
-      <label className={styles.checkRow}><input defaultChecked={entry?.published ?? false} disabled={!profilePublic} name="published" type="checkbox" />{copy.publishThis}</label>
+      <label><FieldCaption required>{copy.entryTitle}</FieldCaption><input defaultValue={entry?.title ?? universeName} maxLength={100} name="title" placeholder={copy.entryTitlePlaceholder} required /></label>
+      <label><FieldCaption required>{copy.preview}</FieldCaption><textarea defaultValue={entry?.preview ?? ""} maxLength={2400} name="preview" placeholder={copy.previewPlaceholder} required /></label>
+      <label className={styles.checkRow}><input defaultChecked={entry?.published ?? false} disabled={!profilePublic} name="published" type="checkbox" /><FieldCaption>{copy.publishThis}</FieldCaption></label>
       {!profilePublic && <p className={styles.cardText}>{copy.profileMustBePublic}</p>}
       <button className={styles.primary} disabled={pending} type="submit">{pending ? copy.working : copy.saveEntry}</button>
       {entry?.published && <button className={styles.secondary} disabled={pending} onClick={unpublish} type="button">{copy.unpublish}</button>}
-      {status && <p aria-live="polite" className={styles.cardText} role="status">{status}</p>}
     </form>
   </article>;
 }

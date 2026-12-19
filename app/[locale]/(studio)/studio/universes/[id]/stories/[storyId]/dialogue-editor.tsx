@@ -2,7 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { FieldCaption } from "@/app/form-fields";
 import styles from "@/app/workspace.module.css";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
 
 type DialogueLine = {
   id: string; shotId: string; speaker: string; text: string; spokenLanguage: string;
@@ -14,15 +16,11 @@ function DialogueLineForm({ line, storyId, shotId, shotDurationMs, storyLanguage
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [status, setStatus] = useState("");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
     setBusy(true);
-    setError("");
-    setStatus("");
     try {
       const body = {
         ...(line ? { revision: line.revision } : { shotId }),
@@ -34,13 +32,13 @@ function DialogueLineForm({ line, storyId, shotId, shotDurationMs, storyLanguage
         method: line ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
       if (!response.ok) {
-        setError(response.status === 409 ? copy.conflict : copy.failed);
+        notifyError(response.status === 409 ? copy.conflict : copy.failed);
       } else {
-        setStatus(copy.saved);
+        notifySuccess(copy.saved);
         router.refresh();
       }
     } catch {
-      setError(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setBusy(false);
     }
@@ -49,13 +47,12 @@ function DialogueLineForm({ line, storyId, shotId, shotDurationMs, storyLanguage
   async function remove() {
     if (!line) return;
     setBusy(true);
-    setError("");
     try {
       const response = await fetch(`/api/v1/dialogue/${line.id}`, { method: "DELETE" });
       if (!response.ok) throw new Error("delete");
       router.refresh();
     } catch {
-      setError(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setBusy(false);
     }
@@ -63,14 +60,14 @@ function DialogueLineForm({ line, storyId, shotId, shotDurationMs, storyLanguage
 
   return <form className={styles.form} onSubmit={submit}>
     <fieldset className={styles.form} disabled={busy}>
-      <label>{copy.speaker}<input defaultValue={line?.speaker ?? ""} maxLength={120} name="speaker" required /></label>
-      <label>{copy.text}<textarea defaultValue={line?.text ?? ""} maxLength={2000} name="text" required /></label>
+      <label><FieldCaption required>{copy.speaker}</FieldCaption><input defaultValue={line?.speaker ?? ""} maxLength={120} name="speaker" placeholder={copy.fieldPlaceholder.replace("{field}", copy.speaker.toLocaleLowerCase())} required /></label>
+      <label><FieldCaption required>{copy.text}</FieldCaption><textarea defaultValue={line?.text ?? ""} maxLength={2000} name="text" placeholder={copy.fieldPlaceholder.replace("{field}", copy.text.toLocaleLowerCase())} required /></label>
       <div className={styles.grid}>
-        <label>{copy.language}<input defaultValue={line?.spokenLanguage ?? storyLanguage} maxLength={35} name="language" required /></label>
-        <label>{copy.voiceProfile}<input defaultValue={line?.voiceProfileCode ?? "default"} maxLength={80} name="voiceProfileCode" pattern="[A-Za-z0-9._-]+" required /></label>
-        <label>{copy.voiceVersion}<input defaultValue={line?.voiceProfileVersion ?? 1} min={1} name="voiceProfileVersion" type="number" required /></label>
-        <label>{copy.startMs}<input defaultValue={line?.startMs ?? 0} min={0} max={1_800_000} name="startMs" type="number" required /></label>
-        <label>{copy.endMs}<input defaultValue={line?.endMs ?? shotDurationMs} min={1} max={shotDurationMs} name="endMs" type="number" required /></label>
+        <label><FieldCaption required>{copy.language}</FieldCaption><input defaultValue={line?.spokenLanguage ?? storyLanguage} maxLength={35} name="language" placeholder={copy.fieldPlaceholder.replace("{field}", copy.language.toLocaleLowerCase())} required /></label>
+        <label><FieldCaption required>{copy.voiceProfile}</FieldCaption><input defaultValue={line?.voiceProfileCode ?? "default"} maxLength={80} name="voiceProfileCode" pattern="[A-Za-z0-9._-]+" placeholder="default" required /></label>
+        <label><FieldCaption required>{copy.voiceVersion}</FieldCaption><input defaultValue={line?.voiceProfileVersion ?? 1} min={1} name="voiceProfileVersion" placeholder="1" type="number" required /></label>
+        <label><FieldCaption required>{copy.startMs}</FieldCaption><input defaultValue={line?.startMs ?? 0} min={0} max={1_800_000} name="startMs" placeholder="0" type="number" required /></label>
+        <label><FieldCaption required>{copy.endMs}</FieldCaption><input defaultValue={line?.endMs ?? shotDurationMs} min={1} max={shotDurationMs} name="endMs" placeholder="1000" type="number" required /></label>
       </div>
       <div className={styles.actions}>
         <button className={styles.primary} type="submit">{busy ? copy.working : line ? copy.save : copy.add}</button>
@@ -79,8 +76,6 @@ function DialogueLineForm({ line, storyId, shotId, shotDurationMs, storyLanguage
         }} type="button">{copy.delete}</button>}
       </div>
     </fieldset>
-    {status && <p aria-live="polite" className={styles.cardText} role="status">{status}</p>}
-    {error && <p aria-live="polite" className={styles.error} role="alert">{error}</p>}
   </form>;
 }
 

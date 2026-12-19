@@ -4,6 +4,7 @@ import { createAuthClient } from "better-auth/react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { z } from "zod";
+import { notifyError } from "@/lib/ui/toast";
 import styles from "@/app/workspace.module.css";
 
 const auth = createAuthClient();
@@ -23,23 +24,21 @@ export function SignOut({ label, failed, destination }: {
   failed: string;
   destination: string;
 }) {
-  const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
   const router = useRouter();
 
   async function signOut() {
     setBusy(true);
-    setError(false);
     try {
       const result = await auth.signOut();
       if (result.error) {
-        setError(true);
+        notifyError(failed);
       } else {
         router.push(destination);
         router.refresh();
       }
     } catch {
-      setError(true);
+      notifyError(failed);
     } finally {
       setBusy(false);
     }
@@ -48,7 +47,6 @@ export function SignOut({ label, failed, destination }: {
   return (
     <div>
       <button className={styles.secondary} disabled={busy} onClick={signOut} type="button">{label}</button>
-      {error && <p role="alert">{failed}</p>}
     </div>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { notifyError } from "@/lib/ui/toast";
 import styles from "@/app/workspace.module.css";
 
 type QueueItem = { id: string; slug: string; displayName: string; createdAt: string };
@@ -13,11 +14,9 @@ export function PortfolioModeration({ comments, reports, copy }: {
 }) {
   const router = useRouter();
   const [pendingId, setPendingId] = useState("");
-  const [error, setError] = useState("");
 
   async function decide(kind: "comment" | "report", id: string, status: string) {
     setPendingId(id);
-    setError("");
     try {
       const response = await fetch("/api/v1/admin/portfolio", {
         method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, id, status }),
@@ -25,7 +24,7 @@ export function PortfolioModeration({ comments, reports, copy }: {
       if (!response.ok) throw new Error("moderation");
       router.refresh();
     } catch {
-      setError(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setPendingId("");
     }
@@ -50,6 +49,5 @@ export function PortfolioModeration({ comments, reports, copy }: {
         <button className={styles.secondary} disabled={pendingId === item.id} onClick={() => decide("report", item.id, "dismissed")} type="button">{copy.dismiss}</button>
       </div>
     </article>)}
-    {error && <p aria-live="polite" className={styles.error} role="alert">{error}</p>}
   </section>;
 }

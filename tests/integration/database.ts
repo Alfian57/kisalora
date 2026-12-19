@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import { vi } from "vitest";
@@ -51,7 +52,7 @@ export async function startTestDatabase(upgrade = false) {
       await writeFile(join(folder, "meta/_journal.json"), JSON.stringify(manifest));
       await Promise.all(manifest.entries.map(({ tag }) => copyFile(`db/migrations/${tag}.sql`, join(folder, `${tag}.sql`))));
       await migrate(db, { migrationsFolder: folder });
-      legacy = await fixture(db);
+      legacy = await legacyFixture(db);
     }
     await migrate(db, { migrationsFolder: "db/migrations" });
     await db.insert(plans).values([...plansCatalog]);
@@ -65,7 +66,19 @@ export async function startTestDatabase(upgrade = false) {
 export async function fixture(db: Database, verified = true) {
   const [account] = await db.insert(user).values({
     name: "Integration creator", email: `${randomUUID()}@example.test`, emailVerified: verified,
+  }).returning({ id: user.id, email: user.email });
+  const [project] = await db.insert(universes).values({
+    name: "A private universe", projectLanguage: "en", ownerUserId: account.id,
   }).returning();
+  return { account, project };
+}
+
+async function legacyFixture(db: Database) {
+  const account = { id: randomUUID(), email: `${randomUUID()}@example.test` };
+  await db.execute(sql`
+    INSERT INTO users (id, name, email, email_verified)
+    VALUES (${account.id}, 'Integration creator', ${account.email}, true)
+  `);
   const [project] = await db.insert(universes).values({
     name: "A private universe", projectLanguage: "en", ownerUserId: account.id,
   }).returning();

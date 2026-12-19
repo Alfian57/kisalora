@@ -8,14 +8,22 @@ import { getAuth } from "./server";
 
 export const getAccount = cache(async () => {
   const requestHeaders = await headers();
-  const session = await getAuth().api.getSession({ headers: requestHeaders });
+  const session = await getAuth().api.getSession({ headers: requestHeaders, query: { disableCookieCache: true } });
   return session?.user.emailVerified ? session.user : null;
 });
 
-export async function requireAccount(locale: Locale) {
+export async function requireAuthenticatedAccount(locale: Locale) {
   const account = await getAccount();
   if (!account) {
     redirect(`/${locale}/sign-in`);
+  }
+  return account;
+}
+
+export async function requireAccount(locale: Locale) {
+  const account = await requireAuthenticatedAccount(locale);
+  if (account.mustChangePassword) {
+    redirect(`/${locale}/change-password`);
   }
   return account;
 }
@@ -24,6 +32,9 @@ export async function requireApiAccount() {
   const account = await getAccount();
   if (!account) {
     throw new ApiError(401, "UNAUTHENTICATED", "errors.unauthenticated");
+  }
+  if (account.mustChangePassword) {
+    throw new ApiError(403, "PASSWORD_CHANGE_REQUIRED", "passwordChange.required");
   }
   return account;
 }

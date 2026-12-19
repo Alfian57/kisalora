@@ -1,9 +1,10 @@
 import "server-only";
+import { eq } from "drizzle-orm";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { betterAuth } from "better-auth";
 import { after } from "next/server";
 import { getDatabase } from "@/db/client";
-import { account, rateLimit, session, user, verification } from "@/db/schema";
+import { account, rateLimit, session, user as authUser, verification } from "@/db/schema";
 import { getAuthConfig } from "@/lib/config";
 import { sendAuthMail } from "./mail";
 
@@ -27,7 +28,7 @@ function createAuth() {
     secret: settings.secret,
     database: drizzleAdapter(getDatabase(), {
       provider: "pg",
-      schema: { account, rateLimit, session, user, verification },
+      schema: { account, rateLimit, session, user: authUser, verification },
       transaction: true,
     }),
     advanced: {
@@ -47,6 +48,10 @@ function createAuth() {
       requireEmailVerification: true,
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: ({ user, url }, request) => queueMail("reset", user.email, url, request),
+      onPasswordReset: async ({ user }) => {
+        await getDatabase().update(authUser).set({ mustChangePassword: false, updatedAt: new Date() })
+          .where(eq(authUser.id, user.id));
+      },
     },
     emailVerification: {
       sendOnSignUp: true,
@@ -57,6 +62,7 @@ function createAuth() {
       additionalFields: {
         role: { type: ["user", "admin"], input: false, defaultValue: "user" },
         locale: { type: ["en", "id"], input: false, defaultValue: "en" },
+        mustChangePassword: { type: "boolean", input: false, defaultValue: false },
       },
     },
     socialProviders: settings.googleClientId && settings.googleClientSecret
@@ -70,6 +76,7 @@ function createAuth() {
         "/sign-up/email": { window: 60, max: 5 },
         "/send-verification-email": { window: 60, max: 5 },
         "/request-password-reset": { window: 60, max: 5 },
+        "/change-password": { window: 60, max: 5 },
       },
     },
   });

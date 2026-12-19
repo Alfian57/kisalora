@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { z } from "zod";
 import styles from "@/app/workspace.module.css";
 import type messages from "@/messages/en.json";
+import { notifyError } from "@/lib/ui/toast";
 import { jobView, terminalStatuses } from "@/modules/generation/contracts";
 
 const jobResponse = z.object({ data: jobView });
@@ -66,7 +67,7 @@ function JobCard({ initial, copy, locale }: { initial: Job; copy: typeof message
       if (!response.ok) throw new Error();
       setJob(jobResponse.parse(await response.json()).data);
     } catch {
-      setError(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setBusy(false);
     }

@@ -3,6 +3,7 @@ import { z } from "zod";
 import styles from "@/app/workspace.module.css";
 import { getDatabase } from "@/db/client";
 import { plansCatalog } from "@/modules/plans/catalog";
+import { localizedPrice } from "@/modules/plans/pricing-display";
 import { billingActivity } from "@/modules/billing/service";
 import { checkoutStates, paidPlans, topUpCodes, topUps } from "@/modules/billing/contracts";
 import { BillingAction, CheckoutButton } from "./billing-actions";
@@ -22,6 +23,10 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode 
   const paid = currentPlan !== "explorer";
   const canRenew = subscription && !subscription.endedAt && !subscription.cancelAtPeriodEnd
     && subscription.periodEnd <= new Date();
+  const catalogMoney = (priceCents: number) => {
+    const { amount, options } = localizedPrice(priceCents, locale);
+    return format.number(amount, options);
+  };
   const money = (priceCents: number, currency = "USD") =>
     format.number(priceCents / 100, { style: "currency", currency, currencyDisplay: "code" });
 
@@ -29,6 +34,7 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode 
     <section className={styles.section} aria-labelledby="simulation-title">
       <h2 className={styles.cardTitle} id="simulation-title">{simulation ? copy.simulateBilling : copy.purchaseOptions}</h2>
       <p className={styles.cardText}>{simulation ? copy.mockDescription : mode === "test" ? copy.dodoTestDescription : copy.dodoLiveDescription}</p>
+      {locale === "id" && <p className={styles.cardText}>{copy.currencyEstimate}</p>}
       {paid && subscription && (
         <p className={styles.cardText}>
           {t("cycleEnds", { date: format.dateTime(subscription.periodEnd, { dateStyle: "medium" }) })}
@@ -43,7 +49,7 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode 
             return (
               <article className={styles.panel} key={code}>
                 <h3 className={styles.cardTitle}>{pricing(code)}</h3>
-                <p className={styles.cardText}>{money(plan.priceCents)} · {t("creditsCount", { count: plan.limits.credits })}</p>
+                <p className={styles.cardText}>{catalogMoney(plan.priceCents)} · {t("creditsCount", { count: plan.limits.credits })}</p>
                 {paid
                   ? code !== currentPlan && (!scheduledPlan || simulation) && !subscription?.cancelAtPeriodEnd && (
                     <BillingAction copy={copy} path="/api/v1/billing/change-plan" body={{ code }} label={copy.schedule} confirmation={copy.scheduleConfirm} />
@@ -56,7 +62,7 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode 
           {paid && topUpCodes.map((code) => (
             <article className={styles.panel} key={code}>
               <h3 className={styles.cardTitle}>{t(`packs.${code}`)}</h3>
-              <p className={styles.cardText}>{money(topUps[code].priceCents)} · {t("creditsCount", { count: topUps[code].credits })}</p>
+              <p className={styles.cardText}>{catalogMoney(topUps[code].priceCents)} · {t("creditsCount", { count: topUps[code].credits })}</p>
                 <CheckoutButton copy={copy} locale={locale} input={{ kind: "topup", code }}
                   label={simulation ? copy.startCheckout : copy.providerCheckout} />
             </article>

@@ -15,6 +15,18 @@
   --heading-font: var(--font-cormorant, Georgia), serif;
 }
 
+.kisalora-toaster {
+  --normal-bg: var(--surface-light);
+  --normal-border: var(--border-light);
+  --normal-text: var(--text-strong);
+  --success-bg: color-mix(in srgb, var(--sage-400) 14%, var(--surface-light));
+  --success-border: color-mix(in srgb, var(--sage-400) 42%, var(--surface-light));
+  --success-text: var(--forest-950);
+  --error-bg: #fff5f3;
+  --error-border: #ebc9c2;
+  --error-text: #812a20;
+}
+
 @theme inline {
   --color-forest-950: var(--forest-950);
   --color-forest-800: var(--forest-800);
@@ -47,4 +59,68 @@ h3 {
 :focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 4px;
+}
+
+.fieldCaption {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.fieldRequired {
+  color: #b42318;
+  font-weight: 800;
+}
+
+.fieldOptional {
+  color: var(--text-muted);
+  font-size: 0.84em;
+  font-weight: 500;
+}
+
+.fieldOptional::before {
+  content: "(optional)";
+}
+
+:lang(id) .fieldOptional::before {
+  content: "(opsional)";
+}
+
+.passwordControl {
+  position: relative;
+  display: block;
+  inline-size: 100%;
+}
+
+.passwordControl .passwordInput {
+  padding-inline-end: 5.5rem;
+}
+
+.passwordControl .passwordInput[type="password"]::-ms-reveal,
+.passwordControl .passwordInput[type="password"]::-ms-clear {
+  display: none;
+}
+
+.passwordToggle {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0.35rem;
+  display: inline-flex;
+  min-inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding-inline: 0.5rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.passwordToggle:hover {
+  background: color-mix(in srgb, var(--forest-950) 7%, transparent);
+  color: var(--text-strong);
 }

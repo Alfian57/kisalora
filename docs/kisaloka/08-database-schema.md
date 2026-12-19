@@ -5,7 +5,7 @@ PostgreSQL + Drizzle. This is a conceptual schema for implementation, not final 
 ## Core tables
 | Table | Key columns / relationships |
 |---|---|
-| users | id, email unique normalized, name, locale, role user/admin, verification, auth-maintained fields |
+| users | id, email unique normalized, name, locale, role user/admin, verification, `must_change_password`, auth-maintained fields |
 | sessions, accounts, verifications | Better Auth schema as required; use its migration strategy, don't duplicate passwords/sessions |
 | universes | id, owner_user_id FK, name, description, genre, project_language, cover_asset_version_id nullable, archived_at, deleted_at |
 | universe_members | universe_id FK, user_id FK, role editor/reviewer, invited_by, joined_at; unique project+user |

@@ -1,7 +1,7 @@
 # Security, Privacy & Quality Gates
 
 ## Security baseline
-- Better Auth, email/password + Google OAuth only configured, verify email before welcome grant, secure HTTP-only SameSite session cookies, TLS, CSRF/origin checks for cookie-authenticated mutations; re-authentication for account deletion or security changes. Use supported auth library password hashing/reset flows, no custom crypto. Verify external OAuth config and callback allowlist.
+- Better Auth, email/password + Google OAuth only configured, verify email before welcome grant, secure HTTP-only SameSite session cookies, TLS, CSRF/origin checks for cookie-authenticated mutations; re-authentication for account deletion or security changes. Use supported auth library password hashing/reset flows, no custom crypto. Seeded account access stays blocked until password rotation succeeds, including direct API access. Production/staging seed passwords come from separate protected secrets and are never logged. Verify external OAuth config and callback allowlist.
 - Server-side authorization by user + universe/object ownership for every read/list/modify/action, nested references must be same accessible universe. IDOR tests with two users; avoid data leaks via cached RSC, SSR, signed URLs or URL guessing. Admin least privilege, audited admin modifications, no unrestricted browsing of private user assets.
 - ORM parameterization, Zod boundary DTOs, limit strings/JSON depth, arrays, uploads, pagination; escape rendered user content, sanitize markdown if allowed. CSP, frame-ancestors, nosniff, referrer policy, HSTS after HTTPS validation. Secrets validated server-only.
 - Protect webhook endpoints with actual provider documented signature verification using raw body, replay protection/unique event IDs and bounded payload. Authenticated trusted event mapping; return retryable response on transient DB failure. Log hash/request metadata rather than full sensitive bodies.
@@ -15,7 +15,7 @@ Use Vitest unit/integration on isolated PostgreSQL + temp storage and mock provi
 
 | Area | Required test cases |
 |---|---|
-| Auth | sign-up/verification/session, valid/invalid login/reset, duplicate welcome grant, locale switch, admin rejected for user |
+| Auth | sign-up/verification/session, valid/invalid login/reset, seeded-password rotation and feature gate, duplicate welcome grant, locale switch, admin rejected for user |
 | Ownership | another user cannot get/list/update/delete asset, universe, ref, shot, job, export, billing; no cross-universe attachments; direct internal media URL denied |
 | Quota | concurrent create/upload/version updates cannot exceed limit; archived/trash counts; downgrade retains read/export; reserved bytes commit/release; global disk cutoff |
 | Credit | 400 grant, reserve/commit/release, insufficient, parallel requests, expired grants, top-up carry over, free video purchase-bucket exception, partial kit success, double webhook, idempotency payload conflict, unknown provider submit |

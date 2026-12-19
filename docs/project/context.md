@@ -34,17 +34,17 @@ Libraries and integrations: React (required by Next.js)
 
 ## Manifest facts
 
-- **Dependency TypeScript:** `^5` — evidence: `package.json`
-- **Dependency Next.js:** `16.5.3` — evidence: `package.json`
-- **Dependency React:** `19.3.1` — evidence: `package.json`
+- **Dependency TypeScript:** `^5`; evidence: `package.json`
+- **Dependency Next.js:** `16.5.3`; evidence: `package.json`
+- **Dependency React:** `19.3.1`; evidence: `package.json`
 
 ## Declared commands
 
 These invocations are derived from script names in manifests. Their definitions are not copied or executed; verify the relevant command before running it.
-- `bun run build` — declared in `package.json (build)`
-- `bun run dev` — declared in `package.json (dev)`
-- `bun run lint` — declared in `package.json (lint)`
-- `bun run start` — declared in `package.json (start)`
+- `bun run build`; declared in `package.json (build)`
+- `bun run dev`; declared in `package.json (dev)`
+- `bun run lint`; declared in `package.json (lint)`
+- `bun run start`; declared in `package.json (start)`
 
 ## Repository map
 

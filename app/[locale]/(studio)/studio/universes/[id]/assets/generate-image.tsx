@@ -2,9 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { FieldCaption } from "@/app/form-fields";
 import { z } from "zod";
 import styles from "@/app/workspace.module.css";
 import type messages from "@/messages/en.json";
+import { notifyError } from "@/lib/ui/toast";
 import { requestError } from "../../../studio-actions";
 
 const warningCode = z.enum(["missingLocation", "missingCharacter", "staleCharacter", "staleLocation", "locationChanged", "outfit", "props", "time", "condition"]);
@@ -30,7 +32,6 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
   const [quote, setQuote] = useState<(Quote & { key: string }) | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const [prompt, setPrompt] = useState("");
   const [reference, setReference] = useState(initialReference);
   const [kind, setKind] = useState<"image" | "video" | "audio">("image");
@@ -42,7 +43,6 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
   async function estimate(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
-    setError("");
     setQuote(null);
     setAcknowledged(false);
     try {
@@ -61,13 +61,13 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
         }),
       });
       if (!response.ok) {
-        setError(copy.failed);
+        notifyError(copy.failed);
         return;
       }
       const { data } = quoteResponse.parse(await response.json());
       setQuote({ ...data, key: crypto.randomUUID() });
     } catch {
-      setError(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setBusy(false);
     }
@@ -76,7 +76,6 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
   async function generate() {
     if (!quote) return;
     setBusy(true);
-    setError("");
     try {
       const response = await fetch("/api/v1/generation/jobs", {
         method: "POST",
@@ -86,23 +85,23 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
       if (!response.ok) {
         const code = await requestError(response);
         if (code === "QUOTE_EXPIRED") {
-          setError(copy.expired);
+          notifyError(copy.expired);
           setQuote(null);
         } else if (code === "JOB_LIMIT_REACHED") {
-          setError(copy.jobLimit);
+          notifyError(copy.jobLimit);
         } else if (code === "INSUFFICIENT_CREDITS") {
-          setError(copy.insufficient);
+          notifyError(copy.insufficient);
         } else if (code === "STORAGE_QUOTA_EXCEEDED") {
-          setError(copy.storageLimit);
+          notifyError(copy.storageLimit);
         } else {
-          setError(copy.failed);
+          notifyError(copy.failed);
         }
         return;
       }
       router.push(jobsPath);
       router.refresh();
     } catch {
-      setError(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setBusy(false);
     }
@@ -113,8 +112,8 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
       <h2 className={styles.cardTitle}>{copy.title}</h2>
       <p className={styles.cardText}>{copy.simulation}</p>
       <form className={styles.form} onSubmit={estimate}>
-        <label>{copy.output}
-          <select disabled={busy} value={kind} onChange={(event) => {
+        <label><FieldCaption required>{copy.output}</FieldCaption>
+          <select disabled={busy} required value={kind} onChange={(event) => {
             setQuote(null);
             setReference(initialReference);
             setPremium(false);
@@ -126,8 +125,8 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
           </select>
         </label>
         {kind === "video" && (
-          <label>{copy.duration}
-            <select disabled={busy} value={duration} onChange={(event) => {
+          <label><FieldCaption required>{copy.duration}</FieldCaption>
+            <select disabled={busy} required value={duration} onChange={(event) => {
               setQuote(null);
               setDuration(Number(event.target.value) as 5 | 10);
             }}>
@@ -140,11 +139,11 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
           <input type="checkbox" checked={premium} disabled={busy} onChange={(event) => {
             setQuote(null);
             setPremium(event.target.checked);
-          }} />{copy.premium}
+          }} /><FieldCaption>{copy.premium}</FieldCaption>
         </label>}
         {kind === "audio" && (
-          <label>{copy.language}
-            <select disabled={busy} value={language} onChange={(event) => {
+          <label><FieldCaption required>{copy.language}</FieldCaption>
+            <select disabled={busy} required value={language} onChange={(event) => {
               setQuote(null);
               setLanguage(event.target.value as "en" | "id");
             }}>
@@ -153,14 +152,14 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
             </select>
           </label>
         )}
-        <label>{kind === "audio" ? copy.voiceText : copy.prompt}
-          <textarea disabled={busy} required maxLength={kind === "audio" ? 4000 : 2000} value={prompt} onChange={(event) => {
+        <label><FieldCaption required>{kind === "audio" ? copy.voiceText : copy.prompt}</FieldCaption>
+          <textarea disabled={busy} placeholder={kind === "audio" ? copy.voiceTextPlaceholder : copy.promptPlaceholder} required maxLength={kind === "audio" ? 4000 : 2000} value={prompt} onChange={(event) => {
             setQuote(null);
             setPrompt(event.target.value);
           }} />
         </label>
         {(kind === "video" || kind === "image" && images.length > 0) && (
-          <label>{copy.reference}
+          <label><FieldCaption required={kind === "video" || premium}>{copy.reference}</FieldCaption>
             <select disabled={busy} required={kind === "video" || premium} value={reference} onChange={(event) => {
               setQuote(null);
               setReference(event.target.value);
@@ -176,7 +175,7 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
               setQuote(null);
               setProviderConsent(event.target.checked);
             }} />
-            {copy.providerConsent}
+            <FieldCaption required>{copy.providerConsent}</FieldCaption>
           </label>
         )}
         <div className={styles.actions}>
@@ -201,12 +200,11 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
             </ul>}
             {quote.warnings.some((warning) => !warning.acknowledged) && <label className={styles.checkRow}>
               <input type="checkbox" checked={acknowledged} disabled={busy} onChange={(event) => setAcknowledged(event.target.checked)} />
-              {copy.acknowledge}
+              <FieldCaption required>{copy.acknowledge}</FieldCaption>
             </label>}
           </div>
         )}
         {busy && <p role="status">{copy.working}</p>}
-        {error && <p className={styles.error} role="alert">{error}</p>}
       </form>
     </section>
   );

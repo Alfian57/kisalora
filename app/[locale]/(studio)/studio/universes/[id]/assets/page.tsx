@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { FieldCaption } from "@/app/form-fields";
 import { getFormatter, getLocale, getMessages } from "next-intl/server";
 import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
 import styles from "@/app/workspace.module.css";
@@ -49,28 +50,28 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
         <form className={styles.form} method="get" action={`/api/v1/universes/${id}/exports/portable`}>
           <p>{copy.assets.exportZipHelp}</p>
           {assets.map((asset) => <label className={styles.checkRow} key={asset.id}>
-            <input type="checkbox" name="asset" value={asset.id} />{asset.originalName}
+            <input type="checkbox" name="asset" value={asset.id} /><FieldCaption>{asset.originalName}</FieldCaption>
           </label>)}
           <button className={styles.secondary} type="submit">{copy.assets.exportZip}</button>
         </form>
       </details>}
       <form className={styles.form} method="get">
-        <label>{copy.assets.search}<input name="q" maxLength={120} defaultValue={filter.q} /></label>
-        <label>{copy.assets.mediaType}<select name="type" defaultValue={filter.type ?? ""}>
+        <label><FieldCaption>{copy.assets.search}</FieldCaption><input name="q" maxLength={120} defaultValue={filter.q} placeholder={copy.assets.searchPlaceholder} /></label>
+        <label><FieldCaption>{copy.assets.mediaType}</FieldCaption><select name="type" defaultValue={filter.type ?? ""}>
           <option value="">{copy.assets.all}</option><option value="image">{copy.assets.image}</option>
           <option value="video">{copy.assets.video}</option><option value="audio">{copy.assets.audio}</option>
         </select></label>
-        <label>{copy.assets.source}<select name="source" defaultValue={filter.source ?? ""}>
+        <label><FieldCaption>{copy.assets.source}</FieldCaption><select name="source" defaultValue={filter.source ?? ""}>
           <option value="">{copy.assets.all}</option><option value="upload">{copy.assets.upload}</option>
           <option value="mock">{copy.generation.mock}</option><option value="fal">fal.ai</option>
           <option value="render">MP4</option>
         </select></label>
-        <label>{copy.assets.tag}<input name="tag" maxLength={32} defaultValue={filter.tag} /></label>
-        <label>{copy.assets.approval}<select name="approved" defaultValue={filter.approved ?? ""}>
+        <label><FieldCaption>{copy.assets.tag}</FieldCaption><input name="tag" maxLength={32} defaultValue={filter.tag} placeholder={copy.assets.tagPlaceholder} /></label>
+        <label><FieldCaption>{copy.assets.approval}</FieldCaption><select name="approved" defaultValue={filter.approved ?? ""}>
           <option value="">{copy.assets.all}</option><option value="yes">{copy.creative.approved}</option>
           <option value="no">{copy.creative.draft}</option>
         </select></label>
-        <label className={styles.checkRow}><input name="archived" value="1" type="checkbox" defaultChecked={Boolean(filter.archived)} />{copy.assets.archived}</label>
+        <label className={styles.checkRow}><input name="archived" value="1" type="checkbox" defaultChecked={Boolean(filter.archived)} /><FieldCaption>{copy.assets.archived}</FieldCaption></label>
         <button className={styles.secondary} type="submit">{copy.assets.filter}</button>
       </form>
       {library.items.length === 0 && <p>{copy.assets.noResults}</p>}
