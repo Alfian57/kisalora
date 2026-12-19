@@ -80,6 +80,21 @@
         }
       ]
     },
+    "subscriptionComparison": {
+      "title": "Satu langganan untuk alur kreatifmu.",
+      "description": "Bandingkan biaya Starter dengan tiga langganan terpisah untuk membuat gambar, klip video, dan narasi suara.",
+      "difference": "{price} lebih rendah per bulan dalam contoh ini",
+      "workspace": "Susun storyboard dengan referensi karakter dan lokasi yang tersimpan di proyek",
+      "sharedCredits": "{total, number} kredit AI per bulan untuk gambar, video standar, dan suara dari satu saldo",
+      "viewPlans": "Lihat paket Kisalora",
+      "separatePlans": "Langganan terpisah",
+      "example": "Contoh total tiga paket berbayar",
+      "midjourney": "Untuk membuat gambar",
+      "runway": "Untuk membuat klip video",
+      "elevenlabs": "Untuk membuat narasi suara",
+      "method": "Harga bulanan reguler dalam USD sebelum pajak, di luar promo dan diskon tahunan. Fitur bisa tumpang tindih, dan model, kuota, serta lisensi berbeda di tiap paket.",
+      "checkedOn": "Harga layanan lain diperiksa pada {date}."
+    },
     "plans": {
       "label": "Harga",
       "title": "Pilih paket untuk produksimu.",
@@ -146,12 +161,12 @@
     "pages": {
       "sign-in": {
         "title": "Masuk",
-        "description": "Buka studio Kisalora milikmu.",
+        "description": "Kembali ke dunia, karakter, dan storyboard yang sedang kamu kerjakan.",
         "submit": "Masuk"
       },
       "sign-up": {
         "title": "Buat akun",
-        "description": "Mulai dengan satu dunia kreatif gratis. Gunakan kata sandi minimal 12 karakter.",
+        "description": "Buat dunia kreatif pertamamu dengan paket Explorer gratis.",
         "submit": "Buat akun"
       },
       "verify-email": {
@@ -161,27 +176,36 @@
       },
       "forgot-password": {
         "title": "Lupa kata sandi?",
-        "description": "Minta tautan untuk memilih kata sandi baru.",
+        "description": "Masukkan alamat email akunmu untuk meminta tautan pengaturan ulang.",
         "submit": "Kirim tautan atur ulang"
       },
       "reset-password": {
         "title": "Atur ulang kata sandi",
-        "description": "Pilih kata sandi baru dengan minimal 12 karakter.",
+        "description": "Simpan kata sandi baru untuk kembali masuk ke akunmu.",
         "submit": "Simpan kata sandi baru"
       }
     },
     "name": "Nama tampilan",
+    "namePlaceholder": "mis. Alex Morgan",
     "email": "Alamat email",
+    "emailPlaceholder": "kamu@contoh.com",
     "password": "Kata sandi",
+    "passwordPlaceholder": "Masukkan kata sandi",
+    "newPasswordPlaceholder": "Buat kata sandi baru",
+    "showPassword": "Tampilkan kata sandi",
+    "hidePassword": "Sembunyikan kata sandi",
+    "passwordHint": "Minimal 12 karakter.",
+    "noAccount": "Belum punya akun?",
+    "haveAccount": "Sudah punya akun?",
+    "backToSignIn": "Kembali ke halaman masuk",
+    "requestResetLink": "Minta tautan baru",
     "working": "Memproses…",
     "loading": "Memuat formulir…",
-    "resend": "Minta tautan verifikasi baru",
     "google": "Lanjutkan dengan Google",
     "requestFailed": "Permintaan gagal. Coba lagi sebentar.",
     "invalidLink": "Tautan tidak tersedia, kedaluwarsa, atau tidak valid. Minta tautan baru.",
     "invalidName": "Masukkan nama tampilan.",
     "invalidSignIn": "Gagal masuk. Periksa email dan kata sandi.",
-    "unverified": "Verifikasi email sebelum masuk.",
     "mailSent": "Jika alamat email sesuai dengan akun yang memenuhi syarat, tautan akan dikirim."
   },
   "pricing": {
@@ -238,6 +262,11 @@
     "otherLanguage": "Kode bahasa lain",
     "locale": "Bahasa antarmuka",
     "profileName": "Nama tampilan",
+    "profileNamePlaceholder": "Nama yang ingin digunakan",
+    "namePlaceholder": "mis. The Verdant Archive",
+    "descriptionPlaceholder": "Ceritakan tentang dunia ini",
+    "genrePlaceholder": "mis. Fantasi, fiksi ilmiah, misteri",
+    "languagePlaceholder": "mis. id atau en",
     "unavailable": "Studio sedang tidak tersedia. Coba lagi sebentar.",
     "validation": "Periksa isian dan coba lagi.",
     "planLimit": "Batas dunia paket Explorer tercapai. Dunia yang diarsipkan atau dipindah ke sampah tetap terhitung.",
@@ -292,7 +321,8 @@
     "validation": "Periksa isian dan pilih referensi yang disetujui dari dunia ini.",
     "image": "Gambar referensi yang disetujui",
     "createVersion": "Tambah versi draf",
-    "version": "Versi {version, number}"
+    "version": "Versi {version, number}",
+    "fieldPlaceholder": "Tambahkan detail untuk {field}…"
   },
   "assets": {
     "title": "Aset",
@@ -315,17 +345,23 @@
     "exportZipHelp": "ZIP berisi proyek dan prompt. Pilih hingga 30 file asli (total 1 GB) untuk disertakan.",
     "metadata": "Edit detail aset",
     "assetTitle": "Judul tampilan",
+    "assetTitlePlaceholder": "mis. Observatorium bermandikan cahaya bulan",
     "tags": "Tag, pisahkan dengan koma",
+    "tagsPlaceholder": "mis. observatorium, malam, eksterior",
     "originProvider": "Alat atau sumber asli",
+    "originProviderPlaceholder": "mis. Blender, kamera, atau penyedia",
     "originPrompt": "Prompt asli",
+    "originPromptPlaceholder": "Simpan prompt asli atau catatan sumber di sini",
     "saveMetadata": "Simpan detail",
     "metadataSaved": "Aset berhasil diperbarui.",
     "metadataFailed": "Aset belum bisa diperbarui. Periksa panjang isian lalu coba lagi.",
     "restoreAsset": "Kembalikan ke pustaka",
     "archiveAsset": "Arsipkan aset",
     "search": "Cari aset",
+    "searchPlaceholder": "Cari berdasarkan judul atau nama file",
     "source": "Sumber",
     "tag": "Tag yang persis cocok",
+    "tagPlaceholder": "mis. lembar-karakter",
     "approval": "Persetujuan",
     "archived": "Tampilkan hanya aset arsip",
     "all": "Semua",
@@ -358,7 +394,9 @@
     "english": "Inggris",
     "indonesian": "Indonesia",
     "voiceText": "Teks yang diucapkan",
+    "voiceTextPlaceholder": "Masukkan dialog yang ingin diucapkan",
     "prompt": "Prompt gambar",
+    "promptPlaceholder": "Jelaskan subjek, latar, pencahayaan, dan komposisi",
     "reference": "Referensi gambar yang disetujui",
     "draft": "Gambar draf",
     "referenceModel": "Gambar referensi",
@@ -417,7 +455,9 @@
     "resolution": "Resolusi",
     "audio": "Trek audio",
     "noAudio": "Tanpa audio",
-    "subtitle": "Subtitle opsional",
+    "subtitle": "Teks subtitle",
+    "subtitlePlaceholder": "Tulis teks subtitle",
+    "selectAssetPlaceholder": "Pilih aset",
     "noVisual": "Tambahkan aset gambar atau video sebelum ekspor.",
     "start": "Buat MP4",
     "working": "Menyiapkan ekspor…",
@@ -557,13 +597,13 @@
     "transition": "Alasan perubahan yang disengaja",
     "missingLocation": "Pertimbangkan memilih lokasi yang sudah disetujui sebelum membuat media.",
     "stateMismatch": "Keadaan ini berubah antaradegan. Periksa perubahannya.",
-    "generateShot": "Buat media untuk shot ini"
+    "generateShot": "Buat media untuk shot ini",
+    "fieldPlaceholder": "Tambahkan detail untuk {field}…"
   },
   "publicInfo": {
     "footer": "Informasi Kisalora",
-    "draft": "Draf untuk peninjauan sebelum akses berbayar dibuka.",
-    "reset": "Atur ulang kata sandi",
-    "settings": "Pengaturan studio",
+    "draft": "Draf kebijakan",
+    "onThisPage": "Di halaman ini",
     "comparison": "Bandingkan paket",
     "feature": "Fitur",
     "yes": "Termasuk",
@@ -607,37 +647,139 @@
     "pages": {
       "about": {
         "title": "Tentang Kisalora",
-        "paragraphs": [
-          "Kisalora memberi kreator independen ruang untuk menata karakter, dunia, dan storyboard. Mulailah dari media sendiri atau contoh fiksi yang bisa diedit, lalu susun adegan."
+        "heading": "Satu dunia. Banyak adegan.",
+        "introduction": "Kisalora adalah studio untuk kreator independen. Rancang karakter dan lokasi, susun storyboard, lalu gunakan referensi yang sama saat membuat shot berikutnya.",
+        "start": "Mulai dengan Explorer",
+        "example": "Lihat contoh adegan",
+        "imageAlt": "Meja kerja dengan cetakan adegan, sketsa, dan liontin amber dari The Verdant Archive",
+        "imageCaption": "Studi visual untuk The Verdant Archive, dunia contoh Kisalora.",
+        "workflowTitle": "Dari referensi ke storyboard",
+        "steps": [
+          {
+            "heading": "Bangun duniamu",
+            "body": "Mulai dari proyek kosong atau edit contoh The Verdant Archive. Tambahkan karakter, lokasi, dan file yang sudah kamu punya."
+          },
+          {
+            "heading": "Arahkan setiap shot",
+            "body": "Pecah kisah menjadi adegan. Tentukan aksi dan kamera, lalu pilih versi referensi karakter serta lokasi yang sudah kamu setujui."
+          },
+          {
+            "heading": "Pilih hasil yang cocok",
+            "body": "Tinjau versi shot dan simpan yang sesuai dengan ceritamu. Unduh file asli atau JSON proyek untuk melanjutkan pekerjaan di luar studio."
+          }
         ]
       },
       "support": {
         "title": "Bantuan",
-        "paragraphs": [
-          "Jika tidak bisa masuk, minta pengaturan ulang kata sandi. Bahasa dan profil bisa diubah di pengaturan studio. Selama pratinjau, checkout dan generasi dapat dibatasi ke lingkungan uji."
-        ]
+        "heading": "Panduan memakai studio.",
+        "introduction": "Temukan langkah untuk masuk kembali, menemukan file proyek, atau memeriksa pemakaian kredit AI.",
+        "topics": {
+          "account": {
+            "heading": "Akses akun",
+            "body": "Lupa kata sandi? Minta tautan pemulihan ke alamat email akunmu.",
+            "action": "Atur ulang kata sandi"
+          },
+          "projects": {
+            "heading": "Proyek dan file",
+            "body": "Buka dunia kreatifmu untuk menemukan aset, referensi, dan storyboard yang tersimpan.",
+            "action": "Buka studio"
+          },
+          "billing": {
+            "heading": "Paket dan kredit",
+            "body": "Lihat paket yang aktif, saldo kredit, dan riwayat penggunaannya.",
+            "action": "Buka halaman tagihan"
+          }
+        },
+        "questionsTitle": "Pertanyaan yang sering muncul",
+        "questions": [
+          {
+            "question": "Bagaimana cara mengunduh file proyek?",
+            "answer": "Buka dunia yang sesuai, lalu masuk ke Aset untuk mengunduh file asli. Untuk menyimpan struktur dunia dan ceritamu, gunakan opsi unduh JSON proyek."
+          },
+          {
+            "question": "Di mana saya mengubah bahasa antarmuka?",
+            "answer": "Setelah masuk, buka Pengaturan akun dan pilih bahasa antarmuka. Pengaturan ini terpisah dari bahasa cerita di setiap dunia."
+          },
+          {
+            "question": "Kapan kredit AI digunakan?",
+            "answer": "Kredit digunakan saat kamu membuat media dengan AI. Kamu bisa menulis cerita, mengunggah aset milikmu, dan menyusun storyboard tanpa memakai kredit AI."
+          }
+        ],
+        "reportTitle": "Laporkan konten portofolio",
+        "reportBody": "Masuk, buka halaman portofolio yang dimaksud, lalu gunakan formulir laporan di bagian komunitas. Pilih alasan yang sesuai dan jelaskan bagian yang perlu ditinjau.",
+        "reportPolicy": "Baca aturan penggunaan"
       },
       "privacy": {
         "title": "Privasi",
-        "paragraphs": [
-          "Data akun, proyek kreatif, dan file privat digunakan untuk menjalankan studio. Saat kamu menyetujui generasi AI, referensi dan teks yang dipilih dikirim ke penyedia terkait untuk diproses.",
-          "Pembayaran diurus oleh penyedia checkout. Kisalora mencatat pengenal transaksi dan perubahan kredit untuk mengelola langganan dan mencocokkan pembayaran.",
-          "Salinan backup dapat menyimpan data selama masa retensi yang dipublikasikan. Rincian retensi produksi dan kontak permintaan privasi akan tersedia sebelum akses berbayar dibuka."
-        ]
+        "heading": "Privasi",
+        "introduction": "Kenali data yang dipakai untuk menjalankan studio, bagaimana akses proyek dibagikan, dan apa yang dikirim saat kamu meminta generasi AI.",
+        "sections": {
+          "account-and-projects": {
+            "heading": "Akun dan proyek",
+            "body": "Kisalora menggunakan data akun seperti email dan nama tampilan untuk akses dan pengaturan akun. Karakter, cerita, dan file yang kamu simpan dipakai untuk menjalankan proyekmu. Kolaborator yang kamu undang mengakses proyek sesuai perannya. Jika kamu menerbitkan ringkasan ke portofolio publik, pengunjung dapat melihat teks yang kamu pilih untuk ditampilkan."
+          },
+          "ai-processing": {
+            "heading": "Pemrosesan oleh penyedia AI",
+            "body": "Saat generasi eksternal tersedia dan kamu menyetujui pemrosesannya, teks dan referensi yang dipilih untuk permintaan tersebut dikirim ke penyedia AI. Penyedia dapat menyimpan data permintaan dan file sesuai pengaturan serta ketentuan layanannya."
+          },
+          "payments": {
+            "heading": "Data pembayaran",
+            "body": "Jika checkout tersedia, penyedia pembayaran memproses pembayaran di halaman checkout. Kisalora mencatat pengenal transaksi, status pembayaran, dan perubahan kredit untuk mengelola langganan dan mencocokkan pembayaran."
+          },
+          "retention-and-options": {
+            "heading": "Penyimpanan dan pilihanmu",
+            "body": "Kamu bisa memperbarui profil di Pengaturan akun dan mengunduh file asli atau JSON proyek dari studio. Salinan cadangan dapat menyimpan data setelah data dihapus dari studio. Rincian retensi produksi dan saluran permintaan privasi masih menunggu peninjauan sebelum akses berbayar dibuka."
+          }
+        },
+        "action": "Buka pengaturan akun"
       },
       "terms": {
         "title": "Ketentuan",
-        "paragraphs": [
-          "Buat dan unggah karya yang boleh kamu gunakan. Transaksi, perpanjangan, dan pembatalan mengikuti ketentuan di checkout setelah akses berbayar dibuka.",
-          "Hasil AI bisa berbeda pada setiap permintaan. Tinjau sebelum digunakan. Simpan salinan file asli dan unduh karya yang perlu kamu arsipkan."
-        ]
+        "heading": "Ketentuan layanan",
+        "introduction": "Ketentuan ini membahas akses ke studio, izin atas materi yang kamu gunakan, dan hal yang perlu diperiksa sebelum menggunakan paket berbayar.",
+        "sections": {
+          "studio-access": {
+            "heading": "Akses ke studio",
+            "body": "Jaga akses ke akunmu dan gunakan studio sesuai batas paket. Selama pratinjau, beberapa fitur generasi AI dan pembayaran dapat tersedia hanya dalam mode uji."
+          },
+          "your-materials": {
+            "heading": "Materi yang kamu gunakan",
+            "body": "Unggah dan gunakan materi yang kamu buat sendiri atau yang sudah kamu peroleh izinnya. Jika berkolaborasi, pastikan materi yang dibagikan boleh digunakan oleh orang yang kamu undang."
+          },
+          "generated-results": {
+            "heading": "Meninjau dan menyimpan hasil",
+            "body": "Hasil generasi AI bisa berubah pada setiap permintaan. Periksa akurasi, kesesuaian dengan cerita, dan izin penggunaan sebelum menerbitkannya. Simpan file asli dan unduh salinan proyek untuk arsipmu."
+          },
+          "plans-and-payments": {
+            "heading": "Paket dan pembayaran",
+            "body": "Harga paket berbayar saat ini ditampilkan sebagai pratinjau. Saat checkout dibuka, periksa harga, periode tagihan, serta ketentuan perpanjangan dan pembatalan yang ditampilkan penyedia sebelum mengonfirmasi pembelian."
+          }
+        },
+        "action": "Lihat paket Kisalora"
       },
       "acceptable-use": {
         "title": "Aturan Penggunaan",
-        "paragraphs": [
-          "Gunakan materi asli atau berlisensi. Jangan menirukan wajah atau suara orang sungguhan tanpa izin, menyamarkan konten sintetis untuk menipu, atau mengunggah materi ilegal atau eksploitatif.",
-          "Patuhi batas akun dan antrean. Jangan gunakan studio untuk menipu, mengancam, atau mengambil file kreator lain."
-        ]
+        "heading": "Aturan penggunaan",
+        "introduction": "Gunakan Kisalora untuk membuat karya yang menghormati izin, privasi, dan keselamatan orang lain. Aturan ini mencakup unggahan, prompt, hasil generasi, dan aktivitas di portofolio.",
+        "sections": {
+          "permissions": {
+            "heading": "Izin atas materi dan identitas",
+            "body": "Gunakan aset asli, berlisensi, atau yang sudah kamu peroleh izinnya. Minta izin sebelum meniru wajah atau suara orang sungguhan. Hindari menyajikan konten sintetis dengan cara yang membuat orang percaya bahwa konten itu asli demi menipu mereka."
+          },
+          "harmful-content": {
+            "heading": "Konten dan perilaku yang dilarang",
+            "body": "Dilarang menggunakan studio atau portofolio untuk membuat atau membagikan materi ilegal atau eksploitatif, mengancam atau melecehkan orang lain, dan melakukan penipuan."
+          },
+          "fair-access": {
+            "heading": "Akses dan batas penggunaan",
+            "body": "Hormati kuota akun dan batas antrean. Gunakan proyek serta file yang kamu miliki atau yang aksesnya diberikan kepadamu."
+          },
+          "reporting": {
+            "heading": "Cara melaporkan konten",
+            "body": "Jika kamu menemukan masalah pada portofolio publik, masuk dan gunakan formulir laporan di portofolio tersebut. Jelaskan masalahnya secara spesifik agar bagian yang dilaporkan mudah ditemukan."
+          }
+        },
+        "action": "Buka panduan pelaporan"
       }
     }
   },
@@ -679,8 +821,11 @@
     "settingsDescription": "Pilih teks dan proyek yang ingin kamu bagikan secara publik. Media privat dan file proyek tetap privat.",
     "profileTitle": "Profil publik",
     "slug": "Alamat profil publik",
+    "slugPlaceholder": "mis. alex-morgan",
     "displayName": "Nama tampilan publik",
+    "displayNamePlaceholder": "Nama yang tampil di portofolio",
     "bio": "Perkenalan singkat",
+    "bioPlaceholder": "Beberapa kalimat tentang proses kreatifmu",
     "makePublic": "Jadikan profil saya publik",
     "privacy": "Hanya detail profil dan pratinjau proyek yang kamu terbitkan yang akan terlihat publik. File unggahan, prompt, dan storyboard tidak disertakan.",
     "save": "Simpan profil",
@@ -691,7 +836,9 @@
     "projectsTitle": "Pratinjau proyek",
     "projectsDescription": "Tulis ringkasan publik terpisah untuk tiap proyek. Profil harus publik sebelum proyek diterbitkan.",
     "entryTitle": "Judul proyek publik",
+    "entryTitlePlaceholder": "mis. The Verdant Archive",
     "preview": "Teks pratinjau publik",
+    "previewPlaceholder": "Perkenalkan proyek tanpa membagikan file privat",
     "publishThis": "Terbitkan pratinjau ini",
     "profileMustBePublic": "Jadikan profil publik sebelum menerbitkan proyek.",
     "saveEntry": "Simpan pratinjau",
@@ -706,6 +853,7 @@
     "noComments": "Belum ada komentar yang disetujui.",
     "leaveComment": "Tulis komentar",
     "comment": "Komentar",
+    "commentPlaceholder": "Tulis tanggapan yang membangun tentang karya ini",
     "sendComment": "Kirim untuk ditinjau",
     "commentSent": "Komentar dikirim untuk ditinjau.",
     "reportTitle": "Laporkan profil ini",
@@ -715,7 +863,8 @@
     "harassment": "Pelecehan",
     "privacyReason": "Masalah privasi",
     "other": "Lainnya",
-    "details": "Detail (opsional)",
+    "details": "Detail",
+    "detailsPlaceholder": "Tambahkan konteks yang membantu kami meninjau laporan",
     "sendReport": "Kirim laporan",
     "reportSent": "Laporan masuk ke antrean moderasi.",
     "signInToParticipate": "Masuk untuk berkomentar atau melaporkan portofolio ini.",
@@ -738,6 +887,7 @@
     "back": "Kembali ke proyek",
     "owner": "Pemilik",
     "email": "Email akun",
+    "emailPlaceholder": "kreator@contoh.com",
     "role": "Peran proyek",
     "editor": "Editor",
     "reviewer": "Peninjau",

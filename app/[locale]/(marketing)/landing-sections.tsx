@@ -1,24 +1,24 @@
+import { Cormorant_Garamond } from "next/font/google";
 import Image from "next/image";
 import { getFormatter, getLocale, getMessages, getTranslations } from "next-intl/server";
 import { homePath } from "@/i18n/routing";
 import { plansCatalog } from "@/modules/plans/catalog";
-import character from "@/public/demo/elara-character-sheet.webp";
-import forestPortal from "@/public/marketing/hero-forest-portal.webp";
-import closeCard from "@/public/marketing/landing/card-close-up.webp";
-import wideCard from "@/public/marketing/landing/card-wide.webp";
-import mediumCard from "@/public/marketing/landing/card-medium.webp";
-import editTable from "@/public/marketing/landing/post.webp";
+import closeCard from "@/public/marketing/landing/shot-s03.webp";
+import wideCard from "@/public/marketing/landing/shot-s01.webp";
+import mediumCard from "@/public/marketing/landing/shot-s02.webp";
 import openingFrame from "@/public/marketing/landing/v01.webp";
-import productionFrame from "@/public/marketing/landing/v02.webp";
 import closingFrame from "@/public/marketing/landing/v03.webp";
 import styles from "./film-landing.module.css";
-import { ProductionRail } from "./production-rail";
+import landingStyles from "./landing.module.css";
 import { SceneLoop } from "./scene-loop";
 
+const italic = Cormorant_Garamond({ style: "italic", weight: "500", subsets: ["latin"] });
+
 const comparison = [
-  "locations", "stories", "scenes", "shots", "versions", "jobs", "renders",
-  "maxRenderSeconds", "maxRenderHeight", "standardVideo", "premiumGeneration",
-  "advancedContinuity", "sequencer", "priorityQueue",
+  "standardVideo", "renders", "advancedContinuity",
+  "locations", "stories", "scenes", "shots", "versions", "jobs",
+  "maxRenderSeconds", "maxRenderHeight", "premiumGeneration",
+  "sequencer", "priorityQueue",
 ] as const;
 
 const reel = [
@@ -33,15 +33,12 @@ export async function FilmOpening() {
 
   return (
     <section aria-labelledby="opening-title" className={styles.opening} id="features">
-      <div aria-hidden="true" className={styles.openingBackdrop}>
-        <Image alt="" fill sizes="100vw" src={forestPortal} />
-      </div>
       <div className={`${styles.container} ${styles.openingLayout}`}>
         <div className={styles.openingInner}>
           <div className={styles.openingCopy}>
             <p className={styles.label}>{t("label")}</p>
             <h2 className={styles.display} id="opening-title">
-              {t.rich("title", { em: (text) => <em>{text}</em> })}
+              {t.rich("title", { em: (text) => <em className={italic.className}>{text}</em> })}
             </h2>
             <div className={styles.openingAside}>
               <p>{t("description")}</p>
@@ -67,10 +64,18 @@ export async function FilmOpening() {
         </div>
         <nav aria-label={film.indexLabel} className={styles.reelCuts}>
           {reel.map(({ id, image }, index) => (
-            <a className={styles.reelCut} data-shot={id} href={`#film-${id}`} key={id}>
-              <Image alt="" className={styles.reelStill} fill sizes="(max-width: 96rem) 30vw, 460px" src={image} />
+            <a
+              aria-label={`${film.shots[id].framing} · ${film.shots[id].title}`}
+              className={styles.reelCut}
+              data-shot={id}
+              href={`#film-${id}`}
+              key={id}
+            >
+              <span className={styles.reelCrop}>
+                <Image alt="" className={styles.reelStill} fill sizes="(max-width: 96rem) 30vw, 460px" src={image} />
+              </span>
               <span className={styles.reelCaption}>
-                <span className={styles.label}>0{index + 1} / {film.shots[id].framing}</span>
+                <span className={styles.label}><span>0{index + 1} / </span>{film.shots[id].framing}</span>
                 <strong>{film.shots[id].title}</strong>
               </span>
               <span aria-hidden="true" className={styles.reelArrow}>↗</span>
@@ -82,50 +87,6 @@ export async function FilmOpening() {
   );
 }
 
-export async function ProductionWorkflow() {
-  const { hero, landing } = await getMessages();
-  const { production } = landing;
-
-  return (
-    <section aria-labelledby="workflow-title" className={styles.production} id="workflow">
-      <ProductionRail
-        heading={
-          <header className={styles.productionLead}>
-            <p className={styles.label}>{production.label}</p>
-            <h2 id="workflow-title">{production.title}</h2>
-            <p className={styles.introCopy}>{production.description}</p>
-          </header>
-        }
-        phaseCount={production.steps.length}
-      >
-        <ol className={styles.productionSteps} role="list">
-          {production.steps.map(({ phase, title, description }, index) => (
-            <li key={phase}>
-              <div className={styles.productionFrame}>
-                {index === 1 ? (
-                  <SceneLoop
-                    src="/marketing/landing/v02.mp4"
-                    poster={productionFrame.src}
-                    playLabel={hero.playVideo}
-                    pauseLabel={hero.pauseVideo}
-                  />
-                ) : (
-                  <Image alt="" fill sizes="(max-width: 48rem) 100vw, 73vw" src={index === 0 ? character : editTable} />
-                )}
-              </div>
-              <div className={styles.productionStepCopy}>
-                <p className={styles.label}>{phase}</p>
-                <h3>{title}</h3>
-                <p>{description}</p>
-              </div>
-            </li>
-          ))}
-        </ol>
-      </ProductionRail>
-    </section>
-  );
-}
-
 export async function PricingSection() {
   const [locale, t, format, { landing, publicInfo }] = await Promise.all([
     getLocale(), getTranslations("pricing"), getFormatter(), getMessages(),
@@ -133,16 +94,15 @@ export async function PricingSection() {
   const { plans } = landing;
   const signUp = `${homePath(locale)}/sign-up`;
   const cards = plansCatalog.map(({ code, priceCents, currency, limits }) => {
-    const price = format.number(priceCents / 100, {
-      style: "currency", currency, currencyDisplay: "code", minimumFractionDigits: 0,
-    });
+    const price = format.number(priceCents / 100, { maximumFractionDigits: 2 });
     const storage = limits.storageBytes;
     const size = format.number(storage < 1e9 ? storage / 1e6 : storage / 1e9, {
       style: "unit", unit: storage < 1e9 ? "megabyte" : "gigabyte",
     });
     return {
       code,
-      price: priceCents === 0 ? t("free") : price,
+      currency: priceCents ? currency : null,
+      price: priceCents ? price : t("free"),
       features: [
         [plans.worlds, format.number(limits.universes)],
         [plans.characters, format.number(limits.characters)],
@@ -150,12 +110,9 @@ export async function PricingSection() {
         [plans.aiCredits, limits.creditPeriod === "once"
           ? t("creditsOnce", { total: limits.credits })
           : t("creditsMonthly", { total: limits.credits })],
-        [publicInfo.features.standardVideo, limits.standardVideo ? publicInfo.yes : plans.notIncluded],
-        [publicInfo.features.renders, format.number(limits.renders)],
         [plans.maxExport, limits.renders
           ? t("exportLimit", { resolution: limits.maxRenderHeight, duration: limits.maxRenderSeconds / 60 })
           : publicInfo.notAvailable],
-        [publicInfo.features.advancedContinuity, limits.advancedContinuity ? plans.advanced : plans.basic],
       ] as const,
     };
   });
@@ -171,7 +128,7 @@ export async function PricingSection() {
           <p className={styles.introCopy}>{plans.preview}</p>
         </div>
         <div className={styles.planGrid}>
-          {cards.map(({ code, price, features }) => (
+          {cards.map(({ code, price, currency, features }) => (
             <article className={styles.planCard} data-recommended={code === "starter" || undefined} key={code}>
               <header>
                 <div className={styles.planName}>
@@ -179,8 +136,9 @@ export async function PricingSection() {
                   {code === "starter" && <span className={styles.planBadge}>{plans.recommended}</span>}
                 </div>
                 <p className={styles.price}>
+                  {currency && <span>{currency}</span>}
                   {price}
-                  {code !== "explorer" && <span>{plans.perMonth}</span>}
+                  {currency && <span>{plans.perMonth}</span>}
                 </p>
               </header>
               <p className={styles.planDescription}>{plans[code]}</p>
@@ -216,13 +174,20 @@ export async function PricingSection() {
                 {comparison.map((key) => (
                   <tr key={key}>
                     <th scope="row">{publicInfo.features[key]}</th>
-                    {plansCatalog.map(({ code, limits }) => (
-                      <td key={code}>
-                        {typeof limits[key] === "boolean"
-                          ? limits[key] ? publicInfo.yes : publicInfo.notAvailable
-                          : format.number(limits[key])}
-                      </td>
-                    ))}
+                    {plansCatalog.map(({ code, limits }) => {
+                      const value = limits[key];
+                      if (key === "advancedContinuity") {
+                        return <td key={code}>{value ? plans.advanced : plans.basic}</td>;
+                      }
+                      if (key === "standardVideo") {
+                        return <td key={code}>{value ? publicInfo.yes : plans.notIncluded}</td>;
+                      }
+                      return (
+                        <td key={code}>
+                          {typeof value === "number" ? format.number(value) : value ? publicInfo.yes : publicInfo.notAvailable}
+                        </td>
+                      );
+                    })}
                   </tr>
                 ))}
               </tbody>
@@ -246,7 +211,7 @@ export async function LandingFaq() {
           {faq.items.map(({ question, answer }) => (
             <details key={question} suppressHydrationWarning>
               <summary>{question}</summary>
-              <div className={styles.faqAnswer}><p>{answer}</p></div>
+              <p>{answer}</p>
             </details>
           ))}
         </div>
@@ -264,8 +229,8 @@ export async function FilmOutro() {
         <div className={styles.outroCopy}>
           <h2 className={styles.display} id="start-title">{t("landing.start.title")}</h2>
           <p>{t("landing.start.description")}</p>
-          <a className={styles.action} href={`${homePath(locale)}/sign-up`}>
-            {t("hero.start")} <span aria-hidden="true">↗</span>
+          <a className={landingStyles.heroAction} href={`${homePath(locale)}/sign-up`}>
+            {t("hero.start")} <span className={landingStyles.arrow} aria-hidden="true">→</span>
           </a>
         </div>
         <SceneLoop

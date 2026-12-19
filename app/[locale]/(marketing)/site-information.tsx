@@ -1,43 +1,63 @@
+import type { Metadata } from "next";
 import { getLocale, getMessages } from "next-intl/server";
 import styles from "@/app/workspace.module.css";
 import { homePath } from "@/i18n/routing";
+import { AboutContent, PolicyContent, SupportContent } from "./information-content";
+import informationStyles from "./site-information.module.css";
 import { LandingHeader } from "./landing-header";
 import landingStyles from "./landing.module.css";
 
 export const informationPages = ["about", "support", "privacy", "terms", "acceptable-use"] as const;
 type InformationPage = (typeof informationPages)[number];
 
-export async function PublicFooter({ landing = false }: { landing?: boolean } = {}) {
+export async function PublicFooter({
+  landing = false,
+  currentPage,
+}: { landing?: boolean; currentPage?: InformationPage } = {}) {
   const [locale, { publicInfo, navigation }] = await Promise.all([getLocale(), getMessages()]);
   const home = homePath(locale);
-  return <footer className={landing ? landingStyles.landingFooter : styles.bar}>
-    <nav className={landing ? landingStyles.footerInner : styles.barInner} aria-label={publicInfo.footer}>
+  const marketing = landing || currentPage !== undefined;
+  return <footer className={marketing ? landingStyles.landingFooter : styles.bar}>
+    <nav className={marketing ? landingStyles.footerInner : styles.barInner} aria-label={publicInfo.footer}>
       <a className={styles.brand} href={home}>Kisalora</a>
-      <div className={landing ? landingStyles.footerLinks : styles.navigation}>
-        {landing && <a href="#pricing">{navigation.pricing}</a>}
-        {informationPages.map((page) => <a key={page} href={`${home}/${page}`}>{publicInfo.pages[page].title}</a>)}
+      <div className={marketing ? landingStyles.footerLinks : styles.navigation}>
+        {marketing && <a href={landing ? "#pricing" : `${home}#pricing`}>{navigation.pricing}</a>}
+        {informationPages.map((page) => (
+          <a aria-current={currentPage === page ? "page" : undefined} key={page} href={`${home}/${page}`}>
+            {publicInfo.pages[page].title}
+          </a>
+        ))}
       </div>
     </nav>
   </footer>;
 }
 
+export async function informationMetadata(page: InformationPage): Promise<Metadata> {
+  const { publicInfo } = await getMessages();
+  const { title, introduction } = publicInfo.pages[page];
+  return {
+    title: page === "about" ? title : `${title} · Kisalora`,
+    description: introduction,
+  };
+}
+
 export async function Information({ page }: { page: InformationPage }) {
-  const [locale, { publicInfo }] = await Promise.all([getLocale(), getMessages()]);
-  const { title, paragraphs } = publicInfo.pages[page];
-  const isPolicy = page === "privacy" || page === "terms" || page === "acceptable-use";
-  return <>
-    <LandingHeader path={`/${page}`} />
-    <main className={styles.content}>
-      <article className={`${styles.panel} ${styles.narrow}`}>
-        <h1 className={styles.title}>{title}</h1>
-        {isPolicy && <p className={styles.intro}>{publicInfo.draft}</p>}
-        {paragraphs.map((paragraph) => <p className={styles.cardText} key={paragraph}>{paragraph}</p>)}
-        {page === "support" && <div className={styles.actions}>
-          <a className={styles.secondary} href={`/${locale}/forgot-password`}>{publicInfo.reset}</a>
-          <a className={styles.secondary} href={`/${locale}/studio/settings`}>{publicInfo.settings}</a>
-        </div>}
-      </article>
-    </main>
-    <PublicFooter />
-  </>;
+  const [locale, { navigation, publicInfo }] = await Promise.all([getLocale(), getMessages()]);
+  const home = homePath(locale);
+  return (
+    <div className={`${landingStyles.landingShell} ${informationStyles.shell}`}>
+      <a className={landingStyles.skipLink} href="#main-content">{navigation.skipToContent}</a>
+      <LandingHeader path={`/${page}`} />
+      <main id="main-content" tabIndex={-1}>
+        {page === "about" ? (
+          <AboutContent copy={publicInfo.pages.about} home={home} />
+        ) : page === "support" ? (
+          <SupportContent copy={publicInfo.pages.support} home={home} />
+        ) : (
+          <PolicyContent page={page} copy={publicInfo} home={home} />
+        )}
+      </main>
+      <PublicFooter currentPage={page} />
+    </div>
+  );
 }

@@ -48,3 +48,67 @@ h3 {
   outline: 2px solid var(--focus-ring);
   outline-offset: 4px;
 }
+
+.fieldCaption {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.fieldRequired {
+  color: #b42318;
+  font-weight: 800;
+}
+
+.fieldOptional {
+  color: var(--text-muted);
+  font-size: 0.84em;
+  font-weight: 500;
+}
+
+.fieldOptional::before {
+  content: "(optional)";
+}
+
+:lang(id) .fieldOptional::before {
+  content: "(opsional)";
+}
+
+.passwordControl {
+  position: relative;
+  display: block;
+  inline-size: 100%;
+}
+
+.passwordControl .passwordInput {
+  padding-inline-end: 5.5rem;
+}
+
+.passwordControl .passwordInput[type="password"]::-ms-reveal,
+.passwordControl .passwordInput[type="password"]::-ms-clear {
+  display: none;
+}
+
+.passwordToggle {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0.35rem;
+  display: inline-flex;
+  min-inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding-inline: 0.5rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.passwordToggle:hover {
+  background: color-mix(in srgb, var(--forest-950) 7%, transparent);
+  color: var(--text-strong);
+}

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, type DragEvent, type FormEvent } from "react";
 import type messages from "@/messages/en.json";
+import { FieldCaption } from "@/app/form-fields";
 import styles from "@/app/workspace.module.css";
 import { sceneStateFields } from "@/modules/story/schemas";
 import type { SceneState } from "@/db/schema";
@@ -139,19 +140,19 @@ export function SceneEditor({ scene, copy, locations }: {
   return <form className={styles.form} onSubmit={save}>
     <fieldset className={styles.form} disabled={busy}>
       <legend>{copy.sceneDetails}</legend>
-      <label>{copy.title}<input name="title" required maxLength={120} defaultValue={scene.title} /></label>
-      <label>{copy.synopsis}<textarea name="summary" maxLength={1000} defaultValue={scene.summary} /></label>
-      <label>{copy.location}<select name="location" defaultValue={scene.locationVersionId ?? ""}>
+      <label><FieldCaption required>{copy.title}</FieldCaption><input name="title" required maxLength={120} defaultValue={scene.title} placeholder={copy.fieldPlaceholder.replace("{field}", copy.title.toLocaleLowerCase())} /></label>
+      <label><FieldCaption>{copy.synopsis}</FieldCaption><textarea name="summary" maxLength={1000} defaultValue={scene.summary} placeholder={copy.fieldPlaceholder.replace("{field}", copy.synopsis.toLocaleLowerCase())} /></label>
+      <label><FieldCaption>{copy.location}</FieldCaption><select name="location" defaultValue={scene.locationVersionId ?? ""}>
         <option value="">{copy.noLocation}</option>
         {locations.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
       </select></label>
       {(["before", "after"] as const).map((phase) => <fieldset key={phase} className={styles.form}>
         <legend>{copy[phase]}</legend>
-        {sceneStateFields.map((field) => <label key={field}>{copy[field]}
-          <input name={`${phase}-${field}`} defaultValue={scene[phase][field]} maxLength={240} />
+        {sceneStateFields.map((field) => <label key={field}><FieldCaption>{copy[field]}</FieldCaption>
+          <input name={`${phase}-${field}`} defaultValue={scene[phase][field]} maxLength={240} placeholder={copy.fieldPlaceholder.replace("{field}", copy[field].toLocaleLowerCase())} />
         </label>)}
       </fieldset>)}
-      <label>{copy.transition}<input name="transition" maxLength={500} defaultValue={scene.transition} /></label>
+      <label><FieldCaption>{copy.transition}</FieldCaption><input name="transition" maxLength={500} defaultValue={scene.transition} placeholder={copy.fieldPlaceholder.replace("{field}", copy.transition.toLocaleLowerCase())} /></label>
       <button type="submit" className={styles.primary}>{copy.save}</button>
     </fieldset>
     {status && <p role="status">{status}</p>}

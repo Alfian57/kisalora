@@ -1,101 +1,133 @@
 "use client";
 
-import { useEffect, useRef, type FocusEvent, type ReactNode } from "react";
+import Image from "next/image";
+import { useEffect, useRef, useState } from "react";
+import type messages from "@/messages/en.json";
+import study from "@/public/marketing/landing/elara-study.webp";
+import edit from "@/public/marketing/landing/archive-edit.webp";
+import productionFrame from "@/public/marketing/landing/v02.webp";
 import styles from "./film-landing.module.css";
+import { SceneLoop } from "./scene-loop";
 
 const pinQuery =
-  "(min-height: 30rem) and (prefers-reduced-motion: no-preference), " +
-  "(min-width: 30.01rem) and (min-height: 22rem) and (prefers-reduced-motion: no-preference)";
-const clampProgress = (value: number) => Math.min(1, Math.max(0, value));
+  "(min-height: 34rem) and (prefers-reduced-motion: no-preference), " +
+  "(min-width: 37rem) and (min-height: 22rem) and (prefers-reduced-motion: no-preference)";
 
-export function ProductionRail({
-  children,
-  heading,
-  phaseCount,
-}: {
-  children: ReactNode;
-  heading: ReactNode;
-  phaseCount: number;
-}) {
+type ProductionProps = {
+  copy: typeof messages.landing.production;
+  playLabel: string;
+  pauseLabel: string;
+};
+
+export function ProductionRail({ copy, playLabel, pauseLabel }: ProductionProps) {
   const runway = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
-  const viewport = useRef<HTMLDivElement>(null);
-  const travel = useRef(0);
+  const [active, setActive] = useState<number | null>(null);
+  const last = copy.steps.length - 1;
 
   useEffect(() => {
     const run = runway.current;
     const frame = stage.current;
-    const strip = viewport.current;
-    if (!run || !frame || !strip) return;
+    if (!run || !frame || !last) return;
 
     const match = window.matchMedia(pinQuery);
     let tick = 0;
-
-    const syncScroll = () => {
+    const sync = () => {
       tick = 0;
-      if (!travel.current) return;
-
-      const progress = clampProgress(-run.getBoundingClientRect().top / travel.current);
-      strip.scrollLeft = progress * (strip.scrollWidth - strip.clientWidth);
-    };
-
-    const scheduleScroll = () => {
-      if (travel.current && !tick) tick = requestAnimationFrame(syncScroll);
-    };
-
-    const measure = () => {
-      if (match.matches && phaseCount > 1) {
-        run.dataset.pinned = "true";
-        run.style.setProperty("--rail-travel", `${75 * (phaseCount - 1)}svh`);
-        travel.current = Math.max(0, run.offsetHeight - frame.offsetHeight);
-        scheduleScroll();
-      } else {
-        travel.current = 0;
-        delete run.dataset.pinned;
-        run.style.removeProperty("--rail-travel");
-        strip.scrollLeft = 0;
+      if (!match.matches) {
+        setActive(null);
+        return;
       }
+      const travel = run.offsetHeight - frame.offsetHeight;
+      const position = travel > 0 ? -run.getBoundingClientRect().top / travel : 0;
+      setActive(Math.round(Math.min(1, Math.max(0, position)) * last));
     };
 
-    const resize = new ResizeObserver(measure);
-    resize.observe(frame);
-    resize.observe(strip);
-    measure();
-    match.addEventListener("change", measure);
-    window.addEventListener("resize", measure);
-    window.addEventListener("scroll", scheduleScroll, { passive: true });
+    const schedule = () => {
+      if (!tick) tick = requestAnimationFrame(sync);
+    };
 
+    const resize = new ResizeObserver(schedule);
+    resize.observe(run);
+    resize.observe(frame);
+    schedule();
+    match.addEventListener("change", schedule);
+    window.addEventListener("scroll", schedule, { passive: true });
     return () => {
       resize.disconnect();
+      match.removeEventListener("change", schedule);
+      window.removeEventListener("scroll", schedule);
       cancelAnimationFrame(tick);
-      match.removeEventListener("change", measure);
-      window.removeEventListener("resize", measure);
-      window.removeEventListener("scroll", scheduleScroll);
     };
-  }, [phaseCount]);
+  }, [last]);
 
-  function focusPhase(event: FocusEvent<HTMLDivElement>) {
+  function selectPhase(index: number) {
     const run = runway.current;
-    const panel = event.target.closest("li");
-    const panels = viewport.current?.firstElementChild?.children;
-    if (!run || !panel || !panels || !travel.current || !event.target.matches(":focus-visible")) return;
-
-    const index = Array.from(panels).indexOf(panel);
-    const top = run.getBoundingClientRect().top;
-    const target = index / (phaseCount - 1) * travel.current;
-    if (index >= 0 && Math.abs(top + target) > 1) {
-      window.scrollBy({ top: top + target, behavior: "instant" });
-    }
+    const frame = stage.current;
+    if (!run || !frame || !last) return;
+    const travel = run.offsetHeight - frame.offsetHeight;
+    window.scrollBy({ top: run.getBoundingClientRect().top + travel * index / last, behavior: "instant" });
   }
 
   return (
-    <div className={styles.productionRunway} ref={runway}>
-      <div className={styles.productionStage} ref={stage}>
-        {heading}
-        <div className={styles.productionViewport} onFocusCapture={focusPhase} ref={viewport}>
-          {children}
+    <section aria-labelledby="workflow-title" className={styles.production} id="workflow">
+      <div
+        ref={runway}
+        className={styles.productionRunway}
+        data-pinned={active !== null || undefined}
+        style={active === null ? undefined : { height: `calc(100dvh + ${70 * last}svh)` }}
+      >
+        <div className={styles.productionStage} ref={stage}>
+          <header className={styles.productionLead}>
+            <p className={styles.label}>{copy.label}</p>
+            <h2 id="workflow-title">{copy.title}</h2>
+            <p className={styles.introCopy}>{copy.description}</p>
+            {active !== null && (
+              <div className={styles.phaseChoices}>
+                {copy.steps.map(({ phase }, index) => (
+                  <button
+                    key={phase}
+                    type="button"
+                    title={phase}
+                    aria-label={phase}
+                    aria-current={index === active ? "step" : undefined}
+                    onClick={() => selectPhase(index)}
+                  >
+                    0{index + 1}
+                  </button>
+                ))}
+              </div>
+            )}
+          </header>
+          <ol className={styles.productionSteps} role="list">
+            {copy.steps.map(({ phase, title, description }, index) => {
+              const visible = active === null || index === active;
+              return (
+                <li key={phase} inert={!visible} data-before={active !== null && index < active}>
+                  <div className={styles.productionFrame}>
+                    {index === 1 ? (
+                      <SceneLoop
+                        active={visible}
+                        src="/marketing/landing/v02.mp4"
+                        poster={productionFrame.src}
+                        playLabel={playLabel}
+                        pauseLabel={pauseLabel}
+                      />
+                    ) : (
+                      <Image alt="" fill sizes="(max-width: 48rem) 100vw, 80vw" src={index === 0 ? study : edit} />
+                    )}
+                  </div>
+                  <div className={styles.productionStepCopy}>
+                    <p className={styles.label}>{phase}</p>
+                    <h3>{title}</h3>
+                    <p>{description}</p>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
         </div>
       </div>
-    </div>
+    </section>
   );
 }

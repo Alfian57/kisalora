@@ -54,11 +54,20 @@ export function FilmSequence({
   useEffect(() => {
     const monitor = stage.current;
     if (!monitor) return;
-    const observer = new IntersectionObserver(([entry]) => setInView(entry.intersectionRatio >= 0.25), {
+    let visible = false;
+    const syncVisibility = () => setInView(visible && !document.hidden);
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.intersectionRatio >= 0.25;
+      syncVisibility();
+    }, {
       threshold: 0.25,
     });
     observer.observe(monitor);
-    return () => observer.disconnect();
+    document.addEventListener("visibilitychange", syncVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", syncVisibility);
+      observer.disconnect();
+    };
   }, []);
 
   useEffect(() => {
@@ -142,7 +151,11 @@ export function FilmSequence({
                   ref={video}
                   src={src}
                 />
-                <span className={styles.clipNumber} aria-hidden="true">S{shot.number}</span>
+                <div className={styles.clipProgress} aria-hidden="true">
+                  {shots.map(({ number }, index) => (
+                    <span key={number} data-current={index === active}>{number}</span>
+                  ))}
+                </div>
                 <button
                   aria-label={playing ? pauseLabel : playLabel}
                   className={styles.playback}

@@ -2,13 +2,24 @@
 
 import { createAuthClient } from "better-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import type { Locale } from "@/i18n/routing";
 import type messages from "@/messages/en.json";
-import styles from "@/app/workspace.module.css";
+import { FieldCaption } from "@/app/form-fields";
+import { PasswordInput } from "@/app/password-input";
+import styles from "./auth.module.css";
 import type { AuthFlow } from "./flows";
 
 const auth = createAuthClient();
+const verificationEmailStorageKey = "kisalora:verification-email";
+
+function rememberVerificationEmail(email: string) {
+  try {
+    window.sessionStorage.setItem(verificationEmailStorageKey, email);
+  } catch {
+    return;
+  }
+}
 
 export function AuthForm({ copy, flow, google, locale }: {
   copy: typeof messages.auth;
@@ -21,12 +32,25 @@ export function AuthForm({ copy, flow, google, locale }: {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState(search.has("error") ? copy.invalidLink : "");
+  const [verificationEmail, setVerificationEmail] = useState("");
   const prefix = `/${locale}`;
   const requestedCallback = search.get("callbackURL");
   const callbackURL = requestedCallback?.startsWith(`${prefix}/`) && !requestedCallback.startsWith("//") && !requestedCallback.includes("\\")
     ? requestedCallback : `${prefix}/studio`;
   const options = { headers: { "x-kisalora-locale": locale } };
   const resetToken = search.get("token");
+
+  useEffect(() => {
+    if (flow !== "verify-email") return;
+    try {
+      const savedEmail = window.sessionStorage.getItem(verificationEmailStorageKey);
+      if (!savedEmail) return;
+      setVerificationEmail(savedEmail);
+      window.sessionStorage.removeItem(verificationEmailStorageKey);
+    } catch {
+      return;
+    }
+  }, [flow]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -46,14 +70,25 @@ export function AuthForm({ copy, flow, google, locale }: {
         }
         const result = await auth.signUp.email({ name, email, password, callbackURL }, options);
         if (result.error) {
-          setError(copy.requestFailed);
+          if (result.error.code === "EMAIL_NOT_VERIFIED") {
+            rememberVerificationEmail(email);
+            router.push(`${prefix}/verify-email`);
+          } else {
+            setError(copy.requestFailed);
+          }
         } else {
+          rememberVerificationEmail(email);
           router.push(`${prefix}/verify-email`);
         }
       } else if (flow === "sign-in") {
         const result = await auth.signIn.email({ email, password, callbackURL }, options);
         if (result.error) {
-          setError(result.error.code === "EMAIL_NOT_VERIFIED" ? copy.unverified : copy.invalidSignIn);
+          if (result.error.code === "EMAIL_NOT_VERIFIED") {
+            rememberVerificationEmail(email);
+            router.push(`${prefix}/verify-email`);
+          } else {
+            setError(copy.invalidSignIn);
+          }
         } else {
           router.push(callbackURL);
           router.refresh();
@@ -95,30 +130,54 @@ export function AuthForm({ copy, flow, google, locale }: {
     return <p className={styles.error} role="alert">{copy.invalidLink}</p>;
   }
 
-  const passwordRequired = ["sign-up", "sign-in", "reset-password"].includes(flow);
+  const newPassword = flow === "sign-up" || flow === "reset-password";
+  const passwordRequired = flow === "sign-in" || newPassword;
 
   return (
     <form className={styles.form} onSubmit={submit}>
       {flow === "sign-up" && (
-        <label>{copy.name}<input autoComplete="name" maxLength={120} name="name" required /></label>
+        <label><FieldCaption required>{copy.name}</FieldCaption><input autoComplete="name" maxLength={120} name="name" placeholder={copy.namePlaceholder} required /></label>
       )}
       {flow !== "reset-password" && (
-        <label>{copy.email}<input autoComplete="email" maxLength={254} name="email" required type="email" /></label>
-      )}
-      {passwordRequired && (
-        <label>{copy.password}
+        <label><FieldCaption required>{copy.email}</FieldCaption>
           <input
-            autoComplete={flow === "sign-in" ? "current-password" : "new-password"}
-            maxLength={128}
-            minLength={flow === "sign-in" ? undefined : 12}
-            name="password"
+            autoComplete="email"
+            key={flow}
+            maxLength={254}
+            name="email"
+            onChange={flow === "verify-email" ? (event) => setVerificationEmail(event.currentTarget.value) : undefined}
+            placeholder={copy.emailPlaceholder}
             required
-            type="password"
+            type="email"
+            value={flow === "verify-email" ? verificationEmail : undefined}
           />
         </label>
       )}
+      {passwordRequired && (
+        <div className={styles.field}>
+          <div className={styles.fieldHeader}>
+            <label htmlFor="auth-password"><FieldCaption required>{copy.password}</FieldCaption></label>
+            {flow === "sign-in" && (
+              <a href={`${prefix}/forgot-password`}>{copy.pages["forgot-password"].title}</a>
+            )}
+          </div>
+          <PasswordInput
+            aria-describedby={newPassword ? "password-hint" : undefined}
+            autoComplete={newPassword ? "new-password" : "current-password"}
+            hideLabel={copy.hidePassword}
+            id="auth-password"
+            maxLength={128}
+            minLength={newPassword ? 12 : undefined}
+            name="password"
+            placeholder={newPassword ? copy.newPasswordPlaceholder : copy.passwordPlaceholder}
+            required
+            showLabel={copy.showPassword}
+          />
+          {newPassword && <p className={styles.hint} id="password-hint">{copy.passwordHint}</p>}
+        </div>
+      )}
       {error && <p className={styles.error} role="alert">{error}</p>}
-      {status && <p role="status">{status}</p>}
+      {status && <p className={styles.status} role="status">{status}</p>}
       <button className={styles.primary} disabled={busy} type="submit">
         {busy ? copy.working : copy.pages[flow].submit}
       </button>

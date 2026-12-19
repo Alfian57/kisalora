@@ -4,9 +4,11 @@ import { homePath } from "@/i18n/routing";
 import { FilmSequence } from "./film-sequence";
 import { HeroVideo } from "./hero-video";
 import { LandingHeader } from "./landing-header";
-import { FilmOpening, FilmOutro, LandingFaq, PricingSection, ProductionWorkflow } from "./landing-sections";
+import { FilmOpening, FilmOutro, LandingFaq, PricingSection } from "./landing-sections";
 import styles from "./landing.module.css";
+import { ProductionRail } from "./production-rail";
 import { PublicFooter } from "./site-information";
+import { SubscriptionComparison } from "./subscription-comparison";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("metadata");
@@ -36,8 +38,8 @@ export default async function LandingPage() {
               <div className={styles.heroDetails}>
                 <p className={styles.heroDescription}>{t("hero.description")}</p>
                 <a className={styles.heroAction} href={signUp}>
-                  <span className={styles.heroActionLabel}>{t("hero.start")}</span>
-                  <span className={styles.heroActionArrow} aria-hidden="true">→</span>
+                  <span>{t("hero.start")}</span>
+                  <span className={styles.arrow} aria-hidden="true">→</span>
                 </a>
               </div>
             </div>
@@ -47,7 +49,12 @@ export default async function LandingPage() {
 
         <FilmOpening />
         <FilmSequence copy={landing.film} playLabel={t("landing.film.play")} pauseLabel={t("landing.film.pause")} />
-        <ProductionWorkflow />
+        <ProductionRail
+          copy={landing.production}
+          playLabel={t("hero.playVideo")}
+          pauseLabel={t("hero.pauseVideo")}
+        />
+        <SubscriptionComparison />
         <PricingSection />
         <LandingFaq />
         <FilmOutro />

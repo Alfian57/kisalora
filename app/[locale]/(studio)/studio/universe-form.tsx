@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { z } from "zod";
 import type messages from "@/messages/en.json";
+import { FieldCaption } from "@/app/form-fields";
 import styles from "@/app/workspace.module.css";
 import { requestError } from "./studio-actions";
 
@@ -75,23 +76,23 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe }: {
 
   return (
     <form className={styles.form} onSubmit={save}>
-      <label>{copy.name}
-        <input defaultValue={universe?.name} maxLength={120} name="name" required />
+      <label><FieldCaption required>{copy.name}</FieldCaption>
+        <input defaultValue={universe?.name} maxLength={120} name="name" placeholder={copy.namePlaceholder} required />
       </label>
-      <label>{copy.descriptionField}
-        <textarea defaultValue={universe?.description} maxLength={2000} name="description" />
+      <label><FieldCaption>{copy.descriptionField}</FieldCaption>
+        <textarea defaultValue={universe?.description} maxLength={2000} name="description" placeholder={copy.descriptionPlaceholder} />
       </label>
-      <label>{copy.genre}<input defaultValue={universe?.genre} maxLength={80} name="genre" /></label>
-      <label>{copy.language}
-        <input defaultValue={universe?.projectLanguage ?? defaultLanguage} list="story-languages" maxLength={35} name="language" required />
+      <label><FieldCaption>{copy.genre}</FieldCaption><input defaultValue={universe?.genre} maxLength={80} name="genre" placeholder={copy.genrePlaceholder} /></label>
+      <label><FieldCaption required>{copy.language}</FieldCaption>
+        <input defaultValue={universe?.projectLanguage ?? defaultLanguage} list="story-languages" maxLength={35} name="language" placeholder={copy.languagePlaceholder} required />
       </label>
       <datalist id="story-languages">
         <option value="en">{copy.english}</option>
         <option value="id">{copy.indonesian}</option>
       </datalist>
       {!universe && (
-        <label>{copy.template}
-          <select defaultValue="blank" name="template">
+        <label><FieldCaption required>{copy.template}</FieldCaption>
+          <select defaultValue="blank" name="template" required>
             <option value="blank">{copy.blank}</option>
             <option value="verdant">{copy.demo}</option>
           </select>

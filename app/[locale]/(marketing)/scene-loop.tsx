@@ -3,52 +3,66 @@
 import { useEffect, useRef, useState } from "react";
 import styles from "./film-landing.module.css";
 
-export function SceneLoop({
-  src,
-  poster,
-  playLabel,
-  pauseLabel,
-  className,
-}: {
+type SceneLoopProps = {
   src: string;
+  desktopSrc?: string;
+  autoplayQuery?: string;
   poster: string;
   playLabel: string;
   pauseLabel: string;
   className?: string;
-}) {
+  active?: boolean;
+};
+
+export function SceneLoop({
+  src, desktopSrc, poster, playLabel, pauseLabel, className, active = true,
+  autoplayQuery = "(prefers-reduced-motion: no-preference)",
+}: SceneLoopProps) {
   const video = useRef<HTMLVideoElement>(null);
   const preference = useRef<boolean | null>(null);
-  const [playing, setPlaying] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [state, setState] = useState<"poster" | "playing" | "paused">("poster");
+  const playing = state === "playing";
 
   useEffect(() => {
     const clip = video.current;
     if (!clip) return;
+    if (!active) {
+      clip.pause();
+      return;
+    }
 
-    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const motion = window.matchMedia(autoplayQuery);
     let visible = false;
     const syncPlayback = () => {
-      if (visible && (preference.current ?? !motion.matches)) void clip.play().catch(() => {});
-      else clip.pause();
+      if (visible && !document.hidden && (preference.current ?? motion.matches)) {
+        void clip.play().catch(() => setState("poster"));
+      } else {
+        clip.pause();
+      }
     };
     const observer = new IntersectionObserver(([entry]) => {
       visible = entry.intersectionRatio >= 0.4;
+      setReady(true);
       syncPlayback();
     }, { threshold: 0.4 });
 
     observer.observe(clip);
     motion.addEventListener("change", syncPlayback);
+    document.addEventListener("visibilitychange", syncPlayback);
     return () => {
       observer.disconnect();
       motion.removeEventListener("change", syncPlayback);
+      document.removeEventListener("visibilitychange", syncPlayback);
     };
-  }, []);
+  }, [active, autoplayQuery]);
 
   function togglePlayback() {
     const clip = video.current;
     if (!clip) return;
 
     preference.current = clip.paused;
-    if (clip.paused) void clip.play().catch(() => {});
+    if (clip.paused) void clip.play().catch(() => setState("poster"));
     else clip.pause();
   }
 
@@ -57,20 +71,28 @@ export function SceneLoop({
       <video
         aria-hidden="true"
         className={className ? `${styles.sceneVideo} ${className}` : styles.sceneVideo}
+        data-state={state}
         loop
         muted
-        onPause={() => setPlaying(false)}
-        onPlay={() => setPlaying(true)}
+        onPause={() => setState((previous) => previous === "poster" ? previous : "paused")}
+        onPlaying={() => setState("playing")}
         playsInline
         poster={poster}
+        style={{ backgroundImage: `url("${poster}")` }}
         preload="none"
         ref={video}
-        src={src}
-      />
+        src={desktopSrc ? undefined : src}
+      >
+        {desktopSrc && <>
+          <source media="(min-width: 64rem)" src={desktopSrc} type="video/mp4" />
+          <source src={src} type="video/mp4" />
+        </>}
+      </video>
       <button
         aria-label={playing ? pauseLabel : playLabel}
         className={styles.playback}
         data-playing={playing}
+        disabled={!ready || !active}
         onClick={togglePlayback}
         type="button"
       />

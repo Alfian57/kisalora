@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { FieldCaption } from "@/app/form-fields";
 import styles from "@/app/workspace.module.css";
 
 type DialogueLine = {
@@ -63,14 +64,14 @@ function DialogueLineForm({ line, storyId, shotId, shotDurationMs, storyLanguage
 
   return <form className={styles.form} onSubmit={submit}>
     <fieldset className={styles.form} disabled={busy}>
-      <label>{copy.speaker}<input defaultValue={line?.speaker ?? ""} maxLength={120} name="speaker" required /></label>
-      <label>{copy.text}<textarea defaultValue={line?.text ?? ""} maxLength={2000} name="text" required /></label>
+      <label><FieldCaption required>{copy.speaker}</FieldCaption><input defaultValue={line?.speaker ?? ""} maxLength={120} name="speaker" placeholder={copy.fieldPlaceholder.replace("{field}", copy.speaker.toLocaleLowerCase())} required /></label>
+      <label><FieldCaption required>{copy.text}</FieldCaption><textarea defaultValue={line?.text ?? ""} maxLength={2000} name="text" placeholder={copy.fieldPlaceholder.replace("{field}", copy.text.toLocaleLowerCase())} required /></label>
       <div className={styles.grid}>
-        <label>{copy.language}<input defaultValue={line?.spokenLanguage ?? storyLanguage} maxLength={35} name="language" required /></label>
-        <label>{copy.voiceProfile}<input defaultValue={line?.voiceProfileCode ?? "default"} maxLength={80} name="voiceProfileCode" pattern="[A-Za-z0-9._-]+" required /></label>
-        <label>{copy.voiceVersion}<input defaultValue={line?.voiceProfileVersion ?? 1} min={1} name="voiceProfileVersion" type="number" required /></label>
-        <label>{copy.startMs}<input defaultValue={line?.startMs ?? 0} min={0} max={1_800_000} name="startMs" type="number" required /></label>
-        <label>{copy.endMs}<input defaultValue={line?.endMs ?? shotDurationMs} min={1} max={shotDurationMs} name="endMs" type="number" required /></label>
+        <label><FieldCaption required>{copy.language}</FieldCaption><input defaultValue={line?.spokenLanguage ?? storyLanguage} maxLength={35} name="language" placeholder={copy.fieldPlaceholder.replace("{field}", copy.language.toLocaleLowerCase())} required /></label>
+        <label><FieldCaption required>{copy.voiceProfile}</FieldCaption><input defaultValue={line?.voiceProfileCode ?? "default"} maxLength={80} name="voiceProfileCode" pattern="[A-Za-z0-9._-]+" placeholder="default" required /></label>
+        <label><FieldCaption required>{copy.voiceVersion}</FieldCaption><input defaultValue={line?.voiceProfileVersion ?? 1} min={1} name="voiceProfileVersion" placeholder="1" type="number" required /></label>
+        <label><FieldCaption required>{copy.startMs}</FieldCaption><input defaultValue={line?.startMs ?? 0} min={0} max={1_800_000} name="startMs" placeholder="0" type="number" required /></label>
+        <label><FieldCaption required>{copy.endMs}</FieldCaption><input defaultValue={line?.endMs ?? shotDurationMs} min={1} max={shotDurationMs} name="endMs" placeholder="1000" type="number" required /></label>
       </div>
       <div className={styles.actions}>
         <button className={styles.primary} type="submit">{busy ? copy.working : line ? copy.save : copy.add}</button>

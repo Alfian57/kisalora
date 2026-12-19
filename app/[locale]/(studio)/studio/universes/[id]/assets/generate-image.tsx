@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { FieldCaption } from "@/app/form-fields";
 import { z } from "zod";
 import styles from "@/app/workspace.module.css";
 import type messages from "@/messages/en.json";
@@ -113,8 +114,8 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
       <h2 className={styles.cardTitle}>{copy.title}</h2>
       <p className={styles.cardText}>{copy.simulation}</p>
       <form className={styles.form} onSubmit={estimate}>
-        <label>{copy.output}
-          <select disabled={busy} value={kind} onChange={(event) => {
+        <label><FieldCaption required>{copy.output}</FieldCaption>
+          <select disabled={busy} required value={kind} onChange={(event) => {
             setQuote(null);
             setReference(initialReference);
             setPremium(false);
@@ -126,8 +127,8 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
           </select>
         </label>
         {kind === "video" && (
-          <label>{copy.duration}
-            <select disabled={busy} value={duration} onChange={(event) => {
+          <label><FieldCaption required>{copy.duration}</FieldCaption>
+            <select disabled={busy} required value={duration} onChange={(event) => {
               setQuote(null);
               setDuration(Number(event.target.value) as 5 | 10);
             }}>
@@ -140,11 +141,11 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
           <input type="checkbox" checked={premium} disabled={busy} onChange={(event) => {
             setQuote(null);
             setPremium(event.target.checked);
-          }} />{copy.premium}
+          }} /><FieldCaption>{copy.premium}</FieldCaption>
         </label>}
         {kind === "audio" && (
-          <label>{copy.language}
-            <select disabled={busy} value={language} onChange={(event) => {
+          <label><FieldCaption required>{copy.language}</FieldCaption>
+            <select disabled={busy} required value={language} onChange={(event) => {
               setQuote(null);
               setLanguage(event.target.value as "en" | "id");
             }}>
@@ -153,14 +154,14 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
             </select>
           </label>
         )}
-        <label>{kind === "audio" ? copy.voiceText : copy.prompt}
-          <textarea disabled={busy} required maxLength={kind === "audio" ? 4000 : 2000} value={prompt} onChange={(event) => {
+        <label><FieldCaption required>{kind === "audio" ? copy.voiceText : copy.prompt}</FieldCaption>
+          <textarea disabled={busy} placeholder={kind === "audio" ? copy.voiceTextPlaceholder : copy.promptPlaceholder} required maxLength={kind === "audio" ? 4000 : 2000} value={prompt} onChange={(event) => {
             setQuote(null);
             setPrompt(event.target.value);
           }} />
         </label>
         {(kind === "video" || kind === "image" && images.length > 0) && (
-          <label>{copy.reference}
+          <label><FieldCaption required={kind === "video" || premium}>{copy.reference}</FieldCaption>
             <select disabled={busy} required={kind === "video" || premium} value={reference} onChange={(event) => {
               setQuote(null);
               setReference(event.target.value);
@@ -176,7 +177,7 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
               setQuote(null);
               setProviderConsent(event.target.checked);
             }} />
-            {copy.providerConsent}
+            <FieldCaption required>{copy.providerConsent}</FieldCaption>
           </label>
         )}
         <div className={styles.actions}>
@@ -201,7 +202,7 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
             </ul>}
             {quote.warnings.some((warning) => !warning.acknowledged) && <label className={styles.checkRow}>
               <input type="checkbox" checked={acknowledged} disabled={busy} onChange={(event) => setAcknowledged(event.target.checked)} />
-              {copy.acknowledge}
+              <FieldCaption required>{copy.acknowledge}</FieldCaption>
             </label>}
           </div>
         )}

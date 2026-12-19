@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { z } from "zod";
 import type messages from "@/messages/en.json";
+import { FieldCaption } from "@/app/form-fields";
 import styles from "@/app/workspace.module.css";
 import { requestError } from "../../studio-actions";
 
@@ -17,7 +18,7 @@ type Field = {
   | { kind: "reference"; options: { value: string; label: string }[]; initial?: string }
 );
 
-type Copy = Pick<typeof messages.creative, "busy" | "saved" | "failed" | "noReference" | "planLimit" | "validation">;
+type Copy = Pick<typeof messages.creative, "busy" | "saved" | "failed" | "noReference" | "planLimit" | "validation" | "fieldPlaceholder">;
 const resultData = z.object({ data: z.unknown() });
 
 async function failure(response: Response, copy: Copy) {
@@ -77,17 +78,17 @@ export function CreativeForm({ copy, fields, label, path, edit, extra }: {
   return (
     <form className={styles.form} onSubmit={submit}>
       {fields.map((field) => (
-        <label key={field.name}>{field.label}
+        <label key={field.name}><FieldCaption required={!field.optional}>{field.label}</FieldCaption>
           {field.kind === "reference" ? (
             <select disabled={busy} defaultValue={field.initial ?? ""} name={field.name} required={!field.optional}>
               <option value="">{copy.noReference}</option>
               {field.options.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
             </select>
           ) : field.kind === "textarea" ? (
-            <textarea disabled={busy} defaultValue={field.initial} maxLength={field.max} name={field.name} required={!field.optional} />
+            <textarea disabled={busy} defaultValue={field.initial} maxLength={field.max} name={field.name} placeholder={copy.fieldPlaceholder.replace("{field}", field.label.toLocaleLowerCase())} required={!field.optional} />
           ) : field.kind === "duration" ? (
-            <input disabled={busy} defaultValue={field.initial ?? 5} min={0.1} max={60} name={field.name} required step={0.1} type="number" />
-          ) : <input disabled={busy} defaultValue={field.initial} maxLength={field.max} name={field.name} required={!field.optional} />}
+            <input disabled={busy} defaultValue={field.initial ?? 5} min={0.1} max={60} name={field.name} placeholder="5" required step={0.1} type="number" />
+          ) : <input disabled={busy} defaultValue={field.initial} maxLength={field.max} name={field.name} placeholder={copy.fieldPlaceholder.replace("{field}", field.label.toLocaleLowerCase())} required={!field.optional} />}
         </label>
       ))}
       {error && <p className={styles.error} role="alert">{error}</p>}

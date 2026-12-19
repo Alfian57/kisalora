@@ -80,6 +80,21 @@
         }
       ]
     },
+    "subscriptionComparison": {
+      "title": "One subscription for your creative workflow.",
+      "description": "Compare Starter with the cost of subscribing to three services for images, video clips, and voiceovers.",
+      "difference": "{price} lower per month in this example",
+      "workspace": "Storyboard with character and location references saved in your project",
+      "sharedCredits": "{total, number} monthly AI credits shared across images, standard video, and voice",
+      "viewPlans": "See Kisalora plans",
+      "separatePlans": "Separate subscriptions",
+      "example": "Example total for three paid plans",
+      "midjourney": "For generating images",
+      "runway": "For generating video clips",
+      "elevenlabs": "For generating voiceovers",
+      "method": "Regular monthly prices in USD before tax, excluding promotions and annual discounts. Features may overlap, and models, quotas, and licenses vary by plan.",
+      "checkedOn": "External prices checked on {date}."
+    },
     "plans": {
       "label": "Pricing",
       "title": "Choose a plan for your production.",
@@ -146,12 +161,12 @@
     "pages": {
       "sign-in": {
         "title": "Sign in",
-        "description": "Open your Kisalora studio.",
+        "description": "Pick up where you left off with your worlds, characters, and storyboards.",
         "submit": "Sign in"
       },
       "sign-up": {
         "title": "Create an account",
-        "description": "Start with a free creative universe. Use a password of at least 12 characters.",
+        "description": "Build your first creative world with the free Explorer plan.",
         "submit": "Create account"
       },
       "verify-email": {
@@ -161,27 +176,36 @@
       },
       "forgot-password": {
         "title": "Forgot your password?",
-        "description": "Request a link to choose a new password.",
+        "description": "Enter your account email to request a password reset link.",
         "submit": "Send reset link"
       },
       "reset-password": {
         "title": "Reset your password",
-        "description": "Choose a new password of at least 12 characters.",
+        "description": "Save a new password to sign in to your account again.",
         "submit": "Save new password"
       }
     },
     "name": "Display name",
+    "namePlaceholder": "e.g. Alex Morgan",
     "email": "Email address",
+    "emailPlaceholder": "you@example.com",
     "password": "Password",
+    "passwordPlaceholder": "Enter your password",
+    "newPasswordPlaceholder": "Create a new password",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "passwordHint": "At least 12 characters.",
+    "noAccount": "New to Kisalora?",
+    "haveAccount": "Already have an account?",
+    "backToSignIn": "Back to sign in",
+    "requestResetLink": "Request a new link",
     "working": "Working…",
     "loading": "Loading form…",
-    "resend": "Request a new verification link",
     "google": "Continue with Google",
     "requestFailed": "The request failed. Try again shortly.",
     "invalidLink": "This link is missing, expired, or invalid. Request a new one.",
     "invalidName": "Enter a display name.",
     "invalidSignIn": "We could not sign you in. Check your email and password.",
-    "unverified": "Verify your email before signing in.",
     "mailSent": "If the email address matches an eligible account, you’ll receive a link."
   },
   "pricing": {
@@ -238,6 +262,11 @@
     "otherLanguage": "Other language code",
     "locale": "Interface language",
     "profileName": "Display name",
+    "profileNamePlaceholder": "How should we address you?",
+    "namePlaceholder": "e.g. The Verdant Archive",
+    "descriptionPlaceholder": "What is this universe about?",
+    "genrePlaceholder": "e.g. Fantasy, sci-fi, mystery",
+    "languagePlaceholder": "e.g. en or id",
     "unavailable": "The studio is temporarily unavailable. Try again shortly.",
     "validation": "Check the fields and try again.",
     "planLimit": "You’ve reached your Explorer universe limit. Archived and trashed universes still count.",
@@ -292,7 +321,8 @@
     "validation": "Check the fields and select approved references from this universe.",
     "image": "Approved image reference",
     "createVersion": "Add draft version",
-    "version": "Version {version, number}"
+    "version": "Version {version, number}",
+    "fieldPlaceholder": "Add details for {field}…"
   },
   "assets": {
     "title": "Assets",
@@ -315,17 +345,23 @@
     "exportZipHelp": "The ZIP includes the project and prompts. Select up to 30 original files (1 GB total) to include.",
     "metadata": "Edit asset details",
     "assetTitle": "Display title",
+    "assetTitlePlaceholder": "e.g. Moonlit observatory",
     "tags": "Tags, separated by commas",
+    "tagsPlaceholder": "e.g. observatory, night, exterior",
     "originProvider": "Original tools or source",
+    "originProviderPlaceholder": "e.g. Blender, camera, or provider",
     "originPrompt": "Original prompt",
+    "originPromptPlaceholder": "Keep the original prompt or source notes here",
     "saveMetadata": "Save details",
     "metadataSaved": "Asset updated.",
     "metadataFailed": "The asset could not be updated. Check the field lengths and try again.",
     "restoreAsset": "Restore to library",
     "archiveAsset": "Archive asset",
     "search": "Search assets",
+    "searchPlaceholder": "Search by title or file name",
     "source": "Source",
     "tag": "Exact tag",
+    "tagPlaceholder": "e.g. character-sheet",
     "approval": "Approval",
     "archived": "Include only archived items",
     "all": "All",
@@ -358,7 +394,9 @@
     "english": "English",
     "indonesian": "Indonesian",
     "voiceText": "Text to speak",
+    "voiceTextPlaceholder": "Enter the line you want spoken",
     "prompt": "Image prompt",
+    "promptPlaceholder": "Describe the subject, setting, lighting, and composition",
     "reference": "Approved image reference",
     "draft": "Draft image",
     "referenceModel": "Reference image",
@@ -417,7 +455,9 @@
     "resolution": "Resolution",
     "audio": "Audio track",
     "noAudio": "No audio track",
-    "subtitle": "Optional subtitle",
+    "subtitle": "Subtitle",
+    "subtitlePlaceholder": "Write the subtitle text",
+    "selectAssetPlaceholder": "Choose an asset",
     "noVisual": "Add an image or video asset before exporting.",
     "start": "Create MP4",
     "working": "Preparing export…",
@@ -557,13 +597,13 @@
     "transition": "Reason for an intentional change",
     "missingLocation": "Consider choosing an approved location before generation.",
     "stateMismatch": "This state changed between scenes. Review the change.",
-    "generateShot": "Generate media for this shot"
+    "generateShot": "Generate media for this shot",
+    "fieldPlaceholder": "Add details for {field}…"
   },
   "publicInfo": {
     "footer": "Kisalora information",
-    "draft": "Draft for review before the public paid launch.",
-    "reset": "Reset password",
-    "settings": "Studio settings",
+    "draft": "Draft policy",
+    "onThisPage": "On this page",
     "comparison": "Compare plans",
     "feature": "Feature",
     "yes": "Included",
@@ -606,37 +646,139 @@
     "pages": {
       "about": {
         "title": "About Kisalora",
-        "paragraphs": [
-          "Kisalora gives independent creators a place to organize characters, worlds, and storyboards. Begin with your own media or an editable fictional example, then build a scene."
+        "heading": "One world. Many scenes.",
+        "introduction": "Kisalora is a studio for independent creators. Develop characters and locations, build a storyboard, and carry the same references into your next shot.",
+        "start": "Start with Explorer",
+        "example": "See the example scene",
+        "imageAlt": "Worktable with scene prints, sketches, and an amber pendant from The Verdant Archive",
+        "imageCaption": "Visual study for The Verdant Archive, Kisalora’s example world.",
+        "workflowTitle": "From reference to storyboard",
+        "steps": [
+          {
+            "heading": "Build your world",
+            "body": "Start with an empty project or edit the Verdant Archive example. Add your characters, locations, and the files you already work with."
+          },
+          {
+            "heading": "Direct each shot",
+            "body": "Break your story into scenes. Describe the action and camera, then select the approved character and location references for the shot."
+          },
+          {
+            "heading": "Keep the right take",
+            "body": "Review your shot versions and keep the one that fits your story. Download your original files or project JSON to carry the work outside the studio."
+          }
         ]
       },
       "support": {
         "title": "Support",
-        "paragraphs": [
-          "For sign-in problems, request a password reset. You can manage your language and profile in studio settings. During the preview, checkout and generation may be limited to test environments."
-        ]
+        "heading": "Help with your studio.",
+        "introduction": "Find the steps to get back into your account, locate project files, or check your AI credit usage.",
+        "topics": {
+          "account": {
+            "heading": "Account access",
+            "body": "Forgot your password? Request a recovery link at the email address on your account.",
+            "action": "Reset your password"
+          },
+          "projects": {
+            "heading": "Projects and files",
+            "body": "Open your creative world to find saved assets, references, and storyboards.",
+            "action": "Open the studio"
+          },
+          "billing": {
+            "heading": "Plans and credits",
+            "body": "Check your active plan, credit balance, and usage history.",
+            "action": "Open billing"
+          }
+        },
+        "questionsTitle": "Common questions",
+        "questions": [
+          {
+            "question": "How do I download my project files?",
+            "answer": "Open the relevant world and select Assets to download original files. To save the structure of your world and story, use the project JSON download."
+          },
+          {
+            "question": "Where do I change the interface language?",
+            "answer": "After signing in, open Account settings and choose your interface language. The story language is set separately within each world."
+          },
+          {
+            "question": "When are AI credits used?",
+            "answer": "AI generation uses credits. You can write a story, upload your own assets, and build a storyboard without spending AI credits."
+          }
+        ],
+        "reportTitle": "Report portfolio content",
+        "reportBody": "Sign in, open the portfolio in question, and use the report form in its community section. Choose the relevant reason and describe the content you want reviewed.",
+        "reportPolicy": "Read the acceptable use policy"
       },
       "privacy": {
         "title": "Privacy",
-        "paragraphs": [
-          "Your account, creative projects, and private files are used to operate the studio. When you approve an AI request, the selected references and text are sent to the relevant provider to process that request.",
-          "Hosted payments are processed by the payment provider. Kisalora records transaction identifiers and credit changes to manage subscriptions and reconcile payments.",
-          "Backup copies may retain data for the published retention period. Production retention details and the contact for privacy requests will be made available before paid access opens."
-        ]
+        "heading": "Privacy",
+        "introduction": "See what data runs the studio, how you share project access, and what you send when you request AI generation.",
+        "sections": {
+          "account-and-projects": {
+            "heading": "Accounts and projects",
+            "body": "Kisalora uses account details such as your email and display name for access and account settings. The characters, stories, and files you save are used to run your projects. Invited collaborators can access a project according to their role. If you publish a public portfolio entry, visitors can see the text you choose to share."
+          },
+          "ai-processing": {
+            "heading": "Processing by AI providers",
+            "body": "When external generation is available and you approve processing, the text and references selected for the request go to the AI provider. The provider may retain request data and files according to its settings and terms."
+          },
+          "payments": {
+            "heading": "Payment data",
+            "body": "When checkout is available, the payment provider processes payments on its checkout page. Kisalora records transaction identifiers, payment status, and credit changes to manage subscriptions and reconcile payments."
+          },
+          "retention-and-options": {
+            "heading": "Retention and your choices",
+            "body": "You can update your profile in Account settings and download original files or project JSON from the studio. Backups may retain copies after data is removed from the studio. Production retention details and the channel for privacy requests are pending review before paid access opens."
+          }
+        },
+        "action": "Open account settings"
       },
       "terms": {
         "title": "Terms",
-        "paragraphs": [
-          "Create and upload work for which you have the necessary rights. Transactions, renewals, and cancellations follow the terms shown at checkout once paid access opens.",
-          "AI outputs can vary between requests. Review them before use. Keep a copy of original media and a downloaded export of work you need to retain."
-        ]
+        "heading": "Terms of service",
+        "introduction": "These terms cover studio access, permission to use your materials, and what to check before choosing a paid plan.",
+        "sections": {
+          "studio-access": {
+            "heading": "Studio access",
+            "body": "Keep access to your account secure and use the studio within your plan limits. During the preview, some AI generation and payment features may be available only in test mode."
+          },
+          "your-materials": {
+            "heading": "Materials you use",
+            "body": "Upload and use materials you created or have permission to use. When working with collaborators, check that the people you invite are allowed to use the material you share."
+          },
+          "generated-results": {
+            "heading": "Reviewing and saving results",
+            "body": "AI results can vary between requests. Before publishing, review each result for accuracy, fit with your story, and permission to use it. Keep original files and download copies of projects you want to archive."
+          },
+          "plans-and-payments": {
+            "heading": "Plans and payments",
+            "body": "Paid plan prices are currently shown as a preview. When checkout opens, review the price, billing period, renewal, and cancellation terms shown by the provider before confirming a purchase."
+          }
+        },
+        "action": "See Kisalora plans"
       },
       "acceptable-use": {
         "title": "Acceptable Use",
-        "paragraphs": [
-          "Use original or licensed materials. Do not imitate a real person's likeness or voice without their permission, misrepresent synthetic content, or upload material that is illegal or exploitative.",
-          "Respect account and job limits. Do not use the studio to deceive people, threaten others, or access another creator’s files."
-        ]
+        "heading": "Acceptable use",
+        "introduction": "Use Kisalora in ways that respect permission, privacy, and other people’s safety. This policy covers uploads, prompts, generated media, and portfolio activity.",
+        "sections": {
+          "permissions": {
+            "heading": "Permission for assets and likenesses",
+            "body": "Use assets you created, licensed, or received permission to use. Get consent before imitating a real person’s likeness or voice. You may not pass off synthetic content as authentic in order to deceive people."
+          },
+          "harmful-content": {
+            "heading": "Prohibited content and conduct",
+            "body": "The studio and portfolios may not be used to create or share illegal or exploitative material, threaten or harass others, or commit fraud."
+          },
+          "fair-access": {
+            "heading": "Fair access and usage limits",
+            "body": "Respect account quotas and job limits. Work with projects and files that you own or have permission to access."
+          },
+          "reporting": {
+            "heading": "Reporting content",
+            "body": "If you find a problem on a public portfolio, sign in and use the report form on that portfolio. Describe the issue with enough detail to identify the material you’re reporting."
+          }
+        },
+        "action": "Open the reporting guide"
       }
     }
   },
@@ -678,8 +820,11 @@
     "settingsDescription": "Choose the text and projects you want to share publicly. Private media and project files stay private.",
     "profileTitle": "Public profile",
     "slug": "Public profile address",
+    "slugPlaceholder": "e.g. alex-morgan",
     "displayName": "Public display name",
+    "displayNamePlaceholder": "Name shown on your portfolio",
     "bio": "Short introduction",
+    "bioPlaceholder": "A few lines about your creative practice",
     "makePublic": "Make my profile public",
     "privacy": "Only the profile details and project previews you publish appear publicly. Uploaded files, prompts, and storyboards are never included.",
     "save": "Save profile",
@@ -690,7 +835,9 @@
     "projectsTitle": "Project previews",
     "projectsDescription": "Write a separate public summary for each project. Publishing requires a public profile.",
     "entryTitle": "Public project title",
+    "entryTitlePlaceholder": "e.g. The Verdant Archive",
     "preview": "Public preview text",
+    "previewPlaceholder": "Introduce the project without sharing private files",
     "publishThis": "Publish this preview",
     "profileMustBePublic": "Make your profile public before publishing a project.",
     "saveEntry": "Save preview",
@@ -705,6 +852,7 @@
     "noComments": "No approved comments yet.",
     "leaveComment": "Leave a comment",
     "comment": "Comment",
+    "commentPlaceholder": "Share a thoughtful note about this work",
     "sendComment": "Submit for review",
     "commentSent": "Comment submitted for review.",
     "reportTitle": "Report this profile",
@@ -714,7 +862,8 @@
     "harassment": "Harassment",
     "privacyReason": "Privacy concern",
     "other": "Other",
-    "details": "Details (optional)",
+    "details": "Details",
+    "detailsPlaceholder": "Add context that may help us review the report",
     "sendReport": "Send report",
     "reportSent": "Report submitted to the moderation queue.",
     "signInToParticipate": "Sign in to comment or report this portfolio.",
@@ -737,6 +886,7 @@
     "back": "Back to project",
     "owner": "Owner",
     "email": "Account email",
+    "emailPlaceholder": "creator@example.com",
     "role": "Project role",
     "editor": "Editor",
     "reviewer": "Reviewer",

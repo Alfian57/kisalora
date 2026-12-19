@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { FieldCaption } from "@/app/form-fields";
 import styles from "@/app/workspace.module.css";
 
 async function post(path: string, body: unknown) {
@@ -36,17 +37,17 @@ export function PortfolioFeedback({ slug, signedIn, signInHref, copy }: { slug: 
   return <div className={styles.grid}>
     <form className={`${styles.panel} ${styles.form}`} onSubmit={(event) => submit(event, "comments")}>
       <h3>{copy.leaveComment}</h3>
-      <label>{copy.comment}<textarea maxLength={1000} minLength={2} name="body" required /></label>
+      <label><FieldCaption required>{copy.comment}</FieldCaption><textarea maxLength={1000} minLength={2} name="body" placeholder={copy.commentPlaceholder} required /></label>
       <button className={styles.primary} disabled={pending} type="submit">{pending ? copy.working : copy.sendComment}</button>
     </form>
     <form className={`${styles.panel} ${styles.form}`} onSubmit={(event) => submit(event, "reports")}>
       <h3>{copy.reportTitle}</h3>
-      <label>{copy.reason}<select name="reason" required>
+      <label><FieldCaption required>{copy.reason}</FieldCaption><select name="reason" required>
         <option value="spam">{copy.spam}</option><option value="copyright">{copy.copyright}</option>
         <option value="harassment">{copy.harassment}</option><option value="privacy">{copy.privacyReason}</option>
         <option value="other">{copy.other}</option>
       </select></label>
-      <label>{copy.details}<textarea maxLength={1000} name="details" /></label>
+      <label><FieldCaption>{copy.details}</FieldCaption><textarea maxLength={1000} name="details" placeholder={copy.detailsPlaceholder} /></label>
       <button className={styles.secondary} disabled={pending} type="submit">{pending ? copy.working : copy.sendReport}</button>
     </form>
     {status && <p aria-live="polite" className={styles.cardText} role="status">{status}</p>}

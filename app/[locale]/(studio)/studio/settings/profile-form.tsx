@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import { hasLocale } from "next-intl";
 import { routing, type Locale } from "@/i18n/routing";
 import type messages from "@/messages/en.json";
+import { FieldCaption } from "@/app/form-fields";
 import styles from "@/app/workspace.module.css";
 
 export function ProfileForm({ account, copy, locale }: {
@@ -52,11 +53,11 @@ export function ProfileForm({ account, copy, locale }: {
 
   return (
     <form className={styles.form} onSubmit={save}>
-      <label>{copy.profileName}
-        <input defaultValue={account.name} maxLength={120} name="name" required />
+      <label><FieldCaption required>{copy.profileName}</FieldCaption>
+        <input defaultValue={account.name} maxLength={120} name="name" placeholder={copy.profileNamePlaceholder} required />
       </label>
-      <label>{copy.locale}
-        <select defaultValue={account.locale} name="locale">
+      <label><FieldCaption required>{copy.locale}</FieldCaption>
+        <select defaultValue={account.locale} name="locale" required>
           <option value="en">{copy.english}</option>
           <option value="id">{copy.indonesian}</option>
         </select>

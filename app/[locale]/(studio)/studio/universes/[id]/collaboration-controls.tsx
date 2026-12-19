@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { FieldCaption } from "@/app/form-fields";
 import styles from "@/app/workspace.module.css";
 
 type Member = { userId: string; name: string; role: "editor" | "reviewer"; joinedAt: string };
@@ -48,14 +49,14 @@ export function CollaborationControls({ universeId, locale, members, invitations
 
   return <div className={styles.stack}>
     <form className={styles.form} onSubmit={invite}>
-      <label>{copy.email}<input autoComplete="email" maxLength={320} name="email" required type="email" /></label>
-      <label>{copy.role}<select defaultValue="editor" name="role">
+      <label><FieldCaption required>{copy.email}</FieldCaption><input autoComplete="email" maxLength={320} name="email" placeholder={copy.emailPlaceholder} required type="email" /></label>
+      <label><FieldCaption required>{copy.role}</FieldCaption><select defaultValue="editor" name="role" required>
         <option value="editor">{copy.editor}</option><option value="reviewer">{copy.reviewer}</option>
       </select></label>
       <button className={styles.primary} disabled={busy} type="submit">{copy.invite}</button>
     </form>
     {inviteLink && <div className={styles.panel}>
-      <label>{copy.inviteLink}<input readOnly value={inviteLink} /></label>
+      <label><FieldCaption informational>{copy.inviteLink}</FieldCaption><input readOnly value={inviteLink} /></label>
       <button className={styles.secondary} onClick={() => void navigator.clipboard.writeText(inviteLink).catch(() => setError(copy.failed))} type="button">{copy.copyLink}</button>
     </div>}
     <section>

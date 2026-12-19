@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import styles from "@/app/workspace.module.css";
+import { FieldCaption } from "@/app/form-fields";
 import type messages from "@/messages/en.json";
 import { requestError } from "../../../studio-actions";
 
@@ -53,8 +54,8 @@ export function MediaUpload({ copy, universeId }: { copy: typeof messages.assets
 
   return (
     <form className={styles.form} onSubmit={upload}>
-      <label>{copy.mediaType}
-        <select disabled={busy} value={type} onChange={(event) => {
+      <label><FieldCaption required>{copy.mediaType}</FieldCaption>
+        <select disabled={busy} required value={type} onChange={(event) => {
           const value = event.target.value;
           if (value === "image" || value === "audio" || value === "video") setType(value);
         }}>
@@ -63,7 +64,7 @@ export function MediaUpload({ copy, universeId }: { copy: typeof messages.assets
           <option value="video">{copy.video}</option>
         </select>
       </label>
-      <label>{copy.choose}
+      <label><FieldCaption required>{copy.choose}</FieldCaption>
         <input key={type} accept={formats[type]} disabled={busy} name="file" required type="file" />
       </label>
       {error && <p className={styles.error} role="alert">{error}</p>}

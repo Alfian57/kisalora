@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
+import { FieldCaption } from "@/app/form-fields";
 import styles from "@/app/workspace.module.css";
 import type messages from "@/messages/en.json";
 import { renderInput } from "@/modules/render/contracts";
@@ -112,11 +113,11 @@ export function RenderExport({ assets, copy, enabled, maxHeight, maxDuration, un
         <ClipEditor clips={clips} setClips={setClips} assets={visuals} copy={copy} limit={maxDuration} />
         <AudioAndCaptions tracks={tracks} setTracks={setTracks} captions={captions} setCaptions={setCaptions}
           assets={audio} copy={copy} duration={Number.isFinite(duration) ? duration : 0} />
-        <label>{copy.aspectRatio}
-          <select name="ratio"><option>16:9</option><option>9:16</option><option>1:1</option></select>
+        <label><FieldCaption required>{copy.aspectRatio}</FieldCaption>
+          <select name="ratio" required><option>16:9</option><option>9:16</option><option>1:1</option></select>
         </label>
-        <label>{copy.resolution}
-          <select name="height"><option value="720">720p</option>{maxHeight >= 1080 && <option value="1080">1080p</option>}</select>
+        <label><FieldCaption required>{copy.resolution}</FieldCaption>
+          <select name="height" required><option value="720">720p</option>{maxHeight >= 1080 && <option value="1080">1080p</option>}</select>
         </label>
         <p>{copy.totalDuration} · {Number.isFinite(duration) ? duration : 0} / {maxDuration} s</p>
         {duration > maxDuration && <p className={styles.error}>{copy.planLimit}</p>}

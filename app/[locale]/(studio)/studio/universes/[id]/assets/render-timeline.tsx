@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useState } from "react";
 import type messages from "@/messages/en.json";
+import { FieldCaption } from "@/app/form-fields";
 import styles from "@/app/workspace.module.css";
 
 export type Media = { id: string; name: string; assetType: "image" | "audio" | "video"; durationMs: number | null };
@@ -18,21 +19,21 @@ export function newClip(asset: Media): Clip {
 function NumberInput({ name, value, change, min = 0, max, step = 0.001 }: {
   name: string; value: number; change: (value: number) => void; min?: number; max: number; step?: number;
 }) {
-  return <label>{name}
-    <input type="number" required value={Number.isFinite(value) ? value : ""} min={min} max={max} step={step}
+  return <label><FieldCaption required>{name}</FieldCaption>
+    <input type="number" placeholder="0" required value={Number.isFinite(value) ? value : ""} min={min} max={max} step={step}
       onChange={(event) => change(event.currentTarget.valueAsNumber)} />
   </label>;
 }
 
-function AssetSelect({ label, value, assets, change }: {
-  label: string; value: string; assets: Media[]; change: (asset: Media) => void;
+function AssetSelect({ label, placeholder, value, assets, change }: {
+  label: string; placeholder: string; value: string; assets: Media[]; change: (asset: Media) => void;
 }) {
-  return <label>{label}
+  return <label><FieldCaption required>{label}</FieldCaption>
     <select value={value} required onChange={(event) => {
       const selected = assets.find((asset) => asset.id === event.target.value);
       if (selected) change(selected);
     }}>
-      <option value="" disabled />
+      <option value="" disabled>{placeholder}</option>
       {assets.map((asset) => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
     </select>
   </label>;
@@ -56,7 +57,7 @@ export function ClipEditor({ clips, setClips, assets, copy, limit }: {
       };
       return <fieldset className={styles.form} key={clip.key}>
         <legend>{copy.clip} {index + 1}</legend>
-        <AssetSelect label={copy.source} value={clip.assetId} assets={assets} change={(asset) => update({
+        <AssetSelect label={copy.source} placeholder={copy.selectAssetPlaceholder} value={clip.assetId} assets={assets} change={(asset) => update({
           assetId: asset.id, start: 0, end: Math.min(5, (asset.durationMs ?? 5000) / 1000),
         })} />
         <NumberInput name={copy.trimStart} value={clip.start} change={(start) => update({ start })} max={max} />
@@ -93,7 +94,7 @@ export function AudioAndCaptions({ tracks, setTracks, captions, setCaptions, ass
         const update = (next: Partial<Track>) => setTracks(tracks.map((entry) => entry.key === track.key ? { ...entry, ...next } : entry));
         return <fieldset className={styles.form} key={track.key}>
           <legend>{copy.audio} {index + 1}</legend>
-          <AssetSelect label={copy.source} value={track.assetId} assets={assets} change={(asset) => update({ assetId: asset.id })} />
+          <AssetSelect label={copy.source} placeholder={copy.selectAssetPlaceholder} value={track.assetId} assets={assets} change={(asset) => update({ assetId: asset.id })} />
           <NumberInput name={copy.startTime} value={track.start} change={(start) => update({ start })} max={duration} />
           <NumberInput name={copy.endTime} value={track.end} change={(end) => update({ end })} min={0.001} max={duration} />
           <NumberInput name={copy.gain} value={track.gain} change={(gain) => update({ gain })} max={2} step={0.05} />
@@ -110,7 +111,7 @@ export function AudioAndCaptions({ tracks, setTracks, captions, setCaptions, ass
         const update = (next: Partial<Caption>) => setCaptions(captions.map((entry) => entry.key === caption.key ? { ...entry, ...next } : entry));
         return <fieldset className={styles.form} key={caption.key}>
           <legend>{copy.subtitle} {index + 1}</legend>
-          <label>{copy.subtitle}<input required maxLength={500} value={caption.text} onChange={(event) => update({ text: event.target.value })} /></label>
+          <label><FieldCaption required>{copy.subtitle}</FieldCaption><input placeholder={copy.subtitlePlaceholder} required maxLength={500} value={caption.text} onChange={(event) => update({ text: event.target.value })} /></label>
           <NumberInput name={copy.startTime} value={caption.start} change={(start) => update({ start })} max={duration} />
           <NumberInput name={copy.endTime} value={caption.end} change={(end) => update({ end })} min={0.001} max={duration} />
           <button type="button" className={styles.secondary} onClick={() => setCaptions(captions.filter((entry) => entry.key !== caption.key))}>{copy.remove}</button>

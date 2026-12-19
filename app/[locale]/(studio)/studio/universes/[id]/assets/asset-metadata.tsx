@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import type messages from "@/messages/en.json";
+import { FieldCaption } from "@/app/form-fields";
 import styles from "@/app/workspace.module.css";
 
 export function AssetMetadata({ asset, copy }: {
@@ -48,10 +49,10 @@ export function AssetMetadata({ asset, copy }: {
     <form className={styles.form} onSubmit={save}>
       <fieldset className={styles.form} disabled={busy}>
         <legend>{copy.metadata}</legend>
-        <label>{copy.assetTitle}<input name="title" maxLength={120} defaultValue={asset.title} /></label>
-        <label>{copy.tags}<input name="tags" maxLength={395} defaultValue={asset.tags.join(", ")} /></label>
-        <label>{copy.originProvider}<input name="originProvider" maxLength={120} defaultValue={asset.originProvider} /></label>
-        <label>{copy.originPrompt}<textarea name="originPrompt" maxLength={2000} defaultValue={asset.originPrompt} /></label>
+        <label><FieldCaption>{copy.assetTitle}</FieldCaption><input name="title" maxLength={120} defaultValue={asset.title} placeholder={copy.assetTitlePlaceholder} /></label>
+        <label><FieldCaption>{copy.tags}</FieldCaption><input name="tags" maxLength={395} defaultValue={asset.tags.join(", ")} placeholder={copy.tagsPlaceholder} /></label>
+        <label><FieldCaption>{copy.originProvider}</FieldCaption><input name="originProvider" maxLength={120} defaultValue={asset.originProvider} placeholder={copy.originProviderPlaceholder} /></label>
+        <label><FieldCaption>{copy.originPrompt}</FieldCaption><textarea name="originPrompt" maxLength={2000} defaultValue={asset.originPrompt} placeholder={copy.originPromptPlaceholder} /></label>
         <div className={styles.actions}>
           <button type="submit" className={styles.secondary}>{copy.saveMetadata}</button>
           <button type="button" className={styles.secondary} onClick={() => void update({ archived: !asset.archived })}>

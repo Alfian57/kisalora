@@ -8,7 +8,9 @@ Use the approved PNG logo first, palette and live text from 02, actual hero illu
 |---|---|
 | / | Public landing |
 | /#pricing | Plan cards, expandable limits comparison, and nearby FAQ. Old `/pricing` links redirect here. |
-| /about, /privacy, /terms, /acceptable-use | Product/support/legal draft pages (review before publication) |
+| /about | Product introduction, example scene and Explorer sign-up |
+| /support | Self-service help for accounts, projects, billing and portfolio reporting |
+| /privacy, /terms, /acceptable-use | Draft policies with section links (review before publication) |
 | /sign-in, /sign-up, /verify-email, /forgot-password, /reset-password | Auth |
 | /onboarding | New user + universe choice |
 | /studio | Dashboard / your universes |
@@ -30,7 +32,13 @@ Actual feature availability follows roadmap; unavailable routes should not prete
 
 ## Landing page layout (desktop)
 
-The current landing follows the selected Prisma hero with centered navigation and an oversized Kisalora wordmark over a full-bleed muted video loop. The studio opening groups its copy, a library interior clip, and three links to the storyboard in one viewport-height section. The storyboard keeps its title, scroll instructions, and monitor together as scrolling advances through three clips. Pre-production shows the character reference, production plays the riverside clip, and post-production shows the editing table. The full-height production stage keeps its heading in view while vertical scroll advances the phases horizontally on desktop and mobile. The closing section plays the lantern bridge clip. Pricing shows all four catalog plans at once and recommends Starter. In-page navigation scrolls smoothly. With reduced motion, anchor navigation is immediate, production stages stack vertically, and videos stay on still frames until requested. See [the current landing artwork](15-assets-and-design-references.md).
+The current landing keeps the Prisma composition, with centered navigation, an oversized Kisalora wordmark and a gold sign-up action. Portrait screens up to a 3:4 aspect ratio open on a vertical still with manual playback of the existing film. Wider screens play the muted loop when visible. The opening pairs the library interior with three links showing frames from the actual storyboard clips. The storyboard pins the preview and marks the active shot as the reader scrolls.
+
+The production stage holds each phase in view and transitions between complete panels as the reader scrolls. Visitors can also select any phase with the numbered buttons. Short screens and reduced-motion mode show the phases vertically. The four pricing cards show key limits, with video availability, monthly exports and continuity checks in the expandable comparison. Starter is the recommended preview. The closing section pairs the lantern bridge with the same sign-up action. With reduced motion, anchor navigation is immediate and videos wait for a playback request. See [the current landing artwork](15-assets-and-design-references.md).
+
+Before the pricing cards, the landing compares the Starter preview with an example purchase of three separate monthly subscriptions. The Starter figure comes from the plan catalog. The comparison lists the roles, regular monthly prices, source links, and price check date for the selected plans. When updating the [external price snapshot](<../../app/[locale]/(marketing)/subscription-comparison.tsx>), verify all three official sources and update the check date.
+
+### Original concept reference
 
 Refer to assets/mockups/landing-desktop.png.
 1. Slim navigation: logo left, Features, How it works, Pricing, EN/ID switch, Sign in, Get started right. Mobile nav drawer.
@@ -43,6 +51,10 @@ Refer to assets/mockups/landing-desktop.png.
 8. Final CTA + footer: locale toggle, pricing, terms, privacy, acceptable use, contact. No fabricated social proof/trust badges.
 
 Landing light content sections can use warm ivory; subtle gold/forest separators, avoid excessive decorative ornament.
+
+## Authentication
+
+The five auth routes share a warm ivory form pane with language navigation and links to Support and Privacy. The observatory artwork appears alongside the form on wide screens. The minimum password length is shown next to the field on registration and reset. An invalid reset link offers a path to request a new one. After an email/password sign-in returns `EMAIL_NOT_VERIFIED`, the user goes straight to email verification. The submitted address is held in session storage until the verification form reads it, then removed. No verification address appears in the URL.
 
 ## Dashboard / studio shell
 Refer to assets/mockups/dashboard-desktop.png.

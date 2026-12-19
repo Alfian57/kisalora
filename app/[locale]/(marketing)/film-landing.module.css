@@ -1,31 +1,32 @@
 .container {
-  inline-size: min(88rem, calc(100% - 2 * clamp(1rem, 5vw, 5rem)));
+  inline-size: var(--landing-width);
   margin-inline: auto;
 }
 
 .label {
   color: var(--landing-accent);
   font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.115em;
+  font-weight: 600;
+  letter-spacing: 0.12em;
   line-height: 1.5;
   text-transform: uppercase;
 }
 
 .display {
   font-family: var(--body-font);
-  font-size: clamp(2.25rem, 5.4vw, 5.5rem);
+  font-size: clamp(2.125rem, 4vw, 3.625rem);
   font-weight: 500;
-  letter-spacing: -0.067em;
-  line-height: 1.02;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
   text-wrap: balance;
 }
 
 .display em {
-  color: var(--landing-accent);
-  font-family: var(--heading-font);
-  font-size: 1.14em;
-  line-height: 0.85;
+  margin-inline-start: 0.075em;
+  font-size: 1.13em;
+  line-height: 0.96;
+  letter-spacing: -0.035em;
+  white-space: nowrap;
 }
 
 .introCopy,
@@ -33,97 +34,58 @@
 .outroCopy p {
   max-inline-size: 38rem;
   color: var(--landing-muted);
-  font-size: clamp(0.9375rem, 1.35vw, 1.0625rem);
+  font-size: clamp(0.9375rem, 1.22vw, 1.0625rem);
   line-height: 1.65;
+  text-wrap: pretty;
 }
 
 .opening {
-  position: relative;
-  isolation: isolate;
   display: grid;
   align-items: center;
   min-block-size: 100dvh;
-  overflow: clip;
-  padding-block: clamp(0.875rem, 3dvh, 2.75rem);
-  background: #171a13;
+  padding-block: clamp(0.75rem, 3dvh, 2.75rem);
 }
 
 .openingLayout {
   display: grid;
-  gap: clamp(0.625rem, 2.2dvh, 1.375rem);
-}
-
-.openingBackdrop,
-.opening::before {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.openingBackdrop {
-  z-index: -2;
-  opacity: 0.28;
-}
-
-.openingBackdrop img {
-  filter: blur(4px) saturate(0.62);
-  object-fit: cover;
-  object-position: 64% 50%;
-  transform: scale(1.025);
-}
-
-.opening::before {
-  z-index: -1;
-  background:
-    linear-gradient(90deg, rgb(12 12 11 / 0.88), rgb(12 12 11 / 0.48) 59%, rgb(12 12 11 / 0.25)),
-    linear-gradient(0deg, #0c0c0b, transparent 58%);
-  content: "";
+  gap: clamp(1.25rem, 5dvh, 3.75rem);
 }
 
 .openingInner {
   display: grid;
-  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  grid-template-columns: minmax(0, 0.87fr) minmax(0, 1.13fr);
   align-items: center;
-  gap: clamp(1rem, 4vw, 4rem);
+  gap: clamp(1rem, 5vw, 5rem);
 }
 
 .openingCopy {
   display: grid;
   justify-items: start;
-  gap: 1.125rem;
+  gap: clamp(0.75rem, 2.4dvh, 1.5rem);
 }
 
 .openingCopy .display {
-  max-inline-size: 14ch;
-  font-size: clamp(2rem, min(6.05vw, 11dvh), 6rem);
+  max-inline-size: 15ch;
+  font-size: clamp(2rem, min(5vw, 9dvh), 4.75rem);
+  text-wrap: pretty;
 }
 
 .openingAside {
   display: grid;
   justify-items: start;
-  gap: 0.625rem;
-  max-inline-size: 29rem;
-  padding-block-start: 1rem;
-  border-block-start: 1px solid var(--landing-rule);
-}
-
-.openingReel {
-  overflow: hidden;
-  padding: 0.4375rem 0.4375rem 0;
-  border: 1px solid #645b46;
-  border-radius: 1rem;
-  background: #1c1a14;
-  box-shadow: 0 1.5rem 4rem rgb(0 0 0 / 0.4);
+  gap: 0.875rem;
+  max-inline-size: 28rem;
 }
 
 .openingScreen {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  aspect-ratio: 16 / 10;
-  max-block-size: 62dvh;
-  border-radius: 0.625rem;
-  background: #141611;
+  inline-size: 100%;
+  aspect-ratio: 16 / 9;
+  max-block-size: 54dvh;
+  border-radius: 0.75rem;
+  background: var(--landing-panel);
 }
 
 .sceneVideo {
@@ -133,15 +95,17 @@
   inline-size: 100%;
   block-size: 100%;
   object-fit: cover;
+  background-size: cover;
+  background-position: center;
 }
 
 .openingReel figcaption {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.125rem 0.75rem;
-  padding: 0.75rem 0.5rem;
+  padding-block-start: 0.625rem;
   color: var(--landing-muted);
   font-size: 0.8125rem;
   line-height: 1.4;
@@ -149,111 +113,87 @@
 
 .openingReel figcaption strong {
   color: var(--landing-text);
+  font-family: var(--heading-font);
+  font-size: 1.25rem;
+  font-weight: 600;
 }
 
 .reelCuts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: clamp(0.375rem, 0.9vw, 0.75rem);
+  gap: clamp(0.5rem, 1.5vw, 1.5rem);
 }
 
 .reelCut {
-  position: relative;
-  isolation: isolate;
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 0.75rem;
-  min-block-size: clamp(5rem, 16dvh, 9rem);
-  overflow: hidden;
-  padding: clamp(0.5rem, 1.35vw, 1rem);
-  border: 1px solid var(--landing-rule);
-  border-radius: 0.75rem;
-  background: #211d14;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.875rem;
+  align-items: center;
 }
 
-.reelCut::after {
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  background: linear-gradient(0deg, #0e0d0afb 0%, rgb(14 13 10 / 0.7) 37%, transparent 88%);
-  content: "";
+.reelCrop {
+  position: relative;
+  grid-column: 1 / -1;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  block-size: clamp(5rem, min(12vw, 17dvh), 11rem);
 }
 
 .reelStill {
-  z-index: -2;
   object-fit: cover;
 }
 
 .reelCut[data-shot="s02"] .reelStill {
-  object-position: center 20%;
-}
-
-.reelCut[data-shot="s03"] .reelStill {
-  object-position: 63% center;
+  object-position: center 33%;
 }
 
 .reelCaption {
   display: grid;
-  gap: 0.125rem;
-  min-inline-size: 0;
-  font-size: 0.9375rem;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-}
-
-.reelArrow {
-  display: grid;
-  flex: none;
-  place-items: center;
-  inline-size: 2rem;
-  block-size: 2rem;
-  border: 1px solid rgb(241 237 223 / 0.48);
-  border-radius: 50%;
-}
-
-.reelCut:hover {
-  border-color: var(--landing-accent);
-  color: var(--landing-accent);
-}
-
-.textAction,
-.action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  min-block-size: 2.75rem;
-  font-size: 0.875rem;
-  font-weight: 700;
+  gap: 0.1875rem;
+  font-size: 1rem;
   line-height: 1.35;
 }
 
-.textAction {
+.reelCaption strong {
+  font-weight: 500;
+}
+
+.reelCaption .label {
+  color: var(--landing-muted);
+  letter-spacing: 0.07em;
+  font-weight: 500;
+}
+
+.reelArrow {
+  color: var(--landing-muted);
+  font-size: 1.375rem;
+}
+
+.reelCut:is(:hover, :focus-visible) :is(.reelArrow, strong) {
   color: var(--landing-accent);
-  text-decoration: underline;
-  text-underline-offset: 0.3em;
+}
+
+.textAction {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.875rem;
+  min-block-size: 2.75rem;
+  color: var(--landing-accent);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.textAction span {
+  font-size: 1.25rem;
 }
 
 .textAction:hover {
   color: var(--landing-text);
 }
 
-.action {
-  padding: 0.5rem 1rem;
-  border-radius: 0.5rem;
-  background: var(--landing-accent);
-  color: var(--landing-bg);
-}
-
-.action:hover {
-  background: var(--landing-text);
-}
-
 .filmSection {
-  padding-block: clamp(2.25rem, 5vw, 4rem) clamp(3.5rem, 7vw, 7.5rem);
-  border-block-start: 1px solid var(--landing-rule);
-  background: radial-gradient(ellipse at 35% 20%, #222019 0%, var(--landing-bg) 65%);
+  padding-block: clamp(2rem, 5vw, 4rem) clamp(3rem, 6vw, 6rem);
+  background: var(--landing-panel);
 }
 
 .filmIntro {
@@ -262,7 +202,7 @@
 }
 
 .filmIntro .display {
-  font-size: clamp(1.875rem, min(4.35vw, 7.5dvh), 4.625rem);
+  font-size: clamp(2rem, min(4vw, 7.5dvh), 3.75rem);
 }
 
 .sequence {
@@ -282,10 +222,8 @@
 
 .monitor {
   overflow: hidden;
-  border: 1px solid var(--landing-rule);
-  border-radius: 0.875rem;
-  background: #121210;
-  box-shadow: 0 1.25rem 4rem rgb(0 0 0 / 0.36);
+  border-radius: 0.625rem;
+  background: var(--landing-bg);
 }
 
 .monitorFrame {
@@ -295,7 +233,7 @@
   inline-size: 100%;
   aspect-ratio: 16 / 9;
   max-block-size: 52dvh;
-  background: #1a1915;
+  background: var(--landing-bg);
 }
 
 .monitorStill,
@@ -313,18 +251,41 @@
   opacity: 1;
 }
 
-.clipNumber {
+.clipProgress {
   position: absolute;
-  inset-block-start: 0.75rem;
-  inset-inline-start: 0.75rem;
-  padding: 0.375rem 0.625rem;
-  border: 1px solid rgb(241 237 223 / 0.38);
+  inset: 1rem auto auto 1rem;
+  display: flex;
+  align-items: center;
+  padding: 0.375rem 0.75rem;
   border-radius: 0.375rem;
-  background: rgb(12 12 11 / 0.72);
-  font-family: ui-monospace, monospace;
+  background: rgb(8 15 12 / 0.8);
   font-size: 0.75rem;
   font-weight: 600;
-  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+}
+
+.clipProgress span {
+  display: flex;
+  align-items: center;
+  color: #d9ddd7;
+}
+
+.clipProgress span:not(:last-child)::after {
+  content: "";
+  inline-size: 1rem;
+  block-size: 1px;
+  margin-inline: 0.5rem;
+  background: currentColor;
+  opacity: 0.55;
+}
+
+.clipProgress span[data-current="true"] {
+  color: var(--landing-accent);
+}
+
+.clipProgress span[data-current="true"]::after {
+  inline-size: 2rem;
+  opacity: 1;
 }
 
 .playback {
@@ -337,7 +298,7 @@
   block-size: 2.75rem;
   border: 1px solid rgb(241 237 223 / 0.52);
   border-radius: 50%;
-  background: rgb(12 12 11 / 0.83);
+  background: rgb(8 15 12 / 0.72);
   color: var(--landing-text);
   cursor: pointer;
 }
@@ -369,7 +330,7 @@
 .shot {
   display: grid;
   align-items: center;
-  min-block-size: clamp(17rem, 57svh, 32rem);
+  min-block-size: clamp(18rem, 55svh, 34rem);
   padding-block: 1.5rem;
   scroll-margin-block-start: 34svh;
 }
@@ -382,19 +343,21 @@
   display: grid;
   gap: 0.75rem;
   max-inline-size: 28rem;
-  padding-block: 1.25rem;
+  padding-block: 1.5rem;
+  opacity: 0.75;
   border-block-start: 1px solid var(--landing-rule);
 }
 
 .shot[aria-current="step"] .shotNote {
   border-block-start-color: var(--landing-accent);
+  opacity: 1;
 }
 
 .shotNote h3,
 .productionSteps h3 {
-  font-size: clamp(1.5rem, 3vw, 2.625rem);
+  font-size: clamp(1.75rem, 2.8vw, 2.5rem);
   font-weight: 500;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.022em;
   line-height: 1.12;
 }
 
@@ -405,27 +368,20 @@
 }
 
 .shotReference {
-  padding-inline-start: 0.75rem;
-  border-inline-start: 1px solid var(--landing-rule);
+  color: var(--landing-text);
   font-size: 0.875rem;
 }
 
 .production {
-  --production-pad: clamp(1rem, 5vw, 5rem);
-  --production-surface: #151d15;
-  position: relative;
+  --production-surface: var(--landing-bg);
   background: var(--production-surface);
-}
-
-.productionRunway[data-pinned="true"] {
-  block-size: calc(100dvh + var(--rail-travel, 0px));
 }
 
 .productionStage {
   display: grid;
 }
 
-.productionRunway[data-pinned="true"] .productionStage {
+.productionRunway[data-pinned] .productionStage {
   position: sticky;
   inset-block-start: 0;
   grid-template-rows: auto minmax(0, 1fr);
@@ -434,87 +390,130 @@
 
 .productionLead {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.65fr);
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
   align-items: end;
-  gap: 0.25rem 2rem;
-  padding: clamp(0.875rem, 4dvh, 2.75rem) var(--production-pad);
+  gap: 0.375rem 2rem;
+  inline-size: var(--landing-width);
+  margin-inline: auto;
+  padding-block: clamp(1rem, 3.5dvh, 3rem);
 }
 
 .productionLead .label {
-  grid-column: 1 / -1;
+  align-self: center;
 }
 
 .productionLead h2 {
-  max-inline-size: 22ch;
-  font-size: clamp(1.5rem, 3.8vw, 3.75rem);
+  grid-column: 1;
+  max-inline-size: 24ch;
+  font-family: var(--body-font);
+  font-size: clamp(1.875rem, 3.55vw, 3.375rem);
   font-weight: 500;
-  letter-spacing: -0.055em;
-  line-height: 1.03;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
   text-wrap: balance;
 }
 
 .productionLead .introCopy {
-  font-size: clamp(0.8125rem, 1.25vw, 1.0625rem);
-  line-height: 1.45;
+  line-height: 1.5;
+  max-inline-size: 44ch;
+}
+
+.phaseChoices {
+  display: flex;
+  grid-area: 1 / 2;
+  align-items: center;
+  justify-self: end;
+  gap: 0.5rem;
+}
+
+.phaseChoices button {
+  position: relative;
+  min-inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+  cursor: pointer;
+  color: var(--landing-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.phaseChoices button::after {
+  position: absolute;
+  inset: auto 0 0.25rem;
+  block-size: 1px;
+  background: var(--landing-rule);
+  content: "";
+}
+
+.phaseChoices button:is([aria-current], :hover, :focus-visible) {
+  color: var(--landing-accent);
+}
+
+.phaseChoices button[aria-current]::after {
+  background: currentColor;
 }
 
 .productionSteps {
   display: grid;
-}
-
-.productionRunway[data-pinned="true"] .productionViewport {
-  overflow: hidden;
-}
-
-.productionRunway[data-pinned="true"] .productionSteps {
-  grid-auto-columns: 100%;
-  grid-auto-flow: column;
-  block-size: 100%;
+  overflow: clip;
 }
 
 .productionSteps > li {
   position: relative;
   isolation: isolate;
   display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
   align-items: center;
-  min-block-size: min(56svh, 30rem);
+  min-block-size: min(65svh, 38rem);
 }
 
-.productionRunway[data-pinned="true"] .productionSteps > li {
+.productionRunway[data-pinned] .productionSteps {
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.productionRunway[data-pinned] li {
+  grid-area: 1 / 1;
   min-block-size: 0;
+  transition: opacity 380ms ease, transform 520ms var(--landing-ease), visibility 380ms;
+}
+
+.productionSteps li[inert] {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateX(4%);
+}
+
+.productionSteps li[data-before="true"] {
+  transform: translateX(-4%);
 }
 
 .productionStepCopy {
-  z-index: 1;
-  grid-column: 1;
-  grid-row: 1;
   display: grid;
   align-content: center;
-  gap: clamp(0.375rem, 1.3dvh, 0.875rem);
-  padding: clamp(0.75rem, 3dvh, 2.25rem) 0.75rem clamp(0.75rem, 3dvh, 2.25rem) var(--production-pad);
+  gap: clamp(0.625rem, 1.8dvh, 1.125rem);
+  inline-size: var(--landing-width);
+  margin-inline: auto;
 }
 
 .productionStepCopy h3 {
-  max-inline-size: 16ch;
-  font-size: clamp(1.5rem, min(4.1vw, 7.25dvh), 4.25rem);
-  letter-spacing: -0.06em;
+  max-inline-size: min(16ch, 38vw);
+  font-size: clamp(1.75rem, min(3.45vw, 6.5dvh), 3.125rem);
   text-wrap: balance;
 }
 
 .productionStepCopy > p:last-child {
-  max-inline-size: 30ch;
-  color: #d6d2c5;
-  font-size: clamp(0.8125rem, 1.5vw, 1rem);
-  line-height: 1.5;
+  max-inline-size: min(36ch, 35vw);
+  color: var(--landing-muted);
+  font-size: clamp(0.9375rem, 1.35vw, 1rem);
+  line-height: 1.6;
 }
 
 .productionFrame {
   position: absolute;
+  z-index: -1;
   isolation: isolate;
   overflow: clip;
-  inset: 0 0 0 27%;
-  background: #282720;
+  inset: 0 0 0 20%;
 }
 
 .productionFrame::after {
@@ -523,7 +522,7 @@
   inset: 0;
   background:
     linear-gradient(180deg, var(--production-surface), transparent 14%),
-    linear-gradient(90deg, var(--production-surface), rgb(21 29 21 / 0.66) 15%, transparent 52%);
+    linear-gradient(90deg, var(--production-surface) 2%, rgb(12 18 16 / 0.88) 20%, transparent 51%);
   content: "";
   pointer-events: none;
 }
@@ -531,87 +530,120 @@
 .productionFrame img {
   z-index: -2;
   object-fit: cover;
-}
-
-.productionSteps li:first-child .productionFrame {
-  inset-inline-start: 39%;
-  background: #bab098;
+  object-position: 68% 40%;
 }
 
 .productionSteps li:first-child img {
-  object-fit: contain;
+  object-position: 42% 18%;
 }
 
-@media (max-width: 48rem) and (min-height: 34rem), (max-width: 30rem) {
+.productionFrame button {
+  inset: auto var(--landing-inset) 2rem auto;
+}
+
+@media (max-width: 48rem) and (min-height: 34rem), (max-width: 36.99rem) {
   .productionLead {
-    grid-template-columns: 1fr;
-    gap: 0.375rem;
-    padding-block: clamp(0.875rem, 2.5dvh, 2rem);
+    column-gap: 0.5rem;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-block: 0.625rem 1rem;
+  }
+
+  .productionLead :is(h2, .introCopy) {
+    grid-column: 1 / -1;
+  }
+
+  .productionLead .introCopy {
+    font-size: 0.9375rem;
   }
 
   .productionSteps > li {
-    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto;
   }
 
-  .productionFrame,
-  .productionSteps li:first-child .productionFrame {
+  .productionFrame {
     position: relative;
     inset: auto;
-    grid-column: 1;
-    grid-row: 1;
     align-self: stretch;
-    min-block-size: 12rem;
+    min-block-size: 16rem;
   }
 
-  .productionRunway[data-pinned="true"] .productionFrame {
+  .productionRunway[data-pinned] .productionFrame {
     min-block-size: 0;
   }
 
   .productionFrame::after {
-    background: linear-gradient(
-      180deg,
-      var(--production-surface),
-      transparent 12%,
-      transparent 72%,
-      var(--production-surface)
-    );
+    background: linear-gradient(180deg, var(--production-surface), transparent 12%, transparent 76%, var(--production-surface));
   }
 
   .productionStepCopy {
-    grid-row: 2;
-    padding-inline: var(--production-pad);
+    padding-block: 1rem 2rem;
+    text-wrap: pretty;
   }
 
   .productionStepCopy h3,
   .productionStepCopy > p:last-child {
-    max-inline-size: 40ch;
+    max-inline-size: 44ch;
+  }
+
+  .productionSteps li:last-child img {
+    object-position: 75% center;
+  }
+
+  .productionSteps li[inert] {
+    transform: translateY(0.75rem);
   }
 }
 
-@media (min-width: 30.01rem) and (max-height: 34rem) {
+@media (max-height: 42rem) {
   .productionLead {
-    padding-block: 0.625rem;
+    padding-block: 0.5rem;
+    row-gap: 0.25rem;
   }
 
   .productionLead h2 {
     max-inline-size: none;
+    font-size: 1.625rem;
   }
 
-  .productionSteps > li {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .productionLead .introCopy {
+    display: none;
   }
 
   .productionStepCopy {
+    padding-block: 0.625rem 1.25rem;
     gap: 0.375rem;
-    padding-block: 0.375rem;
+  }
+
+  .productionStepCopy h3 {
+    font-size: 1.625rem;
+  }
+
+  .productionStepCopy > p:last-child {
+    font-size: 0.875rem;
+    line-height: 1.45;
+  }
+}
+
+@media (min-width: 37rem) and (max-height: 33.99rem) {
+  .productionLead h2 {
+    grid-area: 1 / 1;
+    font-size: 1.375rem;
+  }
+
+  .productionLead .label {
+    display: none;
+  }
+
+  .productionStepCopy h3,
+  .productionStepCopy > p:last-child {
+    max-inline-size: 43vw;
   }
 }
 
 .pricing,
 .faq,
 .outro {
-  padding-block: clamp(3.5rem, 7vw, 7rem);
+  padding-block: clamp(3.75rem, 6vw, 6.5rem);
 }
 
 .pricing,
@@ -642,15 +674,15 @@
   display: grid;
   grid-row: span 4;
   grid-template-rows: subgrid;
-  padding: clamp(0.875rem, 1.55vw, 1.625rem);
+  padding: clamp(1.125rem, 1.7vw, 1.75rem);
   border: 1px solid var(--landing-rule);
-  border-radius: 0.875rem;
-  background: var(--landing-panel);
+  border-radius: 0.75rem;
+  background: var(--landing-raised);
 }
 
 .planCard[data-recommended="true"] {
-  border-color: #a59162;
-  background: #1e241a;
+  border-color: #887747;
+  background: #1a281f;
 }
 
 .planName {
@@ -663,36 +695,33 @@
 }
 
 .planName h3 {
-  font-size: clamp(1.125rem, 1.65vw, 1.5rem);
+  font-family: var(--body-font);
+  font-size: clamp(1.125rem, 1.4vw, 1.25rem);
+  letter-spacing: -0.02em;
   font-weight: 600;
 }
 
 .planBadge {
-  padding: 0.25rem 0.5rem;
-  border-radius: 0.25rem;
-  background: var(--landing-accent);
-  color: var(--landing-bg);
-  font-size: 0.6875rem;
-  font-weight: 700;
+  color: var(--landing-accent);
+  font-size: 0.75rem;
+  font-weight: 600;
 }
 
 .price {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0.25rem 0.5rem;
-  margin-block-start: 0.375rem;
-  color: var(--landing-accent);
-  font-size: clamp(1.375rem, 2.5vw, 2.125rem);
+  gap: 0.25rem 0.4rem;
+  margin-block-start: 0.75rem;
+  font-size: clamp(2rem, 3.1vw, 2.875rem);
   font-weight: 500;
   line-height: 1.15;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.035em;
 }
 
 .price span {
   color: var(--landing-muted);
-  font-size: 0.8125rem;
-  font-weight: 400;
+  font-size: 0.875rem;
   letter-spacing: normal;
 }
 
@@ -705,6 +734,8 @@
 .planFeatures {
   display: grid;
   align-content: start;
+  border-block-start: 1px solid #37463b;
+  padding-block-start: 0.625rem;
 }
 
 .planFeatures > div {
@@ -712,12 +743,11 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.5rem;
-  min-block-size: 2.75rem;
-  padding-block: 0.4rem;
-  border-block-start: 1px solid var(--landing-rule);
+  min-block-size: 2.125rem;
+  padding-block: 0.25rem;
   color: var(--landing-muted);
-  font-size: 0.8125rem;
-  line-height: 1.3;
+  font-size: 0.875rem;
+  line-height: 1.4;
 }
 
 .planFeatures dd {
@@ -780,9 +810,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.875rem;
-  min-block-size: 3.5rem;
-  padding-block: 0.75rem;
-  font-weight: 700;
+  min-block-size: 4.125rem;
+  padding-block: 1.125rem;
+  font-weight: 500;
+  line-height: 1.5;
   cursor: pointer;
   list-style: none;
 }
@@ -795,8 +826,9 @@
 .comparison summary::after,
 .questions summary::after {
   flex: none;
-  inline-size: 0.625rem;
-  block-size: 0.625rem;
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  color: var(--landing-muted);
   margin-inline-end: 0.25rem;
   border-inline-end: 2px solid currentColor;
   border-block-end: 2px solid currentColor;
@@ -837,6 +869,10 @@
   background: var(--landing-panel);
 }
 
+.faqLayout .display {
+  font-size: clamp(1.875rem, 3.45vw, 3.125rem);
+}
+
 .faqLayout {
   display: grid;
   grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
@@ -858,9 +894,10 @@
   line-height: 1.65;
 }
 
-.faqAnswer {
-  padding-inline-start: 0.875rem;
-  border-inline-start: 1px solid #857249;
+.questions summary:is(:hover, :focus-visible),
+.questions details[open] summary,
+.comparison summary:hover {
+  color: var(--landing-accent);
 }
 
 .outroPanel {
@@ -873,7 +910,7 @@
   padding: clamp(1.25rem, 6vw, 5.5rem);
   border: 1px solid var(--landing-rule);
   border-radius: 1rem;
-  background: #1c1a14;
+  background: var(--landing-panel);
 }
 
 .outroArt {
@@ -884,8 +921,8 @@
   position: absolute;
   z-index: -1;
   inset: 0;
-  background: linear-gradient(90deg, #0c0c0bf5 0%, rgb(12 12 11 / 0.68) 42%, transparent 78%),
-    linear-gradient(0deg, #0c0c0bd9, transparent 45%);
+  background: linear-gradient(90deg, #0c1210f5 0%, rgb(12 18 16 / 0.68) 42%, transparent 78%),
+    linear-gradient(0deg, #0c1210d9, transparent 45%);
   content: "";
 }
 
@@ -893,10 +930,11 @@
   display: grid;
   justify-items: start;
   gap: 0.875rem;
-  max-inline-size: 40rem;
+  max-inline-size: 33rem;
 }
 
 .outroCopy p {
+  margin-block-end: 0.75rem;
   color: var(--landing-text);
 }
 
@@ -906,6 +944,32 @@
     transition: opacity 350ms ease;
   }
 
+  .reelStill {
+    transition: transform 450ms var(--landing-ease);
+  }
+
+  .reelCut:is(:hover, :focus-visible) .reelStill {
+    transform: scale(1.035);
+  }
+
+  .shotNote {
+    transition: opacity 320ms ease, border-color 320ms ease;
+  }
+
+  .clipProgress span::after {
+    transition: inline-size 320ms var(--landing-ease), opacity 320ms ease;
+  }
+
+  .reelCaption strong,
+  .reelArrow,
+  .textAction,
+  .playback,
+  .phaseChoices button,
+  .questions summary {
+    transition: color 200ms ease;
+  }
+
+  .comparison summary::after,
   .questions summary::after {
     transition: transform 220ms ease;
   }
@@ -927,6 +991,21 @@
   }
 
   @supports (animation-timeline: view()) {
+    .openingInner,
+    .reelCuts,
+    .sectionIntro,
+    .faqLayout,
+    .outroCopy {
+      animation: reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry min(10rem, 65%);
+    }
+
+    @keyframes reveal {
+      from { opacity: 0.4; transform: translateY(1rem); }
+      to { opacity: 1; transform: none; }
+    }
+
     .outroPanel {
       view-timeline-name: --outro-frame;
     }
@@ -938,8 +1017,8 @@
     }
 
     @keyframes drift-frame {
-      from { transform: translateY(-5%) scale(1.13); }
-      to { transform: translateY(5%) scale(1.13); }
+      from { transform: translateY(-2%) scale(1.05); }
+      to { transform: translateY(2%) scale(1.05); }
     }
   }
 }
@@ -955,7 +1034,7 @@
   }
 
   .outroPanel::before {
-    background: linear-gradient(0deg, #0c0c0bf5 0%, rgb(12 12 11 / 0.7) 44%, transparent 95%);
+    background: linear-gradient(0deg, #0c1210f5 0%, rgb(12 18 16 / 0.7) 44%, transparent 95%);
   }
 
   .outroArt {
@@ -965,7 +1044,7 @@
   .filmStage {
     inset-block-start: 0.625rem;
     padding-block-end: 0.75rem;
-    background: var(--landing-bg);
+    background: var(--landing-panel);
   }
 
   .monitorFrame {
@@ -975,7 +1054,7 @@
   .shot,
   .shot:first-child {
     min-block-size: clamp(15rem, 42svh, 23rem);
-    scroll-margin-block-start: max(50svh, min(58svh, 21rem));
+    scroll-margin-block-start: clamp(20.5rem, 57svh, 28rem);
   }
 }
 
@@ -985,8 +1064,8 @@
     gap: 0.875rem;
   }
 
-  .opening::before {
-    background: linear-gradient(180deg, #0c0c0bea, rgb(12 12 11 / 0.6) 52%, #0c0c0b);
+  .openingLayout {
+    gap: clamp(0.875rem, 3dvh, 1.875rem);
   }
 
   .openingCopy {
@@ -994,42 +1073,85 @@
   }
 
   .openingCopy .display {
-    max-inline-size: 18ch;
-    font-size: clamp(2rem, min(8.8vw, 7dvh), 4rem);
+    max-inline-size: 16ch;
+    font-size: clamp(2.125rem, min(10vw, 6dvh), 3.625rem);
+    text-wrap: balance;
   }
 
   .openingAside {
     gap: 0.25rem;
-    padding-block-start: 0.5rem;
   }
 
   .openingAside p {
-    font-size: clamp(0.8125rem, 2vw, 1rem);
+    font-size: 0.9375rem;
     line-height: 1.5;
   }
 
   .openingScreen {
-    aspect-ratio: 16 / 9;
-    max-block-size: 34dvh;
+    max-block-size: 33dvh;
   }
 
   .openingReel figcaption {
-    padding-block: 0.375rem;
+    padding-block-start: 0.375rem;
+  }
+
+  .openingReel figcaption strong {
+    font-size: 1.125rem;
+  }
+}
+
+@media (max-width: 48rem) {
+  .reelCut {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+
+  .reelCaption .label {
+    font-size: 0.75rem;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .reelCaption strong,
+  .reelCaption .label span,
+  .reelArrow {
+    display: none;
+  }
+
+  .reelCrop {
+    block-size: clamp(4rem, min(22vw, 13dvh), 8rem);
+  }
+
+  .reelCut[data-shot="s01"] .reelStill {
+    object-position: 75% center;
+  }
+
+  .clipProgress {
+    inset: 0.625rem auto auto 0.625rem;
   }
 }
 
 @media (max-width: 34rem) {
-  .reelCut {
-    padding: 0.4375rem;
+  .openingCopy .display em {
+    display: block;
+    margin-inline-start: 0;
   }
 
-  .reelCaption {
-    font-size: clamp(0.6875rem, 3.2vw, 0.75rem);
+  .outroPanel {
+    padding-block-end: 1.25rem;
+    padding-inline: 1rem;
   }
 
-  .reelCaption .label,
-  .reelArrow {
-    display: none;
+  .outroPanel .playback {
+    inset: 1rem 1rem auto auto;
+  }
+
+  .planCard {
+    row-gap: 0.875rem;
+  }
+
+  .planFooter:has(p) {
+    min-block-size: 1.5rem;
   }
 
   .comparison table {
@@ -1039,7 +1161,7 @@
   .comparison th:first-child {
     position: sticky;
     inset-inline-start: 0;
-    inline-size: 11rem;
+    inline-size: 9rem;
     background: var(--landing-bg);
   }
 
@@ -1048,14 +1170,41 @@
   }
 }
 
-@media (max-height: 32rem) and (max-width: 48rem) {
-  .openingCopy {
-    gap: 0.4375rem;
+@media (max-height: 40rem) and (max-width: 48rem) {
+  .filmIntro .display {
+    font-size: 1.6875rem;
   }
 
+  .filmIntro .introCopy,
+  .shotDescription,
+  .shotReference {
+    font-size: 0.875rem;
+    line-height: 1.45;
+  }
+
+  .shot,
+  .shot:first-child {
+    padding-block: 0.5rem;
+    min-block-size: 15rem;
+  }
+
+  .shotNote {
+    padding-block: 0.75rem;
+    gap: 0.5rem;
+  }
+
+  .openingLayout,
+  .openingInner {
+    gap: 0.5rem;
+  }
+
+  .openingCopy,
   .openingAside {
-    gap: 0.125rem;
-    padding-block-start: 0.4375rem;
+    gap: 0.25rem;
+  }
+
+  .openingCopy .display {
+    font-size: 1.875rem;
   }
 
   .openingAside p {
@@ -1063,16 +1212,26 @@
     line-height: 1.45;
   }
 
+  .openingScreen {
+    max-block-size: 28dvh;
+  }
+
   .openingReel figcaption {
-    padding-block: 0.375rem;
+    padding: 0.125rem 0;
   }
 
-  .reelCaption .label {
-    font-size: 0.625rem;
+  .reelCrop {
+    block-size: 12dvh;
   }
+}
 
-  .reelArrow {
+@media (max-height: 32rem) and (max-width: 48rem) {
+  .openingCopy .label {
     display: none;
+  }
+
+  .openingScreen {
+    max-block-size: 45dvh;
   }
 
   .filmStage {
