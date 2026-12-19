@@ -1,63 +1,145 @@
 {
   "metadata": {
-    "title": "Kisalora — Studio Dunia Kreatif",
-    "description": "Kenali Elara dan lihat bagaimana karakter, dunia, dan adegan dirangkai di Kisalora, studio dunia kreatif."
+    "title": "Kisalora: Studio Dunia Kreatif",
+    "description": "Rancang karakter dan lokasi, simpan referensi visual, lalu susun storyboard di Kisalora. Mulai proyek pertamamu gratis dengan Explorer."
   },
   "navigation": {
     "skipToContent": "Langsung ke konten",
     "primary": "Navigasi utama",
     "menu": "Menu",
     "language": "Bahasa situs",
+    "features": "Fitur",
     "workflow": "Cara kerja",
     "example": "Contoh dunia",
     "backToTop": "Kembali ke atas",
     "pricing": "Harga",
-    "signIn": "Masuk"
+    "signIn": "Masuk",
+    "start": "Mulai sekarang"
   },
   "hero": {
-    "preview": "Pratinjau studio kreatif",
-    "title": "Setiap dunia berawal dari sebuah kisah.",
-    "description": "Ciptakan karakter, bangun dunia, dan hidupkan kisahmu bersama AI.",
-    "example": "Jelajahi contoh dunia",
-    "workflow": "Lihat cara kerjanya",
-    "start": "Ciptakan dunia pertamamu"
+    "description": "Bangun dunia, rancang karakter, dan susun adegan pertamamu.",
+    "start": "Buat dunia pertamamu",
+    "playVideo": "Putar video latar",
+    "pauseVideo": "Jeda video latar"
   },
-  "workflow": {
-    "title": "Dari sebuah dunia ke adegan pertama",
-    "world": {
-      "title": "Bangun duniamu",
-      "description": "Pilih latar dan kumpulkan tempat, benda, serta detail yang akan muncul kembali dalam kisahmu."
+  "landing": {
+    "opening": {
+      "label": "Dari storyboard ke klip",
+      "title": "Studio produksi <em>film AI.</em>",
+      "description": "Siapkan karakter dan dunia ceritamu, arahkan tiap shot di storyboard, lalu buat klip AI dari frame yang kamu pilih.",
+      "action": "Lihat adegannya",
+      "sample": "Cuplikan contoh"
     },
-    "character": {
-      "title": "Rancang karaktermu",
-      "description": "Beri tiap karakter identitas dan simpan referensi visual untuk penampilan serta pakaiannya."
+    "film": {
+      "kicker": "Pratinjau storyboard",
+      "title": "Satu adegan, tiga shot.",
+      "description": "Gulir untuk mengikuti Elara menuju perpustakaan. Tiap shot punya tugasnya sendiri, dari mengenalkan tempat hingga mengungkap petunjuk.",
+      "indexLabel": "Urutan shot",
+      "play": "Putar cuplikan storyboard",
+      "pause": "Jeda cuplikan storyboard",
+      "shots": {
+        "s01": {
+          "framing": "Wide shot",
+          "title": "Kenalkan tempatnya.",
+          "description": "Mulai dari pemandangan lebar. Tangga batu, akar pohon, dan cahaya pintu memberi tahu penonton ke mana Elara akan pergi.",
+          "reference": "Referensi · Perpustakaan Hutan"
+        },
+        "s02": {
+          "framing": "Medium shot",
+          "title": "Ikuti pergerakannya.",
+          "description": "Dekatkan kamera saat Elara menaiki tangga. Gunakan referensi jubah dan tasnya dari lembar karakter yang sama.",
+          "reference": "Referensi · Elara dan Perpustakaan Hutan"
+        },
+        "s03": {
+          "framing": "Close-up",
+          "title": "Sorot petunjuknya.",
+          "description": "Tutup adegan dengan liontin ambar. Detail kecil ini mengarahkan perhatian penonton sebelum cerita berlanjut.",
+          "reference": "Referensi · Liontin ambar Elara"
+        }
+      }
     },
-    "scene": {
-      "title": "Susun adegan pertama",
-      "description": "Bagi aksi menjadi beberapa shot, lalu tentukan referensi karakter dan lokasi yang diperlukan pada tiap shot."
-    }
-  },
-  "example": {
-    "label": "Contoh dunia fiktif",
-    "title": "The Verdant Archive",
-    "description": "Elara, seorang arsiparis hutan, mengikuti petunjuk menuju perpustakaan yang tersembunyi di balik akar pohon purba. Lembar karakter dan referensi lokasinya menjadi panduan adegan pertama.",
-    "location": {
-      "category": "Referensi lokasi",
-      "title": "Perpustakaan Hutan",
-      "alt": "Pintu perpustakaan berwarna keemasan di antara akar pohon purba, dengan aliran air di sisi tangga batu."
+    "production": {
+      "label": "Alur produksi",
+      "title": "Dari referensi sampai klip siap diedit.",
+      "description": "Rancang tiap shot, buat klip, dan lanjutkan ke tahap penyuntingan.",
+      "steps": [
+        {
+          "phase": "Pra-produksi",
+          "title": "Buat storyboard dan pilih referensi.",
+          "description": "Bagi cerita menjadi adegan dan shot. Simpan karakter, lokasi, serta properti yang harus konsisten saat sudut kamera berubah."
+        },
+        {
+          "phase": "Produksi",
+          "title": "Buat klip dari frame yang disetujui.",
+          "description": "Pilih frame acuan, model, dan durasi. Lihat penawaran kredit sebelum memulai generasi video yang tersedia di paketmu."
+        },
+        {
+          "phase": "Pascaproduksi",
+          "title": "Periksa hasil dan ekspor.",
+          "description": "Pilih versi klip yang cocok dengan adegan. Paket yang mendukung ekspor MP4 bisa menyesuaikan durasi, audio, dan subtitel sebelum klip dibawa ke editor."
+        }
+      ]
     },
-    "character": {
-      "category": "Referensi karakter",
-      "title": "Elara",
-      "alt": "Enam tampilan Elara dengan jubah hijau lembut, liontin ambar, dan dua ekspresi."
+    "plans": {
+      "label": "Harga",
+      "title": "Pilih paket untuk produksimu.",
+      "preview": "Mulai storyboard gratis dengan Explorer. Harga dan kapasitas Starter, Creator, dan Studio ditampilkan sebagai pratinjau.",
+      "previewLabel": "Pratinjau paket berbayar",
+      "perMonth": "/ bulan",
+      "recommended": "Rekomendasi",
+      "worlds": "Dunia kreatif",
+      "characters": "Karakter per dunia",
+      "storage": "Penyimpanan",
+      "aiCredits": "Kredit AI",
+      "maxExport": "Maks. ekspor MP4",
+      "notIncluded": "Tidak termasuk",
+      "basic": "Dasar",
+      "advanced": "Lanjutan",
+      "explorer": "Susun dunia dan storyboard pertama dengan aset pilihanmu.",
+      "starter": "Ruang untuk beberapa dunia, klip standar, dan ekspor MP4.",
+      "creator": "Lebih banyak aset, versi, dan pemeriksaan kontinuitas antaradegan.",
+      "studio": "Kapasitas terbesar untuk dunia, penyimpanan, dan ekspor klip."
     },
-    "scene": {
-      "category": "Adegan pembuka",
-      "title": "Perpustakaan Tersembunyi",
-      "wide": "Perlihatkan lokasi perpustakaan",
-      "approach": "Ikuti Elara menaiki tangga",
-      "detail": "Sorot liontin ambar dari dekat",
-      "duration": "{seconds} dtk"
+    "faq": {
+      "title": "Pertanyaan umum",
+      "items": [
+        {
+          "question": "Apa yang bisa saya buat secara gratis?",
+          "answer": "Dengan Explorer, kamu bisa membuat satu dunia, merancang karakter, mengunggah referensi, dan menyusun storyboard. Kredit AI dipakai saat kamu meminta studio membuat media dengan AI."
+        },
+        {
+          "question": "Bisakah saya membawa aset dari luar Kisalora?",
+          "answer": "Bisa. Unggah aset yang boleh kamu gunakan dan pilih versi yang ingin dipakai sebagai acuan karakter atau lokasi. Kamu juga bisa membawa hasil dari alat AI lain kembali ke proyek."
+        },
+        {
+          "question": "Apa yang bisa saya bawa ke alat lain?",
+          "answer": "Unduh aset asli dari pustaka aset atau ekspor prompt dan data proyek untuk melanjutkan pekerjaan di alat pilihanmu."
+        },
+        {
+          "question": "Kapan kredit AI dipakai?",
+          "answer": "Pembuatan gambar, video, dan suara dengan AI memakai satu saldo kredit sesuai fitur yang tersedia di paketmu. Kamu bisa melihat biayanya sebelum memulai."
+        },
+        {
+          "question": "Apakah karakter saya akan selalu terlihat sama?",
+          "answer": "Referensi membantumu mempertahankan wajah, pakaian, dan detail penting. Hasil AI bisa berbeda antargambar, jadi tinjau setiap hasil sebelum memilih versi yang akan dipakai."
+        },
+        {
+          "question": "Bolehkah saya memakai suara orang lain?",
+          "answer": "Gunakan rekaman yang izinnya mencakup proyekmu. Jika ingin meniru suara seseorang, minta persetujuannya terlebih dahulu."
+        },
+        {
+          "question": "Bagaimana cara melanjutkan edit film saya?",
+          "answer": "Unduh klip pilihan untuk dirangkai di editor video. Paket yang mendukung ekspor MP4 juga bisa menyesuaikan durasi, audio, dan subtitel pada satu klip sebelum diekspor."
+        },
+        {
+          "question": "Kapan saya bisa memilih paket berbayar?",
+          "answer": "Starter, Creator, dan Studio masih ditampilkan sebagai pratinjau. Bagian harga di atas memuat rincian paket saat ini."
+        }
+      ]
+    },
+    "start": {
+      "title": "Adegan apa yang ingin kamu buat dulu?",
+      "description": "Mulai gratis dengan Explorer. Buat dunia pertama, pilih referensi, dan susun shot pembuka."
     }
   },
   "auth": {
@@ -116,7 +198,10 @@
     "universes": "{total, number} dunia kreatif",
     "characters": "{total, number} karakter per dunia",
     "storage": "Penyimpanan {size}",
-    "credits": "{total, number} kredit AI per bulan saat peluncuran"
+    "credits": "{total, number} kredit AI per bulan saat peluncuran",
+    "creditsOnce": "{total, number} (sekali)",
+    "creditsMonthly": "{total, number}/bln",
+    "exportLimit": "{resolution}p · {duration, number} mnt"
   },
   "studio": {
     "sharedProject": "Dibagikan kepada kamu",
@@ -482,6 +567,7 @@
     "comparison": "Bandingkan paket",
     "feature": "Fitur",
     "yes": "Termasuk",
+    "notAvailable": "Tidak tersedia",
     "faqTitle": "Pertanyaan umum",
     "features": {
       "locations": "Lokasi per dunia",
@@ -497,7 +583,7 @@
       "standardVideo": "Video standar",
       "premiumGeneration": "Generasi premium",
       "advancedContinuity": "Pemeriksaan antaradegan",
-      "sequencer": "Penyusun adegan",
+      "sequencer": "Penyesuaian klip untuk ekspor",
       "priorityQueue": "Prioritas antrean internal"
     },
     "faq": [

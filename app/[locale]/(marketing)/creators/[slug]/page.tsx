@@ -15,7 +15,7 @@ export async function generateMetadata({ params }: PageProps<"/[locale]/creators
   const { slug } = await params;
   const data = await publicPortfolio(slug);
   if (!data) return { title: "Creator portfolio" };
-  return { title: `${data.profile.displayName} — Kisalora`, description: data.profile.bio };
+  return { title: `${data.profile.displayName} · Kisalora`, description: data.profile.bio };
 }
 
 async function CreatorPortfolioContent({ params }: { params: Promise<{ locale: string; slug: string }> }) {

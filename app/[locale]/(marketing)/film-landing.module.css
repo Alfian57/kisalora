@@ -1,0 +1,1119 @@
+.container {
+  inline-size: min(88rem, calc(100% - 2 * clamp(1rem, 5vw, 5rem)));
+  margin-inline: auto;
+}
+
+.label {
+  color: var(--landing-accent);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.115em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+
+.display {
+  font-family: var(--body-font);
+  font-size: clamp(2.25rem, 5.4vw, 5.5rem);
+  font-weight: 500;
+  letter-spacing: -0.067em;
+  line-height: 1.02;
+  text-wrap: balance;
+}
+
+.display em {
+  color: var(--landing-accent);
+  font-family: var(--heading-font);
+  font-size: 1.14em;
+  line-height: 0.85;
+}
+
+.introCopy,
+.openingAside p,
+.outroCopy p {
+  max-inline-size: 38rem;
+  color: var(--landing-muted);
+  font-size: clamp(0.9375rem, 1.35vw, 1.0625rem);
+  line-height: 1.65;
+}
+
+.opening {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-items: center;
+  min-block-size: 100dvh;
+  overflow: clip;
+  padding-block: clamp(0.875rem, 3dvh, 2.75rem);
+  background: #171a13;
+}
+
+.openingLayout {
+  display: grid;
+  gap: clamp(0.625rem, 2.2dvh, 1.375rem);
+}
+
+.openingBackdrop,
+.opening::before {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.openingBackdrop {
+  z-index: -2;
+  opacity: 0.28;
+}
+
+.openingBackdrop img {
+  filter: blur(4px) saturate(0.62);
+  object-fit: cover;
+  object-position: 64% 50%;
+  transform: scale(1.025);
+}
+
+.opening::before {
+  z-index: -1;
+  background:
+    linear-gradient(90deg, rgb(12 12 11 / 0.88), rgb(12 12 11 / 0.48) 59%, rgb(12 12 11 / 0.25)),
+    linear-gradient(0deg, #0c0c0b, transparent 58%);
+  content: "";
+}
+
+.openingInner {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  align-items: center;
+  gap: clamp(1rem, 4vw, 4rem);
+}
+
+.openingCopy {
+  display: grid;
+  justify-items: start;
+  gap: 1.125rem;
+}
+
+.openingCopy .display {
+  max-inline-size: 14ch;
+  font-size: clamp(2rem, min(6.05vw, 11dvh), 6rem);
+}
+
+.openingAside {
+  display: grid;
+  justify-items: start;
+  gap: 0.625rem;
+  max-inline-size: 29rem;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--landing-rule);
+}
+
+.openingReel {
+  overflow: hidden;
+  padding: 0.4375rem 0.4375rem 0;
+  border: 1px solid #645b46;
+  border-radius: 1rem;
+  background: #1c1a14;
+  box-shadow: 0 1.5rem 4rem rgb(0 0 0 / 0.4);
+}
+
+.openingScreen {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  aspect-ratio: 16 / 10;
+  max-block-size: 62dvh;
+  border-radius: 0.625rem;
+  background: #141611;
+}
+
+.sceneVideo {
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.openingReel figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.75rem;
+  padding: 0.75rem 0.5rem;
+  color: var(--landing-muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.openingReel figcaption strong {
+  color: var(--landing-text);
+}
+
+.reelCuts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(0.375rem, 0.9vw, 0.75rem);
+}
+
+.reelCut {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-block-size: clamp(5rem, 16dvh, 9rem);
+  overflow: hidden;
+  padding: clamp(0.5rem, 1.35vw, 1rem);
+  border: 1px solid var(--landing-rule);
+  border-radius: 0.75rem;
+  background: #211d14;
+}
+
+.reelCut::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(0deg, #0e0d0afb 0%, rgb(14 13 10 / 0.7) 37%, transparent 88%);
+  content: "";
+}
+
+.reelStill {
+  z-index: -2;
+  object-fit: cover;
+}
+
+.reelCut[data-shot="s02"] .reelStill {
+  object-position: center 20%;
+}
+
+.reelCut[data-shot="s03"] .reelStill {
+  object-position: 63% center;
+}
+
+.reelCaption {
+  display: grid;
+  gap: 0.125rem;
+  min-inline-size: 0;
+  font-size: 0.9375rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.reelArrow {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border: 1px solid rgb(241 237 223 / 0.48);
+  border-radius: 50%;
+}
+
+.reelCut:hover {
+  border-color: var(--landing-accent);
+  color: var(--landing-accent);
+}
+
+.textAction,
+.action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-block-size: 2.75rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.textAction {
+  color: var(--landing-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+
+.textAction:hover {
+  color: var(--landing-text);
+}
+
+.action {
+  padding: 0.5rem 1rem;
+  border-radius: 0.5rem;
+  background: var(--landing-accent);
+  color: var(--landing-bg);
+}
+
+.action:hover {
+  background: var(--landing-text);
+}
+
+.filmSection {
+  padding-block: clamp(2.25rem, 5vw, 4rem) clamp(3.5rem, 7vw, 7.5rem);
+  border-block-start: 1px solid var(--landing-rule);
+  background: radial-gradient(ellipse at 35% 20%, #222019 0%, var(--landing-bg) 65%);
+}
+
+.filmIntro {
+  display: grid;
+  gap: clamp(0.375rem, 1dvh, 0.75rem);
+}
+
+.filmIntro .display {
+  font-size: clamp(1.875rem, min(4.35vw, 7.5dvh), 4.625rem);
+}
+
+.sequence {
+  display: grid;
+  grid-template-columns: minmax(0, 1.82fr) minmax(0, 0.82fr);
+  align-items: start;
+  gap: clamp(1.5rem, 5.5vw, 5.5rem);
+}
+
+.filmStage {
+  position: sticky;
+  z-index: 1;
+  inset-block-start: clamp(0.75rem, 5svh, 3.5rem);
+  display: grid;
+  gap: clamp(0.75rem, 2dvh, 1.5rem);
+}
+
+.monitor {
+  overflow: hidden;
+  border: 1px solid var(--landing-rule);
+  border-radius: 0.875rem;
+  background: #121210;
+  box-shadow: 0 1.25rem 4rem rgb(0 0 0 / 0.36);
+}
+
+.monitorFrame {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  inline-size: 100%;
+  aspect-ratio: 16 / 9;
+  max-block-size: 52dvh;
+  background: #1a1915;
+}
+
+.monitorStill,
+.monitorVideo {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  opacity: 0;
+  object-fit: cover;
+}
+
+.monitorStill[data-visible="true"],
+.monitorVideo[data-visible="true"] {
+  opacity: 1;
+}
+
+.clipNumber {
+  position: absolute;
+  inset-block-start: 0.75rem;
+  inset-inline-start: 0.75rem;
+  padding: 0.375rem 0.625rem;
+  border: 1px solid rgb(241 237 223 / 0.38);
+  border-radius: 0.375rem;
+  background: rgb(12 12 11 / 0.72);
+  font-family: ui-monospace, monospace;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.playback {
+  position: absolute;
+  inset-block-end: 0.75rem;
+  inset-inline-end: 0.75rem;
+  display: grid;
+  place-items: center;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  border: 1px solid rgb(241 237 223 / 0.52);
+  border-radius: 50%;
+  background: rgb(12 12 11 / 0.83);
+  color: var(--landing-text);
+  cursor: pointer;
+}
+
+.playback:focus-visible {
+  outline-offset: 2px;
+}
+
+.playback:hover {
+  color: var(--landing-accent);
+  border-color: currentColor;
+}
+
+.playback::before {
+  margin-inline-start: 0.125rem;
+  border-block: 0.375rem solid transparent;
+  border-inline-start: 0.625rem solid currentColor;
+  content: "";
+}
+
+.playback[data-playing="true"]::before {
+  inline-size: 0.625rem;
+  block-size: 0.75rem;
+  margin: 0;
+  border: 0;
+  border-inline: 0.1875rem solid currentColor;
+}
+
+.shot {
+  display: grid;
+  align-items: center;
+  min-block-size: clamp(17rem, 57svh, 32rem);
+  padding-block: 1.5rem;
+  scroll-margin-block-start: 34svh;
+}
+
+.shot:first-child {
+  scroll-margin-block-start: clamp(0.75rem, 5svh, 3.5rem);
+}
+
+.shotNote {
+  display: grid;
+  gap: 0.75rem;
+  max-inline-size: 28rem;
+  padding-block: 1.25rem;
+  border-block-start: 1px solid var(--landing-rule);
+}
+
+.shot[aria-current="step"] .shotNote {
+  border-block-start-color: var(--landing-accent);
+}
+
+.shotNote h3,
+.productionSteps h3 {
+  font-size: clamp(1.5rem, 3vw, 2.625rem);
+  font-weight: 500;
+  letter-spacing: -0.045em;
+  line-height: 1.12;
+}
+
+.shotDescription,
+.shotReference {
+  color: var(--landing-muted);
+  line-height: 1.65;
+}
+
+.shotReference {
+  padding-inline-start: 0.75rem;
+  border-inline-start: 1px solid var(--landing-rule);
+  font-size: 0.875rem;
+}
+
+.production {
+  --production-pad: clamp(1rem, 5vw, 5rem);
+  --production-surface: #151d15;
+  position: relative;
+  background: var(--production-surface);
+}
+
+.productionRunway[data-pinned="true"] {
+  block-size: calc(100dvh + var(--rail-travel, 0px));
+}
+
+.productionStage {
+  display: grid;
+}
+
+.productionRunway[data-pinned="true"] .productionStage {
+  position: sticky;
+  inset-block-start: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+  block-size: 100dvh;
+}
+
+.productionLead {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.65fr);
+  align-items: end;
+  gap: 0.25rem 2rem;
+  padding: clamp(0.875rem, 4dvh, 2.75rem) var(--production-pad);
+}
+
+.productionLead .label {
+  grid-column: 1 / -1;
+}
+
+.productionLead h2 {
+  max-inline-size: 22ch;
+  font-size: clamp(1.5rem, 3.8vw, 3.75rem);
+  font-weight: 500;
+  letter-spacing: -0.055em;
+  line-height: 1.03;
+  text-wrap: balance;
+}
+
+.productionLead .introCopy {
+  font-size: clamp(0.8125rem, 1.25vw, 1.0625rem);
+  line-height: 1.45;
+}
+
+.productionSteps {
+  display: grid;
+}
+
+.productionRunway[data-pinned="true"] .productionViewport {
+  overflow: hidden;
+}
+
+.productionRunway[data-pinned="true"] .productionSteps {
+  grid-auto-columns: 100%;
+  grid-auto-flow: column;
+  block-size: 100%;
+}
+
+.productionSteps > li {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  align-items: center;
+  min-block-size: min(56svh, 30rem);
+}
+
+.productionRunway[data-pinned="true"] .productionSteps > li {
+  min-block-size: 0;
+}
+
+.productionStepCopy {
+  z-index: 1;
+  grid-column: 1;
+  grid-row: 1;
+  display: grid;
+  align-content: center;
+  gap: clamp(0.375rem, 1.3dvh, 0.875rem);
+  padding: clamp(0.75rem, 3dvh, 2.25rem) 0.75rem clamp(0.75rem, 3dvh, 2.25rem) var(--production-pad);
+}
+
+.productionStepCopy h3 {
+  max-inline-size: 16ch;
+  font-size: clamp(1.5rem, min(4.1vw, 7.25dvh), 4.25rem);
+  letter-spacing: -0.06em;
+  text-wrap: balance;
+}
+
+.productionStepCopy > p:last-child {
+  max-inline-size: 30ch;
+  color: #d6d2c5;
+  font-size: clamp(0.8125rem, 1.5vw, 1rem);
+  line-height: 1.5;
+}
+
+.productionFrame {
+  position: absolute;
+  isolation: isolate;
+  overflow: clip;
+  inset: 0 0 0 27%;
+  background: #282720;
+}
+
+.productionFrame::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background:
+    linear-gradient(180deg, var(--production-surface), transparent 14%),
+    linear-gradient(90deg, var(--production-surface), rgb(21 29 21 / 0.66) 15%, transparent 52%);
+  content: "";
+  pointer-events: none;
+}
+
+.productionFrame img {
+  z-index: -2;
+  object-fit: cover;
+}
+
+.productionSteps li:first-child .productionFrame {
+  inset-inline-start: 39%;
+  background: #bab098;
+}
+
+.productionSteps li:first-child img {
+  object-fit: contain;
+}
+
+@media (max-width: 48rem) and (min-height: 34rem), (max-width: 30rem) {
+  .productionLead {
+    grid-template-columns: 1fr;
+    gap: 0.375rem;
+    padding-block: clamp(0.875rem, 2.5dvh, 2rem);
+  }
+
+  .productionSteps > li {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  .productionFrame,
+  .productionSteps li:first-child .productionFrame {
+    position: relative;
+    inset: auto;
+    grid-column: 1;
+    grid-row: 1;
+    align-self: stretch;
+    min-block-size: 12rem;
+  }
+
+  .productionRunway[data-pinned="true"] .productionFrame {
+    min-block-size: 0;
+  }
+
+  .productionFrame::after {
+    background: linear-gradient(
+      180deg,
+      var(--production-surface),
+      transparent 12%,
+      transparent 72%,
+      var(--production-surface)
+    );
+  }
+
+  .productionStepCopy {
+    grid-row: 2;
+    padding-inline: var(--production-pad);
+  }
+
+  .productionStepCopy h3,
+  .productionStepCopy > p:last-child {
+    max-inline-size: 40ch;
+  }
+}
+
+@media (min-width: 30.01rem) and (max-height: 34rem) {
+  .productionLead {
+    padding-block: 0.625rem;
+  }
+
+  .productionLead h2 {
+    max-inline-size: none;
+  }
+
+  .productionSteps > li {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .productionStepCopy {
+    gap: 0.375rem;
+    padding-block: 0.375rem;
+  }
+}
+
+.pricing,
+.faq,
+.outro {
+  padding-block: clamp(3.5rem, 7vw, 7rem);
+}
+
+.pricing,
+.faq,
+.filmSection {
+  scroll-margin-block-start: 1rem;
+}
+
+.sectionIntro {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.75fr);
+  align-items: end;
+  gap: 1rem 2rem;
+  margin-block-end: clamp(1.375rem, 3vw, 2.5rem);
+}
+
+.sectionIntro .label {
+  margin-block-end: 0.5rem;
+}
+
+.planGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(0.75rem, 1.35vw, 1.25rem);
+}
+
+.planCard {
+  display: grid;
+  grid-row: span 4;
+  grid-template-rows: subgrid;
+  padding: clamp(0.875rem, 1.55vw, 1.625rem);
+  border: 1px solid var(--landing-rule);
+  border-radius: 0.875rem;
+  background: var(--landing-panel);
+}
+
+.planCard[data-recommended="true"] {
+  border-color: #a59162;
+  background: #1e241a;
+}
+
+.planName {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.375rem;
+  min-block-size: 2rem;
+}
+
+.planName h3 {
+  font-size: clamp(1.125rem, 1.65vw, 1.5rem);
+  font-weight: 600;
+}
+
+.planBadge {
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.25rem;
+  background: var(--landing-accent);
+  color: var(--landing-bg);
+  font-size: 0.6875rem;
+  font-weight: 700;
+}
+
+.price {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.5rem;
+  margin-block-start: 0.375rem;
+  color: var(--landing-accent);
+  font-size: clamp(1.375rem, 2.5vw, 2.125rem);
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.045em;
+}
+
+.price span {
+  color: var(--landing-muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
+.planDescription {
+  color: var(--landing-muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.planFeatures {
+  display: grid;
+  align-content: start;
+}
+
+.planFeatures > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 2.75rem;
+  padding-block: 0.4rem;
+  border-block-start: 1px solid var(--landing-rule);
+  color: var(--landing-muted);
+  font-size: 0.8125rem;
+  line-height: 1.3;
+}
+
+.planFeatures dd {
+  color: var(--landing-text);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.planFooter {
+  display: flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+  color: var(--landing-muted);
+  font-size: 0.8125rem;
+}
+
+.planAction {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem;
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #88764f;
+  border-radius: 0.375rem;
+  color: var(--landing-accent);
+  font-weight: 700;
+}
+
+.planAction:hover {
+  border-color: currentColor;
+  background: #262219;
+}
+
+.planAction span {
+  font-size: 1rem;
+}
+
+@media (max-width: 65rem) {
+  .planGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 33rem) {
+  .planGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.comparison {
+  margin-block-start: 1rem;
+  border-block: 1px solid var(--landing-rule);
+}
+
+.comparison summary,
+.questions summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.875rem;
+  min-block-size: 3.5rem;
+  padding-block: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+}
+
+.comparison summary::-webkit-details-marker,
+.questions summary::-webkit-details-marker {
+  display: none;
+}
+
+.comparison summary::after,
+.questions summary::after {
+  flex: none;
+  inline-size: 0.625rem;
+  block-size: 0.625rem;
+  margin-inline-end: 0.25rem;
+  border-inline-end: 2px solid currentColor;
+  border-block-end: 2px solid currentColor;
+  transform: rotate(45deg);
+  content: "";
+}
+
+.comparison[open] summary::after,
+.questions details[open] summary::after {
+  transform: rotate(-135deg);
+}
+
+.comparisonScroll {
+  overflow-x: auto;
+  margin-block: 0.25rem 1rem;
+}
+
+.comparison table {
+  inline-size: 100%;
+  min-inline-size: 38rem;
+  border-collapse: collapse;
+  text-align: start;
+  font-size: 0.875rem;
+}
+
+.comparison :is(th, td) {
+  padding: 0.625rem 0.75rem;
+  border-block-end: 1px solid var(--landing-rule);
+  text-align: start;
+}
+
+.comparison thead {
+  background: var(--landing-raised);
+}
+
+.faq {
+  border-block-start: 1px solid var(--landing-rule);
+  background: var(--landing-panel);
+}
+
+.faqLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
+  gap: 1.25rem 3rem;
+}
+
+.questions details {
+  border-block-start: 1px solid var(--landing-rule);
+}
+
+.questions details:last-child {
+  border-block-end: 1px solid var(--landing-rule);
+}
+
+.questions p {
+  max-inline-size: 39rem;
+  padding-block-end: 1rem;
+  color: var(--landing-muted);
+  line-height: 1.65;
+}
+
+.faqAnswer {
+  padding-inline-start: 0.875rem;
+  border-inline-start: 1px solid #857249;
+}
+
+.outroPanel {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-items: end;
+  overflow: hidden;
+  min-block-size: clamp(28rem, 42vw, 35rem);
+  padding: clamp(1.25rem, 6vw, 5.5rem);
+  border: 1px solid var(--landing-rule);
+  border-radius: 1rem;
+  background: #1c1a14;
+}
+
+.outroArt {
+  object-position: 57% 50%;
+}
+
+.outroPanel::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(90deg, #0c0c0bf5 0%, rgb(12 12 11 / 0.68) 42%, transparent 78%),
+    linear-gradient(0deg, #0c0c0bd9, transparent 45%);
+  content: "";
+}
+
+.outroCopy {
+  display: grid;
+  justify-items: start;
+  gap: 0.875rem;
+  max-inline-size: 40rem;
+}
+
+.outroCopy p {
+  color: var(--landing-text);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .monitorStill,
+  .monitorVideo {
+    transition: opacity 350ms ease;
+  }
+
+  .questions summary::after {
+    transition: transform 220ms ease;
+  }
+
+  @supports (interpolate-size: allow-keywords) and selector(details::details-content) {
+    .questions {
+      interpolate-size: allow-keywords;
+    }
+
+    .questions details::details-content {
+      overflow: clip;
+      block-size: 0;
+      transition: block-size 250ms ease, content-visibility 250ms allow-discrete;
+    }
+
+    .questions details[open]::details-content {
+      block-size: auto;
+    }
+  }
+
+  @supports (animation-timeline: view()) {
+    .outroPanel {
+      view-timeline-name: --outro-frame;
+    }
+
+    .outroArt {
+      animation: drift-frame linear both;
+      animation-timeline: --outro-frame;
+      animation-range: entry 0% cover 65%;
+    }
+
+    @keyframes drift-frame {
+      from { transform: translateY(-5%) scale(1.13); }
+      to { transform: translateY(5%) scale(1.13); }
+    }
+  }
+}
+
+@media (max-width: 48rem) {
+  .sectionIntro,
+  .faqLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sequence {
+    display: block;
+  }
+
+  .outroPanel::before {
+    background: linear-gradient(0deg, #0c0c0bf5 0%, rgb(12 12 11 / 0.7) 44%, transparent 95%);
+  }
+
+  .outroArt {
+    object-position: 76% 50%;
+  }
+
+  .filmStage {
+    inset-block-start: 0.625rem;
+    padding-block-end: 0.75rem;
+    background: var(--landing-bg);
+  }
+
+  .monitorFrame {
+    max-block-size: 33dvh;
+  }
+
+  .shot,
+  .shot:first-child {
+    min-block-size: clamp(15rem, 42svh, 23rem);
+    scroll-margin-block-start: max(50svh, min(58svh, 21rem));
+  }
+}
+
+@media (max-width: 48rem) and (min-height: 34rem), (max-width: 30rem) {
+  .openingInner {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.875rem;
+  }
+
+  .opening::before {
+    background: linear-gradient(180deg, #0c0c0bea, rgb(12 12 11 / 0.6) 52%, #0c0c0b);
+  }
+
+  .openingCopy {
+    gap: 0.625rem;
+  }
+
+  .openingCopy .display {
+    max-inline-size: 18ch;
+    font-size: clamp(2rem, min(8.8vw, 7dvh), 4rem);
+  }
+
+  .openingAside {
+    gap: 0.25rem;
+    padding-block-start: 0.5rem;
+  }
+
+  .openingAside p {
+    font-size: clamp(0.8125rem, 2vw, 1rem);
+    line-height: 1.5;
+  }
+
+  .openingScreen {
+    aspect-ratio: 16 / 9;
+    max-block-size: 34dvh;
+  }
+
+  .openingReel figcaption {
+    padding-block: 0.375rem;
+  }
+}
+
+@media (max-width: 34rem) {
+  .reelCut {
+    padding: 0.4375rem;
+  }
+
+  .reelCaption {
+    font-size: clamp(0.6875rem, 3.2vw, 0.75rem);
+  }
+
+  .reelCaption .label,
+  .reelArrow {
+    display: none;
+  }
+
+  .comparison table {
+    table-layout: fixed;
+  }
+
+  .comparison th:first-child {
+    position: sticky;
+    inset-inline-start: 0;
+    inline-size: 11rem;
+    background: var(--landing-bg);
+  }
+
+  .comparison thead th:first-child {
+    background: var(--landing-raised);
+  }
+}
+
+@media (max-height: 32rem) and (max-width: 48rem) {
+  .openingCopy {
+    gap: 0.4375rem;
+  }
+
+  .openingAside {
+    gap: 0.125rem;
+    padding-block-start: 0.4375rem;
+  }
+
+  .openingAside p {
+    font-size: 0.875rem;
+    line-height: 1.45;
+  }
+
+  .openingReel figcaption {
+    padding-block: 0.375rem;
+  }
+
+  .reelCaption .label {
+    font-size: 0.625rem;
+  }
+
+  .reelArrow {
+    display: none;
+  }
+
+  .filmStage {
+    position: relative;
+    inset-block-start: auto;
+  }
+
+  .monitorFrame {
+    max-block-size: 44svh;
+  }
+
+  .shot,
+  .shot:first-child {
+    scroll-margin-block-start: 38svh;
+  }
+}
+
+@media (min-height: 22rem) and (max-height: 32rem) and (min-width: 30.01rem) and (max-width: 48rem) {
+  .sequence {
+    display: grid;
+    grid-template-columns: minmax(0, 1.18fr) minmax(0, 0.82fr);
+    gap: 1.25rem;
+  }
+
+  .filmStage {
+    position: sticky;
+    inset-block-start: 0.625rem;
+    padding-block-end: 0;
+    background: transparent;
+  }
+
+  .filmIntro .display {
+    font-size: clamp(1.5rem, 4vw, 2.25rem);
+  }
+
+  .filmIntro .introCopy {
+    font-size: 0.8125rem;
+    line-height: 1.45;
+  }
+
+  .shot:first-child {
+    scroll-margin-block-start: 0.625rem;
+  }
+}

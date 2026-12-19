@@ -16,8 +16,8 @@
 | AI jobs pending + active, per account | 1 | 2 | 4 | 8 |
 | AI credits | 30 one time | 400/month | 1,200/month | 3,000/month |
 | Final MP4 render successful / billing month | 0 | 10 | 30 | 60 |
-| Maximum final MP4 duration seconds | — | 60 | 180 | 300 |
-| Maximum final MP4 resolution | — | 720p | 1080p | 1080p |
+| Maximum final MP4 duration seconds | N/A | 60 | 180 | 300 |
+| Maximum final MP4 resolution | N/A | 720p | 1080p | 1080p |
 | Character reference kit | Basic | Full | Full | Full |
 | Continuity checks | Basic | Basic | Advanced | Advanced |
 | Image (standard + drafts) | Yes | Yes | Yes | Yes |

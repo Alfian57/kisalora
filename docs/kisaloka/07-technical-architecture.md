@@ -1,4 +1,4 @@
-# Technical Architecture — Full-stack Next.js
+# Technical Architecture: Full-stack Next.js
 
 ## Architecture decisions
 Modular monolith; one repository, one PostgreSQL database, two app processes (web and worker) on a single VPS. Nginx terminates HTTPS and serves private media only after authorization; both app processes share persistent local storage. No separate backend project, Redis, S3, MinIO, microservices, GPU hosting, or Kubernetes for MVP. Node.js runtime (not static-only or Edge) for routes needing FS, PG, video processing, payment signatures.
@@ -62,7 +62,7 @@ No src/. Group routes with App Router route groups; admin pages role-gated. Use 
 Route Handler receives request → auth/context (userId/role, request/trace ID, locale) → Zod validation DTO → service rules and transaction → repository / provider adapter → safe typed response. Server-only error mapping, generic 500 + requestId. Page cache public only; private content no shared caching, user-specific data not leaked via SSR caching. For Studio state, TanStack Query key includes scoped identifiers; invalidate after mutation, optimistic changes only safe for reversible operations (never credits/payment). Abort long reads as appropriate; UI generation uses persisted jobs/status polling with backoff.
 
 ## Internationalization
-next-intl locale prefix /en or /id, default en; use URL locale + persisted preference, fallback to English. Preserve route when switching language, no redirect loop. Translate validation via safe error codes/message keys; email/templates and billing labels localized. Format time/currency using Intl, display timezone local while store UTC. Project languages independent from UI. No duplicated pages per language; shared translation dictionary.
+next-intl locale prefix /en or /id, with English as the default when no saved locale exists. Use the URL locale and persisted preference, and fall back to English. Preserve the current route when switching language without creating redirect loops. Translate validation via safe error codes/message keys; email/templates and billing labels localized. Format time/currency using Intl, display timezone local while store UTC. Project languages independent from UI. No duplicated pages per language; shared translation dictionary.
 
 ## Configuration
 Use server-side validated config (Zod), fail fast on missing production settings. Example .env.example keys only (no values/secrets):

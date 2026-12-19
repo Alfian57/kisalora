@@ -17,7 +17,7 @@ bun run db:seed:dev
 bun run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) for the landing page. From `/en` or `/id`, create an account, open its verification message in `.local/mail/`, and sign in. The studio supports blank projects and an editable Verdant Archive example. You can upload a private reference image, approve it, attach it to a character or location version, add scenes and shots, and download the project's JSON and prompts. Original images download separately from the asset library.
+Open [http://localhost:3000](http://localhost:3000) for the bilingual landing page. English is the default for new visitors, and returning visitors keep their saved language. The page walks through Kisalora's creative workflow with a fictional Verdant Archive storyboard and a preview of the plans. From `/en` or `/id`, create an account, open its verification message in `.local/mail/`, and sign in. The studio supports blank projects and an editable Verdant Archive example. You can upload a private reference image, approve it, attach it to a character or location version, add scenes and shots, and download the project's JSON and prompts. Original images download separately from the asset library.
 
 Run `bun run worker:dev` in a second terminal to process queued image, video, voice, and render jobs. In mock mode, media is generated locally and labeled as mock; video is a still-image animation and audio is a tone. In staging, Dodo Test Mode can be enabled with dedicated test credentials, product IDs, and a reachable webhook endpoint. Dodo credits are granted only after a verified webhook. Subscription management through Dodo is not yet connected. Paid plans can export private H.264/AAC MP4 files with optional audio and burned subtitles.
 

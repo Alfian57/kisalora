@@ -1,13 +1,12 @@
-import { PublicFooter } from "./site-information";
 import type { Metadata } from "next";
-import Image from "next/image";
-import { getLocale, getTranslations } from "next-intl/server";
-import portal from "@/public/marketing/hero-forest-portal.webp";
+import { getLocale, getMessages, getTranslations } from "next-intl/server";
+import { homePath } from "@/i18n/routing";
+import { FilmSequence } from "./film-sequence";
+import { HeroVideo } from "./hero-video";
 import { LandingHeader } from "./landing-header";
+import { FilmOpening, FilmOutro, LandingFaq, PricingSection, ProductionWorkflow } from "./landing-sections";
 import styles from "./landing.module.css";
-import { WorldExample } from "./world-example";
-
-const workflowSteps = ["world", "character", "scene"] as const;
+import { PublicFooter } from "./site-information";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("metadata");
@@ -19,64 +18,42 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function LandingPage() {
-  const t = await getTranslations();
-  const locale = await getLocale();
+  const [locale, t, { landing }] = await Promise.all([getLocale(), getTranslations(), getMessages()]);
+  const signUp = `${homePath(locale)}/sign-up`;
 
   return (
-    <>
+    <div className={styles.landingShell}>
       <a className={styles.skipLink} href="#main-content">
         {t("navigation.skipToContent")}
       </a>
-      <LandingHeader />
+      <LandingHeader landing />
 
       <main id="main-content" tabIndex={-1}>
-        <section aria-labelledby="hero-title" className={styles.hero}>
-          <div className={styles.heroContent}>
-            <p className={styles.eyebrow}>{t("hero.preview")}</p>
-            <h1 id="hero-title">{t("hero.title")}</h1>
-            <p className={styles.heroDescription}>{t("hero.description")}</p>
-            <div className={styles.heroActions}>
-              <a className={styles.primaryAction} href={`/${locale}/sign-up`}>
-                {t("hero.start")} <span aria-hidden="true">→</span>
-              </a>
-              <a className={styles.secondaryAction} href="#example">
-                {t("hero.example")}
-              </a>
+        <section aria-labelledby="hero-title" className={styles.heroBand}>
+          <div className={styles.hero}>
+            <div className={styles.heroContent}>
+              <h1 className={styles.wordmark} id="hero-title">Kisalora</h1>
+              <div className={styles.heroDetails}>
+                <p className={styles.heroDescription}>{t("hero.description")}</p>
+                <a className={styles.heroAction} href={signUp}>
+                  <span className={styles.heroActionLabel}>{t("hero.start")}</span>
+                  <span className={styles.heroActionArrow} aria-hidden="true">→</span>
+                </a>
+              </div>
             </div>
-          </div>
-
-          <div className={styles.heroArt}>
-            <Image
-              alt=""
-              className={styles.heroImage}
-              fill
-              preload
-              sizes="100vw"
-              src={portal}
-            />
+            <HeroVideo playLabel={t("hero.playVideo")} pauseLabel={t("hero.pauseVideo")} />
           </div>
         </section>
 
-        <section aria-labelledby="workflow-title" className={styles.workflow} id="workflow">
-          <div className={styles.container}>
-            <h2 className={styles.sectionTitle} id="workflow-title">
-              {t("workflow.title")}
-            </h2>
-            <ol className={styles.steps} role="list">
-              {workflowSteps.map((step) => (
-                <li key={step}>
-                  <h3>{t(`workflow.${step}.title`)}</h3>
-                  <p>{t(`workflow.${step}.description`)}</p>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
-
-        <WorldExample />
+        <FilmOpening />
+        <FilmSequence copy={landing.film} playLabel={t("landing.film.play")} pauseLabel={t("landing.film.pause")} />
+        <ProductionWorkflow />
+        <PricingSection />
+        <LandingFaq />
+        <FilmOutro />
       </main>
 
-      <PublicFooter />
-    </>
+      <PublicFooter landing />
+    </div>
   );
 }

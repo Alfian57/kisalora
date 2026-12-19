@@ -25,7 +25,7 @@ test("verify email, create a project, upload media, and download a private proje
   const password = `test-${randomUUID()}`;
   const project = `Verdant ${randomUUID().slice(0, 8)}`;
   await page.goto(`/${locale}`);
-  await expect(page.getByRole("heading", { level: 1 })).toContainText(copy.hero.title);
+  await expect(page.getByRole("heading", { level: 1, name: "Kisalora" })).toBeVisible();
   await page.goto(`/${locale}/sign-up`);
   await page.getByLabel(copy.auth.name).fill("Studio creator");
   await page.getByLabel(copy.auth.email).fill(email);

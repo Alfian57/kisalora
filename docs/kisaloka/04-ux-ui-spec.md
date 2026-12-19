@@ -7,7 +7,7 @@ Use the approved PNG logo first, palette and live text from 02, actual hero illu
 | Path after locale | Page |
 |---|---|
 | / | Public landing |
-| /pricing | Plan cards, limits, credit economics, FAQ |
+| /#pricing | Plan cards, expandable limits comparison, and nearby FAQ. Old `/pricing` links redirect here. |
 | /about, /privacy, /terms, /acceptable-use | Product/support/legal draft pages (review before publication) |
 | /sign-in, /sign-up, /verify-email, /forgot-password, /reset-password | Auth |
 | /onboarding | New user + universe choice |
@@ -29,6 +29,9 @@ Use the approved PNG logo first, palette and live text from 02, actual hero illu
 Actual feature availability follows roadmap; unavailable routes should not pretend functionality. Routes may use nested template segments, preserve stable navigation.
 
 ## Landing page layout (desktop)
+
+The current landing follows the selected Prisma hero with centered navigation and an oversized Kisalora wordmark over a full-bleed muted video loop. The studio opening groups its copy, a library interior clip, and three links to the storyboard in one viewport-height section. The storyboard keeps its title, scroll instructions, and monitor together as scrolling advances through three clips. Pre-production shows the character reference, production plays the riverside clip, and post-production shows the editing table. The full-height production stage keeps its heading in view while vertical scroll advances the phases horizontally on desktop and mobile. The closing section plays the lantern bridge clip. Pricing shows all four catalog plans at once and recommends Starter. In-page navigation scrolls smoothly. With reduced motion, anchor navigation is immediate, production stages stack vertically, and videos stay on still frames until requested. See [the current landing artwork](15-assets-and-design-references.md).
+
 Refer to assets/mockups/landing-desktop.png.
 1. Slim navigation: logo left, Features, How it works, Pricing, EN/ID switch, Sign in, Get started right. Mobile nav drawer.
 2. Hero: full-width deep forest, cinematic portal image on right with dark left negative space. H1 and concise subtitle from 02 in live HTML; prominent gold CTA and secondary understated CTA. No fake claims or reviews. Use responsive typography and overlay.

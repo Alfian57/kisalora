@@ -1,17 +1,21 @@
 import { getLocale, getMessages } from "next-intl/server";
 import styles from "@/app/workspace.module.css";
+import { homePath } from "@/i18n/routing";
 import { LandingHeader } from "./landing-header";
+import landingStyles from "./landing.module.css";
 
 export const informationPages = ["about", "support", "privacy", "terms", "acceptable-use"] as const;
 type InformationPage = (typeof informationPages)[number];
 
-export async function PublicFooter() {
-  const [locale, { publicInfo }] = await Promise.all([getLocale(), getMessages()]);
-  return <footer className={styles.bar}>
-    <nav className={styles.barInner} aria-label={publicInfo.footer}>
-      <a className={styles.brand} href={`/${locale}`}>Kisalora</a>
-      <div className={styles.navigation}>
-        {informationPages.map((page) => <a key={page} href={`/${locale}/${page}`}>{publicInfo.pages[page].title}</a>)}
+export async function PublicFooter({ landing = false }: { landing?: boolean } = {}) {
+  const [locale, { publicInfo, navigation }] = await Promise.all([getLocale(), getMessages()]);
+  const home = homePath(locale);
+  return <footer className={landing ? landingStyles.landingFooter : styles.bar}>
+    <nav className={landing ? landingStyles.footerInner : styles.barInner} aria-label={publicInfo.footer}>
+      <a className={styles.brand} href={home}>Kisalora</a>
+      <div className={landing ? landingStyles.footerLinks : styles.navigation}>
+        {landing && <a href="#pricing">{navigation.pricing}</a>}
+        {informationPages.map((page) => <a key={page} href={`${home}/${page}`}>{publicInfo.pages[page].title}</a>)}
       </div>
     </nav>
   </footer>;

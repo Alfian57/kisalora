@@ -1,7 +1,7 @@
 # Deployment, Backup, Disaster Recovery & Operations
 
 ## Initial topology
-Single VPS (proposed 4 vCPU, 8 GB RAM, 160 GB SSD, no GPU; adjust using load/disk data). Ubuntu/Debian supported LTS, Docker Engine + Compose, Nginx TLS reverse proxy. Web, worker, postgres, nginx containers; dedicated private network, only ports 80/443 public; restrict SSH to owner/key access via firewall. No public database ports, no root app container, no Docker socket in app. Pin image versions and GHCR immutable SHA tags; one production environment; staging optional separate namespace/VPS. Domain not checked/reserved — use configured APP_URL.
+Single VPS (proposed 4 vCPU, 8 GB RAM, 160 GB SSD, no GPU; adjust using load/disk data). Ubuntu/Debian supported LTS, Docker Engine + Compose, Nginx TLS reverse proxy. Web, worker, postgres, nginx containers; dedicated private network, only ports 80/443 public; restrict SSH to owner/key access via firewall. No public database ports, no root app container, no Docker socket in app. Pin image versions and GHCR immutable SHA tags; one production environment; staging optional separate namespace/VPS. Domain not checked or reserved. Use configured APP_URL.
 
 ```text
 compose services:
