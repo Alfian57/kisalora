@@ -1,7 +1,11 @@
 {
   "metadata": {
-    "title": "Kisalora: Creative Universe Studio",
-    "description": "Design characters and locations, save visual references, and storyboard your scenes in Kisalora. Start your first project free with Explorer."
+    "title": "Kisalora | AI Video Generator for Long-Form Stories and Series",
+    "description": "Plan long-form videos and series in Kisalora. Generate AI clips scene by scene and reuse character and location references across episodes."
+  },
+  "notifications": {
+    "region": "Notifications",
+    "dismiss": "Dismiss notification"
   },
   "navigation": {
     "skipToContent": "Skip to content",
@@ -24,16 +28,16 @@
   },
   "landing": {
     "opening": {
-      "label": "From storyboard to clip",
-      "title": "An AI studio for <em>filmmaking.</em>",
-      "description": "Prepare your characters and world, direct each shot in the storyboard, then generate AI clips from the frames you choose.",
+      "label": "AI video generator",
+      "title": "Long-form video <em>and series.</em>",
+      "description": "Create clips scene by scene. Reuse your character and location references from the opening shot to the season finale.",
       "action": "See the scene",
       "sample": "Sample clip"
     },
     "film": {
-      "kicker": "Storyboard preview",
+      "kicker": "Sample storyboard · Episode 1",
       "title": "One scene, three shots.",
-      "description": "Scroll to follow Elara to the library. Each shot has a job, from introducing the setting to revealing the clue.",
+      "description": "Scroll to follow Elara to the Forest Library. Look for a small clue at the end of this opening scene.",
       "indexLabel": "Shot sequence",
       "play": "Play storyboard clip",
       "pause": "Pause storyboard clip",
@@ -53,38 +57,38 @@
         "s03": {
           "framing": "Close-up",
           "title": "Reveal the clue.",
-          "description": "Close on the amber pendant. The small detail draws the audience's eye before the story moves on.",
+          "description": "End on a close-up of Elara’s amber pendant. Use the same pendant reference when you reveal its secret in the next episode.",
           "reference": "Reference · Elara's amber pendant"
         }
       }
     },
     "production": {
       "label": "Production workflow",
-      "title": "From references to clips ready to edit.",
-      "description": "Plan each shot, make your clips, and take them into the edit.",
+      "title": "From the opening scene to the next episode.",
+      "description": "Storyboard your scenes, generate AI clips, then put them together in your favorite video editor.",
       "steps": [
         {
           "phase": "Pre-production",
-          "title": "Storyboard and choose references.",
-          "description": "Break your story into scenes and shots. Keep the characters, places, and props consistent as the camera changes angles."
+          "title": "Map out each episode.",
+          "description": "Break your story into scenes and shots. Save character, costume, and location references so you can use them again in later episodes."
         },
         {
           "phase": "Production",
-          "title": "Generate clips from approved frames.",
-          "description": "Choose a reference frame, model, and duration. Review the credit quote before starting video generation available on your plan."
+          "title": "Generate a clip for each shot.",
+          "description": "Start with an approved frame. Choose a model and clip length available on your plan, then check the credit cost before you generate."
         },
         {
           "phase": "Post-production",
-          "title": "Review your clips and export.",
-          "description": "Pick the clip version that fits the scene. Plans with MP4 export let you adjust duration, audio, and subtitles before bringing a clip into your editor."
+          "title": "Choose your takes.",
+          "description": "Compare each version with your storyboard. Download your favorite clips and cut them together in a video editor as one long video or a series of episodes."
         }
       ]
     },
     "subscriptionComparison": {
-      "title": "One subscription for your creative workflow.",
+      "title": "One subscription for video production.",
       "description": "Compare Starter with the cost of subscribing to three services for images, video clips, and voiceovers.",
       "difference": "{price} less per month than three separate plans",
-      "workspace": "Storyboard with character and location references saved in your project",
+      "workspace": "Reuse character and location references when you storyboard the next episode",
       "sharedCredits": "{total, number} monthly AI credits shared across images, standard video, and voice",
       "viewPlans": "See Kisalora plans",
       "separatePlans": "Separate subscriptions",
@@ -106,7 +110,7 @@
       "characters": "Characters per world",
       "storage": "Storage",
       "aiCredits": "AI credits",
-      "maxExport": "Max. MP4 export",
+      "maxExport": "MP4 limit per clip",
       "notIncluded": "Not included",
       "basic": "Basic",
       "advanced": "Advanced",
@@ -119,8 +123,12 @@
       "title": "Frequently asked questions",
       "items": [
         {
+          "question": "How do I make a long-form video or a series?",
+          "answer": "Storyboard your scenes, then generate a clip for each shot on a plan that includes video. Download the clips you want and assemble them in a video editor. The MP4 export limits in the pricing table apply to each individual clip."
+        },
+        {
           "question": "What can I create for free?",
-          "answer": "With Explorer, you can build one world, design characters, upload references, and plan a storyboard. You spend AI credits when you ask the studio to generate media."
+          "answer": "With Explorer, you can build one world, design characters, upload references, and plan a storyboard. AI video generation and MP4 export require a paid plan. Paid plans are currently in preview."
         },
         {
           "question": "Can I bring assets from outside Kisalora?",
@@ -135,16 +143,16 @@
           "answer": "Image, video, and voice generation draw from one credit balance where your plan supports them. You can see the cost before starting each generation."
         },
         {
-          "question": "Will my characters always look the same?",
-          "answer": "References help carry faces, outfits, and other details across scenes. AI results can vary between images, so review each result before choosing a version to keep."
+          "question": "How do I keep a character recognizable across episodes?",
+          "answer": "Reuse the same references for faces, outfits, and accessories each time a character appears. AI results can vary, so check those details before choosing a clip."
         },
         {
           "question": "Can I use someone else's voice?",
           "answer": "Use recordings you have permission to include in your project. Ask for the person's consent before imitating their voice."
         },
         {
-          "question": "How do I continue editing my film?",
-          "answer": "Download your selected clips to assemble them in a video editor. Plans with MP4 export also let you adjust the duration, audio, and subtitles of a single clip before exporting."
+          "question": "What can I adjust before exporting a clip?",
+          "answer": "On plans with MP4 export, you can set the duration, add audio, and include subtitles for an individual clip."
         },
         {
           "question": "When can I choose a paid plan?",
@@ -153,8 +161,8 @@
       ]
     },
     "start": {
-      "title": "What scene will you make first?",
-      "description": "Start free with Explorer. Create your first world, choose references, and storyboard the opening shot."
+      "title": "How will your first episode begin?",
+      "description": "Start free with Explorer. Build your world, choose your characters, and storyboard the opening scene."
     }
   },
   "auth": {
@@ -212,6 +220,23 @@
       "title": "Every world begins with a single note.",
       "description": "Keep your characters, locations, storyboards, and video clips in one creative workspace."
     }
+  },
+  "passwordChange": {
+    "required": "Change your temporary password before using Kisalora.",
+    "kicker": "Account security",
+    "title": "Choose a new password",
+    "description": "This account still uses its temporary seed password. Set a new password before opening the studio.",
+    "currentPassword": "Current password",
+    "newPassword": "New password",
+    "confirmPassword": "Confirm new password",
+    "passwordHint": "Use at least 12 characters.",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "submit": "Save new password",
+    "working": "Saving…",
+    "failed": "The password could not be changed. Check your current password and try again.",
+    "confirmationMismatch": "The new passwords do not match.",
+    "samePassword": "Choose a password different from your current one."
   },
   "pricing": {
     "title": "Plans and pricing",

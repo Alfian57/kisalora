@@ -5,6 +5,7 @@ import { z } from "zod";
 import { FieldCaption } from "@/app/form-fields";
 import styles from "@/app/workspace.module.css";
 import type messages from "@/messages/en.json";
+import { notifyError } from "@/lib/ui/toast";
 import { renderInput } from "@/modules/render/contracts";
 import { AudioAndCaptions, ClipEditor, type Caption, type Clip, type Media, type Track } from "./render-timeline";
 
@@ -89,14 +90,15 @@ export function RenderExport({ assets, copy, enabled, maxHeight, maxDuration, un
       });
       if (!response.ok) {
         const code = z.object({ error: z.object({ code: z.string() }) }).safeParse(await response.json()).data?.error.code;
-        setError(code === "PLAN_LIMIT_REACHED" || code === "RENDER_LIMIT_REACHED" ? copy.planLimit
-          : code === "INVALID_TIMELINE" ? copy.invalidTimeline : copy.failed);
+        if (code === "INVALID_TIMELINE") setError(copy.invalidTimeline);
+        else if (code === "PLAN_LIMIT_REACHED" || code === "RENDER_LIMIT_REACHED") notifyError(copy.planLimit);
+        else notifyError(copy.failed);
         return;
       }
       setJob(renderResponse.parse(await response.json()).data);
       request.current = null;
     } catch {
-      setError(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setBusy(false);
     }

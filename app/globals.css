@@ -15,6 +15,18 @@
   --heading-font: var(--font-cormorant, Georgia), serif;
 }
 
+.kisalora-toaster {
+  --normal-bg: var(--surface-light);
+  --normal-border: var(--border-light);
+  --normal-text: var(--text-strong);
+  --success-bg: color-mix(in srgb, var(--sage-400) 14%, var(--surface-light));
+  --success-border: color-mix(in srgb, var(--sage-400) 42%, var(--surface-light));
+  --success-text: var(--forest-950);
+  --error-bg: #fff5f3;
+  --error-border: #ebc9c2;
+  --error-text: #812a20;
+}
+
 @theme inline {
   --color-forest-950: var(--forest-950);
   --color-forest-800: var(--forest-800);

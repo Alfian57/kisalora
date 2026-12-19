@@ -23,6 +23,7 @@ Pagination cursor + limit default 20 max 100; filters validated and scoped; stab
 |---|---|---|
 | GET | /me | safe profile, locale, role, plan summary |
 | PATCH | /me | display name / locale |
+| POST | /me/password | verify the current password, rotate it, revoke other sessions, and clear any required seed-password rotation |
 | GET,POST | /universes | scoped list / create |
 | GET,PATCH,DELETE | /universes/:id | read/update/soft-delete |
 | GET,POST | /universes/:id/collaborators | owner reads roster or issues an email-bound Editor/Reviewer invitation link |
@@ -89,6 +90,8 @@ Pagination cursor + limit default 20 max 100; filters validated and scoped; stab
 | GET | /admin/backups | status/run IDs, no credentials |
 
 Auth handler /api/auth/[...all] managed by Better Auth; only safe configured callbacks. Webhooks /api/webhooks/fal and /api/webhooks/payment: raw body bounded, verify signatures/replay rules as documented, durable insert/inbox, idempotent processing; no user cookie requirement on signed integrations. Health /healthz and /readyz minimal safe outputs; do not leak config.
+
+`POST /api/v1/me/password` accepts `{currentPassword,newPassword}` from a verified same-origin session. New passwords must be 12–128 characters; a successful change revokes other sessions and clears the forced-rotation flag. Password reset also clears that flag. This endpoint remains available while other authenticated APIs are gated.
 
 The current manual studio accepts a single multipart `file` per upload. It stores JPEG, PNG, and WebP originals as immutable images. The initial logical asset and its single immutable version share an ID. `GET /assets/:id/content?download` serves the original as an attachment. Storyboard project exports return JSON with `schemaVersion`, project structure, reference metadata, and per-shot prompts. Download the originals separately.
 

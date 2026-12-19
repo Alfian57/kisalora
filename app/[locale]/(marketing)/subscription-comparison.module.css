@@ -1,7 +1,21 @@
 .section {
+  --crescent-width: clamp(6rem, 17vw, 17rem);
   padding-block: clamp(3.5rem, 7vw, 7rem);
-  background: var(--landing-panel);
+  background: linear-gradient(130deg, var(--forest-950), var(--landing-panel) 65%);
   border-block: 1px solid var(--landing-rule);
+}
+
+.section::after {
+  position: absolute;
+  z-index: -1;
+  inset-block-start: clamp(0.75rem, 2.75vw, 2.5rem);
+  inset-inline-end: var(--landing-inset);
+  inline-size: var(--crescent-width);
+  aspect-ratio: 640 / 427;
+  background: url("/marketing/landing/observatory-crescent.webp") center / contain no-repeat;
+  opacity: 0.46;
+  content: "";
+  pointer-events: none;
 }
 
 .intro {
@@ -9,6 +23,7 @@
   justify-items: start;
   gap: 0.875rem;
   margin-block-end: clamp(1.5rem, 3.5vw, 3rem);
+  padding-inline-end: calc(var(--crescent-width) + 0.5rem);
 }
 
 .panels {
@@ -172,6 +187,16 @@
 }
 
 @media (max-width: 42rem) {
+  .section::after {
+    inset-block-start: 0.25rem;
+    inline-size: 5rem;
+    opacity: 0.42;
+  }
+
+  .intro {
+    padding-inline-end: 0;
+  }
+
   .panels {
     grid-template-columns: minmax(0, 1fr);
   }

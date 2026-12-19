@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { FieldCaption } from "@/app/form-fields";
 import styles from "@/app/workspace.module.css";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
 
 type DialogueLine = {
   id: string; shotId: string; speaker: string; text: string; spokenLanguage: string;
@@ -15,15 +16,11 @@ function DialogueLineForm({ line, storyId, shotId, shotDurationMs, storyLanguage
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [status, setStatus] = useState("");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
     setBusy(true);
-    setError("");
-    setStatus("");
     try {
       const body = {
         ...(line ? { revision: line.revision } : { shotId }),
@@ -35,13 +32,13 @@ function DialogueLineForm({ line, storyId, shotId, shotDurationMs, storyLanguage
         method: line ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
       if (!response.ok) {
-        setError(response.status === 409 ? copy.conflict : copy.failed);
+        notifyError(response.status === 409 ? copy.conflict : copy.failed);
       } else {
-        setStatus(copy.saved);
+        notifySuccess(copy.saved);
         router.refresh();
       }
     } catch {
-      setError(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setBusy(false);
     }
@@ -50,13 +47,12 @@ function DialogueLineForm({ line, storyId, shotId, shotDurationMs, storyLanguage
   async function remove() {
     if (!line) return;
     setBusy(true);
-    setError("");
     try {
       const response = await fetch(`/api/v1/dialogue/${line.id}`, { method: "DELETE" });
       if (!response.ok) throw new Error("delete");
       router.refresh();
     } catch {
-      setError(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setBusy(false);
     }
@@ -80,8 +76,6 @@ function DialogueLineForm({ line, storyId, shotId, shotDurationMs, storyLanguage
         }} type="button">{copy.delete}</button>}
       </div>
     </fieldset>
-    {status && <p aria-live="polite" className={styles.cardText} role="status">{status}</p>}
-    {error && <p aria-live="polite" className={styles.error} role="alert">{error}</p>}
   </form>;
 }
 

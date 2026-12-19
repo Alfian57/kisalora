@@ -1,7 +1,11 @@
 {
   "metadata": {
-    "title": "Kisalora: Studio Dunia Kreatif",
-    "description": "Rancang karakter dan lokasi, simpan referensi visual, lalu susun storyboard di Kisalora. Mulai proyek pertamamu gratis dengan Explorer."
+    "title": "Kisalora | Generator Video AI untuk Cerita Panjang dan Serial",
+    "description": "Rancang video panjang atau serial di Kisalora. Buat klip per adegan dengan AI dan gunakan kembali referensi karakter dan lokasi di setiap episode."
+  },
+  "notifications": {
+    "region": "Notifikasi",
+    "dismiss": "Tutup notifikasi"
   },
   "navigation": {
     "skipToContent": "Langsung ke konten",
@@ -24,16 +28,16 @@
   },
   "landing": {
     "opening": {
-      "label": "Dari storyboard ke klip",
-      "title": "Studio produksi <em>film AI.</em>",
-      "description": "Siapkan karakter dan dunia ceritamu, arahkan tiap shot di storyboard, lalu buat klip AI dari frame yang kamu pilih.",
+      "label": "Generator video AI",
+      "title": "Video panjang <em>dan serial.</em>",
+      "description": "Buat klip untuk tiap adegan. Pakai referensi karakter dan lokasi yang sama dari adegan pembuka hingga episode terakhir.",
       "action": "Lihat adegannya",
       "sample": "Cuplikan contoh"
     },
     "film": {
-      "kicker": "Pratinjau storyboard",
+      "kicker": "Contoh storyboard · Episode 1",
       "title": "Satu adegan, tiga shot.",
-      "description": "Gulir untuk mengikuti Elara menuju perpustakaan. Tiap shot punya tugasnya sendiri, dari mengenalkan tempat hingga mengungkap petunjuk.",
+      "description": "Gulir untuk mengikuti Elara ke Perpustakaan Hutan. Perhatikan petunjuk kecil di akhir adegan pembuka ini.",
       "indexLabel": "Urutan shot",
       "play": "Putar cuplikan storyboard",
       "pause": "Jeda cuplikan storyboard",
@@ -53,38 +57,38 @@
         "s03": {
           "framing": "Close-up",
           "title": "Sorot petunjuknya.",
-          "description": "Tutup adegan dengan liontin ambar. Detail kecil ini mengarahkan perhatian penonton sebelum cerita berlanjut.",
+          "description": "Tutup adegan dengan sorotan pada liontin ambar Elara. Saat rahasianya terungkap di episode berikutnya, gunakan kembali referensi liontin ini.",
           "reference": "Referensi · Liontin ambar Elara"
         }
       }
     },
     "production": {
       "label": "Alur produksi",
-      "title": "Dari referensi sampai klip siap diedit.",
-      "description": "Rancang tiap shot, buat klip, dan lanjutkan ke tahap penyuntingan.",
+      "title": "Dari adegan pembuka ke episode berikutnya.",
+      "description": "Susun storyboard, buat klip dengan AI, lalu rangkai hasilnya di editor video pilihanmu.",
       "steps": [
         {
           "phase": "Pra-produksi",
-          "title": "Buat storyboard dan pilih referensi.",
-          "description": "Bagi cerita menjadi adegan dan shot. Simpan karakter, lokasi, serta properti yang harus konsisten saat sudut kamera berubah."
+          "title": "Rancang alur tiap episode.",
+          "description": "Bagi cerita menjadi adegan dan shot. Simpan referensi karakter, kostum, dan lokasi agar kamu bisa memakainya lagi di episode lain."
         },
         {
           "phase": "Produksi",
-          "title": "Buat klip dari frame yang disetujui.",
-          "description": "Pilih frame acuan, model, dan durasi. Lihat penawaran kredit sebelum memulai generasi video yang tersedia di paketmu."
+          "title": "Buat klip untuk tiap shot.",
+          "description": "Pilih frame yang sudah kamu setujui, lalu tentukan model dan durasi klip sesuai paketmu. Periksa biaya kredit sebelum membuat video."
         },
         {
           "phase": "Pascaproduksi",
-          "title": "Periksa hasil dan ekspor.",
-          "description": "Pilih versi klip yang cocok dengan adegan. Paket yang mendukung ekspor MP4 bisa menyesuaikan durasi, audio, dan subtitel sebelum klip dibawa ke editor."
+          "title": "Pilih klip untuk dirangkai.",
+          "description": "Bandingkan tiap versi dengan storyboard. Unduh klip pilihanmu dan rangkai di editor video menjadi satu video panjang atau beberapa episode."
         }
       ]
     },
     "subscriptionComparison": {
-      "title": "Satu langganan untuk alur kreatifmu.",
+      "title": "Satu langganan untuk produksi video.",
       "description": "Bandingkan biaya Starter dengan tiga langganan terpisah untuk membuat gambar, klip video, dan narasi suara.",
       "difference": "{price} lebih hemat per bulan dibanding tiga layanan terpisah",
-      "workspace": "Susun storyboard dengan referensi karakter dan lokasi yang tersimpan di proyek",
+      "workspace": "Gunakan kembali referensi karakter dan lokasi saat menyusun storyboard episode baru",
       "sharedCredits": "{total, number} kredit AI per bulan untuk gambar, video standar, dan suara dari satu saldo",
       "viewPlans": "Lihat paket Kisalora",
       "separatePlans": "Langganan terpisah",
@@ -106,7 +110,7 @@
       "characters": "Karakter per dunia",
       "storage": "Penyimpanan",
       "aiCredits": "Kredit AI",
-      "maxExport": "Maks. ekspor MP4",
+      "maxExport": "Batas MP4 per klip",
       "notIncluded": "Tidak termasuk",
       "basic": "Dasar",
       "advanced": "Lanjutan",
@@ -119,8 +123,12 @@
       "title": "Pertanyaan umum",
       "items": [
         {
+          "question": "Bagaimana cara membuat video panjang atau serial?",
+          "answer": "Susun adegan di storyboard, lalu buat klip per shot dengan paket yang mendukung video. Unduh klip pilihanmu dan rangkai di editor video. Batas ekspor MP4 pada tabel harga berlaku untuk satu klip."
+        },
+        {
           "question": "Apa yang bisa saya buat secara gratis?",
-          "answer": "Dengan Explorer, kamu bisa membuat satu dunia, merancang karakter, mengunggah referensi, dan menyusun storyboard. Kredit AI dipakai saat kamu meminta studio membuat media dengan AI."
+          "answer": "Dengan Explorer, kamu bisa membuat satu dunia, merancang karakter, mengunggah referensi, dan menyusun storyboard. Pembuatan klip AI dan ekspor MP4 memerlukan paket berbayar yang saat ini masih dalam tahap pratinjau."
         },
         {
           "question": "Bisakah saya membawa aset dari luar Kisalora?",
@@ -135,16 +143,16 @@
           "answer": "Pembuatan gambar, video, dan suara dengan AI memakai satu saldo kredit sesuai fitur yang tersedia di paketmu. Kamu bisa melihat biayanya sebelum memulai."
         },
         {
-          "question": "Apakah karakter saya akan selalu terlihat sama?",
-          "answer": "Referensi membantumu mempertahankan wajah, pakaian, dan detail penting. Hasil AI bisa berbeda antargambar, jadi tinjau setiap hasil sebelum memilih versi yang akan dipakai."
+          "question": "Bagaimana cara menjaga tampilan karakter antarepisode?",
+          "answer": "Pakai referensi wajah, pakaian, dan aksesori yang sama setiap kali karakter muncul. Hasil AI bisa bervariasi, jadi periksa detailnya sebelum memilih klip."
         },
         {
           "question": "Bolehkah saya memakai suara orang lain?",
           "answer": "Gunakan rekaman yang izinnya mencakup proyekmu. Jika ingin meniru suara seseorang, minta persetujuannya terlebih dahulu."
         },
         {
-          "question": "Bagaimana cara melanjutkan edit film saya?",
-          "answer": "Unduh klip pilihan untuk dirangkai di editor video. Paket yang mendukung ekspor MP4 juga bisa menyesuaikan durasi, audio, dan subtitel pada satu klip sebelum diekspor."
+          "question": "Apa yang bisa saya atur sebelum mengekspor klip?",
+          "answer": "Jika paketmu mendukung ekspor MP4, kamu bisa mengatur durasi, menambahkan audio, dan menyertakan subtitel pada satu klip."
         },
         {
           "question": "Kapan saya bisa memilih paket berbayar?",
@@ -153,8 +161,8 @@
       ]
     },
     "start": {
-      "title": "Adegan apa yang ingin kamu buat dulu?",
-      "description": "Mulai gratis dengan Explorer. Buat dunia pertama, pilih referensi, dan susun shot pembuka."
+      "title": "Bagaimana episode pertamamu dimulai?",
+      "description": "Mulai gratis dengan Explorer. Rancang dunia ceritamu, pilih karakter, dan susun storyboard untuk adegan pembuka."
     }
   },
   "auth": {
@@ -212,6 +220,23 @@
       "title": "Setiap dunia berawal dari satu catatan.",
       "description": "Simpan karakter, lokasi, storyboard, dan klip videomu dalam satu ruang kerja kreatif."
     }
+  },
+  "passwordChange": {
+    "required": "Ganti kata sandi sementara sebelum menggunakan Kisalora.",
+    "kicker": "Keamanan akun",
+    "title": "Buat kata sandi baru",
+    "description": "Akun ini masih memakai kata sandi sementara dari seeder. Buat kata sandi baru sebelum membuka studio.",
+    "currentPassword": "Kata sandi saat ini",
+    "newPassword": "Kata sandi baru",
+    "confirmPassword": "Konfirmasi kata sandi baru",
+    "passwordHint": "Gunakan minimal 12 karakter.",
+    "showPassword": "Tampilkan kata sandi",
+    "hidePassword": "Sembunyikan kata sandi",
+    "submit": "Simpan kata sandi baru",
+    "working": "Menyimpan…",
+    "failed": "Kata sandi gagal diubah. Periksa kata sandi saat ini lalu coba lagi.",
+    "confirmationMismatch": "Kata sandi baru tidak cocok.",
+    "samePassword": "Pilih kata sandi yang berbeda dari kata sandi saat ini."
   },
   "pricing": {
     "title": "Paket dan harga",

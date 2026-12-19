@@ -27,7 +27,7 @@ Use gold backgrounds with forest text, not gold text on ivory for small copy. Fo
 - Interface/body: Plus Jakarta Sans (400/500/600/700), fallback system-ui.
 - Technical strings/IDs/code: JetBrains Mono, fallback monospace.
 - Use next/font with compatible fonts or licensed local font files. Do not assume generated logo type is exactly one font. Separate logo image from live page text.
-- Landing desktop hero h1 ~52–68px, mobile ~36–44px, dashboard h1 ~28–32px, body 14–16px (comfortable 16 for long copy), captions ≥12px. Fluid sizing, avoid clipping Indonesian longer strings.
+- The landing hero uses an oversized, fluid Kisalora wordmark. See the [landing layout](04-ux-ui-spec.md#landing-page-layout). Dashboard h1 ~28–32px, body 14–16px (comfortable 16 for long copy), captions ≥12px. Avoid clipping longer Indonesian strings.
 
 ## UI tokens (proposed)
 - 4px spacing base: 4/8/12/16/24/32/48/64/96. Dashboard margins 24–32px desktop, 16px mobile.
@@ -38,14 +38,14 @@ Use gold backgrounds with forest text, not gold text on ivory for small copy. Fo
 - Asset previews show consistent aspect ratio and type/duration status; no placeholder walls where actual demo art exists.
 
 ## Copy and voice
-Friendly, capable, calm, inspiring. Avoid AI hype and financial promises. Do not explain what an obvious control already says. Call product "studio" or "creative workspace"; no fantasy jargon for billing/settings.
+Friendly, capable, calm, inspiring. Avoid AI hype and financial promises. Do not explain what an obvious control already says. Use “studio” or “creative workspace” inside the product. Keep billing and settings language plain.
 
 | Purpose | English | Indonesian |
 |---|---|---|
-| Tagline / hero headline | Every world begins with a story. | Setiap dunia berawal dari sebuah kisah. |
-| Hero subtitle | Create characters, build worlds, and bring your stories to life with AI. | Ciptakan karakter, bangun dunia, dan hidupkan kisahmu bersama AI. |
-| Primary CTA | Create your first world | Ciptakan dunia pertamamu |
-| Secondary CTA | Explore the studio | Jelajahi studio |
+| Brand tagline | Every world begins with a story. | Setiap dunia berawal dari sebuah kisah. |
+| Landing hero subtitle | Build a world, create characters, and storyboard your first scene. | Bangun dunia, rancang karakter, dan susun adegan pertamamu. |
+| Landing CTA | Create your first world | Buat dunia pertamamu |
+| First section after the hero | AI video generator · Long-form video and series. | Generator video AI · Video panjang dan serial. |
 | Sign in | Sign in | Masuk |
 | Get started | Get started | Mulai sekarang |
 | Pricing | Pricing | Harga |
@@ -58,5 +58,9 @@ Friendly, capable, calm, inspiring. Avoid AI hype and financial promises. Do not
 | Not enough credits | Not enough credits | Kredit tidak mencukupi |
 | Download assets | Download assets | Unduh aset |
 
-## Marketing content
-Use assets/marketing/hero-forest-portal.png as background/illustrative media with left-side contrast overlay (responsive crop, no text baked in). Use demo character/world images to explain the workflow; avoid irrelevant stock images. Product screenshots/mockups are visual guides only. Recreate interface in HTML/CSS/React; use real live copy, links and buttons. If a feature is not implemented, do not show it as available; show "Coming soon" only when roadmap supports it or omit it.
+## Landing page positioning
+On `/en` and `/id`, present Kisalora as an AI video generator for long-form stories and episodic series in the page metadata and first section after the hero. Keep the hero focused on the Kisalora name and the invitation to create a first world. This positioning is specific to the landing page.
+
+Show how a creator plans scenes, generates individual clips and reuses approved references across episodes. Explain where the work continues in a video editor. The [current export workflow](10-storage-media-rendering.md#implemented-media-slice) handles one clip per MP4. Keep plan limits, paid preview status and the need to review AI results visible. Avoid promises of automatic episode assembly or exact visual continuity.
+
+Use the original demo artwork and live copy, links and controls. Treat mockups as visual references. Only describe available capabilities as ready to use. Reserve “Coming soon” for features supported by the roadmap. See the [landing layout](04-ux-ui-spec.md#landing-page-layout) and the localized copy in [English](../../messages/en.json) and [Indonesian](../../messages/id.json).

@@ -23,6 +23,7 @@ export const user = pgTable("users", {
   image: text("image"),
   locale: locales("locale").notNull().default("en"),
   role: userRoles("role").notNull().default("user"),
+  mustChangePassword: boolean("must_change_password").notNull().default(false),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });

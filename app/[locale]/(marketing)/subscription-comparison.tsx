@@ -50,7 +50,11 @@ export async function SubscriptionComparison() {
   const checkedDate = format.dateTime(new Date(pricingCheckedOn), { dateStyle: "long", timeZone: "UTC" });
 
   return (
-    <section aria-labelledby="subscription-comparison-title" className={styles.section} id="subscription-comparison">
+    <section
+      aria-labelledby="subscription-comparison-title"
+      className={`${styles.section} ${layout.pattern}`}
+      id="subscription-comparison"
+    >
       <div className={layout.container}>
         <header className={styles.intro}>
           <h2 className={layout.display} id="subscription-comparison-title">{t("title")}</h2>

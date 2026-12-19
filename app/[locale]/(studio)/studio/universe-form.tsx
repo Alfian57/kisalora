@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import { z } from "zod";
 import type messages from "@/messages/en.json";
 import { FieldCaption } from "@/app/form-fields";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import styles from "@/app/workspace.module.css";
 import { requestError } from "./studio-actions";
 
@@ -26,7 +27,6 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe }: {
   universe?: Draft;
 }) {
   const router = useRouter();
-  const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -35,7 +35,6 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe }: {
     const fields = new FormData(event.currentTarget);
     setBusy(true);
     setError("");
-    setStatus("");
 
     try {
       const response = await fetch(universe ? `/api/v1/universes/${universe.id}` : "/api/v1/universes", {
@@ -50,25 +49,31 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe }: {
         }),
       });
       if (!response.ok) {
-        const errors = new Map([
-          ["PLAN_LIMIT_REACHED", copy.planLimit],
-          ["UNAUTHENTICATED", copy.unauthenticated],
-          ["VALIDATION_ERROR", copy.validation],
-          ["NOT_FOUND", copy.notFound],
-          ["REVISION_CONFLICT", copy.conflict],
-        ]);
-        setError(errors.get(await requestError(response)) ?? copy.unavailable);
+        const code = await requestError(response);
+        if (code === "VALIDATION_ERROR") {
+          setError(copy.validation);
+        } else if (code === "PLAN_LIMIT_REACHED") {
+          notifyError(copy.planLimit);
+        } else if (code === "UNAUTHENTICATED") {
+          notifyError(copy.unauthenticated);
+        } else if (code === "NOT_FOUND") {
+          notifyError(copy.notFound);
+        } else if (code === "REVISION_CONFLICT") {
+          notifyError(copy.conflict);
+        } else {
+          notifyError(copy.unavailable);
+        }
         return;
       }
       const result = created.parse(await response.json());
       if (!universe) {
         router.push(`${destination}/${result.data.id}`);
       } else {
-        setStatus(copy.saved);
+        notifySuccess(copy.saved);
       }
       router.refresh();
     } catch {
-      setError(copy.unavailable);
+      notifyError(copy.unavailable);
     } finally {
       setBusy(false);
     }
@@ -99,7 +104,6 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe }: {
         </label>
       )}
       {error && <p className={styles.error} role="alert">{error}</p>}
-      {status && <p role="status">{status}</p>}
       <button className={styles.primary} disabled={busy} type="submit">
         {busy ? copy.working : (universe ? copy.save : copy.create)}
       </button>

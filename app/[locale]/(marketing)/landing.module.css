@@ -177,6 +177,21 @@
   min-block-size: 0;
 }
 
+.landingHeader .brand {
+  inline-size: 3.125rem;
+  block-size: 3.125rem;
+  border-radius: 50%;
+  background: #09251f;
+  box-shadow: 0 0 0 1px rgb(243 240 231 / 0.2);
+}
+
+/* Center the portal from the approved lockup beside the navigation. */
+.landingHeader .brandImage {
+  inline-size: 376%;
+  clip-path: inset(0 70% 0 0);
+  transform: translate(-19.4%, -49.5%);
+}
+
 .landingHeader .desktopNav,
 .landingHeader .localeNav,
 .landingHeader .mobileMenu summary {
@@ -424,7 +439,12 @@
 @media (max-width: 62rem) {
   .landingHeader .headerInner {
     display: flex;
-    justify-content: end;
+    justify-content: space-between;
+  }
+
+  .landingHeader .brand {
+    inline-size: 2.875rem;
+    block-size: 2.875rem;
   }
 
   .landingHeader .desktopNav {
@@ -517,6 +537,15 @@
 @media (max-height: 32rem) and (min-width: 34rem) {
   .landingHeader {
     inset-block-start: 0.625rem;
+    pointer-events: none;
+  }
+
+  .landingHeader .headerInner > * {
+    pointer-events: auto;
+  }
+
+  .landingHeader .brand {
+    margin-inline-start: 3.5rem;
   }
 
   .heroContent {

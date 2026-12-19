@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { FieldCaption } from "@/app/form-fields";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import styles from "@/app/workspace.module.css";
 
 async function post(path: string, body: unknown) {
@@ -9,7 +10,6 @@ async function post(path: string, body: unknown) {
 }
 
 export function PortfolioFeedback({ slug, signedIn, signInHref, copy }: { slug: string; signedIn: boolean; signInHref: string; copy: Record<string, string> }) {
-  const [status, setStatus] = useState("");
   const [pending, setPending] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>, kind: "comments" | "reports") {
@@ -20,14 +20,13 @@ export function PortfolioFeedback({ slug, signedIn, signInHref, copy }: { slug: 
       reason: values.get("reason"), details: values.get("details"),
     };
     setPending(true);
-    setStatus("");
     try {
       const response = await post(`/api/v1/creators/${slug}/${kind}`, body);
       if (!response.ok) throw new Error("request");
       form.reset();
-      setStatus(kind === "comments" ? copy.commentSent : copy.reportSent);
+      notifySuccess(kind === "comments" ? copy.commentSent : copy.reportSent);
     } catch {
-      setStatus(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setPending(false);
     }
@@ -50,6 +49,5 @@ export function PortfolioFeedback({ slug, signedIn, signInHref, copy }: { slug: 
       <label><FieldCaption>{copy.details}</FieldCaption><textarea maxLength={1000} name="details" placeholder={copy.detailsPlaceholder} /></label>
       <button className={styles.secondary} disabled={pending} type="submit">{pending ? copy.working : copy.sendReport}</button>
     </form>
-    {status && <p aria-live="polite" className={styles.cardText} role="status">{status}</p>}
   </div>;
 }

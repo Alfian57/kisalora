@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import { z } from "zod";
 import type messages from "@/messages/en.json";
 import { FieldCaption } from "@/app/form-fields";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import styles from "@/app/workspace.module.css";
 import { requestError } from "../../studio-actions";
 
@@ -23,9 +24,9 @@ const resultData = z.object({ data: z.unknown() });
 
 async function failure(response: Response, copy: Copy) {
   const code = await requestError(response);
-  if (code === "PLAN_LIMIT_REACHED") return copy.planLimit;
-  if (code === "VALIDATION_ERROR" || code === "INVALID_REFERENCE") return copy.validation;
-  return copy.failed;
+  if (code === "PLAN_LIMIT_REACHED") return { message: copy.planLimit, isValidation: false };
+  if (code === "VALIDATION_ERROR" || code === "INVALID_REFERENCE") return { message: copy.validation, isValidation: true };
+  return { message: copy.failed, isValidation: false };
 }
 
 export function CreativeForm({ copy, fields, label, path, edit, extra }: {
@@ -38,7 +39,6 @@ export function CreativeForm({ copy, fields, label, path, edit, extra }: {
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState("");
   const [error, setError] = useState("");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -54,7 +54,6 @@ export function CreativeForm({ copy, fields, label, path, edit, extra }: {
     const body = { ...values, ...extra, ...(edit && { revision: edit.revision }) };
     setBusy(true);
     setError("");
-    setStatus("");
     try {
       const response = await fetch(path, {
         method: edit ? "PATCH" : "POST",
@@ -62,14 +61,20 @@ export function CreativeForm({ copy, fields, label, path, edit, extra }: {
         body: JSON.stringify(body),
       });
       if (!response.ok) {
-        setError(response.status === 409 && edit ? edit.conflict : await failure(response, copy));
+        if (response.status === 409 && edit) {
+          notifyError(edit.conflict);
+        } else {
+          const result = await failure(response, copy);
+          if (result.isValidation) setError(result.message);
+          else notifyError(result.message);
+        }
         return;
       }
       if (!edit) form.reset();
-      setStatus(copy.saved);
+      notifySuccess(copy.saved);
       router.refresh();
     } catch {
-      setError(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setBusy(false);
     }
@@ -92,7 +97,6 @@ export function CreativeForm({ copy, fields, label, path, edit, extra }: {
         </label>
       ))}
       {error && <p className={styles.error} role="alert">{error}</p>}
-      {status && <p role="status">{status}</p>}
       <button className={styles.primary} disabled={busy} type="submit">{busy ? copy.busy : label}</button>
     </form>
   );
@@ -107,15 +111,13 @@ export function CreativeAction({ copy, file, label, path, payload }: {
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
 
   async function submit() {
     setBusy(true);
-    setError("");
     try {
       const response = await fetch(path, { method: "POST", ...(payload && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }) });
       if (!response.ok) {
-        setError(await failure(response, copy));
+        notifyError((await failure(response, copy)).message);
         return;
       }
       if (file) {
@@ -132,7 +134,7 @@ export function CreativeAction({ copy, file, label, path, payload }: {
         router.refresh();
       }
     } catch {
-      setError(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setBusy(false);
     }
@@ -141,7 +143,6 @@ export function CreativeAction({ copy, file, label, path, payload }: {
   return (
     <div>
       <button className={styles.secondary} disabled={busy} onClick={submit} type="button">{busy ? copy.busy : label}</button>
-      {error && <p className={styles.error} role="alert">{error}</p>}
     </div>
   );
 }

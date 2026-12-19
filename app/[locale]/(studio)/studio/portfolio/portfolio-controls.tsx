@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { FieldCaption } from "@/app/form-fields";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import styles from "@/app/workspace.module.css";
 
 type Profile = { slug: string; displayName: string; bio: string; isPublic: boolean } | null;
@@ -19,12 +20,10 @@ async function send(path: string, method: "PATCH" | "POST" | "DELETE", body?: un
 export function PortfolioProfileForm({ profile, copy }: { profile: Profile; copy: Record<string, string> }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
-  const [status, setStatus] = useState("");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setPending(true);
-    setStatus("");
     const values = new FormData(event.currentTarget);
     try {
       const response = await send("/api/v1/portfolio/profile", "PATCH", {
@@ -32,10 +31,10 @@ export function PortfolioProfileForm({ profile, copy }: { profile: Profile; copy
         isPublic: values.get("isPublic") === "on",
       });
       if (!response.ok) throw new Error("save");
-      setStatus(copy.saved);
+      notifySuccess(copy.saved);
       router.refresh();
     } catch {
-      setStatus(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setPending(false);
     }
@@ -48,7 +47,6 @@ export function PortfolioProfileForm({ profile, copy }: { profile: Profile; copy
     <label className={styles.checkRow}><input defaultChecked={profile?.isPublic ?? false} name="isPublic" type="checkbox" /><FieldCaption>{copy.makePublic}</FieldCaption></label>
     <p className={styles.cardText}>{copy.privacy}</p>
     <button className={styles.primary} disabled={pending} type="submit">{pending ? copy.working : copy.save}</button>
-    {status && <p aria-live="polite" className={styles.cardText} role="status">{status}</p>}
   </form>;
 }
 
@@ -57,22 +55,20 @@ export function PortfolioEntryForm({ entry, universeId, universeName, profilePub
 }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
-  const [status, setStatus] = useState("");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setPending(true);
-    setStatus("");
     const values = new FormData(event.currentTarget);
     try {
       const response = await send(`/api/v1/universes/${universeId}/portfolio`, "POST", {
         title: values.get("title"), preview: values.get("preview"), published: values.get("published") === "on",
       });
       if (!response.ok) throw new Error("save");
-      setStatus(copy.saved);
+      notifySuccess(copy.saved);
       router.refresh();
     } catch {
-      setStatus(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setPending(false);
     }
@@ -83,10 +79,10 @@ export function PortfolioEntryForm({ entry, universeId, universeName, profilePub
     try {
       const response = await send(`/api/v1/universes/${universeId}/portfolio`, "DELETE");
       if (!response.ok) throw new Error("save");
-      setStatus(copy.hidden);
+      notifySuccess(copy.hidden);
       router.refresh();
     } catch {
-      setStatus(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setPending(false);
     }
@@ -101,7 +97,6 @@ export function PortfolioEntryForm({ entry, universeId, universeName, profilePub
       {!profilePublic && <p className={styles.cardText}>{copy.profileMustBePublic}</p>}
       <button className={styles.primary} disabled={pending} type="submit">{pending ? copy.working : copy.saveEntry}</button>
       {entry?.published && <button className={styles.secondary} disabled={pending} onClick={unpublish} type="button">{copy.unpublish}</button>}
-      {status && <p aria-live="polite" className={styles.cardText} role="status">{status}</p>}
     </form>
   </article>;
 }

@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { z } from "zod";
 import styles from "@/app/workspace.module.css";
 import type messages from "@/messages/en.json";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { checkoutInput } from "@/modules/billing/contracts";
 import { requestError } from "../studio-actions";
 
@@ -18,12 +19,10 @@ export function CheckoutButton({ copy, locale, input, label }: {
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const key = useRef<string | null>(null);
 
   async function startCheckout() {
     setBusy(true);
-    setError("");
     key.current ??= crypto.randomUUID();
     try {
       const response = await fetch("/api/v1/billing/checkout", {
@@ -35,7 +34,7 @@ export function CheckoutButton({ copy, locale, input, label }: {
       });
       if (!response.ok) {
         const code = await requestError(response);
-        setError(code === "BILLING_REVIEW" ? copy.underReview : copy.failed);
+        notifyError(code === "BILLING_REVIEW" ? copy.underReview : copy.failed);
         return;
       }
       const { data } = checkoutRedirect.parse(await response.json());
@@ -49,7 +48,7 @@ export function CheckoutButton({ copy, locale, input, label }: {
         window.location.assign(checkoutUrl);
       }
     } catch {
-      setError(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setBusy(false);
     }
@@ -60,7 +59,6 @@ export function CheckoutButton({ copy, locale, input, label }: {
       <button className={styles.primary} disabled={busy} onClick={startCheckout} type="button">
         {busy ? copy.working : label}
       </button>
-      {error && <p className={styles.error} role="alert">{error}</p>}
     </div>
   );
 }
@@ -75,14 +73,10 @@ export function BillingAction({ copy, label, path, body, confirmation, portalLoc
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
 
   async function act() {
     if (confirmation && !window.confirm(confirmation)) return;
     setBusy(true);
-    setSaved(false);
-    setError("");
     try {
       const response = await fetch(path, {
         method: "POST",
@@ -91,7 +85,7 @@ export function BillingAction({ copy, label, path, body, confirmation, portalLoc
       });
       if (!response.ok) {
         const code = await requestError(response);
-        setError(code === "BILLING_REVIEW" ? copy.underReview : copy.failed);
+        notifyError(code === "BILLING_REVIEW" ? copy.underReview : copy.failed);
         return;
       }
       if (portalLocale) {
@@ -101,10 +95,10 @@ export function BillingAction({ copy, label, path, body, confirmation, portalLoc
         window.location.assign(portal);
         return;
       }
-      setSaved(true);
+      notifySuccess(copy.updated);
       router.refresh();
     } catch {
-      setError(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setBusy(false);
     }
@@ -115,8 +109,6 @@ export function BillingAction({ copy, label, path, body, confirmation, portalLoc
       <button className={styles.secondary} disabled={busy} onClick={act} type="button">
         {busy ? copy.working : label}
       </button>
-      {error && <p className={styles.error} role="alert">{error}</p>}
-      {saved && <p role="status">{copy.updated}</p>}
     </div>
   );
 }

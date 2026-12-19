@@ -12,6 +12,7 @@ Use the approved PNG logo first, palette and live text from 02, actual hero illu
 | /support | Self-service help for accounts, projects, billing and portfolio reporting |
 | /privacy, /terms, /acceptable-use | Draft policies with section links (review before publication) |
 | /sign-in, /sign-up, /verify-email, /forgot-password, /reset-password | Auth |
+| /change-password | Required, non-dismissible password-change dialog for seeded accounts still using their seed password |
 | /onboarding | New user + universe choice |
 | /studio | Dashboard / your universes |
 | /studio/universes/new | Universe creation |
@@ -30,9 +31,13 @@ Use the approved PNG logo first, palette and live text from 02, actual hero illu
 
 Actual feature availability follows roadmap; unavailable routes should not pretend functionality. Routes may use nested template segments, preserve stable navigation.
 
-## Landing page layout (desktop)
+## Landing page layout
 
-The current landing keeps the Prisma composition, with centered navigation, an oversized Kisalora wordmark and a gold sign-up action. Portrait screens up to a 3:4 aspect ratio open on a vertical still with manual playback of the existing film. Wider screens play the muted loop when visible. The opening pairs the library interior with three links showing frames from the actual storyboard clips. The storyboard pins the preview and marks the active shot as the reader scrolls.
+The landing header shows the gold portal emblem at the upper left, cropped in CSS from the approved logo. It links to the current locale’s home page. On short landscape screens the emblem sits beside the playback control. The hero retains its oversized Kisalora wordmark, centered desktop navigation and gold sign-up action. Portrait screens up to a 3:4 aspect ratio open on a vertical still with manual playback of the existing film. Wider screens play the muted loop when visible.
+
+The [landing page positioning](02-brand-design-system.md#landing-page-positioning) comes through in the opening section after the hero. The library interior and three linked frames introduce a sample first episode of *The Verdant Archive*. The storyboard pins the preview and marks the active shot as the reader scrolls. Elara’s pendant illustrates how a creator can carry a visual detail into a later episode.
+
+Below the hero, a repeating background pattern combines the ferns, crescent, pendant and filmstrip of *The Verdant Archive*. The tile scales down on narrow screens. Larger ornaments still mark individual sections, including Elara’s pendant beside the storyboard and the crescent in the closing panel. Plan cards and media previews use solid surfaces. The production artwork fades into the patterned background at the edges. See the [ornament assets](15-assets-and-design-references.md#usage).
 
 The production stage holds each phase in view and transitions between complete panels as the reader scrolls. Visitors can also select any phase with the numbered buttons. Short screens and reduced-motion mode show the phases vertically. The four pricing cards show key limits, with video availability, monthly exports and continuity checks in the expandable comparison. Starter is the recommended preview. The closing section pairs the lantern bridge with the same sign-up action. With reduced motion, anchor navigation is immediate and videos wait for a playback request. See [the current landing artwork](15-assets-and-design-references.md).
 

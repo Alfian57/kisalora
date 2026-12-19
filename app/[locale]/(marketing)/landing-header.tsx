@@ -32,16 +32,14 @@ export async function LandingHeader({
   return (
     <header className={landing ? `${styles.header} ${styles.landingHeader}` : styles.header} id="top">
       <div className={styles.headerInner}>
-        {!landing && (
-          <a className={styles.brand} href={home}>
-            <Image
-              alt="Kisalora"
-              className={styles.brandImage}
-              sizes="(max-width: 760px) 134px, 188px"
-              src={logo}
-            />
-          </a>
-        )}
+        <a className={styles.brand} href={home}>
+          <Image
+            alt="Kisalora"
+            className={styles.brandImage}
+            sizes={landing ? "188px" : "(max-width: 760px) 134px, 188px"}
+            src={logo}
+          />
+        </a>
 
         <nav aria-label={t("primary")} className={styles.desktopNav}>
           {sectionLinks}

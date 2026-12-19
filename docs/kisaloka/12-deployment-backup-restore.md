@@ -31,6 +31,8 @@ docker compose --env-file .env.production -f compose.deploy.yaml run --rm migrat
 docker compose --env-file .env.production -f compose.deploy.yaml up -d --wait web nginx
 ```
 
+Before `db:seed:prod`, set distinct 12–128 character values for `KISALORA_SEED_USER_PASSWORD` and `KISALORA_SEED_ADMIN_PASSWORD` in the protected deployment environment. Seed-created email addresses remain unverified until their owners complete email verification. The accounts must then rotate their temporary passwords before studio or admin features are available. Staging must use staging-only secrets.
+
 The readiness endpoint returns `200` with `{"status":"ready"}` after auth configuration, the plan seed, and writable storage are available. It returns `503` with `{"status":"unavailable"}` on failure. Current image imports cover JPEG, PNG, and WebP.
 
 For isolated staging, build the Dockerfile's `worker` target from the same revision and set `KISALORA_WORKER_IMAGE`. The default acceptance deployment uses `AI_PROVIDER_MODE=mock` and `PAYMENT_PROVIDER_MODE=mock`; start `docker compose --env-file .env.production -f compose.deploy.yaml --profile simulation up -d worker web` after migrations and catalog seed. To test the Dodo adapter, use a dedicated staging database and HTTPS webhook URL, set `PAYMENT_PROVIDER_MODE=test`, and supply only Dodo Test credentials and Test product IDs. Keep `AI_PROVIDER_MODE=mock` unless a separately approved Fal spend test is arranged. The web and worker share private storage; the worker initializes pg-boss and polls the PostgreSQL outbox. No production credentials belong in staging. Paid production requires the release gates below, including a verified offsite backup and restore rehearsal.

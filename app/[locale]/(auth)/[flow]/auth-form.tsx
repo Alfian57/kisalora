@@ -7,6 +7,7 @@ import type { Locale } from "@/i18n/routing";
 import type messages from "@/messages/en.json";
 import { FieldCaption } from "@/app/form-fields";
 import { PasswordInput } from "@/app/password-input";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import styles from "./auth.module.css";
 import type { AuthFlow } from "./flows";
 
@@ -30,7 +31,6 @@ export function AuthForm({ copy, flow, google, locale }: {
   const router = useRouter();
   const search = useSearchParams();
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState("");
   const [error, setError] = useState(search.has("error") ? copy.invalidLink : "");
   const [verificationEmail, setVerificationEmail] = useState("");
   const prefix = `/${locale}`;
@@ -42,14 +42,18 @@ export function AuthForm({ copy, flow, google, locale }: {
 
   useEffect(() => {
     if (flow !== "verify-email") return;
+    let timer: number | undefined;
     try {
       const savedEmail = window.sessionStorage.getItem(verificationEmailStorageKey);
       if (!savedEmail) return;
-      setVerificationEmail(savedEmail);
+      timer = window.setTimeout(() => setVerificationEmail(savedEmail), 0);
       window.sessionStorage.removeItem(verificationEmailStorageKey);
     } catch {
       return;
     }
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
   }, [flow]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -58,7 +62,6 @@ export function AuthForm({ copy, flow, google, locale }: {
     const email = String(fields.get("email") ?? "").trim();
     const password = String(fields.get("password") ?? "");
     setBusy(true);
-    setStatus("");
     setError("");
 
     try {
@@ -74,7 +77,7 @@ export function AuthForm({ copy, flow, google, locale }: {
             rememberVerificationEmail(email);
             router.push(`${prefix}/verify-email`);
           } else {
-            setError(copy.requestFailed);
+            notifyError(copy.requestFailed);
           }
         } else {
           rememberVerificationEmail(email);
@@ -87,27 +90,31 @@ export function AuthForm({ copy, flow, google, locale }: {
             rememberVerificationEmail(email);
             router.push(`${prefix}/verify-email`);
           } else {
-            setError(copy.invalidSignIn);
+            notifyError(copy.invalidSignIn);
           }
         } else {
-          router.push(callbackURL);
+          const signedInUser = result.data?.user;
+          const mustChangePassword = signedInUser !== undefined
+            && "mustChangePassword" in signedInUser
+            && signedInUser.mustChangePassword === true;
+          router.push(mustChangePassword ? `${prefix}/change-password` : callbackURL);
           router.refresh();
         }
       } else if (flow === "verify-email") {
         const result = await auth.sendVerificationEmail({ email, callbackURL: `${prefix}/sign-in` }, options);
-        if (result.error) setError(copy.requestFailed);
-        else setStatus(copy.mailSent);
+        if (result.error) notifyError(copy.requestFailed);
+        else notifySuccess(copy.mailSent);
       } else if (flow === "forgot-password") {
         const result = await auth.requestPasswordReset({ email, redirectTo: `${prefix}/reset-password` }, options);
-        if (result.error) setError(copy.requestFailed);
-        else setStatus(copy.mailSent);
+        if (result.error) notifyError(copy.requestFailed);
+        else notifySuccess(copy.mailSent);
       } else if (resetToken) {
         const result = await auth.resetPassword({ newPassword: password, token: resetToken }, options);
-        if (result.error) setError(copy.invalidLink);
+        if (result.error) notifyError(copy.invalidLink);
         else router.push(`${prefix}/sign-in`);
       }
     } catch {
-      setError(copy.requestFailed);
+      notifyError(copy.requestFailed);
     } finally {
       setBusy(false);
     }
@@ -118,9 +125,9 @@ export function AuthForm({ copy, flow, google, locale }: {
     setError("");
     try {
       const result = await auth.signIn.social({ provider: "google", callbackURL }, options);
-      if (result.error) setError(copy.requestFailed);
+      if (result.error) notifyError(copy.requestFailed);
     } catch {
-      setError(copy.requestFailed);
+      notifyError(copy.requestFailed);
     } finally {
       setBusy(false);
     }
@@ -177,7 +184,6 @@ export function AuthForm({ copy, flow, google, locale }: {
         </div>
       )}
       {error && <p className={styles.error} role="alert">{error}</p>}
-      {status && <p className={styles.status} role="status">{status}</p>}
       <button className={styles.primary} disabled={busy} type="submit">
         {busy ? copy.working : copy.pages[flow].submit}
       </button>

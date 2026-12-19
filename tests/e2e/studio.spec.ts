@@ -44,6 +44,15 @@ test("verify email, create a project, upload media, and download a private proje
   await expect(page).toHaveURL(new RegExp(`/${locale}/studio$`));
   await page.goto(`/${locale}/studio/universes/new`);
   await page.getByLabel(copy.studio.name, { exact: true }).fill(project);
+  await page.route("**/api/v1/universes", (route) => route.fulfill({
+    status: 422,
+    contentType: "application/json",
+    body: JSON.stringify({ error: { code: "VALIDATION_ERROR" } }),
+  }));
+  await page.getByRole("button", { name: copy.studio.create, exact: true }).click();
+  await expect(page.getByRole("alert")).toHaveText(copy.studio.validation);
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
+  await page.unroute("**/api/v1/universes");
   await page.getByRole("button", { name: copy.studio.create, exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/${locale}/studio/universes/[a-f0-9-]{36}$`));
   const projectPath = new URL(page.url()).pathname;
@@ -86,8 +95,24 @@ test("verify email, create a project, upload media, and download a private proje
   await page.getByText(dialogueCopy.addLine, { exact: true }).click();
   await page.getByLabel(dialogueCopy.speaker, { exact: true }).fill("Mira");
   await page.getByLabel(dialogueCopy.text, { exact: true }).fill("We made it.");
+  await page.route(/\/api\/v1\/stories\/[^/]+\/dialogue$/, (route) => route.fulfill({
+    status: 503,
+    contentType: "application/json",
+    body: JSON.stringify({ error: { code: "INTERNAL_ERROR" } }),
+  }));
   await page.getByRole("button", { name: dialogueCopy.add, exact: true }).click();
-  await expect(page.getByText(dialogueCopy.saved, { exact: true })).toBeVisible();
+  const failureToast = page.locator("[data-sonner-toast]").filter({ hasText: dialogueCopy.failed });
+  await expect(failureToast).toBeVisible();
+  await expect(page.locator("[data-sonner-toaster]")).toHaveAttribute("data-x-position", "right");
+  await expect(page.locator("[data-sonner-toaster]")).toHaveAttribute("data-y-position", "bottom");
+  await failureToast.getByRole("button", { name: copy.notifications.dismiss }).click();
+  await expect(failureToast).toHaveCount(0);
+  await page.unroute(/\/api\/v1\/stories\/[^/]+\/dialogue$/);
+  await page.getByRole("button", { name: dialogueCopy.add, exact: true }).click();
+  const savedToast = page.locator("[data-sonner-toast]").filter({ hasText: dialogueCopy.saved });
+  await expect(savedToast).toBeVisible();
+  await savedToast.getByRole("button", { name: copy.notifications.dismiss }).click();
+  await expect(savedToast).toHaveCount(0);
   await page.reload();
   await page.getByText(dialogueCopy.title).click();
   await expect(page.getByRole("paragraph").filter({ hasText: "We made it." })).toBeVisible();
@@ -98,11 +123,14 @@ test("verify email, create a project, upload media, and download a private proje
   await page.getByLabel(copy.portfolio.displayName, { exact: true }).fill("Studio creator");
   await page.getByLabel(copy.portfolio.makePublic, { exact: true }).check();
   await page.getByRole("button", { name: copy.portfolio.save, exact: true }).click();
-  await expect(page.getByText(copy.portfolio.saved, { exact: true })).toBeVisible();
+  const profileSavedToast = page.locator("[data-sonner-toast]").filter({ hasText: copy.portfolio.saved });
+  await expect(profileSavedToast).toBeVisible();
+  await profileSavedToast.getByRole("button", { name: copy.notifications.dismiss }).click();
   await page.getByLabel(copy.portfolio.preview, { exact: true }).fill("A public text-only preview.");
   await page.getByLabel(copy.portfolio.publishThis, { exact: true }).check();
   await page.getByRole("button", { name: copy.portfolio.saveEntry, exact: true }).click();
-  await expect(page.getByText(copy.portfolio.saved, { exact: true }).last()).toBeVisible();
+  const entrySavedToast = page.locator("[data-sonner-toast]").filter({ hasText: copy.portfolio.saved });
+  await expect(entrySavedToast).toBeVisible();
   await page.goto(`/${locale}/creators/${portfolioSlug}`);
   await expect(page.getByRole("heading", { name: "Studio creator" })).toBeVisible();
   await expect(page.getByText("A public text-only preview.", { exact: true })).toBeVisible();

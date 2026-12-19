@@ -6,6 +6,7 @@ import { FieldCaption } from "@/app/form-fields";
 import { z } from "zod";
 import styles from "@/app/workspace.module.css";
 import type messages from "@/messages/en.json";
+import { notifyError } from "@/lib/ui/toast";
 import { requestError } from "../../../studio-actions";
 
 const warningCode = z.enum(["missingLocation", "missingCharacter", "staleCharacter", "staleLocation", "locationChanged", "outfit", "props", "time", "condition"]);
@@ -31,7 +32,6 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
   const [quote, setQuote] = useState<(Quote & { key: string }) | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const [prompt, setPrompt] = useState("");
   const [reference, setReference] = useState(initialReference);
   const [kind, setKind] = useState<"image" | "video" | "audio">("image");
@@ -43,7 +43,6 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
   async function estimate(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
-    setError("");
     setQuote(null);
     setAcknowledged(false);
     try {
@@ -62,13 +61,13 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
         }),
       });
       if (!response.ok) {
-        setError(copy.failed);
+        notifyError(copy.failed);
         return;
       }
       const { data } = quoteResponse.parse(await response.json());
       setQuote({ ...data, key: crypto.randomUUID() });
     } catch {
-      setError(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setBusy(false);
     }
@@ -77,7 +76,6 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
   async function generate() {
     if (!quote) return;
     setBusy(true);
-    setError("");
     try {
       const response = await fetch("/api/v1/generation/jobs", {
         method: "POST",
@@ -87,23 +85,23 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
       if (!response.ok) {
         const code = await requestError(response);
         if (code === "QUOTE_EXPIRED") {
-          setError(copy.expired);
+          notifyError(copy.expired);
           setQuote(null);
         } else if (code === "JOB_LIMIT_REACHED") {
-          setError(copy.jobLimit);
+          notifyError(copy.jobLimit);
         } else if (code === "INSUFFICIENT_CREDITS") {
-          setError(copy.insufficient);
+          notifyError(copy.insufficient);
         } else if (code === "STORAGE_QUOTA_EXCEEDED") {
-          setError(copy.storageLimit);
+          notifyError(copy.storageLimit);
         } else {
-          setError(copy.failed);
+          notifyError(copy.failed);
         }
         return;
       }
       router.push(jobsPath);
       router.refresh();
     } catch {
-      setError(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setBusy(false);
     }
@@ -207,7 +205,6 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
           </div>
         )}
         {busy && <p role="status">{copy.working}</p>}
-        {error && <p className={styles.error} role="alert">{error}</p>}
       </form>
     </section>
   );

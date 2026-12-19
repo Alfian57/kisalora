@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import type messages from "@/messages/en.json";
 import { FieldCaption } from "@/app/form-fields";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import styles from "@/app/workspace.module.css";
 
 export function AssetMetadata({ asset, copy }: {
@@ -12,22 +13,18 @@ export function AssetMetadata({ asset, copy }: {
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
 
   async function update(payload: object) {
     setBusy(true);
-    setError("");
-    setSaved(false);
     try {
       const response = await fetch(`/api/v1/assets/${asset.id}`, {
         method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
       });
-      if (!response.ok) { setError(copy.metadataFailed); return; }
-      setSaved(true);
+      if (!response.ok) { notifyError(copy.metadataFailed); return; }
+      notifySuccess(copy.metadataSaved);
       router.refresh();
     } catch {
-      setError(copy.metadataFailed);
+      notifyError(copy.metadataFailed);
     } finally {
       setBusy(false);
     }
@@ -61,7 +58,5 @@ export function AssetMetadata({ asset, copy }: {
         </div>
       </fieldset>
     </form>
-    {saved && <p role="status">{copy.metadataSaved}</p>}
-    {error && <p role="alert" className={styles.error}>{error}</p>}
   </details>;
 }

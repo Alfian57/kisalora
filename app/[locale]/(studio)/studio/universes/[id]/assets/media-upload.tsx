@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import styles from "@/app/workspace.module.css";
 import { FieldCaption } from "@/app/form-fields";
 import type messages from "@/messages/en.json";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { requestError } from "../../../studio-actions";
 
 const formats = {
@@ -18,12 +19,10 @@ export function MediaUpload({ copy, universeId }: { copy: typeof messages.assets
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [status, setStatus] = useState("");
 
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
-    setStatus("");
     setBusy(true);
     const form = event.currentTarget;
     try {
@@ -32,21 +31,22 @@ export function MediaUpload({ copy, universeId }: { copy: typeof messages.assets
       const response = await fetch(path, { method: "POST", body: new FormData(form) });
       if (!response.ok) {
         const code = await requestError(response);
-        const errors = new Map([
+        const validationErrors = new Map([
           ["INVALID_IMAGE", copy.invalidImage],
           ["UNSUPPORTED_MEDIA", copy.invalidMedia],
           ["PAYLOAD_TOO_LARGE", copy.tooLarge],
-          ["STORAGE_QUOTA_EXCEEDED", copy.quota],
-          ["JOB_LIMIT_REACHED", copy.quota],
         ]);
-        setError(errors.get(code) ?? copy.failed);
+        const validationError = validationErrors.get(code);
+        if (validationError) setError(validationError);
+        else if (code === "STORAGE_QUOTA_EXCEEDED" || code === "JOB_LIMIT_REACHED") notifyError(copy.quota);
+        else notifyError(copy.failed);
         return;
       }
       form.reset();
-      setStatus(copy.saved);
+      notifySuccess(copy.saved);
       router.refresh();
     } catch {
-      setError(copy.failed);
+      notifyError(copy.failed);
     } finally {
       setBusy(false);
     }
@@ -68,7 +68,6 @@ export function MediaUpload({ copy, universeId }: { copy: typeof messages.assets
         <input key={type} accept={formats[type]} disabled={busy} name="file" required type="file" />
       </label>
       {error && <p className={styles.error} role="alert">{error}</p>}
-      {status && <p role="status">{status}</p>}
       <button className={styles.primary} disabled={busy} type="submit">{busy ? copy.uploading : copy.upload}</button>
     </form>
   );

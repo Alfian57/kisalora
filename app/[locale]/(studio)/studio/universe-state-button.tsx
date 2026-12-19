@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { notifyError } from "@/lib/ui/toast";
 import styles from "@/app/workspace.module.css";
 
 export function UniverseStateButton({ action, confirmation, destination, failed, id, label }: {
@@ -14,12 +15,10 @@ export function UniverseStateButton({ action, confirmation, destination, failed,
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
 
   async function update() {
     if (confirmation && !window.confirm(confirmation)) return;
     setBusy(true);
-    setError(false);
     try {
       const path = `/api/v1/universes/${id}`;
       const result = await (action === "delete"
@@ -29,10 +28,10 @@ export function UniverseStateButton({ action, confirmation, destination, failed,
         router.push(destination);
         router.refresh();
       } else {
-        setError(true);
+        notifyError(failed);
       }
     } catch {
-      setError(true);
+      notifyError(failed);
     } finally {
       setBusy(false);
     }
@@ -43,7 +42,6 @@ export function UniverseStateButton({ action, confirmation, destination, failed,
       <button className={action === "delete" ? styles.danger : styles.secondary}
         disabled={busy} onClick={update} type="button"
       >{label}</button>
-      {error && <p className={styles.error} role="alert">{failed}</p>}
     </div>
   );
 }

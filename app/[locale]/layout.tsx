@@ -1,6 +1,8 @@
 import { Cormorant_Garamond, Plus_Jakarta_Sans } from "next/font/google";
 import { notFound } from "next/navigation";
 import { hasLocale } from "next-intl";
+import { getTranslations } from "next-intl/server";
+import { Toaster } from "sonner";
 import { routing } from "@/i18n/routing";
 import "../globals.css";
 
@@ -28,9 +30,22 @@ export default async function LocaleLayout({
     notFound();
   }
 
+  const t = await getTranslations({ locale, namespace: "notifications" });
+
   return (
     <html lang={locale} className={`${headingFont.variable} ${bodyFont.variable}`}>
-      <body>{children}</body>
+      <body>
+        {children}
+        <Toaster
+          className="kisalora-toaster"
+          closeButton
+          containerAriaLabel={t("region")}
+          position="bottom-right"
+          richColors
+          theme="light"
+          toastOptions={{ closeButtonAriaLabel: t("dismiss") }}
+        />
+      </body>
     </html>
   );
 }

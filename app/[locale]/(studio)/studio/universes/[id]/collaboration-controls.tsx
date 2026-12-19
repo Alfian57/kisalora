@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { FieldCaption } from "@/app/form-fields";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import styles from "@/app/workspace.module.css";
 
 type Member = { userId: string; name: string; role: "editor" | "reviewer"; joinedAt: string };
@@ -13,15 +14,13 @@ export function CollaborationControls({ universeId, locale, members, invitations
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState("");
-  const [error, setError] = useState("");
   const [inviteLink, setInviteLink] = useState("");
 
   async function invite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
-    setBusy(true); setStatus(""); setError(""); setInviteLink("");
+    setBusy(true); setInviteLink("");
     try {
       const response = await fetch(`/api/v1/universes/${universeId}/collaborators`, {
         method: "POST", headers: { "Content-Type": "application/json", "x-kisalora-locale": locale },
@@ -30,20 +29,20 @@ export function CollaborationControls({ universeId, locale, members, invitations
       if (!response.ok) throw new Error("invite");
       const result = await response.json() as { invitePath: string };
       setInviteLink(new URL(result.invitePath, window.location.origin).toString());
-      setStatus(copy.inviteCreated);
+      notifySuccess(copy.inviteCreated);
       formElement.reset();
       router.refresh();
-    } catch { setError(copy.failed); }
+    } catch { notifyError(copy.failed); }
     finally { setBusy(false); }
   }
 
   async function remove(path: string) {
-    setBusy(true); setStatus(""); setError("");
+    setBusy(true);
     try {
       const response = await fetch(path, { method: "DELETE" });
       if (!response.ok) throw new Error("remove");
-      setStatus(copy.saved); router.refresh();
-    } catch { setError(copy.failed); }
+      notifySuccess(copy.saved); router.refresh();
+    } catch { notifyError(copy.failed); }
     finally { setBusy(false); }
   }
 
@@ -57,7 +56,7 @@ export function CollaborationControls({ universeId, locale, members, invitations
     </form>
     {inviteLink && <div className={styles.panel}>
       <label><FieldCaption informational>{copy.inviteLink}</FieldCaption><input readOnly value={inviteLink} /></label>
-      <button className={styles.secondary} onClick={() => void navigator.clipboard.writeText(inviteLink).catch(() => setError(copy.failed))} type="button">{copy.copyLink}</button>
+      <button className={styles.secondary} onClick={() => void navigator.clipboard.writeText(inviteLink).catch(() => notifyError(copy.failed))} type="button">{copy.copyLink}</button>
     </div>}
     <section>
       <h2 className={styles.cardTitle}>{copy.members}</h2>
@@ -73,8 +72,6 @@ export function CollaborationControls({ universeId, locale, members, invitations
         <button className={styles.secondary} disabled={busy} onClick={() => void remove(`/api/v1/universes/${universeId}/collaborators/invitations/${item.id}`)} type="button">{copy.revoke}</button>
       </li>)}</ul> : <p className={styles.cardText}>{copy.noPending}</p>}
     </section>
-    {status && <p aria-live="polite" className={styles.cardText} role="status">{status}</p>}
-    {error && <p aria-live="polite" className={styles.error} role="alert">{error}</p>}
   </div>;
 }
 
@@ -83,10 +80,9 @@ export function InvitationAcceptance({ token, locale, signedIn, copy }: {
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
 
   async function accept() {
-    setBusy(true); setError("");
+    setBusy(true);
     try {
       const response = await fetch("/api/v1/invitations/accept", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }),
@@ -95,7 +91,7 @@ export function InvitationAcceptance({ token, locale, signedIn, copy }: {
       const result = await response.json() as { universeId: string };
       router.push(`/${locale}/studio/universes/${result.universeId}`);
       router.refresh();
-    } catch { setError(copy.invalidInvite); }
+    } catch { notifyError(copy.invalidInvite); }
     finally { setBusy(false); }
   }
 
@@ -103,6 +99,5 @@ export function InvitationAcceptance({ token, locale, signedIn, copy }: {
     <p className={styles.cardText}>{signedIn ? copy.acceptHint : copy.signInHint}</p>
     {signedIn ? <button className={styles.primary} disabled={busy} onClick={() => void accept()} type="button">{busy ? copy.working : copy.accept}</button>
       : <a className={styles.primary} href={`/${locale}/sign-in?callbackURL=${encodeURIComponent(`/${locale}/invitations/${token}`)}`}>{copy.signIn}</a>}
-    {error && <p className={styles.error} role="alert">{error}</p>}
   </div>;
 }
