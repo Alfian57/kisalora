@@ -1,16 +1,19 @@
-import { and, eq } from "drizzle-orm";
+import { readFile } from "node:fs/promises";
+import { and, eq, inArray, like, ne, sql } from "drizzle-orm";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { z } from "zod";
 import type { Database } from "./connect";
-import { account, auditLogs, user } from "./schema";
+import { account, auditLogs, session, user, verification } from "./schema";
 
 const secretPassword = z.string().min(12).max(128);
 const localSeedPassword = "password";
 
-export function getSeedAccountPasswords(env: NodeJS.ProcessEnv = process.env) {
+export async function getSeedAccountPasswords(
+  env: { KISALORA_ENV?: string; NODE_ENV?: string } = process.env,
+  readSecret = (name: string) => readFile("/run/secrets/" + name, "utf8"),
+) {
   const deployment = env.KISALORA_ENV?.trim()
     ?? (env.NODE_ENV === "production" ? "production" : "development");
-
   if (deployment === "development" || deployment === "test") {
     if (env.NODE_ENV === "production") {
       throw new Error("Production builds cannot use development seed credentials.");
@@ -18,66 +21,69 @@ export function getSeedAccountPasswords(env: NodeJS.ProcessEnv = process.env) {
     return { user: localSeedPassword, admin: localSeedPassword };
   }
 
-  const userPassword = env.KISALORA_SEED_USER_PASSWORD;
-  const adminPassword = env.KISALORA_SEED_ADMIN_PASSWORD;
-  const parsedUserPassword = secretPassword.safeParse(userPassword);
-  const parsedAdminPassword = secretPassword.safeParse(adminPassword);
-  if (!parsedUserPassword.success || !parsedAdminPassword.success) {
-    throw new Error("Set separate 12-128 character seed passwords for both accounts outside development/test.");
+  const [creator, administrator] = await Promise.all([
+    readSecret("seed-creator-password"),
+    readSecret("seed-admin-password"),
+  ]).catch(() => { throw new Error("Mount the creator and admin password files as seed service secrets."); });
+  const userPassword = secretPassword.safeParse(creator.trim());
+  const adminPassword = secretPassword.safeParse(administrator.trim());
+  if (!userPassword.success || !adminPassword.success || userPassword.data === adminPassword.data) {
+    throw new Error("Seed password files must contain distinct 12–128 character passwords.");
   }
-  if (parsedUserPassword.data === parsedAdminPassword.data) {
-    throw new Error("Use different seed passwords for the user and admin accounts.");
-  }
-
-  return { user: parsedUserPassword.data, admin: parsedAdminPassword.data };
+  return { user: userPassword.data, admin: adminPassword.data };
 }
 
-const accountsToSeed = [
-  { email: "gading@gmail.com", name: "Gading", role: "user" as const },
-  { email: "admin@gmail.com", name: "Admin", role: "admin" as const },
+const seeds = [
+  { email: "kykyrizky57@gmail.com", previous: "gading@gmail.com", name: "Gading", role: "user" as const },
+  { email: "alfiangadingsaputra@gmail.com", previous: "admin@gmail.com", name: "Admin", role: "admin" as const },
 ];
 
-export async function seedAccounts(db: Database, passwords: { user: string; admin: string }) {
-  for (const seed of accountsToSeed) {
-    const password = passwords[seed.role];
-    const passwordHash = await hashPassword(password);
-
-    await db.transaction(async (tx) => {
-      const [existing] = await tx.select({
-        id: user.id,
-        role: user.role,
-        mustChangePassword: user.mustChangePassword,
-        credentialProvider: account.providerId,
-        credentialPassword: account.password,
-      }).from(user).leftJoin(account, and(
-        eq(account.userId, user.id), eq(account.providerId, "credential"),
-      )).where(eq(user.email, seed.email)).limit(1);
-
+export async function seedAccounts(
+  db: Database,
+  passwords: { user: string; admin: string },
+  { replaceLegacy = false } = {},
+) {
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(382414036)`);
+    for (const seed of seeds) {
+      const rows = await tx.select({ id: user.id, email: user.email, role: user.role, emailVerified: user.emailVerified })
+        .from(user).where(inArray(user.email, [seed.email, seed.previous])).orderBy(user.id).for("update");
+      const existing = rows.find((entry) => entry.email === seed.email);
+      const legacy = rows.find((entry) => entry.email === seed.previous);
       if (existing) {
-        if (existing.role !== seed.role) {
-          throw new Error("A seed account already has a different role; no role was changed.");
+        const [marker] = await tx.select({ id: auditLogs.id }).from(auditLogs)
+          .where(and(eq(auditLogs.entityId, existing.id), eq(auditLogs.action, "SEED_ACCOUNT"))).limit(1);
+        if (!marker || existing.role !== seed.role || !existing.emailVerified || legacy) {
+          throw new Error("An existing account conflicts with the seed identity. Review the accounts before retrying.");
         }
-        if (existing.credentialProvider !== "credential" || !existing.credentialPassword) {
-          throw new Error("A seed account has no password credential; no credential was changed.");
+        continue;
+      }
+
+      const password = passwords[seed.role];
+      if (legacy) {
+        if (!replaceLegacy || legacy.role !== seed.role) {
+          throw new Error("A legacy seed address exists. Use the documented replacement operation.");
+        }
+        const [credential] = await tx.select({ password: account.password }).from(account)
+          .where(and(eq(account.userId, legacy.id), eq(account.providerId, "credential"))).for("update");
+        if (!credential?.password || !await verifyPassword({ hash: credential.password, password })) {
+          throw new Error("The seed password did not confirm the legacy account. No seed identity was changed.");
         }
 
-        const stillUsesSeedPassword = await verifyPassword({
-          hash: existing.credentialPassword,
-          password,
-        });
-        if (existing.mustChangePassword !== stillUsesSeedPassword) {
-          await tx.update(user).set({
-            mustChangePassword: stillUsesSeedPassword,
-            updatedAt: new Date(),
-          }).where(eq(user.id, existing.id));
-        }
-        return;
+        await tx.update(user).set({
+          email: seed.email, emailVerified: true, mustChangePassword: true, updatedAt: new Date(),
+        }).where(eq(user.id, legacy.id));
+        await tx.delete(session).where(eq(session.userId, legacy.id));
+        await tx.delete(account).where(and(eq(account.userId, legacy.id), ne(account.providerId, "credential")));
+        await tx.delete(verification).where(and(eq(verification.value, legacy.id), like(verification.identifier, "reset-password:%")));
+        await tx.insert(auditLogs).values({ action: "SEED_ACCOUNT", entityId: legacy.id });
+        continue;
       }
 
       const [created] = await tx.insert(user).values({
         name: seed.name,
         email: seed.email,
-        emailVerified: false,
+        emailVerified: true,
         role: seed.role,
         mustChangePassword: true,
       }).returning({ id: user.id });
@@ -86,12 +92,12 @@ export async function seedAccounts(db: Database, passwords: { user: string; admi
         accountId: created.id,
         providerId: "credential",
         userId: created.id,
-        password: passwordHash,
+        password: await hashPassword(password),
       });
-
+      await tx.insert(auditLogs).values({ action: "SEED_ACCOUNT", entityId: created.id });
       if (seed.role === "admin") {
         await tx.insert(auditLogs).values({ action: "ADMIN_BOOTSTRAP", entityId: created.id });
       }
-    });
-  }
+    }
+  });
 }

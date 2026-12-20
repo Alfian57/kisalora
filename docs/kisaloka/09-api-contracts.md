@@ -21,6 +21,8 @@ Pagination cursor + limit default 20 max 100; filters validated and scoped; stab
 ## Routes (representative, implement in roadmap order)
 | Method | Endpoint | Purpose |
 |---|---|---|
+| POST | /auth/email-verification/verify | verify `{otp}` from the pending cookie, establish a session, and return `{destination}` |
+| POST | /auth/email-verification/resend | issue a replacement for the pending account and return `{retryAt}` in Unix milliseconds |
 | GET | /me | safe profile, locale, role, plan summary |
 | PATCH | /me | display name / locale |
 | POST | /me/password | verify the current password, rotate it, revoke other sessions, and clear any required seed-password rotation |
@@ -92,6 +94,8 @@ Pagination cursor + limit default 20 max 100; filters validated and scoped; stab
 Auth handler /api/auth/[...all] managed by Better Auth; only safe configured callbacks. Webhooks /api/webhooks/fal and /api/webhooks/payment: raw body bounded, verify signatures/replay rules as documented, durable insert/inbox, idempotent processing; no user cookie requirement on signed integrations. Health /healthz and /readyz minimal safe outputs; do not leak config.
 
 `POST /api/v1/me/password` accepts `{currentPassword,newPassword}` from a verified same-origin session. New passwords must be 12–128 characters; a successful change revokes other sessions and clears the forced-rotation flag. Password reset also clears that flag. This endpoint remains available while other authenticated APIs are gated.
+
+Both email-verification operations require a same-origin request and a 30-minute pending cookie created after registration or a correct unverified password sign-in. Email and destination come from server-owned state. Resend returns `429` and `Retry-After` during the 120-second cooldown or when the rolling limits of five per account and 20 per trusted client IP in an hour are reached. Invalid or expired codes return `400`. A missing or expired pending cookie returns `401`. An SMTP submission failure while resending returns `503` with `Retry-After`. Previously sent email-verification links have been retired. Password-reset links keep their existing API contract.
 
 The current manual studio accepts a single multipart `file` per upload. It stores JPEG, PNG, and WebP originals as immutable images. The initial logical asset and its single immutable version share an ID. `GET /assets/:id/content?download` serves the original as an attachment. Storyboard project exports return JSON with `schemaVersion`, project structure, reference metadata, and per-shot prompts. Download the originals separately.
 

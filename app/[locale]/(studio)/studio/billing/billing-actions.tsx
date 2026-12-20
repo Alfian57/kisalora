@@ -7,6 +7,7 @@ import styles from "@/app/workspace.module.css";
 import type messages from "@/messages/en.json";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { checkoutInput } from "@/modules/billing/contracts";
+import { ConfirmationButton } from "../confirmation-button";
 import { requestError } from "../studio-actions";
 
 const checkoutRedirect = z.object({ data: z.object({ checkoutUrl: z.string().min(1).max(2048) }) });
@@ -68,15 +69,13 @@ export function BillingAction({ copy, label, path, body, confirmation, portalLoc
   label: string;
   path: string;
   body?: { code: string } | { periodEnd: string } | { action: "confirm" | "cancel" | "refund" };
-  confirmation?: string;
+  confirmation?: { message: string; subject?: string; destructive?: boolean };
   portalLocale?: "en" | "id";
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
 
   async function act() {
-    if (confirmation && !window.confirm(confirmation)) return;
-    setBusy(true);
     try {
       const response = await fetch(path, {
         method: "POST",
@@ -85,8 +84,7 @@ export function BillingAction({ copy, label, path, body, confirmation, portalLoc
       });
       if (!response.ok) {
         const code = await requestError(response);
-        notifyError(code === "BILLING_REVIEW" ? copy.underReview : copy.failed);
-        return;
+        return code === "BILLING_REVIEW" ? copy.underReview : copy.failed;
       }
       if (portalLocale) {
         const { data } = checkoutRedirect.parse(await response.json());
@@ -98,17 +96,26 @@ export function BillingAction({ copy, label, path, body, confirmation, portalLoc
       notifySuccess(copy.updated);
       router.refresh();
     } catch {
-      notifyError(copy.failed);
-    } finally {
-      setBusy(false);
+      return copy.failed;
     }
+  }
+
+  async function run() {
+    setBusy(true);
+    const error = await act();
+    if (error) notifyError(error);
+    setBusy(false);
   }
 
   return (
     <div>
-      <button className={styles.secondary} disabled={busy} onClick={act} type="button">
-        {busy ? copy.working : label}
-      </button>
+      {confirmation ? (
+        <ConfirmationButton className={styles.secondary} label={label} {...confirmation} onConfirm={act} />
+      ) : (
+        <button className={styles.secondary} disabled={busy} onClick={run} type="button">
+          {busy ? copy.working : label}
+        </button>
+      )}
     </div>
   );
 }

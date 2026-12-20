@@ -1,7 +1,9 @@
 .git
 .next
+.next-test
 .local
 .env*
+env/
 node_modules
 coverage
 build

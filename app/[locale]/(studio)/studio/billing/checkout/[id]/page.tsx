@@ -51,7 +51,8 @@ export default async function CheckoutPage({ params }: PageProps<"/[locale]/stud
         <div className={`${styles.actions} ${styles.section}`}>
           {intent.provider === "mock" && state === "PENDING" && !expired && <BillingAction copy={copy} path={path} body={{ action: "confirm" }} label={copy.pay} />}
           {intent.provider === "mock" && state === "PENDING" && <BillingAction copy={copy} path={path} body={{ action: "cancel" }} label={copy.cancelCheckout} />}
-          {intent.provider === "mock" && state === "PAID" && <BillingAction copy={copy} path={path} body={{ action: "refund" }} label={copy.refund} confirmation={copy.refundConfirm} />}
+          {intent.provider === "mock" && state === "PAID" && <BillingAction copy={copy} path={path} body={{ action: "refund" }} label={copy.refund}
+            confirmation={{ message: copy.refundConfirm, subject: name, destructive: true }} />}
           {intent.provider === "dodo" && state === "PENDING" && !expired && dodoCheckoutUrl && (
             <a className={styles.primary} href={dodoCheckoutUrl} rel="noreferrer" target="_blank">{copy.continueToDodo}</a>
           )}

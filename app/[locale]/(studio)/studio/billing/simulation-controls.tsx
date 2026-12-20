@@ -52,7 +52,8 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode 
                 <p className={styles.cardText}>{catalogMoney(plan.priceCents)} · {t("creditsCount", { count: plan.limits.credits })}</p>
                 {paid
                   ? code !== currentPlan && (!scheduledPlan || simulation) && !subscription?.cancelAtPeriodEnd && (
-                    <BillingAction copy={copy} path="/api/v1/billing/change-plan" body={{ code }} label={copy.schedule} confirmation={copy.scheduleConfirm} />
+                    <BillingAction copy={copy} path="/api/v1/billing/change-plan" body={{ code }} label={copy.schedule}
+                      confirmation={{ message: copy.scheduleConfirm, subject: pricing(code) }} />
                   )
                   : <CheckoutButton copy={copy} locale={locale} input={{ kind: "subscription", code }}
                     label={simulation ? copy.startCheckout : copy.providerCheckout} />}
@@ -71,7 +72,8 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode 
       )}
       <div className={`${styles.actions} ${styles.section}`}>
         {paid && !subscription?.cancelAtPeriodEnd && (!scheduledPlan || simulation) && (
-          <BillingAction copy={copy} path="/api/v1/billing/cancel" label={copy.cancelSubscription} confirmation={copy.cancelSubscriptionConfirm} />
+          <BillingAction copy={copy} path="/api/v1/billing/cancel" label={copy.cancelSubscription}
+            confirmation={{ message: copy.cancelSubscriptionConfirm, destructive: true }} />
         )}
         {!simulation && subscription && <BillingAction copy={copy} path="/api/v1/billing/portal" label={copy.portal} portalLocale={locale === "id" ? "id" : "en"} />}
         {simulation && !underReview && canRenew && (

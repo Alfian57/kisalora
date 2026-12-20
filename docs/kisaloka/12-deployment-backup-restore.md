@@ -1,7 +1,7 @@
 # Deployment, Backup, Disaster Recovery & Operations
 
 ## Initial topology
-Single VPS (proposed 4 vCPU, 8 GB RAM, 160 GB SSD, no GPU; adjust using load/disk data). Ubuntu/Debian supported LTS, Docker Engine + Compose, Nginx TLS reverse proxy. Web, worker, postgres, nginx containers; dedicated private network, only ports 80/443 public; restrict SSH to owner/key access via firewall. No public database ports, no root app container, no Docker socket in app. Pin image versions and GHCR immutable SHA tags; one production environment; staging optional separate namespace/VPS. Domain not checked or reserved. Use configured APP_URL.
+Single VPS (proposed 4 vCPU, 8 GB RAM, 160 GB SSD, no GPU; adjust using load/disk data). Ubuntu/Debian supported LTS, Docker Engine + Compose, Nginx TLS reverse proxy. Web, worker, PostgreSQL, Nginx, and outbound Postfix containers; dedicated private network, only ports 80/443 public; restrict SSH to owner/key access via firewall. No public database ports, no root app container, no Docker socket in app. Pin image versions and GHCR immutable SHA tags; one production environment; staging optional separate namespace/VPS. Domain not checked or reserved. Use configured APP_URL.
 
 ```text
 compose services:
@@ -9,6 +9,7 @@ compose services:
   web          Next.js standalone or next start, internal 3000
   worker       same code/image; separate node worker entrypoint
   postgres     persistent PGDATA, internal only
+  smtp         private submission, persistent outbound queue, TCP 25 egress
 ```
 - Use multi-stage Dockerfile, non-root user for app, lock dependencies, Sharp/FFmpeg/FFprobe only in images needing them. Separate worker command, resource limits; worker max one local render initially.
 - Shared host bind mount /srv/kisalora/storage into web/worker, read-only into Nginx for internal media. PostgreSQL volume independent; /srv/kisalora/backups is optional local staging only. Restrictive host ownership, disk reserved headroom; temporary on same filesystem for atomic rename. Do not mount entire host into containers.
@@ -16,26 +17,28 @@ compose services:
 - Env files on VPS with mode 0600; use secrets management as needed; no secrets baked into image or GitHub log. Backups of secrets handled encrypted separately from code, access restricted.
 - Health: /healthz liveness minimal; /readyz readiness DB/config/storage, independent provider status; worker heartbeat. Maintenance mode blocks new writes/generations with explicit retry message. Graceful drain/checkpoint, restart policy, log rotation.
 
-## Manual Studio deployment (staging)
+## Studio deployment and transactional email
 
-The current deployment manifest runs the web app, PostgreSQL, and Nginx. Build the Dockerfile's `web` and `database` targets from the same source revision and record their image digests. Set `KISALORA_WEB_IMAGE` and `KISALORA_DATABASE_IMAGE` to those immutable images in a protected copy of `.env.production.example`. In Compose, use `postgres` as the database hostname and use the HTTPS site origin for `APP_URL`.
+Build the Dockerfile's `web` and `database` targets from the same revision. Copy `env/.env.production.example` to a protected `env/.env.production` file with mode 0600. Set the immutable images, use `postgres` as the database hostname, and set `APP_URL` to the HTTPS site origin. Prepare the storage and operations mounts and the Nginx TLS directory. The app and Nginx run as UID/GID 1000. Supply `fullchain.pem` and `privkey.pem`.
 
-Prepare the storage mount and TLS directory on the host before starting services. UID/GID 1000 must be able to write to the storage root in the web container and read the TLS key in the Nginx container. Supply `fullchain.pem` and `privkey.pem` in the TLS directory. Nginx mounts storage read-only and exposes originals through its internal location after web authorization. With `KISALORA_ENV=staging`, account verification and reset messages are written to the protected `mail` directory in the persistent storage root.
+Prepare a sender domain you control. Set `MAIL_FROM` to an address on `MAIL_SENDER_DOMAIN` and `SMTP_HOSTNAME` to the Postfix hostname. Configure its A record and have the VPS provider set the sending IP's PTR to the same hostname. Allow outbound TCP 25 and add the VPS IP to the sender domain's SPF policy. Use a separate staging configuration with `MAIL_TRANSPORT=file` and the production-mail profile disabled to collect messages under the staging storage root.
 
-Run these commands when the images, environment file, DNS, certificates, and persistent mount are available:
+Create `/srv/kisalora/secrets/dkim` as a protected directory. In production set `COMPOSE_PROFILES=production-mail`. The SMTP service generates and persists a signing key and public DNS record for selector `kisalora`. Publish the generated public TXT record at `kisalora._domainkey.<sender-domain>` and configure DMARC for the same domain. Web uses plain SMTP on a dedicated internal Docker network shared only with Postfix. Postfix uses a separate network for internet egress, requires TLS for delivery to recipient mail servers, and keeps queued mail on a dedicated volume. Verify delivery to Gmail and inspect SPF, DKIM, and DMARC results in the received headers before opening public sign-ups. See [Postfix Basic Configuration](https://www.postfix.org/BASIC_CONFIGURATION_README.html) and [Gmail sender guidelines](https://support.google.com/mail/answer/81126).
+
+Create distinct random 12–128-character passwords in the protected files named by `SEED_CREATOR_SECRET_FILE` and `SEED_ADMIN_SECRET_FILE`. Keep the files readable by UID 1000 in the seed container and inaccessible to unrelated users. On a new database, the seed service creates the verified user `kykyrizky57@gmail.com` and admin `alfiangadingsaputra@gmail.com`. Both must rotate the initial password after sign-in. Keep staging and production password files separate.
 
 ```bash
-docker compose --env-file .env.production -f compose.deploy.yaml up -d --wait postgres
-docker compose --env-file .env.production -f compose.deploy.yaml run --rm migrate
-docker compose --env-file .env.production -f compose.deploy.yaml run --rm migrate bun run db:seed:prod
-docker compose --env-file .env.production -f compose.deploy.yaml up -d --wait web nginx
+docker compose --env-file env/.env.production -f compose.deploy.yaml up -d --wait postgres smtp
+docker compose --env-file env/.env.production -f compose.deploy.yaml run --rm migrate
+docker compose --env-file env/.env.production -f compose.deploy.yaml run --rm seed
+docker compose --env-file env/.env.production -f compose.deploy.yaml up -d --wait web nginx
 ```
 
-Before `db:seed:prod`, set distinct 12–128 character values for `KISALORA_SEED_USER_PASSWORD` and `KISALORA_SEED_ADMIN_PASSWORD` in the protected deployment environment. Seed-created email addresses remain unverified until their owners complete email verification. The accounts must then rotate their temporary passwords before studio or admin features are available. Staging must use staging-only secrets.
+For a database with the legacy seed accounts, take a backup and place their current passwords in the two seed secret files. Run `docker compose --env-file env/.env.production -f compose.deploy.yaml run --rm seed bun run db:seed:prod --replace-legacy` while the web service is stopped for maintenance. The transaction checks the current credentials, expected roles, and address conflicts, then moves the legacy users to the new addresses with their IDs and data intact. Existing sessions, links for password reset, and social login links tied to the previous identity are revoked. Sign in with the current password to rotate it.
 
-The readiness endpoint returns `200` with `{"status":"ready"}` after auth configuration, the plan seed, and writable storage are available. It returns `503` with `{"status":"unavailable"}` on failure. Current image imports cover JPEG, PNG, and WebP.
+The readiness endpoint returns `200` after auth configuration, the plan catalog, and writable storage are available. For production, check SMTP separately by testing registration and reset delivery, inspecting Postfix service health and queue length, and investigating deferred or rejected deliveries. Keep OTPs, password-reset links, and private DKIM keys out of logs and public artifacts.
 
-For isolated staging, build the Dockerfile's `worker` target from the same revision and set `KISALORA_WORKER_IMAGE`. The default acceptance deployment uses `AI_PROVIDER_MODE=mock` and `PAYMENT_PROVIDER_MODE=mock`; start `docker compose --env-file .env.production -f compose.deploy.yaml --profile simulation up -d worker web` after migrations and catalog seed. To test the Dodo adapter, use a dedicated staging database and HTTPS webhook URL, set `PAYMENT_PROVIDER_MODE=test`, and supply only Dodo Test credentials and Test product IDs. Keep `AI_PROVIDER_MODE=mock` unless a separately approved Fal spend test is arranged. The web and worker share private storage; the worker initializes pg-boss and polls the PostgreSQL outbox. No production credentials belong in staging. Paid production requires the release gates below, including a verified offsite backup and restore rehearsal.
+For isolated staging, use a separate Compose project, database, storage, configuration, and secrets. Set `KISALORA_ENV=staging`, `MAIL_TRANSPORT=file`, and leave `COMPOSE_PROFILES` empty except for the profiles needed in staging. Build the Dockerfile's `worker` target from the same revision and set `KISALORA_WORKER_IMAGE`. Enable the simulation profile with mock AI and billing, or use dedicated Dodo Test credentials with approved staging webhooks. Paid production requires the release gates below, including a verified offsite backup and restore rehearsal.
 
 ## CI/CD
 PR: lint, formatting, tsc --noEmit, test unit/integration (Postgres service), build; selected E2E mocked providers. Main: build Docker image, scan dependencies/image, tag commit SHA, push GHCR. Deployment approval (manual first), SSH deploy restricted key/script, capture current tag, run coordinated pre-migration backup, migration once under lock, start services with pinned tag, health check + smoke, rollback app only if schema backward-compatible. No destructive auto migrate or production seeder on every request. DB schema incompatible migration → reviewed restore or forward fix with billing reconciliation; avoid automatic destructive rollback. Immutable version/environment record. Production config/model enablement manual after validation; startup checks prevent accidental mock/live mislabel.

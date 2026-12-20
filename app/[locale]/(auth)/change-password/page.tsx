@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { redirect } from "next/navigation";
+import dialogs from "@/app/dialog.module.css";
+import workspace from "@/app/workspace.module.css";
+import { StudioHeader } from "@/app/[locale]/(studio)/studio/studio-header";
 import { requireAuthenticatedAccount } from "@/lib/auth/session";
-import { SignOut } from "@/app/[locale]/(studio)/studio/studio-actions";
 import { PasswordChangeForm } from "./password-change-form";
 import styles from "./password-change.module.css";
 
@@ -27,19 +29,31 @@ async function PasswordChangeContent() {
 
   return (
     <main className={styles.page}>
-      <section aria-labelledby="password-change-title" aria-modal="true" className={styles.dialog} role="dialog">
-        <a className={styles.brand} href={`/${locale}`}>Kisalora</a>
-        <p className={styles.kicker}>{messages.passwordChange.kicker}</p>
-        <h1 className={styles.title} id="password-change-title">{messages.passwordChange.title}</h1>
-        <p className={styles.description}>{messages.passwordChange.description}</p>
+      <div aria-hidden="true" className={styles.backdrop} inert>
+        <StudioHeader copy={messages.studio} locale={locale}>
+          <a href={`/${locale}/studio/jobs`}>{messages.generation.jobs}</a>
+          <a href={`/${locale}/studio/billing`}>{messages.billing.title}</a>
+          <a href={`/${locale}/studio/portfolio`}>{messages.portfolio.settingsTitle}</a>
+        </StudioHeader>
+        <div className={workspace.content}>
+          <p className={workspace.title}>{messages.studio.title}</p>
+          <p className={workspace.intro}>{messages.studio.description}</p>
+          <span className={workspace.primary}>{messages.studio.new}</span>
+          <div className={workspace.grid}>
+            <div className={styles.previewCard}><span /><span /></div>
+            <div className={styles.previewCard}><span /><span /></div>
+            <div className={styles.previewCard}><span /><span /></div>
+          </div>
+        </div>
+      </div>
+      <div aria-hidden="true" className={`${dialogs.veil} ${styles.veil}`} />
+      <section aria-describedby="password-change-description" aria-labelledby="password-change-title" aria-modal="true"
+        className={`${dialogs.surface} ${styles.dialog}`} role="dialog">
+        <header className={dialogs.heading}>
+          <h1 className={dialogs.title} id="password-change-title">{messages.passwordChange.title}</h1>
+          <p className={dialogs.description} id="password-change-description">{messages.passwordChange.description}</p>
+        </header>
         <PasswordChangeForm copy={messages.passwordChange} locale={locale} />
-        <footer className={styles.footer}>
-          <SignOut
-            destination={`/${locale}/sign-in`}
-            failed={messages.studio.signOutFailed}
-            label={messages.studio.signOut}
-          />
-        </footer>
       </section>
     </main>
   );
@@ -48,7 +62,7 @@ async function PasswordChangeContent() {
 function PasswordChangeLoading() {
   return (
     <main aria-busy="true" className={styles.page}>
-      <section aria-label="Loading / Memuat" className={`${styles.dialog} ${styles.loading}`} role="status">
+      <section aria-label="Loading / Memuat" className={`${dialogs.surface} ${styles.dialog} ${styles.loading}`} role="status">
         <span aria-hidden="true" />
       </section>
     </main>

@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import { FieldCaption } from "@/app/form-fields";
 import styles from "@/app/workspace.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import { ConfirmationButton } from "../../../../confirmation-button";
 
 type DialogueLine = {
   id: string; shotId: string; speaker: string; text: string; spokenLanguage: string;
@@ -46,15 +47,12 @@ function DialogueLineForm({ line, storyId, shotId, shotDurationMs, storyLanguage
 
   async function remove() {
     if (!line) return;
-    setBusy(true);
     try {
       const response = await fetch(`/api/v1/dialogue/${line.id}`, { method: "DELETE" });
-      if (!response.ok) throw new Error("delete");
+      if (!response.ok) return copy.failed;
       router.refresh();
     } catch {
-      notifyError(copy.failed);
-    } finally {
-      setBusy(false);
+      return copy.failed;
     }
   }
 
@@ -71,9 +69,8 @@ function DialogueLineForm({ line, storyId, shotId, shotDurationMs, storyLanguage
       </div>
       <div className={styles.actions}>
         <button className={styles.primary} type="submit">{busy ? copy.working : line ? copy.save : copy.add}</button>
-        {line && <button className={styles.secondary} onClick={() => {
-          if (window.confirm(copy.confirmDelete)) void remove();
-        }} type="button">{copy.delete}</button>}
+        {line && <ConfirmationButton className={styles.secondary} destructive disabled={busy} label={copy.delete}
+          message={copy.confirmDelete} subject={line.speaker} onConfirm={remove} />}
       </div>
     </fieldset>
   </form>;

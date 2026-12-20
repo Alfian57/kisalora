@@ -6,20 +6,18 @@ The product and engineering documents in [`docs/kisaloka/`](docs/kisaloka/) are 
 
 ## Getting started
 
-Use Bun 1.4.5, Node.js 24 LTS, and Docker Compose for local development. Copy `.env.example` to `.env.local` and set `BETTER_AUTH_SECRET` to a unique value of at least 32 characters. For example, generate one with `openssl rand -base64 48`.
+Use Bun 1.4.5, Node.js 24 LTS, and Docker Compose. Copy `env/.env.development.example` to `env/.env.development` and set `BETTER_AUTH_SECRET` to a unique value of at least 32 characters. Generate one with `openssl rand -base64 48`. If you have a root `.env.local`, move any current development values into the new file, then move the old file out of the checkout so Next.js uses the selected environment.
 
 ```bash
 bun install
 bun run dev:all
 ```
 
-`dev:all` creates the local storage folder, starts the PostgreSQL container, waits until it is healthy, applies database migrations, seeds the development accounts and plan catalog, then starts the Next.js development server. Stop the server with `Ctrl+C`; stop PostgreSQL when you are done with `docker compose --env-file .env.local -f compose.dev.yaml down`.
+`dev:all` starts PostgreSQL and Mailpit, applies migrations, prepares the seed accounts and catalog, and starts Kisalora at [localhost:3000](http://localhost:3000). For an optimized loopback-only preview, use `bun run start:all`. Both commands deliver development mail to [Mailpit](http://127.0.0.1:8025). Stop the web server with `Ctrl+C` and the containers with `docker compose --env-file env/.env.development -f compose.dev.yaml down`.
 
-For an optimized local preview, run `bun run start:all`. It repeats the database setup, builds the app, then starts the built Next.js server on `127.0.0.1:3000` using staging and mock provider settings. Verification and reset messages are written to `.local/storage/mail/` in this mode.
+Register at `/en/sign-up` or `/id/sign-up` and enter the code from Mailpit. The code is valid for 10 minutes and can be resent after two minutes. Signing in with correct credentials before verification returns to the same flow without asking for an email again. The verified user goes directly to the Studio or the requested in-app page. Password reset emails contain a link.
 
-Open [http://localhost:3000](http://localhost:3000) for the bilingual landing page. English is the default for new visitors, and returning visitors keep their saved language. The page walks through Kisalora's creative workflow with a fictional Verdant Archive storyboard and a preview of the plans. From `/en` or `/id`, create an account, open its verification message in `.local/mail/` (or `.local/storage/mail/` when using `start:all`), and sign in. The studio supports blank projects and an editable Verdant Archive example. You can upload a private reference image, approve it, attach it to a character or location version, add scenes and shots, and download the project's JSON and prompts. Original images download separately from the asset library.
-
-`bun run db:seed:dev` also creates one `user` and one `admin` account; their email identifiers are defined in `db/seed-accounts.ts`. In development/test their initial password is `password`; each account must verify its email and change that password before using the studio. Production and staging require distinct 12–128 character `KISALORA_SEED_USER_PASSWORD` and `KISALORA_SEED_ADMIN_PASSWORD` values supplied through the protected environment. Seed reruns do not overwrite existing passwords.
+The development seeds are `kykyrizky57@gmail.com` (user) and `alfiangadingsaputra@gmail.com` (admin). Both are preverified and must change the local temporary password (`password`) on first sign-in. On existing development data, `dev:all` can replace the two legacy seed addresses in place if their current passwords still match the development seed password. Reruns preserve rotated passwords. Use the deployment guide to prepare separate production password files.
 
 Run `bun run worker:dev` in a second terminal to process queued image, video, voice, and render jobs. In mock mode, media is generated locally and labeled as mock; video is a still-image animation and audio is a tone. In staging, Dodo Test Mode can be enabled with dedicated test credentials, product IDs, and a reachable webhook endpoint. Dodo credits are granted only after a verified webhook. Subscription management through Dodo is not yet connected. Paid plans can export private H.264/AAC MP4 files with optional audio and burned subtitles.
 
@@ -27,7 +25,7 @@ Operators can run `scripts/ops/backup.sh` and `scripts/ops/restore-drill.sh` wit
 
 `/healthz` reports process liveness. `/readyz` checks auth configuration, the seeded database, and writable storage. Public pricing shows the proposed tiers as a preview.
 
-An operator with database access can grant an existing verified account access to the aggregate-only `/en/admin` and `/id/admin` views using `bun run db:grant-admin <email>`.
+An operator with database access can grant an existing verified account access to the aggregate-only `/en/admin` and `/id/admin` views using `bun --env-file=env/.env.development run db:grant-admin <email>`.
 
 Run the static checks with:
 
@@ -37,16 +35,19 @@ bun run typecheck
 bun run build
 ```
 
-Run PostgreSQL integration checks against a separate local database:
+Copy `env/.env.test.example` to `env/.env.test` and set a separate `BETTER_AUTH_SECRET` for the test web server. The test PostgreSQL uses port 55432 and Mailpit uses SMTP port 11025 and inbox port 18025.
 
 ```bash
-docker compose -f compose.test.yaml up -d --wait postgres
+docker compose --env-file env/.env.test -f compose.test.yaml up -d --wait
 bun run test:integration
+bun --env-file=env/.env.test run db:migrate
+bun run db:seed:test
+bun run test:web
 ```
 
-The suite defaults to port 55432 and the `kisalora_test` database. To use another local PostgreSQL 17 instance, set `TEST_DATABASE_URL` to its `kisalora_test` database using a role that can create disposable test databases.
+With the test web server running on port 3107, run `bun run test:e2e` in another terminal. Integration tests create disposable databases using the local `kisalora_test` connection.
 
-The [deployment guide](docs/kisaloka/12-deployment-backup-restore.md#manual-studio-deployment-staging) describes the staging container configuration for the current studio.
+The [deployment guide](docs/kisaloka/12-deployment-backup-restore.md#studio-deployment-and-transactional-email) covers the production environment, Postfix, DNS, and protected seed credentials.
 
 ## Project documents
 

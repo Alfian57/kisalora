@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
-import { getLocale, getTranslations } from "next-intl/server";
+import { NextIntlClientProvider } from "next-intl";
+import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { Suspense, type ReactNode } from "react";
 import { requireAccount } from "@/lib/auth/session";
 import styles from "@/app/workspace.module.css";
 import { SignOut } from "./studio-actions";
+import { StudioHeader } from "./studio-header";
 
 export const metadata: Metadata = { robots: { index: false } };
 
@@ -23,21 +25,16 @@ async function AccountActions() {
 }
 
 export default async function StudioLayout({ children }: { children: ReactNode }) {
-  const [locale, t] = await Promise.all([getLocale(), getTranslations("studio")]);
+  const [locale, { studio, dialogs }] = await Promise.all([getLocale(), getMessages()]);
   return (
     <div className={styles.page}>
-      <header className={styles.bar}>
-        <div className={styles.barInner}>
-          <a className={styles.brand} href={`/${locale}/studio`}>Kisalora</a>
-          <nav aria-label={t("navigation")} className={styles.navigation}>
-            <a href={`/${locale}/studio`}>{t("title")}</a>
-            <a href={`/${locale}/studio/settings`}>{t("settings")}</a>
-            <Suspense><AccountActions /></Suspense>
-          </nav>
-        </div>
-      </header>
+      <StudioHeader copy={studio} locale={locale}>
+        <Suspense><AccountActions /></Suspense>
+      </StudioHeader>
       <main className={styles.content}>
-        <Suspense fallback={<p role="status">{t("loading")}</p>}>{children}</Suspense>
+        <Suspense fallback={<p role="status">{studio.loading}</p>}>
+          <NextIntlClientProvider locale={locale} messages={{ dialogs }}>{children}</NextIntlClientProvider>
+        </Suspense>
       </main>
     </div>
   );

@@ -1,21 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import sharp from "sharp";
 import en from "@/messages/en.json";
 import id from "@/messages/id.json";
 
-async function verificationLink(email: string) {
-  const folder = resolve(process.env.KISALORA_LOCAL_MAIL_DIR ?? ".local/mail");
-  for (const file of await readdir(folder).catch(() => [])) {
-    const content = await readFile(resolve(folder, file), "utf8");
-    if (!content.startsWith(`To: ${email}\n`)) continue;
-    const link = content.match(/^https?:\/\/[^\s]+/m)?.[0];
-    if (link) return link;
-  }
-  return "";
-}
+import { verificationCode } from "./mailpit";
 
 test("verify email, create a project, upload media, and download a private project ZIP", async ({ page }, info) => {
   const locale = info.project.name.startsWith("id") ? "id" : "en";
@@ -29,36 +19,36 @@ test("verify email, create a project, upload media, and download a private proje
   await page.goto(`/${locale}/sign-up`);
   await page.getByLabel(copy.auth.name).fill("Studio creator");
   await page.getByLabel(copy.auth.email).fill(email);
-  await page.getByLabel(copy.auth.password).fill(password);
+  await page.getByLabel(copy.auth.password).and(page.locator("input")).fill(password);
   await page.getByRole("button", { name: copy.auth.pages["sign-up"].submit }).click();
   await expect(page).toHaveURL(new RegExp(`/${locale}/verify-email$`));
-  await expect.poll(() => verificationLink(email)).not.toBe("");
-  const link = new URL(await verificationLink(email));
+  await expect.poll(() => verificationCode(email)).not.toBe("");
+  await page.getByLabel(copy.auth.verification.label).fill(await verificationCode(email));
+  await page.getByRole("button", { name: copy.auth.verification.submit }).click();
   const site = new URL(page.url());
-  expect(link.origin).toBe(site.origin);
-  await page.goto(link.href);
-  await page.goto(`/${locale}/sign-in`);
-  await page.getByLabel(copy.auth.email).fill(email);
-  await page.getByLabel(copy.auth.password).fill(password);
-  await page.getByRole("button", { name: copy.auth.pages["sign-in"].submit }).click();
   await expect(page).toHaveURL(new RegExp(`/${locale}/studio$`));
   await page.goto(`/${locale}/studio/universes/new`);
-  await page.getByLabel(copy.studio.name, { exact: true }).fill(project);
+  const projectName = page.getByRole("textbox", { name: copy.studio.name, exact: true });
+  const create = page.getByRole("button", { name: copy.studio.create, exact: true });
   await page.route("**/api/v1/universes", (route) => route.fulfill({
     status: 422,
     contentType: "application/json",
     body: JSON.stringify({ error: { code: "VALIDATION_ERROR" } }),
   }));
-  await page.getByRole("button", { name: copy.studio.create, exact: true }).click();
-  await expect(page.getByRole("alert")).toHaveText(copy.studio.validation);
+  await expect(async () => {
+    await projectName.fill(project);
+    await create.click();
+    await expect(page.getByRole("alert").filter({ hasText: copy.studio.validation })).toBeVisible({ timeout: 4000 });
+  }).toPass({ timeout: 20_000 });
   await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
   await page.unroute("**/api/v1/universes");
-  await page.getByRole("button", { name: copy.studio.create, exact: true }).click();
+  await create.click();
   await expect(page).toHaveURL(new RegExp(`/${locale}/studio/universes/[a-f0-9-]{36}$`));
   const projectPath = new URL(page.url()).pathname;
   await page.goto(`${projectPath}/assets`);
   const buffer = await sharp({ create: { width: 24, height: 24, channels: 3, background: "#164737" } }).png().toBuffer();
-  await page.getByLabel(copy.assets.choose, { exact: true }).setInputFiles({ name: "reference.png", mimeType: "image/png", buffer });
+  await page.getByLabel(copy.assets.choose).and(page.locator('input[type="file"]'))
+    .setInputFiles({ name: "reference.png", mimeType: "image/png", buffer });
   await page.getByRole("button", { name: copy.assets.upload, exact: true }).click();
   const downloadLink = page.getByRole("link", { name: copy.assets.download, exact: true }).first();
   await expect(downloadLink).toBeVisible();
@@ -81,20 +71,20 @@ test("verify email, create a project, upload media, and download a private proje
   const storyTitle = `Arrival ${randomUUID().slice(0, 8)}`;
   const storyPath = `${projectPath}/stories`;
   await page.goto(storyPath);
-  await page.getByLabel(copy.creative.title, { exact: true }).fill(storyTitle);
+  await page.getByRole("textbox", { name: copy.creative.title, exact: true }).fill(storyTitle);
   await page.getByRole("button", { name: copy.creative.createStory, exact: true }).click();
   const storyboardLink = page.getByRole("link", { name: copy.creative.storyboard, exact: true });
   await expect(storyboardLink).toBeVisible();
   await storyboardLink.click();
-  await page.getByLabel(copy.creative.sceneTitle, { exact: true }).fill("Station platform");
+  await page.getByRole("textbox", { name: copy.creative.sceneTitle, exact: true }).fill("Station platform");
   await page.getByRole("button", { name: copy.creative.createScene, exact: true }).click();
-  await page.getByLabel(copy.creative.shotTitle, { exact: true }).fill("Doors open");
-  await page.getByLabel(copy.creative.action, { exact: true }).fill("The doors open and Mira steps out.");
+  await page.getByRole("textbox", { name: copy.creative.shotTitle, exact: true }).fill("Doors open");
+  await page.getByRole("textbox", { name: copy.creative.action, exact: true }).fill("The doors open and Mira steps out.");
   await page.getByRole("button", { name: copy.creative.createShot, exact: true }).click();
   await page.getByText(dialogueCopy.title).click();
   await page.getByText(dialogueCopy.addLine, { exact: true }).click();
-  await page.getByLabel(dialogueCopy.speaker, { exact: true }).fill("Mira");
-  await page.getByLabel(dialogueCopy.text, { exact: true }).fill("We made it.");
+  await page.getByRole("textbox", { name: dialogueCopy.speaker, exact: true }).fill("Mira");
+  await page.getByRole("textbox", { name: dialogueCopy.text, exact: true }).fill("We made it.");
   await page.route(/\/api\/v1\/stories\/[^/]+\/dialogue$/, (route) => route.fulfill({
     status: 503,
     contentType: "application/json",
@@ -119,14 +109,14 @@ test("verify email, create a project, upload media, and download a private proje
 
   const portfolioSlug = `creator-${randomUUID().slice(0, 8)}`;
   await page.goto(`/${locale}/studio/portfolio`);
-  await page.getByLabel(copy.portfolio.slug, { exact: true }).fill(portfolioSlug);
-  await page.getByLabel(copy.portfolio.displayName, { exact: true }).fill("Studio creator");
+  await page.getByRole("textbox", { name: copy.portfolio.slug, exact: true }).fill(portfolioSlug);
+  await page.getByRole("textbox", { name: copy.portfolio.displayName, exact: true }).fill("Studio creator");
   await page.getByLabel(copy.portfolio.makePublic, { exact: true }).check();
   await page.getByRole("button", { name: copy.portfolio.save, exact: true }).click();
   const profileSavedToast = page.locator("[data-sonner-toast]").filter({ hasText: copy.portfolio.saved });
   await expect(profileSavedToast).toBeVisible();
   await profileSavedToast.getByRole("button", { name: copy.notifications.dismiss }).click();
-  await page.getByLabel(copy.portfolio.preview, { exact: true }).fill("A public text-only preview.");
+  await page.getByRole("textbox", { name: copy.portfolio.preview, exact: true }).fill("A public text-only preview.");
   await page.getByLabel(copy.portfolio.publishThis, { exact: true }).check();
   await page.getByRole("button", { name: copy.portfolio.saveEntry, exact: true }).click();
   const entrySavedToast = page.locator("[data-sonner-toast]").filter({ hasText: copy.portfolio.saved });

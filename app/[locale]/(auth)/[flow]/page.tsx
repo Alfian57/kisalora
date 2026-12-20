@@ -4,8 +4,10 @@ import { connection } from "next/server";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { homePath, routing } from "@/i18n/routing";
+import { getVerificationPage } from "@/lib/auth/verification-flow";
 import { AuthAmbientPanel } from "./auth-ambient-panel";
 import { AuthForm } from "./auth-form";
+import { VerificationForm } from "./verification-form";
 import styles from "./auth.module.css";
 import { authFlows, isAuthFlow, type AuthFlow } from "./flows";
 
@@ -25,6 +27,12 @@ export async function generateMetadata({ params }: PageProps<"/[locale]/[flow]">
 async function LoginFields({ flow }: { flow: AuthFlow }) {
   await connection();
   const [locale, messages] = await Promise.all([getLocale(), getMessages()]);
+  if (flow === "verify-email") {
+    const pending = await getVerificationPage();
+    return pending
+      ? <VerificationForm copy={messages.auth.verification} locale={locale} {...pending} />
+      : <p className={styles.error} role="alert">{messages.auth.verification.contextExpired}</p>;
+  }
   const google = Boolean(process.env.GOOGLE_CLIENT_ID?.trim() && process.env.GOOGLE_CLIENT_SECRET?.trim());
   return <AuthForm copy={messages.auth} flow={flow} google={google} locale={locale} />;
 }

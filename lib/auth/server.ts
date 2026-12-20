@@ -2,6 +2,7 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { betterAuth } from "better-auth";
+import { emailOTP } from "better-auth/plugins/email-otp";
 import { after } from "next/server";
 import { getDatabase } from "@/db/client";
 import { account, rateLimit, session, user as authUser, verification } from "@/db/schema";
@@ -11,10 +12,10 @@ import { sendAuthMail } from "./mail";
 function createAuth() {
   const settings = getAuthConfig();
 
-  function queueMail(kind: "verify" | "reset", email: string, url: string, request?: Request) {
+  function queuePasswordReset(email: string, url: string, request?: Request) {
     after(async () => {
       try {
-        await sendAuthMail(settings, kind, email, url, request);
+        await sendAuthMail(settings, "reset", email, url, request);
       } catch {
         console.error("[auth] Transactional email delivery failed.");
       }
@@ -40,6 +41,20 @@ function createAuth() {
       },
     },
     trustedOrigins: [settings.url],
+    disabledPaths: [
+      "/verify-email", "/send-verification-email",
+      "/email-otp/send-verification-otp", "/email-otp/check-verification-otp", "/email-otp/verify-email",
+      "/sign-in/email-otp", "/email-otp/request-password-reset", "/forget-password/email-otp",
+      "/email-otp/reset-password", "/email-otp/request-email-change", "/email-otp/change-email",
+    ],
+    plugins: [emailOTP({
+      otpLength: 6,
+      expiresIn: 600,
+      allowedAttempts: 5,
+      storeOTP: "encrypted",
+      disableSignUp: true,
+      sendVerificationOTP: ({ email, otp }, ctx) => sendAuthMail(settings, "verify", email, otp, ctx?.request),
+    })],
     logger: { disabled: true },
     emailAndPassword: {
       enabled: true,
@@ -47,16 +62,16 @@ function createAuth() {
       maxPasswordLength: 128,
       requireEmailVerification: true,
       revokeSessionsOnPasswordReset: true,
-      sendResetPassword: ({ user, url }, request) => queueMail("reset", user.email, url, request),
+      sendResetPassword: ({ user, url }, request) => queuePasswordReset(user.email, url, request),
       onPasswordReset: async ({ user }) => {
         await getDatabase().update(authUser).set({ mustChangePassword: false, updatedAt: new Date() })
           .where(eq(authUser.id, user.id));
       },
     },
     emailVerification: {
-      sendOnSignUp: true,
+      sendOnSignUp: false,
       sendOnSignIn: false,
-      sendVerificationEmail: ({ user, url }, request) => queueMail("verify", user.email, url, request),
+      autoSignInAfterVerification: true,
     },
     user: {
       additionalFields: {
@@ -74,7 +89,6 @@ function createAuth() {
       customRules: {
         "/sign-in/email": { window: 60, max: 10 },
         "/sign-up/email": { window: 60, max: 5 },
-        "/send-verification-email": { window: 60, max: 5 },
         "/request-password-reset": { window: 60, max: 5 },
         "/change-password": { window: 60, max: 5 },
       },
