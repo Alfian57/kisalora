@@ -143,7 +143,11 @@ export function getAuthConfig() {
 
   const settings = parsed.data;
   const url = new URL(settings.url);
-  if (url.href !== `${url.origin}/` || (production && url.protocol !== "https:")) {
+  // Keep the HTTP exception limited to the loopback-only built staging preview.
+  const localStagingPreview = settings.deployment === "staging"
+    && url.protocol === "http:"
+    && ["localhost", "127.0.0.1", "[::1]", "::1"].includes(url.hostname);
+  if (url.href !== `${url.origin}/` || (production && url.protocol !== "https:" && !localStagingPreview)) {
     throw new Error("APP_URL must be a site origin and must use HTTPS in production.");
   }
   if (Boolean(settings.googleClientId) !== Boolean(settings.googleClientSecret)) {
@@ -156,5 +160,5 @@ export function getAuthConfig() {
     throw new Error("Set RESEND_API_KEY and MAIL_FROM in production.");
   }
 
-  return { ...settings, url: url.origin, production };
+  return { ...settings, url: url.origin, production: production && !localStagingPreview };
 }

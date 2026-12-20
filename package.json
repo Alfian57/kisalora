@@ -4,8 +4,11 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "dev:all": "mkdir -p .local/storage && docker compose --env-file .env.local -f compose.dev.yaml up -d --wait postgres && bun run db:migrate && bun run db:seed:dev && bun run dev",
+    "start:all": "mkdir -p .local/storage && docker compose --env-file .env.local -f compose.dev.yaml up -d --wait postgres && bun run db:migrate && bun run db:seed:dev && STORAGE_ROOT=\"$PWD/.local/storage\" APP_URL=http://localhost:3000 KISALORA_ENV=staging AI_PROVIDER_MODE=mock PAYMENT_PROVIDER_MODE=mock bun run build && STORAGE_ROOT=\"$PWD/.local/storage\" APP_URL=http://localhost:3000 KISALORA_ENV=staging AI_PROVIDER_MODE=mock PAYMENT_PROVIDER_MODE=mock bun run start:local",
     "build": "next build",
     "start": "next start",
+    "start:local": "next start --hostname 127.0.0.1",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "worker:build": "bun build --target=node --format=esm --packages=external --entry-naming=index.mjs --outdir=build/worker workers/index.ts",
