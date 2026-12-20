@@ -11,7 +11,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "kisalora", "-d", "kisalora"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "kisalora", "-d", "kisalora"]
       interval: 5s
       timeout: 3s
       retries: 12
@@ -25,12 +25,51 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
       KISALORA_ENV: ${KISALORA_ENV:-staging}
-      KISALORA_SEED_USER_PASSWORD: ${KISALORA_SEED_USER_PASSWORD:-}
-      KISALORA_SEED_ADMIN_PASSWORD: ${KISALORA_SEED_ADMIN_PASSWORD:-}
+
+  seed:
+    extends: { service: migrate }
+    profiles: ["maintenance"]
+    command: ["bun", "run", "db:seed:prod"]
+    secrets:
+      - seed-creator-password
+      - seed-admin-password
+
+  smtp:
+    image: ghcr.io/bokysan/postfix:v5.2.1
+    profiles: ["production-mail"]
+    restart: unless-stopped
+    networks: [smtp_submission, smtp_egress]
+    environment:
+      ALLOWED_SENDER_DOMAINS: ${MAIL_SENDER_DOMAIN:-}
+      POSTFIX_myhostname: ${SMTP_HOSTNAME:-}
+      POSTFIX_mynetworks: ${SMTP_SUBMISSION_SUBNET:-172.31.253.0/29}
+      POSTFIX_smtpd_relay_restrictions: permit_mynetworks,reject
+      POSTFIX_inet_protocols: ipv4
+      POSTFIX_smtp_tls_security_level: encrypt
+      POSTFIX_smtpd_tls_security_level: none
+      POSTFIX_maximal_queue_lifetime: 1h
+      POSTFIX_bounce_queue_lifetime: 1h
+      ANONYMIZE_EMAILS: paranoid
+      DKIM_BACKEND: rspamd
+      DKIM_SELECTOR: kisalora
+      DKIM_AUTOGENERATE: "1"
+    volumes:
+      - smtp_queue:/var/spool/postfix
+      - type: bind
+        source: ${KISALORA_DKIM_HOST:-/srv/kisalora/secrets/dkim}
+        target: /var/lib/rspamd/dkim
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "postfix", "status"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
 
   web:
     image: ${KISALORA_WEB_IMAGE:?set KISALORA_WEB_IMAGE}
     restart: unless-stopped
+    networks: [default, smtp_submission]
     depends_on:
       postgres:
         condition: service_healthy
@@ -74,7 +113,9 @@ services:
       DODO_PRODUCT_TOPUP_SMALL_LIVE: ${DODO_PRODUCT_TOPUP_SMALL_LIVE:-}
       DODO_PRODUCT_TOPUP_MEDIUM_LIVE: ${DODO_PRODUCT_TOPUP_MEDIUM_LIVE:-}
       DODO_PRODUCT_TOPUP_LARGE_LIVE: ${DODO_PRODUCT_TOPUP_LARGE_LIVE:-}
-      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      MAIL_TRANSPORT: ${MAIL_TRANSPORT:-}
+      SMTP_HOST: ${SMTP_HOST:-smtp}
+      SMTP_PORT: ${SMTP_PORT:-587}
       MAIL_FROM: ${MAIL_FROM:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
@@ -177,3 +218,18 @@ services:
 
 volumes:
   postgres_data:
+  smtp_queue:
+
+networks:
+  smtp_submission:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${SMTP_SUBMISSION_SUBNET:-172.31.253.0/29}
+  smtp_egress:
+
+secrets:
+  seed-creator-password:
+    file: ${SEED_CREATOR_SECRET_FILE:-/srv/kisalora/secrets/seed-creator-password}
+  seed-admin-password:
+    file: ${SEED_ADMIN_SECRET_FILE:-/srv/kisalora/secrets/seed-admin-password}

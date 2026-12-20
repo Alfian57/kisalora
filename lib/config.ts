@@ -120,9 +120,7 @@ const authConfig = z.object({
   secret: z.string().min(32),
   googleClientId: optional,
   googleClientSecret: optional,
-  resendApiKey: optional,
-  mailFrom: optional,
-  deployment: z.enum(["development", "staging", "production"]),
+  deployment: z.enum(["development", "test", "staging", "production"]),
 });
 
 export function getAuthConfig() {
@@ -132,9 +130,7 @@ export function getAuthConfig() {
     secret: readEnv("BETTER_AUTH_SECRET"),
     googleClientId: readEnv("GOOGLE_CLIENT_ID"),
     googleClientSecret: readEnv("GOOGLE_CLIENT_SECRET"),
-    resendApiKey: readEnv("RESEND_API_KEY"),
-    mailFrom: readEnv("MAIL_FROM"),
-    deployment: readEnv("KISALORA_ENV") ?? (production ? "production" : "development"),
+    deployment: deploymentName(),
   });
 
   if (!parsed.success) {
@@ -156,9 +152,24 @@ export function getAuthConfig() {
   if (production && settings.deployment === "development") {
     throw new Error("Choose staging or production when running a built app.");
   }
-  if (settings.deployment === "production" && (!settings.resendApiKey || !settings.mailFrom)) {
-    throw new Error("Set RESEND_API_KEY and MAIL_FROM in production.");
+  const mailTransport = readEnv("MAIL_TRANSPORT") ?? (settings.deployment === "staging" ? "file" : "smtp");
+  const smtp = z.object({
+    host: z.string().min(1),
+    port: z.coerce.number().int().min(1).max(65535),
+    from: z.email(),
+  }).safeParse({
+    host: readEnv("SMTP_HOST") ?? (settings.deployment === "production" ? undefined : "127.0.0.1"),
+    port: readEnv("SMTP_PORT") ?? (settings.deployment === "production" ? 587 : settings.deployment === "test" ? 11025 : 1025),
+    from: readEnv("MAIL_FROM") ?? (settings.deployment === "production" ? undefined : "no-reply@kisalora.test"),
+  });
+  const mail = mailTransport === "file" && settings.deployment === "staging"
+    ? { transport: "file" as const }
+    : mailTransport === "smtp" && smtp.success ? { transport: "smtp" as const, ...smtp.data } : null;
+  if (!mail) throw new Error("Check MAIL_TRANSPORT, SMTP_HOST, SMTP_PORT and MAIL_FROM.");
+  if ((settings.deployment === "development" || settings.deployment === "test" || localStagingPreview)
+    && mail.transport === "smtp" && !["localhost", "127.0.0.1", "::1"].includes(mail.host)) {
+    throw new Error("Local SMTP must target the loopback Mailpit service.");
   }
 
-  return { ...settings, url: url.origin, production: production && !localStagingPreview };
+  return { ...settings, mail, url: url.origin, production: production && !localStagingPreview };
 }

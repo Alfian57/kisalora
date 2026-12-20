@@ -121,7 +121,7 @@ export default async function StoryboardPage({
                     text: dialogueCopy("text"), language: dialogueCopy("language"), voiceProfile: dialogueCopy("voiceProfile"),
                     voiceVersion: dialogueCopy("voiceVersion"), startMs: dialogueCopy("startMs"), endMs: dialogueCopy("endMs"),
                     timeHint: dialogueCopy("timeHint"), working: dialogueCopy("working"), saved: dialogueCopy("saved"),
-                    failed: dialogueCopy("failed"), conflict: dialogueCopy("conflict") }} lines={shot.dialogue}
+                    failed: dialogueCopy("failed"), conflict: dialogueCopy("conflict"), fieldPlaceholder: editor.fieldPlaceholder }} lines={shot.dialogue}
                     shotDurationMs={shot.durationMs} shotId={shot.id} shotTitle={shot.title} storyId={story.id} storyLanguage={story.language} />}
                 </li>
               ))}

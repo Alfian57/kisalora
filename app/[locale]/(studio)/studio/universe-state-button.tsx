@@ -4,10 +4,11 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { notifyError } from "@/lib/ui/toast";
 import styles from "@/app/workspace.module.css";
+import { ConfirmationButton } from "./confirmation-button";
 
 export function UniverseStateButton({ action, confirmation, destination, failed, id, label }: {
   action: "archive" | "restore" | "delete";
-  confirmation?: string;
+  confirmation?: { message: string; subject: string };
   destination: string;
   failed: string;
   id: string;
@@ -17,31 +18,33 @@ export function UniverseStateButton({ action, confirmation, destination, failed,
   const [busy, setBusy] = useState(false);
 
   async function update() {
-    if (confirmation && !window.confirm(confirmation)) return;
-    setBusy(true);
     try {
       const path = `/api/v1/universes/${id}`;
       const result = await (action === "delete"
         ? fetch(path, { method: "DELETE" })
         : fetch(`${path}/${action}`, { method: "POST" }));
-      if (result.ok) {
-        router.push(destination);
-        router.refresh();
-      } else {
-        notifyError(failed);
-      }
+      if (!result.ok) return failed;
+      router.push(destination);
+      router.refresh();
     } catch {
-      notifyError(failed);
-    } finally {
-      setBusy(false);
+      return failed;
     }
+  }
+
+  async function run() {
+    setBusy(true);
+    const error = await update();
+    if (error) notifyError(error);
+    setBusy(false);
   }
 
   return (
     <div>
-      <button className={action === "delete" ? styles.danger : styles.secondary}
-        disabled={busy} onClick={update} type="button"
-      >{label}</button>
+      {confirmation ? (
+        <ConfirmationButton className={styles.danger} destructive label={label} {...confirmation} onConfirm={update} />
+      ) : (
+        <button className={styles.secondary} disabled={busy} onClick={run} type="button">{label}</button>
+      )}
     </div>
   );
 }

@@ -1,6 +1,19 @@
 name: kisalora-dev
 
 services:
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    ports:
+      - "127.0.0.1:${SMTP_PORT:-1025}:1025"
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
+    environment:
+      MP_MAX_MESSAGES: 200
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+
   postgres:
     image: postgres:17
     environment:
@@ -12,7 +25,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "kisalora", "-d", "kisalora_dev"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "kisalora", "-d", "kisalora_dev"]
       interval: 5s
       timeout: 3s
       retries: 10

@@ -59,7 +59,9 @@ Landing light content sections can use warm ivory; subtle gold/forest separators
 
 ## Authentication
 
-The five auth routes share a warm ivory form pane with language navigation and links to Support and Privacy. The observatory artwork appears alongside the form on wide screens. The minimum password length is shown next to the field on registration and reset. An invalid reset link offers a path to request a new one. After an email/password sign-in returns `EMAIL_NOT_VERIFIED`, the user goes straight to email verification. The submitted address is held in session storage until the verification form reads it, then removed. No verification address appears in the URL.
+The five auth routes share a warm ivory form pane with language navigation and links to Support and Privacy. The observatory artwork appears alongside the form on wide screens. The minimum password length is shown next to the field on registration and reset. An invalid reset link offers a path to request a new one. Registration automatically sends a six-digit code and opens email verification. A correct email/password sign-in returns an unverified user to the same page. It shows a masked address, an accessible one-time-code field, and a resend countdown. A valid code opens the intended local destination or Studio. Seeded accounts that still have a temporary password go to password change first.
+
+Required password rotation uses a compact ivory dialog over a lightly blurred, inactive Studio shell. The shell shows navigation and placeholder cards. Project data stays behind the server-side rotation gate. The dialog has localized input placeholders, visible password guidance, and a single save action.
 
 ## Dashboard / studio shell
 Refer to assets/mockups/dashboard-desktop.png.
@@ -76,6 +78,7 @@ Refer to assets/mockups/character-studio-desktop.png. Layout: left navigation, m
 Refer to assets/mockups/storyboard-desktop.png. Main area story scenes in ordered list or accordion; selected scene shots in cards with preview, action/camera, duration, state/continuity warnings. Right inspector for references, prompt, model, duration, quote; bottom generate status when relevant. A scene can be created entirely manually. Motion page selects approved frame/shot, model and duration; explicit append new generation vs replace approval. Keyboard accessible reorder.
 
 ## Billing and generation dialogs
+- Studio uses compact native dialogs over a lightly blurred view of the current page for generation quotes, billing confirmations, moving a universe to the trash, and deleting storyboard items or dialogue lines. Escape and the cancel button dismiss the dialog while it is idle. A failed confirmation leaves the dialog open with an inline message.
 - Pricing rendered from canonical plan config; price/limits from server not hard-coded inconsistent UI.
 - Before generation: chosen model, estimated exact credits, available balance, remaining credits, source reference, options and safety notes; confirm only if permitted.
 - If no credits: keep editing possible; paid top-up CTA where allowed; show reason for quota restriction.

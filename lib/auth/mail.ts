@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { hasLocale } from "next-intl";
+import { createTransport } from "nodemailer";
 import { routing } from "@/i18n/routing";
 import { getAuthConfig, getStorageRoot } from "@/lib/config";
 
@@ -11,11 +12,11 @@ type Settings = ReturnType<typeof getAuthConfig>;
 
 const mailCopy = {
   en: {
-    verify: ["Verify your Kisalora email", "Confirm your email address to open your studio."],
+    verify: ["Your Kisalora verification code", "Enter this code to verify your email. It expires in 10 minutes."],
     reset: ["Reset your Kisalora password", "Use the link to choose a new password."],
   },
   id: {
-    verify: ["Verifikasi email Kisalora", "Konfirmasikan alamat email untuk membuka studio."],
+    verify: ["Kode verifikasi Kisalora", "Masukkan kode ini untuk verifikasi email. Kode berlaku 10 menit."],
     reset: ["Atur ulang kata sandi Kisalora", "Gunakan tautan ini untuk memilih kata sandi baru."],
   },
 };
@@ -24,18 +25,16 @@ export async function sendAuthMail(
   settings: Settings,
   kind: MailKind,
   to: string,
-  link: string,
+  codeOrLink: string,
   request?: Request,
 ) {
   const requestedLocale = request?.headers.get("x-kisalora-locale");
   const locale = hasLocale(routing.locales, requestedLocale) ? requestedLocale : routing.defaultLocale;
   const [subject, instructions] = mailCopy[locale][kind];
-  const text = `${instructions}\n\n${link}\n`;
+  const text = `${instructions}\n\n${codeOrLink}\n`;
 
-  if (settings.deployment !== "production") {
-    const folder = settings.deployment === "staging"
-      ? resolve(getStorageRoot(), "mail")
-      : resolve(/*turbopackIgnore: true*/ process.env.KISALORA_LOCAL_MAIL_DIR?.trim() || ".local/mail");
+  if (settings.mail.transport === "file") {
+    const folder = resolve(getStorageRoot(), "mail");
     await mkdir(folder, { recursive: true, mode: 0o700 });
     await writeFile(resolve(folder, `${Date.now()}-${randomUUID()}.txt`), `To: ${to}\nSubject: ${subject}\n\n${text}`, {
       mode: 0o600,
@@ -44,17 +43,15 @@ export async function sendAuthMail(
     return;
   }
 
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${settings.resendApiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ from: settings.mailFrom, to: [to], subject, text }),
-    signal: AbortSignal.timeout(8000),
+  const transport = createTransport({
+    host: settings.mail.host,
+    port: settings.mail.port,
+    secure: false,
+    connectionTimeout: 4000,
+    greetingTimeout: 4000,
+    socketTimeout: 8000,
+    disableFileAccess: true,
+    disableUrlAccess: true,
   });
-
-  if (!response.ok) {
-    throw new Error("Transactional email delivery failed.");
-  }
+  await transport.sendMail({ from: { name: "Kisalora", address: settings.mail.from }, to, subject, text });
 }

@@ -33,7 +33,7 @@ mkdir -m 0700 "$stage"
 gate_written=0
 worker_stopped=0
 compose_file="${KISALORA_COMPOSE_FILE:-compose.deploy.yaml}"
-env_file="${KISALORA_ENV_FILE:-.env.production}"
+env_file="${KISALORA_ENV_FILE:-env/.env.production}"
 compose_args=(docker compose --env-file "$env_file" -f "$compose_file" --profile simulation)
 
 compose_control() {

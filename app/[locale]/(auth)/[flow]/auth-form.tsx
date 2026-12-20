@@ -2,7 +2,7 @@
 
 import { createAuthClient } from "better-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import type { Locale } from "@/i18n/routing";
 import type messages from "@/messages/en.json";
 import { FieldCaption } from "@/app/form-fields";
@@ -12,19 +12,9 @@ import styles from "./auth.module.css";
 import type { AuthFlow } from "./flows";
 
 const auth = createAuthClient();
-const verificationEmailStorageKey = "kisalora:verification-email";
-
-function rememberVerificationEmail(email: string) {
-  try {
-    window.sessionStorage.setItem(verificationEmailStorageKey, email);
-  } catch {
-    return;
-  }
-}
-
 export function AuthForm({ copy, flow, google, locale }: {
   copy: typeof messages.auth;
-  flow: AuthFlow;
+  flow: Exclude<AuthFlow, "verify-email">;
   google: boolean;
   locale: Locale;
 }) {
@@ -32,29 +22,12 @@ export function AuthForm({ copy, flow, google, locale }: {
   const search = useSearchParams();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(search.has("error") ? copy.invalidLink : "");
-  const [verificationEmail, setVerificationEmail] = useState("");
   const prefix = `/${locale}`;
   const requestedCallback = search.get("callbackURL");
   const callbackURL = requestedCallback?.startsWith(`${prefix}/`) && !requestedCallback.startsWith("//") && !requestedCallback.includes("\\")
     ? requestedCallback : `${prefix}/studio`;
   const options = { headers: { "x-kisalora-locale": locale } };
   const resetToken = search.get("token");
-
-  useEffect(() => {
-    if (flow !== "verify-email") return;
-    let timer: number | undefined;
-    try {
-      const savedEmail = window.sessionStorage.getItem(verificationEmailStorageKey);
-      if (!savedEmail) return;
-      timer = window.setTimeout(() => setVerificationEmail(savedEmail), 0);
-      window.sessionStorage.removeItem(verificationEmailStorageKey);
-    } catch {
-      return;
-    }
-    return () => {
-      if (timer !== undefined) window.clearTimeout(timer);
-    };
-  }, [flow]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -72,22 +45,12 @@ export function AuthForm({ copy, flow, google, locale }: {
           return;
         }
         const result = await auth.signUp.email({ name, email, password, callbackURL }, options);
-        if (result.error) {
-          if (result.error.code === "EMAIL_NOT_VERIFIED") {
-            rememberVerificationEmail(email);
-            router.push(`${prefix}/verify-email`);
-          } else {
-            notifyError(copy.requestFailed);
-          }
-        } else {
-          rememberVerificationEmail(email);
-          router.push(`${prefix}/verify-email`);
-        }
+        if (result.error) notifyError(copy.requestFailed);
+        else router.push(`${prefix}/verify-email`);
       } else if (flow === "sign-in") {
         const result = await auth.signIn.email({ email, password, callbackURL }, options);
         if (result.error) {
           if (result.error.code === "EMAIL_NOT_VERIFIED") {
-            rememberVerificationEmail(email);
             router.push(`${prefix}/verify-email`);
           } else {
             notifyError(copy.invalidSignIn);
@@ -100,10 +63,6 @@ export function AuthForm({ copy, flow, google, locale }: {
           router.push(mustChangePassword ? `${prefix}/change-password` : callbackURL);
           router.refresh();
         }
-      } else if (flow === "verify-email") {
-        const result = await auth.sendVerificationEmail({ email, callbackURL: `${prefix}/sign-in` }, options);
-        if (result.error) notifyError(copy.requestFailed);
-        else notifySuccess(copy.mailSent);
       } else if (flow === "forgot-password") {
         const result = await auth.requestPasswordReset({ email, redirectTo: `${prefix}/reset-password` }, options);
         if (result.error) notifyError(copy.requestFailed);
@@ -152,11 +111,9 @@ export function AuthForm({ copy, flow, google, locale }: {
             key={flow}
             maxLength={254}
             name="email"
-            onChange={flow === "verify-email" ? (event) => setVerificationEmail(event.currentTarget.value) : undefined}
             placeholder={copy.emailPlaceholder}
             required
             type="email"
-            value={flow === "verify-email" ? verificationEmail : undefined}
           />
         </label>
       )}

@@ -179,8 +179,7 @@
       },
       "verify-email": {
         "title": "Verifikasi email",
-        "description": "Buka tautan verifikasi di kotak masuk. Masukkan alamat email untuk meminta tautan baru.",
-        "submit": "Kirim tautan verifikasi"
+        "description": "Periksa email dan masukkan kode verifikasi enam digit."
       },
       "forgot-password": {
         "title": "Lupa kata sandi?",
@@ -215,6 +214,20 @@
     "invalidName": "Masukkan nama tampilan.",
     "invalidSignIn": "Gagal masuk. Periksa email dan kata sandi.",
     "mailSent": "Jika alamat email sesuai dengan akun yang memenuhi syarat, tautan akan dikirim.",
+    "verification": {
+      "submit": "Verifikasi kode",
+      "sentTo": "Periksa kotak masuk {email}.",
+      "label": "Kode verifikasi",
+      "resend": "Kirim ulang kode",
+      "resendIn": "Kirim ulang dalam {seconds} dtk",
+      "resent": "Kode baru sudah dikirim.",
+      "invalid": "Kode salah. Periksa kode dan coba lagi.",
+      "expired": "Kode kedaluwarsa atau batas percobaan sudah tercapai. Minta kode baru.",
+      "contextExpired": "Sesi verifikasi sudah kedaluwarsa. Masuk untuk melanjutkan.",
+      "wait": "Tunggu sebelum meminta kode baru.",
+      "deliveryFailed": "Kode baru gagal dikirim. Coba lagi dalam beberapa menit.",
+      "requestFailed": "Permintaan gagal. Coba lagi."
+    },
     "panel": {
       "kicker": "The Verdant Archive",
       "title": "Setiap dunia berawal dari satu catatan.",
@@ -223,12 +236,14 @@
   },
   "passwordChange": {
     "required": "Ganti kata sandi sementara sebelum menggunakan Kisalora.",
-    "kicker": "Keamanan akun",
     "title": "Buat kata sandi baru",
-    "description": "Akun ini masih memakai kata sandi sementara dari seeder. Buat kata sandi baru sebelum membuka studio.",
+    "description": "Ganti kata sandi sementara untuk membuka Studio.",
     "currentPassword": "Kata sandi saat ini",
+    "currentPasswordPlaceholder": "Masukkan kata sandi saat ini",
     "newPassword": "Kata sandi baru",
+    "newPasswordPlaceholder": "Buat kata sandi baru",
     "confirmPassword": "Konfirmasi kata sandi baru",
+    "confirmPasswordPlaceholder": "Ketik ulang kata sandi baru",
     "passwordHint": "Gunakan minimal 12 karakter.",
     "showPassword": "Tampilkan kata sandi",
     "hidePassword": "Sembunyikan kata sandi",
@@ -237,6 +252,11 @@
     "failed": "Kata sandi gagal diubah. Periksa kata sandi saat ini lalu coba lagi.",
     "confirmationMismatch": "Kata sandi baru tidak cocok.",
     "samePassword": "Pilih kata sandi yang berbeda dari kata sandi saat ini."
+  },
+  "dialogs": {
+    "cancel": "Batal",
+    "working": "Memproses…",
+    "failed": "Tindakan gagal diselesaikan. Coba lagi."
   },
   "pricing": {
     "title": "Paket dan harga",

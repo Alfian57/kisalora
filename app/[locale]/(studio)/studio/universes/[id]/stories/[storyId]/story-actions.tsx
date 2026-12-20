@@ -8,6 +8,7 @@ import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import styles from "@/app/workspace.module.css";
 import { sceneStateFields } from "@/modules/story/schemas";
 import type { SceneState } from "@/db/schema";
+import { ConfirmationButton } from "../../../../confirmation-button";
 
 type Copy = typeof messages.storyEditor;
 type Ordered = { id: string; title: string };
@@ -71,33 +72,20 @@ export function RemoveItem({ name, path, revision, copy, destination }: {
   name: string; path: string; revision: number; copy: Copy; destination?: string;
 }) {
   const router = useRouter();
-  const [confirm, setConfirm] = useState(false);
-  const [busy, setBusy] = useState(false);
 
   async function remove() {
-    setBusy(true);
     try {
       const response = await mutate(path, "DELETE", { revision });
-      if (!response.ok) notifyError(response.status === 409 ? copy.conflict : copy.failed);
-      else if (destination) router.replace(destination);
+      if (!response.ok) return response.status === 409 ? copy.conflict : copy.failed;
+      if (destination) router.replace(destination);
       else router.refresh();
     } catch {
-      notifyError(copy.failed);
-    } finally {
-      setBusy(false);
+      return copy.failed;
     }
   }
 
-  return <div>
-    {!confirm ? <button type="button" className={styles.secondary} onClick={() => setConfirm(true)}>{copy.remove}</button>
-      : <div>
-        <p>{copy.confirm} <strong>{name}</strong></p>
-        <div className={styles.actions}>
-          <button type="button" className={styles.secondary} disabled={busy} onClick={() => void remove()}>{copy.remove}</button>
-          <button type="button" className={styles.secondary} disabled={busy} onClick={() => setConfirm(false)}>{copy.cancel}</button>
-        </div>
-      </div>}
-  </div>;
+  return <ConfirmationButton className={styles.secondary} destructive label={copy.remove} message={copy.confirm}
+    subject={name} cancelLabel={copy.cancel} onConfirm={remove} />;
 }
 
 export function SceneEditor({ scene, copy, locations }: {

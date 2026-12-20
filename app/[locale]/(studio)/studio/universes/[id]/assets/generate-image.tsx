@@ -1,13 +1,16 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useTranslations } from "next-intl";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FieldCaption } from "@/app/form-fields";
 import { z } from "zod";
 import styles from "@/app/workspace.module.css";
+import dialogs from "@/app/dialog.module.css";
 import type messages from "@/messages/en.json";
 import { notifyError } from "@/lib/ui/toast";
 import { requestError } from "../../../studio-actions";
+import { StudioDialog } from "../../../studio-dialog";
 
 const warningCode = z.enum(["missingLocation", "missingCharacter", "staleCharacter", "staleLocation", "locationChanged", "outfit", "props", "time", "condition"]);
 const quoteResponse = z.object({ data: z.object({
@@ -29,7 +32,10 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
   initialReference?: string;
 }) {
   const router = useRouter();
+  const t = useTranslations("dialogs");
+  const quoteDialog = useRef<HTMLDialogElement>(null);
   const [quote, setQuote] = useState<(Quote & { key: string }) | null>(null);
+  const [quoteError, setQuoteError] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [prompt, setPrompt] = useState("");
@@ -39,12 +45,24 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
   const [duration, setDuration] = useState<5 | 10>(5);
   const [language, setLanguage] = useState<"en" | "id">("en");
   const [providerConsent, setProviderConsent] = useState(false);
+  const needsAcknowledgment = quote?.warnings.some((warning) => !warning.acknowledged);
+
+  useEffect(() => {
+    const dialog = quoteDialog.current;
+    if (quote && dialog && !dialog.open) dialog.showModal();
+  }, [quote]);
+
+  function resetQuote() {
+    setQuote(null);
+    setAcknowledged(false);
+    setQuoteError("");
+  }
 
   async function estimate(event: FormEvent) {
     event.preventDefault();
+    if (busy) return;
     setBusy(true);
-    setQuote(null);
-    setAcknowledged(false);
+    resetQuote();
     try {
       const response = await fetch("/api/v1/generation/quote", {
         method: "POST",
@@ -74,8 +92,9 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
   }
 
   async function generate() {
-    if (!quote) return;
+    if (!quote?.canGenerate || busy || (needsAcknowledgment && !acknowledged)) return;
     setBusy(true);
+    setQuoteError("");
     try {
       const response = await fetch("/api/v1/generation/jobs", {
         method: "POST",
@@ -85,23 +104,24 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
       if (!response.ok) {
         const code = await requestError(response);
         if (code === "QUOTE_EXPIRED") {
-          notifyError(copy.expired);
+          setQuoteError(copy.expired);
           setQuote(null);
         } else if (code === "JOB_LIMIT_REACHED") {
-          notifyError(copy.jobLimit);
+          setQuoteError(copy.jobLimit);
         } else if (code === "INSUFFICIENT_CREDITS") {
-          notifyError(copy.insufficient);
+          setQuoteError(copy.insufficient);
         } else if (code === "STORAGE_QUOTA_EXCEEDED") {
-          notifyError(copy.storageLimit);
+          setQuoteError(copy.storageLimit);
         } else {
-          notifyError(copy.failed);
+          setQuoteError(copy.failed);
         }
         return;
       }
+      quoteDialog.current?.close();
       router.push(jobsPath);
       router.refresh();
     } catch {
-      notifyError(copy.failed);
+      setQuoteError(copy.failed);
     } finally {
       setBusy(false);
     }
@@ -180,32 +200,39 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
         )}
         <div className={styles.actions}>
           <button className={styles.secondary} disabled={busy || (kind === "video" || premium) && !reference} type="submit">{copy.estimate}</button>
-          {quote && (
-            <button className={styles.primary} disabled={busy || !quote.canGenerate || quote.warnings.some((warning) => !warning.acknowledged) && !acknowledged} type="button" onClick={generate}>
-              {copy.confirm}
-            </button>
-          )}
         </div>
+        {busy && !quote && <p role="status">{copy.working}</p>}
+      </form>
+      <StudioDialog ref={quoteDialog} title={copy.confirm} busy={busy} onClose={resetQuote}>
         {quote && (
-          <div role="status">
-            <dl>
-              <dt>{copy.cost}</dt><dd>{quote.creditAmount}</dd>
-              <dt>{copy.available}</dt><dd>{quote.availableCredits}</dd>
+          <>
+            <dl className={dialogs.stats}>
+              <div><dt>{copy.cost}</dt><dd>{quote.creditAmount}</dd></div>
+              <div><dt>{copy.available}</dt><dd>{quote.availableCredits}</dd></div>
             </dl>
-            {!quote.canGenerate && <p>{copy.insufficient}</p>}
-            {quote.warnings.length > 0 && <ul>
+            {!quote.canGenerate && <p className={dialogs.error}>{copy.insufficient}</p>}
+            {quote.warnings.length > 0 && <ul className={dialogs.warnings}>
               {quote.warnings.map(({ id, code, before, after }) => <li key={id}>
                 {copy.warnings[code]} {before && after ? `${before} → ${after}` : ""}
               </li>)}
             </ul>}
-            {quote.warnings.some((warning) => !warning.acknowledged) && <label className={styles.checkRow}>
+            {needsAcknowledgment && <label className={dialogs.check}>
               <input type="checkbox" checked={acknowledged} disabled={busy} onChange={(event) => setAcknowledged(event.target.checked)} />
               <FieldCaption required>{copy.acknowledge}</FieldCaption>
             </label>}
-          </div>
+          </>
         )}
-        {busy && <p role="status">{copy.working}</p>}
-      </form>
+        {quoteError && <p className={dialogs.error} role="alert">{quoteError}</p>}
+        <div className={dialogs.actions}>
+          <button autoFocus className={styles.secondary} disabled={busy} type="button" onClick={() => quoteDialog.current?.close()}>
+            {t("cancel")}
+          </button>
+          <button className={styles.primary} disabled={busy || !quote?.canGenerate || (needsAcknowledgment && !acknowledged)}
+            type="button" onClick={generate}>
+            {busy ? copy.working : copy.confirm}
+          </button>
+        </div>
+      </StudioDialog>
     </section>
   );
 }

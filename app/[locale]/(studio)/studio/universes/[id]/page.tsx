@@ -41,7 +41,7 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
         {universe.ownerUserId === ownerId && !universe.archivedAt && (
           <UniverseStateButton action="archive" destination={studio} failed={copy.unavailable} id={id} label={copy.archive} />
         )}
-        {universe.ownerUserId === ownerId && <UniverseStateButton action="delete" confirmation={copy.confirmTrash} destination={studio} failed={copy.unavailable} id={id} label={copy.trash} />}
+        {universe.ownerUserId === ownerId && <UniverseStateButton action="delete" confirmation={{ message: copy.confirmTrash, subject: universe.name }} destination={studio} failed={copy.unavailable} id={id} label={copy.trash} />}
       </div>
     </div>
   );

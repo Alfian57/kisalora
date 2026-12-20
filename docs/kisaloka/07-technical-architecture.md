@@ -23,7 +23,7 @@ flowchart TD
 ```
 
 ## Stack (initial)
-Next.js App Router / strict TypeScript / Node.js LTS (pin compatible version, e.g. Node 22.12+ if relevant for installed pg-boss version); Bun with committed `bun.lock`; Tailwind CSS v4, shadcn/ui, Lucide, next/font; next-intl; TanStack Query for remote query cache/client mutations; Zustand only UI/editor state; React Hook Form + Zod; PostgreSQL (supported version, pin image major), Drizzle ORM + migrations; Better Auth; pg-boss; local stream filesystem; Sharp, FFmpeg/FFprobe; fal.ai JS SDK; Dodo checkout candidate behind adapter; Resend transactional email; Pino structured logs; Vitest, Playwright, ESLint, Prettier, Docker Compose, Nginx, GitHub Actions + GHCR. Choose stable compatible versions at implementation; do not pin fake/obsolete packages based on mockups.
+Next.js App Router / strict TypeScript / Node.js LTS (pin compatible version, e.g. Node 22.12+ if relevant for installed pg-boss version); Bun with committed `bun.lock`; Tailwind CSS v4, shadcn/ui, Lucide, next/font; next-intl; TanStack Query for remote query cache/client mutations; Zustand only UI/editor state; React Hook Form + Zod; PostgreSQL (supported version, pin image major), Drizzle ORM + migrations; Better Auth; pg-boss; local stream filesystem; Sharp, FFmpeg/FFprobe; fal.ai JS SDK; Dodo checkout candidate behind adapter; Nodemailer SMTP with Mailpit for dev/test and Postfix for production; Pino structured logs; Vitest, Playwright, ESLint, Prettier, Docker Compose, Nginx, GitHub Actions + GHCR. Choose stable compatible versions at implementation; do not pin fake/obsolete packages based on mockups.
 
 ## Repository layout
 ```text
@@ -65,13 +65,12 @@ Route Handler receives request → auth/context (userId/role, request/trace ID, 
 next-intl locale prefix /en or /id, with English as the default when no saved locale exists. Use the URL locale and persisted preference, and fall back to English. Preserve the current route when switching language without creating redirect loops. Translate validation via safe error codes/message keys; email/templates and billing labels localized. Format time/currency using Intl, display timezone local while store UTC. Project languages independent from UI. No duplicated pages per language; shared translation dictionary.
 
 ## Configuration
-Use server-side validated config (Zod), fail fast on missing production settings. Example .env.example keys only (no values/secrets):
+Use server-side validated config (Zod), fail fast on missing production settings. Example configuration is split under `env/` for development, test, and production. The runtime selects its environment file explicitly.
 ```dotenv
 NODE_ENV=development
 APP_URL=http://localhost:3000
 DATABASE_URL=
 BETTER_AUTH_SECRET=
-BETTER_AUTH_URL=
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 STORAGE_ROOT=/srv/kisalora/storage
@@ -84,7 +83,9 @@ AI_MONTHLY_BUDGET_USD=
 PAYMENT_PROVIDER_MODE=mock
 DODO_PAYMENTS_API_KEY=
 DODO_WEBHOOK_SECRET=
-RESEND_API_KEY=
+MAIL_TRANSPORT=smtp
+SMTP_HOST=
+SMTP_PORT=
 MAIL_FROM=
 JOB_WORKER_CONCURRENCY=2
 RENDER_WORKER_CONCURRENCY=1
@@ -101,5 +102,5 @@ Provider-specific variable names adapt to verified SDK; webhook signature verifi
 - Scale vertically first; local disk makes arbitrary multi-node horizontal deployment unsafe. If expanding, migrate via StorageProvider to shared/object storage and coordinate queue, cache and DB; not part of MVP.
 
 ## Development quality
-The development/test seed password is a local-only test credential; staging/production seed passwords are separate protected environment secrets and are never logged or stored in the repository. Seed-created accounts must rotate their password before accessing protected features.
+The development/test seed password is a local-only credential. Staging and production mount separate seed password files through Compose secrets in the one-off seed service. The two operator-owned seed addresses are preverified and must rotate temporary passwords before accessing protected features.
 Use `bun run` for package scripts. See the root README and `package.json` for current commands. Planned scripts include `worker:dev`, `test`, `test:integration`, `test:e2e`, `db:migrate`, `db:seed:dev`, and `db:seed:prod`. Keep development and production seeders explicit and review versioned migrations. Mock mode + seeded demo actors/projects; no production passwords committed. Logs structured with correlation/job/event IDs, redact payloads and secrets. See 12 for production and backup, 13 for release criteria.

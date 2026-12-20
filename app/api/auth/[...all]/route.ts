@@ -1,4 +1,8 @@
-import { toNextJsHandler } from "better-auth/next-js";
 import { getAuth } from "@/lib/auth/server";
+import { handleCredentialAuth } from "@/lib/auth/verification-flow";
 
-export const { GET, POST } = toNextJsHandler((request: Request) => getAuth().handler(request));
+export function GET(request: Request) {
+  return getAuth().handler(request);
+}
+
+export const POST = handleCredentialAuth;
