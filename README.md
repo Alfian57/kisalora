@@ -10,14 +10,14 @@ Use Bun 1.4.5, Node.js 24 LTS, and Docker Compose for local development. Copy `.
 
 ```bash
 bun install
-mkdir -p .local/storage
-docker compose --env-file .env.local up -d --wait postgres
-bun run db:migrate
-bun run db:seed:dev
-bun run dev
+bun run dev:all
 ```
 
-Open [http://localhost:3000](http://localhost:3000) for the bilingual landing page. English is the default for new visitors, and returning visitors keep their saved language. The page walks through Kisalora's creative workflow with a fictional Verdant Archive storyboard and a preview of the plans. From `/en` or `/id`, create an account, open its verification message in `.local/mail/`, and sign in. The studio supports blank projects and an editable Verdant Archive example. You can upload a private reference image, approve it, attach it to a character or location version, add scenes and shots, and download the project's JSON and prompts. Original images download separately from the asset library.
+`dev:all` creates the local storage folder, starts the PostgreSQL container, waits until it is healthy, applies database migrations, seeds the development accounts and plan catalog, then starts the Next.js development server. Stop the server with `Ctrl+C`; stop PostgreSQL when you are done with `docker compose --env-file .env.local -f compose.dev.yaml down`.
+
+For an optimized local preview, run `bun run start:all`. It repeats the database setup, builds the app, then starts the built Next.js server on `127.0.0.1:3000` using staging and mock provider settings. Verification and reset messages are written to `.local/storage/mail/` in this mode.
+
+Open [http://localhost:3000](http://localhost:3000) for the bilingual landing page. English is the default for new visitors, and returning visitors keep their saved language. The page walks through Kisalora's creative workflow with a fictional Verdant Archive storyboard and a preview of the plans. From `/en` or `/id`, create an account, open its verification message in `.local/mail/` (or `.local/storage/mail/` when using `start:all`), and sign in. The studio supports blank projects and an editable Verdant Archive example. You can upload a private reference image, approve it, attach it to a character or location version, add scenes and shots, and download the project's JSON and prompts. Original images download separately from the asset library.
 
 `bun run db:seed:dev` also creates one `user` and one `admin` account; their email identifiers are defined in `db/seed-accounts.ts`. In development/test their initial password is `password`; each account must verify its email and change that password before using the studio. Production and staging require distinct 12–128 character `KISALORA_SEED_USER_PASSWORD` and `KISALORA_SEED_ADMIN_PASSWORD` values supplied through the protected environment. Seed reruns do not overwrite existing passwords.
 
