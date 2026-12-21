@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import type { Transaction } from "@/db/connect";
+import type { Database, Transaction } from "@/db/connect";
 import { getDatabase } from "@/db/client";
 import {
   auditLogs, billingReviews, creditGrants, creditLedger, mockSubscriptions, plans, user,
@@ -36,14 +36,56 @@ async function lockCustomerAccount(tx: Transaction, ownerId: string) {
   if (account?.role !== "user") throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 }
 
+const accountIdentity = { id: user.id, name: user.name, email: user.email };
+const accountFields = {
+  ...accountIdentity, role: user.role, emailVerified: user.emailVerified, createdAt: user.createdAt,
+};
+
+function matchAccount(term: string) {
+  const literal = term.replace(/[\\%_]/g, (character) => `\\${character}`);
+  const pattern = `%${literal}%`;
+  return or(ilike(user.name, pattern), ilike(user.email, pattern));
+}
+
+export async function suggestAccounts(term: string) {
+  return getDatabase().select(accountIdentity).from(user)
+    .where(matchAccount(term))
+    .orderBy(sql`lower(${user.email}) = lower(${term}) desc`, sql`lower(${user.name})`, user.id)
+    .limit(6);
+}
+
+export async function listAdminAccounts({ q, cursor }: { q?: string; cursor?: string } = {}) {
+  const db = getDatabase();
+  const match = q ? matchAccount(q) : undefined;
+  const beforeCursor = cursor ? sql`(${user.createdAt}, ${user.id}) < (
+    select ${user.createdAt}, ${user.id} from ${user}
+    where ${and(eq(user.id, cursor), match)}
+  )` : undefined;
+  const rows = await db.select({ ...accountIdentity, emailVerified: user.emailVerified })
+    .from(user).where(and(match, beforeCursor))
+    .orderBy(desc(user.createdAt), desc(user.id)).limit(21);
+  const items = rows.slice(0, 20);
+  return { items, nextCursor: rows.length > 20 ? items.at(-1)?.id ?? null : null };
+}
+
 export async function lookupAccounts(query: string) {
   const term = query.trim();
   if (term.length < 2) return [];
   const db = getDatabase();
-  const rows = await db.select({ id: user.id, name: user.name, email: user.email, role: user.role,
-    emailVerified: user.emailVerified, createdAt: user.createdAt })
-    .from(user).where(or(ilike(user.email, `%${term}%`), ilike(user.name, `%${term}%`)))
+  const rows = await db.select(accountFields).from(user)
+    .where(or(ilike(user.email, `%${term}%`), ilike(user.name, `%${term}%`)))
     .orderBy(desc(user.createdAt)).limit(20);
+  return withAccountUsage(db, rows);
+}
+
+export async function readAdminAccount(id: string) {
+  const db = getDatabase();
+  const rows = await db.select(accountFields).from(user).where(eq(user.id, id)).limit(1);
+  const [account] = await withAccountUsage(db, rows);
+  return account ?? null;
+}
+
+async function withAccountUsage(db: Database, rows: Pick<typeof user.$inferSelect, keyof typeof accountFields>[]) {
   if (!rows.length) return [];
   const ids = rows.map((row) => row.id);
   const mode = paymentMode();

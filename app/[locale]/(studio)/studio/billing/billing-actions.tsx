@@ -7,7 +7,7 @@ import styles from "@/app/workspace.module.css";
 import type messages from "@/messages/en.json";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { checkoutInput } from "@/modules/billing/contracts";
-import { ConfirmationButton } from "../confirmation-button";
+import { ConfirmationButton } from "@/app/confirmation-button";
 import { requestError } from "../studio-actions";
 
 const checkoutRedirect = z.object({ data: z.object({ checkoutUrl: z.string().min(1).max(2048) }) });

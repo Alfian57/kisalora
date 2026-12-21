@@ -7,7 +7,9 @@ import type { Locale } from "@/i18n/routing";
 import type messages from "@/messages/en.json";
 import { FieldCaption } from "@/app/form-fields";
 import { PasswordInput } from "@/app/password-input";
+import workspace from "@/app/workspace.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import { AuthFeedback } from "./auth-feedback";
 import styles from "./auth.module.css";
 import type { AuthFlow } from "./flows";
 
@@ -94,7 +96,7 @@ export function AuthForm({ copy, flow, google, locale }: {
   }
 
   if (flow === "reset-password" && !resetToken) {
-    return <p className={styles.error} role="alert">{copy.invalidLink}</p>;
+    return <AuthFeedback tone="error">{copy.invalidLink}</AuthFeedback>;
   }
 
   const newPassword = flow === "sign-up" || flow === "reset-password";
@@ -120,9 +122,7 @@ export function AuthForm({ copy, flow, google, locale }: {
       )}
       {passwordRequired && (
         <div className={styles.field}>
-          <div className={styles.fieldHeader}>
-            <label htmlFor="auth-password"><FieldCaption required>{copy.password}</FieldCaption></label>
-          </div>
+          <label htmlFor="auth-password"><FieldCaption required>{copy.password}</FieldCaption></label>
           <PasswordInput
             aria-describedby={newPassword ? "password-hint" : undefined}
             autoComplete={newPassword ? "new-password" : "current-password"}
@@ -141,12 +141,12 @@ export function AuthForm({ copy, flow, google, locale }: {
           {newPassword && <p className={styles.hint} id="password-hint">{copy.passwordHint}</p>}
         </div>
       )}
-      {error && <p className={styles.error} role="alert">{error}</p>}
-      <button className={styles.primary} disabled={busy} type="submit">
+      {error && <AuthFeedback tone="error">{error}</AuthFeedback>}
+      <button className={`${workspace.primary} ${styles.action}`} disabled={busy} type="submit">
         {busy ? copy.working : copy.pages[flow].submit}
       </button>
       {google && (flow === "sign-in" || flow === "sign-up") && (
-        <button className={styles.secondary} disabled={busy} onClick={signInWithGoogle} type="button">
+        <button className={`${workspace.secondary} ${styles.action}`} disabled={busy} onClick={signInWithGoogle} type="button">
           {copy.google}
         </button>
       )}

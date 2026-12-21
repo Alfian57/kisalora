@@ -1,32 +1,57 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type messages from "@/messages/en.json";
-import dialogs from "@/app/dialog.module.css";
-import styles from "./password-change.module.css";
+import { Icon } from "@/app/studio-icon";
+import { notifySuccess } from "@/lib/ui/toast";
+import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { PasswordChangeForm } from "./password-change-form";
+import styles from "./password-change.module.css";
 
 type PasswordChangeCopy = typeof messages.passwordChange;
 
 export function ForcedPasswordChangeDialog({ copy }: { copy: PasswordChangeCopy }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  return <PasswordChangeDialog copy={copy} required />;
+}
 
+export function ChangePasswordMenuItem({ copy }: { copy: PasswordChangeCopy }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  return <>
+    <button aria-haspopup="dialog" ref={trigger} onClick={() => setOpen(true)} type="button">
+      <Icon name="lock" size={16} />{copy.change}
+    </button>
+    {open && <PasswordChangeDialog copy={copy} onClose={() => { setOpen(false); trigger.current?.focus(); }} />}
+  </>;
+}
+
+function PasswordChangeDialog({ copy, required = false, onClose }: {
+  copy: PasswordChangeCopy;
+  required?: boolean;
+  onClose?: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     const element = dialog.current;
-    if (!element || element.open) return;
-    element.showModal();
-    element.querySelector<HTMLInputElement>("[autofocus]")?.focus();
+    if (element && !element.open) {
+      element.showModal();
+      element.querySelector<HTMLInputElement>('[name="currentPassword"]')?.focus();
+    }
   }, []);
 
-  return (
-    <dialog ref={dialog} aria-describedby="password-change-description" aria-labelledby="password-change-title"
-      className={`${dialogs.surface} ${dialogs.modal} ${styles.dialog}`} onCancel={(event) => event.preventDefault()}
-      style={{ backgroundColor: "#faf8f2", color: "#152820" }}>
-      <header className={dialogs.heading}>
-        <h1 className={dialogs.title} id="password-change-title">{copy.title}</h1>
-        <p className={dialogs.description} id="password-change-description">{copy.description}</p>
-      </header>
-      <PasswordChangeForm copy={copy} />
-    </dialog>
-  );
+  function changed() {
+    if (required) {
+      window.location.reload();
+    } else {
+      dialog.current?.close();
+      notifySuccess(copy.changed);
+    }
+  }
+
+  return <WorkspaceDialog busy={busy} className={styles.dialog} ref={dialog} onClose={onClose} required={required}
+    title={required ? copy.title : copy.change} description={required ? copy.description : copy.optionalDescription}>
+    <PasswordChangeForm busy={busy} setBusy={setBusy} copy={copy} onSuccess={changed}
+      cancel={required ? undefined : () => dialog.current?.close()} />
+  </WorkspaceDialog>;
 }

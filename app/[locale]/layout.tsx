@@ -40,6 +40,7 @@ export default async function LocaleLayout({
           className="kisalora-toaster"
           closeButton
           containerAriaLabel={t("region")}
+          expand
           position="bottom-right"
           richColors
           theme="light"

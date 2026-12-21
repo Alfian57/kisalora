@@ -10,7 +10,7 @@ import { notifyError } from "@/lib/ui/toast";
 import type { ProjectHubData } from "@/modules/universe/hub";
 import type { ProjectPreferenceInput } from "@/modules/universe/preferences";
 import { requestError } from "../studio-actions";
-import { StudioDialog } from "../studio-dialog";
+import { WorkspaceDialog } from "@/app/workspace-dialog";
 
 type Folder = ProjectHubData["folders"][number];
 export type FolderAction =
@@ -89,7 +89,7 @@ export function FolderDialog({ current, folders, close }: {
       setBusy(false);
     }
   }
-  return <StudioDialog ref={dialog} onClose={close} title={t(current.action)} busy={busy}
+  return <WorkspaceDialog ref={dialog} onClose={close} title={t(current.action)} busy={busy}
     description={removing ? <>{t("deleteNote")}<strong className={dialogs.subject}>{folder?.name}</strong></>
       : moving ? current.project.name : t("privateFolders")}>
     <form className={`${ui.form} ${ui.section}`} onSubmit={submit}>
@@ -110,5 +110,5 @@ export function FolderDialog({ current, folders, close }: {
         </button>
       </div>
     </form>
-  </StudioDialog>;
+  </WorkspaceDialog>;
 }

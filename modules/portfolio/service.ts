@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, count, desc, eq, gt, isNull, ne } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import { auditLogs, creatorProfiles, portfolioComments, portfolioEntries, portfolioReports, universes, user } from "@/db/schema";
@@ -226,4 +226,18 @@ export async function portfolioModerationQueue(role: string) {
       .where(eq(portfolioReports.status, "pending")).orderBy(asc(portfolioReports.createdAt)).limit(50),
   ]);
   return { comments, reports };
+}
+
+export async function listPortfolioProjects(ownerId: string, cursor: string | undefined, limit: number) {
+  const db = getDatabase();
+  const rows = await db.select({ id: universes.id, name: universes.name }).from(universes)
+    .where(and(eq(universes.ownerUserId, ownerId), isNull(universes.deletedAt), isNull(universes.archivedAt), cursor ? sql`
+      (${universes.createdAt}, ${universes.id}) < (
+        select created_at, id from universes where owner_user_id = ${ownerId} and id = ${cursor}
+          and deleted_at is null and archived_at is null
+      )
+    ` : undefined))
+    .orderBy(desc(universes.createdAt), desc(universes.id)).limit(limit + 1);
+  const items = rows.slice(0, limit);
+  return { items, nextCursor: rows.length > limit ? items.at(-1)?.id ?? null : null };
 }

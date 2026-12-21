@@ -48,8 +48,8 @@
 .nav .team { margin-block-start: auto; }
 .content { min-width: 0; min-height: var(--studio-height); }
 .teamContent { padding: clamp(18px, 4vw, 44px); }
-.switcher, .switchDialog header, .switchDialog header button,
-.switchDialog label, .switchDialog a, .drawer header, .drawer header a, .drawer header button {
+.switcher, .switchDialog header button,
+.switchDialog label, .switchDialog a, .drawerHome, .drawer header button {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -138,23 +138,10 @@
 .backLink:hover { color: var(--studio-text); background: var(--studio-raised); }
 .separator { color: #778383; }
 .readOnly { color: var(--studio-accent); white-space: nowrap; font-size: 11px; }
-.switchDialog, .drawer {
-  position: fixed;
-  z-index: 51;
-  background: var(--studio-panel);
-  color: var(--studio-text);
-  border: 1px solid #3c4346;
-  border-radius: 12px;
-  margin: auto;
-  box-shadow: 0 16px 48px rgb(0 0 0 / 36%);
-  max-height: calc(100dvh - 32px);
-  width: min(420px, 100% - 28px);
-  padding: 14px;
-}
-.switchDialog header, .drawer header { justify-content: space-between; margin-bottom: 12px; font-size: 16px; }
+.switchDialog > header, .drawer > header { margin-bottom: 12px; }
 .switchDialog header button, .drawer header button {
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   justify-content: center;
   border-radius: 6px;
   background: var(--studio-raised);
@@ -177,14 +164,17 @@
 .switchDialog a[aria-current] { color: var(--studio-green); background: var(--studio-active); }
 .switchDialog .new { color: var(--studio-accent); border-top: 1px solid var(--studio-border); }
 .menuToggle { display: none; }
-.drawer {
+dialog.drawer {
   inset: 0 auto 0 0;
+  margin: 0;
+  max-height: none;
   width: min(280px, 90vw);
   min-height: 100dvh;
   border-radius: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.drawerHome { min-height: 44px; padding: 8px; gap: 8px; color: var(--studio-accent); }
 .drawer .nav { padding: 0; }
 .drawer .nav a { flex-direction: row; justify-content: start; font-size: 14px; gap: 13px; min-height: 46px; padding-inline: 14px; }
 @media (max-height: 720px) {

@@ -1,5 +1,8 @@
 import "server-only";
 import { cache } from "react";
+import { and, eq, isNotNull } from "drizzle-orm";
+import { getDatabase } from "@/db/client";
+import { account as authAccount } from "@/db/schema";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { Locale } from "@/i18n/routing";
@@ -59,4 +62,11 @@ export async function requireApiAdminAccount() {
   }
   if (account.role !== "admin") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
   return account;
+}
+
+export async function accountCanChangePassword(userId: string) {
+  const [credential] = await getDatabase().select({ id: authAccount.id }).from(authAccount)
+    .where(and(eq(authAccount.userId, userId), eq(authAccount.providerId, "credential"), isNotNull(authAccount.password)))
+    .limit(1);
+  return Boolean(credential);
 }

@@ -182,7 +182,7 @@
   font-size: 13px;
 }
 .menu[data-align="end"] { inset-inline: auto 0; }
-.menu :is(button,a), .menu > span {
+.menu :is(button, a):not(dialog *), .menu > span {
   display: flex;
   width: 100%;
   min-height: 38px;
@@ -198,8 +198,8 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.menu :where(a, button) svg { color: var(--studio-muted); }
-.menu a:hover, .menu button:hover, .menu a[aria-current="page"] { background: #31383c; }
+.menu :where(a, button):not(dialog *) svg { color: var(--studio-muted); }
+.menu :is(a, button):not(dialog *):hover, .menu a[aria-current="page"]:not(dialog *) { background: #31383c; }
 .languagePicker > summary { padding-inline: 8px; border: 1px solid #3b4440; }
 .languageSummary { display: flex; align-items: center; gap: 5px; color: var(--studio-text); }
 .languageSummary > span { font-size: 11px; font-weight: 750; letter-spacing: .04em; }
@@ -251,7 +251,7 @@
   .bar[data-hub-sidebar="true"][data-sidebar-collapsed="true"] .brand span { display: inline; }
   .bar .jobs, .bar .balance { padding-inline: 7px; }
   .bar[data-project="true"] .tools:empty { display: block; flex: 1; }
-  .menu :is(button, a) { min-height: 44px; }
+  .menu :is(button, a):not(dialog *) { min-height: 44px; }
   .dropdown > summary, .bar .jobs { min-height: 44px; min-width: 40px; }
   .languagePicker > summary { min-width: 44px; }
   .menu { max-height: min(550px, 78dvh); }

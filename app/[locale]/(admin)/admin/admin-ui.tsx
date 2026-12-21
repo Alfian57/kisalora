@@ -1,0 +1,44 @@
+import type { InputHTMLAttributes, ReactNode, Ref } from "react";
+import { Icon, type IconName } from "@/app/studio-icon";
+import styles from "./admin.module.css";
+
+export function AdminHeading({ title, description, icon, action, headingRef }: {
+  title: string;
+  description?: string;
+  icon: IconName;
+  action?: ReactNode;
+  headingRef?: Ref<HTMLHeadingElement>;
+}) {
+  return <header className={styles.pageHeading}>
+    <span className={styles.headingIcon}><Icon name={icon} size={22} /></span>
+    <div className={styles.headingBody}>
+      <h1 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>{title}</h1>
+      {description && <p>{description}</p>}
+    </div>
+    {action && <div className={styles.headingAction}>{action}</div>}
+  </header>;
+}
+
+type EmptyIcon = Extract<IconName, "search" | "folder" | "archive" | "clock" | "script" | "wallet" | "users">;
+
+export function AdminEmpty({ icon, title, compact }: { icon: EmptyIcon; title: string; compact?: boolean }) {
+  return <div className={styles.empty} data-compact={compact || undefined}>
+    <Icon name={icon} size={compact ? 22 : 30} />
+    <p className={styles.emptyTitle}>{title}</p>
+  </div>;
+}
+
+export function AdminStatus({ children, tone = "neutral" }: {
+  children: ReactNode;
+  tone?: "success" | "warning" | "danger" | "neutral";
+}) {
+  return <span className={styles.statusText} data-tone={tone}>{children}</span>;
+}
+
+
+export function AdminNumberInput({ unit, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { unit: string }) {
+  return <span className={styles.unitField}>
+    <input {...props} type="number" />
+    <span className={styles.inputUnit}>{unit}</span>
+  </span>;
+}

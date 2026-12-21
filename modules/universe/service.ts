@@ -191,3 +191,9 @@ export async function setUniverseState(ownerId: string, id: string, state: "arch
   }
   return entry;
 }
+
+export async function listOwnedProjectLabels(ownerId: string, ids: string[]) {
+  if (!ids.length) return [];
+  return getDatabase().select({ id: universes.id, name: universes.name, archivedAt: universes.archivedAt })
+    .from(universes).where(and(eq(universes.ownerUserId, ownerId), isNull(universes.deletedAt), inArray(universes.id, ids)));
+}

@@ -28,10 +28,14 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
     style: "unit", unit: "megabyte", maximumFractionDigits: 2,
   });
 
+  const cycle = usage.periodStart && usage.periodEnd
+    ? format.dateTimeRange(usage.periodStart, usage.periodEnd, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }) + " UTC"
+    : t("noQuotaCycle");
   const metrics = [
     { label: t("plan"), value: pricing(usage.plan) },
     { label: t("available"), value: format.number(usage.available) },
     { label: t("reserved"), value: format.number(usage.reserved) },
+    { label: t("quotaCycle"), value: cycle },
     { label: t("projects"), value: `${format.number(usage.projectCount)} / ${format.number(usage.projectLimit)}` },
     { label: t("storage"), value: `${megabytes(usage.storageBytes)} / ${megabytes(usage.storageLimitBytes)}` },
     { label: t("reservedStorage"), value: megabytes(usage.reservedStorageBytes) },

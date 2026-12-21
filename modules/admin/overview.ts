@@ -41,7 +41,21 @@ async function diskCapacity() {
   }
 }
 
-export async function adminOverview(role: string) {
+export async function listOpenBillingReviews(role: string) {
+  if (role !== "admin") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+  const db = getDatabase();
+  return db.select({
+    id: billingReviews.id, ownerUserId: billingReviews.ownerUserId, email: user.email,
+    intentId: checkoutIntents.id, providerPaymentId: billingReviews.providerPaymentId,
+    kind: checkoutIntents.kind, code: checkoutIntents.code,
+    priceCents: checkoutIntents.priceCents, currency: checkoutIntents.currency, providerMode: billingReviews.paymentMode,
+    createdAt: billingReviews.createdAt,
+  }).from(billingReviews).innerJoin(user, eq(user.id, billingReviews.ownerUserId))
+    .leftJoin(checkoutIntents, eq(checkoutIntents.id, billingReviews.intentId))
+    .where(isNull(billingReviews.resolvedAt)).orderBy(desc(billingReviews.createdAt)).limit(30);
+}
+
+export async function adminOperations(role: string) {
   if (role !== "admin") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
   const db = getDatabase();
   const now = new Date();
@@ -50,7 +64,7 @@ export async function adminOverview(role: string) {
   const [
     [{ total: accounts }], [{ total: projects }], [images], [storage], queue, renderQueue,
     [{ pending: pendingOutbox }], [spend], heartbeat, [webhookCount], [{ total: webhookFailureCount }],
-    latestWebhook, billingReviewRows, generationFailures, renderFailures, recentJobs, recentRenders, recentWebhooks,
+    latestWebhook, generationFailures, renderFailures, recentJobs, recentRenders, recentWebhooks,
     failedWebhooks, backups, restore, disk,
   ] = await Promise.all([
     db.select({ total: count() }).from(user),
@@ -71,14 +85,6 @@ export async function adminOverview(role: string) {
     db.select({ eventType: paymentWebhookEvents.eventType, paymentMode: paymentWebhookEvents.paymentMode,
       receivedAt: paymentWebhookEvents.receivedAt }).from(paymentWebhookEvents)
       .orderBy(desc(paymentWebhookEvents.receivedAt)).limit(1),
-    db.select({ id: billingReviews.id, ownerUserId: billingReviews.ownerUserId, email: user.email,
-      intentId: checkoutIntents.id, providerPaymentId: billingReviews.providerPaymentId,
-      kind: checkoutIntents.kind, code: checkoutIntents.code,
-      priceCents: checkoutIntents.priceCents, currency: checkoutIntents.currency, providerMode: billingReviews.paymentMode,
-      createdAt: billingReviews.createdAt })
-      .from(billingReviews).innerJoin(user, eq(user.id, billingReviews.ownerUserId))
-      .leftJoin(checkoutIntents, eq(checkoutIntents.id, billingReviews.intentId))
-      .where(isNull(billingReviews.resolvedAt)).orderBy(desc(billingReviews.createdAt)).limit(30),
     db.select({ id: generationJobs.id, status: generationJobs.status, modelCode: generationQuotes.modelCode,
       providerMode: generationQuotes.providerMode, errorCode: generationJobs.errorCode, createdAt: generationJobs.createdAt })
       .from(generationJobs).innerJoin(generationQuotes, eq(generationQuotes.id, generationJobs.quoteId))
@@ -119,8 +125,13 @@ export async function adminOverview(role: string) {
       dailyBudgetMicroUsd: configuredBudget("FAL_DAILY_BUDGET_MICRO_USD"),
       monthlyBudgetMicroUsd: configuredBudget("FAL_MONTHLY_BUDGET_MICRO_USD") },
     worker: { lastSeenAt: heartbeat[0]?.lastSeenAt ?? null },
-    billing: { openReviews: billingReviewRows, webhookCount: webhookCount.total, webhookFailureCount,
+    billing: { webhookCount: webhookCount.total, webhookFailureCount,
       latestWebhook: latestWebhook[0] ?? null, recentWebhooks, failedWebhooks },
     storage: { disk, backups, restore },
   };
+}
+
+export async function adminOverview(role: string) {
+  const [operations, openReviews] = await Promise.all([adminOperations(role), listOpenBillingReviews(role)]);
+  return { ...operations, billing: { ...operations.billing, openReviews } };
 }

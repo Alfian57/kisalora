@@ -110,7 +110,9 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
           aria-current={current?.id === row.id || undefined} prefetch={false}>
           <span className={css.frame}>{row.assetType === "image" ? <Still id={row.id} alt="" /> :
             row.assetType === "video" ? <video muted preload="metadata" src={`/api/v1/assets/${row.id}/content`} /> : <Icon name="audio" size={34} />}
-            <span className={css.badge}>{row.durationMs ? (row.durationMs/1000)+" s" : a.image}</span></span>
+            <span className={css.badge}>{a[row.assetType]}{row.durationMs
+              ? ` · ${format.number(row.durationMs / 1000, { style: "unit", unit: "second", unitDisplay: "narrow", maximumFractionDigits: 1 })}`
+              : ""}</span></span>
           <strong className={css.ellipsis}>{name(row)}</strong><small>{row.renderSource === "mock" ? copy.generation.mock+" · " : ""}
             {row.approvedAt ? copy.creative.approved : copy.creative.draft}</small>
         </Link>)}</div>

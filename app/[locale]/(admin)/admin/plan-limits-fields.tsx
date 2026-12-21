@@ -1,70 +1,136 @@
 "use client";
 
+import { useLocale } from "next-intl";
+import { useRef, type ChangeEvent } from "react";
 import { FieldCaption } from "@/app/form-fields";
+import { Icon } from "@/app/studio-icon";
+import workspace from "@/app/workspace.module.css";
+import { WorkspaceDialog } from "@/app/workspace-dialog";
 import type { PlanLimits } from "@/modules/plans/catalog";
 import type messages from "@/messages/en.json";
+import { formatAdminQuantity, formatAdminStorage, type AdminUnit } from "./admin-format";
+import { AdminNumberInput } from "./admin-ui";
 import styles from "./admin.module.css";
 
-type Copy = typeof messages.admin.planLimits;
-const numericFields = ["universes", "characters", "locations", "stories", "scenes", "shots", "storageBytes",
-  "versions", "jobs", "credits", "renders", "maxRenderSeconds"] as const;
-const booleanFields = ["fullReferenceKit", "advancedContinuity", "standardVideo", "premiumGeneration",
-  "individualShotRegeneration", "sequencer", "priorityQueue"] as const;
+type Copy = typeof messages.admin;
+
+const groups = [
+  { title: "planProjectsGroup", fields: ["universes", "characters", "locations", "stories", "scenes", "shots", "versions"] },
+  { title: "planQuotaGroup", fields: ["credits", "creditPeriod", "storageBytes", "jobs", "renders", "maxRenderSeconds", "maxRenderHeight"] },
+  { title: "planProductionGroup", fields: ["fullReferenceKit", "advancedContinuity", "standardVideo", "premiumGeneration",
+    "individualShotRegeneration", "sequencer", "priorityQueue"] },
+] as const satisfies ReadonlyArray<{ title: keyof Copy; fields: readonly (keyof PlanLimits)[] }>;
+
+const displayUnits: Partial<Record<keyof PlanLimits, AdminUnit>> = {
+  universes: "universes", characters: "characters", locations: "locations", stories: "stories",
+  scenes: "scenes", shots: "shots", versions: "versions", credits: "credits",
+  jobs: "jobs", renders: "renders", maxRenderSeconds: "seconds",
+};
+
+function fieldTitle(field: keyof PlanLimits, copy: Copy) {
+  if (field === "storageBytes") return copy.planStorageLabel;
+  if (field === "maxRenderSeconds") return copy.planRenderDurationLabel;
+  return copy.planLimits[field];
+}
 
 export function PlanLimitsFields({ limits, onChange, copy }: {
   limits: PlanLimits;
   onChange: (limits: PlanLimits) => void;
   copy: Copy;
 }) {
-  function setNumber(key: typeof numericFields[number], value: string) {
-    onChange({ ...limits, [key]: value === "" ? 0 : Number(value) });
-  }
-
-  function setBoolean(key: typeof booleanFields[number], value: boolean) {
-    onChange({ ...limits, [key]: value });
-  }
-
-  return <fieldset className={styles.limitsEditor}>
-    <legend>{copy.title}</legend>
-    {numericFields.map((key) => <label key={key}>
-      <FieldCaption required>{copy[key]}</FieldCaption>
-      <input max={key === "storageBytes" ? 1_000_000_000_000 : key === "jobs" ? 1_000 : key === "maxRenderSeconds" ? 3_600 : 1_000_000} min={0}
-        onChange={(event) => setNumber(key, event.target.value)} required type="number" value={limits[key]} />
-    </label>)}
-    <label>
-      <FieldCaption required>{copy.maxRenderHeight}</FieldCaption>
-      <select onChange={(event) => {
-        const value = Number(event.target.value);
-        onChange({ ...limits, maxRenderHeight: value === 720 ? 720 : value === 1080 ? 1080 : 0 });
-      }} value={limits.maxRenderHeight}>
-        <option value={0}>{copy.renderDisabled}</option>
-        <option value={720}>{copy.render720}</option>
-        <option value={1080}>{copy.render1080}</option>
-      </select>
-    </label>
-    <label>
-      <FieldCaption required>{copy.creditPeriod}</FieldCaption>
-      <select onChange={(event) => onChange({ ...limits, creditPeriod: event.target.value === "once" ? "once" : "month" })}
-        value={limits.creditPeriod}>
-        <option value="once">{copy.once}</option>
-        <option value="month">{copy.month}</option>
-      </select>
-    </label>
-    {booleanFields.map((key) => <label className={styles.checkbox} key={key}>
-      <input checked={limits[key]} onChange={(event) => setBoolean(key, event.target.checked)} type="checkbox" />
-      {copy[key]}
-    </label>)}
-  </fieldset>;
+  return <div className={styles.planColumns}>
+    {groups.map(({ title, fields }) => <fieldset key={title} className={styles.limitsEditor}>
+      <legend>{copy[title]}</legend>
+      <div className={styles.limitFields}>
+        {fields.map((field) => <LimitField key={field} field={field} limits={limits} onChange={onChange} copy={copy} />)}
+      </div>
+    </fieldset>)}
+  </div>;
 }
 
-export function PlanLimitsSummary({ limits, copy }: { limits: PlanLimits; copy: Copy }) {
-  const values: Array<[string, string | number]> = numericFields.map((key): [string, number] => [copy[key], limits[key]]);
-  values.push([copy.maxRenderHeight, limits.maxRenderHeight]);
-  values.push([copy.creditPeriod, limits.creditPeriod === "month" ? copy.month : copy.once]);
-  for (const key of booleanFields) values.push([copy[key], limits[key] ? copy.enabled : copy.disabled]);
+function LimitField({ field, limits, onChange, copy: admin }: {
+  field: keyof PlanLimits;
+  limits: PlanLimits;
+  onChange: (limits: PlanLimits) => void;
+  copy: Copy;
+}) {
+  const copy = admin.planLimits;
+  if (field === "maxRenderHeight") return <label>
+    <FieldCaption required>{copy.maxRenderHeight}</FieldCaption>
+    <select onChange={(event) => {
+      const value = Number(event.target.value);
+      onChange({ ...limits, maxRenderHeight: value === 720 ? 720 : value === 1080 ? 1080 : 0 });
+    }} value={limits.maxRenderHeight}>
+      <option value={0}>{copy.renderDisabled}</option>
+      <option value={720}>{copy.render720}</option>
+      <option value={1080}>{copy.render1080}</option>
+    </select>
+  </label>;
 
-  return <details className={styles.limitsSummary}>
-    <summary>{copy.title}</summary>
-    <dl>{values.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-  </details>;
+  if (field === "creditPeriod") return <label>
+    <FieldCaption required>{copy.creditPeriod}</FieldCaption>
+    <select onChange={(event) => onChange({ ...limits, creditPeriod: event.target.value === "once" ? "once" : "month" })}
+      value={limits.creditPeriod}>
+      <option value="once">{copy.once}</option>
+      <option value="month">{copy.month}</option>
+    </select>
+  </label>;
+
+  const value = limits[field];
+  if (typeof value === "boolean") return <label className={styles.checkbox}>
+    <input checked={value} onChange={(event) => onChange({ ...limits, [field]: event.target.checked })} type="checkbox" />
+    {copy[field]}
+  </label>;
+
+  const max = field === "storageBytes" ? 1_000_000_000_000 : field === "jobs" ? 1_000 : field === "maxRenderSeconds" ? 3_600 : 1_000_000;
+  const unit = field === "storageBytes" ? admin.byteUnit : field === "credits" ? admin.creditUnit
+    : field === "maxRenderSeconds" ? admin.secondUnit : undefined;
+  const input = {
+    max, min: 0, required: true, value,
+    onChange: (event: ChangeEvent<HTMLInputElement>) => onChange({ ...limits, [field]: Number(event.target.value) }),
+  };
+  return <label>
+    <FieldCaption required>{fieldTitle(field, admin)}</FieldCaption>
+    {unit ? <AdminNumberInput unit={unit} {...input} /> : <input type="number" {...input} />}
+  </label>;
+}
+
+export function PlanLimitsSummary({ limits, copy, plan }: { limits: PlanLimits; copy: Copy; plan: string }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const locale = useLocale();
+  const quantity = formatAdminQuantity(locale, copy.quantity);
+  const bytes = formatAdminStorage(locale);
+  const labels = copy.planLimits;
+
+  function display(field: keyof PlanLimits) {
+    const value = limits[field];
+    if (field === "maxRenderHeight") return value === 720 ? labels.render720 : value === 1080 ? labels.render1080 : labels.renderDisabled;
+    if (typeof value === "boolean") return value ? labels.enabled : labels.disabled;
+    if (typeof value === "number") {
+      if (field === "storageBytes") return bytes(value);
+      const unit = displayUnits[field];
+      return unit ? quantity(unit, value) : value;
+    }
+    return value === "month" ? labels.month : labels.once;
+  }
+
+  return <>
+    <button ref={trigger} className={workspace.secondary} aria-haspopup="dialog"
+      onClick={() => dialog.current?.showModal()} type="button">
+      <Icon name="list" size={16} />{copy.viewPlanLimits}
+    </button>
+    <WorkspaceDialog ref={dialog} wide className={styles.planDialog} title={labels.title} description={plan} onClose={() => trigger.current?.focus()}
+      headerAction={<button autoFocus className={styles.drawerClose} type="button"
+        aria-label={copy.closePlanDialog} onClick={() => dialog.current?.close()}><Icon name="close" /></button>}>
+      <div className={`${styles.planColumns} ${styles.planSummary}`}>
+        {groups.map(({ title, fields }) => <section key={title} className={styles.limitsEditor}>
+          <h3>{copy[title]}</h3>
+          <dl className={styles.limitValues}>
+            {fields.map((field) => <div key={field}><dt>{fieldTitle(field, copy)}</dt><dd>{display(field)}</dd></div>)}
+          </dl>
+        </section>)}
+      </div>
+    </WorkspaceDialog>
+  </>;
 }

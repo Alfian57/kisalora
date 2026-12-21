@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
+import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { Icon } from "@/app/studio-icon";
 import styles from "./project-workspace.module.css";
 
@@ -84,14 +85,12 @@ export function ProjectSwitcher({ type, current, items, action }: {
 
   return <>
     <button type="button" title={current.name} aria-label={`${title} · ${current.name}`} aria-haspopup="dialog"
-      className={styles.switcher} data-type={type} onClick={() => { setFilter(""); dialog.current?.showModal(); }}>
+      ref={trigger} className={styles.switcher} data-type={type} onClick={() => { setFilter(""); dialog.current?.showModal(); }}>
       <Icon name="film" size={16} /><span>{current.name}</span>
       <Icon name="chevronDown" size={14} />
     </button>
-    <dialog ref={dialog} className={styles.switchDialog} aria-label={title}>
-      <header><h2>{title}</h2>
-        <button type="button" onClick={() => dialog.current?.close()} aria-label={t("close")}><Icon name="close" /></button>
-      </header>
+    <WorkspaceDialog ref={dialog} className={styles.switchDialog} title={title} onClose={() => trigger.current?.focus()}
+      headerAction={<button type="button" onClick={() => dialog.current?.close()} aria-label={t("close")}><Icon name="close" /></button>}>
       <label><Icon name="search" />
         <input autoFocus aria-label={search} placeholder={search} value={filter} onChange={(event) => setFilter(event.target.value)} />
       </label>
@@ -107,6 +106,6 @@ export function ProjectSwitcher({ type, current, items, action }: {
       {action && <Link className={styles.new} href={action.href} onClick={() => dialog.current?.close()}>
         <Icon name="plus" />{action.label}
       </Link>}
-    </dialog>
+    </WorkspaceDialog>
   </>;
 }

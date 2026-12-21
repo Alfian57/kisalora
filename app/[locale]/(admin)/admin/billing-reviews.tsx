@@ -1,36 +1,45 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
+import type { Locale } from "@/i18n/routing";
+import { ConfirmationDialog } from "@/app/confirmation-button";
 import { z } from "zod";
+import { Icon } from "@/app/studio-icon";
 import { FieldCaption } from "@/app/form-fields";
+import { notifySuccess } from "@/lib/ui/toast";
 import type messages from "@/messages/en.json";
-import type { AdminOverviewData } from "./admin-types";
+import type { listOpenBillingReviews } from "@/modules/admin/overview";
+import { AdminEmpty, AdminHeading, AdminNumberInput, AdminStatus } from "./admin-ui";
 import { adminRequest } from "./admin-api";
 import styles from "./admin.module.css";
 import workspace from "@/app/workspace.module.css";
 
 type Copy = typeof messages.admin;
-type Review = AdminOverviewData["billing"]["openReviews"][number];
+type Review = Awaited<ReturnType<typeof listOpenBillingReviews>>[number];
 
-export function BillingReviews({ reviews, copy }: { reviews: Review[]; copy: Copy }) {
-  return <section className={`${workspace.section} ${styles.section}`}>
-    <h2 className={workspace.cardTitle}>{copy.billingTitle}</h2>
-    {!reviews.length && <p className={workspace.cardText}>{copy.noReviews}</p>}
-    <div className={styles.reviewList}>{reviews.map((review) => <ReviewCard copy={copy} key={review.id} review={review} />)}</div>
-  </section>;
+export function BillingReviews({ reviews, copy, locale }: { reviews: Review[]; copy: Copy; locale: Locale }) {
+  return <div className={styles.pageStack}>
+    <AdminHeading icon="wallet" title={copy.billingTitle} description={copy.billingDescription} />
+    {reviews.length ? <div className={styles.reviewList}>
+      {reviews.map((review) => <ReviewCard copy={copy} locale={locale} key={review.id} review={review} />)}
+    </div> : <AdminEmpty icon="wallet" title={copy.noReviews} />}
+  </div>;
 }
 
-function ReviewCard({ copy, review }: { copy: Copy; review: Review }) {
-  const router = useRouter();
-  const [resolution, setResolution] = useState<"reconciled" | "credited" | "declined">("reconciled");
-  const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState("");
-  const [requestId, setRequestId] = useState<string | null>(null);
+type Resolution = "reconciled" | "credited" | "declined";
+type Decision = { resolution: Resolution; note: string; credits: number };
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+function ReviewCard({ copy, review, locale }: { copy: Copy; review: Review; locale: Locale }) {
+  const router = useRouter();
+  const [resolution, setResolution] = useState<Resolution>("reconciled");
+  const [decision, setDecision] = useState<Decision | null>(null);
+  const [status, setStatus] = useState("");
+  const requests = useRef(new Map<string, string>());
+
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (decision) return;
     const form = event.currentTarget;
     const fields = new FormData(form);
     const note = String(fields.get("note") ?? "").trim();
@@ -40,58 +49,86 @@ function ReviewCard({ copy, review }: { copy: Copy; review: Review }) {
       setStatus(copy.validationFailed);
       return;
     }
-    const confirmation = resolution === "credited"
-      ? copy.confirmReviewCredit.replace("{email}", review.email).replace("{credits}", String(credits))
-      : copy.confirmResolve.replace("{email}", review.email);
-    if (!window.confirm(confirmation)) return;
-    const id = requestId ?? crypto.randomUUID();
-    if (resolution === "credited") setRequestId(id);
-    setBusy(true);
     setStatus("");
+    setDecision({ resolution, note, credits });
+  }
+
+  async function resolve({ resolution, note, credits }: Decision) {
+    const key = JSON.stringify([resolution, note, credits]);
+    const requestId = requests.current.get(key) ?? crypto.randomUUID();
+    if (resolution === "credited") requests.current.set(key, requestId);
     try {
       const payload = resolution === "credited"
-        ? { resolution, note, credits, requestId: id, confirm: true as const }
+        ? { resolution, note, credits, requestId, confirm: true as const }
         : { resolution, note };
       await adminRequest(`/api/v1/admin/billing-reviews/${review.id}`, { method: "PATCH", body: JSON.stringify(payload) },
         z.object({ id: z.uuid(), resolution: z.string() }));
-      setStatus(copy.reviewSaved);
-      setRequestId(null);
+      notifySuccess(copy.reviewSaved);
+      requests.current.delete(key);
       router.refresh();
     } catch {
-      setStatus(copy.reviewConflict);
-    } finally {
-      setBusy(false);
+      return copy.reviewConflict;
     }
   }
 
+  const date = new Date(review.createdAt);
+  const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+  const price = (review.priceCents === null ? copy.notAvailable :
+    new Intl.NumberFormat(locale, { style: "currency", currency: review.currency ?? "USD", currencyDisplay: "code" })
+      .format(review.priceCents / 100));
+
   return <article className={`${workspace.panel} ${styles.reviewCard}`}>
-    <h3>{review.email}</h3>
-    <p className={workspace.cardText}>{review.intentId
-      ? `${review.kind ?? copy.notAvailable} · ${review.code ?? copy.notAvailable} · ${review.priceCents === null
-        ? copy.notAvailable : `${(review.priceCents / 100).toFixed(2)} ${review.currency ?? "USD"}`} · ${copy.intent}: ${review.intentId}`
-      : `${copy.providerPayment}: ${review.providerPaymentId}`} · {review.providerMode}</p>
+    <header className={styles.itemHeader}>
+      <div className={styles.identification}>
+        <span className={styles.itemIcon}><Icon name="wallet" size={18} /></span>
+        <div><h2 className={workspace.cardTitle}>{review.email}</h2>
+          <p className={styles.muted}><time dateTime={date.toISOString()}>{dateTime.format(date)} UTC</time></p>
+        </div>
+      </div>
+      <AdminStatus tone="warning">{copy.billingOpen}</AdminStatus>
+    </header>
+    <div className={styles.sectionStack} role="group" aria-label={copy.reviewPaymentDetails}>
+      <dl className={styles.reviewDetails}>
+        <div><dt>{copy.paymentModeLabel}</dt><dd>{review.providerMode}</dd></div>
+        <div><dt>{copy.paymentAmount}</dt><dd>{price}</dd></div>
+        {review.kind && <div><dt>{copy.purchaseType}</dt><dd>{review.kind}</dd></div>}
+        {review.code && <div><dt>{copy.purchaseProduct}</dt><dd>{review.code}</dd></div>}
+      </dl>
+      <dl className={styles.reviewReference}>
+        <dt>{review.intentId ? copy.intent : copy.providerPayment}</dt>
+        <dd><code className={styles.paymentId}>{review.intentId ?? review.providerPaymentId}</code></dd>
+      </dl>
+    </div>
     <form className={styles.reviewForm} onSubmit={submit}>
-      <label><FieldCaption required>{copy.resolution}</FieldCaption>
-        <select onChange={(event) => {
-          const value = event.target.value;
-          setResolution(value === "credited" ? "credited" : value === "declined" ? "declined" : "reconciled");
-          setRequestId(null);
-        }} value={resolution}>
-          <option value="reconciled">{copy.reconciled}</option>
-          <option value="credited">{copy.credited}</option>
-          <option value="declined">{copy.declined}</option>
-        </select>
-      </label>
+      <div className={styles.decisionFields}>
+        <label><FieldCaption required>{copy.resolution}</FieldCaption>
+          <select onChange={(event) => {
+            const value = event.target.value;
+            setResolution(value === "credited" ? "credited" : value === "declined" ? "declined" : "reconciled");
+          }} value={resolution}>
+            <option value="reconciled">{copy.reconciled}</option>
+            <option value="credited">{copy.credited}</option>
+            <option value="declined">{copy.declined}</option>
+          </select>
+        </label>
+        {resolution === "credited" && <label><FieldCaption required>{copy.adjustmentAmount}</FieldCaption>
+          <AdminNumberInput max={100000} min={1} name="credits" required unit={copy.creditUnit} />
+        </label>}
+      </div>
       <label><FieldCaption required>{copy.reviewNote}</FieldCaption>
-        <textarea maxLength={500} minLength={8} name="note" onChange={() => setRequestId(null)}
+        <textarea maxLength={500} minLength={8} name="note"
           placeholder={copy.reviewNotePlaceholder} required rows={2} /></label>
-      {resolution === "credited" && <>
-        <label><FieldCaption required>{copy.adjustmentAmount}</FieldCaption>
-          <input max={100000} min={1} name="credits" onChange={() => setRequestId(null)} required type="number" /></label>
-        <label className={styles.checkbox}><input name="confirmCredit" required type="checkbox" />{copy.adjustmentConfirm}</label>
-      </>}
-      <button className={workspace.secondary} disabled={busy} type="submit">{busy ? copy.working : copy.resolve}</button>
-      {status && <p aria-live="polite" className={styles.status} role="status">{status}</p>}
+      {resolution === "credited" && <label className={styles.checkbox}>
+        <input name="confirmCredit" required type="checkbox" />{copy.adjustmentConfirm}
+      </label>}
+      {status && <p className={styles.error} role="alert">{status}</p>}
+      <div className={styles.formActions}>
+        <button aria-haspopup="dialog" className={workspace.primary} type="submit">{copy.resolve}</button>
+      </div>
     </form>
+    {decision && <ConfirmationDialog label={copy.resolve} title={copy[decision.resolution]}
+      message={(decision.resolution === "credited" ? copy.confirmReviewCredit : copy.confirmResolve)
+        .replace("{email}", review.email).replace("{credits}", new Intl.NumberFormat(locale).format(decision.credits))}
+      onConfirm={() => resolve(decision)} onClose={() => setDecision(null)} />}
   </article>;
 }

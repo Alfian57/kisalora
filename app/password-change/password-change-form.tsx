@@ -1,24 +1,32 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import { PasswordInput } from "@/app/password-input";
 import dialogs from "@/app/dialog.module.css";
 import type messages from "@/messages/en.json";
 import styles from "./password-change.module.css";
+import workspace from "@/app/workspace.module.css";
 
 type PasswordChangeCopy = typeof messages.passwordChange;
 
-export function PasswordChangeForm({ copy }: { copy: PasswordChangeCopy }) {
-  const [busy, setBusy] = useState(false);
+export function PasswordChangeForm({ copy, busy, setBusy, onSuccess, cancel }: {
+  copy: PasswordChangeCopy;
+  busy: boolean;
+  setBusy: (busy: boolean) => void;
+  onSuccess: () => void;
+  cancel?: () => void;
+}) {
+  const id = useId();
+  const submitting = useRef(false);
   const [error, setError] = useState("");
   const [visibility, setVisibility] = useState({ current: false, new: false, confirmation: false });
 
   function visibilityControl(field: keyof typeof visibility, label: string) {
     const shown = visibility[field];
     return <button key={field} aria-label={`${shown ? copy.hidePassword : copy.showPassword}: ${label}`} aria-pressed={shown}
-      className={styles.visibilityToggle} data-visibility={field} onClick={() => setVisibility((state) => ({ ...state, [field]: !state[field] }))}
+      className={styles.visibilityToggle} disabled={busy} data-visibility={field} onClick={() => setVisibility((state) => ({ ...state, [field]: !state[field] }))}
       title={`${shown ? copy.hidePassword : copy.showPassword}: ${label}`} type="button">
       <Icon name={shown ? "eyeOff" : "eye"} size={18} />
     </button>;
@@ -26,7 +34,7 @@ export function PasswordChangeForm({ copy }: { copy: PasswordChangeCopy }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (submitting.current) return;
     const fields = new FormData(event.currentTarget);
     const currentPassword = String(fields.get("currentPassword") ?? "");
     const newPassword = String(fields.get("newPassword") ?? "");
@@ -42,6 +50,7 @@ export function PasswordChangeForm({ copy }: { copy: PasswordChangeCopy }) {
       return;
     }
 
+    submitting.current = true;
     setBusy(true);
     try {
       const response = await fetch("/api/v1/me/password", {
@@ -53,10 +62,11 @@ export function PasswordChangeForm({ copy }: { copy: PasswordChangeCopy }) {
         setError(copy.failed);
         return;
       }
-      window.location.reload();
+      onSuccess();
     } catch {
       setError(copy.failed);
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -64,15 +74,15 @@ export function PasswordChangeForm({ copy }: { copy: PasswordChangeCopy }) {
   return (
     <form aria-busy={busy} className={styles.form} onSubmit={submit}>
       <div className={styles.field} data-field="current">
-        <label htmlFor="current-password"><FieldCaption required>{copy.currentPassword}</FieldCaption></label>
+        <label htmlFor={`${id}-current-password`}><FieldCaption required>{copy.currentPassword}</FieldCaption></label>
         <PasswordInput
           autoComplete="current-password"
           autoFocus
+          disabled={busy}
           hideLabel={copy.hidePassword}
-          id="current-password"
+          id={`${id}-current-password`}
           maxLength={128}
           name="currentPassword"
-          onVisibleChange={(shown) => setVisibility((state) => ({ ...state, current: shown }))}
           placeholder={copy.currentPasswordPlaceholder}
           required
           showToggle={false}
@@ -81,16 +91,16 @@ export function PasswordChangeForm({ copy }: { copy: PasswordChangeCopy }) {
         />
       </div>
       <div className={styles.field} data-field="new">
-        <label htmlFor="new-password"><FieldCaption required>{copy.newPassword}</FieldCaption></label>
+        <label htmlFor={`${id}-new-password`}><FieldCaption required>{copy.newPassword}</FieldCaption></label>
         <PasswordInput
-          aria-describedby="password-change-hint"
+          aria-describedby={`${id}-password-change-hint`}
           autoComplete="new-password"
+          disabled={busy}
           hideLabel={copy.hidePassword}
-          id="new-password"
+          id={`${id}-new-password`}
           maxLength={128}
           minLength={12}
           name="newPassword"
-          onVisibleChange={(shown) => setVisibility((state) => ({ ...state, new: shown }))}
           placeholder={copy.newPasswordPlaceholder}
           required
           showToggle={false}
@@ -99,15 +109,15 @@ export function PasswordChangeForm({ copy }: { copy: PasswordChangeCopy }) {
         />
       </div>
       <div className={styles.field} data-field="confirmation">
-        <label htmlFor="confirm-password"><FieldCaption required>{copy.confirmPassword}</FieldCaption></label>
+        <label htmlFor={`${id}-confirm-password`}><FieldCaption required>{copy.confirmPassword}</FieldCaption></label>
         <PasswordInput
           autoComplete="new-password"
+          disabled={busy}
           hideLabel={copy.hidePassword}
-          id="confirm-password"
+          id={`${id}-confirm-password`}
           maxLength={128}
           minLength={12}
           name="confirmation"
-          onVisibleChange={(shown) => setVisibility((state) => ({ ...state, confirmation: shown }))}
           placeholder={copy.confirmPasswordPlaceholder}
           required
           showToggle={false}
@@ -118,11 +128,14 @@ export function PasswordChangeForm({ copy }: { copy: PasswordChangeCopy }) {
       {visibilityControl("current", copy.currentPassword)}
       {visibilityControl("new", copy.newPassword)}
       {visibilityControl("confirmation", copy.confirmPassword)}
-      <span className={styles.hint} id="password-change-hint">{copy.passwordHint}</span>
+      <span className={styles.hint} id={`${id}-password-change-hint`}>{copy.passwordHint}</span>
       {error && <p className={dialogs.error} role="alert">{error}</p>}
-      <button className={styles.submit} disabled={busy} type="submit">
-        {busy ? copy.working : copy.submit}
-      </button>
+      <div className={`${dialogs.actions} ${styles.actions}`}>
+        {cancel && <button className={workspace.secondary} disabled={busy} type="button" onClick={cancel}>{copy.cancel}</button>}
+        <button className={workspace.primary} disabled={busy} type="submit">
+          {busy ? copy.working : copy.submit}
+        </button>
+      </div>
     </form>
   );
 }

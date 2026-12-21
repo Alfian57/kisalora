@@ -88,6 +88,8 @@ Pagination cursor + limit default 20 max 100; filters validated and scoped; stab
 | POST | /account/delete | reauthentication/confirm, async |
 | GET | /admin/overview | privileged budget/queue/storage summary |
 | GET | /admin/accounts?q=:term | admin-only user lookup with plan and credit balances |
+| POST | /admin/accounts/search | global search suggestions by account name or email |
+| POST | /admin/accounts/directory | paginated account directory and name or email search |
 | GET | /admin/accounts/:id/ledger | recent safe credit ledger entries for the active payment mode |
 | POST | /admin/accounts/:id/credits | append an audited manual credit grant with required reason and confirmation |
 | GET,POST | /admin/plans | list versions or create a draft with validated limits and price |
@@ -111,6 +113,10 @@ The current generation catalog exposes `image-draft`, `image-reference`, `video-
 `POST /billing/checkout` accepts a server-known subscription tier or top-up code and an `Idempotency-Key`. In mock mode, `GET /billing/checkout/:id` reads the owner's intent; `POST /billing/checkout/:id/simulate` accepts `confirm`, `cancel`, or `refund`; and `/billing/simulate-renewal` applies a simulated renewal once the stored period ends. In Dodo Test or Live mode, checkout creates a hosted Dodo session after retrieving and validating the configured product and price. Only a verified payment webhook settles credits; the return URL does not. Test mode is allowed in development/staging; live mode is accepted only by a built production deployment configured for production. The UI labels test transactions and hides mock confirmation/refund controls for Dodo intents.
 
 The Dodo adapter processes successful payments, refunds, disputes, plan changes, and cancellations. Subscription changes and cancellations have not yet been verified against an approved Dodo sandbox, and the customer portal is not implemented. Live release still requires external subscription lifecycle verification, merchant approval, and real webhook delivery.
+
+Global account suggestions accept a same-origin JSON request with `q` (2–120 characters after trimming). `POST /api/v1/admin/accounts/search` returns up to six case-insensitive matches in `data`, each with `id`, `name`, and `email`. It is a read-only operation. Query text stays in the request body and the response uses `Cache-Control: private, no-store`. A selected account opens its Admin detail by UUID, with the usual authorization before the server reads its details.
+
+The account directory accepts a same-origin JSON object with optional `q` (2–120 characters after trimming) and a `cursor` account UUID. Results contain `id`, `name`, `email`, and `emailVerified` in `data`, with `nextCursor` and `hasMore` in `meta`. Each page returns up to 20 accounts in descending creation time and ID order. Keyword matching is case-insensitive and treats wildcard characters as text. A cursor whose row is absent or excluded by the active search returns an empty page. The endpoint is private, read-only, and admin-only.
 
 Admin routes require an authenticated admin role. Regular Studio routes redirect admins to the localized admin dashboard, and regular `/api/v1` account authorization rejects admin sessions. `/admin/overview` summarizes accepted events and verified webhook processing failures; a failure is recorded only after signature validation and stores the provider event ID, mode, safe error code, attempt count and timestamp, never the raw body. Plan versions retain every entitlement field and subscriptions remain linked to their original plan row. In Dodo Test or Live mode, a draft paid version cannot activate until its Dodo product is retrieved and verified against that version's exact monthly USD price; activation checks the product again. Product mappings are immutable per plan version and payment mode. Existing v1 plans retain their configured environment product mapping for current subscriptions.
 

@@ -1,180 +1,134 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
-import { FieldCaption } from "@/app/form-fields";
+import { Icon } from "@/app/studio-icon";
 import type { Locale } from "@/i18n/routing";
-import { adminRequest } from "./admin-api";
-import type { AdminAccount, AdminCreditLedgerEntry } from "./admin-types";
-import styles from "./admin.module.css";
-import workspace from "@/app/workspace.module.css";
 import type messages from "@/messages/en.json";
+import workspace from "@/app/workspace.module.css";
+import { AdminEmpty, AdminHeading, AdminStatus } from "./admin-ui";
+import styles from "./admin.module.css";
 
 type Copy = typeof messages.admin;
-const accountSchema = z.object({
-  id: z.uuid(), name: z.string(), email: z.email(), role: z.enum(["user", "admin"]), emailVerified: z.boolean(),
-  createdAt: z.iso.datetime(), paymentMode: z.enum(["mock", "test", "live"]), plan: z.string(), periodEnd: z.iso.datetime().nullable(),
-  availableCredits: z.number().int(), reservedCredits: z.number().int(),
+const directoryResponse = z.object({
+  data: z.array(z.object({ id: z.uuid(), name: z.string(), email: z.string(), emailVerified: z.boolean() })).max(20),
+  meta: z.object({ nextCursor: z.uuid().nullable() }),
 });
-const ledgerSchema = z.array(z.object({ id: z.uuid(), source: z.string(), type: z.string(),
-  availableDelta: z.number().int(), reservedDelta: z.number().int(), createdAt: z.iso.datetime() }));
+type Page = { items: z.infer<typeof directoryResponse>["data"]; nextCursor: string | null };
+type Browse = Page & { term: string; cursors: (string | null)[] };
 
-export function AccountLookup({ copy, locale }: { copy: Copy; locale: Locale }) {
-  const router = useRouter();
+export function AccountLookup({ initialPage, copy, locale, unavailable }: {
+  initialPage: Page;
+  copy: Copy;
+  locale: Locale;
+  unavailable?: boolean;
+}) {
   const [query, setQuery] = useState("");
-  const [accounts, setAccounts] = useState<AdminAccount[]>([]);
+  const [browse, setBrowse] = useState<Browse>({ ...initialPage, term: "", cursors: [null] });
   const [busy, setBusy] = useState(false);
-  const [searched, setSearched] = useState(false);
   const [error, setError] = useState("");
+  const request = useRef<AbortController | null>(null);
+  const number = new Intl.NumberFormat(locale);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const resultHeading = useRef<HTMLHeadingElement>(null);
+  const focusResults = useRef(false);
 
-  async function searchAccounts(value: string) {
-    const term = value.trim();
-    if (term.length < 2) return;
+  useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => {
+    if (focusResults.current) {
+      focusResults.current = false;
+      resultHeading.current?.focus();
+    }
+  }, [browse]);
+
+  async function load(term: string, cursors: Browse["cursors"]) {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
     setBusy(true);
     setError("");
     try {
-      const rows = await adminRequest(`/api/v1/admin/accounts?q=${encodeURIComponent(term)}`, {}, z.array(accountSchema));
-      setAccounts(rows);
-      setSearched(true);
+      const response = await fetch("/api/v1/admin/accounts/directory", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ q: term || undefined, cursor: cursors.at(-1) ?? undefined }),
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error();
+      const { data, meta } = directoryResponse.parse(await response.json());
+      if (controller.signal.aborted) return;
+      focusResults.current = true;
+      setBrowse({ items: data, nextCursor: meta.nextCursor, term, cursors });
+      setQuery(term);
     } catch {
-      setError(copy.requestFailed);
+      if (!controller.signal.aborted) setError(copy.directoryLoadFailed);
     } finally {
-      setBusy(false);
+      request.current = null;
+      if (!controller.signal.aborted) setBusy(false);
     }
   }
 
-  return <section className={`${workspace.section} ${styles.section}`}>
-    <h2 className={workspace.cardTitle}>{copy.lookupTitle}</h2>
-    <form className={styles.inlineForm} onSubmit={(event) => { event.preventDefault(); void searchAccounts(query); }}>
-      <label className={styles.grow}>
-        <FieldCaption required>{copy.searchLabel}</FieldCaption>
-        <input autoComplete="off" maxLength={120} minLength={2} onChange={(event) => setQuery(event.target.value)}
-          placeholder={copy.searchPlaceholder} required value={query} />
-      </label>
-      <button className={workspace.primary} disabled={busy || query.trim().length < 2} type="submit">
-        {busy ? copy.working : copy.search}
-      </button>
-    </form>
-    {error && <p className={styles.error} role="alert">{error}</p>}
-    {searched && !accounts.length && <p className={workspace.cardText}>{copy.noAccounts}</p>}
-    <div className={styles.accountResults}>
-      {accounts.map((account) => <AccountCard account={account} copy={copy} key={account.id} locale={locale}
-        refresh={() => { void searchAccounts(query); router.refresh(); }} />)}
-    </div>
-  </section>;
-}
-
-function AccountCard({ account, copy, locale, refresh }: {
-  account: AdminAccount; copy: Copy; locale: Locale; refresh: () => void;
-}) {
-  const [status, setStatus] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [requestId, setRequestId] = useState<string | null>(null);
-  const [ledger, setLedger] = useState<AdminCreditLedgerEntry[] | null>(null);
-  const [ledgerOpen, setLedgerOpen] = useState(false);
-  const [ledgerBusy, setLedgerBusy] = useState(false);
-  const [ledgerError, setLedgerError] = useState("");
-  const number = new Intl.NumberFormat(locale);
-  const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" });
-
-  async function toggleLedger() {
-    const open = !ledgerOpen;
-    setLedgerOpen(open);
-    if (!open || ledger !== null || ledgerBusy) return;
-    setLedgerBusy(true);
-    setLedgerError("");
-    try {
-      const rows = await adminRequest(`/api/v1/admin/accounts/${account.id}/ledger`, {}, ledgerSchema);
-      setLedger(rows);
-    } catch {
-      setLedgerError(copy.ledgerFailed);
-    } finally {
-      setLedgerBusy(false);
-    }
-  }
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
-    const form = event.currentTarget;
-    const fields = new FormData(event.currentTarget);
-    const credits = Number(fields.get("credits"));
-    const reason = String(fields.get("reason") ?? "").trim();
-    if (!Number.isInteger(credits) || credits < 1 || !reason) {
-      setStatus(copy.validationFailed);
-      return;
-    }
-    if (!window.confirm(copy.confirmAdjustment.replace("{email}", account.email).replace("{credits}", String(credits)))) return;
-    setBusy(true);
-    setStatus("");
-    const id = requestId ?? crypto.randomUUID();
-    setRequestId(id);
-    try {
-      await adminRequest(`/api/v1/admin/accounts/${account.id}/credits`, {
-        method: "POST", body: JSON.stringify({ requestId: id, credits, reason, confirm: true }),
-      }, z.object({ grantId: z.uuid(), credits: z.number().int(), duplicate: z.boolean() }));
-      setStatus(copy.adjustmentSuccess);
-      setRequestId(null);
-      setLedger(null);
-      setLedgerOpen(false);
-      form.reset();
-      refresh();
-    } catch {
-      setStatus(copy.requestFailed);
-    } finally {
-      setBusy(false);
+    const term = query.trim();
+    if (term.length === 0 || term.length >= 2) void load(term, [null]);
+  }
+
+  function clearSearch() {
+    if (browse.term) {
+      void load("", [null]);
+    } else {
+      setQuery("");
+      searchInput.current?.focus();
     }
   }
 
-  return <article className={`${workspace.panel} ${styles.accountCard}`}>
-    <header className={styles.accountHeader}>
-      <div><h3>{account.name}</h3><p className={workspace.cardText}>{account.email}</p></div>
-      <span className={styles.badge}>{account.role}</span>
-    </header>
-    <dl className={styles.accountDetails}>
-      <div><dt>{copy.verified}</dt><dd>{account.emailVerified ? copy.verified : copy.unverified}</dd></div>
-      <div><dt>{copy.plan}</dt><dd>{account.plan}</dd></div>
-      <div><dt>{copy.periodEnd}</dt><dd>{account.periodEnd ? dateTime.format(new Date(account.periodEnd)) : copy.notAvailable}</dd></div>
-      <div><dt>{copy.createdAt}</dt><dd>{dateTime.format(new Date(account.createdAt))}</dd></div>
-      <div><dt>{copy.paymentProvider}</dt><dd>{account.paymentMode}</dd></div>
-      <div><dt>{copy.availableCredits}</dt><dd>{account.availableCredits}</dd></div>
-      <div><dt>{copy.reservedCredits}</dt><dd>{account.reservedCredits}</dd></div>
-    </dl>
-    <section className={styles.ledgerSection}>
-      <button aria-expanded={ledgerOpen} className={workspace.secondary} disabled={ledgerBusy}
-        onClick={() => void toggleLedger()} type="button">
-        {ledgerOpen ? copy.hideLedger : copy.viewLedger}
-      </button>
-      {ledgerOpen && <div id={`credit-ledger-${account.id}`}>
-        {ledgerBusy && <p role="status">{copy.working}</p>}
-        {ledgerError && <p className={styles.error} role="alert">{ledgerError}</p>}
-        {ledger && !ledger.length && <p className={workspace.cardText}>{copy.noLedger}</p>}
-        {ledger && ledger.length > 0 && <div className={styles.ledgerTable}>
-          <table>
-            <caption>{copy.ledgerTitle} · {account.paymentMode}</caption>
-            <thead><tr><th scope="col">{copy.ledgerDate}</th><th scope="col">{copy.ledgerSource}</th>
-              <th scope="col">{copy.ledgerType}</th><th scope="col">{copy.availableCredits}</th>
-              <th scope="col">{copy.reservedCredits}</th></tr></thead>
-            <tbody>{ledger.map((entry) => <tr key={entry.id}>
-              <td>{dateTime.format(new Date(entry.createdAt))}</td><td>{entry.source}</td><td>{entry.type}</td>
-              <td>{entry.availableDelta > 0 ? "+" : ""}{number.format(entry.availableDelta)}</td>
-              <td>{entry.reservedDelta > 0 ? "+" : ""}{number.format(entry.reservedDelta)}</td>
-            </tr>)}</tbody>
-          </table>
-        </div>}
-      </div>}
+  return <div className={styles.pageStack}>
+    <AdminHeading icon="users" title={copy.lookupTitle} description={copy.accountDescription} />
+    {unavailable && <p className={styles.notice} role="status">{copy.accountUnavailable}</p>}
+    <section aria-labelledby="account-directory-heading" className={styles.sectionStack}>
+      <header className={styles.directoryHeader}>
+        <h2 className={styles.sectionTitle} id="account-directory-heading" tabIndex={-1} ref={resultHeading}>
+          {browse.term ? copy.searchResults : copy.accountDirectory}
+        </h2>
+        <form className={styles.directorySearch} role="search" aria-label={copy.lookupTitle} onSubmit={search}>
+          <input aria-label={copy.searchLabel} autoComplete="off" disabled={busy} maxLength={120}
+            onChange={(event) => setQuery(event.target.value)} placeholder={copy.searchPlaceholder} ref={searchInput}
+            type="search" value={query} />
+          <button aria-label={copy.search} className={styles.directorySearchSubmit} disabled={busy || query.trim().length === 1}
+            type="submit"><Icon name="search" size={17} /></button>
+          {(query || browse.term) && <button aria-label={copy.clearAccountSearch} disabled={busy}
+            onClick={clearSearch} type="button"><Icon name="close" size={16} /></button>}
+        </form>
+      </header>
+      {busy && <p className={styles.muted} role="status">{copy.working}</p>}
+      {error && <p className={styles.error} role="alert">{error}</p>}
+      {browse.items.length ? <ul className={styles.resultList} aria-busy={busy}>
+        {browse.items.map((account) => <li key={account.id}>
+          <Link className={styles.accountRow} prefetch={false} href={`/${locale}/admin/accounts?account=${account.id}`}>
+            <span className={styles.accountInitial} aria-hidden="true">
+              {Array.from(account.name.trim() || account.email)[0]?.toLocaleUpperCase(locale) ?? "K"}
+            </span>
+            <span className={styles.rowIdentity}><strong>{account.name || account.email}</strong>{account.name && <small>{account.email}</small>}</span>
+            <span className={styles.rowStatus}>
+              <AdminStatus tone={account.emailVerified ? "success" : "neutral"}>
+                {account.emailVerified ? copy.verified : copy.unverified}
+              </AdminStatus>
+            </span>
+            <Icon name="chevronRight" size={17} />
+          </Link>
+        </li>)}
+      </ul> : <AdminEmpty icon={browse.term ? "search" : "folder"} title={browse.cursors.length > 1
+        ? copy.emptyAccountPage : browse.term ? copy.noAccounts : copy.noRegisteredAccounts} />}
+      {(browse.cursors.length > 1 || browse.nextCursor) && <nav className={styles.directoryPagination} aria-label={copy.accountPagination}>
+        <button className={workspace.secondary} type="button" disabled={busy || browse.cursors.length <= 1}
+          onClick={() => void load(browse.term, browse.cursors.slice(0, -1))}>{copy.previousAccountPage}</button>
+        <span className={styles.muted}>{copy.accountPageNumber.replace("{page}", number.format(browse.cursors.length))}</span>
+        <button className={workspace.secondary} type="button" disabled={busy || !browse.nextCursor}
+          onClick={() => { if (browse.nextCursor) void load(browse.term, [...browse.cursors, browse.nextCursor]); }}>
+          {copy.nextAccountPage}
+        </button>
+      </nav>}
     </section>
-    {account.emailVerified && account.role === "user" && <form className={styles.adjustmentForm} onSubmit={submit}>
-      <h4>{copy.adjustmentTitle}</h4>
-      <label><FieldCaption required>{copy.adjustmentAmount}</FieldCaption>
-        <input max={100000} min={1} name="credits" onChange={() => setRequestId(null)} required type="number" /></label>
-      <label><FieldCaption required>{copy.adjustmentReason}</FieldCaption>
-        <textarea maxLength={500} minLength={8} name="reason" onChange={() => setRequestId(null)}
-          placeholder={copy.adjustmentReasonPlaceholder} required rows={2} /></label>
-      <label className={styles.checkbox}><input name="confirm" required type="checkbox" />{copy.adjustmentConfirm}</label>
-      <button className={workspace.secondary} disabled={busy} type="submit">{busy ? copy.working : copy.adjustmentSubmit}</button>
-      {status && <p aria-live="polite" className={styles.status} role="status">{status}</p>}
-    </form>}
-  </article>;
+  </div>;
 }

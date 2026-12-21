@@ -1,0 +1,73 @@
+"use client";
+
+import Link from "next/link";
+import { useSelectedLayoutSegment } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
+import { useRef, useState, type ReactNode } from "react";
+import { Icon } from "@/app/studio-icon";
+import { WorkspaceDialog } from "@/app/workspace-dialog";
+import { WorkspaceBar } from "../../(studio)/studio/chrome/workspace-bar";
+import chrome from "../../(studio)/studio/chrome/studio.module.css";
+import { AdminSearch } from "./admin-search";
+import { adminSections } from "./sections";
+import styles from "./admin.module.css";
+
+export function AdminShell({ name, canChangePassword, children, modal }: {
+  name: string;
+  canChangePassword?: boolean;
+  children: ReactNode;
+  modal?: ReactNode;
+}) {
+  const t = useTranslations("admin");
+  const p = useTranslations("portfolio");
+  const h = useTranslations("hub");
+  const locale = useLocale();
+  const active = useSelectedLayoutSegment() ?? "";
+  const [collapsed, setCollapsed] = useState(false);
+  const drawer = useRef<HTMLDialogElement>(null);
+  const menu = useRef<HTMLButtonElement>(null);
+  const base = `/${locale}/admin`;
+  const sections = adminSections.map(({ segment, label, title, icon }) => ({
+    segment, icon, href: segment ? `${base}/${segment}` : base, title: t(label),
+    keywords: title === "moderationTitle" ? p(title) : t(title),
+  }));
+
+  function navigation(close?: () => void) {
+    return <nav className={styles.adminNav} aria-label={t("navigation")}>
+      {sections.map(({ segment, title, href, icon }) => {
+        return <Link href={href} key={segment} prefetch={false} onClick={close}
+          aria-current={active === segment ? "page" : undefined} aria-label={title} title={title}>
+          <Icon name={icon} size={17} /><span>{title}</span>
+        </Link>;
+      })}
+    </nav>;
+  }
+
+  return <>
+    <div aria-hidden={modal ? true : undefined} inert={modal ? true : undefined} data-admin="" className={styles.adminShell}>
+      <WorkspaceBar base={base} brandLabel={t("title")} name={name} accountLabel={t("title")}
+        canChangePassword={canChangePassword} sidebar={{ collapsed }}
+        signOutMessage={t("signOutMessage")}
+        accountLinks={<Link href={`/${locale}`}><Icon name="home" />{t("home")}</Link>}
+        toggle={<button className={styles.menuToggle} type="button" ref={menu} aria-haspopup="dialog"
+          aria-label={t("navigation")} onClick={() => drawer.current?.showModal()}><Icon name="menu" /></button>}
+        collapseButton={<button type="button" className={chrome.collapseToggle}
+          aria-controls="admin-sidebar" aria-expanded={!collapsed} title={h(collapsed ? "expand" : "collapse")}
+          aria-label={h(collapsed ? "expand" : "collapse")} onClick={() => setCollapsed((value) => !value)}>
+          <Icon name={collapsed ? "chevronRight" : "chevronLeft"} size={16} />
+        </button>}>
+        {modal ? <span className={chrome.tools} /> : <AdminSearch base={base} locale={locale} pages={sections} />}
+      </WorkspaceBar>
+      <div className={styles.adminBody} data-collapsed={collapsed}>
+        <aside id="admin-sidebar" className={styles.adminSidebar}>{!modal && navigation()}</aside>
+        <main className={styles.adminContent}>{children}</main>
+      </div>
+      <WorkspaceDialog ref={drawer} title={t("navigation")} className={styles.mobileDrawer}
+        onClose={() => menu.current?.focus()} headerAction={<button autoFocus className={styles.drawerClose} type="button"
+          onClick={() => drawer.current?.close()} aria-label={h("close")}><Icon name="close" /></button>}>
+        {navigation(() => drawer.current?.close())}
+      </WorkspaceDialog>
+    </div>
+    {modal}
+  </>;
+}

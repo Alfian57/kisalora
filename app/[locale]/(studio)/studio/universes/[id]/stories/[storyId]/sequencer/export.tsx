@@ -110,7 +110,7 @@ export function ExportDialog({ project, timeline, history, close, media }: {
   }
 
   return (
-    <Modal title={t("export")} busy={busy} close={close}>
+    <Modal title={t("export")} busy={busy} close={close} wide>
       {owner && limits.sequencer && <fieldset disabled={busy}>
         <div className={styles.row}>
           <label><FieldCaption required>{t("scope")}</FieldCaption>

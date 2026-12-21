@@ -8,7 +8,7 @@ import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import styles from "@/app/workspace.module.css";
 import { sceneStateFields } from "@/modules/story/schemas";
 import type { SceneState } from "@/db/schema";
-import { ConfirmationButton } from "../../../../confirmation-button";
+import { ConfirmationButton } from "@/app/confirmation-button";
 
 type Copy = typeof messages.storyEditor;
 type Ordered = { id: string; title: string };

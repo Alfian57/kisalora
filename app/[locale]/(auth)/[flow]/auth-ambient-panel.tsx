@@ -1,23 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Icon } from "@/app/studio-icon";
 import styles from "./auth.module.css";
 
-type AuthPanelCopy = {
-  kicker: string;
-  title: string;
-  description: string;
-};
-
-const desktopQuery = "(min-width: 54.01rem)";
+const desktopQuery = "(min-width: 54rem)";
 const motionQuery = "(prefers-reduced-motion: no-preference)";
 
 export function AuthAmbientPanel({
-  copy,
   playLabel,
   pauseLabel,
 }: {
-  copy: AuthPanelCopy;
   playLabel: string;
   pauseLabel: string;
 }) {
@@ -62,38 +55,24 @@ export function AuthAmbientPanel({
   }
 
   return (
-    <aside className={styles.art}>
+    <div className={styles.art}>
       <video
         aria-hidden="true"
         className={styles.artVideo}
         data-state={state}
         loop
         muted
+        onError={() => setState("poster")}
         onPause={() => setState((previous) => (previous === "poster" ? previous : "paused"))}
         onPlaying={() => setState("playing")}
         playsInline
-        poster="/marketing/landing/auth-elara-window.webp"
         preload="none"
         ref={video}
         src="/marketing/landing/auth-elara-window.mp4"
       />
-      <div className={styles.artScrim} aria-hidden="true" />
-      <div className={styles.artContent}>
-        <div className={styles.artBottom}>
-          <div className={styles.artCopy}>
-            <p className={styles.artKicker}>{copy.kicker}</p>
-            <p className={styles.artTitle}>{copy.title}</p>
-            <p className={styles.artDescription}>{copy.description}</p>
-          </div>
-          <button
-            aria-label={playing ? pauseLabel : playLabel}
-            className={styles.artToggle}
-            data-playing={playing}
-            onClick={togglePlayback}
-            type="button"
-          />
-        </div>
-      </div>
-    </aside>
+      <button aria-label={playing ? pauseLabel : playLabel} className={styles.artToggle} onClick={togglePlayback} type="button">
+        <Icon name={playing ? "pause" : "play"} size={16} />
+      </button>
+    </div>
   );
 }

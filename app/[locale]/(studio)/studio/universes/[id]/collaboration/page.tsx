@@ -1,11 +1,10 @@
 import { Suspense } from "react";
-import { getLocale, getTranslations } from "next-intl/server";
-import { requireAccount } from "@/lib/auth/session";
-import { getUniverse } from "@/modules/universe/service";
+import { getLocale, getMessages, getTranslations } from "next-intl/server";
+import { notFound } from "next/navigation";
+import { ownedUniverse } from "../owned-universe";
 import { listCollaborators } from "@/modules/universe/collaboration";
 import styles from "@/app/workspace.module.css";
 import { CollaborationControls } from "../collaboration-controls";
-import { universeId } from "@/modules/universe/schemas";
 import type { Locale } from "@/i18n/routing";
 
 async function CollaborationContent({ params, locale, t }: {
@@ -13,25 +12,18 @@ async function CollaborationContent({ params, locale, t }: {
   locale: Locale; t: Awaited<ReturnType<typeof getTranslations<"collaboration">>>;
 }) {
   const { id } = await params;
-  const account = await requireAccount(locale);
-  const parsedId = universeId.parse(id);
-  const project = await getUniverse(account.id, parsedId);
-  const collaborators = await listCollaborators(account.id, parsedId);
-  const copy = {
-    email: t("email"), emailPlaceholder: t("emailPlaceholder"), role: t("role"), editor: t("editor"), reviewer: t("reviewer"), invite: t("invite"),
-    inviteCreated: t("inviteCreated"), inviteLink: t("inviteLink"), copyLink: t("copyLink"), members: t("members"),
-    pending: t("pending"), noMembers: t("noMembers"), noPending: t("noPending"), remove: t("remove"), revoke: t("revoke"),
-    saved: t("saved"), failed: t("failed"),
-  };
+  const { ownerId, role, universe, path } = await ownedUniverse(id);
+  if (role !== "owner") notFound();
+  const [{ collaboration: copy }, collaborators] = await Promise.all([getMessages(), listCollaborators(ownerId, universe.id)]);
   return <div className={styles.narrow}>
-    <a className={styles.breadcrumb} href={`/${locale}/studio/universes/${parsedId}`}>{t("back")}</a>
-    <h1 className={styles.title}>{t("title")}: {project.name}</h1>
+    <a className={styles.breadcrumb} href={path}>{t("back")}</a>
+    <h1 className={styles.title}>{t("title")}: {universe.name}</h1>
     <p className={styles.intro}>{t("description")}</p>
     <section className={styles.panel}>
       <p className={styles.cardText}>{t("owner")}: {collaborators.owner.name}</p>
-      <CollaborationControls copy={copy} invitations={collaborators.invitations.map((invitation) => ({ ...invitation,
+      <CollaborationControls archived={Boolean(universe.archivedAt)} copy={copy} invitations={collaborators.invitations.map((invitation) => ({ ...invitation,
         expiresAt: invitation.expiresAt.toISOString(), createdAt: invitation.createdAt.toISOString() }))} locale={locale}
-        members={collaborators.members.map((member) => ({ ...member, joinedAt: member.joinedAt.toISOString() }))} universeId={parsedId} />
+        members={collaborators.members.map((member) => ({ ...member, joinedAt: member.joinedAt.toISOString() }))} universeId={universe.id} />
     </section>
   </div>;
 }

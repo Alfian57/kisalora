@@ -11,7 +11,7 @@ import dialogs from "@/app/dialog.module.css";
 import type messages from "@/messages/en.json";
 import { notifyError } from "@/lib/ui/toast";
 import { requestError } from "../../../studio-actions";
-import { StudioDialog } from "../../../studio-dialog";
+import { WorkspaceDialog } from "@/app/workspace-dialog";
 
 const quoteResponse = z.object({ data: z.object({
   quoteId: z.uuid(), expiresAt: z.string(), creditAmount: z.number(),
@@ -208,7 +208,7 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
         </div>
         {busy && !quote && <p role="status">{copy.working}</p>}
       </form>
-      <StudioDialog ref={quoteDialog} title={copy.confirm} busy={busy} onClose={resetQuote}>
+      <WorkspaceDialog ref={quoteDialog} title={copy.confirm} busy={busy} onClose={resetQuote}>
         {quote && (
           <>
             <dl className={dialogs.stats}>
@@ -240,7 +240,7 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
             {busy ? copy.working : copy.confirm}
           </button>
         </div>
-      </StudioDialog>
+      </WorkspaceDialog>
     </section>
   );
 }

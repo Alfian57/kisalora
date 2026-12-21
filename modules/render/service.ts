@@ -110,3 +110,26 @@ export async function listRenderJobs(db: Database, ownerId: string, storyId?: st
     eq(renderJobs.ownerUserId, ownerId), storyId ? sql`${renderJobs.manifest}->>'storyId' = ${storyId}` : undefined,
   )).orderBy(desc(renderJobs.createdAt), desc(renderJobs.id)).limit(50);
 }
+
+export async function listRenderHistory(db: Database, ownerId: string, page: { cursor?: string; limit: number }) {
+  const rows = await db.select({
+    ...publicFields,
+    outputReadyAt: storedImages.readyAt,
+    storyAvailable: sql<boolean>`${stories.id} is not null`,
+    hasRetry: sql<boolean>`exists (
+      select 1 from render_jobs successor where successor.owner_user_id = ${renderJobs.ownerUserId}
+        and successor.manifest->>'retryJobId' = ${renderJobs.id}::text
+    )`,
+  }).from(renderJobs)
+    .leftJoin(storedImages, eq(storedImages.id, renderJobs.outputAssetId))
+    .leftJoin(stories, and(sql`${stories.id}::text = ${renderJobs.manifest}->>'storyId'`,
+      eq(stories.universeId, renderJobs.universeId), isNull(stories.deletedAt)))
+    .where(and(eq(renderJobs.ownerUserId, ownerId), page.cursor ? sql`
+      (${renderJobs.createdAt}, ${renderJobs.id}) < (
+        select created_at, id from render_jobs where owner_user_id = ${ownerId} and id = ${page.cursor}
+      )
+    ` : undefined))
+    .orderBy(desc(renderJobs.createdAt), desc(renderJobs.id)).limit(page.limit + 1);
+  const items = rows.slice(0, page.limit);
+  return { items, nextCursor: rows.length > page.limit ? items.at(-1)?.id ?? null : null };
+}

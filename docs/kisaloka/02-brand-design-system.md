@@ -20,7 +20,7 @@ Brand feel: modern fantasy, restrained cinematic wonder; roughly 50% modern SaaS
 | danger | #B6493B | Destructive/error (with text) |
 | success | #276447 | Success state (with text) |
 
-Use gold backgrounds with forest text, not gold text on ivory for small copy. For contrast, actually test WCAG AA ratios: 4.5:1 normal text, 3:1 large text/UI boundaries. Use a separate muted readable color for text, never opacity-only warnings. Studio uses charcoal panels with forest green navigation, ivory text, and antique gold actions. Public and authentication pages retain their existing palettes. Color tokens implemented as Tailwind CSS v4 theme/CSS variables; avoid hardcoded repetition.
+Use gold backgrounds with forest text, not gold text on ivory for small copy. For contrast, actually test WCAG AA ratios: 4.5:1 normal text, 3:1 large text/UI boundaries. Use a separate muted readable color for text, never opacity-only warnings. Studio and authentication use charcoal panels, ivory text, sage accents, and antique gold primary actions. Public pages use the marketing palette. Color tokens implemented as Tailwind CSS v4 theme/CSS variables; avoid hardcoded repetition.
 
 ## Typography
 - Editorial marketing headlines and logo-adjacent typography: Cormorant Garamond (regular/medium/semibold) with sensible serif fallback.

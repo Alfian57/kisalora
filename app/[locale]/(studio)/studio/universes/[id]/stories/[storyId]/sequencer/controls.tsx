@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Icon, type IconName } from "@/app/studio-icon";
+import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { FieldCaption } from "@/app/form-fields";
 import styles from "./editor.module.css";
 
@@ -15,27 +16,19 @@ export function Tool({ name, label, active, text, children, size = 16, ...props 
   );
 }
 
-export function Modal({ title, close, busy = false, children }: {
-  title: string; close: () => void; busy?: boolean; children: ReactNode;
+export function Modal({ title, close, busy = false, wide, children }: {
+  title: string; close: () => void; busy?: boolean; wide?: boolean; children: ReactNode;
 }) {
   const t = useTranslations("editor");
   const dialog = useRef<HTMLDialogElement>(null);
-  const heading = useId();
   useEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
+    const element = dialog.current;
+    if (element && !element.open) element.showModal();
   }, []);
-  return (
-    <dialog ref={dialog} className={styles.modal} aria-labelledby={heading}
-      onCancel={(event) => { event.preventDefault(); if (!busy) close(); }}>
-      <header className={styles.row}>
-        <h2 id={heading}>{title}</h2>
-        <Tool name="close" label={t("close")} onClick={close} disabled={busy} />
-      </header>
-      {children}
-    </dialog>
-  );
+  return <WorkspaceDialog ref={dialog} className={styles.modal} title={title} busy={busy} wide={wide} onClose={close}
+    headerAction={<Tool name="close" label={t("close")} onClick={() => dialog.current?.close()} disabled={busy} />}>
+    {children}
+  </WorkspaceDialog>;
 }
 
 export function NumberField({ label, value, change, min = 0, max, step = 0.001, suffix, slider = false, disabled }: {

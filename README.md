@@ -29,7 +29,7 @@ Operators can run `scripts/ops/backup.sh` and `scripts/ops/restore-drill.sh` wit
 
 `/healthz` reports process liveness. `/readyz` checks auth configuration, the seeded database, and writable storage. Public pricing shows the proposed tiers as a preview.
 
-An operator with database access can grant an existing verified account access to the aggregate-only `/en/admin` and `/id/admin` views using `bun --env-file=env/.env.development run db:grant-admin <email>`.
+An operator with database access can grant an existing verified account access to the role-gated `/en/admin` and `/id/admin` workspaces using `bun --env-file=env/.env.development run db:grant-admin <email>`.
 
 Run the static checks with:
 

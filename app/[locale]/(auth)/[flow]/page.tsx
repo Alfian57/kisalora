@@ -1,17 +1,30 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
+import logo from "@/app/icon.png";
+import { Icon, type IconName } from "@/app/studio-icon";
+import workspace from "@/app/workspace.module.css";
 import { homePath, routing } from "@/i18n/routing";
 import { getVerificationPage } from "@/lib/auth/verification-flow";
 import { AuthAmbientPanel } from "./auth-ambient-panel";
+import { AuthFeedback } from "./auth-feedback";
 import { AuthForm } from "./auth-form";
 import { VerificationForm } from "./verification-form";
 import styles from "./auth.module.css";
 import { authFlows, isAuthFlow, type AuthFlow } from "./flows";
+import chrome from "../../(studio)/studio/chrome/studio.module.css";
 
 const languages = { en: "English", id: "Bahasa Indonesia" };
+const flowIcons = {
+  "sign-in": "unlock",
+  "sign-up": "user",
+  "verify-email": "check",
+  "forgot-password": "lock",
+  "reset-password": "refresh",
+} as const satisfies Record<AuthFlow, IconName>;
 
 export function generateStaticParams() {
   return authFlows.map((flow) => ({ flow }));
@@ -31,7 +44,7 @@ async function LoginFields({ flow }: { flow: AuthFlow }) {
     const pending = await getVerificationPage();
     return pending
       ? <VerificationForm copy={messages.auth.verification} locale={locale} {...pending} />
-      : <p className={styles.error} role="alert">{messages.auth.verification.contextExpired}</p>;
+      : <AuthFeedback tone="error">{messages.auth.verification.contextExpired}</AuthFeedback>;
   }
   const google = Boolean(process.env.GOOGLE_CLIENT_ID?.trim() && process.env.GOOGLE_CLIENT_SECRET?.trim());
   return <AuthForm copy={messages.auth} flow={flow} google={google} locale={locale} />;
@@ -53,15 +66,13 @@ async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[f
   const localeSwitchSuffix = localeSwitchQuery.size ? `?${localeSwitchQuery.toString()}` : "";
 
   return (
-    <div className={styles.page}>
-      <AuthAmbientPanel
-        copy={auth.panel}
-        pauseLabel={hero.pauseVideo}
-        playLabel={hero.playVideo}
-      />
-      <div className={styles.pane}>
-        <header className={styles.header}>
-          <a className={styles.brand} href={home}>Kisalora</a>
+    <div className={`${chrome.studio} ${styles.page}`} data-studio="">
+      <header className={styles.header}>
+        <div className={styles.headerInner}>
+          <a className={chrome.brand} href={home}>
+            <Image alt="" src={logo} width={32} height={32} unoptimized />
+            <span>Kisalora</span>
+          </a>
           <nav aria-label={navigation.language} className={styles.languages}>
             {routing.locales.map((language) => language === locale ? (
               <span aria-current="page" key={language} lang={language}>
@@ -80,11 +91,14 @@ async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[f
               </a>
             ))}
           </nav>
-        </header>
-        <main className={styles.content}>
-          <div className={styles.formArea}>
+        </div>
+      </header>
+      <main className={styles.content}>
+        <div className={styles.layout}>
+          <section className={`${workspace.panel} ${styles.formArea}`} aria-labelledby="auth-title">
             <header className={styles.intro}>
-              <h1 className={styles.title}>{title}</h1>
+              <span className={styles.introIcon}><Icon name={flowIcons[flow]} size={21} /></span>
+              <h1 className={styles.title} id="auth-title">{title}</h1>
               <p>{description}</p>
             </header>
             <Suspense fallback={<p className={styles.loading} role="status">{auth.loading}</p>}>
@@ -104,20 +118,25 @@ async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[f
                 </>
               )}
             </div>
-          </div>
-        </main>
-        <footer className={styles.footer}>
+          </section>
+          <AuthAmbientPanel pauseLabel={hero.pauseVideo} playLabel={hero.playVideo} />
+        </div>
+      </main>
+      <footer className={styles.footer}>
+        <div className={styles.footerInner}>
           <a href={`${home}/support`}>{publicInfo.pages.support.title}</a>
           <a href={`${home}/privacy`}>{publicInfo.pages.privacy.title}</a>
-        </footer>
-      </div>
+        </div>
+      </footer>
     </div>
   );
 }
 
 export default async function AuthPage(props: PageProps<"/[locale]/[flow]">) {
   const t = await getTranslations("auth");
-  return <Suspense fallback={<main className={styles.page}><p className={styles.loading} role="status">{t("loading")}</p></main>}>
+  return <Suspense fallback={<main className={`${chrome.studio} ${styles.pageLoading}`}>
+    <p className={styles.loading} role="status">{t("loading")}</p>
+  </main>}>
     <AuthPageContent {...props} />
   </Suspense>;
 }

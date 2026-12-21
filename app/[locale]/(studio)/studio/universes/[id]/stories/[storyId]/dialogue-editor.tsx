@@ -9,7 +9,7 @@ import css from "../../production.module.css";
 import { FieldCaption } from "@/app/form-fields";
 import styles from "@/app/workspace.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
-import { ConfirmationButton } from "../../../../confirmation-button";
+import { ConfirmationButton } from "@/app/confirmation-button";
 
 type DialogueLine = {
   id: string; audioId: string | null; shotId: string; speaker: string; text: string; spokenLanguage: string;

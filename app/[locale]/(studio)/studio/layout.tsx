@@ -4,7 +4,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages } from "next-intl/server";
 import { Suspense, type ReactNode } from "react";
 import { getDatabase } from "@/db/client";
-import { requireAuthenticatedAccount } from "@/lib/auth/session";
+import { accountCanChangePassword, requireAuthenticatedAccount } from "@/lib/auth/session";
 import { readUsage } from "@/modules/credit/usage";
 import { ForcedPasswordChangeDialog } from "@/app/password-change/forced-password-change-dialog";
 import { StudioRoot, type StudioAccount } from "./chrome/studio-root";
@@ -30,9 +30,9 @@ async function AccountWorkspace({ children }: { children: ReactNode }) {
       {children}
     </StudioRoot>;
   }
-  const usage = await readUsage(getDatabase(), account.id);
+  const [usage, canChangePassword] = await Promise.all([readUsage(getDatabase(), account.id), accountCanChangePassword(account.id)]);
   return <StudioRoot account={{
-    name: account.name, plan: usage.plan, credits: usage.available, mock: usage.mock,
+    name: account.name, canChangePassword, plan: usage.plan, credits: usage.available, mock: usage.mock,
     projects: usage.projectCount, projectLimit: usage.projectLimit,
     storage: usage.storageBytes + usage.reservedStorageBytes, storageLimit: usage.storageLimitBytes,
   }}>{children}</StudioRoot>;
@@ -41,11 +41,11 @@ async function AccountWorkspace({ children }: { children: ReactNode }) {
 export default async function StudioLayout({ children }: { children: ReactNode }) {
   const [locale, messages] = await Promise.all([getLocale(), getMessages()]);
   const { studio, dialogs, hub, creative, production, editor, assets, generation,
-    storyEditor, dialogue, characterKit, world, renderExport } = messages;
+    storyEditor, dialogue, characterKit, world, renderExport, passwordChange } = messages;
   return (
     <div className={styles.studio} data-studio="">
       <NextIntlClientProvider locale={locale} messages={{ studio, dialogs, hub, creative, production, editor,
-        assets, generation, storyEditor, dialogue, characterKit, world, renderExport }}>
+        assets, generation, storyEditor, dialogue, characterKit, world, renderExport, passwordChange }}>
         <Suspense fallback={<p className={styles.loading} role="status">{studio.loading}</p>}>
           <AccountWorkspace>{children}</AccountWorkspace>
         </Suspense>

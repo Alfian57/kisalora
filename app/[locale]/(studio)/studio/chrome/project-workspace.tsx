@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams, useSelectedLayoutSegments } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { Icon, type IconName } from "@/app/studio-icon";
 import { studioModes, studioPath, type StudioMode } from "@/modules/universe/preferences";
 import { StudioBar } from "./studio-root";
@@ -37,9 +38,11 @@ export function ProjectWorkspace({ children, project, projects, episodes, recent
   const t = useTranslations("hub");
   const st = useTranslations("studio");
   const [section, storyId, tool] = useSelectedLayoutSegments();
-  const mode = selectedMode(section, storyId, tool, useSearchParams().get("mode"));
+  const view = useSearchParams().get("mode");
+  const mode = selectedMode(section, storyId, tool, view);
   const [previousStory, setPreviousStory] = useState(recentId);
   const drawer = useRef<HTMLDialogElement>(null);
+  const menu = useRef<HTMLButtonElement>(null);
   const base = `/${locale}/studio`;
   const currentStory = episodes.find((story) => story.id === (storyId || previousStory)) ?? episodes[0];
   const team = section === "collaboration";
@@ -60,6 +63,7 @@ export function ProjectWorkspace({ children, project, projects, episodes, recent
   }, [mode, project.archived, project.id, storyId, team, tool]);
 
   const switchMode = storyId ? mode : "storyboard";
+  const dialogue = switchMode === "storyboard" && view === "dialogue";
   const nav = <nav aria-label={t("nav")} className={styles.nav}>
     {studioModes.map((entry) => {
       if (entry === "export" && !owner) return null;
@@ -77,7 +81,7 @@ export function ProjectWorkspace({ children, project, projects, episodes, recent
   </nav>;
 
   return <>
-    <StudioBar toggle={<button className={styles.menuToggle} type="button" aria-label={t("expand")}
+    <StudioBar toggle={<button className={styles.menuToggle} ref={menu} type="button" aria-haspopup="dialog" aria-label={t("nav")}
       onClick={() => drawer.current?.showModal()}><Icon name="menu" /></button>}>
       <Link className={styles.backLink} href={base} aria-label={t("goToProjects")} title={t("goToProjects")}>
         <Icon name="chevronLeft" size={18} />
@@ -90,7 +94,7 @@ export function ProjectWorkspace({ children, project, projects, episodes, recent
         <ProjectSwitcher type="episode" current={{ id: currentStory.id, name: currentStory.title }}
           items={episodes.map((item) => ({ id: item.id, name: item.title,
             caption: item.season && item.episode ? t("episode", { season: item.season, episode: item.episode }) : t("film"),
-            path: studioPath(project.path, switchMode, item.id) }))}
+            path: studioPath(project.path, switchMode, item.id) + (dialogue ? "?mode=dialogue" : "") }))}
           action={canEdit ? { label: t("newStory"), href: `${project.path}/stories` } : undefined} />
       </>}
       {!canEdit && <span className={styles.readOnly}>{t("readOnly")}</span>}
@@ -101,11 +105,14 @@ export function ProjectWorkspace({ children, project, projects, episodes, recent
       </div>
       <main className={team ? styles.teamContent : styles.content}>{children}</main>
     </div>
-    <dialog className={styles.drawer} ref={drawer} aria-label={t("nav")}>
-      <header><Link href={base} onClick={() => drawer.current?.close()}><Icon name="chevronLeft" />{t("home")}</Link>
-        <button type="button" onClick={() => drawer.current?.close()} aria-label={t("close")}><Icon name="close" /></button>
-      </header>
+    <WorkspaceDialog className={styles.drawer} ref={drawer} title={t("nav")} onClose={() => menu.current?.focus()}
+      headerAction={<button autoFocus type="button" onClick={() => drawer.current?.close()} aria-label={t("close")}>
+        <Icon name="close" />
+      </button>}>
+      <Link className={styles.drawerHome} href={base} onClick={() => drawer.current?.close()}>
+        <Icon name="chevronLeft" />{t("home")}
+      </Link>
       {nav}
-    </dialog>
+    </WorkspaceDialog>
   </>;
 }

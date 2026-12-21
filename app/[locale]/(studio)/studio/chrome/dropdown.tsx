@@ -15,7 +15,7 @@ export function Dropdown({ label, summary, children, align = "start", className 
       if (current && !current.contains(event.target as Node)) current.open = false;
     }
     function keydown(event: KeyboardEvent) {
-      if (current && event.key === "Escape") {
+      if (current && event.key === "Escape" && !document.querySelector("dialog[open]")) {
         current.open = false;
         current.querySelector("summary")?.focus();
       }
@@ -35,7 +35,7 @@ export function Dropdown({ label, summary, children, align = "start", className 
     <summary aria-label={label} title={label}>{summary}</summary>
     <div className={styles.menu} data-align={align} onClick={(event) => {
       if (event.target instanceof Element && event.target.closest("a,button") &&
-        !event.target.closest('button[aria-haspopup="dialog"]') && menu.current) {
+        !event.target.closest('dialog, button[aria-haspopup="dialog"]') && menu.current) {
         menu.current.open = false;
       }
     }}>{children}</div>

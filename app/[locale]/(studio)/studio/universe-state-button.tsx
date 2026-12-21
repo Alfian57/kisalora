@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Icon } from "@/app/studio-icon";
 import { notifyError } from "@/lib/ui/toast";
 import styles from "@/app/workspace.module.css";
-import { ConfirmationButton } from "./confirmation-button";
+import { ConfirmationButton } from "@/app/confirmation-button";
 
 export function UniverseStateButton({ action, confirmation, destination, failed, id, label }: {
   action: "archive" | "restore" | "delete";
