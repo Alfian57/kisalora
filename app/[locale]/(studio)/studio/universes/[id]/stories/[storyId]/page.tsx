@@ -1,171 +1,166 @@
-import { GenerateImage } from "../../assets/generate-image";
-import { DialogueEditor } from "./dialogue-editor";
-import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
-import { OrderControls, RemoveItem, SceneEditor } from "./story-actions";
-import { sceneStateFields } from "@/modules/story/schemas";
-import { getDatabase } from "@/db/client";
-import { readEffectivePlan } from "@/modules/plans/entitlements";
-import { listAssets } from "@/modules/asset/service";
-import { RenderExport } from "../../assets/render-export";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getMessages, getTranslations } from "next-intl/server";
+import { Icon } from "@/app/studio-icon";
+import { getDatabase } from "@/db/client";
+import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
 import { ApiError } from "@/lib/http";
+import { mediaIndex } from "@/modules/asset/service";
+import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { listReferences } from "@/modules/story/references";
 import { readStoryboard } from "@/modules/story/service";
+import { studioPath } from "@/modules/universe/preferences";
 import { universeId } from "@/modules/universe/schemas";
-import styles from "@/app/workspace.module.css";
-import { CreativeForm } from "../../creative-controls";
+import { listWorldRecords } from "@/modules/world/service";
+import { RenderExport } from "../../assets/render-export";
+import { Still } from "../../creative-ui";
 import { ownedUniverse } from "../../owned-universe";
+import { AddScene, ShotForm, StoryForm } from "./shot-form";
+import { OrderControls, RemoveItem, SceneEditor } from "./story-actions";
+import { Script } from "./script";
+import { ShotStage } from "./shot-stage";
+import css from "../../production.module.css";
 
-export default async function StoryboardPage({
-  params,
-}: PageProps<"/[locale]/studio/universes/[id]/stories/[storyId]">) {
-  const [{ locale, id, storyId }, { creative: copy, storyEditor: editor, renderExport, generation }, t, dialogueCopy] = await Promise.all([params, getMessages(), getTranslations("creative"), getTranslations("dialogue")]);
+export const instant = false;
+
+export default async function StoryboardPage({ params, searchParams }: PageProps<"/[locale]/studio/universes/[id]/stories/[storyId]">) {
+  const [{ locale, id, storyId }, search, copy, t] = await Promise.all([params, searchParams, getMessages(), getTranslations("production")]);
   if (!universeId.safeParse(storyId).success) notFound();
+  const { creative: c, storyEditor: editor } = copy;
   const { ownerId, role, universe, path } = await ownedUniverse(id);
-  const canEdit = role !== "reviewer";
-  const isOwner = role === "owner";
-  const [story, references, plan, assets] = await Promise.all([
+  const editable = role !== "reviewer" && !universe.archivedAt;
+  const owner = editable && role === "owner";
+  const [board, refs, plan, assets, world] = await Promise.all([
     readStoryboard(ownerId, storyId).catch((error: unknown) => {
       if (error instanceof ApiError && error.status === 404) notFound();
       throw error;
     }),
-    listReferences(ownerId, id),
-    getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId)),
-    listAssets(ownerId, id),
+    listReferences(ownerId, id), getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId)),
+    mediaIndex(ownerId, id), listWorldRecords(ownerId, id),
   ]);
-  if (story.universeId !== universe.id) notFound();
-  const asOptions = (rows: { versionId: string; name: string; approvedAt: Date | null }[]) => rows
-    .filter((row) => row.approvedAt).map((row) => ({ value: row.versionId, label: row.name }));
-  const locations = asOptions(references.locations);
-  const approvedImages = assets.filter((asset) => asset.assetType === "image" && asset.approvedAt)
-    .map((asset) => ({ id: asset.id, title: asset.originalName ?? copy.character }));
-  const generationMode = getGenerationProviderMode() === "fal" ? "fal" : "mock";
-  const characters = asOptions(references.characters);
-  const storyPath = `/api/v1/stories/${story.id}`;
-  const edit = (revision: number) => ({ revision, conflict: editor.conflict });
-
-  return (
-    <>
-      <a className={styles.breadcrumb} href={`${path}/stories`}>{copy.stories}</a>
-      <h1 className={styles.title}>{story.title}</h1>
-      {story.synopsis && <p className={styles.intro}>{story.synopsis}</p>}
-      {story.narrative && <p className={styles.cardText}>{story.narrative}</p>}
-      {canEdit && !universe.archivedAt && <section className={styles.panel}>
-        <details>
-          <summary>{editor.storyDetails}</summary>
-          <CreativeForm copy={copy} label={editor.save} path={storyPath} edit={edit(story.revision)} fields={[
-            { kind: "text", name: "title", label: editor.title, max: 120, initial: story.title },
-            { kind: "textarea", name: "synopsis", label: editor.synopsis, max: 2000, initial: story.synopsis, optional: true },
-            { kind: "textarea", name: "narrative", label: editor.narrative, max: 6000, initial: story.narrative, optional: true },
-            { kind: "text", name: "style", label: editor.style, max: 160, initial: story.style, optional: true },
-            { kind: "text", name: "language", label: editor.language, max: 35, initial: story.language },
-          ]} />
-          <RemoveItem name={story.title} revision={story.revision} path={storyPath} copy={editor} destination={`${path}/stories`} />
-        </details>
-        <OrderControls items={story.scenes} revision={story.revision} path={`${storyPath}/reorder`} copy={editor} />
-      </section>}
-      <div className={styles.stack}>
-        {story.scenes.map((scene, index) => (
-          <section className={styles.panel} key={scene.id}>
-            <h2 className={styles.cardTitle}>{scene.title}</h2>
-            {scene.summary && <p className={styles.cardText}>{scene.summary}</p>}
-            <p className={styles.cardText}>
-              {locations.find(({ value }) => value === scene.locationVersionId)?.label ?? copy.noLocation}
-            </p>
-            {!scene.locationVersionId && <p role="status">{editor.missingLocation}</p>}
-            {plan.limits.advancedContinuity && index > 0 && sceneStateFields.map((field) => {
-              const previous = story.scenes[index - 1].after[field];
-              const current = scene.before[field];
-              if (!previous || !current || previous.toLowerCase() === current.toLowerCase()) return null;
-              return <p key={field} className={styles.cardText}>{editor[field]} · {previous} → {current}
-                {scene.transition ? ` · ${scene.transition}` : ` · ${editor.stateMismatch}`}</p>;
-            })}
-            {canEdit && !universe.archivedAt && <details>
-              <summary>{editor.sceneDetails}</summary>
-              <SceneEditor scene={scene} copy={editor} locations={locations} />
-              <RemoveItem name={scene.title} revision={scene.revision} path={`/api/v1/scenes/${scene.id}`} copy={editor} />
-            </details>}
-            {canEdit && !universe.archivedAt && <OrderControls items={scene.shots} revision={scene.revision} path={`/api/v1/scenes/${scene.id}/reorder`} copy={editor} />}
-            <ol className={styles.grid} role="list">
-              {scene.shots.map((shot) => (
-                <li className={styles.panel} key={shot.id}>
-                  <h3 className={styles.cardTitle}>{shot.title}</h3>
-                  <p className={styles.cardText}>{shot.action}</p>
-                  {shot.camera && <p className={styles.cardText}>{shot.camera}</p>}
-                  <p className={styles.cardText}>
-                    {characters.find(({ value }) => value === shot.characterVersionId)?.label ?? copy.noCharacter}
-                    {" · "}{t("shotSeconds", { seconds: shot.durationMs / 1000 })}
-                  </p>
-                  {canEdit && !universe.archivedAt && <details>
-                    <summary>{editor.shotDetails}</summary>
-                    <CreativeForm copy={copy} label={editor.save} path={`/api/v1/shots/${shot.id}`} edit={edit(shot.revision)} fields={[
-                      { kind: "text", name: "title", label: copy.shotTitle, max: 120, initial: shot.title },
-                      { kind: "textarea", name: "action", label: copy.action, max: 2000, initial: shot.action },
-                      { kind: "text", name: "camera", label: copy.camera, max: 160, initial: shot.camera, optional: true },
-                      { kind: "duration", name: "durationMs", label: copy.duration, initial: shot.durationMs / 1000 },
-                      { kind: "reference", name: "characterVersionId", label: copy.character, options: characters, optional: true,
-                        initial: shot.characterVersionId ?? undefined },
-                    ]} />
-                    <RemoveItem name={shot.title} revision={shot.revision} path={`/api/v1/shots/${shot.id}`} copy={editor} />
-                  </details>}
-                  {isOwner && !universe.archivedAt && generationAvailable() && plan.limits.individualShotRegeneration && <details>
-                    <summary>{editor.generateShot}</summary>
-                    <GenerateImage copy={generation} images={approvedImages} universeId={id} shotId={shot.id}
-                      initialReference={references.characters.find(({ versionId }) => versionId === shot.characterVersionId)?.imageId ?? ""}
-                      provider={generationMode} jobsPath={`/${locale}/studio/jobs`} premiumAvailable={plan.limits.premiumGeneration} />
-                  </details>}
-                  {canEdit && !universe.archivedAt && <DialogueEditor copy={{ title: dialogueCopy("title"), empty: dialogueCopy("empty"),
-                    addLine: dialogueCopy("addLine"), editLine: dialogueCopy("editLine"), add: dialogueCopy("add"), save: dialogueCopy("save"),
-                    delete: dialogueCopy("delete"), confirmDelete: dialogueCopy("confirmDelete"), speaker: dialogueCopy("speaker"),
-                    text: dialogueCopy("text"), language: dialogueCopy("language"), voiceProfile: dialogueCopy("voiceProfile"),
-                    voiceVersion: dialogueCopy("voiceVersion"), startMs: dialogueCopy("startMs"), endMs: dialogueCopy("endMs"),
-                    timeHint: dialogueCopy("timeHint"), working: dialogueCopy("working"), saved: dialogueCopy("saved"),
-                    failed: dialogueCopy("failed"), conflict: dialogueCopy("conflict"), fieldPlaceholder: editor.fieldPlaceholder }} lines={shot.dialogue}
-                    shotDurationMs={shot.durationMs} shotId={shot.id} shotTitle={shot.title} storyId={story.id} storyLanguage={story.language} />}
-                </li>
-              ))}
-            </ol>
-            {canEdit && !universe.archivedAt && (
-              <div className={styles.section}>
-                <CreativeForm
-                  copy={copy}
-                  fields={[
-                    { kind: "text", name: "title", label: copy.shotTitle, max: 120 },
-                    { kind: "textarea", name: "action", label: copy.action, max: 2000 },
-                    { kind: "text", name: "camera", label: copy.camera, max: 160, optional: true },
-                    { kind: "duration", name: "durationMs", label: copy.duration },
-                    { kind: "reference", name: "characterVersionId", label: copy.character, options: characters, optional: true },
-                  ]}
-                  label={copy.createShot}
-                  path={`/api/v1/scenes/${scene.id}/shots`}
-                />
-              </div>
-            )}
-          </section>
-        ))}
+  if (board.universeId !== id) notFound();
+  const { scenes, ...story } = board;
+  const { limits } = plan;
+  const script = search.mode === "script";
+  const voice = search.mode === "dialogue";
+  const scene = scenes.find((row) => row.id === search.scene)
+    ?? scenes.find((row) => row.shots.some((item) => item.id === search.shot)) ?? scenes[0];
+  const shot = scene?.shots.find((row) => row.id === search.shot) ?? scene?.shots[0];
+  const href = studioPath(path, "storyboard", storyId);
+  const selected = (sceneId: string, shotId?: string, mode?: string) =>
+    href+"?scene="+sceneId+(shotId ? "&shot="+shotId : "")+(mode ? "&mode="+mode : "");
+  const tabLink = (mode: string) => scene ? selected(scene.id, shot?.id, mode) : href+(mode ? "?mode="+mode : "");
+  const active = assets.filter((row) => !row.archivedAt);
+  const media = (kind: "image" | "video") => active.filter((row) => row.assetType === kind && row.approvedAt)
+    .map((row) => ({ value: row.id, label: row.title || row.originalName || row.id }));
+  const locations = refs.locations.filter((row) => row.approvedAt).map((row) => ({ value: row.versionId, label: row.name+" · v"+row.version }));
+  const images = media("image");
+  const options = {
+    images, clips: media("video"),
+    cast: refs.characters.filter((row) => row.approvedAt).map((row) => ({ value: row.versionId, label: row.name+" · v"+row.version })),
+    people: Array.from(new Map(refs.characters.map((row) => [row.id, row.name])), ([value, label]) => ({ value, label })),
+    props: world.filter((row) => row.kind === "prop" && !row.archivedAt).flatMap((row) =>
+      row.versions.filter((v) => v.approvedAt).map((v) => ({ value: v.id, label: v.title+" · v"+v.version }))),
+  };
+  const referenceId = shot?.production.pictureId ?? refs.characters.find((row) => row.versionId === shot?.characterVersionId)?.imageId
+    ?? refs.locations.find((row) => row.versionId === scene?.locationVersionId)?.imageId;
+  const generation = owner && limits.individualShotRegeneration && generationAvailable() && shot ? {
+    provider: getGenerationProviderMode() === "fal" ? "fal" as const : "mock" as const,
+    premiumAvailable: limits.premiumGeneration, universeId: id, shotId: shot.id, jobsPath: `/${locale}/studio/jobs`,
+    initialReference: images.find((row) => row.value === referenceId)?.value, initialPrompt: shot.action,
+    images: images.map(({ value, label }) => ({ id: value, title: label })), copy: copy.generation,
+  } : undefined;
+  const makeScene = <AddScene storyId={storyId} href={href} locations={locations} />;
+  const makeShot = scene && <ShotForm key={`new-shot-${scene.id}`} href={href} sceneId={scene.id} options={options} />;
+  return <section className={css.workspace}>
+    <header className={css.tools}>
+      <Link className={css.tab} href={studioPath(path, "stories")} aria-label={c.stories}><Icon name="chevronLeft" /></Link>
+      <h1 className={css.ellipsis}>{story.title}</h1>
+      <div className={css.tabs}>
+        <Link className={css.tab} href={tabLink("script")} aria-current={script || undefined}><Icon name="book" size={16} />{t("script")}</Link>
+        <Link className={css.tab} href={tabLink("")} aria-current={!script && !voice || undefined}><Icon name="storyboard" size={16} />{t("board")}</Link>
+        <Link className={css.tab} href={tabLink("dialogue")} aria-current={voice || undefined}><Icon name="mic" size={16} />{t("voice")}</Link>
       </div>
-      {isOwner && !universe.archivedAt && <RenderExport assets={assets.map((asset) => ({
-        id: asset.id, name: asset.originalName ?? copy.stories, assetType: asset.assetType, durationMs: asset.durationMs,
-      }))} copy={renderExport} universeId={id} enabled={plan.limits.sequencer}
-        maxHeight={plan.limits.maxRenderHeight} maxDuration={plan.limits.maxRenderSeconds} />}
-      {canEdit && !universe.archivedAt && (
-        <section className={`${styles.panel} ${styles.section}`}>
-          <h2 className={styles.cardTitle}>{copy.createScene}</h2>
-          <div className={styles.section}>
-            <CreativeForm
-              copy={copy}
-              fields={[
-                { kind: "text", name: "title", label: copy.sceneTitle, max: 120 },
-                { kind: "textarea", name: "summary", label: copy.description, max: 1000, optional: true },
-                { kind: "reference", name: "locationVersionId", label: copy.location, options: locations, optional: true },
-              ]}
-              label={copy.createScene}
-              path={`/api/v1/stories/${storyId}/scenes`}
-            />
-          </div>
-        </section>
-      )}
-    </>
-  );
+      <span className={css.grow} />
+      <Link className={css.primary} href={studioPath(path, "edit", story.id)}><Icon name="scissors" size={15} />{t("sequence")}</Link>
+    </header>
+    <div className={css.columns}>
+      <aside className={css.browser}><div className={css.stack}>
+        <div className={css.row}><Icon name="layers" size={16} /><h2>{t("scenes")}</h2><small>{scenes.length}</small></div>
+        <div className={css.rail}>{scenes.map((row, i) => <Link key={row.id} prefetch={false} className={css.item}
+          href={selected(row.id, undefined, script ? "script" : voice ? "dialogue" : undefined)} aria-current={scene?.id === row.id || undefined}>
+          <span className={css.mono}>{String(i+1).padStart(2, "0")}</span>
+          <span className={css.ellipsis}><strong className={css.ellipsis}>{row.title}</strong>
+            <small>{row.shots.length} {t("shots")} · {row.shots.reduce((sum, row) => sum+row.durationMs, 0)/1000} s</small></span>
+        </Link>)}</div>
+        {editable && <OrderControls items={scenes.map(({ id, title }) => ({ id, title }))} revision={story.revision} path={`/api/v1/stories/${story.id}/reorder`} copy={editor} />}
+        {scene && editable && <details key={"new"+scene.id}><summary>{c.createScene}</summary>{makeScene}</details>}
+        {scene && <div className={css.separate+" "+css.tight}>
+          <h3>{t("shotList")}</h3>
+          <div className={css.rail}>{scene.shots.map((row) => <Link key={row.id} className={css.item} aria-current={row.id === shot?.id || undefined}
+            href={selected(scene.id, row.id, voice ? "dialogue" : undefined)} prefetch={false}>
+            <span className={css.thumb}><Still id={row.production.pictureId} alt="" icon="film" /></span>
+            <span className={css.ellipsis}><strong className={css.ellipsis}>{row.title}</strong>
+              <small>{row.durationMs/1000} s · {t(row.production.status ?? "draft")}</small></span>
+          </Link>)}</div>
+          {editable && <OrderControls items={scene.shots.map(({ id, title }) => ({ id, title }))} revision={scene.revision} path={`/api/v1/scenes/${scene.id}/reorder`} copy={editor} />}
+        </div>}
+      </div></aside>
+      <div className={css.stage}>
+        {script ? <div className={css.sheet}>
+          <h2 className={css.title}>{story.title}</h2>
+          {editable ? <Script key={story.id} story={story} /> : <p className={css.text}>{story.narrative}</p>}
+          {scenes.map((row, i) => <section key={row.id} className={css.stack+" "+css.separate}>
+            <Link className={css.accent} href={selected(row.id)}>{i+1} · {row.title} · {locations.find((item) => item.value === row.locationVersionId)?.label}</Link>
+            <p className={css.text}>{row.summary}</p>
+            {row.shots.map((item) => <div key={item.id} className={css.tight}>
+              <Link href={selected(row.id, item.id)}><strong>{item.title}</strong> · {item.action}</Link>
+              {item.dialogue.map((line) => <blockquote className={css.panel} key={line.id}><small>{line.speaker}</small><p>{line.text}</p></blockquote>)}
+            </div>)}
+          </section>)}
+        </div> : <div className={css.stack}>
+          {scene && <div><h2 className={css.title}>{scene.title}</h2><p className={css.muted}>{scene.summary}</p></div>}
+          {shot && <div className={css.slider}>
+            {scene.shots.map((item, i) => <Link key={item.id} href={selected(scene.id, item.id, voice ? "dialogue" : undefined)}
+              prefetch={false} className={css.tile} aria-current={item.id === shot.id || undefined}>
+              <span className={css.frame}><Still id={item.production.pictureId} alt="" icon="film" /><span className={css.badge}>{item.durationMs/1000} s</span></span>
+              <span className={css.ellipsis}>{i+1} · {item.title}</span>
+            </Link>)}
+          </div>}
+          {shot ? <ShotStage actorId={ownerId} {...{ path, editable, shot }} story={board} people={refs.characters} media={assets}
+            generator={generation} voiceMode={voice} /> : <div className={css.empty}><Icon name="storyboard" size={44} />
+              <p>{scene ? t("noShots") : t("noScenes")}</p></div>}
+          {owner && <details><summary>{t("quickRender")}</summary>
+            <RenderExport assets={active.map((asset) => ({
+              id: asset.id, name: asset.title || asset.originalName || c.stories, assetType: asset.assetType, durationMs: asset.durationMs,
+            }))} copy={copy.renderExport} universeId={id} enabled={limits.sequencer}
+              maxHeight={limits.maxRenderHeight} maxDuration={limits.maxRenderSeconds} />
+          </details>}
+        </div>}
+      </div>
+      <aside className={css.inspector}><div className={css.stack}>
+        <h2 className={css.row}><Icon name="sliders" size={16} />{t("inspector")}</h2>
+        {editable && <>
+          <details><summary>{editor.storyDetails}</summary>
+            <StoryForm key={story.revision} story={story} />
+            <RemoveItem name={story.title} path={`/api/v1/stories/${story.id}`} revision={story.revision} copy={editor} destination={studioPath(path, "stories")} />
+          </details>
+          {scene ? <>
+            <details id="scene-editor" key={scene.id}><summary>{editor.sceneDetails}</summary>
+              <SceneEditor key={scene.revision} scene={scene} copy={editor} locations={locations} />
+              <RemoveItem name={scene.title} path={`/api/v1/scenes/${scene.id}`} revision={scene.revision} copy={editor} />
+            </details>
+            {shot ? <>
+              <details key={"add"+shot.id}><summary>{c.createShot}</summary>{makeShot}</details>
+              <h3 className={css.separate}>{editor.shotDetails}</h3>
+              <div id="shot-inspector"><ShotForm key={shot.id+shot.revision} {...{ href, options, shot }} sceneId={scene.id} /></div>
+              <RemoveItem name={shot.title} path={`/api/v1/shots/${shot.id}`} revision={shot.revision} copy={editor} />
+            </> : makeShot}
+          </> : makeScene}
+        </>}
+        {!editable && scene && <><h3>{scene.title}</h3><p>{scene.summary}</p><p>{scene.transition}</p>
+          <small>{locations.find((item) => item.value === scene.locationVersionId)?.label}</small></>}
+      </div></aside>
+    </div>
+  </section>;
 }

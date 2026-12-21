@@ -21,6 +21,10 @@ The development seeds are `kykyrizky57@gmail.com` (user) and `alfiangadingsaputr
 
 Run `bun run worker:dev` in a second terminal to process queued image, video, voice, and render jobs. In mock mode, media is generated locally and labeled as mock; video is a still-image animation and audio is a tone. In staging, Dodo Test Mode can be enabled with dedicated test credentials, product IDs, and a reachable webhook endpoint. Dodo credits are granted only after a verified webhook. Subscription management through Dodo is not yet connected. Paid plans can export private H.264/AAC MP4 files with optional audio and burned subtitles.
 
+Open Studio and select **Try a sample project** to create The Verdant Archive. Its private media, storyboard, and 15-second edit are ready to preview. On an eligible plan, open **Edit** to change the composition and **Export** to render a scene or range.
+
+The Studio changes update existing Drizzle migrations. Start with a fresh database for this version. For an installation with data, create a coordinated database and media backup before planning any reset or data import. The normal migration command skips versions that have already been applied.
+
 Operators can run `scripts/ops/backup.sh` and `scripts/ops/restore-drill.sh` with the documented Restic and isolated PostgreSQL settings. The local backup/restore drill passed; an offsite repository and scheduled monitoring still need deployment configuration.
 
 `/healthz` reports process liveness. `/readyz` checks auth configuration, the seeded database, and writable storage. Public pricing shows the proposed tiers as a preview.
@@ -46,6 +50,19 @@ bun run test:web
 ```
 
 With the test web server running on port 3107, run `bun run test:e2e` in another terminal. Integration tests create disposable databases using the local `kisalora_test` connection.
+
+The browser export test uses a real render worker and mock billing. Keep the test web server running, then start the worker with the same test database and storage directory.
+
+```bash
+bun run worker:build
+STORAGE_ROOT="$PWD/.local/test-storage" node --env-file=env/.env.test build/worker/index.mjs
+```
+
+Run the export test from a separate terminal with the test worker active.
+
+```bash
+KISALORA_E2E_RENDER=1 bun run test:e2e -- tests/e2e/studio-export.spec.ts --project=en-desktop
+```
 
 The [deployment guide](docs/kisaloka/12-deployment-backup-restore.md#studio-deployment-and-transactional-email) covers the production environment, Postfix, DNS, and protected seed credentials.
 

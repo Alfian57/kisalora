@@ -45,9 +45,11 @@ async function CreatorPortfolioContent({ params }: { params: Promise<{ locale: s
         </article>)}</div> : <p className={styles.cardText}>{t("noComments")}</p>}
         <PortfolioFeedback copy={{
           commentSent: t("commentSent"), reportSent: t("reportSent"), failed: t("failed"), signInToParticipate: t("signInToParticipate"),
-          leaveComment: t("leaveComment"), comment: t("comment"), working: t("working"), sendComment: t("sendComment"),
+          leaveComment: t("leaveComment"), comment: t("comment"), commentPlaceholder: t("commentPlaceholder"),
+          working: t("working"), sendComment: t("sendComment"),
           reportTitle: t("reportTitle"), reason: t("reason"), spam: t("spam"), copyright: t("copyright"),
-          harassment: t("harassment"), privacyReason: t("privacyReason"), other: t("other"), details: t("details"), sendReport: t("sendReport"),
+          harassment: t("harassment"), privacyReason: t("privacyReason"), other: t("other"), details: t("details"),
+          detailsPlaceholder: t("detailsPlaceholder"), sendReport: t("sendReport"),
         }} signedIn={Boolean(account)} signInHref={`/${locale}/sign-in`} slug={slug} />
       </section>
     </main>

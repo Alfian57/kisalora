@@ -1,8 +1,9 @@
 import "server-only";
-import { and, count, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { rm } from "node:fs/promises";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
-import { universeMembers, universes, user } from "@/db/schema";
+import { projectFolders, storedImages, universeMembers, universePreferences, universes, user } from "@/db/schema";
 import { ApiError } from "@/lib/http";
 import type { PlanLimits } from "@/modules/plans/catalog";
 import { enforceAccountCapacity, enforceCount, readEffectivePlan, type Transaction } from "@/modules/plans/entitlements";
@@ -17,6 +18,7 @@ const fields = {
   description: universes.description,
   genre: universes.genre,
   projectLanguage: universes.projectLanguage,
+  coverAssetId: universes.coverAssetId,
   revision: universes.revision,
   archivedAt: universes.archivedAt,
   deletedAt: universes.deletedAt,
@@ -90,20 +92,32 @@ export async function getUniverseRole(actorId: string, id: string) {
 }
 
 export async function createUniverse(ownerId: string, input: z.infer<typeof universeInput>) {
-  return getDatabase().transaction(async (tx) => {
-    await tx.select({ id: user.id }).from(user).where(eq(user.id, ownerId)).for("update");
-    const { limits } = await readEffectivePlan(tx, ownerId);
-    await enforceAccountCapacity(tx, ownerId, limits);
-    const [{ used }] = await tx.select({ used: count() }).from(universes)
-      .where(eq(universes.ownerUserId, ownerId));
-    enforceCount(used, limits.universes);
-    const { template, ...details } = input;
-    const [entry] = await tx.insert(universes).values({ ...details, ownerUserId: ownerId }).returning(fields);
-    if (template === "verdant") {
-      await seedVerdant(tx, entry.id, entry.projectLanguage, limits);
-    }
-    return entry;
-  });
+  const written: string[] = [];
+  try {
+    return await getDatabase().transaction(async (tx) => {
+      await lockVerifiedOwner(tx, ownerId);
+      const { limits } = await readEffectivePlan(tx, ownerId);
+      await enforceAccountCapacity(tx, ownerId, limits);
+      const [{ used }] = await tx.select({ used: count() }).from(universes)
+        .where(eq(universes.ownerUserId, ownerId));
+      enforceCount(used, limits.universes);
+      const { template, folderId, ...details } = input;
+      if (folderId) {
+        const [folder] = await tx.select({ id: projectFolders.id }).from(projectFolders)
+          .where(and(eq(projectFolders.id, folderId), eq(projectFolders.userId, ownerId))).for("key share");
+        if (!folder) throw missing();
+      }
+      const [entry] = await tx.insert(universes).values({ ...details, ownerUserId: ownerId }).returning(fields);
+      if (folderId) await tx.insert(universePreferences).values({ userId: ownerId, universeId: entry.id, folderId });
+      if (template === "blank") return entry;
+      const coverAssetId = await seedVerdant(tx, ownerId, entry.id, entry.projectLanguage, limits, written);
+      await tx.update(universes).set({ coverAssetId }).where(eq(universes.id, entry.id));
+      return { ...entry, coverAssetId };
+    });
+  } catch (error) {
+    await Promise.allSettled(written.map((path) => rm(path, { force: true })));
+    throw error;
+  }
 }
 
 export async function editUniverseContent<T>(
@@ -113,20 +127,25 @@ export async function editUniverseContent<T>(
   addsContent = false,
 ) {
   return getDatabase().transaction(async (tx) => {
-    await lockVerifiedOwner(tx, ownerId);
-    const [universe] = await tx.select({ id: universes.id, ownerUserId: universes.ownerUserId }).from(universes).where(and(
+    const writable = and(
       eq(universes.id, id), isNull(universes.deletedAt), isNull(universes.archivedAt),
       or(eq(universes.ownerUserId, ownerId), sql`EXISTS (
         SELECT 1 FROM universe_members members WHERE members.universe_id = ${universes.id}
           AND members.user_id = ${ownerId} AND members.role = 'editor'
       )`),
-    )).for("update");
-    if (!universe) {
-      throw missing();
+    );
+    const project = tx.select({ ownerUserId: universes.ownerUserId }).from(universes).where(writable);
+    const [candidate] = await project;
+    if (!candidate) throw missing();
+    // Lock the accounts before the project, as render and generation do. Stable
+    // ordering also handles two owners editing each other's projects.
+    const accounts = await tx.select({ id: user.id, verified: user.emailVerified }).from(user)
+      .where(inArray(user.id, [...new Set([ownerId, candidate.ownerUserId])])).orderBy(asc(user.id)).for("update");
+    if (!accounts.find((account) => account.id === ownerId)?.verified) {
+      throw new ApiError(401, "UNAUTHENTICATED", "errors.unauthenticated");
     }
-    if (universe.ownerUserId !== ownerId) {
-      await tx.select({ id: user.id }).from(user).where(eq(user.id, universe.ownerUserId)).for("update");
-    }
+    const [universe] = await tx.select({ ownerUserId: universes.ownerUserId }).from(universes).where(writable).for("update");
+    if (!universe) throw missing();
     const { limits } = await readEffectivePlan(tx, universe.ownerUserId);
     if (addsContent) await enforceAccountCapacity(tx, universe.ownerUserId, limits);
     return edit(tx, limits, universe.ownerUserId);
@@ -135,17 +154,24 @@ export async function editUniverseContent<T>(
 
 export async function updateUniverse(ownerId: string, id: string, input: z.infer<typeof universeUpdate>) {
   const { revision, ...changes } = input;
-  const [entry] = await getDatabase().update(universes).set({
-    ...changes, updatedAt: new Date(), revision: sql`${universes.revision} + 1`,
-  }).where(and(
-    owned(ownerId, id), isNull(universes.deletedAt), isNull(universes.archivedAt), eq(universes.revision, revision),
-  ))
-    .returning(fields);
-  if (!entry) {
-    await getUniverse(ownerId, id);
-    throw new ApiError(409, "REVISION_CONFLICT", "errors.revisionConflict");
-  }
-  return entry;
+  return getDatabase().transaction(async (tx) => {
+    const [project] = await tx.select({ revision: universes.revision }).from(universes)
+      .where(and(owned(ownerId, id), isNull(universes.deletedAt), isNull(universes.archivedAt))).for("update");
+    if (!project) throw missing();
+    if (project.revision !== revision) throw new ApiError(409, "REVISION_CONFLICT", "errors.revisionConflict");
+    if (changes.coverAssetId) {
+      const [cover] = await tx.select({ id: storedImages.id }).from(storedImages).where(and(
+        eq(storedImages.id, changes.coverAssetId), eq(storedImages.ownerUserId, ownerId),
+        eq(storedImages.universeId, id), eq(storedImages.assetType, "image"),
+        isNotNull(storedImages.readyAt), isNull(storedImages.archivedAt),
+      )).for("share");
+      if (!cover) throw missing();
+    }
+    const [entry] = await tx.update(universes).set({
+      ...changes, updatedAt: new Date(), revision: revision + 1,
+    }).where(owned(ownerId, id)).returning(fields);
+    return entry;
+  });
 }
 
 export async function setUniverseState(ownerId: string, id: string, state: "archive" | "restore" | "delete") {

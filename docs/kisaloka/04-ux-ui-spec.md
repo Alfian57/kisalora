@@ -14,16 +14,16 @@ Use the approved PNG logo first, palette and live text from 02, actual hero illu
 | /sign-in, /sign-up, /verify-email, /forgot-password, /reset-password | Auth |
 | /change-password | Required, non-dismissible password-change dialog for seeded accounts still using their seed password |
 | /onboarding | New user + universe choice |
-| /studio | Dashboard / your universes |
-| /studio/universes/new | Universe creation |
-| /studio/universes/[id] | Universe overview |
-| /studio/universes/[id]/characters, /characters/[characterId] | Character browse/editor |
+| /studio | Project hub |
+| /studio/universes/new | Blank project or Verdant Archive template |
+| /studio/universes/[id] | Project overview |
+| /studio/universes/[id]/characters | Character library, persona and references |
 | /studio/universes/[id]/world | Lore, locations, props and world style |
 | /studio/universes/[id]/assets | Asset library |
-| /studio/universes/[id]/stories, /stories/[storyId] | Story/storyboard |
-| /studio/universes/[id]/stories/[storyId]/motion | Shot generation and clips |
-| /studio/universes/[id]/stories/[storyId]/voice | Dialogue and voices |
-| /studio/universes/[id]/stories/[storyId]/sequencer | Final composition |
+| /studio/universes/[id]/stories | Films, seasons and episodes |
+| /studio/universes/[id]/stories/[storyId] | Storyboard, shot generation and dialogue |
+| /studio/universes/[id]/stories/[storyId]?mode=script | Script and scene outline |
+| /studio/universes/[id]/stories/[storyId]/sequencer | Timeline, mixer and MP4 export |
 | /studio/jobs | Generation/render/export jobs |
 | /studio/settings | Profile/language/security/export |
 | /studio/billing | Plans, credits, usage history, invoices |
@@ -59,17 +59,17 @@ Landing light content sections can use warm ivory; subtle gold/forest separators
 
 ## Authentication
 
-The five auth routes share a warm ivory form pane with language navigation and links to Support and Privacy. The observatory artwork appears alongside the form on wide screens. The minimum password length is shown next to the field on registration and reset. An invalid reset link offers a path to request a new one. Registration automatically sends a six-digit code and opens email verification. A correct email/password sign-in returns an unverified user to the same page. It shows a masked address, an accessible one-time-code field, and a resend countdown. A valid code opens the intended local destination or Studio. Seeded accounts that still have a temporary password go to password change first.
+The five auth routes share a warm ivory form pane with language navigation and links to Support and Privacy. The observatory artwork appears alongside the form on wide screens. The minimum password length is shown next to the field on registration and reset. An invalid reset link offers a path to request a new one. Registration automatically sends a six-digit code and opens email verification. A correct email/password sign-in returns an unverified user to the same page. It shows a masked address, an accessible one-time-code field, and a resend countdown. A valid code opens the intended local destination or Studio. On sign-in, keyboard focus moves from email directly to password; the password visibility control and Forgot password link follow it. The password-change dialog tabs through current, new, and confirmation inputs before the visibility controls and save action. Seeded accounts that still have a temporary password go to password change first.
 
-Required password rotation uses a compact ivory dialog over a lightly blurred, inactive Studio shell. The shell shows navigation and placeholder cards. Project data stays behind the server-side rotation gate. The dialog has localized input placeholders, visible password guidance, and a single save action.
+Required password rotation uses a non-dismissible dialog over the actual inactive Studio project hub. The background uses the same Studio shell, navigation, and empty state as the workspace, without fetching or exposing private projects or usage data. It remains inert until password rotation succeeds. The dialog has localized input placeholders, visible password guidance, and a single save action.
 
-## Dashboard / studio shell
-Refer to assets/mockups/dashboard-desktop.png.
-- Left forest sidebar containing logo, account/active universe switch, navigation (Overview, Characters, World, Assets, Stories, Motion, Voice, jobs), bottom settings/billing.
-- Top toolbar breadcrumbs, relevant search if functional, job status indicator, credit balance, account dropdown. No decorative buttons.
-- Main surface warm ivory, page title "Your universes", primary New universe action, cards with real project cover, title, last updated, quick stats; "Continue working" story/shot card, relevant jobs/usage.
-- Empty state: "Create your first world" plus sample template. The dashboard mockup contains example illustrative numbers (including an inaccurate 100 GB storage figure); replace them with real seeded/server values from docs/05. No filler vanity charts. Show skeleton, error recovery, empty, quota-reached, offline and loading.
-- Mobile: top nav/menu, single-column cards, clear actions; no forced horizontal overflow at 320px. Desktop editing prioritizes canvas, panel can collapse, use responsive drawer.
+## Project hub and workspace
+
+The home view shows actual project covers, approved shot counts, last edits, and a link to continue the last visited production view. Creators can switch between grid and list views, search, sort, and organize accessible projects using personal folders and favorites. The Archive and Trash views provide recovery actions for owners. Folder deletion leaves its projects accessible. Project categories have dedicated routes: `/studio` for all projects and `/studio/favorites`, `/studio/shared`, `/studio/archived`, and `/studio/trash` for the other sidebar categories. Search, sort, grid/list layout, cursor pagination, and folder selection remain URL query state; changing category preserves search, sort, and layout, and resets cursor and folder.
+
+The toolbar switches projects and episodes, opens account and job views, and shows the balance. The account menu's sign-out action includes an icon and opens a localized confirmation dialog; cancel leaves the session active, while confirming signs out. The production rail links media, characters, world, episodes, script, storyboard, edit, audio, and export. On narrow screens the rail becomes a drawer.
+
+Each film or episode has an independent timeline. On desktop, resizable panels hold the media library, composition preview, and inspector above the timeline. On narrow screens the preview and timeline stay visible, and the media library and inspector open in dialogs. Timeline controls support both pointer and keyboard interaction. The export dialog previews the chosen range and lists previous renders.
 
 ## Character Studio
 Refer to assets/mockups/character-studio-desktop.png. Layout: left navigation, main area with portrait/name/tabs, reference gallery (front/profile/back/expressions), editable Identity/Appearance/Bio/reference selectors, right inspector when wide. Reference kit actions: upload, generate, approve, modify and versions. Quote displayed before AI generate. Separate "canonical identity" and mutable outfit/state in UI. Save explicit error/dirty state; no fake autosave.

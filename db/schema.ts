@@ -5,6 +5,10 @@ import {
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { planCodes, type PlanLimits } from "@/modules/plans/catalog";
+import type { CharacterProfile, LocationDetails, ShotProduction } from "@/modules/story/production";
+import { recordKinds } from "@/modules/world/contracts";
+import type { Composition, TimeRange } from "@/modules/timeline/composition";
+import type { StudioMode } from "@/modules/universe/preferences";
 
 const time = (name: string) => timestamp(name, { withTimezone: true });
 const createdAt = () => time("created_at").notNull().defaultNow();
@@ -114,6 +118,7 @@ export const universes = pgTable("universes", {
   description: text("description").notNull().default(""),
   genre: varchar("genre", { length: 80 }).notNull().default(""),
   projectLanguage: varchar("project_language", { length: 35 }).notNull(),
+  coverAssetId: uuid("cover_asset_id").references((): AnyPgColumn => storedImages.id, { onDelete: "set null" }),
   revision: integer("revision").notNull().default(1),
   archivedAt: time("archived_at"),
   deletedAt: time("deleted_at"),
@@ -220,6 +225,8 @@ export const characterVersions = pgTable("character_versions", {
   characterId: uuid("character_id").notNull().references(() => characters.id),
   version: integer("version_no").notNull(),
   identity: text("identity").notNull(),
+  profile: jsonb("profile").$type<CharacterProfile>().notNull().default({}),
+  revision: integer("revision").notNull().default(1),
   appearance: text("appearance").notNull().default(""),
   imageId: uuid("image_id").references(() => storedImages.id),
   approvedAt: time("approved_at"),
@@ -236,6 +243,8 @@ export const locations = pgTable("locations", {
 export const locationVersions = pgTable("location_versions", {
   id: uuid("id").primaryKey().defaultRandom(),
   locationId: uuid("location_id").notNull().references(() => locations.id),
+  details: jsonb("details").$type<LocationDetails>().notNull().default({}),
+  revision: integer("revision").notNull().default(1),
   version: integer("version_no").notNull(),
   description: text("description").notNull(),
   imageId: uuid("image_id").references(() => storedImages.id),
@@ -248,6 +257,8 @@ export const stories = pgTable("stories", {
   universeId: uuid("universe_id").notNull().references(() => universes.id),
   title: varchar("title", { length: 120 }).notNull(),
   synopsis: text("synopsis").notNull().default(""),
+  season: integer("season"),
+  episode: integer("episode"),
   narrative: text("narrative").notNull().default(""),
   style: varchar("style", { length: 160 }).notNull().default(""),
   deletedAt: time("deleted_at"),
@@ -255,7 +266,12 @@ export const stories = pgTable("stories", {
   revision: integer("revision").notNull().default(1),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, (table) => [index("stories_universe_idx").on(table.universeId)]);
+}, (table) => [
+  index("stories_universe_idx").on(table.universeId),
+  uniqueIndex("stories_episodes_idx").on(table.universeId, table.season, table.episode).where(sql`${table.deletedAt} IS NULL`),
+  check("stories_episode_check", sql`(${table.season} IS NULL AND ${table.episode} IS NULL) OR
+    (${table.season} IS NOT NULL AND ${table.episode} IS NOT NULL AND ${table.season} > 0 AND ${table.episode} > 0)`),
+]);
 
 export type SceneState = { outfit?: string; props?: string; time?: string; condition?: string };
 
@@ -283,6 +299,7 @@ export const shots = pgTable("shots", {
   camera: varchar("camera", { length: 160 }).notNull().default(""),
   durationMs: integer("duration_ms").notNull(),
   characterVersionId: uuid("character_version_id").references(() => characterVersions.id),
+  production: jsonb("production").$type<ShotProduction>().notNull().default({}),
   revision: integer("revision").notNull().default(1),
   deletedAt: time("deleted_at"),
   createdAt: createdAt(),
@@ -300,6 +317,7 @@ export const dialogueLines = pgTable("dialogue_lines", {
   spokenLanguage: varchar("spoken_language", { length: 35 }).notNull(),
   voiceProfileCode: varchar("voice_profile_code", { length: 80 }).notNull(),
   voiceProfileVersion: integer("voice_profile_version").notNull(),
+  audioId: uuid("audio_id").references((): AnyPgColumn => storedImages.id),
   startMs: integer("start_ms").notNull(),
   endMs: integer("end_ms").notNull(),
   revision: integer("revision").notNull().default(1),
@@ -330,6 +348,8 @@ export const storedImages = pgTable("stored_images", {
   originalName: varchar("original_name", { length: 180 }),
   title: varchar("title", { length: 120 }).notNull().default(""),
   tags: jsonb("tags").$type<string[]>().notNull().default([]),
+  folder: varchar("folder", { length: 80 }).notNull().default(""),
+  parentAssetId: uuid("parent_asset_id").references((): AnyPgColumn => storedImages.id),
   originPrompt: text("origin_prompt").notNull().default(""),
   originProvider: varchar("origin_provider", { length: 120 }).notNull().default(""),
   archivedAt: time("archived_at"),
@@ -364,10 +384,13 @@ export const characterReferenceSlots = pgTable("character_reference_slots", {
   createdAt: createdAt(),
 }, (table) => [primaryKey({ columns: [table.versionId, table.slot] })]);
 
-export const worldRecordKinds = ["style", "prop", "lore"] as const;
+export const worldRecordKinds = recordKinds;
 export type WorldDetails = {
   medium?: string; palette?: string; camera?: string; mood?: string; lighting?: string;
   aspectRatio?: string; constraints?: string; chronology?: string;
+  condition?: string; ownerId?: string | null; locationId?: string | null;
+  relatedRecordId?: string | null; storyId?: string | null;
+  history?: { storyId: string; ownerId?: string | null; locationId?: string | null; condition: string }[];
 };
 export const worldRecords = pgTable("world_records", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -381,6 +404,7 @@ export const worldRecordVersions = pgTable("world_record_versions", {
   id: uuid("id").primaryKey().defaultRandom(),
   recordId: uuid("record_id").notNull().references(() => worldRecords.id),
   version: integer("version_number").notNull(),
+  revision: integer("revision").notNull().default(1),
   title: varchar("title", { length: 120 }).notNull(),
   description: text("description").notNull().default(""),
   details: jsonb("details").$type<WorldDetails>().notNull().default({}),
@@ -389,13 +413,63 @@ export const worldRecordVersions = pgTable("world_record_versions", {
   createdAt: createdAt(),
 }, (table) => [uniqueIndex("world_record_versions_number").on(table.recordId, table.version)]);
 
+export const projectFolders = pgTable("project_folders", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  name: varchar("name", { length: 80 }).notNull(),
+  createdAt: createdAt(),
+}, (table) => [
+  uniqueIndex("project_folders_owner_name_idx").on(table.userId, sql`lower(${table.name})`),
+  check("project_folders_name_check", sql`length(trim(${table.name})) > 0`),
+]);
+
+export const universePreferences = pgTable("universe_preferences", {
+  userId: uuid("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  universeId: uuid("universe_id").notNull().references(() => universes.id, { onDelete: "cascade" }),
+  folderId: uuid("folder_id").references(() => projectFolders.id, { onDelete: "set null" }),
+  favorite: boolean("favorite").notNull().default(false),
+  lastStoryId: uuid("last_story_id").references(() => stories.id, { onDelete: "set null" }),
+  lastMode: varchar("last_mode", { length: 20 }).$type<StudioMode>().notNull().default("overview"),
+  playheadMs: integer("playhead_ms").notNull().default(0),
+  selectedClipId: uuid("selected_clip_id"),
+  lastOpenedAt: time("last_opened_at"),
+}, (table) => [
+  primaryKey({ columns: [table.userId, table.universeId], name: "universe_preferences_pk" }),
+  index("universe_preferences_folder_idx").on(table.folderId),
+  check("universe_preferences_playhead_check", sql`${table.playheadMs} >= 0`),
+]);
+
+export const storyTimelines = pgTable("story_timelines", {
+  storyId: uuid("story_id").primaryKey().references(() => stories.id, { onDelete: "cascade" }),
+  revision: integer("revision").notNull().default(1),
+  composition: jsonb("composition").$type<Composition>().notNull(),
+  updatedBy: uuid("updated_by").notNull().references(() => user.id),
+  updatedAt: updatedAt(),
+}, (table) => [
+  check("story_timelines_revision_check", sql`${table.revision} > 0`),
+]);
+
+export const timelineCheckpoints = pgTable("timeline_checkpoints", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  storyId: uuid("story_id").notNull().references(() => stories.id, { onDelete: "cascade" }),
+  name: varchar("name", { length: 80 }).notNull(),
+  revision: integer("revision").notNull(),
+  composition: jsonb("composition").$type<Composition>().notNull(),
+  createdBy: uuid("created_by").notNull().references(() => user.id),
+  createdAt: createdAt(),
+}, (table) => [
+  index("timeline_checkpoints_story_idx").on(table.storyId, table.createdAt),
+  check("timeline_checkpoints_revision_check", sql`${table.revision} > 0`),
+]);
+
+export const renderJobStatuses = ["QUEUED", "PROCESSING", "COMPLETED", "FAILED"] as const;
 export const renderJobs = pgTable("render_jobs", {
   id: uuid("id").primaryKey().defaultRandom(),
   ownerUserId: uuid("owner_user_id").notNull().references(() => user.id),
   universeId: uuid("universe_id").notNull().references(() => universes.id),
   outputAssetId: uuid("output_asset_id").notNull().unique().references(() => storedImages.id),
   idempotencyKey: varchar("idempotency_key", { length: 128 }).notNull(),
-  status: varchar("status", { length: 16 }).notNull().default("QUEUED"),
+  status: varchar("status", { length: 16, enum: renderJobStatuses }).notNull().default("QUEUED"),
   attempt: uuid("attempt"),
   manifest: jsonb("manifest").$type<RenderManifest>().notNull(),
   errorCode: varchar("error_code", { length: 48 }),
@@ -407,8 +481,9 @@ export const renderJobs = pgTable("render_jobs", {
   check("render_jobs_status_check", sql`${table.status} IN ('QUEUED', 'PROCESSING', 'COMPLETED', 'FAILED')`),
 ]);
 
-export type RenderManifest = {
+export type LegacyRenderManifest = {
   schemaVersion: 1;
+  retryJobId?: string;
   width: number;
   height: number;
   durationMs: number;
@@ -416,6 +491,20 @@ export type RenderManifest = {
   audio: Array<{ assetId: string; startMs: number; endMs: number; gain: number }>;
   subtitles: Array<{ startMs: number; endMs: number; text: string }>;
 };
+
+export type LayeredRenderManifest = {
+  schemaVersion: 2;
+  storyId: string;
+  revision: number;
+  width: number;
+  height: number;
+  durationMs: number;
+  range: TimeRange;
+  composition: Composition;
+  retryJobId?: string;
+};
+
+export type RenderManifest = LegacyRenderManifest | LayeredRenderManifest;
 
 export const auditLogs = pgTable("audit_logs", {
   id: uuid("id").primaryKey().defaultRandom(),

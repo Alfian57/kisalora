@@ -14,9 +14,12 @@ async function PortfolioSettingsContent() {
   ]);
   const byUniverse = new Map(entries.map((entry) => [entry.universeId, entry]));
   const copy = {
-    slug: t("slug"), displayName: t("displayName"), bio: t("bio"), makePublic: t("makePublic"), privacy: t("privacy"),
+    slug: t("slug"), slugPlaceholder: t("slugPlaceholder"), displayName: t("displayName"),
+    displayNamePlaceholder: t("displayNamePlaceholder"), bio: t("bio"), bioPlaceholder: t("bioPlaceholder"),
+    makePublic: t("makePublic"), privacy: t("privacy"),
     save: t("save"), working: t("working"), saved: t("saved"), failed: t("failed"), entryTitle: t("entryTitle"),
-    preview: t("preview"), publishThis: t("publishThis"), profileMustBePublic: t("profileMustBePublic"),
+    entryTitlePlaceholder: t("entryTitlePlaceholder"), preview: t("preview"), previewPlaceholder: t("previewPlaceholder"),
+    publishThis: t("publishThis"), profileMustBePublic: t("profileMustBePublic"),
     saveEntry: t("saveEntry"), hidden: t("hidden"), unpublish: t("unpublish"),
   };
   return <div>
@@ -40,6 +43,8 @@ async function PortfolioSettingsContent() {
     </section>
   </div>;
 }
+
+export const instant = false;
 
 export default async function PortfolioSettingsPage() {
   const t = await getTranslations("portfolio");

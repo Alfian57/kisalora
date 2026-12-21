@@ -18,7 +18,7 @@ async function CollaborationContent({ params, locale, t }: {
   const project = await getUniverse(account.id, parsedId);
   const collaborators = await listCollaborators(account.id, parsedId);
   const copy = {
-    email: t("email"), role: t("role"), editor: t("editor"), reviewer: t("reviewer"), invite: t("invite"),
+    email: t("email"), emailPlaceholder: t("emailPlaceholder"), role: t("role"), editor: t("editor"), reviewer: t("reviewer"), invite: t("invite"),
     inviteCreated: t("inviteCreated"), inviteLink: t("inviteLink"), copyLink: t("copyLink"), members: t("members"),
     pending: t("pending"), noMembers: t("noMembers"), noPending: t("noPending"), remove: t("remove"), revoke: t("revoke"),
     saved: t("saved"), failed: t("failed"),
@@ -35,6 +35,8 @@ async function CollaborationContent({ params, locale, t }: {
     </section>
   </div>;
 }
+
+export const instant = false;
 
 export default async function CollaborationPage(props: PageProps<"/[locale]/studio/universes/[id]/collaboration">) {
   const [locale, t] = await Promise.all([getLocale(), getTranslations("collaboration")]);

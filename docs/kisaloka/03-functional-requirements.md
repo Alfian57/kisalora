@@ -37,7 +37,7 @@ Visitor views landing/pricing → register/verify or Google login → onboarding
 - Story title, synopsis, narrative, style, language. Manual editor, auto-save explicit status; conflict and unsaved-change handling. No LLM script writing in initial MVP.
 - Ordered scenes (location, time, cast, objective, description, state before/after), ordered shots per scene (shot type, camera angle/motion, desired duration, action, prompt notes, approved assets).
 - Drag reorder with keyboard alternative and transactional ordering. Shot-level regeneration; status/progress/draft without disrupting other shots or approved assets.
-- Dialogue lines store speaker, text, spoken language, selected voice profile code/version, and timing within a shot. Lines are editable with optimistic revision checks and included in storyboard JSON. Voice generation batches and placing generated tracks on the export timeline remain follow-up work.
+- Dialogue lines store speaker, text, spoken language, voice profile code/version, timing, and an optional project audio asset. Lines are editable with optimistic revision checks and included in storyboard JSON. Creators can select generated or imported audio and use script timing to assemble audio clips and captions.
 - Storyboard cards show shot thumbnails, duration, current status, warnings; editor detail and reference selector. Can export prompt pack per shot/scene or project. No direct promise of studio film-quality output.
 
 ## Continuity Engine
@@ -52,7 +52,7 @@ Visitor views landing/pricing → register/verify or Google login → onboarding
 - Generation jobs are asynchronous, persistent, restart-safe. Show queued, processing, downloading/saving, completed, failed/cancelled; real progress if provider provides it, otherwise indeterminate. Keep output after refresh. Retry operation safely; explicit paid regenerate vs system retry.
 
 ## Scene Sequencer & Export
-- Paid plans: simple scene-order clip timeline, trim within clip, dialogue/narration, subtitle track, final MP4 up to plan duration/resolution/count. Simple cuts/transitions only. Audio levels and basic preview; no CapCut clone, multi-user collaborative editor, lip sync, complex effects or music generation initially.
+- Each film or episode has a saved timeline with four visual tracks, four audio tracks, and a caption track. Assemble approved storyboard shots and dialogue into a starting edit, or place project media directly. Trim, split, duplicate, reorder, crop and transform clips, edit fades and mix dialogue with source audio. The browser previews the composition and the owner can export a whole timeline, scene or time range within plan limits. Eligible owners and editors can edit and save checkpoints. Reviewers can preview.
 - Export original files, portable pack (JSON schemaVersion + prompts/refs + assets selected), regular downloads allowed all plans. Create large export in background, retain/expire temp files deliberately.
 - Rendering limits apply per successful final MP4 within monthly period (reserve while pending); retries of same failed system job must not deduct twice. No final MP4 render on Explorer. Original uploaded/generated videos downloadable.
 - Video composition aspect ratio choices 16:9, 9:16, 1:1, resolution cap plan; actual source quality remains source quality.

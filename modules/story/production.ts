@@ -1,0 +1,62 @@
+import { z } from "zod";
+
+const trait = z.string().trim().max(400).optional();
+const link = z.uuid().nullable().optional();
+export const voiceCode = z.string().trim().min(1).max(80).regex(/^[a-zA-Z0-9._-]+$/);
+
+export const profileFields = [
+  "role", "age", "origin", "species", "build", "face", "hair", "marks", "constraints",
+  "personality", "motivation", "goals", "fears", "principles", "habits", "charisma", "speech",
+  "outfit", "accessories", "voiceDirection",
+] as const;
+export const characterProfile = z.strictObject({
+  role: trait, age: trait, origin: trait, species: trait, build: trait, face: trait, hair: trait, marks: trait,
+  constraints: trait, personality: trait, motivation: trait, goals: trait, fears: trait, principles: trait,
+  habits: trait, charisma: trait, speech: trait, outfit: trait, accessories: trait, voiceDirection: trait,
+  biography: z.string().trim().max(4000).optional(),
+  voiceProfileCode: voiceCode.optional(),
+  voiceProfileVersion: z.number().int().positive().max(9999).optional(),
+  states: z.array(z.strictObject({
+    storyId: z.uuid(), knowledge: trait, emotion: trait, condition: trait, outfit: trait,
+  })).max(100).refine((rows) => new Set(rows.map((row) => row.storyId)).size === rows.length).optional(),
+  relationships: z.array(z.strictObject({
+    characterId: z.uuid(), storyId: link, relation: z.string().trim().min(1).max(120), notes: trait,
+  })).max(100).optional(),
+  gallery: z.array(z.strictObject({
+    kind: z.enum(["wardrobe", "expression", "pose"]), name: z.string().trim().min(1).max(120), imageId: link,
+    notes: trait,
+  })).max(48).optional(),
+});
+export type CharacterProfile = z.infer<typeof characterProfile>;
+
+export const locationDetails = z.strictObject({
+  region: trait, space: z.enum(["interior", "exterior", "both"]).optional(), landmarks: trait,
+  time: trait, weather: trait, lighting: trait, sound: trait, constraints: trait,
+  parentLocationId: link, regionId: link,
+});
+export type LocationDetails = z.infer<typeof locationDetails>;
+
+export const shotStatuses = ["draft", "planned", "inProgress", "review", "approved"] as const;
+const versionIds = z.array(z.uuid()).max(16).refine((ids) => new Set(ids).size === ids.length).optional();
+export const shotProduction = z.strictObject({
+  castVersionIds: versionIds,
+  props: z.array(z.strictObject({
+    versionId: z.uuid(), ownerId: link, condition: trait,
+  })).max(16).refine((props) => new Set(props.map(({ versionId }) => versionId)).size === props.length).optional(),
+  pictureId: link, videoId: link, takeIds: versionIds,
+  status: z.enum(shotStatuses).optional(),
+  notes: z.string().trim().max(1000).optional(),
+  framing: trait, movement: trait, lens: trait, lighting: trait, sound: trait,
+});
+export type ShotProduction = z.infer<typeof shotProduction>;
+
+export function castIds(shot: { characterVersionId: string | null; production?: ShotProduction }) {
+  return [...(shot.characterVersionId ? [shot.characterVersionId] : []), ...shot.production?.castVersionIds ?? []];
+}
+
+export const continuityCode = z.enum(["missingLocation", "missingCharacter", "staleCharacter", "staleLocation",
+  "locationChanged", "outfit", "props", "time", "condition", "staleProp", "archivedMedia"]);
+export const continuityWarning = z.object({
+  id: z.string(), code: continuityCode, before: z.string().optional(), after: z.string().optional(), acknowledged: z.boolean(),
+});
+export type ContinuityWarning = z.infer<typeof continuityWarning>;

@@ -17,6 +17,7 @@ COPY tsconfig.json ./
 COPY db ./db
 COPY lib/config.ts ./lib/config.ts
 COPY modules/plans/catalog.ts ./modules/plans/catalog.ts
+COPY modules/world/contracts.ts ./modules/world/contracts.ts
 USER node
 CMD ["bun", "run", "db:migrate"]
 

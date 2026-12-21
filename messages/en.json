@@ -18,6 +18,7 @@
     "backToTop": "Back to top",
     "pricing": "Pricing",
     "signIn": "Sign in",
+    "openStudio": "Open Studio",
     "start": "Get started"
   },
   "hero": {
@@ -110,7 +111,7 @@
       "characters": "Characters per world",
       "storage": "Storage",
       "aiCredits": "AI credits",
-      "maxExport": "MP4 limit per clip",
+      "maxExport": "Maximum MP4 length",
       "notIncluded": "Not included",
       "basic": "Basic",
       "advanced": "Advanced",
@@ -124,7 +125,7 @@
       "items": [
         {
           "question": "How do I make a long-form video or a series?",
-          "answer": "Storyboard your scenes, then generate a clip for each shot on a plan that includes video. Download the clips you want and assemble them in a video editor. The MP4 export limits in the pricing table apply to each individual clip."
+          "answer": "Storyboard your scenes, then generate a clip for each shot on a plan that includes video. Assemble clips in the Studio timeline. Export a scene or time range when your episode exceeds the plan’s MP4 length limit."
         },
         {
           "question": "What can I create for free?",
@@ -152,7 +153,7 @@
         },
         {
           "question": "What can I adjust before exporting a clip?",
-          "answer": "On plans with MP4 export, you can set the duration, add audio, and include subtitles for an individual clip."
+          "answer": "On plans with MP4 export, you can edit multiple clips, mix audio and add subtitles. Export your timeline, a scene or a selected range."
         },
         {
           "question": "When can I choose a paid plan?",
@@ -218,6 +219,7 @@
       "submit": "Verify code",
       "sentTo": "Check your inbox at {email}.",
       "label": "Verification code",
+      "placeholder": "Enter the 6-digit code",
       "resend": "Resend code",
       "resendIn": "Resend in {seconds}s",
       "resent": "A new code has been sent.",
@@ -279,18 +281,20 @@
   },
   "studio": {
     "sharedProject": "Shared with you",
-    "title": "Your universes",
+    "title": "Your projects",
     "description": "Keep your characters, worlds, and stories together.",
     "navigation": "Studio navigation",
     "loading": "Loading your studio…",
     "settings": "Account settings",
     "signOut": "Sign out",
+    "signOutConfirmTitle": "Sign out of Kisalora?",
+    "signOutConfirm": "You’ll need to sign in again to access your projects and studio.",
     "signOutFailed": "Could not sign out. Try again.",
-    "new": "New universe",
-    "create": "Create universe",
-    "edit": "Edit universe",
+    "new": "New project",
+    "create": "Create project",
+    "edit": "Edit project",
     "save": "Save changes",
-    "emptyTitle": "Create your first world",
+    "emptyTitle": "Create your first project",
     "emptyDescription": "Give it a name and choose the language of its stories.",
     "archive": "Archive",
     "archived": "Archived",
@@ -298,9 +302,9 @@
     "trash": "Move to trash",
     "trashTitle": "Trash",
     "trashEmpty": "The trash is empty.",
-    "readOnly": "Restore this universe to make changes.",
-    "confirmTrash": "Move this universe to the trash? You can restore it from your dashboard.",
-    "name": "Universe name",
+    "readOnly": "Restore this project to make changes.",
+    "confirmTrash": "Move this project to the trash? You can restore it from Projects.",
+    "name": "Project name",
     "genre": "Genre",
     "language": "Story language",
     "descriptionField": "Description",
@@ -314,17 +318,17 @@
     "profileName": "Display name",
     "profileNamePlaceholder": "How should we address you?",
     "namePlaceholder": "e.g. The Verdant Archive",
-    "descriptionPlaceholder": "What is this universe about?",
+    "descriptionPlaceholder": "What is this project about?",
     "genrePlaceholder": "e.g. Fantasy, sci-fi, mystery",
     "languagePlaceholder": "e.g. en or id",
     "unavailable": "The studio is temporarily unavailable. Try again shortly.",
     "validation": "Check the fields and try again.",
-    "planLimit": "You’ve reached your Explorer universe limit. Archived and trashed universes still count.",
-    "notFound": "This universe is unavailable.",
+    "planLimit": "Your plan’s project limit has been reached. Archived and deleted projects still count.",
+    "notFound": "This project is unavailable.",
     "unauthenticated": "Sign in again to continue.",
-    "conflict": "This universe changed while you were editing. Reload before saving again.",
+    "conflict": "Someone edited this project. Reload to see their changes before saving again.",
     "template": "Starting point",
-    "blank": "Blank universe",
+    "blank": "Blank project",
     "demo": "The Verdant Archive demo"
   },
   "creative": {
@@ -332,6 +336,8 @@
     "characters": "Characters",
     "locations": "Locations",
     "stories": "Stories",
+    "characterListEmptyTitle": "No characters yet",
+    "characterListEmptyBody": "Characters you create will appear in this list.",
     "charactersIntro": "Describe who your characters are and what they look like. Approve an entry to use it in a shot.",
     "locationsIntro": "Describe the settings in your world. Approve a location to use it in a scene.",
     "storiesIntro": "Start a story, then break it into scenes and shots.",
@@ -396,6 +402,7 @@
     "metadata": "Edit asset details",
     "assetTitle": "Display title",
     "assetTitlePlaceholder": "e.g. Moonlit observatory",
+    "folderPlaceholder": "e.g. Character references",
     "tags": "Tags, separated by commas",
     "tagsPlaceholder": "e.g. observatory, night, exterior",
     "originProvider": "Original tools or source",

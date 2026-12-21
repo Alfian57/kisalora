@@ -4,11 +4,13 @@ import { requireApiAccount } from "@/lib/auth/session";
 import { apiListResponse, readJson } from "@/lib/http";
 import { renderIdempotencyKey, renderInput } from "@/modules/render/contracts";
 import { createRenderJob, listRenderJobs } from "@/modules/render/service";
+import { universeId } from "@/modules/universe/schemas";
 
-export function GET() {
+export function GET(request: Request) {
   return apiListResponse(async () => {
     const account = await requireApiAccount();
-    return { items: await listRenderJobs(getDatabase(), account.id), nextCursor: null };
+    const storyId = new URL(request.url).searchParams.get("storyId");
+    return { items: await listRenderJobs(getDatabase(), account.id, universeId.nullable().parse(storyId)), nextCursor: null };
   });
 }
 

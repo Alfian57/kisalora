@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FieldCaption } from "@/app/form-fields";
+import { continuityWarning } from "@/modules/story/production";
 import { z } from "zod";
 import styles from "@/app/workspace.module.css";
 import dialogs from "@/app/dialog.module.css";
@@ -12,16 +13,15 @@ import { notifyError } from "@/lib/ui/toast";
 import { requestError } from "../../../studio-actions";
 import { StudioDialog } from "../../../studio-dialog";
 
-const warningCode = z.enum(["missingLocation", "missingCharacter", "staleCharacter", "staleLocation", "locationChanged", "outfit", "props", "time", "condition"]);
 const quoteResponse = z.object({ data: z.object({
   quoteId: z.uuid(), expiresAt: z.string(), creditAmount: z.number(),
   availableCredits: z.number(), canGenerate: z.boolean(),
-  warnings: z.array(z.object({ id: z.string(), code: warningCode, before: z.string().optional(), after: z.string().optional(), acknowledged: z.boolean() })),
+  warnings: z.array(continuityWarning), prompt: z.string(), modelCode: z.string(),
 }) });
 
 type Quote = z.infer<typeof quoteResponse>["data"];
 
-export function GenerateImage({ copy, images, jobsPath, provider, universeId, premiumAvailable = false, shotId, initialReference = "" }: {
+export type GeneratorOptions = {
   copy: typeof messages.generation;
   images: { id: string; title: string }[];
   jobsPath: string;
@@ -30,7 +30,11 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
   premiumAvailable?: boolean;
   shotId?: string;
   initialReference?: string;
-}) {
+  line?: { text: string; spokenLanguage: string };
+  initialPrompt?: string;
+};
+export function GenerateImage({ copy, images, jobsPath, provider, universeId, premiumAvailable = false, shotId, initialReference = "", line, initialPrompt }: GeneratorOptions) {
+  const studio = useTranslations("production");
   const router = useRouter();
   const t = useTranslations("dialogs");
   const quoteDialog = useRef<HTMLDialogElement>(null);
@@ -38,12 +42,12 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
   const [quoteError, setQuoteError] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useState(line?.text ?? initialPrompt ?? "");
   const [reference, setReference] = useState(initialReference);
-  const [kind, setKind] = useState<"image" | "video" | "audio">("image");
+  const [kind, setKind] = useState<"image" | "video" | "audio">(line ? "audio" : "image");
   const [premium, setPremium] = useState(false);
   const [duration, setDuration] = useState<5 | 10>(5);
-  const [language, setLanguage] = useState<"en" | "id">("en");
+  const [language, setLanguage] = useState<"en" | "id">(line?.spokenLanguage.toLowerCase().startsWith("id") ? "id" : "en");
   const [providerConsent, setProviderConsent] = useState(false);
   const needsAcknowledgment = quote?.warnings.some((warning) => !warning.acknowledged);
 
@@ -118,7 +122,7 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
         return;
       }
       quoteDialog.current?.close();
-      router.push(jobsPath);
+      if (!shotId) router.push(jobsPath);
       router.refresh();
     } catch {
       setQuoteError(copy.failed);
@@ -129,11 +133,11 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
 
   return (
     <section className={`${styles.panel} ${styles.section}`}>
-      <h2 className={styles.cardTitle}>{copy.title}</h2>
+      <h2 className={styles.cardTitle}>{line ? studio("voiceGenerate") : shotId ? studio("production") : copy.title}</h2>
       <p className={styles.cardText}>{copy.simulation}</p>
       <form className={styles.form} onSubmit={estimate}>
         <label><FieldCaption required>{copy.output}</FieldCaption>
-          <select disabled={busy} required value={kind} onChange={(event) => {
+          <select disabled={busy || !!line} required value={kind} onChange={(event) => {
             setQuote(null);
             setReference(initialReference);
             setPremium(false);
@@ -189,6 +193,7 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
             </select>
           </label>
         )}
+        {kind === "audio" && <p className={styles.cardText}>{studio("voiceHelp")}</p>}
         {provider === "fal" && (
           <label className={styles.checkRow}>
             <input checked={providerConsent} disabled={busy} required type="checkbox" onChange={(event) => {
@@ -209,11 +214,14 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
             <dl className={dialogs.stats}>
               <div><dt>{copy.cost}</dt><dd>{quote.creditAmount}</dd></div>
               <div><dt>{copy.available}</dt><dd>{quote.availableCredits}</dd></div>
+              <div><dt>{studio("quote")}</dt><dd>{quote.modelCode}</dd></div>
+              {quote.canGenerate && <div><dt>{studio("afterCost")}</dt><dd>{quote.availableCredits - quote.creditAmount}</dd></div>}
             </dl>
+            <details><summary>{studio("prompt")}</summary><p style={{ whiteSpace: "pre-wrap" }}>{quote.prompt}</p></details>
             {!quote.canGenerate && <p className={dialogs.error}>{copy.insufficient}</p>}
             {quote.warnings.length > 0 && <ul className={dialogs.warnings}>
               {quote.warnings.map(({ id, code, before, after }) => <li key={id}>
-                {copy.warnings[code]} {before && after ? `${before} → ${after}` : ""}
+                {code === "archivedMedia" || code === "staleProp" ? studio(code) : copy.warnings[code]} {before && after ? `${before} → ${after}` : ""}
               </li>)}
             </ul>}
             {needsAcknowledgment && <label className={dialogs.check}>

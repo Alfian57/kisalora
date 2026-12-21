@@ -18,6 +18,7 @@
     "backToTop": "Kembali ke atas",
     "pricing": "Harga",
     "signIn": "Masuk",
+    "openStudio": "Buka Studio",
     "start": "Mulai sekarang"
   },
   "hero": {
@@ -110,7 +111,7 @@
       "characters": "Karakter per dunia",
       "storage": "Penyimpanan",
       "aiCredits": "Kredit AI",
-      "maxExport": "Batas MP4 per klip",
+      "maxExport": "Durasi maksimal MP4",
       "notIncluded": "Tidak termasuk",
       "basic": "Dasar",
       "advanced": "Lanjutan",
@@ -124,7 +125,7 @@
       "items": [
         {
           "question": "Bagaimana cara membuat video panjang atau serial?",
-          "answer": "Susun adegan di storyboard, lalu buat klip per shot dengan paket yang mendukung video. Unduh klip pilihanmu dan rangkai di editor video. Batas ekspor MP4 pada tabel harga berlaku untuk satu klip."
+          "answer": "Susun adegan di storyboard, lalu buat klip per shot dengan paket yang mendukung video. Rangkai klip di timeline Studio. Ekspor per adegan atau rentang waktu jika episode melebihi batas durasi MP4 paketmu."
         },
         {
           "question": "Apa yang bisa saya buat secara gratis?",
@@ -152,7 +153,7 @@
         },
         {
           "question": "Apa yang bisa saya atur sebelum mengekspor klip?",
-          "answer": "Jika paketmu mendukung ekspor MP4, kamu bisa mengatur durasi, menambahkan audio, dan menyertakan subtitel pada satu klip."
+          "answer": "Jika paketmu mendukung ekspor MP4, kamu bisa menyunting beberapa klip, mencampur audio, dan menambahkan subtitel. Ekspor seluruh timeline, satu adegan, atau rentang waktu."
         },
         {
           "question": "Kapan saya bisa memilih paket berbayar?",
@@ -218,6 +219,7 @@
       "submit": "Verifikasi kode",
       "sentTo": "Periksa kotak masuk {email}.",
       "label": "Kode verifikasi",
+      "placeholder": "Masukkan kode 6 digit",
       "resend": "Kirim ulang kode",
       "resendIn": "Kirim ulang dalam {seconds} dtk",
       "resent": "Kode baru sudah dikirim.",
@@ -279,18 +281,20 @@
   },
   "studio": {
     "sharedProject": "Dibagikan kepada kamu",
-    "title": "Dunia kreatifmu",
+    "title": "Proyekmu",
     "description": "Kelola karakter, dunia, dan kisahmu dalam satu tempat.",
     "navigation": "Navigasi studio",
     "loading": "Memuat studio…",
     "settings": "Pengaturan akun",
     "signOut": "Keluar",
+    "signOutConfirmTitle": "Keluar dari Kisalora?",
+    "signOutConfirm": "Kamu perlu masuk kembali untuk mengakses proyek dan studio.",
     "signOutFailed": "Gagal keluar. Coba lagi.",
-    "new": "Dunia baru",
-    "create": "Buat dunia",
-    "edit": "Edit dunia",
+    "new": "Proyek baru",
+    "create": "Buat proyek",
+    "edit": "Edit proyek",
     "save": "Simpan perubahan",
-    "emptyTitle": "Buat dunia pertamamu",
+    "emptyTitle": "Buat proyek pertamamu",
     "emptyDescription": "Beri nama dan pilih bahasa yang akan digunakan dalam kisahnya.",
     "archive": "Arsipkan",
     "archived": "Diarsipkan",
@@ -298,9 +302,9 @@
     "trash": "Pindahkan ke sampah",
     "trashTitle": "Sampah",
     "trashEmpty": "Tempat sampah kosong.",
-    "readOnly": "Pulihkan dunia ini sebelum mengeditnya.",
-    "confirmTrash": "Pindahkan dunia ini ke sampah? Kamu bisa memulihkannya dari dasbor.",
-    "name": "Nama dunia",
+    "readOnly": "Pulihkan proyek ini sebelum mengeditnya.",
+    "confirmTrash": "Pindahkan proyek ini ke sampah? Kamu dapat memulihkannya dari daftar proyek.",
+    "name": "Nama proyek",
     "genre": "Genre",
     "language": "Bahasa cerita",
     "descriptionField": "Deskripsi",
@@ -314,17 +318,17 @@
     "profileName": "Nama tampilan",
     "profileNamePlaceholder": "Nama yang ingin digunakan",
     "namePlaceholder": "mis. The Verdant Archive",
-    "descriptionPlaceholder": "Ceritakan tentang dunia ini",
+    "descriptionPlaceholder": "Ceritakan tentang proyek ini",
     "genrePlaceholder": "mis. Fantasi, fiksi ilmiah, misteri",
     "languagePlaceholder": "mis. id atau en",
     "unavailable": "Studio sedang tidak tersedia. Coba lagi sebentar.",
     "validation": "Periksa isian dan coba lagi.",
-    "planLimit": "Batas dunia paket Explorer tercapai. Dunia yang diarsipkan atau dipindah ke sampah tetap terhitung.",
-    "notFound": "Dunia ini tidak tersedia.",
+    "planLimit": "Batas proyek paketmu tercapai. Proyek yang diarsipkan atau dipindah ke sampah tetap terhitung.",
+    "notFound": "Proyek ini tidak tersedia.",
     "unauthenticated": "Masuk kembali untuk melanjutkan.",
-    "conflict": "Dunia ini berubah saat kamu mengedit. Muat ulang sebelum menyimpan lagi.",
+    "conflict": "Proyek ini telah berubah. Muat ulang untuk melihat perubahan sebelum menyimpan lagi.",
     "template": "Titik awal",
-    "blank": "Dunia kosong",
+    "blank": "Proyek kosong",
     "demo": "Contoh The Verdant Archive"
   },
   "creative": {
@@ -332,6 +336,8 @@
     "characters": "Karakter",
     "locations": "Lokasi",
     "stories": "Kisah",
+    "characterListEmptyTitle": "Belum ada karakter",
+    "characterListEmptyBody": "Karakter yang kamu buat akan muncul di daftar ini.",
     "charactersIntro": "Tulis identitas dan penampilan karaktermu. Setujui referensinya agar bisa dipilih dalam shot.",
     "locationsIntro": "Deskripsikan latar duniamu. Setujui lokasi agar bisa dipilih dalam adegan.",
     "storiesIntro": "Mulai sebuah kisah, lalu susun menjadi adegan dan shot.",
@@ -396,6 +402,7 @@
     "metadata": "Edit detail aset",
     "assetTitle": "Judul tampilan",
     "assetTitlePlaceholder": "mis. Observatorium bermandikan cahaya bulan",
+    "folderPlaceholder": "mis. Referensi karakter",
     "tags": "Tag, pisahkan dengan koma",
     "tagsPlaceholder": "mis. observatorium, malam, eksterior",
     "originProvider": "Alat atau sumber asli",
@@ -861,7 +868,7 @@
     "front": "Depan",
     "back": "Belakang",
     "profile": "Profil",
-    "threeQuarter": "Tiga perempat",
+    "threeQuarter": "Sudut tiga perempat",
     "expression": "Ekspresi",
     "pose": "Pose",
     "save": "Simpan sudut"

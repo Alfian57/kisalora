@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Icon } from "@/app/studio-icon";
 import { notifyError } from "@/lib/ui/toast";
 import styles from "@/app/workspace.module.css";
 import { ConfirmationButton } from "./confirmation-button";
@@ -43,7 +44,10 @@ export function UniverseStateButton({ action, confirmation, destination, failed,
       {confirmation ? (
         <ConfirmationButton className={styles.danger} destructive label={label} {...confirmation} onConfirm={update} />
       ) : (
-        <button className={styles.secondary} disabled={busy} onClick={run} type="button">{label}</button>
+        <button className={styles.secondary} disabled={busy} onClick={run} type="button">
+          {action === "archive" && <Icon name="archive" size={16} />}
+          {label}
+        </button>
       )}
     </div>
   );

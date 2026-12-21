@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { z } from "zod";
 import type messages from "@/messages/en.json";
 import { FieldCaption } from "@/app/form-fields";
@@ -20,11 +20,16 @@ type Draft = {
   revision: number;
 };
 
-export function UniverseForm({ copy, defaultLanguage, destination, universe }: {
+export function UniverseForm({ copy, defaultLanguage, destination, universe, preset, folderId, cover, layout = "default", actions }: {
   copy: typeof messages.studio;
   defaultLanguage: string;
   destination: string;
   universe?: Draft;
+  preset?: { name: string; template: "verdant" };
+  folderId?: string;
+  cover?: { label: string; auto: string; value: string | null; items: { id: string; label: string }[] };
+  layout?: "default" | "project-settings";
+  actions?: ReactNode;
 }) {
   const router = useRouter();
   const [error, setError] = useState("");
@@ -45,7 +50,8 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe }: {
           description: fields.get("description"),
           genre: fields.get("genre"),
           projectLanguage: fields.get("language"),
-          ...(universe ? { revision: universe.revision } : { template: fields.get("template") }),
+          ...(universe ? { revision: universe.revision, ...(cover && { coverAssetId: fields.get("cover") || null }) }
+            : { template: fields.get("template"), folderId }),
         }),
       });
       if (!response.ok) {
@@ -80,15 +86,15 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe }: {
   }
 
   return (
-    <form className={styles.form} onSubmit={save}>
-      <label><FieldCaption required>{copy.name}</FieldCaption>
-        <input defaultValue={universe?.name} maxLength={120} name="name" placeholder={copy.namePlaceholder} required />
+    <form className={styles.form} data-layout={layout} onSubmit={save}>
+      <label data-field="name"><FieldCaption required>{copy.name}</FieldCaption>
+        <input defaultValue={universe?.name ?? preset?.name} maxLength={120} name="name" placeholder={copy.namePlaceholder} required />
       </label>
-      <label><FieldCaption>{copy.descriptionField}</FieldCaption>
+      <label data-field="description"><FieldCaption>{copy.descriptionField}</FieldCaption>
         <textarea defaultValue={universe?.description} maxLength={2000} name="description" placeholder={copy.descriptionPlaceholder} />
       </label>
-      <label><FieldCaption>{copy.genre}</FieldCaption><input defaultValue={universe?.genre} maxLength={80} name="genre" placeholder={copy.genrePlaceholder} /></label>
-      <label><FieldCaption required>{copy.language}</FieldCaption>
+      <label data-field="genre"><FieldCaption>{copy.genre}</FieldCaption><input defaultValue={universe?.genre} maxLength={80} name="genre" placeholder={copy.genrePlaceholder} /></label>
+      <label data-field="language"><FieldCaption required>{copy.language}</FieldCaption>
         <input defaultValue={universe?.projectLanguage ?? defaultLanguage} list="story-languages" maxLength={35} name="language" placeholder={copy.languagePlaceholder} required />
       </label>
       <datalist id="story-languages">
@@ -96,17 +102,28 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe }: {
         <option value="id">{copy.indonesian}</option>
       </datalist>
       {!universe && (
-        <label><FieldCaption required>{copy.template}</FieldCaption>
-          <select defaultValue="blank" name="template" required>
+        <label data-field="template"><FieldCaption required>{copy.template}</FieldCaption>
+          <select defaultValue={preset?.template ?? "blank"} name="template" required>
             <option value="blank">{copy.blank}</option>
             <option value="verdant">{copy.demo}</option>
           </select>
         </label>
       )}
-      {error && <p className={styles.error} role="alert">{error}</p>}
-      <button className={styles.primary} disabled={busy} type="submit">
-        {busy ? copy.working : (universe ? copy.save : copy.create)}
-      </button>
+      {cover && <label data-field="cover"><FieldCaption>{cover.label}</FieldCaption>
+        <select name="cover" defaultValue={cover.value ?? ""}>
+          <option value="">{cover.auto}</option>
+          {cover.items.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+        </select>
+      </label>}
+      <div className={styles.formActions} data-form-actions>
+        {error && <p className={styles.error} role="alert">{error}</p>}
+        <div className={styles.formButtonRow} data-action-row>
+          {actions}
+          <button className={styles.primary} disabled={busy} type="submit">
+            {busy ? copy.working : (universe ? copy.save : copy.create)}
+          </button>
+        </div>
+      </div>
     </form>
   );
 }

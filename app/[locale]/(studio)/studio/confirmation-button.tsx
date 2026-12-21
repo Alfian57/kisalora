@@ -1,12 +1,12 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import dialogs from "@/app/dialog.module.css";
 import workspace from "@/app/workspace.module.css";
 import { StudioDialog } from "./studio-dialog";
 
-export function ConfirmationButton({ label, message, subject, className, onConfirm, cancelLabel, disabled, destructive }: {
+export function ConfirmationButton({ label, message, subject, className, onConfirm, cancelLabel, disabled, destructive, icon, dialogTitle, compactActions }: {
   label: string;
   message: string;
   subject?: string;
@@ -15,6 +15,9 @@ export function ConfirmationButton({ label, message, subject, className, onConfi
   cancelLabel?: string;
   disabled?: boolean;
   destructive?: boolean;
+  icon?: ReactNode;
+  dialogTitle?: string;
+  compactActions?: boolean;
 }) {
   const t = useTranslations("dialogs");
   const dialog = useRef<HTMLDialogElement>(null);
@@ -44,12 +47,12 @@ export function ConfirmationButton({ label, message, subject, className, onConfi
   return (
     <>
       <button aria-haspopup="dialog" className={className} disabled={disabled} onClick={open} type="button">
-        {label}
+        {icon}{label}
       </button>
-      <StudioDialog busy={busy} ref={dialog} title={label}
+      <StudioDialog busy={busy} ref={dialog} title={dialogTitle ?? label}
         description={<>{message}{subject && <strong className={dialogs.subject}>{subject}</strong>}</>}>
         {error && <p className={dialogs.error} role="alert">{error}</p>}
-        <div className={dialogs.actions}>
+        <div className={`${dialogs.actions}${compactActions ? ` ${dialogs.compactActions}` : ""}`}>
           <button autoFocus className={workspace.secondary} disabled={busy} onClick={() => dialog.current?.close()} type="button">
             {cancelLabel ?? t("cancel")}
           </button>

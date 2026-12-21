@@ -1,12 +1,13 @@
 import "server-only";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { getDatabase } from "@/db/client";
-import { scenes, shots, stories, universes } from "@/db/schema";
+import { dialogueLines, scenes, shots, stories, universes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { editUniverseContent, universeAccessCondition } from "@/modules/universe/service";
 import { assertApprovedReference } from "./references";
 import type { reorderInput, sceneUpdate, shotUpdate, storyUpdate } from "./schemas";
+import { checkEpisode, checkProduction } from "./links";
 import { getStory } from "./service";
 
 const missing = () => new ApiError(404, "NOT_FOUND", "errors.notFound");
@@ -33,6 +34,7 @@ export async function editStory(ownerId: string, id: string, input: z.infer<type
   const { universeId } = await getStory(ownerId, id);
   const { revision, ...fields } = input;
   return editUniverseContent(ownerId, universeId, async (tx) => {
+    if ("title" in input) await checkEpisode(tx, universeId, input, id);
     const [result] = await tx.update(stories).set({
       ...fields, ...("title" in input ? {} : { deletedAt: new Date() }),
       revision: revision + 1, updatedAt: new Date(),
@@ -68,8 +70,14 @@ export async function editShot(ownerId: string, id: string, input: z.infer<typeo
     const [parent] = await tx.select({ id: scenes.id }).from(scenes).innerJoin(stories, eq(stories.id, scenes.storyId))
       .where(and(eq(scenes.id, sceneId), isNull(scenes.deletedAt), isNull(stories.deletedAt)));
     if (!parent) throw missing();
-    if ("characterVersionId" in input && input.characterVersionId) {
-      await assertApprovedReference(tx, universeId, "character", input.characterVersionId);
+    if ("characterVersionId" in input) {
+      const [current] = await tx.select({ production: shots.production }).from(shots)
+        .where(and(eq(shots.id, id), eq(shots.revision, revision), isNull(shots.deletedAt)));
+      if (!current) throw conflict();
+      await checkProduction(tx, universeId, { ...input, production: input.production ?? current.production });
+      const [outside] = await tx.select({ id: dialogueLines.id }).from(dialogueLines)
+        .where(and(eq(dialogueLines.shotId, id), gt(dialogueLines.endMs, input.durationMs))).limit(1);
+      if (outside) throw new ApiError(422, "DIALOGUE_OUT_OF_RANGE", "errors.validation");
     }
     const [result] = await tx.update(shots).set({
       ...fields, ...("title" in input ? {} : { deletedAt: new Date() }), revision: revision + 1,

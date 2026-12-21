@@ -6,7 +6,7 @@ import { and, count, eq } from "drizzle-orm";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
-  creditGrants, creditLedger, generationJobs, generationOutbox, mockSubscriptions, plans, storedImages, universes,
+  creditGrants, creditLedger, generationJobs, generationOutbox, mockSubscriptions, plans, renderJobs, storedImages, stories, storyTimelines, universes,
 } from "@/db/schema";
 import { assetFiles, imageFiles } from "@/modules/asset/storage";
 import { readUsage } from "@/modules/credit/usage";
@@ -18,6 +18,7 @@ import { dispatchGeneration, processGeneration, recoverGeneration, startGenerati
 import { renderInput } from "@/modules/render/contracts";
 import { createRenderJob, readRenderJob } from "@/modules/render/service";
 import { processNextRender } from "@/modules/render/worker";
+import { createClip, emptyComposition } from "@/modules/timeline/composition";
 import { fixture, startTestDatabase } from "./database";
 
 describe("mock generation with PostgreSQL", () => {
@@ -273,6 +274,49 @@ const execFile = promisify(execFileCallback);
     expect(media.format.format_name).toContain("mp4");
     expect(Number(media.format.duration)).toBeGreaterThan(2.8);
     expect(media.streams.some((stream) => stream.codec_type === "audio")).toBe(true);
+    expect(media.streams.find((stream) => stream.codec_type === "video")).toMatchObject({ width: 1280, height: 720 });
+  });
+
+  it("renders a saved timeline range to MP4 and reuses an idempotent request", async () => {
+    const { db } = setup;
+    const { account, project } = await fixture(db);
+    const [starter] = await db.select().from(plans).where(eq(plans.code, "starter"));
+    await db.insert(mockSubscriptions).values({
+      ownerUserId: account.id, planId: starter.id,
+      periodStart: new Date(Date.now() - 60_000), periodEnd: new Date(Date.now() + 60_000),
+    });
+    const [story] = await db.insert(stories).values({ universeId: project.id, title: "Range export", language: "en" }).returning();
+    const imageId = await reference(account.id, project.id);
+    const imagePath = await imageFiles(account.id, project.id, imageId, true);
+    const webp = await sharp({ create: { width: 128, height: 72, channels: 3, background: "#a44829" } }).webp().toBuffer();
+    await writeFile(imagePath.original, webp);
+    await db.update(storedImages).set({ mime: "image/webp", bytes: webp.length, sha256: createHash("sha256").update(webp).digest("hex"), width: 128, height: 72 })
+      .where(eq(storedImages.id, imageId));
+    const composition = emptyComposition();
+    composition.clips = [
+      { ...createClip("V1", 0, 4000, imageId), fadeInMs: 1000, fadeOutMs: 1000 },
+      { ...createClip("C1", 0, 4000, null, "Verdant: 'Archive' 100% ready!"), fadeInMs: 0, fadeOutMs: 0 },
+    ];
+    await db.insert(storyTimelines).values({ storyId: story.id, revision: 1, composition, updatedBy: account.id });
+    const request = renderInput.parse({
+      schemaVersion: 2, universeId: project.id, storyId: story.id, revision: 1,
+      range: { startMs: 1000, endMs: 4000 }, height: 720,
+    });
+    const key = randomUUID();
+    const first = await createRenderJob(db, account.id, request, key);
+    const repeated = await createRenderJob(db, account.id, request, key);
+    expect(repeated.id).toBe(first.id);
+    expect(await processNextRender(db)).toBe(true);
+    const result = await readRenderJob(db, account.id, first.id);
+    expect(result).toMatchObject({ status: "COMPLETED", outputReadyAt: expect.any(Date), storyId: story.id, revision: 1, range: { startMs: 1000, endMs: 4000 }, height: 720 });
+    const [storedJob] = await db.select({ manifest: renderJobs.manifest }).from(renderJobs).where(eq(renderJobs.id, first.id));
+    expect(storedJob.manifest).toMatchObject({ schemaVersion: 2, durationMs: 3000, composition: { clips: expect.any(Array) } });
+    const outputPath = await assetFiles(account.id, project.id, "video", first.outputAssetId);
+    const { stdout } = await execFile("ffprobe", ["-v", "error", "-show_entries", "format=format_name,duration:stream=codec_type,width,height", "-of", "json", outputPath.original]);
+    const media = JSON.parse(stdout) as { format: { format_name: string; duration: string }; streams: Array<{ codec_type: string; width?: number; height?: number }> };
+    expect(media.format.format_name).toContain("mp4");
+    expect(Number(media.format.duration)).toBeGreaterThan(2.8);
+    expect(Number(media.format.duration)).toBeLessThan(3.3);
     expect(media.streams.find((stream) => stream.codec_type === "video")).toMatchObject({ width: 1280, height: 720 });
   });
 });

@@ -30,7 +30,7 @@ Phase exit: mock purchase → reserve → generate example output → local pers
 ## Phase 3: Creative Production
 - Finish storyboard workflow: scene/shot ordering, dialogue and continuity snapshots (basic/advanced), stale refs and warning acknowledgments, individual-shot regeneration.
 - Initial queued image-to-video and bilingual TTS adapters, private output files, and an MP4 export worker are implemented. Verify provider approvals, costs, actual output quality, voice terms, and live settings; richer voice profiles/versioning remain.
-- A single-clip MP4 export UI supports trim duration, audio, subtitles, aspect ratio and resolution. A multi-clip Scene Sequencer, dialogue timeline, responsive preview, and project archive remain. No custom editor/voice cloning.
+- The Studio includes a per-episode sequencer with layered compositions, dialogue and subtitles, browser preview, checkpoint restore, and MP4 export of a selected time range. Project owners can download project JSON or a portable ZIP with selected media.
 - Full billing feature gating and plan comparison in 05, accessible UI, tests, capacity/load, user acquisition/beta.
 Phase exit: original story demo from character to 25s assembled sequence, no unsupported promises, backup/restore rehearsal, provider sandbox verification, and controlled internal live smoke checks. Open paid access to the public once production acceptance, provider approval, and security gates pass.
 

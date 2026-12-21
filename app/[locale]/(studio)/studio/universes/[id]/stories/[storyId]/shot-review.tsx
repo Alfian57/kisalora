@@ -1,0 +1,59 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect } from "react";
+import { useTranslations } from "next-intl";
+import { Icon } from "@/app/studio-icon";
+import type { ContinuityWarning } from "@/modules/story/production";
+import { useSave } from "../../creative-ui";
+import css from "../../production.module.css";
+
+export function Review({ shotId, warnings, editable }: { shotId: string; warnings: ContinuityWarning[]; editable: boolean }) {
+  const { save, error, busy } = useSave();
+  const t = useTranslations("production");
+  const g = useTranslations("generation");
+  const pending = warnings.filter((item) => !item.acknowledged);
+  function focusEditor(code: ContinuityWarning["code"]) {
+    const shotFields: Partial<Record<ContinuityWarning["code"], string>> = {
+      missingCharacter: '[name="lead"]', staleCharacter: '[name="lead"]', archivedMedia: '[name="picture"]', staleProp: '[name$="versionId"]',
+    };
+    const sceneFields: Partial<Record<ContinuityWarning["code"], string>> = {
+      missingLocation: "location", staleLocation: "location", locationChanged: "transition",
+      condition: "before-condition", props: "before-props", time: "before-time", outfit: "before-outfit",
+    };
+    const editor = document.getElementById(shotFields[code] ? "shot-inspector" : "scene-editor");
+    if (!editor) return;
+    if (editor instanceof HTMLDetailsElement) editor.open = true;
+    const field = editor.querySelector<HTMLElement>(shotFields[code] ?? `[name="${sceneFields[code]}"]`);
+    (field ?? editor).scrollIntoView({ block: "center" });
+    field?.focus();
+  }
+  return <section className={css.panel+" "+css.tight}>
+    <h3 className={css.row}><span className={pending.length ? css.accent : css.good}><Icon name={pending.length ? "warning" : "check"} /></span>
+      {t("continuity")} · {pending.length}</h3>
+    {!warnings.length && <p className={css.muted}>{t("clean")}</p>}
+    {warnings.map(({ id, code, before, after, acknowledged }) => <div key={id}>
+      <p>{code === "staleProp" || code === "archivedMedia" ? t(code) : g("warnings."+code as `warnings.${typeof code}`)}
+        {acknowledged && <span className={css.good}> · {t("acknowledged")}</span>}</p>
+      {before && after && <small>{before} → {after}</small>}
+      {editable && !acknowledged && <button type="button" className={css.tab} onClick={() => focusEditor(code)}>
+        {["missingCharacter","staleCharacter","archivedMedia","staleProp"].includes(code) ? t("resolveShot") : t("resolve")}
+      </button>}
+    </div>)}
+    {editable && pending.length > 0 && <div className={css.row}>
+      <button type="button" disabled={busy} className={css.btn} onClick={() =>
+        save(`/api/v1/shots/${shotId}/continuity`, { warningIds: pending.map((item) => item.id) })}>{t("acknowledge")}</button>
+
+    </div>}
+    {error && <p className={css.bad} role="alert">{error}</p>}
+  </section>;
+}
+
+export function FollowTakes() {
+  const router = useRouter();
+  useEffect(() => {
+    const timer = window.setInterval(() => { if (!document.hidden) router.refresh(); }, 4000);
+    return () => window.clearInterval(timer);
+  }, [router]);
+  return null;
+}

@@ -9,7 +9,16 @@ async function post(path: string, body: unknown) {
   return fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 }
 
-export function PortfolioFeedback({ slug, signedIn, signInHref, copy }: { slug: string; signedIn: boolean; signInHref: string; copy: Record<string, string> }) {
+type FeedbackCopy = Record<
+  "commentSent" | "reportSent" | "failed" | "signInToParticipate" | "leaveComment" | "comment" | "commentPlaceholder"
+  | "working" | "sendComment" | "reportTitle" | "reason" | "spam" | "copyright" | "harassment" | "privacyReason"
+  | "other" | "details" | "detailsPlaceholder" | "sendReport",
+  string
+>;
+
+export function PortfolioFeedback({ slug, signedIn, signInHref, copy }: {
+  slug: string; signedIn: boolean; signInHref: string; copy: FeedbackCopy;
+}) {
   const [pending, setPending] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>, kind: "comments" | "reports") {

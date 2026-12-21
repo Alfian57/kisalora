@@ -62,6 +62,16 @@
   max-inline-size: 100%;
 }
 
+.compactActions {
+  flex-wrap: nowrap;
+}
+
+.compactActions > button {
+  flex: 0 0 auto;
+  inline-size: auto;
+  width: auto;
+}
+
 .actions > button:not(:disabled):hover {
   filter: brightness(0.94);
 }
@@ -128,3 +138,14 @@
   font-size: 0.8125rem;
   line-height: 1.5;
 }
+
+:global([data-studio]) .surface {
+  border: 1px solid #40474a;
+  border-radius: 12px;
+  background: var(--studio-panel);
+  color: var(--studio-text);
+}
+:global([data-studio]) .title { font-size: 1.25rem; }
+:global([data-studio]) .error { background: #401e1d; color: #ffb5aa; }
+:global([data-studio]) .stats > div { background: var(--studio-raised); }
+:global([data-studio]) .actions .destructive { background: #a83d36; color: white; }

@@ -2,7 +2,7 @@ import "server-only";
 import { link, rm } from "node:fs/promises";
 import { and, desc, eq, ilike, isNotNull, isNull, lt, notExists, or, sql } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
-import { renderJobs, storedImages, universes } from "@/db/schema";
+import { renderJobs, storedImages, stories, storyTimelines, timelineCheckpoints, universes } from "@/db/schema";
 import type { AssetMetadata, AssetQuery } from "./library";
 import { ApiError } from "@/lib/http";
 import { editUniverseContent, getUniverse, requireUniverseOwner, universeAccessCondition } from "@/modules/universe/service";
@@ -20,6 +20,7 @@ const safeFields = {
   originalName: storedImages.originalName,
   title: storedImages.title,
   tags: storedImages.tags,
+  folder: storedImages.folder, parentAssetId: storedImages.parentAssetId,
   originPrompt: storedImages.originPrompt,
   originProvider: storedImages.originProvider,
   archivedAt: storedImages.archivedAt,
@@ -48,12 +49,40 @@ export async function listAssets(ownerId: string, universeId: string) {
     .orderBy(desc(storedImages.createdAt), desc(storedImages.id)).limit(100);
 }
 
+export async function mediaIndex(actorId: string, universeId: string) {
+  const project = await getUniverse(actorId, universeId);
+  return getDatabase().select({
+    id: storedImages.id, title: storedImages.title, originalName: storedImages.originalName,
+    assetType: storedImages.assetType, approvedAt: storedImages.approvedAt, folder: storedImages.folder,
+    parentAssetId: storedImages.parentAssetId, durationMs: storedImages.durationMs, renderSource: storedImages.renderSource,
+    createdAt: storedImages.createdAt, archivedAt: storedImages.archivedAt,
+  }).from(storedImages).where(and(eq(storedImages.ownerUserId, project.ownerUserId),
+    eq(storedImages.universeId, universeId), isNotNull(storedImages.readyAt)))
+    .orderBy(desc(storedImages.createdAt), desc(storedImages.id));
+}
+
+export async function assetDetails(actorId: string, universeId: string, id: string) {
+  const [row] = await getDatabase().select(safeFields).from(storedImages)
+    .innerJoin(universes, eq(universes.id, storedImages.universeId))
+    .where(and(eq(storedImages.id, id), eq(universes.id, universeId), universeAccessCondition(actorId),
+      isNull(universes.deletedAt), isNotNull(storedImages.readyAt)));
+  return row;
+}
+
+export async function exportMediaMetadata(actorId: string, universeId: string) {
+  const universe = await getUniverse(actorId, universeId);
+  return getDatabase().select(safeFields).from(storedImages).where(and(
+    eq(storedImages.ownerUserId, universe.ownerUserId), eq(storedImages.universeId, universeId), isNotNull(storedImages.readyAt),
+  )).orderBy(storedImages.createdAt, storedImages.id);
+}
+
 export async function browseAssets(ownerId: string, universeId: string, query: AssetQuery) {
   const project = await getUniverse(ownerId, universeId);
   const pattern = `%${query.q.replace(/[\\%_]/g, "\\$&")}%`;
   const rows = await getDatabase().select(safeFields).from(storedImages).where(and(
     eq(storedImages.ownerUserId, project.ownerUserId), eq(storedImages.universeId, universeId), isNotNull(storedImages.readyAt),
     query.archived ? isNotNull(storedImages.archivedAt) : isNull(storedImages.archivedAt),
+    query.folder !== undefined ? eq(storedImages.folder, query.folder) : undefined,
     query.type ? eq(storedImages.assetType, query.type) : undefined,
     query.source ? eq(storedImages.renderSource, query.source) : undefined,
     query.approved === "yes" ? isNotNull(storedImages.approvedAt) : query.approved === "no" ? isNull(storedImages.approvedAt) : undefined,
@@ -71,6 +100,25 @@ export async function organizeAsset(ownerId: string, assetId: string, metadata: 
   const file = await getAsset(ownerId, assetId);
   const { archived, ...fields } = metadata;
   return editUniverseContent(ownerId, file.universeId, async (tx) => {
+    if (archived) {
+      const reference = JSON.stringify([{ assetId }]);
+      const [used] = await tx.select({ id: stories.id }).from(stories).where(and(
+        eq(stories.universeId, file.universeId), isNull(stories.deletedAt),
+        sql`(exists (select 1 from ${storyTimelines} where ${storyTimelines.storyId} = ${stories.id}
+          and ${storyTimelines.composition}->'clips' @> ${reference}::jsonb)
+          or exists (select 1 from ${timelineCheckpoints} where ${timelineCheckpoints.storyId} = ${stories.id}
+          and ${timelineCheckpoints.composition}->'clips' @> ${reference}::jsonb))`,
+      )).limit(1);
+      if (used) throw new ApiError(409, "ASSET_IN_TIMELINE", "production.assetInTimeline");
+    }
+    if (fields.parentAssetId) {
+      const [parent] = await tx.select({ id: storedImages.id }).from(storedImages).where(and(
+        eq(storedImages.id, fields.parentAssetId), eq(storedImages.universeId, file.universeId),
+        eq(storedImages.ownerUserId, file.storageOwnerId), eq(storedImages.assetType, file.assetType),
+        isNotNull(storedImages.readyAt), lt(storedImages.createdAt, file.createdAt),
+      ));
+      if (!parent) throw new ApiError(422, "INVALID_REFERENCE", "errors.invalidReference");
+    }
     const [saved] = await tx.update(storedImages).set({
       ...fields,
       ...(archived === undefined ? {} : { archivedAt: archived ? new Date() : null }),
@@ -187,7 +235,7 @@ async function getAsset(ownerId: string, id: string) {
 }
 
 export async function approveImage(ownerId: string, id: string) {
-  const file = await getImage(ownerId, id);
+  const file = await getAsset(ownerId, id);
   return editUniverseContent(ownerId, file.universeId, async (tx) => {
     await tx.update(storedImages).set({ approvedAt: new Date() }).where(and(
       eq(storedImages.id, id), isNull(storedImages.approvedAt),

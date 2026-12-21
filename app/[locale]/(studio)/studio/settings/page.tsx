@@ -3,6 +3,8 @@ import { requireAccount } from "@/lib/auth/session";
 import styles from "@/app/workspace.module.css";
 import { ProfileForm } from "./profile-form";
 
+export const instant = false;
+
 export default async function SettingsPage() {
   const [locale, { studio: copy }] = await Promise.all([getLocale(), getMessages()]);
   const account = await requireAccount(locale);

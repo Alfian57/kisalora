@@ -1,12 +1,14 @@
 import "server-only";
-import { and, count, eq, inArray, isNotNull, isNull } from "drizzle-orm";
-import type { z } from "zod";
+import { and, asc, count, eq, ilike, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { z } from "zod";
 import { getDatabase } from "@/db/client";
-import { characters, characterVersions, characterReferenceSlots, locations, locationVersions, storedImages, universes } from "@/db/schema";
+import { characters, characterVersions, referenceSlots, characterReferenceSlots, locations, locationVersions, storedImages, universes } from "@/db/schema";
 import { ApiError } from "@/lib/http";
 import { enforceCount, type Transaction } from "@/modules/plans/entitlements";
 import { editUniverseContent, getUniverse, universeAccessCondition } from "@/modules/universe/service";
 import type { characterInput, characterVersionInput, locationInput, locationVersionInput } from "./schemas";
+
+import { checkCharacter, checkLinks, invalidReference } from "./links";
 
 export async function listReferences(ownerId: string, universeId: string) {
   const db = getDatabase();
@@ -30,6 +32,7 @@ export async function listReferences(ownerId: string, universeId: string) {
       id: character.id,
       name: character.name,
       ...referenceVersion(version),
+      profile: version.profile,
       identity: version.identity,
       appearance: version.appearance,
       slots: byVersion.get(version.id) ?? [],
@@ -39,25 +42,52 @@ export async function listReferences(ownerId: string, universeId: string) {
       id: location.id,
       name: location.name,
       ...referenceVersion(version),
+      details: version.details,
       description: version.description,
       imageId: version.imageId,
     })),
   };
 }
 
-function referenceVersion(value: { id: string; version: number; approvedAt: Date | null }) {
-  return { versionId: value.id, version: value.version, approvedAt: value.approvedAt };
+export const characterBrowseQuery = z.object({ q: z.string().trim().max(120).default(""), cursor: z.uuid().optional(), limit: z.coerce.number().int().min(1).max(100).default(24) });
+export type CharacterBrowseQuery = z.output<typeof characterBrowseQuery>;
+
+export async function browseCharacterPage(ownerId: string, universeId: string, query: CharacterBrowseQuery) {
+  const db = getDatabase();
+  await getUniverse(ownerId, universeId);
+  const latestIdentity = sql<string>`coalesce((select cv.identity from character_versions cv where cv.character_id = ${characters.id} order by cv.version_no desc limit 1), '')`;
+  const latestRole = sql<string>`coalesce((select cv.profile->>'role' from character_versions cv where cv.character_id = ${characters.id} order by cv.version_no desc limit 1), '')`;
+  const term = query.q.replace(/[\\%_]/g, "\\$&");
+  const where = and(eq(characters.universeId, universeId), universeAccessCondition(ownerId), isNull(universes.deletedAt), query.q
+    ? or(ilike(characters.name, `%${term}%`), ilike(latestIdentity, `%${term}%`), ilike(latestRole, `%${term}%`)) : undefined);
+  const totalRows = await db.select({ value: count() }).from(characters)
+    .innerJoin(universes, eq(characters.universeId, universes.id)).where(where);
+  const cursorWhere = query.cursor ? sql`(${characters.createdAt}, ${characters.id}) > (
+    select cursor_character.created_at, cursor_character.id from characters cursor_character
+    where cursor_character.id = ${query.cursor} and cursor_character.universe_id = ${universeId}
+    limit 1
+  )` : undefined;
+  const rows = await db.select({ id: characters.id }).from(characters).innerJoin(universes, eq(characters.universeId, universes.id))
+    .where(and(where, cursorWhere)).orderBy(asc(characters.createdAt), asc(characters.id)).limit(query.limit + 1);
+  const page = rows.slice(0, query.limit);
+  return { ids: page.map((row) => row.id), total: totalRows[0]?.value ?? 0, nextCursor: rows.length > query.limit ? page.at(-1)?.id ?? null : null };
+}
+
+function referenceVersion(value: { id: string; version: number; revision: number; approvedAt: Date | null }) {
+  return { revision: value.revision, versionId: value.id, version: value.version, approvedAt: value.approvedAt };
 }
 
 export async function createCharacter(ownerId: string, universeId: string, input: z.infer<typeof characterInput>) {
-  return editUniverseContent(ownerId, universeId, async (tx, limits, projectOwnerId) => {
+  return editUniverseContent(ownerId, universeId, async (tx, limits) => {
     const [{ used }] = await tx.select({ used: count() }).from(characters).where(eq(characters.universeId, universeId));
     enforceCount(used, limits.characters);
-    await assertImage(tx, projectOwnerId, universeId, input.imageId);
     const [{ id }] = await tx.insert(characters).values({ universeId, name: input.name }).returning({ id: characters.id });
+    await checkCharacter(tx, universeId, id, input);
     const [version] = await tx.insert(characterVersions).values({
+      profile: input.profile,
       characterId: id, version: 1, identity: input.identity, appearance: input.appearance, imageId: input.imageId,
     }).returning();
+    await writeSlots(tx, version.id, input.slots);
     return { id, name: input.name, ...referenceVersion(version) };
   }, true);
 }
@@ -67,9 +97,10 @@ export async function createLocation(ownerId: string, universeId: string, input:
     const [{ used }] = await tx.select({ used: count() }).from(locations).where(eq(locations.universeId, universeId));
     enforceCount(used, limits.locations);
     await assertImage(tx, projectOwnerId, universeId, input.imageId);
+    await checkLinks(tx, universeId, { locations: [input.details?.parentLocationId], regionId: input.details?.regionId });
     const [{ id }] = await tx.insert(locations).values({ universeId, name: input.name }).returning({ id: locations.id });
     const [version] = await tx.insert(locationVersions).values({
-      locationId: id, version: 1, description: input.description, imageId: input.imageId,
+      locationId: id, version: 1, details: input.details, description: input.description, imageId: input.imageId,
     }).returning();
     return { id, name: input.name, ...referenceVersion(version) };
   }, true);
@@ -90,12 +121,14 @@ export async function addCharacterVersion(ownerId: string, id: string, input: z.
     .innerJoin(universes, eq(characters.universeId, universes.id))
     .where(and(eq(characters.id, id), universeAccessCondition(ownerId)));
   if (!parent) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
-  return editUniverseContent(ownerId, parent.universeId, async (tx, limits, projectOwnerId) => {
+  return editUniverseContent(ownerId, parent.universeId, async (tx, limits) => {
     const [{ used }] = await tx.select({ used: count() }).from(characterVersions).where(eq(characterVersions.characterId, id));
     enforceCount(used, limits.versions);
-    await assertImage(tx, projectOwnerId, parent.universeId, input.imageId);
+    await checkCharacter(tx, parent.universeId, id, input);
+    const { slots, ...fields } = input;
     const [version] = await tx.insert(characterVersions)
-      .values({ ...input, characterId: id, version: used + 1 }).returning();
+      .values({ ...fields, characterId: id, version: used + 1 }).returning();
+    await writeSlots(tx, version.id, slots);
     return referenceVersion(version);
   }, true);
 }
@@ -109,13 +142,15 @@ export async function addLocationVersion(ownerId: string, id: string, input: z.i
     const [{ used }] = await tx.select({ used: count() }).from(locationVersions).where(eq(locationVersions.locationId, id));
     enforceCount(used, limits.versions);
     await assertImage(tx, projectOwnerId, parent.universeId, input.imageId);
+    if (id === input.details?.parentLocationId) throw invalidReference();
+    await checkLinks(tx, parent.universeId, { locations: [input.details?.parentLocationId], regionId: input.details?.regionId });
     const [version] = await tx.insert(locationVersions)
       .values({ ...input, locationId: id, version: used + 1 }).returning();
     return referenceVersion(version);
   }, true);
 }
 
-export async function approveCharacter(ownerId: string, versionId: string) {
+export async function approveCharacter(ownerId: string, versionId: string, revision?: number) {
   const [entry] = await getDatabase().select({ universeId: characters.universeId }).from(characterVersions)
     .innerJoin(characters, eq(characterVersions.characterId, characters.id))
     .innerJoin(universes, eq(characters.universeId, universes.id))
@@ -123,13 +158,20 @@ export async function approveCharacter(ownerId: string, versionId: string) {
   if (!entry) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
   return editUniverseContent(ownerId, entry.universeId, async (tx) => {
-    await tx.update(characterVersions).set({ approvedAt: new Date() })
-      .where(and(eq(characterVersions.id, versionId), isNull(characterVersions.approvedAt)));
+    const [draft] = await tx.select().from(characterVersions).where(eq(characterVersions.id, versionId));
+    if (!draft || (revision !== undefined && revision !== draft.revision)) throw conflict();
+    if (!draft.approvedAt) {
+      const slots = await tx.select().from(characterReferenceSlots).where(eq(characterReferenceSlots.versionId, versionId));
+      await checkCharacter(tx, entry.universeId, draft.characterId, {
+        ...draft, slots: Object.fromEntries(slots.map((slot) => [slot.slot, slot.assetId])),
+      });
+      await tx.update(characterVersions).set({ approvedAt: new Date() }).where(eq(characterVersions.id, versionId));
+    }
     return { id: versionId, approved: true };
   });
 }
 
-export async function approveLocation(ownerId: string, versionId: string) {
+export async function approveLocation(ownerId: string, versionId: string, revision?: number) {
   const [entry] = await getDatabase().select({ universeId: locations.universeId }).from(locationVersions)
     .innerJoin(locations, eq(locationVersions.locationId, locations.id))
     .innerJoin(universes, eq(locations.universeId, universes.id))
@@ -137,8 +179,14 @@ export async function approveLocation(ownerId: string, versionId: string) {
   if (!entry) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
   return editUniverseContent(ownerId, entry.universeId, async (tx) => {
-    await tx.update(locationVersions).set({ approvedAt: new Date() })
-      .where(and(eq(locationVersions.id, versionId), isNull(locationVersions.approvedAt)));
+    const [draft] = await tx.select().from(locationVersions).where(eq(locationVersions.id, versionId));
+    if (!draft || (revision !== undefined && revision !== draft.revision)) throw conflict();
+    if (!draft.approvedAt) {
+      await checkLinks(tx, entry.universeId, {
+        locations: [draft.details.parentLocationId], regionId: draft.details.regionId, media: { image: [draft.imageId] },
+      });
+      await tx.update(locationVersions).set({ approvedAt: new Date() }).where(eq(locationVersions.id, versionId));
+    }
     return { id: versionId, approved: true };
   });
 }
@@ -179,6 +227,55 @@ export async function setCharacterReferenceSlot(
     } else {
       await tx.delete(characterReferenceSlots).where(and(eq(characterReferenceSlots.versionId, versionId), eq(characterReferenceSlots.slot, slot)));
     }
+    await tx.update(characterVersions).set({ revision: sql`${characterVersions.revision} + 1` }).where(eq(characterVersions.id, versionId));
     return { slot, assetId };
+  });
+}
+
+type CharacterDraft = z.infer<typeof characterVersionInput>;
+const conflict = () => new ApiError(409, "REVISION_CONFLICT", "errors.revisionConflict");
+
+async function writeSlots(tx: Transaction, versionId: string, slots: CharacterDraft["slots"]) {
+  if (!slots) return;
+  const rows = referenceSlots.flatMap((slot) => {
+    const assetId = slots[slot];
+    return assetId ? [{ versionId, slot, assetId }] : [];
+  });
+  await tx.delete(characterReferenceSlots).where(eq(characterReferenceSlots.versionId, versionId));
+  if (rows.length) await tx.insert(characterReferenceSlots).values(rows);
+}
+
+export async function editCharacterDraft(actorId: string, versionId: string, input: CharacterDraft & { revision: number }) {
+  const [parent] = await getDatabase().select({ id: characters.id, project: characters.universeId }).from(characterVersions)
+    .innerJoin(characters, eq(characters.id, characterVersions.characterId))
+    .innerJoin(universes, eq(universes.id, characters.universeId))
+    .where(and(eq(characterVersions.id, versionId), universeAccessCondition(actorId)));
+  if (!parent) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+  return editUniverseContent(actorId, parent.project, async (tx) => {
+    await checkCharacter(tx, parent.project, parent.id, input);
+    const { revision, slots, ...fields } = input;
+    const [updated] = await tx.update(characterVersions).set({ ...fields, revision: revision + 1 }).where(and(
+      eq(characterVersions.id, versionId), eq(characterVersions.revision, revision), isNull(characterVersions.approvedAt),
+    )).returning();
+    if (!updated) throw conflict();
+    await writeSlots(tx, versionId, slots);
+    return referenceVersion(updated);
+  });
+}
+
+export async function editLocationDraft(actorId: string, versionId: string, input: z.infer<typeof locationVersionInput> & { revision: number }) {
+  const [parent] = await getDatabase().select({ id: locations.id, project: locations.universeId }).from(locationVersions)
+    .innerJoin(locations, eq(locations.id, locationVersions.locationId))
+    .innerJoin(universes, eq(universes.id, locations.universeId))
+    .where(and(eq(locationVersions.id, versionId), universeAccessCondition(actorId)));
+  if (!parent) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+  return editUniverseContent(actorId, parent.project, async (tx) => {
+    if (parent.id === input.details?.parentLocationId) throw invalidReference();
+    await checkLinks(tx, parent.project, { locations: [input.details?.parentLocationId], regionId: input.details?.regionId, media: { image: [input.imageId] } });
+    const [updated] = await tx.update(locationVersions).set({ ...input, revision: input.revision + 1 }).where(and(
+      eq(locationVersions.id, versionId), eq(locationVersions.revision, input.revision), isNull(locationVersions.approvedAt),
+    )).returning();
+    if (!updated) throw conflict();
+    return referenceVersion(updated);
   });
 }

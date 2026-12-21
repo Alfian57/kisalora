@@ -1,5 +1,6 @@
 import { requireApiAccount } from "@/lib/auth/session";
-import { apiListResponse, apiResponse, readJson, requireSameOrigin } from "@/lib/http";
+import { apiListResponse, readJson } from "@/lib/http";
+import { accountMutation } from "@/lib/auth/api";
 import { universeInput, universeListQuery } from "@/modules/universe/schemas";
 import { createUniverse, listUniverses } from "@/modules/universe/service";
 
@@ -16,9 +17,5 @@ export function GET(request: Request) {
 }
 
 export function POST(request: Request) {
-  return apiResponse(async () => {
-    requireSameOrigin(request);
-    const { id } = await requireApiAccount();
-    return createUniverse(id, universeInput.parse(await readJson(request)));
-  }, 201);
+  return accountMutation(request, async (id) => createUniverse(id, universeInput.parse(await readJson(request))), 201);
 }

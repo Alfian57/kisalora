@@ -1,64 +1,173 @@
-import type messages from "@/messages/en.json";
-import styles from "@/app/workspace.module.css";
-import { detailFields } from "@/modules/world/contracts";
-import type { listWorldRecords } from "@/modules/world/service";
-import { CreativeAction, CreativeForm } from "../creative-controls";
+"use client";
 
-type Record = Awaited<ReturnType<typeof listWorldRecords>>[number];
-type Copy = typeof messages.world;
-type Version = Record["versions"][number];
-const kinds = ["style", "prop", "lore"] as const;
+import Link from "next/link";
+import { useCallback, useState } from "react";
+import { useTranslations } from "next-intl";
+import { Icon } from "@/app/studio-icon";
+import { FieldCaption } from "@/app/form-fields";
+import { useBrowseUrl } from "@/app/browse-url";
+import { BrowseSearchInput } from "@/app/browse-search-input";
+import { recordKinds, detailFields } from "@/modules/world/contracts";
+import { Backlinks } from "../backlinks";
+import { Still, useSave, type Option } from "../creative-ui";
+import type { Place, Usage } from "../reference-data";
+import { WorldForm, locationFields, type Entry, type Kind } from "./world-form";
+import css from "../production.module.css";
 
-export function WorldRecords({ entries, copy, creative, images, universeId, readOnly }: {
-  entries: Record[]; copy: Copy; creative: typeof messages.creative;
-  images: { value: string; label: string }[]; universeId: string; readOnly: boolean;
-}) {
-  function fields(kind: Record["kind"], version?: Version) {
-    const metadata = kind === "style" ? detailFields.filter((field) => field !== "chronology")
-      : kind === "lore" ? (["chronology", "constraints"] as const) : (["constraints"] as const);
-    return [
-      { kind: "text" as const, name: "title", label: creative.name, max: 120, initial: version?.title },
-      { kind: "textarea" as const, name: "description", label: creative.description, max: 2000, optional: true, initial: version?.description },
-      { kind: "reference" as const, name: "referenceId", label: creative.image, options: images, optional: true, initial: version?.referenceId ?? undefined },
-      ...metadata.map((field) => ({
-        kind: "text" as const, name: field, label: copy[field], max: 300, optional: true, initial: version?.details[field],
-      })),
-    ];
+type Props = {
+  id: string; path: string; usage: Usage; editable: boolean; images: Option[]; stories: Option[];
+  people: Option[]; locations: Place[]; records: Entry[]; initial: string;
+  browserItems: { id: string; kind: Kind; name: string; image: string | null; archivedAt: Date | null }[];
+  browserCounts: Partial<Record<Kind, number>>; browserTotal: number; nextCursor: string | null;
+};
+const kinds = ["location", ...recordKinds] as const;
+const title = (options: Option[], id?: string | null) => options.find((item) => item.value === id)?.label;
+
+export function WorldRecords({ id, path, usage, editable, images, stories, people, locations, records, initial,
+  browserItems, browserCounts, browserTotal, nextCursor }: Props) {
+  const t = useTranslations("production");
+  const c = useTranslations("creative");
+  const w = useTranslations("world");
+  const h = useTranslations("hub");
+  const places = Array.from(new Map(locations.map((row) => [row.id, row])).values());
+  const { params, push, replace } = useBrowseUrl();
+  const query = params.get("q") ?? "";
+  const updateSearch = useCallback((value: string) => replace({ q: value || null }, true), [replace]);
+  const items = [
+    ...places.map((row) => ({ id: row.id, kind: "location" as const, name: row.name, image: row.imageId, archivedAt: null })),
+    ...records.map((row) => ({
+      id: row.id, kind: row.kind, name: row.versions[0].title, image: row.versions[0].referenceId, archivedAt: row.archivedAt,
+    })),
+  ];
+  const picked = params.get("location") ?? params.get("record") ?? initial;
+  const [kind, setKind] = useState<Kind>("location");
+  const [creating, create] = useState(!items.length);
+  const chronology = params.get("view") === "timeline";
+  const { busy, save, error } = useSave();
+  const entry = creating ? undefined : records.find((row) => row.id === picked || row.versions.some((v) => v.id === picked))
+    ?? (!places.length && !picked ? records[0] : undefined);
+  const place = !entry && !creating ? locations.find((row) => row.versionId === picked) ?? places.find((row) => row.id === picked) ?? places[0] : undefined;
+  const version = entry?.versions.find((row) => row.id === picked) ?? entry?.versions[0];
+  const category = creating ? kind : entry?.kind ?? "location";
+  const name = place?.name ?? version?.title;
+  const versionId = place?.versionId ?? version?.id;
+  const ref = place?.imageId ?? version?.referenceId;
+  const approved = place?.approvedAt ?? version?.approvedAt;
+  const active = !!entry && entry.activeVersion === version?.version;
+  const d = version?.details;
+  const options = places.map((item) => ({ value: item.id, label: item.name }));
+  const other = records.filter((row) => row.id !== entry?.id && !row.archivedAt)
+    .map((row) => ({ value: row.id, label: row.versions[0].title }));
+  const events = records.filter((row) => !row.archivedAt && row.versions[0].details.chronology)
+    .sort((a, b) => (a.versions[0].details.chronology ?? "").localeCompare(b.versions[0].details.chronology ?? "", undefined, { numeric: true }));
+  const history = place ? locations.filter((row) => row.id === place.id).reverse().map((row) =>
+    ({ id: row.versionId, version: row.version, approvedAt: row.approvedAt })) : entry?.versions ?? [];
+  const api = "/api/v1/world-records/"+entry?.id;
+  function choose(key: string) {
+    if (locations.some((row) => row.id === key || row.versionId === key)) push({ location: key, record: null, view: null });
+    else if (records.some((row) => row.id === key || row.versions.some((version) => version.id === key))) push({ record: key, location: null, view: null });
+    else if (creating && kind === "location") push({ location: key, record: null, view: null });
+    else if (creating) push({ record: key, location: null, view: null });
+    create(false);
   }
-  return <div className={styles.stack}>
-    {kinds.map((kind) => <section className={styles.panel} key={kind}>
-      <h2 className={styles.cardTitle}>{copy[kind]}</h2>
-      {entries.filter((record) => record.kind === kind).map((record) => {
-        const path = `/api/v1/world-records/${record.id}`;
-        const selected = record.versions.find((version) => version.version === record.activeVersion) ?? record.versions[0];
-        return <article className={styles.section} key={record.id}>
-          <h3>{selected.title} {record.archivedAt ? `· ${copy.archived}` : ""}</h3>
-          <p>{selected.description}</p>
-          <dl>{detailFields.filter((field) => selected.details[field]).map((field) => <div key={field}>
-            <dt>{copy[field]}</dt><dd>{selected.details[field]}</dd>
-          </div>)}</dl>
-          {selected.referenceId && <a href={`/api/v1/assets/${selected.referenceId}/content`}>{creative.image}</a>}
-          <details>
-            <summary>{copy.history}</summary>
-            <ul>{record.versions.map((version) => <li key={version.id}>
-              {version.version} · {version.title} · {record.activeVersion === version.version ? copy.active : version.approvedAt ? creative.approved : creative.draft}
-              {!readOnly && !record.archivedAt && record.activeVersion !== version.version && <CreativeAction copy={creative}
-                path={path} label={copy.activate} payload={{ action: "approve", versionId: version.id }} />}
-            </li>)}</ul>
-          </details>
-          {!readOnly && <CreativeAction copy={creative} path={path}
-            label={record.archivedAt ? copy.restore : copy.archive} payload={{ action: record.archivedAt ? "restore" : "archive" }} />}
-          {!readOnly && !record.archivedAt && <details>
-            <summary>{creative.createVersion}</summary>
-            <CreativeForm copy={creative} path={path} label={creative.createVersion} fields={fields(kind, selected)} extra={{ action: "version" }} />
-          </details>}
-        </article>;
-      })}
-      {!readOnly && <details>
-        <summary>{copy.create}</summary>
-        <CreativeForm copy={creative} path={`/api/v1/universes/${universeId}/world-records`}
-          label={copy.create} fields={fields(kind)} extra={{ kind }} />
-      </details>}
-    </section>)}
-  </div>;
+  function clone() {
+    const done = (row: { id?: string; versionId?: string }) => choose(row.versionId ?? row.id ?? "");
+    if (place) return save(`/api/v1/locations/${place.id}/versions`, {
+      description: place.description, imageId: place.imageId, details: place.details,
+    }, "POST", done);
+    if (version) return save(api, {
+      action: "version", title: version.title, description: version.description, referenceId: version.referenceId, ...version.details,
+    }, "POST", done);
+  }
+  function add(next: Kind) {
+    setKind(next);
+    create(true);
+    push({ view: null });
+  }
+  return <section className={css.workspace}>
+    <header className={css.tools}><Icon name="globe" /><h1>{w("title")}</h1>
+      <button className={css.tab} aria-pressed={chronology} onClick={() => push({ view: chronology ? null : "timeline" })}><Icon name="history" size={16} />{t("timeline")}</button>
+      <span className={css.grow} />
+    </header>
+    <div className={css.columns}>
+      <aside className={css.browser}><div className={css.tight}>
+        <BrowseSearchInput key={query} query={query} onSearch={updateSearch} placeholder={t("search")} label={t("search")} />
+        {kinds.map((key) => {
+          const rows = browserItems.filter((item) => item.kind === key);
+          if (!rows.length && query) return null;
+          return <div key={key}>
+            <div className={css.row}><span className={css.eyebrow}>{t(key)} · {browserCounts[key] ?? 0}</span>
+              {editable && <button type="button" className={css.tab+" "+css.end} aria-label={w("create")+" · "+t(key)} onClick={() => add(key)}>
+                <Icon name="plus" size={14} /></button>}</div>
+            <div className={css.rail}>{rows.map((row) => <button key={row.id} className={css.item} onClick={() => choose(row.id)}
+              aria-current={row.id === (place?.id ?? entry?.id) || undefined}>
+              <span className={css.avatar}><Still id={row.image} alt="" icon={row.kind === "location" ? "globe" : "book"} /></span>
+              <span className={css.ellipsis}>{row.name}{row.archivedAt && <small>{w("archived")}</small>}</span>
+            </button>)}</div>
+          </div>;
+        })}
+        {query && browserTotal === 0 && <small>{t("noItems")}</small>}
+        {nextCursor && <button type="button" className={css.btn} onClick={() => push({ cursor: nextCursor })}>{h("more")}</button>}
+      </div></aside>
+      <div className={css.stage}>
+        {chronology ? <div className={css.stack}>
+          <h2>{t("timeline")}</h2>
+          {events.map((row) => <button key={row.id} className={css.item} onClick={() => choose(row.id)}>
+            <span className={css.mono}>{row.versions[0].details.chronology}</span>
+            <span><strong>{row.versions[0].title}</strong><small>{row.versions[0].description}</small></span>
+          </button>)}
+          {!events.length && <p className={css.tip}>{t("noItems")}</p>}
+        </div> : creating || !name ? <div className={css.empty}>
+          <Icon name="globe" size={45} /><h2>{t(category)}</h2>
+          {category === "location" && <p>{c("locationsIntro")}</p>}
+          {editable && <div className={css.tabs}>{kinds.map((key) => <button className={css.tab} key={key}
+            aria-pressed={key === category} onClick={() => add(key)}>{t(key)}</button>)}</div>}
+        </div> : <div className={css.stack}>
+          {ref && <div className={css.viewer}><Still id={ref} alt={name} /></div>}
+          <div className={css.row}><span className={css.eyebrow}>{t(category)}</span>
+            <span className={approved ? css.good : css.muted}>v{place?.version ?? version?.version} · {active ? w("active") : approved ? c("approved") : c("draft")}</span></div>
+          <h2 className={css.title}>{name}</h2><p className={css.text}>{place?.description ?? version?.description}</p>
+          <div className={css.cards}>
+            {place?.details.space && <p>{t(place.details.space)}</p>}
+            {place && locationFields.map((field) => place.details[field] && <div key={field}><small>{t(field)}</small><p>{place.details[field]}</p></div>)}
+            {detailFields.map((field) => d?.[field] && <div key={field}><small>{w(field)}</small><p>{d[field]}</p></div>)}
+            {d?.condition && <div><small>{t("condition")}</small><p>{d.condition}</p></div>}
+          </div>
+          <div className={css.row}>
+            {d?.ownerId && <Link className={css.btn} href={path+"/characters?character="+d.ownerId}>{title(people, d.ownerId)}</Link>}
+            {d?.storyId && title(stories, d.storyId) && <Link className={css.btn} href={path+"/stories/"+d.storyId}>{title(stories, d.storyId)}</Link>}
+            {[place?.details.regionId, place?.details.parentLocationId, d?.locationId, d?.relatedRecordId].map((key) => key && <button key={key}
+              className={css.btn} onClick={() => choose(key)}>{items.find((row) => row.id === key)?.name}</button>)}
+          </div>
+          {d?.history?.map((item, i) => <div className={css.panel} key={i}>
+            <strong>{title(stories, item.storyId)}</strong><p>{[title(people, item.ownerId), title(options, item.locationId), item.condition].filter(Boolean).join(" · ")}</p>
+          </div>)}
+          {versionId && <Backlinks path={path} usage={usage.filter((row) => row.location === versionId || row.props.includes(versionId))} />}
+        </div>}
+      </div>
+      <aside className={css.inspector}><div className={css.stack}>
+        <h2 className={css.row}><Icon name="sliders" />{creating ? t(kind) : t("inspector")}</h2>
+        {creating && <label><FieldCaption required>{t("kind")}</FieldCaption><select required value={kind} onChange={(e) => add(kinds.find((k) => k === e.target.value) ?? "location")}>
+          {kinds.map((key) => <option value={key} key={key}>{t(key)}</option>)}
+        </select></label>}
+        {!creating && <label><FieldCaption required>{w("history")}</FieldCaption><select required value={versionId} onChange={(e) => choose(e.target.value)}>
+          {history.map((row) => <option key={row.id} value={row.id}>v{row.version} · {row.approvedAt ? c("approved") : c("draft")}</option>)}
+        </select></label>}
+        {error && <p className={css.bad} role="alert">{error}</p>}
+        {editable && !entry?.archivedAt && <>
+          {approved && <button disabled={busy} className={css.primary} onClick={clone}><Icon name="copy" />{t("newVersion")}</button>}
+          {place && !approved && <button disabled={busy} className={css.btn} onClick={() =>
+            save(`/api/v1/location-versions/${place.versionId}/approve`, { revision: place.revision })}>{c("approve")}</button>}
+          {entry && !active && <button disabled={busy} className={css.btn} onClick={() =>
+            save(api, { action: "approve", versionId, revision: version?.revision })}>{w("activate")}</button>}
+          {!approved && <WorldForm key={versionId ? versionId+(place?.revision ?? version?.revision) : kind}
+            {...{ id, place, version, entry, images, people, stories, other }} kind={category}
+            regions={records.filter((row) => row.kind === "region" && !row.archivedAt).map((row) => ({ value: row.id, label: row.versions[0].title }))}
+            places={options.filter((row) => row.value !== place?.id)} done={choose} />}
+        </>}
+        {entry && editable && <button disabled={busy} className={css.btn} onClick={() => save(api, { action: entry.archivedAt ? "restore" : "archive" })}>
+          {entry.archivedAt ? w("restore") : w("archive")}</button>}
+      </div></aside>
+    </div>
+  </section>;
 }

@@ -8,9 +8,15 @@ import id from "@/messages/id.json";
 import { verificationCode } from "./mailpit";
 
 test("verify email, create a project, upload media, and download a private project ZIP", async ({ page }, info) => {
+  page.setDefaultTimeout(7_000);
   const locale = info.project.name.startsWith("id") ? "id" : "en";
   const copy = locale === "en" ? en : id;
   const dialogueCopy = copy.dialogue;
+  async function dismissNotifications() {
+    for (const dismiss of await page.getByRole("button", { name: copy.notifications.dismiss, exact: true }).all()) {
+      await dismiss.click();
+    }
+  }
   const email = `studio-${randomUUID()}@example.test`;
   const password = `test-${randomUUID()}`;
   const project = `Verdant ${randomUUID().slice(0, 8)}`;
@@ -73,14 +79,17 @@ test("verify email, create a project, upload media, and download a private proje
   await page.goto(storyPath);
   await page.getByRole("textbox", { name: copy.creative.title, exact: true }).fill(storyTitle);
   await page.getByRole("button", { name: copy.creative.createStory, exact: true }).click();
+  await dismissNotifications();
   const storyboardLink = page.getByRole("link", { name: copy.creative.storyboard, exact: true });
   await expect(storyboardLink).toBeVisible();
   await storyboardLink.click();
   await page.getByRole("textbox", { name: copy.creative.sceneTitle, exact: true }).fill("Station platform");
   await page.getByRole("button", { name: copy.creative.createScene, exact: true }).click();
+  await dismissNotifications();
   await page.getByRole("textbox", { name: copy.creative.shotTitle, exact: true }).fill("Doors open");
   await page.getByRole("textbox", { name: copy.creative.action, exact: true }).fill("The doors open and Mira steps out.");
   await page.getByRole("button", { name: copy.creative.createShot, exact: true }).click();
+  await dismissNotifications();
   await page.getByText(dialogueCopy.title).click();
   await page.getByText(dialogueCopy.addLine, { exact: true }).click();
   await page.getByRole("textbox", { name: dialogueCopy.speaker, exact: true }).fill("Mira");

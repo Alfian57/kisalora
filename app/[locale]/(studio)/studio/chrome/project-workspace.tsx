@@ -1,0 +1,111 @@
+"use client";
+
+import Link from "next/link";
+import { useSearchParams, useSelectedLayoutSegments } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Icon, type IconName } from "@/app/studio-icon";
+import { studioModes, studioPath, type StudioMode } from "@/modules/universe/preferences";
+import { StudioBar } from "./studio-root";
+import { ProjectSwitcher } from "./project-switcher";
+import styles from "./project-workspace.module.css";
+
+const icons: Record<StudioMode, IconName> = {
+  overview: "home", characters: "users", world: "globe", assets: "image", stories: "film",
+  script: "script", storyboard: "storyboard", edit: "timeline", audio: "audio", export: "download",
+};
+
+type Episode = { id: string; title: string; season: number | null; episode: number | null };
+type Project = { id: string; name: string; path: string; role: "owner" | "editor" | "reviewer"; archived: boolean };
+type WorkspaceProps = {
+  children: ReactNode;
+  project: Project;
+  projects: Pick<Project, "id" | "name">[];
+  episodes: Episode[];
+  recentId?: string | null;
+};
+function selectedMode(section: string, storyId: string, tool: string, mode: string | null): StudioMode {
+  if (section === "characters" || section === "world" || section === "assets") return section;
+  if (section !== "stories") return "overview";
+  if (!storyId) return "stories";
+  if (tool === "sequencer") return mode === "audio" || mode === "export" ? mode : "edit";
+  return mode === "script" ? "script" : "storyboard";
+}
+
+export function ProjectWorkspace({ children, project, projects, episodes, recentId }: WorkspaceProps) {
+  const locale = useLocale();
+  const t = useTranslations("hub");
+  const st = useTranslations("studio");
+  const [section, storyId, tool] = useSelectedLayoutSegments();
+  const mode = selectedMode(section, storyId, tool, useSearchParams().get("mode"));
+  const [previousStory, setPreviousStory] = useState(recentId);
+  const drawer = useRef<HTMLDialogElement>(null);
+  const base = `/${locale}/studio`;
+  const currentStory = episodes.find((story) => story.id === (storyId || previousStory)) ?? episodes[0];
+  const team = section === "collaboration";
+  const owner = project.role === "owner";
+  const canEdit = project.role !== "reviewer" && !project.archived;
+  if (storyId && storyId !== previousStory) setPreviousStory(storyId);
+
+  useEffect(() => {
+    if (project.archived || team || tool === "sequencer" || mode === "overview") return;
+    // Only a mounted, visited page changes the personal resume target. Next may prefetch links.
+    const timer = window.setTimeout(() => {
+      void fetch(`/api/v1/universes/${project.id}/preferences`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, keepalive: true,
+        body: JSON.stringify({ lastMode: mode, lastStoryId: storyId || undefined }),
+      }).catch(() => undefined);
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [mode, project.archived, project.id, storyId, team, tool]);
+
+  const switchMode = storyId ? mode : "storyboard";
+  const nav = <nav aria-label={t("nav")} className={styles.nav}>
+    {studioModes.map((entry) => {
+      if (entry === "export" && !owner) return null;
+      if (!currentStory && ["script", "storyboard", "edit", "audio", "export"].includes(entry)) return null;
+      return <Link key={entry} href={studioPath(project.path, entry, currentStory?.id)} prefetch={false}
+        aria-current={!team && mode === entry ? "page" : undefined} data-tool={entry}
+        onClick={() => drawer.current?.close()} title={t(entry)} aria-label={t(entry)}>
+        <Icon size={19} name={icons[entry]} />
+        <span>{t(entry)}</span>
+      </Link>;
+    })}
+    {owner && <Link href={`${project.path}/collaboration`} prefetch={false} className={styles.team}
+      aria-current={team ? "page" : undefined} title={t("collaboration")} aria-label={t("collaboration")}
+      onClick={() => drawer.current?.close()}><Icon name="link" size={18} /><span>{t("collaboration")}</span></Link>}
+  </nav>;
+
+  return <>
+    <StudioBar toggle={<button className={styles.menuToggle} type="button" aria-label={t("expand")}
+      onClick={() => drawer.current?.showModal()}><Icon name="menu" /></button>}>
+      <Link className={styles.backLink} href={base} aria-label={t("goToProjects")} title={t("goToProjects")}>
+        <Icon name="chevronLeft" size={18} />
+      </Link>
+      <ProjectSwitcher type="project" current={project}
+        items={projects.map((item) => ({ ...item, path: `${base}/universes/${item.id}` }))}
+        action={{ label: st("new"), href: `${base}/universes/new` }} />
+      {currentStory && <>
+        <span className={styles.separator} aria-hidden="true">/</span>
+        <ProjectSwitcher type="episode" current={{ id: currentStory.id, name: currentStory.title }}
+          items={episodes.map((item) => ({ id: item.id, name: item.title,
+            caption: item.season && item.episode ? t("episode", { season: item.season, episode: item.episode }) : t("film"),
+            path: studioPath(project.path, switchMode, item.id) }))}
+          action={canEdit ? { label: t("newStory"), href: `${project.path}/stories` } : undefined} />
+      </>}
+      {!canEdit && <span className={styles.readOnly}>{t("readOnly")}</span>}
+    </StudioBar>
+    <div className={styles.workbench}>
+      <div className={styles.rail}>
+        {nav}
+      </div>
+      <main className={team ? styles.teamContent : styles.content}>{children}</main>
+    </div>
+    <dialog className={styles.drawer} ref={drawer} aria-label={t("nav")}>
+      <header><Link href={base} onClick={() => drawer.current?.close()}><Icon name="chevronLeft" />{t("home")}</Link>
+        <button type="button" onClick={() => drawer.current?.close()} aria-label={t("close")}><Icon name="close" /></button>
+      </header>
+      {nav}
+    </dialog>
+  </>;
+}

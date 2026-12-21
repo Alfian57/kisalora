@@ -11,6 +11,8 @@ import { BillingControls } from "./simulation-controls";
 const entryType = z.enum(["GRANT", "RESERVE", "COMMIT", "RELEASE", "EXPIRE", "ADJUSTMENT"]);
 const sourceType = z.enum(["WELCOME", "SUBSCRIPTION", "TOPUP"]);
 
+export const instant = false;
+
 export default async function BillingPage({ searchParams }: PageProps<"/[locale]/studio/billing">) {
   const [locale, t, pricing, generation, format, query] = await Promise.all([
     getLocale(), getTranslations("billing"), getTranslations("pricing"), getTranslations("generation"),

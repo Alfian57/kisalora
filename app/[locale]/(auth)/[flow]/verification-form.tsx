@@ -92,6 +92,7 @@ export function VerificationForm({ copy, email, retryAt, now, locale }: {
           inputMode="numeric"
           maxLength={6}
           name="otp"
+          placeholder={copy.placeholder}
           pattern="[0-9]{6}"
           required
         />

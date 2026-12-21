@@ -17,6 +17,6 @@ export function GET(_request: Request, context: RouteContext<"/api/v1/universes/
 export function POST(request: Request, context: RouteContext<"/api/v1/universes/[id]/locations">) {
   return accountMutation(request, async (ownerId) => {
     const id = universeId.parse((await context.params).id);
-    return createLocation(ownerId, id, locationInput.parse(await readJson(request)));
+    return createLocation(ownerId, id, locationInput.parse(await readJson(request, 256_000)));
   }, 201);
 }

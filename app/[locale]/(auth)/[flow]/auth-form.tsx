@@ -121,9 +121,6 @@ export function AuthForm({ copy, flow, google, locale }: {
         <div className={styles.field}>
           <div className={styles.fieldHeader}>
             <label htmlFor="auth-password"><FieldCaption required>{copy.password}</FieldCaption></label>
-            {flow === "sign-in" && (
-              <a href={`${prefix}/forgot-password`}>{copy.pages["forgot-password"].title}</a>
-            )}
           </div>
           <PasswordInput
             aria-describedby={newPassword ? "password-hint" : undefined}
@@ -137,6 +134,9 @@ export function AuthForm({ copy, flow, google, locale }: {
             required
             showLabel={copy.showPassword}
           />
+          {flow === "sign-in" && (
+            <a className={styles.forgotLink} href={`${prefix}/forgot-password`}>{copy.pages["forgot-password"].title}</a>
+          )}
           {newPassword && <p className={styles.hint} id="password-hint">{copy.passwordHint}</p>}
         </div>
       )}

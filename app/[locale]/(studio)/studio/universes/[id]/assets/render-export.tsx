@@ -6,7 +6,7 @@ import { FieldCaption } from "@/app/form-fields";
 import styles from "@/app/workspace.module.css";
 import type messages from "@/messages/en.json";
 import { notifyError } from "@/lib/ui/toast";
-import { renderInput } from "@/modules/render/contracts";
+import { legacyRenderInput } from "@/modules/render/contracts";
 import { AudioAndCaptions, ClipEditor, type Caption, type Clip, type Media, type Track } from "./render-timeline";
 
 const renderResponse = z.object({ data: z.object({
@@ -66,7 +66,7 @@ export function RenderExport({ assets, copy, enabled, maxHeight, maxDuration, un
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     setError("");
-    const payload = renderInput.safeParse({
+    const payload = legacyRenderInput.safeParse({
       universeId, aspectRatio: form.get("ratio"), height: Number(form.get("height")),
       clips: clips.map((clip) => ({ assetId: clip.assetId, trimStartMs: millis(clip.start), trimEndMs: millis(clip.end) })),
       audio: tracks.map((track) => ({ assetId: track.assetId, startMs: millis(track.start), endMs: millis(track.end), gain: track.gain })),

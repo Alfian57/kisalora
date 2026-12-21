@@ -20,7 +20,7 @@ Brand feel: modern fantasy, restrained cinematic wonder; roughly 50% modern SaaS
 | danger | #B6493B | Destructive/error (with text) |
 | success | #276447 | Success state (with text) |
 
-Use gold backgrounds with forest text, not gold text on ivory for small copy. For contrast, actually test WCAG AA ratios: 4.5:1 normal text, 3:1 large text/UI boundaries. Use a separate muted readable color for text, never opacity-only warnings. Default studio light/ivory with dark forest sidebar and gold action accents. A dark studio variant may be added later. Color tokens implemented as Tailwind CSS v4 theme/CSS variables; avoid hardcoded repetition.
+Use gold backgrounds with forest text, not gold text on ivory for small copy. For contrast, actually test WCAG AA ratios: 4.5:1 normal text, 3:1 large text/UI boundaries. Use a separate muted readable color for text, never opacity-only warnings. Studio uses charcoal panels with forest green navigation, ivory text, and antique gold actions. Public and authentication pages retain their existing palettes. Color tokens implemented as Tailwind CSS v4 theme/CSS variables; avoid hardcoded repetition.
 
 ## Typography
 - Editorial marketing headlines and logo-adjacent typography: Cormorant Garamond (regular/medium/semibold) with sensible serif fallback.
@@ -61,6 +61,6 @@ Friendly, capable, calm, inspiring. Avoid AI hype and financial promises. Do not
 ## Landing page positioning
 On `/en` and `/id`, present Kisalora as an AI video generator for long-form stories and episodic series in the page metadata and first section after the hero. Keep the hero focused on the Kisalora name and the invitation to create a first world. This positioning is specific to the landing page.
 
-Show how a creator plans scenes, generates individual clips and reuses approved references across episodes. Explain where the work continues in a video editor. The [current export workflow](10-storage-media-rendering.md#implemented-media-slice) handles one clip per MP4. Keep plan limits, paid preview status and the need to review AI results visible. Avoid promises of automatic episode assembly or exact visual continuity.
+Show how a creator plans scenes, generates individual clips and reuses approved references across episodes. Eligible plans can combine clips, dialogue and subtitles in the Studio timeline and export an episode, scene or selected range within plan limits. Keep paid preview status and the need to review AI results visible.
 
 Use the original demo artwork and live copy, links and controls. Treat mockups as visual references. Only describe available capabilities as ready to use. Reserve “Coming soon” for features supported by the roadmap. See the [landing layout](04-ux-ui-spec.md#landing-page-layout) and the localized copy in [English](../../messages/en.json) and [Indonesian](../../messages/id.json).

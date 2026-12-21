@@ -9,6 +9,8 @@ import { checkoutStates, paidPlans, topUpCodes } from "@/modules/billing/contrac
 import { readCheckout } from "@/modules/billing/service";
 import { BillingAction } from "../../billing-actions";
 
+export const instant = false;
+
 export default async function CheckoutPage({ params }: PageProps<"/[locale]/studio/billing/checkout/[id]">) {
   const [locale, { billing: copy }, t, pricing, format, { id }] = await Promise.all([
     getLocale(), getMessages(), getTranslations("billing"), getTranslations("pricing"), getFormatter(), params,

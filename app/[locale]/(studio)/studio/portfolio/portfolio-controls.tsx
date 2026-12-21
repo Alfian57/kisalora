@@ -8,6 +8,12 @@ import styles from "@/app/workspace.module.css";
 
 type Profile = { slug: string; displayName: string; bio: string; isPublic: boolean } | null;
 type Entry = { universeId: string; universeName: string; title: string; preview: string; published: boolean };
+type PortfolioCopy = Record<
+  "slug" | "slugPlaceholder" | "displayName" | "displayNamePlaceholder" | "bio" | "bioPlaceholder"
+  | "makePublic" | "privacy" | "save" | "working" | "saved" | "failed" | "entryTitle" | "entryTitlePlaceholder"
+  | "preview" | "previewPlaceholder" | "publishThis" | "profileMustBePublic" | "saveEntry" | "hidden" | "unpublish",
+  string
+>;
 
 async function send(path: string, method: "PATCH" | "POST" | "DELETE", body?: unknown) {
   return fetch(path, {
@@ -17,7 +23,7 @@ async function send(path: string, method: "PATCH" | "POST" | "DELETE", body?: un
   });
 }
 
-export function PortfolioProfileForm({ profile, copy }: { profile: Profile; copy: Record<string, string> }) {
+export function PortfolioProfileForm({ profile, copy }: { profile: Profile; copy: PortfolioCopy }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
 
@@ -51,7 +57,7 @@ export function PortfolioProfileForm({ profile, copy }: { profile: Profile; copy
 }
 
 export function PortfolioEntryForm({ entry, universeId, universeName, profilePublic, copy }: {
-  entry?: Entry; universeId: string; universeName: string; profilePublic: boolean; copy: Record<string, string>;
+  entry?: Entry; universeId: string; universeName: string; profilePublic: boolean; copy: PortfolioCopy;
 }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);

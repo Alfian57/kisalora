@@ -45,7 +45,7 @@ async function requireGenerationProject(
   if (referenceId) {
     const [image] = await tx.select({ id: storedImages.id }).from(storedImages).where(and(
       eq(storedImages.id, referenceId), eq(storedImages.ownerUserId, ownerId),
-      eq(storedImages.universeId, universeId), isNotNull(storedImages.readyAt), isNotNull(storedImages.approvedAt), isNull(storedImages.archivedAt),
+      eq(storedImages.universeId, universeId), eq(storedImages.assetType, "image"), isNotNull(storedImages.readyAt), isNotNull(storedImages.approvedAt), isNull(storedImages.archivedAt),
     ));
     if (!image) throw missing();
   }
@@ -79,7 +79,8 @@ export async function createQuote(db: Database, ownerId: string, input: z.infer<
     const context = input.shotId ? await shotContinuity(tx, ownerId, input.universeId, input.shotId, limits.advancedContinuity) : null;
     const requestedPrompt = input.parameters.prompt ?? input.parameters.text;
     const prompt = input.kind === "audio" || !context ? requestedPrompt
-      : [requestedPrompt, context.prompt].filter(Boolean).join("\n\n").slice(0, 4000);
+      : (requestedPrompt && !context.prompt.startsWith(requestedPrompt + "\n") && requestedPrompt !== context.prompt
+        ? requestedPrompt + "\n\n" + context.prompt : context.prompt).slice(0, 4000);
     if (!prompt) throw new ApiError(422, "VALIDATION_ERROR", "errors.validation");
     await welcomeCredit(tx, ownerId, 30);
     const balances = await expireAndReadCredit(tx, ownerId, now);
@@ -101,7 +102,7 @@ export async function createQuote(db: Database, ownerId: string, input: z.infer<
     return {
       quoteId: quote.id, expiresAt: quote.expiresAt, modelCode: input.modelCode, modelVersion: model.version,
       creditAmount: credits, estimatedStorageBytes: model.bytes, availableCredits: available,
-      canGenerate: available >= credits, warnings: context?.warnings ?? [], provider: mode,
+      canGenerate: available >= credits, prompt, warnings: context?.warnings ?? [], provider: mode,
     };
   });
 }

@@ -1,0 +1,73 @@
+.overview { margin: auto; width: min(1380px, 100%); padding: clamp(16px, 3vw, 42px) clamp(16px, 3vw, 50px) 70px; }
+.actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+.library { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 18px 0 28px; }
+.libraryLink { display: flex; align-items: center; gap: 10px; border-radius: 9px; border: 1px solid var(--studio-border); padding: 15px; background: var(--studio-panel); }
+.libraryLink:hover { background: var(--studio-raised); border-color: #48574d; }
+.icon { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid #38423b; border-radius: 8px; flex: 0 0 36px; color: var(--studio-green); background: #202e26; }
+.libraryLink strong, .libraryLink small { display: block; }
+.libraryLink small { color: var(--studio-muted); font-size: 11px; }
+.libraryLink .count { margin-inline-start: auto; text-align: end; }
+.sectionTitle { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.sectionTitle h2 { font-size: 20px; }
+.sectionTitle span { color: var(--studio-green); font-size: 12px; }
+.episodes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 14px; }
+.episode, .empty, .settings { border: 1px solid var(--studio-border); background: var(--studio-panel); border-radius: 8px; overflow: hidden; }
+.episodeImage { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 7; background: #203028; color: var(--studio-green); }
+.episodeImage img { object-fit: cover; }
+.episodeBody { padding: 13px 16px 16px; }
+.episodeBody small { color: var(--studio-accent); }
+.episodeBody h3 { font-size: 17px; margin: 3px 0 6px; overflow-wrap: anywhere; }
+.episodeBody a:hover { color: var(--studio-accent); }
+.episodeBody p, .empty p { color: var(--studio-muted); font-size: 13px; overflow-wrap: anywhere; }
+.empty { display: flex; align-items: center; padding: 20px; gap: 16px; border-style: dashed; }
+.empty svg { color: var(--studio-green); }
+.settings { padding: 15px 18px; margin-top: 26px; }
+.settingsTitle { display: flex; align-items: center; gap: 8px; margin: 0 0 16px; font-size: 16px; font-weight: 650; }
+.settings form[data-layout="project-settings"] {
+  max-width: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas:
+    "name cover"
+    "genre language"
+    "description description"
+    "form-actions form-actions";
+  align-items: start;
+}
+.settings form[data-layout="project-settings"] > [data-field="name"] { grid-area: name; }
+.settings form[data-layout="project-settings"] > [data-field="cover"] { grid-area: cover; }
+.settings form[data-layout="project-settings"] > [data-field="genre"] { grid-area: genre; }
+.settings form[data-layout="project-settings"] > [data-field="language"] { grid-area: language; }
+.settings form[data-layout="project-settings"] > [data-field="description"] { grid-area: description; }
+.settings form[data-layout="project-settings"] > [data-form-actions] {
+  display: grid;
+  grid-area: form-actions;
+  gap: 8px;
+}
+.settings form[data-layout="project-settings"] [data-action-row] {
+  display: flex;
+  width: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.settings form[data-layout="project-settings"] [data-action-row] > .actions { margin: 0; }
+.settings form[data-layout="project-settings"] [data-action-row] > button[type="submit"] {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 0;
+  min-height: 38px;
+  height: 38px;
+  align-self: center;
+}
+@media (max-width: 1060px) { .libraryLink .count { display: none; } .libraryLink > svg { margin-inline-start: auto; } }
+@media (max-width: 680px) {
+  .settings form[data-layout="project-settings"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "name" "cover" "genre" "language" "description" "form-actions";
+  }
+  .settings form[data-layout="project-settings"] [data-action-row] > button[type="submit"] { min-width: 0; }
+}
+@media (max-width: 650px) {
+  .library { grid-template-columns: 1fr; }
+}

@@ -1,8 +1,9 @@
 import "server-only";
-import { and, count, desc, eq, isNotNull, isNull, max } from "drizzle-orm";
-import type { z } from "zod";
+import { and, asc, count, desc, eq, ilike, isNotNull, isNull, max, or, sql, type AnyColumn } from "drizzle-orm";
+import { z } from "zod";
 import { getDatabase } from "@/db/client";
-import { storedImages, universes, worldRecords, worldRecordVersions } from "@/db/schema";
+import { locations, storedImages, universes, worldRecords, worldRecordVersions } from "@/db/schema";
+import { checkLinks, invalidReference } from "@/modules/story/links";
 import { ApiError } from "@/lib/api-error";
 import { editUniverseContent, getUniverse, universeAccessCondition } from "@/modules/universe/service";
 import type { Transaction } from "@/db/connect";
@@ -22,16 +23,87 @@ export async function listWorldRecords(ownerId: string, universeId: string) {
   }));
 }
 
+export const worldBrowseQuery = z.object({ q: z.string().trim().max(120).default(""), cursor: z.string().regex(/^[lr]_[0-9a-f-]{36}$/i).optional(), limit: z.coerce.number().int().min(1).max(100).default(24) });
+export type WorldBrowseQuery = z.output<typeof worldBrowseQuery>;
+
+export async function browseWorldPage(ownerId: string, universeId: string, query: WorldBrowseQuery) {
+  const db = getDatabase();
+  await getUniverse(ownerId, universeId);
+  const term = query.q.replace(/[\\%_]/g, "\\$&");
+  const locationTitle = sql<string>`coalesce((select lv.description from location_versions lv where lv.location_id = ${locations.id} order by lv.version_no desc limit 1), '')`;
+  const recordTitle = sql<string>`coalesce((select rv.title from world_record_versions rv where rv.record_id = ${worldRecords.id} order by rv.version_number desc limit 1), '')`;
+  const locationWhere = and(eq(locations.universeId, universeId), universeAccessCondition(ownerId), isNull(universes.deletedAt),
+    query.q ? or(ilike(locations.name, `%${term}%`), ilike(locationTitle, `%${term}%`)) : undefined);
+  const recordWhere = and(eq(worldRecords.universeId, universeId), universeAccessCondition(ownerId), isNull(universes.deletedAt),
+    query.q ? ilike(recordTitle, `%${term}%`) : undefined);
+  const [locationCountRows, recordCountRows] = await Promise.all([
+    db.select({ value: count() }).from(locations).innerJoin(universes, eq(locations.universeId, universes.id)).where(locationWhere),
+    db.select({ kind: worldRecords.kind, value: count() }).from(worldRecords).innerJoin(universes, eq(worldRecords.universeId, universes.id))
+      .where(recordWhere).groupBy(worldRecords.kind),
+  ]);
+  const total = (locationCountRows[0]?.value ?? 0) + recordCountRows.reduce((sum, row) => sum + row.value, 0);
+  const counts = Object.fromEntries(recordCountRows.map((row) => [row.kind, row.value]));
+  const l = query.cursor?.startsWith("l_");
+  const rank = l ? 0 : 1;
+  const anchorId = query.cursor?.slice(2);
+  const cursorCreatedAt = !anchorId ? undefined : l
+    ? sql`(select cursor_location.created_at from locations cursor_location where cursor_location.id = ${anchorId}
+        and cursor_location.universe_id = ${universeId} limit 1)`
+    : sql`(select cursor_record.created_at from world_records cursor_record where cursor_record.id = ${anchorId}
+        and cursor_record.universe_id = ${universeId} limit 1)`;
+  const after = (createdAt: AnyColumn, id: AnyColumn, sourceRank: number) => !anchorId || !cursorCreatedAt ? undefined
+    : sql`(${createdAt} > ${cursorCreatedAt} or (${createdAt} = ${cursorCreatedAt} and
+      (${id} > ${anchorId} or (${id} = ${anchorId} and ${sourceRank} > ${rank}))))`;
+  const [locationRows, recordRows] = await Promise.all([
+    db.select({ id: locations.id, kind: sql<"location">`'location'`, name: locations.name, image: sql<string | null>`(
+      select lv.image_id from location_versions lv where lv.location_id = ${locations.id} order by lv.version_no desc limit 1)`,
+      archivedAt: sql<Date | null>`null`, createdAt: sql<string>`(extract(epoch from ${locations.createdAt}) * 1000000)::bigint`,
+    }).from(locations).innerJoin(universes, eq(locations.universeId, universes.id))
+      .where(and(locationWhere, after(locations.createdAt, locations.id, 0))).orderBy(asc(locations.createdAt), asc(locations.id)).limit(query.limit + 1),
+    db.select({ id: worldRecords.id, kind: worldRecords.kind, name: recordTitle,
+      image: sql<string | null>`(select rv.reference_id from world_record_versions rv where rv.record_id = ${worldRecords.id} order by rv.version_number desc limit 1)`,
+      archivedAt: worldRecords.archivedAt, createdAt: sql<string>`(extract(epoch from ${worldRecords.createdAt}) * 1000000)::bigint`,
+    }).from(worldRecords).innerJoin(universes, eq(worldRecords.universeId, universes.id))
+      .where(and(recordWhere, after(worldRecords.createdAt, worldRecords.id, 1))).orderBy(asc(worldRecords.createdAt), asc(worldRecords.id)).limit(query.limit + 1),
+  ]);
+  const rows = [...locationRows, ...recordRows].sort((a, b) => {
+    const left = BigInt(a.createdAt);
+    const right = BigInt(b.createdAt);
+    return (left < right ? -1 : left > right ? 1 : 0)
+      || a.id.localeCompare(b.id) || (a.kind === "location" ? -1 : b.kind === "location" ? 1 : 0);
+  }).slice(0, query.limit + 1);
+  const page = rows.slice(0, query.limit);
+  const last = page.at(-1);
+  const nextCursor = rows.length > query.limit && last ? `${last.kind === "location" ? "l" : "r"}_${last.id}` : null;
+  return { items: page.map(({ createdAt: _createdAt, ...item }) => item), total,
+    counts: { location: locationCountRows[0]?.value ?? 0, ...counts }, nextCursor };
+}
+
 type NewVersion = Omit<z.output<typeof recordInput>, "kind">;
 
-async function addRecordVersion(tx: Transaction, recordId: string, ownerId: string, universeId: string, fields: NewVersion, version: number) {
+async function addRecordVersion(tx: Transaction, recordId: string, ownerId: string, universeId: string, fields: NewVersion, version: number, draft?: { versionId: string; revision: number }) {
   const { title, description, referenceId, ...details } = fields;
+  const history = details.history ?? [];
+  if (details.relatedRecordId === recordId) throw invalidReference();
+  await checkLinks(tx, universeId, {
+    records: [details.relatedRecordId], stories: [details.storyId, ...history.map((row) => row.storyId)],
+    locations: [details.locationId, ...history.map((row) => row.locationId)],
+    characters: [details.ownerId, ...history.map((row) => row.ownerId)],
+  });
   if (referenceId) {
     const [ref] = await tx.select({ id: storedImages.id }).from(storedImages).where(and(
       eq(storedImages.id, referenceId), eq(storedImages.ownerUserId, ownerId), eq(storedImages.universeId, universeId),
       eq(storedImages.assetType, "image"), isNotNull(storedImages.approvedAt), isNull(storedImages.archivedAt),
     ));
     if (!ref) throw new ApiError(422, "INVALID_REFERENCE", "errors.invalidReference");
+  }
+  if (draft) {
+    const [updated] = await tx.update(worldRecordVersions).set({ title, description, referenceId, details, revision: draft.revision + 1 })
+      .where(and(eq(worldRecordVersions.id, draft.versionId), eq(worldRecordVersions.recordId, recordId),
+        isNull(worldRecordVersions.approvedAt), eq(worldRecordVersions.revision, draft.revision)))
+      .returning({ id: worldRecordVersions.id });
+    if (!updated) throw new ApiError(409, "REVISION_CONFLICT", "errors.revisionConflict");
+    return updated;
   }
   const [result] = await tx.insert(worldRecordVersions).values({
     recordId, version, title, description, referenceId, details,
@@ -61,6 +133,10 @@ export async function updateWorldRecord(ownerId: string, id: string, input: z.ou
       return { id };
     }
     if (record.archivedAt) throw missing();
+    if (input.action === "edit") {
+      const { action, versionId, revision, ...fields } = input;
+      if (action === "edit") return addRecordVersion(tx, id, projectOwnerId, entry.universeId, fields, 0, { versionId, revision });
+    }
     if (input.action === "version") {
       const [{ latest }] = await tx.select({ latest: max(worldRecordVersions.version) }).from(worldRecordVersions)
         .where(eq(worldRecordVersions.recordId, id));
@@ -73,6 +149,7 @@ export async function updateWorldRecord(ownerId: string, id: string, input: z.ou
       const [version] = await tx.select().from(worldRecordVersions)
         .where(and(eq(worldRecordVersions.id, input.versionId), eq(worldRecordVersions.recordId, id)));
       if (!version) throw missing();
+      if (input.revision !== undefined && version.revision !== input.revision) throw new ApiError(409, "REVISION_CONFLICT", "errors.revisionConflict");
       if (!version.approvedAt) await tx.update(worldRecordVersions).set({ approvedAt: new Date() }).where(eq(worldRecordVersions.id, version.id));
       await tx.update(worldRecords).set({ activeVersion: version.version }).where(eq(worldRecords.id, id));
     }

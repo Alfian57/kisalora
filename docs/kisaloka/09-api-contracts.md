@@ -140,3 +140,12 @@ POST /generation/jobs with Idempotency-Key header (unique per operation) and bod
 - Render payload references owned immutable asset versions, clips trims in ms, ratios, output resolution, dialogue/subtitles; validate entire timeline and source existence, quote count/duration, reserve slot and storage; never accept arbitrary ffmpeg args/path.
 - Billing request only a known server-mapped plan/pack code, no client prices or external customer IDs. Do not mark subscription active or credit purchased based on return URL; wait for verified webhooks.
 - Revision-aware PATCH uses revision/If-Match, 409 if stale; user can reload/merge explicitly. Confirm destructive operations in UI, authorize server-side. Every state change has corresponding tests.
+
+## Studio preferences and timeline
+
+- `POST /api/v1/me/project-folders` creates a personal folder with a name. `PATCH` and `DELETE /api/v1/me/project-folders/:id` rename it or release its projects back to the unfiled view.
+- `PATCH /api/v1/universes/:id/preferences` stores that user's folder, favorite or resume position. Resume data includes a mode, an episode ID, a playhead in milliseconds and a selected clip ID. The episode must belong to the project. Folders and preferences are personal, including those for shared projects.
+- `GET /api/v1/stories/:id/timeline` returns the saved composition and checkpoints. `PUT` takes the prior revision and complete new composition. Stale writes return `409 REVISION_CONFLICT`. Track and asset validation occurs on the server.
+- `POST /api/v1/stories/:id/timeline/checkpoints` creates a named checkpoint. `POST /api/v1/stories/:id/timeline/checkpoints/:checkpointId/restore` restores it against a supplied current revision. `DELETE` at the checkpoint resource removes only that checkpoint.
+- `POST /api/v1/render/jobs` accepts `schemaVersion: 2`, `universeId`, `storyId`, `revision`, `range` with `startMs` and `endMs`, and `height` of 720 or 1080. The server snapshots the specified revision. A retry uses `{ "retryJobId": "…" }` and the failed job's input snapshot. Both requests require an `Idempotency-Key`. Legacy quick export requests still work.
+- `GET /api/v1/render/jobs?storyId=:id` filters the owner's render history to an episode. Job reads return job state and output ID without the composition.

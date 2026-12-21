@@ -54,7 +54,7 @@ export const quoteInput = z.strictObject({
 
 export const jobInput = z.strictObject({
   quoteId: z.uuid(),
-  acknowledgedWarningIds: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(10).default([]),
+  acknowledgedWarningIds: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(128).default([]),
 });
 
 export const idempotencyKey = z.string().regex(/^[A-Za-z0-9.:_-]{1,128}$/);

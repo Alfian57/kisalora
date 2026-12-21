@@ -1,10 +1,49 @@
 import Image from "next/image";
 import { getLocale, getTranslations } from "next-intl/server";
-import { homePath, routing } from "@/i18n/routing";
+import { Suspense } from "react";
+import { homePath, routing, type Locale } from "@/i18n/routing";
+import { getAccount } from "@/lib/auth/session";
 import logo from "@/public/brand/kisalora-logo-approved.png";
 import styles from "./landing.module.css";
 
 const languages = { en: "English", id: "Bahasa Indonesia" };
+
+function AccountAction({
+  locale,
+  signInLabel,
+  studioLabel,
+}: {
+  locale: Locale;
+  signInLabel: string;
+  studioLabel: string;
+}) {
+  const signInHref = `${homePath(locale)}/sign-in`;
+
+  return (
+    <Suspense fallback={<a href={signInHref}>{signInLabel}</a>}>
+      <ResolvedAccountAction locale={locale} signInLabel={signInLabel} studioLabel={studioLabel} />
+    </Suspense>
+  );
+}
+
+async function ResolvedAccountAction({
+  locale,
+  signInLabel,
+  studioLabel,
+}: {
+  locale: Locale;
+  signInLabel: string;
+  studioLabel: string;
+}) {
+  const account = await getAccount();
+  const home = homePath(locale);
+
+  return (
+    <a href={account ? `${home}/studio` : `${home}/sign-in`}>
+      {account ? studioLabel : signInLabel}
+    </a>
+  );
+}
 
 export async function LandingHeader({
   path = "",
@@ -25,7 +64,7 @@ export async function LandingHeader({
       <a href={`${sectionBase}#workflow`}>{t("workflow")}</a>
       <a href={`${sectionBase}#example`}>{t("example")}</a>
       <a href={`${sectionBase}#pricing`}>{t("pricing")}</a>
-      <a href={`${home}/sign-in`}>{t("signIn")}</a>
+      <AccountAction locale={locale} signInLabel={t("signIn")} studioLabel={t("openStudio")} />
     </>
   );
 

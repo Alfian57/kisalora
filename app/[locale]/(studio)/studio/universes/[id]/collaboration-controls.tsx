@@ -8,9 +8,14 @@ import styles from "@/app/workspace.module.css";
 
 type Member = { userId: string; name: string; role: "editor" | "reviewer"; joinedAt: string };
 type Invitation = { id: string; email: string; role: "editor" | "reviewer"; expiresAt: string; createdAt: string };
+type CollaborationCopy = Record<
+  "email" | "emailPlaceholder" | "role" | "editor" | "reviewer" | "invite" | "inviteCreated" | "inviteLink"
+  | "copyLink" | "members" | "pending" | "noMembers" | "noPending" | "remove" | "revoke" | "saved" | "failed",
+  string
+>;
 
 export function CollaborationControls({ universeId, locale, members, invitations, copy }: {
-  universeId: string; locale: string; members: Member[]; invitations: Invitation[]; copy: Record<string, string>;
+  universeId: string; locale: string; members: Member[]; invitations: Invitation[]; copy: CollaborationCopy;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
