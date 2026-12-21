@@ -59,7 +59,7 @@ Visitor views landing/pricing → register/verify or Google login → onboarding
 
 ## Account and admin
 Account: profile, locale, account deletion/export, settings, plan/usage, credit history, checkout, invoices/portal link. Show exact quota period start/end, plan, balance, pending reserved. Upgrade/downgrade handled per 05/11.
-Admin: role-gated, user lookup, plan/catalog configure (audited), spending/budget view, queue/jobs and provider failures, disk usage, billing webhook/reconciliation status, backups last-success/restore result, moderation/report review. No raw secrets or arbitrary user file access through admin UI; minimal access and audit trail.
+Admin: localized `/en/admin` and `/id/admin` routes are role-gated. Admins are redirected there from Studio pages and denied regular Studio APIs. The console provides user lookup, complete versioned plan limits and pricing, per-version Dodo product validation, versioned generation model settings, spending/budget and job/provider failure views, disk usage, billing webhook/reconciliation status, backup and restore results, and portfolio moderation. Manual credit compensation requires a reason and explicit confirmation. Sensitive changes record the acting admin; no raw secrets or arbitrary user file access are available through the console.
 
 ## Optional public creator portfolio
 - A creator explicitly opts in to a public profile and publishes a separate text-only preview for each chosen project. Private media, prompts, storyboards, filenames, and original project fields are not included by default.

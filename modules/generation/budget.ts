@@ -17,10 +17,10 @@ export function configuredModelCost(code: ModelCode) {
   return setting(process.env[`FAL_COST_MICRO_USD_${code.toUpperCase().replaceAll("-", "_")}`]);
 }
 
-export function budgetQuote(code: ModelCode, credits: number) {
+export function budgetQuote(code: ModelCode, credits: number, unitCredits: number = generationModels[code].credits) {
   const unit = configuredModelCost(code);
   const maximum = setting(process.env.FAL_MAX_JOB_MICRO_USD);
-  const cost = unit !== null ? unit * (credits / generationModels[code].credits) : null;
+  const cost = unit !== null ? unit * (credits / unitCredits) : null;
   if (!unit || !maximum || cost === null || !Number.isSafeInteger(cost) || cost > maximum) {
     throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
   }

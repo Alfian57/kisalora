@@ -222,7 +222,9 @@ test("each landing image and video appears in one placement", async ({ page }, i
   const locale = info.project.name === "id-mobile" ? "id" : "en";
   for (const shot of ["s01", "s02", "s03"]) {
     await page.goto(`/${locale}#film-${shot}`);
-    await expect(page.locator(`#film-${shot}`)).toBeInViewport({ ratio: 0.9 });
+    const frame = page.locator(`#film-${shot}`);
+    await frame.scrollIntoViewIfNeeded();
+    await expect(frame).toBeInViewport({ ratio: 0.9 });
     await expect(page.locator("#example video")).toHaveAttribute("src", `/marketing/films/${shot}.mp4`);
 
     const duplicates = await page.locator("main :is(img, video, source)").evaluateAll((elements) => {

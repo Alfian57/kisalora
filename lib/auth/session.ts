@@ -22,8 +22,11 @@ export async function requireAuthenticatedAccount(locale: Locale) {
 
 export async function requireAccount(locale: Locale) {
   const account = await requireAuthenticatedAccount(locale);
+  if (account.role === "admin") {
+    redirect(`/${locale}/admin`);
+  }
   if (account.mustChangePassword) {
-    redirect(`/${locale}/change-password`);
+    redirect(`/${locale}/studio`);
   }
   return account;
 }
@@ -36,5 +39,24 @@ export async function requireApiAccount() {
   if (account.mustChangePassword) {
     throw new ApiError(403, "PASSWORD_CHANGE_REQUIRED", "passwordChange.required");
   }
+  if (account.role === "admin") {
+    throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+  }
+  return account;
+}
+
+export async function requireAdminAccount(locale: Locale) {
+  const account = await requireAuthenticatedAccount(locale);
+  if (account.role !== "admin") redirect(`/${locale}/studio`);
+  return account;
+}
+
+export async function requireApiAdminAccount() {
+  const account = await getAccount();
+  if (!account) throw new ApiError(401, "UNAUTHENTICATED", "errors.unauthenticated");
+  if (account.mustChangePassword) {
+    throw new ApiError(403, "PASSWORD_CHANGE_REQUIRED", "passwordChange.required");
+  }
+  if (account.role !== "admin") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
   return account;
 }

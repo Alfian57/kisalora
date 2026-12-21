@@ -73,7 +73,7 @@ export function CharacterDesk({ id, path, usage, editable, images, stories, peop
     </header>
     <div className={css.columns}>
       <aside className={css.browser}><div className={css.stack}>
-        <BrowseSearchInput key={query} query={query} onSearch={updateSearch} placeholder={t("search")} label={t("search")} />
+        <BrowseSearchInput query={query} onSearch={updateSearch} placeholder={t("search")} label={t("search")} />
         <div className={css.rail}>
           {searchResults.map((row) => <button type="button" key={row.id} onClick={() => choose(row.id)}
             className={css.item} aria-current={!create && row.id === person?.id || undefined}>

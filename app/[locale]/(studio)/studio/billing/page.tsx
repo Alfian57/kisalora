@@ -9,7 +9,7 @@ import { getPaymentProviderMode, paymentAvailable } from "@/lib/config";
 import { BillingControls } from "./simulation-controls";
 
 const entryType = z.enum(["GRANT", "RESERVE", "COMMIT", "RELEASE", "EXPIRE", "ADJUSTMENT"]);
-const sourceType = z.enum(["WELCOME", "SUBSCRIPTION", "TOPUP"]);
+const sourceType = z.enum(["WELCOME", "SUBSCRIPTION", "TOPUP", "ADJUSTMENT"]);
 
 export const instant = false;
 

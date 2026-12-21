@@ -125,12 +125,24 @@ test("verify email, create a project, upload media, and download a private proje
   const profileSavedToast = page.locator("[data-sonner-toast]").filter({ hasText: copy.portfolio.saved });
   await expect(profileSavedToast).toBeVisible();
   await profileSavedToast.getByRole("button", { name: copy.notifications.dismiss }).click();
+  await expect(profileSavedToast).toHaveCount(0);
   await page.getByRole("textbox", { name: copy.portfolio.preview, exact: true }).fill("A public text-only preview.");
   await page.getByLabel(copy.portfolio.publishThis, { exact: true }).check();
+  const projectId = projectPath.split("/").at(-1);
+  const entrySaved = page.waitForResponse((response) => response.request().method() === "POST"
+    && new URL(response.url()).pathname === `/api/v1/universes/${projectId}/portfolio`);
   await page.getByRole("button", { name: copy.portfolio.saveEntry, exact: true }).click();
+  expect((await entrySaved).status()).toBe(200);
   const entrySavedToast = page.locator("[data-sonner-toast]").filter({ hasText: copy.portfolio.saved });
   await expect(entrySavedToast).toBeVisible();
   await page.goto(`/${locale}/creators/${portfolioSlug}`);
   await expect(page.getByRole("heading", { name: "Studio creator" })).toBeVisible();
   await expect(page.getByText("A public text-only preview.", { exact: true })).toBeVisible();
+
+  await page.goto(`${projectPath}/characters`);
+  const characterSearch = page.getByRole("searchbox");
+  await characterSearch.fill("Mira");
+  await expect(page).toHaveURL(new RegExp(`[?&]q=Mira(?:&|$)`));
+  await expect(characterSearch).toBeFocused();
+  await expect(characterSearch).toHaveValue("Mira");
 });

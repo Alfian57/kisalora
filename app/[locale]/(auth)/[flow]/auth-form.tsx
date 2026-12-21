@@ -60,7 +60,8 @@ export function AuthForm({ copy, flow, google, locale }: {
           const mustChangePassword = signedInUser !== undefined
             && "mustChangePassword" in signedInUser
             && signedInUser.mustChangePassword === true;
-          router.push(mustChangePassword ? `${prefix}/change-password` : callbackURL);
+          const isAdmin = signedInUser !== undefined && "role" in signedInUser && signedInUser.role === "admin";
+          router.push(isAdmin ? `${prefix}/admin` : mustChangePassword ? `${prefix}/studio` : callbackURL);
           router.refresh();
         }
       } else if (flow === "forgot-password") {

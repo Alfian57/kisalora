@@ -2,7 +2,8 @@ import { and, count, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizz
 import { z } from "zod";
 import type { Database, Transaction } from "@/db/connect";
 import {
-  billingReviews, creditReservations, generationJobs, generationOutbox, generationQuotes, storedImages, universes,
+  billingReviews, creditReservations, generationJobs, generationModelCatalog, generationOutbox, generationQuotes,
+  storedImages, universes,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
@@ -24,13 +25,19 @@ function ensureGeneration() {
   if (!generationAvailable()) throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
 }
 
-export function listModels() {
+export async function listModels(db: Database) {
   const mode = getGenerationProviderMode();
   if (!generationAvailable() || mode === "off") return [];
-  return modelCodes.filter((code) => mode !== "fal" || configuredModelCost(code)).map((code) => ({
-    code, provider: mode, ...generationModels[code],
-    ...(generationModels[code].kind === "image" ? { width: imageSize, height: imageSize } : {}),
-  }));
+  const rows = await db.select().from(generationModelCatalog).where(and(
+    eq(generationModelCatalog.active, true), eq(generationModelCatalog.enabled, true),
+  ));
+  const catalog = new Map(rows.map((row) => [row.code, row]));
+  return modelCodes.flatMap((code) => {
+    const version = catalog.get(code);
+    if (!version || mode === "fal" && !configuredModelCost(code)) return [];
+    return [{ code, provider: mode, ...generationModels[code], version: version.version, credits: version.credits,
+      ...(generationModels[code].kind === "image" ? { width: imageSize, height: imageSize } : {}) }];
+  });
 }
 
 async function requireGenerationProject(
@@ -50,7 +57,7 @@ async function requireGenerationProject(
     if (!image) throw missing();
   }
   const [review] = await tx.select({ id: billingReviews.intentId }).from(billingReviews)
-    .where(eq(billingReviews.ownerUserId, ownerId));
+    .where(and(eq(billingReviews.ownerUserId, ownerId), isNull(billingReviews.resolvedAt))).limit(1);
   if (review) throw new ApiError(403, "BILLING_REVIEW", "errors.billingReview");
 }
 
@@ -72,6 +79,11 @@ export async function createQuote(db: Database, ownerId: string, input: z.infer<
 
     const mode = getGenerationProviderMode();
     const model = generationModels[input.modelCode];
+    const [catalogModel] = await tx.select().from(generationModelCatalog).where(and(
+      eq(generationModelCatalog.code, input.modelCode), eq(generationModelCatalog.active, true),
+      eq(generationModelCatalog.enabled, true),
+    )).limit(1);
+    if (!catalogModel) throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
     if (mode === "fal" && input.providerProcessingAccepted !== true) {
       throw new ApiError(422, "PROVIDER_CONSENT_REQUIRED", "errors.providerConsentRequired");
     }
@@ -84,8 +96,9 @@ export async function createQuote(db: Database, ownerId: string, input: z.infer<
     if (!prompt) throw new ApiError(422, "VALIDATION_ERROR", "errors.validation");
     await welcomeCredit(tx, ownerId, 30);
     const balances = await expireAndReadCredit(tx, ownerId, now);
-    const credits = generationCreditCost(input.modelCode, input.parameters.text);
-    if (mode === "fal") budgetQuote(input.modelCode, credits);
+    const credits = generationCreditCost(input.modelCode, input.parameters.text, catalogModel.credits);
+    const estimatedProviderCost = mode === "fal"
+      ? budgetQuote(input.modelCode, credits, catalogModel.credits) : null;
     const purchasedOnly = input.kind === "video" && !limits.standardVideo;
     const available = purchasedOnly ? balances.grants.filter((grant) => grant.source === "TOPUP")
       .reduce((total, grant) => total + grant.available, 0) : balances.available;
@@ -93,14 +106,14 @@ export async function createQuote(db: Database, ownerId: string, input: z.infer<
     const [quote] = await tx.insert(generationQuotes).values({
       shotId: input.shotId, contextDigest: context?.stamp,
       ownerUserId: ownerId, universeId: input.universeId, modelCode: input.modelCode,
-      modelVersion: model.version, kind: model.kind, providerMode: mode,
+      modelVersion: catalogModel.version, kind: model.kind, providerMode: mode,
       providerConsentVersion: mode === "fal" ? "fal-processing-v1" : null,
       parameters: { ...input.parameters, ...(input.kind === "audio" ? {} : { prompt }) }, prompt, referenceId,
-      credits, estimatedStorageBytes: model.bytes, expiresAt: new Date(now.getTime() + 300_000),
+      credits, estimatedProviderCost, estimatedStorageBytes: model.bytes, expiresAt: new Date(now.getTime() + 300_000),
       createdAt: now,
     }).returning({ id: generationQuotes.id, expiresAt: generationQuotes.expiresAt });
     return {
-      quoteId: quote.id, expiresAt: quote.expiresAt, modelCode: input.modelCode, modelVersion: model.version,
+      quoteId: quote.id, expiresAt: quote.expiresAt, modelCode: input.modelCode, modelVersion: catalogModel.version,
       creditAmount: credits, estimatedStorageBytes: model.bytes, availableCredits: available,
       canGenerate: available >= credits, prompt, warnings: context?.warnings ?? [], provider: mode,
     };
@@ -132,8 +145,13 @@ export async function submitJob(
     if (!quote) throw missing();
     if (quote.expiresAt <= now) throw new ApiError(409, "QUOTE_EXPIRED", "errors.quoteExpired");
     const code = z.enum(modelCodes).safeParse(quote.modelCode);
-    if (!code.success || generationModels[code.data].version !== quote.modelVersion
-      || generationCreditCost(code.data, quote.parameters.text) !== quote.credits || generationModels[code.data].kind !== quote.kind
+    const [catalogModel] = code.success ? await tx.select().from(generationModelCatalog).where(and(
+      eq(generationModelCatalog.code, code.data), eq(generationModelCatalog.version, quote.modelVersion),
+      eq(generationModelCatalog.active, true), eq(generationModelCatalog.enabled, true),
+    )).limit(1) : [];
+    if (!code.success || !catalogModel
+      || generationCreditCost(code.data, quote.parameters.text, catalogModel.credits) !== quote.credits
+      || generationModels[code.data].kind !== quote.kind
       || quote.providerMode !== getGenerationProviderMode()) {
       throw new ApiError(409, "QUOTE_EXPIRED", "errors.quoteExpired");
     }
@@ -153,7 +171,10 @@ export async function submitJob(
     if (active >= limits.jobs) throw new ApiError(429, "JOB_LIMIT_REACHED", "errors.jobLimit", 2);
     if (quote.shotId && !limits.individualShotRegeneration) throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
     await acknowledgeShotQuote(tx, quote, input.acknowledgedWarningIds, limits.advancedContinuity);
-    const providerBudget = quote.providerMode === "fal" ? budgetQuote(code.data, quote.credits) : null;
+    const providerBudget = quote.providerMode === "fal" ? quote.estimatedProviderCost : null;
+    if (quote.providerMode === "fal" && (!providerBudget || providerBudget <= 0)) {
+      throw new ApiError(409, "QUOTE_EXPIRED", "errors.quoteExpired");
+    }
     if (providerBudget !== null) await reserveProviderBudget(tx, providerBudget, now);
     const [job] = await tx.insert(generationJobs).values({
       providerBudget, priority: limits.priorityQueue ? 1 : 0, ownerUserId: ownerId, universeId: quote.universeId, quoteId: quote.id, idempotencyKey: key,

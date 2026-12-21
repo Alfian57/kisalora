@@ -19,9 +19,11 @@ export function isPremiumModel(modelCode: typeof modelCodes[number]) {
   return modelCode === "image-premium" || modelCode === "video-premium-5s" || modelCode === "video-premium-10s";
 }
 
-export function generationCreditCost(modelCode: typeof modelCodes[number], text = "") {
+export function generationCreditCost(
+  modelCode: typeof modelCodes[number], text = "", unitCredits: number = generationModels[modelCode].credits,
+) {
   const model = generationModels[modelCode];
-  return model.kind === "audio" ? model.credits * Math.max(1, Math.ceil(Array.from(text).length / 1000)) : model.credits;
+  return model.kind === "audio" ? unitCredits * Math.max(1, Math.ceil(Array.from(text).length / 1000)) : unitCredits;
 }
 
 export const imageModels = {

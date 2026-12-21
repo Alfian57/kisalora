@@ -87,9 +87,16 @@ Pagination cursor + limit default 20 max 100; filters validated and scoped; stab
 | POST | /account/export | request account data export |
 | POST | /account/delete | reauthentication/confirm, async |
 | GET | /admin/overview | privileged budget/queue/storage summary |
-| PATCH | /admin/models/:id | validated catalog version + audit |
-| GET | /admin/jobs or /admin/webhooks | scoped admin monitoring |
-| GET | /admin/backups | status/run IDs, no credentials |
+| GET | /admin/accounts?q=:term | admin-only user lookup with plan and credit balances |
+| GET | /admin/accounts/:id/ledger | recent safe credit ledger entries for the active payment mode |
+| POST | /admin/accounts/:id/credits | append an audited manual credit grant with required reason and confirmation |
+| GET,POST | /admin/plans | list versions or create a draft with validated limits and price |
+| POST | /admin/plans/:id/product | verify and map the exact Dodo product for the active payment mode |
+| POST | /admin/plans/:id/activate | activate a verified version for new checkout requests |
+| GET | /admin/models | admin-only versioned generation settings |
+| PATCH | /admin/models/:code | publish an enabled/credit-cost model version + audit |
+| PATCH | /admin/billing-reviews/:id | reconcile a payment exception, optionally granting audited compensation |
+| GET,PATCH | /admin/portfolio | read the moderation queue and record an audited decision |
 
 Auth handler /api/auth/[...all] managed by Better Auth; only safe configured callbacks. Webhooks /api/webhooks/fal and /api/webhooks/payment: raw body bounded, verify signatures/replay rules as documented, durable insert/inbox, idempotent processing; no user cookie requirement on signed integrations. Health /healthz and /readyz minimal safe outputs; do not leak config.
 
@@ -103,7 +110,11 @@ The current generation catalog exposes `image-draft`, `image-reference`, `video-
 
 `POST /billing/checkout` accepts a server-known subscription tier or top-up code and an `Idempotency-Key`. In mock mode, `GET /billing/checkout/:id` reads the owner's intent; `POST /billing/checkout/:id/simulate` accepts `confirm`, `cancel`, or `refund`; and `/billing/simulate-renewal` applies a simulated renewal once the stored period ends. In Dodo Test or Live mode, checkout creates a hosted Dodo session after retrieving and validating the configured product and price. Only a verified payment webhook settles credits; the return URL does not. Test mode is allowed in development/staging; live mode is accepted only by a built production deployment configured for production. The UI labels test transactions and hides mock confirmation/refund controls for Dodo intents.
 
-The Dodo adapter currently processes successful payments, refunds, and disputes. Provider subscription plan changes/cancellations and the customer portal are not yet connected; those controls remain mock-only and are unavailable for Dodo accounts. Live release therefore still requires completing and verifying subscription management, alongside merchant approval and real webhook delivery.
+The Dodo adapter processes successful payments, refunds, disputes, plan changes, and cancellations. Subscription changes and cancellations have not yet been verified against an approved Dodo sandbox, and the customer portal is not implemented. Live release still requires external subscription lifecycle verification, merchant approval, and real webhook delivery.
+
+Admin routes require an authenticated admin role. Regular Studio routes redirect admins to the localized admin dashboard, and regular `/api/v1` account authorization rejects admin sessions. `/admin/overview` summarizes accepted events and verified webhook processing failures; a failure is recorded only after signature validation and stores the provider event ID, mode, safe error code, attempt count and timestamp, never the raw body. Plan versions retain every entitlement field and subscriptions remain linked to their original plan row. In Dodo Test or Live mode, a draft paid version cannot activate until its Dodo product is retrieved and verified against that version's exact monthly USD price; activation checks the product again. Product mappings are immutable per plan version and payment mode. Existing v1 plans retain their configured environment product mapping for current subscriptions.
+
+Manual adjustment requests require `{ "requestId": "uuid", "credits": 25, "reason": "…", "confirm": true }`; retries with changed details conflict. Billing review decisions require a note. Choosing `credited` also requires a positive `credits` amount, a request ID, and confirmation; the credit grant, resolution, and actor audit are written in one transaction. Review rows are keyed by provider payment ID so multiple unresolved payments for one account stay visible. Conflicting concurrent moderation decisions return `409 MODERATION_CONFLICT`.
 
 ### Public portfolio endpoints
 - `GET/PATCH /api/v1/portfolio/profile` reads or saves the signed-in creator's opt-in profile. Public slugs are unique and never expose account email.

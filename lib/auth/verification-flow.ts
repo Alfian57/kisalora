@@ -63,7 +63,7 @@ async function readPending() {
 }
 
 async function getUnverified(email: string, id?: string) {
-  const [account] = await getDatabase().select({ id: user.id }).from(user)
+  const [account] = await getDatabase().select({ id: user.id, role: user.role }).from(user)
     .where(and(eq(user.email, email), eq(user.emailVerified, false), id ? eq(user.id, id) : undefined)).limit(1);
   return account;
 }
@@ -171,10 +171,12 @@ export async function verifyEmailCode(otp: string, request: Request) {
 
   const { name, attributes } = cookieOptions();
   (await cookies()).set(name, "", { ...attributes, maxAge: 0 });
-  const [verified] = await getDatabase().select({ mustChangePassword: user.mustChangePassword })
+  const [verified] = await getDatabase().select({ mustChangePassword: user.mustChangePassword, role: user.role })
     .from(user).where(eq(user.id, account.id)).limit(1);
+  const destination = verified?.role === "admin" ? `/${pending.locale}/admin`
+    : verified?.mustChangePassword ? `/${pending.locale}/studio` : pending.destination;
   return {
     cookies: response.headers.getSetCookie(),
-    destination: verified?.mustChangePassword ? `/${pending.locale}/change-password` : pending.destination,
+    destination,
   };
 }

@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
+import { Suspense } from "react";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { homePath } from "@/i18n/routing";
+import { activePlanCatalog } from "@/modules/plans/service";
 import { FilmSequence } from "./film-sequence";
 import { HeroVideo } from "./hero-video";
 import { LandingHeader } from "./landing-header";
@@ -54,8 +57,9 @@ export default async function LandingPage() {
           playLabel={t("hero.playVideo")}
           pauseLabel={t("hero.pauseVideo")}
         />
-        <SubscriptionComparison />
-        <PricingSection />
+        <Suspense fallback={<p aria-busy="true" role="status">{t("pricing.loading")}</p>}>
+          <DynamicPlanSections />
+        </Suspense>
         <LandingFaq />
         <FilmOutro />
       </main>
@@ -63,4 +67,13 @@ export default async function LandingPage() {
       <PublicFooter landing />
     </div>
   );
+}
+
+async function DynamicPlanSections() {
+  await connection();
+  const catalog = await activePlanCatalog();
+  return <>
+    <SubscriptionComparison catalog={catalog} />
+    <PricingSection catalog={catalog} />
+  </>;
 }

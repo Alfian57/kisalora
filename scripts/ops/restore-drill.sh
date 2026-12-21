@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 umask 077
 
-for command_name in restic sha256sum find psql pg_restore awk mkdir flock rm; do
+for command_name in restic sha256sum find psql pg_restore awk mkdir flock rm date mv chmod chgrp; do
   command -v "$command_name" >/dev/null || { printf 'Required command is missing: %s\n' "$command_name" >&2; exit 1; }
 done
 : "${RESTIC_REPOSITORY:?Set RESTIC_REPOSITORY to the encrypted offsite repository.}"
@@ -17,6 +17,48 @@ done
   printf 'Restore and source paths must be absolute; restore root cannot be /.\n' >&2; exit 1;
 }
 [[ -f "$RESTIC_PASSWORD_FILE" && -r "$RESTIC_PASSWORD_FILE" ]] || { printf 'RESTIC_PASSWORD_FILE is not readable.\n' >&2; exit 1; }
+restore_status_file="${KISALORA_OPERATIONS_HOST:-}/restore.status"
+restore_started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+operations_gid="${KISALORA_OPERATIONS_GID:-1000}"
+[[ "$operations_gid" =~ ^[0-9]+$ ]] || { printf 'KISALORA_OPERATIONS_GID must be numeric.\n' >&2; exit 1; }
+write_restore_status() {
+  [[ -n "${KISALORA_OPERATIONS_HOST:-}" ]] || return 0
+  mkdir -p "$KISALORA_OPERATIONS_HOST"
+  chgrp "$operations_gid" "$KISALORA_OPERATIONS_HOST"
+  chmod 0750 "$KISALORA_OPERATIONS_HOST"
+  local status="$1"
+  local completed_at="${2:-}"
+  local snapshot=""
+  if [[ "$RESTORE_SNAPSHOT_ID" =~ ^[A-Za-z0-9._-]{1,80}$ ]]; then snapshot="$RESTORE_SNAPSHOT_ID"; fi
+  local temporary="$restore_status_file.tmp.$$"
+  if [[ -n "$completed_at" && -n "$snapshot" ]]; then
+    printf '{"status":"%s","snapshotId":"%s","startedAtUtc":"%s","completedAtUtc":"%s"}\n' \
+      "$status" "$snapshot" "$restore_started_at" "$completed_at" > "$temporary"
+  elif [[ -n "$completed_at" ]]; then
+    printf '{"status":"%s","startedAtUtc":"%s","completedAtUtc":"%s"}\n' \
+      "$status" "$restore_started_at" "$completed_at" > "$temporary"
+  elif [[ -n "$snapshot" ]]; then
+    printf '{"status":"%s","snapshotId":"%s","startedAtUtc":"%s"}\n' \
+      "$status" "$snapshot" "$restore_started_at" > "$temporary"
+  else
+    printf '{"status":"%s","startedAtUtc":"%s"}\n' "$status" "$restore_started_at" > "$temporary"
+  fi
+  chmod 0640 "$temporary"
+  chgrp "$operations_gid" "$temporary"
+  mv -f "$temporary" "$restore_status_file"
+}
+restore_exit() {
+  local result=$?
+  trap - EXIT
+  if (( result == 0 )); then
+    write_restore_status succeeded "$(date -u +%Y-%m-%dT%H:%M:%SZ)" || result=1
+  else
+    write_restore_status failed "$(date -u +%Y-%m-%dT%H:%M:%SZ)" || true
+  fi
+  exit "$result"
+}
+trap restore_exit EXIT
+write_restore_status running
 if [[ -e "$RESTORE_ROOT" ]]; then
   [[ -d "$RESTORE_ROOT" ]] || { printf 'RESTORE_ROOT must be a directory.\n' >&2; exit 1; }
   [[ -z "$(find "$RESTORE_ROOT" -mindepth 1 -maxdepth 1 -print -quit)" ]] || {

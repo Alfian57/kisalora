@@ -91,7 +91,7 @@ export function WorldRecords({ id, path, usage, editable, images, stories, peopl
     </header>
     <div className={css.columns}>
       <aside className={css.browser}><div className={css.tight}>
-        <BrowseSearchInput key={query} query={query} onSearch={updateSearch} placeholder={t("search")} label={t("search")} />
+        <BrowseSearchInput query={query} onSearch={updateSearch} placeholder={t("search")} label={t("search")} />
         {kinds.map((key) => {
           const rows = browserItems.filter((item) => item.kind === key);
           if (!rows.length && query) return null;

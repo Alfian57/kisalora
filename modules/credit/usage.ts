@@ -1,4 +1,4 @@
-import { and, count, desc, eq, sql } from "drizzle-orm";
+import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "@/db/connect";
 import { billingReviews, creditGrants, creditLedger, storedImages, universes } from "@/db/schema";
 import { generationAvailable, getPaymentProviderMode, paymentAvailable, simulationEnabled } from "@/lib/config";
@@ -22,7 +22,7 @@ export async function readUsage(db: Database, ownerId: string, now = new Date())
       ? await expireAndReadCredit(tx, ownerId, now)
       : { available: 0, reserved: 0 };
     const [review] = walletEnabled ? await tx.select({ id: billingReviews.intentId }).from(billingReviews)
-      .where(eq(billingReviews.ownerUserId, ownerId)) : [];
+      .where(and(eq(billingReviews.ownerUserId, ownerId), isNull(billingReviews.resolvedAt))) : [];
     return {
       plan: plan.code, periodStart: plan.periodStart, periodEnd: plan.periodEnd,
       cancelAtPeriodEnd: plan.cancelAtPeriodEnd, available, reserved,

@@ -1,8 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import type { Locale } from "@/i18n/routing";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import { PasswordInput } from "@/app/password-input";
@@ -12,8 +10,7 @@ import styles from "./password-change.module.css";
 
 type PasswordChangeCopy = typeof messages.passwordChange;
 
-export function PasswordChangeForm({ copy, locale }: { copy: PasswordChangeCopy; locale: Locale }) {
-  const router = useRouter();
+export function PasswordChangeForm({ copy }: { copy: PasswordChangeCopy }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [visibility, setVisibility] = useState({ current: false, new: false, confirmation: false });
@@ -56,8 +53,7 @@ export function PasswordChangeForm({ copy, locale }: { copy: PasswordChangeCopy;
         setError(copy.failed);
         return;
       }
-      router.replace(`/${locale}/studio`);
-      router.refresh();
+      window.location.reload();
     } catch {
       setError(copy.failed);
     } finally {

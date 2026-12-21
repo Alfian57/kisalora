@@ -2,7 +2,7 @@ import { getFormatter, getLocale, getMessages, getTranslations } from "next-intl
 import { z } from "zod";
 import styles from "@/app/workspace.module.css";
 import { getDatabase } from "@/db/client";
-import { plansCatalog } from "@/modules/plans/catalog";
+import { activePlanCatalog } from "@/modules/plans/service";
 import { localizedPrice } from "@/modules/plans/pricing-display";
 import { billingActivity } from "@/modules/billing/service";
 import { checkoutStates, paidPlans, topUpCodes, topUps } from "@/modules/billing/contracts";
@@ -14,9 +14,9 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode 
   underReview: boolean;
   mode: "mock" | "test" | "live";
 }) {
-  const [locale, { billing: copy }, t, pricing, format, activity] = await Promise.all([
+  const [locale, { billing: copy }, t, pricing, format, activity, catalog] = await Promise.all([
     getLocale(), getMessages(), getTranslations("billing"), getTranslations("pricing"),
-    getFormatter(), billingActivity(getDatabase(), ownerId),
+    getFormatter(), billingActivity(getDatabase(), ownerId), activePlanCatalog(),
   ]);
   const { purchases, subscription, scheduledPlan } = activity;
   const simulation = mode === "mock";
@@ -44,7 +44,7 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode 
       {!underReview && (
         <div className={styles.grid}>
           {paidPlans.map((code) => {
-            const plan = plansCatalog.find((item) => item.code === code);
+            const plan = catalog.find((item) => item.code === code);
             if (!plan) return null;
             return (
               <article className={styles.panel} key={code}>

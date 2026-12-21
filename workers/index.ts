@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { connectDatabase } from "@/db/connect";
+import { systemHeartbeats } from "@/db/schema";
 import { generationAvailable, getDatabaseUrl } from "@/lib/config";
 import { dispatchGeneration, recoverGeneration, startGenerationWorker } from "@/modules/generation/worker";
 import { processNextRender } from "@/modules/render/worker";
@@ -16,8 +17,15 @@ try {
   const boss = await startGenerationWorker(db, getDatabaseUrl());
   try {
     console.log("[generation] Media generation worker ready.");
+    let lastHeartbeatAt = 0;
     while (!stop.signal.aborted) {
       try {
+        if (Date.now() - lastHeartbeatAt >= 5_000) {
+          const lastSeenAt = new Date();
+          await db.insert(systemHeartbeats).values({ process: "worker", lastSeenAt })
+            .onConflictDoUpdate({ target: systemHeartbeats.process, set: { lastSeenAt } });
+          lastHeartbeatAt = Date.now();
+        }
         if (await isMaintenanceEnabled()) {
           await sleep(1000, undefined, { signal: stop.signal }).catch(() => undefined);
           continue;

@@ -1,56 +1,50 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
-import { getFormatter, getLocale, getTranslations } from "next-intl/server";
+import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import styles from "@/app/workspace.module.css";
-import { requireAccount } from "@/lib/auth/session";
+import { requireAdminAccount } from "@/lib/auth/session";
 import { adminOverview } from "@/modules/admin/overview";
+import { listModelVersions } from "@/modules/admin/models";
+import { listPlanVersions } from "@/modules/admin/plans";
 import { portfolioModerationQueue } from "@/modules/portfolio/service";
+import { ForcedPasswordChangeDialog } from "@/app/password-change/forced-password-change-dialog";
+import { AdminConsole } from "./admin-console";
 import { PortfolioModeration } from "./portfolio-moderation";
+import { RestrictedAdminShell } from "./restricted-admin-shell";
 
-export const metadata: Metadata = { robots: { index: false } };
+export const metadata: Metadata = { robots: { index: false }, title: "Kisalora Admin" };
 
 async function Overview() {
-  const [locale, t, format, portfolioCopy] = await Promise.all([
-    getLocale(), getTranslations("admin"), getFormatter(), getTranslations("portfolio"),
+  const [locale, messages] = await Promise.all([getLocale(), getMessages()]);
+  const account = await requireAdminAccount(locale);
+  if (account.mustChangePassword) {
+    return <>
+      <div className={styles.content}><RestrictedAdminShell copy={messages.admin} locale={locale} /></div>
+      <ForcedPasswordChangeDialog copy={messages.passwordChange} />
+    </>;
+  }
+  const [overview, moderation, modelVersions, catalog] = await Promise.all([
+    adminOverview(account.role), portfolioModerationQueue(account.role), listModelVersions(), listPlanVersions(),
   ]);
-  const account = await requireAccount(locale);
-  if (account.role !== "admin") notFound();
-  const totals = await adminOverview(account.role);
-  const moderation = await portfolioModerationQueue(account.role);
-  const metrics = [
-    { label: t("accounts"), value: format.number(totals.accounts) },
-    { label: t("universes"), value: format.number(totals.universes) },
-    { label: t("images"), value: format.number(totals.images) },
-    { label: t("space"), value: format.number(totals.imageBytes / 1e6, { style: "unit", unit: "megabyte" }) },
-  ];
-  return (
-    <>
-      <a className={styles.breadcrumb} href={`/${locale}/studio`}>{t("studio")}</a>
-      <h1 className={styles.title}>{t("title")}</h1>
-      <dl className={styles.grid}>
-        {metrics.map(({ label, value }) => (
-          <div className={styles.panel} key={label}>
-            <dt>{label}</dt>
-            <dd className={styles.cardTitle}>{value}</dd>
-          </div>
-        ))}
-      </dl>
-      <PortfolioModeration comments={moderation.comments.map((item) => ({ ...item, createdAt: item.createdAt.toISOString() }))}
+  const portfolioCopy = messages.portfolio;
+
+  return <main className={styles.content}>
+    <AdminConsole copy={messages.admin} locale={locale} models={modelVersions} overview={overview}
+      plans={catalog.plans} paymentMode={catalog.paymentMode}>
+      <PortfolioModeration
+        comments={moderation.comments.map((item) => ({ ...item, createdAt: item.createdAt.toISOString() }))}
         reports={moderation.reports.map((item) => ({ ...item, createdAt: item.createdAt.toISOString() }))}
-        copy={{ title: portfolioCopy("moderationTitle"), empty: portfolioCopy("moderationEmpty"),
-          commentFor: portfolioCopy("commentFor"), reportFor: portfolioCopy("reportFor"), approve: portfolioCopy("approve"),
-          reject: portfolioCopy("reject"), reviewed: portfolioCopy("markReviewed"), dismiss: portfolioCopy("dismiss"),
-          failed: portfolioCopy("moderationFailed") }} />
-    </>
-  );
+        copy={{ title: portfolioCopy.moderationTitle, empty: portfolioCopy.moderationEmpty,
+          commentFor: portfolioCopy.commentFor, reportFor: portfolioCopy.reportFor, approve: portfolioCopy.approve,
+          reject: portfolioCopy.reject, reviewed: portfolioCopy.markReviewed, dismiss: portfolioCopy.dismiss,
+          failed: portfolioCopy.moderationFailed, conflict: portfolioCopy.moderationConflict }} />
+    </AdminConsole>
+  </main>;
 }
 
 export default async function AdminPage() {
-  const t = await getTranslations("studio");
-  return (
-    <main className={styles.content}>
-      <Suspense fallback={<p role="status">{t("loading")}</p>}><Overview /></Suspense>
-    </main>
-  );
+  const t = await getTranslations("admin");
+  return <Suspense fallback={<main className={styles.content}><p role="status">{t("operations")}</p></main>}>
+    <Overview />
+  </Suspense>;
 }

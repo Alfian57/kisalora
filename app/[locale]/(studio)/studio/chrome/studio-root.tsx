@@ -1,6 +1,6 @@
 "use client";
 
-import { useSelectedLayoutSegments } from "next/navigation";
+import { useRouter, useSelectedLayoutSegments } from "next/navigation";
 import { createContext, useContext, useState, type MouseEvent, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
@@ -44,7 +44,7 @@ export function StudioRoot({ account, children, modal }: { account: StudioAccoun
   const [page, project] = useSelectedLayoutSegments();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const inProject = page === "universes" && project && project !== "new";
-  const hubPage = !page || page === "change-password" || ["favorites", "shared", "archived", "trash"].includes(page);
+  const hubPage = !page || ["favorites", "shared", "archived", "trash"].includes(page);
   return <Account.Provider value={account}>
     <SidebarState.Provider value={{ collapsed: sidebarCollapsed, toggle: () => setSidebarCollapsed((value) => !value) }}>
       <div aria-hidden={modal ? true : undefined} inert={modal ? true : undefined}>
@@ -61,6 +61,7 @@ export function StudioRoot({ account, children, modal }: { account: StudioAccoun
 export function StudioBar({ children, toggle, hubSidebar = false, sidebarCollapsed = false }: {
   children?: ReactNode; toggle?: ReactNode; sidebarCollapsed?: boolean; hubSidebar?: boolean;
 }) {
+  const router = useRouter();
   const locale = useLocale();
   const t = useTranslations("hub");
   const account = useStudioAccount();
@@ -85,7 +86,8 @@ export function StudioBar({ children, toggle, hubSidebar = false, sidebarCollaps
         return;
       }
       const path = window.location.pathname.replace(/^\/(?:en|id)(?=\/|$)/, `/${next}`);
-      window.location.assign(`${path}${window.location.search}${window.location.hash}`);
+      router.push(`${path}${window.location.search}${window.location.hash}`);
+      router.refresh();
     } catch {
       notifyError(studio("unavailable"));
     } finally {

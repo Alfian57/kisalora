@@ -12,7 +12,6 @@ Use the approved PNG logo first, palette and live text from 02, actual hero illu
 | /support | Self-service help for accounts, projects, billing and portfolio reporting |
 | /privacy, /terms, /acceptable-use | Draft policies with section links (review before publication) |
 | /sign-in, /sign-up, /verify-email, /forgot-password, /reset-password | Auth |
-| /change-password | Required, non-dismissible password-change dialog for seeded accounts still using their seed password |
 | /onboarding | New user + universe choice |
 | /studio | Project hub |
 | /studio/universes/new | Blank project or Verdant Archive template |
@@ -59,9 +58,9 @@ Landing light content sections can use warm ivory; subtle gold/forest separators
 
 ## Authentication
 
-The five auth routes share a warm ivory form pane with language navigation and links to Support and Privacy. The observatory artwork appears alongside the form on wide screens. The minimum password length is shown next to the field on registration and reset. An invalid reset link offers a path to request a new one. Registration automatically sends a six-digit code and opens email verification. A correct email/password sign-in returns an unverified user to the same page. It shows a masked address, an accessible one-time-code field, and a resend countdown. A valid code opens the intended local destination or Studio. On sign-in, keyboard focus moves from email directly to password; the password visibility control and Forgot password link follow it. The password-change dialog tabs through current, new, and confirmation inputs before the visibility controls and save action. Seeded accounts that still have a temporary password go to password change first.
+The five auth routes share a warm ivory form pane with language navigation and links to Support and Privacy. The observatory artwork appears alongside the form on wide screens. The minimum password length is shown next to the field on registration and reset. An invalid reset link offers a path to request a new one. Registration automatically sends a six-digit code and opens email verification. A correct email/password sign-in returns an unverified user to the same page. It shows a masked address, an accessible one-time-code field, and a resend countdown. A valid code opens the intended local destination or the role-appropriate app. On sign-in, keyboard focus moves from email directly to password; the password visibility control and Forgot password link follow it. The password-change dialog tabs through current, new, and confirmation inputs before the visibility controls and save action. Seeded accounts that still have a temporary password land in their app shell with a forced password-change dialog.
 
-Required password rotation uses a non-dismissible dialog over the actual inactive Studio project hub. The background uses the same Studio shell, navigation, and empty state as the workspace, without fetching or exposing private projects or usage data. It remains inert until password rotation succeeds. The dialog has localized input placeholders, visible password guidance, and a single save action.
+Required password rotation uses a non-dismissible dialog over the role-appropriate app shell. Regular users see the actual inactive Studio project hub, with its normal navigation and empty state, without fetching or exposing private projects or usage data. Admins see a restricted admin shell without operational data or controls. Both backgrounds remain inert under a light, slightly blurred backdrop until password rotation succeeds. The dialog has localized input placeholders, visible password guidance, and a single save action.
 
 ## Project hub and workspace
 

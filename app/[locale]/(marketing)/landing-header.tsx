@@ -12,16 +12,18 @@ function AccountAction({
   locale,
   signInLabel,
   studioLabel,
+  adminLabel,
 }: {
   locale: Locale;
   signInLabel: string;
   studioLabel: string;
+  adminLabel: string;
 }) {
   const signInHref = `${homePath(locale)}/sign-in`;
 
   return (
     <Suspense fallback={<a href={signInHref}>{signInLabel}</a>}>
-      <ResolvedAccountAction locale={locale} signInLabel={signInLabel} studioLabel={studioLabel} />
+      <ResolvedAccountAction adminLabel={adminLabel} locale={locale} signInLabel={signInLabel} studioLabel={studioLabel} />
     </Suspense>
   );
 }
@@ -30,18 +32,21 @@ async function ResolvedAccountAction({
   locale,
   signInLabel,
   studioLabel,
+  adminLabel,
 }: {
   locale: Locale;
   signInLabel: string;
   studioLabel: string;
+  adminLabel: string;
 }) {
   const account = await getAccount();
   const home = homePath(locale);
+  const href = account ? `${home}/${account.role === "admin" ? "admin" : "studio"}` : `${home}/sign-in`;
+  let label = signInLabel;
+  if (account) label = account.role === "admin" ? adminLabel : studioLabel;
 
   return (
-    <a href={account ? `${home}/studio` : `${home}/sign-in`}>
-      {account ? studioLabel : signInLabel}
-    </a>
+    <a href={href}>{label}</a>
   );
 }
 
@@ -64,7 +69,7 @@ export async function LandingHeader({
       <a href={`${sectionBase}#workflow`}>{t("workflow")}</a>
       <a href={`${sectionBase}#example`}>{t("example")}</a>
       <a href={`${sectionBase}#pricing`}>{t("pricing")}</a>
-      <AccountAction locale={locale} signInLabel={t("signIn")} studioLabel={t("openStudio")} />
+      <AccountAction adminLabel={t("admin")} locale={locale} signInLabel={t("signIn")} studioLabel={t("openStudio")} />
     </>
   );
 

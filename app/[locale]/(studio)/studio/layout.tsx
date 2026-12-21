@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages } from "next-intl/server";
 import { Suspense, type ReactNode } from "react";
 import { getDatabase } from "@/db/client";
-import { requireAccount } from "@/lib/auth/session";
+import { requireAuthenticatedAccount } from "@/lib/auth/session";
 import { readUsage } from "@/modules/credit/usage";
-import { StudioRoot } from "./chrome/studio-root";
+import { ForcedPasswordChangeDialog } from "@/app/password-change/forced-password-change-dialog";
+import { StudioRoot, type StudioAccount } from "./chrome/studio-root";
 import styles from "./chrome/studio.module.css";
 
 export const metadata: Metadata = { robots: { index: false }, title: "Kisalora Studio" };
@@ -15,8 +17,19 @@ export const metadata: Metadata = { robots: { index: false }, title: "Kisalora S
 export const instant = false;
 
 async function AccountWorkspace({ children }: { children: ReactNode }) {
-  const locale = await getLocale();
-  const account = await requireAccount(locale);
+  const [locale, messages] = await Promise.all([getLocale(), getMessages()]);
+  const account = await requireAuthenticatedAccount(locale);
+  if (account.role === "admin") redirect(`/${locale}/admin`);
+  if (account.mustChangePassword) {
+    const restrictedAccount: StudioAccount = {
+      name: account.name, plan: "", credits: 0, mock: false,
+      projects: 0, projectLimit: 1, storage: 0, storageLimit: 1, restricted: true,
+    };
+    return <StudioRoot account={restrictedAccount}
+      modal={<ForcedPasswordChangeDialog copy={messages.passwordChange} />}>
+      {children}
+    </StudioRoot>;
+  }
   const usage = await readUsage(getDatabase(), account.id);
   return <StudioRoot account={{
     name: account.name, plan: usage.plan, credits: usage.available, mock: usage.mock,

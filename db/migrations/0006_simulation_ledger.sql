@@ -1,10 +1,22 @@
 CREATE TYPE "public"."generation_status" AS ENUM('QUEUED', 'PROCESSING', 'SAVING', 'COMPLETED', 'FAILED', 'CANCELLED');--> statement-breakpoint
 CREATE TABLE "billing_reviews" (
-	"owner_user_id" uuid PRIMARY KEY NOT NULL,
-	"intent_id" uuid NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"owner_user_id" uuid NOT NULL,
+	"intent_id" uuid,
+	"provider_payment_id" varchar(80) NOT NULL,
+	"payment_mode" varchar(8) NOT NULL,
+	"resolved_at" timestamp with time zone,
+	"resolved_by" uuid,
+	"resolution" varchar(32),
+	"note" varchar(500),
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "billing_reviews_payment_mode_check" CHECK ("payment_mode" IN ('mock', 'test', 'live'))
 );
 --> statement-breakpoint
+ALTER TABLE "billing_reviews" ADD CONSTRAINT "billing_reviews_resolution_check" CHECK (
+	("resolved_at" IS NULL AND "resolved_by" IS NULL AND "resolution" IS NULL) OR
+	("resolved_at" IS NOT NULL AND "resolved_by" IS NOT NULL AND "resolution" IS NOT NULL)
+);--> statement-breakpoint
 CREATE TABLE "checkout_intents" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"owner_user_id" uuid NOT NULL,
@@ -90,6 +102,7 @@ CREATE TABLE "generation_quotes" (
 	"prompt" text NOT NULL,
 	"reference_id" uuid,
 	"credits" integer NOT NULL,
+	"estimated_provider_cost_micro_usd" bigint,
 	"estimated_storage_bytes" integer NOT NULL,
 	"expires_at" timestamp with time zone NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -120,6 +133,7 @@ ALTER TABLE "credit_grants" ADD COLUMN "mode" varchar(16) DEFAULT 'legacy' NOT N
 ALTER TABLE "stored_images" ADD COLUMN "generation_job_id" uuid;--> statement-breakpoint
 ALTER TABLE "billing_reviews" ADD CONSTRAINT "billing_reviews_owner_user_id_users_id_fk" FOREIGN KEY ("owner_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "billing_reviews" ADD CONSTRAINT "billing_reviews_intent_id_checkout_intents_id_fk" FOREIGN KEY ("intent_id") REFERENCES "public"."checkout_intents"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "billing_reviews" ADD CONSTRAINT "billing_reviews_resolved_by_users_id_fk" FOREIGN KEY ("resolved_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "checkout_intents" ADD CONSTRAINT "checkout_intents_owner_user_id_users_id_fk" FOREIGN KEY ("owner_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "checkout_intents" ADD CONSTRAINT "checkout_intents_plan_id_plans_id_fk" FOREIGN KEY ("plan_id") REFERENCES "public"."plans"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "checkout_intents" ADD CONSTRAINT "checkout_intents_grant_id_credit_grants_id_fk" FOREIGN KEY ("grant_id") REFERENCES "public"."credit_grants"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -152,6 +166,9 @@ CREATE INDEX "generation_jobs_owner_created_idx" ON "generation_jobs" USING btre
 CREATE INDEX "generation_jobs_lease_idx" ON "generation_jobs" USING btree ("status","lease_until");--> statement-breakpoint
 CREATE INDEX "generation_outbox_pending_idx" ON "generation_outbox" USING btree ("created_at") WHERE "generation_outbox"."published_at" IS NULL;--> statement-breakpoint
 CREATE INDEX "generation_quotes_owner_created_idx" ON "generation_quotes" USING btree ("owner_user_id","created_at");--> statement-breakpoint
+CREATE INDEX "billing_reviews_intent_idx" ON "billing_reviews" USING btree ("intent_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "billing_reviews_open_provider_payment_idx" ON "billing_reviews" USING btree ("provider_payment_id") WHERE "resolved_at" IS NULL;--> statement-breakpoint
+CREATE INDEX "billing_reviews_open_created_idx" ON "billing_reviews" USING btree ("created_at") WHERE "resolved_at" IS NULL;--> statement-breakpoint
 ALTER TABLE "stored_images" ADD CONSTRAINT "stored_images_generation_job_id_generation_jobs_id_fk" FOREIGN KEY ("generation_job_id") REFERENCES "public"."generation_jobs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "stored_images" ADD CONSTRAINT "stored_images_generation_job_id_unique" UNIQUE("generation_job_id");--> statement-breakpoint
 CREATE FUNCTION "reject_credit_ledger_mutation"() RETURNS trigger AS $$

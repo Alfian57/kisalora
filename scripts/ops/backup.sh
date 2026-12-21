@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 umask 077
 
-required=(restic sha256sum find sort flock date mkdir mv rm grep cat cut xargs chmod)
+required=(restic sha256sum find sort flock date mkdir mv rm grep cat cut xargs chmod chgrp)
 for command_name in "${required[@]}"; do
   command -v "$command_name" >/dev/null || { printf 'Required command is missing: %s\n' "$command_name" >&2; exit 1; }
 done
@@ -12,6 +12,8 @@ done
 : "${STORAGE_ROOT:?Set STORAGE_ROOT to the persistent media root.}"
 : "${KISALORA_BACKUP_ROOT:?Set KISALORA_BACKUP_ROOT to separate local staging space.}"
 : "${KISALORA_OPERATIONS_HOST:?Set KISALORA_OPERATIONS_HOST to the mounted operations directory.}"
+operations_gid="${KISALORA_OPERATIONS_GID:-1000}"
+[[ "$operations_gid" =~ ^[0-9]+$ ]] || { printf 'KISALORA_OPERATIONS_GID must be numeric.\n' >&2; exit 1; }
 [[ -f "$RESTIC_PASSWORD_FILE" && -r "$RESTIC_PASSWORD_FILE" ]] || { printf 'RESTIC_PASSWORD_FILE is not readable.\n' >&2; exit 1; }
 [[ "$STORAGE_ROOT" = /* && "$KISALORA_BACKUP_ROOT" = /* && "$KISALORA_OPERATIONS_HOST" = /* ]] || {
   printf 'Storage, backup staging, and operations paths must be absolute.\n' >&2; exit 1;
@@ -21,14 +23,19 @@ case "$KISALORA_BACKUP_ROOT/" in "$STORAGE_ROOT/"*)
 esac
 [[ -d "$STORAGE_ROOT/users" ]] || { printf 'Persistent user media directory is missing.\n' >&2; exit 1; }
 
-mkdir -p -m 0700 "$KISALORA_BACKUP_ROOT" "$KISALORA_OPERATIONS_HOST"
+mkdir -p -m 0700 "$KISALORA_BACKUP_ROOT"
+mkdir -p "$KISALORA_OPERATIONS_HOST"
+chgrp "$operations_gid" "$KISALORA_OPERATIONS_HOST"
+chmod 0750 "$KISALORA_OPERATIONS_HOST"
 exec 9>"$KISALORA_BACKUP_ROOT/.backup.lock"
 flock -n 9 || { printf 'Another backup or restore operation is running.\n' >&2; exit 1; }
 
 run_id="$(date -u +%Y%m%dT%H%M%SZ)-$(cat /proc/sys/kernel/random/uuid)"
+started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 stage="$KISALORA_BACKUP_ROOT/$run_id"
 gate="$KISALORA_OPERATIONS_HOST/maintenance.gate"
 gate_tmp="$gate.tmp.$$"
+status_file="$KISALORA_OPERATIONS_HOST/backup.status"
 mkdir -m 0700 "$stage"
 gate_written=0
 worker_stopped=0
@@ -39,6 +46,22 @@ compose_args=(docker compose --env-file "$env_file" -f "$compose_file" --profile
 compose_control() {
   [[ "${KISALORA_COMPOSE_CONTROL:-1}" == "1" ]] || return 0
   "${compose_args[@]}" "$@"
+}
+
+write_backup_status() {
+  local status="$1"
+  local completed_at="${2:-}"
+  local temporary="$status_file.tmp.$$"
+  if [[ -n "$completed_at" ]]; then
+    printf '{"status":"%s","runId":"%s","startedAtUtc":"%s","completedAtUtc":"%s"}\n' \
+      "$status" "$run_id" "$started_at" "$completed_at" > "$temporary"
+  else
+    printf '{"status":"%s","runId":"%s","startedAtUtc":"%s"}\n' \
+      "$status" "$run_id" "$started_at" > "$temporary"
+  fi
+  chmod 0640 "$temporary"
+  chgrp "$operations_gid" "$temporary"
+  mv -f "$temporary" "$status_file"
 }
 
 resume() {
@@ -55,14 +78,22 @@ resume() {
   fi
   if (( gate_written && keep_gate == 0 )); then rm -f "$gate"; fi
   if (( result == 0 )); then rm -rf "$stage"; fi
+  if (( result == 0 )); then
+    write_backup_status succeeded "$(date -u +%Y-%m-%dT%H:%M:%SZ)" || result=1
+  else
+    write_backup_status failed "$(date -u +%Y-%m-%dT%H:%M:%SZ)" || true
+  fi
   exit "$result"
 }
 trap resume EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+write_backup_status running
+
 printf 'CLOSED\n' > "$gate_tmp"
-chmod 0600 "$gate_tmp"
+chmod 0640 "$gate_tmp"
+chgrp "$operations_gid" "$gate_tmp"
 mv -f "$gate_tmp" "$gate"
 gate_written=1
 if [[ "${KISALORA_COMPOSE_CONTROL:-1}" == "1" ]]; then

@@ -68,6 +68,7 @@ export async function createDodoSession(input: {
   mode: DodoMode;
   kind: "subscription" | "topup";
   code: string;
+  productId?: string;
   expectedPriceCents: number;
   intentId: string;
   email: string;
@@ -75,7 +76,7 @@ export async function createDodoSession(input: {
   locale: "en" | "id";
 }) {
   const client = dodoClient(input.mode);
-  const productId = productCode(input.kind, input.code, input.mode);
+  const productId = input.productId ?? productCode(input.kind, input.code, input.mode);
   const price = await validateDodoProduct(client, productId, input.kind, input.expectedPriceCents);
 
   const returnUrl = checkoutReturnUrl(input.locale, "complete");

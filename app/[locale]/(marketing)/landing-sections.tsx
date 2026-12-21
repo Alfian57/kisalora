@@ -2,7 +2,7 @@ import { Cormorant_Garamond } from "next/font/google";
 import Image from "next/image";
 import { getFormatter, getLocale, getMessages, getTranslations } from "next-intl/server";
 import { homePath } from "@/i18n/routing";
-import { plansCatalog } from "@/modules/plans/catalog";
+import type { CatalogPlan } from "@/modules/plans/service";
 import { localizedPrice } from "@/modules/plans/pricing-display";
 import closeCard from "@/public/marketing/landing/shot-s03.webp";
 import wideCard from "@/public/marketing/landing/shot-s01.webp";
@@ -88,13 +88,13 @@ export async function FilmOpening() {
   );
 }
 
-export async function PricingSection() {
+export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
   const [locale, t, format, { landing, publicInfo }] = await Promise.all([
     getLocale(), getTranslations("pricing"), getFormatter(), getMessages(),
   ]);
   const { plans } = landing;
   const signUp = `${homePath(locale)}/sign-up`;
-  const cards = plansCatalog.map(({ code, priceCents, limits }) => {
+  const cards = catalog.map(({ code, priceCents, limits }) => {
     const { amount, prefix, numberOptions } = localizedPrice(priceCents, locale);
     const price = format.number(amount, numberOptions);
     const storage = limits.storageBytes;
@@ -169,14 +169,14 @@ export async function PricingSection() {
               <thead>
                 <tr>
                   <th scope="col">{publicInfo.feature}</th>
-                  {plansCatalog.map(({ code }) => <th key={code} scope="col">{t(code)}</th>)}
+                  {catalog.map(({ code }) => <th key={code} scope="col">{t(code)}</th>)}
                 </tr>
               </thead>
               <tbody>
                 {comparison.map((key) => (
                   <tr key={key}>
                     <th scope="row">{publicInfo.features[key]}</th>
-                    {plansCatalog.map(({ code, limits }) => {
+                    {catalog.map(({ code, limits }) => {
                       const value = limits[key];
                       if (key === "advancedContinuity") {
                         return <td key={code}>{value ? plans.advanced : plans.basic}</td>;

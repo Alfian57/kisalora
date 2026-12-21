@@ -12,6 +12,6 @@ export function AssetSearch({ initial, label, placeholder }: { initial: string; 
   const updateSearch = useCallback((value: string) => replace({ q: value || null, asset: null }, true), [replace]);
   return <label className={css.line}>
     <Icon name="search" size={16} />
-    <BrowseSearchInput key={query} query={query} onSearch={updateSearch} label={label} placeholder={placeholder} />
+    <BrowseSearchInput query={query} onSearch={updateSearch} label={label} placeholder={placeholder} />
   </label>;
 }

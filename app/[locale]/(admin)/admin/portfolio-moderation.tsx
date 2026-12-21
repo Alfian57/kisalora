@@ -21,10 +21,10 @@ export function PortfolioModeration({ comments, reports, copy }: {
       const response = await fetch("/api/v1/admin/portfolio", {
         method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, id, status }),
       });
-      if (!response.ok) throw new Error("moderation");
+      if (!response.ok) throw new Error(response.status === 409 ? "conflict" : "moderation");
       router.refresh();
-    } catch {
-      notifyError(copy.failed);
+    } catch (error) {
+      notifyError(error instanceof Error && error.message === "conflict" ? copy.conflict : copy.failed);
     } finally {
       setPendingId("");
     }

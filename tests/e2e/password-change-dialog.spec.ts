@@ -28,12 +28,21 @@ test("required password rotation stays open over the inactive Studio hub", async
 
     const changed = await pool.query("UPDATE users SET must_change_password = true WHERE email = $1", [email]);
     expect(changed.rowCount).toBe(1);
-    await page.goto(`/${locale}/studio`);
+    await page.context().clearCookies();
+    await page.goto(`/${locale}/sign-in`);
+    await page.getByLabel(copy.auth.email).fill(email);
+    await page.getByLabel(copy.auth.password).and(page.locator("input")).fill(password);
+    await page.getByRole("button", { name: copy.auth.pages["sign-in"].submit }).click();
+    await expect(page).toHaveURL(new RegExp(`/${locale}/studio$`));
 
     const dialog = page.getByRole("dialog", { name: copy.passwordChange.title });
-    await expect(page).toHaveURL(new RegExp(`/${locale}/change-password$`));
+    await expect(page).toHaveURL(new RegExp(`/${locale}/studio$`));
     await expect(dialog).toBeVisible();
     await expect(dialog).toHaveCSS("background-color", "rgb(250, 248, 242)");
+    await expect.poll(() => dialog.evaluate((element) => getComputedStyle(element, "::backdrop").backgroundColor))
+      .toMatch(/rgba\(3, 6, 6, 0\.2\d+\)/);
+    await expect.poll(() => dialog.evaluate((element) => getComputedStyle(element, "::backdrop").backdropFilter))
+      .toBe("blur(2px)");
     await expect(page.locator("[aria-hidden='true'][inert]")).toContainText(copy.studio.emptyTitle);
     await expect(page.locator("[aria-hidden='true'][inert]")).toHaveCount(1);
     await page.screenshot({ path: `test-results/password-change-${locale}.png` });
@@ -46,6 +55,11 @@ test("required password rotation stays open over the inactive Studio hub", async
     await page.getByRole("button", { name: copy.passwordChange.submit }).click();
     await expect(page).toHaveURL(new RegExp(`/${locale}/studio$`));
     await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.locator("[inert]")).toHaveCount(0);
+    await page.getByRole("link", { name: copy.studio.new, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/${locale}/studio/universes/new$`));
+    const removedRoute = await page.request.get(`/${locale}/change-password`);
+    expect(await removedRoute.text()).toContain("This page could not be found");
   } finally {
     await pool.end();
   }

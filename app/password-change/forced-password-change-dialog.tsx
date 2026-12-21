@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { Locale } from "@/i18n/routing";
 import type messages from "@/messages/en.json";
 import dialogs from "@/app/dialog.module.css";
 import styles from "./password-change.module.css";
@@ -9,7 +8,7 @@ import { PasswordChangeForm } from "./password-change-form";
 
 type PasswordChangeCopy = typeof messages.passwordChange;
 
-export function ForcedPasswordChangeDialog({ copy, locale }: { copy: PasswordChangeCopy; locale: Locale }) {
+export function ForcedPasswordChangeDialog({ copy }: { copy: PasswordChangeCopy }) {
   const dialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -27,7 +26,7 @@ export function ForcedPasswordChangeDialog({ copy, locale }: { copy: PasswordCha
         <h1 className={dialogs.title} id="password-change-title">{copy.title}</h1>
         <p className={dialogs.description} id="password-change-description">{copy.description}</p>
       </header>
-      <PasswordChangeForm copy={copy} locale={locale} />
+      <PasswordChangeForm copy={copy} />
     </dialog>
   );
 }

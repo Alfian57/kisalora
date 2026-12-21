@@ -13,3 +13,18 @@ CREATE TABLE "payment_webhook_events" (
   "event_type" varchar(64) NOT NULL,
   "received_at" timestamp with time zone DEFAULT now() NOT NULL
 );
+--> statement-breakpoint
+CREATE TABLE "plan_product_mappings" (
+	"plan_id" uuid NOT NULL,
+	"payment_mode" varchar(8) NOT NULL,
+	"product_id" varchar(80) NOT NULL,
+	"verified_price_cents" integer NOT NULL,
+	"currency" varchar(3) NOT NULL,
+	"validated_at" timestamp with time zone NOT NULL,
+	CONSTRAINT "plan_product_mappings_pk" PRIMARY KEY("plan_id", "payment_mode"),
+	CONSTRAINT "plan_product_mappings_mode_check" CHECK ("payment_mode" IN ('test', 'live')),
+	CONSTRAINT "plan_product_mappings_price_check" CHECK ("verified_price_cents" > 0 AND "currency" = 'USD')
+);
+--> statement-breakpoint
+ALTER TABLE "plan_product_mappings" ADD CONSTRAINT "plan_product_mappings_plan_id_plans_id_fk" FOREIGN KEY ("plan_id") REFERENCES "public"."plans"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "plan_product_mappings_mode_product" ON "plan_product_mappings" USING btree ("payment_mode", "product_id");

@@ -34,8 +34,8 @@ async function PortfolioSettingsContent() {
     <section className={styles.section}>
       <h2 className={styles.cardTitle}>{t("projectsTitle")}</h2>
       <p className={styles.cardText}>{t("projectsDescription")}</p>
-      {universes.length ? <div className={styles.grid}>
-        {universes.filter((universe) => !universe.archivedAt).map((universe) => <PortfolioEntryForm
+      {universes.some((universe) => universe.ownerUserId === account.id && !universe.archivedAt) ? <div className={styles.grid}>
+        {universes.filter((universe) => universe.ownerUserId === account.id && !universe.archivedAt).map((universe) => <PortfolioEntryForm
           copy={copy} entry={byUniverse.get(universe.id)} key={universe.id} profilePublic={profile?.isPublic ?? false}
           universeId={universe.id} universeName={universe.name}
         />)}

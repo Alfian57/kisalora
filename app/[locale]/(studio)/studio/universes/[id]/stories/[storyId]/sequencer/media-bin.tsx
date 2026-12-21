@@ -77,7 +77,7 @@ function MediaBinState({ project, media, add, build, receive, boardReady }: Medi
       <div className={styles.row}>
         <label className={styles.search}>
           <Icon name="search" size={15} />
-          <BrowseSearchInput key={query} query={query} onSearch={updateSearch} placeholder={t("search")} label={t("search")} />
+          <BrowseSearchInput query={query} onSearch={updateSearch} placeholder={t("search")} label={t("search")} />
         </label>
         {project.owner && !project.archived && <>
           <Tool name="upload" label={t("upload")} disabled={busy} onClick={() => file.current?.click()} />

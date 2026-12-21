@@ -37,12 +37,20 @@ async function LoginFields({ flow }: { flow: AuthFlow }) {
   return <AuthForm copy={messages.auth} flow={flow} google={google} locale={locale} />;
 }
 
-async function AuthPageContent({ params }: PageProps<"/[locale]/[flow]">) {
-  const { flow } = await params;
+async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[flow]">) {
+  const [{ flow }, query] = await Promise.all([params, searchParams]);
   if (!isAuthFlow(flow)) notFound();
   const [locale, { auth, hero, navigation, publicInfo }] = await Promise.all([getLocale(), getMessages()]);
   const home = homePath(locale);
   const { title, description } = auth.pages[flow];
+  const localeSwitchQuery = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    for (const entry of Array.isArray(value) ? value : value ? [value] : []) {
+      localeSwitchQuery.append(key, key === "callbackURL" && entry.startsWith(`${home}/`)
+        ? `/${locale === "en" ? "id" : "en"}${entry.slice(home.length)}` : entry);
+    }
+  }
+  const localeSwitchSuffix = localeSwitchQuery.size ? `?${localeSwitchQuery.toString()}` : "";
 
   return (
     <div className={styles.page}>
@@ -63,7 +71,7 @@ async function AuthPageContent({ params }: PageProps<"/[locale]/[flow]">) {
             ) : (
               <a
                 aria-label={languages[language]}
-                href={`${homePath(language)}/${flow}`}
+                href={`${homePath(language)}/${flow}${localeSwitchSuffix}`}
                 hrefLang={language}
                 key={language}
                 lang={language}

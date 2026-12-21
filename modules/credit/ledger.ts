@@ -16,7 +16,7 @@ export async function lockVerifiedOwner(tx: Transaction, ownerId: string) {
 }
 
 export async function grantCredit(
-  tx: Transaction, ownerId: string, source: "WELCOME" | "SUBSCRIPTION" | "TOPUP",
+  tx: Transaction, ownerId: string, source: "WELCOME" | "SUBSCRIPTION" | "TOPUP" | "ADJUSTMENT",
   sourceEvent: string, totalCredits: number, expiresAt: Date | null = null,
   mode: "mock" | "test" | "live" = ledgerPaymentMode(),
   providerPaymentId?: string,

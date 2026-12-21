@@ -93,6 +93,20 @@ export const plans = pgTable("plans", {
   check("plans_price_check", sql`${table.priceCents} >= 0 AND ${table.version} > 0`),
 ]);
 
+export const planProductMappings = pgTable("plan_product_mappings", {
+  planId: uuid("plan_id").notNull().references(() => plans.id, { onDelete: "cascade" }),
+  paymentMode: varchar("payment_mode", { length: 8 }).notNull(),
+  productId: varchar("product_id", { length: 80 }).notNull(),
+  verifiedPriceCents: integer("verified_price_cents").notNull(),
+  currency: varchar("currency", { length: 3 }).notNull(),
+  validatedAt: time("validated_at").notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.planId, table.paymentMode], name: "plan_product_mappings_pk" }),
+  uniqueIndex("plan_product_mappings_mode_product").on(table.paymentMode, table.productId),
+  check("plan_product_mappings_mode_check", sql`${table.paymentMode} IN ('test', 'live')`),
+  check("plan_product_mappings_price_check", sql`${table.verifiedPriceCents} > 0 AND ${table.currency} = 'USD'`),
+]);
+
 export const creditGrants = pgTable("credit_grants", {
   id: uuid("id").primaryKey().defaultRandom(),
   ownerUserId: uuid("owner_user_id").notNull().references(() => user.id),
@@ -508,9 +522,35 @@ export type RenderManifest = LegacyRenderManifest | LayeredRenderManifest;
 
 export const auditLogs = pgTable("audit_logs", {
   id: uuid("id").primaryKey().defaultRandom(),
+  actorUserId: uuid("actor_user_id").references(() => user.id, { onDelete: "set null" }),
   action: varchar("action", { length: 80 }).notNull(),
+  entityType: varchar("entity_type", { length: 48 }).notNull().default("unknown"),
   entityId: uuid("entity_id").notNull(),
+  details: jsonb("details").$type<Record<string, string | number | boolean | null>>().notNull().default({}),
   createdAt: createdAt(),
+}, (table) => [
+  index("audit_logs_actor_created_idx").on(table.actorUserId, table.createdAt),
+  index("audit_logs_entity_idx").on(table.entityType, table.entityId, table.createdAt),
+]);
+
+export const generationModelCatalog = pgTable("generation_model_catalog", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  code: varchar("code", { length: 40 }).notNull(),
+  version: integer("version").notNull(),
+  active: boolean("active").notNull().default(true),
+  enabled: boolean("enabled").notNull().default(true),
+  credits: integer("credits").notNull(),
+  updatedBy: uuid("updated_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+}, (table) => [
+  uniqueIndex("generation_model_catalog_version_idx").on(table.code, table.version),
+  uniqueIndex("generation_model_catalog_active_idx").on(table.code).where(sql`${table.active}`),
+  check("generation_model_catalog_version_check", sql`${table.version} > 0 AND ${table.credits} > 0`),
+]);
+
+export const systemHeartbeats = pgTable("system_heartbeats", {
+  process: varchar("process", { length: 32 }).primaryKey(),
+  lastSeenAt: time("last_seen_at").notNull(),
 });
 
 export const generationStatus = pgEnum("generation_status", [
@@ -532,6 +572,7 @@ export const generationQuotes = pgTable("generation_quotes", {
   prompt: text("prompt").notNull(),
   referenceId: uuid("reference_id").references((): AnyPgColumn => storedImages.id),
   credits: integer("credits").notNull(),
+  estimatedProviderCost: bigint("estimated_provider_cost_micro_usd", { mode: "number" }),
   estimatedStorageBytes: integer("estimated_storage_bytes").notNull(),
   expiresAt: time("expires_at").notNull(),
   createdAt: createdAt(),
@@ -657,8 +698,20 @@ export const paymentWebhookEvents = pgTable("payment_webhook_events", {
   eventId: varchar("event_id", { length: 128 }).primaryKey(),
   paymentMode: varchar("payment_mode", { length: 16 }).notNull(),
   eventType: varchar("event_type", { length: 64 }).notNull(),
-  receivedAt: createdAt(),
+  receivedAt: time("received_at").notNull().defaultNow(),
 });
+
+export const paymentWebhookFailures = pgTable("payment_webhook_failures", {
+  eventId: varchar("event_id", { length: 128 }).primaryKey(),
+  paymentMode: varchar("payment_mode", { length: 8 }).notNull(),
+  failureCode: varchar("failure_code", { length: 48 }).notNull(),
+  attempts: integer("attempts").notNull().default(1),
+  lastSeenAt: time("last_seen_at").notNull().defaultNow(),
+}, (table) => [
+  index("payment_webhook_failures_last_seen_idx").on(table.lastSeenAt),
+  check("payment_webhook_failures_mode_check", sql`${table.paymentMode} IN ('test', 'live')`),
+  check("payment_webhook_failures_attempts_check", sql`${table.attempts} > 0`),
+]);
 
 export const mockPaymentEvents = pgTable("mock_payment_events", {
   key: text("event_key").primaryKey(),
@@ -669,7 +722,24 @@ export const mockPaymentEvents = pgTable("mock_payment_events", {
 });
 
 export const billingReviews = pgTable("billing_reviews", {
-  ownerUserId: uuid("owner_user_id").primaryKey().references(() => user.id),
-  intentId: uuid("intent_id").notNull().references(() => checkoutIntents.id),
+  id: uuid("id").primaryKey().defaultRandom(),
+  ownerUserId: uuid("owner_user_id").notNull().references(() => user.id),
+  intentId: uuid("intent_id").references(() => checkoutIntents.id),
+  providerPaymentId: varchar("provider_payment_id", { length: 80 }).notNull(),
+  paymentMode: varchar("payment_mode", { length: 8 }).notNull(),
+  resolvedAt: time("resolved_at"),
+  resolvedBy: uuid("resolved_by").references(() => user.id),
+  resolution: varchar("resolution", { length: 32 }),
+  note: varchar("note", { length: 500 }),
   createdAt: createdAt(),
-});
+}, (table) => [
+  index("billing_reviews_intent_idx").on(table.intentId),
+  uniqueIndex("billing_reviews_open_provider_payment_idx").on(table.providerPaymentId)
+    .where(sql`${table.resolvedAt} IS NULL`),
+  index("billing_reviews_open_created_idx").on(table.createdAt).where(sql`${table.resolvedAt} IS NULL`),
+  check("billing_reviews_payment_mode_check", sql`${table.paymentMode} IN ('mock', 'test', 'live')`),
+  check("billing_reviews_resolution_check", sql`
+    (${table.resolvedAt} IS NULL AND ${table.resolvedBy} IS NULL AND ${table.resolution} IS NULL) OR
+    (${table.resolvedAt} IS NOT NULL AND ${table.resolvedBy} IS NOT NULL AND ${table.resolution} IS NOT NULL)
+  `),
+]);

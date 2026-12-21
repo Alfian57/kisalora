@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, count, desc, eq, gt, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
-import { creatorProfiles, portfolioComments, portfolioEntries, portfolioReports, universes, user } from "@/db/schema";
+import { auditLogs, creatorProfiles, portfolioComments, portfolioEntries, portfolioReports, universes, user } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 
 export const profileInput = z.strictObject({
@@ -23,11 +23,10 @@ export const reportInput = z.strictObject({
   reason: z.enum(["spam", "copyright", "harassment", "privacy", "other"]),
   details: z.string().trim().max(1000).default(""),
 });
-export const moderationInput = z.strictObject({
-  kind: z.enum(["comment", "report"]),
-  id: z.uuid(),
-  status: z.enum(["approved", "rejected", "reviewed", "dismissed"]),
-});
+export const moderationInput = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("comment"), id: z.uuid(), status: z.enum(["approved", "rejected"]) }),
+  z.strictObject({ kind: z.literal("report"), id: z.uuid(), status: z.enum(["reviewed", "dismissed"]) }),
+]);
 
 function unavailable() {
   return new ApiError(404, "NOT_FOUND", "errors.notFound");
@@ -184,23 +183,33 @@ export async function reportPortfolio(reporterId: string, slug: string, input: z
   }
 }
 
-export async function moderatePortfolio(role: string, input: z.infer<typeof moderationInput>) {
+export async function moderatePortfolio(role: string, input: z.infer<typeof moderationInput>, actorId?: string) {
   if (role !== "admin") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
   const db = getDatabase();
   const now = new Date();
-  if (input.kind === "comment" && (input.status === "approved" || input.status === "rejected")) {
-    const [item] = await db.update(portfolioComments).set({ status: input.status, reviewedAt: now })
-      .where(eq(portfolioComments.id, input.id)).returning({ id: portfolioComments.id, status: portfolioComments.status });
-    if (!item) throw unavailable();
-    return item;
-  }
-  if (input.kind === "report" && (input.status === "reviewed" || input.status === "dismissed")) {
-    const [item] = await db.update(portfolioReports).set({ status: input.status, reviewedAt: now })
-      .where(eq(portfolioReports.id, input.id)).returning({ id: portfolioReports.id, status: portfolioReports.status });
-    if (!item) throw unavailable();
-    return item;
-  }
-  throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
+  return db.transaction(async (tx) => {
+    const item = input.kind === "comment"
+      ? (await tx.update(portfolioComments).set({ status: input.status, reviewedAt: now }).where(and(
+        eq(portfolioComments.id, input.id), eq(portfolioComments.status, "pending"),
+      )).returning({ id: portfolioComments.id, status: portfolioComments.status }))[0]
+      : (await tx.update(portfolioReports).set({ status: input.status, reviewedAt: now }).where(and(
+        eq(portfolioReports.id, input.id), eq(portfolioReports.status, "pending"),
+      )).returning({ id: portfolioReports.id, status: portfolioReports.status }))[0];
+    if (item) {
+      await tx.insert(auditLogs).values({ actorUserId: actorId ?? null, action: `portfolio.${input.kind}.${input.status}`,
+        entityType: `portfolio_${input.kind}`, entityId: item.id, details: { status: item.status } });
+      return item;
+    }
+
+    const existing = input.kind === "comment"
+      ? (await tx.select({ id: portfolioComments.id, status: portfolioComments.status }).from(portfolioComments)
+        .where(eq(portfolioComments.id, input.id)).limit(1))[0]
+      : (await tx.select({ id: portfolioReports.id, status: portfolioReports.status }).from(portfolioReports)
+        .where(eq(portfolioReports.id, input.id)).limit(1))[0];
+    if (!existing) throw unavailable();
+    if (existing.status === input.status) return existing;
+    throw new ApiError(409, "MODERATION_CONFLICT", "portfolio.moderationConflict");
+  });
 }
 
 export async function portfolioModerationQueue(role: string) {
