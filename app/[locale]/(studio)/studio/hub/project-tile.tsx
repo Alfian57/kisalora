@@ -12,7 +12,7 @@ import { usePreferences, type FolderAction } from "./folder-actions";
 import styles from "./hub.module.css";
 
 export function Cover({ project }: { project: ProjectSummary }) {
-  if (project.coverAssetId && !project.deletedAt) {
+  if (project.coverAssetId && !project.deletedAt && !project.isSeededVerdantProject) {
     return <Image fill unoptimized src={`/api/v1/assets/${project.coverAssetId}/content`} alt="" />;
   }
   return <span className={styles.emptyCover} aria-hidden="true">
@@ -82,7 +82,10 @@ export function ProjectTile({ project, move, folder }: {
   </article>;
 }
 
-export function ContinueProject({ project }: { project?: ProjectSummary }) {
+export function ContinueProject({ project, onCreateProject }: {
+  project?: ProjectSummary;
+  onCreateProject: (template?: "verdant") => void;
+}) {
   const t = useTranslations("hub");
   const studio = useTranslations("studio");
   const base = `/${useLocale()}/studio`;
@@ -90,7 +93,7 @@ export function ContinueProject({ project }: { project?: ProjectSummary }) {
   const position = [Math.floor(ms / 3_600_000), Math.floor(ms / 60_000) % 60, Math.floor(ms / 1000) % 60]
     .map((n) => String(n).padStart(2, "0")).join(":");
   const hasCursor = !!project?.lastStoryId && ["edit", "audio", "export"].includes(project.lastMode ?? "") && ms > 0;
-  const cover = project?.coverAssetId && !project.deletedAt
+  const cover = project?.coverAssetId && !project.deletedAt && !project.isSeededVerdantProject
     ? `/api/v1/assets/${project.coverAssetId}/content`
     : "/studio/continue-archive.webp";
   return <section className={styles.feature}>
@@ -110,8 +113,8 @@ export function ContinueProject({ project }: { project?: ProjectSummary }) {
         {project ? <Link href={resumeDestination(base, project)} prefetch={false} className={styles.primary}>
           <Icon name="play" filled size={15} />{hasCursor ? t("resume") : t("open")}
         </Link> : <>
-          <Link href={`${base}/universes/new`} className={styles.primary}><Icon name="plus" />{studio("new")}</Link>
-          <Link href={`${base}/universes/new?template=verdant`} className={styles.secondary}>{t("tryDemo")}</Link>
+          <button type="button" aria-haspopup="dialog" className={styles.primary} onClick={() => onCreateProject()}><Icon name="plus" />{studio("new")}</button>
+          <button type="button" aria-haspopup="dialog" className={styles.secondary} onClick={() => onCreateProject("verdant")}>{t("tryDemo")}</button>
         </>}
       </div>
     </div>

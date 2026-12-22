@@ -17,7 +17,7 @@ async function PortfolioSettingsContent({ searchParams }: { searchParams: Search
   ]);
   const byUniverse = new Map(entries.map((entry) => [entry.universeId, entry]));
   const projects = items.map(({ id, name }) => ({ id, name, entry: byUniverse.get(id) }));
-  return <PortfolioWorkspace copy={portfolio} locale={locale} newProjectLabel={studio.new} projects={projects}
+  return <PortfolioWorkspace copy={portfolio} studioCopy={studio} locale={locale} projects={projects}
     profile={profile} cursor={cursor} nextCursor={nextCursor} />;
 }
 

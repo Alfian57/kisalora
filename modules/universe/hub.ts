@@ -127,6 +127,14 @@ function projectSummary(userId: string) {
     lastMode: universePreferences.lastMode, lastOpenedAt: universePreferences.lastOpenedAt,
     playheadMs: universePreferences.playheadMs, lastStoryId: stories.id, lastStoryName: stories.title,
     updatedAt: projectUpdatedAt.mapWith(universes.updatedAt),
+    isSeededVerdantProject: sql<boolean>`exists (
+      select 1 from stored_images seed_cover
+      where seed_cover.id = ${universes.coverAssetId}
+        and seed_cover.universe_id = ${universes.id}
+        and seed_cover.owner_user_id = ${universes.ownerUserId}
+        and seed_cover.original_name = 'shot-s01.webp'
+        and seed_cover.tags @> '["verdant"]'::jsonb
+    )`,
     coverAssetId: sql<string | null>`(select a.id from stored_images a
       where a.universe_id = ${universes.id} and a.owner_user_id = ${universes.ownerUserId}
       and a.asset_type = 'image' and a.ready_at is not null and a.archived_at is null

@@ -4,12 +4,14 @@ import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { Icon } from "@/app/studio-icon";
+import type messages from "@/messages/en.json";
 import { useBrowseUrl } from "@/app/browse-url";
 import type { ProjectHubPageData, ProjectHubView } from "@/modules/universe/hub";
 import { Dropdown } from "../chrome/dropdown";
 import { useStudioAccount, useStudioSidebar } from "../chrome/studio-root";
 import { FolderDialog, type FolderAction, usePreferences } from "./folder-actions";
 import { ContinueProject, ProjectTile } from "./project-tile";
+import { UniverseCreateDialog } from "../universe-create-dialog";
 import styles from "./hub.module.css";
 
 const tabs = {
@@ -38,9 +40,10 @@ function Usage() {
 type ProjectHubProps = Omit<ProjectHubPageData, "resume"> & {
   resume: ProjectHubPageData["resume"] | null;
   view: ProjectHubView;
+  studioCopy: typeof messages.studio;
 };
 
-export function ProjectHub({ projects, folders, counts, total, resume, nextCursor, view }: ProjectHubProps) {
+export function ProjectHub({ projects, folders, counts, total, resume, nextCursor, view, studioCopy }: ProjectHubProps) {
   const locale = useLocale();
   const t = useTranslations("hub");
   const st = useTranslations("studio");
@@ -52,13 +55,13 @@ export function ProjectHub({ projects, folders, counts, total, resume, nextCurso
   const folderId = params.get("folder");
   const [action, setAction] = useState<FolderAction | null>(null);
   const [dragTarget, setDragTarget] = useState("");
+  const [createTemplate, setCreateTemplate] = useState<"blank" | "verdant" | null>(null);
   const [searchText, setSearchText] = useState(query);
   const search = useRef<HTMLInputElement>(null);
   const { save } = usePreferences();
   const selected = folders.find((item) => item.id === folderId);
   const active = view === "all" && selected ? null : view;
   const empty = active === "all" && !selected && counts.all === 0;
-  const newUrl = `/${locale}/studio/universes/new${selected ? `?folder=${selected.id}` : ""}`;
 
   function categoryHref(target: keyof typeof tabs, selectedFolder?: string) {
     const browse = new URLSearchParams();
@@ -138,10 +141,13 @@ export function ProjectHub({ projects, folders, counts, total, resume, nextCurso
       <Usage />
     </aside>
     <section className={styles.main}>
-      {active === "all" && !selected && (resume || empty) && <ContinueProject project={resume ?? undefined} />}
+      {active === "all" && !selected && (resume || empty) && <ContinueProject project={resume ?? undefined}
+        onCreateProject={(template) => setCreateTemplate(template ?? "blank")} />}
       <header className={styles.heading}>
         <h2>{active ? t(active) : selected?.name}<small>{total}</small></h2>
-        {!empty && <Link href={newUrl} className={styles.primary}><Icon name="plus" size={17} />{st("new")}</Link>}
+        <button type="button" aria-haspopup="dialog" className={styles.primary} onClick={() => setCreateTemplate("blank")}>
+          <Icon name="plus" size={17} />{st("new")}
+        </button>
       </header>
       {!empty && <div className={styles.controls}>
         <label className={styles.search}>
@@ -173,5 +179,7 @@ export function ProjectHub({ projects, folders, counts, total, resume, nextCurso
       {nextCursor && <div className={styles.pagination}><button type="button" onClick={() => push({ cursor: nextCursor })}>{t("more")}</button></div>}
     </section>
     {action && <FolderDialog current={action} folders={folders} close={() => setAction(null)} />}
+    {createTemplate && <UniverseCreateDialog open copy={studioCopy} folderId={selected?.id}
+      template={createTemplate === "verdant" ? "verdant" : undefined} onClose={() => setCreateTemplate(null)} />}
   </div>;
 }

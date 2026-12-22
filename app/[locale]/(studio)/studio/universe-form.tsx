@@ -20,7 +20,8 @@ type Draft = {
   revision: number;
 };
 
-export function UniverseForm({ copy, defaultLanguage, destination, universe, preset, folderId, cover, layout = "default", actions }: {
+export function UniverseForm({ copy, defaultLanguage, destination, universe, preset, folderId, cover, layout = "default", actions,
+  onCreated, onBusyChange }: {
   copy: typeof messages.studio;
   defaultLanguage: string;
   destination: string;
@@ -30,6 +31,8 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
   cover?: { label: string; auto: string; value: string | null; items: { id: string; label: string }[] };
   layout?: "default" | "project-settings";
   actions?: ReactNode;
+  onCreated?: (id: string) => void;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const router = useRouter();
   const [error, setError] = useState("");
@@ -39,7 +42,9 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     setBusy(true);
+    onBusyChange?.(true);
     setError("");
+    let createdId: string | null = null;
 
     try {
       const response = await fetch(universe ? `/api/v1/universes/${universe.id}` : "/api/v1/universes", {
@@ -73,15 +78,18 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
       }
       const result = created.parse(await response.json());
       if (!universe) {
-        router.push(`${destination}/${result.data.id}`);
+        if (onCreated) createdId = result.data.id;
+        else router.push(`${destination}/${result.data.id}`);
       } else {
         notifySuccess(copy.saved);
       }
-      router.refresh();
+      if (universe || !onCreated) router.refresh();
     } catch {
       notifyError(copy.unavailable);
     } finally {
       setBusy(false);
+      onBusyChange?.(false);
+      if (createdId) onCreated?.(createdId);
     }
   }
 

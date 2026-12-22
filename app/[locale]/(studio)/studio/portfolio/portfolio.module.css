@@ -1,14 +1,16 @@
 .profile, .cards, .empty { display: grid; gap: .875rem; }
 .profile { max-width: 44rem; justify-items: start; }
-.profile > form { width: 100%; }
 .cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); margin-block-start: 1rem; }
 .cards :where(article, fieldset) { min-inline-size: 0; }
 .cards fieldset { padding: 0; border: 0; margin: 0; }
 .header, .actions, .pagination { display: flex; gap: .5rem .75rem; flex-wrap: wrap; align-items: center; }
+.sectionHeading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
 .header { justify-content: space-between; margin-block-end: .375rem; overflow-wrap: anywhere; }
 .profile .header { width: 100%; }
 .actions { justify-content: flex-end; }
 .pagination { margin-block-start: 1rem; }
+.entryTitle { font-size: 1rem; overflow-wrap: anywhere; }
+.previewText { white-space: pre-wrap; overflow-wrap: anywhere; }
 .badge {
   border-radius: 999px;
   background: var(--studio-raised);
