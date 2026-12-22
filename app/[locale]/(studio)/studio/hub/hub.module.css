@@ -4,6 +4,24 @@
   min-height: var(--studio-height);
   transition: grid-template-columns .2s ease;
 }
+.loading { min-height: var(--studio-height); background: var(--studio-bg); }
+.loading > div { display: grid; grid-template-columns: var(--studio-hub-sidebar-width) minmax(0, 1fr); min-height: var(--studio-height); }
+.loadingSidebar { display: grid; align-content: start; gap: 9px; padding: 24px 12px; border-inline-end: 1px solid var(--studio-border); background: #15181a; }
+.loadingNav { height: 40px; }
+.loadingFolder { height: 1px; margin-top: 18px; }
+.loadingMain { min-width: 0; padding: clamp(22px, 3vw, 46px) clamp(22px, 3.6vw, 62px) 104px; }
+.loadingHero { height: clamp(190px, 18vw, 286px); margin-bottom: 32px; border-radius: 14px; }
+.loadingHeading, .loadingControls { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+.loadingTitle { width: min(17rem, 60%); height: 30px; margin-inline-end: auto; }
+.loadingAction { width: 130px; height: 38px; }
+.loadingControls { margin-bottom: 20px; }
+.loadingSearch { width: min(370px, 50%); height: 38px; margin-inline-end: auto; }
+.loadingControl { width: 94px; height: 38px; }
+.loadingGallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(265px, 100%), 1fr)); gap: 22px 18px; }
+.loadingCard { display: grid; gap: 10px; padding-bottom: 12px; overflow: hidden; border: 1px solid var(--studio-border); border-radius: 11px; background: var(--studio-panel); }
+.loadingCover { aspect-ratio: 16 / 9; border-radius: 10px 10px 0 0; }
+.loadingLine { width: 68%; height: 17px; margin-inline: 14px; }
+.loadingMeta { width: 42%; height: 12px; margin-inline: 14px; }
 .hub[data-sidebar-collapsed="true"] { grid-template-columns: var(--studio-hub-sidebar-collapsed-width) minmax(0, 1fr); }
 .sidebar {
   position: sticky;
@@ -245,6 +263,11 @@
   .hub[data-sidebar-collapsed="true"] .usage { display: none; }
 }
 @media (max-width: 850px) {
+  .loading > div { display: block; }
+  .loadingSidebar { display: none; }
+  .loadingMain { padding: 16px 14px 84px; }
+  .loadingHero { height: clamp(150px, 30vw, 220px); margin-bottom: 22px; }
+  .loadingGallery { grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); }
   .hub { display: block; }
   .sidebar {
     position: static;

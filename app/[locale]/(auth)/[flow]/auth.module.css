@@ -57,6 +57,10 @@
   gap: 1.5rem;
   overflow-wrap: anywhere;
 }
+.formLoading { display: grid; gap: .8rem; }
+.loadingField { height: 3rem; border-radius: 7px; }
+.loadingButton { height: 2.8rem; margin-top: .2rem; border-radius: 7px; }
+.loadingDivider { width: 65%; height: .8rem; justify-self: center; margin-top: .35rem; }
 
 .intro {
   display: grid;

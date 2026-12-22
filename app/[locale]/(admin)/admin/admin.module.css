@@ -60,6 +60,19 @@ dialog.mobileDrawer {
 
 .pageStack, .sectionStack { display: grid; min-width: 0; }
 .pageStack { gap: clamp(1rem, 2.2vw, 1.65rem); }
+.moderationLoading { display: grid; gap: 14px; }
+.moderationLoadingTabs { display: flex; gap: 8px; border-bottom: 1px solid var(--studio-border); padding-bottom: 10px; }
+.moderationLoadingTab { width: 118px; height: 38px; }
+.moderationLoadingList { display: grid; gap: 10px; }
+.moderationLoadingRow { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 13px; border: 1px solid var(--studio-border); border-radius: 9px; background: var(--studio-panel); }
+.moderationLoadingAvatar { width: 38px; height: 38px; border-radius: 50%; }
+.moderationLoadingTitle { width: min(18rem, 65vw); height: 15px; margin-bottom: 8px; }
+.moderationLoadingText { width: min(27rem, 72vw); height: 12px; }
+.moderationLoadingAction { width: 84px; height: 34px; }
+@media (width < 560px) {
+  .moderationLoadingRow { grid-template-columns: 38px minmax(0, 1fr); }
+  .moderationLoadingAction { display: none; }
+}
 .sectionStack { gap: .8rem; }
 .pageHeading {
   display: flex;

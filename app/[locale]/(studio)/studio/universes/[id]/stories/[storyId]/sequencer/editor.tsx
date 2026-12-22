@@ -13,6 +13,7 @@ import { ExportDialog, useJobs } from "./export";
 import { Inspector } from "./inspector";
 import { useLayout, Workspace } from "./layout-controls";
 import { MediaBin } from "./media-bin";
+import { MediaBinSkeleton } from "./media-bin-skeleton";
 import { Player } from "./player";
 import { Preview } from "./preview";
 import { Timeline } from "./timeline";
@@ -144,7 +145,7 @@ export function Editor(project: EditorProps) {
     <div className={styles.editor}>
       <Toolbar layout={layout} timeline={timeline} open={open} canEdit={project.canEdit} jobs={jobs} />
       <Workspace layout={layout}
-        library={<Suspense fallback={null}><MediaBin project={project} media={media} add={add} boardReady={boardReady} build={build}
+        library={<Suspense fallback={<MediaBinSkeleton />}><MediaBin project={project} media={media} add={add} boardReady={boardReady} build={build}
           receive={receive} /></Suspense>}
         preview={<Preview {...shared} emptyHelp={project.limits.sequencer ? t("emptyReadOnly") : t("upgrade")} player={player} openMedia={() => layout.open("media")} boardReady={boardReady} build={build} />}
         inspector={<Inspector {...shared} clip={active} command={command} mixer={mixer} setMixer={setMixer} />}

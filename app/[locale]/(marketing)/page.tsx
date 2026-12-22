@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { LoadingState } from "@/app/loading-state";
+import { ContentSkeleton, SkeletonBlock } from "@/app/content-skeleton";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { homePath } from "@/i18n/routing";
 import { activePlanCatalog } from "@/modules/plans/service";
@@ -58,7 +58,21 @@ export default async function LandingPage() {
           playLabel={t("hero.playVideo")}
           pauseLabel={t("hero.pauseVideo")}
         />
-        <Suspense fallback={<LoadingState className={styles.planLoading} label={t("pricing.loading")} />}>
+        <Suspense fallback={<ContentSkeleton className={`${styles.planLoading} ${styles.planSkeleton}`} label={t("pricing.loading")}>
+          <SkeletonBlock className={styles.planSkeletonHeading} />
+          <SkeletonBlock className={styles.planSkeletonIntro} />
+          <div className={styles.planSkeletonCards}>
+            {Array.from({ length: 4 }, (_, index) => <div className={styles.planSkeletonCard} key={index}>
+              <SkeletonBlock className={styles.planSkeletonTitle} />
+              <SkeletonBlock className={styles.planSkeletonPrice} />
+              <SkeletonBlock className={styles.planSkeletonLine} />
+              <SkeletonBlock className={styles.planSkeletonLine} />
+              <SkeletonBlock className={styles.planSkeletonLineShort} />
+              <SkeletonBlock className={styles.planSkeletonButton} />
+            </div>)}
+          </div>
+          <SkeletonBlock className={styles.planSkeletonComparison} />
+        </ContentSkeleton>}>
           <DynamicPlanSections />
         </Suspense>
         <LandingFaq />

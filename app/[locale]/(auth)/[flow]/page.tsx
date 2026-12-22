@@ -4,7 +4,8 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
-import { LoadingState, PageLoading } from "@/app/loading-state";
+import { PageLoading } from "@/app/loading-state";
+import { ContentSkeleton, SkeletonBlock } from "@/app/content-skeleton";
 import { Icon } from "@/app/studio-icon";
 import { homePath, routing } from "@/i18n/routing";
 import { getVerificationPage } from "@/lib/auth/verification-flow";
@@ -93,7 +94,13 @@ async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[f
             <h1 className={styles.title} id="auth-title">{title}</h1>
             <p>{description}</p>
           </header>
-          <Suspense fallback={<LoadingState label={auth.loading} />}>
+          <Suspense fallback={<ContentSkeleton className={styles.formLoading} label={auth.loading}>
+            <SkeletonBlock className={styles.loadingField} />
+            <SkeletonBlock className={styles.loadingField} />
+            <SkeletonBlock className={styles.loadingField} />
+            <SkeletonBlock className={styles.loadingButton} />
+            <SkeletonBlock className={styles.loadingDivider} />
+          </ContentSkeleton>}>
             <LoginFields flow={flow} />
           </Suspense>
           <div className={styles.links}>

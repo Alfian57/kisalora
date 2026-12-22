@@ -211,3 +211,15 @@
 .exportPreview input { flex: 1; }
 .exportPreview output { font: 11px var(--mono); color: var(--gold); }
 .filmstrip { position: absolute; inset: 0; background-size: auto 100%; background-position: left center; background-repeat: repeat-x; pointer-events: none; }
+.loadingLibrary { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 260px; padding: 10px 9px; background: var(--studio-panel); }
+.loadingLibraryTitle { width: 46%; height: 16px; margin: 1px 3px 10px; }
+.loadingLibraryRow { display: flex; gap: 8px; }
+.loadingLibrarySearch { flex: 1; height: 34px; }
+.loadingLibraryAction { width: 36px; height: 34px; }
+.loadingLibraryTabs { display: flex; gap: 6px; margin-block: 10px; }
+.loadingLibraryFilter { width: 48px; height: 28px; }
+.loadingMediaGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(92px, 100%), 1fr)); align-content: start; gap: 10px 7px; padding: 2px 1px; }
+.loadingMediaCard { display: grid; gap: 4px; min-width: 0; }
+.loadingThumbnail { aspect-ratio: 16 / 9; border-radius: 4px; }
+.loadingMediaName { width: 72%; height: 11px; }
+.loadingLibraryFooter { height: 30px; margin-top: auto; }

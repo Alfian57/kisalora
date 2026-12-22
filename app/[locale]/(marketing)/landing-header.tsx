@@ -1,6 +1,7 @@
 import Image from "next/image";
 import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
+import { ContentSkeleton, SkeletonBlock } from "@/app/content-skeleton";
 import { homePath, routing, type Locale } from "@/i18n/routing";
 import { getAccount } from "@/lib/auth/session";
 import emblem from "@/public/brand/kisalora-emblem-transparent.png";
@@ -20,10 +21,10 @@ function AccountAction({
   studioLabel: string;
   adminLabel: string;
 }) {
-  const signInHref = `${homePath(locale)}/sign-in`;
-
   return (
-    <Suspense fallback={<a href={signInHref}>{signInLabel}</a>}>
+    <Suspense fallback={<ContentSkeleton className={styles.accountLoading} label={signInLabel}>
+      <SkeletonBlock className={styles.accountLoadingText} />
+    </ContentSkeleton>}>
       <ResolvedAccountAction adminLabel={adminLabel} locale={locale} signInLabel={signInLabel} studioLabel={studioLabel} />
     </Suspense>
   );

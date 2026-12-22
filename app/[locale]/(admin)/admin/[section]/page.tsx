@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { z } from "zod";
 import { listAdminAccounts, readAdminAccount } from "@/modules/admin/operations";
 import { requireAdminAccount } from "@/lib/auth/session";
-import { LoadingState } from "@/app/loading-state";
+import { ContentSkeleton, SkeletonBlock } from "@/app/content-skeleton";
 import { listModelVersions } from "@/modules/admin/models";
 import { listPlanVersions } from "@/modules/admin/plans";
 import { listOpenBillingReviews } from "@/modules/admin/overview";
@@ -49,7 +49,19 @@ export default async function AdminSectionPage({ params, searchParams }: {
       const { comments, reports } = await portfolioModerationQueue(account.role);
       return <div className={styles.pageStack}>
         <AdminHeading icon="script" title={portfolio.moderationTitle} description={admin.moderationDescription} />
-        <Suspense fallback={<LoadingState label={admin.loading} />}>
+        <Suspense fallback={<ContentSkeleton className={styles.moderationLoading} label={admin.loading}>
+          <div className={styles.moderationLoadingTabs}>
+            <SkeletonBlock className={styles.moderationLoadingTab} />
+            <SkeletonBlock className={styles.moderationLoadingTab} />
+          </div>
+          <div className={styles.moderationLoadingList}>
+            {Array.from({ length: 4 }, (_, index) => <div className={styles.moderationLoadingRow} key={index}>
+              <SkeletonBlock className={styles.moderationLoadingAvatar} />
+              <div><SkeletonBlock className={styles.moderationLoadingTitle} /><SkeletonBlock className={styles.moderationLoadingText} /></div>
+              <SkeletonBlock className={styles.moderationLoadingAction} />
+            </div>)}
+          </div>
+        </ContentSkeleton>}>
           <PortfolioModeration locale={locale} admin={admin}
             comments={comments.map((item) => ({ ...item, createdAt: item.createdAt.toISOString() }))}
             reports={reports.map((item) => ({ ...item, createdAt: item.createdAt.toISOString() }))}

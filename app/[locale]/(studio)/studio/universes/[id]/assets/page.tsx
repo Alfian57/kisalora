@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { ContentSkeleton, SkeletonBlock } from "@/app/content-skeleton";
 import { getFormatter, getMessages, getTranslations } from "next-intl/server";
 import { Icon } from "@/app/studio-icon";
 import { FieldCaption } from "@/app/form-fields";
@@ -68,7 +69,9 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
   const family = current ? familyOf(current.id, assets) : [];
   return <section className={css.workspace}>
     <header className={css.tools}><Icon name="layers" /><h1>{a.title}</h1><span className={css.grow} />
-      <Suspense fallback={null}><AssetSearch initial={filter.q} label={a.search} placeholder={a.searchPlaceholder} /></Suspense>
+      <Suspense fallback={<ContentSkeleton className={css.searchLoading} label={copy.studio.loading}>
+        <SkeletonBlock className={css.searchLoadingBlock} />
+      </ContentSkeleton>}><AssetSearch initial={filter.q} label={a.search} placeholder={a.searchPlaceholder} /></Suspense>
     </header>
     <div className={css.columns}>
       <aside className={css.browser}><div className={css.stack}>
