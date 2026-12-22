@@ -19,12 +19,18 @@ export function AdminHeading({ title, description, icon, action, headingRef }: {
   </header>;
 }
 
-type EmptyIcon = Extract<IconName, "search" | "folder" | "archive" | "clock" | "script" | "wallet" | "users">;
+type EmptyIcon = Extract<IconName, "search" | "folder" | "archive" | "clock" | "script" | "wallet" | "users" | "warning">;
 
-export function AdminEmpty({ icon, title, compact }: { icon: EmptyIcon; title: string; compact?: boolean }) {
+export function AdminEmpty({ icon, title, description, compact }: {
+  icon: EmptyIcon;
+  title: string;
+  description?: string;
+  compact?: boolean;
+}) {
   return <div className={styles.empty} data-compact={compact || undefined}>
     <Icon name={icon} size={compact ? 22 : 30} />
     <p className={styles.emptyTitle}>{title}</p>
+    {description && <p className={styles.emptyDescription}>{description}</p>}
   </div>;
 }
 

@@ -121,6 +121,7 @@ dialog.mobileDrawer {
 .empty > svg { color: var(--studio-green); }
 .empty[data-compact] { min-height: 5.5rem; padding: .65rem; gap: .4rem; }
 .emptyTitle { color: var(--studio-text); font-weight: 650; }
+.emptyDescription { max-inline-size: 44ch; color: var(--studio-muted); font-size: .85rem; text-wrap: pretty; }
 .empty[data-compact] .emptyTitle { color: var(--studio-muted); font-size: .8rem; }
 .notice {
   padding: .8rem 1rem;
@@ -304,6 +305,7 @@ dialog.mobileDrawer {
   gap: .5rem .8rem;
 }
 .itemHeader > .statusText { padding-block-start: .16rem; text-align: end; }
+:is(.reviewCard, .moderationCard) .identification { align-items: flex-start; }
 .planCardActions {
   margin-block-start: auto;
   padding-block-start: .75rem;
@@ -436,31 +438,51 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 60rem); }
 
 .formActions { display: flex; gap: .5rem; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
 
-.paymentId { overflow-wrap: anywhere; font-size: .8em; }
+.reviewDetails { grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); }
+.reviewReferences { display: grid; gap: .45rem; }
+.paymentId { overflow-wrap: anywhere; font-size: .85em; }
 .reviewForm { padding-block-start: .85rem; border-block-start: 1px solid var(--studio-border); }
-.reviewTabs {
+.reviewForm label:not(.checkbox) {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  width: min(100%, 23rem);
-  gap: .2rem;
-  padding: .2rem;
+  align-content: start;
+  gap: .35rem;
+  min-width: 0;
+  font-size: .85rem;
+  font-weight: 550;
+}
+.reviewTabs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-self: start;
+  gap: .15rem;
+  max-inline-size: 100%;
+  padding: .18rem;
   border: 1px solid var(--studio-border);
-  border-radius: .6rem;
-  background: var(--studio-panel);
+  border-radius: .55rem;
+  background: var(--studio-subtle);
 }
 .reviewTabs button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 44px;
-  padding: .45rem .75rem;
-  border-radius: .45rem;
+  gap: .35rem;
+  min-block-size: 2rem;
+  padding: .2rem .5rem;
+  border-radius: .35rem;
   color: var(--studio-muted);
+  font-size: .8125rem;
   font-weight: 650;
 }
 .reviewTabs button:hover { color: var(--studio-text); background: var(--studio-raised); }
 .reviewTabs button[aria-selected="true"] { color: var(--studio-green); background: var(--studio-active); }
-.reviewTabs button { font-variant-numeric: tabular-nums; }
+.reviewTabCount {
+  min-inline-size: 1.125rem;
+  padding: .05rem .25rem;
+  border-radius: .25rem;
+  background: var(--studio-raised);
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+}
 .itemMetadata { display: flex; align-items: baseline; flex-wrap: wrap; gap: .15rem .65rem; }
 .moderationText { padding: .7rem .8rem; border-radius: .5rem; background: var(--studio-subtle); white-space: pre-wrap; }
 .moderationActions { padding-block-start: .75rem; border-block-start: 1px solid var(--studio-border); }
@@ -495,11 +517,14 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 60rem); }
   .rowStatus { grid-column: 2; grid-row: 2; }
   .accountRow > svg { grid-column: 3; grid-row: 1 / 3; }
   .modelActions > button, .moderationActions button { flex: 1 1 auto; }
+  :is(.reviewCard, .moderationCard) .itemHeader { grid-template-columns: minmax(0, 1fr); }
+  :is(.reviewCard, .moderationCard) .itemHeader > .statusText { text-align: start; }
+  .reviewForm .formActions > button { inline-size: 100%; }
 }
 @media (pointer: coarse), (max-width: 680px) {
   .directorySearch { min-height: 44px; font-size: 1rem; }
   .directorySearch button { min-inline-size: 44px; }
-  .modelAvailability { min-block-size: 44px; }
+  .modelAvailability, .reviewTabs button { min-block-size: 44px; }
   :is(.catalogForm, .catalogProduct, .adjustmentForm, .reviewForm, .modelCard)
     :is(input:not([type="checkbox"]), select, textarea) { min-height: 44px; font-size: 1rem; }
 }

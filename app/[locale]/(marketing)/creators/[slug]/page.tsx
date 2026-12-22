@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { getLocale, getTranslations } from "next-intl/server";
+import { PageLoading } from "@/app/loading-state";
 import { getAccount } from "@/lib/auth/session";
 import { publicPortfolio } from "@/modules/portfolio/service";
 import styles from "@/app/workspace.module.css";
@@ -57,8 +58,9 @@ async function CreatorPortfolioContent({ params }: { params: Promise<{ locale: s
   </>;
 }
 
-export default function CreatorPortfolioPage({ params }: PageProps<"/[locale]/creators/[slug]">) {
-  return <Suspense fallback={<main aria-busy="true" className={styles.content}><p role="status">Loading creator portfolio…</p></main>}>
+export default async function CreatorPortfolioPage({ params }: PageProps<"/[locale]/creators/[slug]">) {
+  const t = await getTranslations("portfolio");
+  return <Suspense fallback={<PageLoading label={t("loading")} />}>
     <CreatorPortfolioContent params={params} />
   </Suspense>;
 }

@@ -200,6 +200,8 @@ test("hero respects portrait playback and remembers a manual pause after scrolli
   const copy = mobile ? id : en;
   await page.goto(mobile ? "/id" : "/en");
   const hero = page.getByRole("region", { name: "Kisalora", exact: true });
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", "/brand/kisalora-favicon.ico");
+  await expect(hero.locator("video")).not.toHaveAttribute("poster");
   const play = hero.getByRole("button", { name: copy.hero.playVideo });
   const pause = hero.getByRole("button", { name: copy.hero.pauseVideo });
   if (mobile) {
@@ -216,6 +218,17 @@ test("hero respects portrait playback and remembers a manual pause after scrolli
   await page.locator("#features").scrollIntoViewIfNeeded();
   await hero.scrollIntoViewIfNeeded();
   await expect(play).toBeVisible();
+});
+
+test("the wide hero shows the observatory while the video is unavailable", async ({ page }, info) => {
+  test.skip(info.project.name === "id-mobile", "Portrait screens use a separate still.");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.route("**/marketing/elara-observatory-*.mp4", (route) => route.abort());
+  await page.goto("/en");
+
+  const video = page.getByRole("region", { name: "Kisalora", exact: true }).locator("video");
+  await expect(video).toHaveCSS("opacity", "0");
+  await expect(video.locator("..")).toHaveCSS("background-image", /\/marketing\/elara-observatory-poster\.webp/);
 });
 
 test("each landing image and video appears in one placement", async ({ page }, info) => {

@@ -1,7 +1,7 @@
 import { getTranslations } from "next-intl/server";
-import styles from "./admin.module.css";
+import { PageLoading } from "@/app/loading-state";
 
 export default async function AdminLoading() {
   const t = await getTranslations("admin");
-  return <p className={styles.notice} role="status">{t("loading")}</p>;
+  return <PageLoading label={t("loading")} />;
 }

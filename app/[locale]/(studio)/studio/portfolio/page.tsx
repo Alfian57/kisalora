@@ -1,9 +1,9 @@
 import { Suspense } from "react";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
+import { PageLoading } from "@/app/loading-state";
 import { requireAccount } from "@/lib/auth/session";
 import { listPortfolioProjects, readPortfolioWorkspace } from "@/modules/portfolio/service";
 import { universeId } from "@/modules/universe/schemas";
-import chrome from "../chrome/studio.module.css";
 import { PortfolioWorkspace } from "./portfolio-controls";
 
 type SearchParams = PageProps<"/[locale]/studio/portfolio">["searchParams"];
@@ -25,7 +25,7 @@ export const instant = false;
 
 export default async function PortfolioSettingsPage({ searchParams }: { searchParams: SearchParams }) {
   const t = await getTranslations("portfolio");
-  return <Suspense fallback={<p role="status" className={chrome.loading}>{t("loading")}</p>}>
+  return <Suspense fallback={<PageLoading label={t("loading")} />}>
     <PortfolioSettingsContent searchParams={searchParams} />
   </Suspense>;
 }

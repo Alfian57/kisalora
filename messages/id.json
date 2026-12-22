@@ -8,6 +8,7 @@
     "dismiss": "Tutup notifikasi"
   },
   "navigation": {
+    "loading": "Memuat halaman…",
     "skipToContent": "Langsung ke konten",
     "primary": "Navigasi utama",
     "menu": "Menu",
@@ -23,6 +24,7 @@
     "start": "Mulai sekarang"
   },
   "hero": {
+    "loadingVideo": "Memuat adegan pembuka…",
     "description": "Bangun dunia, rancang karakter, dan susun adegan pertamamu.",
     "start": "Buat dunia pertamamu",
     "playVideo": "Putar video latar",
@@ -168,30 +170,36 @@
     }
   },
   "auth": {
+    "preview": {
+      "title": "Setiap dunia berawal dari sebuah kisah.",
+      "description": "Rancang karakter, bangun dunianya, lalu susun adegan pertamamu.",
+      "play": "Putar cuplikan",
+      "pause": "Jeda cuplikan"
+    },
     "pages": {
       "sign-in": {
         "title": "Masuk",
-        "description": "Kembali ke dunia, karakter, dan storyboard yang sedang kamu kerjakan.",
+        "description": "Lanjutkan proyekmu di Studio.",
         "submit": "Masuk"
       },
       "sign-up": {
         "title": "Buat akun",
-        "description": "Buat dunia kreatif pertamamu dengan paket Explorer gratis.",
+        "description": "Mulai gratis dengan paket Explorer.",
         "submit": "Buat akun"
       },
       "verify-email": {
         "title": "Verifikasi email",
-        "description": "Periksa email dan masukkan kode verifikasi enam digit."
+        "description": "Masukkan kode 6 digit dari email Kisalora."
       },
       "forgot-password": {
         "title": "Lupa kata sandi?",
-        "description": "Masukkan alamat email akunmu untuk meminta tautan pengaturan ulang.",
-        "submit": "Kirim tautan atur ulang"
+        "description": "Masukkan email akunmu.",
+        "submit": "Kirim tautan pemulihan"
       },
       "reset-password": {
         "title": "Atur ulang kata sandi",
-        "description": "Simpan kata sandi baru untuk kembali masuk ke akunmu.",
-        "submit": "Simpan kata sandi baru"
+        "description": "Pilih kata sandi baru untuk akunmu.",
+        "submit": "Simpan kata sandi"
       }
     },
     "name": "Nama tampilan",
@@ -204,7 +212,7 @@
     "showPassword": "Tampilkan kata sandi",
     "hidePassword": "Sembunyikan kata sandi",
     "passwordHint": "Minimal 12 karakter.",
-    "noAccount": "Belum punya akun?",
+    "noAccount": "Baru di Kisalora?",
     "haveAccount": "Sudah punya akun?",
     "backToSignIn": "Kembali ke halaman masuk",
     "requestResetLink": "Minta tautan baru",
@@ -212,13 +220,13 @@
     "loading": "Memuat formulir…",
     "google": "Lanjutkan dengan Google",
     "requestFailed": "Permintaan gagal. Coba lagi sebentar.",
-    "invalidLink": "Tautan tidak tersedia, kedaluwarsa, atau tidak valid. Minta tautan baru.",
+    "invalidLink": "Tautan ini tidak tersedia. Minta tautan baru.",
     "invalidName": "Masukkan nama tampilan.",
     "invalidSignIn": "Gagal masuk. Periksa email dan kata sandi.",
-    "mailSent": "Jika alamat email sesuai dengan akun yang memenuhi syarat, tautan akan dikirim.",
+    "mailSent": "Jika akunmu bisa dipulihkan lewat email, tautan akan dikirim.",
     "verification": {
-      "submit": "Verifikasi kode",
-      "sentTo": "Periksa kotak masuk {email}.",
+      "submit": "Konfirmasi email",
+      "sentTo": "Cek kotak masuk {email} untuk melihat kodenya.",
       "label": "Kode verifikasi",
       "placeholder": "Masukkan kode 6 digit",
       "resend": "Kirim ulang kode",
@@ -443,6 +451,8 @@
     "planRenderDurationLabel": "Durasi render maksimum",
     "paymentAmount": "Nominal",
     "purchaseType": "Jenis pembelian",
+    "purchaseSubscription": "Langganan",
+    "purchaseTopUp": "Isi ulang kredit",
     "purchaseProduct": "Produk",
     "reportType": "Laporan",
     "commentType": "Komentar",
@@ -528,7 +538,9 @@
     "moderationComments": "Komentar",
     "moderationReports": "Laporan",
     "noPendingComments": "Tidak ada komentar yang perlu ditinjau.",
+    "noPendingCommentsDescription": "Komentar baru masuk ke antrean ini sebelum bisa tampil di portofolio.",
     "noPendingReports": "Tidak ada laporan yang perlu ditinjau.",
+    "noPendingReportsDescription": "Laporan dari pengunjung portofolio akan muncul di sini untuk ditinjau.",
     "providerSpend": "Penyedia dan biaya",
     "mediaAndRecovery": "Penyimpanan dan pemulihan",
     "loadRetry": "Coba lagi",
@@ -673,15 +685,16 @@
     "saveModel": "Terbitkan versi model",
     "modelSaved": "Versi pengaturan model diterbitkan.",
     "billingTitle": "Rekonsiliasi pembayaran",
-    "noReviews": "Tidak ada tinjauan pembayaran terbuka.",
+    "noReviews": "Tidak ada pembayaran yang perlu ditinjau.",
+    "noReviewsDescription": "Pembayaran yang memerlukan rekonsiliasi manual akan muncul di sini.",
     "intent": "Intent pembayaran",
     "providerPayment": "Pembayaran provider",
     "resolution": "Hasil tinjauan",
-    "reconciled": "Direkonsiliasi; tanpa perubahan kredit",
-    "credited": "Direkonsiliasi dengan kompensasi",
-    "declined": "Kompensasi ditolak",
-    "reviewNote": "Catatan tinjauan wajib",
-    "reviewNotePlaceholder": "Catat pemeriksaan dan alasan memilih hasil ini; untuk kompensasi, sertakan alasannya",
+    "reconciled": "Rekonsiliasi saja",
+    "credited": "Beri kompensasi kredit",
+    "declined": "Tolak kompensasi",
+    "reviewNote": "Catatan tinjauan",
+    "reviewNotePlaceholder": "Jelaskan pemeriksaan dan alasan keputusan.",
     "resolve": "Simpan hasil tinjauan",
     "confirmResolve": "Selesaikan tinjauan pembayaran {email} dan buka kembali operasi akun yang memenuhi syarat?",
     "confirmReviewCredit": "Tambahkan {credits} kredit kompensasi ke {email} dan selesaikan tinjauan ini?",

@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
+import { PageLoading } from "@/app/loading-state";
 import { ownedUniverse } from "../owned-universe";
 import { listCollaborators } from "@/modules/universe/collaboration";
 import styles from "@/app/workspace.module.css";
@@ -32,7 +33,7 @@ export const instant = false;
 
 export default async function CollaborationPage(props: PageProps<"/[locale]/studio/universes/[id]/collaboration">) {
   const [locale, t] = await Promise.all([getLocale(), getTranslations("collaboration")]);
-  return <Suspense fallback={<p role="status">{t("loading")}</p>}>
+  return <Suspense fallback={<PageLoading label={t("loading")} />}>
     <CollaborationContent locale={locale} params={props.params} t={t} />
   </Suspense>;
 }

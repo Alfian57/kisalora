@@ -7,15 +7,16 @@ type SceneLoopProps = {
   src: string;
   desktopSrc?: string;
   autoplayQuery?: string;
-  poster: string;
+  poster?: string;
   playLabel: string;
   pauseLabel: string;
   className?: string;
   active?: boolean;
+  onAutoplayLoadingChange?: (pending: boolean) => void;
 };
 
 export function SceneLoop({
-  src, desktopSrc, poster, playLabel, pauseLabel, className, active = true,
+  src, desktopSrc, poster, playLabel, pauseLabel, className, active = true, onAutoplayLoadingChange,
   autoplayQuery = "(prefers-reduced-motion: no-preference)",
 }: SceneLoopProps) {
   const video = useRef<HTMLVideoElement>(null);
@@ -29,6 +30,7 @@ export function SceneLoop({
     if (!clip) return;
     if (!active) {
       clip.pause();
+      onAutoplayLoadingChange?.(false);
       return;
     }
 
@@ -36,9 +38,16 @@ export function SceneLoop({
     let visible = false;
     const syncPlayback = () => {
       if (visible && !document.hidden && (preference.current ?? motion.matches)) {
-        void clip.play().catch(() => setState("poster"));
+        if (preference.current === null && clip.paused && clip.readyState < clip.HAVE_CURRENT_DATA) {
+          onAutoplayLoadingChange?.(true);
+        }
+        void clip.play().catch(() => {
+          setState("poster");
+          onAutoplayLoadingChange?.(false);
+        });
       } else {
         clip.pause();
+        onAutoplayLoadingChange?.(false);
       }
     };
     const observer = new IntersectionObserver(([entry]) => {
@@ -55,12 +64,13 @@ export function SceneLoop({
       motion.removeEventListener("change", syncPlayback);
       document.removeEventListener("visibilitychange", syncPlayback);
     };
-  }, [active, autoplayQuery]);
+  }, [active, autoplayQuery, onAutoplayLoadingChange]);
 
   function togglePlayback() {
     const clip = video.current;
     if (!clip) return;
 
+    onAutoplayLoadingChange?.(false);
     preference.current = clip.paused;
     if (clip.paused) void clip.play().catch(() => setState("poster"));
     else clip.pause();
@@ -74,11 +84,18 @@ export function SceneLoop({
         data-state={state}
         loop
         muted
-        onPause={() => setState((previous) => previous === "poster" ? previous : "paused")}
-        onPlaying={() => setState("playing")}
+        onError={() => onAutoplayLoadingChange?.(false)}
+        onPause={() => {
+          setState((previous) => previous === "poster" ? previous : "paused");
+          onAutoplayLoadingChange?.(false);
+        }}
+        onPlaying={() => {
+          setState("playing");
+          onAutoplayLoadingChange?.(false);
+        }}
         playsInline
         poster={poster}
-        style={{ backgroundImage: `url("${poster}")` }}
+        style={poster ? { backgroundImage: `url("${poster}")` } : undefined}
         preload="none"
         ref={video}
         src={desktopSrc ? undefined : src}

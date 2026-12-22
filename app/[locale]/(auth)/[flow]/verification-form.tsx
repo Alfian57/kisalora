@@ -92,17 +92,20 @@ export function VerificationForm({ copy, email, retryAt, now, locale }: {
       </p>
       <label>
         <FieldCaption required>{copy.label}</FieldCaption>
-        <input
-          aria-describedby="verification-email"
-          autoComplete="one-time-code"
-          className={styles.otpInput}
-          inputMode="numeric"
-          maxLength={6}
-          name="otp"
-          placeholder={copy.placeholder}
-          pattern="[0-9]{6}"
-          required
-        />
+        <span className={styles.inputControl}>
+          <Icon name="lock" size={17} />
+          <input
+            aria-describedby="verification-email"
+            autoComplete="one-time-code"
+            className={styles.otpInput}
+            inputMode="numeric"
+            maxLength={6}
+            name="otp"
+            placeholder={copy.placeholder}
+            pattern="[0-9]{6}"
+            required
+          />
+        </span>
       </label>
       {error && <AuthFeedback tone="error">{error}</AuthFeedback>}
       {status && <AuthFeedback tone="success">{status}</AuthFeedback>}

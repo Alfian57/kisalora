@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages } from "next-intl/server";
 import { Suspense, type ReactNode } from "react";
+import { PageLoading } from "@/app/loading-state";
 import { getDatabase } from "@/db/client";
 import { accountCanChangePassword, requireAuthenticatedAccount } from "@/lib/auth/session";
 import { readUsage } from "@/modules/credit/usage";
@@ -46,7 +47,7 @@ export default async function StudioLayout({ children }: { children: ReactNode }
     <div className={styles.studio} data-studio="">
       <NextIntlClientProvider locale={locale} messages={{ studio, dialogs, hub, creative, production, editor,
         assets, generation, storyEditor, dialogue, characterKit, world, renderExport, passwordChange }}>
-        <Suspense fallback={<p className={styles.loading} role="status">{studio.loading}</p>}>
+        <Suspense fallback={<PageLoading label={studio.loading} />}>
           <AccountWorkspace>{children}</AccountWorkspace>
         </Suspense>
       </NextIntlClientProvider>

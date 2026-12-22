@@ -1,10 +1,10 @@
 import { Suspense } from "react";
 import { getTranslations } from "next-intl/server";
+import { PageLoading } from "@/app/loading-state";
 import { listStories } from "@/modules/story/service";
 import { getProjectPreferences } from "@/modules/universe/hub";
 import { projectOptions } from "@/modules/universe/overview";
 import { ProjectWorkspace } from "../../chrome/project-workspace";
-import styles from "../../chrome/studio.module.css";
 import { ownedUniverse } from "./owned-universe";
 
 export const instant = false;
@@ -24,7 +24,7 @@ async function Project({ children, params }: LayoutProps<"/[locale]/studio/unive
 
 export default async function ProjectLayout(props: LayoutProps<"/[locale]/studio/universes/[id]">) {
   const t = await getTranslations("studio");
-  return <Suspense fallback={<p className={styles.loading} role="status">{t("loading")}</p>}>
+  return <Suspense fallback={<PageLoading label={t("loading")} />}>
     <Project {...props} />
   </Suspense>;
 }

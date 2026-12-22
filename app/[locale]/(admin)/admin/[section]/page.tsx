@@ -1,8 +1,10 @@
 import { notFound, redirect } from "next/navigation";
 import { getLocale, getMessages } from "next-intl/server";
+import { Suspense } from "react";
 import { z } from "zod";
 import { listAdminAccounts, readAdminAccount } from "@/modules/admin/operations";
 import { requireAdminAccount } from "@/lib/auth/session";
+import { LoadingState } from "@/app/loading-state";
 import { listModelVersions } from "@/modules/admin/models";
 import { listPlanVersions } from "@/modules/admin/plans";
 import { listOpenBillingReviews } from "@/modules/admin/overview";
@@ -47,10 +49,12 @@ export default async function AdminSectionPage({ params, searchParams }: {
       const { comments, reports } = await portfolioModerationQueue(account.role);
       return <div className={styles.pageStack}>
         <AdminHeading icon="script" title={portfolio.moderationTitle} description={admin.moderationDescription} />
-        <PortfolioModeration locale={locale} admin={admin}
-          comments={comments.map((item) => ({ ...item, createdAt: item.createdAt.toISOString() }))}
-          reports={reports.map((item) => ({ ...item, createdAt: item.createdAt.toISOString() }))}
-          copy={portfolio} />
+        <Suspense fallback={<LoadingState label={admin.loading} />}>
+          <PortfolioModeration locale={locale} admin={admin}
+            comments={comments.map((item) => ({ ...item, createdAt: item.createdAt.toISOString() }))}
+            reports={reports.map((item) => ({ ...item, createdAt: item.createdAt.toISOString() }))}
+            copy={portfolio} />
+        </Suspense>
       </div>;
     }
     default:

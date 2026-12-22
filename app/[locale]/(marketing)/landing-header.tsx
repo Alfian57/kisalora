@@ -3,6 +3,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { homePath, routing, type Locale } from "@/i18n/routing";
 import { getAccount } from "@/lib/auth/session";
+import emblem from "@/public/brand/kisalora-emblem-transparent.png";
 import logo from "@/public/brand/kisalora-logo-approved.png";
 import styles from "./landing.module.css";
 
@@ -80,8 +81,8 @@ export async function LandingHeader({
           <Image
             alt="Kisalora"
             className={styles.brandImage}
-            sizes={landing ? "188px" : "(max-width: 760px) 134px, 188px"}
-            src={logo}
+            sizes={landing ? "40px" : "(max-width: 760px) 134px, 188px"}
+            src={landing ? emblem : logo}
           />
         </a>
 

@@ -7,6 +7,7 @@ import type { Locale } from "@/i18n/routing";
 import type messages from "@/messages/en.json";
 import { FieldCaption } from "@/app/form-fields";
 import { PasswordInput } from "@/app/password-input";
+import { Icon } from "@/app/studio-icon";
 import workspace from "@/app/workspace.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { AuthFeedback } from "./auth-feedback";
@@ -23,7 +24,8 @@ export function AuthForm({ copy, flow, google, locale }: {
   const router = useRouter();
   const search = useSearchParams();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(search.has("error") ? copy.invalidLink : "");
+  const redirectError = flow === "reset-password" ? copy.invalidLink : copy.requestFailed;
+  const [error, setError] = useState(search.has("error") ? redirectError : "");
   const prefix = `/${locale}`;
   const requestedCallback = search.get("callbackURL");
   const callbackURL = requestedCallback?.startsWith(`${prefix}/`) && !requestedCallback.startsWith("//") && !requestedCallback.includes("\\")
@@ -105,36 +107,49 @@ export function AuthForm({ copy, flow, google, locale }: {
   return (
     <form className={styles.form} onSubmit={submit}>
       {flow === "sign-up" && (
-        <label><FieldCaption required>{copy.name}</FieldCaption><input autoComplete="name" maxLength={120} name="name" placeholder={copy.namePlaceholder} required /></label>
+        <label>
+          <FieldCaption required>{copy.name}</FieldCaption>
+          <span className={styles.inputControl}>
+            <Icon name="user" size={17} />
+            <input autoComplete="name" maxLength={120} name="name" placeholder={copy.namePlaceholder} required />
+          </span>
+        </label>
       )}
       {flow !== "reset-password" && (
-        <label><FieldCaption required>{copy.email}</FieldCaption>
-          <input
-            autoComplete="email"
-            key={flow}
-            maxLength={254}
-            name="email"
-            placeholder={copy.emailPlaceholder}
-            required
-            type="email"
-          />
+        <label>
+          <FieldCaption required>{copy.email}</FieldCaption>
+          <span className={styles.inputControl}>
+            <Icon name="mail" size={17} />
+            <input
+              autoComplete="email"
+              key={flow}
+              maxLength={254}
+              name="email"
+              placeholder={copy.emailPlaceholder}
+              required
+              type="email"
+            />
+          </span>
         </label>
       )}
       {passwordRequired && (
         <div className={styles.field}>
           <label htmlFor="auth-password"><FieldCaption required>{copy.password}</FieldCaption></label>
-          <PasswordInput
-            aria-describedby={newPassword ? "password-hint" : undefined}
-            autoComplete={newPassword ? "new-password" : "current-password"}
-            hideLabel={copy.hidePassword}
-            id="auth-password"
-            maxLength={128}
-            minLength={newPassword ? 12 : undefined}
-            name="password"
-            placeholder={newPassword ? copy.newPasswordPlaceholder : copy.passwordPlaceholder}
-            required
-            showLabel={copy.showPassword}
-          />
+          <span className={styles.inputControl}>
+            <Icon name="lock" size={17} />
+            <PasswordInput
+              aria-describedby={newPassword ? "password-hint" : undefined}
+              autoComplete={newPassword ? "new-password" : "current-password"}
+              hideLabel={copy.hidePassword}
+              id="auth-password"
+              maxLength={128}
+              minLength={newPassword ? 12 : undefined}
+              name="password"
+              placeholder={newPassword ? copy.newPasswordPlaceholder : copy.passwordPlaceholder}
+              required
+              showLabel={copy.showPassword}
+            />
+          </span>
           {flow === "sign-in" && (
             <a className={styles.forgotLink} href={`${prefix}/forgot-password`}>{copy.pages["forgot-password"].title}</a>
           )}

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { LoadingState } from "@/app/loading-state";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { homePath } from "@/i18n/routing";
 import { activePlanCatalog } from "@/modules/plans/service";
@@ -46,7 +47,7 @@ export default async function LandingPage() {
                 </a>
               </div>
             </div>
-            <HeroVideo playLabel={t("hero.playVideo")} pauseLabel={t("hero.pauseVideo")} />
+            <HeroVideo loadingLabel={t("hero.loadingVideo")} playLabel={t("hero.playVideo")} pauseLabel={t("hero.pauseVideo")} />
           </div>
         </section>
 
@@ -57,7 +58,7 @@ export default async function LandingPage() {
           playLabel={t("hero.playVideo")}
           pauseLabel={t("hero.pauseVideo")}
         />
-        <Suspense fallback={<p aria-busy="true" role="status">{t("pricing.loading")}</p>}>
+        <Suspense fallback={<LoadingState className={styles.planLoading} label={t("pricing.loading")} />}>
           <DynamicPlanSections />
         </Suspense>
         <LandingFaq />

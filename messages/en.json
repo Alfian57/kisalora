@@ -8,6 +8,7 @@
     "dismiss": "Dismiss notification"
   },
   "navigation": {
+    "loading": "Loading page…",
     "skipToContent": "Skip to content",
     "primary": "Main navigation",
     "menu": "Menu",
@@ -23,6 +24,7 @@
     "start": "Get started"
   },
   "hero": {
+    "loadingVideo": "Loading the opening scene…",
     "description": "Build a world, create characters, and storyboard your first scene.",
     "start": "Create your first world",
     "playVideo": "Play background video",
@@ -168,30 +170,36 @@
     }
   },
   "auth": {
+    "preview": {
+      "title": "Every world begins with a story.",
+      "description": "Create a character, build their world, and storyboard your first scene.",
+      "play": "Play preview",
+      "pause": "Pause preview"
+    },
     "pages": {
       "sign-in": {
         "title": "Sign in",
-        "description": "Pick up where you left off with your worlds, characters, and storyboards.",
+        "description": "Get back to your projects in Studio.",
         "submit": "Sign in"
       },
       "sign-up": {
         "title": "Create an account",
-        "description": "Build your first creative world with the free Explorer plan.",
+        "description": "Get started with the free Explorer plan.",
         "submit": "Create account"
       },
       "verify-email": {
         "title": "Verify your email",
-        "description": "Check your email and enter the six-digit verification code."
+        "description": "Enter the 6-digit code from Kisalora’s email."
       },
       "forgot-password": {
         "title": "Forgot your password?",
-        "description": "Enter your account email to request a password reset link.",
-        "submit": "Send reset link"
+        "description": "Enter your account email.",
+        "submit": "Send recovery link"
       },
       "reset-password": {
         "title": "Reset your password",
-        "description": "Save a new password to sign in to your account again.",
-        "submit": "Save new password"
+        "description": "Choose a new password for your account.",
+        "submit": "Save password"
       }
     },
     "name": "Display name",
@@ -212,13 +220,13 @@
     "loading": "Loading form…",
     "google": "Continue with Google",
     "requestFailed": "The request failed. Try again shortly.",
-    "invalidLink": "This link is missing, expired, or invalid. Request a new one.",
+    "invalidLink": "This link is unavailable. Request a new one.",
     "invalidName": "Enter a display name.",
     "invalidSignIn": "We could not sign you in. Check your email and password.",
-    "mailSent": "If the email address matches an eligible account, you’ll receive a link.",
+    "mailSent": "If your account can be recovered by email, we’ll send a link.",
     "verification": {
-      "submit": "Verify code",
-      "sentTo": "Check your inbox at {email}.",
+      "submit": "Confirm email",
+      "sentTo": "Check the inbox for {email}.",
       "label": "Verification code",
       "placeholder": "Enter the 6-digit code",
       "resend": "Resend code",
@@ -443,6 +451,8 @@
     "planRenderDurationLabel": "Maximum render duration",
     "paymentAmount": "Amount",
     "purchaseType": "Purchase type",
+    "purchaseSubscription": "Subscription",
+    "purchaseTopUp": "Credit top-up",
     "purchaseProduct": "Product",
     "reportType": "Report",
     "commentType": "Comment",
@@ -528,7 +538,9 @@
     "moderationComments": "Comments",
     "moderationReports": "Reports",
     "noPendingComments": "No comments need review.",
+    "noPendingCommentsDescription": "New comments appear here before they can be published to a portfolio.",
     "noPendingReports": "No reports need review.",
+    "noPendingReportsDescription": "Reports from portfolio visitors will appear here for review.",
     "providerSpend": "Provider and spending",
     "mediaAndRecovery": "Storage and recovery",
     "loadRetry": "Try again",
@@ -674,14 +686,15 @@
     "modelSaved": "Model settings version published.",
     "billingTitle": "Billing reconciliation",
     "noReviews": "No open billing reviews.",
+    "noReviewsDescription": "Payments that need manual reconciliation will appear here.",
     "intent": "Payment intent",
     "providerPayment": "Provider payment",
     "resolution": "Review result",
-    "reconciled": "Reconciled; no credit change",
-    "credited": "Reconciled with compensation",
-    "declined": "Compensation declined",
-    "reviewNote": "Required review note",
-    "reviewNotePlaceholder": "Record what was checked and why this result was chosen; for compensation, include its reason",
+    "reconciled": "Reconcile only",
+    "credited": "Grant compensation",
+    "declined": "Decline compensation",
+    "reviewNote": "Review note",
+    "reviewNotePlaceholder": "Summarize what you checked and why.",
     "resolve": "Save review result",
     "confirmResolve": "Resolve the billing review for {email} and unblock eligible account operations?",
     "confirmReviewCredit": "Add {credits} compensation credits to {email} and resolve this billing review?",

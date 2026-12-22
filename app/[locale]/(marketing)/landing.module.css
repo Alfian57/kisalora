@@ -185,11 +185,8 @@
   box-shadow: 0 0 0 1px rgb(243 240 231 / 0.2);
 }
 
-/* Center the portal from the approved lockup beside the navigation. */
 .landingHeader .brandImage {
-  inline-size: 376%;
-  clip-path: inset(0 70% 0 0);
-  transform: translate(-19.4%, -49.5%);
+  inline-size: 2.5rem;
 }
 
 .landingHeader .desktopNav,
@@ -281,7 +278,9 @@
 }
 
 .heroArt {
+  --hero-scene-position: center 46%;
   isolation: isolate;
+  background: #09251f url("/marketing/elara-observatory-poster.webp") var(--hero-scene-position) / cover no-repeat;
 }
 
 .heroArt::after {
@@ -292,11 +291,20 @@
 }
 
 .heroArt video {
-  object-position: center 46%;
+  object-position: var(--hero-scene-position);
+}
+
+.heroArt video[data-state="poster"] {
+  opacity: 0;
 }
 
 .heroArt button {
   inset: auto 2vw 2vw auto;
+}
+
+.planLoading {
+  inline-size: var(--landing-width);
+  margin: 2rem auto;
 }
 
 .heroContent {
@@ -455,8 +463,8 @@
     display: block;
   }
 
-  .heroArt video {
-    object-position: 70% center;
+  .heroArt {
+    --hero-scene-position: 70% center;
   }
 }
 
@@ -518,15 +526,9 @@
 
 @media (max-aspect-ratio: 3/4) {
   .heroArt {
-    background: url("/marketing/landing/observatory-portrait.webp") center 55% / cover;
-  }
-
-  .heroArt video {
-    object-position: 52% center;
-  }
-
-  .heroArt video[data-state="poster"] {
-    opacity: 0;
+    --hero-scene-position: 52% center;
+    background-image: url("/marketing/landing/observatory-portrait.webp");
+    background-position: center 55%;
   }
 
   .heroArt::after {

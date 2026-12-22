@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import type { Locale } from "@/i18n/routing";
 import { ConfirmationDialog } from "@/app/confirmation-button";
 import { z } from "zod";
@@ -23,7 +23,7 @@ export function BillingReviews({ reviews, copy, locale }: { reviews: Review[]; c
     <AdminHeading icon="wallet" title={copy.billingTitle} description={copy.billingDescription} />
     {reviews.length ? <div className={styles.reviewList}>
       {reviews.map((review) => <ReviewCard copy={copy} locale={locale} key={review.id} review={review} />)}
-    </div> : <AdminEmpty icon="wallet" title={copy.noReviews} />}
+    </div> : <AdminEmpty icon="wallet" title={copy.noReviews} description={copy.noReviewsDescription} />}
   </div>;
 }
 
@@ -32,6 +32,7 @@ type Decision = { resolution: Resolution; note: string; credits: number };
 
 function ReviewCard({ copy, review, locale }: { copy: Copy; review: Review; locale: Locale }) {
   const router = useRouter();
+  const paymentDetailsId = useId();
   const [resolution, setResolution] = useState<Resolution>("reconciled");
   const [decision, setDecision] = useState<Decision | null>(null);
   const [status, setStatus] = useState("");
@@ -76,6 +77,8 @@ function ReviewCard({ copy, review, locale }: { copy: Copy; review: Review; loca
   const price = (review.priceCents === null ? copy.notAvailable :
     new Intl.NumberFormat(locale, { style: "currency", currency: review.currency ?? "USD", currencyDisplay: "code" })
       .format(review.priceCents / 100));
+  const purchaseType = review.kind === "subscription" ? copy.purchaseSubscription
+    : review.kind === "topup" ? copy.purchaseTopUp : review.kind;
 
   return <article className={`${workspace.panel} ${styles.reviewCard}`}>
     <header className={styles.itemHeader}>
@@ -87,18 +90,25 @@ function ReviewCard({ copy, review, locale }: { copy: Copy; review: Review; loca
       </div>
       <AdminStatus tone="warning">{copy.billingOpen}</AdminStatus>
     </header>
-    <div className={styles.sectionStack} role="group" aria-label={copy.reviewPaymentDetails}>
+    <section className={styles.sectionStack} aria-labelledby={paymentDetailsId}>
+      <h3 className={styles.panelTitle} id={paymentDetailsId}>{copy.reviewPaymentDetails}</h3>
       <dl className={styles.reviewDetails}>
         <div><dt>{copy.paymentModeLabel}</dt><dd>{review.providerMode}</dd></div>
         <div><dt>{copy.paymentAmount}</dt><dd>{price}</dd></div>
-        {review.kind && <div><dt>{copy.purchaseType}</dt><dd>{review.kind}</dd></div>}
+        {purchaseType && <div><dt>{copy.purchaseType}</dt><dd>{purchaseType}</dd></div>}
         {review.code && <div><dt>{copy.purchaseProduct}</dt><dd>{review.code}</dd></div>}
       </dl>
-      <dl className={styles.reviewReference}>
-        <dt>{review.intentId ? copy.intent : copy.providerPayment}</dt>
-        <dd><code className={styles.paymentId}>{review.intentId ?? review.providerPaymentId}</code></dd>
+      <dl className={styles.reviewReferences}>
+        <div className={styles.reviewReference}>
+          <dt>{copy.providerPayment}</dt>
+          <dd><code className={styles.paymentId}>{review.providerPaymentId}</code></dd>
+        </div>
+        {review.intentId && <div className={styles.reviewReference}>
+          <dt>{copy.intent}</dt>
+          <dd><code className={styles.paymentId}>{review.intentId}</code></dd>
+        </div>}
       </dl>
-    </div>
+    </section>
     <form className={styles.reviewForm} onSubmit={submit}>
       <div className={styles.decisionFields}>
         <label><FieldCaption required>{copy.resolution}</FieldCaption>

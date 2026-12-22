@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import type { Locale } from "@/i18n/routing";
 import type messages from "@/messages/en.json";
@@ -8,7 +8,6 @@ import { requestError } from "../../(studio)/studio/studio-actions";
 import workspace from "@/app/workspace.module.css";
 import { Icon } from "@/app/studio-icon";
 import { notifySuccess } from "@/lib/ui/toast";
-import { formatAdminQuantity } from "./admin-format";
 import { AdminEmpty, AdminStatus } from "./admin-ui";
 import styles from "./admin.module.css";
 
@@ -27,38 +26,50 @@ export function PortfolioModeration({ comments, reports, copy, locale, admin }: 
   admin: typeof messages.admin;
   locale: Locale;
 }) {
-  const [active, setActive] = useState<Queue>(!comments.length && reports.length ? "reports" : "comments");
+  const requested = useSearchParams().get("tab");
+  const [defaultQueue] = useState<Queue>(!comments.length && reports.length ? "reports" : "comments");
+  const active: Queue = requested === "comments" || requested === "reports"
+    ? requested : defaultQueue;
   const uid = useId();
   const commentsTab = useRef<HTMLButtonElement>(null);
   const reportsTab = useRef<HTMLButtonElement>(null);
-  const quantity = formatAdminQuantity(locale, admin.quantity);
+  const count = new Intl.NumberFormat(locale);
   const tabs = [
-    { id: "comments", tab: commentsTab, size: comments.length },
-    { id: "reports", tab: reportsTab, size: reports.length },
+    { id: "comments", tab: commentsTab, label: admin.moderationComments, icon: "script", items: comments,
+      empty: admin.noPendingComments, emptyDescription: admin.noPendingCommentsDescription },
+    { id: "reports", tab: reportsTab, label: admin.moderationReports, icon: "warning", items: reports,
+      empty: admin.noPendingReports, emptyDescription: admin.noPendingReportsDescription },
   ] as const;
-  const items = active === "comments" ? comments : reports;
 
-  function switchTab(event: KeyboardEvent<HTMLButtonElement>) {
+  function selectTab(queue: Queue) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", queue);
+    if (url.href !== window.location.href) window.history.pushState(null, "", url);
+  }
+
+  function switchTab(event: KeyboardEvent<HTMLButtonElement>, current: Queue) {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
-    const next = event.key === "Home" ? tabs[0] : event.key === "End" || active === "comments" ? tabs[1] : tabs[0];
-    setActive(next.id);
+    const next = event.key === "Home" ? tabs[0] : event.key === "End" || current === "comments" ? tabs[1] : tabs[0];
+    selectTab(next.id);
     next.tab.current?.focus();
   }
 
   return <section className={styles.sectionStack}>
     <div className={styles.reviewTabs} role="tablist" aria-label={admin.navModeration}>
-      {tabs.map(({ id, tab, size }) => <button key={id} ref={tab} role="tab" type="button"
+      {tabs.map(({ id, tab, label, icon, items }) => <button key={id} ref={tab} role="tab" type="button"
         id={`${uid}-${id}`} aria-controls={`${uid}-${id}-items`} aria-selected={active === id} tabIndex={active === id ? 0 : -1}
-        onClick={() => setActive(id)} onKeyDown={switchTab}>
-        {quantity(id, size)}
+        onClick={() => selectTab(id)} onKeyDown={(event) => switchTab(event, id)}>
+        <Icon name={icon} size={15} />
+        <span>{label}</span>
+        <span className={styles.reviewTabCount}>{count.format(items.length)}</span>
       </button>)}
     </div>
-    {tabs.map(({ id }) => <div key={id} id={`${uid}-${id}-items`} role="tabpanel" aria-labelledby={`${uid}-${id}`}
+    {tabs.map(({ id, icon, items, empty, emptyDescription }) => <div key={id} id={`${uid}-${id}-items`} role="tabpanel" aria-labelledby={`${uid}-${id}`}
       tabIndex={active === id ? 0 : -1} hidden={active !== id}>
-      {active === id && (items.length ? <div className={styles.reviewList}>
+      {items.length ? <div className={styles.reviewList}>
         {items.map((item) => <ModerationCard key={item.id} item={item} copy={copy} admin={admin} locale={locale} />)}
-      </div> : <AdminEmpty icon="script" title={id === "comments" ? admin.noPendingComments : admin.noPendingReports} />)}
+      </div> : <AdminEmpty icon={icon} title={empty} description={emptyDescription} />}
     </div>)}
   </section>;
 }
@@ -123,7 +134,7 @@ function ModerationCard({ item, copy, admin, locale }: {
     {!comment && item.details && <p className={styles.moderationText}>{item.details}</p>}
     {error && <p role="alert" className={workspace.error}>{error}</p>}
     <footer className={styles.moderationActions}>
-      {decided ? <p role="status">{copy.saved}</p> : <div className={styles.formActions}>
+      {decided ? <p className={styles.status} role="status">{copy.saved}</p> : <div className={styles.formActions}>
         <button className={workspace.secondary} disabled={pending} onClick={() => void decide(comment ? "rejected" : "dismissed")} type="button">
           {comment ? copy.reject : copy.dismiss}
         </button>

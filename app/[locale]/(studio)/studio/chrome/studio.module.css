@@ -1,3 +1,4 @@
+.palette,
 .studio {
   --studio-bg: #101214;
   --studio-panel: #181b1e;
@@ -8,6 +9,11 @@
   --studio-accent: #e0bf7a;
   --studio-green: #93c6a4;
   --studio-danger: #ff9486;
+  --studio-active: #20372e;
+  --studio-subtle: #141719;
+}
+
+.studio {
   --studio-height: calc(100dvh - 52px);
   --studio-hub-sidebar-width: clamp(210px, 17vw, 254px);
   --studio-hub-sidebar-collapsed-width: 68px;
@@ -19,8 +25,6 @@
   --surface-light: var(--studio-raised);
   --focus-ring: var(--studio-accent);
   --gold-400: var(--studio-accent);
-  --studio-active: #20372e;
-  --studio-subtle: #141719;
   color-scheme: dark;
   min-height: 100dvh;
   background: var(--studio-bg);

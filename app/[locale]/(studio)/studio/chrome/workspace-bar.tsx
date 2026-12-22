@@ -5,12 +5,12 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useLocale, useMessages, useTranslations } from "next-intl";
 import { useState, type MouseEvent, type ReactNode } from "react";
-import logo from "@/app/icon.png";
 import { ChangePasswordMenuItem } from "@/app/password-change/forced-password-change-dialog";
 import { SignOut } from "@/app/sign-out";
 import { Icon } from "@/app/studio-icon";
 import { routing, type Locale } from "@/i18n/routing";
 import { notifyError } from "@/lib/ui/toast";
+import logo from "@/public/brand/kisalora-studio-icon.png";
 import { Dropdown } from "./dropdown";
 import styles from "./studio.module.css";
 
