@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
-import { account, auditLogs, session, user, verification } from "@/db/schema";
+import { account, auditLogs, session, universes, user, verification } from "@/db/schema";
 import { getSeedAccountPasswords, seedAccounts } from "@/db/seed-accounts";
+import { seedWelcomeSampleProject } from "@/modules/universe/sample-seed";
 import { startTestDatabase } from "./database";
 
 describe("seed accounts", () => {
@@ -12,7 +13,18 @@ describe("seed accounts", () => {
   afterAll(async () => { await setup?.close(); });
 
   it("creates the requested roles and never resets a rotated password", async () => {
-    await seedAccounts(setup.db, { user: "password", admin: "password" });
+    const seededUsers = await seedAccounts(setup.db, { user: "password", admin: "password" });
+    const creatorSeed = seededUsers.find(({ email }) => email === "kykyrizky57@gmail.com");
+    if (!creatorSeed) throw new Error("Expected the seeded creator return entry.");
+    const sampleId = await seedWelcomeSampleProject(setup.db, creatorSeed.id, creatorSeed.locale, {
+      allowMustChangePassword: true,
+    });
+    expect(sampleId).toBeTruthy();
+    await expect(seedWelcomeSampleProject(setup.db, creatorSeed.id, creatorSeed.locale, {
+      allowMustChangePassword: true,
+    })).resolves.toBeNull();
+    const owned = await setup.db.select({ id: universes.id }).from(universes).where(eq(universes.ownerUserId, creatorSeed.id));
+    expect(owned).toHaveLength(1);
 
     const seeded = await setup.db.select({
       id: user.id,

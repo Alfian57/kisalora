@@ -21,7 +21,7 @@ export default async function NewUniversePage({ searchParams }: PageProps<"/[loc
       : undefined;
   const folder = universeId.safeParse(query.folder);
   return (
-    <div className={styles.narrow}>
+    <div style={{ maxWidth: "44rem" }}>
       <Link className={styles.breadcrumb} href={`/${locale}/studio`}>{hub.goToProjects}</Link>
       <div className={styles.panel}>
         <h1 className={styles.title}>{copy.new}</h1>

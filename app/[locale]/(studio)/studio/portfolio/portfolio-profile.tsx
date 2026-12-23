@@ -1,17 +1,22 @@
 "use client";
 
+import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { ConfirmationDialog } from "@/app/confirmation-button";
 import { FieldCaption } from "@/app/form-fields";
+import { Icon } from "@/app/studio-icon";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import dialogStyles from "@/app/dialog.module.css";
 import styles from "@/app/workspace.module.css";
+import type { Locale } from "@/i18n/routing";
 import { profileShape, savePortfolio, type PortfolioCopy, type Profile } from "./portfolio-data";
+import layout from "./portfolio.module.css";
 
-export function PortfolioProfileForm({ profile, copy, onSaved }: {
+export function PortfolioProfileForm({ profile, copy, locale, onSaved }: {
   profile: Profile | null;
   copy: PortfolioCopy;
+  locale: Locale;
   onSaved: (profile: Profile) => void;
 }) {
   const saving = useRef(false);
@@ -52,43 +57,128 @@ export function PortfolioProfileForm({ profile, copy, onSaved }: {
     else setError(await save(draft) ?? "");
   }
 
-  return <>
-    {profile && <p className={styles.cardText}><strong>{profile.displayName}</strong> · /creators/{profile.slug}</p>}
-    {profile?.bio && <p className={styles.cardText}>{profile.bio}</p>}
-    <button aria-haspopup="dialog" className={styles.secondary} type="button" onClick={open}>
-      {profile ? copy.editProfile : copy.createProfile}
-    </button>
-    <WorkspaceDialog ref={dialog} title={profile ? copy.editProfile : copy.createProfile} description={copy.privacy} busy={pending}>
-      <form className={`${styles.form} ${styles.section}`} onSubmit={submit} aria-busy={pending}>
-        <label><FieldCaption required>{copy.slug}</FieldCaption>
-          <input autoComplete="off" value={draft.slug} onChange={(event) => setDraft({ ...draft, slug: event.target.value })}
-            disabled={pending} maxLength={48} name="slug" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder={copy.slugPlaceholder} required />
-        </label>
-        <label><FieldCaption required>{copy.displayName}</FieldCaption>
-          <input value={draft.displayName} onChange={(event) => setDraft({ ...draft, displayName: event.target.value })}
-            disabled={pending} maxLength={80} name="displayName" placeholder={copy.displayNamePlaceholder} required />
-        </label>
-        <label><FieldCaption>{copy.bio}</FieldCaption>
-          <textarea value={draft.bio} onChange={(event) => setDraft({ ...draft, bio: event.target.value })}
-            disabled={pending} maxLength={500} name="bio" placeholder={copy.bioPlaceholder} rows={3} />
-        </label>
-        <label className={styles.checkRow}>
-          <input checked={draft.isPublic} onChange={(event) => setDraft({ ...draft, isPublic: event.target.checked })}
-            disabled={pending} name="isPublic" type="checkbox" /><FieldCaption>{copy.makePublic}</FieldCaption>
-        </label>
-        {error && <p className={styles.error} role="alert">{error}</p>}
-        <div className={dialogStyles.actions}>
-          <button className={styles.secondary} disabled={pending} onClick={() => dialog.current?.close()} type="button">
-            {dialogCopy("cancel")}
-          </button>
-          <button className={styles.primary} disabled={pending} type="submit">{pending ? copy.working : copy.save}</button>
+  const initial = profile ? Array.from(profile.displayName.trim())[0]?.toLocaleUpperCase(locale) ?? "K" : null;
+
+  return (
+    <>
+      <div className={layout.profileLayout}>
+        <div className={layout.profileIdentity}>
+          <div className={layout.profileAvatar} data-public={Boolean(profile?.isPublic)} aria-hidden="true">
+            {initial ?? <Icon name="globe" size={22} />}
+          </div>
+          <div className={layout.profileCopy}>
+            <div className={layout.profileTopRow}>
+              <h2 className={layout.profileTitle} id="portfolio-profile">{copy.profileTitle}</h2>
+              <span className={layout.badge} data-public={Boolean(profile?.isPublic)}>
+                <Icon name={profile?.isPublic ? "globe" : "lock"} size={12} />
+                {profile?.isPublic ? copy.profilePublicStatus : copy.profilePrivateStatus}
+              </span>
+            </div>
+            {profile ? (
+              <>
+                <div className={layout.profileNameRow}>
+                  <strong className={layout.profileDisplayName}>{profile.displayName}</strong>
+                  <span className={layout.slugPill}>/creators/{profile.slug}</span>
+                </div>
+                {profile.bio && <p className={layout.profileBio}>{profile.bio}</p>}
+              </>
+            ) : (
+              <p className={layout.profileBio}>{copy.privacy}</p>
+            )}
+          </div>
         </div>
-      </form>
-    </WorkspaceDialog>
-    {confirmation && <ConfirmationDialog label={confirmation.isPublic ? copy.publishProfileTitle : copy.hideProfileTitle}
-      title={confirmation.isPublic ? copy.publishProfileTitle : copy.hideProfileTitle}
-      message={confirmation.isPublic ? copy.publishProfileConfirm : copy.hideProfileConfirm}
-      subject={confirmation.displayName} destructive={!confirmation.isPublic}
-      onConfirm={() => save(confirmation)} onClose={() => setConfirmation(null)} />}
-  </>;
+
+        <div className={layout.profileActions}>
+          {profile?.isPublic && (
+            <Link className={styles.secondary} href={`/${locale}/creators/${profile.slug}`}>
+              <Icon name="link" size={14} />{copy.openPublic}
+            </Link>
+          )}
+          <button
+            aria-haspopup="dialog"
+            className={profile ? styles.secondary : styles.primary}
+            type="button"
+            onClick={open}
+          >
+            <Icon name={profile ? "edit" : "plus"} size={15} />
+            {profile ? copy.editProfile : copy.createProfile}
+          </button>
+        </div>
+      </div>
+
+      <WorkspaceDialog ref={dialog} title={profile ? copy.editProfile : copy.createProfile} description={copy.privacy} busy={pending}>
+        <form className={`${styles.form} ${styles.section}`} onSubmit={submit} aria-busy={pending}>
+          <label>
+            <FieldCaption required>{copy.slug}</FieldCaption>
+            <input
+              autoComplete="off"
+              value={draft.slug}
+              onChange={(event) => setDraft({ ...draft, slug: event.target.value })}
+              disabled={pending}
+              maxLength={48}
+              name="slug"
+              pattern="[a-z0-9]+(-[a-z0-9]+)*"
+              placeholder={copy.slugPlaceholder}
+              required
+            />
+          </label>
+          <label>
+            <FieldCaption required>{copy.displayName}</FieldCaption>
+            <input
+              value={draft.displayName}
+              onChange={(event) => setDraft({ ...draft, displayName: event.target.value })}
+              disabled={pending}
+              maxLength={80}
+              name="displayName"
+              placeholder={copy.displayNamePlaceholder}
+              required
+            />
+          </label>
+          <label>
+            <FieldCaption>{copy.bio}</FieldCaption>
+            <textarea
+              value={draft.bio}
+              onChange={(event) => setDraft({ ...draft, bio: event.target.value })}
+              disabled={pending}
+              maxLength={500}
+              name="bio"
+              placeholder={copy.bioPlaceholder}
+              rows={3}
+            />
+          </label>
+          <label className={styles.checkRow}>
+            <input
+              checked={draft.isPublic}
+              onChange={(event) => setDraft({ ...draft, isPublic: event.target.checked })}
+              disabled={pending}
+              name="isPublic"
+              type="checkbox"
+            />
+            <FieldCaption>{copy.makePublic}</FieldCaption>
+          </label>
+          {error && <p className={styles.error} role="alert">{error}</p>}
+          <div className={dialogStyles.actions}>
+            <button className={styles.secondary} disabled={pending} onClick={() => dialog.current?.close()} type="button">
+              {dialogCopy("cancel")}
+            </button>
+            <button className={styles.primary} disabled={pending} type="submit">
+              {pending ? copy.working : copy.save}
+            </button>
+          </div>
+        </form>
+      </WorkspaceDialog>
+
+      {confirmation && (
+        <ConfirmationDialog
+          label={confirmation.isPublic ? copy.publishProfileTitle : copy.hideProfileTitle}
+          title={confirmation.isPublic ? copy.publishProfileTitle : copy.hideProfileTitle}
+          message={confirmation.isPublic ? copy.publishProfileConfirm : copy.hideProfileConfirm}
+          subject={confirmation.displayName}
+          destructive={!confirmation.isPublic}
+          onConfirm={() => save(confirmation)}
+          onClose={() => setConfirmation(null)}
+        />
+      )}
+    </>
+  );
 }

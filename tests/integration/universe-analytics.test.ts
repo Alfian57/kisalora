@@ -56,12 +56,12 @@ describe("universe analytics aggregation with PostgreSQL", () => {
     });
 
     const refs = await listReferences(owner.id, project.id);
-    const elara = refs.characters[0]!;
+    const elara = refs.characters.find((c) => c.name === "Elara Vance")!;
     const forest = refs.locations[0]!;
 
-    const bram = await createCharacter(owner.id, project.id, {
-      name: "Bram",
-      identity: "Mentor",
+    const lyra = await createCharacter(owner.id, project.id, {
+      name: "Lyra",
+      identity: "Scout",
       appearance: "",
       imageId: null,
       profile: {},
@@ -88,11 +88,11 @@ describe("universe analytics aggregation with PostgreSQL", () => {
       },
     });
     await createCharacterRelationship(owner.id, project.id, {
-      sourceCharacterId: bram.id,
+      sourceCharacterId: lyra.id,
       targetCharacterId: elara.id,
-      label: "Mentor",
-      reverseLabel: "Murid",
-      category: "mentor",
+      label: "Scout",
+      reverseLabel: "Archivist",
+      category: "ally",
       direction: "mutual",
       status: "active",
       strength: 4,
@@ -144,7 +144,7 @@ describe("universe analytics aggregation with PostgreSQL", () => {
       medium: "", palette: "", camera: "", mood: "", lighting: "", aspectRatio: "", constraints: "", chronology: "",
     });
     const worldList = await listWorldRecords(owner.id, project.id);
-    const powerRec = worldList.find((r) => r.kind === "power")!;
+    const powerRec = worldList.find((r) => r.versions[0]?.title === "Sihir Arsip")!;
     await updateWorldRecordProfile(owner.id, powerRec.id, {
       revision: 1,
       profile: {
@@ -184,28 +184,30 @@ describe("universe analytics aggregation with PostgreSQL", () => {
     const analytics = await getUniverseAnalytics(owner.id, project.id);
     expect(analytics.plan).toBe("starter");
     expect(analytics.totals).toMatchObject({
-      characters: 2,
-      charactersWithPersona: 1,
-      approvedCharacters: 1,
-      characterRelationships: 1,
-      places: 2,
-      placesWithDetails: 1,
-      placesOnMap: 1,
-      placeConnections: 1,
-      worldRecords: 2,
-      worldRecordsWithDetails: 1,
+      characters: 4,
+      charactersWithPersona: 3,
+      approvedCharacters: 3,
+      characterRelationships: 4,
+      places: 4,
+      placesWithDetails: 4,
+      placesOnMap: 4,
+      placeConnections: 3,
+      worldRecords: 6,
+      worldRecordsWithDetails: 6,
       stories: 2,
-      scenes: 2,
-      shots: 4,
-      approvedShots: 3,
-      dialogues: 1,
-      storyboardMs: 19_000,
+      scenes: 4,
+      shots: 9,
+      approvedShots: 8,
+      dialogues: 5,
+      storyboardMs: 50_000,
     });
-    expect(analytics.shotByStatus).toMatchObject({ approved: 3, inProgress: 1, draft: 0 });
+    expect(analytics.shotByStatus).toMatchObject({ approved: 8, inProgress: 1, draft: 0 });
     expect(analytics.worldByKind.prop).toBe(1);
-    expect(analytics.worldByKind.power).toBe(1);
-    expect(analytics.media.totalCount).toBe(4);
-    expect(analytics.media.byType.image.count).toBe(4);
+    expect(analytics.worldByKind.power).toBe(2);
+    expect(analytics.media.totalCount).toBe(23);
+    expect(analytics.media.byType.image.count).toBe(13);
+    expect(analytics.media.byType.video.count).toBe(8);
+    expect(analytics.media.byType.audio.count).toBe(2);
     expect(analytics.media.totalBytes).toBeGreaterThan(0);
     expect(analytics.episodes).toHaveLength(2);
     expect(analytics.episodes[1]).toMatchObject({

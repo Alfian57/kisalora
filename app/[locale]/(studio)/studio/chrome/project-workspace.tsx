@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams, useSelectedLayoutSegments } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { Icon, type IconName } from "@/app/studio-icon";
 import { studioPath, type StudioMode } from "@/modules/universe/preferences";
@@ -20,15 +20,13 @@ const sidebarModes: readonly StudioMode[] = [
   "overview", "ai", "characters", "relationships", "places", "world", "assets", "stories", "script", "storyboard", "edit",
 ];
 
-type Episode = { id: string; title: string; season: number | null; episode: number | null };
 type Project = { id: string; name: string; path: string; role: "owner" | "editor" | "reviewer"; archived: boolean };
 type WorkspaceProps = {
   children: ReactNode;
   project: Project;
   projects: Pick<Project, "id" | "name">[];
-  episodes: Episode[];
-  recentId?: string | null;
 };
+
 function selectedMode(section: string, storyId: string, tool: string, mode: string | null): StudioMode {
   if (section === "ai" || section === "characters" || section === "relationships" || section === "places" || section === "world" || section === "assets") return section;
   if (section !== "stories") return "overview";
@@ -37,7 +35,7 @@ function selectedMode(section: string, storyId: string, tool: string, mode: stri
   return mode === "script" ? "script" : "storyboard";
 }
 
-export function ProjectWorkspace({ children, project, projects, episodes, recentId }: WorkspaceProps) {
+export function ProjectWorkspace({ children, project, projects }: WorkspaceProps) {
   const locale = useLocale();
   const t = useTranslations("hub");
   const st = useTranslations("studio");
@@ -45,16 +43,14 @@ export function ProjectWorkspace({ children, project, projects, episodes, recent
   const [section, storyId, tool] = useSelectedLayoutSegments();
   const view = useSearchParams().get("mode");
   const mode = selectedMode(section, storyId, tool, view);
-  const [previousStory, setPreviousStory] = useState(recentId);
   const drawer = useRef<HTMLDialogElement>(null);
   const menu = useRef<HTMLButtonElement>(null);
   const base = `/${locale}/studio`;
-  const currentStory = episodes.find((story) => story.id === (storyId || previousStory)) ?? episodes[0];
+  const activeStoryId = section === "stories" && storyId ? storyId : undefined;
   const team = section === "collaboration";
   const settings = section === "settings";
   const owner = project.role === "owner";
   const canEdit = project.role !== "reviewer" && !project.archived;
-  if (storyId && storyId !== previousStory) setPreviousStory(storyId);
 
   useEffect(() => {
     if (project.archived || team || settings || tool === "sequencer" || mode === "overview") return;
@@ -62,19 +58,17 @@ export function ProjectWorkspace({ children, project, projects, episodes, recent
     const timer = window.setTimeout(() => {
       void fetch(`/api/v1/universes/${project.id}/preferences`, {
         method: "PATCH", headers: { "Content-Type": "application/json" }, keepalive: true,
-        body: JSON.stringify({ lastMode: mode, lastStoryId: storyId || undefined }),
+        body: JSON.stringify({ lastMode: mode, lastStoryId: activeStoryId }),
       }).catch(() => undefined);
     }, 200);
     return () => window.clearTimeout(timer);
-  }, [mode, project.archived, project.id, settings, storyId, team, tool]);
+  }, [activeStoryId, mode, project.archived, project.id, settings, team, tool]);
 
-  const switchMode = storyId ? mode : "storyboard";
-  const dialogue = switchMode === "storyboard" && view === "dialogue";
   const nav = <nav aria-label={t("nav")} className={styles.nav}>
     <div className={styles.navPrimary}>
       {sidebarModes.map((entry) => {
-        if (!currentStory && ["script", "storyboard", "edit"].includes(entry)) return null;
-        return <Link key={entry} href={studioPath(project.path, entry, currentStory?.id)} prefetch={false}
+        if (!activeStoryId && ["script", "storyboard", "edit"].includes(entry)) return null;
+        return <Link key={entry} href={studioPath(project.path, entry, activeStoryId)} prefetch={false}
           aria-current={!team && !settings && mode === entry ? "page" : undefined} data-tool={entry}
           onClick={() => drawer.current?.close()} title={t(entry)} aria-label={t(entry)}>
           <Icon size={18} name={icons[entry]} />
@@ -101,14 +95,6 @@ export function ProjectWorkspace({ children, project, projects, episodes, recent
       <ProjectSwitcher type="project" current={project}
         items={projects.map((item) => ({ ...item, path: `${base}/universes/${item.id}` }))}
         action={{ label: st("new"), href: `${base}/universes/new` }} />
-      {currentStory && <>
-        <span className={styles.separator} aria-hidden="true">/</span>
-        <ProjectSwitcher type="episode" current={{ id: currentStory.id, name: currentStory.title }}
-          items={episodes.map((item) => ({ id: item.id, name: item.title,
-            caption: item.season && item.episode ? t("episode", { season: item.season, episode: item.episode }) : t("film"),
-            path: studioPath(project.path, switchMode, item.id) + (dialogue ? "?mode=dialogue" : "") }))}
-          action={canEdit ? { label: t("newStory"), href: `${project.path}/stories` } : undefined} />
-      </>}
       {!canEdit && <span className={styles.readOnly}>{t("readOnly")}</span>}
     </StudioBar>
     <div className={styles.workbench}>

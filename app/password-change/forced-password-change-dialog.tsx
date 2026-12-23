@@ -6,7 +6,6 @@ import { Icon } from "@/app/studio-icon";
 import { notifySuccess } from "@/lib/ui/toast";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { PasswordChangeForm } from "./password-change-form";
-import styles from "./password-change.module.css";
 
 type PasswordChangeCopy = typeof messages.passwordChange;
 
@@ -49,7 +48,7 @@ function PasswordChangeDialog({ copy, required = false, onClose }: {
     }
   }
 
-  return <WorkspaceDialog busy={busy} className={styles.dialog} ref={dialog} onClose={onClose} required={required}
+  return <WorkspaceDialog busy={busy} ref={dialog} onClose={onClose} required={required}
     title={required ? copy.title : copy.change} description={required ? copy.description : copy.optionalDescription}>
     <PasswordChangeForm busy={busy} setBusy={setBusy} copy={copy} onSuccess={changed}
       cancel={required ? undefined : () => dialog.current?.close()} />

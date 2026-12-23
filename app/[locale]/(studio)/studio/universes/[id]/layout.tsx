@@ -1,8 +1,6 @@
 import { Suspense } from "react";
 import { getTranslations } from "next-intl/server";
 import { PageLoading } from "@/app/loading-state";
-import { listStories } from "@/modules/story/service";
-import { getProjectPreferences } from "@/modules/universe/hub";
 import { projectOptions } from "@/modules/universe/overview";
 import { ProjectWorkspace } from "../../chrome/project-workspace";
 import { ownedUniverse } from "./owned-universe";
@@ -12,12 +10,9 @@ export const instant = false;
 async function Project({ children, params }: LayoutProps<"/[locale]/studio/universes/[id]">) {
   const { id } = await params;
   const { universe, ownerId, path, role } = await ownedUniverse(id);
-  const [projects, stories, preferences] = await Promise.all([
-    projectOptions(ownerId), listStories(ownerId, id), getProjectPreferences(ownerId, id),
-  ]);
+  const projects = await projectOptions(ownerId);
   return <ProjectWorkspace key={id} project={{ id, name: universe.name, path, role, archived: Boolean(universe.archivedAt) }}
-    projects={projects} episodes={stories.map(({ id, title, season, episode }) => ({ id, title, season, episode }))}
-    recentId={preferences?.lastStoryId}>
+    projects={projects}>
     {children}
   </ProjectWorkspace>;
 }

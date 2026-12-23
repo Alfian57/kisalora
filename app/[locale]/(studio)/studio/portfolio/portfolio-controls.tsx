@@ -1,69 +1,173 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
+import { Icon } from "@/app/studio-icon";
 import type { Locale } from "@/i18n/routing";
 import styles from "@/app/workspace.module.css";
 import type messages from "@/messages/en.json";
-import { UniverseCreateDialog } from "../universe-create-dialog";
-import { PortfolioEntryForm } from "./portfolio-entry";
 import { PortfolioProfileForm } from "./portfolio-profile";
-import type { Entry, Profile } from "./portfolio-data";
+import type { Profile } from "./portfolio-data";
 import layout from "./portfolio.module.css";
 
-export function PortfolioWorkspace({ profile: initialProfile, projects, copy, locale, studioCopy, cursor, nextCursor }: {
-  profile: Profile | null;
-  projects: { id: string; name: string; entry?: Entry }[];
-  copy: typeof messages.portfolio;
-  studioCopy: typeof messages.studio;
-  locale: Locale;
-  cursor?: string;
-  nextCursor: string | null;
-}) {
-  const router = useRouter();
-  const [profile, setProfile] = useState(initialProfile);
-  const [createProject, setCreateProject] = useState(false);
-  const base = `/${locale}/studio`;
+type CommunityCardItem = {
+  id: string;
+  slug: string;
+  title: string;
+  preview: string;
+  updatedAt: string;
+  creatorSlug: string;
+  creatorDisplayName: string;
+};
 
-  function projectCreated() {
-    if (cursor) router.replace(`${base}/portfolio#project-previews`, { scroll: false });
-    else router.refresh();
+type CommunityPage = {
+  items: CommunityCardItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+};
+
+function visiblePages(current: number, total: number): Array<number | "ellipsis"> {
+  if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1);
+  const pages = new Set<number>([1, total, current - 1, current, current + 1].filter((n) => n >= 1 && n <= total));
+  const sorted = [...pages].sort((a, b) => a - b);
+  const result: Array<number | "ellipsis"> = [];
+  for (let index = 0; index < sorted.length; index += 1) {
+    const value = sorted[index];
+    if (index > 0 && value - sorted[index - 1] > 1) result.push("ellipsis");
+    result.push(value);
+  }
+  return result;
+}
+
+export function PortfolioWorkspace({ profile: initialProfile, community, copy, locale }: {
+  profile: Profile | null;
+  community: CommunityPage;
+  copy: typeof messages.portfolio;
+  locale: Locale;
+}) {
+  const format = useFormatter();
+  const pt = useTranslations("portfolio");
+  const [profile, setProfile] = useState(initialProfile);
+  const base = `/${locale}/studio/portfolio`;
+
+  function pageHref(pageNumber: number) {
+    return pageNumber <= 1 ? `${base}#community-portfolios` : `${base}?page=${pageNumber}#community-portfolios`;
   }
 
-  return <>
-    <Link className={styles.breadcrumb} href={base}>{copy.back}</Link>
-    <h1 className={styles.title}>{copy.settingsTitle}</h1>
-    <p className={styles.intro}>{copy.settingsDescription}</p>
-    <section className={`${styles.panel} ${layout.profile}`} aria-labelledby="portfolio-profile">
-      <header className={layout.header}>
-        <h2 className={styles.cardTitle} id="portfolio-profile">{copy.profileTitle}</h2>
-        <span className={layout.badge} data-public={Boolean(profile?.isPublic)}>
-          {profile?.isPublic ? copy.profilePublicStatus : copy.profilePrivateStatus}
-        </span>
+  return (
+    <div className={layout.page}>
+      <header className={layout.hero}>
+        <h1 className={styles.title}>{copy.settingsTitle}</h1>
+        <p className={layout.heroDesc}>{copy.settingsDescription}</p>
       </header>
-      {profile?.isPublic && <Link className={styles.secondary} href={`/${locale}/creators/${profile.slug}`}>{copy.openPublic}</Link>}
-      <PortfolioProfileForm copy={copy} profile={profile} onSaved={setProfile} />
-    </section>
-    <section className={styles.section} id="project-previews" aria-labelledby="portfolio-projects">
-      <header className={layout.sectionHeading}>
-        <h2 className={styles.cardTitle} id="portfolio-projects">{copy.projectsTitle}</h2>
-        <button aria-haspopup="dialog" className={styles.primary} type="button" onClick={() => setCreateProject(true)}>{studioCopy.new}</button>
-      </header>
-      <p className={styles.cardText}>{copy.projectsDescription}</p>
-      {!profile && !!projects.length && <p className={styles.cardText}>{copy.profileNotSaved}</p>}
-      {projects.length ? <div className={layout.cards}>
-        {projects.map(({ id, name, entry }) => <PortfolioEntryForm copy={copy} entry={entry} key={id} profile={profile}
-          universeId={id} universeName={name} />)}
-      </div> : <div className={`${styles.panel} ${layout.empty}`}>
-        <p>{cursor ? copy.noMoreProjects : copy.noProjects}</p>
-      </div>}
-      {(cursor || nextCursor) && <nav className={layout.pagination} aria-label={copy.projectPages}>
-        {cursor && <Link className={styles.secondary} href={`${base}/portfolio#project-previews`}>{copy.latestProjects}</Link>}
-        {nextCursor && <Link className={styles.secondary} href={`${base}/portfolio?cursor=${nextCursor}#project-previews`}>{copy.olderProjects}</Link>}
-      </nav>}
-    </section>
-    {createProject && <UniverseCreateDialog open copy={studioCopy} onClose={() => setCreateProject(false)}
-      onCreated={projectCreated} />}
-  </>;
+
+      <section className={layout.profileCard} data-public={Boolean(profile?.isPublic)} aria-labelledby="portfolio-profile">
+        <PortfolioProfileForm copy={copy} locale={locale} profile={profile} onSaved={setProfile} />
+      </section>
+
+      <section className={layout.projectsSection} id="community-portfolios" aria-labelledby="community-portfolios-heading">
+        <header className={layout.sectionHeading}>
+          <div className={layout.sectionTitleGroup}>
+            <div className={layout.sectionTitleRow}>
+              <h2 className={layout.sectionTitle} id="community-portfolios-heading">{copy.communityShowcaseTitle}</h2>
+              <span className={layout.countBadge}>{community.total}</span>
+            </div>
+            <p className={layout.sectionDesc}>{copy.communityShowcaseDescription}</p>
+          </div>
+        </header>
+
+        {community.items.length ? (
+          <div className={layout.cards}>
+            {community.items.map((item) => {
+              const initial = Array.from(item.creatorDisplayName.trim())[0]?.toLocaleUpperCase(locale) ?? "K";
+              const creatorHref = `/${locale}/creators/${item.creatorSlug}`;
+              return (
+                <article key={item.id} className={layout.communityCard}>
+                  <header className={layout.creatorRow}>
+                    <span className={layout.creatorAvatar} aria-hidden="true">{initial}</span>
+                    <div className={layout.creatorMeta}>
+                      <Link href={creatorHref} className={layout.creatorName}>{item.creatorDisplayName}</Link>
+                      <span className={layout.creatorHandle}>/creators/{item.creatorSlug}</span>
+                    </div>
+                    <time className={layout.updatedDate} dateTime={item.updatedAt}>
+                      {format.dateTime(new Date(item.updatedAt), { dateStyle: "medium", timeZone: "UTC" })}
+                    </time>
+                  </header>
+
+                  <div className={layout.communityBody}>
+                    <h3 className={layout.projectName}>
+                      <Link href={creatorHref}>{item.title}</Link>
+                    </h3>
+                    <p className={layout.previewText}>{item.preview}</p>
+                  </div>
+
+                  <footer className={layout.cardFooter}>
+                    <Link href={creatorHref} className={layout.viewLink}>
+                      {copy.viewCreatorPortfolio}
+                      <Icon name="arrowRight" size={14} />
+                    </Link>
+                  </footer>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <div className={layout.empty}>
+            <span className={layout.emptyIcon} aria-hidden="true">
+              <Icon name="globe" size={22} />
+            </span>
+            <h3 className={layout.emptyTitle}>{copy.communityShowcaseEmptyTitle}</h3>
+            <p className={layout.emptyText}>{copy.communityShowcaseEmptyBody}</p>
+          </div>
+        )}
+
+        {community.totalPages > 1 && (
+          <nav className={layout.pagination} aria-label={copy.projectPages}>
+            <span className={layout.pageSummary}>
+              {pt("pageIndicator", { page: community.page, totalPages: community.totalPages })}
+            </span>
+            <div className={layout.pageButtons}>
+              {community.page > 1 ? (
+                <Link className={layout.pageBtn} href={pageHref(community.page - 1)}>
+                  <Icon name="chevronLeft" size={14} />{copy.previousPage}
+                </Link>
+              ) : (
+                <span className={`${layout.pageBtn} ${layout.pageBtnDisabled}`} aria-disabled="true">
+                  <Icon name="chevronLeft" size={14} />{copy.previousPage}
+                </span>
+              )}
+
+              {visiblePages(community.page, community.totalPages).map((entry, index) => (
+                entry === "ellipsis" ? (
+                  <span key={`ellipsis-${index}`} className={layout.pageEllipsis} aria-hidden="true">…</span>
+                ) : (
+                  <Link
+                    key={entry}
+                    href={pageHref(entry)}
+                    className={layout.pageNum}
+                    aria-current={entry === community.page ? "page" : undefined}
+                  >
+                    {entry}
+                  </Link>
+                )
+              ))}
+
+              {community.page < community.totalPages ? (
+                <Link className={layout.pageBtn} href={pageHref(community.page + 1)}>
+                  {copy.nextPage}<Icon name="chevronRight" size={14} />
+                </Link>
+              ) : (
+                <span className={`${layout.pageBtn} ${layout.pageBtnDisabled}`} aria-disabled="true">
+                  {copy.nextPage}<Icon name="chevronRight" size={14} />
+                </span>
+              )}
+            </div>
+          </nav>
+        )}
+      </section>
+    </div>
+  );
 }

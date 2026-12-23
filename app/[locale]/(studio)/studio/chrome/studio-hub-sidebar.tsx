@@ -1,0 +1,211 @@
+"use client";
+
+import Link from "next/link";
+import { useSearchParams, useSelectedLayoutSegments } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
+import { useState, type DragEvent } from "react";
+import { Icon } from "@/app/studio-icon";
+import type { StudioSidebarData } from "@/modules/universe/hub";
+import { FolderDialog, type FolderAction, usePreferences } from "../hub/folder-actions";
+import { Dropdown } from "./dropdown";
+import styles from "./studio-hub-sidebar.module.css";
+
+export type SidebarAccountInfo = {
+  plan: string;
+  projects: number;
+  projectLimit: number;
+  storage: number;
+  storageLimit: number;
+  restricted?: boolean;
+};
+
+const projectTabs = {
+  all: "grid",
+  favorites: "star",
+  shared: "users",
+  archived: "archive",
+} as const;
+const projectTabKeys = Object.keys(projectTabs) as (keyof typeof projectTabs)[];
+const hubSegments = new Set(["favorites", "shared", "archived"]);
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function Usage({ account }: { account: SidebarAccountInfo }) {
+  const locale = useLocale();
+  const t = useTranslations("hub");
+  if (account.restricted) return null;
+  const formatStorage = (value: number) => new Intl.NumberFormat(locale, {
+    style: "unit",
+    unit: value >= 1e9 ? "gigabyte" : "megabyte",
+    maximumFractionDigits: 1,
+  }).format(value >= 1e9 ? value / 1e9 : value / 1e6);
+
+  return (
+    <Link href={`/${locale}/studio/billing`} className={styles.usage}>
+      <span><Icon name="drive" size={16} />{t("storage")} <strong>{account.plan}</strong></span>
+      <progress max={account.storageLimit} value={account.storage} aria-label={t("storage")} />
+      <small>{formatStorage(account.storage)} / {formatStorage(account.storageLimit)}</small>
+      <small>{t("usage", { used: account.projects, limit: account.projectLimit })}</small>
+    </Link>
+  );
+}
+
+export function StudioHubSidebar({ data, account, collapsed }: {
+  data: StudioSidebarData;
+  account: SidebarAccountInfo;
+  collapsed: boolean;
+}) {
+  const locale = useLocale();
+  const t = useTranslations("hub");
+  const st = useTranslations("studio");
+  const [root, segment] = useSelectedLayoutSegments();
+  const searchParams = useSearchParams();
+  const { save } = usePreferences();
+  const [action, setAction] = useState<FolderAction | null>(null);
+  const [dragTarget, setDragTarget] = useState("");
+
+  const inStudio = root === "studio";
+  const inProjectHub = inStudio && (!segment || hubSegments.has(segment));
+  const selectedFolderId = inStudio && !segment ? searchParams.get("folder") : null;
+  const base = `/${locale}/studio`;
+
+  function categoryHref(target: keyof typeof projectTabs, selectedFolder?: string) {
+    const browse = new URLSearchParams();
+    if (inProjectHub) {
+      const term = (searchParams.get("q") ?? "").trim();
+      if (term) browse.set("q", term);
+      const currentSort = searchParams.get("sort");
+      if (currentSort) browse.set("sort", currentSort);
+      const currentLayout = searchParams.get("layout");
+      if (currentLayout) browse.set("layout", currentLayout);
+    }
+    if (selectedFolder) browse.set("folder", selectedFolder);
+    const path = `${base}${target === "all" ? "" : `/${target}`}`;
+    const queryString = browse.toString();
+    return queryString ? `${path}?${queryString}` : path;
+  }
+
+  function dropProps(targetFolderId: string) {
+    return {
+      "data-dragging": dragTarget === targetFolderId,
+      onDragOver(event: DragEvent) {
+        if (!event.dataTransfer.types.includes("application/x-kisalora-project")) return;
+        event.preventDefault();
+        setDragTarget(targetFolderId);
+      },
+      onDragLeave() { setDragTarget(""); },
+      onDrop(event: DragEvent) {
+        event.preventDefault();
+        setDragTarget("");
+        const id = event.dataTransfer.getData("application/x-kisalora-project");
+        if (uuidPattern.test(id)) void save(id, { folderId: targetFolderId === "all" ? null : targetFolderId });
+      },
+    };
+  }
+
+  function isProjectTabActive(key: keyof typeof projectTabs) {
+    if (!inStudio) return false;
+    if (key === "all") return !segment && !selectedFolderId;
+    return segment === key;
+  }
+
+  function isWorkspaceActive(key: "portfolio" | "jobs") {
+    if (key === "portfolio") return (inStudio && segment === "portfolio") || root === "creators";
+    return inStudio && segment === key;
+  }
+
+  const workspaceLinks = [
+    { key: "portfolio" as const, href: `${base}/portfolio`, icon: "globe" as const, label: t("portfolio") },
+    { key: "jobs" as const, href: `${base}/jobs`, icon: "jobs" as const, label: t("jobs") },
+  ];
+
+  return (
+    <>
+      <aside id="project-hub-sidebar" className={styles.sidebar} data-collapsed={collapsed}>
+        <nav className={styles.primaryNav} aria-label={st("navigation")}>
+          {projectTabKeys.map((key) => (
+            <Link
+              key={key}
+              href={categoryHref(key)}
+              aria-current={isProjectTabActive(key) ? "page" : undefined}
+              aria-label={t(key)}
+              title={t(key)}
+              {...(key === "all" ? dropProps("all") : {})}
+            >
+              <Icon name={projectTabs[key]} size={17} />
+              <span>{t(key)}</span>
+              <small>{data.counts[key]}</small>
+            </Link>
+          ))}
+          <Link
+            href={`${base}/templates`}
+            aria-current={inStudio && segment === "templates" ? "page" : undefined}
+            aria-label={t("templates")}
+            title={t("templates")}
+          >
+            <Icon name="copy" size={17} />
+            <span>{t("templates")}</span>
+            <small>{data.counts.templates}</small>
+          </Link>
+        </nav>
+
+        <section className={styles.workspaceSection} aria-label={t("workspaceGroup")}>
+          <header>
+            <span>{t("workspaceGroup")}</span>
+          </header>
+          <nav className={styles.workspaceNav} aria-label={t("workspaceGroup")}>
+            {workspaceLinks.map((item) => (
+              <Link
+                key={item.key}
+                href={item.href}
+                aria-current={isWorkspaceActive(item.key) ? "page" : undefined}
+                aria-label={item.label}
+                title={item.label}
+              >
+                <Icon name={item.icon} size={17} />
+                <span>{item.label}</span>
+              </Link>
+            ))}
+          </nav>
+        </section>
+
+        <section className={styles.folders} aria-label={t("folders")}>
+          <header>
+            <span title={t("privateFolders")}>{t("folders")}</span>
+            <button
+              type="button"
+              title={t("createFolder")}
+              aria-label={t("createFolder")}
+              onClick={() => setAction({ action: "createFolder" })}
+            >
+              <Icon name="folderPlus" size={17} />
+            </button>
+          </header>
+          {data.folders.map((folder) => (
+            <div key={folder.id} className={styles.folderRow} {...dropProps(folder.id)}>
+              <Link
+                href={categoryHref("all", folder.id)}
+                aria-label={folder.name}
+                title={folder.name}
+                aria-current={selectedFolderId === folder.id ? "page" : undefined}
+              >
+                <Icon name="folder" size={16} />
+                <span>{folder.name}</span>
+              </Link>
+              <Dropdown label={t("folderOptions", { name: folder.name })} align="end" summary={<Icon name="more" size={16} />}>
+                <button type="button" onClick={() => setAction({ action: "renameFolder", folder })}>
+                  <Icon name="edit" />{t("renameFolder")}
+                </button>
+                <button type="button" onClick={() => setAction({ action: "deleteFolder", folder })}>
+                  <Icon name="trash" />{t("deleteFolder")}
+                </button>
+              </Dropdown>
+            </div>
+          ))}
+        </section>
+
+        <Usage account={account} />
+      </aside>
+      {action && <FolderDialog current={action} folders={data.folders} close={() => setAction(null)} />}
+    </>
+  );
+}

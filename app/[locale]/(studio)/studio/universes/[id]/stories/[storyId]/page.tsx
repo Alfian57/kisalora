@@ -8,7 +8,7 @@ import { ApiError } from "@/lib/http";
 import { mediaIndex } from "@/modules/asset/service";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { listReferences } from "@/modules/story/references";
-import { readStoryboard } from "@/modules/story/service";
+import { listStories, readStoryboard } from "@/modules/story/service";
 import { studioPath } from "@/modules/universe/preferences";
 import { universeId } from "@/modules/universe/schemas";
 import { listWorldRecords } from "@/modules/world/service";
@@ -19,6 +19,7 @@ import { AddScene, ShotForm, StoryForm } from "./shot-form";
 import { OrderControls, RemoveItem, SceneEditor } from "./story-actions";
 import { Script } from "./script";
 import { ShotStage } from "./shot-stage";
+import { StoryEpisodeSwitcher } from "./story-episode-switcher";
 import { SceneGeneratorTrigger } from "../scene-generator-trigger";
 import { ResizableColumns } from "../../resizable-panels";
 import css from "../../production.module.css";
@@ -32,11 +33,12 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
   const { ownerId, role, universe, path } = await ownedUniverse(id);
   const editable = role !== "reviewer" && !universe.archivedAt;
   const owner = editable && role === "owner";
-  const [board, refs, plan, assets, world] = await Promise.all([
+  const [board, allStories, refs, plan, assets, world] = await Promise.all([
     readStoryboard(ownerId, storyId).catch((error: unknown) => {
       if (error instanceof ApiError && error.status === 404) notFound();
       throw error;
     }),
+    listStories(ownerId, id),
     listReferences(ownerId, id), getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId)),
     mediaIndex(ownerId, id), listWorldRecords(ownerId, id),
   ]);
@@ -77,7 +79,14 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
   return <section className={css.workspace}>
     <header className={css.tools}>
       <Link className={css.tab} href={studioPath(path, "stories")} aria-label={c.stories}><Icon name="chevronLeft" /></Link>
-      <h1 className={css.ellipsis}>{story.title}</h1>
+      <h1 className={css.srOnly}>{story.title}</h1>
+      <StoryEpisodeSwitcher
+        path={path}
+        currentId={story.id}
+        episodes={allStories.map(({ id: epId, title, season, episode }) => ({ id: epId, title, season, episode }))}
+        mode={script ? "script" : voice ? "dialogue" : "storyboard"}
+        editable={editable}
+      />
       <div className={css.tabs}>
         <Link className={css.tab} href={tabLink("script")} aria-current={script || undefined}><Icon name="book" size={16} />{t("script")}</Link>
         <Link className={css.tab} href={tabLink("")} aria-current={!script && !voice || undefined}><Icon name="storyboard" size={16} />{t("board")}</Link>

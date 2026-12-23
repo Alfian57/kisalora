@@ -56,15 +56,6 @@
 }
 .nav a:hover, .menuToggle:hover { color: var(--studio-text); background: var(--studio-raised); }
 .nav a[aria-current] { background: var(--studio-active); color: #cdecd7; }
-.nav a[aria-current]::before {
-  content: "";
-  position: absolute;
-  inset-inline-start: 0;
-  inset-block: 8px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--studio-accent);
-}
 .nav a[aria-current] svg { color: var(--studio-accent); }
 .content { min-width: 0; min-height: var(--studio-height); }
 .switcher, .switchDialog header button,

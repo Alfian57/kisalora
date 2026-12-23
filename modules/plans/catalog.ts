@@ -68,7 +68,7 @@ export type Plan = {
 };
 
 const explorer: PlanLimits = {
-  universes: 1, characters: 3, locations: 3, stories: 1, scenes: 10, shots: 5,
+  universes: 1, characters: 3, locations: 3, stories: 1, scenes: 10, shots: 10,
   storageBytes: 250_000_000, versions: 2, jobs: 1, credits: 30, creditPeriod: "once",
   renders: 0, maxRenderSeconds: 0, maxRenderHeight: 0,
   fullReferenceKit: false, advancedContinuity: false, standardVideo: true,

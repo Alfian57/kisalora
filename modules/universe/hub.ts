@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, count, desc, eq, gt, ilike, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
-import { projectFolders, stories, universePreferences, universes } from "@/db/schema";
+import { projectFolders, projectTemplates, stories, universePreferences, universes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { projectPreferenceInput, type ProjectPreferenceInput } from "./preferences";
 import { universeAccessCondition } from "./service";
@@ -127,14 +127,7 @@ function projectSummary(userId: string) {
     lastMode: universePreferences.lastMode, lastOpenedAt: universePreferences.lastOpenedAt,
     playheadMs: universePreferences.playheadMs, lastStoryId: stories.id, lastStoryName: stories.title,
     updatedAt: projectUpdatedAt.mapWith(universes.updatedAt),
-    isSeededVerdantProject: sql<boolean>`exists (
-      select 1 from stored_images seed_cover
-      where seed_cover.id = ${universes.coverAssetId}
-        and seed_cover.universe_id = ${universes.id}
-        and seed_cover.owner_user_id = ${universes.ownerUserId}
-        and seed_cover.original_name = 'shot-s01.webp'
-        and seed_cover.tags @> '["verdant"]'::jsonb
-    )`,
+    isSeededVerdantProject: sql<boolean>`false`,
     coverAssetId: sql<string | null>`(select a.id from stored_images a
       where a.universe_id = ${universes.id} and a.owner_user_id = ${universes.ownerUserId}
       and a.asset_type = 'image' and a.ready_at is not null and a.archived_at is null
@@ -172,6 +165,36 @@ async function countProjectView(userId: string, where: ReturnType<typeof and>) {
     .leftJoin(universePreferences, preferenceJoin(userId)).where(where);
   return result?.value ?? 0;
 }
+
+export async function getStudioSidebarData(userId: string) {
+  const db = getDatabase();
+  const accessible = universeAccessCondition(userId);
+  const active = and(accessible, isNull(universes.deletedAt), isNull(universes.archivedAt));
+  const [folders, all, favorites, shared, archived, [personalTemplates], [globalTemplates]] = await Promise.all([
+    db.select(folderFields).from(projectFolders)
+      .where(eq(projectFolders.userId, userId)).orderBy(asc(projectFolders.name)),
+    countProjectView(userId, active),
+    countProjectView(userId, and(active, eq(universePreferences.favorite, true))),
+    countProjectView(userId, and(active, sql`${universes.ownerUserId} <> ${userId}`)),
+    countProjectView(userId, and(accessible, isNull(universes.deletedAt), isNotNull(universes.archivedAt))),
+    db.select({ value: count() }).from(projectTemplates)
+      .where(and(eq(projectTemplates.scope, "personal"), eq(projectTemplates.ownerUserId, userId))),
+    db.select({ value: count() }).from(projectTemplates)
+      .where(and(eq(projectTemplates.scope, "global"), eq(projectTemplates.published, true))),
+  ]);
+  return {
+    folders,
+    counts: {
+      all,
+      favorites,
+      shared,
+      archived,
+      templates: (personalTemplates?.value ?? 0) + (globalTemplates?.value ?? 0) + 2,
+    },
+  };
+}
+
+export type StudioSidebarData = Awaited<ReturnType<typeof getStudioSidebarData>>;
 
 export async function getProjectHubPage(userId: string, query: ProjectHubQuery, view: ProjectHubView) {
   const db = getDatabase();

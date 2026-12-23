@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, count, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import { auditLogs, creatorProfiles, portfolioComments, portfolioEntries, portfolioReports, universes, user } from "@/db/schema";
@@ -125,10 +125,14 @@ export async function unpublishPortfolioEntry(ownerId: string, universeId: strin
   return { id: entry.id, published: false };
 }
 
-export async function publicPortfolio(slug: string) {
+export async function publicPortfolio(slug: string, viewerId?: string) {
   const db = getDatabase();
   const [profile] = await db.select({
-    id: creatorProfiles.id, slug: creatorProfiles.slug, displayName: creatorProfiles.displayName, bio: creatorProfiles.bio,
+    id: creatorProfiles.id,
+    ownerUserId: creatorProfiles.ownerUserId,
+    slug: creatorProfiles.slug,
+    displayName: creatorProfiles.displayName,
+    bio: creatorProfiles.bio,
   }).from(creatorProfiles).where(and(eq(creatorProfiles.slug, slug), eq(creatorProfiles.isPublic, true))).limit(1);
   if (!profile) return null;
   const [entries, comments] = await Promise.all([
@@ -141,7 +145,17 @@ export async function publicPortfolio(slug: string) {
       .from(portfolioComments).where(and(eq(portfolioComments.profileId, profile.id), eq(portfolioComments.status, "approved")))
       .orderBy(desc(portfolioComments.createdAt)).limit(30),
   ]);
-  return { profile, entries, comments };
+  return {
+    profile: {
+      id: profile.id,
+      slug: profile.slug,
+      displayName: profile.displayName,
+      bio: profile.bio,
+    },
+    isOwner: Boolean(viewerId && profile.ownerUserId === viewerId),
+    entries,
+    comments,
+  };
 }
 
 async function visibleProfile(slug: string) {
@@ -228,16 +242,65 @@ export async function portfolioModerationQueue(role: string) {
   return { comments, reports };
 }
 
-export async function listPortfolioProjects(ownerId: string, cursor: string | undefined, limit: number) {
+export type PublishedPortfolioItem = {
+  id: string;
+  slug: string;
+  title: string;
+  preview: string;
+  updatedAt: Date;
+  creatorSlug: string;
+  creatorDisplayName: string;
+};
+
+export async function listPublishedPortfolios({
+  viewerId,
+  page = 1,
+  pageSize = 12,
+  excludeOwn = true,
+}: {
+  viewerId: string;
+  page?: number;
+  pageSize?: number;
+  excludeOwn?: boolean;
+}) {
   const db = getDatabase();
-  const rows = await db.select({ id: universes.id, name: universes.name }).from(universes)
-    .where(and(eq(universes.ownerUserId, ownerId), isNull(universes.deletedAt), isNull(universes.archivedAt), cursor ? sql`
-      (${universes.createdAt}, ${universes.id}) < (
-        select created_at, id from universes where owner_user_id = ${ownerId} and id = ${cursor}
-          and deleted_at is null and archived_at is null
-      )
-    ` : undefined))
-    .orderBy(desc(universes.createdAt), desc(universes.id)).limit(limit + 1);
-  const items = rows.slice(0, limit);
-  return { items, nextCursor: rows.length > limit ? items.at(-1)?.id ?? null : null };
+  const safePageSize = Math.min(Math.max(1, Math.trunc(pageSize)), 48);
+  const where = and(
+    eq(portfolioEntries.published, true),
+    eq(creatorProfiles.isPublic, true),
+    isNull(universes.deletedAt),
+    isNull(universes.archivedAt),
+    excludeOwn ? ne(creatorProfiles.ownerUserId, viewerId) : undefined,
+  );
+
+  const [{ total }] = await db.select({ total: count() })
+    .from(portfolioEntries)
+    .innerJoin(creatorProfiles, eq(portfolioEntries.profileId, creatorProfiles.id))
+    .innerJoin(universes, eq(portfolioEntries.universeId, universes.id))
+    .where(where);
+
+  const totalPages = Math.max(1, Math.ceil(total / safePageSize));
+  const safePage = Math.min(Math.max(1, Math.trunc(page)), totalPages);
+  const offset = (safePage - 1) * safePageSize;
+
+  const items: PublishedPortfolioItem[] = total > 0
+    ? await db.select({
+      id: portfolioEntries.id,
+      slug: portfolioEntries.slug,
+      title: portfolioEntries.title,
+      preview: portfolioEntries.preview,
+      updatedAt: portfolioEntries.updatedAt,
+      creatorSlug: creatorProfiles.slug,
+      creatorDisplayName: creatorProfiles.displayName,
+    })
+      .from(portfolioEntries)
+      .innerJoin(creatorProfiles, eq(portfolioEntries.profileId, creatorProfiles.id))
+      .innerJoin(universes, eq(portfolioEntries.universeId, universes.id))
+      .where(where)
+      .orderBy(desc(portfolioEntries.updatedAt), desc(portfolioEntries.id))
+      .limit(safePageSize)
+      .offset(offset)
+    : [];
+
+  return { items, total, page: safePage, pageSize: safePageSize, totalPages };
 }

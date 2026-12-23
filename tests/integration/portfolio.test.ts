@@ -4,7 +4,7 @@ import { auditLogs, universes, user } from "@/db/schema";
 import type { Database } from "@/db/connect";
 import { fixture, startTestDatabase } from "./database";
 import {
-  addPortfolioComment, moderatePortfolio, portfolioModerationQueue, publicPortfolio,
+  addPortfolioComment, listPublishedPortfolios, moderatePortfolio, portfolioModerationQueue, publicPortfolio,
   reportPortfolio, savePortfolioEntry, savePortfolioProfile,
 } from "@/modules/portfolio/service";
 
@@ -102,5 +102,45 @@ describe("public creator portfolios", () => {
     const queue = await portfolioModerationQueue("admin");
     expect(queue.reports).toMatchObject([{ id: report.id, reason: "privacy", slug: "story-garden" }]);
     await moderatePortfolio("admin", { kind: "report", id: report.id, status: "dismissed" }, admin.account.id);
+  });
+
+  it("paginates published portfolios from other creators without leaking private project ids", async () => {
+    const viewer = await fixture(setup.db);
+    const creatorA = await fixture(setup.db);
+    const creatorB = await fixture(setup.db);
+    const hiddenCreator = await fixture(setup.db);
+
+    await savePortfolioProfile(viewer.account.id, { slug: "viewer-self", displayName: "Viewer Self", bio: "", isPublic: true });
+    await savePortfolioEntry(viewer.account.id, viewer.project.id, { title: "My Own World", preview: "Own preview", published: true });
+
+    await savePortfolioProfile(creatorA.account.id, { slug: "creator-alpha", displayName: "Creator Alpha", bio: "", isPublic: true });
+    await savePortfolioEntry(creatorA.account.id, creatorA.project.id, { title: "Alpha Tale", preview: "Alpha public text", published: true });
+
+    await savePortfolioProfile(creatorB.account.id, { slug: "creator-beta", displayName: "Creator Beta", bio: "", isPublic: true });
+    await savePortfolioEntry(creatorB.account.id, creatorB.project.id, { title: "Beta Tale", preview: "Beta public text", published: true });
+
+    await savePortfolioProfile(hiddenCreator.account.id, { slug: "creator-hidden", displayName: "Hidden", bio: "", isPublic: false });
+    await savePortfolioEntry(hiddenCreator.account.id, hiddenCreator.project.id, { title: "Private Draft", preview: "Draft text", published: false });
+
+    const page1 = await listPublishedPortfolios({ viewerId: viewer.account.id, page: 1, pageSize: 1, excludeOwn: true });
+    expect(page1.page).toBe(1);
+    expect(page1.pageSize).toBe(1);
+    expect(page1.items).toHaveLength(1);
+    expect(page1.total).toBeGreaterThanOrEqual(2);
+    expect(page1.totalPages).toBe(page1.total);
+
+    const allOther = await listPublishedPortfolios({ viewerId: viewer.account.id, page: 1, pageSize: 20, excludeOwn: true });
+    const slugs = allOther.items.map((item) => item.creatorSlug);
+    expect(slugs).toContain("creator-alpha");
+    expect(slugs).toContain("creator-beta");
+    expect(slugs).not.toContain("viewer-self");
+    expect(slugs).not.toContain("creator-hidden");
+    expect(JSON.stringify(allOther)).not.toContain(creatorA.project.id);
+    expect(JSON.stringify(allOther)).not.toContain(creatorB.project.id);
+
+    const ownerView = await publicPortfolio("viewer-self", viewer.account.id);
+    expect(ownerView?.isOwner).toBe(true);
+    const visitorView = await publicPortfolio("creator-alpha", viewer.account.id);
+    expect(visitorView?.isOwner).toBe(false);
   });
 });

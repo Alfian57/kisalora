@@ -10,15 +10,46 @@ export type DonutSlice = {
   color: string;
 };
 
-export function DonutChart({ slices, centerValue, centerLabel, emptyLabel }: {
+export function ChartEmptyState({
+  icon,
+  title,
+  description,
+  compact = false,
+}: {
+  icon: IconName;
+  title: string;
+  description?: string;
+  compact?: boolean;
+}) {
+  return (
+    <div className={`${styles.emptyState}${compact ? ` ${styles.emptyStateCompact}` : ""}`}>
+      <span className={styles.emptyIcon} aria-hidden="true">
+        <Icon name={icon} size={compact ? 20 : 24} />
+      </span>
+      <strong>{title}</strong>
+      {description && <p>{description}</p>}
+    </div>
+  );
+}
+
+export function DonutChart({
+  slices,
+  centerValue,
+  centerLabel,
+  emptyIcon = "storyboard",
+  emptyTitle,
+  emptyLabel,
+}: {
   slices: DonutSlice[];
   centerValue: string;
   centerLabel: string;
+  emptyIcon?: IconName;
+  emptyTitle: string;
   emptyLabel: string;
 }) {
   const total = slices.reduce((sum, s) => sum + s.value, 0);
   if (total <= 0) {
-    return <p className={styles.chartEmpty}>{emptyLabel}</p>;
+    return <ChartEmptyState icon={emptyIcon} title={emptyTitle} description={emptyLabel} />;
   }
 
   const radius = 52;
@@ -72,10 +103,20 @@ export function DonutChart({ slices, centerValue, centerLabel, emptyLabel }: {
   );
 }
 
-export function KpiCard({ icon, label, value, quota, percent, sub, href }: {
+export function KpiCard({
+  icon,
+  label,
+  value,
+  unit,
+  quota,
+  percent,
+  sub,
+  href,
+}: {
   icon: IconName;
   label: string;
   value: string;
+  unit?: string;
   quota?: string;
   percent?: number;
   sub: string;
@@ -93,7 +134,10 @@ export function KpiCard({ icon, label, value, quota, percent, sub, href }: {
           <span className={styles.kpiArrow} aria-hidden="true">↗</span>
         ) : null}
       </div>
-      <strong className={styles.kpiValue}>{value}</strong>
+      <strong className={styles.kpiValue}>
+        {value}
+        {unit && <span className={styles.kpiUnit}>{unit}</span>}
+      </strong>
       <div className={styles.meterTrack} aria-hidden="true">
         <span
           className={styles.meterFill}
@@ -102,7 +146,7 @@ export function KpiCard({ icon, label, value, quota, percent, sub, href }: {
           style={{ width: clamped === undefined ? "100%" : `${clamped}%` }}
         />
       </div>
-      <small className={styles.kpiSub}>{sub}</small>
+      <small className={styles.kpiSub} title={sub}>{sub}</small>
     </>
   );
 
@@ -117,13 +161,24 @@ export function KpiCard({ icon, label, value, quota, percent, sub, href }: {
   return <article className={styles.kpiCard}>{body}</article>;
 }
 
-export function HorizontalMeterList({ rows, emptyLabel }: {
+export function HorizontalMeterList({
+  rows,
+  emptyIcon = "globe",
+  emptyTitle,
+  emptyLabel,
+  columns = 1,
+}: {
   rows: Array<{ key: string; label: string; value: number; max: number; caption: string; color?: string }>;
+  emptyIcon?: IconName;
+  emptyTitle: string;
   emptyLabel: string;
+  columns?: 1 | 2;
 }) {
-  if (!rows.length) return <p className={styles.chartEmpty}>{emptyLabel}</p>;
+  if (!rows.length) {
+    return <ChartEmptyState icon={emptyIcon} title={emptyTitle} description={emptyLabel} compact />;
+  }
   return (
-    <div className={styles.barList}>
+    <div className={columns === 2 ? `${styles.barList} ${styles.barListTwoCol}` : styles.barList}>
       {rows.map((row) => {
         const pct = row.max > 0 ? Math.min(100, Math.round((row.value / row.max) * 100)) : 0;
         return (

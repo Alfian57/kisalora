@@ -8,8 +8,10 @@ import type { ProjectSummary } from "@/modules/universe/hub";
 import { studioPath } from "@/modules/universe/preferences";
 import { Dropdown } from "../chrome/dropdown";
 import { UniverseStateButton } from "../universe-state-button";
+import type { Entry } from "../portfolio/portfolio-data";
 import type { SaveTemplateTarget } from "../save-template-dialog";
 import { usePreferences, type FolderAction } from "./folder-actions";
+import type { PortfolioPublishTarget } from "./portfolio-publish-dialog";
 import styles from "./hub.module.css";
 
 export function Cover({ project }: { project: ProjectSummary }) {
@@ -26,14 +28,17 @@ export function resumeDestination(base: string, project: ProjectSummary) {
   return studioPath(path, project.lastMode ?? "overview", project.lastStoryId);
 }
 
-export function ProjectTile({ project, move, onSaveTemplate, folder }: {
+export function ProjectTile({ project, move, onSaveTemplate, portfolioEntry, onPublishPortfolio, folder }: {
   project: ProjectSummary;
   move: (value: FolderAction) => void;
   onSaveTemplate?: (target: SaveTemplateTarget) => void;
+  portfolioEntry?: Entry;
+  onPublishPortfolio?: (target: PortfolioPublishTarget) => void;
   folder?: string;
 }) {
   const t = useTranslations("hub");
   const tt = useTranslations("templates");
+  const pt = useTranslations("portfolio");
   const studio = useTranslations("studio");
   const format = useFormatter();
   const base = `/${useLocale()}/studio`;
@@ -66,6 +71,9 @@ export function ProjectTile({ project, move, onSaveTemplate, folder }: {
           {owned && onSaveTemplate && <button type="button" onClick={() => onSaveTemplate({
             id, name, genre: project.genre,
           })}><Icon name="copy" />{tt("saveAsTemplate")}</button>}
+          {owned && onPublishPortfolio && <button type="button" onClick={() => onPublishPortfolio({
+            id, name, entry: portfolioEntry,
+          })}><Icon name="globe" />{portfolioEntry ? pt("manageProjectPreview") : pt("publishProjectAction")}</button>}
           {owned && <UniverseStateButton action="archive" destination={base} failed={studio("unavailable")} id={id} label={studio("archive")} />}
           {owned && <UniverseStateButton action="delete" confirmation={{ message: studio("confirmTrash"), subject: name }}
             destination={base} failed={studio("unavailable")} id={id} label={studio("trash")} />}

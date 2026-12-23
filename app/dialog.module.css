@@ -132,14 +132,14 @@
   line-height: 1.5;
 }
 
-:global([data-studio]) .surface:not([data-required]) {
+:global([data-studio]) .surface {
   border: 1px solid #40474a;
   border-radius: 12px;
   background: var(--studio-panel);
   color: var(--studio-text);
 }
 :global([data-studio]) .title { font-size: 1.25rem; }
-:global([data-studio]) .surface:not([data-required]) .error { background: #401e1d; color: #ffb5aa; }
+:global([data-studio]) .surface .error { background: #401e1d; color: #ffb5aa; }
 :global([data-studio]) .stats > div { background: var(--studio-raised); }
 :global([data-studio]) .actions .destructive { background: #a83d36; color: white; }
 
@@ -151,24 +151,6 @@
   justify-content: space-between;
   gap: 0.75rem;
 }
-
-.modal[data-required="true"] {
-  border-color: color-mix(in srgb, #d6b56e 35%, #dbe1d7);
-  background: #faf8f2;
-  color: #152820;
-}
-
-.modal[data-required="true"]::backdrop {
-  background: rgb(3 6 6 / 24%);
-  backdrop-filter: blur(2px);
-}
-
-:global([data-studio]) .modal[data-required="true"] .title {
-  font-family: var(--font-cormorant, Georgia), serif;
-  font-size: clamp(1.875rem, 5vw, 2.375rem);
-}
-
-.modal[data-required="true"] .error { background: #fff2ef; color: #812a20; }
 
 :global([data-studio]) .actions > .destructive:not(:disabled):hover { background: #b4473d; color: white; }
 

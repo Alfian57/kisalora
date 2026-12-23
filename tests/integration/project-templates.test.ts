@@ -74,12 +74,12 @@ describe("project templates (personal studio & admin global) with PostgreSQL", (
       template: "verdant",
     });
     const sourceRefs = await listReferences(owner.id, source.id);
-    const elara = sourceRefs.characters[0]!;
+    const elara = sourceRefs.characters.find((c) => c.name === "Elara Vance")!;
     const sourceStories = await listStories(owner.id, source.id);
     const firstStory = sourceStories[0]!;
 
     const mentor = await createCharacter(owner.id, source.id, {
-      name: "Bram",
+      name: "Oren",
       identity: "Penjaga arsip tua",
       appearance: "Jubah hijau gelap",
       imageId: null,
@@ -150,12 +150,12 @@ describe("project templates (personal studio & admin global) with PostgreSQL", (
       includeMedia: true,
     });
     expect(template.stats).toMatchObject({
-      characters: 2,
-      relationships: 1,
-      locations: 1,
-      worldRecords: 1,
+      characters: 4,
+      relationships: 4,
+      locations: 3,
+      worldRecords: 5,
       stories: 1,
-      assets: 4,
+      assets: 23,
     });
 
     // Update personal template metadata & check optimistic revision
@@ -197,9 +197,9 @@ describe("project templates (personal studio & admin global) with PostgreSQL", (
     expect(cloned.coverAssetId).not.toBeNull();
 
     const clonedRefs = await listReferences(owner.id, cloned.id);
-    expect(clonedRefs.characters).toHaveLength(2);
-    const clonedElara = clonedRefs.characters.find((c) => c.name === "Elara")!;
-    const clonedBram = clonedRefs.characters.find((c) => c.name === "Bram")!;
+    expect(clonedRefs.characters).toHaveLength(4);
+    const clonedElara = clonedRefs.characters.find((c) => c.name === "Elara Vance")!;
+    const clonedOren = clonedRefs.characters.find((c) => c.name === "Oren")!;
     expect(clonedElara.id).not.toBe(elara.id);
     expect(clonedElara.graphX).toBe(140);
     expect(clonedElara.persona.archetype).toBe("Pencari Kebenaran");
@@ -210,23 +210,24 @@ describe("project templates (personal studio & admin global) with PostgreSQL", (
     expect(clonedElara.persona.arcs[0]?.storyId).toBe(clonedStories[0]?.id);
 
     const clonedRels = await listCharacterRelationships(owner.id, cloned.id);
-    expect(clonedRels).toHaveLength(1);
-    expect(clonedRels[0]).toMatchObject({
-      sourceCharacterId: clonedBram.id,
+    expect(clonedRels).toHaveLength(4);
+    const familyRel = clonedRels.find((r) => r.label === "Ayah")!;
+    expect(familyRel).toMatchObject({
+      sourceCharacterId: clonedOren.id,
       targetCharacterId: clonedElara.id,
       label: "Ayah",
       reverseLabel: "Anak Angkat",
       category: "family",
       strength: 5,
     });
-    expect(clonedRels[0]?.storyLinks[0]?.storyId).toBe(clonedStories[0]?.id);
+    expect(familyRel.storyLinks[0]?.storyId).toBe(clonedStories[0]?.id);
 
     const clonedTimeline = await readTimeline(owner.id, clonedStories[0]!.id);
-    expect(clonedTimeline.composition.clips.length).toBeGreaterThanOrEqual(4);
+    expect(clonedTimeline.composition.clips.length).toBeGreaterThanOrEqual(20);
 
     // Verify physical copied media files exist on disk under the new project
     const clonedAssets = await listAssets(owner.id, cloned.id);
-    expect(clonedAssets).toHaveLength(4);
+    expect(clonedAssets).toHaveLength(23);
     for (const asset of clonedAssets) {
       const files = await assetFiles(owner.id, cloned.id, asset.assetType, asset.id, false);
       await expect(access(files.original)).resolves.toBeUndefined();

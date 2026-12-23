@@ -42,6 +42,7 @@ export const user = pgTable("users", {
   locale: locales("locale").notNull().default("en"),
   role: userRoles("role").notNull().default("user"),
   mustChangePassword: boolean("must_change_password").notNull().default(false),
+  sampleProjectSeededAt: time("sample_project_seeded_at"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });

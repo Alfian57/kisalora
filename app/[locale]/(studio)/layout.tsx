@@ -7,9 +7,11 @@ import { PageLoading } from "@/app/loading-state";
 import { getDatabase } from "@/db/client";
 import { accountCanChangePassword, requireAuthenticatedAccount } from "@/lib/auth/session";
 import { readUsage } from "@/modules/credit/usage";
+import { getStudioSidebarData, type StudioSidebarData } from "@/modules/universe/hub";
+import { ensureWelcomeSampleProject } from "@/modules/universe/onboarding";
 import { ForcedPasswordChangeDialog } from "@/app/password-change/forced-password-change-dialog";
-import { StudioRoot, type StudioAccount } from "./chrome/studio-root";
-import styles from "./chrome/studio.module.css";
+import { StudioRoot, type StudioAccount } from "./studio/chrome/studio-root";
+import styles from "./studio/chrome/studio.module.css";
 
 export const metadata: Metadata = { robots: { index: false }, title: "Kisalora Studio" };
 
@@ -26,27 +28,38 @@ async function AccountWorkspace({ children }: { children: ReactNode }) {
       name: account.name, plan: "", credits: 0, mock: false,
       projects: 0, projectLimit: 1, storage: 0, storageLimit: 1, restricted: true,
     };
-    return <StudioRoot account={restrictedAccount}
+    const emptySidebar: StudioSidebarData = {
+      folders: [],
+      counts: { all: 0, favorites: 0, shared: 0, archived: 0, templates: 0 },
+    };
+    return <StudioRoot account={restrictedAccount} sidebar={emptySidebar}
       modal={<ForcedPasswordChangeDialog copy={messages.passwordChange} />}>
       {children}
     </StudioRoot>;
   }
-  const [usage, canChangePassword] = await Promise.all([readUsage(getDatabase(), account.id), accountCanChangePassword(account.id)]);
+  await ensureWelcomeSampleProject(account.id, locale);
+  const [usage, canChangePassword, sidebar] = await Promise.all([
+    readUsage(getDatabase(), account.id),
+    accountCanChangePassword(account.id),
+    getStudioSidebarData(account.id),
+  ]);
   return <StudioRoot account={{
     name: account.name, canChangePassword, plan: usage.plan, credits: usage.available, mock: usage.mock,
     projects: usage.projectCount, projectLimit: usage.projectLimit,
     storage: usage.storageBytes + usage.reservedStorageBytes, storageLimit: usage.storageLimitBytes,
-  }}>{children}</StudioRoot>;
+  }} sidebar={sidebar}>{children}</StudioRoot>;
 }
 
 export default async function StudioLayout({ children }: { children: ReactNode }) {
   const [locale, messages] = await Promise.all([getLocale(), getMessages()]);
   const { studio, dialogs, hub, creative, production, editor, assets, generation,
-    storyEditor, dialogue, characterKit, world, renderExport, passwordChange, relationships, persona, templates, places, worldDetails, analytics } = messages;
+    storyEditor, dialogue, characterKit, world, renderExport, passwordChange, portfolio,
+    relationships, persona, templates, places, worldDetails, analytics, aiStudio } = messages;
   return (
     <div className={styles.studio} data-studio="">
       <NextIntlClientProvider locale={locale} messages={{ studio, dialogs, hub, creative, production, editor,
-        assets, generation, storyEditor, dialogue, characterKit, world, renderExport, passwordChange, relationships, persona, templates, places, worldDetails, analytics }}>
+        assets, generation, storyEditor, dialogue, characterKit, world, renderExport, passwordChange, portfolio,
+        relationships, persona, templates, places, worldDetails, analytics, aiStudio }}>
         <Suspense fallback={<PageLoading label={studio.loading} />}>
           <AccountWorkspace>{children}</AccountWorkspace>
         </Suspense>

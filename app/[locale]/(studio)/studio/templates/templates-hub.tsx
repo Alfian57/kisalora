@@ -1,8 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
@@ -26,10 +25,8 @@ export function TemplatesHub({ initial, studioCopy }: {
   initial: AvailableTemplates;
   studioCopy: typeof messages.studio;
 }) {
-  const locale = useLocale();
   const router = useRouter();
   const t = useTranslations("templates");
-  const hub = useTranslations("hub");
   const [personal, setPersonal] = useState(initial.personal);
   const [createPick, setCreatePick] = useState<CreateSelection | null>(null);
   const [editing, setEditing] = useState<TemplateSummary | null>(null);
@@ -73,12 +70,6 @@ export function TemplatesHub({ initial, studioCopy }: {
 
   return (
     <div className={css.page}>
-      <div className={css.topRow}>
-        <Link className={css.backLink} href={`/${locale}/studio`}>
-          <Icon name="chevronLeft" size={16} />{hub("goToProjects")}
-        </Link>
-      </div>
-
       <header className={css.hero}>
         <h1>{t("title")}</h1>
         <p>{t("subtitle")}</p>

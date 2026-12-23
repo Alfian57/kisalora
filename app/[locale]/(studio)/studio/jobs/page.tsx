@@ -49,11 +49,13 @@ export default async function JobsPage({ searchParams }: PageProps<"/[locale]/st
         <Icon name="film" size={16} />{copyJobs.render}
       </Link>
     </nav>
-    {!items.length && <section className={`${styles.panel} ${jobsStyles.empty}`}>
-      <Icon name={render ? "film" : "jobs"} size={30} />
-      <h2 className={styles.cardTitle}>{page.cursor ? copyJobs.noOlder : render ? copyJobs.renderEmpty : copyJobs.generationEmpty}</h2>
-      <p className={styles.cardText}>{page.cursor ? copyJobs.latestHint : render ? copyJobs.renderHint : copyJobs.generationHint}</p>
-      {!page.cursor && <Link className={styles.secondary} href={`/${locale}/studio`}>{copy.hub.goToProjects}</Link>}
+    {!items.length && <section className={jobsStyles.empty}>
+      <span className={jobsStyles.emptyIcon} aria-hidden="true">
+        <Icon name={render ? "film" : "sparkles"} size={22} />
+      </span>
+      <h2 className={jobsStyles.emptyTitle}>{page.cursor ? copyJobs.noOlder : render ? copyJobs.renderEmpty : copyJobs.generationEmpty}</h2>
+      <p className={jobsStyles.emptyText}>{page.cursor ? copyJobs.latestHint : render ? copyJobs.renderHint : copyJobs.generationHint}</p>
+      {!page.cursor && <Link className={`${styles.secondary} ${jobsStyles.emptyAction}`} href={`/${locale}/studio`}>{copy.hub.goToProjects}</Link>}
     </section>}
     <div className={jobsStyles.list}>
       {generation?.items.map((job) => <GenerationJobCard key={`${job.id}:${job.updatedAt.toISOString()}`}

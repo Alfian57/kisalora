@@ -1,31 +1,48 @@
 import { Suspense } from "react";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
+import { z } from "zod";
 import { PageLoading } from "@/app/loading-state";
 import { requireAccount } from "@/lib/auth/session";
-import { listPortfolioProjects, readPortfolioWorkspace } from "@/modules/portfolio/service";
-import { universeId } from "@/modules/universe/schemas";
+import { listPublishedPortfolios, readPortfolioWorkspace } from "@/modules/portfolio/service";
 import { PortfolioWorkspace } from "./portfolio-controls";
 
 type SearchParams = PageProps<"/[locale]/studio/portfolio">["searchParams"];
 
+const pageSchema = z.coerce.number().int().min(1).default(1);
+
 async function PortfolioSettingsContent({ searchParams }: { searchParams: SearchParams }) {
-  const [locale, { portfolio, studio }, search] = await Promise.all([getLocale(), getMessages(), searchParams]);
+  const [locale, { portfolio }, search] = await Promise.all([getLocale(), getMessages(), searchParams]);
   const account = await requireAccount(locale);
-  const cursor = universeId.safeParse(search.cursor).data;
-  const [{ profile, entries }, { items, nextCursor }] = await Promise.all([
-    readPortfolioWorkspace(account.id), listPortfolioProjects(account.id, cursor, 20),
+  const parsedPage = pageSchema.safeParse(Array.isArray(search.page) ? search.page[0] : search.page);
+  const requestedPage = parsedPage.success ? parsedPage.data : 1;
+  const [{ profile }, community] = await Promise.all([
+    readPortfolioWorkspace(account.id),
+    listPublishedPortfolios({ viewerId: account.id, page: requestedPage, pageSize: 12, excludeOwn: true }),
   ]);
-  const byUniverse = new Map(entries.map((entry) => [entry.universeId, entry]));
-  const projects = items.map(({ id, name }) => ({ id, name, entry: byUniverse.get(id) }));
-  return <PortfolioWorkspace copy={portfolio} studioCopy={studio} locale={locale} projects={projects}
-    profile={profile} cursor={cursor} nextCursor={nextCursor} />;
+
+  return (
+    <PortfolioWorkspace
+      copy={portfolio}
+      locale={locale}
+      profile={profile}
+      community={{
+        ...community,
+        items: community.items.map((item) => ({
+          ...item,
+          updatedAt: item.updatedAt.toISOString(),
+        })),
+      }}
+    />
+  );
 }
 
 export const instant = false;
 
 export default async function PortfolioSettingsPage({ searchParams }: { searchParams: SearchParams }) {
   const t = await getTranslations("portfolio");
-  return <Suspense fallback={<PageLoading label={t("loading")} />}>
-    <PortfolioSettingsContent searchParams={searchParams} />
-  </Suspense>;
+  return (
+    <Suspense fallback={<PageLoading label={t("loading")} />}>
+      <PortfolioSettingsContent searchParams={searchParams} />
+    </Suspense>
+  );
 }

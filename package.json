@@ -4,8 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "bun --env-file=env/.env.development run next dev --hostname 127.0.0.1",
-    "dev:all": "bun run dev:setup && bun run dev",
-    "start:all": "bun run dev:setup && KISALORA_ENV=staging APP_URL=http://localhost:3000 AI_PROVIDER_MODE=mock PAYMENT_PROVIDER_MODE=mock STORAGE_ROOT=\"$PWD/.local/storage\" MAIL_TRANSPORT=smtp bun --env-file=env/.env.development run build && KISALORA_ENV=staging APP_URL=http://localhost:3000 AI_PROVIDER_MODE=mock PAYMENT_PROVIDER_MODE=mock STORAGE_ROOT=\"$PWD/.local/storage\" MAIL_TRANSPORT=smtp bun --env-file=env/.env.development run next start --hostname 127.0.0.1",
+    "dev:all": "bun scripts/dev-runner.ts dev",
+    "start:all": "bun scripts/dev-runner.ts start",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",

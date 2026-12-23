@@ -1,17 +1,13 @@
 import Link from "next/link";
-import { getFormatter, getMessages, getTranslations } from "next-intl/server";
+import { getFormatter, getTranslations } from "next-intl/server";
 import { Icon } from "@/app/studio-icon";
-import ui from "@/app/workspace.module.css";
 import { timecode } from "@/modules/timeline/editing";
 import { getUniverseAnalytics, type ShotStatusKey } from "@/modules/universe/analytics";
 import { studioPath } from "@/modules/universe/preferences";
 import { recordKinds } from "@/modules/world/contracts";
-import { SaveTemplateButton } from "../../save-template-dialog";
-import { UniverseStateButton } from "../../universe-state-button";
-import { DonutChart, HorizontalMeterList, KpiCard, type DonutSlice } from "./analytics-charts";
-import { CreativeAction } from "./creative-controls";
-import { Still } from "./creative-ui";
+import { ChartEmptyState, DonutChart, HorizontalMeterList, KpiCard, type DonutSlice } from "./analytics-charts";
 import { ownedUniverse } from "./owned-universe";
+import { ProjectHero } from "./project-hero";
 import styles from "./overview.module.css";
 
 export const instant = false;
@@ -24,29 +20,32 @@ const shotColors: Record<ShotStatusKey, string> = {
   draft: "#6d787b",
 };
 
-function formatBytes(locale: string, bytes: number) {
+function formatBytesParts(locale: string, bytes: number): { value: string; unit: string; text: string } {
   if (bytes >= 1_000_000_000) {
-    return new Intl.NumberFormat(locale, { style: "unit", unit: "gigabyte", maximumFractionDigits: 2 }).format(bytes / 1_000_000_000);
+    const value = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(bytes / 1_000_000_000);
+    return { value, unit: "GB", text: `${value} GB` };
   }
   if (bytes >= 1_000_000) {
-    return new Intl.NumberFormat(locale, { style: "unit", unit: "megabyte", maximumFractionDigits: 1 }).format(bytes / 1_000_000);
+    const value = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(bytes / 1_000_000);
+    return { value, unit: "MB", text: `${value} MB` };
   }
   if (bytes >= 1_000) {
-    return new Intl.NumberFormat(locale, { style: "unit", unit: "kilobyte", maximumFractionDigits: 0 }).format(bytes / 1_000);
+    const value = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(bytes / 1_000);
+    return { value, unit: "kB", text: `${value} kB` };
   }
-  return `${bytes} B`;
+  const value = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(bytes);
+  return { value, unit: "B", text: `${value} B` };
 }
 
 function formatDuration(ms: number) {
-  return ms > 0 ? timecode(ms) : "00:00";
+  return ms > 0 ? timecode(ms) : "00:00:00:00";
 }
 
 export default async function UniversePage({ params }: PageProps<"/[locale]/studio/universes/[id]">) {
-  const [{ id, locale }, { studio: copy, creative }, t, at, pt, format] = await Promise.all([
-    params, getMessages(), getTranslations("hub"), getTranslations("analytics"), getTranslations("production"), getFormatter(),
+  const [{ id, locale }, at, pt, format] = await Promise.all([
+    params, getTranslations("analytics"), getTranslations("production"), getFormatter(),
   ]);
   const { ownerId, universe, path, role } = await ownedUniverse(id);
-  const studio = `/${locale}/studio`;
   const data = await getUniverseAnalytics(ownerId, id);
   const { totals, limits, media, episodes, jobs } = data;
 
@@ -55,6 +54,7 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
     key,
     label: at(`shotStatuses.${key}`),
     value: data.shotByStatus[key],
+    displayValue: at("countShots", { count: data.shotByStatus[key] }),
     color: shotColors[key],
   }));
 
@@ -63,25 +63,27 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
       key: "image",
       label: at("mediaTypes.image"),
       value: media.byType.image.bytes || media.byType.image.count,
-      displayValue: `${media.byType.image.count} · ${formatBytes(locale, media.byType.image.bytes)}`,
+      displayValue: `${at("countFiles", { count: media.byType.image.count })} · ${formatBytesParts(locale, media.byType.image.bytes).text}`,
       color: "#5da97e",
     },
     {
       key: "video",
       label: at("mediaTypes.video"),
       value: media.byType.video.bytes || media.byType.video.count,
-      displayValue: `${media.byType.video.count} · ${formatBytes(locale, media.byType.video.bytes)}`,
+      displayValue: `${at("countFiles", { count: media.byType.video.count })} · ${formatBytesParts(locale, media.byType.video.bytes).text}`,
       color: "#e0bf7a",
     },
     {
       key: "audio",
       label: at("mediaTypes.audio"),
       value: media.byType.audio.bytes || media.byType.audio.count,
-      displayValue: `${media.byType.audio.count} · ${formatBytes(locale, media.byType.audio.bytes)}`,
+      displayValue: `${at("countFiles", { count: media.byType.audio.count })} · ${formatBytesParts(locale, media.byType.audio.bytes).text}`,
       color: "#5ea7b8",
     },
   ];
 
+  const storageFormatted = formatBytesParts(locale, media.totalBytes);
+  const storageLimitFormatted = formatBytesParts(locale, limits.storageBytes);
   const storagePct = limits.storageBytes > 0 ? Math.round((media.totalBytes / limits.storageBytes) * 100) : 0;
   const maxEpisodeMs = Math.max(1000, ...episodes.flatMap((ep) => [ep.storyboardMs, ep.timelineMs]));
   const maxWorldKind = Math.max(1, ...Object.values(data.worldByKind));
@@ -91,7 +93,7 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
       label: pt(kind),
       value: data.worldByKind[kind],
       max: maxWorldKind,
-      caption: String(data.worldByKind[kind]),
+      caption: at("countEntries", { count: data.worldByKind[kind] }),
       color: kind === "style" || kind === "power" ? "#e0bf7a" : "#5da97e",
     }))
     .filter((row) => row.value > 0);
@@ -102,7 +104,7 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
       label: at("completenessPersona"),
       value: totals.charactersWithPersona,
       max: Math.max(1, totals.characters),
-      caption: `${totals.charactersWithPersona} / ${totals.characters}`,
+      caption: at("ratioCharacters", { filled: totals.charactersWithPersona, total: totals.characters }),
       color: "#e0bf7a",
     },
     {
@@ -110,7 +112,7 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
       label: at("completenessCharApproved"),
       value: totals.approvedCharacters,
       max: Math.max(1, totals.characters),
-      caption: `${totals.approvedCharacters} / ${totals.characters}`,
+      caption: at("ratioCharacters", { filled: totals.approvedCharacters, total: totals.characters }),
       color: "#5da97e",
     },
     {
@@ -118,7 +120,7 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
       label: at("completenessPlaceDetails"),
       value: totals.placesWithDetails,
       max: Math.max(1, totals.places),
-      caption: `${totals.placesWithDetails} / ${totals.places}`,
+      caption: at("ratioPlaces", { filled: totals.placesWithDetails, total: totals.places }),
       color: "#5ea7b8",
     },
     {
@@ -126,7 +128,7 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
       label: at("completenessPlaceMapped"),
       value: totals.placesOnMap,
       max: Math.max(1, totals.places),
-      caption: `${totals.placesOnMap} / ${totals.places}`,
+      caption: at("ratioPlaces", { filled: totals.placesOnMap, total: totals.places }),
       color: "#7eb08e",
     },
     {
@@ -134,7 +136,7 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
       label: at("completenessWorldDetails"),
       value: totals.worldRecordsWithDetails,
       max: Math.max(1, totals.worldRecords),
-      caption: `${totals.worldRecordsWithDetails} / ${totals.worldRecords}`,
+      caption: at("ratioEntries", { filled: totals.worldRecordsWithDetails, total: totals.worldRecords }),
       color: "#d9924c",
     },
   ];
@@ -142,77 +144,22 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
   const networkTotal = totals.characterRelationships + totals.placeConnections + totals.worldRecords;
   const totalDurationText = formatDuration(Math.max(totals.storyboardMs, totals.timelineMs));
   const formattedUpdated = format.dateTime(universe.updatedAt, { dateStyle: "medium", timeZone: "UTC" });
-  const initialLetter = universe.name.trim().charAt(0).toUpperCase() || "K";
 
   return (
     <div className={styles.overview}>
-      <header className={styles.hero}>
-        <div className={styles.heroMain}>
-          <div className={styles.heroBrand}>
-            <div className={styles.heroEmblem}>
-              {universe.coverAssetId ? (
-                <Still id={universe.coverAssetId} alt={universe.name} />
-              ) : (
-                <span>{initialLetter}</span>
-              )}
-            </div>
-            <div className={styles.heroInfo}>
-              <div className={styles.heroTitleRow}>
-                <h1>{universe.name}</h1>
-                <span className={`${styles.pill} ${universe.archivedAt ? styles.pillArchived : styles.pillActive}`}>
-                  {universe.archivedAt ? at("statusArchived") : at("statusActive")}
-                </span>
-              </div>
-              {universe.description && <p className={styles.heroDesc}>{universe.description}</p>}
-              <div className={styles.metaPills}>
-                {universe.genre && <span className={styles.pill}><Icon name="tag" size={12} />{universe.genre}</span>}
-                <span className={styles.pill}><Icon name="globe" size={12} />{universe.projectLanguage.toUpperCase()}</span>
-                <span className={styles.pill}><Icon name="users" size={12} />{at("collaborators", { count: totals.collaborators })}</span>
-                <span className={`${styles.pill} ${styles.pillGold}`}>
-                  <Icon name="timeline" size={12} />{at("durationPill", { duration: totalDurationText })}
-                </span>
-                <span className={styles.pill}><Icon name="clock" size={12} />{at("updatedAt", { date: formattedUpdated })}</span>
-              </div>
-            </div>
-          </div>
-
-          <div className={styles.heroPrimaryActions}>
-            <Link href={`${path}/ai`} className={ui.primary}>
-              <Icon name="sparkles" size={15} />{at("openAiStudio")}
-            </Link>
-            {role === "owner" && (
-              <Link href={`${path}/settings`} className={ui.secondary}>
-                <Icon name="settings" size={15} />{at("settingsNav")}
-              </Link>
-            )}
-          </div>
-        </div>
-
-        {role === "owner" && (
-          <div className={styles.heroToolbar}>
-            <div className={styles.toolbarGroup}>
-              <SaveTemplateButton target={{ id, name: universe.name, description: universe.description, genre: universe.genre }} />
-              <CreativeAction copy={creative} file={`kisalora-${id}.json`} label={t("exportData")} path={`/api/v1/universes/${id}/exports`} />
-              <Link href={`${path}/collaboration`} className={ui.secondary}>
-                <Icon name="users" size={15} />{at("openTeam")}
-              </Link>
-            </div>
-            <div className={styles.toolbarDangerGroup}>
-              {!universe.archivedAt
-                ? <UniverseStateButton action="archive" destination={studio} failed={copy.unavailable} id={id} label={copy.archive} />
-                : <UniverseStateButton action="restore" destination={path} failed={copy.unavailable} id={id} label={copy.restore} />}
-              <UniverseStateButton
-                action="delete"
-                confirmation={{ message: copy.confirmTrash, subject: universe.name }}
-                destination={studio}
-                failed={copy.unavailable}
-                id={id}
-                label={copy.trash}
-              />
-            </div>
-          </div>
-        )}
-      </header>
+      <ProjectHero
+        name={universe.name}
+        description={universe.description}
+        genre={universe.genre}
+        projectLanguage={universe.projectLanguage}
+        coverAssetId={universe.coverAssetId}
+        path={path}
+        role={role}
+        collaboratorsLabel={at("collaborators", { count: totals.collaborators })}
+        durationLabel={at("durationPill", { duration: totalDurationText })}
+        updatedLabel={at("updatedAt", { date: formattedUpdated })}
+        settingsLabel={at("settingsNav")}
+      />
 
       <section className={styles.kpiGrid} aria-label={at("overviewTitle")}>
         <KpiCard
@@ -220,6 +167,7 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
           icon="users"
           label={at("kpiCharacters")}
           value={String(totals.characters)}
+          unit={at("unitCharacters", { count: totals.characters })}
           quota={at("quotaOf", { used: totals.characters, limit: limits.characters })}
           percent={limits.characters > 0 ? (totals.characters / limits.characters) * 100 : 0}
           sub={at("kpiCharactersSub", { persona: totals.charactersWithPersona, approved: totals.approvedCharacters })}
@@ -229,6 +177,7 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
           icon="mapPin"
           label={at("kpiPlaces")}
           value={String(totals.places)}
+          unit={at("unitPlaces", { count: totals.places })}
           quota={at("quotaOf", { used: totals.places, limit: limits.locations })}
           percent={limits.locations > 0 ? (totals.places / limits.locations) * 100 : 0}
           sub={at("kpiPlacesSub", { detailed: totals.placesWithDetails, mapped: totals.placesOnMap })}
@@ -238,6 +187,7 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
           icon="film"
           label={at("kpiEpisodes")}
           value={String(totals.stories)}
+          unit={at("unitEpisodes", { count: totals.stories })}
           quota={at("quotaOf", { used: totals.stories, limit: limits.stories })}
           percent={limits.stories > 0 ? (totals.stories / limits.stories) * 100 : 0}
           sub={at("kpiEpisodesSub", { scenes: totals.scenes, shots: totals.shots, duration: totalDurationText })}
@@ -247,6 +197,7 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
           icon="network"
           label={at("kpiNetwork")}
           value={String(networkTotal)}
+          unit={at("unitEntries", { count: networkTotal })}
           sub={at("kpiNetworkSub", {
             charBonds: totals.characterRelationships,
             placeConns: totals.placeConnections,
@@ -257,8 +208,9 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
           href={`${path}/assets`}
           icon="drive"
           label={at("kpiStorage")}
-          value={formatBytes(locale, media.totalBytes)}
-          quota={at("quotaStorage", { percent: storagePct, limit: formatBytes(locale, limits.storageBytes) })}
+          value={storageFormatted.value}
+          unit={storageFormatted.unit}
+          quota={at("quotaStorage", { percent: storagePct, limit: storageLimitFormatted.text })}
           percent={storagePct}
           sub={at("kpiStorageSub", { count: media.totalCount, approved: media.approvedCount })}
         />
@@ -274,6 +226,8 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
             slices={shotSlices}
             centerValue={`${shotApprovalPct}%`}
             centerLabel={at("shotChartCenter")}
+            emptyIcon="storyboard"
+            emptyTitle={at("noShotsTitle")}
             emptyLabel={at("noShotsYet")}
           />
         </article>
@@ -285,8 +239,10 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
           </div>
           <DonutChart
             slices={mediaSlices}
-            centerValue={formatBytes(locale, media.totalBytes)}
-            centerLabel={String(media.totalCount)}
+            centerValue={storageFormatted.text}
+            centerLabel={at("countFiles", { count: media.totalCount })}
+            emptyIcon="image"
+            emptyTitle={at("noMediaTitle")}
             emptyLabel={at("noMediaYet")}
           />
           {media.totalCount > 0 && (
@@ -302,53 +258,81 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
             <p>{at("episodeChartSubtitle")}</p>
           </div>
           {episodes.length > 0 ? (
-            <div className={styles.episodeList}>
-              {episodes.map((ep) => {
-                const sbPct = Math.round((ep.storyboardMs / maxEpisodeMs) * 100);
-                const tlPct = Math.round((ep.timelineMs / maxEpisodeMs) * 100);
-                const prefix = ep.season && ep.episode ? `S${ep.season} E${ep.episode} · ` : "";
-                return (
-                  <div key={ep.id} className={styles.episodeChartItem}>
-                    <div className={styles.episodeChartTop}>
-                      <Link href={studioPath(path, "storyboard", ep.id)} className={styles.episodeLink}>
-                        <strong>{prefix}{ep.title}</strong>
-                      </Link>
-                      <div className={styles.episodeBadges}>
-                        <span className={styles.pill}>{ep.approvedShots}/{ep.shots}</span>
-                        <Link href={studioPath(path, "edit", ep.id)} className={`${styles.pill} ${styles.pillLink}`}>
-                          <Icon name="timeline" size={11} />{at("openEditorShort")}
+            <>
+              <div className={styles.episodeSummaryStrip}>
+                <div className={styles.summaryTile}>
+                  <span>{at("episodeSummaryStoryboard")}</span>
+                  <strong>{formatDuration(totals.storyboardMs)}</strong>
+                  <small>{at("countShots", { count: totals.shots })}</small>
+                </div>
+                <div className={styles.summaryTile}>
+                  <span>{at("episodeSummaryTimeline")}</span>
+                  <strong>{formatDuration(totals.timelineMs)}</strong>
+                  <small>{at("countClips", { count: totals.timelineClips })}</small>
+                </div>
+                <div className={styles.summaryTile}>
+                  <span>{at("episodeSummaryReadiness")}</span>
+                  <strong>{shotApprovalPct}%</strong>
+                  <small>{at("scenesDialoguesSub", { scenes: totals.scenes, dialogues: totals.dialogues })}</small>
+                </div>
+              </div>
+
+              <div className={styles.episodeList}>
+                {episodes.map((ep) => {
+                  const sbPct = Math.round((ep.storyboardMs / maxEpisodeMs) * 100);
+                  const tlPct = Math.round((ep.timelineMs / maxEpisodeMs) * 100);
+                  const prefix = ep.season && ep.episode ? `S${ep.season} E${ep.episode} · ` : "";
+                  return (
+                    <div key={ep.id} className={styles.episodeChartItem}>
+                      <div className={styles.episodeChartTop}>
+                        <Link href={studioPath(path, "storyboard", ep.id)} className={styles.episodeLink}>
+                          <strong>{prefix}{ep.title}</strong>
                         </Link>
-                      </div>
-                    </div>
-                    <div className={styles.episodeDualBars}>
-                      <div className={styles.dualBarRow}>
-                        <span>{at("storyboardLabel")}</span>
-                        <div className={styles.barTrack}>
-                          <span className={styles.barFill} style={{ width: `${sbPct}%`, background: "#e0bf7a" }} />
+                        <div className={styles.episodeBadges}>
+                          <span className={styles.pill}>
+                            {at("ratioShots", { approved: ep.approvedShots, total: ep.shots })}
+                          </span>
                         </div>
-                        <strong>{formatDuration(ep.storyboardMs)}</strong>
                       </div>
-                      <div className={styles.dualBarRow}>
-                        <span>{at("timelineLabel")}</span>
-                        <div className={styles.barTrack}>
-                          <span className={styles.barFill} style={{ width: `${tlPct}%`, background: "#5da97e" }} />
+                      <div className={styles.episodeDualBars}>
+                        <div className={styles.dualBarRow}>
+                          <span>{at("storyboardLabel")}</span>
+                          <div className={styles.barTrack}>
+                            <span className={styles.barFill} style={{ width: `${sbPct}%`, background: "#e0bf7a" }} />
+                          </div>
+                          <strong>{formatDuration(ep.storyboardMs)}</strong>
                         </div>
-                        <strong>{formatDuration(ep.timelineMs)}</strong>
+                        <div className={styles.dualBarRow}>
+                          <span>{at("timelineLabel")}</span>
+                          <div className={styles.barTrack}>
+                            <span className={styles.barFill} style={{ width: `${tlPct}%`, background: "#5da97e" }} />
+                          </div>
+                          <strong>{formatDuration(ep.timelineMs)}</strong>
+                        </div>
                       </div>
+                      <small className={styles.kpiSub}>
+                        {at("episodeMeta", {
+                          scenes: ep.scenes,
+                          approved: ep.approvedShots,
+                          shots: ep.shots,
+                          clips: ep.timelineClips,
+                        })}
+                      </small>
                     </div>
-                    <small className={styles.kpiSub}>
-                      {at("episodeMeta", {
-                        scenes: ep.scenes,
-                        approved: ep.approvedShots,
-                        shots: ep.shots,
-                        clips: ep.timelineClips,
-                      })}
-                    </small>
-                  </div>
-                );
-              })}
-            </div>
-          ) : <p className={styles.chartEmpty}>{at("noEpisodesYet")}</p>}
+                  );
+                })}
+              </div>
+
+              <div className={styles.panelFooter}>
+                <span>{at("countEpisodes", { count: episodes.length })}</span>
+                <Link href={`${path}/stories`} className={styles.footerLink}>
+                  {at("manageEpisodes")}<Icon name="arrowRight" size={13} />
+                </Link>
+              </div>
+            </>
+          ) : (
+            <ChartEmptyState icon="film" title={at("noEpisodesTitle")} description={at("noEpisodesYet")} />
+          )}
         </article>
 
         <article className={styles.panel}>
@@ -356,50 +340,85 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
             <h2><Icon name="globe" size={17} />{at("worldChartTitle")}</h2>
             <p>{at("worldChartSubtitle")}</p>
           </div>
-          <HorizontalMeterList rows={completenessRows} emptyLabel={at("noWorldYet")} />
+          <HorizontalMeterList
+            rows={completenessRows}
+            emptyIcon="globe"
+            emptyTitle={at("noWorldTitle")}
+            emptyLabel={at("noWorldYet")}
+          />
           <span className={styles.subSectionTitle}>{at("worldDistribution")}</span>
-          <HorizontalMeterList rows={worldKindRows} emptyLabel={at("noWorldYet")} />
+          <HorizontalMeterList
+            rows={worldKindRows}
+            emptyIcon="book"
+            emptyTitle={at("noWorldTitle")}
+            emptyLabel={at("noWorldYet")}
+            columns={worldKindRows.length > 1 ? 2 : 1}
+          />
+          <div className={styles.panelFooter}>
+            <span>{at("countEntries", { count: totals.worldRecords })}</span>
+            <Link href={`${path}/world`} className={styles.footerLink}>
+              {at("manageWorld")}<Icon name="arrowRight" size={13} />
+            </Link>
+          </div>
         </article>
       </section>
 
       <section className={styles.panel}>
-        <div className={styles.panelHeadRow}>
-          <div className={styles.panelHead}>
-            <h2><Icon name="jobs" size={17} />{at("activityTitle")}</h2>
-            <p>{at("activitySubtitle")}</p>
-          </div>
-          <div className={styles.toolbarGroup}>
-            <Link href={`${path}/ai`} className={ui.secondary}>
-              <Icon name="sparkles" size={14} />{at("openAiStudio")}
-            </Link>
-            <Link href={`${studio}/jobs`} className={ui.secondary}>
-              <Icon name="history" size={14} />{at("openJobs")}
-            </Link>
-          </div>
+        <div className={styles.panelHead}>
+          <h2><Icon name="jobs" size={17} />{at("activityTitle")}</h2>
+          <p>{at("activitySubtitle")}</p>
         </div>
 
         <div className={styles.activitySummary}>
           <div className={styles.activityBox}>
             <div className={styles.activityBoxHead}>
-              <span>{at("rendersSummary")}</span>
-              <strong>{jobs.renders.total}</strong>
+              <span><Icon name="film" size={14} />{at("rendersSummary")}</span>
+              <strong>{at("countJobs", { count: jobs.renders.total })}</strong>
             </div>
-            <div className={styles.metaPills}>
-              <span className={`${styles.pill} ${styles.pillActive}`}>{at("jobsCompleted", { count: jobs.renders.completed })}</span>
-              <span className={styles.pill}>{at("jobsActive", { count: jobs.renders.active })}</span>
-              <span className={styles.pill}>{at("jobsFailed", { count: jobs.renders.failed })}</span>
-            </div>
+            {jobs.renders.total > 0 ? (
+              <div className={styles.metaPills}>
+                <span className={`${styles.pill}${jobs.renders.completed > 0 ? ` ${styles.pillActive}` : ""}`}>
+                  {at("jobsCompleted", { count: jobs.renders.completed })}
+                </span>
+                <span className={styles.pill}>{at("jobsActive", { count: jobs.renders.active })}</span>
+                <span className={styles.pill}>{at("jobsFailed", { count: jobs.renders.failed })}</span>
+              </div>
+            ) : (
+              <div className={styles.activityBoxEmpty}>
+                <span className={styles.activityBoxEmptyIcon} aria-hidden="true">
+                  <Icon name="film" size={16} />
+                </span>
+                <div>
+                  <strong>{at("noRendersTitle")}</strong>
+                  <p>{at("noRendersYet")}</p>
+                </div>
+              </div>
+            )}
           </div>
           <div className={styles.activityBox}>
             <div className={styles.activityBoxHead}>
-              <span>{at("generationsSummary")}</span>
-              <strong>{jobs.generations.total}</strong>
+              <span><Icon name="sparkles" size={14} />{at("generationsSummary")}</span>
+              <strong>{at("countJobs", { count: jobs.generations.total })}</strong>
             </div>
-            <div className={styles.metaPills}>
-              <span className={`${styles.pill} ${styles.pillActive}`}>{at("jobsCompleted", { count: jobs.generations.completed })}</span>
-              <span className={styles.pill}>{at("jobsActive", { count: jobs.generations.active })}</span>
-              <span className={styles.pill}>{at("jobsFailed", { count: jobs.generations.failed })}</span>
-            </div>
+            {jobs.generations.total > 0 ? (
+              <div className={styles.metaPills}>
+                <span className={`${styles.pill}${jobs.generations.completed > 0 ? ` ${styles.pillActive}` : ""}`}>
+                  {at("jobsCompleted", { count: jobs.generations.completed })}
+                </span>
+                <span className={styles.pill}>{at("jobsActive", { count: jobs.generations.active })}</span>
+                <span className={styles.pill}>{at("jobsFailed", { count: jobs.generations.failed })}</span>
+              </div>
+            ) : (
+              <div className={styles.activityBoxEmpty}>
+                <span className={styles.activityBoxEmptyIcon} aria-hidden="true">
+                  <Icon name="sparkles" size={16} />
+                </span>
+                <div>
+                  <strong>{at("noGenerationsTitle")}</strong>
+                  <p>{at("noGenerationsYet")}</p>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -421,7 +440,9 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
               ))}
             </ul>
           </>
-        ) : <p className={styles.chartEmpty}>{at("noJobsYet")}</p>}
+        ) : (
+          <ChartEmptyState icon="jobs" title={at("noJobsTitle")} description={at("noJobsYet")} />
+        )}
       </section>
     </div>
   );

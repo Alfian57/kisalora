@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { getLocale, getMessages } from "next-intl/server";
 import { redirect } from "next/navigation";
 import { requireAuthenticatedAccount } from "@/lib/auth/session";
+import { readPortfolioWorkspace } from "@/modules/portfolio/service";
 import { getProjectHubPage, projectHubQuery, type ProjectHubView } from "@/modules/universe/hub";
 import { listAvailableTemplates } from "@/modules/universe/templates";
 import { ProjectHub } from "./hub/project-hub";
@@ -16,15 +17,26 @@ export async function ProjectHubPage({ searchParams, view }: { searchParams: Sea
   if (account.mustChangePassword) {
     if (view !== "all") redirect(`/${locale}/studio`);
     return <Suspense fallback={<ProjectHubSkeleton label={messages.studio.loading} />}><ProjectHub projects={[]} folders={[]} resume={null} total={0} nextCursor={null}
-      counts={{ all: 0, favorites: 0, shared: 0, archived: 0 }} view="all" studioCopy={messages.studio} templates={{ personal: [], global: [] }} /></Suspense>;
+      counts={{ all: 0, favorites: 0, shared: 0, archived: 0 }} view="all" studioCopy={messages.studio}
+      portfolioCopy={messages.portfolio} portfolio={{ profile: null, entries: {} }}
+      templates={{ personal: [], global: [] }} /></Suspense>;
   }
   const parsed = projectHubQuery.safeParse(Object.fromEntries(Object.entries(search)
     .map(([key, value]) => [key, Array.isArray(value) ? value[0] : value])));
   const query = parsed.success ? parsed.data : projectHubQuery.parse({});
-  const [data, templates] = await Promise.all([
+  const [data, templates, portfolioWorkspace] = await Promise.all([
     getProjectHubPage(account.id, query, view),
     listAvailableTemplates(account.id),
+    readPortfolioWorkspace(account.id),
   ]);
+  const entries = Object.fromEntries(
+    portfolioWorkspace.entries.map(({ universeId, title, preview, published }) => [
+      universeId,
+      { title, preview, published },
+    ]),
+  );
   return <Suspense fallback={<ProjectHubSkeleton label={messages.studio.loading} />}><ProjectHub key={`${view}:${query.q}`} {...data} view={view}
-    studioCopy={messages.studio} templates={templates} /></Suspense>;
+    studioCopy={messages.studio} portfolioCopy={messages.portfolio}
+    portfolio={{ profile: portfolioWorkspace.profile, entries }}
+    templates={templates} /></Suspense>;
 }

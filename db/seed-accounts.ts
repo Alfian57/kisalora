@@ -38,15 +38,29 @@ const seeds = [
   { email: "alfiangadingsaputra@gmail.com", previous: "admin@gmail.com", name: "Admin", role: "admin" as const },
 ];
 
+export type SeededAccount = {
+  id: string;
+  email: string;
+  role: "user" | "admin";
+  locale: string;
+};
+
 export async function seedAccounts(
   db: Database,
   passwords: { user: string; admin: string },
   { replaceLegacy = false } = {},
-) {
-  await db.transaction(async (tx) => {
+): Promise<SeededAccount[]> {
+  return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(382414036)`);
+    const seeded: SeededAccount[] = [];
     for (const seed of seeds) {
-      const rows = await tx.select({ id: user.id, email: user.email, role: user.role, emailVerified: user.emailVerified })
+      const rows = await tx.select({
+        id: user.id,
+        email: user.email,
+        role: user.role,
+        emailVerified: user.emailVerified,
+        locale: user.locale,
+      })
         .from(user).where(inArray(user.email, [seed.email, seed.previous])).orderBy(user.id).for("update");
       const existing = rows.find((entry) => entry.email === seed.email);
       const legacy = rows.find((entry) => entry.email === seed.previous);
@@ -56,6 +70,7 @@ export async function seedAccounts(
         if (!marker || existing.role !== seed.role || !existing.emailVerified || legacy) {
           throw new Error("An existing account conflicts with the seed identity. Review the accounts before retrying.");
         }
+        seeded.push({ id: existing.id, email: existing.email, role: existing.role, locale: existing.locale });
         continue;
       }
 
@@ -77,6 +92,7 @@ export async function seedAccounts(
         await tx.delete(account).where(and(eq(account.userId, legacy.id), ne(account.providerId, "credential")));
         await tx.delete(verification).where(and(eq(verification.value, legacy.id), like(verification.identifier, "reset-password:%")));
         await tx.insert(auditLogs).values({ action: "SEED_ACCOUNT", entityId: legacy.id });
+        seeded.push({ id: legacy.id, email: seed.email, role: seed.role, locale: legacy.locale });
         continue;
       }
 
@@ -86,7 +102,7 @@ export async function seedAccounts(
         emailVerified: true,
         role: seed.role,
         mustChangePassword: true,
-      }).returning({ id: user.id });
+      }).returning({ id: user.id, locale: user.locale });
 
       await tx.insert(account).values({
         accountId: created.id,
@@ -98,6 +114,8 @@ export async function seedAccounts(
       if (seed.role === "admin") {
         await tx.insert(auditLogs).values({ action: "ADMIN_BOOTSTRAP", entityId: created.id });
       }
+      seeded.push({ id: created.id, email: seed.email, role: seed.role, locale: created.locale });
     }
+    return seeded;
   });
 }

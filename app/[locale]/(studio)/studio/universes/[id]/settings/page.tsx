@@ -9,6 +9,7 @@ import { UniverseStateButton } from "../../../universe-state-button";
 import { CreativeAction } from "../creative-controls";
 import { ownedUniverse } from "../owned-universe";
 import styles from "../overview.module.css";
+import { ProjectThumbnailCard } from "./project-thumbnail-card";
 
 export const instant = false;
 
@@ -21,6 +22,9 @@ export default async function UniverseSettingsPage({ params }: PageProps<"/[loca
 
   const studio = `/${locale}/studio`;
   const covers = !universe.archivedAt ? await coverOptions(ownerId, id) : [];
+  const validCoverId = covers.some(({ id: coverId }) => coverId === universe.coverAssetId)
+    ? universe.coverAssetId
+    : null;
 
   return (
     <div className={styles.settingsPage}>
@@ -35,6 +39,16 @@ export default async function UniverseSettingsPage({ params }: PageProps<"/[loca
       </div>
 
       {!universe.archivedAt && (
+        <ProjectThumbnailCard
+          universeId={id}
+          universeName={universe.name}
+          revision={universe.revision}
+          currentCoverId={validCoverId}
+          covers={covers.map((item) => ({ id: item.id, label: item.title || item.name || item.id }))}
+        />
+      )}
+
+      {!universe.archivedAt && (
         <section className={styles.settings} aria-labelledby="project-settings-form">
           <h2 className={styles.settingsTitle} id="project-settings-form">
             <Icon name="edit" size={17} />{t("projectInfo")}
@@ -45,12 +59,6 @@ export default async function UniverseSettingsPage({ params }: PageProps<"/[loca
             destination={`${studio}/universes`}
             layout="project-settings"
             universe={universe}
-            cover={{
-              value: covers.some(({ id: coverId }) => coverId === universe.coverAssetId) ? universe.coverAssetId : null,
-              label: t("cover"),
-              auto: t("autoCover"),
-              items: covers.map((item) => ({ id: item.id, label: item.title || item.name || item.id })),
-            }}
           />
         </section>
       )}

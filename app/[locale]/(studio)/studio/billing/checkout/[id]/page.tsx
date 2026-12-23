@@ -37,7 +37,7 @@ export default async function CheckoutPage({ params }: PageProps<"/[locale]/stud
     }
   })();
   return (
-    <>
+    <div style={{ maxWidth: "44rem" }}>
       <a className={styles.breadcrumb} href={`/${locale}/studio/billing`}>{copy.title}</a>
       <div className={styles.panel}>
         <h1 className={styles.title}>{intent.provider === "mock" ? copy.checkout : copy.providerCheckout}</h1>
@@ -61,6 +61,6 @@ export default async function CheckoutPage({ params }: PageProps<"/[locale]/stud
         </div>
         {intent.provider === "dodo" && state === "PENDING" && <p className={styles.cardText}>{copy.paymentWebhookPending}</p>}
       </div>
-    </>
+    </div>
   );
 }
