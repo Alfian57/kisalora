@@ -71,21 +71,25 @@ export function ProjectWorkspace({ children, project, projects, episodes, recent
   const switchMode = storyId ? mode : "storyboard";
   const dialogue = switchMode === "storyboard" && view === "dialogue";
   const nav = <nav aria-label={t("nav")} className={styles.nav}>
-    {sidebarModes.map((entry) => {
-      if (!currentStory && ["script", "storyboard", "edit"].includes(entry)) return null;
-      return <Link key={entry} href={studioPath(project.path, entry, currentStory?.id)} prefetch={false}
-        aria-current={!team && !settings && mode === entry ? "page" : undefined} data-tool={entry}
-        onClick={() => drawer.current?.close()} title={t(entry)} aria-label={t(entry)}>
-        <Icon size={19} name={icons[entry]} />
-        <span>{t(entry)}</span>
-      </Link>;
-    })}
-    {owner && <Link href={`${project.path}/collaboration`} prefetch={false} className={styles.team}
-      aria-current={team ? "page" : undefined} title={t("collaboration")} aria-label={t("collaboration")}
-      onClick={() => drawer.current?.close()}><Icon name="link" size={18} /><span>{t("collaboration")}</span></Link>}
-    {owner && <Link href={`${project.path}/settings`} prefetch={false}
-      aria-current={settings ? "page" : undefined} title={at("settingsNav")} aria-label={at("settingsNav")}
-      onClick={() => drawer.current?.close()}><Icon name="settings" size={18} /><span>{at("settingsNav")}</span></Link>}
+    <div className={styles.navPrimary}>
+      {sidebarModes.map((entry) => {
+        if (!currentStory && ["script", "storyboard", "edit"].includes(entry)) return null;
+        return <Link key={entry} href={studioPath(project.path, entry, currentStory?.id)} prefetch={false}
+          aria-current={!team && !settings && mode === entry ? "page" : undefined} data-tool={entry}
+          onClick={() => drawer.current?.close()} title={t(entry)} aria-label={t(entry)}>
+          <Icon size={18} name={icons[entry]} />
+          <span>{t(entry)}</span>
+        </Link>;
+      })}
+    </div>
+    {owner && <div className={styles.navFooter}>
+      <Link href={`${project.path}/collaboration`} prefetch={false}
+        aria-current={team ? "page" : undefined} title={t("collaboration")} aria-label={t("collaboration")}
+        onClick={() => drawer.current?.close()}><Icon name="users" size={17} /><span>{t("collaboration")}</span></Link>
+      <Link href={`${project.path}/settings`} prefetch={false}
+        aria-current={settings ? "page" : undefined} title={at("settingsNav")} aria-label={at("settingsNav")}
+        onClick={() => drawer.current?.close()}><Icon name="settings" size={17} /><span>{at("settingsNav")}</span></Link>
+    </div>}
   </nav>;
 
   return <>
@@ -111,7 +115,7 @@ export function ProjectWorkspace({ children, project, projects, episodes, recent
       <div className={styles.rail}>
         {nav}
       </div>
-      <main className={team ? styles.teamContent : styles.content}>{children}</main>
+      <main className={styles.content}>{children}</main>
     </div>
     <WorkspaceDialog className={styles.drawer} ref={drawer} title={t("nav")} onClose={() => menu.current?.focus()}
       headerAction={<button autoFocus type="button" onClick={() => drawer.current?.close()} aria-label={t("close")}>

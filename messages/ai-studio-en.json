@@ -13,6 +13,7 @@
   "providerMock": "Mock AI Mode",
   "providerFal": "fal.ai Live",
   "workerOnline": "Worker active",
+  "workerOfflineShort": "Worker offline",
   "workerOffline": "Worker offline — run bun run worker:dev to process queued media",
   "contextPanel": "Universe Context",
   "queuePanel": "Queue & Output",

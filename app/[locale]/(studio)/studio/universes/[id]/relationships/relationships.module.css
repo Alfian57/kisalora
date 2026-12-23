@@ -12,8 +12,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 9px 14px;
+  min-height: 52px;
+  gap: 8px 10px;
+  padding: 8px 16px;
   background: var(--studio-panel);
   border-bottom: 1px solid var(--studio-border);
 }
@@ -23,6 +24,10 @@
   align-items: center;
   gap: 8px;
   margin-inline-end: 6px;
+}
+
+.toolbarTitle svg {
+  color: var(--studio-green);
 }
 
 .toolbarTitle h1 {

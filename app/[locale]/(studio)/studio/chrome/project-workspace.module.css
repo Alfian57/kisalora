@@ -3,42 +3,70 @@
   position: sticky;
   inset-block-start: 52px;
   height: var(--studio-height);
-  background: #15181a;
-  overflow-y: auto;
-  scrollbar-width: thin;
+  background: #141719;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   border-inline-end: 1px solid var(--studio-border);
 }
 .nav {
   display: flex;
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 0;
   flex-direction: column;
-  padding: 6px 4px;
+}
+.navPrimary {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #363d42 transparent;
+  padding: 6px 5px;
   gap: 2px;
 }
+.navFooter {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  padding: 6px 5px 8px;
+  gap: 2px;
+  border-top: 1px solid var(--studio-border);
+  background: #111416;
+}
 .nav a, .menuToggle {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-direction: column;
-  gap: 4px;
-  padding: 7px 1px;
-  min-height: 52px;
+  gap: 3px;
+  padding: 5px 2px;
+  min-height: 45px;
   color: var(--studio-muted);
-  border-radius: 6px;
-  font-size: 11px;
-  line-height: 1.3;
-  letter-spacing: -.02em;
-  font-weight: 550;
+  border-radius: 7px;
+  font-size: 10.75px;
+  line-height: 1.2;
+  letter-spacing: -.015em;
+  font-weight: 560;
   text-align: center;
+  text-decoration: none;
+  transition: background .14s, color .14s;
 }
 .nav a:hover, .menuToggle:hover { color: var(--studio-text); background: var(--studio-raised); }
-.nav a[aria-current] { background: var(--studio-active); color: #b4e3c4; }
+.nav a[aria-current] { background: var(--studio-active); color: #cdecd7; }
+.nav a[aria-current]::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--studio-accent);
+}
 .nav a[aria-current] svg { color: var(--studio-accent); }
-.nav .team { margin-block-start: auto; }
 .content { min-width: 0; min-height: var(--studio-height); }
-.teamContent { padding: clamp(18px, 4vw, 44px); }
 .switcher, .switchDialog header button,
 .switchDialog label, .switchDialog a, .drawerHome, .drawer header button {
   display: flex;
@@ -167,9 +195,10 @@ dialog.drawer {
 }
 .drawerHome { min-height: 44px; padding: 8px; gap: 8px; color: var(--studio-accent); }
 .drawer .nav { padding: 0; }
+.drawer .navPrimary, .drawer .navFooter { overflow: visible; padding: 4px 0; background: transparent; }
 .drawer .nav a { flex-direction: row; justify-content: start; font-size: 14px; gap: 13px; min-height: 46px; padding-inline: 14px; }
-@media (max-height: 720px) {
-  .rail .nav a { min-height: 46px; padding-block: 5px; }
+@media (max-height: 740px) {
+  .rail .nav a { min-height: 40px; padding-block: 4px; font-size: 10.25px; }
 }
 @media (max-width: 850px) {
   .rail, .readOnly { display: none; }

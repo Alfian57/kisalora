@@ -13,6 +13,7 @@
   "providerMock": "Mode AI Simulasi (Mock)",
   "providerFal": "fal.ai Aktif",
   "workerOnline": "Worker aktif",
+  "workerOfflineShort": "Worker offline",
   "workerOffline": "Worker belum berjalan — jalankan bun run worker:dev untuk memproses media",
   "contextPanel": "Konteks Universe",
   "queuePanel": "Antrean & Hasil",

@@ -176,8 +176,11 @@ export function AiStudioWorkspace({
           <span className={`${css.pill} ${provider === "fal" ? css.pillGreen : css.pillGold}`}>
             {provider === "fal" ? t("providerFal") : t("providerMock")}
           </span>
-          <span className={`${css.pill} ${workerOnline ? css.pillGreen : css.pillWarn}`}>
-            {workerOnline ? t("workerOnline") : t("workerOffline")}
+          <span
+            className={`${css.pill} ${workerOnline ? css.pillGreen : css.pillWarn}`}
+            title={workerOnline ? t("workerOnline") : t("workerOffline")}
+          >
+            {workerOnline ? t("workerOnline") : t("workerOfflineShort")}
           </span>
         </div>
       </header>
@@ -273,6 +276,12 @@ export function AiStudioWorkspace({
         center={
           <div className={css.stage}>
             <p className={css.muted}>{t("subtitle")}</p>
+            {!workerOnline && tab !== "scene" && (
+              <div className={css.workerNotice} role="status">
+                <Icon name="clock" size={14} />
+                <span>{t("workerOffline")}</span>
+              </div>
+            )}
 
             {(tab === "image" || tab === "video" || tab === "voice") && (
               <AiPromptWorkbench

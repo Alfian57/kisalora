@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Icon, type IconName } from "@/app/studio-icon";
 import styles from "./overview.module.css";
 
@@ -71,35 +72,49 @@ export function DonutChart({ slices, centerValue, centerLabel, emptyLabel }: {
   );
 }
 
-export function KpiCard({ icon, label, value, quota, percent, sub }: {
+export function KpiCard({ icon, label, value, quota, percent, sub, href }: {
   icon: IconName;
   label: string;
   value: string;
   quota?: string;
   percent?: number;
   sub: string;
+  href?: string;
 }) {
   const clamped = percent === undefined ? undefined : Math.max(0, Math.min(100, Math.round(percent)));
-  return (
-    <article className={styles.kpiCard}>
+  const body = (
+    <>
       <div className={styles.kpiTop}>
-        <span className={styles.kpiIcon}><Icon name={icon} size={17} /></span>
+        <span className={styles.kpiIcon}><Icon name={icon} size={16} /></span>
         <span className={styles.kpiLabel}>{label}</span>
-        {quota && <span className={styles.kpiQuota}>{quota}</span>}
+        {quota ? (
+          <span className={styles.kpiQuota}>{quota}</span>
+        ) : href ? (
+          <span className={styles.kpiArrow} aria-hidden="true">↗</span>
+        ) : null}
       </div>
       <strong className={styles.kpiValue}>{value}</strong>
-      {clamped !== undefined && (
-        <div className={styles.meterTrack} aria-hidden="true">
-          <span
-            className={styles.meterFill}
-            data-warn={clamped >= 90 || undefined}
-            style={{ width: `${clamped}%` }}
-          />
-        </div>
-      )}
+      <div className={styles.meterTrack} aria-hidden="true">
+        <span
+          className={styles.meterFill}
+          data-warn={(clamped !== undefined && clamped >= 90) || undefined}
+          data-neutral={clamped === undefined || undefined}
+          style={{ width: clamped === undefined ? "100%" : `${clamped}%` }}
+        />
+      </div>
       <small className={styles.kpiSub}>{sub}</small>
-    </article>
+    </>
   );
+
+  if (href) {
+    return (
+      <Link href={href} className={`${styles.kpiCard} ${styles.kpiLink}`}>
+        {body}
+      </Link>
+    );
+  }
+
+  return <article className={styles.kpiCard}>{body}</article>;
 }
 
 export function HorizontalMeterList({ rows, emptyLabel }: {

@@ -91,23 +91,24 @@ export default async function StoriesPage({ params, searchParams }: PageProps<"/
           {!stories.length && <div className={css.empty}><Icon name="film" size={48} /><h2>{c("stories")}</h2><p>{c("storiesIntro")}</p></div>}
           <div className={css.stack}>{pageSeasons.map((seasonGroup) => <section className={css.stack} key={seasonGroup ?? 0}>
             <h2>{label(seasonGroup)}</h2>
-            <div className={css.cards}>
+            <div className={css.episodeGrid}>
               {stories.filter((item) => item.season === seasonGroup).map((story) => {
                 const rows = usage.filter((row) => row.storyId === story.id);
                 const shots = rows.filter((row) => row.shotId);
                 const seconds = shots.reduce((sum, row) => sum+(row.durationMs ?? 0), 0)/1000;
-                return <article className={css.panel+" "+css.stack} key={story.id}>
-                  <Link className={css.viewer} href={studioPath(path, "storyboard", story.id)}>
+                return <article className={css.episodeCard} key={story.id}>
+                  <Link className={css.frame} href={studioPath(path, "storyboard", story.id)}>
                     <Still id={rows.find((row) => row.pictureId)?.pictureId} icon="film" alt={story.title} />
                     <span className={css.badge}>{seconds} s</span>
                   </Link>
                   <div className={css.tight}>
                     <small>{story.episode ? t("episode")+" "+story.episode+" · " : ""}{languageName(locale, story.language)}</small>
-                    <h2>{story.title}</h2><p>{story.synopsis}</p>
+                    <h2>{story.title}</h2>
+                    {story.synopsis && <p className={css.episodeSynopsis}>{story.synopsis}</p>}
                     <p className={css.muted}>{new Set(rows.map((row) => row.sceneId)).size} {t("scenes")} · {shots.length} {t("shots")} · {shots.filter((row) => row.status === "approved").length} {t("approved")}</p>
                   </div>
-                  <div className={css.row}>
-                    <Link className={css.primary} href={studioPath(path, "storyboard", story.id)}><Icon name="storyboard" />{c("storyboard")}</Link>
+                  <div className={css.episodeActions}>
+                    <Link className={css.primary} href={studioPath(path, "storyboard", story.id)}><Icon name="storyboard" size={14} />{c("storyboard")}</Link>
                     <Link className={css.btn} href={studioPath(path, "script", story.id)}>{t("script")}</Link>
                     <Link className={css.btn} href={studioPath(path, "edit", story.id)}>{t("sequence")}</Link>
                   </div>

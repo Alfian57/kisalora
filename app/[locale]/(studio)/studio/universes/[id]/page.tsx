@@ -4,11 +4,13 @@ import { Icon } from "@/app/studio-icon";
 import ui from "@/app/workspace.module.css";
 import { timecode } from "@/modules/timeline/editing";
 import { getUniverseAnalytics, type ShotStatusKey } from "@/modules/universe/analytics";
+import { studioPath } from "@/modules/universe/preferences";
 import { recordKinds } from "@/modules/world/contracts";
 import { SaveTemplateButton } from "../../save-template-dialog";
 import { UniverseStateButton } from "../../universe-state-button";
 import { DonutChart, HorizontalMeterList, KpiCard, type DonutSlice } from "./analytics-charts";
 import { CreativeAction } from "./creative-controls";
+import { Still } from "./creative-ui";
 import { ownedUniverse } from "./owned-universe";
 import styles from "./overview.module.css";
 
@@ -138,36 +140,64 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
   ];
 
   const networkTotal = totals.characterRelationships + totals.placeConnections + totals.worldRecords;
+  const totalDurationText = formatDuration(Math.max(totals.storyboardMs, totals.timelineMs));
   const formattedUpdated = format.dateTime(universe.updatedAt, { dateStyle: "medium", timeZone: "UTC" });
+  const initialLetter = universe.name.trim().charAt(0).toUpperCase() || "K";
 
   return (
     <div className={styles.overview}>
       <header className={styles.hero}>
-        <div className={styles.heroInfo}>
-          <div className={styles.heroTitleRow}>
-            <h1>{universe.name}</h1>
-            <span className={`${styles.pill} ${universe.archivedAt ? styles.pillArchived : styles.pillActive}`}>
-              {universe.archivedAt ? at("statusArchived") : at("statusActive")}
-            </span>
+        <div className={styles.heroMain}>
+          <div className={styles.heroBrand}>
+            <div className={styles.heroEmblem}>
+              {universe.coverAssetId ? (
+                <Still id={universe.coverAssetId} alt={universe.name} />
+              ) : (
+                <span>{initialLetter}</span>
+              )}
+            </div>
+            <div className={styles.heroInfo}>
+              <div className={styles.heroTitleRow}>
+                <h1>{universe.name}</h1>
+                <span className={`${styles.pill} ${universe.archivedAt ? styles.pillArchived : styles.pillActive}`}>
+                  {universe.archivedAt ? at("statusArchived") : at("statusActive")}
+                </span>
+              </div>
+              {universe.description && <p className={styles.heroDesc}>{universe.description}</p>}
+              <div className={styles.metaPills}>
+                {universe.genre && <span className={styles.pill}><Icon name="tag" size={12} />{universe.genre}</span>}
+                <span className={styles.pill}><Icon name="globe" size={12} />{universe.projectLanguage.toUpperCase()}</span>
+                <span className={styles.pill}><Icon name="users" size={12} />{at("collaborators", { count: totals.collaborators })}</span>
+                <span className={`${styles.pill} ${styles.pillGold}`}>
+                  <Icon name="timeline" size={12} />{at("durationPill", { duration: totalDurationText })}
+                </span>
+                <span className={styles.pill}><Icon name="clock" size={12} />{at("updatedAt", { date: formattedUpdated })}</span>
+              </div>
+            </div>
           </div>
-          {universe.description && <p className={styles.heroDesc}>{universe.description}</p>}
-          <div className={styles.metaPills}>
-            {universe.genre && <span className={styles.pill}><Icon name="tag" size={12} />{universe.genre}</span>}
-            <span className={styles.pill}><Icon name="globe" size={12} />{universe.projectLanguage.toUpperCase()}</span>
-            <span className={styles.pill}><Icon name="users" size={12} />{at("collaborators", { count: totals.collaborators })}</span>
-            <span className={styles.pill}><Icon name="clock" size={12} />{at("updatedAt", { date: formattedUpdated })}</span>
+
+          <div className={styles.heroPrimaryActions}>
+            <Link href={`${path}/ai`} className={ui.primary}>
+              <Icon name="sparkles" size={15} />{at("openAiStudio")}
+            </Link>
+            {role === "owner" && (
+              <Link href={`${path}/settings`} className={ui.secondary}>
+                <Icon name="settings" size={15} />{at("settingsNav")}
+              </Link>
+            )}
           </div>
         </div>
 
         {role === "owner" && (
-          <div className={styles.heroActions}>
-            <span className={styles.actionsLabel}>{at("projectActions")}</span>
-            <div className={styles.actions}>
+          <div className={styles.heroToolbar}>
+            <div className={styles.toolbarGroup}>
               <SaveTemplateButton target={{ id, name: universe.name, description: universe.description, genre: universe.genre }} />
               <CreativeAction copy={creative} file={`kisalora-${id}.json`} label={t("exportData")} path={`/api/v1/universes/${id}/exports`} />
-              <Link href={`${path}/settings`} className={ui.secondary}>
-                <Icon name="settings" size={15} />{at("settingsLink")}
+              <Link href={`${path}/collaboration`} className={ui.secondary}>
+                <Icon name="users" size={15} />{at("openTeam")}
               </Link>
+            </div>
+            <div className={styles.toolbarDangerGroup}>
               {!universe.archivedAt
                 ? <UniverseStateButton action="archive" destination={studio} failed={copy.unavailable} id={id} label={copy.archive} />
                 : <UniverseStateButton action="restore" destination={path} failed={copy.unavailable} id={id} label={copy.restore} />}
@@ -186,6 +216,7 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
 
       <section className={styles.kpiGrid} aria-label={at("overviewTitle")}>
         <KpiCard
+          href={`${path}/characters`}
           icon="users"
           label={at("kpiCharacters")}
           value={String(totals.characters)}
@@ -194,6 +225,7 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
           sub={at("kpiCharactersSub", { persona: totals.charactersWithPersona, approved: totals.approvedCharacters })}
         />
         <KpiCard
+          href={`${path}/places`}
           icon="mapPin"
           label={at("kpiPlaces")}
           value={String(totals.places)}
@@ -202,22 +234,16 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
           sub={at("kpiPlacesSub", { detailed: totals.placesWithDetails, mapped: totals.placesOnMap })}
         />
         <KpiCard
+          href={`${path}/stories`}
           icon="film"
           label={at("kpiEpisodes")}
           value={String(totals.stories)}
           quota={at("quotaOf", { used: totals.stories, limit: limits.stories })}
           percent={limits.stories > 0 ? (totals.stories / limits.stories) * 100 : 0}
-          sub={at("kpiEpisodesSub", { scenes: totals.scenes, shots: totals.shots, dialogues: totals.dialogues })}
+          sub={at("kpiEpisodesSub", { scenes: totals.scenes, shots: totals.shots, duration: totalDurationText })}
         />
         <KpiCard
-          icon="drive"
-          label={at("kpiStorage")}
-          value={formatBytes(locale, media.totalBytes)}
-          quota={at("quotaStorage", { percent: storagePct, limit: formatBytes(locale, limits.storageBytes) })}
-          percent={storagePct}
-          sub={at("kpiStorageSub", { count: media.totalCount, approved: media.approvedCount })}
-        />
-        <KpiCard
+          href={`${path}/relationships`}
           icon="network"
           label={at("kpiNetwork")}
           value={String(networkTotal)}
@@ -228,14 +254,13 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
           })}
         />
         <KpiCard
-          icon="timeline"
-          label={at("kpiDuration")}
-          value={formatDuration(Math.max(totals.storyboardMs, totals.timelineMs))}
-          sub={at("kpiDurationSub", {
-            storyboard: formatDuration(totals.storyboardMs),
-            timeline: formatDuration(totals.timelineMs),
-            clips: totals.timelineClips,
-          })}
+          href={`${path}/assets`}
+          icon="drive"
+          label={at("kpiStorage")}
+          value={formatBytes(locale, media.totalBytes)}
+          quota={at("quotaStorage", { percent: storagePct, limit: formatBytes(locale, limits.storageBytes) })}
+          percent={storagePct}
+          sub={at("kpiStorageSub", { count: media.totalCount, approved: media.approvedCount })}
         />
       </section>
 
@@ -285,8 +310,15 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
                 return (
                   <div key={ep.id} className={styles.episodeChartItem}>
                     <div className={styles.episodeChartTop}>
-                      <strong>{prefix}{ep.title}</strong>
-                      <span className={styles.pill}>{ep.approvedShots}/{ep.shots}</span>
+                      <Link href={studioPath(path, "storyboard", ep.id)} className={styles.episodeLink}>
+                        <strong>{prefix}{ep.title}</strong>
+                      </Link>
+                      <div className={styles.episodeBadges}>
+                        <span className={styles.pill}>{ep.approvedShots}/{ep.shots}</span>
+                        <Link href={studioPath(path, "edit", ep.id)} className={`${styles.pill} ${styles.pillLink}`}>
+                          <Icon name="timeline" size={11} />{at("openEditorShort")}
+                        </Link>
+                      </div>
                     </div>
                     <div className={styles.episodeDualBars}>
                       <div className={styles.dualBarRow}>
@@ -331,10 +363,21 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
       </section>
 
       <section className={styles.panel}>
-        <div className={styles.panelHead}>
-          <h2><Icon name="jobs" size={17} />{at("activityTitle")}</h2>
-          <p>{at("activitySubtitle")}</p>
+        <div className={styles.panelHeadRow}>
+          <div className={styles.panelHead}>
+            <h2><Icon name="jobs" size={17} />{at("activityTitle")}</h2>
+            <p>{at("activitySubtitle")}</p>
+          </div>
+          <div className={styles.toolbarGroup}>
+            <Link href={`${path}/ai`} className={ui.secondary}>
+              <Icon name="sparkles" size={14} />{at("openAiStudio")}
+            </Link>
+            <Link href={`${studio}/jobs`} className={ui.secondary}>
+              <Icon name="history" size={14} />{at("openJobs")}
+            </Link>
+          </div>
         </div>
+
         <div className={styles.activitySummary}>
           <div className={styles.activityBox}>
             <div className={styles.activityBoxHead}>

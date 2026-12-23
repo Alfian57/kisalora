@@ -21,41 +21,24 @@ export default async function UniverseSettingsPage({ params }: PageProps<"/[loca
 
   const studio = `/${locale}/studio`;
   const covers = !universe.archivedAt ? await coverOptions(ownerId, id) : [];
-  const actions = (
-    <div className={styles.actions}>
-      <SaveTemplateButton target={{ id, name: universe.name, description: universe.description, genre: universe.genre }} />
-      <CreativeAction copy={creative} file={`kisalora-${id}.json`} label={t("exportData")} path={`/api/v1/universes/${id}/exports`} />
-      {!universe.archivedAt
-        ? <UniverseStateButton action="archive" destination={studio} failed={copy.unavailable} id={id} label={copy.archive} />
-        : <UniverseStateButton action="restore" destination={path} failed={copy.unavailable} id={id} label={copy.restore} />}
-      <UniverseStateButton
-        action="delete"
-        confirmation={{ message: copy.confirmTrash, subject: universe.name }}
-        destination={studio}
-        failed={copy.unavailable}
-        id={id}
-        label={copy.trash}
-      />
-    </div>
-  );
 
   return (
-    <div className={styles.overview}>
+    <div className={styles.settingsPage}>
       <div className={styles.settingsHeader}>
         <Link className={styles.backLink} href={path}>
           <Icon name="chevronLeft" size={15} />{t("overview")}
         </Link>
         <div className={styles.settingsHero}>
-          <h1><Icon name="settings" size={20} />{t("settings")}</h1>
+          <h1><Icon name="settings" size={21} />{t("settings")}</h1>
           <p>{at("settingsSubtitle")}</p>
         </div>
       </div>
 
-      <section className={styles.settings} aria-labelledby="project-settings-form">
-        <h2 className={styles.settingsTitle} id="project-settings-form">
-          <Icon name="edit" size={17} />{t("projectInfo")}
-        </h2>
-        {!universe.archivedAt ? (
+      {!universe.archivedAt && (
+        <section className={styles.settings} aria-labelledby="project-settings-form">
+          <h2 className={styles.settingsTitle} id="project-settings-form">
+            <Icon name="edit" size={17} />{t("projectInfo")}
+          </h2>
           <UniverseForm
             copy={copy}
             defaultLanguage={locale}
@@ -68,9 +51,63 @@ export default async function UniverseSettingsPage({ params }: PageProps<"/[loca
               auto: t("autoCover"),
               items: covers.map((item) => ({ id: item.id, label: item.title || item.name || item.id })),
             }}
-            actions={actions}
           />
-        ) : actions}
+        </section>
+      )}
+
+      <section className={styles.panel} aria-labelledby="project-portability">
+        <div className={styles.panelHead}>
+          <h2 id="project-portability"><Icon name="copy" size={17} />{at("portabilityTitle")}</h2>
+          <p>{at("portabilitySubtitle")}</p>
+        </div>
+        <div className={styles.settingRows}>
+          <div className={styles.settingRow}>
+            <div className={styles.settingRowInfo}>
+              <strong>{at("templateItemTitle")}</strong>
+              <p>{at("templateItemDesc")}</p>
+            </div>
+            <SaveTemplateButton target={{ id, name: universe.name, description: universe.description, genre: universe.genre }} />
+          </div>
+          <div className={styles.settingRow}>
+            <div className={styles.settingRowInfo}>
+              <strong>{at("exportItemTitle")}</strong>
+              <p>{at("exportItemDesc")}</p>
+            </div>
+            <CreativeAction copy={creative} file={`kisalora-${id}.json`} label={t("exportData")} path={`/api/v1/universes/${id}/exports`} />
+          </div>
+        </div>
+      </section>
+
+      <section className={`${styles.panel} ${styles.dangerCard}`} aria-labelledby="project-danger-zone">
+        <div className={styles.panelHead}>
+          <h2 id="project-danger-zone"><Icon name="trash" size={17} />{at("dangerZoneTitle")}</h2>
+          <p>{at("dangerZoneSubtitle")}</p>
+        </div>
+        <div className={styles.settingRows}>
+          <div className={styles.settingRow}>
+            <div className={styles.settingRowInfo}>
+              <strong>{at("archiveItemTitle")}</strong>
+              <p>{at("archiveItemDesc")}</p>
+            </div>
+            {!universe.archivedAt
+              ? <UniverseStateButton action="archive" destination={studio} failed={copy.unavailable} id={id} label={copy.archive} />
+              : <UniverseStateButton action="restore" destination={path} failed={copy.unavailable} id={id} label={copy.restore} />}
+          </div>
+          <div className={styles.settingRow}>
+            <div className={styles.settingRowInfo}>
+              <strong>{at("deleteItemTitle")}</strong>
+              <p>{at("deleteItemDesc")}</p>
+            </div>
+            <UniverseStateButton
+              action="delete"
+              confirmation={{ message: copy.confirmTrash, subject: universe.name }}
+              destination={studio}
+              failed={copy.unavailable}
+              id={id}
+              label={copy.trash}
+            />
+          </div>
+        </div>
       </section>
     </div>
   );

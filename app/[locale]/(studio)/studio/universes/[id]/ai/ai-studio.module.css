@@ -12,8 +12,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  min-height: 52px;
   gap: 8px 12px;
-  padding: 9px 14px;
+  padding: 8px 16px;
   background: var(--studio-panel);
   border-bottom: 1px solid var(--studio-border);
 }
@@ -22,6 +23,10 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+
+.toolbarTitle svg {
+  color: var(--studio-accent);
 }
 
 .toolbarTitle h1 {
@@ -109,10 +114,29 @@
 
 .stage {
   overflow: auto;
-  padding: clamp(14px, 1.8vw, 28px);
+  padding: clamp(16px, 2vw, 28px);
   display: grid;
   align-content: start;
   gap: 16px;
+}
+
+.stage > * {
+  max-width: 1060px;
+  width: 100%;
+  margin-inline: auto;
+}
+
+.workerNotice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 13px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--studio-accent) 42%, var(--studio-border));
+  background: color-mix(in srgb, var(--studio-accent) 7%, var(--studio-panel));
+  color: var(--studio-accent);
+  font-size: 12px;
+  font-weight: 550;
 }
 
 .card {
