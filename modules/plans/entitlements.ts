@@ -34,9 +34,12 @@ export function enforceCount(used: number, limit: number) {
 
 export async function enforceAccountCapacity(tx: Transaction, ownerId: string, limits: PlanLimits) {
   const [[{ projects }], [{ bytes }]] = await Promise.all([
-    tx.select({ projects: count() }).from(universes).where(eq(universes.ownerUserId, ownerId)),
+    tx.select({ projects: count() }).from(universes)
+      .where(and(eq(universes.ownerUserId, ownerId), isNull(universes.deletedAt))),
     tx.select({ bytes: sql<number>`coalesce(sum(${storedImages.bytes}), 0)`.mapWith(Number) })
-      .from(storedImages).where(eq(storedImages.ownerUserId, ownerId)),
+      .from(storedImages)
+      .innerJoin(universes, eq(universes.id, storedImages.universeId))
+      .where(and(eq(storedImages.ownerUserId, ownerId), isNull(universes.deletedAt))),
   ]);
   if (projects > limits.universes || bytes > limits.storageBytes) {
     throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");

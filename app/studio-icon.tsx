@@ -28,6 +28,7 @@ const paths = {
   check: "m4 12 5 5L20 6",
   menu: "M3 5h18M3 12h18M3 19h18",
   chevronDown: "m6 9 6 6 6-6",
+  chevronUp: "m18 15-6-6-6 6",
   chevronRight: "m9 6 6 6-6 6",
   chevronLeft: "m15 6-6 6 6 6",
   arrowRight: "M4 12h16m-7-7 7 7-7 7",
@@ -76,6 +77,14 @@ const paths = {
   stepForward: "M19 5v14M5 5l10 7-10 7Z",
   fit: "M2 8V3h5m10 0h5v5m0 8v5h-5M7 21H2v-5M6 8h12v8H6z",
   keyboard: "M2 5h20v14H2ZM5 9h.3m3 0h.3m3 0h.3m3 0h.3m3 0h.3M5 12h.3m3 0h.3m3 0h.3m3 0h.3m3 0h.3M8 15h8",
+  trimLeft: "M12 3v18M12 7h8v10h-8M4 12h5m-3-3-2 3 2 3",
+  trimRight: "M12 3v18M4 7h8v10H4M15 12h5m-2-3 2 3-2 3",
+  paste: "M9 4h6v3H9zM9 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3M8 12h8M8 16h5",
+  magnetTrack: "M4 5h16M4 19h16M8 9h3v4a1 1 0 0 0 2 0V9h3v4a4 4 0 0 1-8 0Z",
+  text: "M4 6V4h16v2M12 4v16M9 20h6",
+  network: "M12 7.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM5.5 20.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM18.5 20.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM10.7 7.2 6.8 15.8M13.3 7.2l3.9 8.6M8 18h8",
+  swap: "M7 7h11m0 0-3-3m3 3-3 3M17 17H6m0 0 3 3m-3-3 3-3",
+  mapPin: "M12 21s-6.5-5.3-6.5-10.5a6.5 6.5 0 1 1 13 0C18.5 15.7 12 21 12 21Zm0-8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z",
 } as const;
 
 export type IconName = keyof typeof paths;

@@ -14,7 +14,7 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode 
   underReview: boolean;
   mode: "mock" | "test" | "live";
 }) {
-  const [locale, { billing: copy }, t, pricing, format, activity, catalog] = await Promise.all([
+  const [locale, { billing: copy, publicInfo }, t, pricing, format, activity, catalog] = await Promise.all([
     getLocale(), getMessages(), getTranslations("billing"), getTranslations("pricing"),
     getFormatter(), billingActivity(getDatabase(), ownerId), activePlanCatalog(),
   ]);
@@ -50,6 +50,13 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode 
               <article className={styles.panel} key={code}>
                 <h3 className={styles.cardTitle}>{pricing(code)}</h3>
                 <p className={styles.cardText}>{catalogMoney(plan.priceCents)} · {t("creditsCount", { count: plan.limits.credits })}</p>
+                <ul className={styles.cardText} style={{ paddingInlineStart: "1.1rem", marginBlock: ".35rem .65rem", fontSize: ".82rem", display: "grid", gap: ".2rem" }}>
+                  {plan.limits.aiImageGeneration && <li>{publicInfo.features.aiImageGeneration}</li>}
+                  {plan.limits.aiSceneGenerator && <li>{publicInfo.features.aiSceneGenerator}</li>}
+                  {plan.limits.standardVideo && <li>{publicInfo.features.standardVideo}</li>}
+                  {plan.limits.aiVoiceGeneration && <li>{publicInfo.features.aiVoiceGeneration}</li>}
+                  {plan.limits.premiumGeneration && <li>{publicInfo.features.premiumGeneration}</li>}
+                </ul>
                 {paid
                   ? code !== currentPlan && (!scheduledPlan || simulation) && !subscription?.cancelAtPeriodEnd && (
                     <BillingAction copy={copy} path="/api/v1/billing/change-plan" body={{ code }} label={copy.schedule}

@@ -77,10 +77,11 @@ export function ExportDialog({ project, timeline, history, close, media }: {
   const range = scope === "whole" ? { startMs: 0, endMs: duration }
     : scope === "section" ? scenes.find((scene) => scene.id === sceneId)?.range ?? custom : custom;
   const length = range.endMs - range.startMs;
-  const visible = data.tracks.filter((track) => track.id.startsWith("V") && !track.hidden);
+  const visible = data.tracks.filter((track) => (track.id.startsWith("V") || track.id.startsWith("T")) && !track.hidden);
   const invalid = length < 34 || range.endMs > duration || !data.clips.some((clip) => clip.opacity > 0
     && range.startMs < endMs(clip) && range.endMs > clip.startMs && visible.some(({ id }) => id === clip.trackId));
-  const warning = !owner ? t("ownerOnly") : !limits.sequencer ? t("upgrade") : project.archived ? t("readOnly")
+  const canRender = limits.sequencer && limits.renders > 0;
+  const warning = !owner ? t("ownerOnly") : !canRender ? t("upgrade") : project.archived ? t("readOnly")
     : invalid ? t("invalidRange") : length > max * 1000 ? t("overLimit", { max }) : "";
   const [w, h] = data.aspectRatio.split(":").map(Number);
   const width = 2 * Math.round(height * w / h / 2);
@@ -111,7 +112,7 @@ export function ExportDialog({ project, timeline, history, close, media }: {
 
   return (
     <Modal title={t("export")} busy={busy} close={close} wide>
-      {owner && limits.sequencer && <fieldset disabled={busy}>
+      {owner && canRender && <fieldset disabled={busy}>
         <div className={styles.row}>
           <label><FieldCaption required>{t("scope")}</FieldCaption>
             <select required value={scope} onChange={(event) => setScope(event.target.value)}>
@@ -144,9 +145,11 @@ export function ExportDialog({ project, timeline, history, close, media }: {
       {owner && !invalid && <RangePreview key={`${range.startMs}-${range.endMs}`} data={data} media={media} range={range} />}
       {warning && <p className={styles.warning}>{warning}</p>}
       {error && <p role="alert" className={styles.warning}>{error}</p>}
-      <button disabled={busy || !!warning} className={styles.primary} onClick={() => submit()}>
-        <Icon name="download" />{busy ? t("pending") : t("render")}
-      </button>
+      <div className={styles.modalActions}>
+        <button disabled={busy || !!warning} className={styles.primary} onClick={() => submit()}>
+          <Icon name="download" />{busy ? t("pending") : t("render")}
+        </button>
+      </div>
       {owner && <>
         <div className={styles.row}>
           <strong>{t("renders")}</strong><Tool name="refresh" label={t("retry")} onClick={() => history.refresh()} />

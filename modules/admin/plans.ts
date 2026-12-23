@@ -30,6 +30,10 @@ export const planVersionInput = z.strictObject({
   limits: versionLimits,
 });
 
+export const planFeaturesInput = z.strictObject({
+  limits: versionLimits,
+});
+
 export const planProductInput = z.strictObject({
   paymentMode: z.enum(["test", "live"]),
   productId: z.string().trim().min(1).max(80),
@@ -82,6 +86,29 @@ export async function createPlanVersion(actorId: string, input: z.infer<typeof p
       entityType: "plan", entityId: created!.id,
       details: { code: input.code, version, priceCents: input.priceCents, ...limits } });
     return { ...created!, limits };
+  });
+}
+
+export async function updatePlanFeatures(actorId: string, planId: string, input: z.infer<typeof planFeaturesInput>) {
+  const limits = versionLimits.parse(input.limits);
+  const db = getDatabase();
+  return db.transaction(async (tx) => {
+    const [existing] = await tx.select().from(plans).where(eq(plans.id, planId)).for("update");
+    if (!existing) throw unavailable();
+    const [updated] = await tx.update(plans).set({ limits }).where(eq(plans.id, planId)).returning();
+    await tx.insert(auditLogs).values({
+      actorUserId: actorId,
+      action: "plan.limits.updated",
+      entityType: "plan",
+      entityId: planId,
+      details: {
+        code: existing.code,
+        version: existing.version,
+        active: existing.active,
+        ...limits,
+      },
+    });
+    return { ...updated!, limits };
   });
 }
 

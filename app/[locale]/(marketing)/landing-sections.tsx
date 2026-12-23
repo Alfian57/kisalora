@@ -16,7 +16,9 @@ import { SceneLoop } from "./scene-loop";
 const italic = Cormorant_Garamond({ style: "italic", weight: "500", subsets: ["latin"] });
 
 const comparison = [
-  "standardVideo", "renders", "advancedContinuity",
+  "aiImageGeneration", "aiCharacterStudio", "aiWorldStudio", "aiSceneGenerator",
+  "standardVideo", "aiVoiceGeneration", "individualShotRegeneration",
+  "renders", "advancedContinuity", "fullReferenceKit",
   "locations", "stories", "scenes", "shots", "versions", "jobs",
   "maxRenderSeconds", "maxRenderHeight", "premiumGeneration",
   "sequencer", "priorityQueue",

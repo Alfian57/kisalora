@@ -25,7 +25,7 @@
 | Voice | Yes | Yes | Yes | Yes |
 | Premium image/video | No | No | Yes | Yes |
 | AI individual-shot regenerate feature | No | Yes | Yes | Yes |
-| Scene Sequencer | No | Yes | Yes | Yes |
+| Scene Sequencer | Yes | Yes | Yes | Yes |
 | Priority internal queue | No | No | Yes | Yes |
 | Original downloads | Yes | Yes | Yes | Yes |
 | Project JSON/prompt/reference exports | Yes | Yes | Yes | Yes |
@@ -34,7 +34,7 @@
 * Explorer may spend previously purchased top-up credits on standard video generation after subscription lapse/downgrade, within Explorer quotas; welcome credits cannot fund video. No premium or final render unlock via top-up. Enforce eligible bucket for that generation.
 All tiers: core manual Character/World/Asset/Story/Storyboard Studio, external uploads and prompt/workflow exports, version history within limits. Reference Basic: manual upload/reference slots and individual image generations within credits; Full: guided 6-view kit batch and approval workflow. Basic continuity validates required metadata/refs/current conflicts; Advanced compares scene-state transitions and dependency versions. Priority queue only affects internal scheduling, not provider SLA. Starter+ can regenerate an individual shot as a new asset version without rerendering others; Explorer can create new basic draft images and versions but not dedicated shot regeneration.
 
-Clarification made for implementation: count retained entities including archives and recycle bin toward capacity while restorable. Permanent deletion releases count/storage; keep needed dependencies. For undeclared limits (props, lore, relations, notes, dialogues), use reasonable input size/rate controls rather than advertising unlimited. Decide additional monetized quotas only with owner approval. Use decimal 1 GB = 1,000,000,000 bytes, MB = 1,000,000 bytes consistently.
+Clarification made for implementation: count active and archived projects toward capacity while restorable. Permanent project deletion immediately removes the project from the workspace and releases project count and storage capacity while preserving append-only ledger and billing audit dependencies. For undeclared limits (props, lore, relations, notes, dialogues), use reasonable input size/rate controls rather than advertising unlimited. Decide additional monetized quotas only with owner approval. Use decimal 1 GB = 1,000,000,000 bytes, MB = 1,000,000 bytes consistently.
 
 ## AI credit catalog (proposal)
 Provider costs observed on fal official pages in Dec 2026; verify exact model IDs, licensing, limits, resolution and rates before enabling. Model labels in UI are friendly; backend uses versioned catalog. Costs are estimates (not guarantees); quote server-side per normalized input. Maximum cost target = $0.005/credit, with additional margin for failures and provider changes.

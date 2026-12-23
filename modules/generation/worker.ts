@@ -16,7 +16,7 @@ import type { Database, Transaction } from "@/db/connect";
 import { generationJobs, generationOutbox, generationQuotes, storedImages, universes, user } from "@/db/schema";
 import { assetFiles } from "@/modules/asset/storage";
 import { settleCredits } from "@/modules/credit/ledger";
-import { generationModels, terminalStatuses } from "./contracts";
+import { generationModels, modelCodes, terminalStatuses } from "./contracts";
 import type { ModelCode } from "./fal-provider";
 import { assertFalConfigured, falEndpoint, submitFalGeneration, waitForFalResult } from "./fal-provider";
 import { renderMockVideo, renderMockVoice } from "./mock-media";
@@ -184,7 +184,14 @@ async function probeOutput(path: string, kind: MediaKind): Promise<OutputMetadat
 
 type GenerationInput = {
   prompt: string;
-  parameters: { prompt?: string; text?: string; language?: "en" | "id" };
+  parameters: {
+    prompt?: string;
+    text?: string;
+    language?: "en" | "id";
+    feature?: string;
+    title?: string;
+    folder?: string;
+  };
   kind: MediaKind;
   modelCode: ModelCode;
   providerMode: "mock" | "fal";
@@ -206,7 +213,7 @@ async function readGenerationInput(db: Database, claim: Awaited<ReturnType<typeo
     .leftJoin(referenceAsset, eq(referenceAsset.id, generationQuotes.referenceId))
     .where(eq(generationQuotes.id, claim.quoteId));
   if (!row) return null;
-  const modelCode = z.enum(["image-draft", "image-reference", "video-5s", "video-10s", "voice-en", "voice-id"]).safeParse(row.modelCode);
+  const modelCode = z.enum(modelCodes).safeParse(row.modelCode);
   const kind = z.enum(["image", "audio", "video"]).safeParse(row.kind);
   const providerMode = z.enum(["mock", "fal"]).safeParse(row.providerMode);
   if (!modelCode.success || !kind.success || !providerMode.success || generationModels[modelCode.data].kind !== kind.data) return null;
@@ -338,8 +345,21 @@ async function saveOutput(
       return;
     }
     await publishOriginal(stagedFile, paths.original, bytes, hash);
+    const defaultFolder = input.parameters.folder?.trim()
+      || (input.parameters.feature === "character" ? "Karakter AI"
+        : input.parameters.feature === "place" ? "Tempat AI"
+          : input.parameters.feature === "world" ? "Dunia AI"
+            : input.parameters.feature === "shot" || input.parameters.feature === "scene" ? "Scene AI"
+              : "AI Studio");
+    const derivedTitle = input.parameters.title?.trim()
+      || input.prompt.replace(/\s+/g, " ").trim().slice(0, 72)
+      || `AI ${input.kind}`;
     await tx.update(storedImages).set({
       originalName: `kisalora-${input.providerMode}-${claim.id}.${extension(input.kind)}`,
+      title: derivedTitle.slice(0, 120),
+      folder: defaultFolder.slice(0, 80),
+      originPrompt: input.prompt.slice(0, 4000),
+      originProvider: input.providerMode === "fal" ? falEndpoint(input.modelCode) : "mock",
       assetType: input.kind, renderSource: input.providerMode, mime: metadata.mime, bytes, sha256: hash,
       width: metadata.width, height: metadata.height, durationMs: metadata.durationMs, readyAt: now,
     }).where(and(eq(storedImages.id, input.imageId), isNull(storedImages.readyAt)));

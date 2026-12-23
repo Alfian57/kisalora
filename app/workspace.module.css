@@ -84,11 +84,22 @@
 }
 
 .formActions {
-  display: contents;
+  display: grid;
+  gap: 0.5rem;
+  margin-block-start: 0.25rem;
 }
 
 .formButtonRow {
-  display: contents;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.formButtonRow > button {
+  flex: 0 0 auto;
+  width: auto;
 }
 
 .form label {

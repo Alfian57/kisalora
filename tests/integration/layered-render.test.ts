@@ -91,4 +91,193 @@ describe("layered MP4 rendering", () => {
       expect(Number(mean?.[1])).toBeGreaterThan(-40);
     }
   });
+
+  it("renders 2x clip speed, extracted audio on A1, and 9:16 blurred canvas background", async () => {
+    const { db } = setup;
+    const { account, project } = await fixture(db);
+    const [starter] = await db.select().from(plans).where(eq(plans.code, "starter"));
+    await db.insert(mockSubscriptions).values({ ownerUserId: account.id, planId: starter.id,
+      periodStart: new Date(Date.now() - 60_000), periodEnd: new Date(Date.now() + 60_000) });
+    const [story] = await db.insert(stories).values({ universeId: project.id, title: "Speed & Blur render", language: "en" }).returning();
+
+    const videoId = randomUUID();
+    const videoPaths = await assetFiles(account.id, project.id, "video", videoId, true);
+    await execFile("ffmpeg", ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=0x2080ff:s=1280x720:r=30:d=2", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=2", "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-f", "mp4", videoPaths.original]);
+    const videoBytes = await readFile(videoPaths.original);
+    await db.insert(storedImages).values({ id: videoId, ownerUserId: account.id, universeId: project.id,
+      assetType: "video", renderSource: "mock", originalName: "fast.mp4", mime: "video/mp4", bytes: videoBytes.length,
+      sha256: createHash("sha256").update(videoBytes).digest("hex"), width: 1280, height: 720, durationMs: 2000, readyAt: new Date() });
+
+    const composition = emptyComposition();
+    composition.aspectRatio = "9:16";
+    composition.background = { mode: "blur", color: "#000000", blur: 24 };
+    composition.clips = [
+      { ...createClip("V1", 0, 1000, videoId), speed: 2, muted: true },
+      { ...createClip("A1", 0, 1000, videoId), speed: 2, extractedAudio: true },
+    ];
+    await db.insert(storyTimelines).values({ storyId: story.id, revision: 1, composition, updatedBy: account.id });
+    const request = renderInput.parse({ schemaVersion: 2, universeId: project.id, storyId: story.id, revision: 1,
+      range: { startMs: 0, endMs: 1000 }, height: 720 });
+    const job = await createRenderJob(db, account.id, request, randomUUID());
+    expect(await processNextRender(db)).toBe(true);
+    expect(await readRenderJob(db, account.id, job.id)).toMatchObject({ status: "COMPLETED" });
+
+    const output = await assetFiles(account.id, project.id, "video", job.outputAssetId);
+    const { stdout } = await execFile("ffprobe", ["-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height", "-of", "json", output.original]);
+    const probe = JSON.parse(stdout) as { format: { duration: string }; streams: Array<{ codec_type: string; width?: number; height?: number }> };
+    expect(Number(probe.format.duration)).toBeGreaterThan(0.85);
+    expect(Number(probe.format.duration)).toBeLessThan(1.2);
+    expect(probe.streams.find(({ codec_type }) => codec_type === "video")).toMatchObject({ width: 406, height: 720 });
+
+    // Top letterbox area (y=40) should show the dimmed blurred blue backdrop rather than pure black.
+    const { stdout: topPixel } = await execFile("ffmpeg", ["-v", "error", "-ss", "0.4", "-i", output.original,
+      "-frames:v", "1", "-vf", "crop=1:1:200:40,format=rgb24", "-f", "rawvideo", "-"]);
+    const [r, , b] = Buffer.from(topPixel, "binary");
+    expect(b).toBeGreaterThan(80);
+    expect(b).toBeGreaterThan(r * 2);
+
+    // Extracted 2x audio preserves pitch at 440Hz via atempo.
+    const { stderr: audioStats } = await execFile("ffmpeg", ["-v", "info", "-ss", "0.1", "-i", output.original,
+      "-t", "0.7", "-af", "bandpass=f=440:width_type=h:width=80,volumedetect", "-f", "null", "-"]);
+    const mean = audioStats.match(/mean_volume: (-?[\d.]+) dB/);
+    expect(mean).not.toBeNull();
+    expect(Number(mean?.[1])).toBeGreaterThan(-40);
+  });
+
+  it("renders styled T1 title overlay with background box alongside C1 captions", async () => {
+    const { db } = setup;
+    const { account, project } = await fixture(db);
+    const [starter] = await db.select().from(plans).where(eq(plans.code, "starter"));
+    await db.insert(mockSubscriptions).values({ ownerUserId: account.id, planId: starter.id,
+      periodStart: new Date(Date.now() - 60_000), periodEnd: new Date(Date.now() + 60_000) });
+    const [story] = await db.insert(stories).values({ universeId: project.id, title: "Title render", language: "en" }).returning();
+
+    const composition = emptyComposition();
+    composition.background = { mode: "color", color: "#101414", blur: 24 };
+    const title = createClip("T1", 0, 1000, null, "CHAPTER ONE");
+    title.textStyle = {
+      font: "serif", bold: true, size: 0.1, color: "#17251c", strokeColor: "#000000",
+      strokeWidth: 0, bgColor: "#d4b06a", bgOpacity: 1, align: "center", preset: "badge",
+    };
+    const caption = createClip("C1", 0, 1000, null, "Subtitle line");
+    caption.textStyle = { ...caption.textStyle, bgColor: "#000000", bgOpacity: 0.8 };
+    composition.clips = [title, caption];
+
+    await db.insert(storyTimelines).values({ storyId: story.id, revision: 1, composition, updatedBy: account.id });
+    const request = renderInput.parse({ schemaVersion: 2, universeId: project.id, storyId: story.id, revision: 1,
+      range: { startMs: 0, endMs: 1000 }, height: 720 });
+    const job = await createRenderJob(db, account.id, request, randomUUID());
+    expect(await processNextRender(db)).toBe(true);
+    expect(await readRenderJob(db, account.id, job.id)).toMatchObject({ status: "COMPLETED" });
+
+    const output = await assetFiles(account.id, project.id, "video", job.outputAssetId);
+    // Center of frame should contain gold badge background pixels (not dark #101414).
+    const { stdout: buf } = await execFile("ffmpeg", ["-v", "error", "-ss", "0.5", "-i", output.original,
+      "-frames:v", "1", "-vf", "crop=80:40:600:320,format=rgb24", "-f", "rawvideo", "-"], { encoding: "buffer" });
+    let goldPixels = 0;
+    for (let i = 0; i < buf.length; i += 3) {
+      if (buf[i] > 160 && buf[i + 1] > 130 && buf[i + 2] < 140) goldPixels++;
+    }
+    expect(goldPixels).toBeGreaterThan(200);
+  });
+
+  it("renders B&W color preset on a colorful image while preserving RGBA alpha", async () => {
+    const { db } = setup;
+    const { account, project } = await fixture(db);
+    const [starter] = await db.select().from(plans).where(eq(plans.code, "starter"));
+    await db.insert(mockSubscriptions).values({ ownerUserId: account.id, planId: starter.id,
+      periodStart: new Date(Date.now() - 60_000), periodEnd: new Date(Date.now() + 60_000) });
+    const [story] = await db.insert(stories).values({ universeId: project.id, title: "Color grade render", language: "en" }).returning();
+
+    const imageId = randomUUID();
+    const imagePaths = await assetFiles(account.id, project.id, "image", imageId, true);
+    const redSquare = await sharp({ create: { width: 320, height: 180, channels: 4, background: { r: 230, g: 30, b: 20, alpha: 1 } } }).webp().toBuffer();
+    await writeFile(imagePaths.original, redSquare);
+    await db.insert(storedImages).values({ id: imageId, ownerUserId: account.id, universeId: project.id,
+      assetType: "image", renderSource: "mock", originalName: "red.webp", mime: "image/webp", bytes: redSquare.length,
+      sha256: createHash("sha256").update(redSquare).digest("hex"), width: 320, height: 180, readyAt: new Date() });
+
+    const composition = emptyComposition();
+    const graded = createClip("V1", 0, 1000, imageId);
+    graded.color = { ...graded.color, filter: "bw", filterStrength: 1, brightness: 0.1 };
+    composition.clips = [graded];
+
+    await db.insert(storyTimelines).values({ storyId: story.id, revision: 1, composition, updatedBy: account.id });
+    const request = renderInput.parse({ schemaVersion: 2, universeId: project.id, storyId: story.id, revision: 1,
+      range: { startMs: 0, endMs: 1000 }, height: 720 });
+    const job = await createRenderJob(db, account.id, request, randomUUID());
+    expect(await processNextRender(db)).toBe(true);
+    expect(await readRenderJob(db, account.id, job.id)).toMatchObject({ status: "COMPLETED" });
+
+    const output = await assetFiles(account.id, project.id, "video", job.outputAssetId);
+    const { stdout: pixel } = await execFile("ffmpeg", ["-v", "error", "-ss", "0.5", "-i", output.original,
+      "-frames:v", "1", "-vf", "crop=1:1:640:360,format=rgb24", "-f", "rawvideo", "-"], { encoding: "buffer" });
+    const [r, g, b] = pixel;
+    // Originally pure bright red (230, 30, 20); after B&W filter R, G, B should be nearly equal gray!
+    expect(Math.abs(r - g)).toBeLessThan(8);
+    expect(Math.abs(g - b)).toBeLessThan(8);
+    expect(r).toBeGreaterThan(50);
+  });
+
+  it("renders keyframes, in-animation, and cut-boundary dissolve transition between adjacent clips", async () => {
+    const { db } = setup;
+    const { account, project } = await fixture(db);
+    const [starter] = await db.select().from(plans).where(eq(plans.code, "starter"));
+    await db.insert(mockSubscriptions).values({ ownerUserId: account.id, planId: starter.id,
+      periodStart: new Date(Date.now() - 60_000), periodEnd: new Date(Date.now() + 60_000) });
+    const [story] = await db.insert(stories).values({ universeId: project.id, title: "Motion & Transition", language: "en" }).returning();
+
+    const makeSolid = async (name: string, r: number, g: number, b: number) => {
+      const id = randomUUID();
+      const paths = await assetFiles(account.id, project.id, "image", id, true);
+      const buf = await sharp({ create: { width: 320, height: 180, channels: 4, background: { r, g, b, alpha: 1 } } }).webp().toBuffer();
+      await writeFile(paths.original, buf);
+      await db.insert(storedImages).values({ id, ownerUserId: account.id, universeId: project.id,
+        assetType: "image", renderSource: "mock", originalName: name, mime: "image/webp", bytes: buf.length,
+        sha256: createHash("sha256").update(buf).digest("hex"), width: 320, height: 180, readyAt: new Date() });
+      return id;
+    };
+
+    const blueId = await makeSolid("blue.webp", 20, 40, 230);
+    const redId = await makeSolid("red.webp", 230, 30, 20);
+
+    const clipA = createClip("V1", 0, 1000, blueId);
+    clipA.animation = { in: { kind: "zoomIn", durationMs: 250 }, out: { kind: "none", durationMs: 500 } };
+    clipA.keyframes = [
+      { id: randomUUID(), timeMs: 0, easing: "linear", scale: 1 },
+      { id: randomUUID(), timeMs: 1000, easing: "linear", scale: 1.1 },
+    ];
+    const clipB = createClip("V1", 1000, 1000, redId);
+    clipB.transitionIn = { kind: "dissolve", durationMs: 600 };
+
+    const composition = emptyComposition();
+    composition.clips = [clipA, clipB];
+
+    await db.insert(storyTimelines).values({ storyId: story.id, revision: 1, composition, updatedBy: account.id });
+    const request = renderInput.parse({ schemaVersion: 2, universeId: project.id, storyId: story.id, revision: 1,
+      range: { startMs: 0, endMs: 2000 }, height: 720 });
+    const job = await createRenderJob(db, account.id, request, randomUUID());
+    expect(await processNextRender(db)).toBe(true);
+    expect(await readRenderJob(db, account.id, job.id)).toMatchObject({ status: "COMPLETED" });
+
+    const output = await assetFiles(account.id, project.id, "video", job.outputAssetId);
+    const sampleCenter = async (sec: string) => {
+      const { stdout } = await execFile("ffmpeg", ["-v", "error", "-ss", sec, "-i", output.original,
+        "-frames:v", "1", "-vf", "crop=1:1:640:360,format=rgb24", "-f", "rawvideo", "-"], { encoding: "buffer" });
+      return [stdout[0], stdout[1], stdout[2]] as const;
+    };
+
+    const [rEarly, , bEarly] = await sampleCenter("0.5");
+    expect(bEarly).toBeGreaterThan(170);
+    expect(rEarly).toBeLessThan(60);
+
+    // At 1.0s cut boundary, dissolve blends blue clip A and red clip B (~50/50).
+    const [rMid, , bMid] = await sampleCenter("1.0");
+    expect(rMid).toBeGreaterThan(70);
+    expect(bMid).toBeGreaterThan(70);
+
+    const [rLate, , bLate] = await sampleCenter("1.6");
+    expect(rLate).toBeGreaterThan(170);
+    expect(bLate).toBeLessThan(60);
+  });
 });

@@ -14,10 +14,14 @@ Use the approved PNG logo first, palette and live text from 02, actual hero illu
 | /sign-in, /sign-up, /verify-email, /forgot-password, /reset-password | Auth |
 | /onboarding | New user + universe choice |
 | /studio | Project hub |
-| /studio/universes/new | Blank project or Verdant Archive template |
-| /studio/universes/[id] | Project overview |
-| /studio/universes/[id]/characters | Character library, persona and references |
-| /studio/universes/[id]/world | Lore, locations, props and world style |
+| /studio/templates | Personal and official project templates library |
+| /studio/universes/new | Create project from built-in, official, or personal template |
+| /studio/universes/[id] | Project analytics dashboard (KPIs, quota meters, shot/media/episode/worldbuilding charts, and direct project actions) |
+| /studio/universes/[id]/settings | Dedicated project settings page (name, cover, genre, story language, description; owner-only) |
+| /studio/universes/[id]/characters | Character library, detailed persona studio and references |
+| /studio/universes/[id]/relationships | Interactive drag-and-drop character relationship graph and bond stories |
+| /studio/universes/[id]/places | Dedicated places library, detailed place profiles, and interactive drag-and-drop place connection map |
+| /studio/universes/[id]/world | Detailed world codex (visual style, regions, organizations, cultures, history, rules, power systems, props, lore) |
 | /studio/universes/[id]/assets | Asset library |
 | /studio/universes/[id]/stories | Films, seasons and episodes |
 | /studio/universes/[id]/stories/[storyId] | Storyboard, shot generation and dialogue |
@@ -30,6 +34,7 @@ Use the approved PNG logo first, palette and live text from 02, actual hero illu
 | /admin | Operational overview, protected by server-side role |
 | /admin/accounts | Account lookup and credit operations |
 | /admin/plans | Plan versions, product mapping, and activation |
+| /admin/templates | Manage official global project templates (draft/publish/snapshot/custom starter) |
 | /admin/models | Versioned generation model settings |
 | /admin/billing-reviews | Payment reconciliation and compensation |
 | /admin/moderation | Portfolio comment and report moderation |
@@ -76,11 +81,11 @@ Required password rotation uses a non-dismissible dialog over the role-appropria
 
 ## Project hub and workspace
 
-The home view shows actual project covers, approved shot counts, last edits, and a link to continue the last visited production view. Creators can switch between grid and list views, search, sort, and organize accessible projects using personal folders and favorites. The Archive and Trash views provide recovery actions for owners. Folder deletion leaves its projects accessible. Project categories have dedicated routes: `/studio` for all projects and `/studio/favorites`, `/studio/shared`, `/studio/archived`, and `/studio/trash` for the other sidebar categories. Search, sort, grid/list layout, cursor pagination, and folder selection remain URL query state; changing category preserves search, sort, and layout, and resets cursor and folder.
+The home view shows actual project covers, approved shot counts, last edits, and a link to continue the last visited production view. Creators can switch between grid and list views, search, sort, and organize accessible projects using personal folders and favorites. The Archive view provides recovery and permanent deletion actions for owners; active projects can also be deleted permanently with confirmation (no Trash/Recycle Bin view). Folder deletion leaves its projects accessible. Project categories have dedicated routes: `/studio` for all projects and `/studio/favorites`, `/studio/shared`, and `/studio/archived` for the other sidebar categories. Search, sort, grid/list layout, cursor pagination, and folder selection remain URL query state; changing category preserves search, sort, and layout, and resets cursor and folder.
 
-The toolbar switches projects and episodes, opens account and job views, and shows the balance. The account menu's sign-out action includes an icon and opens a localized confirmation dialog; cancel leaves the session active, while confirming signs out. The production rail links media, characters, world, episodes, script, storyboard, edit, audio, and export. On narrow screens the rail becomes a drawer.
+The toolbar switches projects and episodes, opens account and job views, and shows the balance. The account menu's sign-out action includes an icon and opens a localized confirmation dialog; cancel leaves the session active, while confirming signs out. The production rail links overview, characters, world, media, episodes, script, storyboard, and editor (audio mixer and MP4 export are accessed inside the editor). On narrow screens the rail becomes a drawer.
 
-Each film or episode has an independent timeline. On desktop, resizable panels hold the media library, composition preview, and inspector above the timeline. On narrow screens the preview and timeline stay visible, and the media library and inspector open in dialogs. Timeline controls support both pointer and keyboard interaction. The export dialog previews the chosen range and lists previous renders.
+Each film or episode has an independent timeline. On desktop, resizable panels hold the media/text library, interactive composition preview (with direct transform handles, snap guides, aspect ratio, and canvas background selector), and tabbed inspector (Basic, Color, Motion, and Audio Mixer) above the timeline. On narrow screens the preview and timeline stay visible, and the library and inspector open in dialogs. Timeline controls support multi-select, marquee selection, context menus, keyframe diamonds, clickable cut-boundary transition badges, cursor-centered wheel zoom, and keyboard shortcuts. The export dialog previews the chosen range and lists previous renders.
 
 ## Admin, Jobs, and creator portfolio
 

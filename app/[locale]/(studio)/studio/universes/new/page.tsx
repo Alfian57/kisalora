@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getLocale, getMessages } from "next-intl/server";
 import { requireAccount } from "@/lib/auth/session";
 import { universeId } from "@/modules/universe/schemas";
+import { listAvailableTemplates } from "@/modules/universe/templates";
 import styles from "@/app/workspace.module.css";
 import { UniverseForm } from "../../universe-form";
 
@@ -10,19 +11,24 @@ export const instant = false;
 
 export default async function NewUniversePage({ searchParams }: PageProps<"/[locale]/studio/universes/new">) {
   const [locale, { studio: copy, hub }, query] = await Promise.all([getLocale(), getMessages(), searchParams]);
-  await requireAccount(locale);
-  const template = query.template === "verdant" ? { name: hub.demoTitle, template: "verdant" as const } : undefined;
+  const account = await requireAccount(locale);
+  const templates = await listAvailableTemplates(account.id);
+  const parsedTemplateId = universeId.safeParse(query.templateId);
+  const template = parsedTemplateId.success
+    ? { templateId: parsedTemplateId.data }
+    : query.template === "verdant"
+      ? { name: hub.demoTitle, template: "verdant" as const }
+      : undefined;
   const folder = universeId.safeParse(query.folder);
   return (
     <div className={styles.narrow}>
       <Link className={styles.breadcrumb} href={`/${locale}/studio`}>{hub.goToProjects}</Link>
       <div className={styles.panel}>
         <h1 className={styles.title}>{copy.new}</h1>
-        {template && <Image className={`${styles.assetImage} ${styles.section}`} src="/marketing/landing/shot-s02.webp"
+        {query.template === "verdant" && !parsedTemplateId.success && <Image className={`${styles.assetImage} ${styles.section}`} src="/marketing/landing/shot-s02.webp"
           width={720} height={405} alt="" />}
-        <p className={styles.intro}>{template ? hub.demoNote : hub.blankNote}</p>
         <UniverseForm copy={copy} defaultLanguage={locale} destination={`/${locale}/studio/universes`}
-          preset={template} folderId={folder.data} />
+          preset={template} templates={templates} folderId={folder.data} />
       </div>
     </div>
   );

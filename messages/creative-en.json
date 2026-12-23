@@ -173,5 +173,8 @@
   "resolveShot": "Open shot inspector",
   "chooseMedia": "Choose media",
   "selectedTake": "Used in this shot",
-  "assetInTimeline": "Remove this asset from saved timelines and checkpoints before archiving it."
+  "assetInTimeline": "Remove this asset from saved timelines and checkpoints before archiving it.",
+  "minimizePanel": "Minimize {panel}",
+  "expandPanel": "Show {panel}",
+  "resizePanel": "Resize {panel}"
 }

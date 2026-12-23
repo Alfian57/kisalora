@@ -17,8 +17,11 @@ type Copy = typeof messages.admin;
 const groups = [
   { title: "planProjectsGroup", fields: ["universes", "characters", "locations", "stories", "scenes", "shots", "versions"] },
   { title: "planQuotaGroup", fields: ["credits", "creditPeriod", "storageBytes", "jobs", "renders", "maxRenderSeconds", "maxRenderHeight"] },
-  { title: "planProductionGroup", fields: ["fullReferenceKit", "advancedContinuity", "standardVideo", "premiumGeneration",
-    "individualShotRegeneration", "sequencer", "priorityQueue"] },
+  { title: "planAiGroup", fields: [
+    "aiImageGeneration", "aiCharacterStudio", "aiWorldStudio", "aiSceneGenerator",
+    "standardVideo", "aiVoiceGeneration", "individualShotRegeneration", "premiumGeneration",
+  ] },
+  { title: "planProductionGroup", fields: ["fullReferenceKit", "advancedContinuity", "sequencer", "priorityQueue"] },
 ] as const satisfies ReadonlyArray<{ title: keyof Copy; fields: readonly (keyof PlanLimits)[] }>;
 
 const displayUnits: Partial<Record<keyof PlanLimits, AdminUnit>> = {

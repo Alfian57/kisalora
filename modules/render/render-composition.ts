@@ -3,8 +3,9 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { LayeredRenderManifest } from "@/db/schema";
-import { compositionSchema, FPS, sliceComposition, type Composition } from "@/modules/timeline/composition";
-import { audioFilter, captionFilters, seconds, visualFilters, type Frame } from "./filters";
+import { compositionSchema, FPS, isTitleTrack, sliceComposition, sourceSpanMs, type Composition } from "@/modules/timeline/composition";
+import { computeTransitionMap } from "@/modules/timeline/motion";
+import { audioFilter, captionFilters, seconds, titleFilters, visualFilters, type Frame } from "./filters";
 import { mediaPath, type SourceAsset } from "./sources";
 
 const execFile = promisify(execFileCallback);
@@ -63,14 +64,20 @@ async function renderPart(
   const { composition, durationMs } = part;
   const duration = seconds(durationMs);
   const args = [...common, "-filter_complex_threads", "2"];
+  const bgColor = composition.background.mode === "color" ? `0x${composition.background.color.slice(1)}` : "black";
   const filters = [
-    `color=c=black:s=${frame.width}x${frame.height}:r=${FPS}:d=${duration},format=rgba[base]`,
+    `color=c=${bgColor}:s=${frame.width}x${frame.height}:r=${FPS}:d=${duration},format=rgba[base]`,
     `anullsrc=r=48000:cl=stereo,atrim=duration=${duration}[silence]`,
   ];
   const audio = ["[silence]"];
   const captions: string[] = [];
+  const titles: { clip: Composition["clips"][number]; index: number }[] = [];
   const tracks = new Map(composition.tracks.map((track) => [track.id, track]));
   const clips = [...composition.clips].sort((a, b) => a.trackId.localeCompare(b.trackId) || a.startMs - b.startMs);
+  const transitions = computeTransitionMap(clips);
+  const blurTrackId = composition.background.mode === "blur"
+    ? clips.find((clip) => clip.trackId.startsWith("V") && !tracks.get(clip.trackId)?.hidden && (clip.opacity > 0 || clip.keyframes.length > 0))?.trackId
+    : undefined;
   let base = "base";
   let inputCount = 0;
   for (const [i, clip] of clips.entries()) {
@@ -79,10 +86,14 @@ async function renderPart(
       if (!track.hidden) captions.push(...await captionFilters(folder, frame, clip, i));
       continue;
     }
+    if (isTitleTrack(clip.trackId)) {
+      if (!track.hidden && (clip.opacity > 0 || clip.keyframes.length > 0)) titles.push({ clip, index: i });
+      continue;
+    }
     if (!clip.assetId) throw new Error("Missing source asset.");
     const source = await sourceFor(clip.assetId);
     const audible = !clip.muted && !track.muted && track.gain > 0 && clip.gain > 0 && source.audio;
-    const visible = clip.trackId.startsWith("V") && !track.hidden && clip.opacity > 0;
+    const visible = clip.trackId.startsWith("V") && !track.hidden && (clip.opacity > 0 || clip.keyframes.length > 0);
     if (!audible && !visible) continue;
     const index = inputCount++;
     args.push("-protocol_whitelist", "file,pipe", "-threads", "1");
@@ -90,11 +101,12 @@ async function renderPart(
       // Decode static art once. The loop filter reuses the scaled frame.
       args.push("-framerate", String(FPS));
     } else {
-      args.push("-ss", seconds(clip.sourceMs), "-t", seconds(clip.durationMs));
+      args.push("-ss", seconds(clip.sourceMs), "-t", seconds(sourceSpanMs(clip)));
     }
     args.push("-i", source.path);
     if (visible) {
-      const visual = await visualFilters(folder, frame, source.size, clip, index, source.still, base);
+      const blur = blurTrackId === clip.trackId ? composition.background : undefined;
+      const visual = await visualFilters(folder, frame, source.size, clip, index, source.still, base, blur, transitions.get(clip.id));
       filters.push(visual.source, visual.overlay);
       base = visual.out;
     }
@@ -103,7 +115,16 @@ async function renderPart(
       audio.push(`[sound${index}]`);
     }
   }
-  filters.push(`[${base}]${[...captions, "format=yuv420p"].join(",")}[video]`);
+  if (captions.length) {
+    filters.push(`[${base}]${captions.join(",")}[captioned]`);
+    base = "captioned";
+  }
+  for (const { clip, index } of titles) {
+    const title = await titleFilters(folder, frame, clip, index, base);
+    filters.push(title.source, title.overlay);
+    base = title.out;
+  }
+  filters.push(`[${base}]format=yuv420p[video]`);
   filters.push(audio.length === 1 ? "[silence]anull[mix]"
     : `${audio.join("")}amix=inputs=${audio.length}:duration=first:normalize=0[mix]`);
   const bitrate = frame.height === 720 ? "3200k" : "7500k";

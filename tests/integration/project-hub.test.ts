@@ -14,7 +14,8 @@ import {
   renameProjectFolder,
   updateProjectPreferences,
 } from "@/modules/universe/hub";
-import { setUniverseState } from "@/modules/universe/service";
+import { createUniverse, deleteUniverse, setUniverseState } from "@/modules/universe/service";
+import { readUsage } from "@/modules/credit/usage";
 import { fixture, startTestDatabase } from "./database";
 
 vi.mock("server-only", () => ({}));
@@ -141,9 +142,10 @@ describe("private project hub preferences with PostgreSQL", () => {
     await expect(updateProjectPreferences(account.id, project.id, { favorite: false })).rejects.toMatchObject({ status: 404 });
     expect(await getProjectPreferences(account.id, project.id)).toMatchObject({ favorite: true });
     await setUniverseState(account.id, project.id, "restore");
-    await setUniverseState(account.id, project.id, "delete");
+    await deleteUniverse(account.id, project.id);
     await expect(updateProjectPreferences(account.id, project.id, { favorite: true })).rejects.toMatchObject({ status: 404 });
     await expect(getProjectSummary(account.id, project.id)).rejects.toMatchObject({ status: 404 });
+    await expect(setUniverseState(account.id, project.id, "restore")).rejects.toMatchObject({ status: 404 });
   });
 
   it("filters and keyset-paginates project hub results from server query state", async () => {
@@ -187,9 +189,30 @@ describe("private project hub preferences with PostgreSQL", () => {
     expect(archivedPage.projects.map(({ id }) => id)).toEqual([project.id]);
 
     await setUniverseState(account.id, project.id, "restore");
-    await setUniverseState(account.id, project.id, "delete");
-    const trashPage = await getProjectHubPage(account.id, query, "trash");
-    expect(trashPage.projects.map(({ id }) => id)).toEqual([project.id]);
+    await deleteUniverse(account.id, project.id);
+    const allAfterDelete = await getProjectHubPage(account.id, query, "all");
+    expect(allAfterDelete.projects.some(({ id }) => id === project.id)).toBe(false);
+    expect(allAfterDelete.counts).toMatchObject({ all: 1, favorites: 0, shared: 1, archived: 0 });
+  });
+
+  it("permanently deletes projects and immediately releases project quota so a new project can be created", async () => {
+    const { account, project } = await fixture(setup.db);
+    // Explorer plan allows 1 project; creating a second fails before deletion.
+    await expect(createUniverse(account.id, {
+      name: "Second project", description: "", genre: "", projectLanguage: "id", template: "blank",
+    })).rejects.toMatchObject({ status: 403, code: "PLAN_LIMIT_REACHED" });
+
+    // Deleting the existing project removes it and frees the quota immediately.
+    await deleteUniverse(account.id, project.id);
+    const usageAfterDelete = await readUsage(setup.db, account.id);
+    expect(usageAfterDelete.projectCount).toBe(0);
+
+    const created = await createUniverse(account.id, {
+      name: "Replacement project", description: "", genre: "", projectLanguage: "id", template: "blank",
+    });
+    expect(created.name).toBe("Replacement project");
+    const usageAfterCreate = await readUsage(setup.db, account.id);
+    expect(usageAfterCreate.projectCount).toBe(1);
   });
 
   it("handles folder naming, case-insensitive duplicates, deletion, and per-account references", async () => {

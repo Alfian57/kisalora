@@ -27,7 +27,12 @@ export async function readTimeline(actorId: string, storyId: string) {
   if (!row) throw missing();
   const checkpoints = await getDatabase().select(checkpointFields).from(timelineCheckpoints)
     .where(eq(timelineCheckpoints.storyId, storyId)).orderBy(desc(timelineCheckpoints.createdAt));
-  return { ...row.timeline ?? { revision: 0, composition: emptyComposition() }, checkpoints };
+  if (!row.timeline) return { revision: 0, composition: emptyComposition(), checkpoints };
+  return {
+    revision: row.timeline.revision,
+    composition: compositionSchema.parse(row.timeline.composition),
+    checkpoints,
+  };
 }
 
 type EditContext = {

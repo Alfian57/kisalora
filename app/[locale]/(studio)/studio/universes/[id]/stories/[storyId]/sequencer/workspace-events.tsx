@@ -67,13 +67,25 @@ export function useWorkspaceEvents(timeline: TimelineState, player: Player, comm
     else if (mod && key === "z") { if (event.shiftKey) timeline.redo?.(); else timeline.undo?.(); }
     else if (mod && key === "y") timeline.redo?.();
     else if (mod && key === "d") command("duplicate");
+    else if (mod && key === "c") command("copy");
+    else if (mod && key === "x") command("cut");
+    else if (mod && key === "v") command("paste");
+    else if (mod && key === "a") command("selectAll");
+    else if (mod && (key === "=" || key === "+")) command("zoomIn");
+    else if (mod && key === "-") command("zoomOut");
     else if (mod) return;
+    else if (event.shiftKey && key === "z") command("fit");
     else if (key === " " && !(event.target instanceof Element && event.target.closest("button, a"))) player.toggle();
     else if (key === "arrowleft") player.step(-1);
     else if (key === "arrowright") player.step(1);
     else if (key === "home") player.seek(0);
     else if (key === "end") player.seek(player.duration);
     else if (key === "s") command("split");
+    else if (key === "q") command("trimLeft");
+    else if (key === "w") command("trimRight");
+    else if (key === "=" || key === "+") command("zoomIn");
+    else if (key === "-") command("zoomOut");
+    else if (key === "escape") command("clearSelection");
     else if (key === "delete" || key === "backspace") command(event.shiftKey ? "ripple" : "delete");
     else return;
     event.preventDefault();
@@ -94,7 +106,11 @@ export function Shortcuts({ close }: { close: () => void }) {
   const t = useTranslations("editor");
   const bindings = [
     ["play", "␣"], ["previous", "←"], ["next", "→"], ["first", "Home"], ["last", "End"],
-    ["split", "S"], ["duplicate", "Ctrl / ⌘ D"], ["delete", "Del"], ["ripple", "Shift Del"],
+    ["split", "S"], ["trimLeft", "Q"], ["trimRight", "W"],
+    ["copy", "Ctrl / ⌘ C"], ["cut", "Ctrl / ⌘ X"], ["paste", "Ctrl / ⌘ V"],
+    ["duplicate", "Ctrl / ⌘ D"], ["selectAll", "Ctrl / ⌘ A"],
+    ["delete", "Del"], ["ripple", "Shift Del"],
+    ["zoomIn", "+ / Ctrl Scroll"], ["zoomOut", "- / Ctrl Scroll"], ["fit", "Shift Z"],
     ["undo", "Ctrl / ⌘ Z"], ["redo", "Ctrl / ⌘ Shift Z"], ["save", "Ctrl / ⌘ S"],
   ] as const;
   return <Modal title={t("shortcuts")} close={close}>

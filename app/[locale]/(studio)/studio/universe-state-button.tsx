@@ -39,13 +39,17 @@ export function UniverseStateButton({ action, confirmation, destination, failed,
     setBusy(false);
   }
 
+  const icon = action === "delete" ? <Icon name="trash" size={16} />
+    : action === "archive" ? <Icon name="archive" size={16} />
+      : undefined;
+
   return (
     <div>
       {confirmation ? (
-        <ConfirmationButton className={styles.danger} destructive label={label} {...confirmation} onConfirm={update} />
+        <ConfirmationButton className={styles.danger} destructive icon={icon} label={label} {...confirmation} onConfirm={update} />
       ) : (
         <button className={styles.secondary} disabled={busy} onClick={run} type="button">
-          {action === "archive" && <Icon name="archive" size={16} />}
+          {icon}
           {label}
         </button>
       )}

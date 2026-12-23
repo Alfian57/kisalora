@@ -9,6 +9,7 @@ import { listModelVersions } from "@/modules/admin/models";
 import { listPlanVersions } from "@/modules/admin/plans";
 import { listOpenBillingReviews } from "@/modules/admin/overview";
 import { portfolioModerationQueue } from "@/modules/portfolio/service";
+import { listAdminSourceUniverses, listAdminTemplates } from "@/modules/universe/templates";
 import { AccountLookup } from "../account-lookup";
 import { AdminAccountDetail } from "../account-detail";
 import { BillingReviews } from "../billing-reviews";
@@ -17,6 +18,7 @@ import { ModelSettings } from "../model-settings";
 import { AdminHeading } from "../admin-ui";
 import styles from "../admin.module.css";
 import { PortfolioModeration } from "../portfolio-moderation";
+import { AdminTemplatesConsole } from "../templates-console";
 
 export const instant = false;
 
@@ -41,6 +43,13 @@ export default async function AdminSectionPage({ params, searchParams }: {
     }
     case "plans":
       return <PlanCatalogControls catalog={await listPlanVersions()} copy={admin} />;
+    case "templates": {
+      const [initialTemplates, sourceUniverses] = await Promise.all([
+        listAdminTemplates(),
+        listAdminSourceUniverses(),
+      ]);
+      return <AdminTemplatesConsole initialTemplates={initialTemplates} sourceUniverses={sourceUniverses} />;
+    }
     case "models":
       return <ModelSettings copy={admin} models={await listModelVersions()} />;
     case "billing-reviews":

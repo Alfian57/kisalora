@@ -19,6 +19,8 @@ import { AddScene, ShotForm, StoryForm } from "./shot-form";
 import { OrderControls, RemoveItem, SceneEditor } from "./story-actions";
 import { Script } from "./script";
 import { ShotStage } from "./shot-stage";
+import { SceneGeneratorTrigger } from "../scene-generator-trigger";
+import { ResizableColumns } from "../../resizable-panels";
 import css from "../../production.module.css";
 
 export const instant = false;
@@ -82,31 +84,53 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
         <Link className={css.tab} href={tabLink("dialogue")} aria-current={voice || undefined}><Icon name="mic" size={16} />{t("voice")}</Link>
       </div>
       <span className={css.grow} />
+      {editable && (
+        <SceneGeneratorTrigger
+          path={path}
+          planCode={plan.code}
+          enabled={limits.aiSceneGenerator}
+          editable={editable}
+          stories={[{ value: story.id, label: story.title }]}
+          locations={locations}
+          characters={options.cast}
+          initialStoryId={story.id}
+        />
+      )}
       <Link className={css.primary} href={studioPath(path, "edit", story.id)}><Icon name="scissors" size={15} />{t("sequence")}</Link>
     </header>
-    <div className={css.columns}>
-      <aside className={css.browser}><div className={css.stack}>
-        <div className={css.row}><Icon name="layers" size={16} /><h2>{t("scenes")}</h2><small>{scenes.length}</small></div>
-        <div className={css.rail}>{scenes.map((row, i) => <Link key={row.id} prefetch={false} className={css.item}
-          href={selected(row.id, undefined, script ? "script" : voice ? "dialogue" : undefined)} aria-current={scene?.id === row.id || undefined}>
-          <span className={css.mono}>{String(i+1).padStart(2, "0")}</span>
-          <span className={css.ellipsis}><strong className={css.ellipsis}>{row.title}</strong>
-            <small>{row.shots.length} {t("shots")} · {row.shots.reduce((sum, row) => sum+row.durationMs, 0)/1000} s</small></span>
-        </Link>)}</div>
-        {editable && <OrderControls items={scenes.map(({ id, title }) => ({ id, title }))} revision={story.revision} path={`/api/v1/stories/${story.id}/reorder`} copy={editor} />}
-        {scene && editable && <details key={"new"+scene.id}><summary>{c.createScene}</summary>{makeScene}</details>}
-        {scene && <div className={css.separate+" "+css.tight}>
-          <h3>{t("shotList")}</h3>
-          <div className={css.rail}>{scene.shots.map((row) => <Link key={row.id} className={css.item} aria-current={row.id === shot?.id || undefined}
-            href={selected(scene.id, row.id, voice ? "dialogue" : undefined)} prefetch={false}>
-            <span className={css.thumb}><Still id={row.production.pictureId} alt="" icon="film" /></span>
-            <span className={css.ellipsis}><strong className={css.ellipsis}>{row.title}</strong>
-              <small>{row.durationMs/1000} s · {t(row.production.status ?? "draft")}</small></span>
-          </Link>)}</div>
-          {editable && <OrderControls items={scene.shots.map(({ id, title }) => ({ id, title }))} revision={scene.revision} path={`/api/v1/scenes/${scene.id}/reorder`} copy={editor} />}
-        </div>}
-      </div></aside>
-      <div className={css.stage}>
+    <ResizableColumns
+      storageKey="storyboard"
+      left={{
+        title: `${t("scenes")} (${scenes.length})`,
+        icon: "layers",
+        defaultWidth: 260,
+        minWidth: 190,
+        maxWidth: 420,
+        content: (
+          <div className={css.stack}>
+            <div className={css.rail}>{scenes.map((row, i) => <Link key={row.id} prefetch={false} className={css.item}
+              href={selected(row.id, undefined, script ? "script" : voice ? "dialogue" : undefined)} aria-current={scene?.id === row.id || undefined}>
+              <span className={css.mono}>{String(i+1).padStart(2, "0")}</span>
+              <span className={css.ellipsis}><strong className={css.ellipsis}>{row.title}</strong>
+                <small>{row.shots.length} {t("shots")} · {row.shots.reduce((sum, row) => sum+row.durationMs, 0)/1000} s</small></span>
+            </Link>)}</div>
+            {editable && <OrderControls items={scenes.map(({ id, title }) => ({ id, title }))} revision={story.revision} path={`/api/v1/stories/${story.id}/reorder`} copy={editor} />}
+            {scene && editable && <details key={"new"+scene.id}><summary>{c.createScene}</summary>{makeScene}</details>}
+            {scene && <div className={css.separate+" "+css.tight}>
+              <h3>{t("shotList")}</h3>
+              <div className={css.rail}>{scene.shots.map((row) => <Link key={row.id} className={css.item} aria-current={row.id === shot?.id || undefined}
+                href={selected(scene.id, row.id, voice ? "dialogue" : undefined)} prefetch={false}>
+                <span className={css.thumb}><Still id={row.production.pictureId} alt="" icon="film" /></span>
+                <span className={css.ellipsis}><strong className={css.ellipsis}>{row.title}</strong>
+                  <small>{row.durationMs/1000} s · {t(row.production.status ?? "draft")}</small></span>
+              </Link>)}</div>
+              {editable && <OrderControls items={scene.shots.map(({ id, title }) => ({ id, title }))} revision={scene.revision} path={`/api/v1/scenes/${scene.id}/reorder`} copy={editor} />}
+            </div>}
+          </div>
+        ),
+      }}
+      center={
+        <div className={css.stage}>
         {script ? <div className={css.sheet}>
           <h2 className={css.title}>{story.title}</h2>
           {editable ? <Script key={story.id} story={story} /> : <p className={css.text}>{story.narrative}</p>}
@@ -128,39 +152,48 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
             </Link>)}
           </div>}
           {shot ? <ShotStage actorId={ownerId} {...{ path, editable, shot }} story={board} people={refs.characters} media={assets}
-            generator={generation} voiceMode={voice} /> : <div className={css.empty}><Icon name="storyboard" size={44} />
+            generator={generation} shotAiLocked={owner && generationAvailable() && !limits.individualShotRegeneration} planCode={plan.code} voiceMode={voice} /> : <div className={css.empty}><Icon name="storyboard" size={44} />
               <p>{scene ? t("noShots") : t("noScenes")}</p></div>}
           {owner && <details><summary>{t("quickRender")}</summary>
             <RenderExport assets={active.map((asset) => ({
               id: asset.id, name: asset.title || asset.originalName || c.stories, assetType: asset.assetType, durationMs: asset.durationMs,
-            }))} copy={copy.renderExport} universeId={id} enabled={limits.sequencer}
+            }))} copy={copy.renderExport} universeId={id} enabled={limits.sequencer && limits.renders > 0}
               maxHeight={limits.maxRenderHeight} maxDuration={limits.maxRenderSeconds} />
           </details>}
         </div>}
       </div>
-      <aside className={css.inspector}><div className={css.stack}>
-        <h2 className={css.row}><Icon name="sliders" size={16} />{t("inspector")}</h2>
-        {editable && <>
-          <details><summary>{editor.storyDetails}</summary>
-            <StoryForm key={story.revision} story={story} />
-            <RemoveItem name={story.title} path={`/api/v1/stories/${story.id}`} revision={story.revision} copy={editor} destination={studioPath(path, "stories")} />
-          </details>
-          {scene ? <>
-            <details id="scene-editor" key={scene.id}><summary>{editor.sceneDetails}</summary>
-              <SceneEditor key={scene.revision} scene={scene} copy={editor} locations={locations} />
-              <RemoveItem name={scene.title} path={`/api/v1/scenes/${scene.id}`} revision={scene.revision} copy={editor} />
-            </details>
-            {shot ? <>
-              <details key={"add"+shot.id}><summary>{c.createShot}</summary>{makeShot}</details>
-              <h3 className={css.separate}>{editor.shotDetails}</h3>
-              <div id="shot-inspector"><ShotForm key={shot.id+shot.revision} {...{ href, options, shot }} sceneId={scene.id} /></div>
-              <RemoveItem name={shot.title} path={`/api/v1/shots/${shot.id}`} revision={shot.revision} copy={editor} />
-            </> : makeShot}
-          </> : makeScene}
-        </>}
-        {!editable && scene && <><h3>{scene.title}</h3><p>{scene.summary}</p><p>{scene.transition}</p>
-          <small>{locations.find((item) => item.value === scene.locationVersionId)?.label}</small></>}
-      </div></aside>
-    </div>
+      }
+      right={{
+        title: t("inspector"),
+        icon: "sliders",
+        defaultWidth: 360,
+        minWidth: 260,
+        maxWidth: 540,
+        content: (
+          <div className={css.stack}>
+            {editable && <>
+              <details><summary>{editor.storyDetails}</summary>
+                <StoryForm key={story.revision} story={story} />
+                <RemoveItem name={story.title} path={`/api/v1/stories/${story.id}`} revision={story.revision} copy={editor} destination={studioPath(path, "stories")} />
+              </details>
+              {scene ? <>
+                <details id="scene-editor" key={scene.id}><summary>{editor.sceneDetails}</summary>
+                  <SceneEditor key={scene.revision} scene={scene} copy={editor} locations={locations} />
+                  <RemoveItem name={scene.title} path={`/api/v1/scenes/${scene.id}`} revision={scene.revision} copy={editor} />
+                </details>
+                {shot ? <>
+                  <details key={"add"+shot.id}><summary>{c.createShot}</summary>{makeShot}</details>
+                  <h3 className={css.separate}>{editor.shotDetails}</h3>
+                  <div id="shot-inspector"><ShotForm key={shot.id+shot.revision} {...{ href, options, shot }} sceneId={scene.id} /></div>
+                  <RemoveItem name={shot.title} path={`/api/v1/shots/${shot.id}`} revision={shot.revision} copy={editor} />
+                </> : makeShot}
+              </> : makeScene}
+            </>}
+            {!editable && scene && <><h3>{scene.title}</h3><p>{scene.summary}</p><p>{scene.transition}</p>
+              <small>{locations.find((item) => item.value === scene.locationVersionId)?.label}</small></>}
+          </div>
+        ),
+      }}
+    />
   </section>;
 }

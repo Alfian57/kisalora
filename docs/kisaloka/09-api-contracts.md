@@ -26,7 +26,11 @@ Pagination cursor + limit default 20 max 100; filters validated and scoped; stab
 | GET | /me | safe profile, locale, role, plan summary |
 | PATCH | /me | display name / locale |
 | POST | /me/password | verify the current password, rotate it, revoke other sessions, and clear any required seed-password rotation |
-| GET,POST | /universes | scoped list / create |
+| GET,POST | /universes | scoped list / create (supports built-in `template` or `templateId` for personal/published global templates) |
+| GET,POST | /templates | list personal + published global templates / save an owned universe as a personal template |
+| PATCH,DELETE | /templates/:id | update personal template metadata (with revision) / delete personal template and its private storage |
+| GET,POST | /admin/templates | admin list global templates / create global template (from project snapshot or custom starter, audited) |
+| PATCH,DELETE | /admin/templates/:id | admin update metadata or publish state / delete global template (audited) |
 | GET,PATCH,DELETE | /universes/:id | read/update/soft-delete |
 | GET,POST | /universes/:id/collaborators | owner reads roster or issues an email-bound Editor/Reviewer invitation link |
 | DELETE | /universes/:id/collaborators/:memberId | owner removes project access |
@@ -35,6 +39,10 @@ Pagination cursor + limit default 20 max 100; filters validated and scoped; stab
 | POST | /universes/:id/archive or /restore | state change |
 | GET,POST | /universes/:id/styles | visual style versions |
 | GET,POST | /universes/:id/characters | list/create |
+| PATCH | /characters/:id/persona | update detailed character persona with optimistic revision (editable anytime) |
+| GET,POST | /universes/:id/relationships | list/create character relationships in a universe |
+| PATCH,DELETE | /universes/:id/relationships/:relationshipId | update (with revision) or delete a character relationship |
+| PATCH | /universes/:id/relationships/layout | persist character node (x, y) coordinates on the relationship graph |
 | GET,PATCH,DELETE | /characters/:id | character metadata (scope via universe) |
 | GET,POST | /characters/:id/versions | draft/approved versions |
 | POST | /character-versions/:id/approve | approve explicit version |
@@ -42,6 +50,11 @@ Pagination cursor + limit default 20 max 100; filters validated and scoped; stab
 | GET,POST | /character-versions/:id/references | attach refs |
 | POST | /references/:id/approve | approve reference |
 | GET,POST | /universes/:id/locations | list/create |
+| PATCH | /locations/:id/profile | update detailed place profile and linked characters/episodes (editable anytime with optimistic revision) |
+| GET,POST | /universes/:id/place-connections | list/create connections between places in a universe |
+| PATCH,DELETE | /universes/:id/place-connections/:connectionId | update (with revision) or delete a place connection |
+| PATCH | /universes/:id/place-connections/layout | persist place node (x, y) coordinates on the place map |
+| PATCH | /world-records/:id/profile | update tailored deep detail profile for any world record kind (editable anytime with optimistic revision) |
 | POST | /location-versions/:id/approve | approve explicit version |
 | GET,PATCH,DELETE | /locations/:id | read/update |
 | GET,POST | /locations/:id/versions | version + refs |

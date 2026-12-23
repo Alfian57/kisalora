@@ -9,6 +9,8 @@ import { editUniverseContent, getUniverse, universeAccessCondition } from "@/mod
 import type { characterInput, characterVersionInput, locationInput, locationVersionInput } from "./schemas";
 
 import { checkCharacter, checkLinks, invalidReference } from "./links";
+import { normalizeCharacterPersona } from "./persona";
+import { normalizePlaceProfile } from "@/modules/world/place-contracts";
 
 export async function listReferences(ownerId: string, universeId: string) {
   const db = getDatabase();
@@ -31,6 +33,10 @@ export async function listReferences(ownerId: string, universeId: string) {
     characters: characterRows.map(({ character, version }) => ({
       id: character.id,
       name: character.name,
+      persona: normalizeCharacterPersona(character.persona),
+      personaRevision: character.personaRevision,
+      graphX: character.graphX,
+      graphY: character.graphY,
       ...referenceVersion(version),
       profile: version.profile,
       identity: version.identity,
@@ -41,6 +47,10 @@ export async function listReferences(ownerId: string, universeId: string) {
     locations: locationRows.map(({ location, version }) => ({
       id: location.id,
       name: location.name,
+      placeProfile: normalizePlaceProfile(location.placeProfile),
+      placeRevision: location.placeRevision,
+      mapX: location.mapX,
+      mapY: location.mapY,
       ...referenceVersion(version),
       details: version.details,
       description: version.description,

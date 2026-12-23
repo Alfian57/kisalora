@@ -7,13 +7,16 @@ import { useEffect, useRef, useState } from "react";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import styles from "@/app/workspace.module.css";
 import type messages from "@/messages/en.json";
-import { UniverseForm } from "./universe-form";
+import { UniverseForm, type AvailableTemplates } from "./universe-form";
 
-export function UniverseCreateDialog({ open, copy, folderId, template, onClose, onCreated }: {
+export function UniverseCreateDialog({ open, copy, folderId, template, templateId, presetName, templates, onClose, onCreated }: {
   open: boolean;
   copy: typeof messages.studio;
   folderId?: string;
   template?: "verdant";
+  templateId?: string;
+  presetName?: string;
+  templates?: AvailableTemplates;
   onClose: () => void;
   onCreated?: (id: string) => void;
 }) {
@@ -35,14 +38,28 @@ export function UniverseCreateDialog({ open, copy, folderId, template, onClose, 
   }
 
   if (!open) return null;
-  return <WorkspaceDialog ref={dialog} title={copy.new} description={template ? hub("demoNote") : hub("blankNote")}
-    busy={busy} onClose={onClose}>
-    {template && <Image className={`${styles.assetImage} ${styles.section}`} src="/marketing/landing/shot-s02.webp"
+  const preset = templateId
+    ? { name: presetName, templateId }
+    : template
+      ? { name: hub("demoTitle"), template }
+      : undefined;
+
+  return <WorkspaceDialog ref={dialog} title={copy.new} busy={busy} onClose={onClose}>
+    {template && !templateId && <Image className={`${styles.assetImage} ${styles.section}`} src="/marketing/landing/shot-s02.webp"
       width={720} height={405} alt="" />}
-    <UniverseForm copy={copy} defaultLanguage={locale} destination={`/${locale}/studio/universes`} folderId={folderId}
-      preset={template ? { name: hub("demoTitle"), template } : undefined} onCreated={created} onBusyChange={setBusy}
+    <UniverseForm
+      key={templateId ?? template ?? "blank"}
+      copy={copy}
+      defaultLanguage={locale}
+      destination={`/${locale}/studio/universes`}
+      folderId={folderId}
+      preset={preset}
+      templates={templates}
+      onCreated={created}
+      onBusyChange={setBusy}
       actions={<button className={styles.secondary} disabled={busy} onClick={() => dialog.current?.close()} type="button">
         {cancel("cancel")}
-      </button>} />
+      </button>}
+    />
   </WorkspaceDialog>;
 }

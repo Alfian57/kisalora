@@ -15,6 +15,7 @@ import { formatAdminQuantity } from "./admin-format";
 import { adminRequest } from "./admin-api";
 import type { AdminPlanVersion } from "./admin-types";
 import type { PlanLimits } from "@/modules/plans/catalog";
+import { PlanFeatureMatrix } from "./plan-feature-matrix";
 import { PlanLimitsFields, PlanLimitsSummary } from "./plan-limits-fields";
 import styles from "./admin.module.css";
 import workspace from "@/app/workspace.module.css";
@@ -28,6 +29,7 @@ export function PlanCatalogControls({ catalog, copy }: { catalog: PlanCatalog; c
   const inactive = catalog.plans.filter((plan) => !plan.active);
   return <div className={styles.pageStack}>
     <AdminHeading icon="layers" title={copy.plansTitle} description={copy.plansDescription} />
+    <PlanFeatureMatrix key={active.map((p) => `${p.id}:${JSON.stringify(p.limits)}`).join("|")} plans={active} copy={copy} />
     <section aria-labelledby="admin-active-plans" className={styles.sectionStack}>
       <header className={styles.panelHeader}>
         <h2 id="admin-active-plans" className={styles.sectionTitle}>{copy.activePlans}</h2>
@@ -197,9 +199,77 @@ function PlanVersion({ copy, mode, plan }: { copy: Copy; mode: string; plan: Adm
     {status && <p className={styles.status} role="status">{status}</p>}
     <div className={styles.planCardActions}>
       <PlanLimitsSummary copy={copy} limits={plan.limits} plan={`${plan.code} · ${copy.version} ${plan.version}`} />
+      <PlanFeaturesEditDialog copy={copy} plan={plan} />
       {!plan.active && <ConfirmationButton className={workspace.primary} disabled={busy || (dodoMode && plan.code !== "explorer" && !mapping)}
         label={copy.activate} message={copy.confirmActivate.replace("{code}", plan.code).replace("{version}", String(plan.version))}
         onConfirm={activate} />}
     </div>
   </article>;
+}
+
+function PlanFeaturesEditDialog({ copy, plan }: { copy: Copy; plan: AdminPlanVersion }) {
+  const router = useRouter();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [limits, setLimits] = useState<PlanLimits>(plan.limits);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  function open() {
+    setLimits(plan.limits);
+    setError("");
+    dialog.current?.showModal();
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await adminRequest(
+        `/api/v1/admin/plans/${plan.id}/features`,
+        { method: "PATCH", body: JSON.stringify({ limits }) },
+        z.object({ id: z.uuid() }),
+      );
+      dialog.current?.close();
+      notifySuccess(copy.planFeaturesSaved);
+      router.refresh();
+    } catch {
+      setError(copy.requestFailed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <>
+    <button ref={trigger} className={workspace.secondary} aria-haspopup="dialog" onClick={open} type="button">
+      <Icon name="sliders" size={16} />{copy.editPlanFeatures}
+    </button>
+    <WorkspaceDialog
+      ref={dialog}
+      wide
+      className={styles.planDialog}
+      title={`${copy.editPlanFeatures} · ${plan.code} v${plan.version}`}
+      busy={busy}
+      onClose={() => trigger.current?.focus()}
+      headerAction={<button className={styles.drawerClose} disabled={busy} type="button"
+        aria-label={copy.closePlanDialog} onClick={() => dialog.current?.close()}><Icon name="close" /></button>}
+    >
+      <form className={styles.catalogForm} onSubmit={submit} aria-busy={busy}>
+        <fieldset className={styles.draftFields} disabled={busy}>
+          <PlanLimitsFields copy={copy} limits={limits} onChange={setLimits} />
+        </fieldset>
+        {error && <p className={styles.error} role="alert">{error}</p>}
+        <div className={styles.formActions}>
+          <button className={workspace.secondary} disabled={busy} onClick={() => dialog.current?.close()} type="button">
+            {copy.cancelPlanDraft}
+          </button>
+          <button className={workspace.primary} disabled={busy} type="submit">
+            <Icon name="save" size={16} />{busy ? copy.working : copy.savePlanFeatures}
+          </button>
+        </div>
+      </form>
+    </WorkspaceDialog>
+  </>;
 }

@@ -53,7 +53,9 @@ export async function snapshotManifest(tx: Transaction, input: TimelineRenderReq
   const { range } = input;
   if (!saved.success || range.endMs > durationMs(saved.data)) invalid();
   const composition = sliceComposition(saved.data, range);
-  const visual = new Set(composition.tracks.filter((track) => track.id.startsWith("V") && !track.hidden).map(({ id }) => id));
+  const visual = new Set(composition.tracks
+    .filter((track) => (track.id.startsWith("V") || track.id.startsWith("T")) && !track.hidden)
+    .map(({ id }) => id));
   if (!composition.clips.some((clip) => visual.has(clip.trackId) && clip.opacity > 0)) invalid();
   return {
     schemaVersion: 2, storyId: input.storyId, revision: input.revision, composition, range,

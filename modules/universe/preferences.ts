@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const studioModes = [
-  "overview", "characters", "world", "assets", "stories",
+  "overview", "ai", "characters", "relationships", "places", "world", "assets", "stories",
   "script", "storyboard", "edit", "audio", "export",
 ] as const;
 export type StudioMode = typeof studioModes[number];
@@ -25,7 +25,7 @@ export type ProjectPreferenceInput = z.infer<typeof projectPreferenceInput>;
 
 export function studioPath(projectPath: string, mode: StudioMode, storyId?: string | null) {
   if (mode === "overview") return projectPath;
-  if (mode === "characters" || mode === "world" || mode === "assets" || mode === "stories") {
+  if (mode === "ai" || mode === "characters" || mode === "relationships" || mode === "places" || mode === "world" || mode === "assets" || mode === "stories") {
     return `${projectPath}/${mode}`;
   }
   const storiesPath = `${projectPath}/stories`;

@@ -1,13 +1,20 @@
 import "server-only";
 import { rm } from "node:fs/promises";
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
-import { projectFolders, storedImages, universeMembers, universePreferences, universes, user } from "@/db/schema";
+import {
+  characterReferenceSlots, characterRelationships, characterVersions, characters, dialogueLines, generationJobs, generationQuotes,
+  locationConnections, locationVersions, locations, portfolioEntries, projectFolders, projectTemplates, renderJobs, scenes, shots, storedImages,
+  stories, storyAcknowledgments, storyTimelines, timelineCheckpoints, universeInvitations, universeMembers,
+  universePreferences, universes, user, worldRecordVersions, worldRecords,
+} from "@/db/schema";
 import { ApiError } from "@/lib/http";
+import { removeUniverseStorage } from "@/modules/asset/storage";
 import type { PlanLimits } from "@/modules/plans/catalog";
 import { enforceAccountCapacity, enforceCount, readEffectivePlan, type Transaction } from "@/modules/plans/entitlements";
 import type { universeInput, universeListQuery, universeUpdate } from "./schemas";
+import { instantiateTemplate } from "./templates-apply";
 import { seedVerdant } from "./verdant";
 import { lockVerifiedOwner } from "@/modules/credit/ledger";
 
@@ -41,16 +48,14 @@ function missing() {
   return new ApiError(404, "NOT_FOUND", "errors.notFound");
 }
 
-export async function listUniverses(
-  ownerId: string, query: z.infer<typeof universeListQuery>, view: "current" | "trash" = "current",
-) {
+export async function listUniverses(ownerId: string, query: z.infer<typeof universeListQuery>) {
   const db = getDatabase();
   const rows = await db.select(fields).from(universes).where(and(
-    view === "trash" ? eq(universes.ownerUserId, ownerId) : universeAccessCondition(ownerId),
-    view === "trash" ? isNotNull(universes.deletedAt) : isNull(universes.deletedAt),
+    universeAccessCondition(ownerId),
+    isNull(universes.deletedAt),
     query.cursor
       ? sql`(${universes.createdAt}, ${universes.id}) < (
-          SELECT created_at, id FROM universes WHERE id = ${query.cursor} AND (
+          SELECT created_at, id FROM universes WHERE id = ${query.cursor} AND deleted_at IS NULL AND (
             owner_user_id = ${ownerId} OR EXISTS (
               SELECT 1 FROM universe_members members WHERE members.universe_id = universes.id AND members.user_id = ${ownerId}
             )
@@ -99,9 +104,9 @@ export async function createUniverse(ownerId: string, input: z.infer<typeof univ
       const { limits } = await readEffectivePlan(tx, ownerId);
       await enforceAccountCapacity(tx, ownerId, limits);
       const [{ used }] = await tx.select({ used: count() }).from(universes)
-        .where(eq(universes.ownerUserId, ownerId));
+        .where(and(eq(universes.ownerUserId, ownerId), isNull(universes.deletedAt)));
       enforceCount(used, limits.universes);
-      const { template, folderId, ...details } = input;
+      const { template, templateId, folderId, ...details } = input;
       if (folderId) {
         const [folder] = await tx.select({ id: projectFolders.id }).from(projectFolders)
           .where(and(eq(projectFolders.id, folderId), eq(projectFolders.userId, ownerId))).for("key share");
@@ -109,6 +114,27 @@ export async function createUniverse(ownerId: string, input: z.infer<typeof univ
       }
       const [entry] = await tx.insert(universes).values({ ...details, ownerUserId: ownerId }).returning(fields);
       if (folderId) await tx.insert(universePreferences).values({ userId: ownerId, universeId: entry.id, folderId });
+      if (templateId) {
+        const [selectedTemplate] = await tx.select({
+          id: projectTemplates.id,
+          snapshot: projectTemplates.snapshot,
+        }).from(projectTemplates).where(and(
+          eq(projectTemplates.id, templateId),
+          or(
+            and(eq(projectTemplates.scope, "global"), eq(projectTemplates.published, true)),
+            and(eq(projectTemplates.scope, "personal"), eq(projectTemplates.ownerUserId, ownerId)),
+          ),
+        )).limit(1);
+        if (!selectedTemplate) throw missing();
+        const coverAssetId = await instantiateTemplate(
+          tx, ownerId, entry.id, selectedTemplate.id, selectedTemplate.snapshot, limits, written,
+        );
+        if (coverAssetId) {
+          await tx.update(universes).set({ coverAssetId }).where(eq(universes.id, entry.id));
+          return { ...entry, coverAssetId };
+        }
+        return entry;
+      }
       if (template === "blank") return entry;
       const coverAssetId = await seedVerdant(tx, ownerId, entry.id, entry.projectLanguage, limits, written);
       await tx.update(universes).set({ coverAssetId }).where(eq(universes.id, entry.id));
@@ -174,22 +200,130 @@ export async function updateUniverse(ownerId: string, id: string, input: z.infer
   });
 }
 
-export async function setUniverseState(ownerId: string, id: string, state: "archive" | "restore" | "delete") {
+export async function setUniverseState(ownerId: string, id: string, state: "archive" | "restore") {
   const now = new Date();
   const changes = {
     archive: { archivedAt: sql`coalesce(${universes.archivedAt}, ${now.toISOString()}::timestamptz)` },
-    restore: { archivedAt: null, deletedAt: null },
-    delete: { deletedAt: sql`coalesce(${universes.deletedAt}, ${now.toISOString()}::timestamptz)` },
+    restore: { archivedAt: null },
   };
   const [entry] = await getDatabase().update(universes).set({
     ...changes[state], updatedAt: now, revision: sql`${universes.revision} + 1`,
   })
-    .where(and(owned(ownerId, id), state === "archive" ? isNull(universes.deletedAt) : undefined))
+    .where(and(owned(ownerId, id), isNull(universes.deletedAt)))
     .returning(fields);
   if (!entry) {
     throw missing();
   }
   return entry;
+}
+
+export async function deleteUniverse(ownerId: string, id: string) {
+  const now = new Date();
+  const result = await getDatabase().transaction(async (tx) => {
+    await lockVerifiedOwner(tx, ownerId);
+    const [project] = await tx.select(fields).from(universes)
+      .where(and(owned(ownerId, id), isNull(universes.deletedAt))).for("update");
+    if (!project) throw missing();
+
+    await tx.update(universes).set({ coverAssetId: null }).where(owned(ownerId, id));
+    await tx.delete(universePreferences).where(eq(universePreferences.universeId, id));
+    await tx.delete(universeMembers).where(eq(universeMembers.universeId, id));
+    await tx.delete(universeInvitations).where(eq(universeInvitations.universeId, id));
+    await tx.delete(portfolioEntries).where(eq(portfolioEntries.universeId, id));
+
+    await tx.update(generationQuotes).set({ shotId: null }).where(eq(generationQuotes.universeId, id));
+
+    const storyRows = await tx.select({ id: stories.id }).from(stories).where(eq(stories.universeId, id));
+    const storyIds = storyRows.map((row) => row.id);
+    if (storyIds.length) {
+      const sceneRows = await tx.select({ id: scenes.id }).from(scenes).where(inArray(scenes.storyId, storyIds));
+      const sceneIds = sceneRows.map((row) => row.id);
+      if (sceneIds.length) {
+        const shotRows = await tx.select({ id: shots.id }).from(shots).where(inArray(shots.sceneId, sceneIds));
+        const shotIds = shotRows.map((row) => row.id);
+        if (shotIds.length) {
+          await tx.delete(storyAcknowledgments).where(inArray(storyAcknowledgments.shotId, shotIds));
+          await tx.delete(dialogueLines).where(inArray(dialogueLines.shotId, shotIds));
+          await tx.delete(shots).where(inArray(shots.id, shotIds));
+        }
+        await tx.delete(scenes).where(inArray(scenes.id, sceneIds));
+      }
+      await tx.delete(storyTimelines).where(inArray(storyTimelines.storyId, storyIds));
+      await tx.delete(timelineCheckpoints).where(inArray(timelineCheckpoints.storyId, storyIds));
+      await tx.delete(stories).where(inArray(stories.id, storyIds));
+    }
+
+    await tx.delete(characterRelationships).where(eq(characterRelationships.universeId, id));
+
+    const characterRows = await tx.select({ id: characters.id }).from(characters).where(eq(characters.universeId, id));
+    const characterIds = characterRows.map((row) => row.id);
+    if (characterIds.length) {
+      const versionRows = await tx.select({ id: characterVersions.id }).from(characterVersions)
+        .where(inArray(characterVersions.characterId, characterIds));
+      const versionIds = versionRows.map((row) => row.id);
+      if (versionIds.length) {
+        await tx.delete(characterReferenceSlots).where(inArray(characterReferenceSlots.versionId, versionIds));
+        await tx.delete(characterVersions).where(inArray(characterVersions.id, versionIds));
+      }
+      await tx.delete(characters).where(inArray(characters.id, characterIds));
+    }
+
+    await tx.delete(locationConnections).where(eq(locationConnections.universeId, id));
+
+    const locationRows = await tx.select({ id: locations.id }).from(locations).where(eq(locations.universeId, id));
+    const locationIds = locationRows.map((row) => row.id);
+    if (locationIds.length) {
+      await tx.delete(locationVersions).where(inArray(locationVersions.locationId, locationIds));
+      await tx.delete(locations).where(inArray(locations.id, locationIds));
+    }
+
+    const recordRows = await tx.select({ id: worldRecords.id }).from(worldRecords).where(eq(worldRecords.universeId, id));
+    const recordIds = recordRows.map((row) => row.id);
+    if (recordIds.length) {
+      await tx.delete(worldRecordVersions).where(inArray(worldRecordVersions.recordId, recordIds));
+      await tx.delete(worldRecords).where(inArray(worldRecords.id, recordIds));
+    }
+
+    await tx.update(storedImages).set({ parentAssetId: null }).where(eq(storedImages.universeId, id));
+
+    const [{ genJobs }] = await tx.select({ genJobs: count() }).from(generationJobs).where(eq(generationJobs.universeId, id));
+    const [{ genQuotes }] = await tx.select({ genQuotes: count() }).from(generationQuotes).where(eq(generationQuotes.universeId, id));
+    const [{ renders }] = await tx.select({ renders: count() }).from(renderJobs).where(eq(renderJobs.universeId, id));
+
+    if (genJobs === 0 && genQuotes === 0 && renders === 0) {
+      await tx.delete(storedImages).where(eq(storedImages.universeId, id));
+      await tx.delete(universes).where(owned(ownerId, id));
+      return { id, deleted: true as const };
+    }
+
+    // Retain only a hidden tombstone when historical generation/render jobs exist so
+    // the append-only credit ledger and monthly render accounting remain intact.
+    const renderAssetRows = await tx.select({ id: renderJobs.outputAssetId }).from(renderJobs).where(eq(renderJobs.universeId, id));
+    const quoteRefRows = await tx.select({ id: generationQuotes.referenceId }).from(generationQuotes)
+      .where(and(eq(generationQuotes.universeId, id), isNotNull(generationQuotes.referenceId)));
+    const genAssetRows = await tx.select({ id: storedImages.id }).from(storedImages)
+      .where(and(eq(storedImages.universeId, id), isNotNull(storedImages.generationJobId)));
+    const pinnedIds = [...new Set([
+      ...renderAssetRows.map((r) => r.id),
+      ...quoteRefRows.flatMap((r) => r.id ? [r.id] : []),
+      ...genAssetRows.map((r) => r.id),
+    ])];
+    await tx.delete(storedImages).where(and(
+      eq(storedImages.universeId, id),
+      pinnedIds.length ? notInArray(storedImages.id, pinnedIds) : undefined,
+    ));
+    if (pinnedIds.length) {
+      await tx.update(storedImages).set({ archivedAt: now }).where(inArray(storedImages.id, pinnedIds));
+    }
+    await tx.update(universes).set({
+      deletedAt: now, archivedAt: null, name: "[deleted]", description: "", updatedAt: now,
+      revision: sql`${universes.revision} + 1`,
+    }).where(owned(ownerId, id));
+    return { id, deleted: true as const };
+  });
+
+  await removeUniverseStorage(ownerId, id).catch(() => undefined);
+  return result;
 }
 
 export async function listOwnedProjectLabels(ownerId: string, ids: string[]) {

@@ -9,7 +9,7 @@ import { universeAccessCondition } from "./service";
 
 const missing = () => new ApiError(404, "NOT_FOUND", "errors.notFound");
 const folderFields = { id: projectFolders.id, name: projectFolders.name };
-export const projectHubViews = ["all", "favorites", "shared", "archived", "trash"] as const;
+export const projectHubViews = ["all", "favorites", "shared", "archived"] as const;
 export type ProjectHubView = typeof projectHubViews[number];
 
 export const projectHubQuery = z.object({
@@ -159,8 +159,7 @@ function projectHubWhere(userId: string, query: ProjectHubQuery, view: ProjectHu
   const visible = view === "favorites" ? and(active, eq(universePreferences.favorite, true))
     : view === "shared" ? and(active, sql`${universes.ownerUserId} <> ${userId}`)
       : view === "archived" ? and(accessible, isNull(universes.deletedAt), isNotNull(universes.archivedAt))
-        : view === "trash" ? and(eq(universes.ownerUserId, userId), isNotNull(universes.deletedAt))
-          : active;
+        : active;
   const term = query.q.replace(/[\\%_]/g, "\\$&");
   return and(visible, query.folder ? eq(universePreferences.folderId, query.folder) : undefined, query.q ? or(
     ilike(universes.name, `%${term}%`), ilike(universes.description, `%${term}%`),
@@ -185,7 +184,6 @@ export async function getProjectHubPage(userId: string, query: ProjectHubQuery, 
     countProjectView(userId, and(active, eq(universePreferences.favorite, true))),
     countProjectView(userId, and(active, sql`${universes.ownerUserId} <> ${userId}`)),
     countProjectView(userId, and(accessible, isNull(universes.deletedAt), isNotNull(universes.archivedAt))),
-    countProjectView(userId, and(eq(universes.ownerUserId, userId), isNotNull(universes.deletedAt))),
   ]);
   const where = projectHubWhere(userId, query, view);
   const totalPromise = db.select({ value: count() }).from(universes)
@@ -223,10 +221,10 @@ export async function getProjectHubPage(userId: string, query: ProjectHubQuery, 
       : query.sort === "last" ? ordered.orderBy(desc(lastOpenedSort), desc(universes.id))
         : ordered.orderBy(desc(projectUpdatedAt), desc(universes.id))).limit(query.limit + 1);
   const projects = rows.slice(0, query.limit);
-  const [all, favorites, shared, archived, trash] = counts;
+  const [all, favorites, shared, archived] = counts;
   return {
     folders, projects, resume: resume ?? null, total,
-    counts: { all, favorites, shared, archived, trash },
+    counts: { all, favorites, shared, archived },
     nextCursor: rows.length > query.limit ? projects.at(-1)?.id ?? null : null,
   };
 }
@@ -235,8 +233,8 @@ export async function getProjectHub(userId: string) {
   const [folders, projects] = await Promise.all([
     getDatabase().select(folderFields).from(projectFolders)
       .where(eq(projectFolders.userId, userId)).orderBy(asc(projectFolders.name)),
-    projectSummary(userId).where(or(eq(universes.ownerUserId, userId),
-      and(isNull(universes.deletedAt), universeAccessCondition(userId)))).orderBy(asc(universes.name)),
+    projectSummary(userId).where(and(isNull(universes.deletedAt), universeAccessCondition(userId)))
+      .orderBy(asc(universes.name)),
   ]);
   return { folders, projects };
 }

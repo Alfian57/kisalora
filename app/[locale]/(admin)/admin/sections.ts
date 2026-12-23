@@ -5,6 +5,7 @@ export const adminSections = [
   { segment: "", label: "overviewTitle", title: "title", icon: "home" },
   { segment: "accounts", label: "navAccounts", title: "lookupTitle", icon: "users" },
   { segment: "plans", label: "navPlans", title: "plansTitle", icon: "layers" },
+  { segment: "templates", label: "navTemplates", title: "templatesTitle", icon: "copy" },
   { segment: "models", label: "navModels", title: "modelsTitle", icon: "sliders" },
   { segment: "billing-reviews", label: "navBilling", title: "billingTitle", icon: "wallet" },
   { segment: "moderation", label: "navModeration", title: "moderationTitle", icon: "list" },

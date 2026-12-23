@@ -8,11 +8,12 @@ import type { ProjectSummary } from "@/modules/universe/hub";
 import { studioPath } from "@/modules/universe/preferences";
 import { Dropdown } from "../chrome/dropdown";
 import { UniverseStateButton } from "../universe-state-button";
+import type { SaveTemplateTarget } from "../save-template-dialog";
 import { usePreferences, type FolderAction } from "./folder-actions";
 import styles from "./hub.module.css";
 
 export function Cover({ project }: { project: ProjectSummary }) {
-  if (project.coverAssetId && !project.deletedAt && !project.isSeededVerdantProject) {
+  if (project.coverAssetId && !project.isSeededVerdantProject) {
     return <Image fill unoptimized src={`/api/v1/assets/${project.coverAssetId}/content`} alt="" />;
   }
   return <span className={styles.emptyCover} aria-hidden="true">
@@ -25,19 +26,21 @@ export function resumeDestination(base: string, project: ProjectSummary) {
   return studioPath(path, project.lastMode ?? "overview", project.lastStoryId);
 }
 
-export function ProjectTile({ project, move, folder }: {
+export function ProjectTile({ project, move, onSaveTemplate, folder }: {
   project: ProjectSummary;
   move: (value: FolderAction) => void;
+  onSaveTemplate?: (target: SaveTemplateTarget) => void;
   folder?: string;
 }) {
   const t = useTranslations("hub");
+  const tt = useTranslations("templates");
   const studio = useTranslations("studio");
   const format = useFormatter();
   const base = `/${useLocale()}/studio`;
   const path = `${base}/universes/${project.id}`;
   const { save, busy } = usePreferences();
-  const { id, name, shots, favorite, archivedAt, deletedAt, owned, updatedAt } = project;
-  const active = !archivedAt && !deletedAt;
+  const { id, name, shots, favorite, archivedAt, owned, updatedAt } = project;
+  const active = !archivedAt;
   const label = t(favorite ? "unfavorite" : "favorite", { name });
   const cover = <><Cover project={project} />
     {shots.total > 0 && <span className={styles.approvals} title={t("approved", { count: shots.approved, total: shots.total })}>
@@ -50,18 +53,22 @@ export function ProjectTile({ project, move, folder }: {
       event.dataTransfer.setData("application/x-kisalora-project", project.id);
       event.dataTransfer.effectAllowed = "move";
     }}>
-    {deletedAt ? <div className={styles.thumbnail}>{cover}</div> :
-      <Link prefetch={false} href={path} className={styles.thumbnail} draggable={false} aria-label={`${t("open")} · ${name}`}>{cover}</Link>}
+    <Link prefetch={false} href={path} className={styles.thumbnail} draggable={false} aria-label={`${t("open")} · ${name}`}>{cover}</Link>
     <div className={styles.cardText}>
       <div className={styles.cardHeading}>
-        <h3>{deletedAt ? name : <Link prefetch={false} href={path}>{name}</Link>}</h3>
+        <h3><Link prefetch={false} href={path}>{name}</Link></h3>
         {active && <button type="button" className={styles.star} aria-label={label} aria-pressed={!!favorite} title={label}
           disabled={busy} onClick={() => save(id, { favorite: !favorite })}><Icon name="star" size={16} filled={!!favorite} /></button>}
         {active && <Dropdown label={t("options", { name })} align="end" summary={<Icon name="more" />}>
           <Link prefetch={false} href={path}><Icon name="home" />{t("open")}</Link>
           <button type="button" onClick={() => move({ action: "move", project })}><Icon name="folder" />{t("move")}</button>
-          {owned && <Link prefetch={false} href={`${path}?settings=1`}><Icon name="settings" />{t("settings")}</Link>}
+          {owned && <Link prefetch={false} href={`${path}/settings`}><Icon name="settings" />{t("settings")}</Link>}
+          {owned && onSaveTemplate && <button type="button" onClick={() => onSaveTemplate({
+            id, name, genre: project.genre,
+          })}><Icon name="copy" />{tt("saveAsTemplate")}</button>}
           {owned && <UniverseStateButton action="archive" destination={base} failed={studio("unavailable")} id={id} label={studio("archive")} />}
+          {owned && <UniverseStateButton action="delete" confirmation={{ message: studio("confirmTrash"), subject: name }}
+            destination={base} failed={studio("unavailable")} id={id} label={studio("trash")} />}
         </Dropdown>}
       </div>
       <p className={styles.cardLine}>
@@ -75,8 +82,8 @@ export function ProjectTile({ project, move, folder }: {
       })}</time>
       {!active && owned && <div className={styles.cardActions}>
         <UniverseStateButton action="restore" destination={base} failed={studio("unavailable")} id={id} label={studio("restore")} />
-        {!deletedAt && <UniverseStateButton action="delete" confirmation={{ message: studio("confirmTrash"), subject: name }}
-          destination={base} failed={studio("unavailable")} id={id} label={studio("trash")} />}
+        <UniverseStateButton action="delete" confirmation={{ message: studio("confirmTrash"), subject: name }}
+          destination={base} failed={studio("unavailable")} id={id} label={studio("trash")} />
       </div>}
     </div>
   </article>;
@@ -93,7 +100,7 @@ export function ContinueProject({ project, onCreateProject }: {
   const position = [Math.floor(ms / 3_600_000), Math.floor(ms / 60_000) % 60, Math.floor(ms / 1000) % 60]
     .map((n) => String(n).padStart(2, "0")).join(":");
   const hasCursor = !!project?.lastStoryId && ["edit", "audio", "export"].includes(project.lastMode ?? "") && ms > 0;
-  const cover = project?.coverAssetId && !project.deletedAt && !project.isSeededVerdantProject
+  const cover = project?.coverAssetId && !project.isSeededVerdantProject
     ? `/api/v1/assets/${project.coverAssetId}/content`
     : "/studio/continue-archive.webp";
   return <section className={styles.feature}>

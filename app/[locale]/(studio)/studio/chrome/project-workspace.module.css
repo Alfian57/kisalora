@@ -36,15 +36,6 @@
 .nav a:hover, .menuToggle:hover { color: var(--studio-text); background: var(--studio-raised); }
 .nav a[aria-current] { background: var(--studio-active); color: #b4e3c4; }
 .nav a[aria-current] svg { color: var(--studio-accent); }
-.rail .nav a[data-tool="edit"] { margin-top: 8px; position: relative; }
-.rail .nav a[data-tool="edit"]::before {
-  content: "";
-  position: absolute;
-  height: 1px;
-  width: 70%;
-  top: -6px;
-  background: var(--studio-border);
-}
 .nav .team { margin-block-start: auto; }
 .content { min-width: 0; min-height: var(--studio-height); }
 .teamContent { padding: clamp(18px, 4vw, 44px); }

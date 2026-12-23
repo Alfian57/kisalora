@@ -173,5 +173,8 @@
   "resolveShot": "Buka inspektur shot",
   "chooseMedia": "Pilih media",
   "selectedTake": "Digunakan di shot ini",
-  "assetInTimeline": "Lepaskan aset ini dari timeline dan checkpoint tersimpan sebelum mengarsipkannya."
+  "assetInTimeline": "Lepaskan aset ini dari timeline dan checkpoint tersimpan sebelum mengarsipkannya.",
+  "minimizePanel": "Sembunyikan {panel}",
+  "expandPanel": "Tampilkan {panel}",
+  "resizePanel": "Ubah lebar {panel}"
 }

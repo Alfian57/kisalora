@@ -2,18 +2,21 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import { timecode } from "@/modules/timeline/editing";
-import type { Composition } from "@/modules/timeline/composition";
+import type { Clip, Composition } from "@/modules/timeline/composition";
 import type { EditorData } from "./editor-types";
+import { CanvasOverlay } from "./canvas-overlay";
 import { Tool } from "./controls";
 import { useCursor, type Player } from "./player";
 import styles from "./editor.module.css";
 
-export function Preview({ data, media, change, canEdit, player, openMedia, build, boardReady, emptyHelp }: EditorData & {
-  emptyHelp: string; player: Player; openMedia: () => void; build: () => void; boardReady: boolean;
+export function Preview({ data, media, change, patch, canEdit, player, active, select, openMedia, build, boardReady, emptyHelp }: EditorData & {
+  emptyHelp: string; player: Player; active?: Clip; select: (clip: Clip) => void;
+  openMedia: () => void; build: () => void; boardReady: boolean;
 }) {
   const t = useTranslations("editor");
   const canvas = useRef<HTMLCanvasElement>(null);
   const container = useRef<HTMLElement>(null);
+  const screenRef = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(540);
   const [volume, setVolume] = useState(1);
   const [retry, setRetry] = useState(0);
@@ -52,13 +55,24 @@ export function Preview({ data, media, change, canEdit, player, openMedia, build
           onChange={(event) => change({ ...data, aspectRatio: event.target.value as Composition["aspectRatio"] })}>
           {["16:9", "9:16", "1:1"].map((ratio) => <option key={ratio}>{ratio}</option>)}
         </select>
+        <select aria-label={t("canvasBg")} value={data.background.mode} disabled={!canEdit}
+          onChange={(event) => change({
+            ...data,
+            background: { ...data.background, mode: event.target.value as Composition["background"]["mode"] },
+          })}>
+          <option value="black">{t("bgBlack")}</option>
+          <option value="blur">{t("bgBlur")}</option>
+          <option value="color">{t("bgColor")}</option>
+        </select>
         <select value={height} aria-label={t("quality")} onChange={(event) => setHeight(Number(event.target.value))}>
           {[360, 540, 720, 1080].map((h) => <option key={h} value={h}>{h}p</option>)}
         </select>
         <Tool name="expand" label={t("fullscreen")} onClick={toggleFullscreen} />
       </header>
-      <div className={styles.screen}>
+      <div className={styles.screen} ref={screenRef}>
         <canvas ref={canvas} aria-label={t("preview")} width={width} height={height} onDoubleClick={toggleFullscreen} />
+        <CanvasOverlay screenRef={screenRef} data={data} media={media} player={player}
+          active={active} canEdit={canEdit} select={select} patch={patch} onDoubleClick={toggleFullscreen} />
         {!data.clips.length && <div className={styles.empty}>
           <Icon name="timeline" size={30} />
           <strong>{canEdit ? t("emptyTitle") : t("readOnly")}</strong>

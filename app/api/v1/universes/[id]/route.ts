@@ -2,7 +2,7 @@ import { requireApiAccount } from "@/lib/auth/session";
 import { apiResponse, readJson } from "@/lib/http";
 import { accountMutation } from "@/lib/auth/api";
 import { universeId, universeUpdate } from "@/modules/universe/schemas";
-import { getUniverse, setUniverseState, updateUniverse } from "@/modules/universe/service";
+import { deleteUniverse, getUniverse, updateUniverse } from "@/modules/universe/service";
 
 export function GET(_request: Request, context: RouteContext<"/api/v1/universes/[id]">) {
   return apiResponse(async () => {
@@ -20,5 +20,5 @@ export function PATCH(request: Request, context: RouteContext<"/api/v1/universes
 
 export function DELETE(request: Request, context: RouteContext<"/api/v1/universes/[id]">) {
   return accountMutation(request, async (ownerId) =>
-    setUniverseState(ownerId, universeId.parse((await context.params).id), "delete"));
+    deleteUniverse(ownerId, universeId.parse((await context.params).id)));
 }

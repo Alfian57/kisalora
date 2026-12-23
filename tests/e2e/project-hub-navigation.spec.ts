@@ -30,7 +30,7 @@ test("Project Hub categories keep their route and browse state", async ({ page }
     cursor: randomUUID(), folder: randomUUID() });
   const origin = new URL(page.url()).origin;
   await page.goto(`/${locale}/studio?${query}`);
-  const routes = { all: "", favorites: "/favorites", shared: "/shared", archived: "/archived", trash: "/trash" } as const;
+  const routes = { all: "", favorites: "/favorites", shared: "/shared", archived: "/archived" } as const;
   for (const [category, path] of Object.entries(routes)) {
     const link = page.getByRole("link", { name: hub[category as keyof typeof routes], exact: true });
     const destination = new URL((await link.getAttribute("href"))!, origin);
@@ -42,7 +42,7 @@ test("Project Hub categories keep their route and browse state", async ({ page }
     expect(destination.searchParams.has("folder")).toBe(false);
   }
 
-  for (const category of ["favorites", "shared", "archived", "trash"] as const) {
+  for (const category of ["favorites", "shared", "archived"] as const) {
     await page.getByRole("link", { name: hub[category], exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/${locale}/studio${routes[category]}\\?`));
     await expect(page.getByRole("heading", { level: 2, name: hub[category] })).toBeVisible();
@@ -53,7 +53,7 @@ test("Project Hub categories keep their route and browse state", async ({ page }
   await expect(page).toHaveURL(new RegExp(`/${locale}/studio\\?`));
   await expect(page).toHaveURL(/q=forest/);
   await page.goBack();
-  await expect(page).toHaveURL(new RegExp(`/${locale}/studio/trash\\?`));
+  await expect(page).toHaveURL(new RegExp(`/${locale}/studio/archived\\?`));
   await page.goForward();
   await expect(page).toHaveURL(new RegExp(`/${locale}/studio\\?`));
 });

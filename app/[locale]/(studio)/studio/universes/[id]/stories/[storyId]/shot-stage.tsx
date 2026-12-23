@@ -26,12 +26,12 @@ function Frame({ asset, title }: { asset: Asset; title: string }) {
       : <audio controls preload="none" aria-label={title} src={src} />}</div>;
 }
 
-export async function ShotStage({ actorId, path, editable, story, shot, people, media, generator, voiceMode }: {
+export async function ShotStage({ actorId, path, editable, story, shot, people, media, generator, shotAiLocked = false, planCode = "explorer", voiceMode }: {
   actorId: string; path: string; editable: boolean; story: Board; shot: Shot; people: Person[]; media: Asset[];
-  generator?: GeneratorOptions; voiceMode: boolean;
+  generator?: GeneratorOptions; shotAiLocked?: boolean; planCode?: string; voiceMode: boolean;
 }) {
-  const [t, copy, check, jobs] = await Promise.all([
-    getTranslations("production"), getMessages(), readContinuity(actorId, shot.id), generatedTakes(actorId, story.universeId, shot.id),
+  const [t, ai, copy, check, jobs] = await Promise.all([
+    getTranslations("production"), getTranslations("aiStudio"), getMessages(), readContinuity(actorId, shot.id), generatedTakes(actorId, story.universeId, shot.id),
   ]);
   const selected = shot.production.videoId ?? shot.production.pictureId;
   const preview = media.find((row) => row.id === selected);
@@ -65,7 +65,13 @@ export async function ShotStage({ actorId, path, editable, story, shot, people, 
         {line.audioId && <audio controls preload="none" aria-label={line.speaker} src={`/api/v1/assets/${line.audioId}/content`} />}</section>)}
     <Review shotId={shot.id} warnings={check.warnings} editable={editable} />
     <details><summary>{t("context")}</summary><p className={css.text}>{check.prompt}</p></details>
-    {generator && <details><summary>{copy.storyEditor.generateShot}</summary><GenerateImage {...generator} key={shot.id} /></details>}
+    {generator && <GenerateImage {...generator} key={shot.id} />}
+    {!generator && shotAiLocked && (
+      <section className={css.panel}>
+        <h3 className={css.row}><Icon name="lock" size={16} />{ai("lockedTitle")}</h3>
+        <p className={css.muted}>{ai("lockedBody", { plan: planCode })}</p>
+      </section>
+    )}
     {jobs.some((job) => !terminalStatuses.has(job.status)) && <FollowTakes />}
     {jobs.length > 0 && <div className={css.tight}>
       {jobs.slice(-5).reverse().map((job) => <p className={css.muted} key={job.jobId}>

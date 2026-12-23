@@ -6,9 +6,23 @@ import {
 } from "drizzle-orm/pg-core";
 import { planCodes, type PlanLimits } from "@/modules/plans/catalog";
 import type { CharacterProfile, LocationDetails, ShotProduction } from "@/modules/story/production";
+import type { CharacterPersona } from "@/modules/story/persona";
+import {
+  relationshipCategories, relationshipDirections, relationshipStatuses,
+  type RelationshipStoryLink,
+} from "@/modules/story/relationship-contracts";
 import { recordKinds } from "@/modules/world/contracts";
+import {
+  locationConnectionCategories, locationConnectionDirections, locationConnectionStatuses,
+  type PlaceProfile, type PlaceStoryLink,
+} from "@/modules/world/place-contracts";
+import type { WorldProfile } from "@/modules/world/world-profile";
 import type { Composition, TimeRange } from "@/modules/timeline/composition";
 import type { StudioMode } from "@/modules/universe/preferences";
+import {
+  templateCategories, templateScopes,
+  type ProjectTemplateSnapshot, type TemplateStats,
+} from "@/modules/universe/template-contracts";
 
 const time = (name: string) => timestamp(name, { withTimezone: true });
 const createdAt = () => time("created_at").notNull().defaultNow();
@@ -231,8 +245,44 @@ export const characters = pgTable("characters", {
   id: uuid("id").primaryKey().defaultRandom(),
   universeId: uuid("universe_id").notNull().references(() => universes.id),
   name: varchar("name", { length: 120 }).notNull(),
+  persona: jsonb("persona").$type<CharacterPersona>().notNull().default({}),
+  personaRevision: integer("persona_revision").notNull().default(1),
+  graphX: integer("graph_x"),
+  graphY: integer("graph_y"),
   createdAt: createdAt(),
-}, (table) => [index("characters_universe_idx").on(table.universeId)]);
+}, (table) => [
+  index("characters_universe_idx").on(table.universeId),
+  check("characters_persona_revision_check", sql`${table.personaRevision} > 0`),
+]);
+
+export const characterRelationships = pgTable("character_relationships", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  universeId: uuid("universe_id").notNull().references(() => universes.id, { onDelete: "cascade" }),
+  sourceCharacterId: uuid("source_character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  targetCharacterId: uuid("target_character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  label: varchar("label", { length: 80 }).notNull(),
+  reverseLabel: varchar("reverse_label", { length: 80 }).notNull().default(""),
+  category: varchar("category", { length: 24, enum: relationshipCategories }).notNull().default("other"),
+  direction: varchar("direction", { length: 16, enum: relationshipDirections }).notNull().default("mutual"),
+  status: varchar("status", { length: 16, enum: relationshipStatuses }).notNull().default("active"),
+  strength: integer("strength").notNull().default(3),
+  description: text("description").notNull().default(""),
+  storyLinks: jsonb("story_links").$type<RelationshipStoryLink[]>().notNull().default([]),
+  revision: integer("revision").notNull().default(1),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  index("character_relationships_universe_idx").on(table.universeId),
+  index("character_relationships_source_idx").on(table.sourceCharacterId),
+  index("character_relationships_target_idx").on(table.targetCharacterId),
+  check("character_relationships_distinct_check", sql`${table.sourceCharacterId} <> ${table.targetCharacterId}`),
+  check("character_relationships_label_check", sql`length(trim(${table.label})) > 0`),
+  check("character_relationships_category_check", sql`${table.category} IN ('family', 'ally', 'romance', 'mentor', 'rival', 'enemy', 'secret', 'other')`),
+  check("character_relationships_direction_check", sql`${table.direction} IN ('oneWay', 'mutual')`),
+  check("character_relationships_status_check", sql`${table.status} IN ('active', 'past', 'strained', 'secret')`),
+  check("character_relationships_strength_check", sql`${table.strength} BETWEEN 1 AND 5`),
+  check("character_relationships_revision_check", sql`${table.revision} > 0`),
+]);
 
 export const characterVersions = pgTable("character_versions", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -251,8 +301,43 @@ export const locations = pgTable("locations", {
   id: uuid("id").primaryKey().defaultRandom(),
   universeId: uuid("universe_id").notNull().references(() => universes.id),
   name: varchar("name", { length: 120 }).notNull(),
+  placeProfile: jsonb("place_profile").$type<PlaceProfile>().notNull().default({}),
+  placeRevision: integer("place_revision").notNull().default(1),
+  mapX: integer("map_x"),
+  mapY: integer("map_y"),
   createdAt: createdAt(),
-}, (table) => [index("locations_universe_idx").on(table.universeId)]);
+}, (table) => [
+  index("locations_universe_idx").on(table.universeId),
+  check("locations_place_revision_check", sql`${table.placeRevision} > 0`),
+]);
+
+export const locationConnections = pgTable("location_connections", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  universeId: uuid("universe_id").notNull().references(() => universes.id, { onDelete: "cascade" }),
+  sourceLocationId: uuid("source_location_id").notNull().references(() => locations.id, { onDelete: "cascade" }),
+  targetLocationId: uuid("target_location_id").notNull().references(() => locations.id, { onDelete: "cascade" }),
+  label: varchar("label", { length: 80 }).notNull(),
+  reverseLabel: varchar("reverse_label", { length: 80 }).notNull().default(""),
+  category: varchar("category", { length: 24, enum: locationConnectionCategories }).notNull().default("route"),
+  direction: varchar("direction", { length: 16, enum: locationConnectionDirections }).notNull().default("mutual"),
+  status: varchar("status", { length: 16, enum: locationConnectionStatuses }).notNull().default("open"),
+  travelTime: varchar("travel_time", { length: 120 }).notNull().default(""),
+  description: text("description").notNull().default(""),
+  storyLinks: jsonb("story_links").$type<PlaceStoryLink[]>().notNull().default([]),
+  revision: integer("revision").notNull().default(1),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  index("location_connections_universe_idx").on(table.universeId),
+  index("location_connections_source_idx").on(table.sourceLocationId),
+  index("location_connections_target_idx").on(table.targetLocationId),
+  check("location_connections_distinct_check", sql`${table.sourceLocationId} <> ${table.targetLocationId}`),
+  check("location_connections_label_check", sql`length(trim(${table.label})) > 0`),
+  check("location_connections_category_check", sql`${table.category} IN ('route', 'contains', 'adjacent', 'secret', 'portal', 'waterway', 'trade', 'other')`),
+  check("location_connections_direction_check", sql`${table.direction} IN ('oneWay', 'mutual')`),
+  check("location_connections_status_check", sql`${table.status} IN ('open', 'restricted', 'blocked', 'hidden')`),
+  check("location_connections_revision_check", sql`${table.revision} > 0`),
+]);
 
 export const locationVersions = pgTable("location_versions", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -411,9 +496,14 @@ export const worldRecords = pgTable("world_records", {
   universeId: uuid("universe_id").notNull().references(() => universes.id),
   kind: varchar("kind", { length: 16, enum: worldRecordKinds }).notNull(),
   activeVersion: integer("active_version"),
+  profile: jsonb("profile").$type<WorldProfile>().notNull().default({}),
+  profileRevision: integer("profile_revision").notNull().default(1),
   archivedAt: time("archived_at"),
   createdAt: createdAt(),
-}, (table) => [index("world_records_universe").on(table.universeId, table.kind)]);
+}, (table) => [
+  index("world_records_universe").on(table.universeId, table.kind),
+  check("world_records_profile_revision_check", sql`${table.profileRevision} > 0`),
+]);
 export const worldRecordVersions = pgTable("world_record_versions", {
   id: uuid("id").primaryKey().defaultRandom(),
   recordId: uuid("record_id").notNull().references(() => worldRecords.id),
@@ -435,6 +525,30 @@ export const projectFolders = pgTable("project_folders", {
 }, (table) => [
   uniqueIndex("project_folders_owner_name_idx").on(table.userId, sql`lower(${table.name})`),
   check("project_folders_name_check", sql`length(trim(${table.name})) > 0`),
+]);
+
+export const projectTemplates = pgTable("project_templates", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ownerUserId: uuid("owner_user_id").references(() => user.id, { onDelete: "cascade" }),
+  scope: varchar("scope", { length: 16, enum: templateScopes }).notNull(),
+  name: varchar("name", { length: 120 }).notNull(),
+  description: text("description").notNull().default(""),
+  genre: varchar("genre", { length: 80 }).notNull().default(""),
+  projectLanguage: varchar("project_language", { length: 35 }).notNull().default("en"),
+  category: varchar("category", { length: 48, enum: templateCategories }).notNull().default("general"),
+  published: boolean("published").notNull().default(true),
+  snapshot: jsonb("snapshot").$type<ProjectTemplateSnapshot>().notNull(),
+  stats: jsonb("stats").$type<TemplateStats>().notNull(),
+  revision: integer("revision").notNull().default(1),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  index("project_templates_owner_idx").on(table.ownerUserId, table.createdAt),
+  index("project_templates_scope_published_idx").on(table.scope, table.published, table.createdAt),
+  check("project_templates_scope_owner_check", sql`(${table.scope} = 'global' AND ${table.ownerUserId} IS NULL) OR (${table.scope} = 'personal' AND ${table.ownerUserId} IS NOT NULL)`),
+  check("project_templates_name_check", sql`length(trim(${table.name})) > 0`),
+  check("project_templates_category_check", sql`${table.category} IN ('general', 'series', 'shortFilm', 'worldbuilding', 'characterPack', 'animation')`),
+  check("project_templates_revision_check", sql`${table.revision} > 0`),
 ]);
 
 export const universePreferences = pgTable("universe_preferences", {
@@ -568,7 +682,14 @@ export const generationQuotes = pgTable("generation_quotes", {
   kind: varchar("kind", { length: 16 }).notNull().default("image"),
   providerMode: varchar("provider_mode", { length: 16 }).notNull().default("mock"),
   providerConsentVersion: varchar("provider_consent_version", { length: 48 }),
-  parameters: jsonb("parameters").$type<{ prompt?: string; text?: string; language?: "en" | "id" }>().notNull().default({}),
+  parameters: jsonb("parameters").$type<{
+    prompt?: string;
+    text?: string;
+    language?: "en" | "id";
+    feature?: "general" | "character" | "world" | "place" | "scene" | "shot" | "editor";
+    title?: string;
+    folder?: string;
+  }>().notNull().default({}),
   prompt: text("prompt").notNull(),
   referenceId: uuid("reference_id").references((): AnyPgColumn => storedImages.id),
   credits: integer("credits").notNull(),

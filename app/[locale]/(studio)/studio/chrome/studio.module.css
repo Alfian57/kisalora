@@ -109,12 +109,17 @@
 .bar[data-hub-sidebar="true"][data-sidebar-collapsed="true"] .brand span { display: none; }
 .bar[data-hub-sidebar="true"][data-sidebar-collapsed="true"] .brandRail { gap: 2px; padding-inline-end: 0; }
 .bar[data-hub-sidebar="true"][data-sidebar-collapsed="true"] .brand img { min-width: 24px; width: 24px; height: 24px; }
+@media (min-width: 851px) {
+  .bar[data-project="true"] { padding-inline-start: 0; }
+}
 .bar[data-project="true"] .brandRail {
-  flex: 0 0 calc(var(--studio-project-sidebar-width) - 16px);
+  flex: 0 0 var(--studio-project-sidebar-width);
+  height: 100%;
+  justify-content: center;
   box-sizing: border-box;
   min-width: 0;
   border-inline-end: 1px solid var(--studio-border);
-  padding-inline-end: 12px;
+  padding-inline: 0;
   overflow: hidden;
   white-space: nowrap;
 }

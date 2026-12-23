@@ -32,17 +32,6 @@ export function AdminShell({ name, canChangePassword, children, modal }: {
     keywords: title === "moderationTitle" ? p(title) : t(title),
   }));
 
-  function navigation(close?: () => void) {
-    return <nav className={styles.adminNav} aria-label={t("navigation")}>
-      {sections.map(({ segment, title, href, icon }) => {
-        return <Link href={href} key={segment} prefetch={false} onClick={close}
-          aria-current={active === segment ? "page" : undefined} aria-label={title} title={title}>
-          <Icon name={icon} size={17} /><span>{title}</span>
-        </Link>;
-      })}
-    </nav>;
-  }
-
   return <>
     <div aria-hidden={modal ? true : undefined} inert={modal ? true : undefined} data-admin="" className={styles.adminShell}>
       <WorkspaceBar base={base} brandLabel={t("title")} name={name} accountLabel={t("title")}
@@ -59,15 +48,33 @@ export function AdminShell({ name, canChangePassword, children, modal }: {
         {modal ? <span className={chrome.tools} /> : <AdminSearch base={base} locale={locale} pages={sections} />}
       </WorkspaceBar>
       <div className={styles.adminBody} data-collapsed={collapsed}>
-        <aside id="admin-sidebar" className={styles.adminSidebar}>{!modal && navigation()}</aside>
+        <aside id="admin-sidebar" className={styles.adminSidebar}>
+          {!modal && <AdminNav sections={sections} active={active} label={t("navigation")} />}
+        </aside>
         <main className={styles.adminContent}>{children}</main>
       </div>
       <WorkspaceDialog ref={drawer} title={t("navigation")} className={styles.mobileDrawer}
         onClose={() => menu.current?.focus()} headerAction={<button autoFocus className={styles.drawerClose} type="button"
           onClick={() => drawer.current?.close()} aria-label={h("close")}><Icon name="close" /></button>}>
-        {navigation(() => drawer.current?.close())}
+        <AdminNav sections={sections} active={active} label={t("navigation")} onNavigate={() => drawer.current?.close()} />
       </WorkspaceDialog>
     </div>
     {modal}
   </>;
+}
+
+function AdminNav({ sections, active, label, onNavigate }: {
+  sections: ReadonlyArray<{ segment: string; title: string; href: string; icon: (typeof adminSections)[number]["icon"] }>;
+  active: string;
+  label: string;
+  onNavigate?: () => void;
+}) {
+  return <nav className={styles.adminNav} aria-label={label}>
+    {sections.map(({ segment, title, href, icon }) => (
+      <Link href={href} key={segment} prefetch={false} onClick={onNavigate}
+        aria-current={active === segment ? "page" : undefined} aria-label={title} title={title}>
+        <Icon name={icon} size={17} /><span>{title}</span>
+      </Link>
+    ))}
+  </nav>;
 }

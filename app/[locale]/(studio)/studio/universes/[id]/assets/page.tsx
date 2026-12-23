@@ -21,6 +21,8 @@ import { GenerateImage } from "./generate-image";
 import { MediaUpload } from "./media-upload";
 import { RenderExport } from "./render-export";
 import { AssetSearch } from "./asset-search";
+import { AssetsAiTrigger } from "./ai-generate-trigger";
+import { ResizableColumns } from "../resizable-panels";
 import css from "../production.module.css";
 
 type Asset = Awaited<ReturnType<typeof mediaIndex>>[number];
@@ -67,45 +69,69 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
   }
   const src = current && "/api/v1/assets/"+current.id+"/content";
   const family = current ? familyOf(current.id, assets) : [];
+  const approvedImages = active.filter((row) => row.assetType === "image" && row.approvedAt).map((row) => ({ id: row.id, title: name(row) }));
+  const aiProvider = getGenerationProviderMode() === "fal" ? "fal" as const : "mock" as const;
   return <section className={css.workspace}>
     <header className={css.tools}><Icon name="layers" /><h1>{a.title}</h1><span className={css.grow} />
+      {owner && generationAvailable() && (
+        <AssetsAiTrigger
+          universeId={id}
+          path={path}
+          planCode={plan.code}
+          limits={plan.limits}
+          provider={aiProvider}
+          editable={editable}
+          images={approvedImages}
+        />
+      )}
+      <Link className={css.btn} href={`${path}/ai`}><Icon name="sparkles" size={15} />AI Studio</Link>
       <Suspense fallback={<ContentSkeleton className={css.searchLoading} label={copy.studio.loading}>
         <SkeletonBlock className={css.searchLoadingBlock} />
       </ContentSkeleton>}><AssetSearch initial={filter.q} label={a.search} placeholder={a.searchPlaceholder} /></Suspense>
     </header>
-    <div className={css.columns}>
-      <aside className={css.browser}><div className={css.stack}>
-        <h2>{t("library")}</h2>
-        <nav className={css.rail}>
-          <Link className={css.item} href={href({ folder: null, asset: null, cursor: null, archived: null })} aria-current={!filter.folder && !filter.archived || undefined}>
-            <Icon name="grid" size={16} />{a.all}<small className={css.end}>{active.length}</small></Link>
-          {folders.map((folder) => <Link key={folder} className={css.item} href={href({ folder, asset: null, cursor: null, archived: null })}
-            aria-current={filter.folder === folder || undefined}><Icon name="folder" size={16} />{folder}</Link>)}
-          <Link className={css.item} href={href({ archived: "1", asset: null, cursor: null, folder: null })} aria-current={!!filter.archived || undefined}>
-            <Icon name="archive" size={16} />{a.archived}</Link>
-        </nav>
-        <details className={css.separate} open={!!(filter.source || filter.tag || filter.approved)}>
-          <summary>{a.filter}</summary><form className={css.tight} method="get">
-            {["archived","q","folder","type"].map((key) => query[key] && <input type="hidden" name={key} key={key} value={query[key]} />)}
-            <label><FieldCaption>{a.source}</FieldCaption><select name="source" defaultValue={filter.source ?? ""}><option value="">{a.all}</option>
-              <option value="upload">{a.upload}</option><option value="mock">{copy.generation.mock}</option>
-              <option value="fal">fal.ai</option><option value="render">MP4</option></select></label>
-            <label><FieldCaption>{a.tag}</FieldCaption><input name="tag" defaultValue={filter.tag} maxLength={32} placeholder={a.tagPlaceholder} /></label>
-            <label><FieldCaption>{a.approval}</FieldCaption><select name="approved" defaultValue={filter.approved ?? ""}><option value="">{a.all}</option>
-              <option value="yes">{copy.creative.approved}</option><option value="no">{copy.creative.draft}</option></select></label>
-            <button className={css.btn}>{a.filter}</button>
-          </form>
-        </details>
-        {owner && <details className={css.separate} open={!active.length}><summary>{a.upload}</summary>
-          <p className={css.muted}>{a.description}</p><MediaUpload copy={a} universeId={id} /></details>}
-        {role === "owner" && <details className={css.separate}><summary>{a.exportZip}</summary>
-          <form className={css.tight} method="get" action={`/api/v1/universes/${id}/exports/portable`}>
-            <p className={css.muted}>{a.exportZipHelp}</p>
-            {active.map((row) => <label className={css.choice} key={row.id}><input type="checkbox" name="asset" value={row.id} />{name(row)}</label>)}
-            <button className={css.btn}>{a.exportZip}</button>
-          </form></details>}
-      </div></aside>
-      <div className={css.stage}><div className={css.stack}>
+    <ResizableColumns
+      storageKey="assets"
+      left={{
+        title: t("library"),
+        icon: "folder",
+        defaultWidth: 252,
+        minWidth: 185,
+        maxWidth: 420,
+        content: (
+          <div className={css.stack}>
+            <nav className={css.rail}>
+              <Link className={css.item} href={href({ folder: null, asset: null, cursor: null, archived: null })} aria-current={!filter.folder && !filter.archived || undefined}>
+                <Icon name="grid" size={16} />{a.all}<small className={css.end}>{active.length}</small></Link>
+              {folders.map((folder) => <Link key={folder} className={css.item} href={href({ folder, asset: null, cursor: null, archived: null })}
+                aria-current={filter.folder === folder || undefined}><Icon name="folder" size={16} />{folder}</Link>)}
+              <Link className={css.item} href={href({ archived: "1", asset: null, cursor: null, folder: null })} aria-current={!!filter.archived || undefined}>
+                <Icon name="archive" size={16} />{a.archived}</Link>
+            </nav>
+            <details className={css.separate} open={!!(filter.source || filter.tag || filter.approved)}>
+              <summary>{a.filter}</summary><form className={css.tight} method="get">
+                {["archived","q","folder","type"].map((key) => query[key] && <input type="hidden" name={key} key={key} value={query[key]} />)}
+                <label><FieldCaption>{a.source}</FieldCaption><select name="source" defaultValue={filter.source ?? ""}><option value="">{a.all}</option>
+                  <option value="upload">{a.upload}</option><option value="mock">{copy.generation.mock}</option>
+                  <option value="fal">fal.ai</option><option value="render">MP4</option></select></label>
+                <label><FieldCaption>{a.tag}</FieldCaption><input name="tag" defaultValue={filter.tag} maxLength={32} placeholder={a.tagPlaceholder} /></label>
+                <label><FieldCaption>{a.approval}</FieldCaption><select name="approved" defaultValue={filter.approved ?? ""}><option value="">{a.all}</option>
+                  <option value="yes">{copy.creative.approved}</option><option value="no">{copy.creative.draft}</option></select></label>
+                <button className={css.btn}>{a.filter}</button>
+              </form>
+            </details>
+            {owner && <details className={css.separate} open={!active.length}><summary>{a.upload}</summary>
+              <p className={css.muted}>{a.description}</p><MediaUpload copy={a} universeId={id} /></details>}
+            {role === "owner" && <details className={css.separate}><summary>{a.exportZip}</summary>
+              <form className={css.tight} method="get" action={`/api/v1/universes/${id}/exports/portable`}>
+                <p className={css.muted}>{a.exportZipHelp}</p>
+                {active.map((row) => <label className={css.choice} key={row.id}><input type="checkbox" name="asset" value={row.id} />{name(row)}</label>)}
+                <button className={css.btn}>{a.exportZip}</button>
+              </form></details>}
+          </div>
+        ),
+      }}
+      center={
+        <div className={css.stage}><div className={css.stack}>
         <nav className={css.tabs} aria-label={a.mediaType}>{([undefined,"image","video","audio"] as const).map((type) =>
           <Link className={css.tab} key={type ?? "all"} href={href({ type: type ?? null, cursor: null, asset: null })}
             aria-current={filter.type === type || undefined}>{type ? a[type] : a.all}</Link>)}</nav>
@@ -127,31 +153,40 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
             images={active.filter((row) => row.assetType === "image" && row.approvedAt).map((row) => ({ id: row.id, title: name(row) }))} /></details>}
           <details><summary>{t("quickRender")}</summary><RenderExport assets={active.map((row) => ({
             id: row.id, name: name(row), assetType: row.assetType, durationMs: row.durationMs,
-          }))} copy={copy.renderExport} universeId={id} enabled={plan.limits.sequencer}
+          }))} copy={copy.renderExport} universeId={id} enabled={plan.limits.sequencer && plan.limits.renders > 0}
             maxHeight={plan.limits.maxRenderHeight} maxDuration={plan.limits.maxRenderSeconds} /></details>
         </section>}
       </div></div>
-      <aside className={css.inspector}><div className={css.stack}>
-        <h2 className={css.row}><Icon name="sliders" size={16} />{t("inspector")}</h2>
-        {current && src ? <>
-          <div className={css.viewer}>{current.assetType === "image" ? <Still id={current.id} alt={name(current)} />
-            : current.assetType === "video" ? <video controls preload="metadata" src={src} aria-label={name(current)} />
-              : <audio controls src={src} aria-label={name(current)} />}</div>
-          <div><h2>{name(current)}</h2><p className={css.muted}>{current.mime} · {format.number(current.bytes/1e6, { style: "unit", unit: "megabyte", maximumFractionDigits: 2 })}
-            {current.width && current.height ? ` · ${current.width} × ${current.height}` : ""}</p>
-            <p className={css.muted}>{current.tags.join(" · ")}</p></div>
-          <div className={css.row}><a className={css.btn} href={src+"?download"}><Icon name="download" size={15} />{a.download}</a>
-            {editable && !current.archivedAt && !current.approvedAt && <CreativeAction copy={copy.creative} label={copy.creative.approve}
-              path={`/api/v1/asset-versions/${current.id}/approve`} />}</div>
-          {editable && <AssetMetadata key={current.id} asset={{ ...current, archived: !!current.archivedAt }} copy={a}
-            parents={assets.filter((row) => row.assetType === current.assetType && row.createdAt < current.createdAt).map((row) => ({ id: row.id, name: name(row) }))} />}
-          <section className={css.separate}><h3>{t("versions")} · {family.length}</h3>
-            {family.map((row) => <Link className={css.item} key={row.id} href={href({ asset: row.id })} aria-current={row.id === current.id || undefined}>
-              <Icon name="history" size={14} />{name(row)}</Link>)}</section>
-          <ReferenceUsage actorId={ownerId} projectId={id} assetId={current.id} path={path} />
-          <Backlinks path={path} usage={usage.filter((row) => row.media.includes(current.id))} />
-        </> : <p className={css.muted}>{t("noAsset")}</p>}
-      </div></aside>
-    </div>
+      }
+      right={{
+        title: t("inspector"),
+        icon: "sliders",
+        defaultWidth: 356,
+        minWidth: 250,
+        maxWidth: 540,
+        content: (
+          <div className={css.stack}>
+            {current && src ? <>
+              <div className={css.viewer}>{current.assetType === "image" ? <Still id={current.id} alt={name(current)} />
+                : current.assetType === "video" ? <video controls preload="metadata" src={src} aria-label={name(current)} />
+                  : <audio controls src={src} aria-label={name(current)} />}</div>
+              <div><h2>{name(current)}</h2><p className={css.muted}>{current.mime} · {format.number(current.bytes/1e6, { style: "unit", unit: "megabyte", maximumFractionDigits: 2 })}
+                {current.width && current.height ? ` · ${current.width} × ${current.height}` : ""}</p>
+                <p className={css.muted}>{current.tags.join(" · ")}</p></div>
+              <div className={css.row}><a className={css.btn} href={src+"?download"}><Icon name="download" size={15} />{a.download}</a>
+                {editable && !current.archivedAt && !current.approvedAt && <CreativeAction copy={copy.creative} label={copy.creative.approve}
+                  path={`/api/v1/asset-versions/${current.id}/approve`} />}</div>
+              {editable && <AssetMetadata key={current.id} asset={{ ...current, archived: !!current.archivedAt }} copy={a}
+                parents={assets.filter((row) => row.assetType === current.assetType && row.createdAt < current.createdAt).map((row) => ({ id: row.id, name: name(row) }))} />}
+              <section className={css.separate}><h3>{t("versions")} · {family.length}</h3>
+                {family.map((row) => <Link className={css.item} key={row.id} href={href({ asset: row.id })} aria-current={row.id === current.id || undefined}>
+                  <Icon name="history" size={14} />{name(row)}</Link>)}</section>
+              <ReferenceUsage actorId={ownerId} projectId={id} assetId={current.id} path={path} />
+              <Backlinks path={path} usage={usage.filter((row) => row.media.includes(current.id))} />
+            </> : <p className={css.muted}>{t("noAsset")}</p>}
+          </div>
+        ),
+      }}
+    />
   </section>;
 }

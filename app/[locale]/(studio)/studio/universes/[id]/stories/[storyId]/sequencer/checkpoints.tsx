@@ -55,7 +55,7 @@ export function Checkpoints({ timeline, max, close }: { timeline: TimelineState;
     <Modal title={t("history")} close={close} busy={busy}>
       {selection ? <>
         <p>{t(selection.remove ? "deleteVersionInfo" : "restoreInfo", { name: selection.checkpoint.name })}</p>
-        <div className={styles.row}>
+        <div className={styles.modalActions}>
           <button disabled={busy} onClick={() => setSelection(null)}>{t("cancel")}</button>
           <button className={styles.primary} disabled={busy} onClick={submit}>{t("confirm")}</button>
         </div>

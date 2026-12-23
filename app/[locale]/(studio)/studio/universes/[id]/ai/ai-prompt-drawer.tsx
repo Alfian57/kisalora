@@ -1,0 +1,547 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { z } from "zod";
+import { FieldCaption } from "@/app/form-fields";
+import { Icon } from "@/app/studio-icon";
+import { WorkspaceDialog } from "@/app/workspace-dialog";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import { terminalStatuses, type GenerationFeature } from "@/modules/generation/contracts";
+import type { PlanLimits } from "@/modules/plans/catalog";
+import css from "./ai-studio.module.css";
+
+const quoteSchema = z.object({
+  data: z.object({
+    quoteId: z.uuid(),
+    expiresAt: z.string(),
+    creditAmount: z.number(),
+    availableCredits: z.number(),
+    canGenerate: z.boolean(),
+    prompt: z.string(),
+    modelCode: z.string(),
+  }),
+});
+
+const jobSchema = z.object({
+  data: z.object({
+    id: z.uuid(),
+    status: z.enum(["QUEUED", "PROCESSING", "SAVING", "COMPLETED", "FAILED", "CANCELLED", "RECONCILIATION"]),
+    modelCode: z.string(),
+    assetId: z.uuid().nullable(),
+    errorCode: z.string().nullable(),
+    provider: z.enum(["mock", "fal"]),
+  }),
+});
+
+export type TrackedJob = z.infer<typeof jobSchema>["data"];
+type MediaKind = "image" | "video" | "audio";
+
+export type AiPromptWorkbenchProps = {
+  universeId: string;
+  path: string;
+  planCode: string;
+  limits: PlanLimits;
+  provider: "mock" | "fal";
+  editable: boolean;
+  images: Array<{ id: string; title: string }>;
+  feature?: GenerationFeature;
+  fixedKind?: MediaKind;
+  initialKind?: MediaKind;
+  initialPrompt?: string;
+  initialTitle?: string;
+  initialReference?: string;
+  autoPromptText?: string;
+  compact?: boolean;
+  applyLabel?: string;
+  onPromptChange?: (prompt: string) => void;
+  onJobCreated?: (jobId: string) => void;
+  onAssetApproved?: (assetId: string, kind: MediaKind) => Promise<void> | void;
+  onSwitchToImage?: () => void;
+};
+
+const presetKeys = ["cinematic", "fantasy", "anime", "portrait", "establishing"] as const;
+
+export function AiPromptWorkbench({
+  universeId,
+  path,
+  planCode,
+  limits,
+  provider,
+  editable,
+  images,
+  feature = "general",
+  fixedKind,
+  initialKind = "image",
+  initialPrompt = "",
+  initialTitle = "",
+  initialReference = "",
+  autoPromptText,
+  compact = false,
+  applyLabel,
+  onPromptChange,
+  onJobCreated,
+  onAssetApproved,
+  onSwitchToImage,
+}: AiPromptWorkbenchProps) {
+  const locale = useLocale();
+  const t = useTranslations("aiStudio");
+  const router = useRouter();
+  const [kind, setKind] = useState<MediaKind>(fixedKind ?? initialKind);
+  const [prompt, setPrompt] = useState(initialPrompt);
+  const [title, setTitle] = useState(initialTitle);
+  const [reference, setReference] = useState(initialReference);
+  const [duration, setDuration] = useState<5 | 10>(5);
+  const [language, setLanguage] = useState<"en" | "id">(locale === "id" ? "id" : "en");
+  const [premium, setPremium] = useState(false);
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [quote, setQuote] = useState<(z.infer<typeof quoteSchema>["data"] & { key: string }) | null>(null);
+  const [activeJob, setActiveJob] = useState<TrackedJob | null>(null);
+  const [approving, setApproving] = useState(false);
+  const [approvedIds, setApprovedIds] = useState<Set<string>>(() => new Set());
+
+  const activeKind = fixedKind ?? kind;
+
+  const featureAllowed = (() => {
+    if (activeKind === "image") {
+      if (!limits.aiImageGeneration) return false;
+      if (feature === "character" && !limits.aiCharacterStudio) return false;
+      if ((feature === "world" || feature === "place") && !limits.aiWorldStudio) return false;
+      return true;
+    }
+    if (activeKind === "audio") return limits.aiVoiceGeneration;
+    if (activeKind === "video") return limits.standardVideo;
+    return true;
+  })();
+
+  useEffect(() => {
+    if (!activeJob || terminalStatuses.has(activeJob.status)) return;
+    const timer = window.setInterval(async () => {
+      try {
+        const res = await fetch(`/api/v1/generation/jobs/${activeJob.id}`);
+        if (!res.ok) return;
+        const parsed = jobSchema.safeParse(await res.json());
+        if (!parsed.success) return;
+        setActiveJob(parsed.data.data);
+        if (parsed.data.data.status === "COMPLETED") {
+          notifySuccess(t("jobCompleted"));
+          router.refresh();
+        } else if (parsed.data.data.status === "FAILED") {
+          notifyError(t("jobFailed"));
+        }
+      } catch {
+        // Retry on next poll
+      }
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [activeJob, router, t]);
+
+  function updatePrompt(next: string) {
+    setPrompt(next);
+    setQuote(null);
+    setError("");
+    onPromptChange?.(next);
+  }
+
+  function appendPreset(presetKey: (typeof presetKeys)[number]) {
+    const snippet = t(`presets.${presetKey}`);
+    const next = prompt.trim() ? `${prompt.trim()}, ${snippet}` : snippet;
+    updatePrompt(next.slice(0, 2000));
+  }
+
+  async function requestQuote(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !prompt.trim()) return;
+    setBusy(true);
+    setError("");
+    setQuote(null);
+    try {
+      const modelCode = activeKind === "audio"
+        ? (language === "id" ? "voice-id" : "voice-en")
+        : activeKind === "video"
+          ? (premium ? `video-premium-${duration}s` : `video-${duration}s`)
+          : premium
+            ? "image-premium"
+            : reference
+              ? "image-reference"
+              : "image-draft";
+
+      const parameters = activeKind === "audio"
+        ? { text: prompt.trim(), language, feature, ...(title.trim() ? { title: title.trim() } : {}) }
+        : { prompt: prompt.trim(), feature, ...(title.trim() ? { title: title.trim() } : {}) };
+
+      const response = await fetch("/api/v1/generation/quote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          universeId,
+          kind: activeKind,
+          modelCode,
+          ...(provider === "fal" && consent ? { providerProcessingAccepted: true } : {}),
+          parameters,
+          referenceVersionIds: reference && activeKind !== "audio" ? [reference] : [],
+        }),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+        const code = body?.error?.code;
+        if (code === "PLAN_LIMIT_REACHED") {
+          setError(t("lockedBody", { plan: planCode }));
+        } else {
+          setError(body?.error?.message || t("jobFailed"));
+        }
+        return;
+      }
+      const parsed = quoteSchema.parse(await response.json());
+      setQuote({ ...parsed.data, key: crypto.randomUUID() });
+    } catch {
+      setError(t("jobFailed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmGeneration() {
+    if (!quote || !quote.canGenerate || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/v1/generation/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": quote.key },
+        body: JSON.stringify({ quoteId: quote.quoteId, acknowledgedWarningIds: [] }),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
+        setError(body?.error?.message || t("jobFailed"));
+        return;
+      }
+      const json = (await response.json()) as { data: { jobId: string; status: TrackedJob["status"] } };
+      setActiveJob({
+        id: json.data.jobId,
+        status: json.data.status,
+        modelCode: quote.modelCode,
+        assetId: null,
+        errorCode: null,
+        provider,
+      });
+      setQuote(null);
+      notifySuccess(t("jobSubmitted"));
+      onJobCreated?.(json.data.jobId);
+      router.refresh();
+    } catch {
+      setError(t("jobFailed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function approveAndApply(assetId: string) {
+    if (approving) return;
+    setApproving(true);
+    try {
+      if (!approvedIds.has(assetId)) {
+        const res = await fetch(`/api/v1/asset-versions/${assetId}/approve`, { method: "POST" });
+        if (!res.ok) {
+          notifyError(t("jobFailed"));
+          return;
+        }
+        setApprovedIds((prev) => new Set(prev).add(assetId));
+      }
+      if (onAssetApproved) {
+        await onAssetApproved(assetId, activeKind);
+      } else {
+        notifySuccess(t("approvedBadge"));
+      }
+      router.refresh();
+    } finally {
+      setApproving(false);
+    }
+  }
+
+  if (!editable) {
+    return <p className={css.muted}>{t("readOnlyNotice")}</p>;
+  }
+
+  if (!featureAllowed) {
+    return (
+      <div className={css.lockedBox}>
+        <h3><Icon name="lock" size={16} />{t("lockedTitle")}</h3>
+        <p className={css.muted}>{t("lockedBody", { plan: planCode })}</p>
+        <Link className={css.btn} href={`/${locale}/studio/billing`}>
+          <Icon name="sparkles" size={15} />{t("openBilling")}
+        </Link>
+      </div>
+    );
+  }
+
+  const needsReference = activeKind === "video" || (activeKind === "image" && premium);
+  const mediaSrc = activeJob?.assetId ? `/api/v1/assets/${activeJob.assetId}/content` : null;
+
+  return (
+    <div className={compact ? css.compactWorkbench : css.formGrid}>
+      <form className={compact ? css.formGrid : css.card} onSubmit={requestQuote}>
+        {!fixedKind && (
+          <div className={css.tabs} role="group">
+            {(["image", "video", "audio"] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                className={css.tab}
+                aria-pressed={activeKind === mode}
+                onClick={() => {
+                  setKind(mode);
+                  setQuote(null);
+                  setError("");
+                  setPremium(false);
+                }}
+              >
+                <Icon name={mode === "image" ? "image" : mode === "video" ? "film" : "mic"} size={14} />
+                {t(`tabs.${mode === "audio" ? "voice" : mode}`)}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {autoPromptText && (
+          <div className={`${css.actions} ${css.actionsStart}`}>
+            <button type="button" className={css.chip} onClick={() => updatePrompt(autoPromptText)}>
+              <Icon name="sparkles" size={13} />{t("autoPrompt")}
+            </button>
+          </div>
+        )}
+
+        <label className={css.field}>
+          <FieldCaption required>
+            {activeKind === "audio" ? t("voiceTextLabel") : t("promptLabel")}
+          </FieldCaption>
+          <textarea
+            required
+            disabled={busy}
+            maxLength={activeKind === "audio" ? 4000 : 2000}
+            placeholder={activeKind === "audio" ? t("voiceTextPlaceholder") : t("promptPlaceholder")}
+            value={prompt}
+            onChange={(e) => updatePrompt(e.target.value)}
+          />
+        </label>
+
+        {activeKind !== "audio" && (
+          <div className={css.field}>
+            <FieldCaption>{t("stylePresets")}</FieldCaption>
+            <div className={css.presetRow}>
+              {presetKeys.map((key) => (
+                <button key={key} type="button" className={css.chip} onClick={() => appendPreset(key)}>
+                  + {key}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className={css.fieldRow}>
+          {!compact && (
+            <label className={css.field}>
+              <FieldCaption>{t("outputTitleLabel")}</FieldCaption>
+              <input
+                maxLength={120}
+                disabled={busy}
+                placeholder={t("outputTitlePlaceholder")}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            </label>
+          )}
+
+          {activeKind === "video" && (
+            <label className={css.field}>
+              <FieldCaption required>{t("durationLabel")}</FieldCaption>
+              <select value={duration} disabled={busy} onChange={(e) => { setDuration(Number(e.target.value) as 5 | 10); setQuote(null); }}>
+                <option value={5}>5 {t("seconds")}</option>
+                <option value={10}>10 {t("seconds")}</option>
+              </select>
+            </label>
+          )}
+
+          {activeKind === "audio" && (
+            <label className={css.field}>
+              <FieldCaption required>{t("languageLabel")}</FieldCaption>
+              <select value={language} disabled={busy} onChange={(e) => { setLanguage(e.target.value as "en" | "id"); setQuote(null); }}>
+                <option value="id">{t("indonesian")}</option>
+                <option value="en">{t("english")}</option>
+              </select>
+            </label>
+          )}
+
+          {activeKind !== "audio" && (
+            <label className={css.field}>
+              <FieldCaption required={needsReference}>{t("referenceLabel")}</FieldCaption>
+              <select
+                disabled={busy}
+                required={needsReference}
+                value={reference}
+                onChange={(e) => { setReference(e.target.value); setQuote(null); }}
+              >
+                <option value="" disabled={needsReference}>
+                  {needsReference ? t("chooseReference") : t("noReferenceDraft")}
+                </option>
+                {images.map((img) => (
+                  <option key={img.id} value={img.id}>{img.title}</option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+
+        {activeKind === "video" && images.length === 0 && (
+          <div className={css.lockedBox}>
+            <p className={css.muted}>{t("videoReferenceHint")}</p>
+            {onSwitchToImage && (
+              <button type="button" className={css.btn} onClick={onSwitchToImage}>
+                <Icon name="image" size={14} />{t("goToImageTab")}
+              </button>
+            )}
+          </div>
+        )}
+
+        {limits.premiumGeneration && activeKind !== "audio" && images.length > 0 && (
+          <label className={css.checkRow}>
+            <input
+              type="checkbox"
+              checked={premium}
+              disabled={busy}
+              onChange={(e) => { setPremium(e.target.checked); setQuote(null); }}
+            />
+            <span>{t("premiumToggle")}</span>
+          </label>
+        )}
+
+        {provider === "fal" && (
+          <label className={css.checkRow}>
+            <input type="checkbox" checked={consent} disabled={busy} required onChange={(e) => setConsent(e.target.checked)} />
+            <span>{t("providerConsent")}</span>
+          </label>
+        )}
+
+        {error && <p className={css.errorText} role="alert">{error}</p>}
+
+        <div className={css.actions}>
+          <button
+            type="submit"
+            className={css.primaryBtn}
+            disabled={busy || !prompt.trim() || (needsReference && !reference)}
+          >
+            <Icon name="sparkles" size={15} />
+            {t("estimateAndGenerate")}
+          </button>
+        </div>
+
+        {quote && (
+          <div className={css.quoteBox}>
+            <dl className={css.quoteStats}>
+              <div><dt>{t("costLabel")}</dt><dd>{quote.creditAmount}</dd></div>
+              <div><dt>{t("availableLabel")}</dt><dd>{quote.availableCredits}</dd></div>
+              <div><dt>{t("modelLabel")}</dt><dd>{quote.modelCode}</dd></div>
+              {quote.canGenerate && (
+                <div><dt>{t("afterLabel")}</dt><dd>{quote.availableCredits - quote.creditAmount}</dd></div>
+              )}
+            </dl>
+            {!quote.canGenerate && <p className={css.errorText}>{t("insufficientCredits")}</p>}
+            <div className={css.actions}>
+              <button type="button" className={css.btn} disabled={busy} onClick={() => setQuote(null)}>
+                {t("cancel")}
+              </button>
+              <button
+                type="button"
+                className={css.primaryBtn}
+                disabled={busy || !quote.canGenerate}
+                onClick={confirmGeneration}
+              >
+                <Icon name="sparkles" size={14} />{t("confirmGenerate")}
+              </button>
+            </div>
+          </div>
+        )}
+      </form>
+
+      {activeJob && (
+        <div className={css.jobCard}>
+          <div className={css.jobHead}>
+            <strong>{activeJob.modelCode}</strong>
+            <span className={`${css.pill} ${activeJob.status === "COMPLETED" ? css.pillGreen : css.pillGold}`}>
+              {t(`status.${activeJob.status}`)}
+            </span>
+          </div>
+          {mediaSrc && activeJob.status === "COMPLETED" && (
+            <div className={css.jobMedia}>
+              {activeKind === "image" ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={mediaSrc} alt={title || prompt} />
+              ) : activeKind === "video" ? (
+                <video controls preload="metadata" src={mediaSrc} />
+              ) : (
+                <audio controls src={mediaSrc} />
+              )}
+            </div>
+          )}
+          {activeJob.assetId && activeJob.status === "COMPLETED" && (
+            <div className={css.actions}>
+              <Link className={css.btn} href={`${path}/assets?asset=${activeJob.assetId}`}>
+                {t("openInMedia")}
+              </Link>
+              <button
+                type="button"
+                className={css.primaryBtn}
+                disabled={approving}
+                onClick={() => approveAndApply(activeJob.assetId!)}
+              >
+                <Icon name="check" size={14} />
+                {applyLabel ?? (approvedIds.has(activeJob.assetId) ? t("approvedBadge") : t("approveMedia"))}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AiPromptDialog({
+  open,
+  title,
+  onClose,
+  ...workbenchProps
+}: AiPromptWorkbenchProps & { open: boolean; title: string; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open) {
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  return (
+    <WorkspaceDialog
+      ref={ref}
+      wide
+      title={title}
+      onClose={onClose}
+      headerAction={
+        <button type="button" className={css.btn} onClick={onClose} aria-label="Close">
+          <Icon name="close" size={15} />
+        </button>
+      }
+    >
+      <div className={css.drawerBody}>
+        <AiPromptWorkbench {...workbenchProps} />
+      </div>
+    </WorkspaceDialog>
+  );
+}

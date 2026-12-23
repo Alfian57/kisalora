@@ -6,15 +6,19 @@ import { useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { Icon, type IconName } from "@/app/studio-icon";
-import { studioModes, studioPath, type StudioMode } from "@/modules/universe/preferences";
+import { studioPath, type StudioMode } from "@/modules/universe/preferences";
 import { StudioBar } from "./studio-root";
 import { ProjectSwitcher } from "./project-switcher";
 import styles from "./project-workspace.module.css";
 
 const icons: Record<StudioMode, IconName> = {
-  overview: "home", characters: "users", world: "globe", assets: "image", stories: "film",
+  overview: "home", ai: "sparkles", characters: "users", relationships: "network", places: "mapPin", world: "globe", assets: "image", stories: "film",
   script: "script", storyboard: "storyboard", edit: "timeline", audio: "audio", export: "download",
 };
+
+const sidebarModes: readonly StudioMode[] = [
+  "overview", "ai", "characters", "relationships", "places", "world", "assets", "stories", "script", "storyboard", "edit",
+];
 
 type Episode = { id: string; title: string; season: number | null; episode: number | null };
 type Project = { id: string; name: string; path: string; role: "owner" | "editor" | "reviewer"; archived: boolean };
@@ -26,10 +30,10 @@ type WorkspaceProps = {
   recentId?: string | null;
 };
 function selectedMode(section: string, storyId: string, tool: string, mode: string | null): StudioMode {
-  if (section === "characters" || section === "world" || section === "assets") return section;
+  if (section === "ai" || section === "characters" || section === "relationships" || section === "places" || section === "world" || section === "assets") return section;
   if (section !== "stories") return "overview";
   if (!storyId) return "stories";
-  if (tool === "sequencer") return mode === "audio" || mode === "export" ? mode : "edit";
+  if (tool === "sequencer") return "edit";
   return mode === "script" ? "script" : "storyboard";
 }
 
@@ -37,6 +41,7 @@ export function ProjectWorkspace({ children, project, projects, episodes, recent
   const locale = useLocale();
   const t = useTranslations("hub");
   const st = useTranslations("studio");
+  const at = useTranslations("analytics");
   const [section, storyId, tool] = useSelectedLayoutSegments();
   const view = useSearchParams().get("mode");
   const mode = selectedMode(section, storyId, tool, view);
@@ -46,12 +51,13 @@ export function ProjectWorkspace({ children, project, projects, episodes, recent
   const base = `/${locale}/studio`;
   const currentStory = episodes.find((story) => story.id === (storyId || previousStory)) ?? episodes[0];
   const team = section === "collaboration";
+  const settings = section === "settings";
   const owner = project.role === "owner";
   const canEdit = project.role !== "reviewer" && !project.archived;
   if (storyId && storyId !== previousStory) setPreviousStory(storyId);
 
   useEffect(() => {
-    if (project.archived || team || tool === "sequencer" || mode === "overview") return;
+    if (project.archived || team || settings || tool === "sequencer" || mode === "overview") return;
     // Only a mounted, visited page changes the personal resume target. Next may prefetch links.
     const timer = window.setTimeout(() => {
       void fetch(`/api/v1/universes/${project.id}/preferences`, {
@@ -60,16 +66,15 @@ export function ProjectWorkspace({ children, project, projects, episodes, recent
       }).catch(() => undefined);
     }, 200);
     return () => window.clearTimeout(timer);
-  }, [mode, project.archived, project.id, storyId, team, tool]);
+  }, [mode, project.archived, project.id, settings, storyId, team, tool]);
 
   const switchMode = storyId ? mode : "storyboard";
   const dialogue = switchMode === "storyboard" && view === "dialogue";
   const nav = <nav aria-label={t("nav")} className={styles.nav}>
-    {studioModes.map((entry) => {
-      if (entry === "export" && !owner) return null;
-      if (!currentStory && ["script", "storyboard", "edit", "audio", "export"].includes(entry)) return null;
+    {sidebarModes.map((entry) => {
+      if (!currentStory && ["script", "storyboard", "edit"].includes(entry)) return null;
       return <Link key={entry} href={studioPath(project.path, entry, currentStory?.id)} prefetch={false}
-        aria-current={!team && mode === entry ? "page" : undefined} data-tool={entry}
+        aria-current={!team && !settings && mode === entry ? "page" : undefined} data-tool={entry}
         onClick={() => drawer.current?.close()} title={t(entry)} aria-label={t(entry)}>
         <Icon size={19} name={icons[entry]} />
         <span>{t(entry)}</span>
@@ -78,6 +83,9 @@ export function ProjectWorkspace({ children, project, projects, episodes, recent
     {owner && <Link href={`${project.path}/collaboration`} prefetch={false} className={styles.team}
       aria-current={team ? "page" : undefined} title={t("collaboration")} aria-label={t("collaboration")}
       onClick={() => drawer.current?.close()}><Icon name="link" size={18} /><span>{t("collaboration")}</span></Link>}
+    {owner && <Link href={`${project.path}/settings`} prefetch={false}
+      aria-current={settings ? "page" : undefined} title={at("settingsNav")} aria-label={at("settingsNav")}
+      onClick={() => drawer.current?.close()}><Icon name="settings" size={18} /><span>{at("settingsNav")}</span></Link>}
   </nav>;
 
   return <>

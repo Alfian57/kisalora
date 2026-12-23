@@ -12,10 +12,15 @@ import { Backlinks } from "../backlinks";
 import { Still, useSave, type Option } from "../creative-ui";
 import type { Place, Usage } from "../reference-data";
 import { WorldForm, locationFields, type Entry, type Kind } from "./world-form";
+import { WorldProfileStudio } from "./world-profile-studio";
+import { ResizableColumns } from "../resizable-panels";
+import { AiPromptDialog } from "../ai/ai-prompt-drawer";
+import type { PlanLimits } from "@/modules/plans/catalog";
 import css from "../production.module.css";
 
 type Props = {
   id: string; path: string; usage: Usage; editable: boolean; images: Option[]; stories: Option[];
+  plan: { code: string; limits: PlanLimits }; provider: "mock" | "fal";
   people: Option[]; locations: Place[]; records: Entry[]; initial: string;
   browserItems: { id: string; kind: Kind; name: string; image: string | null; archivedAt: Date | null }[];
   browserCounts: Partial<Record<Kind, number>>; browserTotal: number; nextCursor: string | null;
@@ -23,12 +28,15 @@ type Props = {
 const kinds = ["location", ...recordKinds] as const;
 const title = (options: Option[], id?: string | null) => options.find((item) => item.value === id)?.label;
 
-export function WorldRecords({ id, path, usage, editable, images, stories, people, locations, records, initial,
+export function WorldRecords({ id, path, usage, editable, images, stories, plan, provider, people, locations, records, initial,
   browserItems, browserCounts, browserTotal, nextCursor }: Props) {
   const t = useTranslations("production");
   const c = useTranslations("creative");
   const w = useTranslations("world");
   const h = useTranslations("hub");
+  const pt = useTranslations("places");
+  const ai = useTranslations("aiStudio");
+  const [aiOpen, setAiOpen] = useState(false);
   const places = Array.from(new Map(locations.map((row) => [row.id, row])).values());
   const { params, push, replace } = useBrowseUrl();
   const query = params.get("q") ?? "";
@@ -84,32 +92,56 @@ export function WorldRecords({ id, path, usage, editable, images, stories, peopl
     create(true);
     push({ view: null });
   }
+  const worldPrompt = name
+    ? [
+        `Worldbuilding visual for ${name} (${t(category)})`,
+        place?.description ?? version?.description ?? "",
+        "Rich atmospheric concept art, cinematic lighting",
+      ].filter(Boolean).join(". ").slice(0, 1800)
+    : "";
+
   return <section className={css.workspace}>
     <header className={css.tools}><Icon name="globe" /><h1>{w("title")}</h1>
       <button className={css.tab} aria-pressed={chronology} onClick={() => push({ view: chronology ? null : "timeline" })}><Icon name="history" size={16} />{t("timeline")}</button>
       <span className={css.grow} />
+      {editable && (
+        <button type="button" className={css.primary} onClick={() => setAiOpen(true)}>
+          <Icon name="sparkles" size={15} />{ai("generateWithAi")}
+        </button>
+      )}
     </header>
-    <div className={css.columns}>
-      <aside className={css.browser}><div className={css.tight}>
-        <BrowseSearchInput query={query} onSearch={updateSearch} placeholder={t("search")} label={t("search")} />
-        {kinds.map((key) => {
-          const rows = browserItems.filter((item) => item.kind === key);
-          if (!rows.length && query) return null;
-          return <div key={key}>
-            <div className={css.row}><span className={css.eyebrow}>{t(key)} · {browserCounts[key] ?? 0}</span>
-              {editable && <button type="button" className={css.tab+" "+css.end} aria-label={w("create")+" · "+t(key)} onClick={() => add(key)}>
-                <Icon name="plus" size={14} /></button>}</div>
-            <div className={css.rail}>{rows.map((row) => <button key={row.id} className={css.item} onClick={() => choose(row.id)}
-              aria-current={row.id === (place?.id ?? entry?.id) || undefined}>
-              <span className={css.avatar}><Still id={row.image} alt="" icon={row.kind === "location" ? "globe" : "book"} /></span>
-              <span className={css.ellipsis}>{row.name}{row.archivedAt && <small>{w("archived")}</small>}</span>
-            </button>)}</div>
-          </div>;
-        })}
-        {query && browserTotal === 0 && <small>{t("noItems")}</small>}
-        {nextCursor && <button type="button" className={css.btn} onClick={() => push({ cursor: nextCursor })}>{h("more")}</button>}
-      </div></aside>
-      <div className={css.stage}>
+    <ResizableColumns
+      storageKey="world"
+      left={{
+        title: w("title"),
+        icon: "globe",
+        defaultWidth: 256,
+        minWidth: 190,
+        maxWidth: 420,
+        content: (
+          <div className={css.tight}>
+            <BrowseSearchInput query={query} onSearch={updateSearch} placeholder={t("search")} label={t("search")} />
+            {kinds.map((key) => {
+              const rows = browserItems.filter((item) => item.kind === key);
+              if (!rows.length && query) return null;
+              return <div key={key}>
+                <div className={css.row}><span className={css.eyebrow}>{t(key)} · {browserCounts[key] ?? 0}</span>
+                  {editable && <button type="button" className={css.tab+" "+css.end} aria-label={w("create")+" · "+t(key)} onClick={() => add(key)}>
+                    <Icon name="plus" size={14} /></button>}</div>
+                <div className={css.rail}>{rows.map((row) => <button key={row.id} className={css.item} onClick={() => choose(row.id)}
+                  aria-current={row.id === (place?.id ?? entry?.id) || undefined}>
+                  <span className={css.avatar}><Still id={row.image} alt="" icon={row.kind === "location" ? "globe" : "book"} /></span>
+                  <span className={css.ellipsis}>{row.name}{row.archivedAt && <small>{w("archived")}</small>}</span>
+                </button>)}</div>
+              </div>;
+            })}
+            {query && browserTotal === 0 && <small>{t("noItems")}</small>}
+            {nextCursor && <button type="button" className={css.btn} onClick={() => push({ cursor: nextCursor })}>{h("more")}</button>}
+          </div>
+        ),
+      }}
+      center={
+        <div className={css.stage}>
         {chronology ? <div className={css.stack}>
           <h2>{t("timeline")}</h2>
           {events.map((row) => <button key={row.id} className={css.item} onClick={() => choose(row.id)}>
@@ -142,32 +174,79 @@ export function WorldRecords({ id, path, usage, editable, images, stories, peopl
           {d?.history?.map((item, i) => <div className={css.panel} key={i}>
             <strong>{title(stories, item.storyId)}</strong><p>{[title(people, item.ownerId), title(options, item.locationId), item.condition].filter(Boolean).join(" · ")}</p>
           </div>)}
+          {place && <div className={css.row}>
+            <Link className={css.primary} href={path + "/places"}>
+              <Icon name="mapPin" size={15} />{pt("openMap")}
+            </Link>
+          </div>}
+          {entry && !entry.archivedAt && (
+            <WorldProfileStudio
+              key={`${entry.id}-${entry.profileRevision}`}
+              recordId={entry.id}
+              kind={entry.kind}
+              path={path}
+              editable={editable}
+              initialProfile={entry.profile}
+              initialRevision={entry.profileRevision}
+              people={people}
+              places={options}
+              stories={stories}
+              otherRecords={other}
+              onSelectRecord={choose}
+            />
+          )}
           {versionId && <Backlinks path={path} usage={usage.filter((row) => row.location === versionId || row.props.includes(versionId))} />}
         </div>}
       </div>
-      <aside className={css.inspector}><div className={css.stack}>
-        <h2 className={css.row}><Icon name="sliders" />{creating ? t(kind) : t("inspector")}</h2>
-        {creating && <label><FieldCaption required>{t("kind")}</FieldCaption><select required value={kind} onChange={(e) => add(kinds.find((k) => k === e.target.value) ?? "location")}>
-          {kinds.map((key) => <option value={key} key={key}>{t(key)}</option>)}
-        </select></label>}
-        {!creating && <label><FieldCaption required>{w("history")}</FieldCaption><select required value={versionId} onChange={(e) => choose(e.target.value)}>
-          {history.map((row) => <option key={row.id} value={row.id}>v{row.version} · {row.approvedAt ? c("approved") : c("draft")}</option>)}
-        </select></label>}
-        {error && <p className={css.bad} role="alert">{error}</p>}
-        {editable && !entry?.archivedAt && <>
-          {approved && <button disabled={busy} className={css.primary} onClick={clone}><Icon name="copy" />{t("newVersion")}</button>}
-          {place && !approved && <button disabled={busy} className={css.btn} onClick={() =>
-            save(`/api/v1/location-versions/${place.versionId}/approve`, { revision: place.revision })}>{c("approve")}</button>}
-          {entry && !active && <button disabled={busy} className={css.btn} onClick={() =>
-            save(api, { action: "approve", versionId, revision: version?.revision })}>{w("activate")}</button>}
-          {!approved && <WorldForm key={versionId ? versionId+(place?.revision ?? version?.revision) : kind}
-            {...{ id, place, version, entry, images, people, stories, other }} kind={category}
-            regions={records.filter((row) => row.kind === "region" && !row.archivedAt).map((row) => ({ value: row.id, label: row.versions[0].title }))}
-            places={options.filter((row) => row.value !== place?.id)} done={choose} />}
-        </>}
-        {entry && editable && <button disabled={busy} className={css.btn} onClick={() => save(api, { action: entry.archivedAt ? "restore" : "archive" })}>
-          {entry.archivedAt ? w("restore") : w("archive")}</button>}
-      </div></aside>
-    </div>
+      }
+      right={{
+        title: creating ? t(kind) : t("inspector"),
+        icon: "sliders",
+        defaultWidth: 356,
+        minWidth: 250,
+        maxWidth: 540,
+        content: (
+          <div className={css.stack}>
+            {creating && <label><FieldCaption required>{t("kind")}</FieldCaption><select required value={kind} onChange={(e) => add(kinds.find((k) => k === e.target.value) ?? "location")}>
+              {kinds.map((key) => <option value={key} key={key}>{t(key)}</option>)}
+            </select></label>}
+            {!creating && <label><FieldCaption required>{w("history")}</FieldCaption><select required value={versionId} onChange={(e) => choose(e.target.value)}>
+              {history.map((row) => <option key={row.id} value={row.id}>v{row.version} · {row.approvedAt ? c("approved") : c("draft")}</option>)}
+            </select></label>}
+            {error && <p className={css.bad} role="alert">{error}</p>}
+            {editable && !entry?.archivedAt && <>
+              {approved && <button disabled={busy} className={css.primary} onClick={clone}><Icon name="copy" />{t("newVersion")}</button>}
+              {place && !approved && <button disabled={busy} className={css.btn} onClick={() =>
+                save(`/api/v1/location-versions/${place.versionId}/approve`, { revision: place.revision })}>{c("approve")}</button>}
+              {entry && !active && <button disabled={busy} className={css.btn} onClick={() =>
+                save(api, { action: "approve", versionId, revision: version?.revision })}>{w("activate")}</button>}
+              {!approved && <WorldForm key={versionId ? versionId+(place?.revision ?? version?.revision) : kind}
+                {...{ id, place, version, entry, images, people, stories, other }} kind={category}
+                regions={records.filter((row) => row.kind === "region" && !row.archivedAt).map((row) => ({ value: row.id, label: row.versions[0].title }))}
+                places={options.filter((row) => row.value !== place?.id)} done={choose} />}
+            </>}
+            {entry && editable && <button disabled={busy} className={css.btn} onClick={() => save(api, { action: entry.archivedAt ? "restore" : "archive" })}>
+              {entry.archivedAt ? w("restore") : w("archive")}</button>}
+          </div>
+        ),
+      }}
+    />
+    <AiPromptDialog
+      open={aiOpen}
+      title={ai("drawer.worldTitle")}
+      onClose={() => setAiOpen(false)}
+      universeId={id}
+      path={path}
+      planCode={plan.code}
+      limits={plan.limits}
+      provider={provider}
+      editable={editable}
+      images={images.map((item) => ({ id: item.value, title: item.label }))}
+      feature="world"
+      fixedKind="image"
+      initialTitle={name ?? ""}
+      initialPrompt={worldPrompt}
+      autoPromptText={worldPrompt}
+    />
   </section>;
 }

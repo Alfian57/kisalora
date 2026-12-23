@@ -17,6 +17,7 @@ const details = z.strictObject({
 
 export const universeInput = details.extend({
   template: z.enum(["blank", "verdant"]).default("blank"),
+  templateId: z.uuid().optional(),
   folderId: z.uuid().optional(),
 });
 

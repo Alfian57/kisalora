@@ -35,9 +35,9 @@ export function PortfolioModeration({ comments, reports, copy, locale, admin }: 
   const reportsTab = useRef<HTMLButtonElement>(null);
   const count = new Intl.NumberFormat(locale);
   const tabs = [
-    { id: "comments", tab: commentsTab, label: admin.moderationComments, icon: "script", items: comments,
+    { id: "comments", label: admin.moderationComments, icon: "script", items: comments,
       empty: admin.noPendingComments, emptyDescription: admin.noPendingCommentsDescription },
-    { id: "reports", tab: reportsTab, label: admin.moderationReports, icon: "warning", items: reports,
+    { id: "reports", label: admin.moderationReports, icon: "warning", items: reports,
       empty: admin.noPendingReports, emptyDescription: admin.noPendingReportsDescription },
   ] as const;
 
@@ -52,12 +52,12 @@ export function PortfolioModeration({ comments, reports, copy, locale, admin }: 
     event.preventDefault();
     const next = event.key === "Home" ? tabs[0] : event.key === "End" || current === "comments" ? tabs[1] : tabs[0];
     selectTab(next.id);
-    next.tab.current?.focus();
+    (next.id === "comments" ? commentsTab : reportsTab).current?.focus();
   }
 
   return <section className={styles.sectionStack}>
     <div className={styles.reviewTabs} role="tablist" aria-label={admin.navModeration}>
-      {tabs.map(({ id, tab, label, icon, items }) => <button key={id} ref={tab} role="tab" type="button"
+      {tabs.map(({ id, label, icon, items }) => <button key={id} ref={id === "comments" ? commentsTab : reportsTab} role="tab" type="button"
         id={`${uid}-${id}`} aria-controls={`${uid}-${id}-items`} aria-selected={active === id} tabIndex={active === id ? 0 : -1}
         onClick={() => selectTab(id)} onKeyDown={(event) => switchTab(event, id)}>
         <Icon name={icon} size={15} />

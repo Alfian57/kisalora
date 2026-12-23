@@ -52,12 +52,15 @@
 .actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: 0.5rem;
   margin-block-start: 1rem;
 }
 
 .actions > button {
+  flex: 0 0 auto;
+  width: auto;
   min-inline-size: min(5rem, 100%);
   max-inline-size: 100%;
 }
@@ -173,6 +176,3 @@
 :global([data-admin-workspace]) .headingRow { align-items: center; }
 :global([data-admin-workspace]) .headingRow > .title { min-inline-size: 0; }
 :global([data-admin-workspace]) .description { margin-block-start: .1rem; }
-@media (max-width: 480px) {
-  :global([data-admin-workspace]) .actions > button { flex: 1 1 auto; }
-}

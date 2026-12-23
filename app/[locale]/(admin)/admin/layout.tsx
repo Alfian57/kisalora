@@ -12,13 +12,13 @@ export const metadata: Metadata = { robots: { index: false }, title: "Kisalora A
 export const instant = false;
 
 async function AdminWorkspace({ children }: { children: ReactNode }) {
-  const [locale, { admin, dialogs, hub, passwordChange, portfolio, studio }] = await Promise.all([getLocale(), getMessages()]);
+  const [locale, { admin, dialogs, hub, passwordChange, portfolio, studio, templates }] = await Promise.all([getLocale(), getMessages()]);
   const account = await requireAdminAccount(locale);
   const restricted = account.mustChangePassword;
   const canChangePassword = !restricted && await accountCanChangePassword(account.id);
   const modal = restricted ? <ForcedPasswordChangeDialog copy={passwordChange} /> : undefined;
   return <NextIntlClientProvider locale={locale} messages={{ admin, dialogs, hub, passwordChange,
-    portfolio: { moderationTitle: portfolio.moderationTitle }, studio }}>
+    portfolio: { moderationTitle: portfolio.moderationTitle }, studio, templates }}>
     <AdminShell name={restricted ? admin.title : account.name} canChangePassword={canChangePassword} modal={modal}>
       {children}
     </AdminShell>

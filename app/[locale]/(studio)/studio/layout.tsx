@@ -42,11 +42,11 @@ async function AccountWorkspace({ children }: { children: ReactNode }) {
 export default async function StudioLayout({ children }: { children: ReactNode }) {
   const [locale, messages] = await Promise.all([getLocale(), getMessages()]);
   const { studio, dialogs, hub, creative, production, editor, assets, generation,
-    storyEditor, dialogue, characterKit, world, renderExport, passwordChange } = messages;
+    storyEditor, dialogue, characterKit, world, renderExport, passwordChange, relationships, persona, templates, places, worldDetails, analytics } = messages;
   return (
     <div className={styles.studio} data-studio="">
       <NextIntlClientProvider locale={locale} messages={{ studio, dialogs, hub, creative, production, editor,
-        assets, generation, storyEditor, dialogue, characterKit, world, renderExport, passwordChange }}>
+        assets, generation, storyEditor, dialogue, characterKit, world, renderExport, passwordChange, relationships, persona, templates, places, worldDetails, analytics }}>
         <Suspense fallback={<PageLoading label={studio.loading} />}>
           <AccountWorkspace>{children}</AccountWorkspace>
         </Suspense>

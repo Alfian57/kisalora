@@ -1,13 +1,14 @@
 import "server-only";
-import { and, asc, count, desc, eq, ilike, isNotNull, isNull, max, or, sql, type AnyColumn } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, max, or, sql, type AnyColumn } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
-import { locations, storedImages, universes, worldRecords, worldRecordVersions } from "@/db/schema";
+import { characters, locations, storedImages, stories, universes, worldRecords, worldRecordVersions } from "@/db/schema";
 import { checkLinks, invalidReference } from "@/modules/story/links";
 import { ApiError } from "@/lib/api-error";
 import { editUniverseContent, getUniverse, universeAccessCondition } from "@/modules/universe/service";
 import type { Transaction } from "@/db/connect";
 import type { recordCommand, recordInput } from "./contracts";
+import { normalizeWorldProfile, type WorldProfileUpdateInput } from "./world-profile";
 
 const missing = () => new ApiError(404, "NOT_FOUND", "errors.notFound");
 
@@ -19,7 +20,9 @@ export async function listWorldRecords(ownerId: string, universeId: string) {
     .where(and(eq(worldRecords.universeId, universeId), universeAccessCondition(ownerId), isNull(universes.deletedAt)))
     .orderBy(worldRecords.kind, worldRecords.createdAt, desc(worldRecordVersions.version));
   return [...Map.groupBy(rows, ({ record }) => record.id).values()].map((versions) => ({
-    ...versions[0].record, versions: versions.map(({ version }) => version),
+    ...versions[0].record,
+    profile: normalizeWorldProfile(versions[0].record.profile, versions[0].record.kind),
+    versions: versions.map(({ version }) => version),
   }));
 }
 
@@ -155,4 +158,79 @@ export async function updateWorldRecord(ownerId: string, id: string, input: z.ou
     }
     return { id };
   }, input.action === "version");
+}
+
+export async function updateWorldRecordProfile(
+  actorId: string,
+  recordId: string,
+  input: WorldProfileUpdateInput,
+) {
+  const [parent] = await getDatabase()
+    .select({ id: worldRecords.id, universeId: worldRecords.universeId, kind: worldRecords.kind })
+    .from(worldRecords)
+    .innerJoin(universes, eq(universes.id, worldRecords.universeId))
+    .where(and(eq(worldRecords.id, recordId), universeAccessCondition(actorId), isNull(universes.deletedAt)))
+    .limit(1);
+  if (!parent) throw missing();
+
+  return editUniverseContent(actorId, parent.universeId, async (tx) => {
+    const [existing] = await tx.select({
+      id: worldRecords.id,
+      kind: worldRecords.kind,
+      archivedAt: worldRecords.archivedAt,
+      profileRevision: worldRecords.profileRevision,
+    }).from(worldRecords)
+      .where(and(eq(worldRecords.id, recordId), eq(worldRecords.universeId, parent.universeId)))
+      .for("update");
+    if (!existing || existing.archivedAt) throw missing();
+    if (existing.profileRevision !== input.revision) {
+      throw new ApiError(409, "REVISION_CONFLICT", "errors.revisionConflict");
+    }
+
+    const normalized = normalizeWorldProfile(input.profile, existing.kind);
+    if (normalized.relations.some((rel) => rel.recordId === recordId)) {
+      throw invalidReference();
+    }
+
+    const charIds = [...new Set(normalized.linkedCharacterIds)];
+    if (charIds.length) {
+      const found = await tx.select({ id: characters.id }).from(characters)
+        .where(and(eq(characters.universeId, parent.universeId), inArray(characters.id, charIds)));
+      if (found.length !== charIds.length) throw invalidReference();
+    }
+    const locIds = [...new Set(normalized.linkedLocationIds)];
+    if (locIds.length) {
+      const found = await tx.select({ id: locations.id }).from(locations)
+        .where(and(eq(locations.universeId, parent.universeId), inArray(locations.id, locIds)));
+      if (found.length !== locIds.length) throw invalidReference();
+    }
+    const storyIds = [...new Set(normalized.linkedStoryIds)];
+    if (storyIds.length) {
+      const found = await tx.select({ id: stories.id }).from(stories)
+        .where(and(eq(stories.universeId, parent.universeId), isNull(stories.deletedAt), inArray(stories.id, storyIds)));
+      if (found.length !== storyIds.length) throw invalidReference();
+    }
+    const relRecordIds = [...new Set(normalized.relations.map((rel) => rel.recordId))];
+    if (relRecordIds.length) {
+      const found = await tx.select({ id: worldRecords.id }).from(worldRecords)
+        .where(and(eq(worldRecords.universeId, parent.universeId), inArray(worldRecords.id, relRecordIds)));
+      if (found.length !== relRecordIds.length) throw invalidReference();
+    }
+
+    const [updated] = await tx.update(worldRecords).set({
+      profile: normalized,
+      profileRevision: existing.profileRevision + 1,
+    }).where(eq(worldRecords.id, recordId)).returning({
+      id: worldRecords.id,
+      kind: worldRecords.kind,
+      profile: worldRecords.profile,
+      profileRevision: worldRecords.profileRevision,
+    });
+
+    return {
+      id: updated.id,
+      profile: normalizeWorldProfile(updated.profile, updated.kind),
+      profileRevision: updated.profileRevision,
+    };
+  });
 }

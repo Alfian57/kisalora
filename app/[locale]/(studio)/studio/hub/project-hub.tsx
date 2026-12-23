@@ -11,11 +11,13 @@ import { Dropdown } from "../chrome/dropdown";
 import { useStudioAccount, useStudioSidebar } from "../chrome/studio-root";
 import { FolderDialog, type FolderAction, usePreferences } from "./folder-actions";
 import { ContinueProject, ProjectTile } from "./project-tile";
+import { SaveTemplateDialog, type SaveTemplateTarget } from "../save-template-dialog";
 import { UniverseCreateDialog } from "../universe-create-dialog";
+import type { AvailableTemplates } from "../universe-form";
 import styles from "./hub.module.css";
 
 const tabs = {
-  all: "grid", favorites: "star", shared: "users", archived: "archive", trash: "trash",
+  all: "grid", favorites: "star", shared: "users", archived: "archive",
 } as const;
 const tabKeys = Object.keys(tabs) as (keyof typeof tabs)[];
 const sorting = ["recent", "last", "byName", "newest"] as const;
@@ -41,9 +43,10 @@ type ProjectHubProps = Omit<ProjectHubPageData, "resume"> & {
   resume: ProjectHubPageData["resume"] | null;
   view: ProjectHubView;
   studioCopy: typeof messages.studio;
+  templates: AvailableTemplates;
 };
 
-export function ProjectHub({ projects, folders, counts, total, resume, nextCursor, view, studioCopy }: ProjectHubProps) {
+export function ProjectHub({ projects, folders, counts, total, resume, nextCursor, view, studioCopy, templates }: ProjectHubProps) {
   const locale = useLocale();
   const t = useTranslations("hub");
   const st = useTranslations("studio");
@@ -54,6 +57,7 @@ export function ProjectHub({ projects, folders, counts, total, resume, nextCurso
   const list = (params.get("layout") ?? "grid") === "list";
   const folderId = params.get("folder");
   const [action, setAction] = useState<FolderAction | null>(null);
+  const [saveTemplate, setSaveTemplate] = useState<SaveTemplateTarget | null>(null);
   const [dragTarget, setDragTarget] = useState("");
   const [createTemplate, setCreateTemplate] = useState<"blank" | "verdant" | null>(null);
   const [searchText, setSearchText] = useState(query);
@@ -120,6 +124,10 @@ export function ProjectHub({ projects, folders, counts, total, resume, nextCurso
           aria-label={t(key)} title={t(key)} {...(key === "all" ? dropProps("all") : {})}>
           <Icon name={tabs[key]} size={17} /><span>{t(key)}</span><small>{counts[key]}</small>
         </Link>)}
+        <Link href={`/${locale}/studio/templates`} aria-label={t("templates")} title={t("templates")}>
+          <Icon name="copy" size={17} /><span>{t("templates")}</span>
+          <small>{templates.personal.length + templates.global.length + 2}</small>
+        </Link>
       </nav>
       <section className={styles.folders} aria-label={t("folders")}>
         <header>
@@ -169,17 +177,19 @@ export function ProjectHub({ projects, folders, counts, total, resume, nextCurso
       </div>}
       {projects.length ? <div className={styles.gallery} data-list={list}>
           {projects.map((project) => <ProjectTile key={project.id} project={project} move={setAction}
+          onSaveTemplate={setSaveTemplate}
           folder={folders.find((folder) => folder.id === project.folderId)?.name} />)}
       </div> : <div className={styles.empty}>
         <Icon name={query ? "search" : "folder"} size={30} /><h3>{query ? t("noResult") : empty ? st("emptyTitle") : t("empty")}</h3>
         {query ? <button type="button" onClick={() => setSearchText("")}>{t("clear")}</button> : <p>{empty ? st("description")
           : t(active === "favorites" ? "emptyFavorites" : active === "shared" ? "emptyShared" : active === "archived" ? "emptyArchive"
-            : active === "trash" ? "emptyTrash" : "emptyFolder")}</p>}
+            : "emptyFolder")}</p>}
       </div>}
       {nextCursor && <div className={styles.pagination}><button type="button" onClick={() => push({ cursor: nextCursor })}>{t("more")}</button></div>}
     </section>
     {action && <FolderDialog current={action} folders={folders} close={() => setAction(null)} />}
-    {createTemplate && <UniverseCreateDialog open copy={studioCopy} folderId={selected?.id}
+    {saveTemplate && <SaveTemplateDialog key={saveTemplate.id} target={saveTemplate} onClose={() => setSaveTemplate(null)} />}
+    {createTemplate && <UniverseCreateDialog open copy={studioCopy} folderId={selected?.id} templates={templates}
       template={createTemplate === "verdant" ? "verdant" : undefined} onClose={() => setCreateTemplate(null)} />}
   </div>;
 }

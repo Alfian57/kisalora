@@ -25,7 +25,37 @@ export const planLimits = z.object({
   individualShotRegeneration: z.boolean(),
   sequencer: z.boolean(),
   priorityQueue: z.boolean(),
+  aiImageGeneration: z.boolean().default(true),
+  aiCharacterStudio: z.boolean().default(true),
+  aiWorldStudio: z.boolean().default(true),
+  aiSceneGenerator: z.boolean().default(true),
+  aiVoiceGeneration: z.boolean().default(true),
 });
+
+export const aiPlanFeatureKeys = [
+  "aiImageGeneration",
+  "aiCharacterStudio",
+  "aiWorldStudio",
+  "aiSceneGenerator",
+  "standardVideo",
+  "aiVoiceGeneration",
+  "individualShotRegeneration",
+  "premiumGeneration",
+] as const;
+
+export const productionPlanFeatureKeys = [
+  "fullReferenceKit",
+  "advancedContinuity",
+  "sequencer",
+  "priorityQueue",
+] as const;
+
+export const allPlanFeatureKeys = [
+  ...aiPlanFeatureKeys,
+  ...productionPlanFeatureKeys,
+] as const;
+
+export type PlanFeatureKey = (typeof allPlanFeatureKeys)[number];
 
 export type PlanLimits = z.infer<typeof planLimits>;
 export type PlanCode = (typeof planCodes)[number];
@@ -41,9 +71,11 @@ const explorer: PlanLimits = {
   universes: 1, characters: 3, locations: 3, stories: 1, scenes: 10, shots: 5,
   storageBytes: 250_000_000, versions: 2, jobs: 1, credits: 30, creditPeriod: "once",
   renders: 0, maxRenderSeconds: 0, maxRenderHeight: 0,
-  fullReferenceKit: false, advancedContinuity: false, standardVideo: false,
-  premiumGeneration: false, individualShotRegeneration: false, sequencer: false,
+  fullReferenceKit: false, advancedContinuity: false, standardVideo: true,
+  premiumGeneration: false, individualShotRegeneration: true, sequencer: true,
   priorityQueue: false,
+  aiImageGeneration: true, aiCharacterStudio: true, aiWorldStudio: true,
+  aiSceneGenerator: true, aiVoiceGeneration: true,
 };
 
 const starter: PlanLimits = {

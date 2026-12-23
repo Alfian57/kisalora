@@ -501,6 +501,26 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 60rem); }
 .moderationActions { padding-block-start: .75rem; border-block-start: 1px solid var(--studio-border); }
 
 .section { margin-block: 1.25rem; }
+
+.matrixPanel { display: grid; gap: 1rem; }
+.matrixActions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
+.matrixScroll { overflow-x: auto; border: 1px solid var(--studio-border); border-radius: .6rem; background: var(--studio-subtle); }
+.matrixTable { width: 100%; border-collapse: collapse; min-width: 560px; font-size: .84rem; }
+.matrixTable th, .matrixTable td { padding: .6rem .8rem; border-bottom: 1px solid var(--studio-border); text-align: start; }
+.matrixTable thead th { background: var(--studio-raised); color: var(--studio-text); font-weight: 700; }
+.matrixPlanCol { text-align: center !important; text-transform: capitalize; min-width: 96px; }
+.matrixPlanCol small { display: block; color: var(--studio-muted); font-size: .72rem; font-weight: 500; text-transform: none; }
+.matrixGroupRow th { background: color-mix(in srgb, var(--studio-green) 9%, var(--studio-panel)); color: var(--studio-green); font-size: .76rem; letter-spacing: .04em; text-transform: uppercase; padding-block: .48rem; }
+.matrixFeatureCell { font-weight: 500; color: var(--studio-text); }
+.matrixToggleCell { text-align: center !important; }
+.matrixSwitch { position: relative; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.matrixSwitch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.matrixSwitchTrack { width: 38px; height: 22px; border-radius: 999px; background: #2c3336; border: 1px solid #444e52; position: relative; transition: background .16s, border-color .16s; }
+.matrixSwitchTrack::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #a8b2b6; transition: transform .16s, background .16s; }
+.matrixSwitch input:checked + .matrixSwitchTrack { background: #1e4234; border-color: var(--studio-green); }
+.matrixSwitch input:checked + .matrixSwitchTrack::after { transform: translateX(16px); background: var(--studio-accent); }
+.matrixSwitch input:focus-visible + .matrixSwitchTrack { outline: 2px solid var(--studio-accent); outline-offset: 2px; }
+.matrixSwitch input:disabled + .matrixSwitchTrack { opacity: .5; cursor: not-allowed; }
 .restrictedRows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-block-start: 1rem; }
 .restrictedPanel { min-height: 9rem; padding: 1rem; border: 1px solid var(--studio-border); border-radius: .75rem; background: var(--studio-panel); }
 .restrictedPanel h3 { color: var(--studio-text); font-size: .95rem; }

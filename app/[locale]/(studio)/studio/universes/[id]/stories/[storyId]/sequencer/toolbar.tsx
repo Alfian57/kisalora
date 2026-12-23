@@ -1,13 +1,14 @@
 import { useTranslations } from "next-intl";
 import { Tool } from "./controls";
+import { EpisodeSwitcher } from "./episode-switcher";
 import type { TimelineState } from "./use-timeline";
 import type { useLayout } from "./layout-controls";
 import type { useJobs } from "./export";
-import type { DialogKind } from "./editor-types";
+import type { DialogKind, EditorProps } from "./editor-types";
 import styles from "./editor.module.css";
 
-export function Toolbar({ layout, timeline, open, canEdit, jobs }: {
-  layout: ReturnType<typeof useLayout>; timeline: TimelineState; open: (kind: DialogKind) => void;
+export function Toolbar({ project, layout, timeline, open, canEdit, jobs }: {
+  project: EditorProps; layout: ReturnType<typeof useLayout>; timeline: TimelineState; open: (kind: DialogKind) => void;
   canEdit: boolean; jobs: ReturnType<typeof useJobs>;
 }) {
   const t = useTranslations("editor");
@@ -15,8 +16,11 @@ export function Toolbar({ layout, timeline, open, canEdit, jobs }: {
   return (
     <>
       <header className={styles.toolbar}>
+        <EpisodeSwitcher project={project} timeline={timeline} />
+        <i />
         <Tool name="folder" active={layout.media} label={t("media")} text onClick={() => layout.open("media", true)} />
         <Tool name="sliders" active={layout.inspector} label={t("inspector")} text onClick={() => layout.open("inspector", true)} />
+        <Tool name="timeline" active={layout.timeline} label={t("timeline")} text onClick={() => layout.open("timeline", true)} />
         <i />
         <Tool name="undo" label={t("undo")} disabled={!timeline.undo} onClick={timeline.undo} />
         <Tool name="redo" label={t("redo")} disabled={!timeline.redo} onClick={timeline.redo} />

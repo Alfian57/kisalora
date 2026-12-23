@@ -131,15 +131,25 @@ describe("persistent story timelines with PostgreSQL", () => {
     await expect(saveTimeline(editor.account.id, story.id, { revision: 0, composition })).resolves.toMatchObject({ revision: 1 });
   });
 
-  it("requires an entitled sequencer and validates asset ownership, project, readiness, archive state, and lane type", async () => {
+  it("allows explorer accounts to edit timelines, enforces sequencer entitlement when disabled, and validates asset ownership, project, readiness, archive state, and lane type", async () => {
     const { account, project } = await fixture(setup.db);
     const { story } = await projectStory(account.id, project.id);
     const composition = emptyComposition();
     composition.clips = [{ ...createClip("C1", 0, 1000, null, "A caption"), text: "A caption" }];
-    await expect(saveTimeline(account.id, story.id, { revision: 0, composition })).rejects.toMatchObject({
+    const savedOnExplorer = await saveTimeline(account.id, story.id, { revision: 0, composition });
+    expect(savedOnExplorer.revision).toBe(1);
+
+    const [explorerPlan] = await setup.db.select().from(plans).where(eq(plans.code, "explorer"));
+    await setup.db.update(plans)
+      .set({ limits: { ...explorerPlan.limits, sequencer: false } })
+      .where(eq(plans.id, explorerPlan.id));
+    await expect(saveTimeline(account.id, story.id, { revision: 1, composition })).rejects.toMatchObject({
       status: 403,
       code: "PLAN_LIMIT_REACHED",
     });
+    await setup.db.update(plans)
+      .set({ limits: explorerPlan.limits })
+      .where(eq(plans.id, explorerPlan.id));
 
     await grantSequencer(account.id);
     const foreign = await fixture(setup.db);
@@ -159,13 +169,13 @@ describe("persistent story timelines with PostgreSQL", () => {
     for (const id of [foreignAsset.id, sameOwnerOtherProject.id, unreadyAsset.id, archivedAsset.id]) {
       const invalid = emptyComposition();
       invalid.clips = [createClip("V1", 0, 1000, id)];
-      await expect(saveTimeline(account.id, story.id, { revision: 0, composition: invalid })).rejects.toMatchObject({ status: 404 });
+      await expect(saveTimeline(account.id, story.id, { revision: 1, composition: invalid })).rejects.toMatchObject({ status: 404 });
     }
 
     const usableVideo = await videoAsset(account.id, project.id);
     const wrongLane = emptyComposition();
     wrongLane.clips = [createClip("A1", 0, 1000, usableVideo.id)];
-    await expect(saveTimeline(account.id, story.id, { revision: 0, composition: wrongLane })).rejects.toMatchObject({
+    await expect(saveTimeline(account.id, story.id, { revision: 1, composition: wrongLane })).rejects.toMatchObject({
       status: 422,
       code: "INVALID_TIMELINE",
     });

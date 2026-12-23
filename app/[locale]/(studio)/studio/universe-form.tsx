@@ -1,12 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { z } from "zod";
 import type messages from "@/messages/en.json";
 import { FieldCaption } from "@/app/form-fields";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import styles from "@/app/workspace.module.css";
+import type { TemplateSummary } from "@/modules/universe/template-contracts";
 import { requestError } from "./studio-actions";
 
 const created = z.object({ data: z.object({ id: z.uuid() }) });
@@ -20,13 +22,19 @@ type Draft = {
   revision: number;
 };
 
-export function UniverseForm({ copy, defaultLanguage, destination, universe, preset, folderId, cover, layout = "default", actions,
+export type AvailableTemplates = {
+  personal: TemplateSummary[];
+  global: TemplateSummary[];
+};
+
+export function UniverseForm({ copy, defaultLanguage, destination, universe, preset, templates, folderId, cover, layout = "default", actions,
   onCreated, onBusyChange }: {
   copy: typeof messages.studio;
   defaultLanguage: string;
   destination: string;
   universe?: Draft;
-  preset?: { name: string; template: "verdant" };
+  preset?: { name?: string; template?: "blank" | "verdant"; templateId?: string };
+  templates?: AvailableTemplates;
   folderId?: string;
   cover?: { label: string; auto: string; value: string | null; items: { id: string; label: string }[] };
   layout?: "default" | "project-settings";
@@ -35,8 +43,14 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
   onBusyChange?: (busy: boolean) => void;
 }) {
   const router = useRouter();
+  const tt = useTranslations("templates");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const initialTemplate = preset?.templateId ?? preset?.template ?? "blank";
+  const [selectedTemplate, setSelectedTemplate] = useState<string>(initialTemplate);
+
+  const customTemplates = [...(templates?.global ?? []), ...(templates?.personal ?? [])];
+  const chosenCustom = customTemplates.find((item) => item.id === selectedTemplate);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -45,6 +59,11 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
     onBusyChange?.(true);
     setError("");
     let createdId: string | null = null;
+
+    const isBuiltIn = selectedTemplate === "blank" || selectedTemplate === "verdant";
+    const templatePayload = isBuiltIn
+      ? { template: selectedTemplate, folderId }
+      : { template: "blank" as const, templateId: selectedTemplate, folderId };
 
     try {
       const response = await fetch(universe ? `/api/v1/universes/${universe.id}` : "/api/v1/universes", {
@@ -56,7 +75,7 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
           genre: fields.get("genre"),
           projectLanguage: fields.get("language"),
           ...(universe ? { revision: universe.revision, ...(cover && { coverAssetId: fields.get("cover") || null }) }
-            : { template: fields.get("template"), folderId }),
+            : templatePayload),
         }),
       });
       if (!response.ok) {
@@ -96,26 +115,64 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
   return (
     <form className={styles.form} data-layout={layout} onSubmit={save}>
       <label data-field="name"><FieldCaption required>{copy.name}</FieldCaption>
-        <input defaultValue={universe?.name ?? preset?.name} maxLength={120} name="name" placeholder={copy.namePlaceholder} required />
+        <input defaultValue={universe?.name ?? preset?.name ?? ""} maxLength={120} name="name" placeholder={copy.namePlaceholder} required />
       </label>
       <label data-field="description"><FieldCaption>{copy.descriptionField}</FieldCaption>
-        <textarea defaultValue={universe?.description} maxLength={2000} name="description" placeholder={copy.descriptionPlaceholder} />
+        <textarea defaultValue={universe?.description ?? chosenCustom?.description ?? ""} maxLength={2000} name="description" placeholder={copy.descriptionPlaceholder} />
       </label>
-      <label data-field="genre"><FieldCaption>{copy.genre}</FieldCaption><input defaultValue={universe?.genre} maxLength={80} name="genre" placeholder={copy.genrePlaceholder} /></label>
+      <label data-field="genre"><FieldCaption>{copy.genre}</FieldCaption>
+        <input defaultValue={universe?.genre ?? chosenCustom?.genre ?? ""} maxLength={80} name="genre" placeholder={copy.genrePlaceholder} />
+      </label>
       <label data-field="language"><FieldCaption required>{copy.language}</FieldCaption>
-        <input defaultValue={universe?.projectLanguage ?? defaultLanguage} list="story-languages" maxLength={35} name="language" placeholder={copy.languagePlaceholder} required />
+        <input defaultValue={universe?.projectLanguage ?? chosenCustom?.projectLanguage ?? defaultLanguage} list="story-languages" maxLength={35} name="language" placeholder={copy.languagePlaceholder} required />
       </label>
       <datalist id="story-languages">
         <option value="en">{copy.english}</option>
         <option value="id">{copy.indonesian}</option>
       </datalist>
       {!universe && (
-        <label data-field="template"><FieldCaption required>{copy.template}</FieldCaption>
-          <select defaultValue={preset?.template ?? "blank"} name="template" required>
-            <option value="blank">{copy.blank}</option>
-            <option value="verdant">{copy.demo}</option>
-          </select>
-        </label>
+        <div data-field="template" style={{ display: "grid", gap: "0.35rem" }}>
+          <label>
+            <FieldCaption required>{copy.template}</FieldCaption>
+            <select
+              name="template"
+              required
+              value={selectedTemplate}
+              onChange={(event) => setSelectedTemplate(event.target.value)}
+            >
+              <optgroup label={tt("builtInGroup")}>
+                <option value="blank">{copy.blank}</option>
+                <option value="verdant">{copy.demo}</option>
+              </optgroup>
+              {templates && templates.global.length > 0 && (
+                <optgroup label={tt("globalGroup")}>
+                  {templates.global.map((item) => (
+                    <option key={item.id} value={item.id}>{item.name}</option>
+                  ))}
+                </optgroup>
+              )}
+              {templates && templates.personal.length > 0 && (
+                <optgroup label={tt("personalGroup")}>
+                  {templates.personal.map((item) => (
+                    <option key={item.id} value={item.id}>{item.name}</option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          </label>
+          <small style={{ color: "var(--text-muted)", lineHeight: 1.45 }}>
+            {selectedTemplate === "blank"
+              ? tt("blankDescription")
+              : selectedTemplate === "verdant"
+                ? tt("verdantDescription")
+                : chosenCustom
+                  ? [
+                      chosenCustom.description,
+                      `${tt("statsCharacters", { count: chosenCustom.stats.characters })} · ${tt("statsWorld", { count: chosenCustom.stats.locations + chosenCustom.stats.worldRecords })} · ${tt("statsStories", { count: chosenCustom.stats.stories })} · ${tt("statsAssets", { count: chosenCustom.stats.assets })}`,
+                    ].filter(Boolean).join(" — ")
+                  : tt("blankDescription")}
+          </small>
+        </div>
       )}
       {cover && <label data-field="cover"><FieldCaption>{cover.label}</FieldCaption>
         <select name="cover" defaultValue={cover.value ?? ""}>

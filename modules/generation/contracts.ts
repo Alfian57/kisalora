@@ -31,10 +31,16 @@ export const imageModels = {
   "image-reference": generationModels["image-reference"],
 } as const;
 
+export const generationFeatures = ["general", "character", "world", "place", "scene", "shot", "editor"] as const;
+export type GenerationFeature = (typeof generationFeatures)[number];
+
 const generationParameters = z.strictObject({
   prompt: z.string().trim().min(1).max(2000).optional(),
   text: z.string().trim().min(1).max(4000).optional(),
   language: z.enum(["en", "id"]).optional(),
+  feature: z.enum(generationFeatures).optional(),
+  title: z.string().trim().max(120).optional(),
+  folder: z.string().trim().max(80).optional(),
 }).refine((parameters) => Boolean(parameters.prompt || parameters.text));
 
 export const quoteInput = z.strictObject({

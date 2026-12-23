@@ -1,16 +1,17 @@
-import { and, count, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database, Transaction } from "@/db/connect";
 import {
   billingReviews, creditReservations, generationJobs, generationModelCatalog, generationOutbox, generationQuotes,
-  storedImages, universes,
+  storedImages, systemHeartbeats, universes,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
 import { reserveImageBytes } from "@/modules/asset/capacity";
 import { expireAndReadCredit, lockVerifiedOwner, reserveCredits, settleCredits, welcomeCredit } from "@/modules/credit/ledger";
+import type { PlanLimits } from "@/modules/plans/catalog";
 import { enforceAccountCapacity, readEffectivePlan } from "@/modules/plans/entitlements";
-import { generationModels, generationCreditCost, isPremiumModel, imageSize, modelCodes, terminalStatuses, type jobInput, type pageInput, type quoteInput } from "./contracts";
+import { generationModels, generationCreditCost, isPremiumModel, imageSize, modelCodes, terminalStatuses, type GenerationFeature, type jobInput, type pageInput, type quoteInput } from "./contracts";
 
 import { acknowledgeShotQuote, shotContinuity } from "@/modules/story/continuity";
 import { budgetQuote, configuredModelCost, reserveProviderBudget } from "./budget";
@@ -23,6 +24,75 @@ function missing() {
 
 function ensureGeneration() {
   if (!generationAvailable()) throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
+}
+
+function enforceGenerationFeature(
+  limits: PlanLimits,
+  kind: "image" | "video" | "audio",
+  modelCode: typeof modelCodes[number],
+  feature?: GenerationFeature,
+  shotId?: string | null,
+) {
+  if (isPremiumModel(modelCode) && !limits.premiumGeneration) {
+    throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+  }
+  if (shotId && !limits.individualShotRegeneration) {
+    throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+  }
+  if (kind === "image" && !limits.aiImageGeneration) {
+    throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+  }
+  if (kind === "audio" && !limits.aiVoiceGeneration) {
+    throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+  }
+  if (feature === "character" && !limits.aiCharacterStudio) {
+    throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+  }
+  if ((feature === "world" || feature === "place") && !limits.aiWorldStudio) {
+    throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+  }
+}
+
+export async function getGenerationWorkspaceStatus(
+  db: Database, ownerId: string, universeId: string, now = new Date(),
+) {
+  const accessCondition = or(
+    eq(universes.ownerUserId, ownerId),
+    sql`EXISTS (SELECT 1 FROM universe_members members WHERE members.universe_id = ${universes.id} AND members.user_id = ${ownerId})`,
+  );
+  const [project] = await db.select({ id: universes.id, ownerUserId: universes.ownerUserId })
+    .from(universes)
+    .where(and(eq(universes.id, universeId), accessCondition, isNull(universes.deletedAt)))
+    .limit(1);
+  if (!project) throw missing();
+
+  const [models, heartbeatRows, planAndBalance] = await Promise.all([
+    listModels(db),
+    db.select({ lastSeenAt: systemHeartbeats.lastSeenAt })
+      .from(systemHeartbeats)
+      .where(eq(systemHeartbeats.process, "worker"))
+      .limit(1),
+    db.transaction(async (tx) => {
+      const plan = await readEffectivePlan(tx, project.ownerUserId, now);
+      if (project.ownerUserId === ownerId) {
+        await welcomeCredit(tx, ownerId, plan.limits.credits);
+      }
+      const balances = await expireAndReadCredit(tx, project.ownerUserId, now);
+      return { plan, availableCredits: balances.available };
+    }),
+  ]);
+  const lastSeen = heartbeatRows[0]?.lastSeenAt ?? null;
+  const workerOnline = Boolean(lastSeen && now.getTime() - lastSeen.getTime() < 30_000);
+  return {
+    available: generationAvailable(),
+    providerMode: getGenerationProviderMode(),
+    workerOnline,
+    workerLastSeenAt: lastSeen ? lastSeen.toISOString() : null,
+    availableCredits: planAndBalance.availableCredits,
+    planCode: planAndBalance.plan.code,
+    limits: planAndBalance.plan.limits,
+    models,
+  };
 }
 
 export async function listModels(db: Database) {
@@ -69,9 +139,7 @@ export async function createQuote(db: Database, ownerId: string, input: z.infer<
     await requireGenerationProject(tx, ownerId, input.universeId, referenceId);
     const { limits } = await readEffectivePlan(tx, ownerId, now);
     await enforceAccountCapacity(tx, ownerId, limits);
-    if (isPremiumModel(input.modelCode) && !limits.premiumGeneration) {
-      throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
-    }
+    enforceGenerationFeature(limits, input.kind, input.modelCode, input.parameters.feature, input.shotId);
     const [{ recent }] = await tx.select({ recent: count() }).from(generationQuotes).where(and(
       eq(generationQuotes.ownerUserId, ownerId), gt(generationQuotes.createdAt, new Date(now.getTime() - 60_000)),
     ));
@@ -162,9 +230,7 @@ export async function submitJob(
     await requireGenerationProject(tx, ownerId, quote.universeId, quote.referenceId);
     const { limits } = await readEffectivePlan(tx, ownerId, now);
     await enforceAccountCapacity(tx, ownerId, limits);
-    if (isPremiumModel(code.data) && !limits.premiumGeneration) {
-      throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
-    }
+    enforceGenerationFeature(limits, quote.kind as "image" | "video" | "audio", code.data, quote.parameters.feature, quote.shotId);
     const [{ active }] = await tx.select({ active: count() }).from(generationJobs).where(and(
       eq(generationJobs.ownerUserId, ownerId), inArray(generationJobs.status, activeStatuses),
     ));
