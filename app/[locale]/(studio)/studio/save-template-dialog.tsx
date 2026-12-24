@@ -84,42 +84,47 @@ export function SaveTemplateDialog({ target, onClose }: {
   return (
     <WorkspaceDialog
       ref={dialogRef}
+      wide
       busy={busy}
       title={t("saveDialogTitle")}
       description={t("saveDialogDescription")}
       onClose={onClose}
     >
       <form className={styles.form} onSubmit={submit} style={{ marginTop: "0.9rem" }}>
-        <label>
-          <FieldCaption required>{t("name")}</FieldCaption>
-          <input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)}
-            placeholder={t("namePlaceholder")} disabled={busy} />
-        </label>
+        <div className={dialogStyles.cols2}>
+          <label>
+            <FieldCaption required>{t("name")}</FieldCaption>
+            <input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)}
+              placeholder={t("namePlaceholder")} disabled={busy} />
+          </label>
+          <label>
+            <FieldCaption>{t("genre")}</FieldCaption>
+            <input maxLength={80} value={genre} onChange={(e) => setGenre(e.target.value)}
+              placeholder={t("genrePlaceholder")} disabled={busy} />
+          </label>
+        </div>
+        <div className={dialogStyles.cols2}>
+          <label>
+            <FieldCaption required>{t("category")}</FieldCaption>
+            <select value={category} onChange={(e) => setCategory(e.target.value as TemplateCategory)} disabled={busy}>
+              {templateCategories.map((cat) => (
+                <option key={cat} value={cat}>{t(`categories.${cat}`)}</option>
+              ))}
+            </select>
+          </label>
+          <label className={dialogStyles.check} style={{ marginBlockStart: "1.1rem" }}>
+            <input type="checkbox" checked={includeMedia} onChange={(e) => setIncludeMedia(e.target.checked)} disabled={busy} />
+            <span>
+              <strong>{t("includeMedia")}</strong>
+              <br />
+              <small style={{ color: "var(--text-muted)" }}>{t("includeMediaHint")}</small>
+            </span>
+          </label>
+        </div>
         <label>
           <FieldCaption>{t("description")}</FieldCaption>
           <textarea rows={3} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)}
             placeholder={t("descriptionPlaceholder")} disabled={busy} />
-        </label>
-        <label>
-          <FieldCaption>{t("genre")}</FieldCaption>
-          <input maxLength={80} value={genre} onChange={(e) => setGenre(e.target.value)}
-            placeholder={t("genrePlaceholder")} disabled={busy} />
-        </label>
-        <label>
-          <FieldCaption required>{t("category")}</FieldCaption>
-          <select value={category} onChange={(e) => setCategory(e.target.value as TemplateCategory)} disabled={busy}>
-            {templateCategories.map((cat) => (
-              <option key={cat} value={cat}>{t(`categories.${cat}`)}</option>
-            ))}
-          </select>
-        </label>
-        <label className={dialogStyles.check}>
-          <input type="checkbox" checked={includeMedia} onChange={(e) => setIncludeMedia(e.target.checked)} disabled={busy} />
-          <span>
-            <strong>{t("includeMedia")}</strong>
-            <br />
-            <small style={{ color: "var(--text-muted)" }}>{t("includeMediaHint")}</small>
-          </span>
         </label>
         {error && <p className={dialogStyles.error} role="alert">{error}</p>}
         <div className={dialogStyles.actions}>

@@ -78,7 +78,7 @@
   "referenceKitTooltipLocked": "Auto-generate all 6 core turnaround & detail views (front, back, left/right sides, face & body details) in one click.",
   "referenceKitMinPlan": "Minimum plan: Starter",
   "referenceKitTooltipReady": "Auto-generate the {count} remaining core reference views at once using your character profile & portrait.",
-  "referenceKitTooltipComplete": "All 6 core reference views are already filled. Use Generate AI on any individual card to regenerate a specific angle.",
+  "referenceKitTooltipComplete": "All 6 core reference views are already filled. Use Generate Reference on any individual card to regenerate a specific angle.",
   "customLooksTitle": "Custom Gallery & Extra Looks",
   "customLooksSubtitle": "Add alternate outfits, specific expressions, or custom action poses beyond the 10 core turnaround slots.",
   "customLooksEmptyTitle": "No custom looks yet",
@@ -111,6 +111,14 @@
     "dialogue_edited": "Dialogue updated",
     "timeline_saved": "Timeline edited",
     "timeline_assembled": "Assembled from storyboard",
+    "relationship_created": "Relationship added",
+    "relationship_edited": "Relationship updated",
+    "relationship_deleted": "Relationship removed",
+    "connection_created": "Place connection added",
+    "connection_edited": "Place connection updated",
+    "connection_deleted": "Place connection removed",
+    "layout_saved": "Map layout saved",
+    "asset_approved": "Asset approved",
     "restored": "Restored from history {summary}"
   },
   "historySubtitle": "Every change is recorded automatically. Click any snapshot to preview or roll back.",
@@ -315,5 +323,9 @@
   "assetInTimeline": "Remove this asset from saved timelines and checkpoints before archiving it.",
   "minimizePanel": "Minimize {panel}",
   "expandPanel": "Show {panel}",
-  "resizePanel": "Resize {panel}"
+  "resizePanel": "Resize {panel}",
+  "resizePanelHeight": "Resize {panel} height",
+  "placesMapHistoryLabel": "Places Map & Connections",
+  "relationshipsMapHistoryLabel": "Character Relationship Map",
+  "historyPreviewMapHint": "Read-only preview. Restore to roll the map back to this snapshot."
 }

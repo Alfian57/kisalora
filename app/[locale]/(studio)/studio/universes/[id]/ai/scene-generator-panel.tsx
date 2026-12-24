@@ -27,6 +27,8 @@ export type SceneGeneratorProps = {
   locations: Array<{ value: string; label: string }>;
   characters: Array<{ value: string; label: string }>;
   initialStoryId?: string;
+  externalPrompt?: string;
+  onPromptChange?: (prompt: string) => void;
   onCommitted?: (result: { sceneId: string; storyId: string; title: string; shotCount: number }) => void;
 };
 
@@ -39,13 +41,21 @@ export function SceneGeneratorPanel({
   locations,
   characters,
   initialStoryId,
+  externalPrompt,
+  onPromptChange,
   onCommitted,
 }: SceneGeneratorProps) {
   const locale = useLocale();
   const t = useTranslations("aiStudio");
   const router = useRouter();
   const [storyId, setStoryId] = useState(initialStoryId || stories[0]?.value || "");
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useState(externalPrompt ?? "");
+  const [prevExternalPrompt, setPrevExternalPrompt] = useState(externalPrompt);
+
+  if (externalPrompt !== undefined && externalPrompt !== prevExternalPrompt) {
+    setPrevExternalPrompt(externalPrompt);
+    if (externalPrompt !== prompt) setPrompt(externalPrompt);
+  }
   const [locationVersionId, setLocationVersionId] = useState("");
   const [selectedChars, setSelectedChars] = useState<string[]>([]);
   const [shotCount, setShotCount] = useState(4);
@@ -229,7 +239,10 @@ export function SceneGeneratorPanel({
             disabled={busy}
             value={prompt}
             placeholder={t("scene.promptPlaceholder")}
-            onChange={(e) => setPrompt(e.target.value)}
+            onChange={(e) => {
+              setPrompt(e.target.value);
+              onPromptChange?.(e.target.value);
+            }}
           />
         </label>
 

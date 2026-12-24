@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { ConfirmationDialog } from "@/app/confirmation-button";
 import { Icon } from "@/app/studio-icon";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
+import dialogStyles from "@/app/dialog.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { CardField, StudioEmptyState } from "../studio-cards";
 import { ReferenceGalleryPicker } from "../ai/reference-gallery-picker";
@@ -70,9 +71,11 @@ export function CharacterCustomLooks({
 
   const pollTimers = useRef<Map<number, number>>(new Map());
 
-  useEffect(() => {
+  const [prevLooks, setPrevLooks] = useState(looks);
+  if (looks !== prevLooks) {
+    setPrevLooks(looks);
     setItems(looks);
-  }, [looks]);
+  }
 
   useEffect(() => {
     const el = createDialogRef.current;
@@ -459,7 +462,7 @@ export function CharacterCustomLooks({
                             <Icon name="sparkles" size={13} />
                             {isGenerating
                               ? isId ? "Generating..." : "Generating..."
-                              : isId ? "Generate AI" : "AI Generate"}
+                              : isId ? "Generate Tampilan" : "Generate Look"}
                           </button>
                         </div>
                       )}
@@ -474,13 +477,14 @@ export function CharacterCustomLooks({
 
       <WorkspaceDialog
         ref={createDialogRef}
+        wide
         busy={busy}
         title={t("addLook")}
         description={t("customLooksDialogHint")}
         onClose={() => setCreateOpen(false)}
       >
-        <form className={cardCss.panelStack} onSubmit={(e) => void handleCreateSubmit(e)}>
-          <div className={cardCss.metaGrid}>
+        <form className={cardCss.panelStack} onSubmit={(e) => void handleCreateSubmit(e)} style={{ marginTop: 10 }}>
+          <div className={dialogStyles.cols2}>
             <CardField
               title={t("kind")}
               value={newKind}
@@ -501,28 +505,30 @@ export function CharacterCustomLooks({
               placeholder={t("customLookNamePlaceholder")}
             />
           </div>
-          <CardField
-            title={t("notes")}
-            value={newNotes}
-            controlled
-            onChange={setNewNotes}
-            multiline
-            rows={3}
-            max={400}
-            disabled={busy}
-            placeholder={t("customLookNotesPlaceholder")}
-          />
-          <ReferenceGalleryPicker
-            label={c("image")}
-            images={galleryOptions}
-            selectedIds={newReferenceIds}
-            max={6}
-            disabled={busy}
-            hint={isId
-              ? "Pilih 1 atau lebih gambar referensi (maks 6). Gambar pertama tampil sebagai pratinjau dan seluruh pilihan dipakai untuk Generate AI."
-              : "Pick 1 or more reference images (up to 6). The first image is used as preview and all selections guide AI generation."}
-            onChange={setNewReferenceIds}
-          />
+          <div className={dialogStyles.cols2}>
+            <CardField
+              title={t("notes")}
+              value={newNotes}
+              controlled
+              onChange={setNewNotes}
+              multiline
+              rows={4}
+              max={400}
+              disabled={busy}
+              placeholder={t("customLookNotesPlaceholder")}
+            />
+            <ReferenceGalleryPicker
+              label={c("image")}
+              images={galleryOptions}
+              selectedIds={newReferenceIds}
+              max={6}
+              disabled={busy}
+              hint={isId
+                ? "Pilih 1 atau lebih gambar referensi (maks 6). Gambar pertama tampil sebagai pratinjau dan seluruh pilihan dipakai untuk Generate AI."
+                : "Pick 1 or more reference images (up to 6). The first image is used as preview and all selections guide AI generation."}
+              onChange={setNewReferenceIds}
+            />
+          </div>
           <div className={cardCss.footerActions}>
             <button type="button" className={prodCss.btn} onClick={() => setCreateOpen(false)} disabled={busy}>
               {pt("cancel")}

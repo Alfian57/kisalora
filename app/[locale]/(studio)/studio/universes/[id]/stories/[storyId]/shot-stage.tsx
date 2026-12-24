@@ -45,7 +45,7 @@ export async function ShotStage({ actorId, path, editable, story, shot, people, 
   return <div className={css.stack}>
     {!voiceMode && (preview ? <Frame asset={preview} title={shot.title} /> :
       <Link className={css.viewer} href={assetPath}><span className={css.row}><Icon name="image" />{t("noMedia")}</span></Link>)}
-    {editable ? <DialogueEditor key={shot.id} lines={shot.dialogue} shotId={shot.id} storyId={story.id} shotTitle={shot.title}
+    {editable ? <DialogueEditor key={`dialogue-${shot.id}`} lines={shot.dialogue} shotId={shot.id} storyId={story.id} shotTitle={shot.title}
       storyLanguage={story.language} shotDurationMs={shot.durationMs} initialOpen={voiceMode}
       copy={{ ...copy.dialogue, fieldPlaceholder: copy.storyEditor.fieldPlaceholder }} audio={audio} generator={generator}
       cast={cast.map(({ name, profile }) => ({ name, code: profile.voiceProfileCode ?? "default", version: profile.voiceProfileVersion ?? 1 }))} />
@@ -54,7 +54,7 @@ export async function ShotStage({ actorId, path, editable, story, shot, people, 
         {line.audioId && <audio controls preload="none" aria-label={line.speaker} src={`/api/v1/assets/${line.audioId}/content`} />}</section>)}
     <Review shotId={shot.id} warnings={check.warnings} editable={editable} />
     <details><summary>{t("context")}</summary><p className={css.text}>{check.prompt}</p></details>
-    {generator && <GenerateImage {...generator} key={shot.id} />}
+    {generator && <GenerateImage {...generator} key={`generator-${shot.id}`} />}
     {!generator && shotAiLocked && (
       <section className={css.panel}>
         <h3 className={css.row}><Icon name="lock" size={16} />{ai("lockedTitle")}</h3>

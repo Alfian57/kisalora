@@ -94,6 +94,11 @@ export async function captureUniverseSnapshot(
   }
 
   const keepAsset = (id?: string | null) => (id && validAssetIds.has(id) ? id : null);
+  const keepAssets = (ids?: string[]) => {
+    if (!ids) return undefined;
+    const kept = ids.filter((id) => validAssetIds.has(id));
+    return kept.length > 0 ? kept : undefined;
+  };
 
   const characterRows = await tx.select().from(characters)
     .where(eq(characters.universeId, universeId))
@@ -124,7 +129,12 @@ export async function captureUniverseSnapshot(
       identity: ver.identity,
       profile: {
         ...ver.profile,
-        gallery: ver.profile.gallery?.map((look) => ({ ...look, imageId: keepAsset(look.imageId) })),
+        referenceImageIds: keepAssets(ver.profile.referenceImageIds),
+        gallery: ver.profile.gallery?.map((look) => ({
+          ...look,
+          imageId: keepAsset(look.imageId),
+          referenceImageIds: keepAssets(look.referenceImageIds),
+        })),
       },
       appearance: ver.appearance,
       imageId: keepAsset(ver.imageId),
@@ -160,7 +170,10 @@ export async function captureUniverseSnapshot(
       id: ver.id,
       version: ver.version,
       description: ver.description,
-      details: ver.details,
+      details: {
+        ...ver.details,
+        referenceImageIds: keepAssets(ver.details.referenceImageIds),
+      },
       imageId: keepAsset(ver.imageId),
       approved: Boolean(ver.approvedAt),
     })),
@@ -191,7 +204,10 @@ export async function captureUniverseSnapshot(
       version: ver.version,
       title: ver.title,
       description: ver.description,
-      details: ver.details,
+      details: {
+        ...ver.details,
+        referenceImageIds: keepAssets(ver.details.referenceImageIds),
+      },
       referenceId: keepAsset(ver.referenceId),
       approved: Boolean(ver.approvedAt),
     })),

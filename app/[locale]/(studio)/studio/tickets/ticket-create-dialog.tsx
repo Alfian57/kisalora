@@ -86,6 +86,7 @@ export function TicketCreateDialog({
   return (
     <WorkspaceDialog
       ref={dialogRef}
+      wide
       busy={busy}
       title={t("createTitle")}
       description={t("createSubtitle")}

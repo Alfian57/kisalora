@@ -1,5 +1,4 @@
 import { useTranslations } from "next-intl";
-import type { ReactNode } from "react";
 import { Icon } from "@/app/studio-icon";
 import { FieldCaption } from "@/app/form-fields";
 import {
@@ -19,32 +18,29 @@ import styles from "./editor.module.css";
 const SPEED_PRESETS = [0.25, 0.5, 1, 1.5, 2, 4] as const;
 const BG_SWATCHES = ["#000000", "#101414", "#17251c", "#2d2417", "#f6f4ed"] as const;
 export type InspectorTab = "basic" | "color" | "motion";
-export type InspectorPanelMode = "selected" | "mixer" | "history";
+export type InspectorPanelMode = "selected" | "mixer";
 
 export function Inspector(props: EditorData & {
   clip?: Clip; player: Player; command: (action: Command) => void; changeSpeed: (clip: Clip, speed: number) => void;
   panelMode: InspectorPanelMode; setPanelMode: (mode: InspectorPanelMode) => void;
   tab: InspectorTab; setTab: (tab: InspectorTab) => void;
-  historySlot: ReactNode;
 }) {
-  const { clip, panelMode, setPanelMode, data, media, canEdit, change, patchTrack, historySlot } = props;
+  const { clip, panelMode, setPanelMode, data, media, canEdit, change, patchTrack } = props;
   const t = useTranslations("editor");
-  const pt = useTranslations("production");
   const duration = data.clips.reduce((end, item) => Math.max(end, item.startMs + item.durationMs), 0);
   const setBg = (values: Partial<Background>, group?: string) =>
     change({ ...data, background: { ...data.background, ...values } }, group);
   return (
     <div className={styles.inspector}>
       <h2 className={styles.sectionTitle}>
-        <Icon name={panelMode === "history" ? "history" : "sliders"} size={16} />
-        {panelMode === "history" ? pt("historyPanel") : t("inspector")}
+        <Icon name="sliders" size={16} />
+        {t("inspector")}
       </h2>
       <div className={styles.tabs}>
         <Tool name="sliders" label={t("selected")} text active={panelMode === "selected"} onClick={() => setPanelMode("selected")} />
         <Tool name="audio" label={t("mixer")} text active={panelMode === "mixer"} onClick={() => setPanelMode("mixer")} />
-        <Tool name="history" label={pt("historyTab")} text active={panelMode === "history"} onClick={() => setPanelMode("history")} />
       </div>
-      {panelMode === "history" ? historySlot : panelMode === "mixer" ? <div className={styles.mix}>
+      {panelMode === "mixer" ? <div className={styles.mix}>
         {data.tracks.filter((track) => !isTextTrack(track.id)).map((track) => (
           <div key={track.id} className={styles.row}>
             <TrackMute track={track} patchTrack={patchTrack} disabled={!canEdit} />

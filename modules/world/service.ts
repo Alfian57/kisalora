@@ -86,7 +86,14 @@ export async function browseWorldPage(ownerId: string, universeId: string, query
 type NewVersion = Omit<z.output<typeof recordInput>, "kind">;
 
 async function addRecordVersion(tx: Transaction, recordId: string, ownerId: string, universeId: string, fields: NewVersion, version: number, draft?: { versionId: string; revision: number }) {
-  const { title, description, referenceId, ...details } = fields;
+  const { title, description, referenceId: rawReferenceId, referenceImageIds: rawReferenceImageIds, ...restDetails } = fields;
+  const uniqueRefs = rawReferenceImageIds !== undefined
+    ? [...new Set(rawReferenceImageIds.filter(Boolean))].slice(0, 6)
+    : undefined;
+  const referenceId = uniqueRefs !== undefined ? (uniqueRefs[0] ?? null) : rawReferenceId;
+  const details = uniqueRefs !== undefined
+    ? (uniqueRefs.length > 0 ? { ...restDetails, referenceImageIds: uniqueRefs } : restDetails)
+    : restDetails;
   const history = details.history ?? [];
   if (details.relatedRecordId === recordId) throw invalidReference();
   await checkLinks(tx, universeId, {
@@ -94,12 +101,13 @@ async function addRecordVersion(tx: Transaction, recordId: string, ownerId: stri
     locations: [details.locationId, ...history.map((row) => row.locationId)],
     characters: [details.ownerId, ...history.map((row) => row.ownerId)],
   });
-  if (referenceId) {
-    const [ref] = await tx.select({ id: storedImages.id }).from(storedImages).where(and(
-      eq(storedImages.id, referenceId), eq(storedImages.ownerUserId, ownerId), eq(storedImages.universeId, universeId),
+  const imageIds = [...new Set([referenceId, ...(uniqueRefs ?? [])].filter((id): id is string => Boolean(id)))];
+  if (imageIds.length) {
+    const refs = await tx.select({ id: storedImages.id }).from(storedImages).where(and(
+      inArray(storedImages.id, imageIds), eq(storedImages.ownerUserId, ownerId), eq(storedImages.universeId, universeId),
       eq(storedImages.assetType, "image"), isNotNull(storedImages.approvedAt), isNull(storedImages.archivedAt),
     ));
-    if (!ref) throw new ApiError(422, "INVALID_REFERENCE", "errors.invalidReference");
+    if (refs.length !== imageIds.length) throw new ApiError(422, "INVALID_REFERENCE", "errors.invalidReference");
   }
   if (draft) {
     const now = new Date();

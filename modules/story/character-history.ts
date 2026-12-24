@@ -224,9 +224,17 @@ export async function restoreCharacterHistory(actorId: string, characterId: stri
     if (!activeVer) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
     const snap = target.snapshot;
+    const rawProfileRefIds = Array.isArray(snap.profile?.referenceImageIds)
+      ? snap.profile.referenceImageIds.filter((id): id is string => typeof id === "string" && Boolean(id))
+      : undefined;
     const candidateImageIds = Array.from(
       new Set([
         ...(snap.imageId ? [snap.imageId] : []),
+        ...(rawProfileRefIds ?? []),
+        ...(snap.profile?.gallery ?? []).flatMap((look) => [
+          ...(look.imageId ? [look.imageId] : []),
+          ...(look.referenceImageIds ?? []),
+        ]),
         ...(snap.slots ?? []).map((s) => s.assetId).filter(Boolean),
       ]),
     );
@@ -246,7 +254,25 @@ export async function restoreCharacterHistory(actorId: string, characterId: stri
       for (const row of validImgs) validImageSet.add(row.id);
     }
 
-    const restoredImageId = snap.imageId && validImageSet.has(snap.imageId) ? snap.imageId : null;
+    const validProfileRefIds = rawProfileRefIds?.filter((id) => validImageSet.has(id));
+    const restoredImageId = (snap.imageId && validImageSet.has(snap.imageId) ? snap.imageId : null)
+      ?? validProfileRefIds?.[0]
+      ?? null;
+    const nextProfile: CharacterProfile = { ...(snap.profile ?? {}) };
+    if (validProfileRefIds !== undefined) {
+      if (validProfileRefIds.length > 0) nextProfile.referenceImageIds = validProfileRefIds;
+      else delete nextProfile.referenceImageIds;
+    }
+    if (nextProfile.gallery) {
+      nextProfile.gallery = nextProfile.gallery.map((look) => {
+        const filteredRefs = look.referenceImageIds?.filter((id) => validImageSet.has(id));
+        return {
+          ...look,
+          imageId: look.imageId && validImageSet.has(look.imageId) ? look.imageId : null,
+          ...(filteredRefs && filteredRefs.length > 0 ? { referenceImageIds: filteredRefs } : { referenceImageIds: undefined }),
+        };
+      });
+    }
     const now = new Date();
     await tx
       .update(characterVersions)
@@ -254,7 +280,7 @@ export async function restoreCharacterHistory(actorId: string, characterId: stri
         identity: snap.identity || activeVer.identity,
         appearance: snap.appearance ?? "",
         imageId: restoredImageId,
-        profile: snap.profile ?? {},
+        profile: nextProfile,
         approvedAt: sql`coalesce(${characterVersions.approvedAt}, ${now})`,
         revision: sql`${characterVersions.revision} + 1`,
       })

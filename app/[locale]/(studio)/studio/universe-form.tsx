@@ -37,7 +37,7 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
   templates?: AvailableTemplates;
   folderId?: string;
   cover?: { label: string; auto: string; value: string | null; items: { id: string; label: string }[] };
-  layout?: "default" | "project-settings";
+  layout?: "default" | "project-settings" | "dialog";
   actions?: ReactNode;
   onCreated?: (id: string) => void;
   onBusyChange?: (busy: boolean) => void;

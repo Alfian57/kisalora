@@ -10,6 +10,11 @@ import {
   type PlaceType,
 } from "@/modules/world/place-contracts";
 import { requestError } from "../../../studio-actions";
+import {
+  ReferenceGalleryPicker,
+  resolveReferenceImageIds,
+  toGalleryOptions,
+} from "../ai/reference-gallery-picker";
 import type { Option } from "../creative-ui";
 import { CardField } from "../studio-cards";
 import prodCss from "../production.module.css";
@@ -21,18 +26,21 @@ export function PlaceInlineEditor({
   place,
   characters,
   stories,
+  images,
   onCancel,
   onSaved,
 }: {
   place: PlaceNodeItem;
   characters: Option[];
   stories: Option[];
+  images: Option[];
   onCancel: () => void;
   onSaved: (next: PlaceNodeItem) => void;
 }) {
   const t = useTranslations("places");
   const c = useTranslations("creative");
   const initial = place.placeProfile;
+  const initialRefIds = resolveReferenceImageIds(place.imageId, place.referenceImageIds);
 
   const [name, setName] = useState(place.name);
   const [placeType, setPlaceType] = useState<PlaceType>(initial.placeType);
@@ -45,6 +53,7 @@ export function PlaceInlineEditor({
   const [tagDraft, setTagDraft] = useState("");
   const [linkedCharacterIds, setLinkedCharacterIds] = useState<string[]>(initial.linkedCharacterIds);
   const [linkedStoryIds, setLinkedStoryIds] = useState<string[]>(initial.linkedStoryIds);
+  const [referenceIds, setReferenceIds] = useState<string[]>(initialRefIds);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -109,9 +118,44 @@ export function PlaceInlineEditor({
       const json = (await res.json()) as {
         data: { id: string; name: string; placeProfile: NormalizedPlaceProfile; placeRevision: number };
       };
+
+      let nextImageId = place.imageId;
+      let nextReferenceIds = place.referenceImageIds;
+      let nextVersionRevision = place.versionRevision;
+      let nextDetails = place.details;
+      if (referenceIds.join(",") !== initialRefIds.join(",")) {
+        const updatedDetails = {
+          ...place.details,
+          referenceImageIds: referenceIds,
+        };
+        const verRes = await fetch(`/api/v1/location-versions/${place.versionId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            revision: place.versionRevision,
+            description: place.description || summary.trim() || cleanName,
+            imageId: referenceIds[0] ?? null,
+            details: updatedDetails,
+          }),
+        });
+        if (!verRes.ok) {
+          setError(verRes.status === 409 ? t("conflictError") : t("saveFailed"));
+          return;
+        }
+        const verJson = (await verRes.json()) as { data?: { revision?: number } };
+        nextImageId = referenceIds[0] ?? null;
+        nextReferenceIds = referenceIds;
+        nextVersionRevision = verJson.data?.revision ?? place.versionRevision + 1;
+        nextDetails = referenceIds.length > 0 ? updatedDetails : { ...place.details, referenceImageIds: undefined };
+      }
+
       onSaved({
         ...place,
         name: json.data.name,
+        imageId: nextImageId,
+        referenceImageIds: nextReferenceIds,
+        versionRevision: nextVersionRevision,
+        details: nextDetails,
         placeProfile: json.data.placeProfile,
         placeRevision: json.data.placeRevision,
       });
@@ -280,6 +324,15 @@ export function PlaceInlineEditor({
           </div>
         </div>
       )}
+
+      <ReferenceGalleryPicker
+        label={t("referenceImage")}
+        images={toGalleryOptions(images)}
+        selectedIds={referenceIds}
+        onChange={setReferenceIds}
+        max={6}
+        disabled={busy}
+      />
 
       {error && <p className={prodCss.bad} role="alert">{error}</p>}
 

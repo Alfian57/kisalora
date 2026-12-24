@@ -153,30 +153,22 @@ export function RelationshipDialog({ universeId, characters, stories, seed, onCl
       busy={busy}
       title={editing ? t("edit") : t("add")}
       onClose={onClose}
-      headerAction={
-        <button type="button" className={css.iconBtn} onClick={onClose} disabled={busy} aria-label={t("cancel")}>
-          <Icon name="close" size={16} />
-        </button>
-      }
     >
       <form className={css.formGrid} onSubmit={handleSubmit}>
         <div className={css.pairPicker}>
-          <label className={css.field}>
-            <FieldCaption required>{t("sourceCharacter")}</FieldCaption>
-            <select required value={sourceId} onChange={(e) => setSourceId(e.target.value)} disabled={busy}>
-              {characters.map((ch) => <option key={ch.id} value={ch.id}>{ch.name}</option>)}
-            </select>
-          </label>
-          <button type="button" className={css.iconBtn} onClick={swap} disabled={busy}
-            title={t("swapCharacters")} aria-label={t("swapCharacters")}>
-            <Icon name="swap" size={16} />
-          </button>
-          <label className={css.field}>
-            <FieldCaption required>{t("targetCharacter")}</FieldCaption>
-            <select required value={targetId} onChange={(e) => setTargetId(e.target.value)} disabled={busy}>
-              {characters.map((ch) => <option key={ch.id} value={ch.id}>{ch.name}</option>)}
-            </select>
-          </label>
+          <div className={css.pairPickerHead}>
+            <FieldCaption required>{t("sourceCharacter")} → {t("targetCharacter")}</FieldCaption>
+            <button type="button" className={`${css.btn} ${css.pairSwapBtn}`} onClick={swap} disabled={busy}
+              title={t("swapCharacters")} aria-label={t("swapCharacters")}>
+              <Icon name="swap" size={13} />{t("swapCharacters")}
+            </button>
+          </div>
+          <select required aria-label={t("sourceCharacter")} value={sourceId} onChange={(e) => setSourceId(e.target.value)} disabled={busy}>
+            {characters.map((ch) => <option key={ch.id} value={ch.id}>{ch.name}</option>)}
+          </select>
+          <select required aria-label={t("targetCharacter")} value={targetId} onChange={(e) => setTargetId(e.target.value)} disabled={busy}>
+            {characters.map((ch) => <option key={ch.id} value={ch.id}>{ch.name}</option>)}
+          </select>
         </div>
 
         <div className={css.twoCol}>

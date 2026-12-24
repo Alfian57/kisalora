@@ -135,14 +135,17 @@ export function WorldRecords({
       ? `${place.id}:${place.revision}`
       : "";
 
-  useEffect(() => {
+  const [prevActiveEntityId, setPrevActiveEntityId] = useState<string | null>(activeEntityId);
+  if (activeEntityId !== prevActiveEntityId) {
+    setPrevActiveEntityId(activeEntityId);
     setPreviewEntry(null);
     setEditingDetails(false);
     setEditingProfile(false);
-  }, [activeEntityId]);
+  }
 
   useEffect(() => {
-    void loadHistory();
+    const timer = window.setTimeout(() => { void loadHistory(); }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadHistory, revStamp]);
 
   // Build effective display models when previewing a historical snapshot
@@ -234,7 +237,7 @@ export function WorldRecords({
 
   return (
     <section className={css.workspace}>
-      <header className={css.tools}>
+      <header className={css.tools} data-tour="world-toolbar">
         <Icon name="globe" />
         <h1>{w("title")}</h1>
         <span className={css.muted}>{items.length}</span>
@@ -251,7 +254,7 @@ export function WorldRecords({
         {editable && (
           <button type="button" className={css.primary} onClick={() => setAiOpen(true)}>
             <Icon name="sparkles" size={15} />
-            {ai("generateWithAi")}
+            {ai("generateWorld")}
           </button>
         )}
       </header>
@@ -265,7 +268,7 @@ export function WorldRecords({
           minWidth: 190,
           maxWidth: 420,
           content: (
-            <div className={css.tight}>
+            <div className={css.tight} data-tour="world-list">
               <BrowseSearchInput query={query} onSearch={updateSearch} placeholder={t("search")} label={t("search")} />
               {kinds.map((key) => {
                 const rows = browserItems.filter((item) => item.kind === key);
@@ -318,7 +321,7 @@ export function WorldRecords({
           ),
         }}
         center={
-          <div className={css.stage}>
+          <div className={css.stage} data-tour="world-stage">
             {chronology ? (
               <div className={css.stack}>
                 <h2>{t("timeline")}</h2>
@@ -514,65 +517,71 @@ export function WorldRecords({
           defaultWidth: 336,
           minWidth: 250,
           maxWidth: 480,
-          content: activeEntityId && historyEndpoint ? (
-            <EntityHistoryPanel
-              entries={historyEntries}
-              loading={historyLoading}
-              editable={editable}
-              previewId={previewEntry?.id ?? null}
-              restorePath={(historyId) => `${historyEndpoint}/${encodeURIComponent(historyId)}/restore`}
-              onSelectPreview={(next) => {
-                setPreviewEntry(next);
-                if (next) {
-                  setEditingDetails(false);
-                  setEditingProfile(false);
-                }
-              }}
-              onRestored={async () => {
-                await loadHistory();
-                router.refresh();
-              }}
-            />
-          ) : (
-            <StudioEmptyState icon="history" title={t("historyEmptyTitle")} body={t("historyEmptyBody")} />
+          content: (
+            <div data-tour="world-history">
+              {activeEntityId && historyEndpoint ? (
+                <EntityHistoryPanel
+                  entries={historyEntries}
+                  loading={historyLoading}
+                  editable={editable}
+                  previewId={previewEntry?.id ?? null}
+                  restorePath={(historyId) => `${historyEndpoint}/${encodeURIComponent(historyId)}/restore`}
+                  onSelectPreview={(next) => {
+                    setPreviewEntry(next);
+                    if (next) {
+                      setEditingDetails(false);
+                      setEditingProfile(false);
+                    }
+                  }}
+                  onRestored={async () => {
+                    await loadHistory();
+                    router.refresh();
+                  }}
+                />
+              ) : (
+                <StudioEmptyState icon="history" title={t("historyEmptyTitle")} body={t("historyEmptyBody")} />
+              )}
+            </div>
           ),
         }}
       />
 
       <WorkspaceDialog
         ref={createDialogRef}
+        size="xl"
         title={createKind ? `${w("create")} · ${t(createKind)}` : w("create")}
         onClose={() => setCreateKind(null)}
       >
         {createKind && (
-          <div className={css.stack}>
-            <label>
-              <FieldCaption required>{t("kind")}</FieldCaption>
-              <select
-                required
-                value={createKind}
-                onChange={(e) => setCreateKind(kinds.find((k) => k === e.target.value) ?? "location")}
-              >
-                {kinds.map((key) => <option value={key} key={key}>{t(key)}</option>)}
-              </select>
-            </label>
-            <WorldForm
-              key={`create-${createKind}`}
-              id={id}
-              kind={createKind}
-              images={images}
-              people={people}
-              places={options}
-              regions={regions}
-              other={records.filter((r) => !r.archivedAt).map((r) => ({ value: r.id, label: r.versions[0].title }))}
-              stories={stories}
-              done={(createdKey) => {
-                setCreateKind(null);
-                choose(createdKey);
-                router.refresh();
-              }}
-            />
-          </div>
+          <WorldForm
+            key={`create-${createKind}`}
+            id={id}
+            kind={createKind}
+            kindField={
+              <label>
+                <FieldCaption required>{t("kind")}</FieldCaption>
+                <select
+                  required
+                  value={createKind}
+                  onChange={(e) => setCreateKind(kinds.find((k) => k === e.target.value) ?? "location")}
+                >
+                  {kinds.map((key) => <option value={key} key={key}>{t(key)}</option>)}
+                </select>
+              </label>
+            }
+            onCancel={() => setCreateKind(null)}
+            images={images}
+            people={people}
+            places={options}
+            regions={regions}
+            other={records.filter((r) => !r.archivedAt).map((r) => ({ value: r.id, label: r.versions[0].title }))}
+            stories={stories}
+            done={(createdKey) => {
+              setCreateKind(null);
+              choose(createdKey);
+              router.refresh();
+            }}
+          />
         )}
       </WorkspaceDialog>
 

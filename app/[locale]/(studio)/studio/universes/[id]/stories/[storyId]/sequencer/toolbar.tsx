@@ -15,16 +15,12 @@ export function Toolbar({ project, layout, timeline, open, onOpenHistory, histor
   const { status, flush } = timeline;
   return (
     <>
-      <header className={styles.toolbar}>
+      <header className={styles.toolbar} data-tour="sequencer-toolbar">
         <EpisodeSwitcher project={project} timeline={timeline} />
-        <i />
-        <Tool name="folder" active={layout.media} label={t("media")} text onClick={() => layout.open("media", true)} />
-        <Tool name="sliders" active={layout.inspector} label={t("inspector")} text onClick={() => layout.open("inspector", true)} />
-        <Tool name="timeline" active={layout.timeline} label={t("timeline")} text onClick={() => layout.open("timeline", true)} />
         <i />
         <Tool name="undo" label={t("undo")} disabled={!timeline.undo} onClick={timeline.undo} />
         <Tool name="redo" label={t("redo")} disabled={!timeline.redo} onClick={timeline.redo} />
-        <Tool name="history" label={t("history")} active={historyActive && layout.inspector} onClick={onOpenHistory} />
+        <Tool name="history" label={t("history")} active={historyActive} onClick={onOpenHistory} />
         <Tool name="keyboard" label={t("shortcuts")} className={styles.optional} onClick={() => open("shortcuts")} />
         <Tool name="panel" label={t("resetLayout")} onClick={layout.reset} />
         <span className={styles.spacer} />

@@ -28,6 +28,14 @@ const changeTypeIcons: Record<EntityHistoryChangeType, IconName> = {
   dialogue_edited: "mic",
   timeline_saved: "scissors",
   timeline_assembled: "storyboard",
+  relationship_created: "plus",
+  relationship_edited: "network",
+  relationship_deleted: "trash",
+  connection_created: "plus",
+  connection_edited: "link",
+  connection_deleted: "trash",
+  layout_saved: "sliders",
+  asset_approved: "check",
   restored: "history",
 };
 
@@ -40,6 +48,7 @@ export function EntityHistoryPanel<TSnapshot = Record<string, unknown>>({
   onSelectPreview,
   onRestored,
   compact = false,
+  contextLabel,
 }: {
   entries: EntityHistoryEntry<TSnapshot>[];
   loading: boolean;
@@ -49,6 +58,7 @@ export function EntityHistoryPanel<TSnapshot = Record<string, unknown>>({
   onSelectPreview: (entry: EntityHistoryEntry<TSnapshot> | null) => void;
   onRestored: (responseJson: unknown) => Promise<void> | void;
   compact?: boolean;
+  contextLabel?: string;
 }) {
   const locale = useLocale();
   const t = useTranslations("production");
@@ -95,6 +105,9 @@ export function EntityHistoryPanel<TSnapshot = Record<string, unknown>>({
 
   return (
     <div className={css.historyShell}>
+      {contextLabel && (
+        <strong style={{ fontSize: 12, color: "var(--studio-accent)" }}>{contextLabel}</strong>
+      )}
       <p className={css.historyIntro}>{t("historySubtitle")}</p>
 
       {loading ? (

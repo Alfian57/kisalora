@@ -4,6 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import { profileFields } from "@/modules/story/production";
+import {
+  ReferenceGalleryPicker,
+  resolveReferenceImageIds,
+  toGalleryOptions,
+} from "../ai/reference-gallery-picker";
 import { EditForm, Field, Rows, read, values, type Option } from "../creative-ui";
 import type { Person } from "../reference-data";
 import css from "../production.module.css";
@@ -116,6 +121,15 @@ export function ProfileEditor({
   const [footerVisible, setFooterVisible] = useState(true);
   const [saving, setSaving] = useState(false);
   const footerRef = useRef<HTMLDivElement | null>(null);
+  const initialRefIds = resolveReferenceImageIds(person?.imageId, p.referenceImageIds);
+  const syncKey = `${person?.versionId ?? ""}:${person?.revision ?? 0}:${initialRefIds.join(",")}`;
+  const [prevSyncKey, setPrevSyncKey] = useState(syncKey);
+  const [referenceIds, setReferenceIds] = useState<string[]>(initialRefIds);
+  if (syncKey !== prevSyncKey) {
+    setPrevSyncKey(syncKey);
+    setReferenceIds(initialRefIds);
+  }
+  const galleryImages = toGalleryOptions(images);
 
   useEffect(() => {
     if (!centerMode) return;
@@ -153,13 +167,14 @@ export function ProfileEditor({
       ...(person ? { revision: person.revision, label: person.label ?? "" } : { name: read(data, "name") }),
       identity: read(data, "identity"),
       appearance: read(data, "appearance"),
-      imageId: data.get("imageId") || null,
+      imageId: referenceIds[0] ?? null,
       slots: centerMode
         ? Object.fromEntries((person?.slots ?? []).filter((ref) => Boolean(ref.assetId)).map((ref) => [ref.slot, ref.assetId]))
         : Object.fromEntries(slots.flatMap((slot) => (data.get(slot) ? [[slot, data.get(slot)]] : []))),
       profile: {
         ...Object.fromEntries(profileFields.map((key) => [key, read(data, key)])),
         biography: read(data, "biography"),
+        referenceImageIds: referenceIds,
         voiceProfileCode: read(data, "voiceProfileCode") || "default",
         voiceProfileVersion: Number(data.get("voiceProfileVersion")) || 1,
         states: values(data, "state", ["storyId", "knowledge", "emotion", "condition", "outfit"]),
@@ -247,7 +262,6 @@ export function ProfileEditor({
         </div>
         {renderField({ title: c("identity"), name: "identity", value: person?.identity, multiline: true, max: 2000, required: true })}
         {renderField({ title: t("backstory"), name: "biography", value: p.biography, multiline: true, max: 4000 })}
-        {renderField({ title: c("image"), name: "imageId", value: person?.imageId, options: images })}
       </section>
 
       {centerMode ? (
@@ -314,6 +328,23 @@ export function ProfileEditor({
             </summary>
             <div className={tabCss.collapsibleBody}>{statesContent}</div>
           </details>
+
+          <section className={tabCss.card}>
+            <div className={tabCss.cardTitle}>
+              <span className={tabCss.cardTitleLabel}>
+                <Icon name="image" size={14} />
+                {c("image")}
+              </span>
+            </div>
+            <ReferenceGalleryPicker
+              label={c("image")}
+              images={galleryImages}
+              selectedIds={referenceIds}
+              onChange={setReferenceIds}
+              max={6}
+              disabled={saving}
+            />
+          </section>
         </>
       ) : (
         <>
@@ -349,6 +380,15 @@ export function ProfileEditor({
             <summary>{t("states")}</summary>
             {statesContent}
           </details>
+
+          <ReferenceGalleryPicker
+            label={c("image")}
+            images={galleryImages}
+            selectedIds={referenceIds}
+            onChange={setReferenceIds}
+            max={6}
+            disabled={saving}
+          />
         </>
       )}
 

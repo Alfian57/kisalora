@@ -117,8 +117,8 @@ describe("support chatbot RAG security", () => {
 
     const ranked = scoreSupportChunks(
       [
-        { id: "1", title: "Voucher KISALORA10", source: "Vouchers", text: "Diskon 10% selamanya maksimal $3.", href: "/id/studio/billing", locale: "id" },
-        { id: "2", title: "Upload Avatar", source: "Profile", text: "Crop lingkaran untuk foto profil.", href: "/id/studio/settings", locale: "id" },
+        { id: "1", title: "Voucher KISALORA10", source: "Vouchers", text: "Diskon 10% selamanya maksimal $3.", href: "/id/studio/billing", locale: "id", topic: "voucher" },
+        { id: "2", title: "Upload Avatar", source: "Profile", text: "Crop lingkaran untuk foto profil.", href: "/id/studio/settings", locale: "id", topic: "avatar" },
       ],
       "kode diskon voucher",
       "id",
@@ -159,7 +159,7 @@ describe("support chatbot RAG security", () => {
 
   it("uses whole-token RAG scoring without substring false positives and flags code in LLM replies", () => {
     const chunks = [
-      { id: "1", title: "Detail lainnya", source: "Info", text: "Penjelasan detail lain tentang halaman utama.", locale: "id" as const },
+      { id: "1", title: "Detail lainnya", source: "Info", text: "Penjelasan detail lain tentang halaman utama.", locale: "id" as const, topic: "docs" as const },
     ];
     // "ai" must NOT falsely match "lain" or "detail"
     const detailed = scoreSupportChunksDetailed(chunks, "ai", "id", 3);

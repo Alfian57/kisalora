@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { LocationDetails } from "@/modules/story/production";
 
 export const placeTypes = [
   "residence",
@@ -160,9 +161,12 @@ export type PlaceNodeItem = {
   name: string;
   description: string;
   imageId: string | null;
+  referenceImageIds: string[];
   approved: boolean;
   version: number;
   versionId: string;
+  versionRevision: number;
+  details: LocationDetails;
   placeProfile: NormalizedPlaceProfile;
   placeRevision: number;
   mapX: number | null;

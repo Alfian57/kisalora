@@ -129,30 +129,22 @@ export function PlaceConnectionDialog({ universeId, places, stories, seed, onClo
       busy={busy}
       title={editing ? t("editConnection") : t("addConnection")}
       onClose={onClose}
-      headerAction={
-        <button type="button" className={css.iconBtn} onClick={onClose} disabled={busy} aria-label={t("cancel")}>
-          <Icon name="close" size={16} />
-        </button>
-      }
     >
       <form className={css.formGrid} onSubmit={handleSubmit}>
         <div className={css.pairPicker}>
-          <label className={css.field}>
-            <FieldCaption required>{t("sourcePlace")}</FieldCaption>
-            <select required value={sourceId} onChange={(e) => setSourceId(e.target.value)} disabled={busy}>
-              {places.map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}
-            </select>
-          </label>
-          <button type="button" className={css.iconBtn} onClick={swap} disabled={busy}
-            title={t("swapPlaces")} aria-label={t("swapPlaces")}>
-            <Icon name="swap" size={16} />
-          </button>
-          <label className={css.field}>
-            <FieldCaption required>{t("targetPlace")}</FieldCaption>
-            <select required value={targetId} onChange={(e) => setTargetId(e.target.value)} disabled={busy}>
-              {places.map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}
-            </select>
-          </label>
+          <div className={css.pairPickerHead}>
+            <FieldCaption required>{t("sourcePlace")} → {t("targetPlace")}</FieldCaption>
+            <button type="button" className={`${css.btn} ${css.pairSwapBtn}`} onClick={swap} disabled={busy}
+              title={t("swapPlaces")} aria-label={t("swapPlaces")}>
+              <Icon name="swap" size={13} />{t("swapPlaces")}
+            </button>
+          </div>
+          <select required aria-label={t("sourcePlace")} value={sourceId} onChange={(e) => setSourceId(e.target.value)} disabled={busy}>
+            {places.map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}
+          </select>
+          <select required aria-label={t("targetPlace")} value={targetId} onChange={(e) => setTargetId(e.target.value)} disabled={busy}>
+            {places.map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}
+          </select>
         </div>
 
         <div className={css.twoCol}>

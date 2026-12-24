@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import { hasPersonaDetails, spectrumAxes } from "@/modules/story/persona";
@@ -34,12 +34,11 @@ type PanelProps = {
   onSelectNode: (id: string) => void;
   onEdgeUpdated: (edge: RelationshipItem) => void;
   onDeleteEdge: (edge: RelationshipItem) => void;
-  onAddFromNode: (characterId: string) => void;
 };
 
 export function RelationshipPanel({
   universeId, path, editable, characters, relationships, filteredRelationships, stories, selection,
-  onSelectEdge, onSelectNode, onEdgeUpdated, onDeleteEdge, onAddFromNode,
+  onSelectEdge, onSelectNode, onEdgeUpdated, onDeleteEdge,
 }: PanelProps) {
   const t = useTranslations("relationships");
   const pt = useTranslations("persona");
@@ -47,9 +46,11 @@ export function RelationshipPanel({
   const [editingEdge, setEditingEdge] = useState(false);
 
   const selectedEdgeId = selection.kind === "edge" ? selection.id : null;
-  useEffect(() => {
+  const [prevSelectedEdgeId, setPrevSelectedEdgeId] = useState<string | null>(selectedEdgeId);
+  if (selectedEdgeId !== prevSelectedEdgeId) {
+    setPrevSelectedEdgeId(selectedEdgeId);
     setEditingEdge(false);
-  }, [selectedEdgeId]);
+  }
 
   const charMap = new Map(characters.map((ch) => [ch.id, ch]));
   const storyLabel = (storyId: string) => stories.find((st) => st.value === storyId)?.label ?? storyId;
@@ -105,7 +106,7 @@ export function RelationshipPanel({
                 {source.name}
               </button>
             )}
-            <span style={{ color: palette.text }}>{edge.direction === "mutual" ? "↔" : "→"}</span>
+            <span className={css.pairArrow} style={{ color: palette.text }}>{edge.direction === "mutual" ? "↕" : "↓"}</span>
             {target && (
               <button type="button" className={css.btn} onClick={() => onSelectNode(target.id)}>
                 {target.name}
@@ -235,20 +236,7 @@ export function RelationshipPanel({
           )}
 
           <div className={css.sectionBlock}>
-            <div className={css.bondRowTop}>
-              <span className={css.sectionLabel}>{t("characterBonds")} ({nodeEdges.length})</span>
-              {editable && characters.length >= 2 && (
-                <button
-                  type="button"
-                  className={cardCss.iconEditBtn}
-                  aria-label={t("add")}
-                  title={t("add")}
-                  onClick={() => onAddFromNode(node.id)}
-                >
-                  <Icon name="plus" size={14} />
-                </button>
-              )}
-            </div>
+            <span className={css.sectionLabel}>{t("characterBonds")} ({nodeEdges.length})</span>
             {nodeEdges.length > 0 ? (
               <div className={css.bondList}>
                 {nodeEdges.map((edge) => {

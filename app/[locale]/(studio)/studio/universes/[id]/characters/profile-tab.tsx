@@ -57,6 +57,7 @@ export function CharacterProfileTab({
     <div className={css.panelStack}>
       <CharacterOverviewTab
         person={person}
+        images={images}
         emptyAction={editable ? (
           <button type="button" className={prodCss.primary} onClick={() => onEditingChange(true)}>
             <Icon name="edit" size={14} />

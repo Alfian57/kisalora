@@ -122,34 +122,36 @@ export function PortfolioProfileForm({ profile, copy, locale, onSaved }: {
         </div>
       </div>
 
-      <WorkspaceDialog ref={dialog} title={profile ? copy.editProfile : copy.createProfile} description={copy.privacy} busy={pending}>
+      <WorkspaceDialog ref={dialog} wide title={profile ? copy.editProfile : copy.createProfile} description={copy.privacy} busy={pending}>
         <form className={`${styles.form} ${styles.section}`} onSubmit={submit} aria-busy={pending}>
-          <label>
-            <FieldCaption required>{copy.slug}</FieldCaption>
-            <input
-              autoComplete="off"
-              value={draft.slug}
-              onChange={(event) => setDraft({ ...draft, slug: event.target.value })}
-              disabled={pending}
-              maxLength={48}
-              name="slug"
-              pattern="[a-z0-9]+(-[a-z0-9]+)*"
-              placeholder={copy.slugPlaceholder}
-              required
-            />
-          </label>
-          <label>
-            <FieldCaption required>{copy.displayName}</FieldCaption>
-            <input
-              value={draft.displayName}
-              onChange={(event) => setDraft({ ...draft, displayName: event.target.value })}
-              disabled={pending}
-              maxLength={80}
-              name="displayName"
-              placeholder={copy.displayNamePlaceholder}
-              required
-            />
-          </label>
+          <div className={dialogStyles.cols2}>
+            <label>
+              <FieldCaption required>{copy.slug}</FieldCaption>
+              <input
+                autoComplete="off"
+                value={draft.slug}
+                onChange={(event) => setDraft({ ...draft, slug: event.target.value })}
+                disabled={pending}
+                maxLength={48}
+                name="slug"
+                pattern="[a-z0-9]+(-[a-z0-9]+)*"
+                placeholder={copy.slugPlaceholder}
+                required
+              />
+            </label>
+            <label>
+              <FieldCaption required>{copy.displayName}</FieldCaption>
+              <input
+                value={draft.displayName}
+                onChange={(event) => setDraft({ ...draft, displayName: event.target.value })}
+                disabled={pending}
+                maxLength={80}
+                name="displayName"
+                placeholder={copy.displayNamePlaceholder}
+                required
+              />
+            </label>
+          </div>
           <label>
             <FieldCaption>{copy.bio}</FieldCaption>
             <textarea

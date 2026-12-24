@@ -6,6 +6,8 @@ import { useLocale } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import css from "./reference-gallery-picker.module.css";
 
+export { ReferenceImageStrip, resolveReferenceImageIds, toGalleryOptions } from "./reference-image-strip";
+
 export type GalleryImageOption = {
   id: string;
   title: string;
@@ -20,6 +22,7 @@ export function ReferenceGalleryPicker({
   required = false,
   disabled = false,
   hint,
+  name,
 }: {
   label: string;
   images: GalleryImageOption[];
@@ -30,6 +33,7 @@ export function ReferenceGalleryPicker({
   disabled?: boolean;
   compact?: boolean;
   hint?: string;
+  name?: string;
 }) {
   const locale = useLocale();
   const isId = locale === "id";
@@ -250,6 +254,7 @@ export function ReferenceGalleryPicker({
       ) : selectedItems.length === 0 ? (
         <button
           type="button"
+          name={name}
           className={css.openGalleryBtn}
           disabled={disabled}
           onClick={openPicker}
@@ -289,6 +294,7 @@ export function ReferenceGalleryPicker({
           {!disabled && (
             <button
               type="button"
+              name={name}
               className={css.addTileBtn}
               onClick={openPicker}
             >

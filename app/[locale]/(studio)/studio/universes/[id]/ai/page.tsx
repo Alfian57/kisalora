@@ -36,6 +36,8 @@ export default async function AiStudioPage({
     id: c.id,
     versionId: c.versionId,
     name: c.name,
+    subtitle: c.profile.role ?? "",
+    imageId: c.imageId,
     summary: [c.appearance, c.identity].filter(Boolean).join(" · ").slice(0, 240),
   }));
 
@@ -45,10 +47,13 @@ export default async function AiStudioPage({
     id: l.id,
     versionId: l.versionId,
     name: l.name,
+    subtitle: l.details.region ?? "",
+    imageId: l.imageId,
     summary: [l.description, l.placeProfile.atmosphere].filter(Boolean).join(" · ").slice(0, 240),
   }));
 
   const styleRecord = world.find((row) => row.kind === "style" && !row.archivedAt);
+  const worldStyleTitle = styleRecord?.versions[0]?.title ?? "";
   const worldStyle = styleRecord?.versions[0]?.description ?? "";
 
   const images = assets
@@ -80,6 +85,7 @@ export default async function AiStudioPage({
         status={status}
         characters={approvedChars}
         places={approvedPlaces}
+        worldStyleTitle={worldStyleTitle}
         worldStyle={worldStyle}
         stories={storyOptions}
         images={images}

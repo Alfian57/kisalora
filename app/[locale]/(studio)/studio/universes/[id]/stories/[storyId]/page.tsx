@@ -91,7 +91,7 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
   } : undefined;
 
   const toolbarSlot = (
-    <header className={css.tools}>
+    <header className={css.tools} data-tour="storyboard-toolbar">
       <Link className={css.tab} href={studioPath(path, "stories")} aria-label={c.stories}>
         <Icon name="chevronLeft" />
       </Link>
@@ -104,13 +104,13 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
         editable={editable}
       />
       <div className={css.tabs}>
-        <Link className={css.tab} href={tabLink("script")} aria-current={script || undefined}>
+        <Link className={css.tab} href={tabLink("script")} scroll={false} prefetch={false} aria-current={script ? "page" : undefined}>
           <Icon name="book" size={16} />{t("script")}
         </Link>
-        <Link className={css.tab} href={tabLink("")} aria-current={!script && !voice || undefined}>
+        <Link className={css.tab} href={tabLink("storyboard")} scroll={false} prefetch={false} aria-current={!script && !voice ? "page" : undefined}>
           <Icon name="storyboard" size={16} />{t("board")}
         </Link>
-        <Link className={css.tab} href={tabLink("dialogue")} aria-current={voice || undefined}>
+        <Link className={css.tab} href={tabLink("dialogue")} scroll={false} prefetch={false} aria-current={voice ? "page" : undefined}>
           <Icon name="mic" size={16} />{t("voice")}
         </Link>
       </div>

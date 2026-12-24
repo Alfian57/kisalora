@@ -347,6 +347,7 @@ export function PlaceCanvas({
         {renderedEdges.map(({ edge, curve }) => {
           const palette = placeCategoryPalette[edge.category];
           const selected = edge.id === selectedEdgeId;
+          const fullLabel = edge.travelTime ? `${edge.label} · ${edge.travelTime}` : edge.label;
           return (
             <button
               key={`pill-${edge.id}`}
@@ -354,6 +355,7 @@ export function PlaceCanvas({
               data-graph-interactive="true"
               data-selected={selected || undefined}
               className={css.edgePill}
+              title={fullLabel}
               style={{
                 left: curve.labelX,
                 top: curve.labelY,
@@ -362,7 +364,7 @@ export function PlaceCanvas({
               onClick={(e) => { e.stopPropagation(); onSelectEdge(edge.id); }}
             >
               <span className={css.edgeDot} />
-              <span>{edge.label}{edge.travelTime ? ` · ${edge.travelTime}` : ""}</span>
+              <span className={css.edgePillText}>{edge.label}</span>
             </button>
           );
         })}
@@ -395,8 +397,10 @@ export function PlaceCanvas({
                 <Still id={node.imageId} alt={node.name} icon="mapPin" />
               </span>
               <div className={css.nodeMeta}>
-                <span className={css.nodeName}>{node.name}</span>
-                <span className={css.nodeSub}>{t(`types.${node.placeProfile.placeType}`)}</span>
+                <span className={css.nodeName} title={node.name}>{node.name}</span>
+                <span className={css.nodeSub} title={t(`types.${node.placeProfile.placeType}`)}>
+                  {t(`types.${node.placeProfile.placeType}`)}
+                </span>
                 <span className={css.nodeFoot}>{t("statsConnections", { count })}</span>
               </div>
               {editable && (

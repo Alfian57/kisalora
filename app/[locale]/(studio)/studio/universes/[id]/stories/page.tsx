@@ -56,15 +56,17 @@ export default async function StoriesPage({ params, searchParams }: PageProps<"/
         <Icon name="film" /><h1>{c("stories")}</h1><span className={css.muted}>{page.total}</span>
         <span className={css.grow} />
         {editable && stories.length > 0 && (
-          <SceneGeneratorTrigger
-            path={path}
-            planCode={plan.code}
-            enabled={plan.limits.aiSceneGenerator}
-            editable={editable}
-            stories={storyOptions}
-            locations={locationOptions}
-            characters={characterOptions}
-          />
+          <div data-tour="stories-ai">
+            <SceneGeneratorTrigger
+              path={path}
+              planCode={plan.code}
+              enabled={plan.limits.aiSceneGenerator}
+              editable={editable}
+              stories={storyOptions}
+              locations={locationOptions}
+              characters={characterOptions}
+            />
+          </div>
         )}
       </header>
     <ResizableColumns
@@ -76,7 +78,7 @@ export default async function StoriesPage({ params, searchParams }: PageProps<"/
         minWidth: 180,
         maxWidth: 380,
         content: (
-          <div className={css.rail}>
+          <div className={css.rail} data-tour="stories-seasons">
             <Link href={path+"/stories"} className={css.item} aria-current={season === undefined || undefined}>
               <Icon name="layers" />{t("all")}<span className={css.end}>{page.seasons.reduce((sum, row) => sum + row.count, 0)}</span></Link>
             {page.seasons.map((row) => <Link key={row.season ?? 0} href={"?season="+(row.season ?? 0)}
@@ -87,7 +89,7 @@ export default async function StoriesPage({ params, searchParams }: PageProps<"/
         ),
       }}
       center={
-        <div className={css.stage}>
+        <div className={css.stage} data-tour="stories-grid">
           {!stories.length && <div className={css.empty}><Icon name="film" size={48} /><h2>{c("stories")}</h2><p>{c("storiesIntro")}</p></div>}
           <div className={css.stack}>{pageSeasons.map((seasonGroup) => <section className={css.stack} key={seasonGroup ?? 0}>
             <h2>{label(seasonGroup)}</h2>
@@ -127,8 +129,10 @@ export default async function StoriesPage({ params, searchParams }: PageProps<"/
         minWidth: 260,
         maxWidth: 500,
         content: (
-          <NewStory key={nextSeason+"-"+next+"-"+stories.length}
-            id={id} season={nextSeason} episode={next} isSeries={!!season} />
+          <div data-tour="stories-create">
+            <NewStory key={nextSeason+"-"+next+"-"+stories.length}
+              id={id} season={nextSeason} episode={next} isSeries={!!season} />
+          </div>
         ),
       } : undefined}
     />

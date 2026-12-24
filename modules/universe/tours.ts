@@ -1,6 +1,18 @@
 import { z } from "zod";
 
-export const tourIds = ["studio", "project"] as const;
+export const tourIds = [
+  "studio",
+  "project",
+  "ai",
+  "characters",
+  "relationships",
+  "places",
+  "world",
+  "assets",
+  "stories",
+  "storyboard",
+  "sequencer",
+] as const;
 export type TourId = (typeof tourIds)[number];
 
 export const tourStatuses = ["completed", "skipped"] as const;

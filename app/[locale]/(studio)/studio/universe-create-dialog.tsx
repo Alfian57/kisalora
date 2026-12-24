@@ -44,7 +44,7 @@ export function UniverseCreateDialog({ open, copy, folderId, template, templateI
       ? { name: hub("demoTitle"), template }
       : undefined;
 
-  return <WorkspaceDialog ref={dialog} title={copy.new} busy={busy} onClose={onClose}>
+  return <WorkspaceDialog ref={dialog} wide title={copy.new} busy={busy} onClose={onClose}>
     {template && !templateId && <Image className={`${styles.assetImage} ${styles.section}`} src="/marketing/landing/shot-s02.webp"
       width={720} height={405} alt="" />}
     <UniverseForm
@@ -53,6 +53,7 @@ export function UniverseCreateDialog({ open, copy, folderId, template, templateI
       defaultLanguage={locale}
       destination={`/${locale}/studio/universes`}
       folderId={folderId}
+      layout="dialog"
       preset={preset}
       templates={templates}
       onCreated={created}

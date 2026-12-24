@@ -63,7 +63,14 @@ export async function checkCharacter(tx: Transaction, universeId: string, _id: s
   const { profile, slots, imageId } = input;
   await checkLinks(tx, universeId, {
     stories: (profile?.states ?? []).map((state) => state.storyId),
-    media: { image: [imageId, ...Object.values(slots ?? {}), ...(profile?.gallery ?? []).map((item) => item.imageId)] },
+    media: {
+      image: [
+        imageId,
+        ...(profile?.referenceImageIds ?? []),
+        ...Object.values(slots ?? {}),
+        ...(profile?.gallery ?? []).flatMap((item) => [item.imageId, ...(item.referenceImageIds ?? [])]),
+      ],
+    },
   });
 }
 

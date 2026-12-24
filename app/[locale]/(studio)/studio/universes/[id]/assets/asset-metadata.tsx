@@ -11,10 +11,12 @@ import { CardField } from "../studio-cards";
 import prodCss from "../production.module.css";
 import cardCss from "../studio-cards.module.css";
 
-export function AssetMetadata({ asset, copy, parents }: {
+export function AssetMetadata({ asset, copy, parents, editable = true, onMutated }: {
   asset: { id: string; title: string; tags: string[]; originPrompt: string; originProvider: string; archived: boolean; folder: string; parentAssetId: string | null };
   parents: { id: string; name: string }[];
   copy: typeof messages.assets;
+  editable?: boolean;
+  onMutated?: () => void;
 }) {
   const t = useTranslations("production");
   const pt = useTranslations("persona");
@@ -37,6 +39,7 @@ export function AssetMetadata({ asset, copy, parents }: {
       }
       notifySuccess(copy.metadataSaved);
       if (closeOnDone) setEditing(false);
+      onMutated?.();
       router.refresh();
     } catch {
       notifyError(copy.metadataFailed);
@@ -69,31 +72,33 @@ export function AssetMetadata({ asset, copy, parents }: {
             {copy.metadata}
           </span>
         </div>
-        <div style={{ display: "flex", gap: 6 }}>
-          <button
-            type="button"
-            className={cardCss.iconEditBtn}
-            disabled={busy}
-            aria-label={asset.archived ? copy.restoreAsset : copy.archiveAsset}
-            title={asset.archived ? copy.restoreAsset : copy.archiveAsset}
-            onClick={() => void update({ archived: !asset.archived })}
-          >
-            <Icon name={asset.archived ? "history" : "archive"} size={14} />
-          </button>
-          <button
-            type="button"
-            className={cardCss.iconEditBtn}
-            data-active={editing || undefined}
-            aria-label={editing ? t("close") : t("edit")}
-            title={editing ? t("close") : t("edit")}
-            onClick={() => setEditing((v) => !v)}
-          >
-            <Icon name={editing ? "close" : "edit"} size={14} />
-          </button>
-        </div>
+        {editable && (
+          <div style={{ display: "flex", gap: 6 }}>
+            <button
+              type="button"
+              className={cardCss.iconEditBtn}
+              disabled={busy}
+              aria-label={asset.archived ? copy.restoreAsset : copy.archiveAsset}
+              title={asset.archived ? copy.restoreAsset : copy.archiveAsset}
+              onClick={() => void update({ archived: !asset.archived })}
+            >
+              <Icon name={asset.archived ? "history" : "archive"} size={14} />
+            </button>
+            <button
+              type="button"
+              className={cardCss.iconEditBtn}
+              data-active={editing || undefined}
+              aria-label={editing ? t("close") : t("edit")}
+              title={editing ? t("close") : t("edit")}
+              onClick={() => setEditing((v) => !v)}
+            >
+              <Icon name={editing ? "close" : "edit"} size={14} />
+            </button>
+          </div>
+        )}
       </div>
 
-      {editing ? (
+      {editing && editable ? (
         <form className={cardCss.panelStack} onSubmit={save}>
           <CardField name="title" title={copy.assetTitle} max={120} value={asset.title} placeholder={copy.assetTitlePlaceholder} disabled={busy} />
           <CardField name="folder" title={t("folder")} max={80} value={asset.folder} placeholder={copy.folderPlaceholder} disabled={busy} />

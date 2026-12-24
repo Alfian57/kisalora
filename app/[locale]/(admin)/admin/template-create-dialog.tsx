@@ -103,56 +103,29 @@ export function AdminCreateTemplateDialog({ sourceUniverses, onClose, onCreated 
   }
 
   return (
-    <WorkspaceDialog ref={dialogRef} wide busy={busy} title={t("adminCreate")} onClose={onClose}>
+    <WorkspaceDialog ref={dialogRef} size="xl" busy={busy} title={t("adminCreate")} onClose={onClose}>
       <form className={ui.form} onSubmit={submit} style={{ marginTop: "0.9rem" }}>
-        <label>
-          <FieldCaption required>{t("adminSource")}</FieldCaption>
-          <select value={source} onChange={(e) => setSource(e.target.value as "universe" | "custom")} disabled={busy}>
-            <option value="universe" disabled={!sourceUniverses.length}>{t("sourceUniverse")}</option>
-            <option value="custom">{t("sourceCustom")}</option>
-          </select>
-        </label>
-
-        {source === "universe" && (
+        <div className={dialogStyles.cols3}>
           <label>
-            <FieldCaption required>{t("pickUniverse")}</FieldCaption>
-            {sourceUniverses.length ? (
-              <select required value={universeId} onChange={(e) => setUniverseId(e.target.value)} disabled={busy}>
-                {sourceUniverses.map((u) => (
-                  <option key={u.id} value={u.id}>{u.name} ({u.ownerEmail})</option>
-                ))}
-              </select>
-            ) : <small style={{ color: "var(--text-muted)" }}>{t("noUniverses")}</small>}
-          </label>
-        )}
-
-        <label>
-          <FieldCaption required>{t("name")}</FieldCaption>
-          <input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)}
-            placeholder={t("namePlaceholder")} disabled={busy} />
-        </label>
-
-        <label>
-          <FieldCaption>{t("description")}</FieldCaption>
-          <textarea rows={3} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)}
-            placeholder={t("descriptionPlaceholder")} disabled={busy} />
-        </label>
-
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "0.75rem" }}>
-          <label>
-            <FieldCaption>{t("genre")}</FieldCaption>
-            <input maxLength={80} value={genre} onChange={(e) => setGenre(e.target.value)}
-              placeholder={t("genrePlaceholder")} disabled={busy} />
-          </label>
-          <label>
-            <FieldCaption required>{t("category")}</FieldCaption>
-            <select value={category} onChange={(e) => setCategory(e.target.value as TemplateCategory)} disabled={busy}>
-              {templateCategories.map((cat) => (
-                <option key={cat} value={cat}>{t(`categories.${cat}`)}</option>
-              ))}
+            <FieldCaption required>{t("adminSource")}</FieldCaption>
+            <select value={source} onChange={(e) => setSource(e.target.value as "universe" | "custom")} disabled={busy}>
+              <option value="universe" disabled={!sourceUniverses.length}>{t("sourceUniverse")}</option>
+              <option value="custom">{t("sourceCustom")}</option>
             </select>
           </label>
-          {source === "custom" && (
+
+          {source === "universe" ? (
+            <label>
+              <FieldCaption required>{t("pickUniverse")}</FieldCaption>
+              {sourceUniverses.length ? (
+                <select required value={universeId} onChange={(e) => setUniverseId(e.target.value)} disabled={busy}>
+                  {sourceUniverses.map((u) => (
+                    <option key={u.id} value={u.id}>{u.name} ({u.ownerEmail})</option>
+                  ))}
+                </select>
+              ) : <small style={{ color: "var(--text-muted)" }}>{t("noUniverses")}</small>}
+            </label>
+          ) : (
             <label>
               <FieldCaption required>{t("language")}</FieldCaption>
               <select
@@ -166,19 +139,40 @@ export function AdminCreateTemplateDialog({ sourceUniverses, onClose, onCreated 
               </select>
             </label>
           )}
+
+          <label>
+            <FieldCaption required>{t("category")}</FieldCaption>
+            <select value={category} onChange={(e) => setCategory(e.target.value as TemplateCategory)} disabled={busy}>
+              {templateCategories.map((cat) => (
+                <option key={cat} value={cat}>{t(`categories.${cat}`)}</option>
+              ))}
+            </select>
+          </label>
         </div>
 
-        {source === "universe" && (
-          <label className={dialogStyles.check}>
-            <input type="checkbox" checked={includeMedia} onChange={(e) => setIncludeMedia(e.target.checked)} disabled={busy} />
-            <span>{t("includeMedia")}</span>
+        <div className={dialogStyles.cols2}>
+          <label>
+            <FieldCaption required>{t("name")}</FieldCaption>
+            <input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)}
+              placeholder={t("namePlaceholder")} disabled={busy} />
           </label>
-        )}
+          <label>
+            <FieldCaption>{t("genre")}</FieldCaption>
+            <input maxLength={80} value={genre} onChange={(e) => setGenre(e.target.value)}
+              placeholder={t("genrePlaceholder")} disabled={busy} />
+          </label>
+        </div>
+
+        <label>
+          <FieldCaption>{t("description")}</FieldCaption>
+          <textarea rows={2} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)}
+            placeholder={t("descriptionPlaceholder")} disabled={busy} />
+        </label>
 
         {source === "custom" && (
-          <div style={{ display: "grid", gap: "0.85rem" }}>
-            <div style={{ display: "grid", gap: "0.5rem" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <div className={dialogStyles.cols3}>
+            <div style={{ display: "grid", gap: "0.5rem", alignContent: "start" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
                 <strong>{t("starterCharacters")}</strong>
                 {characters.length < 10 && (
                   <button type="button" className={ui.secondary} disabled={busy}
@@ -188,7 +182,7 @@ export function AdminCreateTemplateDialog({ sourceUniverses, onClose, onCreated 
                 )}
               </div>
               {characters.map((ch, idx) => (
-                <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: "0.5rem" }}>
+                <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: "0.4rem" }}>
                   <input placeholder={t("charName")} value={ch.name} disabled={busy}
                     onChange={(e) => setCharacters(characters.map((row, i) => i === idx ? { ...row, name: e.target.value } : row))} />
                   <input placeholder={t("charIdentity")} value={ch.identity} disabled={busy}
@@ -201,8 +195,8 @@ export function AdminCreateTemplateDialog({ sourceUniverses, onClose, onCreated 
               ))}
             </div>
 
-            <div style={{ display: "grid", gap: "0.5rem" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div style={{ display: "grid", gap: "0.5rem", alignContent: "start" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
                 <strong>{t("starterLocations")}</strong>
                 {locations.length < 10 && (
                   <button type="button" className={ui.secondary} disabled={busy}
@@ -212,7 +206,7 @@ export function AdminCreateTemplateDialog({ sourceUniverses, onClose, onCreated 
                 )}
               </div>
               {locations.map((loc, idx) => (
-                <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: "0.5rem" }}>
+                <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: "0.4rem" }}>
                   <input placeholder={t("locName")} value={loc.name} disabled={busy}
                     onChange={(e) => setLocations(locations.map((row, i) => i === idx ? { ...row, name: e.target.value } : row))} />
                   <input placeholder={t("locDescription")} value={loc.description} disabled={busy}
@@ -225,8 +219,8 @@ export function AdminCreateTemplateDialog({ sourceUniverses, onClose, onCreated 
               ))}
             </div>
 
-            <div style={{ display: "grid", gap: "0.5rem" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div style={{ display: "grid", gap: "0.5rem", alignContent: "start" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
                 <strong>{t("starterStories")}</strong>
                 {stories.length < 5 && (
                   <button type="button" className={ui.secondary} disabled={busy}
@@ -236,7 +230,7 @@ export function AdminCreateTemplateDialog({ sourceUniverses, onClose, onCreated 
                 )}
               </div>
               {stories.map((st, idx) => (
-                <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: "0.5rem" }}>
+                <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: "0.4rem" }}>
                   <input placeholder={t("storyTitle")} value={st.title} disabled={busy}
                     onChange={(e) => setStories(stories.map((row, i) => i === idx ? { ...row, title: e.target.value } : row))} />
                   <input placeholder={t("storySynopsis")} value={st.synopsis} disabled={busy}
@@ -251,10 +245,18 @@ export function AdminCreateTemplateDialog({ sourceUniverses, onClose, onCreated 
           </div>
         )}
 
-        <label className={dialogStyles.check}>
-          <input type="checkbox" checked={published} onChange={(e) => setPublished(e.target.checked)} disabled={busy} />
-          <span>{t("publishImmediately")}</span>
-        </label>
+        <div className={dialogStyles.cols2}>
+          {source === "universe" && (
+            <label className={dialogStyles.check}>
+              <input type="checkbox" checked={includeMedia} onChange={(e) => setIncludeMedia(e.target.checked)} disabled={busy} />
+              <span>{t("includeMedia")}</span>
+            </label>
+          )}
+          <label className={dialogStyles.check}>
+            <input type="checkbox" checked={published} onChange={(e) => setPublished(e.target.checked)} disabled={busy} />
+            <span>{t("publishImmediately")}</span>
+          </label>
+        </div>
 
         {error && <p className={dialogStyles.error} role="alert">{error}</p>}
 

@@ -14,6 +14,7 @@ export const characterProfile = z.strictObject({
   constraints: trait, personality: trait, motivation: trait, goals: trait, fears: trait, principles: trait,
   habits: trait, charisma: trait, speech: trait, outfit: trait, accessories: trait, voiceDirection: trait,
   biography: z.string().trim().max(4000).optional(),
+  referenceImageIds: z.array(z.uuid()).max(6).optional(),
   voiceProfileCode: voiceCode.optional(),
   voiceProfileVersion: z.number().int().positive().max(9999).optional(),
   states: z.array(z.strictObject({
@@ -31,6 +32,7 @@ export const locationDetails = z.strictObject({
   region: trait, space: z.enum(["interior", "exterior", "both"]).optional(), landmarks: trait,
   time: trait, weather: trait, lighting: trait, sound: trait, constraints: trait,
   parentLocationId: link, regionId: link,
+  referenceImageIds: z.array(z.uuid()).max(6).optional(),
 });
 export type LocationDetails = z.infer<typeof locationDetails>;
 

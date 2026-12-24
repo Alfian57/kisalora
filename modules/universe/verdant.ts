@@ -12,6 +12,10 @@ import {
   recordTimelineSnapshot,
   recordWorldRecordSnapshot,
 } from "@/modules/history/entity-history";
+import {
+  recordPlaceMapSnapshot,
+  recordRelationshipMapSnapshot,
+} from "@/modules/history/graph-asset-history";
 import { compositionSchema, createClip, emptyComposition } from "@/modules/timeline/composition";
 import { TEXT_PRESETS } from "@/modules/timeline/text";
 import { copyDemoMedia } from "./demo-media";
@@ -488,6 +492,16 @@ export async function seedVerdant(
     universeId,
     storyId: story.id,
     composition: validated,
+    actorUserId: ownerId,
+    changeType: "created",
+  });
+  await recordRelationshipMapSnapshot(tx, {
+    universeId,
+    actorUserId: ownerId,
+    changeType: "created",
+  });
+  await recordPlaceMapSnapshot(tx, {
+    universeId,
     actorUserId: ownerId,
     changeType: "created",
   });

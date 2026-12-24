@@ -237,15 +237,15 @@ function NewEpisodeDialog({ project, flushBeforeLeave, onClose }: {
   }
 
   return (
-    <WorkspaceDialog ref={dialogRef} busy={busy} title={t("newEpisodeTitle")} onClose={onClose}>
+    <WorkspaceDialog ref={dialogRef} wide busy={busy} title={t("newEpisodeTitle")} onClose={onClose}>
       <form onSubmit={submit} style={{ display: "grid", gap: 12, marginTop: 12 }}>
-        <label style={{ display: "grid", gap: 5, fontSize: 12, color: "var(--studio-muted)" }}>
-          <FieldCaption required>{t("episodeTitleLabel")}</FieldCaption>
-          <input required maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)}
-            placeholder={t("episodeTitlePlaceholder")} disabled={busy}
-            style={{ padding: "8px 10px", borderRadius: 6, border: "1px solid #454c50", background: "var(--studio-bg)", color: "var(--studio-text)" }} />
-        </label>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+        <div className={dialogStyles.cols3}>
+          <label style={{ display: "grid", gap: 5, fontSize: 12, color: "var(--studio-muted)" }}>
+            <FieldCaption required>{t("episodeTitleLabel")}</FieldCaption>
+            <input required maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)}
+              placeholder={t("episodeTitlePlaceholder")} disabled={busy}
+              style={{ padding: "8px 10px", borderRadius: 6, border: "1px solid #454c50", background: "var(--studio-bg)", color: "var(--studio-text)" }} />
+          </label>
           <label style={{ display: "grid", gap: 5, fontSize: 12, color: "var(--studio-muted)" }}>
             <FieldCaption>{t("episodeSeason")}</FieldCaption>
             <input type="number" min={1} max={999} value={season} onChange={(e) => setSeason(e.target.value)} disabled={busy}

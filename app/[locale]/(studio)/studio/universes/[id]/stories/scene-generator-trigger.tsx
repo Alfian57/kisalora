@@ -32,11 +32,6 @@ export function SceneGeneratorTrigger(props: SceneGeneratorProps) {
         wide
         title={t("scene.heading")}
         onClose={() => setOpen(false)}
-        headerAction={
-          <button type="button" className={css.btn} onClick={() => setOpen(false)} aria-label="Close">
-            <Icon name="close" size={15} />
-          </button>
-        }
       >
         <div style={{ marginTop: 10 }}>
           <SceneGeneratorPanel

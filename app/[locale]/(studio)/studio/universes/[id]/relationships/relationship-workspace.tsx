@@ -1,12 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import dialogStyles from "@/app/dialog.module.css";
 import { notifySuccess } from "@/lib/ui/toast";
+import type { EntityHistoryEntry } from "@/modules/history/entity-history";
+import type { GraphPositionRecord, RelationshipMapHistorySnapshot } from "@/modules/history/graph-asset-history";
 import {
   relationshipCategories,
   type GraphCharacterNode,
@@ -14,7 +16,9 @@ import {
   type RelationshipItem,
 } from "@/modules/story/relationship-contracts";
 import type { Option } from "../creative-ui";
+import { EntityHistoryPanel } from "../entity-history-panel";
 import { ResizableColumns } from "../resizable-panels";
+import { HistoryPreviewBanner } from "../studio-cards";
 import { computeAutoLayout, computeInitialPositions, type NodePoint, type PositionMap } from "./graph-layout";
 import { GraphCanvas } from "./graph-canvas";
 import { RelationshipDialog, type RelationshipDraftSeed } from "./relationship-dialog";
@@ -39,6 +43,7 @@ export function RelationshipWorkspace({
   universeId, path, editable, characters, initialRelationships, stories,
 }: WorkspaceProps) {
   const t = useTranslations("relationships");
+  const pt = useTranslations("production");
   const router = useRouter();
   const [relationships, setRelationships] = useState<RelationshipItem[]>(initialRelationships);
   const [positions, setPositions] = useState<PositionMap>(() => computeInitialPositions(characters));
@@ -52,7 +57,56 @@ export function RelationshipWorkspace({
   const [deleteError, setDeleteError] = useState("");
   const [layoutStatus, setLayoutStatus] = useState<"" | "saving" | "saved">("");
   const [fitSignal, setFitSignal] = useState(0);
+  const [historyEntries, setHistoryEntries] = useState<EntityHistoryEntry<RelationshipMapHistorySnapshot>[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [previewEntry, setPreviewEntry] = useState<EntityHistoryEntry<RelationshipMapHistorySnapshot> | null>(null);
+  const [prevInitialRels, setPrevInitialRels] = useState(initialRelationships);
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
+
+  if (initialRelationships !== prevInitialRels) {
+    setPrevInitialRels(initialRelationships);
+    setRelationships(initialRelationships);
+  }
+
+  const loadHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    try {
+      const res = await fetch(`/api/v1/universes/${encodeURIComponent(universeId)}/relationships/history`, {
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const json = (await res.json()) as { data?: EntityHistoryEntry<RelationshipMapHistorySnapshot>[] };
+        setHistoryEntries(Array.isArray(json.data) ? json.data : []);
+      }
+    } catch {
+      // Ignore transient history fetch errors
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [universeId]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void loadHistory(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadHistory]);
+
+  const applySnapshotPositions = useCallback(
+    (snapPositions: GraphPositionRecord | undefined): PositionMap => {
+      const mergedChars = characters.map((ch) => {
+        const ptVal = snapPositions?.[ch.id];
+        return ptVal ? { ...ch, graphX: ptVal.x, graphY: ptVal.y } : ch;
+      });
+      return computeInitialPositions(mergedChars);
+    },
+    [characters],
+  );
+
+  const effectiveRelationships = previewEntry ? previewEntry.snapshot.relationships : relationships;
+  const effectivePositions = useMemo(
+    () => (previewEntry ? applySnapshotPositions(previewEntry.snapshot.positions) : positions),
+    [previewEntry, applySnapshotPositions, positions],
+  );
+  const effectiveEditable = editable && !previewEntry;
 
   useEffect(() => {
     const el = deleteDialogRef.current;
@@ -71,7 +125,7 @@ export function RelationshipWorkspace({
 
   const filteredRelationships = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return relationships.filter((rel) => {
+    return effectiveRelationships.filter((rel) => {
       if (categoryFilter !== "all" && rel.category !== categoryFilter) return false;
       if (storyFilter !== "all" && !rel.storyLinks.some((link) => link.storyId === storyFilter)) return false;
       if (!q) return true;
@@ -83,7 +137,7 @@ export function RelationshipWorkspace({
         || source.includes(q)
         || target.includes(q);
     });
-  }, [relationships, categoryFilter, storyFilter, search, charName]);
+  }, [effectiveRelationships, categoryFilter, storyFilter, search, charName]);
 
   const visibleNodes = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -93,7 +147,7 @@ export function RelationshipWorkspace({
   }, [characters, filteredRelationships, search, categoryFilter, storyFilter]);
 
   async function persistPositions(entries: Array<{ characterId: string; x: number; y: number }>) {
-    if (!editable || !entries.length) return;
+    if (!effectiveEditable || !entries.length) return;
     setLayoutStatus("saving");
     try {
       const response = await fetch(`/api/v1/universes/${universeId}/relationships/layout`, {
@@ -104,6 +158,7 @@ export function RelationshipWorkspace({
       if (response.ok) {
         setLayoutStatus("saved");
         window.setTimeout(() => setLayoutStatus(""), 1800);
+        void loadHistory();
       } else {
         setLayoutStatus("");
       }
@@ -113,19 +168,21 @@ export function RelationshipWorkspace({
   }
 
   function handleNodeDragEnd(characterId: string, point: NodePoint) {
+    if (!effectiveEditable) return;
     void persistPositions([{ characterId, x: point.x, y: point.y }]);
   }
 
   function handleAutoArrange() {
+    if (previewEntry) return;
     const next = computeAutoLayout(characters, relationships);
     setPositions(next);
     setFitSignal((v) => v + 1);
-    const entries = Object.entries(next).map(([characterId, pt]) => ({ characterId, x: pt.x, y: pt.y }));
+    const entries = Object.entries(next).map(([characterId, ptVal]) => ({ characterId, x: ptVal.x, y: ptVal.y }));
     void persistPositions(entries);
   }
 
   function openNewDialog(sourceId?: string, targetId?: string) {
-    if (characters.length < 2) return;
+    if (!effectiveEditable || characters.length < 2) return;
     const first = sourceId ?? characters[0].id;
     const second = targetId && targetId !== first
       ? targetId
@@ -138,6 +195,7 @@ export function RelationshipWorkspace({
     setSelection({ kind: "edge", id: item.id });
     setDialogSeed(null);
     notifySuccess(isNew ? t("create") : t("save"));
+    void loadHistory();
     router.refresh();
   }
 
@@ -159,6 +217,7 @@ export function RelationshipWorkspace({
       }
       setDeleteTarget(null);
       notifySuccess(t("delete"));
+      void loadHistory();
       router.refresh();
     } catch {
       setDeleteError(t("saveFailed"));
@@ -170,7 +229,7 @@ export function RelationshipWorkspace({
   if (characters.length < 2) {
     return (
       <section className={css.workspace}>
-        <header className={css.toolbar}>
+        <header className={css.toolbar} data-tour="relationships-toolbar">
           <div className={css.toolbarTitle}>
             <Icon name="network" size={18} />
             <h1>{t("title")}</h1>
@@ -189,7 +248,7 @@ export function RelationshipWorkspace({
 
   return (
     <section className={css.workspace}>
-      <header className={css.toolbar}>
+      <header className={css.toolbar} data-tour="relationships-toolbar">
         <div className={css.toolbarTitle}>
           <Icon name="network" size={18} />
           <h1>{t("title")}</h1>
@@ -249,10 +308,10 @@ export function RelationshipWorkspace({
               {layoutStatus === "saving" ? t("savingLayout") : t("layoutSaved")}
             </small>
           )}
-          <button type="button" className={css.btn} onClick={handleAutoArrange}>
+          <button type="button" className={css.btn} onClick={handleAutoArrange} disabled={Boolean(previewEntry)}>
             <Icon name="sparkles" size={14} />{t("autoLayout")}
           </button>
-          {editable && (
+          {effectiveEditable && (
             <button type="button" className={css.primaryBtn} onClick={() => openNewDialog()}>
               <Icon name="plus" size={15} />{t("add")}
             </button>
@@ -263,47 +322,103 @@ export function RelationshipWorkspace({
       <ResizableColumns
         storageKey="relationships"
         center={
-          <GraphCanvas
-            nodes={visibleNodes}
-            edges={filteredRelationships}
-            positions={positions}
-            editable={editable}
-            selectedNodeId={selection.kind === "node" ? selection.id : null}
-            selectedEdgeId={selection.kind === "edge" ? selection.id : null}
-            fitSignal={fitSignal}
-            onPositionsChange={setPositions}
-            onNodeDragEnd={handleNodeDragEnd}
-            onSelectNode={(id) => setSelection({ kind: "node", id })}
-            onSelectEdge={(id) => setSelection({ kind: "edge", id })}
-            onClearSelection={() => setSelection({ kind: "none" })}
-            onConnectCharacters={(sourceId, targetId) => openNewDialog(sourceId, targetId)}
-          />
-        }
-        right={{
-          title: t("overviewHeading"),
-          icon: "sliders",
-          defaultWidth: 360,
-          minWidth: 260,
-          maxWidth: 540,
-          padded: false,
-          content: (
-            <RelationshipPanel
-              universeId={universeId}
-              path={path}
-              editable={editable}
-              characters={characters}
-              relationships={relationships}
-              filteredRelationships={filteredRelationships}
-              stories={stories}
-              selection={selection}
-              onSelectEdge={(id) => setSelection({ kind: "edge", id })}
+          <div data-tour="relationships-canvas" style={{ display: "grid", gridTemplateRows: previewEntry ? "auto minmax(0, 1fr)" : "minmax(0, 1fr)", height: "100%", minHeight: 0 }}>
+            {previewEntry && (
+              <div style={{ padding: "10px 14px", background: "var(--studio-bg)", borderBottom: "1px solid var(--studio-border)" }}>
+                <HistoryPreviewBanner
+                  versionNumber={previewEntry.versionNumber}
+                  subtitle={pt("historyPreviewMapHint")}
+                  editable={editable}
+                  onExit={() => setPreviewEntry(null)}
+                />
+              </div>
+            )}
+            <GraphCanvas
+              nodes={visibleNodes}
+              edges={filteredRelationships}
+              positions={effectivePositions}
+              editable={effectiveEditable}
+              selectedNodeId={selection.kind === "node" ? selection.id : null}
+              selectedEdgeId={selection.kind === "edge" ? selection.id : null}
+              fitSignal={fitSignal}
+              onPositionsChange={(next) => {
+                if (!previewEntry) setPositions(next);
+              }}
+              onNodeDragEnd={handleNodeDragEnd}
               onSelectNode={(id) => setSelection({ kind: "node", id })}
-              onEdgeUpdated={(updated) => handleSaved(updated, false)}
-              onDeleteEdge={(edge) => { setDeleteError(""); setDeleteTarget(edge); }}
-              onAddFromNode={(characterId) => openNewDialog(characterId)}
+              onSelectEdge={(id) => setSelection({ kind: "edge", id })}
+              onClearSelection={() => setSelection({ kind: "none" })}
+              onConnectCharacters={(sourceId, targetId) => openNewDialog(sourceId, targetId)}
             />
-          ),
-        }}
+          </div>
+        }
+        right={[
+          {
+            id: "inspector",
+            title: t("overviewHeading"),
+            icon: "sliders",
+            defaultWidth: 360,
+            minWidth: 260,
+            maxWidth: 540,
+            defaultHeightRatio: 0.58,
+            padded: false,
+            content: (
+              <div data-tour="relationships-inspector" style={{ height: "100%" }}>
+                <RelationshipPanel
+                  universeId={universeId}
+                  path={path}
+                  editable={effectiveEditable}
+                  characters={characters}
+                  relationships={effectiveRelationships}
+                  filteredRelationships={filteredRelationships}
+                  stories={stories}
+                  selection={selection}
+                  onSelectEdge={(id) => setSelection({ kind: "edge", id })}
+                  onSelectNode={(id) => setSelection({ kind: "node", id })}
+                  onEdgeUpdated={(updated) => handleSaved(updated, false)}
+                  onDeleteEdge={(edge) => { setDeleteError(""); setDeleteTarget(edge); }}
+                />
+              </div>
+            ),
+          },
+          {
+            id: "history",
+            title: pt("historyPanel"),
+            icon: "history",
+            padded: true,
+            content: (
+              <div data-tour="relationships-history">
+                <EntityHistoryPanel
+                  compact
+                  contextLabel={pt("relationshipsMapHistoryLabel")}
+                  entries={historyEntries}
+                  loading={historyLoading}
+                  editable={editable}
+                  previewId={previewEntry?.id ?? null}
+                  restorePath={(historyId) => `/api/v1/universes/${encodeURIComponent(universeId)}/relationships/history/${encodeURIComponent(historyId)}/restore`}
+                  onSelectPreview={(entry) => {
+                    setPreviewEntry(entry);
+                    setFitSignal((v) => v + 1);
+                  }}
+                  onRestored={async (json) => {
+                    const payload = json as { data?: { relationships?: RelationshipItem[]; positions?: GraphPositionRecord } } | null;
+                    if (payload?.data?.relationships) {
+                      setRelationships(payload.data.relationships);
+                    }
+                    if (payload?.data?.positions) {
+                      setPositions(applySnapshotPositions(payload.data.positions));
+                      setFitSignal((v) => v + 1);
+                    }
+                    setPreviewEntry(null);
+                    setSelection({ kind: "none" });
+                    await loadHistory();
+                    router.refresh();
+                  }}
+                />
+              </div>
+            ),
+          },
+        ]}
       />
 
       {dialogSeed && (

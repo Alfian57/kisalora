@@ -346,3 +346,42 @@
     font-size: 1rem;
   }
 }
+
+.form[data-layout="dialog"] {
+  max-width: none;
+  margin-block-start: 0.75rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas:
+    "name genre"
+    "language template"
+    "description description"
+    "form-actions form-actions";
+  align-items: start;
+}
+
+.form[data-layout="dialog"] > [data-field="name"] { grid-area: name; }
+.form[data-layout="dialog"] > [data-field="genre"] { grid-area: genre; }
+.form[data-layout="dialog"] > [data-field="language"] { grid-area: language; }
+.form[data-layout="dialog"] > [data-field="template"] { grid-area: template; }
+.form[data-layout="dialog"] > [data-field="description"] { grid-area: description; }
+.form[data-layout="dialog"] > [data-form-actions] {
+  grid-area: form-actions;
+  display: grid;
+  gap: 0.5rem;
+}
+.form[data-layout="dialog"] [data-action-row] {
+  justify-content: flex-end;
+}
+
+@media (max-width: 600px) {
+  .form[data-layout="dialog"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "name"
+      "genre"
+      "language"
+      "template"
+      "description"
+      "form-actions";
+  }
+}

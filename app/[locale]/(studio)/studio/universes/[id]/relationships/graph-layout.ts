@@ -1,6 +1,6 @@
 import type { GraphCharacterNode, RelationshipItem } from "@/modules/story/relationship-contracts";
 
-export const NODE_WIDTH = 224;
+export const NODE_WIDTH = 256;
 export const NODE_HEIGHT = 82;
 
 export type NodePoint = { x: number; y: number };

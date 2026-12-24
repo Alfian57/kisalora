@@ -108,21 +108,45 @@ function referenceVersion(value: { id: string; version: number; revision: number
   return { revision: value.revision, versionId: value.id, version: value.version, approvedAt: value.approvedAt };
 }
 
-export async function createCharacter(ownerId: string, universeId: string, input: z.infer<typeof characterInput>) {
+function normalizePrimaryAndRefs<T extends { referenceImageIds?: string[] }>(
+  imageId: string | null,
+  container?: T,
+): { imageId: string | null; container: T | undefined; allImageIds: string[] } {
+  if (!container || container.referenceImageIds === undefined) {
+    return { imageId, container, allImageIds: imageId ? [imageId] : [] };
+  }
+  const unique = [...new Set(container.referenceImageIds.filter(Boolean))].slice(0, 6);
+  const nextContainer = { ...container } as T;
+  if (unique.length > 0) nextContainer.referenceImageIds = unique;
+  else delete nextContainer.referenceImageIds;
+  return {
+    imageId: unique[0] ?? null,
+    container: nextContainer,
+    allImageIds: unique,
+  };
+}
+
+export async function createCharacter(
+  ownerId: string,
+  universeId: string,
+  input: Omit<z.infer<typeof characterInput>, "label"> & { label?: string },
+) {
   return editUniverseContent(ownerId, universeId, async (tx, limits) => {
     const [{ used }] = await tx.select({ used: count() }).from(characters).where(eq(characters.universeId, universeId));
     enforceCount(used, limits.characters);
+    const normalized = normalizePrimaryAndRefs(input.imageId, input.profile);
+    const nextInput = { ...input, imageId: normalized.imageId, profile: normalized.container };
     const [{ id }] = await tx.insert(characters).values({ universeId, name: input.name }).returning({ id: characters.id });
-    await checkCharacter(tx, universeId, id, input);
+    await checkCharacter(tx, universeId, id, nextInput);
     const now = new Date();
     const [version] = await tx.insert(characterVersions).values({
-      profile: input.profile,
+      profile: nextInput.profile,
       label: input.label ?? "",
       characterId: id,
       version: 1,
       identity: input.identity,
       appearance: input.appearance,
-      imageId: input.imageId,
+      imageId: nextInput.imageId,
       approvedAt: now,
     }).returning();
     await tx.update(characters).set({ activeVersionId: version.id }).where(eq(characters.id, id));
@@ -141,11 +165,12 @@ export async function createLocation(ownerId: string, universeId: string, input:
   return editUniverseContent(ownerId, universeId, async (tx, limits, projectOwnerId) => {
     const [{ used }] = await tx.select({ used: count() }).from(locations).where(eq(locations.universeId, universeId));
     enforceCount(used, limits.locations);
-    await assertImage(tx, projectOwnerId, universeId, input.imageId);
-    await checkLinks(tx, universeId, { locations: [input.details?.parentLocationId], regionId: input.details?.regionId });
+    const normalized = normalizePrimaryAndRefs(input.imageId, input.details);
+    await assertImages(tx, projectOwnerId, universeId, normalized.allImageIds);
+    await checkLinks(tx, universeId, { locations: [normalized.container?.parentLocationId], regionId: normalized.container?.regionId });
     const [{ id }] = await tx.insert(locations).values({ universeId, name: input.name }).returning({ id: locations.id });
     const [version] = await tx.insert(locationVersions).values({
-      locationId: id, version: 1, details: input.details, description: input.description, imageId: input.imageId, approvedAt: new Date(),
+      locationId: id, version: 1, details: normalized.container, description: input.description, imageId: normalized.imageId, approvedAt: new Date(),
     }).returning();
     await recordLocationSnapshot(tx, {
       locationId: id,
@@ -159,12 +184,18 @@ export async function createLocation(ownerId: string, universeId: string, input:
 
 async function assertImage(tx: Transaction, ownerId: string, universeId: string, id: string | null) {
   if (id === null) return;
-  const [image] = await tx.select({ id: storedImages.id }).from(storedImages).where(and(
-    eq(storedImages.ownerUserId, ownerId), eq(storedImages.universeId, universeId), eq(storedImages.id, id),
+  await assertImages(tx, ownerId, universeId, [id]);
+}
+
+async function assertImages(tx: Transaction, ownerId: string, universeId: string, ids: string[]) {
+  const unique = [...new Set(ids.filter(Boolean))];
+  if (!unique.length) return;
+  const rows = await tx.select({ id: storedImages.id }).from(storedImages).where(and(
+    eq(storedImages.ownerUserId, ownerId), eq(storedImages.universeId, universeId), inArray(storedImages.id, unique),
     isNotNull(storedImages.readyAt), isNotNull(storedImages.approvedAt),
     isNull(storedImages.archivedAt), eq(storedImages.assetType, "image"),
   ));
-  if (!image) throw new ApiError(422, "INVALID_REFERENCE", "errors.invalidReference");
+  if (rows.length !== unique.length) throw new ApiError(422, "INVALID_REFERENCE", "errors.invalidReference");
 }
 
 export async function addCharacterVersion(
@@ -185,8 +216,10 @@ export async function addCharacterVersion(
       .from(characterVersions)
       .where(eq(characterVersions.characterId, id));
     enforceCount(used, limits.versions);
-    await checkCharacter(tx, parent.universeId, id, input);
-    const { slots, slotNotes, activate, ...fields } = input;
+    const normalized = normalizePrimaryAndRefs(input.imageId, input.profile);
+    const nextInput = { ...input, imageId: normalized.imageId, profile: normalized.container };
+    await checkCharacter(tx, parent.universeId, id, nextInput);
+    const { slots, slotNotes, activate, ...fields } = nextInput;
     const now = new Date();
     const [version] = await tx.insert(characterVersions)
       .values({ ...fields, characterId: id, version: maxNo + 1, approvedAt: now }).returning();
@@ -206,11 +239,12 @@ export async function addLocationVersion(ownerId: string, id: string, input: z.i
   return editUniverseContent(ownerId, parent.universeId, async (tx, limits, projectOwnerId) => {
     const [{ used }] = await tx.select({ used: count() }).from(locationVersions).where(eq(locationVersions.locationId, id));
     enforceCount(used, limits.versions);
-    await assertImage(tx, projectOwnerId, parent.universeId, input.imageId);
-    if (id === input.details?.parentLocationId) throw invalidReference();
-    await checkLinks(tx, parent.universeId, { locations: [input.details?.parentLocationId], regionId: input.details?.regionId });
+    const normalized = normalizePrimaryAndRefs(input.imageId, input.details);
+    await assertImages(tx, projectOwnerId, parent.universeId, normalized.allImageIds);
+    if (id === normalized.container?.parentLocationId) throw invalidReference();
+    await checkLinks(tx, parent.universeId, { locations: [normalized.container?.parentLocationId], regionId: normalized.container?.regionId });
     const [version] = await tx.insert(locationVersions)
-      .values({ ...input, locationId: id, version: used + 1, approvedAt: new Date() }).returning();
+      .values({ ...input, imageId: normalized.imageId, details: normalized.container, locationId: id, version: used + 1, approvedAt: new Date() }).returning();
     await recordLocationSnapshot(tx, {
       locationId: id,
       actorUserId: ownerId,
@@ -254,7 +288,9 @@ export async function approveLocation(ownerId: string, versionId: string, revisi
     if (!draft || (revision !== undefined && revision !== draft.revision)) throw conflict();
     if (!draft.approvedAt) {
       await checkLinks(tx, entry.universeId, {
-        locations: [draft.details.parentLocationId], regionId: draft.details.regionId, media: { image: [draft.imageId] },
+        locations: [draft.details.parentLocationId],
+        regionId: draft.details.regionId,
+        media: { image: [draft.imageId, ...(draft.details.referenceImageIds ?? [])] },
       });
       await tx.update(locationVersions).set({ approvedAt: new Date() }).where(eq(locationVersions.id, versionId));
     }
@@ -350,8 +386,10 @@ export async function editCharacterDraft(actorId: string, versionId: string, inp
     .where(and(eq(characterVersions.id, versionId), universeAccessCondition(actorId)));
   if (!parent) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
   return editUniverseContent(actorId, parent.project, async (tx) => {
-    await checkCharacter(tx, parent.project, parent.id, input);
-    const { revision, slots, slotNotes, ...fields } = input;
+    const normalized = normalizePrimaryAndRefs(input.imageId, input.profile);
+    const nextInput = { ...input, imageId: normalized.imageId, profile: normalized.container };
+    await checkCharacter(tx, parent.project, parent.id, nextInput);
+    const { revision, slots, slotNotes, ...fields } = nextInput;
     const now = new Date();
     const [updated] = await tx
       .update(characterVersions)
@@ -568,11 +606,18 @@ export async function editLocationDraft(actorId: string, versionId: string, inpu
     .where(and(eq(locationVersions.id, versionId), universeAccessCondition(actorId)));
   if (!parent) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
   return editUniverseContent(actorId, parent.project, async (tx) => {
-    if (parent.id === input.details?.parentLocationId) throw invalidReference();
-    await checkLinks(tx, parent.project, { locations: [input.details?.parentLocationId], regionId: input.details?.regionId, media: { image: [input.imageId] } });
+    const normalized = normalizePrimaryAndRefs(input.imageId, input.details);
+    if (parent.id === normalized.container?.parentLocationId) throw invalidReference();
+    await checkLinks(tx, parent.project, {
+      locations: [normalized.container?.parentLocationId],
+      regionId: normalized.container?.regionId,
+      media: { image: normalized.allImageIds },
+    });
     const now = new Date();
     const [updated] = await tx.update(locationVersions).set({
       ...input,
+      imageId: normalized.imageId,
+      details: normalized.container,
       approvedAt: sql`coalesce(${locationVersions.approvedAt}, ${now})`,
       revision: input.revision + 1,
     }).where(and(

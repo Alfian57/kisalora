@@ -69,9 +69,7 @@ export function StoryEpisodeSwitcher({
 
   function episodeHref(targetId: string) {
     const base = studioPath(path, "storyboard", targetId);
-    if (mode === "script") return `${base}?mode=script`;
-    if (mode === "dialogue") return `${base}?mode=dialogue`;
-    return base;
+    return `${base}?mode=${mode}`;
   }
 
   return (

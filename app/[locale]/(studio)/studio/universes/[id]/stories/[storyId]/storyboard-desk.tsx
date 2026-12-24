@@ -111,7 +111,8 @@ export function StoryboardDesk({
   const revKey = `${story.revision}:${scenes.map((s) => `${s.id}-${s.revision}-${s.shots.map((sh) => sh.revision).join(",")}`).join("|")}`;
 
   useEffect(() => {
-    void loadHistory();
+    const timer = window.setTimeout(() => { void loadHistory(); }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadHistory, revKey]);
 
   const previewSnap = previewEntry?.snapshot ?? null;
@@ -129,7 +130,7 @@ export function StoryboardDesk({
           minWidth: 190,
           maxWidth: 420,
           content: (
-            <div className={css.stack}>
+            <div className={css.stack} data-tour="storyboard-list">
               <div className={css.row}>
                 <span className={css.eyebrow}>{t("scenes")}</span>
                 {editable && (
@@ -151,7 +152,7 @@ export function StoryboardDesk({
                     key={row.id}
                     prefetch={false}
                     className={css.item}
-                    href={selected(row.id, undefined, script ? "script" : voice ? "dialogue" : undefined)}
+                    href={selected(row.id, undefined, script ? "script" : voice ? "dialogue" : "storyboard")}
                     aria-current={scene?.id === row.id || undefined}
                   >
                     <span className={css.mono}>{String(i + 1).padStart(2, "0")}</span>
@@ -196,7 +197,7 @@ export function StoryboardDesk({
                         key={row.id}
                         className={css.item}
                         aria-current={row.id === shot?.id || undefined}
-                        href={selected(scene.id, row.id, voice ? "dialogue" : undefined)}
+                        href={selected(scene.id, row.id, voice ? "dialogue" : "storyboard")}
                         prefetch={false}
                       >
                         <span className={css.thumb}>
@@ -223,7 +224,7 @@ export function StoryboardDesk({
           ),
         }}
         center={
-          <div className={css.stage}>
+          <div className={css.stage} data-tour="storyboard-stage">
             {previewSnap && previewEntry ? (
               <div className={css.stack}>
                 <HistoryPreviewBanner
@@ -290,7 +291,7 @@ export function StoryboardDesk({
                 {editable ? <Script key={`${story.id}-${story.revision}`} story={story} /> : <p className={css.text}>{story.narrative}</p>}
                 {scenes.map((row, i) => (
                   <section key={row.id} className={cardCss.card}>
-                    <Link className={css.accent} href={selected(row.id)}>
+                    <Link className={css.accent} href={selected(row.id, undefined, "storyboard")}>
                       {i + 1} · {row.title}
                       {locations.find((item) => item.value === row.locationVersionId)?.label
                         ? ` · ${locations.find((item) => item.value === row.locationVersionId)?.label}`
@@ -299,7 +300,7 @@ export function StoryboardDesk({
                     {row.summary && <p className={cardCss.prose}>{row.summary}</p>}
                     {row.shots.map((item) => (
                       <div key={item.id} className={cardCss.traitBox}>
-                        <Link href={selected(row.id, item.id)}>
+                        <Link href={selected(row.id, item.id, "storyboard")}>
                           <strong>{item.title}</strong> · {item.action}
                         </Link>
                         {item.dialogue.map((line) => (
@@ -333,7 +334,7 @@ export function StoryboardDesk({
                     {scene.shots.map((item, i) => (
                       <Link
                         key={item.id}
-                        href={selected(scene.id, item.id, voice ? "dialogue" : undefined)}
+                        href={selected(scene.id, item.id, voice ? "dialogue" : "storyboard")}
                         prefetch={false}
                         className={css.tile}
                         aria-current={item.id === shot.id || undefined}
@@ -395,24 +396,27 @@ export function StoryboardDesk({
           minWidth: 250,
           maxWidth: 480,
           content: (
-            <EntityHistoryPanel
-              entries={historyEntries}
-              loading={historyLoading}
-              editable={editable}
-              previewId={previewEntry?.id ?? null}
-              restorePath={(historyId) => `/api/v1/stories/${encodeURIComponent(story.id)}/history/${encodeURIComponent(historyId)}/restore`}
-              onSelectPreview={(entry) => setPreviewEntry(entry)}
-              onRestored={async () => {
-                await loadHistory();
-                router.refresh();
-              }}
-            />
+            <div data-tour="storyboard-history">
+              <EntityHistoryPanel
+                entries={historyEntries}
+                loading={historyLoading}
+                editable={editable}
+                previewId={previewEntry?.id ?? null}
+                restorePath={(historyId) => `/api/v1/stories/${encodeURIComponent(story.id)}/history/${encodeURIComponent(historyId)}/restore`}
+                onSelectPreview={(entry) => setPreviewEntry(entry)}
+                onRestored={async () => {
+                  await loadHistory();
+                  router.refresh();
+                }}
+              />
+            </div>
           ),
         }}
       />
 
       <WorkspaceDialog
         ref={sceneDialogRef}
+        wide
         title={c("createScene")}
         onClose={() => setCreateSceneOpen(false)}
       >
@@ -421,12 +425,14 @@ export function StoryboardDesk({
             storyId={story.id}
             href={href}
             locations={locations}
+            onCancel={() => setCreateSceneOpen(false)}
           />
         )}
       </WorkspaceDialog>
 
       <WorkspaceDialog
         ref={shotDialogRef}
+        size="xl"
         title={c("createShot")}
         onClose={() => setCreateShotOpen(false)}
       >
@@ -436,6 +442,7 @@ export function StoryboardDesk({
             href={href}
             sceneId={scene.id}
             options={options}
+            onCancel={() => setCreateShotOpen(false)}
           />
         )}
       </WorkspaceDialog>

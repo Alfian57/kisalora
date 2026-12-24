@@ -141,6 +141,13 @@
       "when": 1797695454217,
       "tag": "0019_mandatory_password_rotation",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798124700000,
+      "tag": "0020_entity_history_types",
+      "breakpoints": true
     }
   ]
 }

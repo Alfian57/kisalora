@@ -116,7 +116,20 @@ export type EntityHistoryEntry<TSnapshot = Record<string, unknown>> = {
   snapshot: TSnapshot;
 };
 
-async function insertEntitySnapshot(
+export async function hasEntityHistory(
+  tx: Transaction,
+  entityType: EntityHistoryType,
+  entityId: string,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: entityHistory.id })
+    .from(entityHistory)
+    .where(and(eq(entityHistory.entityType, entityType), eq(entityHistory.entityId, entityId)))
+    .limit(1);
+  return Boolean(row);
+}
+
+export async function insertEntitySnapshot(
   tx: Transaction,
   input: {
     universeId: string;
@@ -421,8 +434,32 @@ export async function recordTimelineSnapshot(
   });
 }
 
-async function assertEntityAccess(actorId: string, entityType: EntityHistoryType, entityId: string): Promise<string> {
+export async function assertEntityAccess(actorId: string, entityType: EntityHistoryType, entityId: string): Promise<string> {
   const db = getDatabase();
+  if (entityType === "relationship_map" || entityType === "place_map") {
+    const [row] = await db
+      .select({ universeId: universes.id })
+      .from(universes)
+      .where(and(eq(universes.id, entityId), universeAccessCondition(actorId), isNull(universes.deletedAt)))
+      .limit(1);
+    if (!row) throw missing();
+    return row.universeId;
+  }
+  if (entityType === "asset") {
+    const [row] = await db
+      .select({ universeId: storedImages.universeId })
+      .from(storedImages)
+      .innerJoin(universes, eq(universes.id, storedImages.universeId))
+      .where(and(
+        eq(storedImages.id, entityId),
+        universeAccessCondition(actorId),
+        isNotNull(storedImages.readyAt),
+        isNull(universes.deletedAt),
+      ))
+      .limit(1);
+    if (!row) throw missing();
+    return row.universeId;
+  }
   if (entityType === "world_record") {
     const [row] = await db
       .select({ universeId: worldRecords.universeId })
@@ -524,8 +561,20 @@ export async function restoreWorldRecordHistory(actorId: string, recordId: strin
     if (!latestVer) throw missing();
 
     const snap = target.snapshot as unknown as WorldRecordHistorySnapshot;
-    const validImgs = await validUniverseImageIds(tx, universeId, snap.referenceId ? [snap.referenceId] : []);
-    const refId = snap.referenceId && validImgs.has(snap.referenceId) ? snap.referenceId : null;
+    const rawRefIds = Array.isArray(snap.details?.referenceImageIds)
+      ? snap.details.referenceImageIds.filter((id): id is string => typeof id === "string" && Boolean(id))
+      : undefined;
+    const validImgs = await validUniverseImageIds(tx, universeId, [
+      ...(snap.referenceId ? [snap.referenceId] : []),
+      ...(rawRefIds ?? []),
+    ]);
+    const validRefIds = rawRefIds?.filter((id) => validImgs.has(id));
+    const refId = (snap.referenceId && validImgs.has(snap.referenceId) ? snap.referenceId : null) ?? validRefIds?.[0] ?? null;
+    const nextDetails: WorldDetails = { ...(snap.details ?? {}) };
+    if (validRefIds !== undefined) {
+      if (validRefIds.length > 0) nextDetails.referenceImageIds = validRefIds;
+      else delete nextDetails.referenceImageIds;
+    }
     const now = new Date();
 
     await tx
@@ -534,7 +583,7 @@ export async function restoreWorldRecordHistory(actorId: string, recordId: strin
         title: snap.title || latestVer.title,
         description: snap.description ?? "",
         referenceId: refId,
-        details: snap.details ?? {},
+        details: nextDetails,
         approvedAt: sql`coalesce(${worldRecordVersions.approvedAt}, ${now})`,
         revision: sql`${worldRecordVersions.revision} + 1`,
       })
@@ -591,8 +640,20 @@ export async function restoreLocationHistory(actorId: string, locationId: string
     if (!latestVer) throw missing();
 
     const snap = target.snapshot as unknown as LocationHistorySnapshot;
-    const validImgs = await validUniverseImageIds(tx, universeId, snap.imageId ? [snap.imageId] : []);
-    const imageId = snap.imageId && validImgs.has(snap.imageId) ? snap.imageId : null;
+    const rawRefIds = Array.isArray(snap.details?.referenceImageIds)
+      ? snap.details.referenceImageIds.filter((id): id is string => typeof id === "string" && Boolean(id))
+      : undefined;
+    const validImgs = await validUniverseImageIds(tx, universeId, [
+      ...(snap.imageId ? [snap.imageId] : []),
+      ...(rawRefIds ?? []),
+    ]);
+    const validRefIds = rawRefIds?.filter((id) => validImgs.has(id));
+    const imageId = (snap.imageId && validImgs.has(snap.imageId) ? snap.imageId : null) ?? validRefIds?.[0] ?? null;
+    const nextDetails: LocationDetails = { ...(snap.details ?? {}) };
+    if (validRefIds !== undefined) {
+      if (validRefIds.length > 0) nextDetails.referenceImageIds = validRefIds;
+      else delete nextDetails.referenceImageIds;
+    }
     const now = new Date();
 
     await tx
@@ -609,7 +670,7 @@ export async function restoreLocationHistory(actorId: string, locationId: string
       .set({
         description: snap.description ?? "",
         imageId,
-        details: snap.details ?? {},
+        details: nextDetails,
         approvedAt: sql`coalesce(${locationVersions.approvedAt}, ${now})`,
         revision: sql`${locationVersions.revision} + 1`,
       })

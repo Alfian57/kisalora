@@ -8,6 +8,7 @@ const recordValues = z.strictObject({
   title: z.string().trim().min(1).max(120),
   description: z.string().trim().max(2000).default(""),
   referenceId: z.uuid().nullable().default(null),
+  referenceImageIds: z.array(z.uuid()).max(6).optional(),
   medium: detail, palette: detail, camera: detail, mood: detail, lighting: detail,
   aspectRatio: detail, constraints: detail, chronology: detail,
   condition: z.string().trim().max(300).optional(),

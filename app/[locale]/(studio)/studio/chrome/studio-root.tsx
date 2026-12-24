@@ -1,13 +1,14 @@
 "use client";
 
 import { useSelectedLayoutSegments } from "next/navigation";
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { Icon } from "@/app/studio-icon";
 import type { StudioSidebarData } from "@/modules/universe/hub";
-import type { TourId, UserTourState } from "@/modules/universe/tours";
+import type { TourId, TourStatus, UserTourState } from "@/modules/universe/tours";
 import { GuidedTour } from "../tour/guided-tour";
+import { tourTitles } from "../tour/tour-steps";
 import { StudioHubSidebar } from "./studio-hub-sidebar";
 import styles from "./studio.module.css";
 import { WorkspaceBar } from "./workspace-bar";
@@ -30,9 +31,10 @@ export type StudioAccount = {
 const Account = createContext<StudioAccount | null>(null);
 const SidebarState = createContext<{ collapsed: boolean; toggle: () => void } | null>(null);
 const TourContext = createContext<{
-  studioReplay: number;
-  projectReplay: number;
+  replaySignals: Partial<Record<TourId, number>>;
+  tourState: UserTourState;
   replayTour: (tourId: TourId) => void;
+  markTourDone: (tourId: TourId, status: TourStatus) => void;
 } | null>(null);
 
 export function useStudioAccount() {
@@ -61,24 +63,30 @@ export function StudioRoot({ account, sidebar, children, modal }: {
 }) {
   const [root, page, project] = useSelectedLayoutSegments();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [studioReplay, setStudioReplay] = useState(0);
-  const [projectReplay, setProjectReplay] = useState(0);
+  const [replaySignals, setReplaySignals] = useState<Partial<Record<TourId, number>>>({});
+  const [tourState, setTourState] = useState<UserTourState>(() => ({ ...(account.tourState ?? {}) }));
   const inProject = root === "studio" && page === "universes" && Boolean(project) && project !== "new";
   const inStudioHub = root === "studio" && (!page || hubSegments.has(page));
 
-  function replayTour(tourId: TourId) {
-    if (tourId === "project") setProjectReplay((v) => v + 1);
-    else setStudioReplay((v) => v + 1);
-  }
+  const replayTour = useCallback((tourId: TourId) => {
+    setReplaySignals((prev) => ({ ...prev, [tourId]: (prev[tourId] ?? 0) + 1 }));
+  }, []);
+
+  const markTourDone = useCallback((tourId: TourId, status: TourStatus) => {
+    setTourState((prev) => ({
+      ...prev,
+      [tourId]: { status, updatedAt: new Date().toISOString() },
+    }));
+  }, []);
 
   return (
     <Account.Provider value={account}>
       <SidebarState.Provider value={{ collapsed: sidebarCollapsed, toggle: () => setSidebarCollapsed((value) => !value) }}>
-        <TourContext.Provider value={{ studioReplay, projectReplay, replayTour }}>
+        <TourContext.Provider value={{ replaySignals, tourState, replayTour, markTourDone }}>
           <div aria-hidden={modal ? true : undefined} inert={modal ? true : undefined}>
             {inProject ? children : (
               <>
-                <StudioBar hubSidebar sidebarCollapsed={sidebarCollapsed} />
+                <StudioBar hubSidebar sidebarCollapsed={sidebarCollapsed} activeTour="studio" />
                 <div className={styles.hubShell} data-sidebar-collapsed={sidebarCollapsed}>
                   <StudioHubSidebar data={sidebar} account={account} collapsed={sidebarCollapsed} />
                   <main className={styles.hubMain}>{children}</main>
@@ -86,9 +94,10 @@ export function StudioRoot({ account, sidebar, children, modal }: {
                 {inStudioHub && (
                   <GuidedTour
                     tourId="studio"
-                    autoStart={!account.restricted && !account.tourState?.studio}
+                    autoStart={!account.restricted && !tourState.studio}
                     blocked={Boolean(account.restricted || modal)}
-                    replaySignal={studioReplay}
+                    replaySignal={replaySignals.studio ?? 0}
+                    onFinished={(action) => markTourDone("studio", action)}
                   />
                 )}
               </>
@@ -101,11 +110,12 @@ export function StudioRoot({ account, sidebar, children, modal }: {
   );
 }
 
-export function StudioBar({ children, toggle, hubSidebar = false, sidebarCollapsed = false }: {
+export function StudioBar({ children, toggle, hubSidebar = false, sidebarCollapsed = false, activeTour }: {
   children?: ReactNode;
   toggle?: ReactNode;
   sidebarCollapsed?: boolean;
   hubSidebar?: boolean;
+  activeTour?: TourId;
 }) {
   const locale = useLocale();
   const t = useTranslations("hub");
@@ -114,8 +124,9 @@ export function StudioBar({ children, toggle, hubSidebar = false, sidebarCollaps
   const { collapsed, toggle: toggleSidebar } = useStudioSidebar();
   const tour = useStudioTour();
   const base = `/${locale}/studio`;
-  const activeTour: TourId = children ? "project" : "studio";
-  const tourLabel = locale === "id" ? "Panduan fitur" : "Feature tour";
+  const resolvedTour: TourId = activeTour ?? (children ? "project" : "studio");
+  const tourPageTitle = locale === "id" ? tourTitles[resolvedTour].id : tourTitles[resolvedTour].en;
+  const tourLabel = locale === "id" ? `Panduan: ${tourPageTitle}` : `Tour: ${tourPageTitle}`;
   const entries = (
     <>
       <Link href={base}><Icon name="folder" />{t("home")}</Link>
@@ -160,8 +171,8 @@ export function StudioBar({ children, toggle, hubSidebar = false, sidebarCollaps
               className={styles.tourReplay}
               title={tourLabel}
               aria-label={tourLabel}
-              data-tour-replay={activeTour}
-              onClick={() => tour.replayTour(activeTour)}
+              data-tour-replay={resolvedTour}
+              onClick={() => tour.replayTour(resolvedTour)}
             >
               ?
             </button>

@@ -14,6 +14,11 @@ import {
   type PlaceType,
 } from "@/modules/world/place-contracts";
 import { requestError } from "../../../studio-actions";
+import {
+  ReferenceGalleryPicker,
+  resolveReferenceImageIds,
+  toGalleryOptions,
+} from "../ai/reference-gallery-picker";
 import type { Option } from "../creative-ui";
 import relCss from "../relationships/relationships.module.css";
 import css from "./places.module.css";
@@ -33,9 +38,10 @@ export function PlaceDialog({ universeId, editing, characters, stories, images, 
   const dialogRef = useRef<HTMLDialogElement>(null);
   const initialProfile = editing?.placeProfile ?? defaultPlaceProfile();
 
+  const initialRefIds = resolveReferenceImageIds(editing?.imageId, editing?.referenceImageIds);
   const [name, setName] = useState(editing?.name ?? "");
   const [shortDesc, setShortDesc] = useState(editing?.description ?? "");
-  const [imageId, setImageId] = useState(editing?.imageId ?? "");
+  const [referenceIds, setReferenceIds] = useState<string[]>(initialRefIds);
   const [placeType, setPlaceType] = useState<PlaceType>(initialProfile.placeType);
   const [summary, setSummary] = useState(initialProfile.summary);
   const [atmosphere, setAtmosphere] = useState(initialProfile.atmosphere);
@@ -100,14 +106,15 @@ export function PlaceDialog({ universeId, editing, characters, stories, images, 
     setError("");
     try {
       if (!editing) {
+        const nextDetails = referenceIds.length > 0 ? { referenceImageIds: referenceIds } : {};
         const createRes = await fetch(`/api/v1/universes/${universeId}/locations`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             name: cleanName,
             description: coreDesc,
-            imageId: imageId || null,
-            details: {},
+            imageId: referenceIds[0] ?? null,
+            details: nextDetails,
           }),
         });
         if (!createRes.ok) {
@@ -116,7 +123,7 @@ export function PlaceDialog({ universeId, editing, characters, stories, images, 
           return;
         }
         const createdJson = (await createRes.json()) as {
-          data: { id: string; name: string; versionId: string; version: number };
+          data: { id: string; name: string; versionId: string; version: number; revision?: number };
         };
         const profRes = await fetch(`/api/v1/locations/${createdJson.data.id}/profile`, {
           method: "PATCH",
@@ -131,10 +138,13 @@ export function PlaceDialog({ universeId, editing, characters, stories, images, 
           id: createdJson.data.id,
           name: cleanName,
           description: coreDesc,
-          imageId: imageId || null,
-          approved: false,
+          imageId: referenceIds[0] ?? null,
+          referenceImageIds: referenceIds,
+          approved: true,
           version: createdJson.data.version,
           versionId: createdJson.data.versionId,
+          versionRevision: createdJson.data.revision ?? 1,
+          details: nextDetails,
           placeProfile: profJson.placeProfile,
           placeRevision: profJson.placeRevision,
           mapX: null,
@@ -160,9 +170,45 @@ export function PlaceDialog({ universeId, editing, characters, stories, images, 
       const saved = (await patchRes.json()) as {
         data: { id: string; name: string; placeProfile: NormalizedPlaceProfile; placeRevision: number };
       };
+
+      let nextImageId = editing.imageId;
+      let nextReferenceIds = editing.referenceImageIds;
+      let nextVersionRevision = editing.versionRevision;
+      let nextDetails = editing.details;
+      const refsChanged = referenceIds.join(",") !== initialRefIds.join(",");
+      if (refsChanged) {
+        const updatedDetails = {
+          ...editing.details,
+          referenceImageIds: referenceIds,
+        };
+        const verRes = await fetch(`/api/v1/location-versions/${editing.versionId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            revision: editing.versionRevision,
+            description: editing.description || summary.trim() || cleanName,
+            imageId: referenceIds[0] ?? null,
+            details: updatedDetails,
+          }),
+        });
+        if (!verRes.ok) {
+          setError(verRes.status === 409 ? t("conflictError") : t("saveFailed"));
+          return;
+        }
+        const verJson = (await verRes.json()) as { data?: { revision?: number } };
+        nextImageId = referenceIds[0] ?? null;
+        nextReferenceIds = referenceIds;
+        nextVersionRevision = verJson.data?.revision ?? editing.versionRevision + 1;
+        nextDetails = referenceIds.length > 0 ? updatedDetails : { ...editing.details, referenceImageIds: undefined };
+      }
+
       onSaved({
         ...editing,
         name: saved.data.name,
+        imageId: nextImageId,
+        referenceImageIds: nextReferenceIds,
+        versionRevision: nextVersionRevision,
+        details: nextDetails,
         placeProfile: saved.data.placeProfile,
         placeRevision: saved.data.placeRevision,
       }, false);
@@ -176,18 +222,13 @@ export function PlaceDialog({ universeId, editing, characters, stories, images, 
   return (
     <WorkspaceDialog
       ref={dialogRef}
-      wide
+      size="xl"
       busy={busy}
       title={editing ? t("editPlace") : t("addPlace")}
       onClose={onClose}
-      headerAction={
-        <button type="button" className={relCss.iconBtn} onClick={onClose} disabled={busy} aria-label={t("cancel")}>
-          <Icon name="close" size={16} />
-        </button>
-      }
     >
       <form className={relCss.formGrid} onSubmit={handleSubmit}>
-        <div className={relCss.twoCol}>
+        <div className={dialogStyles.cols2}>
           <label className={relCss.field}>
             <FieldCaption required>{t("placeName")}</FieldCaption>
             <input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)}
@@ -201,80 +242,72 @@ export function PlaceDialog({ universeId, editing, characters, stories, images, 
           </label>
         </div>
 
-        {!editing && (
-          <div className={relCss.twoCol}>
+        <div className={editing ? undefined : dialogStyles.cols2}>
+          {!editing && (
             <label className={relCss.field}>
               <FieldCaption required>{t("shortDescription")}</FieldCaption>
-              <input required maxLength={500} value={shortDesc} onChange={(e) => setShortDesc(e.target.value)}
+              <textarea rows={3} required maxLength={500} value={shortDesc} onChange={(e) => setShortDesc(e.target.value)}
                 placeholder={t("shortDescriptionPlaceholder")} disabled={busy} />
             </label>
-            <label className={relCss.field}>
-              <FieldCaption>{t("referenceImage")}</FieldCaption>
-              <select value={imageId} onChange={(e) => setImageId(e.target.value)} disabled={busy}>
-                <option value="">{t("noImage")}</option>
-                {images.map((img) => <option key={img.value} value={img.value}>{img.label}</option>)}
-              </select>
-            </label>
-          </div>
-        )}
+          )}
+          <label className={relCss.field}>
+            <FieldCaption>{t("summary")}</FieldCaption>
+            <textarea rows={3} maxLength={6000} value={summary} onChange={(e) => setSummary(e.target.value)}
+              placeholder={t("summaryPlaceholder")} disabled={busy} />
+          </label>
+        </div>
 
-        <label className={relCss.field}>
-          <FieldCaption>{t("summary")}</FieldCaption>
-          <textarea rows={4} maxLength={6000} value={summary} onChange={(e) => setSummary(e.target.value)}
-            placeholder={t("summaryPlaceholder")} disabled={busy} />
-        </label>
-
-        <div className={relCss.twoCol}>
+        <div className={dialogStyles.cols2}>
           <label className={relCss.field}>
             <FieldCaption>{t("atmosphere")}</FieldCaption>
-            <textarea rows={3} maxLength={1600} value={atmosphere} onChange={(e) => setAtmosphere(e.target.value)}
-              placeholder={t("atmospherePlaceholder")} disabled={busy} />
+            <textarea rows={2} maxLength={1600} value={atmosphere} onChange={(e) => setAtmosphere(e.target.value)}
+              placeholder={t("atmospherePlaceholder")} disabled={busy} style={{ minHeight: 74 }} />
           </label>
           <label className={relCss.field}>
             <FieldCaption>{t("architecture")}</FieldCaption>
-            <textarea rows={3} maxLength={1600} value={architecture} onChange={(e) => setArchitecture(e.target.value)}
-              placeholder={t("architecturePlaceholder")} disabled={busy} />
+            <textarea rows={2} maxLength={1600} value={architecture} onChange={(e) => setArchitecture(e.target.value)}
+              placeholder={t("architecturePlaceholder")} disabled={busy} style={{ minHeight: 74 }} />
           </label>
         </div>
 
-        <div className={relCss.twoCol}>
+        <div className={dialogStyles.cols2}>
           <label className={relCss.field}>
             <FieldCaption>{t("history")}</FieldCaption>
-            <textarea rows={3} maxLength={3000} value={history} onChange={(e) => setHistory(e.target.value)}
-              placeholder={t("historyPlaceholder")} disabled={busy} />
+            <textarea rows={2} maxLength={3000} value={history} onChange={(e) => setHistory(e.target.value)}
+              placeholder={t("historyPlaceholder")} disabled={busy} style={{ minHeight: 74 }} />
           </label>
           <label className={relCss.field}>
             <FieldCaption>{t("secrets")}</FieldCaption>
-            <textarea rows={3} maxLength={2000} value={secrets} onChange={(e) => setSecrets(e.target.value)}
-              placeholder={t("secretsPlaceholder")} disabled={busy} />
+            <textarea rows={2} maxLength={2000} value={secrets} onChange={(e) => setSecrets(e.target.value)}
+              placeholder={t("secretsPlaceholder")} disabled={busy} style={{ minHeight: 74 }} />
           </label>
         </div>
 
-        <div className={relCss.field}>
-          <FieldCaption>{t("tags")}</FieldCaption>
-          {tags.length > 0 && (
-            <div className={css.tagWrap}>
-              {tags.map((item) => (
-                <span key={item} className={css.tagChip}>
-                  {item}
-                  <button type="button" style={{ border: 0, background: "transparent", color: "inherit", padding: 0 }}
-                    disabled={busy} onClick={() => setTags(tags.filter((v) => v !== item))}>
-                    <Icon name="close" size={11} />
-                  </button>
-                </span>
-              ))}
+        <div className={dialogStyles.cols3}>
+          <div className={relCss.field}>
+            <FieldCaption>{t("tags")}</FieldCaption>
+            {tags.length > 0 && (
+              <div className={css.tagWrap}>
+                {tags.map((item) => (
+                  <span key={item} className={css.tagChip}>
+                    {item}
+                    <button type="button" style={{ border: 0, background: "transparent", color: "inherit", padding: 0 }}
+                      disabled={busy} onClick={() => setTags(tags.filter((v) => v !== item))}>
+                      <Icon name="close" size={11} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className={css.tagInputRow}>
+              <input value={tagDraft} maxLength={60} placeholder={t("tagPlaceholder")} disabled={busy}
+                onChange={(e) => setTagDraft(e.target.value)} onKeyDown={handleTagKey} />
+              <button type="button" className={relCss.btn} disabled={busy || !tagDraft.trim()} onClick={commitTag}>
+                {t("addTag")}
+              </button>
             </div>
-          )}
-          <div className={css.tagInputRow}>
-            <input value={tagDraft} maxLength={60} placeholder={t("tagPlaceholder")} disabled={busy}
-              onChange={(e) => setTagDraft(e.target.value)} onKeyDown={handleTagKey} />
-            <button type="button" className={relCss.btn} disabled={busy || !tagDraft.trim()} onClick={commitTag}>
-              {t("addTag")}
-            </button>
           </div>
-        </div>
 
-        <div className={relCss.twoCol}>
           <div className={relCss.field}>
             <FieldCaption>{t("linkedCharacters")}</FieldCaption>
             {characters.length ? (
@@ -305,6 +338,15 @@ export function PlaceDialog({ universeId, editing, characters, stories, images, 
             ) : <small style={{ color: "var(--studio-muted)" }}>{t("noStories")}</small>}
           </div>
         </div>
+
+        <ReferenceGalleryPicker
+          label={t("referenceImage")}
+          images={toGalleryOptions(images)}
+          selectedIds={referenceIds}
+          onChange={setReferenceIds}
+          max={6}
+          disabled={busy}
+        />
 
         {error && <p className={dialogStyles.error} role="alert">{error}</p>}
 

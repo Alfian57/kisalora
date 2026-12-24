@@ -19,7 +19,7 @@ export function AdminHeading({ title, description, icon, action, headingRef }: {
   </header>;
 }
 
-type EmptyIcon = Extract<IconName, "search" | "folder" | "archive" | "clock" | "script" | "wallet" | "users" | "warning">;
+type EmptyIcon = Extract<IconName, "search" | "folder" | "archive" | "clock" | "script" | "wallet" | "users" | "warning" | "chat" | "ticket">;
 
 export function AdminEmpty({ icon, title, description, compact }: {
   icon: EmptyIcon;

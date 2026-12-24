@@ -10,6 +10,7 @@ export const assetQuery = z.object({
   approved: z.enum(["yes", "no"]).optional(),
   archived: z.enum(["1"]).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(24),
+  page: z.coerce.number().int().min(1).max(1000).optional(),
   cursor: z.uuid().optional(),
 });
 export type AssetQuery = z.output<typeof assetQuery>;
@@ -24,3 +25,22 @@ export const assetMetadata = z.strictObject({
   archived: z.boolean().optional(),
 }).refine((value) => Object.keys(value).length > 0);
 export type AssetMetadata = z.output<typeof assetMetadata>;
+
+export const bulkAssetIds = z
+  .array(z.uuid())
+  .min(1)
+  .max(50)
+  .refine((ids) => new Set(ids).size === ids.length);
+
+export const bulkAssetCommand = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("archive"), ids: bulkAssetIds }),
+  z.strictObject({ action: z.literal("restore"), ids: bulkAssetIds }),
+  z.strictObject({ action: z.literal("approve"), ids: bulkAssetIds }),
+  z.strictObject({ action: z.literal("move"), ids: bulkAssetIds, folder: z.string().trim().max(80) }),
+]);
+export type BulkAssetCommand = z.output<typeof bulkAssetCommand>;
+
+export const assetZipSelection = z.strictObject({
+  ids: bulkAssetIds,
+});
+export type AssetZipSelection = z.output<typeof assetZipSelection>;

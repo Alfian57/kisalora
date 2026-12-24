@@ -4,14 +4,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
+import { useBrowseUrl } from "@/app/browse-url";
 import { Icon } from "@/app/studio-icon";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { terminalStatuses } from "@/modules/generation/contracts";
 import type { PlanLimits } from "@/modules/plans/catalog";
-import { Still } from "../creative-ui";
 import { ResizableColumns } from "../resizable-panels";
 import { AiPromptWorkbench } from "./ai-prompt-drawer";
 import { SceneGeneratorPanel } from "./scene-generator-panel";
+import { UniverseContextPanel, type ContextEntityItem } from "./universe-context-panel";
 import css from "./ai-studio.module.css";
 
 type StudioTab = "image" | "video" | "scene" | "voice";
@@ -39,8 +40,9 @@ type Props = {
     planCode: string;
     limits: PlanLimits;
   };
-  characters: Array<{ id: string; versionId: string; name: string; summary: string }>;
-  places: Array<{ id: string; versionId: string; name: string; summary: string }>;
+  characters: ContextEntityItem[];
+  places: ContextEntityItem[];
+  worldStyleTitle: string;
   worldStyle: string;
   stories: Array<{ value: string; label: string }>;
   images: Array<{ id: string; title: string }>;
@@ -57,6 +59,7 @@ export function AiStudioWorkspace({
   status,
   characters,
   places,
+  worldStyleTitle,
   worldStyle,
   stories,
   images,
@@ -64,14 +67,23 @@ export function AiStudioWorkspace({
 }: Props) {
   const t = useTranslations("aiStudio");
   const router = useRouter();
-  const [tab, setTab] = useState<StudioTab>(
-    validTabs.includes(initialTab as StudioTab) ? (initialTab as StudioTab) : "image",
-  );
+  const { params, push } = useBrowseUrl();
+  const urlTab = params.get("tab");
+  const tab: StudioTab = validTabs.includes(urlTab as StudioTab)
+    ? (urlTab as StudioTab)
+    : validTabs.includes(initialTab as StudioTab)
+      ? (initialTab as StudioTab)
+      : "image";
+
+  function selectTab(next: StudioTab) {
+    if (next === tab && urlTab === next) return;
+    push({ tab: next });
+  }
   const [promptDraft, setPromptDraft] = useState("");
-  const [selectedRef, setSelectedRef] = useState(images[0]?.id ?? "");
+  const [scenePromptDraft, setScenePromptDraft] = useState("");
+  const [selectedRefs, setSelectedRefs] = useState<string[]>(() => (images[0]?.id ? [images[0].id] : []));
   const [jobs, setJobs] = useState<JobFeedItem[]>(initialJobs);
   const [approvedIds, setApprovedIds] = useState<Set<string>>(() => new Set());
-  const [promptNonce, setPromptNonce] = useState(0);
 
   const hasActiveJobs = jobs.some((job) => !terminalStatuses.has(job.status));
 
@@ -95,11 +107,32 @@ export function AiStudioWorkspace({
     return () => window.clearInterval(timer);
   }, [hasActiveJobs, refreshQueue]);
 
-  function injectContext(text: string) {
-    const clean = text.trim();
+  const activePromptDraft = tab === "scene" ? scenePromptDraft : promptDraft;
+  const maxRefsForTab = tab === "video" ? 1 : 6;
+  const activeRefsForTab = tab === "video" ? selectedRefs.slice(0, 1) : selectedRefs;
+
+  function toggleContextSnippet(snippet: string) {
+    const clean = snippet.trim();
     if (!clean) return;
-    setPromptDraft((prev) => (prev.trim() ? `${prev.trim()}\n${clean}` : clean).slice(0, 2000));
-    setPromptNonce((v) => v + 1);
+    const setter = tab === "scene" ? setScenePromptDraft : setPromptDraft;
+    setter((prev) => {
+      if (prev.includes(clean)) {
+        const lines = prev.split("\n").filter((line) => line.trim() !== clean);
+        const joined = lines.join("\n").trim();
+        if (joined !== prev.trim()) return joined;
+        return prev.replace(clean, "").replace(/\n{3,}/g, "\n\n").trim();
+      }
+      return (prev.trim() ? `${prev.trim()}\n${clean}` : clean).slice(0, 2000);
+    });
+  }
+
+  function toggleReference(imageId: string) {
+    setSelectedRefs((prev) => {
+      if (prev.includes(imageId)) return prev.filter((id) => id !== imageId);
+      if (tab === "video") return [imageId];
+      if (prev.length >= 6) return prev;
+      return [...prev, imageId];
+    });
   }
 
   async function approveAsset(assetId: string) {
@@ -133,14 +166,14 @@ export function AiStudioWorkspace({
           <h1>{t("title")}</h1>
         </div>
 
-        <div className={css.tabs} role="tablist" aria-label={t("title")}>
+        <div className={css.tabs} role="tablist" aria-label={t("title")} data-tour="ai-tabs">
           {(["image", "video", "scene", "voice"] as const).map((entry) => (
             <button
               key={entry}
               type="button"
               className={css.tab}
               aria-pressed={tab === entry}
-              onClick={() => setTab(entry)}
+              onClick={() => selectTab(entry)}
             >
               <Icon
                 name={
@@ -161,94 +194,34 @@ export function AiStudioWorkspace({
         left={{
           title: t("contextPanel"),
           icon: "layers",
-          defaultWidth: 278,
-          minWidth: 210,
-          maxWidth: 420,
+          defaultWidth: 304,
+          minWidth: 230,
+          maxWidth: 440,
           content: (
-            <div className={css.formGrid}>
-              {worldStyle && (
-                <div className={css.contextGroup}>
-                  <h3>{t("worldStyleHeading")}</h3>
-                  <div className={css.contextItem}>
-                    <small>{worldStyle}</small>
-                    <button type="button" className={css.chip} onClick={() => injectContext(`Style: ${worldStyle}`)}>
-                      + {t("insertContext")}
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <div className={css.contextGroup}>
-                <h3>{t("charactersHeading")} ({characters.length})</h3>
-                {characters.map((ch) => (
-                  <div key={ch.id} className={css.contextItem}>
-                    <div className={css.contextItemHead}>
-                      <strong>{ch.name}</strong>
-                      <button
-                        type="button"
-                        className={css.chip}
-                        onClick={() => injectContext(`${ch.name}: ${ch.summary}`)}
-                      >
-                        + Prompt
-                      </button>
-                    </div>
-                    {ch.summary && <small>{ch.summary}</small>}
-                  </div>
-                ))}
-              </div>
-
-              <div className={css.contextGroup}>
-                <h3>{t("placesHeading")} ({places.length})</h3>
-                {places.map((pl) => (
-                  <div key={pl.id} className={css.contextItem}>
-                    <div className={css.contextItemHead}>
-                      <strong>{pl.name}</strong>
-                      <button
-                        type="button"
-                        className={css.chip}
-                        onClick={() => injectContext(`${pl.name}: ${pl.summary}`)}
-                      >
-                        + Prompt
-                      </button>
-                    </div>
-                    {pl.summary && <small>{pl.summary}</small>}
-                  </div>
-                ))}
-              </div>
-
-              <div className={css.contextGroup}>
-                <h3>{t("referencesHeading")} ({images.length})</h3>
-                {images.length > 0 ? (
-                  <div className={css.refGrid}>
-                    {images.slice(0, 12).map((img) => (
-                      <button
-                        key={img.id}
-                        type="button"
-                        className={css.refTile}
-                        data-selected={selectedRef === img.id || undefined}
-                        onClick={() => { setSelectedRef(img.id); setPromptNonce((v) => v + 1); }}
-                      >
-                        <span className={css.refThumb}>
-                          <Still id={img.id} alt={img.title} />
-                        </span>
-                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                          {img.title}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <p className={css.muted}>{t("noReferences")}</p>
-                )}
-              </div>
+            <div data-tour="ai-context">
+              <UniverseContextPanel
+                path={path}
+                activeTab={tab}
+                promptDraft={activePromptDraft}
+                worldStyleTitle={worldStyleTitle}
+                worldStyle={worldStyle}
+                characters={characters}
+                places={places}
+                images={images}
+                selectedRefIds={activeRefsForTab}
+                maxRefs={maxRefsForTab}
+                onTogglePromptSnippet={toggleContextSnippet}
+                onToggleReference={toggleReference}
+                onClearReferences={() => setSelectedRefs([])}
+              />
             </div>
           ),
         }}
         center={
-          <div className={css.stage}>
+          <div className={css.stage} data-tour="ai-workbench">
             {(tab === "image" || tab === "video" || tab === "voice") && (
               <AiPromptWorkbench
-                key={`${tab}-${promptNonce}`}
+                key={tab}
                 universeId={universeId}
                 path={path}
                 planCode={status.planCode}
@@ -257,11 +230,12 @@ export function AiStudioWorkspace({
                 editable={editable}
                 images={images}
                 fixedKind={tab === "voice" ? "audio" : tab}
-                initialPrompt={promptDraft}
-                initialReference={selectedRef}
+                externalPrompt={promptDraft}
+                externalReferences={activeRefsForTab}
                 onPromptChange={setPromptDraft}
+                onReferencesChange={setSelectedRefs}
                 onJobCreated={() => { void refreshQueue(); }}
-                onSwitchToImage={() => setTab("image")}
+                onSwitchToImage={() => selectTab("image")}
               />
             )}
 
@@ -274,6 +248,8 @@ export function AiStudioWorkspace({
                 stories={stories}
                 locations={places.map((p) => ({ value: p.versionId, label: p.name }))}
                 characters={characters.map((c) => ({ value: c.versionId, label: c.name }))}
+                externalPrompt={scenePromptDraft}
+                onPromptChange={setScenePromptDraft}
               />
             )}
           </div>
@@ -285,7 +261,7 @@ export function AiStudioWorkspace({
           minWidth: 250,
           maxWidth: 480,
           content: (
-            <div className={css.queueList}>
+            <div className={css.queueList} data-tour="ai-queue">
               {jobs.length === 0 ? (
                 <p className={css.muted}>{t("emptyQueue")}</p>
               ) : (

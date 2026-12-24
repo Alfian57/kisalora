@@ -104,11 +104,17 @@ export function CharacterDesk({
   const versions = people.filter((row) => row.id === selected).reverse();
   const activeVersion = versions.find((row) => row.activeVersionId === row.versionId) ?? versions[0];
   const person = versions.find((row) => row.versionId === version) ?? activeVersion ?? latest[0];
+  const personId = person?.id;
   const searchResults = browserIds.map((rowId) => latestMap.get(rowId)).filter((row): row is Person => !!row);
-  const options = latest.filter((row) => row.id !== (create ? undefined : person?.id)).map((row) => ({ value: row.id, label: row.name }));
+  const options = latest.filter((row) => row.id !== (create ? undefined : personId)).map((row) => ({ value: row.id, label: row.name }));
 
-  const refreshHistory = useCallback(async (charId?: string) => {
-    const targetId = charId ?? person?.id;
+  const [prevPersonId, setPrevPersonId] = useState(personId);
+  if (personId !== prevPersonId) {
+    setPrevPersonId(personId);
+    setPreviewEntry(null);
+  }
+
+  const refreshHistory = useCallback(async (targetId?: string) => {
     if (!targetId) {
       setHistoryEntries([]);
       setHistoryCharId("");
@@ -124,14 +130,16 @@ export function CharacterDesk({
     } finally {
       setLoadingHistory(false);
     }
-  }, [person?.id]);
+  }, []);
 
   useEffect(() => {
-    if (!person?.id || create) return;
-    if (person.id === historyCharId) return;
-    setPreviewEntry(null);
-    void refreshHistory(person.id);
-  }, [person?.id, create, historyCharId, refreshHistory]);
+    if (!personId || create) return;
+    if (personId === historyCharId) return;
+    const timer = window.setTimeout(() => {
+      void refreshHistory(personId);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [personId, create, historyCharId, refreshHistory]);
 
   const activePreview = previewEntry && person && previewEntry.characterId === person.id ? previewEntry : null;
   const displayPerson: Person | undefined = person && activePreview
@@ -215,13 +223,17 @@ export function CharacterDesk({
       notifySuccess(ai("approvedBadge"));
       return;
     }
+    const nextRefs = [
+      assetId,
+      ...(person.profile?.referenceImageIds ?? []).filter((refId) => refId !== assetId),
+    ].slice(0, 6);
     await save(`/api/v1/character-versions/${person.versionId}`, {
       revision: person.revision,
       label: person.label ?? "",
       imageId: assetId,
       identity: person.identity,
       appearance: person.appearance,
-      profile: person.profile,
+      profile: { ...person.profile, referenceImageIds: nextRefs },
       slots: Object.fromEntries(person.slots.map((slot) => [slot.slot, slot.assetId])),
     }, "PATCH");
     notifySuccess(ai("drawer.appliedSuccess"));
@@ -243,8 +255,8 @@ export function CharacterDesk({
       <Icon name="users" /><h1>{c("characters")}</h1><span className={css.muted}>{query ? browserTotal : latest.length}</span>
       <span className={css.grow} />
       {editable && (
-        <button type="button" className={css.primary} onClick={() => setAiOpen(true)}>
-          <Icon name="sparkles" size={15} />{ai("generateWithAi")}
+        <button type="button" className={css.primary} data-tour="characters-ai" onClick={() => setAiOpen(true)}>
+          <Icon name="sparkles" size={15} />{ai("generateCharacter")}
         </button>
       )}
     </header>
@@ -257,7 +269,7 @@ export function CharacterDesk({
         minWidth: 190,
         maxWidth: 420,
         content: (
-          <div className={css.stack}>
+          <div className={css.stack} data-tour="characters-list">
             <BrowseSearchInput query={query} onSearch={updateSearch} placeholder={t("search")} label={t("search")} />
             <div className={css.rail}>
               {searchResults.map((row) => <button type="button" key={row.id} onClick={() => choose(row.id)}
@@ -280,7 +292,7 @@ export function CharacterDesk({
         ),
       }}
       center={
-        <div className={css.stage}>
+        <div className={css.stage} data-tour="characters-stage">
         {create || !displayPerson ? (
           <CharacterEmptyState
             stage
@@ -459,7 +471,7 @@ export function CharacterDesk({
         minWidth: 250,
         maxWidth: 500,
         content: (
-          <div className={css.stack}>
+          <div className={css.stack} data-tour="characters-history">
             {error && <p className={css.bad} role="alert">{error}</p>}
             {create ? (
               editable && (

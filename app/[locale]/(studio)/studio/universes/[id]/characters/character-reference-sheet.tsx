@@ -359,7 +359,7 @@ export function CharacterReferenceSheet({
                       <Icon name="sparkles" size={13} />
                       {isGenerating
                         ? isId ? "Generating..." : "Generating..."
-                        : isId ? "Generate AI" : "AI Generate"}
+                        : isId ? "Generate Referensi" : "Generate Reference"}
                     </button>
                   </div>
                 )}

@@ -143,13 +143,100 @@
 :global([data-studio]) .stats > div { background: var(--studio-raised); }
 :global([data-studio]) .actions .destructive { background: #a83d36; color: white; }
 
-.wide { inline-size: min(calc(100% - 2rem), 44rem); }
+.wide { inline-size: min(calc(100% - 2rem), 48rem); }
+.xl { inline-size: min(calc(100% - 2rem), 64rem); }
 
 .headingRow {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
+}
+
+.headingRow > .title {
+  min-inline-size: 0;
+}
+
+.closeBtn {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  flex: none;
+  padding: 0;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border-light);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+
+.closeBtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--forest-800) 8%, transparent);
+  border-color: color-mix(in srgb, var(--forest-800) 24%, var(--border-light));
+  color: var(--text-strong);
+}
+
+.closeBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+:global([data-studio]) .closeBtn {
+  border-color: var(--studio-border);
+  background: var(--studio-raised);
+  color: var(--studio-muted);
+}
+
+:global([data-studio]) .closeBtn:hover:not(:disabled) {
+  background: #2c3236;
+  border-color: #4b5458;
+  color: var(--studio-text);
+}
+
+.cols2,
+.cols3 {
+  display: grid;
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.cols2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.cols3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.cols2 > *,
+.cols3 > * {
+  min-width: 0;
+}
+
+.span2 {
+  grid-column: span 2;
+}
+
+.spanAll {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 860px) {
+  .cols3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .cols2,
+  .cols3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .span2 {
+    grid-column: span 1;
+  }
 }
 
 :global([data-studio]) .actions > .destructive:not(:disabled):hover { background: #b4473d; color: white; }

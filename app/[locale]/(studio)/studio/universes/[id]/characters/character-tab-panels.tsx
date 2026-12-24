@@ -5,6 +5,11 @@ import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Icon, type IconName } from "@/app/studio-icon";
 import { categoryPalette, type RelationshipItem } from "@/modules/story/relationship-contracts";
+import {
+  ReferenceImageStrip,
+  resolveReferenceImageIds,
+  toGalleryOptions,
+} from "../ai/reference-gallery-picker";
 import { Still, type Option } from "../creative-ui";
 import type { Person, Usage } from "../reference-data";
 import prodCss from "../production.module.css";
@@ -48,23 +53,27 @@ export function CharacterEmptyState({
 
 export function CharacterOverviewTab({
   person,
+  images,
   emptyAction,
 }: {
   person: Person;
+  images?: Option[];
   emptyAction?: ReactNode;
 }) {
   const t = useTranslations("production");
+  const c = useTranslations("creative");
   const p = person.profile ?? {};
 
   const identityItems = identityFields.filter((key) => Boolean(p[key]));
   const visualItems = visualFields.filter((key) => Boolean(p[key]));
   const psychologyItems = psychologyFields.filter((key) => Boolean(p[key]));
+  const refIds = resolveReferenceImageIds(person.imageId, p.referenceImageIds);
   const hasIdentity = identityItems.length > 0 || Boolean(p.biography);
   const hasVisual = Boolean(person.appearance) || visualItems.length > 0;
   const hasPsychology = psychologyItems.length > 0;
   const hasVoice = Boolean(p.speech) || Boolean(p.voiceDirection);
 
-  if (!hasIdentity && !hasVisual && !hasPsychology && !hasVoice) {
+  if (!hasIdentity && !hasVisual && !hasPsychology && !hasVoice && refIds.length === 0) {
     return (
       <CharacterEmptyState
         icon="user"
@@ -172,6 +181,18 @@ export function CharacterOverviewTab({
               </div>
             )}
           </div>
+        </section>
+      )}
+
+      {refIds.length > 0 && (
+        <section className={css.card}>
+          <div className={css.cardTitle}>
+            <span className={css.cardTitleLabel}>
+              <Icon name="image" size={14} />
+              {c("image")}
+            </span>
+          </div>
+          <ReferenceImageStrip ids={refIds} images={images ? toGalleryOptions(images) : undefined} />
         </section>
       )}
     </div>

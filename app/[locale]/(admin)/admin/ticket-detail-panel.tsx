@@ -15,16 +15,16 @@ import {
 import { AdminEmpty, AdminStatus } from "./admin-ui";
 import css from "./tickets-admin.module.css";
 
-export function ticketStatusTone(status: SupportTicketStatus): "good" | "warn" | "danger" | "neutral" {
-  if (status === "resolved") return "good";
-  if (status === "in_progress" || status === "waiting_user") return "warn";
-  if (status === "open") return "good";
+export function ticketStatusTone(status: SupportTicketStatus): "success" | "warning" | "danger" | "neutral" {
+  if (status === "resolved") return "success";
+  if (status === "in_progress" || status === "waiting_user") return "warning";
+  if (status === "open") return "success";
   return "neutral";
 }
 
-export function ticketPriorityTone(priority: SupportTicketPriority): "good" | "warn" | "danger" | "neutral" {
+export function ticketPriorityTone(priority: SupportTicketPriority): "success" | "warning" | "danger" | "neutral" {
   if (priority === "urgent") return "danger";
-  if (priority === "high") return "warn";
+  if (priority === "high") return "warning";
   return "neutral";
 }
 

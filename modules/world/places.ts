@@ -4,6 +4,7 @@ import { getDatabase } from "@/db/client";
 import { characters, locationConnections, locations, stories, universes } from "@/db/schema";
 import { ApiError } from "@/lib/http";
 import { recordLocationSnapshot } from "@/modules/history/entity-history";
+import { ensurePlaceMapBaseline, recordPlaceMapSnapshot } from "@/modules/history/graph-asset-history";
 import type { Transaction } from "@/modules/plans/entitlements";
 import { editUniverseContent, getUniverse, universeAccessCondition } from "@/modules/universe/service";
 import {
@@ -80,6 +81,7 @@ export async function createLocationConnection(
   return editUniverseContent(actorId, universeId, async (tx) => {
     await assertUniverseLocations(tx, universeId, [input.sourceLocationId, input.targetLocationId]);
     await assertUniverseStories(tx, universeId, input.storyLinks.map((link) => link.storyId));
+    await ensurePlaceMapBaseline(tx, universeId, actorId);
     const [created] = await tx.insert(locationConnections).values({
       universeId,
       sourceLocationId: input.sourceLocationId,
@@ -93,6 +95,12 @@ export async function createLocationConnection(
       description: input.description,
       storyLinks: input.storyLinks,
     }).returning();
+    await recordPlaceMapSnapshot(tx, {
+      universeId,
+      actorUserId: actorId,
+      changeType: "connection_created",
+      summary: created.label,
+    });
     return toConnectionItem(created);
   });
 }
@@ -121,6 +129,7 @@ export async function updateLocationConnection(
       await assertUniverseStories(tx, universeId, input.storyLinks.map((link) => link.storyId));
     }
 
+    await ensurePlaceMapBaseline(tx, universeId, actorId);
     const [updated] = await tx.update(locationConnections).set({
       sourceLocationId: nextSource,
       targetLocationId: nextTarget,
@@ -135,6 +144,12 @@ export async function updateLocationConnection(
       revision: existing.revision + 1,
       updatedAt: new Date(),
     }).where(eq(locationConnections.id, connectionId)).returning();
+    await recordPlaceMapSnapshot(tx, {
+      universeId,
+      actorUserId: actorId,
+      changeType: "connection_edited",
+      summary: updated.label,
+    });
     return toConnectionItem(updated);
   });
 }
@@ -145,10 +160,22 @@ export async function deleteLocationConnection(
   connectionId: string,
 ) {
   return editUniverseContent(actorId, universeId, async (tx) => {
+    const [existing] = await tx.select({ id: locationConnections.id, label: locationConnections.label })
+      .from(locationConnections)
+      .where(and(eq(locationConnections.id, connectionId), eq(locationConnections.universeId, universeId)))
+      .limit(1);
+    if (!existing) throw missing();
+    await ensurePlaceMapBaseline(tx, universeId, actorId);
     const [deleted] = await tx.delete(locationConnections)
       .where(and(eq(locationConnections.id, connectionId), eq(locationConnections.universeId, universeId)))
       .returning({ id: locationConnections.id });
     if (!deleted) throw missing();
+    await recordPlaceMapSnapshot(tx, {
+      universeId,
+      actorUserId: actorId,
+      changeType: "connection_deleted",
+      summary: existing.label,
+    });
     return { id: deleted.id, deleted: true as const };
   });
 }
@@ -161,11 +188,18 @@ export async function savePlaceMapLayout(
   return editUniverseContent(actorId, universeId, async (tx) => {
     const deduped = Array.from(new Map(input.positions.map((pos) => [pos.locationId, pos])).values());
     await assertUniverseLocations(tx, universeId, deduped.map((pos) => pos.locationId));
+    await ensurePlaceMapBaseline(tx, universeId, actorId);
     for (const pos of deduped) {
       await tx.update(locations)
         .set({ mapX: pos.x, mapY: pos.y })
         .where(and(eq(locations.id, pos.locationId), eq(locations.universeId, universeId)));
     }
+    await recordPlaceMapSnapshot(tx, {
+      universeId,
+      actorUserId: actorId,
+      changeType: "layout_saved",
+      coalesceWindowMs: 12_000,
+    });
     return { updated: deduped.length };
   });
 }

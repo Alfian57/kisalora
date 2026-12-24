@@ -75,7 +75,8 @@ export function Editor(project: EditorProps) {
   }, [project.storyId]);
 
   useEffect(() => {
-    void loadHistory();
+    const timer = window.setTimeout(() => { void loadHistory(); }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadHistory, timeline.revision]);
 
   const effectiveData = previewEntry ? previewEntry.snapshot.composition : data;
@@ -120,7 +121,7 @@ export function Editor(project: EditorProps) {
       : kind === "range" ? rangeSelection(data, selection, clip)
       : singleSelection(clip.id);
     setSelection(next);
-    if (panelMode !== "history") setPanelMode("selected");
+    setPanelMode("selected");
     if (!layout.compact && next.primary) layout.open("inspector");
     if (kind === "single") player.seek(clip.startMs);
   }
@@ -342,10 +343,9 @@ export function Editor(project: EditorProps) {
     }
   }
 
-  function openHistoryTab() {
+  function toggleHistoryPanel() {
     player.pause();
-    setPanelMode("history");
-    layout.open("inspector");
+    layout.open("history", true);
   }
 
   return (
@@ -355,8 +355,8 @@ export function Editor(project: EditorProps) {
         layout={layout}
         timeline={timeline}
         open={open}
-        onOpenHistory={openHistoryTab}
-        historyActive={panelMode === "history"}
+        onOpenHistory={toggleHistoryPanel}
+        historyActive={layout.history}
         canEdit={effectiveCanEdit}
         jobs={jobs}
       />
@@ -388,7 +388,7 @@ export function Editor(project: EditorProps) {
           </div>
         }
         preview={
-          <div style={{ display: "grid", gridTemplateRows: previewEntry ? "auto minmax(0, 1fr)" : "minmax(0, 1fr)", height: "100%", minHeight: 0, gap: previewEntry ? 8 : 0 }}>
+          <div className={styles.previewWrap} data-tour="sequencer-preview" data-has-banner={previewEntry ? "true" : undefined}>
             {previewEntry && (
               <div style={{ padding: "8px 10px 0" }}>
                 <HistoryPreviewBanner
@@ -415,29 +415,29 @@ export function Editor(project: EditorProps) {
             setPanelMode={setPanelMode}
             tab={inspectorTab}
             setTab={setInspectorTab}
-            historySlot={
-              <EntityHistoryPanel
-                compact
-                entries={historyEntries}
-                loading={historyLoading}
-                editable={project.canEdit}
-                previewId={previewEntry?.id ?? null}
-                restorePath={(historyId) => `/api/v1/stories/${encodeURIComponent(project.storyId)}/timeline/history/${encodeURIComponent(historyId)}/restore`}
-                onSelectPreview={(entry) => {
-                  player.pause();
-                  setPreviewEntry(entry);
-                }}
-                onRestored={async (json) => {
-                  const payload = json as { data?: { revision: number; composition: Composition } } | null;
-                  if (payload?.data) {
-                    timeline.restore({ revision: payload.data.revision, composition: payload.data.composition });
-                    player.configure(payload.data.composition, media);
-                  }
-                  setPreviewEntry(null);
-                  await loadHistory();
-                }}
-              />
-            }
+          />
+        }
+        history={
+          <EntityHistoryPanel
+            compact
+            entries={historyEntries}
+            loading={historyLoading}
+            editable={project.canEdit}
+            previewId={previewEntry?.id ?? null}
+            restorePath={(historyId) => `/api/v1/stories/${encodeURIComponent(project.storyId)}/timeline/history/${encodeURIComponent(historyId)}/restore`}
+            onSelectPreview={(entry) => {
+              player.pause();
+              setPreviewEntry(entry);
+            }}
+            onRestored={async (json) => {
+              const payload = json as { data?: { revision: number; composition: Composition } } | null;
+              if (payload?.data) {
+                timeline.restore({ revision: payload.data.revision, composition: payload.data.composition });
+                player.configure(payload.data.composition, media);
+              }
+              setPreviewEntry(null);
+              await loadHistory();
+            }}
           />
         }
         timeline={<Timeline storyTitle={project.storyTitle} {...shared} active={active} selection={selection}

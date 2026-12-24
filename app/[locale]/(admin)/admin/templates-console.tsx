@@ -242,31 +242,35 @@ function AdminEditTemplateDialog({ template, onClose, onSaved }: {
   }
 
   return (
-    <WorkspaceDialog ref={dialogRef} busy={busy} title={t("editDialogTitle")} onClose={onClose}>
+    <WorkspaceDialog ref={dialogRef} wide busy={busy} title={t("editDialogTitle")} onClose={onClose}>
       <form className={ui.form} onSubmit={submit} style={{ marginTop: "0.9rem" }}>
-        <label>
-          <FieldCaption required>{t("name")}</FieldCaption>
-          <input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} disabled={busy} />
-        </label>
+        <div className={dialogStyles.cols2}>
+          <label>
+            <FieldCaption required>{t("name")}</FieldCaption>
+            <input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} disabled={busy} />
+          </label>
+          <label>
+            <FieldCaption>{t("genre")}</FieldCaption>
+            <input maxLength={80} value={genre} onChange={(e) => setGenre(e.target.value)} disabled={busy} />
+          </label>
+        </div>
+        <div className={dialogStyles.cols2}>
+          <label>
+            <FieldCaption required>{t("category")}</FieldCaption>
+            <select value={category} onChange={(e) => setCategory(e.target.value as TemplateCategory)} disabled={busy}>
+              {templateCategories.map((cat) => (
+                <option key={cat} value={cat}>{t(`categories.${cat}`)}</option>
+              ))}
+            </select>
+          </label>
+          <label className={dialogStyles.check} style={{ marginBlockStart: "1.1rem" }}>
+            <input type="checkbox" checked={published} onChange={(e) => setPublished(e.target.checked)} disabled={busy} />
+            <span>{t("published")}</span>
+          </label>
+        </div>
         <label>
           <FieldCaption>{t("description")}</FieldCaption>
           <textarea rows={3} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} disabled={busy} />
-        </label>
-        <label>
-          <FieldCaption>{t("genre")}</FieldCaption>
-          <input maxLength={80} value={genre} onChange={(e) => setGenre(e.target.value)} disabled={busy} />
-        </label>
-        <label>
-          <FieldCaption required>{t("category")}</FieldCaption>
-          <select value={category} onChange={(e) => setCategory(e.target.value as TemplateCategory)} disabled={busy}>
-            {templateCategories.map((cat) => (
-              <option key={cat} value={cat}>{t(`categories.${cat}`)}</option>
-            ))}
-          </select>
-        </label>
-        <label className={dialogStyles.check}>
-          <input type="checkbox" checked={published} onChange={(e) => setPublished(e.target.checked)} disabled={busy} />
-          <span>{t("published")}</span>
         </label>
         {error && <p className={dialogStyles.error} role="alert">{error}</p>}
         <div className={dialogStyles.actions}>

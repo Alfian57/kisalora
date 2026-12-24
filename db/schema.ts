@@ -349,7 +349,15 @@ export const characterHistory = pgTable("character_history", {
   ),
 ]);
 
-export const entityHistoryTypes = ["world_record", "location", "story", "timeline"] as const;
+export const entityHistoryTypes = [
+  "world_record",
+  "location",
+  "story",
+  "timeline",
+  "relationship_map",
+  "place_map",
+  "asset",
+] as const;
 export type EntityHistoryType = (typeof entityHistoryTypes)[number];
 
 export const entityHistoryChangeTypes = [
@@ -370,6 +378,14 @@ export const entityHistoryChangeTypes = [
   "dialogue_edited",
   "timeline_saved",
   "timeline_assembled",
+  "relationship_created",
+  "relationship_edited",
+  "relationship_deleted",
+  "connection_created",
+  "connection_edited",
+  "connection_deleted",
+  "layout_saved",
+  "asset_approved",
   "restored",
 ] as const;
 export type EntityHistoryChangeType = (typeof entityHistoryChangeTypes)[number];
@@ -391,7 +407,7 @@ export const entityHistory = pgTable("entity_history", {
   index("entity_history_universe_idx").on(table.universeId),
   check(
     "entity_history_entity_type_check",
-    sql`${table.entityType} IN ('world_record', 'location', 'story', 'timeline')`,
+    sql`${table.entityType} IN ('world_record', 'location', 'story', 'timeline', 'relationship_map', 'place_map', 'asset')`,
   ),
 ]);
 
@@ -599,6 +615,7 @@ export type WorldDetails = {
   aspectRatio?: string; constraints?: string; chronology?: string;
   condition?: string; ownerId?: string | null; locationId?: string | null;
   relatedRecordId?: string | null; storyId?: string | null;
+  referenceImageIds?: string[];
   history?: { storyId: string; ownerId?: string | null; locationId?: string | null; condition: string }[];
 };
 export const worldRecords = pgTable("world_records", {

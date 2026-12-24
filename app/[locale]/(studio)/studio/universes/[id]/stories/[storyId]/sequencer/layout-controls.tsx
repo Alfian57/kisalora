@@ -1,14 +1,14 @@
-import { useCallback, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { useCallback, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import { clamp } from "@/modules/timeline/editing";
 import { Modal } from "./controls";
 import styles from "./editor.module.css";
 
-type Panel = "media" | "inspector" | "timeline";
+type Panel = "media" | "inspector" | "history" | "timeline";
 type StoredEditorLayout = {
-  shown: { media: boolean; inspector: boolean; timeline: boolean };
-  sizes: { media: number; inspector: number; timeline: number };
+  shown: { media: boolean; inspector: boolean; history: boolean; timeline: boolean };
+  sizes: { media: number; inspector: number; historySplit: number; timeline: number };
 };
 
 const STORAGE_KEY = "kisalora:panels:editor";
@@ -21,8 +21,8 @@ function subscribeMedia(callback: () => void) {
 }
 
 const defaults: StoredEditorLayout = {
-  shown: { media: true, inspector: true, timeline: true },
-  sizes: { media: 22, inspector: 24, timeline: 43 },
+  shown: { media: true, inspector: true, history: true, timeline: true },
+  sizes: { media: 22, inspector: 24, historySplit: 58, timeline: 43 },
 };
 
 const layoutListeners = new Set<() => void>();
@@ -54,11 +54,13 @@ function readEditorLayout(): StoredEditorLayout {
       shown: {
         media: parsed.shown?.media ?? defaults.shown.media,
         inspector: parsed.shown?.inspector ?? defaults.shown.inspector,
+        history: parsed.shown?.history ?? defaults.shown.history,
         timeline: parsed.shown?.timeline ?? defaults.shown.timeline,
       },
       sizes: {
         media: typeof parsed.sizes?.media === "number" ? clamp(parsed.sizes.media, 14, 45) : defaults.sizes.media,
         inspector: typeof parsed.sizes?.inspector === "number" ? clamp(parsed.sizes.inspector, 16, 45) : defaults.sizes.inspector,
+        historySplit: typeof parsed.sizes?.historySplit === "number" ? clamp(parsed.sizes.historySplit, 20, 80) : defaults.sizes.historySplit,
         timeline: typeof parsed.sizes?.timeline === "number" ? clamp(parsed.sizes.timeline, 18, 72) : defaults.sizes.timeline,
       },
     };
@@ -126,13 +128,14 @@ export function useLayout(initialDrawer: Panel | null = null) {
     reset,
     media: compact ? drawer === "media" : stored.shown.media,
     inspector: compact ? drawer === "inspector" : stored.shown.inspector,
+    history: compact ? drawer === "history" : stored.shown.history,
     timeline: stored.shown.timeline,
   };
 }
 
 type Layout = ReturnType<typeof useLayout>;
 
-function Divider({ panel, layout }: { panel: Panel; layout: Layout }) {
+function Divider({ panel, layout }: { panel: "media" | "inspector" | "timeline"; layout: Layout }) {
   const t = useTranslations("editor");
   const vertical = panel !== "timeline";
   const value = layout.sizes[panel];
@@ -175,23 +178,46 @@ function Divider({ panel, layout }: { panel: Panel; layout: Layout }) {
   );
 }
 
-export function Workspace({ layout, library, preview, inspector, timeline }: {
+export function Workspace({ layout, library, preview, inspector, history, timeline }: {
   layout: Layout;
   library: ReactNode;
   preview: ReactNode;
   inspector: ReactNode;
+  history: ReactNode;
   timeline: ReactNode;
 }) {
   const t = useTranslations("editor");
+  const pt = useTranslations("production");
+  const rightStackRef = useRef<HTMLDivElement>(null);
   const showLeft = !layout.compact && layout.media;
-  const showRight = !layout.compact && layout.inspector;
+  const showInspector = !layout.compact && layout.inspector;
+  const showHistory = !layout.compact && layout.history;
+  const showRightColumn = showInspector || showHistory;
   const showTimeline = layout.timeline;
+  const historySplit = clamp(layout.sizes.historySplit, 20, 80);
+
+  function updateHistorySplit(next: number) {
+    layout.setSizes((old) => ({ ...old, historySplit: clamp(Math.round(next), 20, 80) }));
+  }
+
+  function dragHistorySplit(event: PointerEvent<HTMLDivElement>) {
+    if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+    const rect = rightStackRef.current?.getBoundingClientRect();
+    if (!rect || rect.height <= 0) return;
+    const pct = ((event.clientY - rect.top) / rect.height) * 100;
+    updateHistorySplit(pct);
+  }
 
   const sizes = {
     "--left": showLeft ? `max(200px, ${layout.sizes.media}%)` : "34px",
-    "--right": showRight ? `max(230px, ${layout.sizes.inspector}%)` : "34px",
+    "--right": showRightColumn ? `max(230px, ${layout.sizes.inspector}%)` : "34px",
     "--tracks": showTimeline ? `${layout.sizes.timeline}%` : "34px",
   } as CSSProperties;
+
+  const closedRightItems = [
+    ...(!showInspector ? [{ id: "inspector" as const, icon: "sliders" as const, title: t("inspector") }] : []),
+    ...(!showHistory ? [{ id: "history" as const, icon: "history" as const, title: pt("historyPanel") }] : []),
+  ];
 
   return (
     <div className={styles.workspace} data-timeline-hidden={!showTimeline || undefined} style={sizes}>
@@ -199,7 +225,7 @@ export function Workspace({ layout, library, preview, inspector, timeline }: {
         {!layout.compact && (
           showLeft ? (
             <>
-              <aside className={styles.left} aria-label={t("media")}>
+              <aside className={styles.left} aria-label={t("media")} data-tour="sequencer-media">
                 <div className={styles.panelBar}>
                   <span className={styles.panelBarTitle}>
                     <Icon name="folder" size={13} />
@@ -237,42 +263,119 @@ export function Workspace({ layout, library, preview, inspector, timeline }: {
 
         {preview}
 
-        {!layout.compact && (
-          showRight ? (
-            <>
-              <Divider panel="inspector" layout={layout} />
-              <aside className={styles.right} aria-label={t("inspector")}>
-                <div className={styles.panelBar}>
-                  <span className={styles.panelBarTitle}>
-                    <Icon name="sliders" size={13} />
-                    <span>{t("inspector")}</span>
-                  </span>
-                  <button
-                    type="button"
-                    className={styles.panelMinBtn}
-                    title={t("minimizePanel", { panel: t("inspector") })}
-                    aria-label={t("minimizePanel", { panel: t("inspector") })}
-                    onClick={() => layout.hide("inspector")}
-                  >
-                    <Icon name="chevronRight" size={14} />
-                  </button>
-                </div>
-                <div className={styles.panelBody}>{inspector}</div>
-              </aside>
-            </>
-          ) : (
+        {!layout.compact && showRightColumn && (
+          <>
+            <Divider panel="inspector" layout={layout} />
+            <div ref={rightStackRef} className={styles.right} data-tour="sequencer-right">
+              {showInspector && (
+                <aside
+                  className={styles.rightSection}
+                  style={{ flex: showHistory ? `${historySplit} 1 0` : "1 1 0" }}
+                  aria-label={t("inspector")}
+                >
+                  <div className={styles.panelBar}>
+                    <span className={styles.panelBarTitle}>
+                      <Icon name="sliders" size={13} />
+                      <span>{t("inspector")}</span>
+                    </span>
+                    <button
+                      type="button"
+                      className={styles.panelMinBtn}
+                      title={t("minimizePanel", { panel: t("inspector") })}
+                      aria-label={t("minimizePanel", { panel: t("inspector") })}
+                      onClick={() => layout.hide("inspector")}
+                    >
+                      <Icon name="chevronRight" size={14} />
+                    </button>
+                  </div>
+                  <div className={styles.panelBody}>{inspector}</div>
+                </aside>
+              )}
+
+              {showInspector && showHistory && (
+                <div
+                  role="separator"
+                  tabIndex={0}
+                  aria-orientation="horizontal"
+                  aria-label={pt("resizePanelHeight", { panel: t("inspector") })}
+                  aria-valuemin={20}
+                  aria-valuemax={80}
+                  aria-valuenow={Math.round(historySplit)}
+                  className={styles.hDivider}
+                  onDoubleClick={() => updateHistorySplit(defaults.sizes.historySplit)}
+                  onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+                  onPointerMove={dragHistorySplit}
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      updateHistorySplit(historySplit - 5);
+                    } else if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      updateHistorySplit(historySplit + 5);
+                    }
+                  }}
+                />
+              )}
+
+              {showHistory && (
+                <aside
+                  className={styles.rightSection}
+                  style={{ flex: showInspector ? `${100 - historySplit} 1 0` : "1 1 0" }}
+                  aria-label={pt("historyPanel")}
+                >
+                  <div className={styles.panelBar}>
+                    <span className={styles.panelBarTitle}>
+                      <Icon name="history" size={13} />
+                      <span>{pt("historyPanel")}</span>
+                    </span>
+                    <button
+                      type="button"
+                      className={styles.panelMinBtn}
+                      title={t("minimizePanel", { panel: pt("historyPanel") })}
+                      aria-label={t("minimizePanel", { panel: pt("historyPanel") })}
+                      onClick={() => layout.hide("history")}
+                    >
+                      <Icon name="chevronRight" size={14} />
+                    </button>
+                  </div>
+                  <div className={styles.panelBody} style={{ padding: 10 }}>{history}</div>
+                </aside>
+              )}
+            </div>
+          </>
+        )}
+
+        {!layout.compact && closedRightItems.length > 0 && (
+          closedRightItems.length === 1 ? (
             <button
               type="button"
               className={styles.dockRail}
               data-side="right"
-              title={t("expandPanel", { panel: t("inspector") })}
-              aria-label={t("expandPanel", { panel: t("inspector") })}
-              onClick={() => layout.open("inspector")}
+              title={t("expandPanel", { panel: closedRightItems[0].title })}
+              aria-label={t("expandPanel", { panel: closedRightItems[0].title })}
+              onClick={() => layout.open(closedRightItems[0].id)}
             >
               <Icon name="chevronLeft" size={14} />
-              <Icon name="sliders" size={13} />
-              <span className={styles.dockLabel}>{t("inspector")}</span>
+              <Icon name={closedRightItems[0].icon} size={13} />
+              <span className={styles.dockLabel}>{closedRightItems[0].title}</span>
             </button>
+          ) : (
+            <div className={styles.dockStack} data-side="right">
+              {closedRightItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={styles.dockStackBtn}
+                  title={t("expandPanel", { panel: item.title })}
+                  aria-label={t("expandPanel", { panel: item.title })}
+                  onClick={() => layout.open(item.id)}
+                >
+                  <Icon name="chevronLeft" size={14} />
+                  <Icon name={item.icon} size={13} />
+                  <span className={styles.dockLabel}>{item.title}</span>
+                </button>
+              ))}
+            </div>
           )
         )}
       </div>
@@ -280,7 +383,7 @@ export function Workspace({ layout, library, preview, inspector, timeline }: {
       {showTimeline ? (
         <>
           <Divider panel="timeline" layout={layout} />
-          <div className={styles.timelinePane}>
+          <div className={styles.timelinePane} data-tour="sequencer-timeline">
             <div className={styles.panelBar}>
               <span className={styles.panelBarTitle}>
                 <Icon name="timeline" size={13} />
@@ -314,8 +417,13 @@ export function Workspace({ layout, library, preview, inspector, timeline }: {
       )}
 
       {layout.compact && layout.drawer && (
-        <Modal title={t(layout.drawer)} close={() => layout.setDrawer(null)}>
-          <div className={styles.drawer}>{layout.drawer === "media" ? library : inspector}</div>
+        <Modal
+          title={layout.drawer === "history" ? pt("historyPanel") : t(layout.drawer)}
+          close={() => layout.setDrawer(null)}
+        >
+          <div className={styles.drawer}>
+            {layout.drawer === "media" ? library : layout.drawer === "history" ? history : inspector}
+          </div>
         </Modal>
       )}
     </div>

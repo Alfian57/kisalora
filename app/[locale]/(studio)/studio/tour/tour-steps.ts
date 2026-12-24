@@ -1,4 +1,5 @@
 import type { TourId } from "@/modules/universe/tours";
+import { featurePageTourSteps, projectOverviewSteps } from "./project-tour-steps";
 
 export type TourStep = {
   id: string;
@@ -7,6 +8,20 @@ export type TourStep = {
   titleId: string;
   bodyEn: string;
   bodyId: string;
+};
+
+export const tourTitles: Record<TourId, { en: string; id: string }> = {
+  studio: { en: "Studio Hub", id: "Beranda Studio" },
+  project: { en: "Project Overview", id: "Ikhtisar Proyek" },
+  ai: { en: "AI Studio", id: "AI Studio" },
+  characters: { en: "Characters", id: "Karakter" },
+  relationships: { en: "Relationship Map", id: "Peta Hubungan" },
+  places: { en: "World Places", id: "Peta Tempat" },
+  world: { en: "World Codex", id: "Studio Dunia" },
+  assets: { en: "Media Library", id: "Pustaka Media" },
+  stories: { en: "Episodes & Films", id: "Episode & Film" },
+  storyboard: { en: "Script & Storyboard", id: "Naskah & Storyboard" },
+  sequencer: { en: "Video Editor", id: "Editor Video" },
 };
 
 export const tourSteps: Record<TourId, readonly TourStep[]> = {
@@ -60,62 +75,6 @@ export const tourSteps: Record<TourId, readonly TourStep[]> = {
       bodyId: "Edit avatar profil, ganti bahasa antarmuka, atau buat token MCP untuk menghubungkan AI agent eksternal.",
     },
   ],
-  project: [
-    {
-      id: "project-switcher",
-      selector: "[data-tour='project-switcher']",
-      titleEn: "Project Switcher",
-      titleId: "Pemindah Proyek",
-      bodyEn: "Jump quickly between your universes without leaving the workspace.",
-      bodyId: "Berpindah antar proyek dengan cepat tanpa keluar dari ruang kerja.",
-    },
-    {
-      id: "project-kpis",
-      selector: "[data-tour='project-kpis']",
-      titleEn: "Universe Overview & Analytics",
-      titleId: "Ringkasan & Analitik Proyek",
-      bodyEn: "Monitor characters, locations, episodes, relationships, media storage, and recent jobs at a glance.",
-      bodyId: "Pantau jumlah karakter, lokasi, episode, relasi, penyimpanan media, dan aktivitas terbaru secara ringkas.",
-    },
-    {
-      id: "project-nav-ai",
-      selector: "[data-tool='ai']",
-      titleEn: "AI Studio & Model Groups",
-      titleId: "AI Studio & Grup Model",
-      bodyEn: "Pick specialized Image, Video, LLM, or Voice models grounded with automatic Universe RAG context.",
-      bodyId: "Pilih model Gambar, Video, LLM, atau Suara sesuai kebutuhan dengan konteks RAG proyek otomatis.",
-    },
-    {
-      id: "project-nav-characters",
-      selector: "[data-tool='characters']",
-      titleEn: "Characters & Turnaround Refs",
-      titleId: "Karakter & Referensi Multi-Sudut",
-      bodyEn: "Store front, back, side views, and body/outfit details so AI generations stay visually consistent.",
-      bodyId: "Kelola tampak depan, belakang, samping, dan detail tubuh agar hasil generate AI selalu konsisten.",
-    },
-    {
-      id: "project-nav-world",
-      selector: "[data-tool='world']",
-      titleEn: "World Codex & Places",
-      titleId: "Codex Dunia & Peta Lokasi",
-      bodyEn: "Document visual style, lore, rules, props, and places—used automatically as AI pre-prompt context.",
-      bodyId: "Catat gaya visual, lore, aturan, properti, dan lokasi yang otomatis dijadikan konteks pre-prompt AI.",
-    },
-    {
-      id: "project-nav-assets",
-      selector: "[data-tool='assets']",
-      titleEn: "Private Media Library",
-      titleId: "Pustaka Media Privat",
-      bodyEn: "Upload, organize, approve, version, and download images, videos, and audio safely.",
-      bodyId: "Unggah, kelompokkan, setujui, kelola versi, dan unduh gambar, video, serta audio secara privat.",
-    },
-    {
-      id: "project-nav-stories",
-      selector: "[data-tool='stories']",
-      titleEn: "Stories, Storyboard & Editor",
-      titleId: "Cerita, Storyboard & Editor",
-      bodyEn: "Plan episodes, generate LLM scene blueprints, sync dialogue subtitles, and edit on the multi-track timeline.",
-      bodyId: "Susun episode, generate storyboard dengan LLM, sinkronkan dialog subtitle, dan edit di timeline multi-track.",
-    },
-  ],
+  project: projectOverviewSteps,
+  ...featurePageTourSteps,
 };

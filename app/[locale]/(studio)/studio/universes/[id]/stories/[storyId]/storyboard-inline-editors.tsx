@@ -9,6 +9,7 @@ import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { shotStatuses } from "@/modules/story/production";
 import { sceneStateFields } from "@/modules/story/schemas";
 import type messages from "@/messages/en.json";
+import { ReferenceGalleryPicker, toGalleryOptions } from "../../ai/reference-gallery-picker";
 import { EditForm, Field, Rows, read, values, type Option } from "../../creative-ui";
 import { CardField, ScrollToSaveFab } from "../../studio-cards";
 import { Numbering, storyFields } from "../story-fields";
@@ -324,6 +325,13 @@ export function InlineShotCard({
   const footerRef = useRef<HTMLDivElement | null>(null);
   const p = shot.production ?? {};
   const filledDirections = directions.filter((key) => Boolean(p[key]));
+  const shotSyncKey = `${shot.id}:${shot.revision}:${editing ? "1" : "0"}:${p.pictureId ?? ""}`;
+  const [prevShotSyncKey, setPrevShotSyncKey] = useState(shotSyncKey);
+  const [pictureIds, setPictureIds] = useState<string[]>(p.pictureId ? [p.pictureId] : []);
+  if (shotSyncKey !== prevShotSyncKey) {
+    setPrevShotSyncKey(shotSyncKey);
+    setPictureIds(p.pictureId ? [p.pictureId] : []);
+  }
 
   function buildBody(data: FormData) {
     return {
@@ -335,7 +343,7 @@ export function InlineShotCard({
       durationMs: Math.round(Number(data.get("duration")) * 1000),
       production: {
         status: data.get("status"),
-        pictureId: data.get("picture") || null,
+        pictureId: pictureIds[0] ?? null,
         videoId: data.get("clip") || null,
         ...Object.fromEntries(directions.map((key) => [key, read(data, key)])),
         notes: read(data, "notes"),
@@ -412,7 +420,6 @@ export function InlineShotCard({
 
             <div className={cardCss.traitGrid}>
               <CardField name="lead" title={t("lead")} value={shot.characterVersionId} options={options.cast} />
-              <CardField name="picture" title={t("picture")} value={p.pictureId} options={options.images} />
               <CardField name="clip" title={t("clip")} value={p.videoId} options={options.clips} />
             </div>
 
@@ -437,6 +444,16 @@ export function InlineShotCard({
                 {(item) => <Field title={t("alternate")} name="takeId" options={[...options.images, ...options.clips]} value={item} required />}
               </Rows>
             )}
+
+            <ReferenceGalleryPicker
+              name="picture"
+              label={t("picture")}
+              images={toGalleryOptions(options.images)}
+              selectedIds={pictureIds}
+              onChange={setPictureIds}
+              max={1}
+              disabled={saving}
+            />
 
             <ScrollToSaveFab footerRef={footerRef} busy={saving} />
           </EditForm>

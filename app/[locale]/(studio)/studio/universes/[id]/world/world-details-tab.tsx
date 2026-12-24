@@ -5,6 +5,12 @@ import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import { detailFields } from "@/modules/world/contracts";
+import {
+  ReferenceGalleryPicker,
+  ReferenceImageStrip,
+  resolveReferenceImageIds,
+  toGalleryOptions,
+} from "../ai/reference-gallery-picker";
 import type { Place } from "../reference-data";
 import { EditForm, Field, Rows, read, values, type Option } from "../creative-ui";
 import { CardField, ScrollToSaveFab, StudioEmptyState } from "../studio-cards";
@@ -65,6 +71,18 @@ export function WorldDetailsTab({
   const isLocation = kind === "location";
   const d = version?.details;
   const activeDetailFields = detailFields.filter((field) => kind === "style" || field === "constraints" || field === "chronology");
+  const savedRefIds = resolveReferenceImageIds(
+    place?.imageId ?? version?.referenceId,
+    isLocation ? place?.details.referenceImageIds : d?.referenceImageIds,
+  );
+  const galleryImages = toGalleryOptions(images);
+  const syncKey = `${place?.versionId ?? version?.id ?? ""}:${place?.revision ?? version?.revision ?? 0}:${editing ? "1" : "0"}:${savedRefIds.join(",")}`;
+  const [prevSyncKey, setPrevSyncKey] = useState(syncKey);
+  const [referenceIds, setReferenceIds] = useState<string[]>(savedRefIds);
+  if (syncKey !== prevSyncKey) {
+    setPrevSyncKey(syncKey);
+    setReferenceIds(savedRefIds);
+  }
 
   if (editing && editable && (place || (entry && version))) {
     const apiPath = place
@@ -77,12 +95,13 @@ export function WorldDetailsTab({
         return {
           revision: place.revision,
           description,
-          imageId: data.get("imageId") || null,
+          imageId: referenceIds[0] ?? null,
           details: {
             ...Object.fromEntries(locationFields.map((key) => [key, read(data, key)])),
             regionId: data.get("regionId") || null,
             parentLocationId: data.get("parentLocationId") || null,
             space: data.get("space") || undefined,
+            referenceImageIds: referenceIds,
           },
         };
       }
@@ -92,7 +111,8 @@ export function WorldDetailsTab({
         revision: version!.revision,
         title: read(data, "name"),
         description,
-        referenceId: data.get("imageId") || null,
+        referenceId: referenceIds[0] ?? null,
+        referenceImageIds: referenceIds,
         ...Object.fromEntries(activeDetailFields.map((key) => [key, read(data, key)])),
         ownerId: data.get("ownerId") || null,
         locationId: data.get("locationId") || null,
@@ -140,25 +160,21 @@ export function WorldDetailsTab({
             rows={3}
             required={isLocation}
           />
-          <div className={cardCss.traitGrid}>
-            <CardField
-              name="imageId"
-              title={c("image")}
-              value={place?.imageId ?? version?.referenceId}
-              options={images}
-            />
-            {isLocation && (
-              <CardField
-                name="space"
-                title={t("space")}
-                value={place?.details.space}
-                options={(["interior", "exterior", "both"] as const).map((value) => ({ value, label: t(value) }))}
-              />
-            )}
-            {kind === "prop" && (
-              <CardField name="condition" title={t("condition")} value={d?.condition} max={300} />
-            )}
-          </div>
+          {(isLocation || kind === "prop") && (
+            <div className={cardCss.traitGrid}>
+              {isLocation && (
+                <CardField
+                  name="space"
+                  title={t("space")}
+                  value={place?.details.space}
+                  options={(["interior", "exterior", "both"] as const).map((value) => ({ value, label: t(value) }))}
+                />
+              )}
+              {kind === "prop" && (
+                <CardField name="condition" title={t("condition")} value={d?.condition} max={300} />
+              )}
+            </div>
+          )}
         </section>
 
         <section className={cardCss.card}>
@@ -233,6 +249,23 @@ export function WorldDetailsTab({
           </section>
         )}
 
+        <section className={cardCss.card}>
+          <div className={cardCss.cardTitle}>
+            <span className={cardCss.cardTitleLabel}>
+              <Icon name="image" size={14} />
+              {c("image")}
+            </span>
+          </div>
+          <ReferenceGalleryPicker
+            label={c("image")}
+            images={galleryImages}
+            selectedIds={referenceIds}
+            onChange={setReferenceIds}
+            max={6}
+            disabled={saving}
+          />
+        </section>
+
         <ScrollToSaveFab footerRef={footerRef} busy={saving} />
       </EditForm>
     );
@@ -253,7 +286,7 @@ export function WorldDetailsTab({
     ? Boolean(place?.details.space || filledLocationFields.length > 0)
     : Boolean(d?.condition || filledRecordFields.length > 0);
 
-  if (!description && !hasDetails && !hasLinks && !(d?.history && d.history.length > 0)) {
+  if (!description && !hasDetails && !hasLinks && !(d?.history && d.history.length > 0) && savedRefIds.length === 0) {
     return (
       <StudioEmptyState
         icon={isLocation ? "mapPin" : "book"}
@@ -379,6 +412,18 @@ export function WorldDetailsTab({
               </div>
             ))}
           </div>
+        </section>
+      )}
+
+      {savedRefIds.length > 0 && (
+        <section className={cardCss.card}>
+          <div className={cardCss.cardTitle}>
+            <span className={cardCss.cardTitleLabel}>
+              <Icon name="image" size={14} />
+              {c("image")}
+            </span>
+          </div>
+          <ReferenceImageStrip ids={savedRefIds} images={galleryImages} />
         </section>
       )}
     </div>

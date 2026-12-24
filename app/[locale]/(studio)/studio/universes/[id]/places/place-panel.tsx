@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import type { EntityHistoryEntry, LocationHistorySnapshot } from "@/modules/history/entity-history";
@@ -11,13 +11,16 @@ import {
   type LocationConnectionItem,
   type PlaceNodeItem,
 } from "@/modules/world/place-contracts";
+import {
+  ReferenceImageStrip,
+  resolveReferenceImageIds,
+  toGalleryOptions,
+} from "../ai/reference-gallery-picker";
 import { Still, type Option } from "../creative-ui";
-import { EntityHistoryPanel } from "../entity-history-panel";
 import { HistoryPreviewBanner, StudioEmptyState } from "../studio-cards";
 import { PlaceInlineEditor } from "./place-inline-editor";
 import cardCss from "../studio-cards.module.css";
 import personaCss from "../characters/persona.module.css";
-import tabCss from "../characters/character-tabs.module.css";
 import css from "../relationships/relationships.module.css";
 
 type Selection =
@@ -33,62 +36,37 @@ type PanelProps = {
   filteredConnections: LocationConnectionItem[];
   characters: Option[];
   stories: Option[];
+  images: Option[];
   selection: Selection;
+  locationPreview: EntityHistoryEntry<LocationHistorySnapshot> | null;
+  onExitLocationPreview: () => void;
   onSelectEdge: (id: string) => void;
   onSelectNode: (id: string) => void;
   onPlaceUpdated: (place: PlaceNodeItem) => void;
-  onRefresh: () => void;
   onEditConnection: (conn: LocationConnectionItem) => void;
   onDeleteConnection: (conn: LocationConnectionItem) => void;
-  onConnectFromPlace: (locationId: string) => void;
 };
 
 export function PlacePanel({
-  path, editable, places, connections, filteredConnections, characters, stories, selection,
-  onSelectEdge, onSelectNode, onPlaceUpdated, onRefresh, onEditConnection, onDeleteConnection, onConnectFromPlace,
+  path, editable, places, connections, filteredConnections, characters, stories, images, selection,
+  locationPreview, onExitLocationPreview,
+  onSelectEdge, onSelectNode, onPlaceUpdated, onEditConnection, onDeleteConnection,
 }: PanelProps) {
   const t = useTranslations("places");
   const pt = useTranslations("production");
-  const [panelTab, setPanelTab] = useState<"detail" | "history">("detail");
   const [editingNode, setEditingNode] = useState(false);
-  const [historyEntries, setHistoryEntries] = useState<EntityHistoryEntry<LocationHistorySnapshot>[]>([]);
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [previewEntry, setPreviewEntry] = useState<EntityHistoryEntry<LocationHistorySnapshot> | null>(null);
-
   const selectedNodeId = selection.kind === "node" ? selection.id : null;
+  const resetKey = `${selectedNodeId ?? ""}:${locationPreview?.id ?? ""}`;
+  const [prevResetKey, setPrevResetKey] = useState(resetKey);
+  if (resetKey !== prevResetKey) {
+    setPrevResetKey(resetKey);
+    setEditingNode(false);
+  }
+
   const placeMap = new Map(places.map((pl) => [pl.id, pl]));
   const selectedNode = selectedNodeId ? placeMap.get(selectedNodeId) ?? null : null;
   const charLabel = (id: string) => characters.find((ch) => ch.value === id)?.label;
   const storyLabel = (id: string) => stories.find((st) => st.value === id)?.label ?? id;
-
-  const loadHistory = useCallback(async () => {
-    if (!selectedNodeId) {
-      setHistoryEntries([]);
-      return;
-    }
-    setHistoryLoading(true);
-    try {
-      const res = await fetch(`/api/v1/locations/${encodeURIComponent(selectedNodeId)}/history`, { cache: "no-store" });
-      if (res.ok) {
-        const json = (await res.json()) as { data?: EntityHistoryEntry<LocationHistorySnapshot>[] };
-        setHistoryEntries(Array.isArray(json.data) ? json.data : []);
-      }
-    } catch {
-      // Ignore transient errors
-    } finally {
-      setHistoryLoading(false);
-    }
-  }, [selectedNodeId]);
-
-  useEffect(() => {
-    setEditingNode(false);
-    setPreviewEntry(null);
-    setPanelTab("detail");
-  }, [selectedNodeId]);
-
-  useEffect(() => {
-    void loadHistory();
-  }, [loadHistory, selectedNode?.placeRevision]);
 
   if (selection.kind === "edge") {
     const edge = connections.find((item) => item.id === selection.id);
@@ -136,7 +114,7 @@ export function PlacePanel({
 
           <div className={css.pairBanner}>
             {source && <button type="button" className={css.btn} onClick={() => onSelectNode(source.id)}>{source.name}</button>}
-            <span style={{ color: palette.text }}>{edge.direction === "mutual" ? "↔" : "→"}</span>
+            <span className={css.pairArrow} style={{ color: palette.text }}>{edge.direction === "mutual" ? "↕" : "↓"}</span>
             {target && <button type="button" className={css.btn} onClick={() => onSelectNode(target.id)}>{target.name}</button>}
           </div>
 
@@ -173,15 +151,18 @@ export function PlacePanel({
   }
 
   if (selection.kind === "node" && selectedNode) {
-    const snap = previewEntry?.snapshot ?? null;
+    const snap = locationPreview?.snapshot ?? null;
     const displayName = snap ? snap.name : selectedNode.name;
     const displayImage = snap ? snap.imageId : selectedNode.imageId;
+    const displayRefIds = snap
+      ? resolveReferenceImageIds(snap.imageId, snap.details?.referenceImageIds)
+      : resolveReferenceImageIds(selectedNode.imageId, selectedNode.referenceImageIds);
     const displayDesc = snap ? snap.description : selectedNode.description;
     const profile = snap ? normalizePlaceProfile(snap.placeProfile) : selectedNode.placeProfile;
     const nodeEdges = connections.filter(
       (conn) => conn.sourceLocationId === selectedNode.id || conn.targetLocationId === selectedNode.id,
     );
-    const canEdit = editable && !previewEntry;
+    const canEdit = editable && !locationPreview;
 
     return (
       <aside className={css.panel}>
@@ -196,7 +177,7 @@ export function PlacePanel({
                 <span className={css.nodeSub}>{t(`types.${profile.placeType}`)}</span>
               </div>
             </div>
-            {canEdit && panelTab === "detail" && (
+            {canEdit && (
               <button
                 type="button"
                 className={cardCss.iconEditBtn}
@@ -209,74 +190,28 @@ export function PlacePanel({
               </button>
             )}
           </div>
-
-          <div className={tabCss.tabBar} role="tablist" style={{ width: "100%", marginTop: 6 }}>
-            <button
-              type="button"
-              role="tab"
-              className={tabCss.tabBtn}
-              style={{ flex: 1 }}
-              aria-selected={panelTab === "detail"}
-              onClick={() => setPanelTab("detail")}
-            >
-              <Icon name="mapPin" size={13} />
-              <span>{pt("worldTabDetails")}</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              className={tabCss.tabBtn}
-              style={{ flex: 1 }}
-              aria-selected={panelTab === "history"}
-              onClick={() => {
-                setEditingNode(false);
-                setPanelTab("history");
-              }}
-            >
-              <Icon name="history" size={13} />
-              <span>{pt("historyTab")}</span>
-              <span className={tabCss.tabCount}>{historyEntries.length}</span>
-            </button>
-          </div>
         </div>
 
-        {previewEntry && (
+        {locationPreview && (
           <HistoryPreviewBanner
-            versionNumber={previewEntry.versionNumber}
+            versionNumber={locationPreview.versionNumber}
             subtitle={pt("historyPreviewReadOnly")}
             editable={editable}
-            onExit={() => setPreviewEntry(null)}
+            onExit={onExitLocationPreview}
           />
         )}
 
-        {panelTab === "history" ? (
-          <EntityHistoryPanel
-            compact
-            entries={historyEntries}
-            loading={historyLoading}
-            editable={editable}
-            previewId={previewEntry?.id ?? null}
-            restorePath={(historyId) => `/api/v1/locations/${encodeURIComponent(selectedNode.id)}/history/${encodeURIComponent(historyId)}/restore`}
-            onSelectPreview={(entry) => {
-              setPreviewEntry(entry);
-              if (entry) setEditingNode(false);
-            }}
-            onRestored={async () => {
-              await loadHistory();
-              onRefresh();
-            }}
-          />
-        ) : editingNode && canEdit ? (
+        {editingNode && canEdit ? (
           <PlaceInlineEditor
-            key={`${selectedNode.id}-${selectedNode.placeRevision}`}
+            key={`${selectedNode.id}-${selectedNode.placeRevision}-${selectedNode.versionRevision}`}
             place={selectedNode}
             characters={characters}
             stories={stories}
+            images={images}
             onCancel={() => setEditingNode(false)}
             onSaved={(updated) => {
               setEditingNode(false);
               onPlaceUpdated(updated);
-              void loadHistory();
             }}
           />
         ) : (
@@ -359,21 +294,19 @@ export function PlacePanel({
               </div>
             )}
 
-            <div className={css.sectionBlock}>
-              <div className={css.bondRowTop}>
-                <span className={css.sectionLabel}>{t("placeConnections")} ({nodeEdges.length})</span>
-                {canEdit && places.length >= 2 && (
-                  <button
-                    type="button"
-                    className={cardCss.iconEditBtn}
-                    aria-label={t("addConnection")}
-                    title={t("addConnection")}
-                    onClick={() => onConnectFromPlace(selectedNode.id)}
-                  >
-                    <Icon name="plus" size={14} />
-                  </button>
-                )}
+            {displayRefIds.length > 0 && (
+              <div className={cardCss.traitBox}>
+                <ReferenceImageStrip
+                  ids={displayRefIds}
+                  images={toGalleryOptions(images)}
+                  label={t("referenceImage")}
+                  compact
+                />
               </div>
+            )}
+
+            <div className={css.sectionBlock}>
+              <span className={css.sectionLabel}>{t("placeConnections")} ({nodeEdges.length})</span>
               {nodeEdges.length > 0 ? (
                 <div className={css.bondList}>
                   {nodeEdges.map((conn) => {

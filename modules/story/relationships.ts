@@ -5,6 +5,10 @@ import { characterRelationships, characters, stories, universes } from "@/db/sch
 import { ApiError } from "@/lib/http";
 import type { Transaction } from "@/modules/plans/entitlements";
 import { editUniverseContent, getUniverse, universeAccessCondition } from "@/modules/universe/service";
+import {
+  ensureRelationshipMapBaseline,
+  recordRelationshipMapSnapshot,
+} from "@/modules/history/graph-asset-history";
 import { recordCharacterSnapshot } from "./character-history";
 import { normalizeCharacterPersona, type PersonaUpdateInput } from "./persona";
 import type {
@@ -71,6 +75,7 @@ export async function createCharacterRelationship(
   return editUniverseContent(actorId, universeId, async (tx) => {
     await assertUniverseCharacters(tx, universeId, [input.sourceCharacterId, input.targetCharacterId]);
     await assertUniverseStories(tx, universeId, input.storyLinks.map((link) => link.storyId));
+    await ensureRelationshipMapBaseline(tx, universeId, actorId);
     const [created] = await tx.insert(characterRelationships).values({
       universeId,
       sourceCharacterId: input.sourceCharacterId,
@@ -84,6 +89,12 @@ export async function createCharacterRelationship(
       description: input.description,
       storyLinks: input.storyLinks,
     }).returning();
+    await recordRelationshipMapSnapshot(tx, {
+      universeId,
+      actorUserId: actorId,
+      changeType: "relationship_created",
+      summary: created.label,
+    });
     return toRelationshipItem(created);
   });
 }
@@ -112,6 +123,7 @@ export async function updateCharacterRelationship(
       await assertUniverseStories(tx, universeId, input.storyLinks.map((link) => link.storyId));
     }
 
+    await ensureRelationshipMapBaseline(tx, universeId, actorId);
     const [updated] = await tx.update(characterRelationships).set({
       sourceCharacterId: nextSource,
       targetCharacterId: nextTarget,
@@ -126,6 +138,12 @@ export async function updateCharacterRelationship(
       revision: existing.revision + 1,
       updatedAt: new Date(),
     }).where(eq(characterRelationships.id, relationshipId)).returning();
+    await recordRelationshipMapSnapshot(tx, {
+      universeId,
+      actorUserId: actorId,
+      changeType: "relationship_edited",
+      summary: updated.label,
+    });
     return toRelationshipItem(updated);
   });
 }
@@ -136,10 +154,22 @@ export async function deleteCharacterRelationship(
   relationshipId: string,
 ) {
   return editUniverseContent(actorId, universeId, async (tx) => {
+    const [existing] = await tx.select({ id: characterRelationships.id, label: characterRelationships.label })
+      .from(characterRelationships)
+      .where(and(eq(characterRelationships.id, relationshipId), eq(characterRelationships.universeId, universeId)))
+      .limit(1);
+    if (!existing) throw missing();
+    await ensureRelationshipMapBaseline(tx, universeId, actorId);
     const [deleted] = await tx.delete(characterRelationships)
       .where(and(eq(characterRelationships.id, relationshipId), eq(characterRelationships.universeId, universeId)))
       .returning({ id: characterRelationships.id });
     if (!deleted) throw missing();
+    await recordRelationshipMapSnapshot(tx, {
+      universeId,
+      actorUserId: actorId,
+      changeType: "relationship_deleted",
+      summary: existing.label,
+    });
     return { id: deleted.id, deleted: true as const };
   });
 }
@@ -152,11 +182,18 @@ export async function saveRelationshipGraphLayout(
   return editUniverseContent(actorId, universeId, async (tx) => {
     const deduped = Array.from(new Map(input.positions.map((pos) => [pos.characterId, pos])).values());
     await assertUniverseCharacters(tx, universeId, deduped.map((pos) => pos.characterId));
+    await ensureRelationshipMapBaseline(tx, universeId, actorId);
     for (const pos of deduped) {
       await tx.update(characters)
         .set({ graphX: pos.x, graphY: pos.y })
         .where(and(eq(characters.id, pos.characterId), eq(characters.universeId, universeId)));
     }
+    await recordRelationshipMapSnapshot(tx, {
+      universeId,
+      actorUserId: actorId,
+      changeType: "layout_saved",
+      coalesceWindowMs: 12_000,
+    });
     return { updated: deduped.length };
   });
 }

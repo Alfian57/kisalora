@@ -78,7 +78,7 @@
   "referenceKitTooltipLocked": "Buat otomatis 6 sudut referensi inti (depan, belakang, samping kiri/kanan, detail wajah & tubuh) sekaligus dalam sekali klik.",
   "referenceKitMinPlan": "Minimal paket: Starter",
   "referenceKitTooltipReady": "Buat otomatis {count} sudut referensi inti yang masih kosong sekaligus berdasarkan data dan potret karakter.",
-  "referenceKitTooltipComplete": "Semua 6 sudut referensi inti sudah terisi. Gunakan Generate AI pada kartu jika ingin membuat ulang sudut tertentu.",
+  "referenceKitTooltipComplete": "Semua 6 sudut referensi inti sudah terisi. Gunakan Generate Referensi pada kartu jika ingin membuat ulang sudut tertentu.",
   "customLooksTitle": "Tampilan Tambahan / Galeri Kustom",
   "customLooksSubtitle": "Tambahkan kostum alternatif, ekspresi khusus, atau pose bebas di luar 10 slot referensi utama.",
   "customLooksEmptyTitle": "Belum ada tampilan kustom",
@@ -111,6 +111,14 @@
     "dialogue_edited": "Dialog diperbarui",
     "timeline_saved": "Linimasa disunting",
     "timeline_assembled": "Disusun dari storyboard",
+    "relationship_created": "Hubungan ditambahkan",
+    "relationship_edited": "Hubungan diperbarui",
+    "relationship_deleted": "Hubungan dihapus",
+    "connection_created": "Jalur tempat ditambahkan",
+    "connection_edited": "Jalur tempat diperbarui",
+    "connection_deleted": "Jalur tempat dihapus",
+    "layout_saved": "Tata letak peta disimpan",
+    "asset_approved": "Aset disetujui",
     "restored": "Dipulihkan dari riwayat {summary}"
   },
   "historySubtitle": "Setiap perubahan tersimpan otomatis. Klik riwayat mana saja untuk meninjau atau rollback.",
@@ -315,5 +323,9 @@
   "assetInTimeline": "Lepaskan aset ini dari timeline dan checkpoint tersimpan sebelum mengarsipkannya.",
   "minimizePanel": "Sembunyikan {panel}",
   "expandPanel": "Tampilkan {panel}",
-  "resizePanel": "Ubah lebar {panel}"
+  "resizePanel": "Ubah lebar {panel}",
+  "resizePanelHeight": "Ubah tinggi {panel}",
+  "placesMapHistoryLabel": "Peta & Koneksi Tempat",
+  "relationshipsMapHistoryLabel": "Peta Hubungan Karakter",
+  "historyPreviewMapHint": "Mode pratinjau baca-saja. Pulihkan untuk mengembalikan peta ke kondisi ini."
 }

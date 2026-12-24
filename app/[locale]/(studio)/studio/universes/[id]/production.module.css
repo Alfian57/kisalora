@@ -391,7 +391,7 @@
   line-height: 1.45;
 }
 .workspace label:not(:has(input[type=checkbox])) { display: grid; gap: 5px; font-size: 12px; color: var(--dim); font-weight: 600; }
-.workspace :is(input:not([type=checkbox]),select,textarea) {
+.workspace :where(input:not([type=checkbox]),select,textarea) {
   font-family: inherit;
   font-size: 13px;
   font-weight: 400;
@@ -407,7 +407,7 @@
 .workspace select:not([multiple]) { padding-inline-end: 2rem; }
 .workspace :is(input,textarea,select):disabled { opacity: 1; color: var(--studio-text); border-color: var(--studio-border); }
 .workspace :is(input,textarea)::placeholder { color: var(--dim); }
-.workspace textarea { resize: vertical; min-height: 74px; padding-inline-end: 38px; }
+.workspace textarea { resize: vertical; min-height: calc(3 * 1.5em + 16px); padding-inline-end: 38px; }
 .workspace input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--sun); flex: none; }
 .workspace .choice { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: 13px; }
 .workspace .sticky { position: sticky; bottom: 0; background: var(--pane); padding-block: 12px; z-index: 2; border-top: var(--line); }

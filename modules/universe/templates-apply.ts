@@ -33,6 +33,15 @@ function remapOpt(map: Map<string, string>, id?: string | null): string | null {
   return map.get(id) ?? null;
 }
 
+function remapIds(map: Map<string, string>, ids?: string[]): string[] | undefined {
+  if (!ids) return undefined;
+  const remapped = ids.flatMap((id) => {
+    const mapped = map.get(id);
+    return mapped ? [mapped] : [];
+  });
+  return remapped.length > 0 ? remapped : undefined;
+}
+
 export async function instantiateTemplate(
   tx: Transaction,
   ownerId: string,
@@ -152,7 +161,12 @@ export async function instantiateTemplate(
       const newVerId = charVerMap.get(ver.id)!;
       const remappedProfile = {
         ...ver.profile,
-        gallery: ver.profile.gallery?.map((look) => ({ ...look, imageId: remapOpt(assetMap, look.imageId) })),
+        referenceImageIds: remapIds(assetMap, ver.profile.referenceImageIds),
+        gallery: ver.profile.gallery?.map((look) => ({
+          ...look,
+          imageId: remapOpt(assetMap, look.imageId),
+          referenceImageIds: remapIds(assetMap, look.referenceImageIds),
+        })),
         states: ver.profile.states?.flatMap((state) => {
           const mappedStoryId = storyMap.get(state.storyId);
           return mappedStoryId ? [{ ...state, storyId: mappedStoryId }] : [];
@@ -237,6 +251,7 @@ export async function instantiateTemplate(
           ...ver.details,
           parentLocationId: remapOpt(locMap, ver.details.parentLocationId),
           regionId: remapOpt(worldMap, ver.details.regionId),
+          referenceImageIds: remapIds(assetMap, ver.details.referenceImageIds),
         },
         imageId: remapOpt(assetMap, ver.imageId),
         approvedAt: ver.approved ? now : null,
@@ -311,6 +326,7 @@ export async function instantiateTemplate(
           locationId: remapOpt(locMap, ver.details.locationId),
           relatedRecordId: remapOpt(worldMap, ver.details.relatedRecordId),
           storyId: remapOpt(storyMap, ver.details.storyId),
+          referenceImageIds: remapIds(assetMap, ver.details.referenceImageIds),
           history: ver.details.history?.flatMap((entry) => {
             const mappedStoryId = storyMap.get(entry.storyId);
             return mappedStoryId

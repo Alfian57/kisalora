@@ -63,8 +63,10 @@ export type AiPromptWorkbenchProps = {
   fixedKind?: MediaKind;
   initialKind?: MediaKind;
   initialPrompt?: string;
+  externalPrompt?: string;
   initialTitle?: string;
   initialReference?: string;
+  externalReferences?: string[];
   characterVersionId?: string;
   locationVersionId?: string;
   worldRecordId?: string;
@@ -75,6 +77,7 @@ export type AiPromptWorkbenchProps = {
   compact?: boolean;
   applyLabel?: string;
   onPromptChange?: (prompt: string) => void;
+  onReferencesChange?: (references: string[]) => void;
   onJobCreated?: (jobId: string) => void;
   onAssetApproved?: (assetId: string, kind: MediaKind) => Promise<void> | void;
   onSwitchToImage?: () => void;
@@ -92,8 +95,10 @@ export function AiPromptWorkbench({
   fixedKind,
   initialKind = "image",
   initialPrompt = "",
+  externalPrompt,
   initialTitle = "",
   initialReference = "",
+  externalReferences,
   characterVersionId,
   locationVersionId,
   worldRecordId,
@@ -104,6 +109,7 @@ export function AiPromptWorkbench({
   compact = false,
   applyLabel,
   onPromptChange,
+  onReferencesChange,
   onJobCreated,
   onAssetApproved,
   onSwitchToImage,
@@ -113,18 +119,47 @@ export function AiPromptWorkbench({
   const t = useTranslations("aiStudio");
   const router = useRouter();
   const [kind, setKind] = useState<MediaKind>(fixedKind ?? initialKind);
-  const [prompt, setPrompt] = useState(initialPrompt);
+  const [prompt, setPrompt] = useState(externalPrompt ?? initialPrompt);
   const [title, setTitle] = useState(initialTitle);
-  const [references, setReferences] = useState<string[]>(() => (initialReference ? [initialReference] : []));
+  const [references, setReferences] = useState<string[]>(() => (
+    externalReferences ?? (initialReference ? [initialReference] : [])
+  ));
+  const [prevExternalPrompt, setPrevExternalPrompt] = useState(externalPrompt);
+  const externalRefsKey = externalReferences ? externalReferences.join(",") : null;
+  const [prevExternalRefsKey, setPrevExternalRefsKey] = useState(externalRefsKey);
   const [availableModels, setAvailableModels] = useState<SelectableAiModel[]>([]);
   const [selectedModelCode, setSelectedModelCode] = useState<string>(
     (fixedKind ?? initialKind) === "audio"
       ? locale === "id" ? "voice-id" : "voice-en"
       : (fixedKind ?? initialKind) === "video"
         ? "video-seedance-lite-5s"
-        : initialReference ? "image-reference" : "image-draft",
+        : (externalReferences?.length || initialReference) ? "image-reference" : "image-draft",
   );
   const [selectedModel, setSelectedModel] = useState<SelectableAiModel | undefined>(undefined);
+
+  if (externalPrompt !== undefined && externalPrompt !== prevExternalPrompt) {
+    setPrevExternalPrompt(externalPrompt);
+    if (externalPrompt !== prompt) {
+      setPrompt(externalPrompt);
+    }
+  }
+
+  if (externalRefsKey !== null && externalRefsKey !== prevExternalRefsKey) {
+    setPrevExternalRefsKey(externalRefsKey);
+    const nextRefs = externalReferences ?? [];
+    if (nextRefs.join(",") !== references.join(",")) {
+      setReferences(nextRefs);
+      if (nextRefs.length > 0 && (fixedKind ?? kind) === "image" && (selectedModel?.maxReferences ?? 0) === 0) {
+        const refCapable = availableModels.find(
+          (m) => m.allowedByPlan !== false && (m.maxReferences ?? 0) >= nextRefs.length,
+        ) ?? availableModels.find((m) => m.allowedByPlan !== false && (m.maxReferences ?? 0) > 0);
+        if (refCapable) {
+          setSelectedModelCode(refCapable.code);
+          setSelectedModel(refCapable);
+        }
+      }
+    }
+  }
   const [aspectRatio, setAspectRatio] = useState<"1:1" | "16:9" | "9:16" | "4:3" | "3:4">("1:1");
   const [language, setLanguage] = useState<"en" | "id">(locale === "id" ? "id" : "en");
   const [consent, setConsent] = useState(false);
@@ -182,6 +217,7 @@ export function AiPromptWorkbench({
     setReferences(nextRefs);
     setQuote(null);
     setError("");
+    onReferencesChange?.(nextRefs);
     if (nextRefs.length > 0 && activeKind === "image" && (selectedModel?.maxReferences ?? 0) === 0) {
       const refCapable = availableModels.find(
         (m) => m.allowedByPlan !== false && (m.maxReferences ?? 0) >= nextRefs.length,
@@ -609,11 +645,6 @@ export function AiPromptDialog({
       wide
       title={title}
       onClose={onClose}
-      headerAction={
-        <button type="button" className={css.btn} onClick={onClose} aria-label="Close">
-          <Icon name="close" size={15} />
-        </button>
-      }
     >
       <div className={css.drawerBody}>
         <AiPromptWorkbench {...workbenchProps} />

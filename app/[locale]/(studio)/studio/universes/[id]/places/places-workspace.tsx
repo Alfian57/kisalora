@@ -1,12 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import dialogStyles from "@/app/dialog.module.css";
 import { notifySuccess } from "@/lib/ui/toast";
+import type { EntityHistoryEntry, LocationHistorySnapshot } from "@/modules/history/entity-history";
+import type { GraphPositionRecord, PlaceMapHistorySnapshot } from "@/modules/history/graph-asset-history";
 import {
   locationConnectionCategories,
   placeTypes,
@@ -16,7 +18,9 @@ import {
   type PlaceType,
 } from "@/modules/world/place-contracts";
 import { Still, type Option } from "../creative-ui";
+import { EntityHistoryPanel } from "../entity-history-panel";
 import { ResizableColumns } from "../resizable-panels";
+import { HistoryPreviewBanner } from "../studio-cards";
 import { AiPromptDialog } from "../ai/ai-prompt-drawer";
 import type { PlanLimits } from "@/modules/plans/catalog";
 import { NODE_HEIGHT, NODE_WIDTH, type NodePoint, type PositionMap } from "../relationships/graph-layout";
@@ -94,6 +98,7 @@ export function PlacesWorkspace({
   universeId, path, editable, initialPlaces, initialConnections, characters, stories, images, planCode, limits, provider,
 }: WorkspaceProps) {
   const t = useTranslations("places");
+  const pt = useTranslations("production");
   const ai = useTranslations("aiStudio");
   const router = useRouter();
   const [aiOpen, setAiOpen] = useState(false);
@@ -113,7 +118,106 @@ export function PlacesWorkspace({
   const [deleteError, setDeleteError] = useState("");
   const [layoutStatus, setLayoutStatus] = useState<"" | "saving" | "saved">("");
   const [fitSignal, setFitSignal] = useState(0);
+  const [mapHistory, setMapHistory] = useState<EntityHistoryEntry<PlaceMapHistorySnapshot>[]>([]);
+  const [mapHistoryLoading, setMapHistoryLoading] = useState(false);
+  const [mapPreview, setMapPreview] = useState<EntityHistoryEntry<PlaceMapHistorySnapshot> | null>(null);
+  const [locationHistory, setLocationHistory] = useState<EntityHistoryEntry<LocationHistorySnapshot>[]>([]);
+  const [locationHistoryLoading, setLocationHistoryLoading] = useState(false);
+  const [locationPreview, setLocationPreview] = useState<EntityHistoryEntry<LocationHistorySnapshot> | null>(null);
+  const [prevInitialPlaces, setPrevInitialPlaces] = useState(initialPlaces);
+  const [prevInitialConnections, setPrevInitialConnections] = useState(initialConnections);
+  const [prevSelectedNodeId, setPrevSelectedNodeId] = useState<string | null>(null);
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
+
+  if (initialPlaces !== prevInitialPlaces) {
+    setPrevInitialPlaces(initialPlaces);
+    setPlaces(initialPlaces);
+    setPositions(initialPlacePositions(initialPlaces));
+  }
+
+  if (initialConnections !== prevInitialConnections) {
+    setPrevInitialConnections(initialConnections);
+    setConnections(initialConnections);
+  }
+
+  const selectedNodeId = selection.kind === "node" ? selection.id : null;
+  if (selectedNodeId !== prevSelectedNodeId) {
+    setPrevSelectedNodeId(selectedNodeId);
+    setLocationPreview(null);
+    if (selectedNodeId) {
+      setMapPreview(null);
+    } else {
+      setLocationHistory([]);
+    }
+  }
+
+  const selectedPlace = useMemo(
+    () => (selectedNodeId ? places.find((pl) => pl.id === selectedNodeId) ?? null : null),
+    [places, selectedNodeId],
+  );
+
+  const loadMapHistory = useCallback(async () => {
+    setMapHistoryLoading(true);
+    try {
+      const res = await fetch(`/api/v1/universes/${encodeURIComponent(universeId)}/places/history`, { cache: "no-store" });
+      if (res.ok) {
+        const json = (await res.json()) as { data?: EntityHistoryEntry<PlaceMapHistorySnapshot>[] };
+        setMapHistory(Array.isArray(json.data) ? json.data : []);
+      }
+    } catch {
+      // Ignore transient errors
+    } finally {
+      setMapHistoryLoading(false);
+    }
+  }, [universeId]);
+
+  const loadLocationHistory = useCallback(async (locId: string | null) => {
+    if (!locId) {
+      setLocationHistory([]);
+      return;
+    }
+    setLocationHistoryLoading(true);
+    try {
+      const res = await fetch(`/api/v1/locations/${encodeURIComponent(locId)}/history`, { cache: "no-store" });
+      if (res.ok) {
+        const json = (await res.json()) as { data?: EntityHistoryEntry<LocationHistorySnapshot>[] };
+        setLocationHistory(Array.isArray(json.data) ? json.data : []);
+      }
+    } catch {
+      // Ignore transient errors
+    } finally {
+      setLocationHistoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void loadMapHistory(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadMapHistory]);
+
+  useEffect(() => {
+    if (!selectedNodeId) return;
+    const timer = window.setTimeout(() => { void loadLocationHistory(selectedNodeId); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [selectedNodeId, loadLocationHistory]);
+
+  const applyMapPositions = useCallback(
+    (snapPositions: GraphPositionRecord | undefined): PositionMap => {
+      const merged = places.map((pl) => {
+        const ptVal = snapPositions?.[pl.id];
+        return ptVal ? { ...pl, mapX: ptVal.x, mapY: ptVal.y } : pl;
+      });
+      return initialPlacePositions(merged);
+    },
+    [places],
+  );
+
+  const effectiveConnections = mapPreview ? mapPreview.snapshot.connections : connections;
+  const effectivePositions = useMemo(
+    () => (mapPreview ? applyMapPositions(mapPreview.snapshot.positions) : positions),
+    [mapPreview, applyMapPositions, positions],
+  );
+  const effectiveEditable = editable && !mapPreview;
 
   useEffect(() => {
     const el = deleteDialogRef.current;
@@ -129,7 +233,7 @@ export function PlacesWorkspace({
 
   const filteredConnections = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return connections.filter((conn) => {
+    return effectiveConnections.filter((conn) => {
       if (categoryFilter !== "all" && conn.category !== categoryFilter) return false;
       if (storyFilter !== "all" && !conn.storyLinks.some((link) => link.storyId === storyFilter)) return false;
       if (!q) return true;
@@ -142,7 +246,7 @@ export function PlacesWorkspace({
         || src.includes(q)
         || dst.includes(q);
     });
-  }, [connections, categoryFilter, storyFilter, search, placeNameMap]);
+  }, [effectiveConnections, categoryFilter, storyFilter, search, placeNameMap]);
 
   const visiblePlaces = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -165,7 +269,7 @@ export function PlacesWorkspace({
   }, [places, typeFilter, storyFilter, search, filteredConnections]);
 
   async function persistPositions(entries: Array<{ locationId: string; x: number; y: number }>) {
-    if (!editable || !entries.length) return;
+    if (!effectiveEditable || !entries.length) return;
     setLayoutStatus("saving");
     try {
       const response = await fetch(`/api/v1/universes/${universeId}/place-connections/layout`, {
@@ -176,6 +280,7 @@ export function PlacesWorkspace({
       if (response.ok) {
         setLayoutStatus("saved");
         window.setTimeout(() => setLayoutStatus(""), 1800);
+        void loadMapHistory();
       } else {
         setLayoutStatus("");
       }
@@ -185,18 +290,20 @@ export function PlacesWorkspace({
   }
 
   function handleNodeDragEnd(locationId: string, point: NodePoint) {
+    if (!effectiveEditable) return;
     void persistPositions([{ locationId, x: point.x, y: point.y }]);
   }
 
   function handleAutoArrange() {
+    if (mapPreview) return;
     const next = autoPlacePositions(places, connections);
     setPositions(next);
     setFitSignal((v) => v + 1);
-    void persistPositions(Object.entries(next).map(([locationId, pt]) => ({ locationId, x: pt.x, y: pt.y })));
+    void persistPositions(Object.entries(next).map(([locationId, ptVal]) => ({ locationId, x: ptVal.x, y: ptVal.y })));
   }
 
   function openNewConnection(sourceId?: string, targetId?: string) {
-    if (places.length < 2) return;
+    if (!effectiveEditable || places.length < 2) return;
     const first = sourceId ?? places[0].id;
     const second = targetId && targetId !== first
       ? targetId
@@ -219,6 +326,7 @@ export function PlacesWorkspace({
     setSelection({ kind: "node", id: saved.id });
     setPlaceDialog({ open: false, editing: null });
     notifySuccess(t("saved"));
+    void loadLocationHistory(saved.id);
     router.refresh();
   }
 
@@ -227,6 +335,7 @@ export function PlacesWorkspace({
     setSelection({ kind: "edge", id: saved.id });
     setConnSeed(null);
     notifySuccess(t("connectionSaved"));
+    void loadMapHistory();
     router.refresh();
   }
 
@@ -244,6 +353,7 @@ export function PlacesWorkspace({
       if (selection.kind === "edge" && selection.id === deleteTarget.id) setSelection({ kind: "none" });
       setDeleteTarget(null);
       notifySuccess(t("connectionDeleted"));
+      void loadMapHistory();
       router.refresh();
     } catch {
       setDeleteError(t("saveFailed"));
@@ -256,7 +366,7 @@ export function PlacesWorkspace({
 
   return (
     <section className={relCss.workspace}>
-      <header className={relCss.toolbar}>
+      <header className={relCss.toolbar} data-tour="places-toolbar">
         <div className={relCss.toolbarTitle}>
           <Icon name="mapPin" size={18} />
           <h1>{t("title")}</h1>
@@ -330,7 +440,7 @@ export function PlacesWorkspace({
           )}
           {editable && (
             <button type="button" className={relCss.btn} onClick={() => setAiOpen(true)}>
-              <Icon name="sparkles" size={14} />{ai("generateWithAi")}
+              <Icon name="sparkles" size={14} />{ai("generatePlace")}
             </button>
           )}
           {editable && (
@@ -356,88 +466,166 @@ export function PlacesWorkspace({
         <ResizableColumns
           storageKey="places"
           center={
-            view === "map" ? (
-              <PlaceCanvas
-                nodes={visiblePlaces}
-                edges={filteredConnections}
-                positions={positions}
-                editable={editable}
-                selectedNodeId={selection.kind === "node" ? selection.id : null}
-                selectedEdgeId={selection.kind === "edge" ? selection.id : null}
-                fitSignal={fitSignal}
-                onPositionsChange={setPositions}
-                onNodeDragEnd={handleNodeDragEnd}
-                onSelectNode={(id) => setSelection({ kind: "node", id })}
-                onSelectEdge={(id) => setSelection({ kind: "edge", id })}
-                onClearSelection={() => setSelection({ kind: "none" })}
-                onConnectPlaces={(sourceId, targetId) => openNewConnection(sourceId, targetId)}
-              />
-            ) : (
-              <div className={css.listStage}>
-                <div className={css.placeGrid}>
-                  {visiblePlaces.map((pl) => (
-                    <button
-                      key={pl.id}
-                      type="button"
-                      className={css.placeCard}
-                      data-selected={selection.kind === "node" && selection.id === pl.id || undefined}
-                      onClick={() => setSelection({ kind: "node", id: pl.id })}
-                    >
-                      <div className={css.placeCardBody}>
-                        <div className={css.placeCardMedia}>
-                          <Still id={pl.imageId} alt={pl.name} icon="mapPin" />
-                        </div>
-                        <div className={css.placeCardHead}>
-                          <h3>{pl.name}</h3>
-                          <span className={relCss.badge}>{t(`types.${pl.placeProfile.placeType}`)}</span>
-                        </div>
-                        <p className={css.placeCardDesc}>{pl.placeProfile.summary || pl.description}</p>
-                      </div>
-                      {pl.placeProfile.tags.length > 0 && (
-                        <div className={css.tagWrap}>
-                          {pl.placeProfile.tags.slice(0, 4).map((tag) => (
-                            <span key={tag} className={css.tagChip}>{tag}</span>
-                          ))}
-                        </div>
-                      )}
-                    </button>
-                  ))}
+            <div data-tour="places-stage" style={{ display: "grid", gridTemplateRows: mapPreview ? "auto minmax(0, 1fr)" : "minmax(0, 1fr)", height: "100%", minHeight: 0 }}>
+              {mapPreview && (
+                <div style={{ padding: "10px 14px", background: "var(--studio-bg)", borderBottom: "1px solid var(--studio-border)" }}>
+                  <HistoryPreviewBanner
+                    versionNumber={mapPreview.versionNumber}
+                    subtitle={pt("historyPreviewMapHint")}
+                    editable={editable}
+                    onExit={() => setMapPreview(null)}
+                  />
                 </div>
-                {!visiblePlaces.length && <p className={relCss.bondRowSub}>{t("noMatches")}</p>}
-              </div>
-            )
+              )}
+              {view === "map" ? (
+                <PlaceCanvas
+                  nodes={visiblePlaces}
+                  edges={filteredConnections}
+                  positions={effectivePositions}
+                  editable={effectiveEditable}
+                  selectedNodeId={selection.kind === "node" ? selection.id : null}
+                  selectedEdgeId={selection.kind === "edge" ? selection.id : null}
+                  fitSignal={fitSignal}
+                  onPositionsChange={(next) => {
+                    if (!mapPreview) setPositions(next);
+                  }}
+                  onNodeDragEnd={handleNodeDragEnd}
+                  onSelectNode={(id) => setSelection({ kind: "node", id })}
+                  onSelectEdge={(id) => setSelection({ kind: "edge", id })}
+                  onClearSelection={() => setSelection({ kind: "none" })}
+                  onConnectPlaces={(sourceId, targetId) => openNewConnection(sourceId, targetId)}
+                />
+              ) : (
+                <div className={css.listStage}>
+                  <div className={css.placeGrid}>
+                    {visiblePlaces.map((pl) => (
+                      <button
+                        key={pl.id}
+                        type="button"
+                        className={css.placeCard}
+                        data-selected={selection.kind === "node" && selection.id === pl.id || undefined}
+                        onClick={() => setSelection({ kind: "node", id: pl.id })}
+                      >
+                        <div className={css.placeCardBody}>
+                          <div className={css.placeCardMedia}>
+                            <Still id={pl.imageId} alt={pl.name} icon="mapPin" />
+                          </div>
+                          <div className={css.placeCardHead}>
+                            <h3>{pl.name}</h3>
+                            <span className={relCss.badge}>{t(`types.${pl.placeProfile.placeType}`)}</span>
+                          </div>
+                          <p className={css.placeCardDesc}>{pl.placeProfile.summary || pl.description}</p>
+                        </div>
+                        {pl.placeProfile.tags.length > 0 && (
+                          <div className={css.tagWrap}>
+                            {pl.placeProfile.tags.slice(0, 4).map((tag) => (
+                              <span key={tag} className={css.tagChip}>{tag}</span>
+                            ))}
+                          </div>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                  {!visiblePlaces.length && <p className={relCss.bondRowSub}>{t("noMatches")}</p>}
+                </div>
+              )}
+            </div>
           }
-          right={{
-            title: t("overviewHeading"),
-            icon: "sliders",
-            defaultWidth: 360,
-            minWidth: 260,
-            maxWidth: 540,
-            padded: false,
-            content: (
-              <PlacePanel
-                path={path}
-                editable={editable}
-                places={places}
-                connections={connections}
-                filteredConnections={filteredConnections}
-                characters={characters}
-                stories={stories}
-                selection={selection}
-                onSelectEdge={(id) => setSelection({ kind: "edge", id })}
-                onSelectNode={(id) => setSelection({ kind: "node", id })}
-                onPlaceUpdated={(updated) => handlePlaceSaved(updated, false)}
-                onRefresh={() => router.refresh()}
-                onEditConnection={(conn) => setConnSeed({
-                  sourceLocationId: conn.sourceLocationId,
-                  targetLocationId: conn.targetLocationId,
-                  editing: conn,
-                })}
-                onDeleteConnection={(conn) => { setDeleteError(""); setDeleteTarget(conn); }}
-                onConnectFromPlace={(locationId) => openNewConnection(locationId)}
-              />
-            ),
-          }}
+          right={[
+            {
+              id: "inspector",
+              title: t("overviewHeading"),
+              icon: "sliders",
+              defaultWidth: 360,
+              minWidth: 260,
+              maxWidth: 540,
+              defaultHeightRatio: 0.58,
+              padded: false,
+              content: (
+                <div data-tour="places-inspector" style={{ height: "100%" }}>
+                  <PlacePanel
+                    path={path}
+                    editable={effectiveEditable}
+                    places={places}
+                    connections={effectiveConnections}
+                    filteredConnections={filteredConnections}
+                    characters={characters}
+                    stories={stories}
+                    images={images}
+                    selection={selection}
+                    locationPreview={locationPreview}
+                    onExitLocationPreview={() => setLocationPreview(null)}
+                    onSelectEdge={(id) => setSelection({ kind: "edge", id })}
+                    onSelectNode={(id) => setSelection({ kind: "node", id })}
+                    onPlaceUpdated={(updated) => handlePlaceSaved(updated, false)}
+                    onEditConnection={(conn) => setConnSeed({
+                      sourceLocationId: conn.sourceLocationId,
+                      targetLocationId: conn.targetLocationId,
+                      editing: conn,
+                    })}
+                    onDeleteConnection={(conn) => { setDeleteError(""); setDeleteTarget(conn); }}
+                  />
+                </div>
+              ),
+            },
+            {
+              id: "history",
+              title: pt("historyPanel"),
+              icon: "history",
+              padded: true,
+              content: (
+                <div data-tour="places-history">
+                  {selectedPlace ? (
+                    <EntityHistoryPanel
+                      key={`loc-${selectedPlace.id}`}
+                      compact
+                      contextLabel={selectedPlace.name}
+                      entries={locationHistory}
+                      loading={locationHistoryLoading}
+                      editable={editable}
+                      previewId={locationPreview?.id ?? null}
+                      restorePath={(historyId) => `/api/v1/locations/${encodeURIComponent(selectedPlace.id)}/history/${encodeURIComponent(historyId)}/restore`}
+                      onSelectPreview={(entry) => setLocationPreview(entry)}
+                      onRestored={async () => {
+                        setLocationPreview(null);
+                        await loadLocationHistory(selectedPlace.id);
+                        router.refresh();
+                      }}
+                    />
+                  ) : (
+                    <EntityHistoryPanel
+                      key="place-map"
+                      compact
+                      contextLabel={pt("placesMapHistoryLabel")}
+                      entries={mapHistory}
+                      loading={mapHistoryLoading}
+                      editable={editable}
+                      previewId={mapPreview?.id ?? null}
+                      restorePath={(historyId) => `/api/v1/universes/${encodeURIComponent(universeId)}/places/history/${encodeURIComponent(historyId)}/restore`}
+                      onSelectPreview={(entry) => {
+                        setMapPreview(entry);
+                        setFitSignal((v) => v + 1);
+                      }}
+                      onRestored={async (json) => {
+                        const payload = json as { data?: { connections?: LocationConnectionItem[]; positions?: GraphPositionRecord } } | null;
+                        if (payload?.data?.connections) {
+                          setConnections(payload.data.connections);
+                        }
+                        if (payload?.data?.positions) {
+                          setPositions(applyMapPositions(payload.data.positions));
+                          setFitSignal((v) => v + 1);
+                        }
+                        setMapPreview(null);
+                        setSelection({ kind: "none" });
+                        await loadMapHistory();
+                        router.refresh();
+                      }}
+                    />
+                  )}
+                </div>
+              ),
+            },
+          ]}
         />
       )}
 
@@ -530,15 +718,20 @@ export function PlacesWorkspace({
             notifySuccess(ai("approvedBadge"));
             return;
           }
+          const nextRefs = [assetId, ...picked.referenceImageIds.filter((refId) => refId !== assetId)].slice(0, 6);
+          const nextDetails = { ...picked.details, referenceImageIds: nextRefs };
           const res = await fetch(`/api/v1/locations/${picked.id}/versions`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ description: picked.description, imageId: assetId }),
+            body: JSON.stringify({ description: picked.description, imageId: assetId, details: nextDetails }),
           });
           if (res.ok) {
-            setPlaces((prev) => prev.map((row) => (row.id === picked.id ? { ...row, imageId: assetId } : row)));
+            setPlaces((prev) => prev.map((row) => (
+              row.id === picked.id ? { ...row, imageId: assetId, referenceImageIds: nextRefs, details: nextDetails } : row
+            )));
             notifySuccess(ai("drawer.appliedSuccess"));
             setAiOpen(false);
+            router.refresh();
           }
         }}
       />

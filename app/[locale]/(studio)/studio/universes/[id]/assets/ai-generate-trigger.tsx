@@ -30,7 +30,7 @@ export function AssetsAiTrigger({
   return (
     <>
       <button type="button" className={css.primary} onClick={() => setOpen(true)}>
-        <Icon name="sparkles" size={15} />{t("generateWithAi")}
+        <Icon name="sparkles" size={15} />{t("generateMedia")}
       </button>
       <AiPromptDialog
         open={open}

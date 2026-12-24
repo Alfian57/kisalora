@@ -11,7 +11,10 @@ export function browseHref(pathname: string, current: string, changes: BrowseCha
     if (value === null || value === "") params.delete(key);
     else params.set(key, value);
   }
-  if (resetCursor) params.delete("cursor");
+  if (resetCursor) {
+    params.delete("cursor");
+    params.delete("page");
+  }
   const query = params.toString();
   return query ? `${pathname}?${query}` : pathname;
 }

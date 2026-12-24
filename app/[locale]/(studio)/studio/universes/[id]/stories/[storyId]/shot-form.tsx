@@ -1,10 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import dialogStyles from "@/app/dialog.module.css";
 import { FieldCaption } from "@/app/form-fields";
 import type { readStoryboard } from "@/modules/story/service";
 import { shotStatuses } from "@/modules/story/production";
+import { ReferenceGalleryPicker, toGalleryOptions } from "../../ai/reference-gallery-picker";
 import { EditForm, Field, Rows, read, values, type Option } from "../../creative-ui";
 import { Numbering, storyFields } from "../story-fields";
 import css from "../../production.module.css";
@@ -29,32 +32,44 @@ export function StoryForm({ story }: { story: Omit<Board, "scenes"> }) {
   </EditForm>;
 }
 
-export function AddScene({ storyId, locations, href }: { storyId: string; locations: Option[]; href: string }) {
+export function AddScene({ storyId, locations, href, onCancel }: { storyId: string; locations: Option[]; href: string; onCancel?: () => void }) {
   const router = useRouter();
   const c = useTranslations("creative");
+  const d = useTranslations("dialogs");
   return <EditForm path={`/api/v1/stories/${storyId}/scenes`} body={(data) => ({
     title: data.get("title"), summary: data.get("summary"), locationVersionId: data.get("location") || null,
-  })} label={c("createScene")} done={({ id }) => router.replace(href+"?scene="+id)}>
-    <Field title={c("sceneTitle")} name="title" required max={120} />
+  })} label={c("createScene")} done={({ id }) => { onCancel?.(); router.replace(href+"?scene="+id); }}
+    secondaryAction={onCancel ? <button type="button" className={css.btn} onClick={onCancel}>{d("cancel")}</button> : undefined}>
+    <div className={dialogStyles.cols2} style={{ marginTop: 8 }}>
+      <Field title={c("sceneTitle")} name="title" required max={120} />
+      <Field title={c("location")} name="location" options={locations} />
+    </div>
     <Field title={c("description")} name="summary" multiline max={1000} />
-    <Field title={c("location")} name="location" options={locations} />
   </EditForm>;
 }
 
 const directions = ["framing", "movement", "lens", "lighting", "sound"] as const;
 
-export function ShotForm({ sceneId, shot, options, href }: { sceneId: string; shot?: Shot; options: ShotOptions; href: string }) {
+export function ShotForm({ sceneId, shot, options, href, onCancel }: { sceneId: string; shot?: Shot; options: ShotOptions; href: string; onCancel?: () => void }) {
   const t = useTranslations("production");
   const c = useTranslations("creative");
+  const d = useTranslations("dialogs");
   const router = useRouter();
   const p = shot?.production;
   const { people, cast, props, images, clips } = options;
+  const shotKey = `${shot?.id ?? ""}:${shot?.revision ?? 0}:${p?.pictureId ?? ""}`;
+  const [prevShotKey, setPrevShotKey] = useState(shotKey);
+  const [pictureIds, setPictureIds] = useState<string[]>(p?.pictureId ? [p.pictureId] : []);
+  if (shotKey !== prevShotKey) {
+    setPrevShotKey(shotKey);
+    setPictureIds(p?.pictureId ? [p.pictureId] : []);
+  }
   function fields(data: FormData) {
     return {
       ...(shot ? { revision: shot.revision } : {}), title: data.get("title"), action: data.get("action"), camera: data.get("camera"),
       characterVersionId: data.get("lead") || null, durationMs: Math.round(Number(data.get("duration")) * 1000),
       production: {
-        status: data.get("status"), pictureId: data.get("picture") || null, videoId: data.get("clip") || null,
+        status: data.get("status"), pictureId: pictureIds[0] ?? null, videoId: data.get("clip") || null,
         ...Object.fromEntries(directions.map((key) => [key, read(data, key)])), notes: data.get("notes"),
         castVersionIds: data.getAll("castId"), props: values(data, "prop", ["versionId", "ownerId", "condition"]),
         takeIds: data.getAll("takeId"),
@@ -63,35 +78,57 @@ export function ShotForm({ sceneId, shot, options, href }: { sceneId: string; sh
   }
   return <EditForm path={shot ? `/api/v1/shots/${shot.id}` : `/api/v1/scenes/${sceneId}/shots`}
     body={fields} method={shot ? "PATCH" : "POST"} label={shot ? undefined : c("createShot")}
-    done={({ id }) => { if (!shot) router.replace(href+"?scene="+sceneId+"&shot="+id); }}>
-    <Field title={c("shotTitle")} name="title" value={shot?.title} max={120} required />
-    <Field title={c("action")} name="action" value={shot?.action} max={2000} multiline required />
-    <div className={css.pair}>
+    done={({ id }) => { onCancel?.(); if (!shot) router.replace(href+"?scene="+sceneId+"&shot="+id); }}
+    secondaryAction={onCancel ? <button type="button" className={css.btn} onClick={onCancel}>{d("cancel")}</button> : undefined}>
+    <div className={dialogStyles.cols3} style={{ marginTop: 8 }}>
+      <Field title={c("shotTitle")} name="title" value={shot?.title} max={120} required />
       <label><FieldCaption required>{c("duration")}</FieldCaption>
         <input type="number" name="duration" step={0.001} min={0.1} max={60} required defaultValue={(shot?.durationMs ?? 5000)/1000} placeholder="5" />
       </label>
       <Field title={t("status")} name="status" value={p?.status ?? "draft"} required
         options={shotStatuses.map((value) => ({ value, label: t(value) }))} />
     </div>
-    <Field title={c("camera")} name="camera" value={shot?.camera} max={160} />
-    <details><summary>{t("production")}</summary>
-      <div className={css.tight}>{directions.map((key) => <Field title={t(key)} key={key} name={key} value={p?.[key]} />)}
-        <Field title={t("promptNotes")} name="notes" value={p?.notes} max={1000} multiline /></div>
-    </details>
-    <div className={css.tight}>
-      <Field title={t("lead")} name="lead" value={shot?.characterVersionId} options={cast} />
-      {cast.length > 0 && <Rows name="cast" items={p?.castVersionIds ?? []} add={t("addCast")} max={16}>{(item) =>
-        <Field title={t("support")} name="castId" options={cast} value={item} required />}</Rows>}
-      {props.length > 0 && <Rows name="prop" items={p?.props ?? []} add={t("addProp")} max={16}>{(item, k) => <>
-        <Field title={t("prop")} name={k+"versionId"} options={props} value={item?.versionId} required />
-        <Field title={t("owner")} name={k+"ownerId"} options={people} value={item?.ownerId} />
-        <Field title={t("condition")} name={k+"condition"} value={item?.condition} />
-      </>}</Rows>}
+    <div className={dialogStyles.cols3}>
+      <div className={dialogStyles.span2}>
+        <Field title={c("action")} name="action" value={shot?.action} max={2000} multiline required />
+      </div>
+      <div className={css.tight}>
+        <Field title={c("camera")} name="camera" value={shot?.camera} max={160} />
+        <Field title={t("lead")} name="lead" value={shot?.characterVersionId} options={cast} />
+      </div>
     </div>
+    <details><summary>{t("production")}</summary>
+      <div className={dialogStyles.cols3} style={{ marginTop: 8 }}>
+        {directions.map((key) => <Field title={t(key)} key={key} name={key} value={p?.[key]} />)}
+        <div className={dialogStyles.spanAll}>
+          <Field title={t("promptNotes")} name="notes" value={p?.notes} max={1000} multiline />
+        </div>
+      </div>
+    </details>
+    {(cast.length > 0 || props.length > 0) && (
+      <div className={dialogStyles.cols2}>
+        {cast.length > 0 && <Rows name="cast" items={p?.castVersionIds ?? []} add={t("addCast")} max={16}>{(item) =>
+          <Field title={t("support")} name="castId" options={cast} value={item} required />}</Rows>}
+        {props.length > 0 && <Rows name="prop" items={p?.props ?? []} add={t("addProp")} max={16}>{(item, k) => (
+          <div className={dialogStyles.cols3}>
+            <Field title={t("prop")} name={k+"versionId"} options={props} value={item?.versionId} required />
+            <Field title={t("owner")} name={k+"ownerId"} options={people} value={item?.ownerId} />
+            <Field title={t("condition")} name={k+"condition"} value={item?.condition} />
+          </div>
+        )}</Rows>}
+      </div>
+    )}
     <h3 className={css.separate}>{t("takes")}</h3>
-    <Field title={t("picture")} name="picture" options={images} value={p?.pictureId} />
     <Field title={t("clip")} name="clip" options={clips} value={p?.videoId} />
     {(images.length > 0 || clips.length > 0) && <Rows name="take" items={p?.takeIds ?? []} add={t("addTake")} max={16}>{(item) =>
       <Field title={t("alternate")} name="takeId" options={[...images, ...clips]} value={item} required />}</Rows>}
+    <ReferenceGalleryPicker
+      name="picture"
+      label={t("picture")}
+      images={toGalleryOptions(images)}
+      selectedIds={pictureIds}
+      onChange={setPictureIds}
+      max={1}
+    />
   </EditForm>;
 }

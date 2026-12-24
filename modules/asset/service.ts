@@ -1,11 +1,12 @@
 import "server-only";
 import { link, rm } from "node:fs/promises";
-import { and, desc, eq, ilike, isNotNull, isNull, lt, notExists, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, ilike, inArray, isNotNull, isNull, lt, notExists, or, sql } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import { renderJobs, storedImages, stories, storyTimelines, timelineCheckpoints, universes } from "@/db/schema";
-import type { AssetMetadata, AssetQuery } from "./library";
+import type { AssetMetadata, AssetQuery, BulkAssetCommand } from "./library";
 import { ApiError } from "@/lib/http";
 import { editUniverseContent, getUniverse, requireUniverseOwner, universeAccessCondition } from "@/modules/universe/service";
+import { ensureAssetBaseline, recordAssetSnapshot } from "@/modules/history/graph-asset-history";
 import { imageReservationSize, receiveImage } from "./receive-image";
 import { assetFiles, imageFiles, internalAssetKey, openDevelopmentAsset } from "./storage";
 import { reserveImageBytes } from "./capacity";
@@ -79,7 +80,7 @@ export async function exportMediaMetadata(actorId: string, universeId: string) {
 export async function browseAssets(ownerId: string, universeId: string, query: AssetQuery) {
   const project = await getUniverse(ownerId, universeId);
   const pattern = `%${query.q.replace(/[\\%_]/g, "\\$&")}%`;
-  const rows = await getDatabase().select(safeFields).from(storedImages).where(and(
+  const baseWhere = and(
     eq(storedImages.ownerUserId, project.ownerUserId), eq(storedImages.universeId, universeId), isNotNull(storedImages.readyAt),
     query.archived ? isNotNull(storedImages.archivedAt) : isNull(storedImages.archivedAt),
     query.folder !== undefined ? eq(storedImages.folder, query.folder) : undefined,
@@ -88,12 +89,44 @@ export async function browseAssets(ownerId: string, universeId: string, query: A
     query.approved === "yes" ? isNotNull(storedImages.approvedAt) : query.approved === "no" ? isNull(storedImages.approvedAt) : undefined,
     query.tag ? sql`${storedImages.tags} @> ${JSON.stringify([query.tag])}::jsonb` : undefined,
     query.q ? or(ilike(storedImages.title, pattern), ilike(storedImages.originalName, pattern), ilike(storedImages.originProvider, pattern)) : undefined,
-    query.cursor ? sql`(${storedImages.createdAt}, ${storedImages.id}) < (
-      SELECT created_at, id FROM stored_images WHERE id = ${query.cursor} AND owner_user_id = ${project.ownerUserId} AND universe_id = ${universeId}
-    )` : undefined,
-  )).orderBy(desc(storedImages.createdAt), desc(storedImages.id)).limit(query.limit + 1);
-  const items = rows.slice(0, query.limit);
-  return { items, nextCursor: rows.length > query.limit ? items.at(-1)?.id ?? null : null };
+  );
+  const db = getDatabase();
+  const [{ total }] = await db.select({ total: count() }).from(storedImages).where(baseWhere);
+  const totalPages = Math.max(1, Math.ceil(total / query.limit));
+
+  if (query.cursor && !query.page) {
+    const rows = await db.select(safeFields).from(storedImages).where(and(
+      baseWhere,
+      sql`(${storedImages.createdAt}, ${storedImages.id}) < (
+        SELECT created_at, id FROM stored_images WHERE id = ${query.cursor} AND owner_user_id = ${project.ownerUserId} AND universe_id = ${universeId}
+      )`,
+    )).orderBy(desc(storedImages.createdAt), desc(storedImages.id)).limit(query.limit + 1);
+    const items = rows.slice(0, query.limit);
+    return {
+      items,
+      nextCursor: rows.length > query.limit ? items.at(-1)?.id ?? null : null,
+      total,
+      page: 1,
+      totalPages,
+      limit: query.limit,
+    };
+  }
+
+  const currentPage = Math.min(Math.max(1, query.page ?? 1), totalPages);
+  const offset = (currentPage - 1) * query.limit;
+  const items = await db.select(safeFields).from(storedImages)
+    .where(baseWhere)
+    .orderBy(desc(storedImages.createdAt), desc(storedImages.id))
+    .limit(query.limit)
+    .offset(offset);
+  return {
+    items,
+    nextCursor: currentPage < totalPages ? items.at(-1)?.id ?? null : null,
+    total,
+    page: currentPage,
+    totalPages,
+    limit: query.limit,
+  };
 }
 
 export async function organizeAsset(ownerId: string, assetId: string, metadata: AssetMetadata) {
@@ -119,12 +152,120 @@ export async function organizeAsset(ownerId: string, assetId: string, metadata: 
       ));
       if (!parent) throw new ApiError(422, "INVALID_REFERENCE", "errors.invalidReference");
     }
+    await ensureAssetBaseline(tx, assetId, ownerId);
     const [saved] = await tx.update(storedImages).set({
       ...fields,
       ...(archived === undefined ? {} : { archivedAt: archived ? new Date() : null }),
     }).where(and(eq(storedImages.id, assetId), eq(storedImages.ownerUserId, file.storageOwnerId))).returning(safeFields);
     if (!saved) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    const changeType = archived === true
+      ? "archived"
+      : archived === false
+        ? "restored_archive"
+        : "edited";
+    await recordAssetSnapshot(tx, {
+      assetId,
+      actorUserId: ownerId,
+      changeType,
+      summary: saved.title || saved.originalName || "",
+    });
     return saved;
+  });
+}
+
+export async function bulkOrganizeAssets(actorId: string, universeId: string, command: BulkAssetCommand) {
+  return editUniverseContent(actorId, universeId, async (tx, _limits, projectOwnerId) => {
+    const rows = await tx.select(safeFields).from(storedImages).where(and(
+      eq(storedImages.universeId, universeId),
+      eq(storedImages.ownerUserId, projectOwnerId),
+      isNotNull(storedImages.readyAt),
+      inArray(storedImages.id, command.ids),
+    ));
+    if (!rows.length) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+
+    const blockedIds: string[] = [];
+    const updatedIds: string[] = [];
+    let skipped = 0;
+
+    for (const row of rows) {
+      if (command.action === "archive") {
+        if (row.archivedAt) {
+          skipped += 1;
+          continue;
+        }
+        const reference = JSON.stringify([{ assetId: row.id }]);
+        const [used] = await tx.select({ id: stories.id }).from(stories).where(and(
+          eq(stories.universeId, universeId), isNull(stories.deletedAt),
+          sql`(exists (select 1 from ${storyTimelines} where ${storyTimelines.storyId} = ${stories.id}
+            and ${storyTimelines.composition}->'clips' @> ${reference}::jsonb)
+            or exists (select 1 from ${timelineCheckpoints} where ${timelineCheckpoints.storyId} = ${stories.id}
+            and ${timelineCheckpoints.composition}->'clips' @> ${reference}::jsonb))`,
+        )).limit(1);
+        if (used) {
+          blockedIds.push(row.id);
+          continue;
+        }
+        await ensureAssetBaseline(tx, row.id, actorId);
+        await tx.update(storedImages).set({ archivedAt: new Date() }).where(eq(storedImages.id, row.id));
+        await recordAssetSnapshot(tx, {
+          assetId: row.id,
+          actorUserId: actorId,
+          changeType: "archived",
+          summary: row.title || row.originalName || "",
+        });
+        updatedIds.push(row.id);
+      } else if (command.action === "restore") {
+        if (!row.archivedAt) {
+          skipped += 1;
+          continue;
+        }
+        await ensureAssetBaseline(tx, row.id, actorId);
+        await tx.update(storedImages).set({ archivedAt: null }).where(eq(storedImages.id, row.id));
+        await recordAssetSnapshot(tx, {
+          assetId: row.id,
+          actorUserId: actorId,
+          changeType: "restored_archive",
+          summary: row.title || row.originalName || "",
+        });
+        updatedIds.push(row.id);
+      } else if (command.action === "approve") {
+        if (row.archivedAt || row.approvedAt) {
+          skipped += 1;
+          continue;
+        }
+        await ensureAssetBaseline(tx, row.id, actorId);
+        await tx.update(storedImages).set({ approvedAt: new Date() }).where(eq(storedImages.id, row.id));
+        await recordAssetSnapshot(tx, {
+          assetId: row.id,
+          actorUserId: actorId,
+          changeType: "asset_approved",
+          summary: row.title || row.originalName || "",
+        });
+        updatedIds.push(row.id);
+      } else if (command.action === "move") {
+        if (row.folder === command.folder) {
+          skipped += 1;
+          continue;
+        }
+        await ensureAssetBaseline(tx, row.id, actorId);
+        await tx.update(storedImages).set({ folder: command.folder }).where(eq(storedImages.id, row.id));
+        await recordAssetSnapshot(tx, {
+          assetId: row.id,
+          actorUserId: actorId,
+          changeType: "edited",
+          summary: row.title || row.originalName || "",
+        });
+        updatedIds.push(row.id);
+      }
+    }
+
+    return {
+      action: command.action,
+      updated: updatedIds.length,
+      updatedIds,
+      skipped,
+      blockedIds,
+    };
   });
 }
 
@@ -161,6 +302,12 @@ export async function uploadImage(ownerId: string, universeId: string, request: 
       const [file] = await tx.update(storedImages).set({ ...image, readyAt: new Date() })
         .where(and(eq(storedImages.id, id), isNull(storedImages.readyAt))).returning(safeFields);
       if (!file) throw new ApiError(409, "UPLOAD_EXPIRED", "errors.uploadExpired");
+      await recordAssetSnapshot(tx, {
+        assetId: id,
+        actorUserId: ownerId,
+        changeType: "created",
+        summary: file.title || file.originalName || "",
+      });
       return file;
     });
     committed = true;
@@ -197,6 +344,12 @@ export async function uploadMedia(ownerId: string, universeId: string, request: 
       const [file] = await tx.update(storedImages).set({ ...media, readyAt: new Date() })
         .where(and(eq(storedImages.id, id), isNull(storedImages.readyAt))).returning(safeFields);
       if (!file) throw new ApiError(409, "UPLOAD_EXPIRED", "errors.uploadExpired");
+      await recordAssetSnapshot(tx, {
+        assetId: id,
+        actorUserId: ownerId,
+        changeType: "created",
+        summary: file.title || file.originalName || "",
+      });
       return file;
     });
     committed = true;
@@ -227,9 +380,18 @@ async function getAsset(ownerId: string, id: string) {
 export async function approveImage(ownerId: string, id: string) {
   const file = await getAsset(ownerId, id);
   return editUniverseContent(ownerId, file.universeId, async (tx) => {
-    await tx.update(storedImages).set({ approvedAt: new Date() }).where(and(
+    await ensureAssetBaseline(tx, id, ownerId);
+    const updated = await tx.update(storedImages).set({ approvedAt: new Date() }).where(and(
       eq(storedImages.id, id), isNull(storedImages.approvedAt),
-    ));
+    )).returning({ id: storedImages.id });
+    if (updated.length > 0) {
+      await recordAssetSnapshot(tx, {
+        assetId: id,
+        actorUserId: ownerId,
+        changeType: "asset_approved",
+        summary: file.title || file.originalName || "",
+      });
+    }
     return { id, approved: true };
   });
 }

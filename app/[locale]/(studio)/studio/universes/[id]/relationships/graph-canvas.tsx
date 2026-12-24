@@ -358,6 +358,7 @@ export function GraphCanvas({
               data-graph-interactive="true"
               data-selected={selected || undefined}
               className={css.edgePill}
+              title={edge.label}
               style={{
                 left: curve.labelX,
                 top: curve.labelY,
@@ -366,7 +367,7 @@ export function GraphCanvas({
               onClick={(e) => { e.stopPropagation(); onSelectEdge(edge.id); }}
             >
               <span className={css.edgeDot} />
-              <span>{edge.label}</span>
+              <span className={css.edgePillText}>{edge.label}</span>
             </button>
           );
         })}
@@ -399,8 +400,10 @@ export function GraphCanvas({
                 <Still id={node.imageId} alt={node.name} icon="user" />
               </span>
               <div className={css.nodeMeta}>
-                <span className={css.nodeName}>{node.name}</span>
-                <span className={css.nodeSub}>{node.persona.archetype || node.role || node.identity}</span>
+                <span className={css.nodeName} title={node.name}>{node.name}</span>
+                <span className={css.nodeSub} title={node.persona.archetype || node.role || node.identity}>
+                  {node.persona.archetype || node.role || node.identity}
+                </span>
                 <span className={css.nodeFoot}>{t("statsLinks", { count: bondCount })}</span>
               </div>
               {editable && (

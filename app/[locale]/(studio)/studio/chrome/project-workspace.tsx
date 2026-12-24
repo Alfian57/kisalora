@@ -7,6 +7,7 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { Icon, type IconName } from "@/app/studio-icon";
 import { studioPath, type StudioMode } from "@/modules/universe/preferences";
+import type { TourId } from "@/modules/universe/tours";
 import { StudioBar, useStudioAccount, useStudioTour } from "./studio-root";
 import { ProjectSwitcher } from "./project-switcher";
 import { GuidedTour } from "../tour/guided-tour";
@@ -18,7 +19,7 @@ const icons: Record<StudioMode, IconName> = {
 };
 
 const sidebarModes: readonly StudioMode[] = [
-  "overview", "ai", "characters", "relationships", "places", "world", "assets", "stories", "script", "storyboard", "edit",
+  "overview", "ai", "characters", "relationships", "places", "world", "assets", "stories",
 ];
 
 type Project = { id: string; name: string; path: string; role: "owner" | "editor" | "reviewer"; archived: boolean };
@@ -34,6 +35,20 @@ function selectedMode(section: string, storyId: string, tool: string, mode: stri
   if (!storyId) return "stories";
   if (tool === "sequencer") return "edit";
   return mode === "script" ? "script" : "storyboard";
+}
+
+function activeProjectTour(section: string | undefined, storyId: string | undefined, tool: string | undefined): TourId {
+  if (section === "ai") return "ai";
+  if (section === "characters") return "characters";
+  if (section === "relationships") return "relationships";
+  if (section === "places") return "places";
+  if (section === "world") return "world";
+  if (section === "assets") return "assets";
+  if (section === "stories") {
+    if (!storyId) return "stories";
+    return tool === "sequencer" ? "sequencer" : "storyboard";
+  }
+  return "project";
 }
 
 export function ProjectWorkspace({ children, project, projects }: WorkspaceProps) {
@@ -54,6 +69,8 @@ export function ProjectWorkspace({ children, project, projects }: WorkspaceProps
   const settings = section === "settings";
   const owner = project.role === "owner";
   const canEdit = project.role !== "reviewer" && !project.archived;
+  const activeTourId = activeProjectTour(section, storyId, tool);
+  const tourDone = Boolean(tour?.tourState[activeTourId] ?? account.tourState?.[activeTourId]);
 
   useEffect(() => {
     if (project.archived || team || settings || tool === "sequencer" || mode === "overview") return;
@@ -70,9 +87,11 @@ export function ProjectWorkspace({ children, project, projects }: WorkspaceProps
   const nav = <nav aria-label={t("nav")} className={styles.nav}>
     <div className={styles.navPrimary}>
       {sidebarModes.map((entry) => {
-        if (!activeStoryId && ["script", "storyboard", "edit"].includes(entry)) return null;
-        return <Link key={entry} href={studioPath(project.path, entry, activeStoryId)} prefetch={false}
-          aria-current={!team && !settings && mode === entry ? "page" : undefined} data-tool={entry}
+        const isActive = !team && !settings && (
+          mode === entry || (entry === "stories" && (mode === "script" || mode === "storyboard" || mode === "edit"))
+        );
+        return <Link key={entry} href={studioPath(project.path, entry)} prefetch={false}
+          aria-current={isActive ? "page" : undefined} data-tool={entry}
           onClick={() => drawer.current?.close()} title={t(entry)} aria-label={t(entry)}>
           <Icon size={18} name={icons[entry]} />
           <span>{t(entry)}</span>
@@ -80,17 +99,17 @@ export function ProjectWorkspace({ children, project, projects }: WorkspaceProps
       })}
     </div>
     {owner && <div className={styles.navFooter}>
-      <Link href={`${project.path}/collaboration`} prefetch={false}
+      <Link href={`${project.path}/collaboration`} prefetch={false} data-tool="collaboration"
         aria-current={team ? "page" : undefined} title={t("collaboration")} aria-label={t("collaboration")}
         onClick={() => drawer.current?.close()}><Icon name="users" size={17} /><span>{t("collaboration")}</span></Link>
-      <Link href={`${project.path}/settings`} prefetch={false}
+      <Link href={`${project.path}/settings`} prefetch={false} data-tool="settings"
         aria-current={settings ? "page" : undefined} title={at("settingsNav")} aria-label={at("settingsNav")}
         onClick={() => drawer.current?.close()}><Icon name="settings" size={17} /><span>{at("settingsNav")}</span></Link>
     </div>}
   </nav>;
 
   return <>
-    <StudioBar toggle={<button className={styles.menuToggle} ref={menu} type="button" aria-haspopup="dialog" aria-label={t("nav")}
+    <StudioBar activeTour={activeTourId} toggle={<button className={styles.menuToggle} ref={menu} type="button" aria-haspopup="dialog" aria-label={t("nav")}
       onClick={() => drawer.current?.showModal()}><Icon name="menu" /></button>}>
       <Link className={styles.backLink} href={base} aria-label={t("goToProjects")} title={t("goToProjects")}>
         <Icon name="chevronLeft" size={18} />
@@ -116,10 +135,12 @@ export function ProjectWorkspace({ children, project, projects }: WorkspaceProps
       {nav}
     </WorkspaceDialog>
     <GuidedTour
-      tourId="project"
-      autoStart={!account.restricted && !account.tourState?.project}
+      key={activeTourId}
+      tourId={activeTourId}
+      autoStart={!account.restricted && !tourDone}
       blocked={Boolean(account.restricted)}
-      replaySignal={tour?.projectReplay ?? 0}
+      replaySignal={tour?.replaySignals[activeTourId] ?? 0}
+      onFinished={(action) => tour?.markTourDone(activeTourId, action)}
     />
   </>;
 }

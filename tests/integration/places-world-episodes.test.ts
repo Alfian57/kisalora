@@ -186,7 +186,7 @@ describe("places map, detailed world profiles, template cloning, and multi-episo
     });
     const [orgRow] = (await listWorldRecords(owner.id, project.id)).filter((r) => r.kind === "organization");
     const [powerRow] = (await listWorldRecords(owner.id, project.id)).filter((r) => r.kind === "power");
-    await updateWorldRecord(owner.id, orgRow!.id, { action: "approve", versionId: org.id });
+    await updateWorldRecord(owner.id, orgRow!.id, { action: "approve", versionId: org.versionId });
 
     // Edit detailed profile on approved Organization record
     const savedOrgProfile = await updateWorldRecordProfile(owner.id, orgRow!.id, {
