@@ -10,6 +10,7 @@ import styles from "@/app/workspace.module.css";
 import type { Locale } from "@/i18n/routing";
 import type messages from "@/messages/en.json";
 import { jobView, terminalStatuses } from "@/modules/generation/contracts";
+import { getModelRegistryEntry } from "@/modules/generation/model-registry";
 import { studioPath } from "@/modules/universe/preferences";
 import { requestError } from "../studio-actions";
 import jobsStyles from "./jobs.module.css";
@@ -79,8 +80,9 @@ export function GenerationJobCard({ initial, project, copy, ui, locale }: {
   const { job, setJob, error } = useJobStatus({ initial, schema: generationResponse, endpoint, active: generationActive,
     stopped: cancelling, copy: ui });
   const active = generationActive(job);
-  const title = job.modelCode === "image-reference" ? copy.referenceModel : job.modelCode.startsWith("video-") ? copy.video
-    : job.modelCode.startsWith("voice-") ? copy.voice : copy.draft;
+  const title = getModelRegistryEntry(job.modelCode)?.displayName
+    ?? (job.modelCode === "image-reference" ? copy.referenceModel : job.modelCode.startsWith("video-") ? copy.video
+      : job.modelCode.startsWith("voice-") ? copy.voice : copy.draft);
 
   async function cancel() {
     if (!generationActive(job) || job.cancelRequestedAt) return;

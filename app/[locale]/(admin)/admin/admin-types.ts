@@ -18,6 +18,14 @@ export type AdminModelVersion = {
   active: boolean;
   enabled: boolean;
   credits: number;
+  displayName?: string;
+  kind?: "image" | "video" | "llm" | "audio";
+  provider?: string;
+  endpoint?: string;
+  tier?: "draft" | "standard" | "premium";
+  estimatedCostMicroUsd?: number;
+  costPerCreditMicroUsd?: number;
+  withinCostCeiling?: boolean;
 };
 
 export type AdminAccount = {
@@ -32,4 +40,5 @@ export type AdminAccount = {
   periodEnd: string | null;
   availableCredits: number;
   reservedCredits: number;
+  avatarUrl?: string | null;
 };

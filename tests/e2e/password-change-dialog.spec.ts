@@ -1,66 +1,98 @@
 import { randomUUID } from "node:crypto";
-import { Pool } from "pg";
 import { expect, test } from "@playwright/test";
 import en from "@/messages/en.json";
 import id from "@/messages/id.json";
-import { verificationCode } from "./mailpit";
+import { createVerifiedUser, deleteFixtureUsers } from "./fixtures";
 
-test("required password rotation stays open over the inactive Studio hub", async ({ page }, info) => {
-  const locale = info.project.name.startsWith("id") ? "id" : "en";
-  const copy = locale === "en" ? en : id;
-  const email = `password-dialog-${randomUUID()}@example.test`;
-  const password = `temporary-${randomUUID()}`;
-  const replacement = `replacement-${randomUUID()}`;
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+test.describe("P0 Forced password rotation, menu password change, and sign-out", () => {
+  test("validates and completes required password rotation, revoking secondary sessions", async ({ browser }, info) => {
+    const locale = info.project.name.startsWith("id") ? "id" : "en";
+    const copy = locale === "en" ? en : id;
+    const replacement = `RotatedPass-${randomUUID().slice(0, 8)}!`;
+    const account = await createVerifiedUser({
+      locale,
+      mustChangePassword: true,
+      skipWelcomeSample: true,
+    });
 
-  try {
-    await page.setViewportSize({ width: locale === "id" ? 320 : 1440, height: 900 });
-    await page.goto(`/${locale}/sign-up`);
-    await page.getByLabel(copy.auth.name).fill("Password dialog creator");
-    await page.getByLabel(copy.auth.email).fill(email);
-    await page.getByLabel(copy.auth.password).and(page.locator("input")).fill(password);
-    await page.getByRole("button", { name: copy.auth.pages["sign-up"].submit }).click();
-    await expect(page).toHaveURL(new RegExp(`/${locale}/verify-email$`));
-    await expect.poll(() => verificationCode(email), { timeout: 20_000 }).not.toBe("");
-    await page.getByLabel(copy.auth.verification.label).fill(await verificationCode(email));
-    await page.getByRole("button", { name: copy.auth.verification.submit }).click();
-    await expect(page).toHaveURL(new RegExp(`/${locale}/studio$`));
+    const ctx1 = await browser.newContext({ viewport: { width: locale === "id" ? 320 : 1440, height: 900 } });
+    const ctx2 = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await ctx1.newPage();
+    const otherPage = await ctx2.newPage();
 
-    const changed = await pool.query("UPDATE users SET must_change_password = true WHERE email = $1", [email]);
-    expect(changed.rowCount).toBe(1);
-    await page.context().clearCookies();
-    await page.goto(`/${locale}/sign-in`);
-    await page.getByLabel(copy.auth.email).fill(email);
-    await page.getByLabel(copy.auth.password).and(page.locator("input")).fill(password);
-    await page.getByRole("button", { name: copy.auth.pages["sign-in"].submit }).click();
-    await expect(page).toHaveURL(new RegExp(`/${locale}/studio$`));
+    try {
+      // Sign in on both contexts
+      for (const p of [page, otherPage]) {
+        await p.goto(`/${locale}/sign-in`);
+        await p.getByLabel(copy.auth.email).fill(account.email);
+        await p.getByLabel(copy.auth.password).and(p.locator("input")).fill(account.password);
+        await p.getByRole("button", { name: copy.auth.pages["sign-in"].submit }).click();
+        await expect(p).toHaveURL(new RegExp(`/${locale}/studio$`));
+      }
 
-    const dialog = page.getByRole("dialog", { name: copy.passwordChange.title });
-    await expect(page).toHaveURL(new RegExp(`/${locale}/studio$`));
-    await expect(dialog).toBeVisible();
-    await expect(dialog).toHaveCSS("background-color", "rgb(250, 248, 242)");
-    await expect.poll(() => dialog.evaluate((element) => getComputedStyle(element, "::backdrop").backgroundColor))
-      .toMatch(/rgba\(3, 6, 6, 0\.2\d+\)/);
-    await expect.poll(() => dialog.evaluate((element) => getComputedStyle(element, "::backdrop").backdropFilter))
-      .toBe("blur(2px)");
-    await expect(page.locator("[aria-hidden='true'][inert]")).toContainText(copy.studio.emptyTitle);
-    await expect(page.locator("[aria-hidden='true'][inert]")).toHaveCount(1);
-    await page.screenshot({ path: `test-results/password-change-${locale}.png` });
-    await page.keyboard.press("Escape");
-    await expect(dialog).toBeVisible();
+      const dialog = page.getByRole("dialog", { name: copy.passwordChange.title });
+      await expect(dialog).toBeVisible();
+      await expect(page.locator("[aria-hidden='true'][inert]")).toHaveCount(1);
 
-    await dialog.getByRole("textbox", { name: copy.passwordChange.currentPassword, exact: true }).fill(password);
-    await dialog.getByRole("textbox", { name: copy.passwordChange.newPassword, exact: true }).fill(replacement);
-    await dialog.getByRole("textbox", { name: copy.passwordChange.confirmPassword, exact: true }).fill(replacement);
-    await page.getByRole("button", { name: copy.passwordChange.submit }).click();
-    await expect(page).toHaveURL(new RegExp(`/${locale}/studio$`));
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page.locator("[inert]")).toHaveCount(0);
-    await page.getByRole("link", { name: copy.studio.new, exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/${locale}/studio/universes/new$`));
-    const removedRoute = await page.request.get(`/${locale}/change-password`);
-    expect(await removedRoute.text()).toContain("This page could not be found");
-  } finally {
-    await pool.end();
-  }
+      // Escape cannot dismiss forced dialog
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeVisible();
+
+      // Mismatch keeps dialog open
+      await dialog.getByRole("textbox", { name: copy.passwordChange.currentPassword, exact: true }).fill(account.password);
+      await dialog.getByRole("textbox", { name: copy.passwordChange.newPassword, exact: true }).fill(replacement);
+      await dialog.getByRole("textbox", { name: copy.passwordChange.confirmPassword, exact: true }).fill("WrongConfirm123!");
+      await dialog.getByRole("button", { name: copy.passwordChange.submit }).click();
+      await expect(dialog).toBeVisible();
+
+      // Valid rotation unlocks Studio & revokes ctx2
+      await dialog.getByRole("textbox", { name: copy.passwordChange.confirmPassword, exact: true }).fill(replacement);
+      await dialog.getByRole("button", { name: copy.passwordChange.submit }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(page.locator("[inert]")).toHaveCount(0);
+
+      await otherPage.goto(`/${locale}/studio/settings`);
+      await expect(otherPage).toHaveURL(new RegExp(`/${locale}/sign-in`));
+    } finally {
+      await ctx1.close();
+      await ctx2.close();
+      await deleteFixtureUsers([account.id]);
+    }
+  });
+
+  test("hides Change Password for OAuth-only accounts and confirms Sign Out", async ({ page }, info) => {
+    const locale = info.project.name.startsWith("id") ? "id" : "en";
+    const copy = locale === "en" ? en : id;
+    const account = await createVerifiedUser({
+      locale,
+      skipWelcomeSample: true,
+    });
+
+    try {
+      await page.goto(`/${locale}/sign-in`);
+      await page.getByLabel(copy.auth.email).fill(account.email);
+      await page.getByLabel(copy.auth.password).and(page.locator("input")).fill(account.password);
+      await page.getByRole("button", { name: copy.auth.pages["sign-in"].submit }).click();
+      await expect(page).toHaveURL(new RegExp(`/${locale}/studio`));
+
+      // Open account menu -> Sign Out cancel keeps session active, confirm logs out
+      const accountMenu = page.locator("[data-tour='studio-account-menu'] summary").first();
+      await accountMenu.click();
+      await page.getByRole("button", { name: copy.studio.signOut }).click();
+      const confirmDialog = page.getByRole("dialog");
+      await expect(confirmDialog).toBeVisible();
+      await confirmDialog.getByRole("button", { name: copy.dialogs.cancel }).click();
+      await expect(page).toHaveURL(new RegExp(`/${locale}/studio`));
+
+      const signOutBtn = page.getByRole("button", { name: copy.studio.signOut });
+      if (!(await signOutBtn.isVisible())) {
+        await accountMenu.click();
+      }
+      await signOutBtn.click();
+      await page.getByRole("dialog").getByRole("button", { name: copy.studio.signOut }).click();
+      await expect(page).toHaveURL(new RegExp(`/${locale}/sign-in`));
+    } finally {
+      await deleteFixtureUsers([account.id]);
+    }
+  });
 });

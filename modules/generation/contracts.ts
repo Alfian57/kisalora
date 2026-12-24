@@ -1,29 +1,61 @@
 import { z } from "zod";
+import {
+  allModelCodes,
+  aspectRatios,
+  modelRegistryByCode,
+} from "./model-registry";
 
-export const modelCodes = ["image-draft", "image-reference", "image-premium", "video-5s", "video-10s", "video-premium-5s", "video-premium-10s", "voice-en", "voice-id"] as const;
+export const modelCodes = allModelCodes as unknown as readonly [string, ...string[]];
 export const imageSize = 768;
 
-export const generationModels = {
-  "image-draft": { version: 1, kind: "image", credits: 2, referenceImages: 0, bytes: 2_500_000 },
-  "image-reference": { version: 1, kind: "image", credits: 10, referenceImages: 1, bytes: 2_500_000 },
-  "image-premium": { version: 1, kind: "image", credits: 20, referenceImages: 1, bytes: 12_000_000 },
-  "video-premium-5s": { version: 1, kind: "video", credits: 100, referenceImages: 1, bytes: 100_000_000, durationSeconds: 5 },
-  "video-premium-10s": { version: 1, kind: "video", credits: 200, referenceImages: 1, bytes: 180_000_000, durationSeconds: 10 },
-  "video-5s": { version: 2, kind: "video", credits: 50, referenceImages: 1, bytes: 100_000_000, durationSeconds: 5 },
-  "video-10s": { version: 2, kind: "video", credits: 100, referenceImages: 1, bytes: 180_000_000, durationSeconds: 10 },
-  "voice-en": { version: 2, kind: "audio", credits: 25, referenceImages: 0, bytes: 20_000_000, language: "en" },
-  "voice-id": { version: 2, kind: "audio", credits: 25, referenceImages: 0, bytes: 20_000_000, language: "id" },
-} as const;
+export const generationModels: Record<
+  string,
+  {
+    version: number;
+    kind: "image" | "video" | "llm" | "audio";
+    credits: number;
+    referenceImages: number;
+    minReferences: number;
+    maxReferences: number;
+    bytes: number;
+    durationSeconds?: 5 | 10;
+    language?: "en" | "id";
+    displayName: string;
+    tier: "draft" | "standard" | "premium";
+  }
+> = Object.fromEntries(
+  Array.from(modelRegistryByCode.entries()).map(([code, entry]) => [
+    code,
+    {
+      version: entry.version,
+      kind: entry.kind,
+      credits: entry.credits,
+      referenceImages: entry.capabilities.minReferences ?? 0,
+      minReferences: entry.capabilities.minReferences ?? 0,
+      maxReferences: entry.capabilities.maxReferences ?? 0,
+      bytes: entry.capabilities.estimatedBytes ?? 2_500_000,
+      durationSeconds: entry.capabilities.durationSeconds,
+      language: entry.capabilities.language,
+      displayName: entry.displayName,
+      tier: entry.tier,
+    },
+  ]),
+);
 
-export function isPremiumModel(modelCode: typeof modelCodes[number]) {
-  return modelCode === "image-premium" || modelCode === "video-premium-5s" || modelCode === "video-premium-10s";
+export function isPremiumModel(modelCode: string) {
+  return modelRegistryByCode.get(modelCode)?.tier === "premium";
 }
 
 export function generationCreditCost(
-  modelCode: typeof modelCodes[number], text = "", unitCredits: number = generationModels[modelCode].credits,
+  modelCode: string,
+  text = "",
+  unitCredits?: number,
 ) {
-  const model = generationModels[modelCode];
-  return model.kind === "audio" ? unitCredits * Math.max(1, Math.ceil(Array.from(text).length / 1000)) : unitCredits;
+  const entry = modelRegistryByCode.get(modelCode);
+  const base = unitCredits ?? entry?.credits ?? 1;
+  return entry?.kind === "audio"
+    ? base * Math.max(1, Math.ceil(Array.from(text).length / 1000))
+    : base;
 }
 
 export const imageModels = {
@@ -31,34 +63,77 @@ export const imageModels = {
   "image-reference": generationModels["image-reference"],
 } as const;
 
-export const generationFeatures = ["general", "character", "world", "place", "scene", "shot", "editor"] as const;
+export const generationFeatures = [
+  "general",
+  "character",
+  "world",
+  "place",
+  "scene",
+  "shot",
+  "editor",
+] as const;
 export type GenerationFeature = (typeof generationFeatures)[number];
 
-const generationParameters = z.strictObject({
-  prompt: z.string().trim().min(1).max(2000).optional(),
-  text: z.string().trim().min(1).max(4000).optional(),
-  language: z.enum(["en", "id"]).optional(),
-  feature: z.enum(generationFeatures).optional(),
-  title: z.string().trim().max(120).optional(),
-  folder: z.string().trim().max(80).optional(),
-}).refine((parameters) => Boolean(parameters.prompt || parameters.text));
+const generationParameters = z
+  .strictObject({
+    prompt: z.string().trim().max(2000).optional(),
+    text: z.string().trim().min(1).max(4000).optional(),
+    language: z.enum(["en", "id"]).optional(),
+    feature: z.enum(generationFeatures).optional(),
+    title: z.string().trim().max(120).optional(),
+    folder: z.string().trim().max(80).optional(),
+    aspectRatio: z.enum(aspectRatios).optional(),
+    characterVersionId: z.uuid().optional(),
+    locationVersionId: z.uuid().optional(),
+    worldRecordId: z.uuid().optional(),
+    storyId: z.uuid().optional(),
+    sceneId: z.uuid().optional(),
+    targetSlot: z.string().trim().max(24).optional(),
+  })
+  .refine((parameters) => {
+    // Audio requires explicit text; visual/LLM may rely on entity RAG grounding + pre-prompt harness
+    if (parameters.text) return true;
+    if (parameters.prompt && parameters.prompt.trim().length > 0) return true;
+    return Boolean(
+      parameters.characterVersionId ||
+        parameters.locationVersionId ||
+        parameters.worldRecordId ||
+        parameters.storyId ||
+        parameters.sceneId ||
+        parameters.targetSlot,
+    );
+  }, { message: "Provide a prompt, text, or linked creative entity for context." });
 
-export const quoteInput = z.strictObject({
-  universeId: z.uuid(),
-  shotId: z.uuid().optional(),
-  modelCode: z.enum(modelCodes),
-  kind: z.enum(["image", "video", "audio"]),
-  providerProcessingAccepted: z.literal(true).optional(),
-  parameters: generationParameters,
-  referenceVersionIds: z.array(z.uuid()).max(1).default([]),
-}).refine((input) => {
-  const model = generationModels[input.modelCode];
-  return input.kind === model.kind
-    && input.referenceVersionIds.length === model.referenceImages
-    && (model.kind !== "audio" || !input.parameters.prompt)
-    && (model.kind === "audio" || !input.parameters.text)
-    && (!input.parameters.language || model.kind === "audio" && input.parameters.language === model.language);
-}, { path: ["modelCode"], message: "Model, input kind, language, or reference count is invalid." });
+export const quoteInput = z
+  .strictObject({
+    universeId: z.uuid(),
+    shotId: z.uuid().optional(),
+    modelCode: z.string().trim().min(1).max(40).refine((code) => modelRegistryByCode.has(code), {
+      message: "Unknown AI model code.",
+    }),
+    kind: z.enum(["image", "video", "audio", "llm"]),
+    providerProcessingAccepted: z.literal(true).optional(),
+    parameters: generationParameters,
+    referenceVersionIds: z.array(z.uuid()).max(6).default([]),
+  })
+  .refine(
+    (input) => {
+      const model = modelRegistryByCode.get(input.modelCode);
+      if (!model) return false;
+      const minRefs = model.capabilities.minReferences ?? 0;
+      const maxRefs = model.capabilities.maxReferences ?? 0;
+      return (
+        input.kind === model.kind &&
+        input.referenceVersionIds.length >= minRefs &&
+        input.referenceVersionIds.length <= maxRefs &&
+        (model.kind !== "audio" || Boolean(input.parameters.text)) &&
+        (model.kind === "audio" || !input.parameters.text) &&
+        (!input.parameters.language ||
+          (model.kind === "audio" && input.parameters.language === model.capabilities.language))
+      );
+    },
+    { path: ["modelCode"], message: "Model, input kind, language, or reference count is invalid." },
+  );
 
 export const jobInput = z.strictObject({
   quoteId: z.uuid(),
@@ -71,14 +146,22 @@ export const pageInput = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
 
-export const statuses = ["QUEUED", "PROCESSING", "SAVING", "COMPLETED", "FAILED", "CANCELLED", "RECONCILIATION"] as const;
+export const statuses = [
+  "QUEUED",
+  "PROCESSING",
+  "SAVING",
+  "COMPLETED",
+  "FAILED",
+  "CANCELLED",
+  "RECONCILIATION",
+] as const;
 export const terminalStatuses = new Set<string>(["COMPLETED", "FAILED", "CANCELLED", "RECONCILIATION"]);
 
 export const jobView = z.object({
   id: z.uuid(),
   universeId: z.uuid(),
   status: z.enum(statuses),
-  modelCode: z.enum(modelCodes),
+  modelCode: z.string(),
   creditAmount: z.number(),
   creditsReserved: z.number(),
   cancelRequestedAt: z.string().nullable(),

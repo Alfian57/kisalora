@@ -97,3 +97,8 @@ Visual references and fictional demo assets are under [`docs/assets/`](docs/asse
 - Use deterministic mock providers by default in development and tests. Clearly label mock output.
 - Keep AI and billing credentials server-side. Do not make paid provider calls, create real checkouts, or deploy without explicit owner authorization.
 - Treat the pricing, provider, capacity, and business figures in the specs as assumptions until validated.
+
+## Test pyramid & MCP integration
+
+- Run fast DB-free unit tests with `bun run test:unit`, PostgreSQL/route integration tests with `bun run test:integration`, and Playwright E2E flows with `bun run test:e2e`.
+- External AI agents (Claude Code, Codex CLI, Antigravity) can connect to `/api/v1/mcp` using scoped personal Bearer tokens (`ksl_...`) managed in **Studio → Settings → MCP Access**.

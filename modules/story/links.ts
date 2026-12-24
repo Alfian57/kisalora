@@ -57,15 +57,12 @@ export async function checkLinks(tx: Transaction, universeId: string, links: Lin
   }
 }
 
-export async function checkCharacter(tx: Transaction, universeId: string, id: string, input: {
+export async function checkCharacter(tx: Transaction, universeId: string, _id: string, input: {
   profile?: CharacterProfile; slots?: Record<string, string>; imageId: string | null;
 }) {
   const { profile, slots, imageId } = input;
-  const relationships = profile?.relationships ?? [];
-  if (relationships.some(({ characterId }) => characterId === id)) throw invalidReference();
   await checkLinks(tx, universeId, {
-    characters: relationships.map((edge) => edge.characterId),
-    stories: [...relationships.map((edge) => edge.storyId), ...(profile?.states ?? []).map((state) => state.storyId)],
+    stories: (profile?.states ?? []).map((state) => state.storyId),
     media: { image: [imageId, ...Object.values(slots ?? {}), ...(profile?.gallery ?? []).map((item) => item.imageId)] },
   });
 }

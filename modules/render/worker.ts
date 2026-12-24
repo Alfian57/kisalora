@@ -7,7 +7,6 @@ import { and, asc, eq, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
 import type { Database } from "@/db/connect";
 import { renderJobs, storedImages, universes } from "@/db/schema";
 import { renderSourceIds } from "./manifest";
-import { renderLegacy } from "./legacy-render";
 import { renderComposition } from "./render-composition";
 import { assetFiles } from "@/modules/asset/storage";
 
@@ -87,7 +86,6 @@ export async function processNextRender(db: Database) {
   const claim = await claimRender(db);
   if (!claim) return false;
   let paths: Awaited<ReturnType<typeof assetFiles>> | undefined;
-  let subtitlePath: string | undefined;
   try {
     const manifest = claim.manifest;
     const destination = await assetFiles(claim.ownerUserId, claim.universeId, "video", claim.outputAssetId, true);
@@ -109,12 +107,7 @@ export async function processNextRender(db: Database) {
     ));
     if (sourceRows.length !== ids.length) throw new Error("Render sources changed before processing.");
     const assets = new Map(sourceRows.map((asset) => [asset.id, asset]));
-    if (manifest.schemaVersion === 2) {
-      await renderComposition(manifest, assets, paths.temporary, renderTimeoutMs);
-    } else {
-      subtitlePath = `${paths.temporary}.srt`;
-      await renderLegacy(manifest, assets, paths.temporary, subtitlePath, renderTimeoutMs);
-    }
+    await renderComposition(manifest, assets, paths.temporary, renderTimeoutMs);
     const metadata = await probe(paths.temporary);
     if (metadata.width !== manifest.width || metadata.height !== manifest.height
       || Math.abs(metadata.durationMs - manifest.durationMs) > 1500) throw new Error("Rendered output does not match its timeline.");
@@ -127,11 +120,14 @@ export async function processNextRender(db: Database) {
     for await (const chunk of createReadStream(paths.temporary)) hash.update(chunk);
     const digest = hash.digest("hex");
     await finalize(db, claim, paths, metadata, fileStats.size, digest);
-  } catch {
+  } catch (error) {
+    console.error("[render] Render job failed.", {
+      jobId: claim.id,
+      message: error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300),
+    });
     await fail(db, claim, paths).catch(() => console.error("[render] Failed render needs storage reconciliation.", { jobId: claim.id }));
   } finally {
     if (paths) await rm(paths.temporary, { force: true }).catch(() => undefined);
-    if (subtitlePath) await rm(subtitlePath, { force: true }).catch(() => undefined);
   }
   return true;
 }

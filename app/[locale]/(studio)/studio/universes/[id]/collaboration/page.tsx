@@ -55,7 +55,7 @@ async function CollaborationContent({ params, locale, t }: {
       <CollaborationControls
         archived={Boolean(universe.archivedAt)}
         copy={copy}
-        owner={{ name: collaborators.owner.name, initial: ownerInitial, label: t("owner") }}
+        owner={{ name: collaborators.owner.name, avatarUrl: collaborators.owner.avatarUrl, initial: ownerInitial, label: t("owner") }}
         invitations={collaborators.invitations.map((invitation) => ({
           ...invitation,
           expiresAt: invitation.expiresAt.toISOString(),

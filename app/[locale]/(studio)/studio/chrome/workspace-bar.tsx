@@ -8,6 +8,7 @@ import { useState, type MouseEvent, type ReactNode } from "react";
 import { ChangePasswordMenuItem } from "@/app/password-change/forced-password-change-dialog";
 import { SignOut } from "@/app/sign-out";
 import { Icon } from "@/app/studio-icon";
+import { UserAvatar } from "@/app/user-avatar";
 import { routing, type Locale } from "@/i18n/routing";
 import { notifyError } from "@/lib/ui/toast";
 import logo from "@/public/brand/kisalora-studio-icon.png";
@@ -18,11 +19,12 @@ function localePath(path: string, locale: Locale) {
   return path.replace(/^\/(?:en|id)(?=\/|$)/, `/${locale}`);
 }
 
-export function WorkspaceBar({ base, brandLabel, name, accountLabel, canChangePassword, persistLocale = false,
+export function WorkspaceBar({ base, brandLabel, name, avatarUrl, accountLabel, canChangePassword, persistLocale = false,
   project = false, sidebar, collapseButton, toggle, accountLinks, tools, children, signOutMessage }: {
   base: string;
   brandLabel: string;
   name: string;
+  avatarUrl?: string | null;
   accountLabel: string;
   canChangePassword?: boolean;
   persistLocale?: boolean;
@@ -42,7 +44,6 @@ export function WorkspaceBar({ base, brandLabel, name, accountLabel, canChangePa
   const studio = useTranslations("studio");
   const { passwordChange } = useMessages();
   const [switching, setSwitching] = useState(false);
-  const initial = Array.from(name.trim())[0]?.toLocaleUpperCase(locale) ?? "K";
 
   async function changeLanguage(event: MouseEvent<HTMLAnchorElement>, next: Locale) {
     if (next === locale || switching) {
@@ -98,12 +99,14 @@ export function WorkspaceBar({ base, brandLabel, name, accountLabel, canChangePa
         {locale === language && <Icon name="check" size={15} />}
       </a>)}
     </Dropdown>
-    <Dropdown label={t("account")} align="end" summary={<span className={styles.avatar}>{initial}</span>}>
-      <div className={styles.accountName}><strong>{name}</strong>{accountLabel && <span>{accountLabel}</span>}</div>
-      {accountLinks}
-      {canChangePassword && <ChangePasswordMenuItem copy={passwordChange} />}
-      <SignOut confirmation={signOutMessage ?? studio("signOutConfirm")} confirmationTitle={studio("signOutConfirmTitle")}
-        destination={`/${locale}/sign-in`} failed={studio("signOutFailed")} label={studio("signOut")} />
-    </Dropdown>
+    <div data-tour="studio-account-menu">
+      <Dropdown label={t("account")} align="end" summary={<UserAvatar name={name} avatarUrl={avatarUrl} size={30} className={styles.avatar} />}>
+        <div className={styles.accountName}><strong>{name}</strong>{accountLabel && <span>{accountLabel}</span>}</div>
+        {accountLinks}
+        {canChangePassword && <ChangePasswordMenuItem copy={passwordChange} />}
+        <SignOut confirmation={signOutMessage ?? studio("signOutConfirm")} confirmationTitle={studio("signOutConfirmTitle")}
+          destination={`/${locale}/sign-in`} failed={studio("signOutFailed")} label={studio("signOut")} />
+      </Dropdown>
+    </div>
   </header>;
 }

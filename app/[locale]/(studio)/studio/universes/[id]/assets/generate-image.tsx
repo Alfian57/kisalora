@@ -12,6 +12,7 @@ import type messages from "@/messages/en.json";
 import { notifyError } from "@/lib/ui/toast";
 import { requestError } from "../../../studio-actions";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
+import { ModelPicker, type SelectableAiModel } from "../ai/model-picker";
 
 const quoteResponse = z.object({ data: z.object({
   quoteId: z.uuid(), expiresAt: z.string(), creditAmount: z.number(),
@@ -45,8 +46,11 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
   const [prompt, setPrompt] = useState(line?.text ?? initialPrompt ?? "");
   const [reference, setReference] = useState(initialReference);
   const [kind, setKind] = useState<"image" | "video" | "audio">(line ? "audio" : "image");
-  const [premium, setPremium] = useState(false);
-  const [duration, setDuration] = useState<5 | 10>(5);
+  const [selectedModelCode, setSelectedModelCode] = useState<string>(
+    line ? (line.spokenLanguage.toLowerCase().startsWith("id") ? "voice-id" : "voice-en")
+      : initialReference ? "image-reference" : "image-draft",
+  );
+  const [selectedModel, setSelectedModel] = useState<SelectableAiModel | undefined>(undefined);
   const [language, setLanguage] = useState<"en" | "id">(line?.spokenLanguage.toLowerCase().startsWith("id") ? "id" : "en");
   const [providerConsent, setProviderConsent] = useState(false);
   const needsAcknowledgment = quote?.warnings.some((warning) => !warning.acknowledged);
@@ -76,9 +80,7 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
           kind,
           ...(provider === "fal" && providerConsent ? { providerProcessingAccepted: true } : {}),
           parameters: kind === "audio" ? { text: prompt, language } : { prompt },
-          modelCode: kind === "audio" ? (language === "id" ? "voice-id" : "voice-en")
-            : kind === "video" ? (premium ? `video-premium-${duration}s` : `video-${duration}s`)
-              : premium ? "image-premium" : reference ? "image-reference" : "image-draft",
+          modelCode: selectedModelCode,
           referenceVersionIds: reference && (kind === "image" || kind === "video") ? [reference] : [],
         }),
       });
@@ -131,6 +133,7 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
     }
   }
 
+  const needsReference = (selectedModel?.minReferences ?? (kind === "video" ? 1 : 0)) > 0;
   return (
     <section className={`${styles.panel} ${styles.section}`}>
       <h2 className={styles.cardTitle}>{line ? studio("voiceGenerate") : shotId ? studio("production") : copy.title}</h2>
@@ -138,33 +141,32 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
       <form className={styles.form} onSubmit={estimate}>
         <label><FieldCaption required>{copy.output}</FieldCaption>
           <select disabled={busy || !!line} required value={kind} onChange={(event) => {
+            const nextKind = event.target.value as "image" | "video" | "audio";
             setQuote(null);
             setReference(initialReference);
-            setPremium(false);
-            setKind(event.target.value as "image" | "video" | "audio");
+            setKind(nextKind);
+            setSelectedModelCode(
+              nextKind === "audio" ? (language === "id" ? "voice-id" : "voice-en")
+                : nextKind === "video" ? "video-seedance-lite-5s"
+                  : initialReference ? "image-reference" : "image-draft",
+            );
           }}>
             <option value="image">{copy.image}</option>
             <option value="video">{copy.video}</option>
             <option value="audio">{copy.voice}</option>
           </select>
         </label>
-        {kind === "video" && (
-          <label><FieldCaption required>{copy.duration}</FieldCaption>
-            <select disabled={busy} required value={duration} onChange={(event) => {
-              setQuote(null);
-              setDuration(Number(event.target.value) as 5 | 10);
-            }}>
-              <option value={5}>5 {copy.seconds}</option>
-              <option value={10}>10 {copy.seconds}</option>
-            </select>
-          </label>
-        )}
-        {premiumAvailable && images.length > 0 && kind !== "audio" && <label className={styles.checkRow}>
-          <input type="checkbox" checked={premium} disabled={busy} onChange={(event) => {
+        <ModelPicker
+          kind={kind}
+          value={selectedModelCode}
+          languageFilter={kind === "audio" ? language : undefined}
+          disabled={busy}
+          onChange={(code, model) => {
+            setSelectedModelCode(code);
+            setSelectedModel(model);
             setQuote(null);
-            setPremium(event.target.checked);
-          }} /><FieldCaption>{copy.premium}</FieldCaption>
-        </label>}
+          }}
+        />
         {kind === "audio" && (
           <label><FieldCaption required>{copy.language}</FieldCaption>
             <select disabled={busy} required value={language} onChange={(event) => {
@@ -183,12 +185,12 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
           }} />
         </label>
         {(kind === "video" || kind === "image" && images.length > 0) && (
-          <label><FieldCaption required={kind === "video" || premium}>{copy.reference}</FieldCaption>
-            <select disabled={busy} required={kind === "video" || premium} value={reference} onChange={(event) => {
+          <label><FieldCaption required={needsReference}>{copy.reference}</FieldCaption>
+            <select disabled={busy} required={needsReference} value={reference} onChange={(event) => {
               setQuote(null);
               setReference(event.target.value);
             }}>
-              <option value="" disabled={kind === "video" || premium}>{kind === "image" && !premium ? copy.draft : copy.chooseReference}</option>
+              <option value="" disabled={needsReference}>{!needsReference ? copy.draft : copy.chooseReference}</option>
               {images.map((image) => <option key={image.id} value={image.id}>{image.title}</option>)}
             </select>
           </label>
@@ -204,7 +206,7 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
           </label>
         )}
         <div className={styles.actions}>
-          <button className={styles.secondary} disabled={busy || (kind === "video" || premium) && !reference} type="submit">{copy.estimate}</button>
+          <button className={styles.secondary} disabled={busy || needsReference && !reference} type="submit">{copy.estimate}</button>
         </div>
         {busy && !quote && <p role="status">{copy.working}</p>}
       </form>

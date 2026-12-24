@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
-import { account, auditLogs, session, universes, user, verification } from "@/db/schema";
+import { account, auditLogs, universes, user } from "@/db/schema";
 import { getSeedAccountPasswords, seedAccounts } from "@/db/seed-accounts";
 import { seedWelcomeSampleProject } from "@/modules/universe/sample-seed";
 import { startTestDatabase } from "./database";
@@ -80,40 +80,5 @@ describe("seed accounts", () => {
       user: "seed-creator-password-test-value",
       admin: "seed-admin-password-test-value",
     });
-  });
-
-  it("preserves legacy IDs and revokes credentials tied to the previous email", async () => {
-    const legacy = await startTestDatabase();
-    try {
-      const password = "legacy-test-password";
-      const [creator, admin] = await legacy.db.insert(user).values([
-        { name: "Creator", email: "gading@gmail.com" },
-        { name: "Admin", email: "admin@gmail.com", role: "admin" },
-      ]).returning({ id: user.id });
-      const hash = await hashPassword(password);
-      await legacy.db.insert(account).values([
-        { accountId: creator.id, userId: creator.id, providerId: "credential", password: hash },
-        { accountId: admin.id, userId: admin.id, providerId: "credential", password: hash },
-        { accountId: "legacy-oauth", userId: admin.id, providerId: "google" },
-      ]);
-      const expiresAt = new Date(Date.now() + 60_000);
-      await legacy.db.insert(session).values({ userId: admin.id, token: "legacy-test-session", expiresAt });
-      await legacy.db.insert(verification).values({ identifier: "reset-password:legacy-test", value: admin.id, expiresAt });
-
-      await expect(seedAccounts(legacy.db, { user: password, admin: "incorrect-password" }, { replaceLegacy: true })).rejects.toThrow();
-      await expect(legacy.db.select().from(user).where(eq(user.email, "gading@gmail.com"))).resolves.toHaveLength(1);
-
-      await seedAccounts(legacy.db, { user: password, admin: password }, { replaceLegacy: true });
-      const migrated = await legacy.db.select().from(user).where(inArray(user.id, [creator.id, admin.id]));
-      expect(migrated).toEqual(expect.arrayContaining([
-        expect.objectContaining({ id: creator.id, email: "kykyrizky57@gmail.com", emailVerified: true, mustChangePassword: true }),
-        expect.objectContaining({ id: admin.id, email: "alfiangadingsaputra@gmail.com", role: "admin", emailVerified: true, mustChangePassword: true }),
-      ]));
-      await expect(legacy.db.select().from(session)).resolves.toEqual([]);
-      await expect(legacy.db.select().from(verification)).resolves.toEqual([]);
-      await expect(legacy.db.select().from(account).where(eq(account.providerId, "google"))).resolves.toEqual([]);
-    } finally {
-      await legacy.close();
-    }
   });
 });

@@ -2,6 +2,8 @@ import { Cormorant_Garamond } from "next/font/google";
 import Image from "next/image";
 import { getFormatter, getLocale, getMessages, getTranslations } from "next-intl/server";
 import { homePath } from "@/i18n/routing";
+import { paymentAvailable } from "@/lib/config";
+import { getModelRegistryEntry } from "@/modules/generation/model-registry";
 import type { CatalogPlan } from "@/modules/plans/service";
 import { localizedPrice } from "@/modules/plans/pricing-display";
 import closeCard from "@/public/marketing/landing/shot-s03.webp";
@@ -96,6 +98,7 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
   ]);
   const { plans } = landing;
   const signUp = `${homePath(locale)}/sign-up`;
+  const checkoutLive = paymentAvailable();
   const cards = catalog.map(({ code, priceCents, limits }) => {
     const { amount, prefix, numberOptions } = localizedPrice(priceCents, locale);
     const price = format.number(amount, numberOptions);
@@ -103,6 +106,10 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
     const size = format.number(storage < 1e9 ? storage / 1e6 : storage / 1e9, {
       style: "unit", unit: storage < 1e9 ? "megabyte" : "gigabyte",
     });
+    const allowedEntries = (limits.allowedModelCodes ?? [])
+      .map((m) => getModelRegistryEntry(m))
+      .filter((e): e is NonNullable<typeof e> => Boolean(e));
+    const countByKind = (kind: string) => allowedEntries.filter((e) => e.kind === kind).length;
     return {
       code,
       currency: priceCents ? prefix : null,
@@ -114,6 +121,7 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
         [plans.aiCredits, limits.creditPeriod === "once"
           ? t("creditsOnce", { total: limits.credits })
           : t("creditsMonthly", { total: limits.credits })],
+        [locale === "id" ? "Model AI" : "AI models", `${countByKind("image")} img · ${countByKind("video")} vid · ${countByKind("llm")} LLM`],
         [plans.maxExport, limits.renders
           ? t("exportLimit", { resolution: limits.maxRenderHeight, duration: limits.maxRenderSeconds / 60 })
           : publicInfo.notAvailable],
@@ -155,6 +163,10 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
                 {code === "explorer" ? (
                   <a className={styles.planAction} href={signUp}>
                     {t("openAccount")} <span aria-hidden="true">↗</span>
+                  </a>
+                ) : checkoutLive ? (
+                  <a className={styles.planAction} href={`${homePath(locale)}/studio/billing?plan=${code}`}>
+                    {locale === "id" ? `Pilih ${t(code)}` : `Choose ${t(code)}`} <span aria-hidden="true">↗</span>
                   </a>
                 ) : (
                   <p>{plans.previewLabel}</p>

@@ -7,9 +7,20 @@ CREATE TABLE "generation_model_catalog" (
 	"active" boolean DEFAULT true NOT NULL,
 	"enabled" boolean DEFAULT true NOT NULL,
 	"credits" integer NOT NULL,
+	"kind" varchar(16) DEFAULT 'image' NOT NULL,
+	"display_name" varchar(80) DEFAULT '' NOT NULL,
+	"provider" varchar(24) DEFAULT 'fal' NOT NULL,
+	"endpoint" varchar(160) DEFAULT '' NOT NULL,
+	"tier" varchar(16) DEFAULT 'standard' NOT NULL,
+	"estimated_cost_micro_usd" bigint DEFAULT 0 NOT NULL,
+	"capabilities" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"sort_order" integer DEFAULT 100 NOT NULL,
 	"updated_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "generation_model_catalog_version_check" CHECK ("version" > 0 AND "credits" > 0)
+	CONSTRAINT "generation_model_catalog_version_check" CHECK ("version" > 0 AND "credits" > 0),
+	CONSTRAINT "generation_model_catalog_kind_check" CHECK ("kind" IN ('image', 'video', 'llm', 'audio')),
+	CONSTRAINT "generation_model_catalog_tier_check" CHECK ("tier" IN ('draft', 'standard', 'premium')),
+	CONSTRAINT "generation_model_catalog_cost_check" CHECK ("estimated_cost_micro_usd" >= 0)
 );
 --> statement-breakpoint
 ALTER TABLE "generation_model_catalog" ADD CONSTRAINT "generation_model_catalog_updated_by_users_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
@@ -20,16 +31,28 @@ CREATE TABLE "system_heartbeats" (
 	"last_seen_at" timestamp with time zone NOT NULL
 );
 --> statement-breakpoint
-INSERT INTO "generation_model_catalog" ("code", "version", "credits") VALUES
-	('image-draft', 1, 2),
-	('image-reference', 1, 10),
-	('image-premium', 1, 20),
-	('video-premium-5s', 1, 100),
-	('video-premium-10s', 1, 200),
-	('video-5s', 2, 50),
-	('video-10s', 2, 100),
-	('voice-en', 2, 25),
-	('voice-id', 2, 25);
+INSERT INTO "generation_model_catalog" ("code", "version", "credits", "kind", "display_name", "provider", "endpoint", "tier", "estimated_cost_micro_usd", "sort_order", "capabilities") VALUES
+	('image-draft', 1, 2, 'image', 'FLUX.1 Schnell (Draft)', 'fal', 'fal-ai/flux/schnell', 'draft', 3000, 10, '{"minReferences":0,"maxReferences":0,"supportedAspectRatios":["1:1","16:9","9:16","4:3","3:4"],"supportsNegativePrompt":false,"maxInputChars":2000,"estimatedBytes":2500000,"resolution":"1MP"}'::jsonb),
+	('image-gpt-mini', 1, 6, 'image', 'GPT Image 1 Mini', 'fal', 'fal-ai/gpt-image-1-mini', 'draft', 20000, 20, '{"minReferences":0,"maxReferences":2,"supportedAspectRatios":["1:1","16:9","9:16"],"supportsNegativePrompt":false,"maxInputChars":2000,"estimatedBytes":4000000,"resolution":"1K"}'::jsonb),
+	('image-reference', 1, 10, 'image', 'Nano Banana Edit', 'fal', 'fal-ai/nano-banana/edit', 'standard', 39800, 30, '{"minReferences":1,"maxReferences":6,"supportedAspectRatios":["1:1","16:9","9:16","4:3","3:4"],"supportsNegativePrompt":false,"maxInputChars":2500,"estimatedBytes":4500000,"resolution":"1K"}'::jsonb),
+	('image-gpt-1-5', 1, 20, 'image', 'GPT Image 1.5', 'fal', 'fal-ai/gpt-image-1.5', 'premium', 70000, 40, '{"minReferences":0,"maxReferences":6,"supportedAspectRatios":["1:1","16:9","9:16","4:3","3:4"],"supportsNegativePrompt":false,"maxInputChars":3000,"estimatedBytes":12000000,"resolution":"1.5K"}'::jsonb),
+	('image-premium', 1, 20, 'image', 'Nano Banana 2 Pro', 'fal', 'fal-ai/nano-banana-2/edit', 'premium', 80000, 50, '{"minReferences":1,"maxReferences":6,"supportedAspectRatios":["1:1","16:9","9:16","4:3","3:4"],"supportsNegativePrompt":false,"maxInputChars":3000,"estimatedBytes":12000000,"resolution":"1K"}'::jsonb),
+	('video-seedance-lite-5s', 1, 25, 'video', 'Seedance 1.0 Lite (5s · 480p)', 'fal', 'fal-ai/bytedance/seedance/v1/lite/image-to-video', 'draft', 100000, 110, '{"minReferences":1,"maxReferences":1,"durationSeconds":5,"supportsNegativePrompt":false,"maxInputChars":2000,"estimatedBytes":60000000,"resolution":"480p"}'::jsonb),
+	('video-5s', 2, 50, 'video', 'Kling 2.5 Turbo Standard (5s)', 'fal', 'fal-ai/kling-video/v2.5-turbo/standard/image-to-video', 'standard', 210000, 120, '{"minReferences":1,"maxReferences":1,"durationSeconds":5,"supportsNegativePrompt":true,"maxInputChars":2500,"estimatedBytes":100000000,"resolution":"720p"}'::jsonb),
+	('video-10s', 2, 100, 'video', 'Kling 2.5 Turbo Standard (10s)', 'fal', 'fal-ai/kling-video/v2.5-turbo/standard/image-to-video', 'standard', 420000, 130, '{"minReferences":1,"maxReferences":1,"durationSeconds":10,"supportsNegativePrompt":true,"maxInputChars":2500,"estimatedBytes":180000000,"resolution":"720p"}'::jsonb),
+	('video-seedance-pro-5s', 1, 75, 'video', 'Seedance Pro (5s · 720p)', 'fal', 'fal-ai/bytedance/seedance/v1/pro/image-to-video', 'premium', 300000, 140, '{"minReferences":1,"maxReferences":1,"durationSeconds":5,"supportsNegativePrompt":false,"maxInputChars":2500,"estimatedBytes":120000000,"resolution":"720p"}'::jsonb),
+	('video-omni-5s', 1, 130, 'video', 'OmniHuman v2 Avatar (5s)', 'fal', 'fal-ai/bytedance/omnihuman/v2', 'premium', 525000, 150, '{"minReferences":1,"maxReferences":1,"durationSeconds":5,"supportsNegativePrompt":false,"maxInputChars":2000,"estimatedBytes":120000000,"resolution":"720p","avatarMode":true}'::jsonb),
+	('video-premium-5s', 1, 100, 'video', 'Kling 3.0 Standard (5s)', 'fal', 'fal-ai/kling-video/v3/standard/image-to-video', 'premium', 420000, 160, '{"minReferences":1,"maxReferences":1,"durationSeconds":5,"supportsNegativePrompt":true,"maxInputChars":2500,"estimatedBytes":100000000,"resolution":"1080p"}'::jsonb),
+	('video-premium-10s', 1, 200, 'video', 'Kling 3.0 Standard (10s)', 'fal', 'fal-ai/kling-video/v3/standard/image-to-video', 'premium', 840000, 170, '{"minReferences":1,"maxReferences":1,"durationSeconds":10,"supportsNegativePrompt":true,"maxInputChars":2500,"estimatedBytes":180000000,"resolution":"1080p"}'::jsonb),
+	('llm-deepseek-v3', 1, 1, 'llm', 'DeepSeek V3', 'openrouter', 'deepseek/deepseek-chat-v3', 'draft', 3300, 210, '{"maxInputChars":24000,"maxOutputTokens":2048}'::jsonb),
+	('llm-gemini-flash', 1, 2, 'llm', 'Gemini 2.5 Flash', 'openrouter', 'google/gemini-2.5-flash', 'draft', 6200, 220, '{"maxInputChars":32000,"maxOutputTokens":2500}'::jsonb),
+	('llm-gpt-mini', 1, 2, 'llm', 'GPT-5 Mini', 'openrouter', 'openai/gpt-5-mini', 'standard', 5000, 230, '{"maxInputChars":32000,"maxOutputTokens":2500}'::jsonb),
+	('llm-claude-haiku', 1, 4, 'llm', 'Claude Haiku 4.5', 'openrouter', 'anthropic/claude-haiku-4.5', 'standard', 14000, 240, '{"maxInputChars":32000,"maxOutputTokens":2500}'::jsonb),
+	('llm-gemini-pro', 1, 8, 'llm', 'Gemini 2.5 Pro', 'openrouter', 'google/gemini-2.5-pro', 'premium', 32000, 250, '{"maxInputChars":48000,"maxOutputTokens":3500}'::jsonb),
+	('llm-gpt-flagship', 1, 8, 'llm', 'GPT-4o / GPT-5', 'openrouter', 'openai/gpt-4o', 'premium', 30000, 260, '{"maxInputChars":48000,"maxOutputTokens":3500}'::jsonb),
+	('llm-claude-sonnet', 1, 11, 'llm', 'Claude Sonnet 4.5', 'openrouter', 'anthropic/claude-sonnet-4.5', 'premium', 42000, 270, '{"maxInputChars":48000,"maxOutputTokens":4000}'::jsonb),
+	('voice-en', 2, 25, 'audio', 'ElevenLabs Multilingual v2 (EN)', 'fal', 'fal-ai/elevenlabs/tts/multilingual-v2', 'standard', 100000, 310, '{"minReferences":0,"maxReferences":0,"language":"en","maxInputChars":4000,"estimatedBytes":20000000}'::jsonb),
+	('voice-id', 2, 25, 'audio', 'ElevenLabs Multilingual v2 (ID)', 'fal', 'fal-ai/elevenlabs/tts/multilingual-v2', 'standard', 100000, 320, '{"minReferences":0,"maxReferences":0,"language":"id","maxInputChars":4000,"estimatedBytes":20000000}'::jsonb);
 --> statement-breakpoint
 CREATE TABLE "payment_webhook_failures" (
 	"event_id" varchar(128) PRIMARY KEY NOT NULL,
@@ -168,3 +191,95 @@ ALTER TABLE "world_records" ADD COLUMN "profile" jsonb DEFAULT '{}'::jsonb NOT N
 ALTER TABLE "world_records" ADD COLUMN "profile_revision" integer DEFAULT 1 NOT NULL;
 --> statement-breakpoint
 ALTER TABLE "world_records" ADD CONSTRAINT "world_records_profile_revision_check" CHECK ("profile_revision" > 0);
+--> statement-breakpoint
+ALTER TABLE "generation_quotes" ADD COLUMN "compiled_prompt" text DEFAULT '' NOT NULL;
+--> statement-breakpoint
+ALTER TABLE "generation_quotes" ADD COLUMN "negative_prompt" text DEFAULT '' NOT NULL;
+--> statement-breakpoint
+ALTER TABLE "generation_quotes" ADD COLUMN "context_sources" jsonb DEFAULT '[]'::jsonb NOT NULL;
+--> statement-breakpoint
+ALTER TABLE "generation_quotes" ADD COLUMN "reference_ids" jsonb DEFAULT '[]'::jsonb NOT NULL;
+--> statement-breakpoint
+CREATE TABLE "vouchers" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"code" varchar(32) NOT NULL UNIQUE,
+	"name" varchar(120) NOT NULL,
+	"description" text DEFAULT '' NOT NULL,
+	"discount_type" varchar(24) NOT NULL,
+	"percent_bps" integer,
+	"fixed_amount_cents" integer,
+	"max_discount_cents" integer,
+	"min_purchase_cents" integer DEFAULT 0 NOT NULL,
+	"applies_to" varchar(16) DEFAULT 'all' NOT NULL,
+	"allowed_plan_codes" jsonb,
+	"starts_at" timestamp with time zone,
+	"expires_at" timestamp with time zone,
+	"max_total_uses" integer,
+	"max_uses_per_user" integer,
+	"recurring_cycles" integer,
+	"first_purchase_only" boolean DEFAULT false NOT NULL,
+	"active" boolean DEFAULT true NOT NULL,
+	"dodo_discount_code" varchar(32),
+	"dodo_discount_id" varchar(80),
+	"created_by" uuid REFERENCES "public"."users"("id") ON DELETE set null,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "vouchers_code_upper_check" CHECK ("code" = upper("code") AND length(trim("code")) >= 3),
+	CONSTRAINT "vouchers_discount_type_check" CHECK ("discount_type" IN ('percentage', 'fixed', 'percentage_capped')),
+	CONSTRAINT "vouchers_applies_to_check" CHECK ("applies_to" IN ('all', 'subscription', 'topup')),
+	CONSTRAINT "vouchers_amounts_check" CHECK (
+		"min_purchase_cents" >= 0
+		AND ("percent_bps" IS NULL OR "percent_bps" BETWEEN 1 AND 10000)
+		AND ("fixed_amount_cents" IS NULL OR "fixed_amount_cents" > 0)
+		AND ("max_discount_cents" IS NULL OR "max_discount_cents" > 0)
+		AND ("max_total_uses" IS NULL OR "max_total_uses" > 0)
+		AND ("max_uses_per_user" IS NULL OR "max_uses_per_user" > 0)
+		AND ("recurring_cycles" IS NULL OR "recurring_cycles" > 0)
+	)
+);
+--> statement-breakpoint
+ALTER TABLE "checkout_intents" ADD COLUMN "original_price_cents" integer;
+--> statement-breakpoint
+ALTER TABLE "checkout_intents" ADD COLUMN "discount_cents" integer DEFAULT 0 NOT NULL;
+--> statement-breakpoint
+ALTER TABLE "checkout_intents" ADD COLUMN "voucher_id" uuid REFERENCES "public"."vouchers"("id") ON DELETE set null;
+--> statement-breakpoint
+ALTER TABLE "checkout_intents" ADD COLUMN "voucher_code" varchar(32);
+--> statement-breakpoint
+ALTER TABLE "checkout_intents" DROP CONSTRAINT IF EXISTS "checkout_intents_amounts";
+--> statement-breakpoint
+ALTER TABLE "checkout_intents" ADD CONSTRAINT "checkout_intents_amounts" CHECK ("price_cents" > 0 AND "credits" > 0 AND "discount_cents" >= 0);
+--> statement-breakpoint
+CREATE TABLE "voucher_redemptions" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"voucher_id" uuid NOT NULL REFERENCES "public"."vouchers"("id") ON DELETE cascade,
+	"owner_user_id" uuid NOT NULL REFERENCES "public"."users"("id") ON DELETE cascade,
+	"checkout_intent_id" uuid NOT NULL UNIQUE REFERENCES "public"."checkout_intents"("id") ON DELETE cascade,
+	"payment_mode" varchar(16) NOT NULL,
+	"original_price_cents" integer NOT NULL,
+	"discount_cents" integer NOT NULL,
+	"final_price_cents" integer NOT NULL,
+	"status" varchar(16) DEFAULT 'RESERVED' NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "voucher_redemptions_status_check" CHECK ("status" IN ('RESERVED', 'REDEEMED', 'RELEASED'))
+);
+--> statement-breakpoint
+CREATE INDEX "voucher_redemptions_voucher_status_idx" ON "voucher_redemptions" USING btree ("voucher_id", "status");
+--> statement-breakpoint
+CREATE INDEX "voucher_redemptions_owner_voucher_idx" ON "voucher_redemptions" USING btree ("owner_user_id", "voucher_id", "status");
+--> statement-breakpoint
+CREATE TABLE "mcp_tokens" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" uuid NOT NULL REFERENCES "public"."users"("id") ON DELETE cascade,
+	"name" varchar(80) NOT NULL,
+	"token_prefix" varchar(16) NOT NULL,
+	"token_hash" varchar(64) NOT NULL UNIQUE,
+	"scopes" jsonb DEFAULT '["read"]'::jsonb NOT NULL,
+	"expires_at" timestamp with time zone,
+	"last_used_at" timestamp with time zone,
+	"revoked_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE INDEX "mcp_tokens_user_idx" ON "mcp_tokens" USING btree ("user_id", "created_at");

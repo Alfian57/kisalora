@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import {
-  characterRelationships, characters, characterVersions, dialogueLines, locationConnections, locations,
+  characterReferenceSlots, characterRelationships, characters, characterVersions, dialogueLines, locationConnections, locations,
   locationVersions, scenes, shots, stories, storyTimelines, worldRecords, worldRecordVersions,
 } from "@/db/schema";
 import type { PlanLimits } from "@/modules/plans/catalog";
@@ -68,6 +68,30 @@ export async function seedVerdant(
 
     charIds.set(item.key, charRow.id);
     charVersionIds.set(item.key, versionRow.id);
+
+    const refs = media.characterRefs[item.key];
+    const refNotes = indonesian
+      ? {
+          front: `Tampak depan penuh ${item.name} dalam pose berdiri netral untuk acuan proporsi dan kostum.`,
+          back: `Tampak belakang penuh ${item.name} untuk konsistensi jubah, tali tas, dan potongan rambut.`,
+          sideLeft: `Profil samping kiri ${item.name} untuk menjaga siluet wajah dan aksesori.`,
+          bodyDetail: `Detail wajah, mata, ekspresi, dan ciri fisik utama ${item.name}.`,
+          outfitDetail: `Detail tekstur kain, gesper, liontin, dan properti utama yang selalu dikenakan ${item.name}.`,
+        }
+      : {
+          front: `Full-body front turnaround of ${item.name} in a neutral pose for proportions and silhouette consistency.`,
+          back: `Full-body back turnaround of ${item.name} keeping cloak drape, straps, and hair volume consistent.`,
+          sideLeft: `Left side profile turnaround of ${item.name} preserving facial profile and carried gear.`,
+          bodyDetail: `Close-up detail of ${item.name}'s face, eyes, hands, and defining physical features.`,
+          outfitDetail: `Close-up material and prop reference of ${item.name}'s clasp, fabrics, and signature accessories.`,
+        };
+    await tx.insert(characterReferenceSlots).values([
+      { versionId: versionRow.id, slot: "front", assetId: refs.front, notes: refNotes.front },
+      { versionId: versionRow.id, slot: "back", assetId: refs.back, notes: refNotes.back },
+      { versionId: versionRow.id, slot: "sideLeft", assetId: refs.sideLeft, notes: refNotes.sideLeft },
+      { versionId: versionRow.id, slot: "bodyDetail", assetId: refs.bodyDetail, notes: refNotes.bodyDetail },
+      { versionId: versionRow.id, slot: "outfitDetail", assetId: refs.outfitDetail, notes: refNotes.outfitDetail },
+    ]);
   }
 
   // 3. Mature Character Relationships
@@ -314,7 +338,12 @@ export async function seedVerdant(
     });
   }
 
-  // T1: Opening Title, Location Lower-Thirds, and Closing Card
+  // T1: Opening Title, Location Lower-Thirds, and Closing Card (computed dynamically from shot starts)
+  const observatoryStart = (seededShots[1]?.startMs ?? 5500) + 600;
+  const archiveStart = (seededShots[6]?.startMs ?? 34000) + 600;
+  const closingStart = Math.max(0, timelineCursor - 3000);
+  const exteriorOneEnd = (seededShots[2]?.startMs ?? 10500) + 100;
+  const exteriorTwoStart = Math.max(0, (seededShots[4]?.startMs ?? 22000) - 700);
   composition.clips.push(
     {
       ...createClip("T1", 700, 3900, null, copy.titles.openingTitle),
@@ -324,21 +353,21 @@ export async function seedVerdant(
       animation: { in: { kind: "fade", durationMs: 700 }, out: { kind: "fade", durationMs: 700 } },
     },
     {
-      ...createClip("T1", 6100, 3200, null, copy.titles.observatoryLowerThird),
+      ...createClip("T1", observatoryStart, 3200, null, copy.titles.observatoryLowerThird),
       x: lowerThirdStyle.x,
       y: lowerThirdStyle.y,
       textStyle: lowerThirdStyle.style,
       animation: { in: { kind: "slideRight", durationMs: 450 }, out: { kind: "fade", durationMs: 450 } },
     },
     {
-      ...createClip("T1", 33600, 3200, null, copy.titles.archiveLowerThird),
+      ...createClip("T1", archiveStart, 3200, null, copy.titles.archiveLowerThird),
       x: lowerThirdStyle.x,
       y: lowerThirdStyle.y,
       textStyle: lowerThirdStyle.style,
       animation: { in: { kind: "slideRight", durationMs: 450 }, out: { kind: "fade", durationMs: 450 } },
     },
     {
-      ...createClip("T1", 43000, 2800, null, copy.titles.closingCard),
+      ...createClip("T1", closingStart, 2800, null, copy.titles.closingCard),
       x: cinematicStyle.x,
       y: cinematicStyle.y,
       textStyle: cinematicStyle.style,
@@ -346,7 +375,7 @@ export async function seedVerdant(
     },
   );
 
-  // C1: Synced Dialogue Subtitles (5 spoken lines across Bram, Elara, Kaelen)
+  // C1: Synced Dialogue Subtitles (3 spoken lines matching MP4 audio: Bram, Elara, Kaelen)
   for (const item of seededShots) {
     if (!item.dialogue) continue;
     composition.clips.push({
@@ -373,17 +402,16 @@ export async function seedVerdant(
   });
 
   // A2: Forest Stream & Twilight Breeze Soundscape with J-Cut reentry into outdoor scenes
-  // Exterior 1 (Bridge + Observatory exterior: 0s -> 10.5s), Exterior 2 (J-Cut at 21.3s -> 46.0s before Kaelen/Forest/Archive)
   composition.clips.push(
     {
-      ...createClip("A2", 0, 10_600, media.forestAmbience),
+      ...createClip("A2", 0, exteriorOneEnd, media.forestAmbience),
       sourceMs: 0,
       gain: 0.22,
       fadeInMs: 1000,
       fadeOutMs: 900,
     },
     {
-      ...createClip("A2", 21_300, timelineCursor - 21_300, media.forestAmbience),
+      ...createClip("A2", exteriorTwoStart, timelineCursor - exteriorTwoStart, media.forestAmbience),
       sourceMs: 12_000,
       gain: 0.2,
       fadeInMs: 900,

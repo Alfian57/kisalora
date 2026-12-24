@@ -3,11 +3,24 @@ import { characterProfile, locationDetails, shotProduction, voiceCode } from "./
 
 const title = z.string().trim().min(1).max(120);
 
+export const characterSlotEnum = z.enum([
+  "front",
+  "back",
+  "sideLeft",
+  "sideRight",
+  "threeQuarter",
+  "faceDetail",
+  "bodyDetail",
+  "outfitDetail",
+  "expression",
+  "pose",
+]);
+
 export const characterVersionInput = z.strictObject({
   identity: z.string().trim().min(1).max(2000),
   appearance: z.string().trim().max(2000).default(""),
   profile: characterProfile.optional(),
-  slots: z.partialRecord(z.enum(["front", "back", "profile", "threeQuarter", "expression", "pose"]), z.uuid()).optional(),
+  slots: z.partialRecord(characterSlotEnum, z.uuid()).optional(),
   imageId: z.uuid().nullable().default(null),
 });
 

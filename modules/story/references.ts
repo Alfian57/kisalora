@@ -217,7 +217,11 @@ export async function assertApprovedReference(
 }
 
 export async function setCharacterReferenceSlot(
-  ownerId: string, versionId: string, slot: typeof characterReferenceSlots.$inferInsert.slot, assetId: string | null,
+  ownerId: string,
+  versionId: string,
+  slot: typeof characterReferenceSlots.$inferInsert.slot,
+  assetId: string | null,
+  notes?: string,
 ) {
   const [entry] = await getDatabase().select({ universeId: characters.universeId }).from(characterVersions)
     .innerJoin(characters, eq(characters.id, characterVersions.characterId))
@@ -231,14 +235,16 @@ export async function setCharacterReferenceSlot(
     if (!draft || draft.approvedAt) throw new ApiError(409, "VERSION_APPROVED", "errors.revisionConflict");
     if (assetId) {
       await assertImage(tx, project.ownerUserId, entry.universeId, assetId);
-      await tx.insert(characterReferenceSlots).values({ versionId, slot, assetId }).onConflictDoUpdate({
-        target: [characterReferenceSlots.versionId, characterReferenceSlots.slot], set: { assetId },
+      const safeNotes = (notes ?? "").trim().slice(0, 500);
+      await tx.insert(characterReferenceSlots).values({ versionId, slot, assetId, notes: safeNotes }).onConflictDoUpdate({
+        target: [characterReferenceSlots.versionId, characterReferenceSlots.slot],
+        set: { assetId, ...(notes !== undefined ? { notes: safeNotes } : {}) },
       });
     } else {
       await tx.delete(characterReferenceSlots).where(and(eq(characterReferenceSlots.versionId, versionId), eq(characterReferenceSlots.slot, slot)));
     }
     await tx.update(characterVersions).set({ revision: sql`${characterVersions.revision} + 1` }).where(eq(characterVersions.id, versionId));
-    return { slot, assetId };
+    return { slot, assetId, notes: notes ?? "" };
   });
 }
 

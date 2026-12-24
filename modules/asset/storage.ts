@@ -11,10 +11,6 @@ function assetDirectory(type: StoredAssetType) {
   return type === "image" ? "images" : type === "audio" ? "audio" : "videos";
 }
 
-export function internalImageKey(ownerId: string, universeId: string, id: string) {
-  return [key.parse(ownerId), key.parse(universeId), "images", key.parse(id)].join("/");
-}
-
 async function storageDirectory(segments: string[], create: boolean) {
   const root = await realpath(getStorageRoot());
   let current = root;
@@ -101,10 +97,6 @@ export async function removeTemplateStorage(templateId: string) {
 
 export function internalAssetKey(ownerId: string, universeId: string, type: StoredAssetType, id: string) {
   return [key.parse(ownerId), key.parse(universeId), assetDirectory(type), key.parse(id)].join("/");
-}
-
-export async function openDevelopmentImage(ownerId: string, universeId: string, id: string) {
-  return openDevelopmentAsset(ownerId, universeId, "image", id);
 }
 
 export async function openDevelopmentAsset(

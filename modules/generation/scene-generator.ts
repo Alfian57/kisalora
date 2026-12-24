@@ -1,14 +1,27 @@
 import "server-only";
-import { and, count, eq, isNull, max, sql } from "drizzle-orm";
+import { and, count, eq, gte, isNull, max, sql } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
-import { dialogueLines, scenes, shots, stories } from "@/db/schema";
+import {
+  dialogueLines,
+  generationJobs,
+  generationModelCatalog,
+  generationQuotes,
+  scenes,
+  shots,
+  stories,
+} from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
-import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
-import { enforceCount } from "@/modules/plans/entitlements";
-import { assertApprovedReference, listReferences } from "@/modules/story/references";
+import { generationAvailable } from "@/lib/config";
+import { compilePromptWithHarness } from "@/modules/ai/prompt-harness";
+import { retrieveUniverseContext } from "@/modules/ai/rag";
+import { expireAndReadCredit, lockVerifiedOwner, reserveCredits, settleCredits, welcomeCredit } from "@/modules/credit/ledger";
+import { isModelAllowedForPlan } from "@/modules/plans/catalog";
+import { enforceCount, readEffectivePlan } from "@/modules/plans/entitlements";
+import { assertApprovedReference } from "@/modules/story/references";
 import { getStory } from "@/modules/story/service";
 import { editUniverseContent } from "@/modules/universe/service";
-import { listWorldRecords } from "@/modules/world/service";
+import { getModelRegistryEntry } from "./model-registry";
+import { generateLlmCompletion } from "./providers/llm";
 import {
   sceneBlueprintSchema,
   type GeneratedShot,
@@ -227,47 +240,6 @@ function buildMockBlueprint(input: SceneGeneratePreviewInput, ctx: GroundedConte
   };
 }
 
-async function tryExternalLlmBlueprint(
-  input: SceneGeneratePreviewInput,
-  ctx: GroundedContext,
-): Promise<SceneBlueprint | null> {
-  const endpoint = process.env.AI_SCENE_LLM_URL?.trim();
-  const apiKey = process.env.AI_SCENE_LLM_API_KEY?.trim();
-  const model = process.env.AI_SCENE_LLM_MODEL?.trim() || "gpt-4o-mini";
-  if (!endpoint || !apiKey || getGenerationProviderMode() !== "fal") return null;
-
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    signal: AbortSignal.timeout(45_000),
-    body: JSON.stringify({
-      model,
-      response_format: { type: "json_object" },
-      messages: [
-        {
-          role: "system",
-          content: "You are a film director & storyboard planner. Return strictly valid JSON matching: { title, summary, locationVersionId, before: { time, condition }, after: { time, condition }, transition, shots: [{ title, action, camera, durationMs, characterVersionId, visualPrompt, dialogue: [{ speaker, text, spokenLanguage, startMs, endMs }] }] }. Use only the provided characterVersionId/locationVersionId UUIDs or null.",
-        },
-        {
-          role: "user",
-          content: JSON.stringify({ request: input, context: ctx }),
-        },
-      ],
-    }),
-  });
-  if (!response.ok) return null;
-  const payload = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
-  const content = payload.choices?.[0]?.message?.content;
-  if (!content) return null;
-  const parsed = sceneBlueprintSchema.safeParse(JSON.parse(content));
-  return parsed.success ? parsed.data : null;
-}
-
 export async function previewGeneratedScene(
   ownerId: string,
   storyId: string,
@@ -276,72 +248,220 @@ export async function previewGeneratedScene(
   if (!generationAvailable()) {
     throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
   }
+  const db = getDatabase();
   const story = await getStory(ownerId, storyId);
-  const meta = await editUniverseContent(ownerId, story.universeId, async (tx, limits) => {
-    if (!limits.aiSceneGenerator) {
+  const registry = getModelRegistryEntry(input.modelCode);
+  if (!registry || registry.kind !== "llm") {
+    throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
+  }
+
+  const now = new Date();
+  const reservation = await db.transaction(async (tx) => {
+    await lockVerifiedOwner(tx, ownerId);
+    const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now);
+    if (!limits.aiSceneGenerator || !isModelAllowedForPlan(limits, input.modelCode)) {
       throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
     }
-    const [{ usedScenes }] = await tx.select({ usedScenes: count() })
+    const [{ usedScenes }] = await tx
+      .select({ usedScenes: count() })
       .from(scenes)
       .where(and(eq(scenes.storyId, storyId), isNull(scenes.deletedAt)));
     enforceCount(usedScenes, limits.scenes);
+
+    const periodDate = periodStart ?? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const [{ usedLlm }] = await tx
+      .select({ usedLlm: count() })
+      .from(generationQuotes)
+      .where(
+        and(
+          eq(generationQuotes.ownerUserId, ownerId),
+          eq(generationQuotes.kind, "llm"),
+          gte(generationQuotes.createdAt, periodDate),
+        ),
+      );
+    if (usedLlm >= limits.monthlyLlmCalls) {
+      throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+    }
+
     if (input.locationVersionId) {
       await assertApprovedReference(tx, story.universeId, "location", input.locationVersionId);
     }
     for (const charVersionId of input.characterVersionIds) {
       await assertApprovedReference(tx, story.universeId, "character", charVersionId);
     }
+
+    const [catalogModel] = await tx
+      .select()
+      .from(generationModelCatalog)
+      .where(
+        and(
+          eq(generationModelCatalog.code, input.modelCode),
+          eq(generationModelCatalog.active, true),
+          eq(generationModelCatalog.enabled, true),
+        ),
+      )
+      .limit(1);
+    if (!catalogModel) {
+      throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
+    }
+
+    await welcomeCredit(tx, ownerId, 30);
+    await expireAndReadCredit(tx, ownerId, now);
+
+    const rag = await retrieveUniverseContext(tx, {
+      universeId: story.universeId,
+      userPrompt: input.prompt,
+      storyId,
+      characterVersionIds: input.characterVersionIds,
+      locationVersionId: input.locationVersionId,
+    });
+    const compiled = compilePromptWithHarness({
+      feature: "scene",
+      kind: "llm",
+      userPrompt: input.prompt,
+      context: rag,
+      maxLength: 6000,
+    });
+
+    const [quote] = await tx
+      .insert(generationQuotes)
+      .values({
+        ownerUserId: ownerId,
+        universeId: story.universeId,
+        modelCode: input.modelCode,
+        modelVersion: catalogModel.version,
+        kind: "llm",
+        providerMode: "mock",
+        parameters: {
+          prompt: input.prompt,
+          language: input.language,
+          feature: "scene",
+          storyId,
+          locationVersionId: input.locationVersionId ?? undefined,
+        },
+        prompt: compiled.compiledPrompt,
+        compiledPrompt: compiled.compiledPrompt,
+        negativePrompt: compiled.negativePrompt,
+        contextSources: compiled.sources,
+        referenceIds: rag.recommendedReferenceAssetIds,
+        credits: catalogModel.credits,
+        estimatedStorageBytes: 1024,
+        expiresAt: new Date(now.getTime() + 300_000),
+        createdAt: now,
+      })
+      .returning({ id: generationQuotes.id });
+
+    const [job] = await tx
+      .insert(generationJobs)
+      .values({
+        ownerUserId: ownerId,
+        universeId: story.universeId,
+        quoteId: quote.id,
+        idempotencyKey: `scene-preview:${quote.id}`,
+        status: "PROCESSING",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning({ id: generationJobs.id });
+
+    await reserveCredits(tx, ownerId, job.id, catalogModel.credits, now, false);
+
     return {
+      jobId: job.id,
+      credits: catalogModel.credits,
+      endpoint: catalogModel.endpoint || registry.endpoint,
       remainingSceneSlots: Math.max(0, limits.scenes - usedScenes),
       maxShotsPerScene: Math.min(10, Math.max(1, limits.shots)),
+      rag,
+      compiled,
     };
-  }, true);
+  });
 
-  const clampedShotCount = Math.min(input.shotCount, meta.maxShotsPerScene);
-  const [refs, world] = await Promise.all([
-    listReferences(ownerId, story.universeId),
-    listWorldRecords(ownerId, story.universeId),
-  ]);
-
-  const styleRecord = world.find((row) => row.kind === "style" && !row.archivedAt);
-  const locRow = input.locationVersionId
-    ? refs.locations.find((row) => row.versionId === input.locationVersionId)
-    : undefined;
-  const selectedChars = input.characterVersionIds.length > 0
-    ? refs.characters.filter((row) => input.characterVersionIds.includes(row.versionId))
-    : Array.from(new Map(refs.characters.filter((c) => c.approvedAt).map((c) => [c.id, c])).values()).slice(0, 2);
-
+  const clampedShotCount = Math.min(input.shotCount, reservation.maxShotsPerScene);
+  const loc = reservation.rag.locations[0] ?? null;
   const context: GroundedContext = {
     storyTitle: story.title,
-    worldStyle: styleRecord?.versions[0]?.description ?? story.style ?? "",
-    location: locRow
+    worldStyle: reservation.rag.style?.description ?? story.style ?? "",
+    location: loc
       ? {
-          versionId: locRow.versionId,
-          name: locRow.name,
-          description: locRow.description,
-          atmosphere: locRow.placeProfile.atmosphere ?? "",
+          versionId: loc.versionId,
+          name: loc.name,
+          description: loc.description,
+          atmosphere: typeof loc.placeProfile.atmosphere === "string" ? loc.placeProfile.atmosphere : "",
         }
       : null,
-    characters: selectedChars.map((ch) => ({
+    characters: reservation.rag.characters.map((ch) => ({
       versionId: ch.versionId,
       name: ch.name,
       identity: ch.identity,
       appearance: ch.appearance,
-      voiceStyle: ch.persona.speechStyle ?? "",
+      voiceStyle: typeof ch.persona.speechStyle === "string" ? ch.persona.speechStyle : "",
     })),
   };
 
   const normalizedInput = { ...input, shotCount: clampedShotCount };
-  const llmResult = await tryExternalLlmBlueprint(normalizedInput, context).catch(() => null);
-  const blueprint = llmResult ?? buildMockBlueprint(normalizedInput, context);
-  const provider = llmResult ? "llm" as const : "mock" as const;
+  const mockJson = () => JSON.stringify(buildMockBlueprint(normalizedInput, context));
 
-  return {
-    provider,
-    blueprint,
-    remainingSceneSlots: meta.remainingSceneSlots,
-    maxShotsPerScene: meta.maxShotsPerScene,
-  };
+  try {
+    const completion = await generateLlmCompletion(
+      {
+        modelCode: input.modelCode,
+        endpoint: reservation.endpoint,
+        provider: registry.provider,
+        jsonMode: true,
+        temperature: 0.7,
+        maxOutputTokens: registry.capabilities.maxOutputTokens ?? 2500,
+        messages: [
+          {
+            role: "system",
+            content: `${reservation.compiled.systemPrompt} Return strictly valid JSON matching: { title, summary, locationVersionId, before: { time, condition }, after: { time, condition }, transition, shots: [{ title, action, camera, durationMs, characterVersionId, visualPrompt, dialogue: [{ speaker, text, spokenLanguage, startMs, endMs }] }] }. Use only the provided UUIDs or null.`,
+          },
+          {
+            role: "user",
+            content: JSON.stringify({
+              request: normalizedInput,
+              harnessContext: reservation.compiled.compiledPrompt,
+              allowedCharacterVersionIds: context.characters.map((c) => c.versionId),
+              allowedLocationVersionId: context.location?.versionId ?? null,
+            }),
+          },
+        ],
+      },
+      mockJson,
+    );
+
+    const parsed = sceneBlueprintSchema.safeParse(JSON.parse(completion.text));
+    const blueprint = parsed.success ? parsed.data : buildMockBlueprint(normalizedInput, context);
+    const provider = completion.provider === "mock" ? "mock" as const : "llm" as const;
+
+    await db.transaction(async (tx) => {
+      await settleCredits(tx, ownerId, reservation.jobId, "COMMIT", new Date());
+      await tx
+        .update(generationJobs)
+        .set({ status: "COMPLETED", updatedAt: new Date() })
+        .where(eq(generationJobs.id, reservation.jobId));
+    });
+
+    return {
+      provider,
+      modelCode: input.modelCode,
+      modelDisplayName: registry.displayName,
+      creditsCharged: reservation.credits,
+      contextSources: reservation.compiled.sources,
+      blueprint,
+      remainingSceneSlots: reservation.remainingSceneSlots,
+      maxShotsPerScene: reservation.maxShotsPerScene,
+    };
+  } catch (error) {
+    await db.transaction(async (tx) => {
+      await settleCredits(tx, ownerId, reservation.jobId, "RELEASE", new Date());
+      await tx
+        .update(generationJobs)
+        .set({ status: "FAILED", errorCode: "LLM_GENERATION_FAILED", updatedAt: new Date() })
+        .where(eq(generationJobs.id, reservation.jobId));
+    });
+    throw error;
+  }
 }
 
 export async function commitGeneratedScene(

@@ -84,6 +84,7 @@ describe("AI Film Studio, Scene Generator, and Dynamic Admin Plan Features", () 
       // Server immediately blocks AI Scene preview
       await expect(previewGeneratedScene(creator.id, story.id, {
         prompt: "Elara masuk ke menara kaca saat hujan badai",
+        modelCode: "llm-deepseek-v3",
         shotCount: 3,
         tone: "mystery",
         pacing: "balanced",
@@ -192,6 +193,7 @@ describe("AI Film Studio, Scene Generator, and Dynamic Admin Plan Features", () 
 
     const preview = await previewGeneratedScene(owner.id, story.id, {
       prompt: "Elara menyusup ke Menara Kaca saat hujan badai untuk mengambil Kunci Lentera.",
+      modelCode: "llm-deepseek-v3",
       shotCount: 4,
       tone: "fantasy",
       pacing: "balanced",

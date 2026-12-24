@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useLocale } from "next-intl";
 import { useId, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { FieldCaption } from "@/app/form-fields";
@@ -8,6 +9,7 @@ import { Icon } from "@/app/studio-icon";
 import { notifySuccess } from "@/lib/ui/toast";
 import type messages from "@/messages/en.json";
 import workspace from "@/app/workspace.module.css";
+import { modelKinds, MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT, type ModelKind } from "@/modules/generation/model-registry";
 import { adminRequest } from "./admin-api";
 import { AdminEmpty, AdminHeading, AdminNumberInput, AdminStatus } from "./admin-ui";
 import type { AdminModelVersion } from "./admin-types";
@@ -15,23 +17,57 @@ import styles from "./admin.module.css";
 
 type Copy = typeof messages.admin;
 
+const kindLabels: Record<ModelKind, { en: string; id: string }> = {
+  image: { en: "Image Models", id: "Model Gambar" },
+  video: { en: "Video Models", id: "Model Video" },
+  llm: { en: "LLM Models (Storyboard & Text)", id: "Model LLM (Storyboard & Naskah)" },
+  audio: { en: "Voice & Audio Models", id: "Model Suara & Audio" },
+};
+
 export function ModelSettings({ models, copy }: { models: AdminModelVersion[]; copy: Copy }) {
+  const locale = useLocale();
+  const isId = locale === "id";
   const active = models.filter((model) => model.active);
-  return <div className={styles.pageStack}>
-    <AdminHeading icon="sliders" title={copy.modelsTitle} description={copy.modelsDescription} />
-    {active.length ? <div className={styles.modelList}>
-      {active.map((model) => <ModelVersion copy={copy} key={model.id} model={model} />)}
-    </div> : <AdminEmpty icon="folder" title={copy.emptyModels} />}
-  </div>;
+
+  return (
+    <div className={styles.pageStack}>
+      <AdminHeading icon="sliders" title={copy.modelsTitle} description={copy.modelsDescription} />
+      {active.length ? (
+        modelKinds.map((kind) => {
+          const items = active.filter((m) => (m.kind ?? "image") === kind);
+          if (!items.length) return null;
+          return (
+            <section key={kind} style={{ display: "grid", gap: 12 }}>
+              <h2 className={workspace.cardTitle}>{isId ? kindLabels[kind].id : kindLabels[kind].en} ({items.length})</h2>
+              <div className={styles.modelList}>
+                {items.map((model) => (
+                  <ModelVersion copy={copy} key={model.id} model={model} isId={isId} />
+                ))}
+              </div>
+            </section>
+          );
+        })
+      ) : (
+        <AdminEmpty icon="folder" title={copy.emptyModels} />
+      )}
+    </div>
+  );
 }
 
-function ModelVersion({ copy, model }: { copy: Copy; model: AdminModelVersion }) {
+function ModelVersion({ copy, model, isId }: { copy: Copy; model: AdminModelVersion; isId: boolean }) {
   const router = useRouter();
   const titleId = useId();
   const [credits, setCredits] = useState(String(model.credits));
+  const [displayName, setDisplayName] = useState(model.displayName ?? model.code);
+  const [costMicroUsd, setCostMicroUsd] = useState(String(model.estimatedCostMicroUsd ?? 0));
   const [enabled, setEnabled] = useState(model.enabled);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
+
+  const numericCredits = Math.max(1, Number(credits) || 1);
+  const numericCost = Math.max(0, Number(costMicroUsd) || 0);
+  const costPerCreditMicro = Math.round(numericCost / numericCredits);
+  const safeMargin = costPerCreditMicro <= MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -39,9 +75,19 @@ function ModelVersion({ copy, model }: { copy: Copy; model: AdminModelVersion })
     setBusy(true);
     setStatus("");
     try {
-      await adminRequest(`/api/v1/admin/models/${encodeURIComponent(model.code)}`, { method: "PATCH", body: JSON.stringify({
-        enabled, credits: Number(credits),
-      }) }, z.object({ code: z.string(), version: z.number().int() }));
+      await adminRequest(
+        `/api/v1/admin/models/${encodeURIComponent(model.code)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            enabled,
+            credits: Number(credits),
+            displayName: displayName.trim() || model.code,
+            estimatedCostMicroUsd: numericCost,
+          }),
+        },
+        z.object({ code: z.string(), version: z.number().int() }),
+      );
       notifySuccess(copy.modelSaved);
       router.refresh();
     } catch {
@@ -51,29 +97,61 @@ function ModelVersion({ copy, model }: { copy: Copy; model: AdminModelVersion })
     }
   }
 
-  return <form className={`${workspace.panel} ${styles.modelCard}`} onSubmit={submit} aria-busy={busy} aria-labelledby={titleId}>
-    <header className={`${styles.identification} ${styles.modelIdentity}`}>
-      <span className={styles.itemIcon}><Icon name="sliders" size={18} /></span>
-      <div>
-        <h2 id={titleId} className={workspace.cardTitle}>{model.code}</h2>
-        <p className={`${styles.muted} ${styles.itemMetadata}`}>
-          <span>{copy.version} {model.version}</span>
-          <AdminStatus tone={model.enabled ? "success" : "neutral"}>{model.enabled ? copy.modelOn : copy.modelOff}</AdminStatus>
-        </p>
+  return (
+    <form className={`${workspace.panel} ${styles.modelCard}`} onSubmit={submit} aria-busy={busy} aria-labelledby={titleId}>
+      <header className={`${styles.identification} ${styles.modelIdentity}`}>
+        <span className={styles.itemIcon}><Icon name="sliders" size={18} /></span>
+        <div>
+          <h3 id={titleId} className={workspace.cardTitle}>{model.displayName ?? model.code}</h3>
+          <p className={`${styles.muted} ${styles.itemMetadata}`}>
+            <span>{model.code}</span>
+            <span>{copy.version} {model.version}</span>
+            <span>{model.provider ?? "fal"}</span>
+            <span>{model.tier ?? "standard"}</span>
+            <AdminStatus tone={model.enabled ? "success" : "neutral"}>{model.enabled ? copy.modelOn : copy.modelOff}</AdminStatus>
+            <AdminStatus tone={safeMargin ? "success" : "danger"}>
+              ${(costPerCreditMicro / 1_000_000).toFixed(4)}/cr
+            </AdminStatus>
+          </p>
+        </div>
+      </header>
+      <label className={styles.modelCredits}>
+        <FieldCaption required>{copy.modelBaseCredits}</FieldCaption>
+        <AdminNumberInput
+          disabled={busy}
+          max={1000000}
+          min={1}
+          onChange={(event) => setCredits(event.target.value)}
+          required
+          unit={copy.creditUnit}
+          value={credits}
+        />
+      </label>
+      <label>
+        <FieldCaption>{isId ? "Nama tampilan" : "Display name"}</FieldCaption>
+        <input disabled={busy} maxLength={80} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+      </label>
+      <label>
+        <FieldCaption>{isId ? "Est. biaya API (µUSD)" : "Est. API cost (µUSD)"}</FieldCaption>
+        <input
+          disabled={busy}
+          type="number"
+          min={0}
+          max={100000000}
+          value={costMicroUsd}
+          onChange={(e) => setCostMicroUsd(e.target.value)}
+        />
+      </label>
+      <label className={`${styles.checkbox} ${styles.modelAvailability}`}>
+        <input checked={enabled} disabled={busy} onChange={(event) => setEnabled(event.target.checked)} type="checkbox" />
+        {copy.modelEnabled}
+      </label>
+      <div className={`${styles.formActions} ${styles.modelActions}`}>
+        <button className={workspace.primary} disabled={busy} type="submit">
+          <Icon name="save" size={16} />{busy ? copy.working : copy.saveModel}
+        </button>
       </div>
-    </header>
-    <label className={styles.modelCredits}><FieldCaption required>{copy.modelBaseCredits}</FieldCaption>
-      <AdminNumberInput disabled={busy} max={1000000} min={1} onChange={(event) => setCredits(event.target.value)} required
-        unit={copy.creditUnit} value={credits} />
-    </label>
-    <label className={`${styles.checkbox} ${styles.modelAvailability}`}>
-      <input checked={enabled} disabled={busy} onChange={(event) => setEnabled(event.target.checked)} type="checkbox" />{copy.modelEnabled}
-    </label>
-    <div className={`${styles.formActions} ${styles.modelActions}`}>
-      <button className={workspace.primary} disabled={busy} type="submit">
-        <Icon name="save" size={16} />{busy ? copy.working : copy.saveModel}
-      </button>
-    </div>
-    {status && <p className={`${styles.error} ${styles.fullRow}`} role="alert">{status}</p>}
-  </form>;
+      {status && <p className={`${styles.error} ${styles.fullRow}`} role="alert">{status}</p>}
+    </form>
+  );
 }

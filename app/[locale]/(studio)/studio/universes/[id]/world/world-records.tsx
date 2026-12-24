@@ -244,6 +244,8 @@ export function WorldRecords({ id, path, usage, editable, images, stories, plan,
       images={images.map((item) => ({ id: item.value, title: item.label }))}
       feature="world"
       fixedKind="image"
+      worldRecordId={entry?.id}
+      locationVersionId={place?.versionId}
       initialTitle={name ?? ""}
       initialPrompt={worldPrompt}
       autoPromptText={worldPrompt}

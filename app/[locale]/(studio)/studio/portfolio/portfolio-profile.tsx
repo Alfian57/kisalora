@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { ConfirmationDialog } from "@/app/confirmation-button";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
+import { UserAvatar } from "@/app/user-avatar";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import dialogStyles from "@/app/dialog.module.css";
 import styles from "@/app/workspace.module.css";
@@ -14,7 +15,7 @@ import { profileShape, savePortfolio, type PortfolioCopy, type Profile } from ".
 import layout from "./portfolio.module.css";
 
 export function PortfolioProfileForm({ profile, copy, locale, onSaved }: {
-  profile: Profile | null;
+  profile: Profile & { avatarUrl?: string | null } | null;
   copy: PortfolioCopy;
   locale: Locale;
   onSaved: (profile: Profile) => void;
@@ -57,14 +58,12 @@ export function PortfolioProfileForm({ profile, copy, locale, onSaved }: {
     else setError(await save(draft) ?? "");
   }
 
-  const initial = profile ? Array.from(profile.displayName.trim())[0]?.toLocaleUpperCase(locale) ?? "K" : null;
-
   return (
     <>
       <div className={layout.profileLayout}>
         <div className={layout.profileIdentity}>
           <div className={layout.profileAvatar} data-public={Boolean(profile?.isPublic)} aria-hidden="true">
-            {initial ?? <Icon name="globe" size={22} />}
+            {profile ? <UserAvatar name={profile.displayName} avatarUrl={profile.avatarUrl} size={50} /> : <Icon name="globe" size={22} />}
           </div>
           <div className={layout.profileCopy}>
             <div className={layout.profileTopRow}>
@@ -94,6 +93,9 @@ export function PortfolioProfileForm({ profile, copy, locale, onSaved }: {
               <Icon name="link" size={14} />{copy.openPublic}
             </Link>
           )}
+          <Link className={styles.secondary} href={`/${locale}/studio/settings`}>
+            <Icon name="user" size={14} />{locale === "id" ? "Edit Avatar" : "Edit Avatar"}
+          </Link>
           <button
             aria-haspopup="dialog"
             className={profile ? styles.secondary : styles.primary}

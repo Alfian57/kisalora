@@ -28,7 +28,6 @@ export function ProfileEditor({ id, person, images, people, stories, slots, done
         biography: read(data, "biography"),
         voiceProfileCode: read(data, "voiceProfileCode") || "default",
         voiceProfileVersion: Number(data.get("voiceProfileVersion")) || 1,
-        relationships: values(data, "relation", ["characterId", "storyId", "relation", "notes"]),
         states: values(data, "state", ["storyId", "knowledge", "emotion", "condition", "outfit"]),
         gallery: values(data, "look", ["kind", "imageId", "name", "notes"]),
       },
@@ -60,14 +59,6 @@ export function ProfileEditor({ id, person, images, people, stories, slots, done
         <Field name={k+"notes"} title={t("notes")} value={look?.notes} />
       </>}</Rows>
     </div></details>
-    <details className={css.separate}><summary>{t("relationships")}</summary>
-      {people.length ? <Rows name="relation" items={p.relationships ?? []} max={100} add={t("addRelation")}>{(edge, k) => <>
-        <Field name={k+"characterId"} title={t("character")} value={edge?.characterId} options={people} required />
-        <Field name={k+"storyId"} title={t("story")} value={edge?.storyId} options={stories} />
-        <Field name={k+"relation"} title={t("relation")} value={edge?.relation} max={120} required />
-        <Field name={k+"notes"} title={t("notes")} value={edge?.notes} />
-      </>}</Rows> : <p className={css.muted}>{t("selectPerson")}</p>}
-    </details>
     <details className={css.separate}><summary>{t("states")}</summary>
       {stories.length ? <Rows name="state" items={p.states ?? []} max={100} add={t("addState")}>{(state, k) => <>
         <Field name={k+"storyId"} title={t("story")} value={state?.storyId} options={stories} required />

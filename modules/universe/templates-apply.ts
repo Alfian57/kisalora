@@ -157,10 +157,6 @@ export async function instantiateTemplate(
           const mappedStoryId = storyMap.get(state.storyId);
           return mappedStoryId ? [{ ...state, storyId: mappedStoryId }] : [];
         }),
-        relationships: ver.profile.relationships?.flatMap((rel) => {
-          const targetId = charMap.get(rel.characterId);
-          return targetId ? [{ ...rel, characterId: targetId, storyId: remapOpt(storyMap, rel.storyId) }] : [];
-        }),
       };
       await tx.insert(characterVersions).values({
         id: newVerId,

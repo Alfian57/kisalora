@@ -12,6 +12,8 @@ import { createQuote, requestCancellation, submitJob } from "@/modules/generatio
 import { processGeneration } from "@/modules/generation/worker";
 import { fixture, startTestDatabase } from "./database";
 
+vi.mock("server-only", () => ({}));
+
 describe("simulated billing with PostgreSQL", () => {
   let setup: Awaited<ReturnType<typeof startTestDatabase>>;
   beforeAll(async () => { setup = await startTestDatabase(); });

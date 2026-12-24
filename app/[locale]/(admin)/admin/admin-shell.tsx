@@ -12,8 +12,9 @@ import { AdminSearch } from "./admin-search";
 import { adminSections } from "./sections";
 import styles from "./admin.module.css";
 
-export function AdminShell({ name, canChangePassword, children, modal }: {
+export function AdminShell({ name, avatarUrl, canChangePassword, children, modal }: {
   name: string;
+  avatarUrl?: string | null;
   canChangePassword?: boolean;
   children: ReactNode;
   modal?: ReactNode;
@@ -34,7 +35,7 @@ export function AdminShell({ name, canChangePassword, children, modal }: {
 
   return <>
     <div aria-hidden={modal ? true : undefined} inert={modal ? true : undefined} data-admin="" className={styles.adminShell}>
-      <WorkspaceBar base={base} brandLabel={t("title")} name={name} accountLabel={t("title")}
+      <WorkspaceBar base={base} brandLabel={t("title")} name={name} avatarUrl={avatarUrl} accountLabel={t("title")}
         canChangePassword={canChangePassword} sidebar={{ collapsed }}
         signOutMessage={t("signOutMessage")}
         accountLinks={<Link href={`/${locale}`}><Icon name="home" />{t("home")}</Link>}

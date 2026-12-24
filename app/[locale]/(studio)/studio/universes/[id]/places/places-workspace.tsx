@@ -505,6 +505,7 @@ export function PlacesWorkspace({
         images={images.map((item) => ({ id: item.value, title: item.label }))}
         feature="place"
         fixedKind="image"
+        locationVersionId={selection.kind === "node" ? places.find((pl) => pl.id === selection.id)?.versionId : undefined}
         initialTitle={selection.kind === "node" ? (placeNameMap.get(selection.id) ?? "") : ""}
         initialPrompt={(() => {
           const picked = selection.kind === "node" ? places.find((pl) => pl.id === selection.id) : places[0];

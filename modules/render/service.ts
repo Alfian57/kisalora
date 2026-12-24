@@ -32,12 +32,10 @@ async function retrySource(tx: Transaction, ownerId: string, retryJobId: string)
   ));
   if (!source) throw notFound();
   if (source.status !== "FAILED") throw new ApiError(409, "INVALID_JOB_STATE", "errors.validation");
-  if (source.manifest.schemaVersion === 2) {
-    const [story] = await tx.select({ id: stories.id }).from(stories).where(and(
-      eq(stories.id, source.manifest.storyId), eq(stories.universeId, source.universeId), isNull(stories.deletedAt),
-    ));
-    if (!story) throw notFound();
-  }
+  const [story] = await tx.select({ id: stories.id }).from(stories).where(and(
+    eq(stories.id, source.manifest.storyId), eq(stories.universeId, source.universeId), isNull(stories.deletedAt),
+  ));
+  if (!story) throw notFound();
   return source;
 }
 

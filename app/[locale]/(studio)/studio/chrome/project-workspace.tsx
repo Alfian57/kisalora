@@ -7,8 +7,9 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { Icon, type IconName } from "@/app/studio-icon";
 import { studioPath, type StudioMode } from "@/modules/universe/preferences";
-import { StudioBar } from "./studio-root";
+import { StudioBar, useStudioAccount, useStudioTour } from "./studio-root";
 import { ProjectSwitcher } from "./project-switcher";
+import { GuidedTour } from "../tour/guided-tour";
 import styles from "./project-workspace.module.css";
 
 const icons: Record<StudioMode, IconName> = {
@@ -40,6 +41,8 @@ export function ProjectWorkspace({ children, project, projects }: WorkspaceProps
   const t = useTranslations("hub");
   const st = useTranslations("studio");
   const at = useTranslations("analytics");
+  const account = useStudioAccount();
+  const tour = useStudioTour();
   const [section, storyId, tool] = useSelectedLayoutSegments();
   const view = useSearchParams().get("mode");
   const mode = selectedMode(section, storyId, tool, view);
@@ -112,5 +115,11 @@ export function ProjectWorkspace({ children, project, projects }: WorkspaceProps
       </Link>
       {nav}
     </WorkspaceDialog>
+    <GuidedTour
+      tourId="project"
+      autoStart={!account.restricted && !account.tourState?.project}
+      blocked={Boolean(account.restricted)}
+      replaySignal={tour?.projectReplay ?? 0}
+    />
   </>;
 }

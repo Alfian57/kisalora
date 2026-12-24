@@ -155,7 +155,15 @@ export function AdminCreateTemplateDialog({ sourceUniverses, onClose, onCreated 
           {source === "custom" && (
             <label>
               <FieldCaption required>{t("language")}</FieldCaption>
-              <input required maxLength={35} value={language} onChange={(e) => setLanguage(e.target.value)} disabled={busy} />
+              <select
+                required
+                value={language === "en" || language === "id" ? language : "en"}
+                onChange={(e) => setLanguage(e.target.value)}
+                disabled={busy}
+              >
+                <option value="en">English (en)</option>
+                <option value="id">Bahasa Indonesia (id)</option>
+              </select>
             </label>
           )}
         </div>

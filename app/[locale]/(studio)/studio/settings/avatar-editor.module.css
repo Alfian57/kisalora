@@ -1,0 +1,88 @@
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 300px);
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (max-width: 720px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.stageWrap {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: center;
+}
+
+.circleFrame {
+  position: relative;
+  width: min(320px, 100%);
+  aspect-ratio: 1;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #0d1613;
+  border: 1px solid rgba(212, 175, 55, 0.25);
+}
+
+.stageCanvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+  touch-action: none;
+}
+
+.stageCanvas:active {
+  cursor: grabbing;
+}
+
+.circleMask {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: 50%;
+  box-shadow: 0 0 0 999px rgba(7, 13, 11, 0.68);
+  border: 2px solid rgba(212, 175, 55, 0.85);
+}
+
+.previews {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.78rem;
+  opacity: 0.85;
+}
+
+.previewCircle {
+  border-radius: 50%;
+  border: 1px solid rgba(212, 175, 55, 0.45);
+}
+
+.controls {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.controlRow {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.82rem;
+}
+
+.buttonRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-top: 1rem;
+}

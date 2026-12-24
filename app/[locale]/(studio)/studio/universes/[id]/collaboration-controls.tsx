@@ -7,12 +7,13 @@ import type messages from "@/messages/en.json";
 import { ConfirmationButton } from "@/app/confirmation-button";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
+import { UserAvatar } from "@/app/user-avatar";
 import styles from "@/app/workspace.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { requestError } from "../../studio-actions";
 import css from "./collaboration/collaboration.module.css";
 
-type Member = { userId: string; name: string; role: "editor" | "reviewer"; joinedAt: string };
+type Member = { userId: string; name: string; avatarUrl?: string | null; role: "editor" | "reviewer"; joinedAt: string };
 type Invitation = { id: string; email: string; role: "editor" | "reviewer"; expiresAt: string; createdAt: string };
 type CollaborationCopy = typeof messages.collaboration;
 const invitationResponse = z.object({ data: z.object({ id: z.uuid(), invitePath: z.string().regex(/^\/(en|id)\/invitations\/[A-Za-z0-9_-]+$/) }) });
@@ -37,7 +38,7 @@ export function CollaborationControls({
 }: {
   universeId: string;
   locale: string;
-  owner?: { name: string; initial: string; label: string };
+  owner?: { name: string; initial: string; label: string; avatarUrl?: string | null };
   members: Member[];
   invitations: Invitation[];
   copy: CollaborationCopy;
@@ -151,7 +152,7 @@ export function CollaborationControls({
           {owner && (
             <li className={css.memberRow}>
               <div className={css.memberIdentity}>
-                <span className={`${css.avatar} ${css.avatarOwner}`}>{owner.initial}</span>
+                <UserAvatar name={owner.name} avatarUrl={owner.avatarUrl ?? null} size={36} className={`${css.avatar} ${css.avatarOwner}`} />
                 <div className={css.memberText}>
                   <strong>{owner.name}</strong>
                   <small>{owner.label}</small>
@@ -161,11 +162,10 @@ export function CollaborationControls({
             </li>
           )}
           {members.map((member) => {
-            const initial = member.name.trim().charAt(0).toUpperCase() || "M";
             return (
               <li className={css.memberRow} key={member.userId}>
                 <div className={css.memberIdentity}>
-                  <span className={css.avatar}>{initial}</span>
+                  <UserAvatar name={member.name} avatarUrl={member.avatarUrl ?? null} size={36} className={css.avatar} />
                   <div className={css.memberText}>
                     <strong>{member.name}</strong>
                     <small>{formatShortDate(locale, member.joinedAt)}</small>

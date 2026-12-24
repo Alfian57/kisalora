@@ -19,7 +19,6 @@ import { ReferenceUsage } from "./reference-usage";
 import { AssetMetadata } from "./asset-metadata";
 import { GenerateImage } from "./generate-image";
 import { MediaUpload } from "./media-upload";
-import { RenderExport } from "./render-export";
 import { AssetSearch } from "./asset-search";
 import { AssetsAiTrigger } from "./ai-generate-trigger";
 import { ResizableColumns } from "../resizable-panels";
@@ -147,14 +146,10 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
         </Link>)}</div>
         {!library.items.length && <div className={css.empty}><Icon name="layers" size={38} /><p>{a.noResults}</p></div>}
         {library.nextCursor && <Link className={css.btn} href={href({ cursor: library.nextCursor, asset: null })}>{a.more}</Link>}
-        {owner && <section className={css.separate}><h2>{t("mediaTools")}</h2>
-          {generationAvailable() && <details><summary>{copy.generation.title}</summary><GenerateImage universeId={id} premiumAvailable={plan.limits.premiumGeneration}
+        {owner && generationAvailable() && <section className={css.separate}><h2>{t("mediaTools")}</h2>
+          <details><summary>{copy.generation.title}</summary><GenerateImage universeId={id} premiumAvailable={plan.limits.premiumGeneration}
             provider={getGenerationProviderMode() === "fal" ? "fal" : "mock"} jobsPath={`/${locale}/studio/jobs`} copy={copy.generation}
-            images={active.filter((row) => row.assetType === "image" && row.approvedAt).map((row) => ({ id: row.id, title: name(row) }))} /></details>}
-          <details><summary>{t("quickRender")}</summary><RenderExport assets={active.map((row) => ({
-            id: row.id, name: name(row), assetType: row.assetType, durationMs: row.durationMs,
-          }))} copy={copy.renderExport} universeId={id} enabled={plan.limits.sequencer && plan.limits.renders > 0}
-            maxHeight={plan.limits.maxRenderHeight} maxDuration={plan.limits.maxRenderSeconds} /></details>
+            images={active.filter((row) => row.assetType === "image" && row.approvedAt).map((row) => ({ id: row.id, title: name(row) }))} /></details>
         </section>}
       </div></div>
       }

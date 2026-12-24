@@ -7,8 +7,10 @@ export const adminSections = [
   { segment: "plans", label: "navPlans", title: "plansTitle", icon: "layers" },
   { segment: "templates", label: "navTemplates", title: "templatesTitle", icon: "copy" },
   { segment: "models", label: "navModels", title: "modelsTitle", icon: "sliders" },
+  { segment: "vouchers", label: "navVouchers", title: "vouchersTitle", icon: "sparkles" },
   { segment: "billing-reviews", label: "navBilling", title: "billingTitle", icon: "wallet" },
   { segment: "moderation", label: "navModeration", title: "moderationTitle", icon: "list" },
+  { segment: "audit-logs", label: "navAuditLogs", title: "auditLogsTitle", icon: "clock" },
 ] as const satisfies ReadonlyArray<{
   segment: string;
   label: keyof typeof messages.admin;

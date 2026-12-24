@@ -182,6 +182,21 @@ function PlanVersion({ copy, mode, plan }: { copy: Copy; mode: string; plan: Adm
     <dl className={styles.catalogFacts}>
       <div><dt>{copy.monthlyPrice}</dt><dd>{money.format(plan.priceCents / 100)}</dd></div>
       <div><dt>{copy.planLimits.credits}</dt><dd>{quantity("credits", plan.limits.credits)}</dd></div>
+      {plan.priceCents > 0 && (() => {
+        const apiCeilingCents = Math.round(plan.limits.credits * 0.42);
+        const normalFee = Math.round(plan.priceCents * 0.065) + 45;
+        const normalMargin = plan.priceCents - apiCeilingCents - normalFee;
+        const normalPct = Math.round((normalMargin / plan.priceCents) * 100);
+        const promoDiscount = Math.min(Math.round(plan.priceCents * 0.1), 300);
+        const promoPrice = Math.max(1, plan.priceCents - promoDiscount);
+        const promoFee = Math.round(promoPrice * 0.065) + 45;
+        const promoMargin = promoPrice - apiCeilingCents - promoFee;
+        const promoPct = Math.round((promoMargin / promoPrice) * 100);
+        return <>
+          <div><dt>{locale === "id" ? "Margin normal (est.)" : "Est. margin"}</dt><dd>{normalPct}% ({money.format(normalMargin / 100)})</dd></div>
+          <div><dt>{locale === "id" ? "Dengan KISALORA10" : "With KISALORA10"}</dt><dd>{promoPct}% ({money.format(promoMargin / 100)})</dd></div>
+        </>;
+      })()}
     </dl>
     {dodoMode && mapping && <div className={styles.productStatus}>
       <AdminStatus tone="success">{copy.productVerified}</AdminStatus><span>{mapping.productId}</span>

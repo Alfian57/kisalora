@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/db/connect";
-import { user } from "@/db/schema";
+import { characterReferenceSlots, user } from "@/db/schema";
 import { listAssets } from "@/modules/asset/service";
 import { listStories } from "@/modules/story/service";
 import { validateSources } from "@/modules/timeline/composition";
@@ -63,13 +63,17 @@ describe("welcome sample project onboarding", () => {
       scenes: 3,
       shots: 8,
       approvedShots: 8,
-      dialogues: 5,
-      storyboardMs: 46_000,
-      timelineMs: 46_000,
+      dialogues: 3,
+      storyboardMs: 47_000,
+      timelineMs: 47_000,
     });
-    expect(analytics.media.byType.image.count).toBe(13);
+    expect(analytics.media.byType.image.count).toBe(28);
     expect(analytics.media.byType.video.count).toBe(8);
     expect(analytics.media.byType.audio.count).toBe(2);
+
+    const refSlots = await setup.db.select().from(characterReferenceSlots);
+    expect(refSlots).toHaveLength(15);
+    expect(refSlots.every((slot) => slot.notes.trim().length > 0)).toBe(true);
 
     // Verify Editor timeline passes full source validation across V1, T1, C1, A1, and A2 (2-layer audio + J-Cut)
     const [story] = await listStories(newUser.id, seededId!);

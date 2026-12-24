@@ -17,6 +17,7 @@ export type ScenePacing = (typeof scenePacings)[number];
 
 export const sceneGeneratePreviewInput = z.strictObject({
   prompt: z.string().trim().min(5).max(2000),
+  modelCode: z.string().trim().min(1).max(40).default("llm-deepseek-v3"),
   shotCount: z.number().int().min(2).max(10).default(4),
   tone: z.enum(sceneTones).default("cinematic"),
   pacing: z.enum(scenePacings).default("balanced"),

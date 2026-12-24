@@ -6,6 +6,7 @@ import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import workspace from "@/app/workspace.module.css";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
+import { modelKinds, modelRegistry } from "@/modules/generation/model-registry";
 import type { PlanLimits } from "@/modules/plans/catalog";
 import type messages from "@/messages/en.json";
 import { formatAdminQuantity, formatAdminStorage, type AdminUnit } from "./admin-format";
@@ -16,7 +17,7 @@ type Copy = typeof messages.admin;
 
 const groups = [
   { title: "planProjectsGroup", fields: ["universes", "characters", "locations", "stories", "scenes", "shots", "versions"] },
-  { title: "planQuotaGroup", fields: ["credits", "creditPeriod", "storageBytes", "jobs", "renders", "maxRenderSeconds", "maxRenderHeight"] },
+  { title: "planQuotaGroup", fields: ["credits", "creditPeriod", "monthlyLlmCalls", "storageBytes", "jobs", "renders", "maxRenderSeconds", "maxRenderHeight"] },
   { title: "planAiGroup", fields: [
     "aiImageGeneration", "aiCharacterStudio", "aiWorldStudio", "aiSceneGenerator",
     "standardVideo", "aiVoiceGeneration", "individualShotRegeneration", "premiumGeneration",
@@ -33,7 +34,7 @@ const displayUnits: Partial<Record<keyof PlanLimits, AdminUnit>> = {
 function fieldTitle(field: keyof PlanLimits, copy: Copy) {
   if (field === "storageBytes") return copy.planStorageLabel;
   if (field === "maxRenderSeconds") return copy.planRenderDurationLabel;
-  return copy.planLimits[field];
+  return copy.planLimits[field as keyof typeof copy.planLimits] ?? field;
 }
 
 export function PlanLimitsFields({ limits, onChange, copy }: {
@@ -41,14 +42,59 @@ export function PlanLimitsFields({ limits, onChange, copy }: {
   onChange: (limits: PlanLimits) => void;
   copy: Copy;
 }) {
-  return <div className={styles.planColumns}>
-    {groups.map(({ title, fields }) => <fieldset key={title} className={styles.limitsEditor}>
-      <legend>{copy[title]}</legend>
-      <div className={styles.limitFields}>
-        {fields.map((field) => <LimitField key={field} field={field} limits={limits} onChange={onChange} copy={copy} />)}
+  const locale = useLocale();
+  const isId = locale === "id";
+  const selectedModels = new Set(limits.allowedModelCodes ?? []);
+
+  function toggleModel(code: string, checked: boolean) {
+    const next = new Set(limits.allowedModelCodes ?? []);
+    if (checked) next.add(code);
+    else next.delete(code);
+    onChange({ ...limits, allowedModelCodes: [...next] });
+  }
+
+  return (
+    <div style={{ display: "grid", gap: 16 }}>
+      <div className={styles.planColumns}>
+        {groups.map(({ title, fields }) => (
+          <fieldset key={title} className={styles.limitsEditor}>
+            <legend>{copy[title]}</legend>
+            <div className={styles.limitFields}>
+              {fields.map((field) => (
+                <LimitField key={field} field={field} limits={limits} onChange={onChange} copy={copy} />
+              ))}
+            </div>
+          </fieldset>
+        ))}
       </div>
-    </fieldset>)}
-  </div>;
+
+      <fieldset className={styles.limitsEditor}>
+        <legend>{isId ? "Model AI yang Diizinkan per Paket" : "Allowed AI Models per Plan"}</legend>
+        <div style={{ display: "grid", gap: 12 }}>
+          {modelKinds.map((kind) => {
+            const items = modelRegistry.filter((m) => m.kind === kind);
+            return (
+              <div key={kind} style={{ display: "grid", gap: 6 }}>
+                <strong style={{ fontSize: 12, textTransform: "uppercase", opacity: 0.78 }}>{kind}</strong>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 6 }}>
+                  {items.map((model) => (
+                    <label key={model.code} className={styles.checkbox} style={{ fontSize: 12 }}>
+                      <input
+                        type="checkbox"
+                        checked={selectedModels.has(model.code)}
+                        onChange={(e) => toggleModel(model.code, e.target.checked)}
+                      />
+                      <span>{model.displayName} ({model.credits} cr)</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </fieldset>
+    </div>
+  );
 }
 
 function LimitField({ field, limits, onChange, copy: admin }: {
@@ -82,9 +128,10 @@ function LimitField({ field, limits, onChange, copy: admin }: {
   const value = limits[field];
   if (typeof value === "boolean") return <label className={styles.checkbox}>
     <input checked={value} onChange={(event) => onChange({ ...limits, [field]: event.target.checked })} type="checkbox" />
-    {copy[field]}
+    {copy[field as keyof typeof copy] ?? field}
   </label>;
 
+  if (typeof value !== "number") return null;
   const max = field === "storageBytes" ? 1_000_000_000_000 : field === "jobs" ? 1_000 : field === "maxRenderSeconds" ? 3_600 : 1_000_000;
   const unit = field === "storageBytes" ? admin.byteUnit : field === "credits" ? admin.creditUnit
     : field === "maxRenderSeconds" ? admin.secondUnit : undefined;
@@ -115,6 +162,8 @@ export function PlanLimitsSummary({ limits, copy, plan }: { limits: PlanLimits; 
       const unit = displayUnits[field];
       return unit ? quantity(unit, value) : value;
     }
+    if (Array.isArray(value)) return `${value.length}`;
+    if (value && typeof value === "object") return `${Object.keys(value).length}`;
     return value === "month" ? labels.month : labels.once;
   }
 
@@ -133,6 +182,10 @@ export function PlanLimitsSummary({ limits, copy, plan }: { limits: PlanLimits; 
             {fields.map((field) => <div key={field}><dt>{fieldTitle(field, copy)}</dt><dd>{display(field)}</dd></div>)}
           </dl>
         </section>)}
+        <section className={styles.limitsEditor}>
+          <h3>{locale === "id" ? "Model AI" : "AI Models"}</h3>
+          <p className={styles.muted}>{(limits.allowedModelCodes ?? []).join(", ") || "-"}</p>
+        </section>
       </div>
     </WorkspaceDialog>
   </>;

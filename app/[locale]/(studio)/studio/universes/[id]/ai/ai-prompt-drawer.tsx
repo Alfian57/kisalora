@@ -11,7 +11,15 @@ import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { terminalStatuses, type GenerationFeature } from "@/modules/generation/contracts";
 import type { PlanLimits } from "@/modules/plans/catalog";
+import { ModelPicker, type SelectableAiModel } from "./model-picker";
 import css from "./ai-studio.module.css";
+
+const contextSourceSchema = z.object({
+  kind: z.string(),
+  id: z.string(),
+  title: z.string(),
+  reason: z.string().optional(),
+});
 
 const quoteSchema = z.object({
   data: z.object({
@@ -21,7 +29,10 @@ const quoteSchema = z.object({
     availableCredits: z.number(),
     canGenerate: z.boolean(),
     prompt: z.string(),
+    negativePrompt: z.string().optional(),
+    contextSources: z.array(contextSourceSchema).optional(),
     modelCode: z.string(),
+    displayName: z.string().optional(),
   }),
 });
 
@@ -53,6 +64,12 @@ export type AiPromptWorkbenchProps = {
   initialPrompt?: string;
   initialTitle?: string;
   initialReference?: string;
+  characterVersionId?: string;
+  locationVersionId?: string;
+  worldRecordId?: string;
+  storyId?: string;
+  sceneId?: string;
+  targetSlot?: string;
   autoPromptText?: string;
   compact?: boolean;
   applyLabel?: string;
@@ -78,6 +95,12 @@ export function AiPromptWorkbench({
   initialPrompt = "",
   initialTitle = "",
   initialReference = "",
+  characterVersionId,
+  locationVersionId,
+  worldRecordId,
+  storyId,
+  sceneId,
+  targetSlot,
   autoPromptText,
   compact = false,
   applyLabel,
@@ -93,9 +116,16 @@ export function AiPromptWorkbench({
   const [prompt, setPrompt] = useState(initialPrompt);
   const [title, setTitle] = useState(initialTitle);
   const [reference, setReference] = useState(initialReference);
-  const [duration, setDuration] = useState<5 | 10>(5);
+  const [selectedModelCode, setSelectedModelCode] = useState<string>(
+    (fixedKind ?? initialKind) === "audio"
+      ? locale === "id" ? "voice-id" : "voice-en"
+      : (fixedKind ?? initialKind) === "video"
+        ? "video-seedance-lite-5s"
+        : initialReference ? "image-reference" : "image-draft",
+  );
+  const [selectedModel, setSelectedModel] = useState<SelectableAiModel | undefined>(undefined);
+  const [aspectRatio, setAspectRatio] = useState<"1:1" | "16:9" | "9:16" | "4:3" | "3:4">("1:1");
   const [language, setLanguage] = useState<"en" | "id">(locale === "id" ? "id" : "en");
-  const [premium, setPremium] = useState(false);
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -153,26 +183,37 @@ export function AiPromptWorkbench({
     updatePrompt(next.slice(0, 2000));
   }
 
+  const hasEntityContext = Boolean(characterVersionId || locationVersionId || worldRecordId || storyId || sceneId || targetSlot);
+
   async function requestQuote(event: FormEvent) {
     event.preventDefault();
-    if (busy || !prompt.trim()) return;
+    if (busy || (!prompt.trim() && !hasEntityContext)) return;
     setBusy(true);
     setError("");
     setQuote(null);
     try {
-      const modelCode = activeKind === "audio"
-        ? (language === "id" ? "voice-id" : "voice-en")
-        : activeKind === "video"
-          ? (premium ? `video-premium-${duration}s` : `video-${duration}s`)
-          : premium
-            ? "image-premium"
-            : reference
-              ? "image-reference"
-              : "image-draft";
+      const modelCode = selectedModelCode || (
+        activeKind === "audio"
+          ? language === "id" ? "voice-id" : "voice-en"
+          : activeKind === "video"
+            ? "video-seedance-lite-5s"
+            : reference ? "image-reference" : "image-draft"
+      );
 
       const parameters = activeKind === "audio"
         ? { text: prompt.trim(), language, feature, ...(title.trim() ? { title: title.trim() } : {}) }
-        : { prompt: prompt.trim(), feature, ...(title.trim() ? { title: title.trim() } : {}) };
+        : {
+            ...(prompt.trim() ? { prompt: prompt.trim() } : {}),
+            feature,
+            aspectRatio,
+            ...(title.trim() ? { title: title.trim() } : {}),
+            ...(characterVersionId ? { characterVersionId } : {}),
+            ...(locationVersionId ? { locationVersionId } : {}),
+            ...(worldRecordId ? { worldRecordId } : {}),
+            ...(storyId ? { storyId } : {}),
+            ...(sceneId ? { sceneId } : {}),
+            ...(targetSlot ? { targetSlot } : {}),
+          };
 
       const response = await fetch("/api/v1/generation/quote", {
         method: "POST",
@@ -279,7 +320,8 @@ export function AiPromptWorkbench({
     );
   }
 
-  const needsReference = activeKind === "video" || (activeKind === "image" && premium);
+  const minRefs = selectedModel?.minReferences ?? (activeKind === "video" ? 1 : 0);
+  const needsReference = minRefs > 0;
   const mediaSrc = activeJob?.assetId ? `/api/v1/assets/${activeJob.assetId}/content` : null;
 
   return (
@@ -297,7 +339,11 @@ export function AiPromptWorkbench({
                   setKind(mode);
                   setQuote(null);
                   setError("");
-                  setPremium(false);
+                  setSelectedModelCode(
+                    mode === "audio" ? (language === "id" ? "voice-id" : "voice-en")
+                      : mode === "video" ? "video-seedance-lite-5s"
+                        : reference ? "image-reference" : "image-draft",
+                  );
                 }}
               >
                 <Icon name={mode === "image" ? "image" : mode === "video" ? "film" : "mic"} size={14} />
@@ -306,6 +352,18 @@ export function AiPromptWorkbench({
             ))}
           </div>
         )}
+
+        <ModelPicker
+          kind={activeKind}
+          value={selectedModelCode}
+          languageFilter={activeKind === "audio" ? language : undefined}
+          disabled={busy}
+          onChange={(code, model) => {
+            setSelectedModelCode(code);
+            setSelectedModel(model);
+            setQuote(null);
+          }}
+        />
 
         {autoPromptText && (
           <div className={`${css.actions} ${css.actionsStart}`}>
@@ -316,11 +374,11 @@ export function AiPromptWorkbench({
         )}
 
         <label className={css.field}>
-          <FieldCaption required>
+          <FieldCaption required={activeKind === "audio" || !hasEntityContext}>
             {activeKind === "audio" ? t("voiceTextLabel") : t("promptLabel")}
           </FieldCaption>
           <textarea
-            required
+            required={activeKind === "audio" || !hasEntityContext}
             disabled={busy}
             maxLength={activeKind === "audio" ? 4000 : 2000}
             placeholder={activeKind === "audio" ? t("voiceTextPlaceholder") : t("promptPlaceholder")}
@@ -356,12 +414,15 @@ export function AiPromptWorkbench({
             </label>
           )}
 
-          {activeKind === "video" && (
+          {activeKind === "image" && (
             <label className={css.field}>
-              <FieldCaption required>{t("durationLabel")}</FieldCaption>
-              <select value={duration} disabled={busy} onChange={(e) => { setDuration(Number(e.target.value) as 5 | 10); setQuote(null); }}>
-                <option value={5}>5 {t("seconds")}</option>
-                <option value={10}>10 {t("seconds")}</option>
+              <FieldCaption>{locale === "id" ? "Rasio Aspek" : "Aspect Ratio"}</FieldCaption>
+              <select value={aspectRatio} disabled={busy} onChange={(e) => { setAspectRatio(e.target.value as typeof aspectRatio); setQuote(null); }}>
+                <option value="1:1">1:1</option>
+                <option value="16:9">16:9</option>
+                <option value="9:16">9:16</option>
+                <option value="4:3">4:3</option>
+                <option value="3:4">3:4</option>
               </select>
             </label>
           )}
@@ -407,18 +468,6 @@ export function AiPromptWorkbench({
           </div>
         )}
 
-        {limits.premiumGeneration && activeKind !== "audio" && images.length > 0 && (
-          <label className={css.checkRow}>
-            <input
-              type="checkbox"
-              checked={premium}
-              disabled={busy}
-              onChange={(e) => { setPremium(e.target.checked); setQuote(null); }}
-            />
-            <span>{t("premiumToggle")}</span>
-          </label>
-        )}
-
         {provider === "fal" && (
           <label className={css.checkRow}>
             <input type="checkbox" checked={consent} disabled={busy} required onChange={(e) => setConsent(e.target.checked)} />
@@ -432,7 +481,7 @@ export function AiPromptWorkbench({
           <button
             type="submit"
             className={css.primaryBtn}
-            disabled={busy || !prompt.trim() || (needsReference && !reference)}
+            disabled={busy || (!prompt.trim() && !hasEntityContext) || (needsReference && !reference)}
           >
             <Icon name="sparkles" size={15} />
             {t("estimateAndGenerate")}
@@ -444,11 +493,20 @@ export function AiPromptWorkbench({
             <dl className={css.quoteStats}>
               <div><dt>{t("costLabel")}</dt><dd>{quote.creditAmount}</dd></div>
               <div><dt>{t("availableLabel")}</dt><dd>{quote.availableCredits}</dd></div>
-              <div><dt>{t("modelLabel")}</dt><dd>{quote.modelCode}</dd></div>
+              <div><dt>{t("modelLabel")}</dt><dd>{quote.displayName ?? quote.modelCode}</dd></div>
               {quote.canGenerate && (
                 <div><dt>{t("afterLabel")}</dt><dd>{quote.availableCredits - quote.creditAmount}</dd></div>
               )}
             </dl>
+            {quote.contextSources && quote.contextSources.length > 0 && (
+              <div className={css.presetRow} aria-label="RAG Context">
+                {quote.contextSources.map((src) => (
+                  <span key={`${src.kind}:${src.id}`} className={css.chip}>
+                    {src.kind}: {src.title}
+                  </span>
+                ))}
+              </div>
+            )}
             {!quote.canGenerate && <p className={css.errorText}>{t("insufficientCredits")}</p>}
             <div className={css.actions}>
               <button type="button" className={css.btn} disabled={busy} onClick={() => setQuote(null)}>

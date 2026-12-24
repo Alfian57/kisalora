@@ -161,7 +161,7 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
         settingsLabel={at("settingsNav")}
       />
 
-      <section className={styles.kpiGrid} aria-label={at("overviewTitle")}>
+      <section className={styles.kpiGrid} aria-label={at("overviewTitle")} data-tour="project-kpis">
         <KpiCard
           href={`${path}/characters`}
           icon="users"

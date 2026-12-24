@@ -129,6 +129,40 @@ const imageSpecs: readonly MediaFileSpec[] = [
   },
 ];
 
+const referenceSlotKeys = ["front", "back", "sideLeft", "bodyDetail", "outfitDetail"] as const;
+const referenceSlotFile: Record<(typeof referenceSlotKeys)[number], string> = {
+  front: "front",
+  back: "back",
+  sideLeft: "side-left",
+  bodyDetail: "body-detail",
+  outfitDetail: "outfit-detail",
+};
+const referenceSlotLabels: Record<(typeof referenceSlotKeys)[number], readonly [en: string, id: string]> = {
+  front: ["Front view", "Tampak depan"],
+  back: ["Back view", "Tampak belakang"],
+  sideLeft: ["Left side profile", "Tampak samping kiri"],
+  bodyDetail: ["Body & face detail", "Detail tubuh & wajah"],
+  outfitDetail: ["Outfit & prop detail", "Detail kostum & properti"],
+};
+const charRefNames = [
+  ["elara", "Elara Vance"],
+  ["bram", "Bram Thornwood"],
+  ["kaelen", "Kaelen Voss"],
+] as const;
+
+const characterRefSpecs: readonly MediaFileSpec[] = charRefNames.flatMap(([charKey, displayName]) =>
+  referenceSlotKeys.map((slot) => ({
+    key: `ref_${charKey}_${slot}`,
+    preferred: `demo/verdant/references/${charKey}-${referenceSlotFile[slot]}.webp`,
+    title: [
+      `${displayName} · ${referenceSlotLabels[slot][0]}`,
+      `${displayName} · ${referenceSlotLabels[slot][1]}`,
+    ] as const,
+    folder: ["Character References", "Referensi Karakter"] as const,
+    kind: "image" as const,
+  })),
+);
+
 // All 8 generated 10s H.264 1280x720 MP4 clips for The Verdant Archive
 const videoSpecs: readonly MediaFileSpec[] = [
   {
@@ -311,9 +345,12 @@ async function copyAsset(
   return id;
 }
 
+export type VerdantCharacterRefSlot = "front" | "back" | "sideLeft" | "bodyDetail" | "outfitDetail";
+
 export type VerdantDemoMedia = {
   cover: string;
   characters: { elara: string; bram: string; kaelen: string };
+  characterRefs: Record<"elara" | "bram" | "kaelen", Record<VerdantCharacterRefSlot, string>>;
   locations: { crossing: string; observatory: string; archive: string };
   shotImages: string[];
   shotVideos: Array<string | null>;
@@ -333,6 +370,12 @@ export async function copyDemoMedia(
   for (const spec of imageSpecs) {
     const id = await copyAsset(tx, ownerId, projectId, limits, indonesian, written, spec);
     if (!id) throw new Error(`Missing required sample image: ${spec.key}`);
+    images.set(spec.key, id);
+  }
+
+  for (const spec of characterRefSpecs) {
+    const id = await copyAsset(tx, ownerId, projectId, limits, indonesian, written, spec);
+    if (!id) throw new Error(`Missing required character reference image: ${spec.key}`);
     images.set(spec.key, id);
   }
 
@@ -359,6 +402,30 @@ export async function copyDemoMedia(
     images.get("shot08")!,
   ];
 
+  const characterRefs = {
+    elara: {
+      front: images.get("ref_elara_front")!,
+      back: images.get("ref_elara_back")!,
+      sideLeft: images.get("ref_elara_sideLeft")!,
+      bodyDetail: images.get("ref_elara_bodyDetail")!,
+      outfitDetail: images.get("ref_elara_outfitDetail")!,
+    },
+    bram: {
+      front: images.get("ref_bram_front")!,
+      back: images.get("ref_bram_back")!,
+      sideLeft: images.get("ref_bram_sideLeft")!,
+      bodyDetail: images.get("ref_bram_bodyDetail")!,
+      outfitDetail: images.get("ref_bram_outfitDetail")!,
+    },
+    kaelen: {
+      front: images.get("ref_kaelen_front")!,
+      back: images.get("ref_kaelen_back")!,
+      sideLeft: images.get("ref_kaelen_sideLeft")!,
+      bodyDetail: images.get("ref_kaelen_bodyDetail")!,
+      outfitDetail: images.get("ref_kaelen_outfitDetail")!,
+    },
+  };
+
   return {
     cover: shotImages[0],
     characters: {
@@ -366,6 +433,7 @@ export async function copyDemoMedia(
       bram: images.get("charBram")!,
       kaelen: images.get("charKaelen")!,
     },
+    characterRefs,
     locations: {
       crossing: shotImages[0],
       observatory: images.get("locObservatory")!,

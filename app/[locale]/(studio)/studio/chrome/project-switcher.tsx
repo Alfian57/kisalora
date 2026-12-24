@@ -54,7 +54,7 @@ export function ProjectSwitcher({ type, current, items, action }: {
     if (project && open) searchInput.current?.focus();
   }, [open, project]);
 
-  if (project) return <div className={styles.projectMenuAnchor} ref={anchor}>
+  if (project) return <div className={styles.projectMenuAnchor} ref={anchor} data-tour="project-switcher">
     <button ref={trigger} type="button" title={current.name} aria-label={`${title} · ${current.name}`} aria-haspopup="dialog"
       aria-expanded={open} aria-controls={open ? "project-switch-menu" : undefined} className={styles.switcher} data-type={type}
       onClick={() => { setFilter(""); setOpen((value) => !value); }}>

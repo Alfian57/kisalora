@@ -11,6 +11,7 @@ import { getAuthConfig, getPaymentProviderMode, simulationEnabled } from "@/lib/
 import { expireAndReadCredit, grantCredit, lockVerifiedOwner } from "@/modules/credit/ledger";
 import { planLimits, type PlanCode } from "@/modules/plans/catalog";
 import { type checkoutInput, type paymentAction, topUps } from "./contracts";
+import { reserveVoucherForCheckout, settleVoucherRedemption, validateVoucherForPurchase } from "./vouchers";
 import { createDodoSession, dodoClient, dodoHostedUrl, dodoMode, productCode, unwrapDodoWebhook, validateDodoProduct } from "./dodo-provider";
 
 function requireSimulation() {
@@ -79,6 +80,9 @@ function nextMonth(start: Date) {
 function publicIntent(intent: Intent) {
   return {
     id: intent.id, kind: intent.kind, code: intent.code, priceCents: intent.priceCents,
+    originalPriceCents: intent.originalPriceCents ?? intent.priceCents,
+    discountCents: intent.discountCents ?? 0,
+    voucherCode: intent.voucherCode ?? null,
     credits: intent.credits, currency: intent.currency, status: intent.status,
     expiresAt: intent.expiresAt, createdAt: intent.createdAt,
     provider: intent.paymentMode === "test" || intent.paymentMode === "live" ? "dodo" as const : "mock" as const,
@@ -145,11 +149,38 @@ export async function createCheckout(
     const purchase = input.kind === "topup" ? topUps[input.code] : {
       priceCents: plan?.priceCents ?? 0, credits: planLimits.parse(plan?.limits).credits,
     };
+    const appliedVoucher = input.voucherCode
+      ? await validateVoucherForPurchase(tx, ownerId, {
+          code: input.voucherCode,
+          kind: input.kind,
+          itemCode: input.code,
+          originalPriceCents: purchase.priceCents,
+          now,
+        })
+      : null;
+    const finalPriceCents = appliedVoucher ? appliedVoucher.finalPriceCents : purchase.priceCents;
+    const discountCents = appliedVoucher ? appliedVoucher.discountCents : 0;
     const [intent] = await tx.insert(checkoutIntents).values({
-      ...purchase, ownerUserId: ownerId, key: intentKey, kind: input.kind, code: input.code,
+      priceCents: finalPriceCents,
+      originalPriceCents: purchase.priceCents,
+      discountCents,
+      voucherId: appliedVoucher?.voucher.id ?? null,
+      voucherCode: appliedVoucher?.voucher.code ?? null,
+      credits: purchase.credits,
+      ownerUserId: ownerId, key: intentKey, kind: input.kind, code: input.code,
       planId: plan?.id, currency: plan?.currency ?? "USD", expiresAt: new Date(now.getTime() + 900_000),
       createdAt: now, updatedAt: now,
     }).returning();
+    if (appliedVoucher) {
+      await reserveVoucherForCheckout(tx, ownerId, {
+        voucherId: appliedVoucher.voucher.id,
+        checkoutIntentId: intent.id,
+        paymentMode: "mock",
+        originalPriceCents: purchase.priceCents,
+        discountCents,
+        finalPriceCents,
+      });
+    }
     return publicIntent(intent);
   });
 }
@@ -186,15 +217,47 @@ export async function createProviderCheckout(
     const purchase = input.kind === "topup" ? topUps[input.code] : {
       priceCents: plan?.priceCents ?? 0, credits: planLimits.parse(plan?.limits).credits,
     };
+    const appliedVoucher = input.voucherCode
+      ? await validateVoucherForPurchase(tx, ownerId, {
+          code: input.voucherCode,
+          kind: input.kind,
+          itemCode: input.code,
+          originalPriceCents: purchase.priceCents,
+          now,
+        })
+      : null;
+    const finalPriceCents = appliedVoucher ? appliedVoucher.finalPriceCents : purchase.priceCents;
+    const discountCents = appliedVoucher ? appliedVoucher.discountCents : 0;
     const [intent] = await tx.insert(checkoutIntents).values({
-      ...purchase, ownerUserId: ownerId, key: intentKey, kind: input.kind, code: input.code,
+      priceCents: finalPriceCents,
+      originalPriceCents: purchase.priceCents,
+      discountCents,
+      voucherId: appliedVoucher?.voucher.id ?? null,
+      voucherCode: appliedVoucher?.voucher.code ?? null,
+      credits: purchase.credits,
+      ownerUserId: ownerId, key: intentKey, kind: input.kind, code: input.code,
       planId: plan?.id, currency: plan?.currency ?? "USD", paymentMode: mode,
       expiresAt: new Date(now.getTime() + 900_000), createdAt: now, updatedAt: now,
     }).returning();
+    if (appliedVoucher) {
+      await reserveVoucherForCheckout(tx, ownerId, {
+        voucherId: appliedVoucher.voucher.id,
+        checkoutIntentId: intent.id,
+        paymentMode: mode,
+        originalPriceCents: purchase.priceCents,
+        discountCents,
+        finalPriceCents,
+      });
+    }
     const [account] = await tx.select({ email: user.email, name: user.name, locale: user.locale }).from(user)
       .where(eq(user.id, ownerId));
     if (!account) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
-    return { intent, account, productId: plan ? await planProductId(tx, plan, mode) : undefined };
+    return {
+      intent,
+      account,
+      productId: plan ? await planProductId(tx, plan, mode) : undefined,
+      dodoDiscountCode: appliedVoucher?.voucher.dodoDiscountCode ?? null,
+    };
   });
   if (prepared.intent.checkoutUrl) return publicIntent(prepared.intent);
 
@@ -202,7 +265,8 @@ export async function createProviderCheckout(
     mode, kind: input.kind, code: input.code, productId: prepared.productId, intentId: prepared.intent.id,
     email: prepared.account.email, name: prepared.account.name,
     locale: prepared.account.locale === "id" ? "id" : locale,
-    expectedPriceCents: prepared.intent.priceCents,
+    expectedPriceCents: prepared.intent.originalPriceCents ?? prepared.intent.priceCents,
+    dodoDiscountCode: prepared.dodoDiscountCode,
   });
   const [updated] = await db.update(checkoutIntents).set({
     providerSessionId: session.sessionId, checkoutUrl: session.checkoutUrl, updatedAt: new Date(),
@@ -278,6 +342,7 @@ async function confirm(tx: Transaction, intent: Intent, now: Date) {
   if (!grantId) throw new Error("Payment credit already exists.");
   const [paid] = await tx.update(checkoutIntents).set({ status: "PAID", grantId, updatedAt: now })
     .where(eq(checkoutIntents.id, intent.id)).returning();
+  await settleVoucherRedemption(tx, intent.id, "REDEEMED");
   return paid;
 }
 
@@ -329,6 +394,7 @@ export async function simulateCheckout(
     await event(tx, ownerId, `mock:cancelled:${intent.id}`, intent.id, "CANCELLED", now);
     const [cancelled] = await tx.update(checkoutIntents).set({ status: "CANCELLED", updatedAt: now })
       .where(eq(checkoutIntents.id, id)).returning();
+    await settleVoucherRedemption(tx, id, "RELEASED");
     return publicIntent(cancelled);
   });
 }
@@ -557,6 +623,7 @@ export async function processDodoWebhook(db: Database, rawBody: string, headers:
           await tx.update(checkoutIntents).set({
             status: "PAID", grantId, providerPaymentId: payment.payment_id, updatedAt: new Date(),
           }).where(eq(checkoutIntents.id, intent.id));
+          await settleVoucherRedemption(tx, intent.id, "REDEEMED");
         } else if (payment.subscription_ids.length === 1 && product.product_id) {
           const subscriptionId = payment.subscription_ids[0];
           const [subscription] = await tx.select().from(mockSubscriptions).where(and(

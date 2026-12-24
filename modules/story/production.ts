@@ -19,9 +19,6 @@ export const characterProfile = z.strictObject({
   states: z.array(z.strictObject({
     storyId: z.uuid(), knowledge: trait, emotion: trait, condition: trait, outfit: trait,
   })).max(100).refine((rows) => new Set(rows.map((row) => row.storyId)).size === rows.length).optional(),
-  relationships: z.array(z.strictObject({
-    characterId: z.uuid(), storyId: link, relation: z.string().trim().min(1).max(120), notes: trait,
-  })).max(100).optional(),
   gallery: z.array(z.strictObject({
     kind: z.enum(["wardrobe", "expression", "pose"]), name: z.string().trim().min(1).max(120), imageId: link,
     notes: trait,

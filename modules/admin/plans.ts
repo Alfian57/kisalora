@@ -7,6 +7,7 @@ import { ApiError } from "@/lib/api-error";
 import { getPaymentProviderMode } from "@/lib/config";
 import { planCodes, planLimits } from "@/modules/plans/catalog";
 import { dodoClient, dodoMode, productCode, validateDodoProduct } from "@/modules/billing/dodo-provider";
+import { recordConfigAudit } from "./audit";
 
 const versionLimits = planLimits.strict().extend({
   universes: z.number().int().min(0).max(1_000_000),
@@ -22,6 +23,9 @@ const versionLimits = planLimits.strict().extend({
   renders: z.number().int().min(0).max(1_000_000),
   maxRenderSeconds: z.number().int().min(0).max(3_600),
   maxRenderHeight: z.union([z.literal(0), z.literal(720), z.literal(1080)]),
+  monthlyLlmCalls: z.number().int().min(0).max(1_000_000),
+  allowedModelCodes: z.array(z.string().min(1).max(40)).max(100),
+  modelMonthlyCaps: z.record(z.string().min(1).max(40), z.number().int().min(0).max(1_000_000)),
 }).refine((limits) => limits.renders === 0 || limits.sequencer && limits.maxRenderSeconds > 0 && limits.maxRenderHeight > 0);
 
 export const planVersionInput = z.strictObject({
@@ -82,9 +86,14 @@ export async function createPlanVersion(actorId: string, input: z.infer<typeof p
     const limits = versionLimits.parse(input.limits);
     const [created] = await tx.insert(plans).values({ code: input.code, version, priceCents: input.priceCents,
       currency: active.currency, active: false, limits }).returning();
-    await tx.insert(auditLogs).values({ actorUserId: actorId, action: "plan.version.created",
-      entityType: "plan", entityId: created!.id,
-      details: { code: input.code, version, priceCents: input.priceCents, ...limits } });
+    await recordConfigAudit(tx, {
+      actorUserId: actorId,
+      action: "plan.version.created",
+      entityType: "plan",
+      entityId: created!.id,
+      summary: `Created plan version ${input.code} v${version}`,
+      after: { code: input.code, version, priceCents: input.priceCents, ...limits },
+    });
     return { ...created!, limits };
   });
 }
@@ -96,16 +105,26 @@ export async function updatePlanFeatures(actorId: string, planId: string, input:
     const [existing] = await tx.select().from(plans).where(eq(plans.id, planId)).for("update");
     if (!existing) throw unavailable();
     const [updated] = await tx.update(plans).set({ limits }).where(eq(plans.id, planId)).returning();
-    await tx.insert(auditLogs).values({
+    await recordConfigAudit(tx, {
       actorUserId: actorId,
       action: "plan.limits.updated",
       entityType: "plan",
       entityId: planId,
-      details: {
+      summary: `Updated plan limits for ${existing.code} v${existing.version}`,
+      before: {
+        credits: existing.limits.credits,
+        storageBytes: existing.limits.storageBytes,
+        monthlyLlmCalls: existing.limits.monthlyLlmCalls,
+        allowedModels: existing.limits.allowedModelCodes?.length ?? 0,
+      },
+      after: {
+        credits: limits.credits,
+        storageBytes: limits.storageBytes,
+        monthlyLlmCalls: limits.monthlyLlmCalls,
+        allowedModels: limits.allowedModelCodes.length,
+        active: existing.active,
         code: existing.code,
         version: existing.version,
-        active: existing.active,
-        ...limits,
       },
     });
     return { ...updated!, limits };

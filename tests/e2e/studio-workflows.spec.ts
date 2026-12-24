@@ -1,0 +1,84 @@
+import { expect, test } from "@playwright/test";
+import en from "@/messages/en.json";
+import id from "@/messages/id.json";
+import { createVerifiedUser, deleteFixtureUsers } from "./fixtures";
+
+test.describe("P1 Studio workflows, tours, English project creation, MCP, chatbot, and character refs", () => {
+  test("launches guided tour on fresh Studio visit, supports Next/Back/Skip/Replay, and allows creating an English project", async ({ page }, info) => {
+    const locale = info.project.name === "id-mobile" ? "id" : "en";
+    const copy = locale === "en" ? en : id;
+    const account = await createVerifiedUser({
+      locale,
+      tourState: {}, // Fresh user triggers Studio tour
+    });
+
+    try {
+      await page.setViewportSize({ width: locale === "id" ? 320 : 1440, height: 900 });
+      await page.goto(`/${locale}/sign-in`);
+      await page.getByLabel(copy.auth.email).fill(account.email);
+      await page.getByLabel(copy.auth.password).and(page.locator("input")).fill(account.password);
+      await page.getByRole("button", { name: copy.auth.pages["sign-in"].submit }).click();
+      await expect(page).toHaveURL(new RegExp(`/${locale}/studio$`));
+
+      // Tour dialog auto-starts on fresh Studio visit
+      const tourDialog = page.locator("[role='dialog'][aria-modal='true']").first();
+      await expect(tourDialog).toBeVisible({ timeout: 30_000 });
+      await tourDialog.getByRole("button", { name: /Skip|Lewati/i }).click();
+      await expect(tourDialog).toHaveCount(0);
+
+      // Replay tour button works
+      const replayBtn = page.locator("[data-tour-replay='studio']");
+      await expect(replayBtn).toBeVisible();
+      await replayBtn.click();
+      await expect(tourDialog).toBeVisible();
+      await tourDialog.getByRole("button", { name: /Skip|Lewati/i }).click();
+
+      // Open Create Universe dialog and verify English ('en') language option is selectable even on /id locale!
+      await page.locator("[data-tour='studio-create-project']").click();
+      const createDialog = page.getByRole("dialog");
+      await expect(createDialog).toBeVisible();
+      const langSelect = createDialog.locator("select[name='language']");
+      await expect(langSelect).toBeVisible();
+      await langSelect.selectOption("en");
+      await expect(langSelect).toHaveValue("en");
+      await page.keyboard.press("Escape");
+
+      // Support chatbot opens and answers KISALORA10 query
+      const chatLauncher = page.locator("[data-support-chat-launcher]");
+      await expect(chatLauncher).toBeVisible();
+      await chatLauncher.click();
+      const chatPanel = page.locator("#kisalora-support-chat");
+      await expect(chatPanel).toBeVisible();
+      await chatPanel.locator("input[type='text']").fill(
+        locale === "id" ? "Apa voucher diskon yang aktif?" : "What discount voucher is active?",
+      );
+      await chatPanel.locator("button[type='submit']").click();
+      await expect(chatPanel).toContainText("KISALORA10");
+      await page.keyboard.press("Escape");
+
+      // Settings page: Avatar controls + MCP token create/revoke
+      await page.goto(`/${locale}/studio/settings`);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await page.getByPlaceholder(/Claude Code/i).fill("E2E Test Agent");
+      await page.getByRole("button", { name: /Create MCP Token|Buat Token MCP/i }).click();
+      await expect(page.locator("code").filter({ hasText: /^ksl_/ }).first()).toBeVisible();
+      await page.getByRole("button", { name: /Revoke|Cabut/i }).first().click();
+
+      // Billing page shows KISALORA10 promo text
+      await page.goto(`/${locale}/studio/billing`);
+      await expect(page.locator("main")).toContainText("KISALORA10");
+
+      // Open Verdant seeded project & verify character turnaround slots render
+      await page.goto(`/${locale}/studio`);
+      const projectLink = page.locator("main a[href*='/studio/universes/']").first();
+      await projectLink.click();
+      await expect(page).toHaveURL(new RegExp(`/${locale}/studio/universes/[a-f0-9-]{36}$`));
+      const projectUrl = new URL(page.url()).pathname;
+
+      await page.goto(`${projectUrl}/characters`);
+      await expect(page.getByRole("main")).toContainText(/Elara|Bram|Kaelen/);
+    } finally {
+      await deleteFixtureUsers([account.id]);
+    }
+  });
+});

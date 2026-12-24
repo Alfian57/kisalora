@@ -179,3 +179,16 @@ POST /generation/jobs with Idempotency-Key header (unique per operation) and bod
 - `POST /api/v1/stories/:id/timeline/checkpoints` creates a named checkpoint. `POST /api/v1/stories/:id/timeline/checkpoints/:checkpointId/restore` restores it against a supplied current revision. `DELETE` at the checkpoint resource removes only that checkpoint.
 - `POST /api/v1/render/jobs` accepts `schemaVersion: 2`, `universeId`, `storyId`, `revision`, `range` with `startMs` and `endMs`, and `height` of 720 or 1080. The server snapshots the specified revision. A retry uses `{ "retryJobId": "…" }` and the failed job's input snapshot. Both requests require an `Idempotency-Key`. Legacy quick export requests still work.
 - `GET /api/v1/render/jobs?storyId=:id` filters the owner's render history to an episode. Job reads return job state and output ID without the composition.
+
+
+## Additional Implemented Endpoints (AI, Vouchers, Audit, Avatar, Tours, MCP, Support)
+- `GET /api/v1/ai/models` — grouped model catalog (`image`, `video`, `llm`, `audio`) filtered and annotated with the caller's plan entitlements and monthly caps.
+- `GET/PUT/DELETE /api/v1/character-versions/:id/reference-kit` — manage up to 10 turnaround and body/outfit detail reference slots with creator notes.
+- `POST /api/v1/billing/vouchers/preview` — validate and compute server-authoritative discount preview (supports `KISALORA10` forever promo).
+- `GET/POST /api/v1/admin/vouchers` & `PATCH /api/v1/admin/vouchers/:id` — admin voucher CRUD with minimum margin guardrail and audit logging.
+- `GET /api/v1/admin/audit-logs` — paginated configuration change log (`audit_logs`) with sanitized details.
+- `POST/DELETE /api/v1/me/avatar` & `GET /api/v1/users/:id/avatar` — private avatar upload (512px WebP under `STORAGE_ROOT/users/<userId>/avatars/`) and authorized streaming (`X-Accel-Redirect`).
+- `PATCH /api/v1/me/tours` — persist guided tour state (`completed`, `skipped`, `reset`) for `studio` and `project` tours.
+- `GET/POST /api/v1/me/mcp-tokens` & `DELETE /api/v1/me/mcp-tokens/:id` — personal Bearer token CRUD (`ksl_...`, SHA-256 hashed, scopes `read | write | generate`).
+- `POST /api/v1/mcp` — Streamable HTTP JSON-RPC 2.0 MCP server (27 domain tools + 2 resources, Bearer auth, Origin DNS-rebinding guard, PG-backed 60 req/min rate limit).
+- `POST /api/v1/support/chat` — bilingual RAG customer support chatbot strictly allowlisted to public product docs, FAQs, and live public catalog facts; rejects `system`/`tool` roles, enforces PG-backed rate limits, and scrubs secrets/HTML.

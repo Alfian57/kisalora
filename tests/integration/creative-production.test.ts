@@ -102,7 +102,6 @@ describe("creative production data with PostgreSQL", () => {
       name: "Mira",
       identity: "A cartographer who maps hidden rooms.",
       profile: {
-        relationships: [{ characterId: lead.id, storyId: story.id, relation: "trusted friend" }],
         goals: "Map the lower shelves.",
       },
       imageId: null,
@@ -137,7 +136,7 @@ describe("creative production data with PostgreSQL", () => {
     expect(await listReferences(account.id, project.id)).toMatchObject({
       characters: [
         { name: "Elara", profile: { role: "Archivist", states: [{ storyId: story.id, emotion: "curious" }] } },
-        { name: "Mira", profile: { relationships: [{ characterId: lead.id, relation: "trusted friend" }] } },
+        { name: "Mira", profile: { goals: "Map the lower shelves." } },
       ],
       locations: [
         { name: "Forest Library", details: { region: "Northern grove", space: "exterior" } },
@@ -145,7 +144,10 @@ describe("creative production data with PostgreSQL", () => {
       ],
     });
     await expect(createCharacter(account.id, project.id, characterInput.parse({
-      name: "Broken link", identity: "A draft.", profile: { relationships: [{ characterId: "0a6c822c-249f-489b-87e1-1d6e8dd6a4b9", relation: "unknown" }] }, imageId: null,
+      name: "Broken link",
+      identity: "A draft.",
+      profile: { states: [{ storyId: "0a6c822c-249f-489b-87e1-1d6e8dd6a4b9", emotion: "lost", condition: "unknown", knowledge: "none", outfit: "cloak" }] },
+      imageId: null,
     }))).rejects.toMatchObject({ status: 422, code: "INVALID_REFERENCE" });
 
     await approveCharacter(account.id, lead.versionId);

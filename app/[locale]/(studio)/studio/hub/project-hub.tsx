@@ -73,7 +73,7 @@ export function ProjectHub({ projects, folders, counts, total, resume, nextCurso
       )}
       <header className={styles.heading}>
         <h2>{active ? t(active) : selected?.name}<small>{total}</small></h2>
-        <button type="button" aria-haspopup="dialog" className={styles.primary} onClick={() => setCreateTemplate("blank")}>
+        <button type="button" aria-haspopup="dialog" className={styles.primary} data-tour="studio-create-project" onClick={() => setCreateTemplate("blank")}>
           <Icon name="plus" size={17} />{st("new")}
         </button>
       </header>

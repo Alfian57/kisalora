@@ -51,6 +51,10 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
 
   const customTemplates = [...(templates?.global ?? []), ...(templates?.personal ?? [])];
   const chosenCustom = customTemplates.find((item) => item.id === selectedTemplate);
+  const initialLang = universe?.projectLanguage ?? chosenCustom?.projectLanguage ?? defaultLanguage;
+  const normalizedInitialLang = initialLang === "en" || initialLang === "id" ? initialLang : "other";
+  const [languageChoice, setLanguageChoice] = useState<string>(normalizedInitialLang);
+  const [customLanguage, setCustomLanguage] = useState<string>(initialLang);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -123,13 +127,35 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
       <label data-field="genre"><FieldCaption>{copy.genre}</FieldCaption>
         <input defaultValue={universe?.genre ?? chosenCustom?.genre ?? ""} maxLength={80} name="genre" placeholder={copy.genrePlaceholder} />
       </label>
-      <label data-field="language"><FieldCaption required>{copy.language}</FieldCaption>
-        <input defaultValue={universe?.projectLanguage ?? chosenCustom?.projectLanguage ?? defaultLanguage} list="story-languages" maxLength={35} name="language" placeholder={copy.languagePlaceholder} required />
-      </label>
-      <datalist id="story-languages">
-        <option value="en">{copy.english}</option>
-        <option value="id">{copy.indonesian}</option>
-      </datalist>
+      <div data-field="language" style={{ display: "grid", gap: "0.35rem" }}>
+        <label><FieldCaption required>{copy.language}</FieldCaption>
+          <select
+            name={languageChoice === "other" ? undefined : "language"}
+            required={languageChoice !== "other"}
+            value={languageChoice}
+            onChange={(event) => {
+              const val = event.target.value;
+              setLanguageChoice(val);
+              if (val === "en" || val === "id") setCustomLanguage(val);
+            }}
+          >
+            <option value="en">{copy.english} (en)</option>
+            <option value="id">{copy.indonesian} (id)</option>
+            <option value="other">{copy.otherLanguage}</option>
+          </select>
+        </label>
+        {languageChoice === "other" && (
+          <input
+            aria-label={copy.otherLanguage}
+            maxLength={35}
+            name="language"
+            placeholder={copy.languagePlaceholder}
+            required
+            value={customLanguage}
+            onChange={(event) => setCustomLanguage(event.target.value)}
+          />
+        )}
+      </div>
       {!universe && (
         <div data-field="template" style={{ display: "grid", gap: "0.35rem" }}>
           <label>
@@ -138,7 +164,16 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
               name="template"
               required
               value={selectedTemplate}
-              onChange={(event) => setSelectedTemplate(event.target.value)}
+              onChange={(event) => {
+                const nextId = event.target.value;
+                setSelectedTemplate(nextId);
+                const nextCustom = customTemplates.find((item) => item.id === nextId);
+                if (nextCustom?.projectLanguage) {
+                  const lang = nextCustom.projectLanguage;
+                  setLanguageChoice(lang === "en" || lang === "id" ? lang : "other");
+                  setCustomLanguage(lang);
+                }
+              }}
             >
               <optgroup label={tt("builtInGroup")}>
                 <option value="blank">{copy.blank}</option>

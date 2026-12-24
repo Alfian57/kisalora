@@ -8,6 +8,7 @@ import {
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { getPaymentProviderMode } from "@/lib/config";
+import { userAvatarUrl } from "@/modules/asset/avatar";
 import { grantCredit, lockVerifiedOwner } from "@/modules/credit/ledger";
 
 export const creditAdjustmentInput = z.strictObject({
@@ -38,7 +39,7 @@ async function lockCustomerAccount(tx: Transaction, ownerId: string) {
 
 const accountIdentity = { id: user.id, name: user.name, email: user.email };
 const accountFields = {
-  ...accountIdentity, role: user.role, emailVerified: user.emailVerified, createdAt: user.createdAt,
+  ...accountIdentity, role: user.role, emailVerified: user.emailVerified, image: user.image, createdAt: user.createdAt,
 };
 
 function matchAccount(term: string) {
@@ -112,6 +113,7 @@ async function withAccountUsage(db: Database, rows: Pick<typeof user.$inferSelec
     const current = Boolean(subscription && !subscription.endedAt
       && subscription.periodStart <= now && subscription.periodEnd > now);
     return { ...account, paymentMode: mode,
+      avatarUrl: userAvatarUrl(account.id, account.image),
       plan: current && subscription ? `${subscription.code} v${subscription.version}` : "explorer v1",
       periodEnd: current && subscription ? subscription.periodEnd : null,
       availableCredits: balance?.available ?? 0, reservedCredits: balance?.reserved ?? 0 };

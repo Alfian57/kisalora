@@ -12,6 +12,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "worker:build": "bun build --target=node --format=esm --packages=external --entry-naming=index.mjs --outdir=build/worker workers/index.ts",
     "worker:dev": "bun run worker:build && node --env-file=env/.env.development build/worker/index.mjs",
+    "test:unit": "vitest run --config vitest.unit.config.mts",
     "test:integration": "bun --env-file=env/.env.test run vitest run",
     "test:e2e": "bun --env-file=env/.env.test run playwright test",
     "db:generate": "drizzle-kit generate",
@@ -21,7 +22,7 @@
     "db:seed:prod": "bun --no-env-file db/seed.ts",
     "db:grant-admin": "bun db/grant-admin.ts",
     "storage:migrate": "bun scripts/ops/migrate-storage.ts",
-    "dev:setup": "mkdir -p .local/storage && docker compose --env-file env/.env.development -f compose.dev.yaml up -d --wait postgres mailpit && bun --env-file=env/.env.development run db:migrate && bun run db:seed:dev --replace-legacy",
+    "dev:setup": "mkdir -p .local/storage && docker compose --env-file env/.env.development -f compose.dev.yaml up -d --wait postgres mailpit && bun --env-file=env/.env.development run db:migrate && bun run db:seed:dev",
     "test:web": "mkdir -p .local/test-storage && STORAGE_ROOT=\"$PWD/.local/test-storage\" bun --env-file=env/.env.test run next dev --hostname 127.0.0.1 --port 3107"
   },
   "dependencies": {

@@ -7,7 +7,7 @@ export async function GET(request: Request, context: RouteContext<"/api/v1/asset
   try {
     const { id: ownerId } = await requireApiAccount();
     const id = universeId.parse((await context.params).id);
-    return await serveAsset(ownerId, id, new URL(request.url).searchParams.has("download"), request.method === "HEAD", undefined, request.headers.get("range"));
+    return await serveAsset(ownerId, id, new URL(request.url).searchParams.has("download"), request.method === "HEAD", request.headers.get("range"));
   } catch (error) {
     return apiResponse(() => { throw error; });
   }

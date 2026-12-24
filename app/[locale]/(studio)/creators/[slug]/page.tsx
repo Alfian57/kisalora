@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { getFormatter, getLocale, getTranslations } from "next-intl/server";
 import { PageLoading } from "@/app/loading-state";
 import { Icon } from "@/app/studio-icon";
+import { UserAvatar } from "@/app/user-avatar";
 import { getAccount, requireAccount } from "@/lib/auth/session";
 import { publicPortfolio } from "@/modules/portfolio/service";
 import { PortfolioFeedback } from "./portfolio-feedback";
@@ -34,8 +35,6 @@ async function CreatorPortfolioContent({ params }: { params: Promise<{ locale: s
   const data = await publicPortfolio(slug, account.id);
   if (!data) notFound();
 
-  const initial = Array.from(data.profile.displayName.trim())[0]?.toLocaleUpperCase(locale) ?? "K";
-
   return (
     <div className={css.page}>
       <div className={css.topBar}>
@@ -46,7 +45,7 @@ async function CreatorPortfolioContent({ params }: { params: Promise<{ locale: s
 
       <header className={css.profileBanner}>
         <div className={css.profileIdentity}>
-          <div className={css.avatar} aria-hidden="true">{initial}</div>
+          <UserAvatar name={data.profile.displayName} avatarUrl={data.profile.avatarUrl} size={56} className={css.avatar} />
           <div className={css.profileCopy}>
             <div className={css.profileMetaRow}>
               <span className={css.eyebrow}>
@@ -113,6 +112,10 @@ async function CreatorPortfolioContent({ params }: { params: Promise<{ locale: s
           <div className={css.commentList}>
             {data.comments.map((comment, index) => (
               <article className={css.commentCard} key={`${comment.createdAt.toISOString()}-${index}`}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                  <UserAvatar name={comment.authorName} avatarUrl={comment.authorAvatarUrl} size={26} />
+                  <strong style={{ fontSize: 13 }}>{comment.authorName}</strong>
+                </div>
                 <p className={css.commentBody}>{comment.body}</p>
                 <time className={css.commentTime} dateTime={comment.createdAt.toISOString()}>
                   {format.dateTime(comment.createdAt, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })}

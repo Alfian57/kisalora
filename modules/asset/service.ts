@@ -214,16 +214,6 @@ export async function uploadMedia(ownerId: string, universeId: string, request: 
   }
 }
 
-async function getImage(ownerId: string, id: string) {
-  const [file] = await getDatabase().select({ ...safeFields, universeId: storedImages.universeId, storageOwnerId: storedImages.ownerUserId }).from(storedImages)
-    .innerJoin(universes, eq(storedImages.universeId, universes.id)).where(and(
-      eq(storedImages.id, id), universeAccessCondition(ownerId),
-      eq(storedImages.assetType, "image"), isNotNull(storedImages.readyAt), isNull(universes.deletedAt),
-    ));
-  if (!file || !file.mime || !file.originalName) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
-  return { ...file, mime: file.mime, originalName: file.originalName };
-}
-
 async function getAsset(ownerId: string, id: string) {
   const [file] = await getDatabase().select({ ...safeFields, universeId: storedImages.universeId, storageOwnerId: storedImages.ownerUserId }).from(storedImages)
     .innerJoin(universes, eq(storedImages.universeId, universes.id)).where(and(
@@ -244,15 +234,11 @@ export async function approveImage(ownerId: string, id: string) {
   });
 }
 
-export async function serveImage(ownerId: string, id: string, download: boolean, head: boolean) {
-  return serveAsset(ownerId, id, download, head, "image");
-}
-
 export async function serveAsset(
   ownerId: string, id: string, download: boolean, head: boolean,
-  requiredType?: "image", rangeHeader?: string | null,
+  rangeHeader?: string | null,
 ) {
-  const file = requiredType ? await getImage(ownerId, id) : await getAsset(ownerId, id);
+  const file = await getAsset(ownerId, id);
   const rangeMatch = rangeHeader?.match(/^bytes=(\d*)-(\d*)$/);
   if (rangeHeader && !rangeMatch) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${file.bytes}` } });
   let byteRange: { start: number; end: number } | undefined;

@@ -5,6 +5,7 @@ import { user } from "@/db/schema";
 import { routing } from "@/i18n/routing";
 import { requireApiAccount } from "@/lib/auth/session";
 import { apiResponse, readJson, requireSameOrigin } from "@/lib/http";
+import { userAvatarUrl } from "@/modules/asset/avatar";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
 
 const updateProfile = z.strictObject({
@@ -12,13 +13,13 @@ const updateProfile = z.strictObject({
   locale: z.enum(routing.locales),
 }).partial().refine((value) => Object.keys(value).length > 0);
 
-const profile = { id: user.id, name: user.name, email: user.email, locale: user.locale, role: user.role };
+const profile = { id: user.id, name: user.name, email: user.email, locale: user.locale, role: user.role, image: user.image };
 
 export function GET() {
   return apiResponse(async () => {
-    const { id, name, email, locale, role } = await requireApiAccount();
+    const { id, name, email, locale, role, image } = await requireApiAccount();
     const plan = await getDatabase().transaction((tx) => readEffectivePlan(tx, id));
-    return { id, name, email, locale, role, plan: plan.code };
+    return { id, name, email, locale, role, plan: plan.code, avatarUrl: userAvatarUrl(id, image) };
   });
 }
 
@@ -31,7 +32,8 @@ export function PATCH(request: Request) {
       const [account] = await tx.update(user).set({ ...input, updatedAt: new Date() })
         .where(eq(user.id, id)).returning(profile);
       const plan = await readEffectivePlan(tx, id);
-      return { ...account, plan: plan.code };
+      const { image, ...rest } = account;
+      return { ...rest, plan: plan.code, avatarUrl: userAvatarUrl(id, image) };
     });
   });
 }

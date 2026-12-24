@@ -111,7 +111,7 @@ export function ContinueProject({ project, onCreateProject }: {
   const cover = project?.coverAssetId && !project.isSeededVerdantProject
     ? `/api/v1/assets/${project.coverAssetId}/content`
     : "/studio/continue-archive.webp";
-  return <section className={styles.feature}>
+  return <section className={styles.feature} data-tour="studio-hero">
     <div className={styles.featureArt} aria-hidden="true">
       <Image fill unoptimized={cover.startsWith("/api/")} src={cover} sizes="(max-width: 600px) 100vw, (max-width: 850px) 62vw, 860px" alt="" />
     </div>

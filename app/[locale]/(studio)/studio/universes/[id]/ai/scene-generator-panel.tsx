@@ -15,6 +15,7 @@ import {
   type SceneTone,
 } from "@/modules/generation/scene-contracts";
 import { studioPath } from "@/modules/universe/preferences";
+import { ModelPicker } from "./model-picker";
 import css from "./ai-studio.module.css";
 
 export type SceneGeneratorProps = {
@@ -51,6 +52,7 @@ export function SceneGeneratorPanel({
   const [tone, setTone] = useState<SceneTone>("cinematic");
   const [pacing, setPacing] = useState<ScenePacing>("balanced");
   const [language, setLanguage] = useState<"id" | "en">(locale === "id" ? "id" : "en");
+  const [modelCode, setModelCode] = useState("llm-deepseek-v3");
   const [includeDialogue, setIncludeDialogue] = useState(true);
   const [busy, setBusy] = useState(false);
   const [committing, setCommitting] = useState(false);
@@ -109,6 +111,7 @@ export function SceneGeneratorPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           prompt: prompt.trim(),
+          modelCode,
           shotCount,
           tone,
           pacing,
@@ -181,6 +184,13 @@ export function SceneGeneratorPanel({
         </div>
         <p className={css.muted}>{t("scene.description")}</p>
 
+        <ModelPicker
+          kind="llm"
+          value={modelCode}
+          disabled={busy}
+          onChange={(code) => setModelCode(code)}
+        />
+
         <div className={css.fieldRow}>
           {!initialStoryId && (
             <label className={css.field}>
@@ -241,6 +251,13 @@ export function SceneGeneratorPanel({
             </div>
           </div>
         )}
+
+        <ModelPicker
+          kind="llm"
+          value={modelCode}
+          disabled={busy}
+          onChange={(code) => setModelCode(code)}
+        />
 
         <div className={css.fieldRow}>
           <label className={css.field}>
@@ -319,7 +336,14 @@ export function SceneGeneratorPanel({
             </span>
           </div>
 
-          <div className={css.fieldRow}>
+          <ModelPicker
+          kind="llm"
+          value={modelCode}
+          disabled={busy}
+          onChange={(code) => setModelCode(code)}
+        />
+
+        <div className={css.fieldRow}>
             <label className={css.field}>
               <FieldCaption required>{t("scene.sceneTitle")}</FieldCaption>
               <input
@@ -370,7 +394,14 @@ export function SceneGeneratorPanel({
                 )}
               </div>
 
-              <div className={css.fieldRow}>
+              <ModelPicker
+          kind="llm"
+          value={modelCode}
+          disabled={busy}
+          onChange={(code) => setModelCode(code)}
+        />
+
+        <div className={css.fieldRow}>
                 <label className={css.field}>
                   <FieldCaption required>{t("scene.shotTitle")}</FieldCaption>
                   <input

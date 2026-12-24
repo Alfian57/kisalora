@@ -12,7 +12,6 @@ import { listStories, readStoryboard } from "@/modules/story/service";
 import { studioPath } from "@/modules/universe/preferences";
 import { universeId } from "@/modules/universe/schemas";
 import { listWorldRecords } from "@/modules/world/service";
-import { RenderExport } from "../../assets/render-export";
 import { Still } from "../../creative-ui";
 import { ownedUniverse } from "../../owned-universe";
 import { AddScene, ShotForm, StoryForm } from "./shot-form";
@@ -163,12 +162,6 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
           {shot ? <ShotStage actorId={ownerId} {...{ path, editable, shot }} story={board} people={refs.characters} media={assets}
             generator={generation} shotAiLocked={owner && generationAvailable() && !limits.individualShotRegeneration} planCode={plan.code} voiceMode={voice} /> : <div className={css.empty}><Icon name="storyboard" size={44} />
               <p>{scene ? t("noShots") : t("noScenes")}</p></div>}
-          {owner && <details><summary>{t("quickRender")}</summary>
-            <RenderExport assets={active.map((asset) => ({
-              id: asset.id, name: asset.title || asset.originalName || c.stories, assetType: asset.assetType, durationMs: asset.durationMs,
-            }))} copy={copy.renderExport} universeId={id} enabled={limits.sequencer && limits.renders > 0}
-              maxHeight={limits.maxRenderHeight} maxDuration={limits.maxRenderSeconds} />
-          </details>}
         </div>}
       </div>
       }

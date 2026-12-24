@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { z } from "zod";
 import { ConfirmationDialog } from "@/app/confirmation-button";
 import { Icon } from "@/app/studio-icon";
+import { UserAvatar } from "@/app/user-avatar";
 import { FieldCaption } from "@/app/form-fields";
 import type { Locale } from "@/i18n/routing";
 import { AdminHeading, AdminNumberInput, AdminStatus } from "./admin-ui";
@@ -81,6 +82,13 @@ function AccountCard({ account, copy, locale, refresh }: {
 
   return <div className={styles.pageStack}>
     <section className={`${workspace.panel} ${styles.accountCard}`} aria-label={copy.accounts}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
+        <UserAvatar name={account.name || account.email} avatarUrl={account.avatarUrl} size={44} />
+        <div>
+          <strong>{account.name || account.email}</strong>
+          <div className={styles.muted}>{account.email}</div>
+        </div>
+      </div>
       <dl className={styles.creditSummary}>
         <div><dt>{copy.availableCredits}</dt><dd>{quantity("credits", account.availableCredits)}</dd></div>
         <div><dt>{copy.reservedCredits}</dt><dd>{quantity("credits", account.reservedCredits)}</dd></div>

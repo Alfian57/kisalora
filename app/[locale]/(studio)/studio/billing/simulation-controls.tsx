@@ -34,6 +34,11 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode 
     <section className={styles.section} aria-labelledby="simulation-title">
       <h2 className={styles.cardTitle} id="simulation-title">{simulation ? copy.simulateBilling : copy.purchaseOptions}</h2>
       <p className={styles.cardText}>{simulation ? copy.mockDescription : mode === "test" ? copy.dodoTestDescription : copy.dodoLiveDescription}</p>
+      <p className={styles.cardText}>
+        {locale === "id"
+          ? "Promo aktif: gunakan kode voucher KISALORA10 untuk diskon 10% (maks $3.00) pada langganan maupun top-up kredit."
+          : "Active promo: apply voucher code KISALORA10 for 10% off (up to $3.00) on plans and credit top-ups."}
+      </p>
       {locale === "id" && <p className={styles.cardText}>{copy.currencyEstimate}</p>}
       {paid && subscription && (
         <p className={styles.cardText}>

@@ -4,9 +4,12 @@ import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages } from "next-intl/server";
 import { Suspense, type ReactNode } from "react";
 import { PageLoading } from "@/app/loading-state";
+import { eq } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
+import { user } from "@/db/schema";
 import { accountCanChangePassword, requireAuthenticatedAccount } from "@/lib/auth/session";
 import { readUsage } from "@/modules/credit/usage";
+import { userAvatarUrl } from "@/modules/asset/avatar";
 import { getStudioSidebarData, type StudioSidebarData } from "@/modules/universe/hub";
 import { ensureWelcomeSampleProject } from "@/modules/universe/onboarding";
 import { ForcedPasswordChangeDialog } from "@/app/password-change/forced-password-change-dialog";
@@ -38,15 +41,18 @@ async function AccountWorkspace({ children }: { children: ReactNode }) {
     </StudioRoot>;
   }
   await ensureWelcomeSampleProject(account.id, locale);
-  const [usage, canChangePassword, sidebar] = await Promise.all([
+  const [usage, canChangePassword, sidebar, userRow] = await Promise.all([
     readUsage(getDatabase(), account.id),
     accountCanChangePassword(account.id),
     getStudioSidebarData(account.id),
+    getDatabase().select({ tourState: user.tourState }).from(user).where(eq(user.id, account.id)).limit(1),
   ]);
   return <StudioRoot account={{
-    name: account.name, canChangePassword, plan: usage.plan, credits: usage.available, mock: usage.mock,
+    name: account.name, avatarUrl: userAvatarUrl(account.id, account.image),
+    canChangePassword, plan: usage.plan, credits: usage.available, mock: usage.mock,
     projects: usage.projectCount, projectLimit: usage.projectLimit,
     storage: usage.storageBytes + usage.reservedStorageBytes, storageLimit: usage.storageLimitBytes,
+    tourState: userRow[0]?.tourState ?? {},
   }} sidebar={sidebar}>{children}</StudioRoot>;
 }
 

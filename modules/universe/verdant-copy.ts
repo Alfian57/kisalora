@@ -548,9 +548,9 @@ export const verdantCopy: Record<"en" | "id", VerdantLocaleCopy> = {
         withProp: true,
         dialogue: {
           speaker: "Bram Thornwood",
-          text: "If the Gilded Ledger reaches the vault before midnight, every erased valley will vanish forever.",
-          startMs: 500,
-          endMs: 5700,
+          text: "Take this, Elara. Its light will guide you through the Mistwood.",
+          startMs: 1000,
+          endMs: 5600,
         },
       },
       {
@@ -563,9 +563,9 @@ export const verdantCopy: Record<"en" | "id", VerdantLocaleCopy> = {
         withProp: true,
         dialogue: {
           speaker: "Elara Vance",
-          text: "Then I won't let them find it first.",
-          startMs: 800,
-          endMs: 4200,
+          text: "I'll find the way. I'm not afraid.",
+          startMs: 1000,
+          endMs: 4300,
         },
       },
       {
@@ -573,14 +573,14 @@ export const verdantCopy: Record<"en" | "id", VerdantLocaleCopy> = {
         title: "Shadow in the Mist",
         action: "Outside in the twilight pines, Kaelen stands beside a mossy trunk watching the Observatory ridge with his brass map tube, then steps into shadow.",
         camera: "Moody medium shot · controlled subtle drift",
-        durationMs: 5500,
+        durationMs: 6500,
         character: "kaelen",
         withProp: false,
         dialogue: {
           speaker: "Kaelen Voss",
-          text: "Lead the way, little archivist. Let's see what old Bram has been hiding.",
-          startMs: 700,
-          endMs: 4700,
+          text: "The stars are in position, Elara. Now let us see where you lead.",
+          startMs: 900,
+          endMs: 6300,
         },
       },
       {
@@ -600,12 +600,6 @@ export const verdantCopy: Record<"en" | "id", VerdantLocaleCopy> = {
         durationMs: 6500,
         character: "elara",
         withProp: false,
-        dialogue: {
-          speaker: "Elara Vance",
-          text: "The roots remember what the maps tried to erase...",
-          startMs: 1400,
-          endMs: 5600,
-        },
       },
       {
         sceneIndex: 2,
@@ -615,12 +609,6 @@ export const verdantCopy: Record<"en" | "id", VerdantLocaleCopy> = {
         durationMs: 6500,
         character: "elara",
         withProp: true,
-        dialogue: {
-          speaker: "Elara Vance",
-          text: "I knew the archive would remember.",
-          startMs: 800,
-          endMs: 3900,
-        },
       },
     ],
     titles: {
@@ -1059,9 +1047,9 @@ export const verdantCopy: Record<"en" | "id", VerdantLocaleCopy> = {
         withProp: true,
         dialogue: {
           speaker: "Bram Thornwood",
-          text: "Jika Serikat Emas mencapai ruang arsip sebelum tengah malam, semua lembah yang hilang akan lenyap selamanya.",
-          startMs: 500,
-          endMs: 5700,
+          text: "Ambil ini, Elara. Cahayanya akan menuntunmu melewati Hutan Kabut.",
+          startMs: 1000,
+          endMs: 5600,
         },
       },
       {
@@ -1074,9 +1062,9 @@ export const verdantCopy: Record<"en" | "id", VerdantLocaleCopy> = {
         withProp: true,
         dialogue: {
           speaker: "Elara Vance",
-          text: "Kalau begitu, aku tidak akan membiarkan mereka menemukannya lebih dulu.",
-          startMs: 800,
-          endMs: 4200,
+          text: "Aku akan menemukan jalannya. Aku tidak takut.",
+          startMs: 1000,
+          endMs: 4300,
         },
       },
       {
@@ -1084,14 +1072,14 @@ export const verdantCopy: Record<"en" | "id", VerdantLocaleCopy> = {
         title: "Bayangan di Balik Kabut",
         action: "Di luar di antara pinus senja berkabut, Kaelen berdiri di kanan batang pinus mengawasi arah bukit Observatorium dengan tabung peta, lalu melangkah ke bayangan.",
         camera: "Medium shot muram · drift halus terkendali",
-        durationMs: 5500,
+        durationMs: 6500,
         character: "kaelen",
         withProp: false,
         dialogue: {
           speaker: "Kaelen Voss",
-          text: "Tunjukkan jalannya, arsiparis kecil. Mari kita lihat apa yang disembunyikan Bram.",
-          startMs: 700,
-          endMs: 4700,
+          text: "Bintang-bintang sudah pada posisinya, Elara. Mari kita lihat ke mana kau menuntun kami.",
+          startMs: 900,
+          endMs: 6300,
         },
       },
       {
@@ -1111,12 +1099,6 @@ export const verdantCopy: Record<"en" | "id", VerdantLocaleCopy> = {
         durationMs: 6500,
         character: "elara",
         withProp: false,
-        dialogue: {
-          speaker: "Elara Vance",
-          text: "Akar-akar ini mengingat apa yang coba dihapus oleh peta...",
-          startMs: 1400,
-          endMs: 5600,
-        },
       },
       {
         sceneIndex: 2,
@@ -1126,12 +1108,6 @@ export const verdantCopy: Record<"en" | "id", VerdantLocaleCopy> = {
         durationMs: 6500,
         character: "elara",
         withProp: true,
-        dialogue: {
-          speaker: "Elara Vance",
-          text: "Aku tahu arsip ini masih mengingatnya.",
-          startMs: 800,
-          endMs: 3900,
-        },
       },
     ],
     titles: {

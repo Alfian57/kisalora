@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { requireAuthenticatedAccount } from "@/lib/auth/session";
 import { readPortfolioWorkspace } from "@/modules/portfolio/service";
 import { getProjectHubPage, projectHubQuery, type ProjectHubView } from "@/modules/universe/hub";
+import { ensureWelcomeSampleProject } from "@/modules/universe/onboarding";
 import { listAvailableTemplates } from "@/modules/universe/templates";
 import { ProjectHub } from "./hub/project-hub";
 import { ProjectHubSkeleton } from "./hub/project-hub-skeleton";
@@ -24,6 +25,7 @@ export async function ProjectHubPage({ searchParams, view }: { searchParams: Sea
   const parsed = projectHubQuery.safeParse(Object.fromEntries(Object.entries(search)
     .map(([key, value]) => [key, Array.isArray(value) ? value[0] : value])));
   const query = parsed.success ? parsed.data : projectHubQuery.parse({});
+  await ensureWelcomeSampleProject(account.id, locale);
   const [data, templates, portfolioWorkspace] = await Promise.all([
     getProjectHubPage(account.id, query, view),
     listAvailableTemplates(account.id),

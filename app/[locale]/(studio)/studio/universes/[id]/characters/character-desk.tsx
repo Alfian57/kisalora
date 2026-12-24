@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
@@ -15,6 +16,7 @@ import { Backlinks } from "../backlinks";
 import { mediaPath, Still, useSave, type Option } from "../creative-ui";
 import type { Person, Usage } from "../reference-data";
 import { AiPromptDialog } from "../ai/ai-prompt-drawer";
+import { CharacterReferenceSheet } from "./character-reference-sheet";
 import { PersonaStudio } from "./persona-studio";
 import { ProfileEditor, type Slot } from "./profile-editor";
 import { ResizableColumns } from "../resizable-panels";
@@ -31,6 +33,7 @@ type Desk = {
 };
 
 export function CharacterDesk({ id, path, usage, editable, images, stories, planCode, limits, provider, people, relationships, browserIds, browserTotal, nextCursor, slots, initial, initialVersion, initialTab }: Desk) {
+  const router = useRouter();
   const c = useTranslations("creative");
   const t = useTranslations("production");
   const pt = useTranslations("persona");
@@ -39,6 +42,7 @@ export function CharacterDesk({ id, path, usage, editable, images, stories, plan
   const h = useTranslations("hub");
   const ai = useTranslations("aiStudio");
   const [aiOpen, setAiOpen] = useState(false);
+  const [aiTargetSlot, setAiTargetSlot] = useState<string | undefined>(undefined);
   const { params, push, replace } = useBrowseUrl();
   const query = params.get("q") ?? "";
   const updateSearch = useCallback((value: string) => replace({ q: value || null }, true), [replace]);
@@ -66,14 +70,6 @@ export function CharacterDesk({ id, path, usage, editable, images, stories, plan
   const graphLinks = person
     ? relationships.filter((rel) => rel.sourceCharacterId === person.id || rel.targetCharacterId === person.id)
     : [];
-  const legacyLinks = person ? latest.flatMap((other) => {
-    const source = other.id === person.id ? person : other;
-    return (source.profile.relationships ?? []).flatMap((edge) => {
-      if (source.id !== person.id && edge.characterId !== person.id) return [];
-      const target = latest.find((row) => row.id === edge.characterId);
-      return target ? [{ source, target, edge }] : [];
-    });
-  }) : [];
   const clone = () => save(`/api/v1/characters/${person.id}/versions`, {
     imageId: person.imageId, identity: person.identity, appearance: person.appearance, profile: person.profile,
     slots: Object.fromEntries(person.slots.map((slot) => [slot.slot, slot.assetId])),
@@ -98,6 +94,20 @@ export function CharacterDesk({ id, path, usage, editable, images, stories, plan
     if (!person) {
       notifySuccess(ai("approvedBadge"));
       return;
+    }
+    if (aiTargetSlot && !person.approvedAt) {
+      const slotRes = await fetch(`/api/v1/character-versions/${person.versionId}/references`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slot: aiTargetSlot, assetId }),
+      });
+      if (slotRes.ok) {
+        notifySuccess(ai("approvedBadge"));
+        setAiOpen(false);
+        setAiTargetSlot(undefined);
+        router.refresh();
+        return;
+      }
     }
     if (!person.approvedAt) {
       await save(`/api/v1/character-versions/${person.versionId}`, {
@@ -204,20 +214,24 @@ export function CharacterDesk({ id, path, usage, editable, images, stories, plan
             </div>
             <Backlinks path={path} usage={usage.filter((row) => row.cast.includes(person.versionId))} />
           </>}
-          {tab === "gallery" && <>
-            <p className={css.muted}>{kit("description")}</p>
-            <div className={css.gallery}>
-              {slots.map((key) => {
-                const slot = person.slots.find((slot) => slot.slot === key);
-                return <a key={key} className={css.tile} href={slot ? mediaPath(slot.assetId) : path + "/assets"}>
-                  <span className={css.portrait}><Still id={slot?.assetId} alt={kit(key)} icon="plus" /></span>{kit(key)}
-                </a>;
-              })}
-              {p.gallery?.map((look, index) => <article key={index} className={css.tile}>
-                <span className={css.portrait}><Still id={look.imageId} alt={look.name} /></span>
-                <small>{t(look.kind)}</small><strong>{look.name}</strong><p>{look.notes}</p></article>)}
-            </div>
-          </>}
+          {tab === "gallery" && person && (
+            <CharacterReferenceSheet
+              versionId={person.versionId}
+              editable={editable}
+              approved={Boolean(person.approvedAt)}
+              fullReferenceKit={limits.fullReferenceKit}
+              slots={person.slots.map((s) => ({
+                slot: s.slot,
+                assetId: s.assetId,
+                notes: "notes" in s && typeof s.notes === "string" ? s.notes : "",
+              }))}
+              images={images}
+              onGenerateSlot={(slot) => {
+                setAiTargetSlot(slot);
+                setAiOpen(true);
+              }}
+            />
+          )}
           {tab === "states" && (p.states?.length ? p.states.map((state) => <section className={css.panel} key={state.storyId}>
             <Link className={css.accent} href={path+"/stories/"+state.storyId}>{story(state.storyId)}</Link>
             {(["knowledge", "emotion", "condition", "outfit"] as const).map((key) => state[key] &&
@@ -247,11 +261,7 @@ export function CharacterDesk({ id, path, usage, editable, images, stories, plan
                   {rel.description && <p className={css.text}>{rel.description}</p>}
                 </div>;
               })}
-              {legacyLinks.map(({ source, target, edge }, i) => <div key={`legacy-${i}`} className={css.tight}>
-                <div className={css.edge}>{node(source)}<span>{edge.relation} →</span>{node(target)}</div>
-                {edge.storyId && <small>{story(edge.storyId)}</small>}<p>{edge.notes}</p>
-              </div>)}
-              {!graphLinks.length && !legacyLinks.length && (
+              {!graphLinks.length && (
                 <p className={css.tip}>{options.length ? rt("noRelationshipsHint") : t("selectPerson")}</p>
               )}
             </div>
@@ -290,9 +300,10 @@ export function CharacterDesk({ id, path, usage, editable, images, stories, plan
       }}
     />
     <AiPromptDialog
+      key={`${person?.versionId ?? "new"}:${aiTargetSlot ?? "portrait"}`}
       open={aiOpen}
-      title={ai("drawer.characterTitle")}
-      onClose={() => setAiOpen(false)}
+      title={aiTargetSlot ? `${person?.name ?? ""} · ${aiTargetSlot}` : ai("drawer.characterTitle")}
+      onClose={() => { setAiOpen(false); setAiTargetSlot(undefined); }}
       universeId={id}
       path={path}
       planCode={planCode}
@@ -302,8 +313,15 @@ export function CharacterDesk({ id, path, usage, editable, images, stories, plan
       images={images.map((item) => ({ id: item.value, title: item.label }))}
       feature="character"
       fixedKind="image"
-      initialTitle={person ? `${person.name} Portrait` : ""}
-      initialPrompt={autoPrompt}
+      characterVersionId={person?.versionId}
+      targetSlot={aiTargetSlot}
+      initialReference={
+        aiTargetSlot
+          ? (person?.slots.find((s) => s.slot === "front")?.assetId ?? person?.imageId ?? "")
+          : ""
+      }
+      initialTitle={person ? `${person.name} ${aiTargetSlot ?? "Portrait"}` : ""}
+      initialPrompt={aiTargetSlot ? "" : autoPrompt}
       autoPromptText={autoPrompt}
       applyLabel={person ? ai("applyToTarget") : undefined}
       onAssetApproved={applyGeneratedPortrait}

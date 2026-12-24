@@ -6,12 +6,16 @@ import { listAdminAccounts, readAdminAccount } from "@/modules/admin/operations"
 import { requireAdminAccount } from "@/lib/auth/session";
 import { ContentSkeleton, SkeletonBlock } from "@/app/content-skeleton";
 import { listModelVersions } from "@/modules/admin/models";
+import { listConfigAuditLogs } from "@/modules/admin/audit";
 import { listPlanVersions } from "@/modules/admin/plans";
 import { listOpenBillingReviews } from "@/modules/admin/overview";
+import { listAdminVouchers } from "@/modules/billing/vouchers";
+import { getDatabase } from "@/db/client";
 import { portfolioModerationQueue } from "@/modules/portfolio/service";
 import { listAdminSourceUniverses, listAdminTemplates } from "@/modules/universe/templates";
 import { AccountLookup } from "../account-lookup";
 import { AdminAccountDetail } from "../account-detail";
+import { AuditLogsConsole } from "../audit-logs-console";
 import { BillingReviews } from "../billing-reviews";
 import { PlanCatalogControls } from "../catalog-controls";
 import { ModelSettings } from "../model-settings";
@@ -19,6 +23,7 @@ import { AdminHeading } from "../admin-ui";
 import styles from "../admin.module.css";
 import { PortfolioModeration } from "../portfolio-moderation";
 import { AdminTemplatesConsole } from "../templates-console";
+import { VouchersConsole } from "../vouchers-console";
 
 export const instant = false;
 
@@ -52,6 +57,27 @@ export default async function AdminSectionPage({ params, searchParams }: {
     }
     case "models":
       return <ModelSettings copy={admin} models={await listModelVersions()} />;
+    case "vouchers":
+      return (
+        <VouchersConsole
+          initialVouchers={await listAdminVouchers(getDatabase())}
+          locale={locale}
+          title={admin.vouchersTitle}
+          description={admin.vouchersDescription}
+        />
+      );
+    case "audit-logs": {
+      const initial = await listConfigAuditLogs({ limit: 25 });
+      return (
+        <AuditLogsConsole
+          initialItems={initial.items}
+          initialNextCursor={initial.nextCursor}
+          locale={locale}
+          title={admin.auditLogsTitle}
+          description={admin.auditLogsDescription}
+        />
+      );
+    }
     case "billing-reviews":
       return <BillingReviews copy={admin} locale={locale} reviews={await listOpenBillingReviews(account.role)} />;
     case "moderation": {

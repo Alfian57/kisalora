@@ -10,9 +10,11 @@ import { HeroVideo } from "./hero-video";
 import { LandingHeader } from "./landing-header";
 import { FilmOpening, FilmOutro, LandingFaq, PricingSection } from "./landing-sections";
 import styles from "./landing.module.css";
+import { McpSetupSection } from "./mcp-setup-section";
 import { ProductionRail } from "./production-rail";
 import { PublicFooter } from "./site-information";
 import { SubscriptionComparison } from "./subscription-comparison";
+import { SupportChatWidget } from "../support-chat-widget";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("metadata");
@@ -25,7 +27,10 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function LandingPage() {
   const [locale, t, { landing }] = await Promise.all([getLocale(), getTranslations(), getMessages()]);
-  const signUp = `${homePath(locale)}/sign-up`;
+  const home = homePath(locale);
+  const signUp = `${home}/sign-up`;
+  const mcpSettings = `${home}/studio/settings`;
+  const origin = process.env.APP_URL?.trim() || "https://kisalora.app";
 
   return (
     <div className={styles.landingShell}>
@@ -58,6 +63,12 @@ export default async function LandingPage() {
           playLabel={t("hero.playVideo")}
           pauseLabel={t("hero.pauseVideo")}
         />
+        <McpSetupSection
+          locale={locale}
+          origin={origin}
+          settingsHref={mcpSettings}
+          signUpHref={signUp}
+        />
         <Suspense fallback={<ContentSkeleton className={`${styles.planLoading} ${styles.planSkeleton}`} label={t("pricing.loading")}>
           <SkeletonBlock className={styles.planSkeletonHeading} />
           <SkeletonBlock className={styles.planSkeletonIntro} />
@@ -80,6 +91,7 @@ export default async function LandingPage() {
       </main>
 
       <PublicFooter landing />
+      <SupportChatWidget locale={locale} />
     </div>
   );
 }

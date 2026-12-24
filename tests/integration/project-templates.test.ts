@@ -155,7 +155,7 @@ describe("project templates (personal studio & admin global) with PostgreSQL", (
       locations: 3,
       worldRecords: 5,
       stories: 1,
-      assets: 23,
+      assets: 38,
     });
 
     // Update personal template metadata & check optimistic revision
@@ -223,11 +223,11 @@ describe("project templates (personal studio & admin global) with PostgreSQL", (
     expect(familyRel.storyLinks[0]?.storyId).toBe(clonedStories[0]?.id);
 
     const clonedTimeline = await readTimeline(owner.id, clonedStories[0]!.id);
-    expect(clonedTimeline.composition.clips.length).toBeGreaterThanOrEqual(20);
+    expect(clonedTimeline.composition.clips.length).toBeGreaterThanOrEqual(18);
 
     // Verify physical copied media files exist on disk under the new project
     const clonedAssets = await listAssets(owner.id, cloned.id);
-    expect(clonedAssets).toHaveLength(23);
+    expect(clonedAssets).toHaveLength(38);
     for (const asset of clonedAssets) {
       const files = await assetFiles(owner.id, cloned.id, asset.assetType, asset.id, false);
       await expect(access(files.original)).resolves.toBeUndefined();

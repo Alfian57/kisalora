@@ -1,0 +1,111 @@
+import { randomUUID } from "node:crypto";
+import { and, eq, isNull } from "drizzle-orm";
+import { z } from "zod";
+import { getDatabase } from "@/db/client";
+import { characterReferenceSlots, characters, characterVersions, referenceSlots, universes } from "@/db/schema";
+import { ApiError } from "@/lib/api-error";
+import { accountMutation } from "@/lib/auth/api";
+import { readJson } from "@/lib/http";
+import { createQuote, submitJob } from "@/modules/generation/service";
+import { readEffectivePlan } from "@/modules/plans/entitlements";
+import { universeAccessCondition } from "@/modules/universe/service";
+import { universeId } from "@/modules/universe/schemas";
+
+const kitInput = z.strictObject({
+  modelCode: z.string().trim().min(1).max(40).default("image-reference"),
+  slots: z.array(z.enum(referenceSlots)).min(1).max(10).default([
+    "front",
+    "back",
+    "sideLeft",
+    "sideRight",
+    "faceDetail",
+    "bodyDetail",
+  ]),
+  providerProcessingAccepted: z.literal(true).optional(),
+});
+
+export async function POST(
+  request: Request,
+  context: RouteContext<"/api/v1/character-versions/[id]/reference-kit">,
+) {
+  return accountMutation(request, async (ownerId) => {
+    const versionId = universeId.parse((await context.params).id);
+    const body = kitInput.parse(await readJson(request));
+    const db = getDatabase();
+
+    const [entry] = await db
+      .select({
+        universeId: characters.universeId,
+        characterId: characters.id,
+        characterName: characters.name,
+        anchorImageId: characterVersions.imageId,
+      })
+      .from(characterVersions)
+      .innerJoin(characters, eq(characters.id, characterVersions.characterId))
+      .innerJoin(universes, eq(universes.id, characters.universeId))
+      .where(
+        and(
+          eq(characterVersions.id, versionId),
+          universeAccessCondition(ownerId),
+          isNull(universes.deletedAt),
+        ),
+      );
+    if (!entry) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+
+    const { limits } = await db.transaction((tx) => readEffectivePlan(tx, ownerId));
+    if (!limits.fullReferenceKit) {
+      throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+    }
+
+    const existingSlots = await db
+      .select({ slot: characterReferenceSlots.slot, assetId: characterReferenceSlots.assetId })
+      .from(characterReferenceSlots)
+      .where(eq(characterReferenceSlots.versionId, versionId));
+    const anchorAssetId =
+      existingSlots.find((s) => s.slot === "front")?.assetId ?? entry.anchorImageId;
+
+    const existingSet = new Set(existingSlots.map((s) => s.slot));
+    const targetSlots = body.slots.filter((slot) => !existingSet.has(slot));
+    if (targetSlots.length === 0) {
+      return { queued: [], skipped: body.slots, message: "All requested slots already populated." };
+    }
+
+    const useModel = anchorAssetId ? body.modelCode : "image-draft";
+    const queued: Array<{ slot: string; jobId: string; status: string; creditsReserved: number }> = [];
+    const failed: Array<{ slot: string; code: string }> = [];
+
+    for (const slot of targetSlots) {
+      try {
+        const quote = await createQuote(db, ownerId, {
+          universeId: entry.universeId,
+          modelCode: useModel,
+          kind: "image",
+          providerProcessingAccepted: body.providerProcessingAccepted,
+          referenceVersionIds: anchorAssetId && useModel !== "image-draft" ? [anchorAssetId] : [],
+          parameters: {
+            feature: "character",
+            characterVersionId: versionId,
+            targetSlot: slot,
+            title: `${entry.characterName} — ${slot}`,
+            folder: "Karakter AI",
+          },
+        });
+        const job = await submitJob(
+          db,
+          ownerId,
+          { quoteId: quote.quoteId, acknowledgedWarningIds: [] },
+          `refkit:${versionId}:${slot}:${randomUUID()}`,
+        );
+        queued.push({ slot, jobId: job.jobId, status: job.status, creditsReserved: job.creditsReserved });
+      } catch (error) {
+        const code = error instanceof ApiError ? error.code : "GENERATION_FAILED";
+        failed.push({ slot, code });
+        if (code === "JOB_LIMIT_REACHED" || code === "INSUFFICIENT_CREDITS" || code === "PLAN_LIMIT_REACHED") {
+          break;
+        }
+      }
+    }
+
+    return { versionId, modelCode: useModel, queued, failed };
+  }, 202);
+}

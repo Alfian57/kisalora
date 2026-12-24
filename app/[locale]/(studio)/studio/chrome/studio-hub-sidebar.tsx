@@ -121,7 +121,7 @@ export function StudioHubSidebar({ data, account, collapsed }: {
   return (
     <>
       <aside id="project-hub-sidebar" className={styles.sidebar} data-collapsed={collapsed}>
-        <nav className={styles.primaryNav} aria-label={st("navigation")}>
+        <nav className={styles.primaryNav} aria-label={st("navigation")} data-tour="studio-sidebar-nav">
           {projectTabKeys.map((key) => (
             <Link
               key={key}
@@ -148,7 +148,7 @@ export function StudioHubSidebar({ data, account, collapsed }: {
           </Link>
         </nav>
 
-        <section className={styles.workspaceSection} aria-label={t("workspaceGroup")}>
+        <section className={styles.workspaceSection} aria-label={t("workspaceGroup")} data-tour="studio-workspace-links">
           <header>
             <span>{t("workspaceGroup")}</span>
           </header>

@@ -24,6 +24,17 @@ import {
   type ProjectTemplateSnapshot, type TemplateStats,
 } from "@/modules/universe/template-contracts";
 
+import type { ModelCapabilities, ModelKind, ModelProvider, ModelTier } from "@/modules/generation/model-registry";
+import type { UserTourState } from "@/modules/universe/tours";
+import type { McpScope } from "@/modules/mcp/types";
+
+export type ContextSourceRef = {
+  kind: "style" | "character" | "location" | "world" | "story" | "scene" | "shot" | "prop" | "reference";
+  id: string;
+  title: string;
+  reason?: string;
+};
+
 const time = (name: string) => timestamp(name, { withTimezone: true });
 const createdAt = () => time("created_at").notNull().defaultNow();
 const updatedAt = () => time("updated_at").notNull().defaultNow();
@@ -42,6 +53,7 @@ export const user = pgTable("users", {
   locale: locales("locale").notNull().default("en"),
   role: userRoles("role").notNull().default("user"),
   mustChangePassword: boolean("must_change_password").notNull().default(false),
+  tourState: jsonb("tour_state").$type<UserTourState>().notNull().default({}),
   sampleProjectSeededAt: time("sample_project_seeded_at"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -476,11 +488,23 @@ export const storedImages = pgTable("stored_images", {
   `),
 ]);
 
-export const referenceSlots = ["front", "back", "profile", "threeQuarter", "expression", "pose"] as const;
+export const referenceSlots = [
+  "front",
+  "back",
+  "sideLeft",
+  "sideRight",
+  "threeQuarter",
+  "faceDetail",
+  "bodyDetail",
+  "outfitDetail",
+  "expression",
+  "pose",
+] as const;
 export const characterReferenceSlots = pgTable("character_reference_slots", {
   versionId: uuid("character_version_id").notNull().references(() => characterVersions.id),
-  slot: varchar("slot", { length: 16, enum: referenceSlots }).notNull(),
+  slot: varchar("slot", { length: 24, enum: referenceSlots }).notNull(),
   assetId: uuid("asset_id").notNull().references(() => storedImages.id),
+  notes: varchar("notes", { length: 500 }).notNull().default(""),
   createdAt: createdAt(),
 }, (table) => [primaryKey({ columns: [table.versionId, table.slot] })]);
 
@@ -610,17 +634,6 @@ export const renderJobs = pgTable("render_jobs", {
   check("render_jobs_status_check", sql`${table.status} IN ('QUEUED', 'PROCESSING', 'COMPLETED', 'FAILED')`),
 ]);
 
-export type LegacyRenderManifest = {
-  schemaVersion: 1;
-  retryJobId?: string;
-  width: number;
-  height: number;
-  durationMs: number;
-  clips: Array<{ assetId: string; trimStartMs: number; trimEndMs: number }>;
-  audio: Array<{ assetId: string; startMs: number; endMs: number; gain: number }>;
-  subtitles: Array<{ startMs: number; endMs: number; text: string }>;
-};
-
 export type LayeredRenderManifest = {
   schemaVersion: 2;
   storyId: string;
@@ -633,7 +646,7 @@ export type LayeredRenderManifest = {
   retryJobId?: string;
 };
 
-export type RenderManifest = LegacyRenderManifest | LayeredRenderManifest;
+export type RenderManifest = LayeredRenderManifest;
 
 export const auditLogs = pgTable("audit_logs", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -655,12 +668,23 @@ export const generationModelCatalog = pgTable("generation_model_catalog", {
   active: boolean("active").notNull().default(true),
   enabled: boolean("enabled").notNull().default(true),
   credits: integer("credits").notNull(),
+  kind: varchar("kind", { length: 16 }).$type<ModelKind>().notNull().default("image"),
+  displayName: varchar("display_name", { length: 80 }).notNull().default(""),
+  provider: varchar("provider", { length: 24 }).$type<ModelProvider>().notNull().default("fal"),
+  endpoint: varchar("endpoint", { length: 160 }).notNull().default(""),
+  tier: varchar("tier", { length: 16 }).$type<ModelTier>().notNull().default("standard"),
+  estimatedCostMicroUsd: bigint("estimated_cost_micro_usd", { mode: "number" }).notNull().default(0),
+  capabilities: jsonb("capabilities").$type<ModelCapabilities>().notNull().default({}),
+  sortOrder: integer("sort_order").notNull().default(100),
   updatedBy: uuid("updated_by").references(() => user.id, { onDelete: "set null" }),
   createdAt: createdAt(),
 }, (table) => [
   uniqueIndex("generation_model_catalog_version_idx").on(table.code, table.version),
   uniqueIndex("generation_model_catalog_active_idx").on(table.code).where(sql`${table.active}`),
   check("generation_model_catalog_version_check", sql`${table.version} > 0 AND ${table.credits} > 0`),
+  check("generation_model_catalog_kind_check", sql`${table.kind} IN ('image', 'video', 'llm', 'audio')`),
+  check("generation_model_catalog_tier_check", sql`${table.tier} IN ('draft', 'standard', 'premium')`),
+  check("generation_model_catalog_cost_check", sql`${table.estimatedCostMicroUsd} >= 0`),
 ]);
 
 export const systemHeartbeats = pgTable("system_heartbeats", {
@@ -690,9 +714,20 @@ export const generationQuotes = pgTable("generation_quotes", {
     feature?: "general" | "character" | "world" | "place" | "scene" | "shot" | "editor";
     title?: string;
     folder?: string;
+    aspectRatio?: "1:1" | "16:9" | "9:16" | "4:3" | "3:4";
+    characterVersionId?: string;
+    locationVersionId?: string;
+    worldRecordId?: string;
+    storyId?: string;
+    sceneId?: string;
+    targetSlot?: string;
   }>().notNull().default({}),
   prompt: text("prompt").notNull(),
+  compiledPrompt: text("compiled_prompt").notNull().default(""),
+  negativePrompt: text("negative_prompt").notNull().default(""),
+  contextSources: jsonb("context_sources").$type<ContextSourceRef[]>().notNull().default([]),
   referenceId: uuid("reference_id").references((): AnyPgColumn => storedImages.id),
+  referenceIds: jsonb("reference_ids").$type<string[]>().notNull().default([]),
   credits: integer("credits").notNull(),
   estimatedProviderCost: bigint("estimated_provider_cost_micro_usd", { mode: "number" }),
   estimatedStorageBytes: integer("estimated_storage_bytes").notNull(),
@@ -788,6 +823,49 @@ export const mockSubscriptions = pgTable("mock_subscriptions", {
   check("mock_subscriptions_period_check", sql`${table.periodEnd} > ${table.periodStart}`),
 ]);
 
+export const voucherDiscountTypes = ["percentage", "fixed", "percentage_capped"] as const;
+export const voucherAppliesTo = ["all", "subscription", "topup"] as const;
+export const voucherRedemptionStatuses = ["RESERVED", "REDEEMED", "RELEASED"] as const;
+
+export const vouchers = pgTable("vouchers", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  code: varchar("code", { length: 32 }).notNull().unique(),
+  name: varchar("name", { length: 120 }).notNull(),
+  description: text("description").notNull().default(""),
+  discountType: varchar("discount_type", { length: 24, enum: voucherDiscountTypes }).notNull(),
+  percentBps: integer("percent_bps"),
+  fixedAmountCents: integer("fixed_amount_cents"),
+  maxDiscountCents: integer("max_discount_cents"),
+  minPurchaseCents: integer("min_purchase_cents").notNull().default(0),
+  appliesTo: varchar("applies_to", { length: 16, enum: voucherAppliesTo }).notNull().default("all"),
+  allowedPlanCodes: jsonb("allowed_plan_codes").$type<string[] | null>(),
+  startsAt: time("starts_at"),
+  expiresAt: time("expires_at"),
+  maxTotalUses: integer("max_total_uses"),
+  maxUsesPerUser: integer("max_uses_per_user"),
+  recurringCycles: integer("recurring_cycles"),
+  firstPurchaseOnly: boolean("first_purchase_only").notNull().default(false),
+  active: boolean("active").notNull().default(true),
+  dodoDiscountCode: varchar("dodo_discount_code", { length: 32 }),
+  dodoDiscountId: varchar("dodo_discount_id", { length: 80 }),
+  createdBy: uuid("created_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  check("vouchers_code_upper_check", sql`${table.code} = upper(${table.code}) AND length(trim(${table.code})) >= 3`),
+  check("vouchers_discount_type_check", sql`${table.discountType} IN ('percentage', 'fixed', 'percentage_capped')`),
+  check("vouchers_applies_to_check", sql`${table.appliesTo} IN ('all', 'subscription', 'topup')`),
+  check("vouchers_amounts_check", sql`
+    ${table.minPurchaseCents} >= 0
+    AND (${table.percentBps} IS NULL OR ${table.percentBps} BETWEEN 1 AND 10000)
+    AND (${table.fixedAmountCents} IS NULL OR ${table.fixedAmountCents} > 0)
+    AND (${table.maxDiscountCents} IS NULL OR ${table.maxDiscountCents} > 0)
+    AND (${table.maxTotalUses} IS NULL OR ${table.maxTotalUses} > 0)
+    AND (${table.maxUsesPerUser} IS NULL OR ${table.maxUsesPerUser} > 0)
+    AND (${table.recurringCycles} IS NULL OR ${table.recurringCycles} > 0)
+  `),
+]);
+
 export const checkoutIntents = pgTable("checkout_intents", {
   id: uuid("id").primaryKey().defaultRandom(),
   ownerUserId: uuid("owner_user_id").notNull().references(() => user.id),
@@ -796,6 +874,10 @@ export const checkoutIntents = pgTable("checkout_intents", {
   code: varchar("code", { length: 16 }).notNull(),
   planId: uuid("plan_id").references(() => plans.id),
   priceCents: integer("price_cents").notNull(),
+  originalPriceCents: integer("original_price_cents"),
+  discountCents: integer("discount_cents").notNull().default(0),
+  voucherId: uuid("voucher_id").references(() => vouchers.id, { onDelete: "set null" }),
+  voucherCode: varchar("voucher_code", { length: 32 }),
   currency: varchar("currency", { length: 3 }).notNull(),
   credits: integer("credits").notNull(),
   status: varchar("status", { length: 16 }).notNull().default("PENDING"),
@@ -813,7 +895,40 @@ export const checkoutIntents = pgTable("checkout_intents", {
   uniqueIndex("checkout_intents_provider_session_idx").on(table.providerSessionId).where(sql`${table.providerSessionId} IS NOT NULL`),
   uniqueIndex("checkout_intents_provider_payment_idx").on(table.providerPaymentId).where(sql`${table.providerPaymentId} IS NOT NULL`),
   check("checkout_intents_status", sql`${table.status} IN ('PENDING', 'PAID', 'CANCELLED', 'REFUNDED')`),
-  check("checkout_intents_amounts", sql`${table.priceCents} > 0 AND ${table.credits} > 0`),
+  check("checkout_intents_amounts", sql`${table.priceCents} > 0 AND ${table.credits} > 0 AND ${table.discountCents} >= 0`),
+]);
+
+export const voucherRedemptions = pgTable("voucher_redemptions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  voucherId: uuid("voucher_id").notNull().references(() => vouchers.id, { onDelete: "cascade" }),
+  ownerUserId: uuid("owner_user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  checkoutIntentId: uuid("checkout_intent_id").notNull().unique().references(() => checkoutIntents.id, { onDelete: "cascade" }),
+  paymentMode: varchar("payment_mode", { length: 16 }).notNull(),
+  originalPriceCents: integer("original_price_cents").notNull(),
+  discountCents: integer("discount_cents").notNull(),
+  finalPriceCents: integer("final_price_cents").notNull(),
+  status: varchar("status", { length: 16, enum: voucherRedemptionStatuses }).notNull().default("RESERVED"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  index("voucher_redemptions_voucher_status_idx").on(table.voucherId, table.status),
+  index("voucher_redemptions_owner_voucher_idx").on(table.ownerUserId, table.voucherId, table.status),
+  check("voucher_redemptions_status_check", sql`${table.status} IN ('RESERVED', 'REDEEMED', 'RELEASED')`),
+]);
+
+export const mcpTokens = pgTable("mcp_tokens", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  name: varchar("name", { length: 80 }).notNull(),
+  tokenPrefix: varchar("token_prefix", { length: 16 }).notNull(),
+  tokenHash: varchar("token_hash", { length: 64 }).notNull().unique(),
+  scopes: jsonb("scopes").$type<McpScope[]>().notNull().default(["read"]),
+  expiresAt: time("expires_at"),
+  lastUsedAt: time("last_used_at"),
+  revokedAt: time("revoked_at"),
+  createdAt: createdAt(),
+}, (table) => [
+  index("mcp_tokens_user_idx").on(table.userId, table.createdAt),
 ]);
 
 export const paymentWebhookEvents = pgTable("payment_webhook_events", {

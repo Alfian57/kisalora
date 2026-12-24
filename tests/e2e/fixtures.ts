@@ -1,0 +1,263 @@
+import { randomUUID } from "node:crypto";
+import { hashPassword } from "better-auth/crypto";
+import { eq, inArray } from "drizzle-orm";
+import { connectDatabase } from "@/db/connect";
+import {
+  account,
+  creditGrants,
+  creditLedger,
+  generationJobs,
+  generationQuotes,
+  plans,
+  portfolioEntries,
+  creatorProfiles,
+  renderJobs,
+  storedImages,
+  universes,
+  user,
+} from "@/db/schema";
+import { emptyComposition } from "@/modules/timeline/composition";
+import type { UserTourState } from "@/modules/universe/tours";
+
+const TEST_DB_URL =
+  process.env.TEST_DATABASE_URL ??
+  "postgresql://kisalora_test:kisalora-test-local@127.0.0.1:55432/kisalora_test";
+
+const COMPLETED_TOURS: UserTourState = {
+  studio: { status: "completed", updatedAt: "2026-01-01T00:00:00.000Z" },
+  project: { status: "completed", updatedAt: "2026-01-01T00:00:00.000Z" },
+};
+
+export function openTestDb() {
+  return connectDatabase(4, TEST_DB_URL);
+}
+
+export async function createVerifiedUser({
+  email = `e2e-${randomUUID()}@example.test`,
+  password = "TestPassword123!",
+  name = "E2E Creator",
+  role = "user",
+  locale = "en",
+  mustChangePassword = false,
+  skipWelcomeSample = false,
+  tourState = COMPLETED_TOURS,
+  grantCredits = 0,
+  oauthOnly = false,
+}: {
+  email?: string;
+  password?: string;
+  name?: string;
+  role?: "user" | "admin";
+  locale?: "en" | "id";
+  mustChangePassword?: boolean;
+  skipWelcomeSample?: boolean;
+  tourState?: UserTourState;
+  grantCredits?: number;
+  oauthOnly?: boolean;
+} = {}) {
+  const { db, pool } = openTestDb();
+  try {
+    const [created] = await db
+      .insert(user)
+      .values({
+        name,
+        email,
+        role,
+        locale,
+        emailVerified: true,
+        mustChangePassword,
+        sampleProjectSeededAt: skipWelcomeSample ? new Date() : null,
+        tourState,
+      })
+      .returning();
+
+    if (oauthOnly) {
+      await db.insert(account).values({
+        accountId: `google-${randomUUID()}`,
+        providerId: "google",
+        userId: created!.id,
+      });
+    } else {
+      await db.insert(account).values({
+        accountId: created!.id,
+        providerId: "credential",
+        userId: created!.id,
+        password: await hashPassword(password),
+      });
+    }
+
+    if (grantCredits > 0) {
+      const [grant] = await db
+        .insert(creditGrants)
+        .values({
+          ownerUserId: created!.id,
+          mode: "mock",
+          source: "WELCOME",
+          totalCredits: grantCredits,
+          sourceEvent: `e2e-grant:${created!.id}:${randomUUID()}`,
+        })
+        .returning({ id: creditGrants.id });
+      await db.insert(creditLedger).values({
+        grantId: grant!.id,
+        ownerUserId: created!.id,
+        type: "GRANT",
+        availableDelta: grantCredits,
+        reservedDelta: 0,
+        eventKey: `e2e-ledger:${grant!.id}`,
+      });
+    }
+
+    return { id: created!.id, email, password, name, role, locale };
+  } finally {
+    await pool.end();
+  }
+}
+
+export async function createVerifiedAdmin(options: Omit<Parameters<typeof createVerifiedUser>[0], "role"> = {}) {
+  return createVerifiedUser({ name: "E2E Admin", ...options, role: "admin" });
+}
+
+export async function seedBulkAccounts(count: number, prefix: string) {
+  const { db, pool } = openTestDb();
+  const ids: string[] = [];
+  try {
+    const baseTime = new Date("2026-05-01T10:00:00.000Z");
+    const rows = await db
+      .insert(user)
+      .values(
+        Array.from({ length: count }, (_, idx) => ({
+          name: `${prefix} User ${String(idx).padStart(2, "0")}`,
+          email: `${prefix.toLowerCase()}-${String(idx).padStart(2, "0")}-${randomUUID().slice(0, 6)}@example.test`,
+          role: "user" as const,
+          emailVerified: idx % 2 === 0,
+          createdAt: idx < 5 ? baseTime : new Date(baseTime.getTime() - idx * 60_000),
+        })),
+      )
+      .returning({ id: user.id });
+    for (const r of rows) ids.push(r.id);
+    return ids;
+  } finally {
+    await pool.end();
+  }
+}
+
+export async function seedBulkJobsAndRenders(ownerId: string, universeId: string, count = 22) {
+  const { db, pool } = openTestDb();
+  try {
+    const shared = new Date("2026-06-15T12:00:00.000Z");
+    for (let i = 0; i < count; i += 1) {
+      await db.insert(generationQuotes).values({
+        ownerUserId: ownerId,
+        universeId,
+        kind: "image",
+        modelCode: "image-draft",
+        modelVersion: 1,
+        credits: 4,
+        prompt: `E2E Prompt ${i}`,
+        parameters: { prompt: `E2E Prompt ${i}` },
+        estimatedStorageBytes: 100_000,
+        expiresAt: new Date(shared.getTime() + 600_000),
+      }).returning({ id: generationQuotes.id }).then(async ([quote]) => {
+        await db.insert(generationJobs).values({
+          ownerUserId: ownerId,
+          universeId,
+          quoteId: quote!.id,
+          idempotencyKey: `e2e-gen-${i}-${randomUUID()}`,
+          status: i === 0 ? "QUEUED" : i === 1 ? "PROCESSING" : "COMPLETED",
+          createdAt: i < 2 ? shared : new Date(shared.getTime() - i * 1_000),
+        });
+      });
+      const [asset] = await db.insert(storedImages).values({
+        ownerUserId: ownerId,
+        universeId,
+        assetType: "video",
+        originalName: i === 0 ? null : `e2e-render-${i}.mp4`,
+        mime: "video/mp4",
+        bytes: 1024,
+        sha256: i === 0 ? null : "a".repeat(64),
+        width: i === 0 ? null : 1280,
+        height: i === 0 ? null : 720,
+        durationMs: i === 0 ? null : 1000,
+        readyAt: i === 0 ? null : shared,
+      }).returning({ id: storedImages.id });
+      await db.insert(renderJobs).values({
+        ownerUserId: ownerId,
+        universeId,
+        outputAssetId: asset!.id,
+        idempotencyKey: `e2e-rnd-${i}-${randomUUID()}`,
+        status: i === 0 ? "FAILED" : "COMPLETED",
+        errorCode: i === 0 ? "RENDER_FAILED" : null,
+        manifest: {
+          schemaVersion: 2,
+          storyId: randomUUID(),
+          revision: 1,
+          range: { startMs: 0, endMs: 1000 },
+          width: 1280,
+          height: 720,
+          durationMs: 1000,
+          composition: emptyComposition(),
+        },
+        createdAt: i < 2 ? shared : new Date(shared.getTime() - i * 1_000),
+      });
+    }
+  } finally {
+    await pool.end();
+  }
+}
+
+export async function seedBulkPortfolioProjects(ownerId: string, slug: string, count = 24) {
+  const { db, pool } = openTestDb();
+  try {
+    const [profile] = await db
+      .insert(creatorProfiles)
+      .values({ ownerUserId: ownerId, slug, displayName: `Creator ${slug}`, bio: "E2E portfolio bio", isPublic: false })
+      .returning({ id: creatorProfiles.id });
+    const rows = await db
+      .insert(universes)
+      .values(
+        Array.from({ length: count }, (_, idx) => ({
+          ownerUserId: ownerId,
+          name: `Portfolio Project ${String(idx).padStart(2, "0")}`,
+          projectLanguage: "en",
+          genre: "Fantasy",
+        })),
+      )
+      .returning({ id: universes.id, name: universes.name });
+    await db.insert(portfolioEntries).values(
+      rows.slice(0, 2).map((row, idx) => ({
+        profileId: profile!.id,
+        universeId: row.id,
+        slug: `${slug}-entry-${idx}`,
+        title: `Public Entry ${idx}`,
+        preview: `Safe public preview ${idx}`,
+        published: idx === 0,
+      })),
+    );
+    return { profileId: profile!.id, universeIds: rows.map((r) => r.id) };
+  } finally {
+    await pool.end();
+  }
+}
+
+export async function getPlanIdByCode(code: "explorer" | "starter" | "creator" | "studio") {
+  const { db, pool } = openTestDb();
+  try {
+    const [row] = await db.select({ id: plans.id }).from(plans).where(eq(plans.code, code)).limit(1);
+    return row?.id ?? null;
+  } finally {
+    await pool.end();
+  }
+}
+
+export async function deleteFixtureUsers(ids: string[]) {
+  const valid = ids.filter(Boolean);
+  if (!valid.length) return;
+  const { db, pool } = openTestDb();
+  try {
+    await db.delete(user).where(inArray(user.id, valid));
+  } catch {
+    // Best-effort cleanup
+  } finally {
+    await pool.end();
+  }
+}

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 import { Icon } from "@/app/studio-icon";
+import { UserAvatar } from "@/app/user-avatar";
 import type { Locale } from "@/i18n/routing";
 import styles from "@/app/workspace.module.css";
 import type messages from "@/messages/en.json";
@@ -19,6 +20,7 @@ type CommunityCardItem = {
   updatedAt: string;
   creatorSlug: string;
   creatorDisplayName: string;
+  creatorAvatarUrl?: string | null;
 };
 
 type CommunityPage = {
@@ -43,7 +45,7 @@ function visiblePages(current: number, total: number): Array<number | "ellipsis"
 }
 
 export function PortfolioWorkspace({ profile: initialProfile, community, copy, locale }: {
-  profile: Profile | null;
+  profile: (Profile & { avatarUrl?: string | null }) | null;
   community: CommunityPage;
   copy: typeof messages.portfolio;
   locale: Locale;
@@ -82,12 +84,11 @@ export function PortfolioWorkspace({ profile: initialProfile, community, copy, l
         {community.items.length ? (
           <div className={layout.cards}>
             {community.items.map((item) => {
-              const initial = Array.from(item.creatorDisplayName.trim())[0]?.toLocaleUpperCase(locale) ?? "K";
               const creatorHref = `/${locale}/creators/${item.creatorSlug}`;
               return (
                 <article key={item.id} className={layout.communityCard}>
                   <header className={layout.creatorRow}>
-                    <span className={layout.creatorAvatar} aria-hidden="true">{initial}</span>
+                    <UserAvatar name={item.creatorDisplayName} avatarUrl={item.creatorAvatarUrl} size={34} className={layout.creatorAvatar} />
                     <div className={layout.creatorMeta}>
                       <Link href={creatorHref} className={layout.creatorName}>{item.creatorDisplayName}</Link>
                       <span className={layout.creatorHandle}>/creators/{item.creatorSlug}</span>

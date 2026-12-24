@@ -198,14 +198,14 @@ describe("universe analytics aggregation with PostgreSQL", () => {
       scenes: 4,
       shots: 9,
       approvedShots: 8,
-      dialogues: 5,
-      storyboardMs: 50_000,
+      dialogues: 3,
+      storyboardMs: 51_000,
     });
     expect(analytics.shotByStatus).toMatchObject({ approved: 8, inProgress: 1, draft: 0 });
     expect(analytics.worldByKind.prop).toBe(1);
     expect(analytics.worldByKind.power).toBe(2);
-    expect(analytics.media.totalCount).toBe(23);
-    expect(analytics.media.byType.image.count).toBe(13);
+    expect(analytics.media.totalCount).toBe(38);
+    expect(analytics.media.byType.image.count).toBe(28);
     expect(analytics.media.byType.video.count).toBe(8);
     expect(analytics.media.byType.audio.count).toBe(2);
     expect(analytics.media.totalBytes).toBeGreaterThan(0);

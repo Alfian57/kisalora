@@ -70,6 +70,7 @@ export async function LandingHeader({
       {landing && <a href="#features">{t("features")}</a>}
       <a href={`${sectionBase}#workflow`}>{t("workflow")}</a>
       <a href={`${sectionBase}#example`}>{t("example")}</a>
+      <a href={`${sectionBase}#mcp`}>{t("mcp")}</a>
       <a href={`${sectionBase}#pricing`}>{t("pricing")}</a>
       <AccountAction adminLabel={t("admin")} locale={locale} signInLabel={t("signIn")} studioLabel={t("openStudio")} />
     </>

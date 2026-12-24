@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import { universeInvitations, universeMembers, universes, user } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { userAvatarUrl } from "@/modules/asset/avatar";
 import { getUniverse } from "./service";
 
 const inviteInput = z.strictObject({
@@ -35,8 +36,8 @@ export async function listCollaborators(ownerId: string, universeId: string) {
   if (project.ownerUserId !== ownerId) throw notFound();
   const db = getDatabase();
   const [owner, members, invitations] = await Promise.all([
-    db.select({ userId: user.id, name: user.name }).from(user).where(eq(user.id, ownerId)).limit(1),
-    db.select({ userId: universeMembers.userId, name: user.name, role: universeMembers.role, joinedAt: universeMembers.joinedAt })
+    db.select({ userId: user.id, name: user.name, image: user.image }).from(user).where(eq(user.id, ownerId)).limit(1),
+    db.select({ userId: universeMembers.userId, name: user.name, image: user.image, role: universeMembers.role, joinedAt: universeMembers.joinedAt })
       .from(universeMembers).innerJoin(user, eq(user.id, universeMembers.userId))
       .where(eq(universeMembers.universeId, universeId)).orderBy(asc(universeMembers.joinedAt)),
     db.select({ id: universeInvitations.id, email: universeInvitations.email, role: universeInvitations.role,
@@ -45,7 +46,12 @@ export async function listCollaborators(ownerId: string, universeId: string) {
         isNull(universeInvitations.acceptedAt), isNull(universeInvitations.revokedAt), gt(universeInvitations.expiresAt, new Date())))
       .orderBy(asc(universeInvitations.createdAt)),
   ]);
-  return { owner: owner[0]!, members, invitations };
+  const ownerRow = owner[0]!;
+  return {
+    owner: { userId: ownerRow.userId, name: ownerRow.name, avatarUrl: userAvatarUrl(ownerRow.userId, ownerRow.image) },
+    members: members.map(({ image, ...m }) => ({ ...m, avatarUrl: userAvatarUrl(m.userId, image) })),
+    invitations,
+  };
 }
 
 export async function createInvitation(ownerId: string, universeId: string, value: unknown, locale: "en" | "id") {
