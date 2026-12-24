@@ -13,9 +13,20 @@ import { fromDrizzle, PgBoss } from "pg-boss";
 import sharp from "sharp";
 import { z } from "zod";
 import type { Database, Transaction } from "@/db/connect";
-import { generationJobs, generationOutbox, generationQuotes, storedImages, universes, user } from "@/db/schema";
+import {
+  characterReferenceSlots,
+  characterVersions,
+  generationJobs,
+  generationOutbox,
+  generationQuotes,
+  referenceSlots,
+  storedImages,
+  universes,
+  user,
+} from "@/db/schema";
 import { assetFiles } from "@/modules/asset/storage";
 import { settleCredits } from "@/modules/credit/ledger";
+import { recordCharacterSnapshot } from "@/modules/story/character-history";
 import { generationModels, terminalStatuses } from "./contracts";
 import { getModelRegistryEntry, type AspectRatio } from "./model-registry";
 import type { ModelCode } from "./fal-provider";
@@ -191,6 +202,9 @@ type GenerationInput = {
     text?: string;
     language?: "en" | "id";
     feature?: string;
+    characterVersionId?: string;
+    targetSlot?: string;
+    customLookIndex?: number;
     title?: string;
     folder?: string;
     aspectRatio?: AspectRatio;
@@ -411,6 +425,22 @@ async function saveOutput(
     const derivedTitle = input.parameters.title?.trim()
       || input.prompt.replace(/\s+/g, " ").trim().slice(0, 72)
       || `AI ${input.kind}`;
+    const targetSlot =
+      input.kind === "image"
+      && input.parameters.characterVersionId
+      && input.parameters.targetSlot
+      && (referenceSlots as readonly string[]).includes(input.parameters.targetSlot)
+        ? (input.parameters.targetSlot as (typeof referenceSlots)[number])
+        : null;
+    const customLookIndex =
+      input.kind === "image"
+      && input.parameters.characterVersionId
+      && typeof input.parameters.customLookIndex === "number"
+      && Number.isInteger(input.parameters.customLookIndex)
+      && input.parameters.customLookIndex >= 0
+        ? input.parameters.customLookIndex
+        : null;
+
     await tx.update(storedImages).set({
       originalName: `kisalora-${input.providerMode}-${claim.id}.${extension(input.kind)}`,
       title: derivedTitle.slice(0, 120),
@@ -419,7 +449,67 @@ async function saveOutput(
       originProvider: input.providerMode === "fal" ? falEndpoint(input.modelCode) : "mock",
       assetType: input.kind, renderSource: input.providerMode, mime: metadata.mime, bytes, sha256: hash,
       width: metadata.width, height: metadata.height, durationMs: metadata.durationMs, readyAt: now,
+      ...(targetSlot || customLookIndex !== null ? { approvedAt: now } : {}),
     }).where(and(eq(storedImages.id, input.imageId), isNull(storedImages.readyAt)));
+
+    if (targetSlot && input.parameters.characterVersionId) {
+      await tx
+        .insert(characterReferenceSlots)
+        .values({
+          versionId: input.parameters.characterVersionId,
+          slot: targetSlot,
+          assetId: input.imageId,
+          notes: "",
+        })
+        .onConflictDoUpdate({
+          target: [characterReferenceSlots.versionId, characterReferenceSlots.slot],
+          set: { assetId: input.imageId },
+        });
+      const [verMeta] = await tx
+        .select({ characterId: characterVersions.characterId })
+        .from(characterVersions)
+        .where(eq(characterVersions.id, input.parameters.characterVersionId))
+        .limit(1);
+      if (verMeta) {
+        await recordCharacterSnapshot(tx, {
+          characterId: verMeta.characterId,
+          actorUserId: claim.ownerUserId,
+          changeType: "gallery_updated",
+          summary: targetSlot,
+          versionId: input.parameters.characterVersionId,
+        });
+      }
+    } else if (customLookIndex !== null && input.parameters.characterVersionId) {
+      const [verRow] = await tx
+        .select({
+          characterId: characterVersions.characterId,
+          profile: characterVersions.profile,
+          revision: characterVersions.revision,
+        })
+        .from(characterVersions)
+        .where(eq(characterVersions.id, input.parameters.characterVersionId))
+        .limit(1);
+      const gallery = verRow?.profile?.gallery ?? [];
+      if (verRow && gallery[customLookIndex]) {
+        const nextGallery = gallery.map((item, idx) =>
+          idx === customLookIndex ? { ...item, imageId: input.imageId } : item,
+        );
+        await tx
+          .update(characterVersions)
+          .set({
+            profile: { ...(verRow.profile ?? {}), gallery: nextGallery },
+            revision: verRow.revision + 1,
+          })
+          .where(eq(characterVersions.id, input.parameters.characterVersionId));
+        await recordCharacterSnapshot(tx, {
+          characterId: verRow.characterId,
+          actorUserId: claim.ownerUserId,
+          changeType: "gallery_updated",
+          summary: gallery[customLookIndex].name,
+          versionId: input.parameters.characterVersionId,
+        });
+      }
+    }
     if (!await settleCredits(tx, claim.ownerUserId, claim.id, "COMMIT", now)) {
       throw new Error("Credit reservation already settled.");
     }

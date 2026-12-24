@@ -3,6 +3,7 @@ import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import { characters, locationConnections, locations, stories, universes } from "@/db/schema";
 import { ApiError } from "@/lib/http";
+import { recordLocationSnapshot } from "@/modules/history/entity-history";
 import type { Transaction } from "@/modules/plans/entitlements";
 import { editUniverseContent, getUniverse, universeAccessCondition } from "@/modules/universe/service";
 import {
@@ -206,6 +207,12 @@ export async function updatePlaceProfile(
       name: locations.name,
       placeProfile: locations.placeProfile,
       placeRevision: locations.placeRevision,
+    });
+
+    await recordLocationSnapshot(tx, {
+      locationId,
+      actorUserId: actorId,
+      changeType: "profile_edited",
     });
 
     return {

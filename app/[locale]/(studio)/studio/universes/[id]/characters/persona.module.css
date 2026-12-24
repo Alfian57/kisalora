@@ -9,8 +9,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 12px 14px;
-  border-radius: 9px;
+  padding: 13px 16px;
+  border-radius: 11px;
   background: var(--studio-panel);
   border: 1px solid var(--studio-border);
 }
@@ -32,9 +32,9 @@
 
 .card {
   display: grid;
-  gap: 12px;
-  padding: 15px;
-  border-radius: 9px;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: 11px;
   background: var(--studio-panel);
   border: 1px solid var(--studio-border);
 }
@@ -44,36 +44,202 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--studio-accent);
 }
 
-.archetypeBadge {
+.cardTitleLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.identityHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+
+.archetypeText {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  width: fit-content;
-  padding: 4px 11px;
-  border-radius: 999px;
-  background: var(--studio-active);
-  border: 1px solid #3c604c;
-  color: var(--studio-green);
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-weight: 600;
+  color: var(--studio-green);
 }
 
-.motto {
+.archetypeField {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  width: min(100%, 270px);
+  color: var(--studio-green);
+}
+
+.archetypeField input {
+  min-height: 32px;
+  padding: 5px 10px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--studio-green);
+}
+
+.mottoClean {
   margin: 0;
-  padding: 10px 14px;
-  border-inline-start: 3px solid var(--studio-accent);
-  background: #1b201c;
-  border-radius: 0 7px 7px 0;
+  padding: 13px 16px;
+  border-radius: 9px;
+  border: 1px solid rgb(224 191 122 / 0.16);
+  background: color-mix(in srgb, var(--studio-accent) 5%, var(--studio-bg));
   font-style: italic;
-  font-size: 14px;
+  font-size: 14.5px;
+  line-height: 1.6;
   color: #f1e3be;
+}
+
+.mottoInput {
+  border: 0 !important;
+  background: transparent !important;
+  padding: 0 !important;
+  min-height: 24px !important;
+  font-style: italic;
+  font-size: 14.5px !important;
+  color: #f1e3be !important;
+  box-shadow: none !important;
+}
+
+.mottoInput:focus-visible {
+  outline: none !important;
+}
+
+.mottoClean:focus-within {
+  border-color: color-mix(in srgb, var(--studio-accent) 55%, transparent);
+  box-shadow: 0 0 0 2px rgb(224 191 122 / 0.14);
+}
+
+.traitListGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+}
+
+.traitList {
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.traitListItem {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #e6e3da;
+}
+
+.traitDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  transform: translateY(-1px);
+  background: var(--studio-muted);
+}
+
+.traitListItem[data-tone="green"] .traitDot {
+  background: var(--studio-green);
+}
+
+.traitListItem[data-tone="gold"] .traitDot {
+  background: var(--studio-accent);
+}
+
+.traitListItem[data-tone="amber"] .traitDot {
+  background: #e09172;
+}
+
+.traitEditItem {
+  align-items: flex-start;
+  padding: 4px 6px;
+  border-radius: 6px;
+  transition: background 0.14s;
+}
+
+.traitEditItem:hover {
+  background: rgb(255 255 255 / 0.035);
+}
+
+.traitEditItem .traitDot {
+  margin-top: 7px;
+  transform: none;
+}
+
+.traitItemText {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.traitRemoveBtn {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--studio-muted);
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+
+.traitRemoveBtn:hover:not(:disabled) {
+  background: rgb(255 148 134 / 0.14);
+  border-color: rgb(255 148 134 / 0.28);
+  color: #ff9486;
+}
+
+.traitAddRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.traitAddRow input {
+  min-height: 32px;
+  padding: 5px 9px;
+  font-size: 12.5px;
+}
+
+.traitAddBtn {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-raised);
+  color: var(--studio-text);
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+
+.traitAddBtn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--studio-accent) 55%, transparent);
+  background: #252d29;
+  color: var(--studio-accent);
 }
 
 .prose {
@@ -287,6 +453,51 @@
   max-width: 46ch;
   color: var(--studio-muted);
   margin: 0;
+}
+
+.saveFabDock {
+  position: sticky;
+  bottom: 16px;
+  z-index: 15;
+  height: 0;
+  margin-top: -16px;
+  overflow: visible;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+.saveFab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 8px 15px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--studio-accent) 80%, #fff);
+  background: var(--studio-accent);
+  color: #182019;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow:
+    0 12px 28px rgb(0 0 0 / 0.52),
+    0 3px 10px rgb(0 0 0 / 0.3);
+  opacity: 0;
+  transform: translateY(10px) scale(0.95);
+  pointer-events: none;
+  transition: opacity 180ms ease, transform 180ms ease, background 140ms ease;
+}
+
+.saveFab[data-visible="true"] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+.saveFab:hover {
+  background: #f0d290;
 }
 
 .footerActions {

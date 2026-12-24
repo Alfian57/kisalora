@@ -9,11 +9,14 @@ export function Backlinks({ usage, path }: { usage: Usage; path: string }) {
   return <section className={css.tight}>
     <h3 className={css.row}><Icon name="link" size={15} />{t("usage")} · {usage.length}</h3>
     {!usage.length && <p className={css.muted}>{t("unused")}</p>}
-    {usage.map((row) => <Link key={row.shotId ?? row.sceneId} className={css.item} prefetch={false}
+    {usage.map((row) => <Link key={row.shotId ?? row.sceneId} className={css.backlinkItem} prefetch={false}
       href={`${path}/stories/${row.storyId}?scene=${row.sceneId}${row.shotId ? "&shot=" + row.shotId : ""}`}>
-      <Icon name="storyboard" />
-      <span><strong>{row.shot ?? row.scene}</strong><small>{row.story} · {row.scene}</small></span>
-      <span className={css.end}><Icon name="arrowRight" size={15} /></span>
+      <span className={css.backlinkHead}>
+        <Icon name="storyboard" size={16} />
+        <strong className={css.backlinkTitle}>{row.shot ?? row.scene}</strong>
+        <span className={css.backlinkArrow}><Icon name="arrowRight" size={15} /></span>
+      </span>
+      <small className={css.backlinkMeta}>{row.story} · {row.scene}</small>
     </Link>)}
   </section>;
 }

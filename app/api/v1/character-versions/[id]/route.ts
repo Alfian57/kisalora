@@ -1,12 +1,34 @@
 import { z } from "zod";
 import { accountMutation } from "@/lib/auth/api";
 import { readJson } from "@/lib/http";
-import { editCharacterDraft } from "@/modules/story/references";
-import { characterVersionInput, revisionInput } from "@/modules/story/schemas";
+import {
+  deleteCharacterVersion,
+  editCharacterDraft,
+  renameCharacterVersion,
+} from "@/modules/story/references";
+import {
+  characterVersionInput,
+  renameCharacterVersionInput,
+  revisionInput,
+} from "@/modules/story/schemas";
 
-const input = characterVersionInput.extend(revisionInput.shape);
+const fullEditInput = characterVersionInput.extend(revisionInput.shape);
 
 export function PATCH(request: Request, context: RouteContext<"/api/v1/character-versions/[id]">) {
-  return accountMutation(request, async (actorId) => editCharacterDraft(actorId,
-    z.uuid().parse((await context.params).id), input.parse(await readJson(request, 256_000))));
+  return accountMutation(request, async (actorId) => {
+    const versionId = z.uuid().parse((await context.params).id);
+    const raw = await readJson(request, 256_000);
+    const rename = renameCharacterVersionInput.safeParse(raw);
+    if (rename.success) {
+      return renameCharacterVersion(actorId, versionId, rename.data.label);
+    }
+    return editCharacterDraft(actorId, versionId, fullEditInput.parse(raw));
+  });
+}
+
+export function DELETE(request: Request, context: RouteContext<"/api/v1/character-versions/[id]">) {
+  return accountMutation(request, async (actorId) => {
+    const versionId = z.uuid().parse((await context.params).id);
+    return deleteCharacterVersion(actorId, versionId);
+  });
 }

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import { characters, locations, storedImages, stories, universes, worldRecords, worldRecordVersions } from "@/db/schema";
 import { checkLinks, invalidReference } from "@/modules/story/links";
+import { recordWorldRecordSnapshot } from "@/modules/history/entity-history";
 import { ApiError } from "@/lib/api-error";
 import { editUniverseContent, getUniverse, universeAccessCondition } from "@/modules/universe/service";
 import type { Transaction } from "@/db/connect";
@@ -101,15 +102,23 @@ async function addRecordVersion(tx: Transaction, recordId: string, ownerId: stri
     if (!ref) throw new ApiError(422, "INVALID_REFERENCE", "errors.invalidReference");
   }
   if (draft) {
-    const [updated] = await tx.update(worldRecordVersions).set({ title, description, referenceId, details, revision: draft.revision + 1 })
+    const now = new Date();
+    const [updated] = await tx.update(worldRecordVersions).set({
+      title,
+      description,
+      referenceId,
+      details,
+      approvedAt: sql`coalesce(${worldRecordVersions.approvedAt}, ${now})`,
+      revision: draft.revision + 1,
+    })
       .where(and(eq(worldRecordVersions.id, draft.versionId), eq(worldRecordVersions.recordId, recordId),
-        isNull(worldRecordVersions.approvedAt), eq(worldRecordVersions.revision, draft.revision)))
+        eq(worldRecordVersions.revision, draft.revision)))
       .returning({ id: worldRecordVersions.id });
     if (!updated) throw new ApiError(409, "REVISION_CONFLICT", "errors.revisionConflict");
     return updated;
   }
   const [result] = await tx.insert(worldRecordVersions).values({
-    recordId, version, title, description, referenceId, details,
+    recordId, version, title, description, referenceId, details, approvedAt: new Date(),
   }).returning({ id: worldRecordVersions.id });
   return result;
 }
@@ -118,8 +127,15 @@ export async function createWorldRecord(ownerId: string, universeId: string, { k
   return editUniverseContent(ownerId, universeId, async (tx, _limits, projectOwnerId) => {
     const [{ used }] = await tx.select({ used: count() }).from(worldRecords).where(eq(worldRecords.universeId, universeId));
     if (used >= 200) throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
-    const [record] = await tx.insert(worldRecords).values({ kind, universeId }).returning({ id: worldRecords.id });
-    return addRecordVersion(tx, record.id, projectOwnerId, universeId, fields, 1);
+    const [record] = await tx.insert(worldRecords).values({ kind, universeId, activeVersion: 1 }).returning({ id: worldRecords.id });
+    const created = await addRecordVersion(tx, record.id, projectOwnerId, universeId, fields, 1);
+    await recordWorldRecordSnapshot(tx, {
+      recordId: record.id,
+      actorUserId: ownerId,
+      changeType: "created",
+      versionId: created.id,
+    });
+    return { id: record.id, versionId: created.id };
   }, true);
 }
 
@@ -133,12 +149,26 @@ export async function updateWorldRecord(ownerId: string, id: string, input: z.ou
     if (!record) throw missing();
     if (input.action === "archive" || input.action === "restore") {
       await tx.update(worldRecords).set({ archivedAt: input.action === "archive" ? new Date() : null }).where(eq(worldRecords.id, id));
+      await recordWorldRecordSnapshot(tx, {
+        recordId: id,
+        actorUserId: ownerId,
+        changeType: input.action === "archive" ? "archived" : "restored_archive",
+      });
       return { id };
     }
     if (record.archivedAt) throw missing();
     if (input.action === "edit") {
       const { action, versionId, revision, ...fields } = input;
-      if (action === "edit") return addRecordVersion(tx, id, projectOwnerId, entry.universeId, fields, 0, { versionId, revision });
+      if (action === "edit") {
+        const updated = await addRecordVersion(tx, id, projectOwnerId, entry.universeId, fields, 0, { versionId, revision });
+        await recordWorldRecordSnapshot(tx, {
+          recordId: id,
+          actorUserId: ownerId,
+          changeType: "edited",
+          versionId: updated.id,
+        });
+        return { id, versionId: updated.id };
+      }
     }
     if (input.action === "version") {
       const [{ latest }] = await tx.select({ latest: max(worldRecordVersions.version) }).from(worldRecordVersions)
@@ -146,7 +176,17 @@ export async function updateWorldRecord(ownerId: string, id: string, input: z.ou
       const version = (latest ?? 0) + 1;
       if (version > limits.versions) throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
       const { action, ...fields } = input;
-      if (action === "version") return addRecordVersion(tx, id, projectOwnerId, entry.universeId, fields, version);
+      if (action === "version") {
+        const created = await addRecordVersion(tx, id, projectOwnerId, entry.universeId, fields, version);
+        await tx.update(worldRecords).set({ activeVersion: version }).where(eq(worldRecords.id, id));
+        await recordWorldRecordSnapshot(tx, {
+          recordId: id,
+          actorUserId: ownerId,
+          changeType: "edited",
+          versionId: created.id,
+        });
+        return { id, versionId: created.id };
+      }
     }
     if (input.action === "approve") {
       const [version] = await tx.select().from(worldRecordVersions)
@@ -225,6 +265,12 @@ export async function updateWorldRecordProfile(
       kind: worldRecords.kind,
       profile: worldRecords.profile,
       profileRevision: worldRecords.profileRevision,
+    });
+
+    await recordWorldRecordSnapshot(tx, {
+      recordId,
+      actorUserId: actorId,
+      changeType: "profile_edited",
     });
 
     return {

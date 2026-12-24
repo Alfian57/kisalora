@@ -62,10 +62,10 @@ export function PortfolioProfileForm({ profile, copy, locale, onSaved }: {
     <>
       <div className={layout.profileLayout}>
         <div className={layout.profileIdentity}>
-          <div className={layout.profileAvatar} data-public={Boolean(profile?.isPublic)} aria-hidden="true">
-            {profile ? <UserAvatar name={profile.displayName} avatarUrl={profile.avatarUrl} size={50} /> : <Icon name="globe" size={22} />}
-          </div>
-          <div className={layout.profileCopy}>
+          <div className={layout.profileHeaderRow}>
+            <div className={layout.profileAvatar} data-public={Boolean(profile?.isPublic)} aria-hidden="true">
+              {profile ? <UserAvatar name={profile.displayName} avatarUrl={profile.avatarUrl} size={44} /> : <Icon name="globe" size={20} />}
+            </div>
             <div className={layout.profileTopRow}>
               <h2 className={layout.profileTitle} id="portfolio-profile">{copy.profileTitle}</h2>
               <span className={layout.badge} data-public={Boolean(profile?.isPublic)}>
@@ -73,6 +73,9 @@ export function PortfolioProfileForm({ profile, copy, locale, onSaved }: {
                 {profile?.isPublic ? copy.profilePublicStatus : copy.profilePrivateStatus}
               </span>
             </div>
+          </div>
+
+          <div className={layout.profileCopy}>
             {profile ? (
               <>
                 <div className={layout.profileNameRow}>
@@ -89,21 +92,32 @@ export function PortfolioProfileForm({ profile, copy, locale, onSaved }: {
 
         <div className={layout.profileActions}>
           {profile?.isPublic && (
-            <Link className={styles.secondary} href={`/${locale}/creators/${profile.slug}`}>
-              <Icon name="link" size={14} />{copy.openPublic}
+            <Link
+              aria-label={copy.openPublic}
+              className={layout.iconBtn}
+              href={`/${locale}/creators/${profile.slug}`}
+              title={copy.openPublic}
+            >
+              <Icon name="link" size={16} />
             </Link>
           )}
-          <Link className={styles.secondary} href={`/${locale}/studio/settings`}>
-            <Icon name="user" size={14} />{locale === "id" ? "Edit Avatar" : "Edit Avatar"}
+          <Link
+            aria-label={locale === "id" ? "Edit Avatar" : "Edit Avatar"}
+            className={layout.iconBtn}
+            href={`/${locale}/studio/settings`}
+            title={locale === "id" ? "Edit Avatar" : "Edit Avatar"}
+          >
+            <Icon name="user" size={16} />
           </Link>
           <button
             aria-haspopup="dialog"
-            className={profile ? styles.secondary : styles.primary}
+            aria-label={profile ? copy.editProfile : copy.createProfile}
+            className={profile ? layout.iconBtn : `${layout.iconBtn} ${layout.iconBtnPrimary}`}
+            title={profile ? copy.editProfile : copy.createProfile}
             type="button"
             onClick={open}
           >
-            <Icon name={profile ? "edit" : "plus"} size={15} />
-            {profile ? copy.editProfile : copy.createProfile}
+            <Icon name={profile ? "edit" : "plus"} size={16} />
           </button>
         </div>
       </div>

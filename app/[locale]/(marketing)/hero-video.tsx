@@ -8,10 +8,8 @@ import { SceneLoop } from "./scene-loop";
 const loadingDelayMs = 200;
 const restoreHeroAfterMs = 2200;
 
-export function HeroVideo({ loadingLabel, playLabel, pauseLabel }: {
+export function HeroVideo({ loadingLabel }: {
   loadingLabel: string;
-  playLabel: string;
-  pauseLabel: string;
 }) {
   const [pending, setPending] = useState(false);
   const [showLoading, setShowLoading] = useState(false);
@@ -40,8 +38,6 @@ export function HeroVideo({ loadingLabel, playLabel, pauseLabel }: {
           autoplayQuery="(aspect-ratio > 3/4) and (prefers-reduced-motion: no-preference)"
           desktopSrc="/marketing/elara-observatory-desktop.mp4"
           src="/marketing/elara-observatory-loop.mp4"
-          playLabel={playLabel}
-          pauseLabel={pauseLabel}
           onAutoplayLoadingChange={updateLoading}
         />
       </div>

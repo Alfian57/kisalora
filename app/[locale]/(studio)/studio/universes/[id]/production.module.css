@@ -338,6 +338,58 @@
 .workspace .item :is(strong,small) { display: block; }
 .workspace .item strong { font-weight: 600; }
 .workspace .item small { font-weight: 400; margin-top: 2px; }
+.backlinkItem {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  text-align: start;
+  text-decoration: none;
+  color: var(--studio-text);
+  transition: background .13s, border-color .13s, color .13s;
+}
+.backlinkItem:hover {
+  background: #2b3134;
+  border-color: var(--studio-border);
+}
+.backlinkHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.backlinkHead > svg:first-child {
+  color: var(--studio-muted);
+  flex: none;
+}
+.backlinkTitle {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.backlinkArrow {
+  display: inline-grid;
+  place-items: center;
+  color: var(--studio-muted);
+  flex: none;
+}
+.backlinkItem:hover .backlinkArrow {
+  color: var(--studio-accent);
+}
+.backlinkMeta {
+  display: block;
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+}
 .workspace label:not(:has(input[type=checkbox])) { display: grid; gap: 5px; font-size: 12px; color: var(--dim); font-weight: 600; }
 .workspace :is(input:not([type=checkbox]),select,textarea) {
   font-family: inherit;
@@ -355,7 +407,7 @@
 .workspace select:not([multiple]) { padding-inline-end: 2rem; }
 .workspace :is(input,textarea,select):disabled { opacity: 1; color: var(--studio-text); border-color: var(--studio-border); }
 .workspace :is(input,textarea)::placeholder { color: var(--dim); }
-.workspace textarea { resize: vertical; min-height: 74px; }
+.workspace textarea { resize: vertical; min-height: 74px; padding-inline-end: 38px; }
 .workspace input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--sun); flex: none; }
 .workspace .choice { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: 13px; }
 .workspace .sticky { position: sticky; bottom: 0; background: var(--pane); padding-block: 12px; z-index: 2; border-top: var(--line); }

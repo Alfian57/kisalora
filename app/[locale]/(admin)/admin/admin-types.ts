@@ -1,4 +1,11 @@
 import type { PlanLimits } from "@/modules/plans/catalog";
+import type { SupportChatSetting } from "@/modules/support/settings-contract";
+
+export type AdminSupportChatSummary = {
+  settings: SupportChatSetting;
+  updatedAt: string | null;
+  llmProviderMode: "mock" | "openrouter" | "direct";
+};
 
 export type AdminPlanVersion = {
   id: string;

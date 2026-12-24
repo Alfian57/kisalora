@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import { dialogueLines, scenes, shots, stories, storyTimelines, universes } from "@/db/schema";
 import { ApiError } from "@/lib/http";
+import { recordStorySnapshot } from "@/modules/history/entity-history";
 import { listWorldRecords } from "@/modules/world/service";
 import { listImages, exportMediaMetadata } from "@/modules/asset/service";
 import { enforceCount } from "@/modules/plans/entitlements";
@@ -85,6 +86,12 @@ export async function createStory(ownerId: string, universeId: string, input: z.
     enforceCount(used, limits.stories);
     await checkEpisode(tx, universeId, input);
     const [story] = await tx.insert(stories).values({ ...input, universeId, language: projectLanguage }).returning();
+    await recordStorySnapshot(tx, {
+      storyId: story.id,
+      actorUserId: ownerId,
+      changeType: "created",
+      summary: story.title,
+    });
     return story;
   }, true);
 }
@@ -105,6 +112,12 @@ export async function createScene(ownerId: string, storyId: string, input: z.inf
     }
     const [scene] = await tx.insert(scenes).values({ ...input, storyId, position: (position ?? 0) + 1 }).returning();
     await tx.update(stories).set({ revision: sql`${stories.revision} + 1`, updatedAt: new Date() }).where(eq(stories.id, storyId));
+    await recordStorySnapshot(tx, {
+      storyId,
+      actorUserId: ownerId,
+      changeType: "scene_created",
+      summary: scene.title,
+    });
     return scene;
   }, true);
 }
@@ -115,7 +128,7 @@ export async function createShot(ownerId: string, sceneId: string, input: z.infe
     .where(and(eq(scenes.id, sceneId), universeAccessCondition(ownerId), isNull(universes.deletedAt), isNull(stories.deletedAt), isNull(scenes.deletedAt)));
   if (!row) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
   return editUniverseContent(ownerId, row.universeId, async (tx, limits) => {
-    const [parent] = await tx.select({ id: scenes.id }).from(scenes)
+    const [parent] = await tx.select({ id: scenes.id, storyId: scenes.storyId }).from(scenes)
       .innerJoin(stories, eq(stories.id, scenes.storyId))
       .where(and(eq(scenes.id, sceneId), isNull(scenes.deletedAt), isNull(stories.deletedAt)));
     if (!parent) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
@@ -127,6 +140,12 @@ export async function createShot(ownerId: string, sceneId: string, input: z.infe
     await checkProduction(tx, row.universeId, input);
     const [shot] = await tx.insert(shots).values({ ...input, sceneId, position: (position ?? 0) + 1 }).returning();
     await tx.update(scenes).set({ revision: sql`${scenes.revision} + 1` }).where(eq(scenes.id, sceneId));
+    await recordStorySnapshot(tx, {
+      storyId: parent.storyId,
+      actorUserId: ownerId,
+      changeType: "shot_created",
+      summary: shot.title,
+    });
     return shot;
   }, true);
 }

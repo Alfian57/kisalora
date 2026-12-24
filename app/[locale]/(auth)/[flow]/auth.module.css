@@ -86,7 +86,7 @@
 
 .art {
   --art-inset: clamp(1.5rem, 3.5vw, 4rem);
-  --art-position: center 38%;
+  --art-position: center 60%;
   position: sticky;
   inset-block-start: 0;
   isolation: isolate;
@@ -123,7 +123,6 @@
   display: grid;
   justify-items: start;
   gap: .75rem;
-  margin-inline-end: 3.5rem;
   color: var(--studio-text);
   overflow-wrap: anywhere;
 }
@@ -146,22 +145,6 @@
   line-height: 1.55;
   text-wrap: pretty;
 }
-
-.artToggle {
-  position: absolute;
-  inset-inline-end: var(--art-inset);
-  inset-block-end: var(--art-inset);
-  display: grid;
-  place-items: center;
-  inline-size: 3rem;
-  block-size: 3rem;
-  border: 1px solid color-mix(in srgb, var(--studio-muted) 55%, var(--studio-border));
-  border-radius: 50%;
-  color: var(--studio-text);
-  background: rgb(8 12 10 / 84%);
-}
-
-.artToggle:hover { color: var(--studio-accent); background: var(--studio-raised); }
 
 .form,
 .field,
@@ -329,7 +312,7 @@
   .formArea { margin-block: 1rem 2rem; gap: 1.25rem; }
   .art {
     --art-inset: 1rem;
-    --art-position: center 34%;
+    --art-position: center 48%;
     position: relative;
     block-size: auto;
     min-block-size: clamp(15.5rem, 33svh, 18rem);

@@ -9,6 +9,10 @@ import { listModelVersions } from "@/modules/admin/models";
 import { listConfigAuditLogs } from "@/modules/admin/audit";
 import { listPlanVersions } from "@/modules/admin/plans";
 import { listOpenBillingReviews } from "@/modules/admin/overview";
+import { getSupportChatSettings } from "@/modules/support/settings";
+import { getSupportChatMetrics, listSupportChatSessions, supportChatLogFilterSchema } from "@/modules/support/monitoring";
+import { adminTicketFilterSchema } from "@/modules/support/ticket-contracts";
+import { getAdminTicketDetail, getAdminTicketMetrics, listAdminTickets } from "@/modules/support/tickets";
 import { listAdminVouchers } from "@/modules/billing/vouchers";
 import { getDatabase } from "@/db/client";
 import { portfolioModerationQueue } from "@/modules/portfolio/service";
@@ -22,6 +26,8 @@ import { ModelSettings } from "../model-settings";
 import { AdminHeading } from "../admin-ui";
 import styles from "../admin.module.css";
 import { PortfolioModeration } from "../portfolio-moderation";
+import { SupportChatMonitor } from "../support-chat-monitor";
+import { AdminTicketsConsole } from "../tickets-console";
 import { AdminTemplatesConsole } from "../templates-console";
 import { VouchersConsole } from "../vouchers-console";
 
@@ -55,8 +61,50 @@ export default async function AdminSectionPage({ params, searchParams }: {
       ]);
       return <AdminTemplatesConsole initialTemplates={initialTemplates} sourceUniverses={sourceUniverses} />;
     }
-    case "models":
-      return <ModelSettings copy={admin} models={await listModelVersions()} />;
+    case "models": {
+      const [models, supportChat] = await Promise.all([
+        listModelVersions(),
+        getSupportChatSettings(),
+      ]);
+      return <ModelSettings copy={admin} models={models} supportChat={supportChat} />;
+    }
+    case "tickets": {
+      const [metrics, initial] = await Promise.all([
+        getAdminTicketMetrics(),
+        listAdminTickets(adminTicketFilterSchema.parse({})),
+      ]);
+      const initialDetail = initial.items[0]
+        ? await getAdminTicketDetail(initial.items[0].id)
+        : null;
+      return (
+        <AdminTicketsConsole
+          currentAdminId={account.id}
+          description={admin.ticketsDescription}
+          initialDetail={initialDetail}
+          initialItems={initial.items}
+          initialMetrics={metrics}
+          initialNextCursor={initial.nextCursor}
+          locale={locale}
+          title={admin.ticketsTitle}
+        />
+      );
+    }
+    case "support-chat": {
+      const [metrics, initial] = await Promise.all([
+        getSupportChatMetrics(),
+        listSupportChatSessions(supportChatLogFilterSchema.parse({})),
+      ]);
+      return (
+        <SupportChatMonitor
+          description={admin.supportChatMonitorDescription}
+          initialItems={initial.items}
+          initialMetrics={metrics}
+          initialNextCursor={initial.nextCursor}
+          locale={locale}
+          title={admin.supportChatMonitorTitle}
+        />
+      );
+    }
     case "vouchers":
       return (
         <VouchersConsole

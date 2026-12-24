@@ -6,6 +6,8 @@
   "archived": "Archive",
   "templates": "Templates",
   "workspaceGroup": "Workspace",
+  "mcp": "MCP Setup",
+  "tickets": "Support Tickets",
   "folders": "My folders",
   "privateFolders": "Your folders and favorites are visible only to you.",
   "createFolder": "New folder",

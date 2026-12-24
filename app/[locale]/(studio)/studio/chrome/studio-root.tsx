@@ -8,7 +8,6 @@ import { Icon } from "@/app/studio-icon";
 import type { StudioSidebarData } from "@/modules/universe/hub";
 import type { TourId, UserTourState } from "@/modules/universe/tours";
 import { GuidedTour } from "../tour/guided-tour";
-import { SupportChatWidget } from "../../../support-chat-widget";
 import { StudioHubSidebar } from "./studio-hub-sidebar";
 import styles from "./studio.module.css";
 import { WorkspaceBar } from "./workspace-bar";
@@ -60,7 +59,6 @@ export function StudioRoot({ account, sidebar, children, modal }: {
   children: ReactNode;
   modal?: ReactNode;
 }) {
-  const locale = useLocale();
   const [root, page, project] = useSelectedLayoutSegments();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [studioReplay, setStudioReplay] = useState(0);
@@ -97,7 +95,6 @@ export function StudioRoot({ account, sidebar, children, modal }: {
             )}
           </div>
           {modal}
-          {!account.restricted && !modal && <SupportChatWidget locale={locale} />}
         </TourContext.Provider>
       </SidebarState.Provider>
     </Account.Provider>
@@ -122,6 +119,7 @@ export function StudioBar({ children, toggle, hubSidebar = false, sidebarCollaps
   const entries = (
     <>
       <Link href={base}><Icon name="folder" />{t("home")}</Link>
+      <Link href={`${base}/tickets`}><Icon name="ticket" />{t("tickets")}</Link>
       <Link href={`${base}/billing`}><Icon name="wallet" />{t("billing")}</Link>
       <Link href={`${base}/settings`}><Icon name="settings" />{studio("settings")}</Link>
     </>

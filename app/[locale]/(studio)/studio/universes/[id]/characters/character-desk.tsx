@@ -1,88 +1,208 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
-import { useTranslations } from "next-intl";
-import { Icon } from "@/app/studio-icon";
-import { FieldCaption } from "@/app/form-fields";
+import { useCallback, useEffect, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { Icon, type IconName } from "@/app/studio-icon";
 import { useBrowseUrl } from "@/app/browse-url";
 import { BrowseSearchInput } from "@/app/browse-search-input";
-import { profileFields } from "@/modules/story/production";
-import { categoryPalette, type RelationshipItem } from "@/modules/story/relationship-contracts";
+import type { CharacterHistoryEntry } from "@/modules/story/character-history";
+import type { RelationshipItem } from "@/modules/story/relationship-contracts";
 import type { PlanLimits } from "@/modules/plans/catalog";
 import { notifySuccess } from "@/lib/ui/toast";
-import { Backlinks } from "../backlinks";
-import { mediaPath, Still, useSave, type Option } from "../creative-ui";
+import { Still, useSave, type Option } from "../creative-ui";
 import type { Person, Usage } from "../reference-data";
 import { AiPromptDialog } from "../ai/ai-prompt-drawer";
 import { CharacterReferenceSheet } from "./character-reference-sheet";
+import {
+  CharacterEmptyState,
+  CharacterRelationshipsTab,
+  CharacterStatesTab,
+  CharacterUsageTab,
+} from "./character-tab-panels";
+import { CharacterHistoryPanel } from "./history-panel";
 import { PersonaStudio } from "./persona-studio";
 import { ProfileEditor, type Slot } from "./profile-editor";
+import { CharacterProfileTab } from "./profile-tab";
 import { ResizableColumns } from "../resizable-panels";
 import css from "../production.module.css";
+import tabCss from "./character-tabs.module.css";
 
-type CharacterTab = "overview" | "persona" | "gallery" | "relationships" | "states";
-const characterTabs: readonly CharacterTab[] = ["overview", "persona", "gallery", "relationships", "states"];
+type CharacterTab = "profile" | "persona" | "gallery" | "relationships" | "states" | "usage";
+const characterTabs: readonly CharacterTab[] = [
+  "profile",
+  "persona",
+  "gallery",
+  "relationships",
+  "states",
+  "usage",
+];
+const tabIcons: Record<CharacterTab, IconName> = {
+  profile: "user",
+  persona: "persona",
+  gallery: "image",
+  relationships: "network",
+  states: "history",
+  usage: "link",
+};
 
 type Desk = {
   id: string; path: string; usage: Usage; editable: boolean; images: Option[]; stories: Option[];
   planCode: string; limits: PlanLimits; provider: "mock" | "fal";
   people: Person[]; relationships: RelationshipItem[]; browserIds: string[]; browserTotal: number; nextCursor: string | null;
   slots: Slot[]; initial: string; initialVersion: string; initialTab: string;
+  initialHistory: CharacterHistoryEntry[];
 };
 
-export function CharacterDesk({ id, path, usage, editable, images, stories, planCode, limits, provider, people, relationships, browserIds, browserTotal, nextCursor, slots, initial, initialVersion, initialTab }: Desk) {
-  const router = useRouter();
+export function CharacterDesk({
+  id, path, usage, editable, images, stories, planCode, limits, provider,
+  people, relationships, browserIds, browserTotal, nextCursor, slots,
+  initial, initialVersion, initialTab, initialHistory,
+}: Desk) {
+  const locale = useLocale();
   const c = useTranslations("creative");
   const t = useTranslations("production");
   const pt = useTranslations("persona");
-  const rt = useTranslations("relationships");
-  const kit = useTranslations("characterKit");
   const h = useTranslations("hub");
   const ai = useTranslations("aiStudio");
+
   const [aiOpen, setAiOpen] = useState(false);
-  const [aiTargetSlot, setAiTargetSlot] = useState<string | undefined>(undefined);
+  const [editingPersona, setEditingPersona] = useState(false);
+  const [editingProfile, setEditingProfile] = useState(false);
+
   const { params, push, replace } = useBrowseUrl();
   const query = params.get("q") ?? "";
   const updateSearch = useCallback((value: string) => replace({ q: value || null }, true), [replace]);
   const selected = (params.get("character") ?? initial) || people[0]?.id;
   const version = params.get("version") ?? initialVersion;
   const [create, setCreate] = useState(!people.length);
-  const startTab = characterTabs.includes(initialTab as CharacterTab) ? (initialTab as CharacterTab) : "overview";
-  const [tab, changeTab] = useState<CharacterTab>(startTab);
-  const { error, save, busy } = useSave();
-  const latest = Array.from(new Map(people.map((person) => [person.id, person])).values());
-  const versions = people.filter((person) => person.id === selected).reverse();
-  const person = versions.find((person) => person.versionId === version) ?? versions[0] ?? latest[0];
-  const searchResults = browserIds.map((id) => latest.find((person) => person.id === id)).filter((row): row is Person => !!row);
+  const rawTab = params.get("tab") ?? initialTab;
+  const tab: CharacterTab = characterTabs.includes(rawTab as CharacterTab) ? (rawTab as CharacterTab) : "profile";
+
+  const [historyEntries, setHistoryEntries] = useState<CharacterHistoryEntry[]>(initialHistory);
+  const [historyCharId, setHistoryCharId] = useState<string>(initial);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [previewEntry, setPreviewEntry] = useState<CharacterHistoryEntry | null>(null);
+
+  const changeTab = useCallback((next: CharacterTab) => {
+    if (next !== "persona") setEditingPersona(false);
+    if (next !== "profile") setEditingProfile(false);
+    push({ tab: next });
+  }, [push]);
+
+  const { error, save } = useSave();
+
+  const latestMap = new Map<string, Person>();
+  for (const row of people) {
+    const existing = latestMap.get(row.id);
+    const isRowActive = row.activeVersionId === row.versionId;
+    const isExistingActive = existing ? existing.activeVersionId === existing.versionId : false;
+    if (!existing || isRowActive || (!isExistingActive && row.version >= existing.version)) {
+      latestMap.set(row.id, row);
+    }
+  }
+  const latest = Array.from(latestMap.values());
+  const versions = people.filter((row) => row.id === selected).reverse();
+  const activeVersion = versions.find((row) => row.activeVersionId === row.versionId) ?? versions[0];
+  const person = versions.find((row) => row.versionId === version) ?? activeVersion ?? latest[0];
+  const searchResults = browserIds.map((rowId) => latestMap.get(rowId)).filter((row): row is Person => !!row);
   const options = latest.filter((row) => row.id !== (create ? undefined : person?.id)).map((row) => ({ value: row.id, label: row.name }));
-  const p = person?.profile ?? {};
-  function choose(id?: string, versionId?: string) {
-    if (id) {
-      push({ character: id, version: versionId || null });
+
+  const refreshHistory = useCallback(async (charId?: string) => {
+    const targetId = charId ?? person?.id;
+    if (!targetId) {
+      setHistoryEntries([]);
+      setHistoryCharId("");
+      return;
+    }
+    setLoadingHistory(true);
+    try {
+      const res = await fetch(`/api/v1/characters/${encodeURIComponent(targetId)}/history`, { cache: "no-store" });
+      if (!res.ok) return;
+      const json = (await res.json()) as { data: CharacterHistoryEntry[] };
+      setHistoryEntries(json.data);
+      setHistoryCharId(targetId);
+    } finally {
+      setLoadingHistory(false);
+    }
+  }, [person?.id]);
+
+  useEffect(() => {
+    if (!person?.id || create) return;
+    if (person.id === historyCharId) return;
+    setPreviewEntry(null);
+    void refreshHistory(person.id);
+  }, [person?.id, create, historyCharId, refreshHistory]);
+
+  const activePreview = previewEntry && person && previewEntry.characterId === person.id ? previewEntry : null;
+  const displayPerson: Person | undefined = person && activePreview
+    ? {
+        ...person,
+        identity: activePreview.snapshot.identity,
+        appearance: activePreview.snapshot.appearance,
+        imageId: activePreview.snapshot.imageId,
+        profile: activePreview.snapshot.profile,
+        persona: activePreview.snapshot.persona,
+        slots: activePreview.snapshot.slots.map((s) => ({
+          versionId: person.versionId,
+          slot: s.slot,
+          assetId: s.assetId,
+          notes: s.notes,
+          createdAt: new Date(activePreview.createdAt),
+        })),
+      }
+    : person;
+
+  const p = displayPerson?.profile ?? {};
+  const canEditNow = editable && !activePreview;
+
+  function choose(charId?: string, versionId?: string) {
+    setEditingPersona(false);
+    setEditingProfile(false);
+    setPreviewEntry(null);
+    if (charId) {
+      push({ character: charId, version: versionId || null });
     } else if (versionId) {
       push({ version: versionId });
     }
     setCreate(false);
+    if (charId) {
+      void refreshHistory(charId);
+    } else if (person?.id) {
+      void refreshHistory(person.id);
+    }
   }
-  const story = (value?: string | null) => stories.find((item) => item.value === value)?.label;
-  const graphLinks = person
-    ? relationships.filter((rel) => rel.sourceCharacterId === person.id || rel.targetCharacterId === person.id)
+
+  function selectPreview(entry: CharacterHistoryEntry | null) {
+    setPreviewEntry(entry);
+    if (entry) {
+      setEditingPersona(false);
+      setEditingProfile(false);
+    }
+  }
+
+  const graphLinks = displayPerson
+    ? relationships.filter((rel) => rel.sourceCharacterId === displayPerson.id || rel.targetCharacterId === displayPerson.id)
     : [];
-  const clone = () => save(`/api/v1/characters/${person.id}/versions`, {
-    imageId: person.imageId, identity: person.identity, appearance: person.appearance, profile: person.profile,
-    slots: Object.fromEntries(person.slots.map((slot) => [slot.slot, slot.assetId])),
-  }, "POST", (result) => choose(person.id, result.versionId));
-  function node(row: Person) {
-    return <button type="button" className={css.tile} onClick={() => choose(row.id)} aria-current={row.id === person.id || undefined}>
-      <span className={css.avatar}><Still id={row.imageId} alt="" icon="user" /></span>{row.name}
-    </button>;
-  }
+  const characterUsage = person
+    ? usage.filter((row) => versions.some((v) => row.cast.includes(v.versionId)))
+    : [];
+  const stateStoryCount = displayPerson
+    ? new Set([
+        ...(p.states?.map((s) => s.storyId) ?? []),
+        ...(displayPerson.persona?.arcs?.map((a) => a.storyId) ?? []),
+      ]).size
+    : 0;
+  const tabCounts: Partial<Record<CharacterTab, number>> = displayPerson ? {
+    gallery: displayPerson.slots.filter((s) => Boolean(s.assetId)).length,
+    relationships: graphLinks.length,
+    states: stateStoryCount,
+    usage: characterUsage.length,
+  } : {};
+
   const autoPrompt = person
     ? [
         `Character portrait of ${person.name}`,
-        p.role ? `Role: ${p.role}` : "",
+        person.profile?.role ? `Role: ${person.profile.role}` : "",
         person.appearance || person.identity,
         person.persona.archetype ? `Archetype: ${person.persona.archetype}` : "",
         person.persona.summary ? person.persona.summary : "",
@@ -95,40 +215,27 @@ export function CharacterDesk({ id, path, usage, editable, images, stories, plan
       notifySuccess(ai("approvedBadge"));
       return;
     }
-    if (aiTargetSlot && !person.approvedAt) {
-      const slotRes = await fetch(`/api/v1/character-versions/${person.versionId}/references`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ slot: aiTargetSlot, assetId }),
-      });
-      if (slotRes.ok) {
-        notifySuccess(ai("approvedBadge"));
-        setAiOpen(false);
-        setAiTargetSlot(undefined);
-        router.refresh();
-        return;
-      }
-    }
-    if (!person.approvedAt) {
-      await save(`/api/v1/character-versions/${person.versionId}`, {
-        revision: person.revision,
-        imageId: assetId,
-        identity: person.identity,
-        appearance: person.appearance,
-        profile: person.profile,
-        slots: Object.fromEntries(person.slots.map((slot) => [slot.slot, slot.assetId])),
-      }, "PATCH");
-    } else {
-      await save(`/api/v1/characters/${person.id}/versions`, {
-        imageId: assetId,
-        identity: person.identity,
-        appearance: person.appearance,
-        profile: person.profile,
-        slots: Object.fromEntries(person.slots.map((slot) => [slot.slot, slot.assetId])),
-      }, "POST", (result) => choose(person.id, result.versionId));
-    }
+    await save(`/api/v1/character-versions/${person.versionId}`, {
+      revision: person.revision,
+      label: person.label ?? "",
+      imageId: assetId,
+      identity: person.identity,
+      appearance: person.appearance,
+      profile: person.profile,
+      slots: Object.fromEntries(person.slots.map((slot) => [slot.slot, slot.assetId])),
+    }, "PATCH");
     notifySuccess(ai("drawer.appliedSuccess"));
     setAiOpen(false);
+    void refreshHistory(person.id);
+  }
+
+  const fmt = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+
+  function tabLabel(key: CharacterTab) {
+    if (key === "persona") return pt("tab");
+    if (key === "profile") return t("profileTab");
+    if (key === "usage") return t("usage");
+    return t(key);
   }
 
   return <section className={css.workspace}>
@@ -140,7 +247,6 @@ export function CharacterDesk({ id, path, usage, editable, images, stories, plan
           <Icon name="sparkles" size={15} />{ai("generateWithAi")}
         </button>
       )}
-      <Link className={css.btn} href={path+"/assets"}><Icon name="image" size={15} />{t("gallery")}</Link>
     </header>
     <ResizableColumns
       storageKey="characters"
@@ -158,7 +264,7 @@ export function CharacterDesk({ id, path, usage, editable, images, stories, plan
                 className={css.item} aria-current={!create && row.id === person?.id || undefined}>
                 <span className={css.avatar}><Still id={row.imageId} alt="" icon="user" /></span>
                 <span className={css.ellipsis}><strong className={css.ellipsis}>{row.name}</strong>
-                  <small className={css.ellipsis}>{row.profile.role || (row.approvedAt ? c("approved") : c("draft"))} · v{row.version}</small></span>
+                  <small className={css.ellipsis}>{row.profile.role || c("character")}</small></span>
               </button>)}
               {!latest.length ? <div className={css.browserEmpty}>
                 <Icon name="users" size={24} />
@@ -175,135 +281,218 @@ export function CharacterDesk({ id, path, usage, editable, images, stories, plan
       }}
       center={
         <div className={css.stage}>
-        {create || !person ? <div className={css.empty}>
-          <Icon name="user" size={46} /><h2>{c("createCharacter")}</h2><p>{c("charactersIntro")}</p>
-          {person && <button className={css.btn} onClick={() => choose(person.id)}>{person.name}</button>}
-        </div> : <div className={css.stack}>
-          <div className={css.hero}>
-            <div className={css.portrait}><Still id={person.imageId ?? person.slots[0]?.assetId} alt={person.name} icon="user" /></div>
-            <div className={css.stack}>
-              <span className={person.approvedAt ? css.good : css.muted}>v{person.version} · {person.approvedAt ? c("approved") : c("draft")}</span>
-              <h2 className={css.title}>{person.name}</h2>
-              {p.role && <strong className={css.accent}>{p.role}</strong>}
-              <p className={css.text}>{person.identity}</p>
+        {create || !displayPerson ? (
+          <CharacterEmptyState
+            stage
+            icon="user"
+            title={c("createCharacter")}
+            body={c("charactersIntro")}
+            actions={person ? (
+              <button type="button" className={css.btn} onClick={() => choose(person.id)}>{person.name}</button>
+            ) : undefined}
+          />
+        ) : <div className={css.stack}>
+          {activePreview && (
+            <div className={tabCss.previewBanner} role="status">
+              <div className={tabCss.previewBannerMeta}>
+                <span className={tabCss.previewBannerTitle}>
+                  <Icon name="history" size={15} />
+                  {t("historyPreviewBanner", {
+                    version: activePreview.versionNumber,
+                    time: fmt.format(new Date(activePreview.createdAt)),
+                  })}
+                </span>
+                <small>{t("historyPreviewHint")}</small>
+              </div>
+              <div className={tabCss.previewBannerActions}>
+                <button type="button" className={css.btn} onClick={() => selectPreview(null)}>
+                  {t("historyBackToCurrent")}
+                </button>
+              </div>
             </div>
+          )}
+
+          <div className={tabCss.heroBanner}>
+            {(displayPerson.imageId ?? displayPerson.slots[0]?.assetId) && (
+              <div className={tabCss.heroBg} aria-hidden="true">
+                <Still id={displayPerson.imageId ?? displayPerson.slots[0]?.assetId} alt="" icon="user" />
+              </div>
+            )}
+            <div className={tabCss.heroScrim} aria-hidden="true" />
+            <div className={tabCss.heroMain}>
+              <h2 className={tabCss.heroName}>{displayPerson.name}</h2>
+              {p.role && <strong className={tabCss.heroRole}>{p.role}</strong>}
+              <p className={tabCss.heroIdentity}>{displayPerson.identity}</p>
+            </div>
+            {tab === "persona" && (
+              <div className={tabCss.heroPersonaBar}>
+                <div className={tabCss.heroPersonaMeta}>
+                  <h3>{pt("title")}</h3>
+                  <small>{pt("subtitle")}</small>
+                </div>
+                {canEditNow && (
+                  <button
+                    type="button"
+                    className={tabCss.heroIconBtn}
+                    data-active={editingPersona || undefined}
+                    aria-label={editingPersona ? pt("cancel") : pt("edit")}
+                    title={editingPersona ? pt("cancel") : pt("edit")}
+                    onClick={() => setEditingPersona((prev) => !prev)}
+                  >
+                    <Icon name={editingPersona ? "close" : "edit"} size={15} />
+                  </button>
+                )}
+              </div>
+            )}
+            {tab === "profile" && (
+              <div className={tabCss.heroPersonaBar}>
+                <div className={tabCss.heroPersonaMeta}>
+                  <h3>{t("profileTitle")}</h3>
+                  <small>{t("profileSubtitle")}</small>
+                </div>
+                {canEditNow && (
+                  <button
+                    type="button"
+                    className={tabCss.heroIconBtn}
+                    data-active={editingProfile || undefined}
+                    aria-label={editingProfile ? pt("cancel") : t("profileEdit")}
+                    title={editingProfile ? pt("cancel") : t("profileEdit")}
+                    onClick={() => setEditingProfile((prev) => !prev)}
+                  >
+                    <Icon name={editingProfile ? "close" : "edit"} size={15} />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
-          <div className={css.tabs}>{characterTabs.map((key) =>
-            <button className={css.tab} key={key} type="button" aria-pressed={tab === key} onClick={() => changeTab(key)}>
-              {key === "persona" ? pt("tab") : t(key)}
-            </button>)}</div>
-          {tab === "persona" && (
-            <PersonaStudio
-              key={`${person.id}-${person.personaRevision}`}
-              characterId={person.id}
-              path={path}
-              editable={editable}
-              initialPersona={person.persona}
-              initialRevision={person.personaRevision}
-              stories={stories}
-            />
-          )}
-          {tab === "overview" && <>
-            {[person.appearance, p.biography].map((text, index) => text && <div key={index} className={css.tight}>
-              <h3>{index ? t("backstory") : t("appearance")}</h3><p className={css.text}>{text}</p>
-            </div>)}
-            <div className={css.cards}>
-              {profileFields.map((key) => p[key] && <div key={key} className={css.tight}>
-                <small>{t(key)}</small><p>{p[key]}</p></div>)}
-              {p.voiceProfileCode && <div><small>{t("voice")}</small><p>{p.voiceProfileCode} · v{p.voiceProfileVersion}</p></div>}
-            </div>
-            <Backlinks path={path} usage={usage.filter((row) => row.cast.includes(person.versionId))} />
-          </>}
-          {tab === "gallery" && person && (
-            <CharacterReferenceSheet
-              versionId={person.versionId}
-              editable={editable}
-              approved={Boolean(person.approvedAt)}
-              fullReferenceKit={limits.fullReferenceKit}
-              slots={person.slots.map((s) => ({
-                slot: s.slot,
-                assetId: s.assetId,
-                notes: "notes" in s && typeof s.notes === "string" ? s.notes : "",
-              }))}
-              images={images}
-              onGenerateSlot={(slot) => {
-                setAiTargetSlot(slot);
-                setAiOpen(true);
-              }}
-            />
-          )}
-          {tab === "states" && (p.states?.length ? p.states.map((state) => <section className={css.panel} key={state.storyId}>
-            <Link className={css.accent} href={path+"/stories/"+state.storyId}>{story(state.storyId)}</Link>
-            {(["knowledge", "emotion", "condition", "outfit"] as const).map((key) => state[key] &&
-              <p key={key}><small>{t(key)}</small> · {state[key]}</p>)}
-          </section>) : <p className={css.tip}>{stories.length ? t("addState") : t("noStory")}</p>)}
-          {tab === "relationships" && <div className={css.stack}>
-            <div className={css.row}>
-              <Link className={css.primary} href={path + "/relationships"}>
-                <Icon name="network" size={15} />{rt("openGraph")}
-              </Link>
-            </div>
-            <div className={css.diagram + " " + css.stack}>
-              {graphLinks.map((rel) => {
-                const source = latest.find((row) => row.id === rel.sourceCharacterId);
-                const target = latest.find((row) => row.id === rel.targetCharacterId);
-                if (!source || !target) return null;
-                const palette = categoryPalette[rel.category];
-                return <div key={rel.id} className={css.tight}>
-                  <div className={css.edge}>
-                    {node(source)}
-                    <span style={{ borderColor: palette.stroke, color: palette.text }}>
-                      {rel.label} {rel.direction === "mutual" ? "↔" : "→"}{rel.reverseLabel ? ` ${rel.reverseLabel}` : ""}
-                    </span>
-                    {node(target)}
-                  </div>
-                  <small style={{ color: palette.text }}>{rt(`categories.${rel.category}`)} · {rt(`statuses.${rel.status}`)}</small>
-                  {rel.description && <p className={css.text}>{rel.description}</p>}
-                </div>;
-              })}
-              {!graphLinks.length && (
-                <p className={css.tip}>{options.length ? rt("noRelationshipsHint") : t("selectPerson")}</p>
-              )}
-            </div>
-          </div>}
+
+          <div className={tabCss.tabBar} role="tablist" aria-label={c("characters")}>
+            {characterTabs.map((key) => {
+              const count = tabCounts[key];
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === key}
+                  className={tabCss.tabBtn}
+                  onClick={() => changeTab(key)}
+                >
+                  <Icon name={tabIcons[key]} size={14} />
+                  <span>{tabLabel(key)}</span>
+                  {typeof count === "number" && <span className={tabCss.tabCount}>{count}</span>}
+                </button>
+              );
+            })}
+          </div>
+
+          <div role="tabpanel">
+            {tab === "profile" && (
+              <CharacterProfileTab
+                universeId={id}
+                person={displayPerson}
+                editable={canEditNow}
+                editing={editingProfile && canEditNow}
+                images={images}
+                stories={stories}
+                slots={slots}
+                onEditingChange={setEditingProfile}
+                onSaved={(charId, versionId) => choose(charId, versionId)}
+              />
+            )}
+            {tab === "persona" && (
+              <PersonaStudio
+                key={`${displayPerson.id}-${displayPerson.personaRevision}-${activePreview?.id ?? "live"}`}
+                characterId={displayPerson.id}
+                path={path}
+                editable={canEditNow}
+                editing={editingPersona && canEditNow}
+                onEditingChange={setEditingPersona}
+                onMutated={() => void refreshHistory(displayPerson.id)}
+                initialPersona={displayPerson.persona}
+                initialRevision={displayPerson.personaRevision}
+                stories={stories}
+              />
+            )}
+            {tab === "gallery" && (
+              <CharacterReferenceSheet
+                versionId={displayPerson.versionId}
+                editable={canEditNow}
+                fullReferenceKit={limits.fullReferenceKit}
+                provider={provider}
+                slots={displayPerson.slots.map((s) => ({
+                  slot: s.slot,
+                  assetId: s.assetId,
+                  notes: "notes" in s && typeof s.notes === "string" ? s.notes : "",
+                }))}
+                looks={p.gallery ?? []}
+                images={images}
+                onMutated={() => void refreshHistory(displayPerson.id)}
+              />
+            )}
+            {tab === "relationships" && (
+              <CharacterRelationshipsTab
+                person={displayPerson}
+                latest={latest}
+                relationships={graphLinks}
+                onSelectCharacter={(charId) => choose(charId)}
+              />
+            )}
+            {tab === "states" && (
+              <CharacterStatesTab
+                person={displayPerson}
+                stories={stories}
+                path={path}
+              />
+            )}
+            {tab === "usage" && (
+              <CharacterUsageTab usage={characterUsage} path={path} />
+            )}
+          </div>
         </div>}
       </div>
       }
       right={{
-        title: create ? c("createCharacter") : t("inspector"),
-        icon: "sliders",
-        defaultWidth: 356,
+        title: create ? c("createCharacter") : t("historyPanelTitle"),
+        icon: create ? "plus" : "history",
+        defaultWidth: 340,
         minWidth: 250,
-        maxWidth: 540,
+        maxWidth: 500,
         content: (
           <div className={css.stack}>
-            {!create && person && <label><FieldCaption required>{t("versions")}</FieldCaption>
-              <select required onChange={(e) => push({ version: e.target.value })} value={person.versionId}>
-                {versions.map((row) => <option key={row.versionId} value={row.versionId}>
-                  v{row.version} · {row.approvedAt ? c("approved") : c("draft")}
-                </option>)}
-              </select>
-            </label>}
             {error && <p className={css.bad} role="alert">{error}</p>}
-            {editable && !create && person?.approvedAt && <button type="button" disabled={busy} className={css.primary} onClick={clone}>
-              <Icon name="copy" size={15} />{t("newVersion")}</button>}
-            {editable && (create || !person?.approvedAt) && <>
-              {!create && person && <button type="button" disabled={busy} className={css.btn}
-                onClick={() => save(`/api/v1/character-versions/${person.versionId}/approve`, { revision: person.revision })}>
-                <Icon name="check" />{c("approve")}</button>}
-              <ProfileEditor key={create ? "new" : person.versionId+person.revision} id={id} person={create ? undefined : person}
-                people={options} slots={slots} stories={stories} images={images} done={choose} />
-            </>}
-            {!create && person?.approvedAt && <Backlinks path={path} usage={usage.filter((row) => row.cast.includes(person.versionId))} />}
+            {create ? (
+              editable && (
+                <ProfileEditor
+                  key="new"
+                  id={id}
+                  people={options}
+                  slots={slots}
+                  stories={stories}
+                  images={images}
+                  done={choose}
+                />
+              )
+            ) : person ? (
+              <CharacterHistoryPanel
+                characterId={person.id}
+                entries={historyEntries}
+                loading={loadingHistory}
+                editable={editable}
+                previewId={activePreview?.id ?? null}
+                onSelectPreview={selectPreview}
+                onRestored={() => refreshHistory(person.id)}
+              />
+            ) : null}
           </div>
         ),
       }}
     />
     <AiPromptDialog
-      key={`${person?.versionId ?? "new"}:${aiTargetSlot ?? "portrait"}`}
+      key={`${person?.versionId ?? "new"}:portrait`}
       open={aiOpen}
-      title={aiTargetSlot ? `${person?.name ?? ""} · ${aiTargetSlot}` : ai("drawer.characterTitle")}
-      onClose={() => { setAiOpen(false); setAiTargetSlot(undefined); }}
+      title={ai("drawer.characterTitle")}
+      onClose={() => setAiOpen(false)}
       universeId={id}
       path={path}
       planCode={planCode}
@@ -314,14 +503,9 @@ export function CharacterDesk({ id, path, usage, editable, images, stories, plan
       feature="character"
       fixedKind="image"
       characterVersionId={person?.versionId}
-      targetSlot={aiTargetSlot}
-      initialReference={
-        aiTargetSlot
-          ? (person?.slots.find((s) => s.slot === "front")?.assetId ?? person?.imageId ?? "")
-          : ""
-      }
-      initialTitle={person ? `${person.name} ${aiTargetSlot ?? "Portrait"}` : ""}
-      initialPrompt={aiTargetSlot ? "" : autoPrompt}
+      initialReference=""
+      initialTitle={person ? `${person.name} Portrait` : ""}
+      initialPrompt={autoPrompt}
       autoPromptText={autoPrompt}
       applyLabel={person ? ai("applyToTarget") : undefined}
       onAssetApproved={applyGeneratedPortrait}

@@ -4,10 +4,12 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import type messages from "@/messages/en.json";
-import { FieldCaption } from "@/app/form-fields";
+import { Icon } from "@/app/studio-icon";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
-import styles from "@/app/workspace.module.css";
 import { requestError } from "../../../studio-actions";
+import { CardField } from "../studio-cards";
+import prodCss from "../production.module.css";
+import cardCss from "../studio-cards.module.css";
 
 export function AssetMetadata({ asset, copy, parents }: {
   asset: { id: string; title: string; tags: string[]; originPrompt: string; originProvider: string; archived: boolean; folder: string; parentAssetId: string | null };
@@ -15,14 +17,18 @@ export function AssetMetadata({ asset, copy, parents }: {
   copy: typeof messages.assets;
 }) {
   const t = useTranslations("production");
+  const pt = useTranslations("persona");
   const router = useRouter();
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  async function update(payload: object) {
+  async function update(payload: object, closeOnDone = false) {
     setBusy(true);
     try {
       const response = await fetch(`/api/v1/assets/${asset.id}`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
       });
       if (!response.ok) {
         const code = await requestError(response);
@@ -30,6 +36,7 @@ export function AssetMetadata({ asset, copy, parents }: {
         return;
       }
       notifySuccess(copy.metadataSaved);
+      if (closeOnDone) setEditing(false);
       router.refresh();
     } catch {
       notifyError(copy.metadataFailed);
@@ -42,35 +49,102 @@ export function AssetMetadata({ asset, copy, parents }: {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     void update({
-      folder: data.get("folder"), parentAssetId: data.get("parent") || null,
+      folder: data.get("folder"),
+      parentAssetId: data.get("parent") || null,
       title: data.get("title"),
       tags: [...new Set(String(data.get("tags") ?? "").split(",").map((value) => value.trim()).filter(Boolean))],
       originProvider: data.get("originProvider"),
       originPrompt: data.get("originPrompt"),
-    });
+    }, true);
   }
 
-  return <details>
-    <summary>{copy.metadata}</summary>
-    <form className={styles.form} onSubmit={save}>
-      <fieldset className={styles.form} disabled={busy}>
-        <legend>{copy.metadata}</legend>
-        <label><FieldCaption>{copy.assetTitle}</FieldCaption><input name="title" maxLength={120} defaultValue={asset.title} placeholder={copy.assetTitlePlaceholder} /></label>
-        <label><FieldCaption>{t("folder")}</FieldCaption><input name="folder" maxLength={80} defaultValue={asset.folder} placeholder={copy.folderPlaceholder} /></label>
-        <label><FieldCaption>{t("previousVersion")}</FieldCaption><select name="parent" defaultValue={asset.parentAssetId ?? ""}>
-          <option value="">{t("sourceFile")}</option>
-          {parents.map((parent) => <option key={parent.id} value={parent.id}>{parent.name}</option>)}
-        </select></label>
-        <label><FieldCaption>{copy.tags}</FieldCaption><input name="tags" maxLength={395} defaultValue={asset.tags.join(", ")} placeholder={copy.tagsPlaceholder} /></label>
-        <label><FieldCaption>{copy.originProvider}</FieldCaption><input name="originProvider" maxLength={120} defaultValue={asset.originProvider} placeholder={copy.originProviderPlaceholder} /></label>
-        <label><FieldCaption>{copy.originPrompt}</FieldCaption><textarea name="originPrompt" maxLength={2000} defaultValue={asset.originPrompt} placeholder={copy.originPromptPlaceholder} /></label>
-        <div className={styles.actions}>
-          <button type="submit" className={styles.secondary}>{copy.saveMetadata}</button>
-          <button type="button" className={styles.secondary} onClick={() => void update({ archived: !asset.archived })}>
-            {asset.archived ? copy.restoreAsset : copy.archiveAsset}
+  const parentName = parents.find((item) => item.id === asset.parentAssetId)?.name;
+
+  return (
+    <section className={cardCss.card}>
+      <div className={cardCss.cardHead}>
+        <div className={cardCss.cardTitle}>
+          <span className={cardCss.cardTitleLabel}>
+            <Icon name="sliders" size={14} />
+            {copy.metadata}
+          </span>
+        </div>
+        <div style={{ display: "flex", gap: 6 }}>
+          <button
+            type="button"
+            className={cardCss.iconEditBtn}
+            disabled={busy}
+            aria-label={asset.archived ? copy.restoreAsset : copy.archiveAsset}
+            title={asset.archived ? copy.restoreAsset : copy.archiveAsset}
+            onClick={() => void update({ archived: !asset.archived })}
+          >
+            <Icon name={asset.archived ? "history" : "archive"} size={14} />
+          </button>
+          <button
+            type="button"
+            className={cardCss.iconEditBtn}
+            data-active={editing || undefined}
+            aria-label={editing ? t("close") : t("edit")}
+            title={editing ? t("close") : t("edit")}
+            onClick={() => setEditing((v) => !v)}
+          >
+            <Icon name={editing ? "close" : "edit"} size={14} />
           </button>
         </div>
-      </fieldset>
-    </form>
-  </details>;
+      </div>
+
+      {editing ? (
+        <form className={cardCss.panelStack} onSubmit={save}>
+          <CardField name="title" title={copy.assetTitle} max={120} value={asset.title} placeholder={copy.assetTitlePlaceholder} disabled={busy} />
+          <CardField name="folder" title={t("folder")} max={80} value={asset.folder} placeholder={copy.folderPlaceholder} disabled={busy} />
+          <CardField
+            name="parent"
+            title={t("previousVersion")}
+            value={asset.parentAssetId}
+            options={parents.map((p) => ({ value: p.id, label: p.name }))}
+            disabled={busy}
+          />
+          <CardField name="tags" title={copy.tags} max={395} value={asset.tags.join(", ")} placeholder={copy.tagsPlaceholder} disabled={busy} />
+          <CardField name="originProvider" title={copy.originProvider} max={120} value={asset.originProvider} placeholder={copy.originProviderPlaceholder} disabled={busy} />
+          <CardField name="originPrompt" title={copy.originPrompt} max={2000} multiline rows={3} value={asset.originPrompt} placeholder={copy.originPromptPlaceholder} disabled={busy} />
+          <div className={cardCss.footerActions}>
+            <button type="button" className={prodCss.btn} onClick={() => setEditing(false)} disabled={busy}>
+              {pt("cancel")}
+            </button>
+            <button type="submit" className={prodCss.primary} disabled={busy}>
+              <Icon name="save" size={14} />
+              {copy.saveMetadata}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className={cardCss.panelStack}>
+          {asset.folder && (
+            <div className={cardCss.traitBox}>
+              <small>{t("folder")}</small>
+              <p>{asset.folder}</p>
+            </div>
+          )}
+          {parentName && (
+            <div className={cardCss.traitBox}>
+              <small>{t("previousVersion")}</small>
+              <p>{parentName}</p>
+            </div>
+          )}
+          {asset.originProvider && (
+            <div className={cardCss.traitBox}>
+              <small>{copy.originProvider}</small>
+              <p>{asset.originProvider}</p>
+            </div>
+          )}
+          {asset.originPrompt && (
+            <div className={cardCss.traitBox}>
+              <small>{copy.originPrompt}</small>
+              <p>{asset.originPrompt}</p>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
 }

@@ -12,6 +12,7 @@ import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { terminalStatuses, type GenerationFeature } from "@/modules/generation/contracts";
 import type { PlanLimits } from "@/modules/plans/catalog";
 import { ModelPicker, type SelectableAiModel } from "./model-picker";
+import { ReferenceGalleryPicker } from "./reference-gallery-picker";
 import css from "./ai-studio.module.css";
 
 const contextSourceSchema = z.object({
@@ -79,8 +80,6 @@ export type AiPromptWorkbenchProps = {
   onSwitchToImage?: () => void;
 };
 
-const presetKeys = ["cinematic", "fantasy", "anime", "portrait", "establishing"] as const;
-
 export function AiPromptWorkbench({
   universeId,
   path,
@@ -110,12 +109,14 @@ export function AiPromptWorkbench({
   onSwitchToImage,
 }: AiPromptWorkbenchProps) {
   const locale = useLocale();
+  const isId = locale === "id";
   const t = useTranslations("aiStudio");
   const router = useRouter();
   const [kind, setKind] = useState<MediaKind>(fixedKind ?? initialKind);
   const [prompt, setPrompt] = useState(initialPrompt);
   const [title, setTitle] = useState(initialTitle);
-  const [reference, setReference] = useState(initialReference);
+  const [references, setReferences] = useState<string[]>(() => (initialReference ? [initialReference] : []));
+  const [availableModels, setAvailableModels] = useState<SelectableAiModel[]>([]);
   const [selectedModelCode, setSelectedModelCode] = useState<string>(
     (fixedKind ?? initialKind) === "audio"
       ? locale === "id" ? "voice-id" : "voice-en"
@@ -177,10 +178,19 @@ export function AiPromptWorkbench({
     onPromptChange?.(next);
   }
 
-  function appendPreset(presetKey: (typeof presetKeys)[number]) {
-    const snippet = t(`presets.${presetKey}`);
-    const next = prompt.trim() ? `${prompt.trim()}, ${snippet}` : snippet;
-    updatePrompt(next.slice(0, 2000));
+  function updateReferences(nextRefs: string[]) {
+    setReferences(nextRefs);
+    setQuote(null);
+    setError("");
+    if (nextRefs.length > 0 && activeKind === "image" && (selectedModel?.maxReferences ?? 0) === 0) {
+      const refCapable = availableModels.find(
+        (m) => m.allowedByPlan !== false && (m.maxReferences ?? 0) >= nextRefs.length,
+      ) ?? availableModels.find((m) => m.allowedByPlan !== false && (m.maxReferences ?? 0) > 0);
+      if (refCapable) {
+        setSelectedModelCode(refCapable.code);
+        setSelectedModel(refCapable);
+      }
+    }
   }
 
   const hasEntityContext = Boolean(characterVersionId || locationVersionId || worldRecordId || storyId || sceneId || targetSlot);
@@ -197,7 +207,7 @@ export function AiPromptWorkbench({
           ? language === "id" ? "voice-id" : "voice-en"
           : activeKind === "video"
             ? "video-seedance-lite-5s"
-            : reference ? "image-reference" : "image-draft"
+            : references.length > 0 ? "image-reference" : "image-draft"
       );
 
       const parameters = activeKind === "audio"
@@ -215,6 +225,11 @@ export function AiPromptWorkbench({
             ...(targetSlot ? { targetSlot } : {}),
           };
 
+      const maxAllowedRefs = activeKind === "audio"
+        ? 0
+        : selectedModel?.maxReferences ?? (activeKind === "video" ? 1 : 6);
+      const effectiveRefs = maxAllowedRefs > 0 ? references.slice(0, maxAllowedRefs) : [];
+
       const response = await fetch("/api/v1/generation/quote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -224,7 +239,7 @@ export function AiPromptWorkbench({
           modelCode,
           ...(provider === "fal" && consent ? { providerProcessingAccepted: true } : {}),
           parameters,
-          referenceVersionIds: reference && activeKind !== "audio" ? [reference] : [],
+          referenceVersionIds: effectiveRefs,
         }),
       });
       if (!response.ok) {
@@ -321,6 +336,14 @@ export function AiPromptWorkbench({
   }
 
   const minRefs = selectedModel?.minReferences ?? (activeKind === "video" ? 1 : 0);
+  const allowedMaxRefs = availableModels
+    .filter((m) => m.allowedByPlan !== false)
+    .reduce((best, m) => Math.max(best, m.maxReferences ?? 0), 0);
+  const pickerMaxRefs = activeKind === "video"
+    ? 1
+    : (selectedModel?.maxReferences ?? 0) > 0
+      ? selectedModel!.maxReferences!
+      : Math.max(allowedMaxRefs, 6);
   const needsReference = minRefs > 0;
   const mediaSrc = activeJob?.assetId ? `/api/v1/assets/${activeJob.assetId}/content` : null;
 
@@ -339,10 +362,13 @@ export function AiPromptWorkbench({
                   setKind(mode);
                   setQuote(null);
                   setError("");
+                  if (mode === "video" && references.length > 1) {
+                    setReferences(references.slice(0, 1));
+                  }
                   setSelectedModelCode(
                     mode === "audio" ? (language === "id" ? "voice-id" : "voice-en")
                       : mode === "video" ? "video-seedance-lite-5s"
-                        : reference ? "image-reference" : "image-draft",
+                        : references.length > 0 ? "image-reference" : "image-draft",
                   );
                 }}
               >
@@ -358,10 +384,14 @@ export function AiPromptWorkbench({
           value={selectedModelCode}
           languageFilter={activeKind === "audio" ? language : undefined}
           disabled={busy}
+          onModelsLoaded={setAvailableModels}
           onChange={(code, model) => {
             setSelectedModelCode(code);
             setSelectedModel(model);
             setQuote(null);
+            if (model && (model.maxReferences ?? 0) > 0 && references.length > (model.maxReferences ?? 0)) {
+              setReferences(references.slice(0, model.maxReferences));
+            }
           }}
         />
 
@@ -387,19 +417,6 @@ export function AiPromptWorkbench({
           />
         </label>
 
-        {activeKind !== "audio" && (
-          <div className={css.field}>
-            <FieldCaption>{t("stylePresets")}</FieldCaption>
-            <div className={css.presetRow}>
-              {presetKeys.map((key) => (
-                <button key={key} type="button" className={css.chip} onClick={() => appendPreset(key)}>
-                  + {key}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
         <div className={css.fieldRow}>
           {!compact && (
             <label className={css.field}>
@@ -416,7 +433,7 @@ export function AiPromptWorkbench({
 
           {activeKind === "image" && (
             <label className={css.field}>
-              <FieldCaption>{locale === "id" ? "Rasio Aspek" : "Aspect Ratio"}</FieldCaption>
+              <FieldCaption>{isId ? "Rasio Aspek" : "Aspect Ratio"}</FieldCaption>
               <select value={aspectRatio} disabled={busy} onChange={(e) => { setAspectRatio(e.target.value as typeof aspectRatio); setQuote(null); }}>
                 <option value="1:1">1:1</option>
                 <option value="16:9">16:9</option>
@@ -436,26 +453,27 @@ export function AiPromptWorkbench({
               </select>
             </label>
           )}
-
-          {activeKind !== "audio" && (
-            <label className={css.field}>
-              <FieldCaption required={needsReference}>{t("referenceLabel")}</FieldCaption>
-              <select
-                disabled={busy}
-                required={needsReference}
-                value={reference}
-                onChange={(e) => { setReference(e.target.value); setQuote(null); }}
-              >
-                <option value="" disabled={needsReference}>
-                  {needsReference ? t("chooseReference") : t("noReferenceDraft")}
-                </option>
-                {images.map((img) => (
-                  <option key={img.id} value={img.id}>{img.title}</option>
-                ))}
-              </select>
-            </label>
-          )}
         </div>
+
+        {activeKind !== "audio" && (
+          <ReferenceGalleryPicker
+            label={t("referenceLabel")}
+            images={images}
+            selectedIds={references}
+            max={pickerMaxRefs}
+            required={needsReference}
+            disabled={busy}
+            compact={compact}
+            hint={
+              activeKind === "image" && (selectedModel?.maxReferences ?? 0) === 0
+                ? isId
+                  ? "Memilih gambar referensi akan otomatis beralih ke model gambar yang mendukung referensi."
+                  : "Selecting reference images will automatically switch to a reference-capable image model."
+                : undefined
+            }
+            onChange={updateReferences}
+          />
+        )}
 
         {activeKind === "video" && images.length === 0 && (
           <div className={css.lockedBox}>
@@ -481,7 +499,7 @@ export function AiPromptWorkbench({
           <button
             type="submit"
             className={css.primaryBtn}
-            disabled={busy || (!prompt.trim() && !hasEntityContext) || (needsReference && !reference)}
+            disabled={busy || (!prompt.trim() && !hasEntityContext) || (needsReference && references.length === 0)}
           >
             <Icon name="sparkles" size={15} />
             {t("estimateAndGenerate")}

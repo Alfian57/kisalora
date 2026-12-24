@@ -6,6 +6,7 @@ import { checkLinks } from "./links";
 import { getDatabase } from "@/db/client";
 import { dialogueLines, shots, scenes, stories, universes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { recordStorySnapshot } from "@/modules/history/entity-history";
 import { getStory } from "@/modules/story/service";
 import { editUniverseContent, universeAccessCondition } from "@/modules/universe/service";
 import type { dialogueInput, dialogueUpdate } from "./schemas";
@@ -45,6 +46,12 @@ export async function createDialogueLine(ownerId: string, storyId: string, input
     await checkLine(tx, ownerId, storyId, input);
     const [line] = await tx.insert(dialogueLines).values({ ...input, storyId }).returning(resultFields);
     await tx.update(stories).set({ revision: sql`${stories.revision} + 1`, updatedAt: new Date() }).where(eq(stories.id, storyId));
+    await recordStorySnapshot(tx, {
+      storyId,
+      actorUserId: ownerId,
+      changeType: "dialogue_edited",
+      summary: line!.speaker,
+    });
     return line!;
   }, true);
 }
@@ -71,6 +78,12 @@ export async function updateDialogueLine(ownerId: string, lineId: string, input:
       .returning(resultFields);
     if (!line) throw conflict();
     await tx.update(stories).set({ revision: sql`${stories.revision} + 1`, updatedAt: new Date() }).where(eq(stories.id, existing.line.storyId));
+    await recordStorySnapshot(tx, {
+      storyId: existing.line.storyId,
+      actorUserId: ownerId,
+      changeType: "dialogue_edited",
+      summary: line.speaker,
+    });
     return line;
   });
 }
@@ -84,6 +97,12 @@ export async function deleteDialogueLine(ownerId: string, lineId: string) {
     const [removed] = await tx.delete(dialogueLines).where(eq(dialogueLines.id, lineId)).returning({ id: dialogueLines.id });
     if (!removed) throw missing();
     await tx.update(stories).set({ revision: sql`${stories.revision} + 1`, updatedAt: new Date() }).where(eq(stories.id, existing.line.storyId));
+    await recordStorySnapshot(tx, {
+      storyId: existing.line.storyId,
+      actorUserId: ownerId,
+      changeType: "dialogue_edited",
+      summary: existing.line.speaker,
+    });
     return { id: removed.id, deleted: true };
   });
 }

@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { getTranslations } from "next-intl/server";
 import { referenceSlots } from "@/db/schema";
+import { listCharacterHistory } from "@/modules/story/character-history";
 import { browseCharacterPage, characterBrowseQuery } from "@/modules/story/references";
 import { listCharacterRelationships } from "@/modules/story/relationships";
 import { referenceData } from "../reference-data";
@@ -18,15 +19,32 @@ export default async function CharactersPage({ params, searchParams }: PageProps
     browseCharacterPage(ownerId, id, validQuery),
     listCharacterRelationships(ownerId, id),
   ]);
+  const initialCharacterId = typeof search.character === "string" && search.character
+    ? search.character
+    : refs.characters[0]?.id ?? "";
+  const initialHistory = initialCharacterId && refs.characters.some((c) => c.id === initialCharacterId)
+    ? await listCharacterHistory(ownerId, initialCharacterId)
+    : [];
   const initialTab = typeof search.tab === "string" ? search.tab : "";
-  return <Suspense fallback={<CreativeWorkspaceSkeleton label={t("loading")} />}><CharacterDesk
-    key={String(search.character ?? "") + String(search.version ?? "") + initialTab}
-    initialVersion={typeof search.version === "string" ? search.version : ""}
-    initialTab={initialTab}
-    relationships={relationships}
-    planCode={plan.code}
-    limits={plan.limits}
-    provider={provider}
-    {...{ id, path, usage, editable, images, stories }} people={refs.characters} browserIds={page.ids} nextCursor={page.nextCursor} browserTotal={page.total}
-    slots={[...referenceSlots]} initial={typeof search.character === "string" ? search.character : ""} /></Suspense>;
+
+  return (
+    <Suspense fallback={<CreativeWorkspaceSkeleton label={t("loading")} />}>
+      <CharacterDesk
+        initialVersion={typeof search.version === "string" ? search.version : ""}
+        initialTab={initialTab}
+        initialHistory={initialHistory}
+        relationships={relationships}
+        planCode={plan.code}
+        limits={plan.limits}
+        provider={provider}
+        {...{ id, path, usage, editable, images, stories }}
+        people={refs.characters}
+        browserIds={page.ids}
+        nextCursor={page.nextCursor}
+        browserTotal={page.total}
+        slots={[...referenceSlots]}
+        initial={initialCharacterId}
+      />
+    </Suspense>
+  );
 }

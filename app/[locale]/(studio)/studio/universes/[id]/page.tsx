@@ -45,7 +45,7 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
   const [{ id, locale }, at, pt, format] = await Promise.all([
     params, getTranslations("analytics"), getTranslations("production"), getFormatter(),
   ]);
-  const { ownerId, universe, path, role } = await ownedUniverse(id);
+  const { ownerId, universe, path } = await ownedUniverse(id);
   const data = await getUniverseAnalytics(ownerId, id);
   const { totals, limits, media, episodes, jobs } = data;
 
@@ -153,12 +153,9 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
         genre={universe.genre}
         projectLanguage={universe.projectLanguage}
         coverAssetId={universe.coverAssetId}
-        path={path}
-        role={role}
         collaboratorsLabel={at("collaborators", { count: totals.collaborators })}
         durationLabel={at("durationPill", { duration: totalDurationText })}
         updatedLabel={at("updatedAt", { date: formattedUpdated })}
-        settingsLabel={at("settingsNav")}
       />
 
       <section className={styles.kpiGrid} aria-label={at("overviewTitle")} data-tour="project-kpis">
@@ -325,9 +322,6 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
 
               <div className={styles.panelFooter}>
                 <span>{at("countEpisodes", { count: episodes.length })}</span>
-                <Link href={`${path}/stories`} className={styles.footerLink}>
-                  {at("manageEpisodes")}<Icon name="arrowRight" size={13} />
-                </Link>
               </div>
             </>
           ) : (
@@ -356,9 +350,6 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
           />
           <div className={styles.panelFooter}>
             <span>{at("countEntries", { count: totals.worldRecords })}</span>
-            <Link href={`${path}/world`} className={styles.footerLink}>
-              {at("manageWorld")}<Icon name="arrowRight" size={13} />
-            </Link>
           </div>
         </article>
       </section>

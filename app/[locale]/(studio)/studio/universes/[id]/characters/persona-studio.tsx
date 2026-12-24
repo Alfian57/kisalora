@@ -11,6 +11,7 @@ import {
 } from "@/modules/story/persona";
 import type { Option } from "../creative-ui";
 import prodCss from "../production.module.css";
+import { CharacterEmptyState } from "./character-tab-panels";
 import { PersonaEditor } from "./persona-editor";
 import css from "./persona.module.css";
 
@@ -18,16 +19,28 @@ type StudioProps = {
   characterId: string;
   path: string;
   editable: boolean;
+  editing: boolean;
+  onEditingChange: (next: boolean) => void;
+  onMutated?: () => void;
   initialPersona: NormalizedCharacterPersona;
   initialRevision: number;
   stories: Option[];
 };
 
-export function PersonaStudio({ characterId, path, editable, initialPersona, initialRevision, stories }: StudioProps) {
+export function PersonaStudio({
+  characterId,
+  path,
+  editable,
+  editing,
+  onEditingChange,
+  onMutated,
+  initialPersona,
+  initialRevision,
+  stories,
+}: StudioProps) {
   const t = useTranslations("persona");
   const [persona, setPersona] = useState(initialPersona);
   const [revision, setRevision] = useState(initialRevision);
-  const [editing, setEditing] = useState(false);
 
   const hasContent = hasPersonaDetails(persona);
   const storyLabel = (storyId: string) => stories.find((st) => st.value === storyId)?.label ?? storyId;
@@ -35,105 +48,95 @@ export function PersonaStudio({ characterId, path, editable, initialPersona, ini
   if (editing && editable) {
     return (
       <div className={css.studio}>
-        <div className={css.header}>
-          <div className={css.headerMeta}>
-            <h3>{t("title")}</h3>
-            <small>{t("subtitle")}</small>
-          </div>
-        </div>
         <PersonaEditor
           characterId={characterId}
           initialPersona={persona}
           revision={revision}
           stories={stories}
-          onCancel={() => setEditing(false)}
+          onCancel={() => onEditingChange(false)}
           onSaved={(nextPersona, nextRev) => {
             setPersona(nextPersona);
             setRevision(nextRev);
-            setEditing(false);
+            onEditingChange(false);
+            onMutated?.();
           }}
         />
       </div>
     );
   }
 
+  const traitGroups = [
+    { key: "coreValues", label: t("coreValues"), items: persona.coreValues, tone: "green" as const },
+    { key: "strengths", label: t("strengths"), items: persona.strengths, tone: "gold" as const },
+    { key: "flaws", label: t("flaws"), items: persona.flaws, tone: "amber" as const },
+    { key: "quirks", label: t("quirks"), items: persona.quirks, tone: "neutral" as const },
+  ].filter((group) => group.items.length > 0);
+
   return (
     <div className={css.studio}>
-      <div className={css.header}>
-        <div className={css.headerMeta}>
-          <h3>{t("title")}</h3>
-          <small>{t("subtitle")}</small>
-        </div>
-        {editable && (
-          <button type="button" className={prodCss.primary} onClick={() => setEditing(true)}>
-            <Icon name="edit" size={14} />{t("edit")}
-          </button>
-        )}
-      </div>
-
       {!hasContent ? (
-        <div className={css.emptyCard}>
-          <Icon name="sparkles" size={32} />
-          <h3>{t("emptyTitle")}</h3>
-          <p>{t("emptyBody")}</p>
-          {editable && (
-            <button type="button" className={prodCss.primary} onClick={() => setEditing(true)}>
+        <CharacterEmptyState
+          icon="persona"
+          title={t("emptyTitle")}
+          body={t("emptyBody")}
+          actions={editable ? (
+            <button type="button" className={prodCss.primary} onClick={() => onEditingChange(true)}>
               <Icon name="plus" size={14} />{t("startEditing")}
             </button>
-          )}
-        </div>
+          ) : undefined}
+        />
       ) : (
         <>
-          {(persona.archetype || persona.motto || persona.summary || persona.coreValues.length > 0 ||
-            persona.strengths.length > 0 || persona.flaws.length > 0 || persona.quirks.length > 0) && (
+          {(persona.archetype || persona.motto || persona.summary || traitGroups.length > 0) && (
             <section className={css.card}>
-              <div className={css.cardTitle}>{t("identitySection")}</div>
-              {persona.archetype && (
-                <span className={css.archetypeBadge}>
-                  <Icon name="sparkles" size={13} />{persona.archetype}
+              <div className={css.identityHead}>
+                <span className={css.cardTitle}>
+                  <span className={css.cardTitleLabel}>
+                    <Icon name="persona" size={14} />
+                    {t("identitySection")}
+                  </span>
                 </span>
-              )}
-              {persona.motto && <blockquote className={css.motto}>“{persona.motto}”</blockquote>}
-              {persona.summary && <p className={css.prose}>{persona.summary}</p>}
-              <div className={css.gridTwo}>
-                {persona.coreValues.length > 0 && (
-                  <div className={css.traitBox}>
-                    <small>{t("coreValues")}</small>
-                    <div className={css.tags}>
-                      {persona.coreValues.map((item) => <span key={item} className={css.tag} data-tone="green">{item}</span>)}
-                    </div>
-                  </div>
-                )}
-                {persona.strengths.length > 0 && (
-                  <div className={css.traitBox}>
-                    <small>{t("strengths")}</small>
-                    <div className={css.tags}>
-                      {persona.strengths.map((item) => <span key={item} className={css.tag} data-tone="gold">{item}</span>)}
-                    </div>
-                  </div>
-                )}
-                {persona.flaws.length > 0 && (
-                  <div className={css.traitBox}>
-                    <small>{t("flaws")}</small>
-                    <div className={css.tags}>
-                      {persona.flaws.map((item) => <span key={item} className={css.tag} data-tone="amber">{item}</span>)}
-                    </div>
-                  </div>
-                )}
-                {persona.quirks.length > 0 && (
-                  <div className={css.traitBox}>
-                    <small>{t("quirks")}</small>
-                    <div className={css.tags}>
-                      {persona.quirks.map((item) => <span key={item} className={css.tag}>{item}</span>)}
-                    </div>
-                  </div>
+                {persona.archetype && (
+                  <span className={css.archetypeText}>
+                    <Icon name="compass" size={14} />
+                    <span>{persona.archetype}</span>
+                  </span>
                 )}
               </div>
+
+              {persona.motto && (
+                <blockquote className={css.mottoClean}>“{persona.motto}”</blockquote>
+              )}
+
+              {persona.summary && <p className={css.prose}>{persona.summary}</p>}
+
+              {traitGroups.length > 0 && (
+                <div className={css.traitListGrid}>
+                  {traitGroups.map((group) => (
+                    <div key={group.key} className={css.traitBox}>
+                      <small>{group.label}</small>
+                      <ul className={css.traitList}>
+                        {group.items.map((item) => (
+                          <li key={item} className={css.traitListItem} data-tone={group.tone}>
+                            <span className={css.traitDot} aria-hidden="true" />
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              )}
             </section>
           )}
 
           <section className={css.card}>
-            <div className={css.cardTitle}>{t("spectrumSection")}</div>
+            <div className={css.cardTitle}>
+              <span className={css.cardTitleLabel}>
+                <Icon name="sliders" size={14} />
+                {t("spectrumSection")}
+              </span>
+            </div>
             <div className={css.spectrumGrid}>
               {spectrumAxes.map((axis) => (
                 <div key={axis} className={css.axisRow}>
@@ -152,7 +155,12 @@ export function PersonaStudio({ characterId, path, editable, initialPersona, ini
 
           {(persona.motivations || persona.goals || persona.fears || persona.internalConflict || persona.greatestSecret) && (
             <section className={css.card}>
-              <div className={css.cardTitle}>{t("psychologySection")}</div>
+              <div className={css.cardTitle}>
+                <span className={css.cardTitleLabel}>
+                  <Icon name="sparkles" size={14} />
+                  {t("psychologySection")}
+                </span>
+              </div>
               <div className={css.gridTwo}>
                 {persona.motivations && (
                   <div className={css.traitBox}>
@@ -190,7 +198,12 @@ export function PersonaStudio({ characterId, path, editable, initialPersona, ini
 
           {(persona.voiceTone || persona.speechStyle) && (
             <section className={css.card}>
-              <div className={css.cardTitle}>{t("voiceSection")}</div>
+              <div className={css.cardTitle}>
+                <span className={css.cardTitleLabel}>
+                  <Icon name="mic" size={14} />
+                  {t("voiceSection")}
+                </span>
+              </div>
               {persona.voiceTone && (
                 <div className={css.traitBox}>
                   <small>{t("voiceTone")}</small>
@@ -208,7 +221,12 @@ export function PersonaStudio({ characterId, path, editable, initialPersona, ini
 
           {(persona.backstory || persona.arcs.length > 0) && (
             <section className={css.card}>
-              <div className={css.cardTitle}>{t("backstorySection")}</div>
+              <div className={css.cardTitle}>
+                <span className={css.cardTitleLabel}>
+                  <Icon name="book" size={14} />
+                  {t("backstorySection")}
+                </span>
+              </div>
               {persona.backstory && <p className={css.prose}>{persona.backstory}</p>}
               {persona.arcs.map((arc) => (
                 <div key={arc.storyId} className={css.arcCard}>

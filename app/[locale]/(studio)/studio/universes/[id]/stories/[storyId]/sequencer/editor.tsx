@@ -1,20 +1,22 @@
 "use client";
 
-import { Suspense, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import type { EntityHistoryEntry, TimelineHistorySnapshot } from "@/modules/history/entity-history";
 import { assembleStoryboard, shotMedia, type Media } from "@/modules/timeline/assembly";
 import { AiPromptWorkbench } from "../../../ai/ai-prompt-drawer";
+import { EntityHistoryPanel } from "../../../entity-history-panel";
+import { HistoryPreviewBanner } from "../../../studio-cards";
 import { createClip, isTitleTrack, type Clip, type Composition, type TrackId } from "@/modules/timeline/composition";
 import {
   appendAt, applyClips, clipAtPlayhead, duplicateMany, extractAudioClip, fits, insert, locked,
   packTrack, pasteClips, removeMany, reorder, replaceClip, setClipSpeed, split, trimToPlayhead,
 } from "@/modules/timeline/editing";
 import { TEXT_PRESETS, type TextPresetSpec } from "@/modules/timeline/text";
-import { Checkpoints } from "./checkpoints";
 import { Modal, Tool } from "./controls";
 import { ExportDialog, useJobs } from "./export";
-import { Inspector, type InspectorTab } from "./inspector";
+import { Inspector, type InspectorPanelMode, type InspectorTab } from "./inspector";
 import { useLayout, Workspace } from "./layout-controls";
 import { MediaBin } from "./media-bin";
 import { MediaBinSkeleton } from "./media-bin-skeleton";
@@ -35,6 +37,7 @@ import styles from "./editor.module.css";
 
 export function Editor(project: EditorProps) {
   const t = useTranslations("editor");
+  const pt = useTranslations("production");
   const ai = useTranslations("aiStudio");
   const timeline = useTimeline(project);
   const { data, change } = timeline;
@@ -50,11 +53,40 @@ export function Editor(project: EditorProps) {
   const { media, receive } = useMedia(project.storyId, project.items, data);
   const [mode, setMode] = useState(project.mode);
   const [dialog, setDialog] = useState<DialogKind>(mode === "export" ? "export" : null);
-  const [mixer, setMixer] = useState(mode === "audio");
+  const [panelMode, setPanelMode] = useState<InspectorPanelMode>(mode === "audio" ? "mixer" : "selected");
   const [assembly, setAssembly] = useState<ReturnType<typeof assembleStoryboard>>();
+  const [historyEntries, setHistoryEntries] = useState<EntityHistoryEntry<TimelineHistorySnapshot>[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [previewEntry, setPreviewEntry] = useState<EntityHistoryEntry<TimelineHistorySnapshot> | null>(null);
 
-  const selection = useMemo(() => pruneSelection(data, rawSelection), [data, rawSelection]);
-  const active = data.clips.find(({ id }) => id === selection.primary);
+  const loadHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    try {
+      const res = await fetch(`/api/v1/stories/${encodeURIComponent(project.storyId)}/timeline/history`, { cache: "no-store" });
+      if (res.ok) {
+        const json = (await res.json()) as { data?: EntityHistoryEntry<TimelineHistorySnapshot>[] };
+        setHistoryEntries(Array.isArray(json.data) ? json.data : []);
+      }
+    } catch {
+      // Ignore transient errors
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [project.storyId]);
+
+  useEffect(() => {
+    void loadHistory();
+  }, [loadHistory, timeline.revision]);
+
+  const effectiveData = previewEntry ? previewEntry.snapshot.composition : data;
+  const effectiveCanEdit = project.canEdit && !previewEntry;
+
+  useEffect(() => {
+    player.configure(effectiveData, media);
+  }, [effectiveData, media, player]);
+
+  const selection = useMemo(() => pruneSelection(effectiveData, rawSelection), [effectiveData, rawSelection]);
+  const active = effectiveData.clips.find(({ id }) => id === selection.primary);
   const boardReady = project.scenes.some((scene) => scene.shots.some((shot) => !!shotMedia(shot, media)));
 
   // Switching studio modes is an in-place navigation and must preserve undo,
@@ -62,12 +94,12 @@ export function Editor(project: EditorProps) {
   if (mode !== project.mode) {
     setMode(project.mode);
     setDialog(project.mode === "export" ? "export" : null);
-    setMixer(project.mode === "audio");
+    setPanelMode(project.mode === "audio" ? "mixer" : "selected");
     if (project.mode === "audio") layout.open("inspector");
     else layout.setDrawer(null);
   }
 
-  useResume(project, player, dialog === "export" ? "export" : mixer ? "audio" : "edit", active?.id ?? null);
+  useResume(project, player, dialog === "export" ? "export" : panelMode === "mixer" ? "audio" : "edit", active?.id ?? null);
   useWorkspaceEvents(timeline, player, command);
 
   function maybePack(update: Composition): Composition {
@@ -88,7 +120,7 @@ export function Editor(project: EditorProps) {
       : kind === "range" ? rangeSelection(data, selection, clip)
       : singleSelection(clip.id);
     setSelection(next);
-    setMixer(false);
+    if (panelMode !== "history") setPanelMode("selected");
     if (!layout.compact && next.primary) layout.open("inspector");
     if (kind === "single") player.seek(clip.startMs);
   }
@@ -103,7 +135,7 @@ export function Editor(project: EditorProps) {
     const first = placed[0];
     if (first) {
       setSelection({ ids: new Set(placed.map((clip) => clip.id)), primary: first.id });
-      setMixer(false);
+      setPanelMode("selected");
       if (!layout.compact) layout.open("inspector");
       if (seek) player.seek(first.startMs);
     }
@@ -161,7 +193,7 @@ export function Editor(project: EditorProps) {
 
   function openTransition(clip: Clip) {
     setSelection(singleSelection(clip.id));
-    setMixer(false);
+    setPanelMode("selected");
     setInspectorTab("motion");
     layout.open("inspector");
     player.seek(clip.startMs);
@@ -262,8 +294,9 @@ export function Editor(project: EditorProps) {
   }
 
   const shared: EditorData = {
-    data, change, media, canEdit: project.canEdit,
+    data: effectiveData, change, media, canEdit: effectiveCanEdit,
     patch(clip, values, group) {
+      if (!effectiveCanEdit) return;
       const next = { ...clip, ...values };
       if (locked(data, clip.trackId) || !fits(data, next, media.get(clip.assetId ?? ""))) {
         return notifyError(t("overlap"));
@@ -274,6 +307,7 @@ export function Editor(project: EditorProps) {
       if (change(updated, group) && values.startMs !== undefined) player.seek(values.startMs);
     },
     patchTrack(track, values, group) {
+      if (!effectiveCanEdit) return;
       change({ ...data, tracks: data.tracks.map((item) => item.id === track.id ? { ...item, ...values } : item) }, group);
     },
   };
@@ -308,9 +342,24 @@ export function Editor(project: EditorProps) {
     }
   }
 
+  function openHistoryTab() {
+    player.pause();
+    setPanelMode("history");
+    layout.open("inspector");
+  }
+
   return (
     <div className={styles.editor}>
-      <Toolbar project={project} layout={layout} timeline={timeline} open={open} canEdit={project.canEdit} jobs={jobs} />
+      <Toolbar
+        project={project}
+        layout={layout}
+        timeline={timeline}
+        open={open}
+        onOpenHistory={openHistoryTab}
+        historyActive={panelMode === "history"}
+        canEdit={effectiveCanEdit}
+        jobs={jobs}
+      />
       <Workspace layout={layout}
         library={
           <div className={styles.library}>
@@ -322,7 +371,7 @@ export function Editor(project: EditorProps) {
             {leftTab === "media"
               ? <Suspense fallback={<MediaBinSkeleton />}><MediaBin project={project} media={media} add={add} boardReady={boardReady} build={build} receive={receive} /></Suspense>
               : leftTab === "text"
-                ? <TextPanel canEdit={project.canEdit} addTitle={addTitle} addCaption={caption} />
+                ? <TextPanel canEdit={effectiveCanEdit} addTitle={addTitle} addCaption={caption} />
                 : <AiPromptWorkbench
                     compact
                     universeId={project.projectId}
@@ -330,7 +379,7 @@ export function Editor(project: EditorProps) {
                     planCode={project.planCode}
                     limits={project.aiLimits}
                     provider={project.aiProvider}
-                    editable={project.canEdit && project.owner}
+                    editable={effectiveCanEdit && project.owner}
                     images={approvedImages}
                     feature="editor"
                     applyLabel={ai("insertToTimeline")}
@@ -338,16 +387,63 @@ export function Editor(project: EditorProps) {
                   />}
           </div>
         }
-        preview={<Preview {...shared} active={active} select={(clip) => selectClip(clip, "single")}
-          emptyHelp={project.limits.sequencer ? t("emptyReadOnly") : t("upgrade")} player={player}
-          openMedia={() => layout.open("media")} boardReady={boardReady} build={build} />}
-        inspector={<Inspector {...shared} clip={active} player={player} command={command} changeSpeed={changeSpeed}
-          mixer={mixer} setMixer={setMixer} tab={inspectorTab} setTab={setInspectorTab} />}
+        preview={
+          <div style={{ display: "grid", gridTemplateRows: previewEntry ? "auto minmax(0, 1fr)" : "minmax(0, 1fr)", height: "100%", minHeight: 0, gap: previewEntry ? 8 : 0 }}>
+            {previewEntry && (
+              <div style={{ padding: "8px 10px 0" }}>
+                <HistoryPreviewBanner
+                  versionNumber={previewEntry.versionNumber}
+                  subtitle={pt("historyPreviewReadOnly")}
+                  editable={project.canEdit}
+                  onExit={() => setPreviewEntry(null)}
+                />
+              </div>
+            )}
+            <Preview {...shared} active={active} select={(clip) => selectClip(clip, "single")}
+              emptyHelp={project.limits.sequencer ? t("emptyReadOnly") : t("upgrade")} player={player}
+              openMedia={() => layout.open("media")} boardReady={boardReady} build={build} />
+          </div>
+        }
+        inspector={
+          <Inspector
+            {...shared}
+            clip={active}
+            player={player}
+            command={command}
+            changeSpeed={changeSpeed}
+            panelMode={panelMode}
+            setPanelMode={setPanelMode}
+            tab={inspectorTab}
+            setTab={setInspectorTab}
+            historySlot={
+              <EntityHistoryPanel
+                compact
+                entries={historyEntries}
+                loading={historyLoading}
+                editable={project.canEdit}
+                previewId={previewEntry?.id ?? null}
+                restorePath={(historyId) => `/api/v1/stories/${encodeURIComponent(project.storyId)}/timeline/history/${encodeURIComponent(historyId)}/restore`}
+                onSelectPreview={(entry) => {
+                  player.pause();
+                  setPreviewEntry(entry);
+                }}
+                onRestored={async (json) => {
+                  const payload = json as { data?: { revision: number; composition: Composition } } | null;
+                  if (payload?.data) {
+                    timeline.restore({ revision: payload.data.revision, composition: payload.data.composition });
+                    player.configure(payload.data.composition, media);
+                  }
+                  setPreviewEntry(null);
+                  await loadHistory();
+                }}
+              />
+            }
+          />
+        }
         timeline={<Timeline storyTitle={project.storyTitle} {...shared} active={active} selection={selection}
           selectClip={selectClip} setSelection={setSelection} openTransition={openTransition} commitMove={commitMove} player={player}
           command={command} add={add} addTitle={() => addTitle()} caption={caption} magnet={magnet} toggleMagnet={toggleMagnet}
           hasClipboard={clipboard.length > 0} zoomRef={zoomRef} />} />
-      {dialog === "history" && <Checkpoints timeline={timeline} close={close} max={project.limits.versions} />}
       {dialog === "export" && <ExportDialog media={media} project={project} timeline={timeline} history={jobs} close={close} />}
       {dialog === "shortcuts" && <Shortcuts close={close} />}
       {dialog === "build" && assembly && <Modal title={t("build")} close={close}>

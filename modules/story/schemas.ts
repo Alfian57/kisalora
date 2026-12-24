@@ -17,11 +17,25 @@ export const characterSlotEnum = z.enum([
 ]);
 
 export const characterVersionInput = z.strictObject({
+  label: z.string().trim().max(80).default(""),
   identity: z.string().trim().min(1).max(2000),
   appearance: z.string().trim().max(2000).default(""),
   profile: characterProfile.optional(),
   slots: z.partialRecord(characterSlotEnum, z.uuid()).optional(),
+  slotNotes: z.partialRecord(characterSlotEnum, z.string().trim().max(500)).optional(),
   imageId: z.uuid().nullable().default(null),
+});
+
+export const createCharacterVersionInput = characterVersionInput.extend({
+  activate: z.boolean().default(true),
+});
+
+export const renameCharacterVersionInput = z.strictObject({
+  label: z.string().trim().max(80),
+});
+
+export const activateCharacterVersionInput = z.strictObject({
+  versionId: z.uuid(),
 });
 
 export const characterInput = characterVersionInput.extend({ name: title });

@@ -13,6 +13,7 @@ import { notifyError } from "@/lib/ui/toast";
 import { requestError } from "../../../studio-actions";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { ModelPicker, type SelectableAiModel } from "../ai/model-picker";
+import { ReferenceGalleryPicker } from "../ai/reference-gallery-picker";
 
 const quoteResponse = z.object({ data: z.object({
   quoteId: z.uuid(), expiresAt: z.string(), creditAmount: z.number(),
@@ -44,7 +45,8 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [prompt, setPrompt] = useState(line?.text ?? initialPrompt ?? "");
-  const [reference, setReference] = useState(initialReference);
+  const [references, setReferences] = useState<string[]>(() => (initialReference ? [initialReference] : []));
+  const [availableModels, setAvailableModels] = useState<SelectableAiModel[]>([]);
   const [kind, setKind] = useState<"image" | "video" | "audio">(line ? "audio" : "image");
   const [selectedModelCode, setSelectedModelCode] = useState<string>(
     line ? (line.spokenLanguage.toLowerCase().startsWith("id") ? "voice-id" : "voice-en")
@@ -81,7 +83,9 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
           ...(provider === "fal" && providerConsent ? { providerProcessingAccepted: true } : {}),
           parameters: kind === "audio" ? { text: prompt, language } : { prompt },
           modelCode: selectedModelCode,
-          referenceVersionIds: reference && (kind === "image" || kind === "video") ? [reference] : [],
+          referenceVersionIds: (kind === "image" || kind === "video")
+            ? references.slice(0, selectedModel?.maxReferences ?? (kind === "video" ? 1 : 6))
+            : [],
         }),
       });
       if (!response.ok) {
@@ -134,6 +138,16 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
   }
 
   const needsReference = (selectedModel?.minReferences ?? (kind === "video" ? 1 : 0)) > 0;
+  const maxAllowedRefs = kind === "video"
+    ? 1
+    : (selectedModel?.maxReferences ?? 0) > 0
+      ? selectedModel!.maxReferences!
+      : Math.max(
+          availableModels
+            .filter((m) => m.allowedByPlan !== false)
+            .reduce((best, m) => Math.max(best, m.maxReferences ?? 0), 0),
+          6,
+        );
   return (
     <section className={`${styles.panel} ${styles.section}`}>
       <h2 className={styles.cardTitle}>{line ? studio("voiceGenerate") : shotId ? studio("production") : copy.title}</h2>
@@ -143,7 +157,7 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
           <select disabled={busy || !!line} required value={kind} onChange={(event) => {
             const nextKind = event.target.value as "image" | "video" | "audio";
             setQuote(null);
-            setReference(initialReference);
+            setReferences(initialReference ? [initialReference] : []);
             setKind(nextKind);
             setSelectedModelCode(
               nextKind === "audio" ? (language === "id" ? "voice-id" : "voice-en")
@@ -161,6 +175,7 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
           value={selectedModelCode}
           languageFilter={kind === "audio" ? language : undefined}
           disabled={busy}
+          onModelsLoaded={setAvailableModels}
           onChange={(code, model) => {
             setSelectedModelCode(code);
             setSelectedModel(model);
@@ -184,16 +199,27 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
             setPrompt(event.target.value);
           }} />
         </label>
-        {(kind === "video" || kind === "image" && images.length > 0) && (
-          <label><FieldCaption required={needsReference}>{copy.reference}</FieldCaption>
-            <select disabled={busy} required={needsReference} value={reference} onChange={(event) => {
+        {(kind === "video" || (kind === "image" && images.length > 0)) && (
+          <ReferenceGalleryPicker
+            label={copy.reference}
+            images={images}
+            selectedIds={references}
+            max={maxAllowedRefs}
+            required={needsReference}
+            disabled={busy}
+            compact
+            onChange={(nextRefs) => {
               setQuote(null);
-              setReference(event.target.value);
-            }}>
-              <option value="" disabled={needsReference}>{!needsReference ? copy.draft : copy.chooseReference}</option>
-              {images.map((image) => <option key={image.id} value={image.id}>{image.title}</option>)}
-            </select>
-          </label>
+              setReferences(nextRefs);
+              if (nextRefs.length > 0 && kind === "image" && (selectedModel?.maxReferences ?? 0) === 0) {
+                const refCapable = availableModels.find((m) => m.allowedByPlan !== false && (m.maxReferences ?? 0) > 0);
+                if (refCapable) {
+                  setSelectedModelCode(refCapable.code);
+                  setSelectedModel(refCapable);
+                }
+              }
+            }}
+          />
         )}
         {kind === "audio" && <p className={styles.cardText}>{studio("voiceHelp")}</p>}
         {provider === "fal" && (
@@ -206,7 +232,7 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, pr
           </label>
         )}
         <div className={styles.actions}>
-          <button className={styles.secondary} disabled={busy || needsReference && !reference} type="submit">{copy.estimate}</button>
+          <button className={styles.secondary} disabled={busy || (needsReference && references.length === 0)} type="submit">{copy.estimate}</button>
         </div>
         {busy && !quote && <p role="status">{copy.working}</p>}
       </form>

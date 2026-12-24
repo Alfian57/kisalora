@@ -258,6 +258,7 @@ export const characters = pgTable("characters", {
   id: uuid("id").primaryKey().defaultRandom(),
   universeId: uuid("universe_id").notNull().references(() => universes.id),
   name: varchar("name", { length: 120 }).notNull(),
+  activeVersionId: uuid("active_version_id"),
   persona: jsonb("persona").$type<CharacterPersona>().notNull().default({}),
   personaRevision: integer("persona_revision").notNull().default(1),
   graphX: integer("graph_x"),
@@ -301,6 +302,7 @@ export const characterVersions = pgTable("character_versions", {
   id: uuid("id").primaryKey().defaultRandom(),
   characterId: uuid("character_id").notNull().references(() => characters.id),
   version: integer("version_no").notNull(),
+  label: varchar("label", { length: 80 }).notNull().default(""),
   identity: text("identity").notNull(),
   profile: jsonb("profile").$type<CharacterProfile>().notNull().default({}),
   revision: integer("revision").notNull().default(1),
@@ -309,6 +311,89 @@ export const characterVersions = pgTable("character_versions", {
   approvedAt: time("approved_at"),
   createdAt: createdAt(),
 }, (table) => [uniqueIndex("character_versions_number_idx").on(table.characterId, table.version)]);
+
+export const characterHistoryChangeTypes = [
+  "created",
+  "profile_edited",
+  "persona_edited",
+  "gallery_updated",
+  "portrait_updated",
+  "restored",
+] as const;
+export type CharacterHistoryChangeType = (typeof characterHistoryChangeTypes)[number];
+
+export type CharacterHistorySnapshot = {
+  identity: string;
+  appearance: string;
+  imageId: string | null;
+  profile: CharacterProfile;
+  persona: CharacterPersona;
+  slots: Array<{ slot: string; assetId: string; notes: string }>;
+};
+
+export const characterHistory = pgTable("character_history", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  characterId: uuid("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  versionNumber: integer("version_number").notNull(),
+  changeType: varchar("change_type", { length: 32 }).$type<CharacterHistoryChangeType>().notNull(),
+  summary: varchar("summary", { length: 200 }).notNull().default(""),
+  actorUserId: uuid("actor_user_id").references(() => user.id, { onDelete: "set null" }),
+  snapshot: jsonb("snapshot").$type<CharacterHistorySnapshot>().notNull(),
+  createdAt: createdAt(),
+}, (table) => [
+  uniqueIndex("character_history_char_version_idx").on(table.characterId, table.versionNumber),
+  index("character_history_char_created_idx").on(table.characterId, table.createdAt),
+  check(
+    "character_history_change_type_check",
+    sql`${table.changeType} IN ('created', 'profile_edited', 'persona_edited', 'gallery_updated', 'portrait_updated', 'restored')`,
+  ),
+]);
+
+export const entityHistoryTypes = ["world_record", "location", "story", "timeline"] as const;
+export type EntityHistoryType = (typeof entityHistoryTypes)[number];
+
+export const entityHistoryChangeTypes = [
+  "created",
+  "edited",
+  "profile_edited",
+  "archived",
+  "restored_archive",
+  "story_edited",
+  "scene_created",
+  "scene_edited",
+  "scene_deleted",
+  "scenes_reordered",
+  "shot_created",
+  "shot_edited",
+  "shot_deleted",
+  "shots_reordered",
+  "dialogue_edited",
+  "timeline_saved",
+  "timeline_assembled",
+  "restored",
+] as const;
+export type EntityHistoryChangeType = (typeof entityHistoryChangeTypes)[number];
+
+export const entityHistory = pgTable("entity_history", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  universeId: uuid("universe_id").notNull().references(() => universes.id, { onDelete: "cascade" }),
+  entityType: varchar("entity_type", { length: 32 }).$type<EntityHistoryType>().notNull(),
+  entityId: uuid("entity_id").notNull(),
+  versionNumber: integer("version_number").notNull(),
+  changeType: varchar("change_type", { length: 32 }).$type<EntityHistoryChangeType>().notNull(),
+  summary: varchar("summary", { length: 200 }).notNull().default(""),
+  actorUserId: uuid("actor_user_id").references(() => user.id, { onDelete: "set null" }),
+  snapshot: jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
+  createdAt: createdAt(),
+}, (table) => [
+  uniqueIndex("entity_history_entity_version_idx").on(table.entityType, table.entityId, table.versionNumber),
+  index("entity_history_entity_created_idx").on(table.entityType, table.entityId, table.createdAt),
+  index("entity_history_universe_idx").on(table.universeId),
+  check(
+    "entity_history_entity_type_check",
+    sql`${table.entityType} IN ('world_record', 'location', 'story', 'timeline')`,
+  ),
+]);
 
 export const locations = pgTable("locations", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -922,6 +1007,7 @@ export const mcpTokens = pgTable("mcp_tokens", {
   name: varchar("name", { length: 80 }).notNull(),
   tokenPrefix: varchar("token_prefix", { length: 16 }).notNull(),
   tokenHash: varchar("token_hash", { length: 64 }).notNull().unique(),
+  encryptedToken: text("encrypted_token"),
   scopes: jsonb("scopes").$type<McpScope[]>().notNull().default(["read"]),
   expiresAt: time("expires_at"),
   lastUsedAt: time("last_used_at"),
@@ -979,4 +1065,106 @@ export const billingReviews = pgTable("billing_reviews", {
     (${table.resolvedAt} IS NULL AND ${table.resolvedBy} IS NULL AND ${table.resolution} IS NULL) OR
     (${table.resolvedAt} IS NOT NULL AND ${table.resolvedBy} IS NOT NULL AND ${table.resolution} IS NOT NULL)
   `),
+]);
+
+export const appSettings = pgTable("app_settings", {
+  key: varchar("key", { length: 64 }).primaryKey(),
+  value: jsonb("value").$type<Record<string, unknown>>().notNull().default({}),
+  updatedBy: uuid("updated_by").references(() => user.id, { onDelete: "set null" }),
+  updatedAt: updatedAt(),
+});
+
+export const supportChatMessageStatuses = [
+  "answered",
+  "blocked_injection",
+  "blocked_off_topic",
+  "blocked_spam",
+  "out_of_scope",
+  "rate_limited",
+] as const;
+export type SupportChatMessageStatus = (typeof supportChatMessageStatuses)[number];
+
+export const supportChatSessions = pgTable("support_chat_sessions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  sessionTokenHash: varchar("session_token_hash", { length: 64 }).unique(),
+  userId: uuid("user_id").references(() => user.id, { onDelete: "set null" }),
+  visitorHash: varchar("visitor_hash", { length: 32 }).notNull().default(""),
+  locale: varchar("locale", { length: 8 }).notNull().default("en"),
+  messageCount: integer("message_count").notNull().default(0),
+  blockedCount: integer("blocked_count").notNull().default(0),
+  lastModelUsed: varchar("last_model_used", { length: 120 }).notNull().default("rag-local"),
+  archivedAt: time("archived_at"),
+  lastMessageAt: time("last_message_at").notNull().defaultNow(),
+  createdAt: createdAt(),
+}, (table) => [
+  index("support_chat_sessions_user_active_idx").on(table.userId, table.archivedAt, table.lastMessageAt),
+  index("support_chat_sessions_last_msg_idx").on(table.lastMessageAt),
+]);
+
+export const supportChatMessages = pgTable("support_chat_messages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  sessionId: uuid("session_id").notNull().references(() => supportChatSessions.id, { onDelete: "cascade" }),
+  role: varchar("role", { length: 16 }).notNull(),
+  content: text("content").notNull(),
+  detectedLocale: varchar("detected_locale", { length: 8 }).notNull().default("en"),
+  status: varchar("status", { length: 24 }).$type<SupportChatMessageStatus>().notNull().default("answered"),
+  responseMode: varchar("response_mode", { length: 16 }).notNull().default("mock"),
+  modelUsed: varchar("model_used", { length: 120 }).notNull().default("rag-local"),
+  sources: jsonb("sources").$type<Array<{ title: string; href?: string }>>().notNull().default([]),
+  latencyMs: integer("latency_ms").notNull().default(0),
+  createdAt: createdAt(),
+}, (table) => [
+  index("support_chat_messages_session_created_idx").on(table.sessionId, table.createdAt),
+  index("support_chat_messages_status_created_idx").on(table.status, table.createdAt),
+  check("support_chat_messages_role_check", sql`${table.role} IN ('user', 'assistant')`),
+]);
+
+export const supportTicketCategories = ["general", "billing", "technical", "account", "feature"] as const;
+export type SupportTicketCategory = (typeof supportTicketCategories)[number];
+
+export const supportTicketPriorities = ["low", "normal", "high", "urgent"] as const;
+export type SupportTicketPriority = (typeof supportTicketPriorities)[number];
+
+export const supportTicketStatuses = ["open", "in_progress", "waiting_user", "resolved", "closed"] as const;
+export type SupportTicketStatus = (typeof supportTicketStatuses)[number];
+
+export const supportTickets = pgTable("support_tickets", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ticketNumber: varchar("ticket_number", { length: 24 }).notNull().unique(),
+  userId: uuid("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  subject: varchar("subject", { length: 160 }).notNull(),
+  category: varchar("category", { length: 32 }).$type<SupportTicketCategory>().notNull().default("general"),
+  priority: varchar("priority", { length: 16 }).$type<SupportTicketPriority>().notNull().default("normal"),
+  status: varchar("status", { length: 24 }).$type<SupportTicketStatus>().notNull().default("open"),
+  assignedAdminId: uuid("assigned_admin_id").references(() => user.id, { onDelete: "set null" }),
+  lastReplyRole: varchar("last_reply_role", { length: 16 }).$type<"user" | "admin">().notNull().default("user"),
+  messageCount: integer("message_count").notNull().default(1),
+  lastMessageAt: time("last_message_at").notNull().defaultNow(),
+  resolvedAt: time("resolved_at"),
+  closedAt: time("closed_at"),
+  createdAt: createdAt(),
+  updatedAt: time("updated_at").notNull().defaultNow(),
+}, (table) => [
+  index("support_tickets_user_last_msg_idx").on(table.userId, table.lastMessageAt),
+  index("support_tickets_status_priority_idx").on(table.status, table.priority, table.lastMessageAt),
+  check("support_tickets_subject_check", sql`length(trim(${table.subject})) > 0`),
+  check("support_tickets_category_check", sql`${table.category} IN ('general', 'billing', 'technical', 'account', 'feature')`),
+  check("support_tickets_priority_check", sql`${table.priority} IN ('low', 'normal', 'high', 'urgent')`),
+  check("support_tickets_status_check", sql`${table.status} IN ('open', 'in_progress', 'waiting_user', 'resolved', 'closed')`),
+  check("support_tickets_last_reply_role_check", sql`${table.lastReplyRole} IN ('user', 'admin')`),
+]);
+
+export const supportTicketMessages = pgTable("support_ticket_messages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ticketId: uuid("ticket_id").notNull().references(() => supportTickets.id, { onDelete: "cascade" }),
+  authorUserId: uuid("author_user_id").references(() => user.id, { onDelete: "set null" }),
+  authorRole: varchar("author_role", { length: 16 }).$type<"user" | "admin">().notNull(),
+  body: text("body").notNull(),
+  internalNote: boolean("internal_note").notNull().default(false),
+  createdAt: createdAt(),
+}, (table) => [
+  index("support_ticket_messages_ticket_created_idx").on(table.ticketId, table.createdAt),
+  check("support_ticket_messages_role_check", sql`${table.authorRole} IN ('user', 'admin')`),
+  check("support_ticket_messages_body_check", sql`length(trim(${table.body})) > 0`),
+  check("support_ticket_messages_internal_check", sql`NOT (${table.authorRole} = 'user' AND ${table.internalNote} = true)`),
 ]);

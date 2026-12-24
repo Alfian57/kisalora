@@ -3,6 +3,7 @@
 import { useLocale } from "next-intl";
 import { useRef, type ChangeEvent } from "react";
 import { FieldCaption } from "@/app/form-fields";
+import { ModelBrandLogo } from "@/app/model-select-dropdown";
 import { Icon } from "@/app/studio-icon";
 import workspace from "@/app/workspace.module.css";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
@@ -76,14 +77,15 @@ export function PlanLimitsFields({ limits, onChange, copy }: {
             return (
               <div key={kind} style={{ display: "grid", gap: 6 }}>
                 <strong style={{ fontSize: 12, textTransform: "uppercase", opacity: 0.78 }}>{kind}</strong>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 6 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 8 }}>
                   {items.map((model) => (
-                    <label key={model.code} className={styles.checkbox} style={{ fontSize: 12 }}>
+                    <label key={model.code} className={styles.checkbox} style={{ fontSize: 12, alignItems: "center", gap: 8 }}>
                       <input
                         type="checkbox"
                         checked={selectedModels.has(model.code)}
                         onChange={(e) => toggleModel(model.code, e.target.checked)}
                       />
+                      <ModelBrandLogo code={model.code} endpoint={model.endpoint} displayName={model.displayName} size={14} />
                       <span>{model.displayName} ({model.credits} cr)</span>
                     </label>
                   ))}

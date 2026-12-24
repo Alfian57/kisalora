@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { z } from "zod";
 import { Icon, type IconName } from "@/app/studio-icon";
 import { FieldCaption } from "@/app/form-fields";
@@ -73,13 +73,17 @@ export function useSave() {
   return { busy, error, save };
 }
 
-export function EditForm({ path, method, body, children, label, readOnly, done, actions, className }: {
+export function EditForm({ path, method, body, children, label, readOnly, done, actions, secondaryAction, footerRef, onBusyChange, className }: {
   path: string; method?: "POST" | "PATCH"; body: (form: FormData) => object; children: ReactNode;
-  label?: string; readOnly?: boolean; done?: (saved: Saved) => void; actions?: ReactNode; className?: string;
+  label?: string; readOnly?: boolean; done?: (saved: Saved) => void; actions?: ReactNode; secondaryAction?: ReactNode;
+  footerRef?: RefObject<HTMLDivElement | null>; onBusyChange?: (busy: boolean) => void; className?: string;
 }) {
   const { save, busy, error } = useSave();
   const t = useTranslations("production");
   const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
   useEffect(() => {
     if (!dirty) return;
     function warn(e: BeforeUnloadEvent) { e.preventDefault(); }
@@ -90,6 +94,7 @@ export function EditForm({ path, method, body, children, label, readOnly, done, 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (readOnly || busy) return;
+    onBusyChange?.(true);
     const form = event.currentTarget;
     void save(path, body(new FormData(form)), method, (saved) => {
       setDirty(false);
@@ -98,10 +103,11 @@ export function EditForm({ path, method, body, children, label, readOnly, done, 
   }
   return <form className={className ?? css.stack} onSubmit={submit} onChange={() => setDirty(true)}>
     <fieldset disabled={busy || readOnly} className={css.stack}>{children}</fieldset>
-    {!readOnly && <div className={css.tight}>
+    {!readOnly && <div ref={footerRef} className={css.tight}>
       {error && <p className={css.bad} role="alert">{error}</p>}
       {dirty && <small role="status">{t("dirty")}</small>}
       <div className={`${css.row} ${css.formActions}`}>
+        {secondaryAction}
         <button type="submit" className={css.primary} disabled={busy}><Icon name={label ? "plus" : "save"} size={15} />{label ?? t("save")}</button>
         {!dirty && actions}
       </div>

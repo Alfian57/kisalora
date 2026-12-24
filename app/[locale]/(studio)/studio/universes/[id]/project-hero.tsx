@@ -1,5 +1,4 @@
 import Image from "next/image";
-import Link from "next/link";
 import { Icon } from "@/app/studio-icon";
 import styles from "./overview.module.css";
 
@@ -9,12 +8,9 @@ type ProjectHeroProps = {
   genre: string | null;
   projectLanguage: string;
   coverAssetId: string | null;
-  path: string;
-  role: "owner" | "editor" | "reviewer";
   collaboratorsLabel: string;
   durationLabel: string;
   updatedLabel: string;
-  settingsLabel: string;
 };
 
 export function ProjectHero({
@@ -23,12 +19,9 @@ export function ProjectHero({
   genre,
   projectLanguage,
   coverAssetId,
-  path,
-  role,
   collaboratorsLabel,
   durationLabel,
   updatedLabel,
-  settingsLabel,
 }: ProjectHeroProps) {
   return (
     <header className={`${styles.hero}${coverAssetId ? ` ${styles.heroHasCover}` : ""}`}>
@@ -52,19 +45,6 @@ export function ProjectHero({
             <span className={styles.pill}><Icon name="clock" size={12} />{updatedLabel}</span>
           </div>
         </div>
-
-        {role === "owner" && (
-          <div className={styles.heroPrimaryActions}>
-            <Link
-              href={`${path}/settings`}
-              className={styles.iconActionBtn}
-              aria-label={settingsLabel}
-              data-tooltip={settingsLabel}
-            >
-              <Icon name="settings" size={17} />
-            </Link>
-          </div>
-        )}
       </div>
     </header>
   );

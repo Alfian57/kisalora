@@ -73,9 +73,15 @@ test.describe("P0 & P1 Admin console, search, directory, vouchers, audit logs, a
       const plansOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(plansOverflow).toBeLessThanOrEqual(1);
 
-      // Models console renders grouped models
+      // Models console renders support chat model selector and grouped models
       await page.goto(`/${locale}/admin/models`);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      const supportChatCard = page.locator("[data-support-chat-admin-card]");
+      await expect(supportChatCard).toBeVisible();
+      await supportChatCard.locator("select[name='supportChatMode']").selectOption("rag_only");
+      await supportChatCard.locator("button[type='submit']").click();
+      await supportChatCard.locator("select[name='supportChatMode']").selectOption("catalog");
+      await supportChatCard.locator("button[type='submit']").click();
 
       // Audit logs console renders cleanly
       await page.goto(`/${locale}/admin/audit-logs`);

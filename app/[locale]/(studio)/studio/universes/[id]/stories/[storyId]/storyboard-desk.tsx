@@ -1,0 +1,444 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useTranslations } from "next-intl";
+import { Icon } from "@/app/studio-icon";
+import { WorkspaceDialog } from "@/app/workspace-dialog";
+import type messages from "@/messages/en.json";
+import type { EntityHistoryEntry, StoryHistorySnapshot } from "@/modules/history/entity-history";
+import { Still, type Option } from "../../creative-ui";
+import { EntityHistoryPanel } from "../../entity-history-panel";
+import { HistoryPreviewBanner, StudioEmptyState } from "../../studio-cards";
+import { ResizableColumns } from "../../resizable-panels";
+import { AddScene, ShotForm, type Board, type Scene, type Shot, type ShotOptions } from "./shot-form";
+import { Script } from "./script";
+import { OrderControls } from "./story-actions";
+import { InlineSceneCard, InlineShotCard, InlineStoryCard } from "./storyboard-inline-editors";
+import css from "../../production.module.css";
+import cardCss from "../../studio-cards.module.css";
+
+type EditorCopy = typeof messages.storyEditor;
+
+export function StoryboardDesk({
+  board,
+  path,
+  href,
+  storiesListHref,
+  editable,
+  script,
+  voice,
+  selectedSceneId,
+  selectedShotId,
+  locations,
+  options,
+  castNames,
+  editorCopy,
+  toolbarSlot,
+  shotStageSlot,
+}: {
+  board: Board;
+  path: string;
+  href: string;
+  storiesListHref: string;
+  editable: boolean;
+  script: boolean;
+  voice: boolean;
+  selectedSceneId?: string;
+  selectedShotId?: string;
+  locations: Option[];
+  options: ShotOptions;
+  castNames: Array<{ id: string; versionId: string; name: string }>;
+  editorCopy: EditorCopy;
+  toolbarSlot: ReactNode;
+  shotStageSlot: ReactNode;
+}) {
+  const router = useRouter();
+  const t = useTranslations("production");
+  const c = useTranslations("creative");
+
+  const [createSceneOpen, setCreateSceneOpen] = useState(false);
+  const [createShotOpen, setCreateShotOpen] = useState(false);
+  const sceneDialogRef = useRef<HTMLDialogElement>(null);
+  const shotDialogRef = useRef<HTMLDialogElement>(null);
+  const [historyEntries, setHistoryEntries] = useState<EntityHistoryEntry<StoryHistorySnapshot>[]>([]);
+
+  useEffect(() => {
+    const el = sceneDialogRef.current;
+    if (!el) return;
+    if (createSceneOpen) {
+      if (!el.open) el.showModal();
+    } else if (el.open) {
+      el.close();
+    }
+  }, [createSceneOpen]);
+
+  useEffect(() => {
+    const el = shotDialogRef.current;
+    if (!el) return;
+    if (createShotOpen) {
+      if (!el.open) el.showModal();
+    } else if (el.open) {
+      el.close();
+    }
+  }, [createShotOpen]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [previewEntry, setPreviewEntry] = useState<EntityHistoryEntry<StoryHistorySnapshot> | null>(null);
+
+  const { scenes, ...story } = board;
+  const scene: Scene | undefined = scenes.find((row) => row.id === selectedSceneId) ?? scenes[0];
+  const shot: Shot | undefined = scene?.shots.find((row) => row.id === selectedShotId) ?? scene?.shots[0];
+
+  const selected = (sceneId: string, shotId?: string, mode?: string) =>
+    `${href}?scene=${sceneId}${shotId ? `&shot=${shotId}` : ""}${mode ? `&mode=${mode}` : ""}`;
+
+  const loadHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    try {
+      const res = await fetch(`/api/v1/stories/${encodeURIComponent(story.id)}/history`, { cache: "no-store" });
+      if (res.ok) {
+        const json = (await res.json()) as { data?: EntityHistoryEntry<StoryHistorySnapshot>[] };
+        setHistoryEntries(Array.isArray(json.data) ? json.data : []);
+      }
+    } catch {
+      // Ignore transient errors
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [story.id]);
+
+  const revKey = `${story.revision}:${scenes.map((s) => `${s.id}-${s.revision}-${s.shots.map((sh) => sh.revision).join(",")}`).join("|")}`;
+
+  useEffect(() => {
+    void loadHistory();
+  }, [loadHistory, revKey]);
+
+  const previewSnap = previewEntry?.snapshot ?? null;
+
+  return (
+    <section className={css.workspace}>
+      {toolbarSlot}
+
+      <ResizableColumns
+        storageKey="storyboard"
+        left={{
+          title: `${t("scenes")} (${scenes.length})`,
+          icon: "layers",
+          defaultWidth: 260,
+          minWidth: 190,
+          maxWidth: 420,
+          content: (
+            <div className={css.stack}>
+              <div className={css.row}>
+                <span className={css.eyebrow}>{t("scenes")}</span>
+                {editable && (
+                  <button
+                    type="button"
+                    className={`${css.tab} ${css.end}`}
+                    aria-label={c("createScene")}
+                    title={c("createScene")}
+                    onClick={() => setCreateSceneOpen(true)}
+                  >
+                    <Icon name="plus" size={14} />
+                  </button>
+                )}
+              </div>
+
+              <div className={css.rail}>
+                {scenes.map((row, i) => (
+                  <Link
+                    key={row.id}
+                    prefetch={false}
+                    className={css.item}
+                    href={selected(row.id, undefined, script ? "script" : voice ? "dialogue" : undefined)}
+                    aria-current={scene?.id === row.id || undefined}
+                  >
+                    <span className={css.mono}>{String(i + 1).padStart(2, "0")}</span>
+                    <span className={css.ellipsis}>
+                      <strong className={css.ellipsis}>{row.title}</strong>
+                      <small>
+                        {row.shots.length} {t("shots")} · {row.shots.reduce((sum, item) => sum + item.durationMs, 0) / 1000} s
+                      </small>
+                    </span>
+                  </Link>
+                ))}
+              </div>
+
+              {editable && (
+                <OrderControls
+                  items={scenes.map(({ id, title }) => ({ id, title }))}
+                  revision={story.revision}
+                  path={`/api/v1/stories/${story.id}/reorder`}
+                  copy={editorCopy}
+                />
+              )}
+
+              {scene && (
+                <div className={`${css.separate} ${css.tight}`}>
+                  <div className={css.row}>
+                    <h3>{t("shotList")}</h3>
+                    {editable && (
+                      <button
+                        type="button"
+                        className={`${css.tab} ${css.end}`}
+                        aria-label={c("createShot")}
+                        title={c("createShot")}
+                        onClick={() => setCreateShotOpen(true)}
+                      >
+                        <Icon name="plus" size={14} />
+                      </button>
+                    )}
+                  </div>
+                  <div className={css.rail}>
+                    {scene.shots.map((row) => (
+                      <Link
+                        key={row.id}
+                        className={css.item}
+                        aria-current={row.id === shot?.id || undefined}
+                        href={selected(scene.id, row.id, voice ? "dialogue" : undefined)}
+                        prefetch={false}
+                      >
+                        <span className={css.thumb}>
+                          <Still id={row.production.pictureId} alt="" icon="film" />
+                        </span>
+                        <span className={css.ellipsis}>
+                          <strong className={css.ellipsis}>{row.title}</strong>
+                          <small>{row.durationMs / 1000} s · {t(row.production.status ?? "draft")}</small>
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                  {editable && (
+                    <OrderControls
+                      items={scene.shots.map(({ id, title }) => ({ id, title }))}
+                      revision={scene.revision}
+                      path={`/api/v1/scenes/${scene.id}/reorder`}
+                      copy={editorCopy}
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          ),
+        }}
+        center={
+          <div className={css.stage}>
+            {previewSnap && previewEntry ? (
+              <div className={css.stack}>
+                <HistoryPreviewBanner
+                  versionNumber={previewEntry.versionNumber}
+                  subtitle={t("historyPreviewReadOnly")}
+                  editable={editable}
+                  onExit={() => setPreviewEntry(null)}
+                />
+
+                <section className={cardCss.card}>
+                  <div className={cardCss.cardTitle}>
+                    <span className={cardCss.cardTitleLabel}>
+                      <Icon name="book" size={14} />
+                      {editorCopy.storyDetails}
+                    </span>
+                  </div>
+                  <h2 className={css.title}>{previewSnap.title}</h2>
+                  {previewSnap.synopsis && <p className={cardCss.prose}>{previewSnap.synopsis}</p>}
+                  {previewSnap.narrative && (
+                    <div className={cardCss.proseSurface}>
+                      <small>{t("script")}</small>
+                      <p className={cardCss.prose}>{previewSnap.narrative}</p>
+                    </div>
+                  )}
+                </section>
+
+                {previewSnap.scenes.map((sc, sIdx) => (
+                  <section key={sc.id} className={cardCss.card}>
+                    <div className={cardCss.cardTitle}>
+                      <span className={cardCss.cardTitleLabel}>
+                        <Icon name="layers" size={14} />
+                        {String(sIdx + 1).padStart(2, "0")} · {sc.title}
+                      </span>
+                    </div>
+                    {sc.summary && <p className={cardCss.prose}>{sc.summary}</p>}
+                    <div className={cardCss.traitGrid}>
+                      {sc.shots.map((sh, shIdx) => (
+                        <div key={sh.id} className={cardCss.traitBox}>
+                          <small>{shIdx + 1} · {sh.title} ({sh.durationMs / 1000} s)</small>
+                          <p>{sh.action}</p>
+                          {sh.dialogue.length > 0 && (
+                            <p style={{ color: "var(--studio-muted)", marginTop: 4 }}>
+                              {sh.dialogue.map((d) => `${d.speaker}: "${d.text}"`).join(" / ")}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            ) : script ? (
+              <div className={css.sheet}>
+                <InlineStoryCard
+                  story={story}
+                  editable={editable}
+                  copy={editorCopy}
+                  deleteDest={storiesListHref}
+                  onChanged={() => {
+                    void loadHistory();
+                    router.refresh();
+                  }}
+                />
+                {editable ? <Script key={`${story.id}-${story.revision}`} story={story} /> : <p className={css.text}>{story.narrative}</p>}
+                {scenes.map((row, i) => (
+                  <section key={row.id} className={cardCss.card}>
+                    <Link className={css.accent} href={selected(row.id)}>
+                      {i + 1} · {row.title}
+                      {locations.find((item) => item.value === row.locationVersionId)?.label
+                        ? ` · ${locations.find((item) => item.value === row.locationVersionId)?.label}`
+                        : ""}
+                    </Link>
+                    {row.summary && <p className={cardCss.prose}>{row.summary}</p>}
+                    {row.shots.map((item) => (
+                      <div key={item.id} className={cardCss.traitBox}>
+                        <Link href={selected(row.id, item.id)}>
+                          <strong>{item.title}</strong> · {item.action}
+                        </Link>
+                        {item.dialogue.map((line) => (
+                          <p key={line.id} style={{ color: "var(--studio-muted)" }}>
+                            <strong>{line.speaker}:</strong> {line.text}
+                          </p>
+                        ))}
+                      </div>
+                    ))}
+                  </section>
+                ))}
+              </div>
+            ) : (
+              <div className={css.stack}>
+                {scene && (
+                  <InlineSceneCard
+                    key={`${scene.id}-${scene.revision}`}
+                    scene={scene}
+                    locations={locations}
+                    editable={editable}
+                    copy={editorCopy}
+                    onChanged={() => {
+                      void loadHistory();
+                      router.refresh();
+                    }}
+                  />
+                )}
+
+                {shot && scene && (
+                  <div className={css.slider}>
+                    {scene.shots.map((item, i) => (
+                      <Link
+                        key={item.id}
+                        href={selected(scene.id, item.id, voice ? "dialogue" : undefined)}
+                        prefetch={false}
+                        className={css.tile}
+                        aria-current={item.id === shot.id || undefined}
+                      >
+                        <span className={css.frame}>
+                          <Still id={item.production.pictureId} alt="" icon="film" />
+                          <span className={css.badge}>{item.durationMs / 1000} s</span>
+                        </span>
+                        <span className={css.ellipsis}>{i + 1} · {item.title}</span>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+
+                {shot && scene ? (
+                  <>
+                    <InlineShotCard
+                      key={`${shot.id}-${shot.revision}`}
+                      sceneId={scene.id}
+                      shot={shot}
+                      options={options}
+                      castNames={castNames}
+                      path={path}
+                      editable={editable}
+                      copy={editorCopy}
+                      onChanged={() => {
+                        void loadHistory();
+                        router.refresh();
+                      }}
+                    />
+                    {shotStageSlot}
+                  </>
+                ) : (
+                  <StudioEmptyState
+                    icon="storyboard"
+                    title={scene ? t("shotList") : t("scenes")}
+                    body={scene ? t("noShots") : t("noScenes")}
+                    stage
+                    actions={editable ? (
+                      <button
+                        type="button"
+                        className={css.primary}
+                        onClick={() => (scene ? setCreateShotOpen(true) : setCreateSceneOpen(true))}
+                      >
+                        <Icon name="plus" size={14} />
+                        {scene ? c("createShot") : c("createScene")}
+                      </button>
+                    ) : undefined}
+                  />
+                )}
+              </div>
+            )}
+          </div>
+        }
+        right={{
+          title: t("historyPanel"),
+          icon: "history",
+          defaultWidth: 336,
+          minWidth: 250,
+          maxWidth: 480,
+          content: (
+            <EntityHistoryPanel
+              entries={historyEntries}
+              loading={historyLoading}
+              editable={editable}
+              previewId={previewEntry?.id ?? null}
+              restorePath={(historyId) => `/api/v1/stories/${encodeURIComponent(story.id)}/history/${encodeURIComponent(historyId)}/restore`}
+              onSelectPreview={(entry) => setPreviewEntry(entry)}
+              onRestored={async () => {
+                await loadHistory();
+                router.refresh();
+              }}
+            />
+          ),
+        }}
+      />
+
+      <WorkspaceDialog
+        ref={sceneDialogRef}
+        title={c("createScene")}
+        onClose={() => setCreateSceneOpen(false)}
+      >
+        {createSceneOpen && (
+          <AddScene
+            storyId={story.id}
+            href={href}
+            locations={locations}
+          />
+        )}
+      </WorkspaceDialog>
+
+      <WorkspaceDialog
+        ref={shotDialogRef}
+        title={c("createShot")}
+        onClose={() => setCreateShotOpen(false)}
+      >
+        {scene && createShotOpen && (
+          <ShotForm
+            key={`new-shot-dialog-${scene.id}`}
+            href={href}
+            sceneId={scene.id}
+            options={options}
+          />
+        )}
+      </WorkspaceDialog>
+    </section>
+  );
+}

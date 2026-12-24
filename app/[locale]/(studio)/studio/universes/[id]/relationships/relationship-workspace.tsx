@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
@@ -181,9 +180,6 @@ export function RelationshipWorkspace({
           <Icon name="network" size={44} />
           <h2>{t("emptyTitle")}</h2>
           <p>{t("emptyBody")}</p>
-          <Link className={css.primaryBtn} href={`${path}/characters`}>
-            <Icon name="users" size={15} />{t("goToCharacters")}
-          </Link>
         </div>
       </section>
     );
@@ -292,6 +288,7 @@ export function RelationshipWorkspace({
           padded: false,
           content: (
             <RelationshipPanel
+              universeId={universeId}
               path={path}
               editable={editable}
               characters={characters}
@@ -301,11 +298,7 @@ export function RelationshipWorkspace({
               selection={selection}
               onSelectEdge={(id) => setSelection({ kind: "edge", id })}
               onSelectNode={(id) => setSelection({ kind: "node", id })}
-              onEditEdge={(edge) => setDialogSeed({
-                sourceCharacterId: edge.sourceCharacterId,
-                targetCharacterId: edge.targetCharacterId,
-                editing: edge,
-              })}
+              onEdgeUpdated={(updated) => handleSaved(updated, false)}
               onDeleteEdge={(edge) => { setDeleteError(""); setDeleteTarget(edge); }}
               onAddFromNode={(characterId) => openNewDialog(characterId)}
             />

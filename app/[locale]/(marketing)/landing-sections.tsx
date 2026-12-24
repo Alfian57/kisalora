@@ -57,8 +57,6 @@ export async function FilmOpening() {
               <SceneLoop
                 src="/marketing/landing/v01.mp4"
                 poster={openingFrame.src}
-                playLabel={film.play}
-                pauseLabel={film.pause}
               />
             </div>
             <figcaption>
@@ -253,8 +251,6 @@ export async function FilmOutro() {
           className={styles.outroArt}
           src="/marketing/landing/v03.mp4"
           poster={closingFrame.src}
-          playLabel={t("hero.playVideo")}
-          pauseLabel={t("hero.pauseVideo")}
         />
       </div>
     </section>

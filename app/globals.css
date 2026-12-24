@@ -15,16 +15,128 @@
   --heading-font: var(--font-cormorant, Georgia), serif;
 }
 
-.kisalora-toaster {
-  --normal-bg: var(--surface-light);
-  --normal-border: var(--border-light);
-  --normal-text: var(--text-strong);
-  --success-bg: color-mix(in srgb, var(--sage-400) 14%, var(--surface-light));
-  --success-border: color-mix(in srgb, var(--sage-400) 42%, var(--surface-light));
-  --success-text: var(--forest-950);
-  --error-bg: #fff5f3;
-  --error-border: #ebc9c2;
-  --error-text: #812a20;
+.kisalora-toaster[data-sonner-toaster] {
+  --normal-bg: rgb(24 27 30 / 0.95);
+  --normal-border: rgb(241 239 231 / 0.12);
+  --normal-text: #f1efe7;
+  font-family: var(--body-font);
+}
+
+.kisalora-toaster[data-sonner-toaster] .kisalora-toast[data-sonner-toast] {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 14px;
+  border-radius: 13px;
+  border: 1px solid rgb(241 239 231 / 0.12);
+  background: linear-gradient(160deg, rgb(28 32 36 / 0.96) 0%, rgb(20 23 26 / 0.97) 100%);
+  backdrop-filter: blur(16px) saturate(130%);
+  color: #f1efe7;
+  box-shadow:
+    inset 0 1px 0 rgb(241 239 231 / 0.08),
+    0 18px 42px rgb(0 0 0 / 0.52),
+    0 4px 12px rgb(0 0 0 / 0.28);
+}
+
+.kisalora-toaster[data-sonner-toaster] .kisalora-toast-success[data-sonner-toast] {
+  border-color: rgb(147 198 164 / 0.34);
+  background: linear-gradient(160deg, rgb(26 44 37 / 0.96) 0%, rgb(19 25 23 / 0.97) 100%);
+}
+
+.kisalora-toaster[data-sonner-toaster] .kisalora-toast-error[data-sonner-toast] {
+  border-color: rgb(255 148 134 / 0.36);
+  background: linear-gradient(160deg, rgb(50 26 25 / 0.96) 0%, rgb(25 20 21 / 0.97) 100%);
+}
+
+.kisalora-toaster[data-sonner-toaster] .kisalora-toast-warning[data-sonner-toast] {
+  border-color: rgb(224 191 122 / 0.36);
+  background: linear-gradient(160deg, rgb(44 37 24 / 0.96) 0%, rgb(24 23 20 / 0.97) 100%);
+}
+
+.kisalora-toaster[data-sonner-toaster] .kisalora-toast-info[data-sonner-toast] {
+  border-color: rgb(224 191 122 / 0.28);
+  background: linear-gradient(160deg, rgb(28 33 36 / 0.96) 0%, rgb(20 23 26 / 0.97) 100%);
+}
+
+.kisalora-toaster[data-sonner-toaster] .kisalora-toast-icon-slot[data-icon] {
+  margin: 0;
+  width: auto;
+  height: auto;
+  flex: none;
+}
+
+.kisalora-toast-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+}
+
+.kisalora-toast-icon-success {
+  background: rgb(147 198 164 / 0.14);
+  border-color: rgb(147 198 164 / 0.3);
+  color: #93c6a4;
+}
+
+.kisalora-toast-icon-error {
+  background: rgb(255 148 134 / 0.14);
+  border-color: rgb(255 148 134 / 0.32);
+  color: #ff9486;
+}
+
+.kisalora-toast-icon-warning,
+.kisalora-toast-icon-info {
+  background: rgb(224 191 122 / 0.14);
+  border-color: rgb(224 191 122 / 0.3);
+  color: #e0bf7a;
+}
+
+.kisalora-toaster[data-sonner-toaster] .kisalora-toast-title[data-title] {
+  color: #f1efe7;
+  font-size: 0.84rem;
+  font-weight: 550;
+  line-height: 1.42;
+  letter-spacing: -0.005em;
+}
+
+.kisalora-toaster[data-sonner-toaster] .kisalora-toast-description[data-description] {
+  color: #abb3b5;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.kisalora-toaster[data-sonner-toaster] .kisalora-toast-close[data-close-button] {
+  border: 1px solid rgb(241 239 231 / 0.16);
+  background: #1b2024;
+  color: #abb3b5;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.kisalora-toaster[data-sonner-toaster] .kisalora-toast-close[data-close-button]:hover {
+  border-color: rgb(224 191 122 / 0.45);
+  background: #252b30;
+  color: #f1efe7;
+}
+
+.kisalora-toaster[data-sonner-toaster] .kisalora-toast-close[data-close-button]:focus-visible {
+  outline: 2px solid #e0bf7a;
+  outline-offset: 2px;
+}
+
+.kisalora-toaster[data-sonner-toaster] .kisalora-toast-action[data-button] {
+  border-radius: 8px;
+  background: #e0bf7a;
+  color: #101214;
+  font-weight: 650;
+}
+
+.kisalora-toaster[data-sonner-toaster] .kisalora-toast-cancel[data-cancel] {
+  border-radius: 8px;
+  border: 1px solid rgb(241 239 231 / 0.14);
+  background: rgb(241 239 231 / 0.06);
+  color: #f1efe7;
 }
 
 @theme inline {
@@ -59,6 +171,14 @@ h3 {
 :focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 4px;
+}
+
+textarea:not([data-no-autogrow="true"]) {
+  field-sizing: content;
+  min-height: 4.5rem;
+  max-height: min(62vh, 480px);
+  overflow-y: auto;
+  padding-inline-end: 2.35rem;
 }
 
 .fieldCaption {

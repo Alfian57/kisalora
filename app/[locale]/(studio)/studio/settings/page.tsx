@@ -1,25 +1,23 @@
-import { headers } from "next/headers";
+import Link from "next/link";
 import { getLocale, getMessages } from "next-intl/server";
+import { Icon } from "@/app/studio-icon";
 import { requireAccount } from "@/lib/auth/session";
 import { userAvatarUrl } from "@/modules/asset/avatar";
 import { listMcpTokens } from "@/modules/mcp/tokens";
 import styles from "@/app/workspace.module.css";
-import { McpAccessPanel } from "./mcp-access-panel";
 import { ProfileForm } from "./profile-form";
 
 export const instant = false;
 
 export default async function SettingsPage() {
-  const [locale, { studio: copy }, requestHeaders] = await Promise.all([
+  const [locale, { studio: copy }] = await Promise.all([
     getLocale(),
     getMessages(),
-    headers(),
   ]);
+  const isId = locale === "id";
   const account = await requireAccount(locale);
   const tokens = await listMcpTokens(account.id);
-  const host = requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host") ?? "127.0.0.1:3000";
-  const proto = requestHeaders.get("x-forwarded-proto") ?? (host.startsWith("127.0.0.1") || host.startsWith("localhost") ? "http" : "https");
-  const origin = process.env.APP_URL?.trim() || `${proto}://${host}`;
+  const activeTokens = tokens.filter((t) => !t.revokedAt).length;
 
   return (
     <>
@@ -27,10 +25,37 @@ export default async function SettingsPage() {
       <p className={styles.intro}>{account.email}</p>
       <div style={{ display: "grid", gap: 20, maxWidth: "48rem" }}>
         <section className={styles.panel} aria-label={copy.settings}>
-          <ProfileForm account={{ name: account.name, locale: account.locale, avatarUrl: userAvatarUrl(account.id, account.image) }} copy={copy} locale={locale} />
+          <ProfileForm
+            account={{
+              name: account.name,
+              locale: account.locale,
+              avatarUrl: userAvatarUrl(account.id, account.image),
+            }}
+            copy={copy}
+            locale={locale}
+          />
         </section>
-        <section className={styles.panel} aria-label="MCP Access">
-          <McpAccessPanel initialTokens={tokens} locale={locale} origin={origin} />
+
+        <section
+          className={styles.panel}
+          aria-label={isId ? "Setup MCP & Personal Token" : "MCP Setup & Personal Tokens"}
+          style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 14 }}
+        >
+          <div style={{ display: "grid", gap: 4, minWidth: 0, flex: "1 1 18rem" }}>
+            <h2 style={{ margin: 0, fontSize: "1.05rem", display: "flex", alignItems: "center", gap: 8 }}>
+              <Icon name="network" size={18} />
+              <span>{isId ? "Setup MCP & Personal Token" : "MCP Setup & Personal Tokens"}</span>
+            </h2>
+            <p style={{ margin: 0, opacity: 0.8, fontSize: "0.86rem" }}>
+              {isId
+                ? `Hubungkan Claude Code, Codex CLI, atau Antigravity dengan auto-fill personal token (${activeTokens} token aktif).`
+                : `Connect Claude Code, Codex CLI, or Antigravity with automatic personal token fill (${activeTokens} active tokens).`}
+            </p>
+          </div>
+          <Link className={styles.primary} href={`/${locale}/studio/mcp`}>
+            <Icon name="network" size={15} />
+            <span>{isId ? "Buka Halaman Setup MCP" : "Open MCP Setup Page"}</span>
+          </Link>
         </section>
       </div>
     </>

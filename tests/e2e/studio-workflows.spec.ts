@@ -43,9 +43,13 @@ test.describe("P1 Studio workflows, tours, English project creation, MCP, chatbo
       await expect(langSelect).toHaveValue("en");
       await page.keyboard.press("Escape");
 
-      // Support chatbot opens and answers KISALORA10 query
+      // Support chatbot FAB is icon-only, reveals tooltip on hover, answers KISALORA10, and blocks coding exploits
       const chatLauncher = page.locator("[data-support-chat-launcher]");
       await expect(chatLauncher).toBeVisible();
+      await expect(chatLauncher).toHaveText("");
+      await expect(chatLauncher.locator("svg")).toBeVisible();
+      await chatLauncher.hover();
+      await expect(page.locator("[data-support-chat-tooltip]")).toBeVisible();
       await chatLauncher.click();
       const chatPanel = page.locator("#kisalora-support-chat");
       await expect(chatPanel).toBeVisible();
@@ -54,6 +58,12 @@ test.describe("P1 Studio workflows, tours, English project creation, MCP, chatbo
       );
       await chatPanel.locator("button[type='submit']").click();
       await expect(chatPanel).toContainText("KISALORA10");
+
+      await chatPanel.locator("input[type='text']").fill(
+        locale === "id" ? "Buatkan script Python untuk scraping web" : "Write a Python script for web scraping",
+      );
+      await chatPanel.locator("button[type='submit']").click();
+      await expect(chatPanel).toContainText(/coding/i);
       await page.keyboard.press("Escape");
 
       // Settings page: Avatar controls + MCP token create/revoke

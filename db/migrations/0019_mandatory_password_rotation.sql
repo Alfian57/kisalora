@@ -275,6 +275,7 @@ CREATE TABLE "mcp_tokens" (
 	"name" varchar(80) NOT NULL,
 	"token_prefix" varchar(16) NOT NULL,
 	"token_hash" varchar(64) NOT NULL UNIQUE,
+	"encrypted_token" text,
 	"scopes" jsonb DEFAULT '["read"]'::jsonb NOT NULL,
 	"expires_at" timestamp with time zone,
 	"last_used_at" timestamp with time zone,
@@ -283,3 +284,133 @@ CREATE TABLE "mcp_tokens" (
 );
 --> statement-breakpoint
 CREATE INDEX "mcp_tokens_user_idx" ON "mcp_tokens" USING btree ("user_id", "created_at");
+--> statement-breakpoint
+CREATE TABLE "app_settings" (
+	"key" varchar(64) PRIMARY KEY NOT NULL,
+	"value" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"updated_by" uuid REFERENCES "public"."users"("id") ON DELETE set null,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+INSERT INTO "app_settings" ("key", "value") VALUES
+	('support_chat', '{"mode":"catalog","modelCode":"llm-deepseek-v3","customModelEndpoint":null,"maxOutputTokens":450,"temperature":0.2}'::jsonb)
+ON CONFLICT ("key") DO NOTHING;
+--> statement-breakpoint
+CREATE TABLE "support_chat_sessions" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"session_token_hash" varchar(64) UNIQUE,
+	"user_id" uuid REFERENCES "public"."users"("id") ON DELETE set null,
+	"visitor_hash" varchar(32) DEFAULT '' NOT NULL,
+	"locale" varchar(8) DEFAULT 'en' NOT NULL,
+	"message_count" integer DEFAULT 0 NOT NULL,
+	"blocked_count" integer DEFAULT 0 NOT NULL,
+	"last_model_used" varchar(120) DEFAULT 'rag-local' NOT NULL,
+	"archived_at" timestamp with time zone,
+	"last_message_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE INDEX "support_chat_sessions_user_active_idx" ON "support_chat_sessions" USING btree ("user_id", "archived_at", "last_message_at");
+--> statement-breakpoint
+CREATE INDEX "support_chat_sessions_last_msg_idx" ON "support_chat_sessions" USING btree ("last_message_at");
+--> statement-breakpoint
+CREATE TABLE "support_chat_messages" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"session_id" uuid NOT NULL REFERENCES "public"."support_chat_sessions"("id") ON DELETE cascade,
+	"role" varchar(16) NOT NULL,
+	"content" text NOT NULL,
+	"detected_locale" varchar(8) DEFAULT 'en' NOT NULL,
+	"status" varchar(24) DEFAULT 'answered' NOT NULL,
+	"response_mode" varchar(16) DEFAULT 'mock' NOT NULL,
+	"model_used" varchar(120) DEFAULT 'rag-local' NOT NULL,
+	"sources" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"latency_ms" integer DEFAULT 0 NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "support_chat_messages_role_check" CHECK ("role" IN ('user', 'assistant'))
+);
+--> statement-breakpoint
+CREATE INDEX "support_chat_messages_session_created_idx" ON "support_chat_messages" USING btree ("session_id", "created_at");
+--> statement-breakpoint
+CREATE INDEX "support_chat_messages_status_created_idx" ON "support_chat_messages" USING btree ("status", "created_at");
+--> statement-breakpoint
+CREATE TABLE "support_tickets" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"ticket_number" varchar(24) NOT NULL UNIQUE,
+	"user_id" uuid NOT NULL REFERENCES "public"."users"("id") ON DELETE cascade,
+	"subject" varchar(160) NOT NULL,
+	"category" varchar(32) DEFAULT 'general' NOT NULL,
+	"priority" varchar(16) DEFAULT 'normal' NOT NULL,
+	"status" varchar(24) DEFAULT 'open' NOT NULL,
+	"assigned_admin_id" uuid REFERENCES "public"."users"("id") ON DELETE set null,
+	"last_reply_role" varchar(16) DEFAULT 'user' NOT NULL,
+	"message_count" integer DEFAULT 1 NOT NULL,
+	"last_message_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"resolved_at" timestamp with time zone,
+	"closed_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "support_tickets_subject_check" CHECK (length(trim("subject")) > 0),
+	CONSTRAINT "support_tickets_category_check" CHECK ("category" IN ('general', 'billing', 'technical', 'account', 'feature')),
+	CONSTRAINT "support_tickets_priority_check" CHECK ("priority" IN ('low', 'normal', 'high', 'urgent')),
+	CONSTRAINT "support_tickets_status_check" CHECK ("status" IN ('open', 'in_progress', 'waiting_user', 'resolved', 'closed')),
+	CONSTRAINT "support_tickets_last_reply_role_check" CHECK ("last_reply_role" IN ('user', 'admin'))
+);
+--> statement-breakpoint
+CREATE INDEX "support_tickets_user_last_msg_idx" ON "support_tickets" USING btree ("user_id", "last_message_at");
+--> statement-breakpoint
+CREATE INDEX "support_tickets_status_priority_idx" ON "support_tickets" USING btree ("status", "priority", "last_message_at");
+--> statement-breakpoint
+CREATE TABLE "support_ticket_messages" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"ticket_id" uuid NOT NULL REFERENCES "public"."support_tickets"("id") ON DELETE cascade,
+	"author_user_id" uuid REFERENCES "public"."users"("id") ON DELETE set null,
+	"author_role" varchar(16) NOT NULL,
+	"body" text NOT NULL,
+	"internal_note" boolean DEFAULT false NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "support_ticket_messages_role_check" CHECK ("author_role" IN ('user', 'admin')),
+	CONSTRAINT "support_ticket_messages_body_check" CHECK (length(trim("body")) > 0),
+	CONSTRAINT "support_ticket_messages_internal_check" CHECK (NOT ("author_role" = 'user' AND "internal_note" = true))
+);
+--> statement-breakpoint
+CREATE INDEX "support_ticket_messages_ticket_created_idx" ON "support_ticket_messages" USING btree ("ticket_id", "created_at");
+--> statement-breakpoint
+ALTER TABLE "characters" ADD COLUMN "active_version_id" uuid;
+--> statement-breakpoint
+ALTER TABLE "character_versions" ADD COLUMN "label" varchar(80) DEFAULT '' NOT NULL;
+--> statement-breakpoint
+CREATE TABLE "character_history" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"character_id" uuid NOT NULL REFERENCES "public"."characters"("id") ON DELETE cascade,
+	"version_number" integer NOT NULL,
+	"change_type" varchar(32) NOT NULL,
+	"summary" varchar(200) DEFAULT '' NOT NULL,
+	"actor_user_id" uuid REFERENCES "public"."users"("id") ON DELETE set null,
+	"snapshot" jsonb NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "character_history_change_type_check" CHECK ("change_type" IN ('created', 'profile_edited', 'persona_edited', 'gallery_updated', 'portrait_updated', 'restored'))
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX "character_history_char_version_idx" ON "character_history" USING btree ("character_id", "version_number");
+--> statement-breakpoint
+CREATE INDEX "character_history_char_created_idx" ON "character_history" USING btree ("character_id", "created_at");
+--> statement-breakpoint
+CREATE TABLE "entity_history" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"universe_id" uuid NOT NULL REFERENCES "public"."universes"("id") ON DELETE cascade,
+	"entity_type" varchar(32) NOT NULL,
+	"entity_id" uuid NOT NULL,
+	"version_number" integer NOT NULL,
+	"change_type" varchar(32) NOT NULL,
+	"summary" varchar(200) DEFAULT '' NOT NULL,
+	"actor_user_id" uuid REFERENCES "public"."users"("id") ON DELETE set null,
+	"snapshot" jsonb NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "entity_history_entity_type_check" CHECK ("entity_type" IN ('world_record', 'location', 'story', 'timeline'))
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX "entity_history_entity_version_idx" ON "entity_history" USING btree ("entity_type", "entity_id", "version_number");
+--> statement-breakpoint
+CREATE INDEX "entity_history_entity_created_idx" ON "entity_history" USING btree ("entity_type", "entity_id", "created_at");
+--> statement-breakpoint
+CREATE INDEX "entity_history_universe_idx" ON "entity_history" USING btree ("universe_id");

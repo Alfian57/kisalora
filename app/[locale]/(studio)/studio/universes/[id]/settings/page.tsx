@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getMessages, getTranslations } from "next-intl/server";
 import { Icon } from "@/app/studio-icon";
@@ -29,9 +28,6 @@ export default async function UniverseSettingsPage({ params }: PageProps<"/[loca
   return (
     <div className={styles.settingsPage}>
       <div className={styles.settingsHeader}>
-        <Link className={styles.backLink} href={path}>
-          <Icon name="chevronLeft" size={15} />{t("overview")}
-        </Link>
         <div className={styles.settingsHero}>
           <h1><Icon name="settings" size={21} />{t("settings")}</h1>
           <p>{at("settingsSubtitle")}</p>

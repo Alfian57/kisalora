@@ -14,10 +14,10 @@ import { universeId } from "@/modules/universe/schemas";
 import { Backlinks } from "../backlinks";
 import { CreativeAction } from "../creative-controls";
 import { Still } from "../creative-ui";
+import { StudioEmptyState } from "../studio-cards";
 import { ownedUniverse } from "../owned-universe";
 import { ReferenceUsage } from "./reference-usage";
 import { AssetMetadata } from "./asset-metadata";
-import { GenerateImage } from "./generate-image";
 import { MediaUpload } from "./media-upload";
 import { AssetSearch } from "./asset-search";
 import { AssetsAiTrigger } from "./ai-generate-trigger";
@@ -40,7 +40,7 @@ function familyOf(id: string, media: Asset[]) {
 export const instant = false;
 
 export default async function AssetsPage({ params, searchParams }: PageProps<"/[locale]/studio/universes/[id]/assets">) {
-  const [{ id, locale }, copy, format, search, t] = await Promise.all([params, getMessages(), getFormatter(), searchParams, getTranslations("production")]);
+  const [{ id }, copy, format, search, t] = await Promise.all([params, getMessages(), getFormatter(), searchParams, getTranslations("production")]);
   const { ownerId, role, universe, path } = await ownedUniverse(id);
   const a = copy.assets;
   const editable = role !== "reviewer" && !universe.archivedAt;
@@ -83,7 +83,6 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
           images={approvedImages}
         />
       )}
-      <Link className={css.btn} href={`${path}/ai`}><Icon name="sparkles" size={15} />AI Studio</Link>
       <Suspense fallback={<ContentSkeleton className={css.searchLoading} label={copy.studio.loading}>
         <SkeletonBlock className={css.searchLoadingBlock} />
       </ContentSkeleton>}><AssetSearch initial={filter.q} label={a.search} placeholder={a.searchPlaceholder} /></Suspense>
@@ -144,13 +143,8 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
           <strong className={css.ellipsis}>{name(row)}</strong><small>{row.renderSource === "mock" ? copy.generation.mock+" · " : ""}
             {row.approvedAt ? copy.creative.approved : copy.creative.draft}</small>
         </Link>)}</div>
-        {!library.items.length && <div className={css.empty}><Icon name="layers" size={38} /><p>{a.noResults}</p></div>}
+        {!library.items.length && <StudioEmptyState icon="layers" title={a.title} body={a.noResults} stage />}
         {library.nextCursor && <Link className={css.btn} href={href({ cursor: library.nextCursor, asset: null })}>{a.more}</Link>}
-        {owner && generationAvailable() && <section className={css.separate}><h2>{t("mediaTools")}</h2>
-          <details><summary>{copy.generation.title}</summary><GenerateImage universeId={id} premiumAvailable={plan.limits.premiumGeneration}
-            provider={getGenerationProviderMode() === "fal" ? "fal" : "mock"} jobsPath={`/${locale}/studio/jobs`} copy={copy.generation}
-            images={active.filter((row) => row.assetType === "image" && row.approvedAt).map((row) => ({ id: row.id, title: name(row) }))} /></details>
-        </section>}
       </div></div>
       }
       right={{

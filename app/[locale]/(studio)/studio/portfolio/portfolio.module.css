@@ -32,30 +32,36 @@
 .profileLayout {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 1rem 1.5rem;
 }
 
 .profileIdentity {
-  display: flex;
-  align-items: flex-start;
-  gap: 1rem;
+  display: grid;
+  gap: 0.7rem;
   min-width: 0;
   flex: 1 1 320px;
+}
+
+.profileHeaderRow {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  min-width: 0;
 }
 
 .profileAvatar {
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  width: 50px;
-  height: 50px;
-  border-radius: 14px;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
   background: #1c2c24;
   border: 1px solid #324c3e;
   color: var(--studio-green);
-  font-size: 1.15rem;
+  font-size: 1.05rem;
   font-weight: 700;
 }
 
@@ -122,10 +128,46 @@
 }
 
 .profileActions {
-  display: flex;
-  flex-wrap: wrap;
+  display: inline-flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: 0.4rem;
+}
+
+.iconBtn {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 9px;
+  border: 1px solid var(--studio-border);
+  background: rgb(255 255 255 / 0.03);
+  color: var(--studio-muted);
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.iconBtn:hover {
+  background: var(--studio-raised);
+  border-color: rgb(224 191 122 / 0.4);
+  color: var(--studio-text);
+}
+
+.iconBtn:focus-visible {
+  outline: 2px solid var(--studio-accent);
+  outline-offset: 2px;
+}
+
+.iconBtnPrimary {
+  border-color: var(--studio-accent);
+  background: var(--studio-accent);
+  color: #111613;
+}
+
+.iconBtnPrimary:hover {
+  border-color: #edd096;
+  background: #edd096;
+  color: #111613;
 }
 
 .badge {

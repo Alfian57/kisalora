@@ -89,6 +89,7 @@ const generationParameters = z
     storyId: z.uuid().optional(),
     sceneId: z.uuid().optional(),
     targetSlot: z.string().trim().max(24).optional(),
+    customLookIndex: z.number().int().min(0).max(47).optional(),
   })
   .refine((parameters) => {
     // Audio requires explicit text; visual/LLM may rely on entity RAG grounding + pre-prompt harness

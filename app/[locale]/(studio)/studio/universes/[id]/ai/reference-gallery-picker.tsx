@@ -1,0 +1,310 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useLocale } from "next-intl";
+import { Icon } from "@/app/studio-icon";
+import css from "./reference-gallery-picker.module.css";
+
+export type GalleryImageOption = {
+  id: string;
+  title: string;
+};
+
+export function ReferenceGalleryPicker({
+  label,
+  images,
+  selectedIds,
+  onChange,
+  max = 6,
+  required = false,
+  disabled = false,
+  hint,
+}: {
+  label: string;
+  images: GalleryImageOption[];
+  selectedIds: string[];
+  onChange: (nextIds: string[]) => void;
+  max?: number;
+  required?: boolean;
+  disabled?: boolean;
+  compact?: boolean;
+  hint?: string;
+}) {
+  const locale = useLocale();
+  const isId = locale === "id";
+  const [open, setOpen] = useState(false);
+  const [draftIds, setDraftIds] = useState<string[]>(selectedIds);
+  const [query, setQuery] = useState("");
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  const effectiveMax = Math.max(1, max);
+  const imageMap = useMemo(() => new Map(images.map((img) => [img.id, img])), [images]);
+  const selectedItems = useMemo(
+    () => selectedIds.map((id) => imageMap.get(id)).filter((img): img is GalleryImageOption => Boolean(img)),
+    [selectedIds, imageMap],
+  );
+
+  const filtered = useMemo(() => {
+    const clean = query.trim().toLowerCase();
+    if (!clean) return images;
+    return images.filter((img) => img.title.toLowerCase().includes(clean));
+  }, [images, query]);
+
+  useEffect(() => {
+    const el = dialogRef.current;
+    if (!el) return;
+    if (open) {
+      if (!el.open) el.showModal();
+    } else if (el.open) {
+      el.close();
+    }
+  }, [open]);
+
+  function openPicker() {
+    if (disabled || images.length === 0) return;
+    setDraftIds(selectedIds.slice(0, effectiveMax));
+    setQuery("");
+    setOpen(true);
+  }
+
+  function closePicker() {
+    setOpen(false);
+  }
+
+  function toggleDraft(id: string) {
+    if (draftIds.includes(id)) {
+      setDraftIds(draftIds.filter((item) => item !== id));
+      return;
+    }
+    if (effectiveMax === 1) {
+      setDraftIds([id]);
+      return;
+    }
+    if (draftIds.length >= effectiveMax) return;
+    setDraftIds([...draftIds, id]);
+  }
+
+  function applySelection() {
+    onChange(draftIds);
+    setOpen(false);
+  }
+
+  function removeSelected(id: string) {
+    if (disabled) return;
+    onChange(selectedIds.filter((item) => item !== id));
+  }
+
+  const draftSet = new Set(draftIds);
+  const atLimit = draftIds.length >= effectiveMax && effectiveMax > 1;
+
+  const modalNode = open && typeof document !== "undefined"
+    ? createPortal(
+        <dialog
+          ref={dialogRef}
+          className={css.modal}
+          aria-label={label}
+          onCancel={(event) => {
+            event.preventDefault();
+            closePicker();
+          }}
+          onClick={(event) => {
+            if (event.target === dialogRef.current) closePicker();
+          }}
+        >
+          <div className={css.modalHead}>
+            <div className={css.modalTitleWrap}>
+              <h3 className={css.modalTitle}>
+                {isId ? "Pilih Gambar Referensi" : "Select Reference Images"}
+              </h3>
+              <span className={css.modalSub}>
+                {effectiveMax > 1
+                  ? isId
+                    ? `Pilih hingga ${effectiveMax} gambar dari galeri Media.`
+                    : `Pick up to ${effectiveMax} images from your Media library.`
+                  : isId
+                    ? "Pilih 1 gambar dari galeri Media."
+                    : "Pick 1 image from your Media library."}
+              </span>
+            </div>
+            <button
+              type="button"
+              className={css.closeBtn}
+              aria-label={isId ? "Tutup" : "Close"}
+              onClick={closePicker}
+            >
+              <Icon name="close" size={16} />
+            </button>
+          </div>
+
+          <div className={css.modalToolbar}>
+            <div className={css.searchRow}>
+              <Icon name="search" size={14} />
+              <input
+                type="search"
+                value={query}
+                placeholder={isId ? "Cari nama gambar..." : "Search image title..."}
+                aria-label={isId ? "Cari nama gambar" : "Search image title"}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
+            <div className={css.headerRight}>
+              <span className={css.count}>
+                {draftIds.length} / {effectiveMax} {isId ? "dipilih" : "selected"}
+              </span>
+              {draftIds.length > 0 && (
+                <button type="button" className={css.clearBtn} onClick={() => setDraftIds([])}>
+                  {isId ? "Kosongkan" : "Clear"}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className={css.modalBody}>
+            {filtered.length === 0 ? (
+              <div className={css.empty}>
+                <Icon name="search" size={20} />
+                <span>{isId ? "Tidak ada gambar yang cocok." : "No matching images."}</span>
+              </div>
+            ) : (
+              <div className={css.modalGrid} role="group" aria-label={label}>
+                {filtered.map((img) => {
+                  const idx = draftIds.indexOf(img.id);
+                  const isSelected = draftSet.has(img.id);
+                  const capped = atLimit && !isSelected;
+
+                  return (
+                    <button
+                      key={img.id}
+                      type="button"
+                      className={css.tile}
+                      disabled={capped}
+                      aria-pressed={isSelected}
+                      data-capped={capped || undefined}
+                      title={img.title}
+                      onClick={() => toggleDraft(img.id)}
+                    >
+                      <span className={css.thumb}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={`/api/v1/assets/${img.id}/content`} alt={img.title} loading="lazy" />
+                        {isSelected && (
+                          <span className={css.orderBadge} aria-hidden="true">
+                            {effectiveMax > 1 ? idx + 1 : "✓"}
+                          </span>
+                        )}
+                      </span>
+                      <span className={css.caption}>{img.title}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className={css.modalFoot}>
+            <button type="button" className={css.btnSecondary} onClick={closePicker}>
+              {isId ? "Batal" : "Cancel"}
+            </button>
+            <button type="button" className={css.btnPrimary} onClick={applySelection}>
+              <Icon name="check" size={14} />
+              {draftIds.length > 0
+                ? isId
+                  ? `Gunakan ${draftIds.length} gambar`
+                  : `Use ${draftIds.length} image${draftIds.length > 1 ? "s" : ""}`
+                : isId
+                  ? "Simpan pilihan"
+                  : "Apply selection"}
+            </button>
+          </div>
+        </dialog>,
+        document.body,
+      )
+    : null;
+
+  return (
+    <div className={css.wrapper}>
+      <div className={css.header}>
+        <span className={css.label}>
+          <span>{label}</span>
+          {required && <span className={css.req} aria-hidden="true">*</span>}
+        </span>
+        <span className={css.headerRight}>
+          <span className={css.count}>
+            {selectedItems.length} / {effectiveMax} {isId ? "dipilih" : "selected"}
+          </span>
+          {selectedItems.length > 0 && !disabled && (
+            <button type="button" className={css.clearBtn} onClick={() => onChange([])}>
+              {isId ? "Kosongkan" : "Clear"}
+            </button>
+          )}
+        </span>
+      </div>
+
+      {images.length === 0 ? (
+        <div className={css.empty} style={{ padding: "14px 12px" }}>
+          <Icon name="image" size={18} />
+          <span>
+            {isId ? "Belum ada gambar yang disetujui di Media." : "No approved images in Media yet."}
+          </span>
+        </div>
+      ) : selectedItems.length === 0 ? (
+        <button
+          type="button"
+          className={css.openGalleryBtn}
+          disabled={disabled}
+          onClick={openPicker}
+        >
+          <span className={css.openGalleryLeft}>
+            <Icon name="image" size={16} />
+            <span>{isId ? "Pilih gambar dari Galeri" : "Choose images from Gallery"}</span>
+          </span>
+          <span className={css.openGalleryCount}>
+            {images.length} {isId ? "tersedia" : "available"}
+          </span>
+        </button>
+      ) : (
+        <div className={css.selectedStrip}>
+          {selectedItems.map((img, idx) => (
+            <div key={img.id} className={css.selectedCard}>
+              <div className={css.selectedThumb}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={`/api/v1/assets/${img.id}/content`} alt={img.title} />
+                {effectiveMax > 1 && (
+                  <span className={css.selectedOrder} aria-hidden="true">{idx + 1}</span>
+                )}
+                {!disabled && (
+                  <button
+                    type="button"
+                    className={css.removeThumbBtn}
+                    aria-label={isId ? `Hapus ${img.title}` : `Remove ${img.title}`}
+                    onClick={() => removeSelected(img.id)}
+                  >
+                    <Icon name="close" size={11} />
+                  </button>
+                )}
+              </div>
+              <span className={css.selectedCaption} title={img.title}>{img.title}</span>
+            </div>
+          ))}
+          {!disabled && (
+            <button
+              type="button"
+              className={css.addTileBtn}
+              onClick={openPicker}
+            >
+              <Icon name={selectedItems.length < effectiveMax ? "plus" : "edit"} size={16} />
+              <span>
+                {selectedItems.length < effectiveMax
+                  ? isId ? "Tambah" : "Add more"
+                  : isId ? "Ubah" : "Change"}
+              </span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {hint && <p className={css.hint}>{hint}</p>}
+      {modalNode}
+    </div>
+  );
+}

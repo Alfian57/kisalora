@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Icon } from "@/app/studio-icon";
 import styles from "./auth.module.css";
 
 const desktopQuery = "(min-width: 54rem)";
@@ -11,12 +10,10 @@ const previewPoster = "/marketing/landing/auth-elara-window.webp";
 
 export function AuthAmbientPanel({ children, copy }: {
   children: ReactNode;
-  copy: { title: string; description: string; play: string; pause: string };
+  copy: { title: string; description: string };
 }) {
   const video = useRef<HTMLVideoElement>(null);
-  const preference = useRef<boolean | null>(null);
-  const [state, setState] = useState<"paused" | "playing" | "unavailable">("paused");
-  const playing = state === "playing";
+  const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
     const clip = video.current;
@@ -26,7 +23,7 @@ export function AuthAmbientPanel({ children, copy }: {
     const motion = window.matchMedia(motionQuery);
 
     const syncPlayback = () => {
-      if (!document.hidden && (preference.current ?? (desktop.matches && motion.matches))) {
+      if (!document.hidden && desktop.matches && motion.matches) {
         // The poster stays visible if the browser blocks autoplay.
         void clip.play().catch(() => {});
       } else {
@@ -45,15 +42,6 @@ export function AuthAmbientPanel({ children, copy }: {
     };
   }, []);
 
-  function togglePlayback() {
-    const clip = video.current;
-    if (!clip) return;
-
-    preference.current = clip.paused;
-    if (clip.paused) void clip.play().catch(() => {});
-    else clip.pause();
-  }
-
   return (
     <figure className={styles.art}>
       <figcaption className={styles.artCaption}>
@@ -64,23 +52,16 @@ export function AuthAmbientPanel({ children, copy }: {
       <video
         aria-hidden="true"
         className={styles.artVideo}
-        hidden={state === "unavailable"}
+        hidden={unavailable}
         loop
         muted
-        onError={() => setState("unavailable")}
-        onPause={() => setState((previous) => (previous === "unavailable" ? previous : "paused"))}
-        onPlay={() => setState("playing")}
+        onError={() => setUnavailable(true)}
         playsInline
         poster={previewPoster}
         preload="none"
         ref={video}
         src={previewVideo}
       />
-      {state !== "unavailable" && (
-        <button aria-label={playing ? copy.pause : copy.play} className={styles.artToggle} onClick={togglePlayback} type="button">
-          <Icon name={playing ? "pause" : "play"} size={18} />
-        </button>
-      )}
     </figure>
   );
 }

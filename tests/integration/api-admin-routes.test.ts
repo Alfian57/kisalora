@@ -50,6 +50,10 @@ vi.mock("@/lib/auth/session", async () => {
 import { POST as searchRoute } from "@/app/api/v1/admin/accounts/search/route";
 import { POST as directoryRoute } from "@/app/api/v1/admin/accounts/directory/route";
 import { GET as auditLogsRoute } from "@/app/api/v1/admin/audit-logs/route";
+import {
+  GET as supportChatSettingsGet,
+  PATCH as supportChatSettingsPatch,
+} from "@/app/api/v1/admin/support-chat/route";
 
 describe("admin HTTP routes, directory pagination, and audit logs", () => {
   let setup: Awaited<ReturnType<typeof startTestDatabase>>;
@@ -224,5 +228,85 @@ describe("admin HTTP routes, directory pagination, and audit logs", () => {
     expect(await setup.db.select().from(auditLogs)).toHaveLength(direct.items.length);
     expect(await setup.db.select().from(creditLedger)).toHaveLength(0);
     expect(await setup.db.select().from(billingReviews)).toHaveLength(0);
+  });
+
+  it("enforces admin ACL on /api/v1/admin/support-chat and audits dynamic model updates", async () => {
+    state.account = null;
+    expect((await supportChatSettingsGet()).status).toBe(401);
+
+    state.account = regularUser;
+    expect((await supportChatSettingsGet()).status).toBe(403);
+    expect(
+      (
+        await supportChatSettingsPatch(
+          jsonRequest("/api/v1/admin/support-chat", {
+            method: "PATCH",
+            body: {
+              mode: "rag_only",
+              maxOutputTokens: 300,
+              temperature: 0,
+            },
+          }),
+        )
+      ).status,
+    ).toBe(403);
+
+    state.account = restrictedAdmin;
+    expect((await supportChatSettingsGet()).status).toBe(403);
+
+    state.account = adminUser;
+    const getRes = await supportChatSettingsGet();
+    expect(getRes.status).toBe(200);
+    const getBody = (await getRes.json()) as {
+      data: { settings: { mode: string; modelCode: string | null }; llmModels: Array<{ code: string }> };
+    };
+    expect(getBody.data.settings.mode).toBe("catalog");
+    expect(getBody.data.llmModels.some((m) => m.code === "llm-deepseek-v3")).toBe(true);
+
+    // Rejects non-LLM model code
+    const badModelRes = await supportChatSettingsPatch(
+      jsonRequest("/api/v1/admin/support-chat", {
+        method: "PATCH",
+        body: {
+          mode: "catalog",
+          modelCode: "image-draft",
+          maxOutputTokens: 400,
+          temperature: 0.2,
+        },
+      }),
+    );
+    expect(badModelRes.status).toBe(400);
+
+    // Accepts valid LLM catalog switch
+    const okCatalogRes = await supportChatSettingsPatch(
+      jsonRequest("/api/v1/admin/support-chat", {
+        method: "PATCH",
+        body: {
+          mode: "catalog",
+          modelCode: "llm-gpt-mini",
+          maxOutputTokens: 420,
+          temperature: 0.25,
+        },
+      }),
+    );
+    expect(okCatalogRes.status).toBe(200);
+
+    // Accepts custom OpenRouter model ID
+    const okCustomRes = await supportChatSettingsPatch(
+      jsonRequest("/api/v1/admin/support-chat", {
+        method: "PATCH",
+        body: {
+          mode: "custom",
+          customModelEndpoint: "openai/gpt-4.1-nano",
+          maxOutputTokens: 360,
+          temperature: 0.1,
+        },
+      }),
+    );
+    expect(okCustomRes.status).toBe(200);
+
+    const audit = await listConfigAuditLogs({ entityType: "support_chat_settings", limit: 10 });
+    expect(audit.items.length).toBeGreaterThanOrEqual(2);
+    expect(audit.items[0]?.action).toBe("support_chat.settings.updated");
   });
 });

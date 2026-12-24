@@ -5,6 +5,7 @@ import { getDatabase } from "@/db/client";
 import type { Transaction } from "@/db/connect";
 import { scenes, shots, storedImages, stories, storyTimelines, timelineCheckpoints, universes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { recordTimelineSnapshot } from "@/modules/history/entity-history";
 import { enforceCount } from "@/modules/plans/entitlements";
 import type { PlanLimits } from "@/modules/plans/catalog";
 import { getStory } from "@/modules/story/service";
@@ -80,6 +81,14 @@ async function persist({ tx, universeId, ownerId, current }: EditContext,
   await tx.update(stories).set({ updatedAt: values.updatedAt }).where(eq(stories.id, storyId));
   const [saved] = await tx.insert(storyTimelines).values({ ...values, storyId })
     .onConflictDoUpdate({ target: storyTimelines.storyId, set: values }).returning(fields);
+  await recordTimelineSnapshot(tx, {
+    universeId,
+    storyId,
+    composition,
+    actorUserId: actorId,
+    changeType: "timeline_saved",
+    coalesceWindowMs: 30_000,
+  });
   return saved;
 }
 

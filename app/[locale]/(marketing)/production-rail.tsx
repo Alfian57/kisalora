@@ -15,11 +15,9 @@ const pinQuery =
 
 type ProductionProps = {
   copy: typeof messages.landing.production;
-  playLabel: string;
-  pauseLabel: string;
 };
 
-export function ProductionRail({ copy, playLabel, pauseLabel }: ProductionProps) {
+export function ProductionRail({ copy }: ProductionProps) {
   const runway = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState<number | null>(null);
@@ -110,8 +108,6 @@ export function ProductionRail({ copy, playLabel, pauseLabel }: ProductionProps)
                         active={visible}
                         src="/marketing/landing/v02.mp4"
                         poster={productionFrame.src}
-                        playLabel={playLabel}
-                        pauseLabel={pauseLabel}
                       />
                     ) : (
                       <Image alt="" fill sizes="(max-width: 48rem) 100vw, 80vw" src={index === 0 ? study : edit} />

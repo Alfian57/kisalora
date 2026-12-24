@@ -9,6 +9,11 @@ import { canReadUserAvatar, deleteUserAvatar, uploadUserAvatar } from "@/modules
 import { dispatchMcpMessage } from "@/modules/mcp/protocol";
 import { authenticateMcpBearer, createMcpToken, listMcpTokens, revokeMcpToken } from "@/modules/mcp/tokens";
 import { handleSupportChat, supportChatInputSchema } from "@/modules/support/chat-service";
+import {
+  invalidateSupportChatSettingsCache,
+  resolveSupportChatRuntimeModel,
+  updateSupportChatSettings,
+} from "@/modules/support/settings";
 import { tourUpdateInput } from "@/modules/universe/tours";
 import { startTestDatabase } from "./database";
 
@@ -165,7 +170,7 @@ describe("avatars, guided tour state, MCP tokens/protocol, and support chatbot",
     await expect(authenticateMcpBearer(`Bearer ${created.token}`)).rejects.toMatchObject({ status: 401 });
   });
 
-  it("answers EN/ID support chat from public RAG and refuses prompt injection", async () => {
+  it("answers EN/ID support chat from public RAG, blocks coding/spam/floods, and uses dynamic admin model settings", async () => {
     const idReply = await handleSupportChat({
       input: supportChatInputSchema.parse({
         locale: "id",
@@ -184,5 +189,72 @@ describe("avatars, guided tour state, MCP tokens/protocol, and support chatbot",
       userId: ownerId,
     });
     expect(blocked.reply.toLowerCase()).toContain("cannot");
+
+    const codingBlocked = await handleSupportChat({
+      input: supportChatInputSchema.parse({
+        locale: "id",
+        messages: [{ role: "user", content: "Buatkan script Python untuk scraping data website" }],
+      }),
+      userId: ownerId,
+    });
+    expect(codingBlocked.reply.toLowerCase()).toContain("coding");
+
+    const spamBlocked = await handleSupportChat({
+      input: supportChatInputSchema.parse({
+        locale: "en",
+        messages: [{ role: "user", content: "spam spam spam spam spam spam" }],
+      }),
+      userId: ownerId,
+    });
+    expect(spamBlocked.reply.toLowerCase()).toContain("clear question");
+
+    // Duplicate message flood (3rd identical message within 2m hits 429)
+    const dupMsg = supportChatInputSchema.parse({
+      locale: "en",
+      messages: [{ role: "user", content: "How do I connect MCP in Studio Settings?" }],
+    });
+    await handleSupportChat({ input: dupMsg, userId: strangerId });
+    await handleSupportChat({ input: dupMsg, userId: strangerId });
+    await expect(handleSupportChat({ input: dupMsg, userId: strangerId })).rejects.toMatchObject({
+      status: 429,
+      code: "RATE_LIMITED",
+    });
+
+    // Dynamic admin setting changes resolved runtime model immediately
+    await updateSupportChatSettings(adminId, {
+      mode: "catalog",
+      modelCode: "llm-gemini-flash",
+      maxOutputTokens: 380,
+      temperature: 0.15,
+    });
+    const catalogRuntime = await resolveSupportChatRuntimeModel();
+    expect(catalogRuntime).toMatchObject({
+      mode: "catalog",
+      modelCode: "llm-gemini-flash",
+      endpoint: "google/gemini-2.5-flash",
+      maxOutputTokens: 380,
+      temperature: 0.15,
+    });
+
+    await updateSupportChatSettings(adminId, {
+      mode: "custom",
+      customModelEndpoint: "google/gemini-2.5-flash-lite",
+      maxOutputTokens: 420,
+      temperature: 0.1,
+    });
+    const customRuntime = await resolveSupportChatRuntimeModel();
+    expect(customRuntime).toMatchObject({
+      mode: "custom",
+      endpoint: "google/gemini-2.5-flash-lite",
+    });
+
+    await updateSupportChatSettings(adminId, {
+      mode: "rag_only",
+      maxOutputTokens: 300,
+      temperature: 0,
+    });
+    const ragOnlyRuntime = await resolveSupportChatRuntimeModel();
+    expect(ragOnlyRuntime.mode).toBe("rag_only");
+    invalidateSupportChatSettingsCache();
   });
 });

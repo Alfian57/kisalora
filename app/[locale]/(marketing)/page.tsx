@@ -29,8 +29,6 @@ export default async function LandingPage() {
   const [locale, t, { landing }] = await Promise.all([getLocale(), getTranslations(), getMessages()]);
   const home = homePath(locale);
   const signUp = `${home}/sign-up`;
-  const mcpSettings = `${home}/studio/settings`;
-  const origin = process.env.APP_URL?.trim() || "https://kisalora.app";
 
   return (
     <div className={styles.landingShell}>
@@ -52,23 +50,14 @@ export default async function LandingPage() {
                 </a>
               </div>
             </div>
-            <HeroVideo loadingLabel={t("hero.loadingVideo")} playLabel={t("hero.playVideo")} pauseLabel={t("hero.pauseVideo")} />
+            <HeroVideo loadingLabel={t("hero.loadingVideo")} />
           </div>
         </section>
 
         <FilmOpening />
-        <FilmSequence copy={landing.film} playLabel={t("landing.film.play")} pauseLabel={t("landing.film.pause")} />
-        <ProductionRail
-          copy={landing.production}
-          playLabel={t("hero.playVideo")}
-          pauseLabel={t("hero.pauseVideo")}
-        />
-        <McpSetupSection
-          locale={locale}
-          origin={origin}
-          settingsHref={mcpSettings}
-          signUpHref={signUp}
-        />
+        <FilmSequence copy={landing.film} />
+        <ProductionRail copy={landing.production} />
+        <McpSetupSection locale={locale} />
         <Suspense fallback={<ContentSkeleton className={`${styles.planLoading} ${styles.planSkeleton}`} label={t("pricing.loading")}>
           <SkeletonBlock className={styles.planSkeletonHeading} />
           <SkeletonBlock className={styles.planSkeletonIntro} />

@@ -5,6 +5,13 @@ import {
 } from "@/db/schema";
 import type { PlanLimits } from "@/modules/plans/catalog";
 import { enforceCount, type Transaction } from "@/modules/plans/entitlements";
+import { recordCharacterSnapshot } from "@/modules/story/character-history";
+import {
+  recordLocationSnapshot,
+  recordStorySnapshot,
+  recordTimelineSnapshot,
+  recordWorldRecordSnapshot,
+} from "@/modules/history/entity-history";
 import { compositionSchema, createClip, emptyComposition } from "@/modules/timeline/composition";
 import { TEXT_PRESETS } from "@/modules/timeline/text";
 import { copyDemoMedia } from "./demo-media";
@@ -59,12 +66,18 @@ export async function seedVerdant(
     const [versionRow] = await tx.insert(characterVersions).values({
       characterId: charRow.id,
       version: 1,
+      label: indonesian ? "Versi Awal" : "Original",
       identity: item.identity,
       appearance: item.appearance,
       approvedAt,
       imageId: media.characters[item.key],
-      profile: item.profile,
+      profile: {
+        ...item.profile,
+        states: [{ storyId: story.id, ...item.episodeState }],
+      },
     }).returning({ id: characterVersions.id });
+
+    await tx.update(characters).set({ activeVersionId: versionRow.id }).where(eq(characters.id, charRow.id));
 
     charIds.set(item.key, charRow.id);
     charVersionIds.set(item.key, versionRow.id);
@@ -75,23 +88,52 @@ export async function seedVerdant(
           front: `Tampak depan penuh ${item.name} dalam pose berdiri netral untuk acuan proporsi dan kostum.`,
           back: `Tampak belakang penuh ${item.name} untuk konsistensi jubah, tali tas, dan potongan rambut.`,
           sideLeft: `Profil samping kiri ${item.name} untuk menjaga siluet wajah dan aksesori.`,
-          bodyDetail: `Detail wajah, mata, ekspresi, dan ciri fisik utama ${item.name}.`,
+          sideRight: `Profil samping kanan ${item.name} menjaga keseimbangan proporsi tubuh dan detail sisi kanan.`,
+          threeQuarter: `Sudut putar 45 derajat ${item.name} menampilkan kedalaman wajah dan lapisan busana.`,
+          faceDetail: `Close-up wajah ${item.name} menonjolkan mata, rambut, tekstur kulit, dan ciri khas wajah.`,
+          bodyDetail: `Detail postur, tangan, dan ciri fisik utama ${item.name} untuk konsistensi anatomi.`,
           outfitDetail: `Detail tekstur kain, gesper, liontin, dan properti utama yang selalu dikenakan ${item.name}.`,
+          expression: `Variasi ekspresi emosi ${item.name} (tenang, fokus, terkejut, hangat) dengan struktur wajah identik.`,
+          pose: `Pose aksi khas ${item.name} memperlihatkan gerak dinamis busana dan properti utama.`,
         }
       : {
           front: `Full-body front turnaround of ${item.name} in a neutral pose for proportions and silhouette consistency.`,
           back: `Full-body back turnaround of ${item.name} keeping cloak drape, straps, and hair volume consistent.`,
           sideLeft: `Left side profile turnaround of ${item.name} preserving facial profile and carried gear.`,
-          bodyDetail: `Close-up detail of ${item.name}'s face, eyes, hands, and defining physical features.`,
+          sideRight: `Right side profile turnaround of ${item.name} balancing body proportions and right-side gear.`,
+          threeQuarter: `Three-quarter 45-degree turnaround of ${item.name} capturing facial depth and layered garments.`,
+          faceDetail: `Close-up face study of ${item.name} detailing eyes, hair strands, skin texture, and facial features.`,
+          bodyDetail: `Proportion and posture reference of ${item.name}'s hands, build, and physical details.`,
           outfitDetail: `Close-up material and prop reference of ${item.name}'s clasp, fabrics, and signature accessories.`,
+          expression: `Four-expression sheet of ${item.name} keeping identical facial structure across key emotions.`,
+          pose: `Signature dynamic action pose of ${item.name} showcasing garment motion and iconic props.`,
         };
-    await tx.insert(characterReferenceSlots).values([
-      { versionId: versionRow.id, slot: "front", assetId: refs.front, notes: refNotes.front },
-      { versionId: versionRow.id, slot: "back", assetId: refs.back, notes: refNotes.back },
-      { versionId: versionRow.id, slot: "sideLeft", assetId: refs.sideLeft, notes: refNotes.sideLeft },
-      { versionId: versionRow.id, slot: "bodyDetail", assetId: refs.bodyDetail, notes: refNotes.bodyDetail },
-      { versionId: versionRow.id, slot: "outfitDetail", assetId: refs.outfitDetail, notes: refNotes.outfitDetail },
-    ]);
+    const slotEntries = (
+      [
+        "front",
+        "back",
+        "sideLeft",
+        "sideRight",
+        "threeQuarter",
+        "faceDetail",
+        "bodyDetail",
+        "outfitDetail",
+        "expression",
+        "pose",
+      ] as const
+    ).flatMap((slot) => {
+      const assetId = refs[slot];
+      return assetId ? [{ versionId: versionRow.id, slot, assetId, notes: refNotes[slot] }] : [];
+    });
+    if (slotEntries.length > 0) {
+      await tx.insert(characterReferenceSlots).values(slotEntries);
+    }
+    await recordCharacterSnapshot(tx, {
+      characterId: charRow.id,
+      actorUserId: ownerId,
+      changeType: "created",
+      versionId: versionRow.id,
+    });
   }
 
   // 3. Mature Character Relationships
@@ -421,6 +463,34 @@ export async function seedVerdant(
 
   const validated = compositionSchema.parse(composition);
   await tx.insert(storyTimelines).values({ storyId: story.id, composition: validated, updatedBy: ownerId });
+
+  for (const locationId of locIds.values()) {
+    await recordLocationSnapshot(tx, {
+      locationId,
+      actorUserId: ownerId,
+      changeType: "created",
+    });
+  }
+  for (const recordId of worldRecordIds.values()) {
+    await recordWorldRecordSnapshot(tx, {
+      recordId,
+      actorUserId: ownerId,
+      changeType: "created",
+    });
+  }
+  await recordStorySnapshot(tx, {
+    storyId: story.id,
+    actorUserId: ownerId,
+    changeType: "created",
+    summary: copy.story.title,
+  });
+  await recordTimelineSnapshot(tx, {
+    universeId,
+    storyId: story.id,
+    composition: validated,
+    actorUserId: ownerId,
+    changeType: "created",
+  });
 
   return media.cover;
 }

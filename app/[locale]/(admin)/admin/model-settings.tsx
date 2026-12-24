@@ -5,6 +5,7 @@ import { useLocale } from "next-intl";
 import { useId, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { FieldCaption } from "@/app/form-fields";
+import { ModelBrandLogo } from "@/app/model-select-dropdown";
 import { Icon } from "@/app/studio-icon";
 import { notifySuccess } from "@/lib/ui/toast";
 import type messages from "@/messages/en.json";
@@ -12,7 +13,8 @@ import workspace from "@/app/workspace.module.css";
 import { modelKinds, MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT, type ModelKind } from "@/modules/generation/model-registry";
 import { adminRequest } from "./admin-api";
 import { AdminEmpty, AdminHeading, AdminNumberInput, AdminStatus } from "./admin-ui";
-import type { AdminModelVersion } from "./admin-types";
+import type { AdminModelVersion, AdminSupportChatSummary } from "./admin-types";
+import { SupportChatModelCard } from "./support-chat-model-card";
 import styles from "./admin.module.css";
 
 type Copy = typeof messages.admin;
@@ -24,14 +26,24 @@ const kindLabels: Record<ModelKind, { en: string; id: string }> = {
   audio: { en: "Voice & Audio Models", id: "Model Suara & Audio" },
 };
 
-export function ModelSettings({ models, copy }: { models: AdminModelVersion[]; copy: Copy }) {
+export function ModelSettings({
+  models,
+  supportChat,
+  copy,
+}: {
+  models: AdminModelVersion[];
+  supportChat: AdminSupportChatSummary;
+  copy: Copy;
+}) {
   const locale = useLocale();
   const isId = locale === "id";
   const active = models.filter((model) => model.active);
+  const llmModels = active.filter((model) => (model.kind ?? "image") === "llm");
 
   return (
     <div className={styles.pageStack}>
       <AdminHeading icon="sliders" title={copy.modelsTitle} description={copy.modelsDescription} />
+      <SupportChatModelCard copy={copy} llmModels={llmModels} summary={supportChat} />
       {active.length ? (
         modelKinds.map((kind) => {
           const items = active.filter((m) => (m.kind ?? "image") === kind);
@@ -100,7 +112,7 @@ function ModelVersion({ copy, model, isId }: { copy: Copy; model: AdminModelVers
   return (
     <form className={`${workspace.panel} ${styles.modelCard}`} onSubmit={submit} aria-busy={busy} aria-labelledby={titleId}>
       <header className={`${styles.identification} ${styles.modelIdentity}`}>
-        <span className={styles.itemIcon}><Icon name="sliders" size={18} /></span>
+        <ModelBrandLogo code={model.code} endpoint={model.endpoint} displayName={model.displayName} size={18} />
         <div>
           <h3 id={titleId} className={workspace.cardTitle}>{model.displayName ?? model.code}</h3>
           <p className={`${styles.muted} ${styles.itemMetadata}`}>

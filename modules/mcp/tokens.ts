@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { and, count, desc, eq, gt, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
@@ -10,6 +10,7 @@ import { mcpScopes, type McpScope } from "./types";
 
 const MAX_ACTIVE_TOKENS = 10;
 const MCP_REQUESTS_PER_MINUTE = 60;
+const ENCRYPTED_PREFIX = "v1:";
 
 export const createMcpTokenInput = z.strictObject({
   name: z.string().trim().min(2).max(80),
@@ -34,6 +35,14 @@ export type McpTokenSummary = {
   createdAt: string;
 };
 
+export type McpSetupTokenItem = McpTokenSummary & {
+  /**
+   * Decrypted personal token value for the authenticated owner's Studio MCP setup auto-fill.
+   * Always null for revoked, expired, or legacy pre-encryption tokens.
+   */
+  tokenValue: string | null;
+};
+
 export type McpAuthContext = {
   tokenId: string;
   userId: string;
@@ -43,6 +52,41 @@ export type McpAuthContext = {
 
 function hashToken(raw: string) {
   return createHash("sha256").update(raw).digest("hex");
+}
+
+function getTokenEncryptionKey(): Buffer | null {
+  const secret = process.env.BETTER_AUTH_SECRET?.trim();
+  if (!secret || secret.length < 16) return null;
+  return createHash("sha256").update(`kisalora:mcp-token-v1:${secret}`).digest();
+}
+
+function encryptMcpToken(rawToken: string): string | null {
+  const key = getTokenEncryptionKey();
+  if (!key) return null;
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const encrypted = Buffer.concat([cipher.update(rawToken, "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${ENCRYPTED_PREFIX}${iv.toString("base64url")}:${tag.toString("base64url")}:${encrypted.toString("base64url")}`;
+}
+
+function decryptMcpToken(encoded: string | null | undefined): string | null {
+  if (!encoded || !encoded.startsWith(ENCRYPTED_PREFIX)) return null;
+  const key = getTokenEncryptionKey();
+  if (!key) return null;
+  const parts = encoded.slice(ENCRYPTED_PREFIX.length).split(":");
+  if (parts.length !== 3) return null;
+  try {
+    const iv = Buffer.from(parts[0]!, "base64url");
+    const tag = Buffer.from(parts[1]!, "base64url");
+    const payload = Buffer.from(parts[2]!, "base64url");
+    const decipher = createDecipheriv("aes-256-gcm", key, iv);
+    decipher.setAuthTag(tag);
+    const decrypted = Buffer.concat([decipher.update(payload), decipher.final()]).toString("utf8");
+    return decrypted.startsWith("ksl_") ? decrypted : null;
+  } catch {
+    return null;
+  }
 }
 
 export function hasMcpScope(ctx: McpAuthContext, required: McpScope) {
@@ -82,6 +126,47 @@ export async function listMcpTokens(userId: string): Promise<McpTokenSummary[]> 
   }));
 }
 
+/**
+ * Loads the authenticated owner's tokens for the Studio MCP setup page,
+ * decrypting active personal tokens so setup commands can auto-fill PERSONAL_TOKEN.
+ */
+export async function listMcpTokensForSetup(userId: string): Promise<McpSetupTokenItem[]> {
+  const db = getDatabase();
+  const now = Date.now();
+  const rows = await db
+    .select({
+      id: mcpTokens.id,
+      name: mcpTokens.name,
+      tokenPrefix: mcpTokens.tokenPrefix,
+      encryptedToken: mcpTokens.encryptedToken,
+      scopes: mcpTokens.scopes,
+      expiresAt: mcpTokens.expiresAt,
+      lastUsedAt: mcpTokens.lastUsedAt,
+      revokedAt: mcpTokens.revokedAt,
+      createdAt: mcpTokens.createdAt,
+    })
+    .from(mcpTokens)
+    .where(eq(mcpTokens.userId, userId))
+    .orderBy(desc(mcpTokens.createdAt))
+    .limit(50);
+
+  return rows.map((row) => {
+    const expired = row.expiresAt !== null && row.expiresAt.getTime() <= now;
+    const isActive = row.revokedAt === null && !expired;
+    return {
+      id: row.id,
+      name: row.name,
+      tokenPrefix: row.tokenPrefix,
+      scopes: row.scopes,
+      expiresAt: row.expiresAt?.toISOString() ?? null,
+      lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
+      revokedAt: row.revokedAt?.toISOString() ?? null,
+      createdAt: row.createdAt.toISOString(),
+      tokenValue: isActive ? decryptMcpToken(row.encryptedToken) : null,
+    };
+  });
+}
+
 export async function createMcpToken(userId: string, rawInput: unknown) {
   const input = createMcpTokenInput.parse(rawInput);
   const db = getDatabase();
@@ -104,6 +189,7 @@ export async function createMcpToken(userId: string, rawInput: unknown) {
   const secret = `ksl_${randomBytes(24).toString("base64url")}`;
   const tokenPrefix = secret.slice(0, 12);
   const tokenHash = hashToken(secret);
+  const encryptedToken = encryptMcpToken(secret);
   const expiresAt = input.expiresInDays
     ? new Date(now.getTime() + input.expiresInDays * 24 * 60 * 60 * 1000)
     : null;
@@ -115,6 +201,7 @@ export async function createMcpToken(userId: string, rawInput: unknown) {
       name: input.name,
       tokenPrefix,
       tokenHash,
+      encryptedToken,
       scopes: input.scopes,
       expiresAt,
     })
@@ -147,16 +234,15 @@ export async function createMcpToken(userId: string, rawInput: unknown) {
 export async function revokeMcpToken(userId: string, tokenId: string) {
   const parsedId = z.uuid().parse(tokenId);
   const db = getDatabase();
-  const [updated] = await db
-    .update(mcpTokens)
-    .set({ revokedAt: new Date() })
-    .where(and(eq(mcpTokens.id, parsedId), eq(mcpTokens.userId, userId), isNull(mcpTokens.revokedAt)))
-    .returning({ id: mcpTokens.id, revokedAt: mcpTokens.revokedAt });
+  const [deleted] = await db
+    .delete(mcpTokens)
+    .where(and(eq(mcpTokens.id, parsedId), eq(mcpTokens.userId, userId)))
+    .returning({ id: mcpTokens.id });
 
-  if (!updated) {
+  if (!deleted) {
     throw new ApiError(404, "NOT_FOUND", "errors.notFound");
   }
-  return { id: updated.id, revokedAt: updated.revokedAt?.toISOString() ?? null };
+  return { id: deleted.id, revokedAt: new Date().toISOString() };
 }
 
 export async function authenticateMcpBearer(authorizationHeader: string | null): Promise<McpAuthContext> {

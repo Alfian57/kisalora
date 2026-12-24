@@ -21,6 +21,7 @@ export const characterProfile = z.strictObject({
   })).max(100).refine((rows) => new Set(rows.map((row) => row.storyId)).size === rows.length).optional(),
   gallery: z.array(z.strictObject({
     kind: z.enum(["wardrobe", "expression", "pose"]), name: z.string().trim().min(1).max(120), imageId: link,
+    referenceImageIds: z.array(z.uuid()).max(6).optional(),
     notes: trait,
   })).max(48).optional(),
 });

@@ -22,6 +22,12 @@ export type SeededCharacterCopy = {
     turningPoint: string;
     endingState: string;
   };
+  episodeState: {
+    knowledge: string;
+    emotion: string;
+    condition: string;
+    outfit: string;
+  };
 };
 
 export type SeededRelationshipCopy = {
@@ -185,6 +191,12 @@ export const verdantCopy: Record<"en" | "id", VerdantLocaleCopy> = {
           turningPoint: "Accepts the Amber Pendant knowing Kaelen is already tracking her through the pines.",
           endingState: "Steps across the Archive threshold as its active guardian.",
         },
+        episodeState: {
+          knowledge: "Knows the Amber Key responds to the Root Sanctuary threshold and suspects Kaelen is already inside Mistwood.",
+          emotion: "Quietly resolved despite the weight of stepping out of Bram's shadow.",
+          condition: "Alert, mist-dampened cloak from the dusk crossing, uninjured.",
+          outfit: "Sage-green wool hooded cloak with antique brass clasp, ivory linen tunic, leather satchel, glowing amber pendant.",
+        },
       },
       {
         key: "bram",
@@ -229,6 +241,12 @@ export const verdantCopy: Record<"en" | "id", VerdantLocaleCopy> = {
           turningPoint: "Places the Amber Pendant in Elara's palm and reveals the midnight deadline.",
           endingState: "Trusts the next generation to carry the Archive's lantern forward.",
         },
+        episodeState: {
+          knowledge: "Knows the Gilded Ledger's auditors gave Kaelen until dawn to locate the unedited valley surveys.",
+          emotion: "Solemn urgency softened by deep pride and trust in Elara.",
+          condition: "Failing eyesight in low light, leaning steadily on his oak compass staff.",
+          outfit: "Dark slate-green quilted archivist coat with gold trim, round brass spectacles, brass oil lantern at his belt.",
+        },
       },
       {
         key: "kaelen",
@@ -272,6 +290,12 @@ export const verdantCopy: Record<"en" | "id", VerdantLocaleCopy> = {
           startingState: "Patient hunter stalking the Observatory from the twilight treeline.",
           turningPoint: "Spots the amber glow in the window and realizes Bram has handed over the key.",
           endingState: "Moves silently into the pines on Elara's trail toward the root sanctuary.",
+        },
+        episodeState: {
+          knowledge: "Confirms the Amber Key is active again and tracks Elara's path down the Mistwood stream.",
+          emotion: "Cool, calculating focus masked by wry restraint.",
+          condition: "Rested, silent-footed, navigating the twilight mist without a lantern.",
+          outfit: "Pine-black double-breasted coat with antique-gold buttons, charcoal hooded cape, fingerless gloves, brass map tube.",
         },
       },
     ],
@@ -684,6 +708,12 @@ export const verdantCopy: Record<"en" | "id", VerdantLocaleCopy> = {
           turningPoint: "Menerima Liontin Ambar meski tahu Kaelen sudah membuntutinya di balik kabut.",
           endingState: "Melangkah ke ambang pintu Arsip sebagai penjaga barunya.",
         },
+        episodeState: {
+          knowledge: "Mengetahui Kunci Ambar bereaksi terhadap Gerbang Akar Purba dan menduga Kaelen sudah menyusup ke Hutan Kabut.",
+          emotion: "Tenang namun bertekad kuat meski memikul amanah baru dari Bram.",
+          condition: "Waspada, jubah sedikit lembap oleh kabut senja, fisik bugar tanpa cedera.",
+          outfit: "Jubah wol hijau sage berkerudung dengan gesper kuningan antik, tunik linen gading, tas kulit, liontin ambar bercahaya.",
+        },
       },
       {
         key: "bram",
@@ -728,6 +758,12 @@ export const verdantCopy: Record<"en" | "id", VerdantLocaleCopy> = {
           turningPoint: "Menyerahkan Liontin Ambar ke telapak tangan Elara dan mengungkap batas waktu tengah malam.",
           endingState: "Memercayakan lentera penjaga Arsip kepada generasi berikutnya.",
         },
+        episodeState: {
+          knowledge: "Mengetahui para Auditor Serikat Catatan Emas memberi Kaelen batas waktu hingga fajar untuk menemukan peta lembah asli.",
+          emotion: "Khidmat dan waspada, diliputi rasa percaya penuh kepada Elara.",
+          condition: "Penglihatan kian rabun dalam cahaya redup, bertumpu mantap pada tongkat kompas kayu ek.",
+          outfit: "Mantel arsiparis hijau gelap berlapis bersulam emas, kacamata bulat kuningan, lentera minyak kuningan di sabuk.",
+        },
       },
       {
         key: "kaelen",
@@ -771,6 +807,12 @@ export const verdantCopy: Record<"en" | "id", VerdantLocaleCopy> = {
           startingState: "Pemburu sabar yang mengawasi Observatorium dari balik pepohonan pinus senja.",
           turningPoint: "Melihat kilau cahaya ambar di jendela dan menyadari Bram telah menyerahkan kuncinya.",
           endingState: "Menyelinap diam-diam ke dalam kabut mengikuti jejak Elara menuju gerbang akar.",
+        },
+        episodeState: {
+          knowledge: "Memastikan Kunci Ambar telah berpindah tangan dan melacak rute Elara menyusuri aliran Hutan Kabut.",
+          emotion: "Dingin, penuh perhitungan, dan terkendali.",
+          condition: "Prima, melangkah tanpa suara di balik kabut senja tanpa lentera.",
+          outfit: "Mantel panjang hitam-pinus berkancing emas antik, jubah bahu gelap, sarung tangan tanpa jari, tabung peta kuningan.",
         },
       },
     ],

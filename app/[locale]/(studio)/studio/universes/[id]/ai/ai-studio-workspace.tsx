@@ -14,7 +14,7 @@ import { AiPromptWorkbench } from "./ai-prompt-drawer";
 import { SceneGeneratorPanel } from "./scene-generator-panel";
 import css from "./ai-studio.module.css";
 
-type StudioTab = "image" | "video" | "scene" | "voice" | "jobs";
+type StudioTab = "image" | "video" | "scene" | "voice";
 
 export type JobFeedItem = {
   id: string;
@@ -47,7 +47,7 @@ type Props = {
   initialJobs: JobFeedItem[];
 };
 
-const validTabs: readonly StudioTab[] = ["image", "video", "scene", "voice", "jobs"];
+const validTabs: readonly StudioTab[] = ["image", "video", "scene", "voice"];
 
 export function AiStudioWorkspace({
   universeId,
@@ -70,8 +70,6 @@ export function AiStudioWorkspace({
   const [promptDraft, setPromptDraft] = useState("");
   const [selectedRef, setSelectedRef] = useState(images[0]?.id ?? "");
   const [jobs, setJobs] = useState<JobFeedItem[]>(initialJobs);
-  const [credits, setCredits] = useState(status.availableCredits);
-  const [workerOnline, setWorkerOnline] = useState(status.workerOnline);
   const [approvedIds, setApprovedIds] = useState<Set<string>>(() => new Set());
   const [promptNonce, setPromptNonce] = useState(0);
 
@@ -79,21 +77,11 @@ export function AiStudioWorkspace({
 
   const refreshQueue = useCallback(async () => {
     try {
-      const [jobsRes, statusRes] = await Promise.all([
-        fetch("/api/v1/generation/jobs?limit=30"),
-        fetch(`/api/v1/generation/status?universeId=${universeId}`),
-      ]);
+      const jobsRes = await fetch("/api/v1/generation/jobs?limit=30");
       if (jobsRes.ok) {
         const json = (await jobsRes.json()) as { data?: Array<JobFeedItem & { universeId: string }> };
         if (Array.isArray(json.data)) {
           setJobs(json.data.filter((item) => item.universeId === universeId).slice(0, 20));
-        }
-      }
-      if (statusRes.ok) {
-        const json = (await statusRes.json()) as { data?: { availableCredits: number; workerOnline: boolean } };
-        if (json.data) {
-          setCredits(json.data.availableCredits);
-          setWorkerOnline(json.data.workerOnline);
         }
       }
     } catch {
@@ -146,7 +134,7 @@ export function AiStudioWorkspace({
         </div>
 
         <div className={css.tabs} role="tablist" aria-label={t("title")}>
-          {(["image", "video", "scene", "voice", "jobs"] as const).map((entry) => (
+          {(["image", "video", "scene", "voice"] as const).map((entry) => (
             <button
               key={entry}
               type="button"
@@ -158,30 +146,13 @@ export function AiStudioWorkspace({
                 name={
                   entry === "image" ? "image"
                     : entry === "video" ? "film"
-                      : entry === "scene" ? "storyboard"
-                        : entry === "voice" ? "mic" : "history"
+                      : entry === "scene" ? "storyboard" : "mic"
                 }
                 size={14}
               />
               {t(`tabs.${entry}`)}
             </button>
           ))}
-        </div>
-
-        <div className={css.metaPills}>
-          <span className={`${css.pill} ${css.pillGold}`}>
-            <Icon name="sparkles" size={12} />{t("creditsBadge", { count: credits })}
-          </span>
-          <span className={css.pill}>{t("planBadge", { plan: status.planCode })}</span>
-          <span className={`${css.pill} ${provider === "fal" ? css.pillGreen : css.pillGold}`}>
-            {provider === "fal" ? t("providerFal") : t("providerMock")}
-          </span>
-          <span
-            className={`${css.pill} ${workerOnline ? css.pillGreen : css.pillWarn}`}
-            title={workerOnline ? t("workerOnline") : t("workerOffline")}
-          >
-            {workerOnline ? t("workerOnline") : t("workerOfflineShort")}
-          </span>
         </div>
       </header>
 
@@ -275,14 +246,6 @@ export function AiStudioWorkspace({
         }}
         center={
           <div className={css.stage}>
-            <p className={css.muted}>{t("subtitle")}</p>
-            {!workerOnline && tab !== "scene" && (
-              <div className={css.workerNotice} role="status">
-                <Icon name="clock" size={14} />
-                <span>{t("workerOffline")}</span>
-              </div>
-            )}
-
             {(tab === "image" || tab === "video" || tab === "voice") && (
               <AiPromptWorkbench
                 key={`${tab}-${promptNonce}`}
@@ -312,25 +275,6 @@ export function AiStudioWorkspace({
                 locations={places.map((p) => ({ value: p.versionId, label: p.name }))}
                 characters={characters.map((c) => ({ value: c.versionId, label: c.name }))}
               />
-            )}
-
-            {tab === "jobs" && (
-              <div className={css.queueList}>
-                {jobs.length === 0 ? (
-                  <p className={css.muted}>{t("emptyQueue")}</p>
-                ) : (
-                  jobs.map((job) => (
-                    <JobCard
-                      key={job.id}
-                      job={job}
-                      path={path}
-                      approved={job.assetId ? approvedIds.has(job.assetId) : false}
-                      onApprove={approveAsset}
-                      onCancel={cancelJob}
-                    />
-                  ))
-                )}
-              </div>
             )}
           </div>
         }

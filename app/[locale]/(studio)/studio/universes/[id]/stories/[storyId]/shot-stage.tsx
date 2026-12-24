@@ -43,19 +43,8 @@ export async function ShotStage({ actorId, path, editable, story, shot, people, 
   }));
   const assetPath = studioPath(path, "assets");
   return <div className={css.stack}>
-    <div className={css.row}>
-      <h2>{shot.title}</h2><span className={css.mono}>{shot.durationMs/1000} s</span>
-      <span className={css.end+" "+css.good}>{t(shot.production.status ?? "draft")}</span>
-    </div>
     {!voiceMode && (preview ? <Frame asset={preview} title={shot.title} /> :
       <Link className={css.viewer} href={assetPath}><span className={css.row}><Icon name="image" />{t("noMedia")}</span></Link>)}
-    <p className={css.text}>{shot.action}</p>
-    <div className={css.row}>
-      {shot.camera && <span className={css.muted}>{shot.camera}</span>}
-      {cast.map((person) => <Link key={person.versionId} className={css.btn} href={path+"/characters?character="+person.id}>
-        <Icon name="user" size={14} />{person.name} · v{person.version}
-      </Link>)}
-    </div>
     {editable ? <DialogueEditor key={shot.id} lines={shot.dialogue} shotId={shot.id} storyId={story.id} shotTitle={shot.title}
       storyLanguage={story.language} shotDurationMs={shot.durationMs} initialOpen={voiceMode}
       copy={{ ...copy.dialogue, fieldPlaceholder: copy.storyEditor.fieldPlaceholder }} audio={audio} generator={generator}

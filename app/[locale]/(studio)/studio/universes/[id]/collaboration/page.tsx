@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { Suspense } from "react";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
@@ -16,11 +15,10 @@ async function CollaborationContent({ params, locale, t }: {
   t: Awaited<ReturnType<typeof getTranslations<"collaboration">>>;
 }) {
   const { id } = await params;
-  const { ownerId, role, universe, path } = await ownedUniverse(id);
+  const { ownerId, role, universe } = await ownedUniverse(id);
   if (role !== "owner") notFound();
-  const [{ collaboration: copy }, hubT, collaborators] = await Promise.all([
+  const [{ collaboration: copy }, collaborators] = await Promise.all([
     getMessages(),
-    getTranslations("hub"),
     listCollaborators(ownerId, universe.id),
   ]);
 
@@ -29,9 +27,6 @@ async function CollaborationContent({ params, locale, t }: {
   return (
     <div className={css.page}>
       <header className={css.header}>
-        <Link className={css.backLink} href={path}>
-          <Icon name="chevronLeft" size={15} />{hubT("overview")}
-        </Link>
         <div className={css.hero}>
           <div className={css.heroInfo}>
             <h1><Icon name="users" size={21} />{t("title")} · {universe.name}</h1>

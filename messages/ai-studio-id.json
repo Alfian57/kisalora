@@ -28,7 +28,7 @@
   "promptPlaceholder": "Deskripsikan adegan, subjek, pencahayaan, sudut kamera, dan suasana yang diinginkan…",
   "voiceTextLabel": "Teks Narasi / Dialog",
   "voiceTextPlaceholder": "Tulis kalimat dialog atau narasi untuk diubah menjadi suara…",
-  "outputTitleLabel": "Judul Aset (opsional)",
+  "outputTitleLabel": "Judul Aset",
   "outputTitlePlaceholder": "mis. Potret Elara di tengah hujan",
   "referenceLabel": "Gambar Referensi",
   "noReferenceDraft": "Tanpa referensi (Text-to-Image)",

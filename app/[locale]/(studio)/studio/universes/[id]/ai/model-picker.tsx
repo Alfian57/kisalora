@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocale } from "next-intl";
 import { z } from "zod";
+import { ModelSelectDropdown, type ModelSelectOption } from "@/app/model-select-dropdown";
 import { Icon } from "@/app/studio-icon";
 import type { ModelKind } from "@/modules/generation/model-registry";
 import css from "./ai-studio.module.css";
@@ -43,6 +44,7 @@ export function ModelPicker({
   kind,
   value,
   onChange,
+  onModelsLoaded,
   languageFilter,
   disabled = false,
   label,
@@ -50,11 +52,13 @@ export function ModelPicker({
   kind: ModelKind;
   value: string;
   onChange: (modelCode: string, model: SelectableAiModel | undefined) => void;
+  onModelsLoaded?: (models: SelectableAiModel[]) => void;
   languageFilter?: "en" | "id";
   disabled?: boolean;
   label?: string;
 }) {
   const locale = useLocale();
+  const isId = locale === "id";
   const [models, setModels] = useState<SelectableAiModel[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -68,6 +72,7 @@ export function ModelPicker({
         if (!parsed.success) return;
         const list = parsed.data.data.groups[kind] ?? [];
         setModels(list);
+        onModelsLoaded?.(list);
       })
       .catch(() => undefined)
       .finally(() => {
@@ -76,11 +81,12 @@ export function ModelPicker({
     return () => {
       active = false;
     };
-  }, [kind]);
+  }, [kind, onModelsLoaded]);
 
-  const filtered = languageFilter
-    ? models.filter((m) => !m.language || m.language === languageFilter)
-    : models;
+  const filtered = useMemo(
+    () => (languageFilter ? models.filter((m) => !m.language || m.language === languageFilter) : models),
+    [models, languageFilter],
+  );
 
   useEffect(() => {
     if (!filtered.length) return;
@@ -96,7 +102,7 @@ export function ModelPicker({
   const selected = filtered.find((m) => m.code === value);
   const groupTitle =
     label ??
-    (locale === "id"
+    (isId
       ? kind === "image"
         ? "Model Gambar"
         : kind === "video"
@@ -112,49 +118,56 @@ export function ModelPicker({
             ? "LLM Model (Storyboard & Script)"
             : "Voice Model");
 
+  const options: ModelSelectOption[] = filtered.map((model) => {
+    const locked = model.allowedByPlan === false;
+    const subParts: string[] = [model.tier];
+    if (model.durationSeconds) subParts.push(`${model.durationSeconds}s`);
+    if (model.maxReferences && model.maxReferences > 0) {
+      subParts.push(isId ? `maks ${model.maxReferences} ref` : `up to ${model.maxReferences} refs`);
+    }
+    if (model.monthlyCap) {
+      subParts.push(isId ? `maks ${model.monthlyCap}/bln` : `max ${model.monthlyCap}/mo`);
+    }
+    return {
+      code: model.code,
+      displayName: model.displayName,
+      subtitle: subParts.join(" · "),
+      rightText: `${model.credits} cr`,
+      locked,
+      lockLabel: locked ? (model.requiredPlan ?? (isId ? "Upgrade" : "Upgrade")) : undefined,
+    };
+  });
+
   return (
     <div className={css.field}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
         <span style={{ fontSize: 12, fontWeight: 600 }}>{groupTitle}</span>
         {selected && (
           <small className={css.muted}>
-            {selected.credits} {locale === "id" ? "kredit" : "credits"} · {selected.tier}
+            {selected.credits} {isId ? "kredit" : "credits"} · {selected.tier}
             {selected.durationSeconds ? ` · ${selected.durationSeconds}s` : ""}
           </small>
         )}
       </div>
-      <select
-        aria-label={groupTitle}
-        disabled={disabled || loading || filtered.length === 0}
+      <ModelSelectDropdown
+        ariaLabel={groupTitle}
+        options={options}
         value={selected?.code ?? value}
-        onChange={(e) => {
-          const picked = filtered.find((m) => m.code === e.target.value);
-          onChange(e.target.value, picked);
+        disabled={disabled}
+        loading={loading}
+        loadingText={isId ? "Memuat model..." : "Loading models..."}
+        emptyText={isId ? "Tidak ada model tersedia" : "No models available"}
+        onChange={(code) => {
+          const picked = filtered.find((m) => m.code === code);
+          onChange(code, picked);
         }}
-      >
-        {loading && <option value={value}>{locale === "id" ? "Memuat model..." : "Loading models..."}</option>}
-        {!loading && filtered.length === 0 && (
-          <option value={value}>{locale === "id" ? "Tidak ada model tersedia" : "No models available"}</option>
-        )}
-        {filtered.map((model) => {
-          const locked = model.allowedByPlan === false;
-          const capText = model.monthlyCap ? ` (${locale === "id" ? `maks ${model.monthlyCap}/bln` : `max ${model.monthlyCap}/mo`})` : "";
-          const lockText = locked
-            ? ` [${locale === "id" ? `Perlu ${model.requiredPlan ?? "upgrade"}` : `Requires ${model.requiredPlan ?? "upgrade"}`}]`
-            : "";
-          return (
-            <option key={model.code} value={model.code} disabled={locked}>
-              {model.displayName} — {model.credits} cr{capText}{lockText}
-            </option>
-          );
-        })}
-      </select>
+      />
       {filtered.some((m) => m.allowedByPlan === false) && (
         <small className={css.muted} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
           <Icon name="lock" size={12} />
-          {locale === "id" ? "Beberapa model terkunci pada paket saat ini." : "Some models require a higher plan."}{" "}
+          {isId ? "Beberapa model terkunci pada paket saat ini." : "Some models require a higher plan."}{" "}
           <Link href={`/${locale}/studio/billing`} style={{ textDecoration: "underline" }}>
-            {locale === "id" ? "Upgrade paket" : "Upgrade plan"}
+            {isId ? "Upgrade paket" : "Upgrade plan"}
           </Link>
         </small>
       )}

@@ -1,11 +1,13 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { useLocale } from "next-intl";
+import { useEffect, useRef, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
-import css from "../production.module.css";
+import { CharacterCustomLooks, type CustomLookItem } from "./character-custom-looks";
+import prodCss from "../production.module.css";
+import css from "./character-tabs.module.css";
 
 const referenceSlots = [
   "front",
@@ -19,6 +21,8 @@ const referenceSlots = [
   "expression",
   "pose",
 ] as const;
+
+const coreKitSlots = ["front", "back", "sideLeft", "sideRight", "faceDetail", "bodyDetail"] as const;
 
 type SlotItem = {
   slot: string;
@@ -39,55 +43,164 @@ const slotLabels: Record<string, { en: string; id: string; hintEn: string; hintI
   pose: { en: "Action Pose", id: "Pose Aksi", hintEn: "Signature dynamic stance", hintId: "Pose gerakan khas karakter" },
 };
 
+const terminalJobStatuses = new Set(["COMPLETED", "FAILED", "CANCELLED"]);
+
 export function CharacterReferenceSheet({
   versionId,
   editable,
-  approved,
   fullReferenceKit,
+  provider,
   slots,
+  looks = [],
   images,
-  onGenerateSlot,
+  onMutated,
 }: {
   versionId: string;
   editable: boolean;
-  approved: boolean;
   fullReferenceKit: boolean;
+  provider: "mock" | "fal";
   slots: SlotItem[];
+  looks?: CustomLookItem[];
   images: Array<{ value: string; label: string }>;
-  onGenerateSlot: (slot: string) => void;
+  onMutated?: () => void;
 }) {
   const locale = useLocale();
+  const t = useTranslations("production");
   const router = useRouter();
   const isId = locale === "id";
-  const [busySlot, setBusySlot] = useState<string | null>(null);
+  const [generatingSlots, setGeneratingSlots] = useState<Record<string, string>>({});
   const [kitBusy, setKitBusy] = useState(false);
+  const pollTimers = useRef<Map<string, number>>(new Map());
+
+  useEffect(() => {
+    const timers = pollTimers.current;
+    return () => {
+      for (const timer of timers.values()) {
+        window.clearTimeout(timer);
+      }
+      timers.clear();
+    };
+  }, []);
 
   const bySlot = new Map(slots.map((s) => [s.slot, s]));
+  const filledCount = referenceSlots.filter((slot) => Boolean(bySlot.get(slot)?.assetId)).length;
+  const missingCoreCount = coreKitSlots.filter((slot) => !bySlot.get(slot)?.assetId).length;
 
-  async function assignSlot(slot: string, assetId: string | null, notes?: string) {
-    if (!editable || approved || busySlot) return;
-    setBusySlot(slot);
+  function scheduleJobPoll(slot: string, jobId: string, label: string, attempt = 0) {
+    const existing = pollTimers.current.get(slot);
+    if (existing) window.clearTimeout(existing);
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/v1/generation/jobs/${encodeURIComponent(jobId)}`, { cache: "no-store" });
+        if (!res.ok) throw new Error("poll failed");
+        const json = (await res.json()) as { data?: { status?: string } };
+        const status = json.data?.status ?? "";
+
+        if (status === "COMPLETED") {
+          pollTimers.current.delete(slot);
+          setGeneratingSlots((prev) => {
+            const next = { ...prev };
+            delete next[slot];
+            return next;
+          });
+          notifySuccess(
+            isId
+              ? `${label} berhasil digenerate dan disimpan.`
+              : `${label} generated and saved to gallery.`,
+          );
+          onMutated?.();
+          router.refresh();
+          return;
+        }
+
+        if (terminalJobStatuses.has(status)) {
+          pollTimers.current.delete(slot);
+          setGeneratingSlots((prev) => {
+            const next = { ...prev };
+            delete next[slot];
+            return next;
+          });
+          notifyError(isId ? `Gagal generate ${label}.` : `Failed to generate ${label}.`);
+          return;
+        }
+
+        if (attempt < 90) {
+          scheduleJobPoll(slot, jobId, label, attempt + 1);
+        } else {
+          pollTimers.current.delete(slot);
+          setGeneratingSlots((prev) => {
+            const next = { ...prev };
+            delete next[slot];
+            return next;
+          });
+        }
+      } catch {
+        if (attempt < 6) {
+          scheduleJobPoll(slot, jobId, label, attempt + 1);
+        } else {
+          pollTimers.current.delete(slot);
+          setGeneratingSlots((prev) => {
+            const next = { ...prev };
+            delete next[slot];
+            return next;
+          });
+        }
+      }
+    }, 2000);
+
+    pollTimers.current.set(slot, timer);
+  }
+
+  async function generateSlot(slot: string, label: string) {
+    if (!editable || generatingSlots[slot]) return;
+    setGeneratingSlots((prev) => ({ ...prev, [slot]: "starting" }));
     try {
-      const res = await fetch(`/api/v1/character-versions/${versionId}/references`, {
+      const res = await fetch(`/api/v1/character-versions/${versionId}/references/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ slot, assetId, ...(notes !== undefined ? { notes } : {}) }),
+        body: JSON.stringify({
+          slot,
+          ...(provider === "fal" ? { providerProcessingAccepted: true as const } : {}),
+        }),
       });
       if (!res.ok) {
-        notifyError(isId ? "Gagal menyimpan slot referensi." : "Failed to save reference slot.");
+        const err = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
+        const code = err?.error?.code;
+        setGeneratingSlots((prev) => {
+          const next = { ...prev };
+          delete next[slot];
+          return next;
+        });
+        notifyError(
+          code === "INSUFFICIENT_CREDITS"
+            ? isId ? "Kredit tidak mencukupi untuk generate gambar ini." : "Not enough credits to generate this image."
+            : code === "JOB_LIMIT_REACHED"
+              ? isId ? "Batas antrean aktif tercapai. Tunggu proses lain selesai." : "Active job limit reached. Wait for current jobs to finish."
+              : isId ? `Gagal menjadwalkan generate ${label}.` : `Failed to start generation for ${label}.`,
+        );
         return;
       }
-      notifySuccess(isId ? "Slot referensi diperbarui." : "Reference slot updated.");
-      router.refresh();
+      const json = (await res.json()) as { data: { jobId: string; creditsReserved: number } };
+      setGeneratingSlots((prev) => ({ ...prev, [slot]: json.data.jobId }));
+      notifySuccess(
+        isId
+          ? `Membuat ${label} (${json.data.creditsReserved} kredit)...`
+          : `Generating ${label} (${json.data.creditsReserved} credits)...`,
+      );
+      scheduleJobPoll(slot, json.data.jobId, label);
     } catch {
-      notifyError(isId ? "Gagal menyimpan slot referensi." : "Failed to save reference slot.");
-    } finally {
-      setBusySlot(null);
+      setGeneratingSlots((prev) => {
+        const next = { ...prev };
+        delete next[slot];
+        return next;
+      });
+      notifyError(isId ? `Gagal menjadwalkan generate ${label}.` : `Failed to start generation for ${label}.`);
     }
   }
 
   async function generateFullKit() {
-    if (!editable || kitBusy) return;
+    if (!editable || kitBusy || !fullReferenceKit || missingCoreCount === 0) return;
     setKitBusy(true);
     try {
       const res = await fetch(`/api/v1/character-versions/${versionId}/reference-kit`, {
@@ -95,7 +208,8 @@ export function CharacterReferenceSheet({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           modelCode: "image-reference",
-          slots: ["front", "back", "sideLeft", "sideRight", "faceDetail", "bodyDetail"],
+          slots: [...coreKitSlots],
+          ...(provider === "fal" ? { providerProcessingAccepted: true as const } : {}),
         }),
       });
       if (!res.ok) {
@@ -110,7 +224,15 @@ export function CharacterReferenceSheet({
         );
         return;
       }
-      const json = (await res.json()) as { data: { queued: unknown[]; failed: unknown[] } };
+      const json = (await res.json()) as {
+        data: { queued: Array<{ slot: string; jobId: string }>; failed: unknown[] };
+      };
+      for (const item of json.data.queued) {
+        const meta = slotLabels[item.slot];
+        const label = meta ? (isId ? meta.id : meta.en) : item.slot;
+        setGeneratingSlots((prev) => ({ ...prev, [item.slot]: item.jobId }));
+        scheduleJobPoll(item.slot, item.jobId, label);
+      }
       notifySuccess(
         isId
           ? `${json.data.queued.length} sudut referensi masuk antrean AI.`
@@ -124,88 +246,137 @@ export function CharacterReferenceSheet({
     }
   }
 
+  const anyNotes = referenceSlots.some((slot) => Boolean(bySlot.get(slot)?.notes));
+  const kitTooltipText = !fullReferenceKit
+    ? t("referenceKitTooltipLocked")
+    : missingCoreCount > 0
+      ? t("referenceKitTooltipReady", { count: missingCoreCount })
+      : t("referenceKitTooltipComplete");
+
   return (
-    <div style={{ display: "grid", gap: 12 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <div>
-          <h3 style={{ margin: 0, fontSize: 15 }}>
-            {isId ? "Lembar Referensi Multi-Sudut & Detail Tubuh" : "Multi-Angle Turnaround & Body Detail Sheet"}
-          </h3>
-          <p className={css.text} style={{ margin: "2px 0 0", opacity: 0.78 }}>
+    <div className={css.panelStack}>
+      <div className={css.sectionHeader}>
+        <div className={css.sectionHeaderMeta}>
+          <div className={css.sectionHeaderTitle}>
+            <h3>
+              {isId ? "Lembar Referensi Multi-Sudut & Detail Tubuh" : "Multi-Angle Turnaround & Body Detail Sheet"}
+            </h3>
+          </div>
+          <small>
             {isId
               ? "Simpan tampak depan, belakang, samping, dan detail tubuh agar seluruh hasil generate AI konsisten."
               : "Store front, back, side views, and body details so AI generation stays consistent across shots."}
-          </p>
+          </small>
         </div>
-        {editable && (
-          <button
-            type="button"
-            className={css.btn}
-            disabled={kitBusy || !fullReferenceKit}
-            onClick={generateFullKit}
-            title={fullReferenceKit ? undefined : isId ? "Tersedia di Starter+" : "Available on Starter+"}
-          >
-            <Icon name={fullReferenceKit ? "sparkles" : "lock"} size={14} />
-            {kitBusy
-              ? isId ? "Menjadwalkan..." : "Queuing..."
-              : isId ? "Generate Reference Kit" : "Generate Reference Kit"}
-          </button>
-        )}
+        <div className={css.sectionHeaderRight}>
+          <span className={css.countPill}>
+            {t("galleryProgress", { filled: filledCount, total: referenceSlots.length })}
+          </span>
+          {editable && (
+            <div className={css.kitTooltipWrap} tabIndex={0}>
+              <button
+                type="button"
+                className={prodCss.btn}
+                disabled={kitBusy || !fullReferenceKit || missingCoreCount === 0}
+                onClick={generateFullKit}
+                aria-describedby="reference-kit-tooltip"
+              >
+                <Icon name={fullReferenceKit ? "sparkles" : "lock"} size={14} />
+                {kitBusy
+                  ? isId ? "Menjadwalkan..." : "Queuing..."
+                  : "Generate Reference Kit"}
+              </button>
+              <div id="reference-kit-tooltip" className={css.kitTooltip} role="tooltip">
+                <div>{kitTooltipText}</div>
+                {!fullReferenceKit && (
+                  <span className={css.kitTooltipPlan}>
+                    <Icon name="lock" size={12} />
+                    {t("referenceKitMinPlan")}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
-      <div className={css.gallery}>
+      <div className={css.slotGrid}>
         {referenceSlots.map((slot) => {
           const entry = bySlot.get(slot);
           const meta = slotLabels[slot] ?? { en: slot, id: slot, hintEn: "", hintId: "" };
           const label = isId ? meta.id : meta.en;
           const hint = isId ? meta.hintId : meta.hintEn;
-          const isBusy = busySlot === slot;
+          const isGenerating = Boolean(generatingSlots[slot]);
+          const filled = Boolean(entry?.assetId);
+
           return (
-            <div key={slot} className={css.slot} style={{ display: "grid", gap: 6, padding: 8 }}>
-              <span className={css.slotFrame}>
+            <article key={slot} className={css.slotCard} data-filled={filled || undefined}>
+              <div className={css.slotFrame}>
                 {entry?.assetId ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={`/api/v1/assets/${entry.assetId}/content`} alt={label} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                  <img src={`/api/v1/assets/${entry.assetId}/content`} alt={label} />
                 ) : (
-                  <Icon name="image" size={24} />
+                  <div className={css.slotEmptyPlaceholder}>
+                    <span className={css.slotEmptyIcon}>
+                      <Icon name="image" size={18} />
+                    </span>
+                    <span>{t("galleryEmptySlot")}</span>
+                  </div>
                 )}
-              </span>
-              <strong style={{ fontSize: 12 }}>{label}</strong>
-              <small style={{ fontSize: 11, opacity: 0.72 }}>{hint}</small>
-              {entry?.notes && (
-                <small style={{ fontSize: 11, opacity: 0.85, fontStyle: "italic" }}>{entry.notes}</small>
-              )}
-              {editable && (
-                <div style={{ display: "grid", gap: 4 }}>
-                  <button
-                    type="button"
-                    className={css.btn}
-                    style={{ fontSize: 11, padding: "4px 8px" }}
-                    onClick={() => onGenerateSlot(slot)}
-                  >
-                    <Icon name="sparkles" size={12} />
-                    {isId ? "Generate AI" : "AI Generate"}
-                  </button>
-                  {!approved && (
-                    <select
-                      aria-label={label}
-                      disabled={isBusy}
-                      value={entry?.assetId ?? ""}
-                      onChange={(e) => void assignSlot(slot, e.target.value || null, entry?.notes)}
-                      style={{ fontSize: 11 }}
-                    >
-                      <option value="">{isId ? "Pilih aset..." : "Assign asset..."}</option>
-                      {images.map((img) => (
-                        <option key={img.value} value={img.value}>{img.label}</option>
-                      ))}
-                    </select>
-                  )}
+                {isGenerating && (
+                  <div className={css.slotGeneratingOverlay} role="status">
+                    <span className={css.slotSpinner} aria-hidden="true" />
+                    <span>{isId ? "Membuat gambar..." : "Generating..."}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className={css.slotBody}>
+                <div className={css.slotHead}>
+                  <strong className={css.slotTitle}>{label}</strong>
+                  <small className={css.slotHint}>{hint}</small>
                 </div>
-              )}
-            </div>
+
+                {anyNotes && (
+                  <div className={css.slotNotesWrap} tabIndex={0}>
+                    <div className={css.slotNotes}>
+                      <span className={css.slotNotesText}>{entry?.notes || hint}</span>
+                    </div>
+                    <div className={css.slotNotesTooltip} role="tooltip">
+                      {entry?.notes || hint}
+                    </div>
+                  </div>
+                )}
+
+                {editable && (
+                  <div className={css.slotActions}>
+                    <button
+                      type="button"
+                      className={`${prodCss.btn} ${css.slotActionBtn}`}
+                      disabled={isGenerating}
+                      onClick={() => void generateSlot(slot, label)}
+                    >
+                      <Icon name="sparkles" size={13} />
+                      {isGenerating
+                        ? isId ? "Generating..." : "Generating..."
+                        : isId ? "Generate AI" : "AI Generate"}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </article>
           );
         })}
       </div>
+
+      <CharacterCustomLooks
+        versionId={versionId}
+        editable={editable}
+        provider={provider}
+        looks={looks}
+        images={images}
+        onMutated={onMutated}
+      />
     </div>
   );
 }

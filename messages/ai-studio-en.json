@@ -28,7 +28,7 @@
   "promptPlaceholder": "Describe the shot, subject, lighting, camera angle, and mood…",
   "voiceTextLabel": "Narration / Dialogue Script",
   "voiceTextPlaceholder": "Type the spoken lines or narration to synthesize…",
-  "outputTitleLabel": "Asset Title (optional)",
+  "outputTitleLabel": "Asset Title",
   "outputTitlePlaceholder": "e.g. Elara portrait in rain",
   "referenceLabel": "Reference Image",
   "noReferenceDraft": "No reference (Text-to-Image draft)",

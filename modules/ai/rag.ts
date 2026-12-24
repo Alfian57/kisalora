@@ -227,10 +227,13 @@ export async function retrieveUniverseContext(
   const charById = new Map<string, { character: typeof characters.$inferSelect; version: typeof characterVersions.$inferSelect }>();
   for (const row of charRows) {
     const picked = charById.get(row.character.id);
-    if (!picked || targetCharVersionIds.has(row.version.id)) {
-      if (!picked || !targetCharVersionIds.has(picked.version.id)) {
-        charById.set(row.character.id, row);
-      }
+    const rowRequested = targetCharVersionIds.has(row.version.id);
+    const pickedRequested = picked ? targetCharVersionIds.has(picked.version.id) : false;
+    const rowActive = row.character.activeVersionId === row.version.id;
+    const pickedActive = picked ? picked.character.activeVersionId === picked.version.id : false;
+
+    if (!picked || (rowRequested && !pickedRequested) || (!pickedRequested && rowActive && !pickedActive)) {
+      charById.set(row.character.id, row);
     }
   }
 

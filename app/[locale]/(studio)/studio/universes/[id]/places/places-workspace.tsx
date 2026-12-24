@@ -347,11 +347,6 @@ export function PlacesWorkspace({
           <h2>{t("emptyTitle")}</h2>
           <p>{t("emptyBody")}</p>
           {editable && (
-            <button type="button" className={relCss.btn} onClick={() => setAiOpen(true)}>
-              <Icon name="sparkles" size={14} />{ai("generateWithAi")}
-            </button>
-          )}
-          {editable && (
             <button type="button" className={relCss.primaryBtn} onClick={() => setPlaceDialog({ open: true, editing: null })}>
               <Icon name="plus" size={15} />{t("addPlace")}
             </button>
@@ -431,7 +426,8 @@ export function PlacesWorkspace({
                 selection={selection}
                 onSelectEdge={(id) => setSelection({ kind: "edge", id })}
                 onSelectNode={(id) => setSelection({ kind: "node", id })}
-                onEditPlace={(pl) => setPlaceDialog({ open: true, editing: pl })}
+                onPlaceUpdated={(updated) => handlePlaceSaved(updated, false)}
+                onRefresh={() => router.refresh()}
                 onEditConnection={(conn) => setConnSeed({
                   sourceLocationId: conn.sourceLocationId,
                   targetLocationId: conn.targetLocationId,

@@ -1,8 +1,9 @@
 import { modelRegistry } from "@/modules/generation/model-registry";
 import { permanentVoucherSeed } from "@/modules/billing/voucher-seed";
 import { plansCatalog } from "@/modules/plans/catalog";
+import { DEFAULT_SUPPORT_CHAT_SETTING, SUPPORT_CHAT_SETTING_KEY } from "@/modules/support/settings-contract";
 import { connectDatabase } from "./connect";
-import { generationModelCatalog, plans, vouchers } from "./schema";
+import { appSettings, generationModelCatalog, plans, vouchers } from "./schema";
 import { getSeedAccountPasswords, seedAccounts } from "./seed-accounts";
 
 const seedPasswords = await getSeedAccountPasswords();
@@ -42,6 +43,15 @@ try {
     .values({ ...permanentVoucherSeed })
     .onConflictDoNothing({ target: vouchers.code });
   console.log(`Permanent profitable voucher seeded (${permanentVoucherSeed.code}).`);
+
+  await db
+    .insert(appSettings)
+    .values({
+      key: SUPPORT_CHAT_SETTING_KEY,
+      value: { ...DEFAULT_SUPPORT_CHAT_SETTING },
+    })
+    .onConflictDoNothing({ target: appSettings.key });
+  console.log("Default support chat model setting seeded.");
 
   const seeded = await seedAccounts(db, seedPasswords);
   console.log("Verified seed accounts are ready. Change their temporary passwords after first sign-in.");

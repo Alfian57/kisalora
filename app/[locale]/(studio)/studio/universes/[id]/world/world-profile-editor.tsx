@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
@@ -13,7 +13,10 @@ import {
 } from "@/modules/world/world-profile";
 import { requestError } from "../../../studio-actions";
 import type { Option } from "../creative-ui";
+import { CardField, ScrollToSaveFab } from "../studio-cards";
 import prodCss from "../production.module.css";
+import cardCss from "../studio-cards.module.css";
+import personaCss from "../characters/persona.module.css";
 import css from "./world-profile.module.css";
 
 type EditorProps = {
@@ -38,6 +41,7 @@ export function WorldProfileEditor({
   const [tagInput, setTagInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const footerRef = useRef<HTMLDivElement | null>(null);
 
   const sectionKeys = worldKindSectionKeys[kind];
 
@@ -134,37 +138,49 @@ export function WorldProfileEditor({
   }
 
   return (
-    <form className={css.studio} onSubmit={handleSubmit}>
-      <section className={css.card}>
-        <div className={css.cardTitle}>{t("overview")}</div>
-        <label>
-          {t("overview")}
-          <textarea
-            rows={4}
-            maxLength={6000}
-            value={draft.overview}
-            disabled={busy}
-            placeholder={t("overviewPlaceholder")}
-            onChange={(e) => setDraft((prev) => ({ ...prev, overview: e.target.value }))}
-          />
-        </label>
+    <form className={cardCss.panelStack} onSubmit={handleSubmit}>
+      <section className={cardCss.card}>
+        <div className={cardCss.cardTitle}>
+          <span className={cardCss.cardTitleLabel}>
+            <Icon name="book" size={14} />
+            {t("overview")}
+          </span>
+        </div>
 
-        <div>
-          <small style={{ color: "var(--studio-muted)", fontWeight: 600 }}>{t("tags")}</small>
+        <CardField
+          title={t("overview")}
+          value={draft.overview}
+          controlled
+          onChange={(next) => setDraft((prev) => ({ ...prev, overview: next }))}
+          multiline
+          rows={3}
+          max={6000}
+          disabled={busy}
+          placeholder={t("overviewPlaceholder")}
+        />
+
+        <div className={cardCss.traitBox}>
+          <small>{t("tags")}</small>
           {draft.tags.length > 0 && (
-            <div className={css.tags} style={{ marginBlock: 6 }}>
+            <ul className={personaCss.traitList}>
               {draft.tags.map((tag) => (
-                <span key={tag} className={css.tag}>
-                  {tag}
-                  <button type="button" style={{ border: 0, background: "transparent", color: "inherit", padding: 0 }}
-                    disabled={busy} onClick={() => setDraft((prev) => ({ ...prev, tags: prev.tags.filter((v) => v !== tag) }))}>
-                    <Icon name="close" size={11} />
+                <li key={tag} className={`${personaCss.traitListItem} ${personaCss.traitEditItem}`} data-tone="green">
+                  <span className={personaCss.traitDot} aria-hidden="true" />
+                  <span className={personaCss.traitItemText}>{tag}</span>
+                  <button
+                    type="button"
+                    className={personaCss.traitRemoveBtn}
+                    disabled={busy}
+                    aria-label={tag}
+                    onClick={() => setDraft((prev) => ({ ...prev, tags: prev.tags.filter((v) => v !== tag) }))}
+                  >
+                    <Icon name="close" size={12} />
                   </button>
-                </span>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
-          <div className={css.tagInputRow} style={{ marginTop: 6 }}>
+          <div className={personaCss.traitAddRow}>
             <input
               value={tagInput}
               maxLength={60}
@@ -173,65 +189,90 @@ export function WorldProfileEditor({
               onChange={(e) => setTagInput(e.target.value)}
               onKeyDown={onTagKeyDown}
             />
-            <button type="button" className={prodCss.btn} disabled={busy || !tagInput.trim()} onClick={commitTag}>
-              {t("addTag")}
+            <button
+              type="button"
+              className={personaCss.traitAddBtn}
+              disabled={busy || !tagInput.trim()}
+              aria-label={t("addTag")}
+              title={t("addTag")}
+              onClick={commitTag}
+            >
+              <Icon name="plus" size={14} />
             </button>
           </div>
         </div>
       </section>
 
-      <section className={css.card}>
-        <div className={css.cardTitle}>{t("specificSection")}</div>
-        <div className={css.gridTwo}>
+      <section className={cardCss.card}>
+        <div className={cardCss.cardTitle}>
+          <span className={cardCss.cardTitleLabel}>
+            <Icon name="layers" size={14} />
+            {t("specificSection")}
+          </span>
+        </div>
+        <div className={cardCss.traitGrid}>
           {sectionKeys.map((fieldKey) => (
-            <label key={fieldKey}>
-              {t(`fields.${fieldKey}`)}
-              <textarea
-                rows={3}
-                maxLength={2400}
-                value={draft.sections[fieldKey] ?? ""}
-                disabled={busy}
-                onChange={(e) => setSection(fieldKey, e.target.value)}
-              />
-            </label>
+            <CardField
+              key={fieldKey}
+              title={t(`fields.${fieldKey}`)}
+              value={draft.sections[fieldKey] ?? ""}
+              controlled
+              onChange={(next) => setSection(fieldKey, next)}
+              multiline
+              rows={2}
+              max={2400}
+              disabled={busy}
+            />
           ))}
         </div>
       </section>
 
-      <section className={css.card}>
-        <div className={css.gridTwo}>
-          <label>
-            {t("secrets")}
-            <textarea
-              rows={3}
-              maxLength={2400}
-              value={draft.secrets}
-              disabled={busy}
-              placeholder={t("secretsPlaceholder")}
-              onChange={(e) => setDraft((prev) => ({ ...prev, secrets: e.target.value }))}
-            />
-          </label>
-          <label>
-            {t("continuityNotes")}
-            <textarea
-              rows={3}
-              maxLength={2400}
-              value={draft.continuityNotes}
-              disabled={busy}
-              placeholder={t("continuityPlaceholder")}
-              onChange={(e) => setDraft((prev) => ({ ...prev, continuityNotes: e.target.value }))}
-            />
-          </label>
+      <section className={cardCss.card}>
+        <div className={cardCss.cardTitle}>
+          <span className={cardCss.cardTitleLabel}>
+            <Icon name="lock" size={14} />
+            {t("secrets")} &amp; {t("continuityNotes")}
+          </span>
+        </div>
+        <div className={cardCss.traitGrid}>
+          <CardField
+            title={t("secrets")}
+            value={draft.secrets}
+            controlled
+            onChange={(next) => setDraft((prev) => ({ ...prev, secrets: next }))}
+            multiline
+            rows={2}
+            max={2400}
+            disabled={busy}
+            placeholder={t("secretsPlaceholder")}
+            tone="secret"
+          />
+          <CardField
+            title={t("continuityNotes")}
+            value={draft.continuityNotes}
+            controlled
+            onChange={(next) => setDraft((prev) => ({ ...prev, continuityNotes: next }))}
+            multiline
+            rows={2}
+            max={2400}
+            disabled={busy}
+            placeholder={t("continuityPlaceholder")}
+          />
         </div>
       </section>
 
-      <section className={css.card}>
-        <div className={css.cardTitle}>{t("linksSection")}</div>
-        <div className={css.gridTwo}>
+      <section className={cardCss.card}>
+        <div className={cardCss.cardTitle}>
+          <span className={cardCss.cardTitleLabel}>
+            <Icon name="link" size={14} />
+            {t("linksSection")}
+          </span>
+        </div>
+        <div className={cardCss.traitGrid}>
           {people.length > 0 && (
-            <div>
-              <small style={{ color: "var(--studio-muted)", fontWeight: 600 }}>{t("linkedCharacters")}</small>
-              <div className={css.checkGrid} style={{ marginTop: 6 }}>
+            <div className={cardCss.traitBox}>
+              <small>{t("linkedCharacters")}</small>
+              <div className={css.checkGrid}>
                 {people.map((ch) => (
                   <label key={ch.value} className={css.checkItem}>
                     <input type="checkbox" checked={draft.linkedCharacterIds.includes(ch.value)} disabled={busy}
@@ -244,9 +285,9 @@ export function WorldProfileEditor({
           )}
 
           {places.length > 0 && (
-            <div>
-              <small style={{ color: "var(--studio-muted)", fontWeight: 600 }}>{t("linkedLocations")}</small>
-              <div className={css.checkGrid} style={{ marginTop: 6 }}>
+            <div className={cardCss.traitBox}>
+              <small>{t("linkedLocations")}</small>
+              <div className={css.checkGrid}>
                 {places.map((pl) => (
                   <label key={pl.value} className={css.checkItem}>
                     <input type="checkbox" checked={draft.linkedLocationIds.includes(pl.value)} disabled={busy}
@@ -259,9 +300,9 @@ export function WorldProfileEditor({
           )}
 
           {stories.length > 0 && (
-            <div>
-              <small style={{ color: "var(--studio-muted)", fontWeight: 600 }}>{t("linkedStories")}</small>
-              <div className={css.checkGrid} style={{ marginTop: 6 }}>
+            <div className={cardCss.traitBox}>
+              <small>{t("linkedStories")}</small>
+              <div className={css.checkGrid}>
                 {stories.map((st) => (
                   <label key={st.value} className={css.checkItem}>
                     <input type="checkbox" checked={draft.linkedStoryIds.includes(st.value)} disabled={busy}
@@ -276,7 +317,7 @@ export function WorldProfileEditor({
 
         {otherRecords.length > 0 && (
           <div style={{ display: "grid", gap: 8 }}>
-            <div className={css.cardTitle}>
+            <div className={cardCss.cardTitle}>
               <span>{t("relatedEntries")}</span>
               {draft.relations.length < 40 && (
                 <button type="button" className={prodCss.btn} disabled={busy} onClick={addRelation}>
@@ -306,7 +347,9 @@ export function WorldProfileEditor({
 
       {error && <p className={prodCss.bad} role="alert">{error}</p>}
 
-      <div className={css.footerActions}>
+      <ScrollToSaveFab footerRef={footerRef} busy={busy} label={t("save")} />
+
+      <div ref={footerRef} className={cardCss.footerActions}>
         <button type="button" className={prodCss.btn} onClick={onCancel} disabled={busy}>{t("cancel")}</button>
         <button type="submit" className={prodCss.primary} disabled={busy}>
           <Icon name="save" size={15} />{t("save")}

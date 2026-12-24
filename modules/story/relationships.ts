@@ -5,6 +5,7 @@ import { characterRelationships, characters, stories, universes } from "@/db/sch
 import { ApiError } from "@/lib/http";
 import type { Transaction } from "@/modules/plans/entitlements";
 import { editUniverseContent, getUniverse, universeAccessCondition } from "@/modules/universe/service";
+import { recordCharacterSnapshot } from "./character-history";
 import { normalizeCharacterPersona, type PersonaUpdateInput } from "./persona";
 import type {
   GraphLayoutInput,
@@ -195,6 +196,12 @@ export async function updateCharacterPersona(
         persona: characters.persona,
         personaRevision: characters.personaRevision,
       });
+
+    await recordCharacterSnapshot(tx, {
+      characterId: updated.id,
+      actorUserId: actorId,
+      changeType: "persona_edited",
+    });
 
     return {
       id: updated.id,
