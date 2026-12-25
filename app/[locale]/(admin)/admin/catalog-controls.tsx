@@ -176,12 +176,15 @@ function PlanVersion({ copy, mode, plan }: { copy: Copy; mode: string; plan: Adm
 
   return <article className={`${workspace.panel} ${styles.versionCard}`}>
     <header className={styles.itemHeader}>
-      <div><h3 className={workspace.cardTitle}>{plan.code}</h3><p className={styles.muted}>{copy.version} {plan.version}</p></div>
+      <div>
+        <h3 className={styles.planName}>{plan.code}</h3>
+        <p className={styles.muted} style={{ margin: "2px 0 0" }}>{copy.version} {plan.version}</p>
+      </div>
       <AdminStatus tone={plan.active ? "success" : "neutral"}>{plan.active ? copy.active : copy.inactivePlan}</AdminStatus>
     </header>
-    <dl className={styles.catalogFacts}>
-      <div><dt>{copy.monthlyPrice}</dt><dd>{money.format(plan.priceCents / 100)}</dd></div>
-      <div><dt>{copy.planLimits.credits}</dt><dd>{quantity("credits", plan.limits.credits)}</dd></div>
+    <dl className={styles.keyValueList}>
+      <div className={styles.keyValueRow}><dt>{copy.monthlyPrice}</dt><dd>{money.format(plan.priceCents / 100)}</dd></div>
+      <div className={styles.keyValueRow}><dt>{copy.planLimits.credits}</dt><dd>{quantity("credits", plan.limits.credits)}</dd></div>
       {plan.priceCents > 0 && (() => {
         const apiCeilingCents = Math.round(plan.limits.credits * 0.42);
         const normalFee = Math.round(plan.priceCents * 0.065) + 45;
@@ -193,8 +196,8 @@ function PlanVersion({ copy, mode, plan }: { copy: Copy; mode: string; plan: Adm
         const promoMargin = promoPrice - apiCeilingCents - promoFee;
         const promoPct = Math.round((promoMargin / promoPrice) * 100);
         return <>
-          <div><dt>{locale === "id" ? "Margin normal (est.)" : "Est. margin"}</dt><dd>{normalPct}% ({money.format(normalMargin / 100)})</dd></div>
-          <div><dt>{locale === "id" ? "Dengan KISALORA10" : "With KISALORA10"}</dt><dd>{promoPct}% ({money.format(promoMargin / 100)})</dd></div>
+          <div className={styles.keyValueRow}><dt>{locale === "id" ? "Margin normal (est.)" : "Est. margin"}</dt><dd>{normalPct}% ({money.format(normalMargin / 100)})</dd></div>
+          <div className={styles.keyValueRow}><dt>{locale === "id" ? "Dengan KISALORA10" : "With KISALORA10"}</dt><dd>{promoPct}% ({money.format(promoMargin / 100)})</dd></div>
         </>;
       })()}
     </dl>
@@ -215,9 +218,13 @@ function PlanVersion({ copy, mode, plan }: { copy: Copy; mode: string; plan: Adm
     <div className={styles.planCardActions}>
       <PlanLimitsSummary copy={copy} limits={plan.limits} plan={`${plan.code} · ${copy.version} ${plan.version}`} />
       <PlanFeaturesEditDialog copy={copy} plan={plan} />
-      {!plan.active && <ConfirmationButton className={workspace.primary} disabled={busy || (dodoMode && plan.code !== "explorer" && !mapping)}
-        label={copy.activate} message={copy.confirmActivate.replace("{code}", plan.code).replace("{version}", String(plan.version))}
-        onConfirm={activate} />}
+      {!plan.active && (
+        <div className={styles.planCardActivate}>
+          <ConfirmationButton className={workspace.primary} disabled={busy || (dodoMode && plan.code !== "explorer" && !mapping)}
+            label={copy.activate} message={copy.confirmActivate.replace("{code}", plan.code).replace("{version}", String(plan.version))}
+            onConfirm={activate} />
+        </div>
+      )}
     </div>
   </article>;
 }
@@ -257,9 +264,10 @@ function PlanFeaturesEditDialog({ copy, plan }: { copy: Copy; plan: AdminPlanVer
     }
   }
 
+  const locale = useLocale();
   return <>
-    <button ref={trigger} className={workspace.secondary} aria-haspopup="dialog" onClick={open} type="button">
-      <Icon name="sliders" size={16} />{copy.editPlanFeatures}
+    <button ref={trigger} className={workspace.secondary} aria-haspopup="dialog" aria-label={copy.editPlanFeatures} onClick={open} type="button">
+      <Icon name="sliders" size={14} />{locale === "id" ? "Atur fitur" : "Edit"}
     </button>
     <WorkspaceDialog
       ref={dialog}

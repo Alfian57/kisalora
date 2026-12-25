@@ -193,7 +193,15 @@
       "studio": "Kapasitas terbesar untuk dunia, penyimpanan, dan ekspor klip."
     },
     "faq": {
+      "label": "Bantuan & panduan",
       "title": "Pertanyaan umum",
+      "description": "Ringkasan cepat tentang alur kerja studio, kredit AI, kontinuitas karakter, dan ekspor episode.",
+      "cards": {
+        "explorerTitle": "Mulai gratis dengan Explorer",
+        "explorerBody": "Bangun satu dunia, rancang karakter, dan susun storyboard tanpa kartu kredit.",
+        "supportTitle": "Masih ada pertanyaan lain?",
+        "supportBody": "Baca panduan lengkap di halaman dukungan atau tanya asisten chat di pojok kanan bawah."
+      },
       "items": [
         {
           "question": "Bagaimana cara membuat video panjang atau serial?",
@@ -631,6 +639,9 @@
     "vouchersTitle": "Voucher diskon",
     "vouchersDescription": "Kelola kode promo, masa aktif, batas penggunaan, dan guardrail profitabilitas.",
     "navAuditLogs": "Log perubahan",
+    "navGroupCatalog": "Katalog & Tagihan",
+    "navGroupSupport": "Dukungan & Moderasi",
+    "navGroupSystem": "Sistem",
     "auditLogsTitle": "Log perubahan konfigurasi",
     "auditLogsDescription": "Tinjau riwayat audit perubahan konfigurasi paket, model, voucher, template, dan billing.",
     "globalSearch": "Cari halaman atau akun",

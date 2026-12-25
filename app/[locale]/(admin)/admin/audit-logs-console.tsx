@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { Icon } from "@/app/studio-icon";
 import workspace from "@/app/workspace.module.css";
-import { AdminEmpty, AdminHeading, AdminStatus } from "./admin-ui";
+import { AdminEmpty, AdminHeading } from "./admin-ui";
 import styles from "./admin.module.css";
 
 export type AuditLogRow = {
@@ -17,6 +17,40 @@ export type AuditLogRow = {
   actorName: string | null;
   actorEmail: string | null;
 };
+
+function formatDetailValue(value: string | number | boolean | null): string {
+  if (value === null) return "—";
+  if (typeof value === "boolean") return value ? "true" : "false";
+  return String(value);
+}
+
+function AuditDetailsInline({ row }: { row: AuditLogRow }) {
+  const summary =
+    typeof row.details.summary === "string" && row.details.summary.trim()
+      ? row.details.summary.trim()
+      : null;
+  const entries = Object.entries(row.details).filter(
+    ([key, value]) => key !== "summary" && value !== null && value !== "",
+  );
+
+  return (
+    <div className={styles.auditDetailsCell}>
+      {summary && <p className={styles.auditSummaryLine}>{summary}</p>}
+      {entries.length > 0 ? (
+        <dl className={styles.auditKvList}>
+          {entries.map(([key, value]) => (
+            <div className={styles.auditKvPair} key={key}>
+              <dt>{key}</dt>
+              <dd>{formatDetailValue(value)}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : !summary ? (
+        <span className={styles.auditEntityCode}>{row.entityId}</span>
+      ) : null}
+    </div>
+  );
+}
 
 export function AuditLogsConsole({
   initialItems,
@@ -66,7 +100,7 @@ export function AuditLogsConsole({
     <div className={styles.pageStack}>
       <AdminHeading icon="clock" title={title} description={description} />
 
-      <form className={workspace.panel} onSubmit={handleFilter} style={{ display: "flex", gap: 8, padding: 12, flexWrap: "wrap", alignItems: "center" }}>
+      <form className={`${workspace.panel} ${styles.filterBar}`} onSubmit={handleFilter}>
         <select aria-label={isId ? "Kategori entitas" : "Entity type"} value={entityType} onChange={(e) => setEntityType(e.target.value)}>
           <option value="">{isId ? "Semua kategori" : "All categories"}</option>
           <option value="plan">plan</option>
@@ -81,6 +115,7 @@ export function AuditLogsConsole({
         </select>
         <input
           type="search"
+          aria-label={isId ? "Cari log perubahan" : "Search change logs"}
           placeholder={isId ? "Cari aksi, aktor, atau detail..." : "Search action, actor, or details..."}
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -88,35 +123,31 @@ export function AuditLogsConsole({
         <button type="submit" className={workspace.primary} disabled={busy}>
           <Icon name="search" size={14} />{isId ? "Filter" : "Filter"}
         </button>
+        <button type="button" className={workspace.secondary} disabled={busy} onClick={() => void fetchLogs({ append: false })}>
+          <Icon name="refresh" size={14} />{isId ? "Muat ulang" : "Refresh"}
+        </button>
       </form>
 
       {items.length ? (
-        <div className={workspace.panel} style={{ overflowX: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+        <div className={styles.tableCard}>
+          <table>
             <thead>
               <tr>
-                <th style={{ textAlign: "left", padding: 10 }}>{isId ? "Waktu (UTC)" : "Time (UTC)"}</th>
-                <th style={{ textAlign: "left", padding: 10 }}>{isId ? "Aksi" : "Action"}</th>
-                <th style={{ textAlign: "left", padding: 10 }}>{isId ? "Entitas" : "Entity"}</th>
-                <th style={{ textAlign: "left", padding: 10 }}>{isId ? "Aktor" : "Actor"}</th>
-                <th style={{ textAlign: "left", padding: 10 }}>{isId ? "Detail Perubahan" : "Change Details"}</th>
+                <th scope="col">{isId ? "Waktu (UTC)" : "Time (UTC)"}</th>
+                <th scope="col">{isId ? "Aksi" : "Action"}</th>
+                <th scope="col">{isId ? "Entitas" : "Entity"}</th>
+                <th scope="col">{isId ? "Aktor" : "Actor"}</th>
+                <th scope="col">{isId ? "Detail Perubahan" : "Change Details"}</th>
               </tr>
             </thead>
             <tbody>
               {items.map((row) => (
-                <tr key={row.id} style={{ borderTop: "1px solid rgba(255,255,255,0.08)" }}>
-                  <td style={{ padding: 10, whiteSpace: "nowrap" }}>{fmt.format(new Date(row.createdAt))} UTC</td>
-                  <td style={{ padding: 10 }}><AdminStatus tone="neutral">{row.action}</AdminStatus></td>
-                  <td style={{ padding: 10, whiteSpace: "nowrap" }}>{row.entityType}</td>
-                  <td style={{ padding: 10 }}>{row.actorEmail ?? row.actorName ?? "system"}</td>
-                  <td style={{ padding: 10, maxWidth: 420 }}>
-                    <details>
-                      <summary>{String(row.details.summary ?? row.entityId.slice(0, 8))}</summary>
-                      <pre style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", fontSize: 11, margin: "6px 0 0" }}>
-                        {JSON.stringify(row.details, null, 2)}
-                      </pre>
-                    </details>
-                  </td>
+                <tr key={row.id}>
+                  <td style={{ whiteSpace: "nowrap" }}>{fmt.format(new Date(row.createdAt))} UTC</td>
+                  <td><span className={styles.auditActionCode}>{row.action}</span></td>
+                  <td><span className={styles.auditEntityCode}>{row.entityType}</span></td>
+                  <td>{row.actorEmail ?? row.actorName ?? "system"}</td>
+                  <td><AuditDetailsInline row={row} /></td>
                 </tr>
               ))}
             </tbody>
@@ -127,9 +158,9 @@ export function AuditLogsConsole({
       )}
 
       {nextCursor && (
-        <div>
+        <div className={styles.formActions}>
           <button type="button" className={workspace.secondary} disabled={busy} onClick={() => void fetchLogs({ cursor: nextCursor, append: true })}>
-            {isId ? "Muat lebih banyak" : "Load more"}
+            {busy ? (isId ? "Memuat..." : "Loading...") : (isId ? "Muat lebih banyak" : "Load more")}
           </button>
         </div>
       )}

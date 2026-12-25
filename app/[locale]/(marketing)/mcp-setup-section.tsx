@@ -154,16 +154,19 @@ export function McpSetupSection({ locale }: { locale: string }) {
               ))}
             </dl>
 
-            <div className={css.promptPreview}>
-              <span className={css.promptLabel}>
-                {isId ? "Contoh yang bisa kamu minta ke AI agent" : "What you can ask your AI agent"}
-              </span>
-              <p>
+            <figure className={css.promptCard}>
+              <figcaption className={css.promptCaption}>
+                <Icon name="chat" size={13} className={css.promptCaptionIcon} />
+                <span>
+                  {isId ? "Contoh perintah ke AI agent" : "Example prompt for your AI agent"}
+                </span>
+              </figcaption>
+              <blockquote className={css.promptQuote}>
                 {isId
-                  ? "“Periksa karakter di The Verdant Archive, tambahkan Scene 4 di episode pertama, lalu susun 3 shot pembuka beserta dialognya.”"
-                  : "“Inspect characters in The Verdant Archive, add Scene 4 to Episode 1, and draft 3 opening shots with dialogue.”"}
-              </p>
-            </div>
+                  ? "Periksa karakter di The Verdant Archive, tambahkan Scene 4 di episode pertama, lalu susun 3 shot pembuka beserta dialognya."
+                  : "Inspect characters in The Verdant Archive, add Scene 4 to Episode 1, and draft 3 opening shots with dialogue."}
+              </blockquote>
+            </figure>
           </div>
         </div>
       </div>

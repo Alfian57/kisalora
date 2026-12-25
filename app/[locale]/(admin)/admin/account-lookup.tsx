@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { Icon } from "@/app/studio-icon";
+import { UserAvatar } from "@/app/user-avatar";
 import type { Locale } from "@/i18n/routing";
 import type messages from "@/messages/en.json";
 import workspace from "@/app/workspace.module.css";
@@ -106,9 +107,7 @@ export function AccountLookup({ initialPage, copy, locale, unavailable }: {
       {browse.items.length ? <ul className={styles.resultList} aria-busy={busy}>
         {browse.items.map((account) => <li key={account.id}>
           <Link className={styles.accountRow} prefetch={false} href={`/${locale}/admin/accounts?account=${account.id}`}>
-            <span className={styles.accountInitial} aria-hidden="true">
-              {Array.from(account.name.trim() || account.email)[0]?.toLocaleUpperCase(locale) ?? "K"}
-            </span>
+            <UserAvatar name={account.name || account.email} size={34} />
             <span className={styles.rowIdentity}><strong>{account.name || account.email}</strong>{account.name && <small>{account.email}</small>}</span>
             <span className={styles.rowStatus}>
               <AdminStatus tone={account.emailVerified ? "success" : "neutral"}>

@@ -155,7 +155,7 @@ describe("project templates (personal studio & admin global) with PostgreSQL", (
       locations: 3,
       worldRecords: 5,
       stories: 1,
-      assets: 38,
+      assets: 53,
     });
 
     // Update personal template metadata & check optimistic revision
@@ -227,7 +227,7 @@ describe("project templates (personal studio & admin global) with PostgreSQL", (
 
     // Verify physical copied media files exist on disk under the new project
     const clonedAssets = await listAssets(owner.id, cloned.id);
-    expect(clonedAssets).toHaveLength(38);
+    expect(clonedAssets).toHaveLength(53);
     for (const asset of clonedAssets) {
       const files = await assetFiles(owner.id, cloned.id, asset.assetType, asset.id, false);
       await expect(access(files.original)).resolves.toBeUndefined();

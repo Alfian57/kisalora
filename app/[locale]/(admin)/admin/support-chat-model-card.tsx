@@ -158,8 +158,10 @@ export function SupportChatModelCard({
         </label>
 
         {mode === "catalog" && (
-          <div style={{ display: "grid", gap: 6 }}>
-            <FieldCaption required>{copy.supportChatModelLabel}</FieldCaption>
+          <div style={{ display: "grid", gap: "0.35rem", minWidth: 0 }}>
+            <span style={{ fontSize: "0.8125rem", fontWeight: 550 }}>
+              <FieldCaption required>{copy.supportChatModelLabel}</FieldCaption>
+            </span>
             <ModelSelectDropdown
               ariaLabel={copy.supportChatModelLabel}
               disabled={busy}

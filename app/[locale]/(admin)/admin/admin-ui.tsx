@@ -10,7 +10,7 @@ export function AdminHeading({ title, description, icon, action, headingRef }: {
   headingRef?: Ref<HTMLHeadingElement>;
 }) {
   return <header className={styles.pageHeading}>
-    <span className={styles.headingIcon}><Icon name={icon} size={22} /></span>
+    <span className={styles.headingIcon} aria-hidden="true"><Icon name={icon} size={20} /></span>
     <div className={styles.headingBody}>
       <h1 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>{title}</h1>
       {description && <p>{description}</p>}
@@ -19,7 +19,7 @@ export function AdminHeading({ title, description, icon, action, headingRef }: {
   </header>;
 }
 
-type EmptyIcon = Extract<IconName, "search" | "folder" | "archive" | "clock" | "script" | "wallet" | "users" | "warning" | "chat" | "ticket">;
+type EmptyIcon = Extract<IconName, "search" | "folder" | "archive" | "clock" | "script" | "wallet" | "users" | "warning" | "chat" | "ticket" | "tag">;
 
 export function AdminEmpty({ icon, title, description, compact }: {
   icon: EmptyIcon;
@@ -28,7 +28,7 @@ export function AdminEmpty({ icon, title, description, compact }: {
   compact?: boolean;
 }) {
   return <div className={styles.empty} data-compact={compact || undefined}>
-    <Icon name={icon} size={compact ? 22 : 30} />
+    <Icon name={icon} size={compact ? 20 : 28} />
     <p className={styles.emptyTitle}>{title}</p>
     {description && <p className={styles.emptyDescription}>{description}</p>}
   </div>;
@@ -38,9 +38,13 @@ export function AdminStatus({ children, tone = "neutral" }: {
   children: ReactNode;
   tone?: "success" | "warning" | "danger" | "neutral";
 }) {
-  return <span className={styles.statusText} data-tone={tone}>{children}</span>;
+  return (
+    <span className={styles.statusText} data-tone={tone}>
+      <span className={styles.statusDot} aria-hidden="true" />
+      <span>{children}</span>
+    </span>
+  );
 }
-
 
 export function AdminNumberInput({ unit, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { unit: string }) {
   return <span className={styles.unitField}>

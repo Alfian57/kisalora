@@ -1,6 +1,7 @@
 import { Cormorant_Garamond } from "next/font/google";
 import Image from "next/image";
 import { getFormatter, getLocale, getMessages, getTranslations } from "next-intl/server";
+import { Icon } from "@/app/studio-icon";
 import { homePath } from "@/i18n/routing";
 import { paymentAvailable } from "@/lib/config";
 import { getModelRegistryEntry } from "@/modules/generation/model-registry";
@@ -217,10 +218,40 @@ export async function LandingFaq() {
   const { landing } = await getMessages();
   const { faq } = landing;
 
+  const highlights = [
+    {
+      icon: "book" as const,
+      title: faq.cards.explorerTitle,
+      body: faq.cards.explorerBody,
+    },
+    {
+      icon: "chat" as const,
+      title: faq.cards.supportTitle,
+      body: faq.cards.supportBody,
+    },
+  ];
+
   return (
     <section aria-labelledby="faq-title" className={styles.faq} id="faq">
       <div className={`${styles.container} ${styles.faqLayout}`}>
-        <h2 className={styles.display} id="faq-title">{faq.title}</h2>
+        <div className={styles.faqAside}>
+          <p className={styles.label}>{faq.label}</p>
+          <h2 className={styles.display} id="faq-title">{faq.title}</h2>
+          <p className={styles.faqDescription}>{faq.description}</p>
+          <ul className={styles.faqCards}>
+            {highlights.map((item) => (
+              <li className={styles.faqCard} key={item.title}>
+                <div className={styles.faqCardHeader}>
+                  <span className={styles.faqCardIcon} aria-hidden="true">
+                    <Icon name={item.icon} size={17} />
+                  </span>
+                  <strong>{item.title}</strong>
+                </div>
+                <p className={styles.faqCardBody}>{item.body}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
         <div className={styles.questions}>
           {faq.items.map(({ question, answer }) => (
             <details key={question} suppressHydrationWarning>

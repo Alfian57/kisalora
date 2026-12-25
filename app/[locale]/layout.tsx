@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Cormorant_Garamond, Plus_Jakarta_Sans } from "next/font/google";
 import { notFound } from "next/navigation";
@@ -58,10 +59,12 @@ export default async function LocaleLayout({
             shortcutHint: tt("shortcutHint"),
           }}
         />
-        <StudioToaster
-          dismissLabel={t("dismiss")}
-          regionLabel={t("region")}
-        />
+        <Suspense fallback={null}>
+          <StudioToaster
+            dismissLabel={t("dismiss")}
+            regionLabel={t("region")}
+          />
+        </Suspense>
       </body>
     </html>
   );

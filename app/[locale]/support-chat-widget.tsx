@@ -93,18 +93,18 @@ export function SupportChatWidget({ locale }: { locale: string }) {
     return `${prefix}-${msgSeqRef.current}`;
   };
 
-  // Restore persisted history on mount: instant localStorage cache + authoritative server sync
+  // Restore persisted history on mount: authoritative server sync with localStorage fallback
   useEffect(() => {
     let active = true;
     const cached = readCachedMessages();
-    if (cached.length > 0) {
-      setMessages([welcomeMessage(isId), ...cached]);
-    }
-    hydratedRef.current = true;
 
     void fetch("/api/v1/support/chat", { cache: "no-store" })
       .then(async (res) => {
-        if (!res.ok || !active) return;
+        if (!active) return;
+        if (!res.ok) {
+          if (cached.length > 0) setMessages([welcomeMessage(isId), ...cached]);
+          return;
+        }
         const parsed = historyResponseSchema.safeParse(await res.json());
         if (!parsed.success || !active) return;
         const serverMessages = parsed.data.data.messages;
@@ -113,11 +113,18 @@ export function SupportChatWidget({ locale }: { locale: string }) {
           writeCachedMessages(serverMessages);
         } else if (parsed.data.data.sessionId === null && cached.length > 0) {
           // Keep cached messages only if server has no active session cookie yet
+          setMessages([welcomeMessage(isId), ...cached]);
           writeCachedMessages(cached);
         }
       })
       .catch(() => {
         // Keep localStorage cache on transient network issue
+        if (active && cached.length > 0) {
+          setMessages([welcomeMessage(isId), ...cached]);
+        }
+      })
+      .finally(() => {
+        if (active) hydratedRef.current = true;
       });
 
     return () => {

@@ -129,8 +129,6 @@ export function StudioBar({ children, toggle, hubSidebar = false, sidebarCollaps
   const tourLabel = locale === "id" ? `Panduan: ${tourPageTitle}` : `Tour: ${tourPageTitle}`;
   const entries = (
     <>
-      <Link href={base}><Icon name="folder" />{t("home")}</Link>
-      <Link href={`${base}/tickets`}><Icon name="ticket" />{t("tickets")}</Link>
       <Link href={`${base}/billing`}><Icon name="wallet" />{t("billing")}</Link>
       <Link href={`${base}/settings`}><Icon name="settings" />{studio("settings")}</Link>
     </>

@@ -1,6 +1,5 @@
 import "server-only";
 import { and, asc, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
-import type { Transaction } from "@/db/connect";
 import {
   characterRelationships,
   characters,
@@ -11,135 +10,39 @@ import {
   stories,
   storyTimelines,
   timelineCheckpoints,
-  type EntityHistoryChangeType,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
-import type { RelationshipItem } from "@/modules/story/relationship-contracts";
 import { editUniverseContent } from "@/modules/universe/service";
-import type { LocationConnectionItem } from "@/modules/world/place-contracts";
-import { assertEntityAccess, hasEntityHistory, insertEntitySnapshot } from "./entity-history";
+import { assertEntityAccess } from "./entity-history";
+import {
+  ensureAssetBaseline,
+  ensurePlaceMapBaseline,
+  ensureRelationshipMapBaseline,
+  recordAssetSnapshot,
+  recordPlaceMapSnapshot,
+  recordRelationshipMapSnapshot,
+  toConnectionSnapshotItem,
+  toRelationshipSnapshotItem,
+  type AssetHistorySnapshot,
+  type GraphPositionRecord,
+  type PlaceMapHistorySnapshot,
+  type RelationshipMapHistorySnapshot,
+} from "./snapshots";
+
+export {
+  ensureAssetBaseline,
+  ensurePlaceMapBaseline,
+  ensureRelationshipMapBaseline,
+  recordAssetSnapshot,
+  recordPlaceMapSnapshot,
+  recordRelationshipMapSnapshot,
+  type AssetHistorySnapshot,
+  type GraphPositionRecord,
+  type PlaceMapHistorySnapshot,
+  type RelationshipMapHistorySnapshot,
+};
 
 const missing = () => new ApiError(404, "NOT_FOUND", "errors.notFound");
-
-export type GraphPositionRecord = Record<string, { x: number | null; y: number | null }>;
-
-export type RelationshipMapHistorySnapshot = {
-  relationships: RelationshipItem[];
-  positions: GraphPositionRecord;
-};
-
-export type PlaceMapHistorySnapshot = {
-  connections: LocationConnectionItem[];
-  positions: GraphPositionRecord;
-};
-
-export type AssetHistorySnapshot = {
-  title: string;
-  folder: string;
-  tags: string[];
-  originPrompt: string;
-  originProvider: string;
-  parentAssetId: string | null;
-  archived: boolean;
-  approved: boolean;
-};
-
-function toRelationshipSnapshotItem(row: typeof characterRelationships.$inferSelect): RelationshipItem {
-  return {
-    id: row.id,
-    universeId: row.universeId,
-    sourceCharacterId: row.sourceCharacterId,
-    targetCharacterId: row.targetCharacterId,
-    label: row.label,
-    reverseLabel: row.reverseLabel,
-    category: row.category,
-    direction: row.direction,
-    status: row.status,
-    strength: row.strength,
-    description: row.description,
-    storyLinks: Array.isArray(row.storyLinks) ? row.storyLinks : [],
-    revision: row.revision,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-  };
-}
-
-function toConnectionSnapshotItem(row: typeof locationConnections.$inferSelect): LocationConnectionItem {
-  return {
-    id: row.id,
-    universeId: row.universeId,
-    sourceLocationId: row.sourceLocationId,
-    targetLocationId: row.targetLocationId,
-    label: row.label,
-    reverseLabel: row.reverseLabel,
-    category: row.category,
-    direction: row.direction,
-    status: row.status,
-    travelTime: row.travelTime,
-    description: row.description,
-    storyLinks: Array.isArray(row.storyLinks) ? row.storyLinks : [],
-    revision: row.revision,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-  };
-}
-
-export async function ensureRelationshipMapBaseline(
-  tx: Transaction,
-  universeId: string,
-  actorUserId: string | null,
-) {
-  if (await hasEntityHistory(tx, "relationship_map", universeId)) return;
-  await recordRelationshipMapSnapshot(tx, {
-    universeId,
-    actorUserId,
-    changeType: "created",
-  });
-}
-
-export async function recordRelationshipMapSnapshot(
-  tx: Transaction,
-  input: {
-    universeId: string;
-    actorUserId: string | null;
-    changeType: EntityHistoryChangeType;
-    summary?: string;
-    coalesceWindowMs?: number;
-  },
-) {
-  const [relRows, charRows] = await Promise.all([
-    tx
-      .select()
-      .from(characterRelationships)
-      .where(eq(characterRelationships.universeId, input.universeId))
-      .orderBy(asc(characterRelationships.createdAt), asc(characterRelationships.id)),
-    tx
-      .select({ id: characters.id, graphX: characters.graphX, graphY: characters.graphY })
-      .from(characters)
-      .where(eq(characters.universeId, input.universeId)),
-  ]);
-
-  const positions: GraphPositionRecord = {};
-  for (const ch of charRows) {
-    positions[ch.id] = { x: ch.graphX, y: ch.graphY };
-  }
-
-  const snapshot: RelationshipMapHistorySnapshot = {
-    relationships: relRows.map(toRelationshipSnapshotItem),
-    positions,
-  };
-
-  return insertEntitySnapshot(tx, {
-    universeId: input.universeId,
-    entityType: "relationship_map",
-    entityId: input.universeId,
-    changeType: input.changeType,
-    summary: input.summary,
-    actorUserId: input.actorUserId,
-    snapshot,
-    coalesceWindowMs: input.coalesceWindowMs,
-  });
-}
 
 export async function restoreRelationshipMapHistory(
   actorId: string,
@@ -246,63 +149,6 @@ export async function restoreRelationshipMapHistory(
   });
 }
 
-export async function ensurePlaceMapBaseline(
-  tx: Transaction,
-  universeId: string,
-  actorUserId: string | null,
-) {
-  if (await hasEntityHistory(tx, "place_map", universeId)) return;
-  await recordPlaceMapSnapshot(tx, {
-    universeId,
-    actorUserId,
-    changeType: "created",
-  });
-}
-
-export async function recordPlaceMapSnapshot(
-  tx: Transaction,
-  input: {
-    universeId: string;
-    actorUserId: string | null;
-    changeType: EntityHistoryChangeType;
-    summary?: string;
-    coalesceWindowMs?: number;
-  },
-) {
-  const [connRows, locRows] = await Promise.all([
-    tx
-      .select()
-      .from(locationConnections)
-      .where(eq(locationConnections.universeId, input.universeId))
-      .orderBy(asc(locationConnections.createdAt), asc(locationConnections.id)),
-    tx
-      .select({ id: locations.id, mapX: locations.mapX, mapY: locations.mapY })
-      .from(locations)
-      .where(eq(locations.universeId, input.universeId)),
-  ]);
-
-  const positions: GraphPositionRecord = {};
-  for (const loc of locRows) {
-    positions[loc.id] = { x: loc.mapX, y: loc.mapY };
-  }
-
-  const snapshot: PlaceMapHistorySnapshot = {
-    connections: connRows.map(toConnectionSnapshotItem),
-    positions,
-  };
-
-  return insertEntitySnapshot(tx, {
-    universeId: input.universeId,
-    entityType: "place_map",
-    entityId: input.universeId,
-    changeType: input.changeType,
-    summary: input.summary,
-    actorUserId: input.actorUserId,
-    snapshot,
-    coalesceWindowMs: input.coalesceWindowMs,
-  });
-}
-
 export async function restorePlaceMapHistory(
   actorId: string,
   universeId: string,
@@ -405,57 +251,6 @@ export async function restorePlaceMapHistory(
       restoredFromVersionNumber: target.versionNumber,
       newVersionNumber: recorded?.versionNumber ?? target.versionNumber + 1,
     };
-  });
-}
-
-export async function ensureAssetBaseline(
-  tx: Transaction,
-  assetId: string,
-  actorUserId: string | null,
-) {
-  if (await hasEntityHistory(tx, "asset", assetId)) return;
-  await recordAssetSnapshot(tx, {
-    assetId,
-    actorUserId,
-    changeType: "created",
-  });
-}
-
-export async function recordAssetSnapshot(
-  tx: Transaction,
-  input: {
-    assetId: string;
-    actorUserId: string | null;
-    changeType: EntityHistoryChangeType;
-    summary?: string;
-  },
-) {
-  const [asset] = await tx
-    .select()
-    .from(storedImages)
-    .where(and(eq(storedImages.id, input.assetId), isNotNull(storedImages.readyAt)))
-    .limit(1);
-  if (!asset) return null;
-
-  const snapshot: AssetHistorySnapshot = {
-    title: asset.title,
-    folder: asset.folder,
-    tags: Array.isArray(asset.tags) ? asset.tags : [],
-    originPrompt: asset.originPrompt,
-    originProvider: asset.originProvider,
-    parentAssetId: asset.parentAssetId ?? null,
-    archived: Boolean(asset.archivedAt),
-    approved: Boolean(asset.approvedAt),
-  };
-
-  return insertEntitySnapshot(tx, {
-    universeId: asset.universeId,
-    entityType: "asset",
-    entityId: asset.id,
-    changeType: input.changeType,
-    summary: input.summary ?? asset.title,
-    actorUserId: input.actorUserId,
-    snapshot,
   });
 }
 

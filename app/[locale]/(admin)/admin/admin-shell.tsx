@@ -9,8 +9,17 @@ import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { WorkspaceBar } from "../../(studio)/studio/chrome/workspace-bar";
 import chrome from "../../(studio)/studio/chrome/studio.module.css";
 import { AdminSearch } from "./admin-search";
-import { adminSections } from "./sections";
+import { adminSectionGroups, adminSections, type AdminSectionGroup } from "./sections";
 import styles from "./admin.module.css";
+
+type NavSection = {
+  segment: string;
+  group: AdminSectionGroup;
+  title: string;
+  href: string;
+  icon: (typeof adminSections)[number]["icon"];
+  keywords: string;
+};
 
 export function AdminShell({ name, avatarUrl, canChangePassword, children, modal }: {
   name: string;
@@ -28,9 +37,18 @@ export function AdminShell({ name, avatarUrl, canChangePassword, children, modal
   const drawer = useRef<HTMLDialogElement>(null);
   const menu = useRef<HTMLButtonElement>(null);
   const base = `/${locale}/admin`;
-  const sections = adminSections.map(({ segment, label, title, icon }) => ({
-    segment, icon, href: segment ? `${base}/${segment}` : base, title: t(label),
+  const sections: NavSection[] = adminSections.map(({ segment, group, label, title, icon }) => ({
+    segment,
+    group,
+    icon,
+    href: segment ? `${base}/${segment}` : base,
+    title: t(label),
     keywords: title === "moderationTitle" ? p(title) : t(title),
+  }));
+  const groups = adminSectionGroups.map(({ id, labelKey }) => ({
+    id,
+    label: labelKey ? t(labelKey) : undefined,
+    items: sections.filter((item) => item.group === id),
   }));
 
   return <>
@@ -50,32 +68,39 @@ export function AdminShell({ name, avatarUrl, canChangePassword, children, modal
       </WorkspaceBar>
       <div className={styles.adminBody} data-collapsed={collapsed}>
         <aside id="admin-sidebar" className={styles.adminSidebar}>
-          {!modal && <AdminNav sections={sections} active={active} label={t("navigation")} />}
+          {!modal && <AdminNav groups={groups} active={active} label={t("navigation")} />}
         </aside>
         <main className={styles.adminContent}>{children}</main>
       </div>
       <WorkspaceDialog ref={drawer} title={t("navigation")} className={styles.mobileDrawer}
         onClose={() => menu.current?.focus()} headerAction={<button autoFocus className={styles.drawerClose} type="button"
           onClick={() => drawer.current?.close()} aria-label={h("close")}><Icon name="close" /></button>}>
-        <AdminNav sections={sections} active={active} label={t("navigation")} onNavigate={() => drawer.current?.close()} />
+        <AdminNav groups={groups} active={active} label={t("navigation")} onNavigate={() => drawer.current?.close()} />
       </WorkspaceDialog>
     </div>
     {modal}
   </>;
 }
 
-function AdminNav({ sections, active, label, onNavigate }: {
-  sections: ReadonlyArray<{ segment: string; title: string; href: string; icon: (typeof adminSections)[number]["icon"] }>;
+function AdminNav({ groups, active, label, onNavigate }: {
+  groups: ReadonlyArray<{ id: AdminSectionGroup; label?: string; items: ReadonlyArray<NavSection> }>;
   active: string;
   label: string;
   onNavigate?: () => void;
 }) {
   return <nav className={styles.adminNav} aria-label={label}>
-    {sections.map(({ segment, title, href, icon }) => (
-      <Link href={href} key={segment} prefetch={false} onClick={onNavigate}
-        aria-current={active === segment ? "page" : undefined} aria-label={title} title={title}>
-        <Icon name={icon} size={17} /><span>{title}</span>
-      </Link>
+    {groups.map(({ id, label: groupLabel, items }) => (
+      <div key={id} className={styles.navGroup} data-primary={id === "primary" || undefined}>
+        {groupLabel && <p className={styles.navGroupLabel}>{groupLabel}</p>}
+        <div className={styles.navGroupItems}>
+          {items.map(({ segment, title, href, icon }) => (
+            <Link href={href} key={segment} prefetch={false} onClick={onNavigate}
+              aria-current={active === segment ? "page" : undefined} aria-label={title} title={title}>
+              <Icon name={icon} size={17} /><span>{title}</span>
+            </Link>
+          ))}
+        </div>
+      </div>
     ))}
   </nav>;
 }

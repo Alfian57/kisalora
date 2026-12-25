@@ -26,7 +26,7 @@ import {
 } from "@/db/schema";
 import { assetFiles } from "@/modules/asset/storage";
 import { settleCredits } from "@/modules/credit/ledger";
-import { recordCharacterSnapshot } from "@/modules/story/character-history";
+import { recordCharacterSnapshot } from "@/modules/history/snapshots";
 import { generationModels, terminalStatuses } from "./contracts";
 import { getModelRegistryEntry, type AspectRatio } from "./model-registry";
 import type { ModelCode } from "./fal-provider";

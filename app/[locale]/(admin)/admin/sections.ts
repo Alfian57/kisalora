@@ -1,20 +1,33 @@
 import type messages from "@/messages/en.json";
 import type { IconName } from "@/app/studio-icon";
 
+export type AdminSectionGroup = "primary" | "catalog" | "support" | "system";
+
+export const adminSectionGroups: ReadonlyArray<{
+  id: AdminSectionGroup;
+  labelKey?: "navGroupCatalog" | "navGroupSupport" | "navGroupSystem";
+}> = [
+  { id: "primary" },
+  { id: "catalog", labelKey: "navGroupCatalog" },
+  { id: "support", labelKey: "navGroupSupport" },
+  { id: "system", labelKey: "navGroupSystem" },
+];
+
 export const adminSections = [
-  { segment: "", label: "overviewTitle", title: "title", icon: "home" },
-  { segment: "accounts", label: "navAccounts", title: "lookupTitle", icon: "users" },
-  { segment: "plans", label: "navPlans", title: "plansTitle", icon: "layers" },
-  { segment: "templates", label: "navTemplates", title: "templatesTitle", icon: "copy" },
-  { segment: "models", label: "navModels", title: "modelsTitle", icon: "sliders" },
-  { segment: "tickets", label: "navTickets", title: "ticketsTitle", icon: "ticket" },
-  { segment: "support-chat", label: "navSupportChat", title: "supportChatMonitorTitle", icon: "chat" },
-  { segment: "vouchers", label: "navVouchers", title: "vouchersTitle", icon: "sparkles" },
-  { segment: "billing-reviews", label: "navBilling", title: "billingTitle", icon: "wallet" },
-  { segment: "moderation", label: "navModeration", title: "moderationTitle", icon: "list" },
-  { segment: "audit-logs", label: "navAuditLogs", title: "auditLogsTitle", icon: "clock" },
+  { segment: "", group: "primary", label: "overviewTitle", title: "title", icon: "home" },
+  { segment: "accounts", group: "primary", label: "navAccounts", title: "lookupTitle", icon: "users" },
+  { segment: "plans", group: "catalog", label: "navPlans", title: "plansTitle", icon: "layers" },
+  { segment: "models", group: "catalog", label: "navModels", title: "modelsTitle", icon: "sliders" },
+  { segment: "vouchers", group: "catalog", label: "navVouchers", title: "vouchersTitle", icon: "tag" },
+  { segment: "templates", group: "catalog", label: "navTemplates", title: "templatesTitle", icon: "copy" },
+  { segment: "billing-reviews", group: "catalog", label: "navBilling", title: "billingTitle", icon: "wallet" },
+  { segment: "tickets", group: "support", label: "navTickets", title: "ticketsTitle", icon: "ticket" },
+  { segment: "support-chat", group: "support", label: "navSupportChat", title: "supportChatMonitorTitle", icon: "chat" },
+  { segment: "moderation", group: "support", label: "navModeration", title: "moderationTitle", icon: "list" },
+  { segment: "audit-logs", group: "system", label: "navAuditLogs", title: "auditLogsTitle", icon: "clock" },
 ] as const satisfies ReadonlyArray<{
   segment: string;
+  group: AdminSectionGroup;
   label: keyof typeof messages.admin;
   title: keyof typeof messages.admin | "moderationTitle";
   icon: IconName;

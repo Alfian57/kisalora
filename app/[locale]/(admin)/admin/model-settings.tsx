@@ -49,8 +49,11 @@ export function ModelSettings({
           const items = active.filter((m) => (m.kind ?? "image") === kind);
           if (!items.length) return null;
           return (
-            <section key={kind} style={{ display: "grid", gap: 12 }}>
-              <h2 className={workspace.cardTitle}>{isId ? kindLabels[kind].id : kindLabels[kind].en} ({items.length})</h2>
+            <section key={kind} className={styles.sectionStack}>
+              <div className={styles.modelGroupHeader}>
+                <h2 className={styles.sectionTitle}>{isId ? kindLabels[kind].id : kindLabels[kind].en}</h2>
+                <span className={styles.muted}>{items.length} {isId ? "model" : "models"}</span>
+              </div>
               <div className={styles.modelList}>
                 {items.map((model) => (
                   <ModelVersion copy={copy} key={model.id} model={model} isId={isId} />
@@ -111,59 +114,72 @@ function ModelVersion({ copy, model, isId }: { copy: Copy; model: AdminModelVers
 
   return (
     <form className={`${workspace.panel} ${styles.modelCard}`} onSubmit={submit} aria-busy={busy} aria-labelledby={titleId}>
-      <header className={`${styles.identification} ${styles.modelIdentity}`}>
-        <ModelBrandLogo code={model.code} endpoint={model.endpoint} displayName={model.displayName} size={18} />
-        <div>
-          <h3 id={titleId} className={workspace.cardTitle}>{model.displayName ?? model.code}</h3>
-          <p className={`${styles.muted} ${styles.itemMetadata}`}>
-            <span>{model.code}</span>
-            <span>{copy.version} {model.version}</span>
-            <span>{model.provider ?? "fal"}</span>
-            <span>{model.tier ?? "standard"}</span>
-            <AdminStatus tone={model.enabled ? "success" : "neutral"}>{model.enabled ? copy.modelOn : copy.modelOff}</AdminStatus>
-            <AdminStatus tone={safeMargin ? "success" : "danger"}>
-              ${(costPerCreditMicro / 1_000_000).toFixed(4)}/cr
-            </AdminStatus>
-          </p>
+      <header className={styles.modelCardTop}>
+        <div className={styles.identification}>
+          <ModelBrandLogo code={model.code} endpoint={model.endpoint} displayName={model.displayName} size={20} />
+          <div>
+            <h3 id={titleId} className={workspace.cardTitle} style={{ margin: 0 }}>{model.displayName ?? model.code}</h3>
+            <p className={`${styles.muted} ${styles.itemMetadata}`}>
+              <span>{model.code}</span>
+              <span>·</span>
+              <span>{copy.version} {model.version}</span>
+              <span>·</span>
+              <span>{model.provider ?? "fal"}</span>
+              <span>·</span>
+              <span>{model.tier ?? "standard"}</span>
+            </p>
+          </div>
+        </div>
+        <div className={styles.modelCardStatus}>
+          <span className={styles.modelCostText} data-unsafe={!safeMargin || undefined}>
+            ${(costPerCreditMicro / 1_000_000).toFixed(4)}/cr
+          </span>
+          <AdminStatus tone={model.enabled ? "success" : "neutral"}>
+            {model.enabled ? copy.modelOn : copy.modelOff}
+          </AdminStatus>
         </div>
       </header>
-      <label className={styles.modelCredits}>
-        <FieldCaption required>{copy.modelBaseCredits}</FieldCaption>
-        <AdminNumberInput
-          disabled={busy}
-          max={1000000}
-          min={1}
-          onChange={(event) => setCredits(event.target.value)}
-          required
-          unit={copy.creditUnit}
-          value={credits}
-        />
-      </label>
-      <label>
-        <FieldCaption>{isId ? "Nama tampilan" : "Display name"}</FieldCaption>
-        <input disabled={busy} maxLength={80} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
-      </label>
-      <label>
-        <FieldCaption>{isId ? "Est. biaya API (µUSD)" : "Est. API cost (µUSD)"}</FieldCaption>
-        <input
-          disabled={busy}
-          type="number"
-          min={0}
-          max={100000000}
-          value={costMicroUsd}
-          onChange={(e) => setCostMicroUsd(e.target.value)}
-        />
-      </label>
-      <label className={`${styles.checkbox} ${styles.modelAvailability}`}>
-        <input checked={enabled} disabled={busy} onChange={(event) => setEnabled(event.target.checked)} type="checkbox" />
-        {copy.modelEnabled}
-      </label>
-      <div className={`${styles.formActions} ${styles.modelActions}`}>
-        <button className={workspace.primary} disabled={busy} type="submit">
-          <Icon name="save" size={16} />{busy ? copy.working : copy.saveModel}
-        </button>
+
+      <div className={styles.modelCardControls}>
+        <label>
+          <FieldCaption required>{copy.modelBaseCredits}</FieldCaption>
+          <AdminNumberInput
+            disabled={busy}
+            max={1000000}
+            min={1}
+            onChange={(event) => setCredits(event.target.value)}
+            required
+            unit={copy.creditUnit}
+            value={credits}
+          />
+        </label>
+        <label>
+          <FieldCaption>{isId ? "Nama tampilan" : "Display name"}</FieldCaption>
+          <input disabled={busy} maxLength={80} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+        </label>
+        <label>
+          <FieldCaption>{isId ? "Est. biaya API (µUSD)" : "Est. API cost (µUSD)"}</FieldCaption>
+          <input
+            disabled={busy}
+            type="number"
+            min={0}
+            max={100000000}
+            value={costMicroUsd}
+            onChange={(e) => setCostMicroUsd(e.target.value)}
+          />
+        </label>
+        <label className={`${styles.checkbox} ${styles.modelAvailability}`}>
+          <input checked={enabled} disabled={busy} onChange={(event) => setEnabled(event.target.checked)} type="checkbox" />
+          {copy.modelEnabled}
+        </label>
+        <div className={styles.modelActions}>
+          <button className={workspace.primary} disabled={busy} type="submit">
+            <Icon name="save" size={15} />{busy ? copy.working : copy.saveModel}
+          </button>
+        </div>
       </div>
-      {status && <p className={`${styles.error} ${styles.fullRow}`} role="alert">{status}</p>}
+
+      {status && <p className={styles.error} role="alert">{status}</p>}
     </form>
   );
 }

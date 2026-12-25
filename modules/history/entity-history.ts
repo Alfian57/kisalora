@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import type { Transaction } from "@/db/connect";
 import {
@@ -20,89 +20,47 @@ import {
   worldRecordVersions,
   type EntityHistoryChangeType,
   type EntityHistoryType,
-  type SceneState,
   type WorldDetails,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
-import type { LocationDetails, ShotProduction } from "@/modules/story/production";
+import type { LocationDetails } from "@/modules/story/production";
 import { compositionSchema, type Composition } from "@/modules/timeline/composition";
 import { editUniverseContent, universeAccessCondition } from "@/modules/universe/service";
-import { normalizePlaceProfile, type PlaceProfile } from "@/modules/world/place-contracts";
-import { normalizeWorldProfile, type NormalizedWorldProfile, type WorldRecordKind } from "@/modules/world/world-profile";
+import { normalizePlaceProfile } from "@/modules/world/place-contracts";
+import { normalizeWorldProfile } from "@/modules/world/world-profile";
+import {
+  hasEntityHistory,
+  insertEntitySnapshot,
+  recordLocationSnapshot,
+  recordStorySnapshot,
+  recordTimelineSnapshot,
+  recordWorldRecordSnapshot,
+  type LocationHistorySnapshot,
+  type StoryDialogueSnapshot,
+  type StoryHistorySnapshot,
+  type StorySceneSnapshot,
+  type StoryShotSnapshot,
+  type TimelineHistorySnapshot,
+  type WorldRecordHistorySnapshot,
+} from "./snapshots";
 
-const MAX_HISTORY_ENTRIES = 100;
+export {
+  hasEntityHistory,
+  insertEntitySnapshot,
+  recordLocationSnapshot,
+  recordStorySnapshot,
+  recordTimelineSnapshot,
+  recordWorldRecordSnapshot,
+  type LocationHistorySnapshot,
+  type StoryDialogueSnapshot,
+  type StoryHistorySnapshot,
+  type StorySceneSnapshot,
+  type StoryShotSnapshot,
+  type TimelineHistorySnapshot,
+  type WorldRecordHistorySnapshot,
+};
+
 const missing = () => new ApiError(404, "NOT_FOUND", "errors.notFound");
-
-export type WorldRecordHistorySnapshot = {
-  kind: WorldRecordKind;
-  title: string;
-  description: string;
-  referenceId: string | null;
-  details: WorldDetails;
-  profile: NormalizedWorldProfile;
-  archived: boolean;
-};
-
-export type LocationHistorySnapshot = {
-  name: string;
-  description: string;
-  imageId: string | null;
-  details: LocationDetails;
-  placeProfile: PlaceProfile;
-};
-
-export type StoryDialogueSnapshot = {
-  id: string;
-  speaker: string;
-  text: string;
-  spokenLanguage: string;
-  voiceProfileCode: string;
-  voiceProfileVersion: number;
-  audioId: string | null;
-  startMs: number;
-  endMs: number;
-};
-
-export type StoryShotSnapshot = {
-  id: string;
-  position: number;
-  title: string;
-  action: string;
-  camera: string;
-  durationMs: number;
-  characterVersionId: string | null;
-  production: ShotProduction;
-  dialogue: StoryDialogueSnapshot[];
-};
-
-export type StorySceneSnapshot = {
-  id: string;
-  position: number;
-  title: string;
-  summary: string;
-  locationVersionId: string | null;
-  before: SceneState;
-  after: SceneState;
-  transition: string;
-  shots: StoryShotSnapshot[];
-};
-
-export type StoryHistorySnapshot = {
-  title: string;
-  synopsis: string;
-  season: number | null;
-  episode: number | null;
-  narrative: string;
-  style: string;
-  language: string;
-  scenes: StorySceneSnapshot[];
-};
-
-export type TimelineHistorySnapshot = {
-  composition: Composition;
-  clipCount: number;
-  durationMs: number;
-};
 
 export type EntityHistoryEntry<TSnapshot = Record<string, unknown>> = {
   id: string;
@@ -115,324 +73,6 @@ export type EntityHistoryEntry<TSnapshot = Record<string, unknown>> = {
   createdAt: string;
   snapshot: TSnapshot;
 };
-
-export async function hasEntityHistory(
-  tx: Transaction,
-  entityType: EntityHistoryType,
-  entityId: string,
-): Promise<boolean> {
-  const [row] = await tx
-    .select({ id: entityHistory.id })
-    .from(entityHistory)
-    .where(and(eq(entityHistory.entityType, entityType), eq(entityHistory.entityId, entityId)))
-    .limit(1);
-  return Boolean(row);
-}
-
-export async function insertEntitySnapshot(
-  tx: Transaction,
-  input: {
-    universeId: string;
-    entityType: EntityHistoryType;
-    entityId: string;
-    changeType: EntityHistoryChangeType;
-    summary?: string;
-    actorUserId: string | null;
-    snapshot: Record<string, unknown>;
-    coalesceWindowMs?: number;
-  },
-) {
-  const cleanSummary = (input.summary ?? "").trim().slice(0, 200);
-  if (input.coalesceWindowMs && input.coalesceWindowMs > 0) {
-    const [latest] = await tx
-      .select({
-        id: entityHistory.id,
-        versionNumber: entityHistory.versionNumber,
-        changeType: entityHistory.changeType,
-        actorUserId: entityHistory.actorUserId,
-        createdAt: entityHistory.createdAt,
-      })
-      .from(entityHistory)
-      .where(and(eq(entityHistory.entityType, input.entityType), eq(entityHistory.entityId, input.entityId)))
-      .orderBy(desc(entityHistory.versionNumber))
-      .limit(1);
-
-    if (
-      latest
-      && latest.changeType === input.changeType
-      && latest.actorUserId === input.actorUserId
-      && Date.now() - latest.createdAt.getTime() <= input.coalesceWindowMs
-    ) {
-      await tx
-        .update(entityHistory)
-        .set({
-          summary: cleanSummary,
-          snapshot: input.snapshot,
-          createdAt: new Date(),
-        })
-        .where(eq(entityHistory.id, latest.id));
-      return { id: latest.id, versionNumber: latest.versionNumber };
-    }
-  }
-
-  const [{ maxVersion }] = await tx
-    .select({
-      maxVersion: sql<number>`coalesce(max(${entityHistory.versionNumber}), 0)::int`,
-    })
-    .from(entityHistory)
-    .where(and(eq(entityHistory.entityType, input.entityType), eq(entityHistory.entityId, input.entityId)));
-
-  const nextNumber = (maxVersion ?? 0) + 1;
-  const [inserted] = await tx
-    .insert(entityHistory)
-    .values({
-      universeId: input.universeId,
-      entityType: input.entityType,
-      entityId: input.entityId,
-      versionNumber: nextNumber,
-      changeType: input.changeType,
-      summary: cleanSummary,
-      actorUserId: input.actorUserId,
-      snapshot: input.snapshot,
-    })
-    .returning({ id: entityHistory.id, versionNumber: entityHistory.versionNumber });
-
-  if (nextNumber > MAX_HISTORY_ENTRIES) {
-    const keepRows = await tx
-      .select({ id: entityHistory.id })
-      .from(entityHistory)
-      .where(and(eq(entityHistory.entityType, input.entityType), eq(entityHistory.entityId, input.entityId)))
-      .orderBy(desc(entityHistory.versionNumber))
-      .limit(MAX_HISTORY_ENTRIES);
-    const keepIds = keepRows.map((row) => row.id);
-    if (keepIds.length > 0) {
-      await tx
-        .delete(entityHistory)
-        .where(and(
-          eq(entityHistory.entityType, input.entityType),
-          eq(entityHistory.entityId, input.entityId),
-          notInArray(entityHistory.id, keepIds),
-        ));
-    }
-  }
-  return inserted;
-}
-
-export async function recordWorldRecordSnapshot(
-  tx: Transaction,
-  input: {
-    recordId: string;
-    actorUserId: string | null;
-    changeType: EntityHistoryChangeType;
-    summary?: string;
-    versionId?: string;
-  },
-) {
-  const [record] = await tx.select().from(worldRecords).where(eq(worldRecords.id, input.recordId)).limit(1);
-  if (!record) return null;
-
-  const [ver] = input.versionId
-    ? await tx.select().from(worldRecordVersions)
-        .where(and(eq(worldRecordVersions.id, input.versionId), eq(worldRecordVersions.recordId, record.id)))
-        .limit(1)
-    : await tx.select().from(worldRecordVersions)
-        .where(eq(worldRecordVersions.recordId, record.id))
-        .orderBy(desc(worldRecordVersions.version))
-        .limit(1);
-  if (!ver) return null;
-
-  const snapshot: WorldRecordHistorySnapshot = {
-    kind: record.kind,
-    title: ver.title,
-    description: ver.description,
-    referenceId: ver.referenceId ?? null,
-    details: ver.details ?? {},
-    profile: normalizeWorldProfile(record.profile, record.kind),
-    archived: Boolean(record.archivedAt),
-  };
-
-  return insertEntitySnapshot(tx, {
-    universeId: record.universeId,
-    entityType: "world_record",
-    entityId: record.id,
-    changeType: input.changeType,
-    summary: input.summary,
-    actorUserId: input.actorUserId,
-    snapshot,
-  });
-}
-
-export async function recordLocationSnapshot(
-  tx: Transaction,
-  input: {
-    locationId: string;
-    actorUserId: string | null;
-    changeType: EntityHistoryChangeType;
-    summary?: string;
-    versionId?: string;
-  },
-) {
-  const [loc] = await tx.select().from(locations).where(eq(locations.id, input.locationId)).limit(1);
-  if (!loc) return null;
-
-  const [ver] = input.versionId
-    ? await tx.select().from(locationVersions)
-        .where(and(eq(locationVersions.id, input.versionId), eq(locationVersions.locationId, loc.id)))
-        .limit(1)
-    : await tx.select().from(locationVersions)
-        .where(eq(locationVersions.locationId, loc.id))
-        .orderBy(desc(locationVersions.version))
-        .limit(1);
-  if (!ver) return null;
-
-  const snapshot: LocationHistorySnapshot = {
-    name: loc.name,
-    description: ver.description,
-    imageId: ver.imageId ?? null,
-    details: ver.details ?? {},
-    placeProfile: normalizePlaceProfile(loc.placeProfile),
-  };
-
-  return insertEntitySnapshot(tx, {
-    universeId: loc.universeId,
-    entityType: "location",
-    entityId: loc.id,
-    changeType: input.changeType,
-    summary: input.summary,
-    actorUserId: input.actorUserId,
-    snapshot,
-  });
-}
-
-export async function recordStorySnapshot(
-  tx: Transaction,
-  input: {
-    storyId: string;
-    actorUserId: string | null;
-    changeType: EntityHistoryChangeType;
-    summary?: string;
-  },
-) {
-  const [story] = await tx.select().from(stories)
-    .where(and(eq(stories.id, input.storyId), isNull(stories.deletedAt)))
-    .limit(1);
-  if (!story) return null;
-
-  const sceneRows = await tx.select().from(scenes)
-    .where(and(eq(scenes.storyId, story.id), isNull(scenes.deletedAt)))
-    .orderBy(asc(scenes.position), asc(scenes.createdAt));
-
-  const sceneIds = sceneRows.map((row) => row.id);
-  const shotRows = sceneIds.length
-    ? await tx.select().from(shots)
-        .where(and(inArray(shots.sceneId, sceneIds), isNull(shots.deletedAt)))
-        .orderBy(asc(shots.position), asc(shots.createdAt))
-    : [];
-
-  const shotIds = shotRows.map((row) => row.id);
-  const dialogueRows = shotIds.length
-    ? await tx.select().from(dialogueLines)
-        .where(inArray(dialogueLines.shotId, shotIds))
-        .orderBy(asc(dialogueLines.startMs), asc(dialogueLines.id))
-    : [];
-
-  const dialogueByShot = Map.groupBy(dialogueRows, (row) => row.shotId);
-  const shotsByScene = Map.groupBy(shotRows, (row) => row.sceneId);
-
-  const snapshot: StoryHistorySnapshot = {
-    title: story.title,
-    synopsis: story.synopsis,
-    season: story.season,
-    episode: story.episode,
-    narrative: story.narrative,
-    style: story.style,
-    language: story.language,
-    scenes: sceneRows.map((scene) => ({
-      id: scene.id,
-      position: scene.position,
-      title: scene.title,
-      summary: scene.summary,
-      locationVersionId: scene.locationVersionId ?? null,
-      before: scene.before ?? {},
-      after: scene.after ?? {},
-      transition: scene.transition,
-      shots: (shotsByScene.get(scene.id) ?? []).map((shot) => ({
-        id: shot.id,
-        position: shot.position,
-        title: shot.title,
-        action: shot.action,
-        camera: shot.camera,
-        durationMs: shot.durationMs,
-        characterVersionId: shot.characterVersionId ?? null,
-        production: shot.production ?? {},
-        dialogue: (dialogueByShot.get(shot.id) ?? []).map((line) => ({
-          id: line.id,
-          speaker: line.speaker,
-          text: line.text,
-          spokenLanguage: line.spokenLanguage,
-          voiceProfileCode: line.voiceProfileCode,
-          voiceProfileVersion: line.voiceProfileVersion,
-          audioId: line.audioId ?? null,
-          startMs: line.startMs,
-          endMs: line.endMs,
-        })),
-      })),
-    })),
-  };
-
-  return insertEntitySnapshot(tx, {
-    universeId: story.universeId,
-    entityType: "story",
-    entityId: story.id,
-    changeType: input.changeType,
-    summary: input.summary,
-    actorUserId: input.actorUserId,
-    snapshot,
-  });
-}
-
-function formatDurationShort(ms: number) {
-  const totalSeconds = Math.max(0, Math.round(ms / 1000));
-  const mins = Math.floor(totalSeconds / 60);
-  const secs = totalSeconds % 60;
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
-}
-
-export async function recordTimelineSnapshot(
-  tx: Transaction,
-  input: {
-    universeId: string;
-    storyId: string;
-    composition: Composition;
-    actorUserId: string | null;
-    changeType?: EntityHistoryChangeType;
-    summary?: string;
-    coalesceWindowMs?: number;
-  },
-) {
-  const durationMs = input.composition.clips.reduce(
-    (maxEnd, clip) => Math.max(maxEnd, clip.startMs + clip.durationMs),
-    0,
-  );
-  const clipCount = input.composition.clips.length;
-  const autoSummary = input.summary ?? `${clipCount} · ${formatDurationShort(durationMs)}`;
-  const snapshot: TimelineHistorySnapshot = {
-    composition: input.composition,
-    clipCount,
-    durationMs,
-  };
-
-  return insertEntitySnapshot(tx, {
-    universeId: input.universeId,
-    entityType: "timeline",
-    entityId: input.storyId,
-    changeType: input.changeType ?? "timeline_saved",
-    summary: autoSummary,
-    actorUserId: input.actorUserId,
-    snapshot,
-    coalesceWindowMs: input.coalesceWindowMs,
-  });
-}
 
 export async function assertEntityAccess(actorId: string, entityType: EntityHistoryType, entityId: string): Promise<string> {
   const db = getDatabase();

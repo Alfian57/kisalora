@@ -1,25 +1,30 @@
 import type messages from "@/messages/en.json";
-import workspace from "@/app/workspace.module.css";
+import { AdminHeading } from "./admin-ui";
 import styles from "./admin.module.css";
 
 type Copy = typeof messages.admin;
 
 export function RestrictedAdminShell({ copy }: { copy: Copy }) {
-  const metrics = [copy.accounts, copy.universes, copy.images, copy.allMedia, copy.worker, copy.generationQueue];
+  const metrics = [copy.accounts, copy.universes, copy.images, copy.allMedia];
 
-  return <>
-    <h1 className={workspace.title}>{copy.title}</h1>
-    <section className={styles.section} aria-labelledby="restricted-admin-overview-title">
-      <h2 className={workspace.cardTitle} id="restricted-admin-overview-title">{copy.operations}</h2>
-      <dl className={workspace.grid}>
-        {metrics.map((label) => <div className={workspace.panel} key={label}>
-          <dt>{label}</dt><dd className={workspace.cardText}>—</dd>
-        </div>)}
-      </dl>
-      <div className={styles.restrictedRows}>
-        <div className={styles.restrictedPanel}><h3>{copy.failedJobs}</h3></div>
-        <div className={styles.restrictedPanel}><h3>{copy.recentWebhooks}</h3></div>
-      </div>
-    </section>
-  </>;
+  return (
+    <div className={styles.pageStack}>
+      <AdminHeading icon="home" title={copy.title} description={copy.overviewDescription} />
+      <section className={styles.sectionStack} aria-labelledby="restricted-admin-overview-title">
+        <h2 className={styles.sectionTitle} id="restricted-admin-overview-title">{copy.operations}</h2>
+        <dl className={styles.metricGrid}>
+          {metrics.map((label) => (
+            <div className={styles.metric} key={label}>
+              <dt>{label}</dt>
+              <dd className={styles.metricValue}>—</dd>
+            </div>
+          ))}
+        </dl>
+        <div className={styles.restrictedRows}>
+          <div className={styles.restrictedPanel}><h3>{copy.failedJobs}</h3></div>
+          <div className={styles.restrictedPanel}><h3>{copy.recentWebhooks}</h3></div>
+        </div>
+      </section>
+    </div>
+  );
 }

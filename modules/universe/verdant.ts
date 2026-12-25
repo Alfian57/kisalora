@@ -5,17 +5,15 @@ import {
 } from "@/db/schema";
 import type { PlanLimits } from "@/modules/plans/catalog";
 import { enforceCount, type Transaction } from "@/modules/plans/entitlements";
-import { recordCharacterSnapshot } from "@/modules/story/character-history";
 import {
+  recordCharacterSnapshot,
   recordLocationSnapshot,
+  recordPlaceMapSnapshot,
+  recordRelationshipMapSnapshot,
   recordStorySnapshot,
   recordTimelineSnapshot,
   recordWorldRecordSnapshot,
-} from "@/modules/history/entity-history";
-import {
-  recordPlaceMapSnapshot,
-  recordRelationshipMapSnapshot,
-} from "@/modules/history/graph-asset-history";
+} from "@/modules/history/snapshots";
 import { compositionSchema, createClip, emptyComposition } from "@/modules/timeline/composition";
 import { TEXT_PRESETS } from "@/modules/timeline/text";
 import { copyDemoMedia } from "./demo-media";

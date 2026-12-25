@@ -258,8 +258,8 @@ export function AdminTicketDetailPanel({
                 <Icon name={msg.internalNote ? "lock" : msg.authorRole === "admin" ? "ticket" : "user"} size={14} />
                 {msg.authorName || (msg.authorRole === "admin" ? "Admin" : "User")}
                 {msg.internalNote && (
-                  <span className={css.internalBadge}>
-                    {isId ? "Catatan Internal" : "Internal Note"}
+                  <span className={css.internalLabel}>
+                    · {isId ? "Catatan Internal" : "Internal Note"}
                   </span>
                 )}
               </span>

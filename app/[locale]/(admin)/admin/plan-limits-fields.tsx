@@ -170,9 +170,9 @@ export function PlanLimitsSummary({ limits, copy, plan }: { limits: PlanLimits; 
   }
 
   return <>
-    <button ref={trigger} className={workspace.secondary} aria-haspopup="dialog"
+    <button ref={trigger} className={workspace.secondary} aria-haspopup="dialog" aria-label={copy.viewPlanLimits}
       onClick={() => dialog.current?.showModal()} type="button">
-      <Icon name="list" size={16} />{copy.viewPlanLimits}
+      <Icon name="list" size={14} />{locale === "id" ? "Lihat batas" : "Limits"}
     </button>
     <WorkspaceDialog ref={dialog} wide className={styles.planDialog} title={labels.title} description={plan} onClose={() => trigger.current?.focus()}
       headerAction={<button autoFocus className={styles.drawerClose} type="button"
@@ -184,9 +184,15 @@ export function PlanLimitsSummary({ limits, copy, plan }: { limits: PlanLimits; 
             {fields.map((field) => <div key={field}><dt>{fieldTitle(field, copy)}</dt><dd>{display(field)}</dd></div>)}
           </dl>
         </section>)}
-        <section className={styles.limitsEditor}>
-          <h3>{locale === "id" ? "Model AI" : "AI Models"}</h3>
-          <p className={styles.muted}>{(limits.allowedModelCodes ?? []).join(", ") || "-"}</p>
+        <section className={`${styles.limitsEditor} ${styles.fullRow}`}>
+          <h3>{locale === "id" ? "Model AI yang Diizinkan" : "Allowed AI Models"}</h3>
+          {limits.allowedModelCodes?.length ? (
+            <ul className={styles.modelChipList}>
+              {limits.allowedModelCodes.map((code) => <li key={code}>{code}</li>)}
+            </ul>
+          ) : (
+            <p className={styles.muted}>—</p>
+          )}
         </section>
       </div>
     </WorkspaceDialog>

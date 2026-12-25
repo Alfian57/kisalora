@@ -6,10 +6,12 @@ import { hasLocale } from "next-intl";
 import { routing, type Locale } from "@/i18n/routing";
 import type messages from "@/messages/en.json";
 import { FieldCaption } from "@/app/form-fields";
+import { Icon } from "@/app/studio-icon";
 import { UserAvatar } from "@/app/user-avatar";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import styles from "@/app/workspace.module.css";
 import { AvatarEditorDialog } from "./avatar-editor-dialog";
+import avatarStyles from "./avatar-editor.module.css";
 
 export function ProfileForm({ account, copy, locale }: {
   account: { name: string; locale: string; avatarUrl?: string | null };
@@ -21,6 +23,11 @@ export function ProfileForm({ account, copy, locale }: {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [localeSelection, setLocaleSelection] = useState<{ base: Locale; value: Locale }>({
+    base: locale,
+    value: locale,
+  });
+  const selectedLocale = localeSelection.base === locale ? localeSelection.value : locale;
   const [avatarUrl, setAvatarUrl] = useState<string | null>(account.avatarUrl ?? null);
   const [editorSource, setEditorSource] = useState<string | null>(null);
 
@@ -96,33 +103,60 @@ export function ProfileForm({ account, copy, locale }: {
   return (
     <div style={{ display: "grid", gap: "1.25rem" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
-        <UserAvatar name={account.name} avatarUrl={avatarUrl} size={64} />
-        <div style={{ display: "grid", gap: "0.4rem" }}>
-          <strong>{isId ? "Foto Profil / Avatar" : "Profile Photo / Avatar"}</strong>
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              hidden
-              onChange={handlePickFile}
-            />
-            <button type="button" className={styles.secondary} disabled={busy} onClick={() => fileInputRef.current?.click()}>
-              {isId ? "Upload & Edit Avatar" : "Upload & Edit Avatar"}
-            </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          hidden
+          onChange={handlePickFile}
+        />
+        <button
+          type="button"
+          className={avatarStyles.avatarTrigger}
+          disabled={busy}
+          aria-label={isId ? "Unggah atau ubah foto profil" : "Upload or edit profile photo"}
+          title={isId ? "Klik untuk unggah atau ubah avatar" : "Click to upload or change avatar"}
+          onClick={() => fileInputRef.current?.click()}
+        >
+          <UserAvatar name={account.name} avatarUrl={avatarUrl} size={64} />
+          <span className={avatarStyles.avatarEditBadge} aria-hidden="true">
+            <Icon name="edit" size={12} />
+          </span>
+        </button>
+        <div style={{ display: "grid", gap: "0.3rem" }}>
+          <div className={avatarStyles.avatarMetaRow}>
+            <strong>{isId ? "Foto Profil / Avatar" : "Profile Photo / Avatar"}</strong>
             {avatarUrl && (
-              <>
-                <button type="button" className={styles.secondary} disabled={busy} onClick={() => setEditorSource(avatarUrl)}>
-                  {isId ? "Sesuaikan Ulang" : "Re-edit"}
+              <div className={avatarStyles.avatarIconActions}>
+                <button
+                  type="button"
+                  className={avatarStyles.avatarIconBtn}
+                  disabled={busy}
+                  aria-label={isId ? "Sesuaikan ulang avatar" : "Re-edit avatar"}
+                  data-tooltip={isId ? "Sesuaikan ulang" : "Re-edit"}
+                  title={isId ? "Sesuaikan ulang" : "Re-edit"}
+                  onClick={() => setEditorSource(avatarUrl)}
+                >
+                  <Icon name="crop" size={14} />
                 </button>
-                <button type="button" className={styles.secondary} disabled={busy} onClick={removeAvatar}>
-                  {isId ? "Hapus" : "Remove"}
+                <button
+                  type="button"
+                  className={`${avatarStyles.avatarIconBtn} ${avatarStyles.avatarIconBtnDanger}`}
+                  disabled={busy}
+                  aria-label={isId ? "Hapus avatar" : "Remove avatar"}
+                  data-tooltip={isId ? "Hapus" : "Remove"}
+                  title={isId ? "Hapus" : "Remove"}
+                  onClick={removeAvatar}
+                >
+                  <Icon name="trash" size={14} />
                 </button>
-              </>
+              </div>
             )}
           </div>
           <small style={{ opacity: 0.72 }}>
-            {isId ? "PNG, JPEG, atau WebP (maks 5 MB). Dilengkapi crop lingkaran, resize, rotasi & balik." : "PNG, JPEG, or WebP (max 5 MB). Includes circular crop, resize, rotate & flip."}
+            {isId
+              ? "Klik avatar untuk mengunggah atau mengganti foto. PNG, JPEG, atau WebP (maks 5 MB)."
+              : "Click the avatar to upload or change your photo. PNG, JPEG, or WebP (max 5 MB)."}
           </small>
         </div>
       </div>
@@ -132,13 +166,23 @@ export function ProfileForm({ account, copy, locale }: {
           <input defaultValue={account.name} maxLength={120} name="name" placeholder={copy.profileNamePlaceholder} required />
         </label>
         <label><FieldCaption required>{copy.locale}</FieldCaption>
-          <select defaultValue={account.locale} name="locale" required>
+          <select
+            name="locale"
+            required
+            value={selectedLocale}
+            onChange={(event) => {
+              const next = event.target.value;
+              if (hasLocale(routing.locales, next)) {
+                setLocaleSelection({ base: locale, value: next });
+              }
+            }}
+          >
             <option value="en">{copy.english}</option>
             <option value="id">{copy.indonesian}</option>
           </select>
         </label>
         {error && <p className={styles.error} role="alert">{error}</p>}
-        <button className={styles.primary} disabled={busy} type="submit">{busy ? copy.working : copy.save}</button>
+        <button className={styles.primary} disabled={busy} style={{ minWidth: "10.5rem" }} type="submit">{busy ? copy.working : copy.save}</button>
       </form>
 
       {editorSource && (

@@ -42,8 +42,8 @@ export function AccountLedger({ accountId, copy, locale, revision }: {
   }, [accountId, key]);
 
   return <section aria-labelledby="account-ledger-title" aria-busy={!current}
-    className={`${workspace.panel} ${styles.ledgerSection}`}>
-    <h2 className={workspace.cardTitle} id="account-ledger-title">{copy.ledgerTitle}</h2>
+    className={styles.sectionStack}>
+    <h2 className={styles.sectionTitle} id="account-ledger-title">{copy.ledgerTitle}</h2>
     {!current ? <p className={styles.muted} role="status">{copy.working}</p>
       : !current.entries ? <div className={styles.sectionStack}>
         <p className={styles.error} role="alert">{copy.ledgerFailed}</p>
@@ -52,16 +52,18 @@ export function AccountLedger({ accountId, copy, locale, revision }: {
         </button></div>
       </div>
       : !current.entries.length ? <AdminEmpty icon="wallet" title={copy.noLedger} compact />
-      : <div className={styles.ledgerTable} tabIndex={0} role="region" aria-labelledby="account-ledger-title">
+      : <div className={styles.tableCard} tabIndex={0} role="region" aria-labelledby="account-ledger-title">
         <table aria-labelledby="account-ledger-title">
           <thead><tr><th scope="col">{copy.ledgerDate}</th><th scope="col">{copy.ledgerSource}</th>
-            <th scope="col">{copy.ledgerType}</th><th className={styles.ledgerAmount} scope="col">{copy.availableCredits}</th>
-            <th className={styles.ledgerAmount} scope="col">{copy.reservedCredits}</th></tr></thead>
+            <th scope="col">{copy.ledgerType}</th><th className={styles.tableAmount} scope="col">{copy.availableCredits}</th>
+            <th className={styles.tableAmount} scope="col">{copy.reservedCredits}</th></tr></thead>
           <tbody>{current.entries.map((entry) => <tr key={entry.id}>
-            <td><time dateTime={entry.createdAt}>{dateTime.format(new Date(entry.createdAt))} UTC</time></td>
+            <td style={{ whiteSpace: "nowrap" }}><time dateTime={entry.createdAt}>{dateTime.format(new Date(entry.createdAt))} UTC</time></td>
             <td>{entry.source}</td><td>{entry.type}</td>
-            <td className={styles.ledgerAmount}>{quantity("credits", entry.availableDelta, true)}</td>
-            <td className={styles.ledgerAmount}>{quantity("credits", entry.reservedDelta, true)}</td>
+            <td className={`${styles.tableAmount} ${entry.availableDelta > 0 ? styles.deltaPositive : entry.availableDelta < 0 ? styles.deltaNegative : ""}`}>
+              {quantity("credits", entry.availableDelta, true)}
+            </td>
+            <td className={styles.tableAmount}>{quantity("credits", entry.reservedDelta, true)}</td>
           </tr>)}</tbody>
         </table>
       </div>}

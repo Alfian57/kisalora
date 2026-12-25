@@ -11,8 +11,7 @@ import ui from "@/app/workspace.module.css";
 import { notifySuccess } from "@/lib/ui/toast";
 import { templateCategories, type TemplateCategory, type TemplateSummary } from "@/modules/universe/template-contracts";
 import { requestError } from "../../(studio)/studio/studio-actions";
-import css from "../../(studio)/studio/templates/templates.module.css";
-import { AdminEmpty, AdminHeading } from "./admin-ui";
+import { AdminEmpty, AdminHeading, AdminStatus } from "./admin-ui";
 import adminStyles from "./admin.module.css";
 import { AdminCreateTemplateDialog, type AdminSourceUniverse } from "./template-create-dialog";
 
@@ -103,34 +102,36 @@ export function AdminTemplatesConsole({ initialTemplates, sourceUniverses }: {
       {error && <p className={dialogStyles.error} role="alert">{error}</p>}
 
       {templates.length ? (
-        <div className={css.grid}>
+        <div className={adminStyles.templateGrid}>
           {templates.map((item) => (
-            <article key={item.id} className={css.card}>
-              <div className={css.cardBody}>
-                <div className={css.cardTop}>
-                  <h3>{item.name}</h3>
-                  <span className={`${css.badge} ${item.published ? "" : css.badgeDraft}`}>
-                    {item.published ? t("published") : t("draft")}
-                  </span>
-                </div>
-                {item.description && <p className={css.desc}>{item.description}</p>}
-                <div className={css.stats}>
-                  <span className={css.statPill}>{t(`categories.${item.category}`)}</span>
-                  <span className={css.statPill}>{t("statsCharacters", { count: item.stats.characters })}</span>
-                  <span className={css.statPill}>{t("statsWorld", { count: item.stats.locations + item.stats.worldRecords })}</span>
-                  <span className={css.statPill}>{t("statsStories", { count: item.stats.stories })}</span>
-                  <span className={css.statPill}>{t("statsAssets", { count: item.stats.assets })}</span>
-                </div>
+            <article key={item.id} className={adminStyles.templateCard}>
+              <div className={adminStyles.templateCardTop}>
+                <h3>{item.name}</h3>
+                <AdminStatus tone={item.published ? "success" : "warning"}>
+                  {item.published ? t("published") : t("draft")}
+                </AdminStatus>
               </div>
-              <div className={css.cardActions}>
-                <button type="button" className={css.iconBtn} disabled={busyId === item.id} onClick={() => togglePublish(item)}>
+              {item.description && <p className={adminStyles.templateDesc}>{item.description}</p>}
+              <div className={adminStyles.templateStatsLine}>
+                <span>{t(`categories.${item.category}`)}</span>
+                <span aria-hidden="true">·</span>
+                <span>{t("statsCharacters", { count: item.stats.characters })}</span>
+                <span aria-hidden="true">·</span>
+                <span>{t("statsWorld", { count: item.stats.locations + item.stats.worldRecords })}</span>
+                <span aria-hidden="true">·</span>
+                <span>{t("statsStories", { count: item.stats.stories })}</span>
+                <span aria-hidden="true">·</span>
+                <span>{t("statsAssets", { count: item.stats.assets })}</span>
+              </div>
+              <div className={adminStyles.templateCardActions}>
+                <button type="button" className={ui.secondary} disabled={busyId === item.id} onClick={() => togglePublish(item)}>
                   <Icon name={item.published ? "eyeOff" : "eye"} size={14} />
                   {item.published ? t("unpublish") : t("publish")}
                 </button>
-                <button type="button" className={css.iconBtn} disabled={busyId === item.id} onClick={() => setEditing(item)}>
+                <button type="button" className={ui.secondary} disabled={busyId === item.id} onClick={() => setEditing(item)}>
                   <Icon name="edit" size={14} />{t("edit")}
                 </button>
-                <button type="button" className={`${css.iconBtn} ${css.dangerBtn}`} disabled={busyId === item.id}
+                <button type="button" className={ui.danger} disabled={busyId === item.id}
                   onClick={() => { setError(""); setDeleting(item); }}>
                   <Icon name="trash" size={14} />{t("delete")}
                 </button>

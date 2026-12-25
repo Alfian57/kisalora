@@ -131,32 +131,32 @@ export function AdminTicketsConsole({
       <AdminHeading icon="ticket" title={title} description={description} />
 
       <dl className={styles.metricGrid}>
-        <div className={`${workspace.panel} ${styles.metric}`}>
-          <dt><Icon name="ticket" size={16} />{isId ? "Terbuka & Diproses" : "Open & In Progress"}</dt>
+        <div className={styles.metric}>
+          <dt><span>{isId ? "Terbuka & Diproses" : "Open & In Progress"}</span><Icon name="ticket" size={15} /></dt>
           <dd className={styles.metricValue}>{metrics.open + metrics.inProgress}</dd>
           <dd className={styles.metricNote}>
             {metrics.open} {isId ? "terbuka" : "open"} · {metrics.inProgress} {isId ? "diproses" : "in progress"}
           </dd>
         </div>
 
-        <div className={`${workspace.panel} ${styles.metric}`}>
-          <dt><Icon name="clock" size={16} />{isId ? "Menunggu User" : "Waiting User"}</dt>
+        <div className={styles.metric}>
+          <dt><span>{isId ? "Menunggu User" : "Waiting User"}</span><Icon name="clock" size={15} /></dt>
           <dd className={styles.metricValue}>{metrics.waitingUser}</dd>
           <dd className={styles.metricNote}>
             {isId ? "Sudah dibalas admin" : "Replied by support"}
           </dd>
         </div>
 
-        <div className={`${workspace.panel} ${styles.metric}`}>
-          <dt><Icon name="warning" size={16} />{isId ? "Prioritas Mendesak" : "Urgent Active"}</dt>
+        <div className={styles.metric}>
+          <dt><span>{isId ? "Prioritas Mendesak" : "Urgent Active"}</span><Icon name="warning" size={15} /></dt>
           <dd className={styles.metricValue}>{metrics.urgentActive}</dd>
           <dd className={styles.metricNote}>
             {isId ? "Membutuhkan penanganan cepat" : "Needs priority attention"}
           </dd>
         </div>
 
-        <div className={`${workspace.panel} ${styles.metric}`}>
-          <dt><Icon name="check" size={16} />{isId ? "Selesai & Ditutup" : "Resolved & Closed"}</dt>
+        <div className={styles.metric}>
+          <dt><span>{isId ? "Selesai & Ditutup" : "Resolved & Closed"}</span><Icon name="check" size={15} /></dt>
           <dd className={styles.metricValue}>{metrics.resolved + metrics.closed}</dd>
           <dd className={styles.metricNote}>
             {isId ? "Total tiket:" : "Total tickets:"} {metrics.total}
@@ -164,7 +164,7 @@ export function AdminTicketsConsole({
         </div>
       </dl>
 
-      <form className={`${workspace.panel} ${styles.chatFilterBar}`} onSubmit={handleFilter}>
+      <form className={`${workspace.panel} ${styles.filterBar}`} onSubmit={handleFilter}>
         <select aria-label={isId ? "Status tiket" : "Ticket status"} value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="all">{isId ? "Semua status" : "All statuses"}</option>
           <option value="active">{isId ? "Semua aktif" : "All active"}</option>

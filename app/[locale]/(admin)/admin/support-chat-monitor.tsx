@@ -110,32 +110,32 @@ export function SupportChatMonitor({
       />
 
       <dl className={styles.metricGrid}>
-        <div className={`${workspace.panel} ${styles.metric}`}>
-          <dt><Icon name="chat" size={16} />{isId ? "Sesi percakapan" : "Chat sessions"}</dt>
+        <div className={styles.metric}>
+          <dt><span>{isId ? "Sesi percakapan" : "Chat sessions"}</span><Icon name="chat" size={15} /></dt>
           <dd className={styles.metricValue}>{metrics.totalSessions}</dd>
           <dd className={styles.metricNote}>
             {metrics.sessions24h} {isId ? "dalam 24 jam terakhir" : "in the last 24h"}
           </dd>
         </div>
 
-        <div className={`${workspace.panel} ${styles.metric}`}>
-          <dt><Icon name="list" size={16} />{isId ? "Total pertanyaan" : "Total questions"}</dt>
+        <div className={styles.metric}>
+          <dt><span>{isId ? "Total pertanyaan" : "Total questions"}</span><Icon name="list" size={15} /></dt>
           <dd className={styles.metricValue}>{metrics.totalUserTurns}</dd>
           <dd className={styles.metricNote}>
             {metrics.userTurns24h} {isId ? "dalam 24 jam" : "in 24h"} · {metrics.liveTurns} live / {metrics.localTurns} local
           </dd>
         </div>
 
-        <div className={`${workspace.panel} ${styles.metric}`}>
-          <dt><Icon name="warning" size={16} />{isId ? "Diblokir (anti-eksploitasi)" : "Blocked attempts"}</dt>
+        <div className={styles.metric}>
+          <dt><span>{isId ? "Diblokir (anti-eksploitasi)" : "Blocked attempts"}</span><Icon name="warning" size={15} /></dt>
           <dd className={styles.metricValue}>{metrics.blockedTurns} ({blockRate}%)</dd>
           <dd className={styles.metricNote}>
             {isId ? "Coding" : "Off-topic"}: {metrics.blockedOffTopic} · Injection: {metrics.blockedInjection} · Spam: {metrics.blockedSpam}
           </dd>
         </div>
 
-        <div className={`${workspace.panel} ${styles.metric}`}>
-          <dt><Icon name="sliders" size={16} />{isId ? "Model aktif" : "Active model"}</dt>
+        <div className={styles.metric}>
+          <dt><span>{isId ? "Model aktif" : "Active model"}</span><Icon name="sliders" size={15} /></dt>
           <dd className={styles.metricValue}>{metrics.activeSettingLabel}</dd>
           <dd className={styles.metricNote}>
             Runtime: {metrics.llmProviderMode} · {isId ? "Di luar RAG" : "Out of scope"}: {metrics.outOfScope}
@@ -143,7 +143,7 @@ export function SupportChatMonitor({
         </div>
       </dl>
 
-      <form className={`${workspace.panel} ${styles.chatFilterBar}`} onSubmit={handleFilter}>
+      <form className={`${workspace.panel} ${styles.filterBar}`} onSubmit={handleFilter}>
         <select aria-label={isId ? "Status respons" : "Response status"} value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="all">{isId ? "Semua status" : "All statuses"}</option>
           <option value="answered">{isId ? "Terjawab" : "Answered"}</option>

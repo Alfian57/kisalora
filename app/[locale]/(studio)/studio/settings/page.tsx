@@ -52,9 +52,9 @@ export default async function SettingsPage() {
                 : `Connect Claude Code, Codex CLI, or Antigravity with automatic personal token fill (${activeTokens} active tokens).`}
             </p>
           </div>
-          <Link className={styles.primary} href={`/${locale}/studio/mcp`}>
+          <Link className={styles.primary} href={`/${locale}/studio/mcp`} style={{ minWidth: "10.5rem" }}>
             <Icon name="network" size={15} />
-            <span>{isId ? "Buka Halaman Setup MCP" : "Open MCP Setup Page"}</span>
+            <span>{isId ? "Buka Setup MCP" : "Open MCP Setup"}</span>
           </Link>
         </section>
       </div>

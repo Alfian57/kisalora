@@ -81,33 +81,59 @@ function AccountCard({ account, copy, locale, refresh }: {
   }
 
   return <div className={styles.pageStack}>
-    <section className={`${workspace.panel} ${styles.accountCard}`} aria-label={copy.accounts}>
-      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
-        <UserAvatar name={account.name || account.email} avatarUrl={account.avatarUrl} size={44} />
-        <div>
-          <strong>{account.name || account.email}</strong>
-          <div className={styles.muted}>{account.email}</div>
+    <section className={styles.sectionStack} aria-label={copy.accounts}>
+      <div className={workspace.panel} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+          <UserAvatar name={account.name || account.email} avatarUrl={account.avatarUrl} size={46} />
+          <div style={{ minWidth: 0 }}>
+            <strong style={{ display: "block" }}>{account.name || account.email}</strong>
+            <span className={styles.muted}>{account.email}</span>
+          </div>
         </div>
-      </div>
-      <dl className={styles.creditSummary}>
-        <div><dt>{copy.availableCredits}</dt><dd>{quantity("credits", account.availableCredits)}</dd></div>
-        <div><dt>{copy.reservedCredits}</dt><dd>{quantity("credits", account.reservedCredits)}</dd></div>
-      </dl>
-      <dl className={styles.accountDetails}>
-        <div><dt>{copy.accountRole}</dt><dd>{account.role === "admin" ? copy.roleAdmin : copy.roleUser}</dd></div>
-        <div><dt>{copy.emailStatus}</dt><dd><AdminStatus tone={account.emailVerified ? "success" : "neutral"}>
+        <AdminStatus tone={account.emailVerified ? "success" : "neutral"}>
           {account.emailVerified ? copy.verified : copy.unverified}
-        </AdminStatus></dd></div>
-        <div><dt>{copy.plan}</dt><dd>{account.plan}</dd></div>
-        <div><dt>{copy.periodEnd}</dt><dd>{account.periodEnd ? `${dateTime.format(new Date(account.periodEnd))} UTC` : copy.notAvailable}</dd></div>
-        <div><dt>{copy.createdAt}</dt><dd>{dateTime.format(new Date(account.createdAt))} UTC</dd></div>
-        <div><dt>{copy.paymentModeLabel}</dt><dd>{account.paymentMode}</dd></div>
+        </AdminStatus>
+      </div>
+
+      <dl className={styles.accountSummaryGrid}>
+        <div className={styles.accountSummaryCard} data-highlight="true">
+          <dt>{copy.availableCredits}</dt>
+          <dd>{quantity("credits", account.availableCredits)}</dd>
+        </div>
+        <div className={styles.accountSummaryCard} data-highlight="true">
+          <dt>{copy.reservedCredits}</dt>
+          <dd>{quantity("credits", account.reservedCredits)}</dd>
+        </div>
+        <div className={styles.accountSummaryCard}>
+          <dt>{copy.plan}</dt>
+          <dd style={{ textTransform: "capitalize" }}>{account.plan}</dd>
+        </div>
+        <div className={styles.accountSummaryCard}>
+          <dt>{copy.accountRole}</dt>
+          <dd>{account.role === "admin" ? copy.roleAdmin : copy.roleUser}</dd>
+        </div>
+        <div className={styles.accountSummaryCard}>
+          <dt>{copy.emailStatus}</dt>
+          <dd>{account.emailVerified ? copy.verified : copy.unverified}</dd>
+        </div>
+        <div className={styles.accountSummaryCard}>
+          <dt>{copy.paymentModeLabel}</dt>
+          <dd>{account.paymentMode}</dd>
+        </div>
+        <div className={styles.accountSummaryCard}>
+          <dt>{copy.periodEnd}</dt>
+          <dd>{account.periodEnd ? `${dateTime.format(new Date(account.periodEnd))} UTC` : copy.notAvailable}</dd>
+        </div>
+        <div className={styles.accountSummaryCard}>
+          <dt>{copy.createdAt}</dt>
+          <dd>{dateTime.format(new Date(account.createdAt))} UTC</dd>
+        </div>
       </dl>
     </section>
     <AccountLedger accountId={account.id} revision={ledgerRevision} copy={copy} locale={locale} />
     {account.emailVerified && account.role === "user" && <form
       className={`${workspace.panel} ${styles.adjustmentForm}`} onSubmit={submit} ref={adjustmentForm}>
-      <h2 className={workspace.cardTitle}>{copy.adjustmentTitle}</h2>
+      <h2 className={styles.sectionTitle}>{copy.adjustmentTitle}</h2>
       <label><FieldCaption required>{copy.adjustmentAmount}</FieldCaption>
         <AdminNumberInput max={100000} min={1} name="credits" required unit={copy.creditUnit} /></label>
       <label><FieldCaption required>{copy.adjustmentReason}</FieldCaption>
@@ -117,7 +143,7 @@ function AccountCard({ account, copy, locale, refresh }: {
       {validationError && <p className={styles.error} role="alert">{validationError}</p>}
       {status && <p className={styles.status} role="status">{status}</p>}
       <div className={styles.formActions}>
-        <button aria-haspopup="dialog" className={workspace.secondary} type="submit">{copy.adjustmentSubmit}</button>
+        <button aria-haspopup="dialog" className={workspace.primary} type="submit">{copy.adjustmentSubmit}</button>
       </div>
     </form>}
     {adjustment && <ConfirmationDialog label={copy.adjustmentSubmit} title={copy.adjustmentTitle}

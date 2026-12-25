@@ -157,7 +157,8 @@ describe("creative production data with PostgreSQL", () => {
       profile: { role: "Archivist", outfit: "Storm cloak" },
       imageId: null,
     }));
-    expect(next).toMatchObject({ version: 2, revision: 1, approvedAt: null });
+    expect(next).toMatchObject({ version: 2, revision: 1 });
+    expect(next.approvedAt).toBeInstanceOf(Date);
     const changed = await editCharacterDraft(account.id, next.versionId, {
       revision: 1,
       ...characterVersionInput.parse({
@@ -172,9 +173,14 @@ describe("creative production data with PostgreSQL", () => {
       revision: 1,
       ...characterVersionInput.parse({ identity: "Stale edit", imageId: null }),
     })).rejects.toMatchObject({ status: 409 });
-    await expect(editCharacterDraft(account.id, lead.versionId, {
+    const leadEdited = await editCharacterDraft(account.id, lead.versionId, {
       revision: 1,
       ...characterVersionInput.parse({ identity: "Approved identity edit", imageId: null }),
+    });
+    expect(leadEdited.revision).toBe(2);
+    await expect(editCharacterDraft(account.id, lead.versionId, {
+      revision: 1,
+      ...characterVersionInput.parse({ identity: "Stale approved edit", imageId: null }),
     })).rejects.toMatchObject({ status: 409, code: "REVISION_CONFLICT" });
     await approveLocation(account.id, annex.versionId);
   });
@@ -188,16 +194,17 @@ describe("creative production data with PostgreSQL", () => {
     const second = await createCharacter(account.id, project.id, characterInput.parse({ name: "Mira", identity: "A patient cartographer.", imageId: null }));
     await approveCharacter(account.id, first.versionId);
     await approveCharacter(account.id, second.versionId);
-    const propVersionId = (await createWorldRecord(account.id, project.id, recordInput.parse({
+    const createdProp = await createWorldRecord(account.id, project.id, recordInput.parse({
       kind: "prop",
       title: "Amber pendant",
       description: "A small warm amber pendant.",
       condition: "intact",
       ownerId: first.id,
       storyId: story.id,
-    }))).id;
+    }));
+    const propVersionId = createdProp.versionId;
     const propRecord = (await listWorldRecords(account.id, project.id)).find((row) =>
-      row.versions.some(({ id }) => id === propVersionId));
+      row.id === createdProp.id && row.versions.some(({ id }) => id === propVersionId));
     if (!propRecord) throw new Error("Expected the created prop record.");
     const propVersion = propRecord.versions.find(({ id }) => id === propVersionId);
     if (!propVersion) throw new Error("Expected the created prop version.");

@@ -138,8 +138,8 @@ export function AdminOverview({ copy, locale, overview, statuses }: {
 function Metric({ icon, label, value, note }: {
   icon: IconName; label: string; value: ReactNode; note: string;
 }) {
-  return <div className={`${workspace.panel} ${styles.metric}`}>
-    <dt><Icon name={icon} size={17} />{label}</dt>
+  return <div className={styles.metric}>
+    <dt><span>{label}</span><Icon name={icon} size={15} /></dt>
     <dd className={styles.metricValue}>{value}</dd>
     <dd className={styles.metricNote}>{note}</dd>
   </div>;

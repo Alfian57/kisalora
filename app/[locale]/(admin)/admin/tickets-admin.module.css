@@ -57,37 +57,42 @@
 .controlsRow {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  align-items: end;
   gap: 10px;
   padding: 12px;
-  border-radius: 10px;
+  border-radius: 0.65rem;
   border: 1px solid var(--studio-border);
-  background: var(--studio-bg);
+  background: var(--studio-subtle);
 }
 
 .controlField {
   display: grid;
   gap: 5px;
-  font-size: 11.5px;
-  font-weight: 650;
+  font-size: 12px;
+  font-weight: 550;
   color: var(--studio-muted);
 }
 
 .controlField select {
   width: 100%;
-  min-height: 34px;
-  padding: 5px 8px;
+  min-height: 38px;
+  padding: 6px 2.1rem 6px 10px;
   border-radius: 7px;
-  border: 1px solid #3f474a;
-  background: var(--studio-panel);
+  border: 1px solid #42494c;
+  background-color: var(--studio-bg);
   color: var(--studio-text);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .assignBox {
   display: flex;
-  align-items: flex-end;
-  gap: 8px;
+  align-items: stretch;
+}
+
+.assignBox > button {
+  width: 100%;
+  justify-content: center;
 }
 
 .thread {
@@ -99,9 +104,9 @@
   display: grid;
   gap: 6px;
   padding: 12px 14px;
-  border-radius: 10px;
+  border-radius: 0.65rem;
   border: 1px solid var(--studio-border);
-  background: var(--studio-bg);
+  background: var(--studio-subtle);
 }
 
 .msgCard[data-role="admin"] {
@@ -111,7 +116,7 @@
 
 .msgCard[data-internal="true"] {
   border-color: #5e4b27;
-  background: #231e14;
+  background: #211d14;
 }
 
 .msgHead {
@@ -139,14 +144,11 @@
   color: var(--studio-accent);
 }
 
-.internalBadge {
-  padding: 1px 7px;
-  border-radius: 999px;
-  border: 1px solid #6b562e;
-  background: rgb(224 191 122 / 0.12);
+.internalLabel {
   color: var(--studio-accent);
-  font-size: 10.5px;
-  font-weight: 700;
+  font-size: 11.5px;
+  font-weight: 600;
+  opacity: 0.9;
 }
 
 .msgTime {
@@ -159,7 +161,7 @@
   white-space: pre-wrap;
   font-size: 13.5px;
   line-height: 1.65;
-  color: #e7e4dc;
+  color: var(--studio-text);
 }
 
 .composer {
@@ -182,13 +184,13 @@
   gap: 4px;
   padding: 3px;
   border-radius: 8px;
-  background: var(--studio-bg);
+  background: var(--studio-subtle);
   border: 1px solid var(--studio-border);
 }
 
 .modeBtn {
-  min-height: 28px;
-  padding: 3px 10px;
+  min-height: 30px;
+  padding: 4px 10px;
   border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
@@ -208,8 +210,8 @@
 .composer textarea {
   width: 100%;
   padding: 10px 38px 10px 12px;
-  border-radius: 8px;
-  border: 1px solid #424a4d;
+  border-radius: 7px;
+  border: 1px solid #42494c;
   background: var(--studio-bg);
   color: var(--studio-text);
   font: inherit;
@@ -226,12 +228,12 @@
 }
 
 .nextStatusSelect {
-  min-height: 34px;
-  padding: 5px 10px;
+  min-height: 38px;
+  padding: 6px 2.1rem 6px 10px;
   border-radius: 7px;
-  border: 1px solid #3f474a;
-  background: var(--studio-bg);
+  border: 1px solid #42494c;
+  background-color: var(--studio-bg);
   color: var(--studio-text);
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
 }

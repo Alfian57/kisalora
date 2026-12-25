@@ -193,7 +193,15 @@
       "studio": "The most room for worlds, storage, and clip exports."
     },
     "faq": {
+      "label": "Help & answers",
       "title": "Frequently asked questions",
+      "description": "Quick answers covering the studio workflow, AI credits, character continuity, and episode exports.",
+      "cards": {
+        "explorerTitle": "Start free with Explorer",
+        "explorerBody": "Build one world, design characters, and plan your storyboard with no card required.",
+        "supportTitle": "Still have a question?",
+        "supportBody": "Read the full guide on our support page or ask the chat assistant in the bottom corner."
+      },
       "items": [
         {
           "question": "How do I make a long-form video or a series?",
@@ -631,6 +639,9 @@
     "vouchersTitle": "Discount vouchers",
     "vouchersDescription": "Manage promotional codes, validity ranges, usage caps, and profitability guardrails.",
     "navAuditLogs": "Change logs",
+    "navGroupCatalog": "Catalog & Billing",
+    "navGroupSupport": "Support & Safety",
+    "navGroupSystem": "System",
     "auditLogsTitle": "Configuration change logs",
     "auditLogsDescription": "Inspect audited configuration changes across plans, models, vouchers, templates, and billing.",
     "globalSearch": "Search pages or accounts",

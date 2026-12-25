@@ -123,11 +123,11 @@ export function VouchersConsole({
 
   return (
     <div className={styles.pageStack}>
-      <AdminHeading icon="sparkles" title={title} description={description} />
+      <AdminHeading icon="tag" title={title} description={description} />
 
-      <form className={workspace.panel} onSubmit={createVoucher} style={{ display: "grid", gap: 12, padding: 16 }}>
-        <h2 className={workspace.cardTitle}>{isId ? "Buat Voucher Baru" : "Create New Voucher"}</h2>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
+      <form className={`${workspace.panel} ${styles.adminForm}`} onSubmit={createVoucher} aria-busy={busy}>
+        <h2 className={styles.sectionTitle}>{isId ? "Buat Voucher Baru" : "Create New Voucher"}</h2>
+        <div className={styles.adminFormGrid}>
           <label>
             <FieldCaption required>{isId ? "Kode Voucher" : "Voucher Code"}</FieldCaption>
             <input required minLength={3} maxLength={32} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="SAVE15" />
@@ -183,12 +183,15 @@ export function VouchersConsole({
             <input type="number" min={1} value={maxUsesPerUser} onChange={(e) => setMaxUsesPerUser(e.target.value)} placeholder="∞" />
           </label>
         </div>
+
         <label className={styles.checkbox}>
           <input type="checkbox" checked={firstPurchaseOnly} onChange={(e) => setFirstPurchaseOnly(e.target.checked)} />
           {isId ? "Hanya pembelian pertama" : "First purchase only"}
         </label>
+
         {error && <p className={styles.error} role="alert">{error}</p>}
-        <div>
+
+        <div className={styles.formActions}>
           <button type="submit" className={workspace.primary} disabled={busy}>
             <Icon name="plus" size={15} />
             {busy ? (isId ? "Menyimpan..." : "Saving...") : (isId ? "Buat Voucher" : "Create Voucher")}
@@ -197,42 +200,71 @@ export function VouchersConsole({
       </form>
 
       {vouchers.length ? (
-        <div className={styles.modelList}>
-          {vouchers.map((v) => {
-            const summary =
-              v.discountType === "fixed"
-                ? `$${((v.fixedAmountCents ?? 0) / 100).toFixed(2)} off`
-                : v.discountType === "percentage_capped"
-                  ? `${((v.percentBps ?? 0) / 100).toFixed(0)}% off (max $${((v.maxDiscountCents ?? 0) / 100).toFixed(2)})`
-                  : `${((v.percentBps ?? 0) / 100).toFixed(0)}% off`;
-            return (
-              <article key={v.id} className={workspace.panel} style={{ padding: 14, display: "grid", gap: 6 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <div>
-                    <h3 className={workspace.cardTitle} style={{ margin: 0 }}>{v.code} — {v.name}</h3>
-                    <p className={styles.muted} style={{ margin: "2px 0 0" }}>
-                      {summary} · {v.appliesTo} · {v.expiresAt ? `${isId ? "s.d." : "until"} ${v.expiresAt.slice(0, 10)}` : (isId ? "Berlaku selamanya" : "Never expires")}
-                    </p>
-                  </div>
-                  <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                    <AdminStatus tone={v.active ? "success" : "neutral"}>{v.active ? (isId ? "Aktif" : "Active") : (isId ? "Nonaktif" : "Inactive")}</AdminStatus>
-                    <AdminStatus tone={v.margin.safe ? "success" : "danger"}>
-                      {isId ? "Margin min" : "Min margin"}: {v.margin.lowestContributionPct}% (${(v.margin.lowestContributionCents / 100).toFixed(2)})
-                    </AdminStatus>
-                    <button type="button" className={workspace.secondary} onClick={() => void toggleActive(v)}>
-                      {v.active ? (isId ? "Nonaktifkan" : "Disable") : (isId ? "Aktifkan" : "Enable")}
-                    </button>
-                  </div>
-                </div>
-                <small className={styles.muted}>
-                  {isId ? "Terpakai" : "Redeemed"}: {v.redeemedCount} · {isId ? "Reservasi" : "Reserved"}: {v.reservedCount} · {isId ? "Total diskon" : "Total discount"}: ${(v.totalDiscountCents / 100).toFixed(2)}
-                </small>
-              </article>
-            );
-          })}
-        </div>
+        <section className={styles.sectionStack} aria-label={isId ? "Daftar voucher" : "Voucher list"}>
+          <div className={styles.modelList}>
+            {vouchers.map((v) => {
+              const summary =
+                v.discountType === "fixed"
+                  ? `$${((v.fixedAmountCents ?? 0) / 100).toFixed(2)} off`
+                  : v.discountType === "percentage_capped"
+                    ? `${((v.percentBps ?? 0) / 100).toFixed(0)}% (maks $${((v.maxDiscountCents ?? 0) / 100).toFixed(2)})`
+                    : `${((v.percentBps ?? 0) / 100).toFixed(0)}%`;
+              const appliesLabel =
+                v.appliesTo === "subscription"
+                  ? isId ? "Langganan" : "Subscriptions"
+                  : v.appliesTo === "topup"
+                    ? isId ? "Top-up" : "Top-ups"
+                    : isId ? "Semua" : "All";
+              return (
+                <article key={v.id} className={`${workspace.panel} ${styles.voucherCard}`}>
+                  <header className={styles.voucherHeader}>
+                    <div className={styles.voucherIdentity}>
+                      <h3 className={styles.voucherCodeTitle}>
+                        <span className={styles.voucherCodeMono}>{v.code}</span>
+                        <span>{v.name}</span>
+                      </h3>
+                      <p className={styles.muted} style={{ margin: 0 }}>
+                        {summary} · {appliesLabel} · {v.expiresAt ? `${isId ? "s.d." : "until"} ${v.expiresAt.slice(0, 10)}` : (isId ? "Berlaku selamanya" : "Never expires")}
+                      </p>
+                    </div>
+                    <div className={styles.voucherHeaderActions}>
+                      <AdminStatus tone={v.active ? "success" : "neutral"}>
+                        {v.active ? (isId ? "Aktif" : "Active") : (isId ? "Nonaktif" : "Inactive")}
+                      </AdminStatus>
+                      <AdminStatus tone={v.margin.safe ? "success" : "danger"}>
+                        {isId ? "Margin min" : "Min margin"} {v.margin.lowestContributionPct}% (${(v.margin.lowestContributionCents / 100).toFixed(2)})
+                      </AdminStatus>
+                      <button type="button" className={workspace.secondary} onClick={() => void toggleActive(v)}>
+                        {v.active ? (isId ? "Nonaktifkan" : "Disable") : (isId ? "Aktifkan" : "Enable")}
+                      </button>
+                    </div>
+                  </header>
+
+                  <dl className={styles.voucherStatsGrid}>
+                    <div>
+                      <dt>{isId ? "Diskon" : "Discount"}</dt>
+                      <dd>{summary}</dd>
+                    </div>
+                    <div>
+                      <dt>{isId ? "Terpakai" : "Redeemed"}</dt>
+                      <dd>{v.redeemedCount}{v.maxTotalUses ? ` / ${v.maxTotalUses}` : ""}</dd>
+                    </div>
+                    <div>
+                      <dt>{isId ? "Reservasi" : "Reserved"}</dt>
+                      <dd>{v.reservedCount}</dd>
+                    </div>
+                    <div>
+                      <dt>{isId ? "Total diskon" : "Total discount"}</dt>
+                      <dd>${(v.totalDiscountCents / 100).toFixed(2)}</dd>
+                    </div>
+                  </dl>
+                </article>
+              );
+            })}
+          </div>
+        </section>
       ) : (
-        <AdminEmpty icon="folder" title={isId ? "Belum ada voucher" : "No vouchers yet"} />
+        <AdminEmpty icon="tag" title={isId ? "Belum ada voucher" : "No vouchers yet"} />
       )}
     </div>
   );
