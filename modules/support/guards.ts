@@ -49,7 +49,7 @@ const KISALORA_DOMAIN_SIGNAL =
   /\b(kisalora|kisalora10|studio|universe|universes|dunia|karakter|character|lokasi|location|storyboard|scene|adegan|shot|timeline|subtitle|dialog|dialogue|render|ekspor|export|kredit|credit|credits|paket|plan|explorer|starter|creator|voucher|diskon|discount|promo|billing|tagihan|pembayaran|payment|checkout|dodo|avatar|profil|profile|mcp|claude\s*code|codex|antigravity|referensi|reference|turnaround|tour|panduan|bantuan|help|privasi|privacy|portofolio|portfolio|template|kolaborator|collaborator|kling|seedance|nano\s*banana|elevenlabs|flux|deepseek|gemini|gpt|claude|fal|model)\b/i;
 
 const EXTERNAL_URL_PATTERN = /(?:https?:\/\/|www\.|t\.me\/|wa\.me\/|bit\.ly\/|tinyurl\.com\/|discord\.gg\/)/i;
-const ALLOWED_KISALORA_URL_PATTERN = /^https?:\/\/(?:www\.)?kisalora\.(?:app|com|id)(?:\/|$)/i;
+const ALLOWED_KISALORA_URL_PATTERN = /^https?:\/\/(?:www\.)?kisalora\.(?:app|com|id|tech)(?:\/|$)/i;
 
 export type SupportGuardReason = "injection" | "off_topic" | "spam";
 

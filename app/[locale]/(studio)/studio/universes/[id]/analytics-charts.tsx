@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Icon, type IconName } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import styles from "./overview.module.css";
 
 export type DonutSlice = {
@@ -146,7 +147,9 @@ export function KpiCard({
           style={{ width: clamped === undefined ? "100%" : `${clamped}%` }}
         />
       </div>
-      <small className={styles.kpiSub} title={sub}>{sub}</small>
+      <Tooltip content={sub} side="bottom">
+        <small className={styles.kpiSub}>{sub}</small>
+      </Tooltip>
     </>
   );
 

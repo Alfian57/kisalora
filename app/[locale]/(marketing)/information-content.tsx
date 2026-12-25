@@ -1,12 +1,86 @@
 import Image from "next/image";
-import type { homePath } from "@/i18n/routing";
+import type { Locale, homePath } from "@/i18n/routing";
+import { JsonLd, SEO_COPY, getSiteOrigin } from "@/lib/seo";
 import type messages from "@/messages/en.json";
 import editTable from "@/public/marketing/landing/archive-edit.webp";
 import landing from "./landing.module.css";
+import type { InformationPage } from "./site-information";
 import styles from "./site-information.module.css";
 
 type PublicCopy = typeof messages.publicInfo;
 type Home = ReturnType<typeof homePath>;
+
+export function InformationStructuredData({
+  page,
+  locale,
+  copy,
+}: {
+  page: InformationPage;
+  locale: Locale;
+  copy: PublicCopy;
+}) {
+  const origin = getSiteOrigin();
+  const homeUrl = `${origin}/${locale}`;
+  const pageUrl = `${homeUrl}/${page}`;
+  const pageCopy = copy.pages[page];
+  const inLanguage = locale === "id" ? "id-ID" : "en-US";
+  const graph: Array<Record<string, unknown>> = [
+    {
+      "@type": "BreadcrumbList",
+      "@id": `${pageUrl}#breadcrumb`,
+      itemListElement: [
+        {
+          "@type": "ListItem",
+          position: 1,
+          name: SEO_COPY[locale].breadcrumbHome,
+          item: homeUrl,
+        },
+        {
+          "@type": "ListItem",
+          position: 2,
+          name: pageCopy.title,
+          item: pageUrl,
+        },
+      ],
+    },
+    {
+      "@type": page === "about" ? "AboutPage" : page === "support" ? "ContactPage" : "WebPage",
+      "@id": `${pageUrl}#webpage`,
+      url: pageUrl,
+      name: pageCopy.title,
+      description: pageCopy.introduction,
+      inLanguage,
+      isPartOf: { "@id": `${origin}/#website` },
+      breadcrumb: { "@id": `${pageUrl}#breadcrumb` },
+    },
+  ];
+
+  if (page === "support") {
+    graph.push({
+      "@type": "FAQPage",
+      "@id": `${pageUrl}#faq`,
+      url: `${pageUrl}#support-questions`,
+      inLanguage,
+      mainEntity: copy.pages.support.questions.map(({ question, answer }) => ({
+        "@type": "Question",
+        name: question,
+        acceptedAnswer: {
+          "@type": "Answer",
+          text: answer,
+        },
+      })),
+    });
+  }
+
+  return (
+    <JsonLd
+      data={{
+        "@context": "https://schema.org",
+        "@graph": graph,
+      }}
+    />
+  );
+}
 
 const supportTopics = [
   { id: "account", path: "/forgot-password" },

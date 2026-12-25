@@ -62,8 +62,16 @@ export default async function SequencerPage({ params, searchParams }:
       mode={mode === "audio" || mode === "export" ? mode : "edit"} resume={resume}
       canEdit={limits.sequencer && role !== "reviewer" && !universe.archivedAt} owner={role === "owner"}
       archived={!!universe.archivedAt} items={[...page.items, ...linked]} poolIds={page.items.map((item) => item.id)} nextCursor={page.nextCursor}
-      limits={{ sequencer: limits.sequencer, maxRenderSeconds: limits.maxRenderSeconds,
-        maxRenderHeight: limits.maxRenderHeight, renders: limits.renders, versions: limits.versions, stories: limits.stories }}
+      limits={{
+        sequencer: limits.sequencer,
+        maxRenderSeconds: limits.maxRenderSeconds,
+        maxRenderHeight: limits.maxRenderHeight,
+        renders: limits.renders,
+        versions: limits.versions,
+        stories: limits.stories,
+        renderWatermark: limits.renderWatermark,
+        aiAutoCaption: limits.aiAutoCaption,
+      }}
       planCode={plan.code}
       aiLimits={limits}
       aiProvider={aiProvider}

@@ -224,11 +224,23 @@ export async function generateCharacterReferenceSlot(
   };
 }
 
-const lookKindDirective: Record<"wardrobe" | "expression" | "pose", string> = {
+const lookKindDirective: Record<string, string> = {
   wardrobe: "Full-body character costume & wardrobe turnaround showcasing outfit design, fabric texture, and accessories",
   expression: "Close-up character portrait focusing on facial expression, eyes, emotion, and micro-details",
   pose: "Dynamic full-body character action pose showcasing silhouette, motion, and signature stance",
+  hairstyle: "Character portrait highlighting hairstyle, hair texture, silhouette, and framing details",
+  makeup: "Close-up character portrait highlighting makeup, skin details, lighting, and facial styling",
+  ageStage: "Character portrait showing this life stage with age-consistent features, posture, and attire",
+  casual: "Natural full-body character reference in everyday casual attire and relaxed posture",
+  formal: "Full-body character reference in formal attire with refined tailoring and composed stance",
+  alternate: "Alternate character visual reference showcasing distinct styling while preserving core identity",
 };
+
+function resolveLookDirective(kind: string): string {
+  const trimmed = kind.trim();
+  return lookKindDirective[trimmed]
+    ?? `Character visual reference (${trimmed || "custom look"}) showcasing styling, expression, and clear design continuity`;
+}
 
 export async function generateCharacterCustomLook(
   db: Database,
@@ -320,10 +332,10 @@ export async function generateCharacterCustomLook(
   const referenceVersionIds = maxRefs > 0 ? approvedRefs.slice(0, Math.min(maxRefs, 4)) : [];
 
   const promptParts = [
-    `${lookKindDirective[targetLook.kind]} for ${entry.characterName}: ${targetLook.name}.`,
+    `${resolveLookDirective(targetLook.kind)} for ${entry.characterName}: ${targetLook.name}.`,
     targetLook.notes ? `Specific visual direction: ${targetLook.notes}.` : "",
     entry.appearance ? `Base character continuity: ${entry.appearance}.` : "",
-    "Consistent character identity, face, hair, and proportions; studio concept art sheet lighting.",
+    "Consistent character identity, face, hair, and proportions; clean consistent studio lighting.",
   ].filter(Boolean);
 
   const fullKey = buildScopedIdempotencyKey("charlook", [input.versionId, input.lookIndex, input.idempotencyKey]);

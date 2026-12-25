@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import {
   hasPersonaDetails,
-  spectrumAxes,
+  resolveEffectiveSpectrum,
   type NormalizedCharacterPersona,
 } from "@/modules/story/persona";
+import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import type { Option } from "../creative-ui";
 import prodCss from "../production.module.css";
 import { CharacterEmptyState } from "./character-tab-panels";
@@ -16,6 +17,10 @@ import { PersonaEditor } from "./persona-editor";
 import css from "./persona.module.css";
 
 type StudioProps = {
+  universeId: string;
+  universeRevision: number;
+  creativeConfig: NormalizedCreativeConfig;
+  isOwner: boolean;
   characterId: string;
   path: string;
   editable: boolean;
@@ -28,6 +33,10 @@ type StudioProps = {
 };
 
 export function PersonaStudio({
+  universeId,
+  universeRevision,
+  creativeConfig,
+  isOwner,
   characterId,
   path,
   editable,
@@ -39,16 +48,22 @@ export function PersonaStudio({
   stories,
 }: StudioProps) {
   const t = useTranslations("persona");
+  const locale = useLocale();
   const [persona, setPersona] = useState(initialPersona);
   const [revision, setRevision] = useState(initialRevision);
 
   const hasContent = hasPersonaDetails(persona);
   const storyLabel = (storyId: string) => stories.find((st) => st.value === storyId)?.label ?? storyId;
+  const activeSpectrum = resolveEffectiveSpectrum(persona, creativeConfig.personaSpectrumAxes, locale);
 
   if (editing && editable) {
     return (
       <div className={css.studio}>
         <PersonaEditor
+          universeId={universeId}
+          universeRevision={universeRevision}
+          creativeConfig={creativeConfig}
+          isOwner={isOwner}
           characterId={characterId}
           initialPersona={persona}
           revision={revision}
@@ -70,7 +85,15 @@ export function PersonaStudio({
     { key: "strengths", label: t("strengths"), items: persona.strengths, tone: "gold" as const },
     { key: "flaws", label: t("flaws"), items: persona.flaws, tone: "amber" as const },
     { key: "quirks", label: t("quirks"), items: persona.quirks, tone: "neutral" as const },
+    ...persona.customTraitGroups.map((group) => ({
+      key: `custom-${group.id}`,
+      label: group.label,
+      items: group.items,
+      tone: "green" as const,
+    })),
   ].filter((group) => group.items.length > 0);
+
+  const filledCustomFields = persona.customFields.filter((field) => field.value.trim().length > 0);
 
   return (
     <div className={css.studio}>
@@ -138,20 +161,39 @@ export function PersonaStudio({
               </span>
             </div>
             <div className={css.spectrumGrid}>
-              {spectrumAxes.map((axis) => (
-                <div key={axis} className={css.axisRow}>
+              {activeSpectrum.map((axis) => (
+                <div key={axis.id} className={css.axisRow}>
                   <div className={css.axisHead}>
-                    <span>{t(`axes.${axis}.left`)}</span>
-                    <span className={css.axisScore}>{persona.spectrum[axis]}%</span>
-                    <span>{t(`axes.${axis}.right`)}</span>
+                    <span>{axis.leftLabel}</span>
+                    <span className={css.axisScore}>{axis.value}%</span>
+                    <span>{axis.rightLabel}</span>
                   </div>
                   <div className={css.axisTrack}>
-                    <span className={css.axisFill} style={{ left: `${persona.spectrum[axis]}%` }} />
+                    <span className={css.axisFill} style={{ left: `${axis.value}%` }} />
                   </div>
                 </div>
               ))}
             </div>
           </section>
+
+          {filledCustomFields.length > 0 && (
+            <section className={css.card}>
+              <div className={css.cardTitle}>
+                <span className={css.cardTitleLabel}>
+                  <Icon name="tune" size={14} />
+                  {t("customFieldsSection")}
+                </span>
+              </div>
+              <div className={css.gridTwo}>
+                {filledCustomFields.map((field) => (
+                  <div key={field.id} className={css.traitBox}>
+                    <small>{field.label}</small>
+                    <p className={css.prose}>{field.value}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
           {(persona.motivations || persona.goals || persona.fears || persona.internalConflict || persona.greatestSecret) && (
             <section className={css.card}>

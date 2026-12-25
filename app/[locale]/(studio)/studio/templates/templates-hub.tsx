@@ -21,6 +21,12 @@ type CreateSelection =
   | { kind: "verdant" }
   | { kind: "custom"; template: TemplateSummary };
 
+const builtinTemplateCategorySet = new Set<string>(templateCategories);
+
+function categoryLabel(t: ReturnType<typeof useTranslations<"templates">>, category: string): string {
+  return builtinTemplateCategorySet.has(category) ? t(`categories.${category}` as Parameters<typeof t>[0]) : category;
+}
+
 export function TemplatesHub({ initial, studioCopy }: {
   initial: AvailableTemplates;
   studioCopy: typeof messages.studio;
@@ -77,7 +83,7 @@ export function TemplatesHub({ initial, studioCopy }: {
 
       <section className={css.section}>
         <div className={css.sectionHeader}>
-          <h2>{t("myTemplates")} <span className={css.countBadge}>{personal.length}</span></h2>
+          <h2>{t("myTemplates")} <span className={css.countMuted}>· {personal.length}</span></h2>
         </div>
         {personal.length ? (
           <div className={css.grid}>
@@ -86,16 +92,18 @@ export function TemplatesHub({ initial, studioCopy }: {
                 <div className={css.cardBody}>
                   <div className={css.cardTop}>
                     <h3>{item.name}</h3>
-                    <span className={css.badge}>{t(`categories.${item.category}`)}</span>
+                    <span className={css.categoryTag}>{categoryLabel(t, item.category)}</span>
                   </div>
                   {item.description && <p className={css.desc}>{item.description}</p>}
-                  <div className={css.stats}>
-                    <span className={css.statPill}>{t("statsCharacters", { count: item.stats.characters })}</span>
-                    <span className={css.statPill}>{t("statsRelationships", { count: item.stats.relationships })}</span>
-                    <span className={css.statPill}>{t("statsWorld", { count: item.stats.locations + item.stats.worldRecords })}</span>
-                    <span className={css.statPill}>{t("statsStories", { count: item.stats.stories })}</span>
-                    <span className={css.statPill}>{t("statsAssets", { count: item.stats.assets })}</span>
-                  </div>
+                  <p className={css.statsLine}>
+                    {[
+                      t("statsCharacters", { count: item.stats.characters }),
+                      t("statsRelationships", { count: item.stats.relationships }),
+                      t("statsWorld", { count: item.stats.locations + item.stats.worldRecords }),
+                      t("statsStories", { count: item.stats.stories }),
+                      t("statsAssets", { count: item.stats.assets }),
+                    ].join(" · ")}
+                  </p>
                 </div>
                 <div className={css.cardActions}>
                   <button type="button" className={css.iconBtn} onClick={() => setEditing(item)}>
@@ -122,14 +130,14 @@ export function TemplatesHub({ initial, studioCopy }: {
 
       <section className={css.section}>
         <div className={css.sectionHeader}>
-          <h2>{t("officialTemplates")} <span className={css.countBadge}>{initial.global.length + 2}</span></h2>
+          <h2>{t("officialTemplates")} <span className={css.countMuted}>· {initial.global.length + 2}</span></h2>
         </div>
         <div className={css.grid}>
           <article className={css.card}>
             <div className={css.cardBody}>
               <div className={css.cardTop}>
                 <h3>{t("blankTitle")}</h3>
-                <span className={css.badge}>{t("builtInGroup")}</span>
+                <span className={css.categoryTag}>{t("builtInGroup")}</span>
               </div>
               <p className={css.desc}>{t("blankDescription")}</p>
             </div>
@@ -144,7 +152,7 @@ export function TemplatesHub({ initial, studioCopy }: {
             <div className={css.cardBody}>
               <div className={css.cardTop}>
                 <h3>{t("verdantTitle")}</h3>
-                <span className={css.badge}>{t("builtInGroup")}</span>
+                <span className={css.categoryTag}>{t("builtInGroup")}</span>
               </div>
               <p className={css.desc}>{t("verdantDescription")}</p>
             </div>
@@ -160,15 +168,17 @@ export function TemplatesHub({ initial, studioCopy }: {
               <div className={css.cardBody}>
                 <div className={css.cardTop}>
                   <h3>{item.name}</h3>
-                  <span className={css.badge}>{t(`categories.${item.category}`)}</span>
+                  <span className={css.categoryTag}>{categoryLabel(t, item.category)}</span>
                 </div>
                 {item.description && <p className={css.desc}>{item.description}</p>}
-                <div className={css.stats}>
-                  <span className={css.statPill}>{t("statsCharacters", { count: item.stats.characters })}</span>
-                  <span className={css.statPill}>{t("statsWorld", { count: item.stats.locations + item.stats.worldRecords })}</span>
-                  <span className={css.statPill}>{t("statsStories", { count: item.stats.stories })}</span>
-                  <span className={css.statPill}>{t("statsAssets", { count: item.stats.assets })}</span>
-                </div>
+                <p className={css.statsLine}>
+                  {[
+                    t("statsCharacters", { count: item.stats.characters }),
+                    t("statsWorld", { count: item.stats.locations + item.stats.worldRecords }),
+                    t("statsStories", { count: item.stats.stories }),
+                    t("statsAssets", { count: item.stats.assets }),
+                  ].join(" · ")}
+                </p>
               </div>
               <div className={css.cardActions}>
                 <button type="button" className={ui.primary} onClick={() => setCreatePick({ kind: "custom", template: item })}>

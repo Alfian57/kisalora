@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { themePresetIds, universeCreativeConfigSchema } from "./creative-config";
 
 const projectLanguage = z.string().trim().min(2).max(35).refine((value) => {
   try {
@@ -23,6 +24,8 @@ const details = z.strictObject({
 
 export const universeInput = details.extend({
   template: z.enum(["blank", "verdant"]).default("blank"),
+  themePreset: z.enum(themePresetIds).optional(),
+  creativeConfig: universeCreativeConfigSchema.optional(),
   templateId: z.uuid().optional(),
   folderId: z.uuid().optional(),
 });
@@ -30,7 +33,9 @@ export const universeInput = details.extend({
 export const universeUpdate = z.strictObject(baseDetails).partial().extend({
   revision: z.number().int().positive(),
   coverAssetId: z.uuid().nullable().optional(),
+  creativeConfig: universeCreativeConfigSchema.optional(),
 }).refine((value) => Object.keys(value).length > 1);
+
 export const universeId = z.uuid();
 export const universeListQuery = z.object({
   cursor: z.uuid().optional(),

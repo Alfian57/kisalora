@@ -20,8 +20,8 @@ const italic = Cormorant_Garamond({ style: "italic", weight: "500", subsets: ["l
 
 const comparison = [
   "aiImageGeneration", "aiCharacterStudio", "aiWorldStudio", "aiSceneGenerator",
-  "standardVideo", "aiVoiceGeneration", "individualShotRegeneration",
-  "renders", "advancedContinuity", "fullReferenceKit",
+  "standardVideo", "aiVoiceGeneration", "aiAutoCaption", "individualShotRegeneration",
+  "renders", "renderWatermark", "advancedContinuity", "fullReferenceKit",
   "locations", "stories", "scenes", "shots", "versions", "jobs",
   "maxRenderSeconds", "maxRenderHeight", "premiumGeneration",
   "sequencer", "priorityQueue",
@@ -121,7 +121,11 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
           : t("creditsMonthly", { total: limits.credits })],
         [locale === "id" ? "Model AI" : "AI models", `${countByKind("image")} img · ${countByKind("video")} vid · ${countByKind("llm")} LLM`],
         [plans.maxExport, limits.renders
-          ? t("exportLimit", { resolution: limits.maxRenderHeight, duration: limits.maxRenderSeconds / 60 })
+          ? (
+            limits.maxRenderSeconds < 60
+              ? `${limits.maxRenderHeight}p · ${format.number(limits.maxRenderSeconds)} ${locale === "id" ? "dtk" : "sec"}${limits.renderWatermark ? (locale === "id" ? " · Watermark" : " · Watermark") : ""}`
+              : `${t("exportLimit", { resolution: limits.maxRenderHeight, duration: limits.maxRenderSeconds / 60 })}${limits.renderWatermark ? " · Watermark" : ""}`
+          )
           : publicInfo.notAvailable],
       ] as const,
     };
@@ -192,6 +196,15 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
                       const value = limits[key];
                       if (key === "advancedContinuity") {
                         return <td key={code}>{value ? plans.advanced : plans.basic}</td>;
+                      }
+                      if (key === "renderWatermark") {
+                        return (
+                          <td key={code}>
+                            {value
+                              ? (locale === "id" ? "Dengan watermark Kisalora" : "Kisalora watermark")
+                              : (locale === "id" ? "Tanpa watermark" : "Watermark-free")}
+                          </td>
+                        );
                       }
                       if (key === "standardVideo") {
                         return <td key={code}>{value ? publicInfo.yes : plans.notIncluded}</td>;

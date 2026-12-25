@@ -418,6 +418,19 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
     sortOrder: 320,
     capabilities: { minReferences: 0, maxReferences: 0, language: "id", maxInputChars: 4000, estimatedBytes: 20_000_000 },
   },
+  {
+    code: "audio-whisper",
+    version: 1,
+    kind: "audio",
+    displayName: "Whisper Large v3 (AI Auto Caption)",
+    provider: "fal",
+    endpoint: "fal-ai/whisper",
+    tier: "standard",
+    credits: 5,
+    estimatedCostMicroUsd: 10_000,
+    sortOrder: 330,
+    capabilities: { minReferences: 0, maxReferences: 0, maxInputChars: 0, estimatedBytes: 15_000_000 },
+  },
 ] as const;
 
 export const allModelCodes = modelRegistry.map((m) => m.code);
@@ -449,6 +462,7 @@ export const defaultPlanAllowedModels = {
     "llm-claude-haiku",
     "voice-en",
     "voice-id",
+    "audio-whisper",
   ],
   creator: [
     "image-draft",
@@ -471,6 +485,7 @@ export const defaultPlanAllowedModels = {
     "llm-gpt-flagship",
     "voice-en",
     "voice-id",
+    "audio-whisper",
   ],
   studio: [...allModelCodes],
 } as const;

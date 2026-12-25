@@ -31,7 +31,8 @@ Pagination cursor + limit default 20 max 100; filters validated and scoped; stab
 | PATCH,DELETE | /templates/:id | update personal template metadata (with revision) / delete personal template and its private storage |
 | GET,POST | /admin/templates | admin list global templates / create global template (from project snapshot or custom starter, audited) |
 | PATCH,DELETE | /admin/templates/:id | admin update metadata or publish state / delete global template (audited) |
-| GET,PATCH,DELETE | /universes/:id | read/update/soft-delete |
+| GET,PATCH,DELETE | /universes/:id | read/update (including `creativeConfig` creative customization JSON)/soft-delete |
+| GET | /universes/:id/search?q= | scoped quick-jump search across characters, places, world records, stories, scenes, and assets |
 | GET,POST | /universes/:id/collaborators | owner reads roster or issues an email-bound Editor/Reviewer invitation link |
 | DELETE | /universes/:id/collaborators/:memberId | owner removes project access |
 | DELETE | /universes/:id/collaborators/invitations/:invitationId | owner revokes a pending invite |
@@ -177,8 +178,10 @@ POST /generation/jobs with Idempotency-Key header (unique per operation) and bod
 - `PATCH /api/v1/universes/:id/preferences` stores that user's folder, favorite or resume position. Resume data includes a mode, an episode ID, a playhead in milliseconds and a selected clip ID. The episode must belong to the project. Folders and preferences are personal, including those for shared projects.
 - `GET /api/v1/stories/:id/timeline` returns the saved composition and checkpoints. `PUT` takes the prior revision and complete new composition. Stale writes return `409 REVISION_CONFLICT`. Track and asset validation occurs on the server.
 - `POST /api/v1/stories/:id/timeline/checkpoints` creates a named checkpoint. `POST /api/v1/stories/:id/timeline/checkpoints/:checkpointId/restore` restores it against a supplied current revision. `DELETE` at the checkpoint resource removes only that checkpoint.
-- `POST /api/v1/render/jobs` accepts `schemaVersion: 2`, `universeId`, `storyId`, `revision`, `range` with `startMs` and `endMs`, and `height` of 720 or 1080. The server snapshots the specified revision. A retry uses `{ "retryJobId": "…" }` and the failed job's input snapshot. Both requests require an `Idempotency-Key`. Legacy quick export requests still work.
-- `GET /api/v1/render/jobs?storyId=:id` filters the owner's render history to an episode. Job reads return job state and output ID without the composition.
+- `POST /api/v1/stories/:id/timeline/auto-caption/quote` — returns server-computed credit estimate (`5 × ceil(durationMs / 60000)`), audio duration, provider mode (`mock` | `fal`), and model code (`audio-whisper`). Strictly requires owner access and a paid plan with `limits.aiAutoCaption = true` (returns `403 PLAN_FEATURE_RESTRICTED` on Explorer).
+- `POST /api/v1/stories/:id/timeline/auto-caption` — transcribes timeline audio or a selected audio/video clip into word-timed caption clips on track `C1` (`captionWords` for karaoke/wordPop animations). Enforces `limits.aiAutoCaption = true`, `allowWelcome: false` credit reservation via append-only ledger (committed on success, released on failure), rate limiting, and optional mock mode in development/test.
+- `POST /api/v1/render/jobs` accepts `schemaVersion: 2`, `universeId`, `storyId`, `revision`, `range` with `startMs` and `endMs`, and `height` of 720 or 1080. The server snapshots the specified revision and stamps server-derived `watermark = Boolean(effectivePlan.limits.renderWatermark)` (never client-supplied). A retry uses `{ "retryJobId": "…" }` and re-evaluates the owner's current plan limits (including `renderWatermark`, `maxRenderSeconds`, and `maxRenderHeight`) so downgrading never bypasses watermarks. Both requests require an `Idempotency-Key`.
+- `GET /api/v1/render/jobs?storyId=:id` filters the owner's render history to an episode. Job reads return job state, output ID, and `watermark` boolean without the composition.
 
 
 ## Additional Implemented Endpoints (AI, Vouchers, Audit, Avatar, Tours, MCP, Support)

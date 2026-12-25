@@ -79,6 +79,11 @@
     "shortFilm": "Film pendek",
     "worldbuilding": "Worldbuilding",
     "characterPack": "Paket karakter",
-    "animation": "Animasi"
+    "animation": "Animasi",
+    "documentary": "Dokumenter",
+    "musicVideo": "Video musik",
+    "visualNovel": "Visual novel",
+    "commercial": "Iklan / Brand",
+    "custom": "Kustom"
   }
 }

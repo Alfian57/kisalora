@@ -28,12 +28,29 @@ export function buildClipMenu({
     { kind: "action", id: "cut", label: t("cut"), icon: "scissors", shortcut: "Ctrl+X", disabled, onSelect: () => command("cut") },
     { kind: "action", id: "paste", label: t("pasteHere"), icon: "paste", shortcut: "Ctrl+V", disabled: !canEdit || !hasClipboard, onSelect: () => command("paste") },
     { kind: "action", id: "duplicate", label: t("duplicate"), icon: "copy", shortcut: "Ctrl+D", disabled, onSelect: () => command("duplicate") },
+    { kind: "action", id: "toggleDisable", label: t(clip.disabled ? "enableClip" : "disableClip"), icon: clip.disabled ? "eye" : "eyeOff", shortcut: "D", disabled, onSelect: () => command("toggleDisable") },
+    ...(multi ? [{
+      kind: "action" as const, id: "group", label: t("groupClips"), icon: "group" as const, shortcut: "Ctrl+G", disabled, onSelect: () => command("group"),
+    }] : []),
+    ...(clip.groupId ? [{
+      kind: "action" as const, id: "ungroup", label: t("ungroupClips"), icon: "ungroup" as const, shortcut: "Ctrl+Shift+G", disabled, onSelect: () => command("ungroup"),
+    }] : []),
     ...(clip.trackId.startsWith("V") || isTitleTrack(clip.trackId) ? [
       { kind: "separator" as const, id: "sep-transform" },
-      ...(clip.trackId.startsWith("V") && isVideo ? [{
-        kind: "action" as const, id: "extractAudio", label: t("extractAudio"), icon: "audio" as const,
-        disabled: disabled || multi, onSelect: () => command("extractAudio"),
-      }] : []),
+      ...(clip.trackId.startsWith("V") && isVideo ? [
+        {
+          kind: "action" as const, id: "freezeFrame", label: t("freezeFrame"), icon: "freeze" as const,
+          disabled: disabled || multi, onSelect: () => command("freezeFrame"),
+        },
+        {
+          kind: "action" as const, id: "reverse", label: t("reverseClip"), icon: "reverse" as const,
+          disabled: disabled || multi, onSelect: () => command("reverse"),
+        },
+        {
+          kind: "action" as const, id: "extractAudio", label: t("extractAudio"), icon: "audio" as const,
+          disabled: disabled || multi, onSelect: () => command("extractAudio"),
+        },
+      ] : []),
       { kind: "action" as const, id: "resetTransform", label: t("resetTransform"), icon: "refresh" as const, disabled: disabled || multi, onSelect: () => command("resetTransform") },
     ] : []),
     { kind: "separator", id: "sep-delete" },
@@ -56,6 +73,7 @@ export function buildTrackMenu({
 }): ContextMenuItem[] {
   return [
     { kind: "action", id: "paste", label: t("pasteHere"), icon: "paste", shortcut: "Ctrl+V", disabled: !canEdit || !hasClipboard, onSelect: () => command("paste") },
+    { kind: "action", id: "marker", label: t("addMarker"), icon: "marker", shortcut: "M", disabled: !canEdit, onSelect: () => command("addMarker") },
     { kind: "action", id: "title", label: t("addTitle"), icon: "text", disabled: !canEdit, onSelect: addTitle },
     { kind: "action", id: "caption", label: t("addCaption"), icon: "captions", disabled: !canEdit, onSelect: caption },
     { kind: "separator", id: "sep-track" },

@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useRef, useSyncExternalStore, type PointerEvent, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Icon, type IconName } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import css from "./resizable-panels.module.css";
 
 export type PanelSlotConfig = {
@@ -231,18 +232,19 @@ export function ResizableColumns({
     <div className={className ? `${css.shell} ${className}` : css.shell}>
       {left && (
         state.leftCollapsed ? (
-          <button
-            type="button"
-            className={css.dockRail}
-            data-side="left"
-            title={t("expandPanel", { panel: left.title })}
-            aria-label={t("expandPanel", { panel: left.title })}
-            onClick={() => patch({ leftCollapsed: false })}
-          >
-            <Icon name="chevronRight" size={15} />
-            {left.icon && <Icon name={left.icon} size={14} />}
-            <span className={css.dockLabel}>{left.title}</span>
-          </button>
+          <Tooltip content={t("expandPanel", { panel: left.title })} side="right">
+            <button
+              type="button"
+              className={css.dockRail}
+              data-side="left"
+              aria-label={t("expandPanel", { panel: left.title })}
+              onClick={() => patch({ leftCollapsed: false })}
+            >
+              <Icon name="chevronRight" size={15} />
+              {left.icon && <Icon name={left.icon} size={14} />}
+              <span className={css.dockLabel}>{left.title}</span>
+            </button>
+          </Tooltip>
         ) : (
           <>
             <aside className={css.pane} data-side="left" style={{ width: leftWidth }} aria-label={left.title}>
@@ -251,15 +253,16 @@ export function ResizableColumns({
                   {left.icon && <Icon name={left.icon} size={14} />}
                   <span>{left.title}</span>
                 </span>
-                <button
-                  type="button"
-                  className={css.minimizeBtn}
-                  title={t("minimizePanel", { panel: left.title })}
-                  aria-label={t("minimizePanel", { panel: left.title })}
-                  onClick={() => patch({ leftCollapsed: true })}
-                >
-                  <Icon name="chevronLeft" size={15} />
-                </button>
+                <Tooltip content={t("minimizePanel", { panel: left.title })} side="bottom">
+                  <button
+                    type="button"
+                    className={css.minimizeBtn}
+                    aria-label={t("minimizePanel", { panel: left.title })}
+                    onClick={() => patch({ leftCollapsed: true })}
+                  >
+                    <Icon name="chevronLeft" size={15} />
+                  </button>
+                </Tooltip>
               </div>
               <div className={css.paneBody} data-padded={left.padded !== false || undefined}>
                 {left.content}
@@ -371,15 +374,16 @@ export function ResizableColumns({
                         {panel.icon && <Icon name={panel.icon} size={14} />}
                         <span>{panel.title}</span>
                       </span>
-                      <button
-                        type="button"
-                        className={css.minimizeBtn}
-                        title={t("minimizePanel", { panel: panel.title })}
-                        aria-label={t("minimizePanel", { panel: panel.title })}
-                        onClick={() => setRightCollapsed(panel, index, true)}
-                      >
-                        <Icon name="chevronRight" size={15} />
-                      </button>
+                      <Tooltip content={t("minimizePanel", { panel: panel.title })} side="bottom">
+                        <button
+                          type="button"
+                          className={css.minimizeBtn}
+                          aria-label={t("minimizePanel", { panel: panel.title })}
+                          onClick={() => setRightCollapsed(panel, index, true)}
+                        >
+                          <Icon name="chevronRight" size={15} />
+                        </button>
+                      </Tooltip>
                     </div>
                     <div className={css.paneBody} data-padded={panel.padded !== false || undefined}>
                       {panel.content}
@@ -394,33 +398,34 @@ export function ResizableColumns({
 
       {closedRight.length > 0 && (
         closedRight.length === 1 ? (
-          <button
-            type="button"
-            className={css.dockRail}
-            data-side="right"
-            title={t("expandPanel", { panel: closedRight[0].panel.title })}
-            aria-label={t("expandPanel", { panel: closedRight[0].panel.title })}
-            onClick={() => setRightCollapsed(closedRight[0].panel, closedRight[0].index, false)}
-          >
-            <Icon name="chevronLeft" size={15} />
-            {closedRight[0].panel.icon && <Icon name={closedRight[0].panel.icon} size={14} />}
-            <span className={css.dockLabel}>{closedRight[0].panel.title}</span>
-          </button>
+          <Tooltip content={t("expandPanel", { panel: closedRight[0].panel.title })} side="left">
+            <button
+              type="button"
+              className={css.dockRail}
+              data-side="right"
+              aria-label={t("expandPanel", { panel: closedRight[0].panel.title })}
+              onClick={() => setRightCollapsed(closedRight[0].panel, closedRight[0].index, false)}
+            >
+              <Icon name="chevronLeft" size={15} />
+              {closedRight[0].panel.icon && <Icon name={closedRight[0].panel.icon} size={14} />}
+              <span className={css.dockLabel}>{closedRight[0].panel.title}</span>
+            </button>
+          </Tooltip>
         ) : (
           <div className={css.dockStack} data-side="right">
             {closedRight.map(({ panel, index }) => (
-              <button
-                key={panelKey(panel, index)}
-                type="button"
-                className={css.dockStackBtn}
-                title={t("expandPanel", { panel: panel.title })}
-                aria-label={t("expandPanel", { panel: panel.title })}
-                onClick={() => setRightCollapsed(panel, index, false)}
-              >
-                <Icon name="chevronLeft" size={15} />
-                {panel.icon && <Icon name={panel.icon} size={14} />}
-                <span className={css.dockLabel}>{panel.title}</span>
-              </button>
+              <Tooltip key={panelKey(panel, index)} content={t("expandPanel", { panel: panel.title })} side="left">
+                <button
+                  type="button"
+                  className={css.dockStackBtn}
+                  aria-label={t("expandPanel", { panel: panel.title })}
+                  onClick={() => setRightCollapsed(panel, index, false)}
+                >
+                  <Icon name="chevronLeft" size={15} />
+                  {panel.icon && <Icon name={panel.icon} size={14} />}
+                  <span className={css.dockLabel}>{panel.title}</span>
+                </button>
+              </Tooltip>
             ))}
           </div>
         )

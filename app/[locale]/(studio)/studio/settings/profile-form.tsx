@@ -7,6 +7,7 @@ import { routing, type Locale } from "@/i18n/routing";
 import type messages from "@/messages/en.json";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { UserAvatar } from "@/app/user-avatar";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import styles from "@/app/workspace.module.css";
@@ -110,46 +111,47 @@ export function ProfileForm({ account, copy, locale }: {
           hidden
           onChange={handlePickFile}
         />
-        <button
-          type="button"
-          className={avatarStyles.avatarTrigger}
-          disabled={busy}
-          aria-label={isId ? "Unggah atau ubah foto profil" : "Upload or edit profile photo"}
-          title={isId ? "Klik untuk unggah atau ubah avatar" : "Click to upload or change avatar"}
-          onClick={() => fileInputRef.current?.click()}
-        >
-          <UserAvatar name={account.name} avatarUrl={avatarUrl} size={64} />
-          <span className={avatarStyles.avatarEditBadge} aria-hidden="true">
-            <Icon name="edit" size={12} />
-          </span>
-        </button>
+        <Tooltip content={isId ? "Klik untuk unggah atau ubah avatar" : "Click to upload or change avatar"} side="top">
+          <button
+            type="button"
+            className={avatarStyles.avatarTrigger}
+            disabled={busy}
+            aria-label={isId ? "Unggah atau ubah foto profil" : "Upload or edit profile photo"}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <UserAvatar name={account.name} avatarUrl={avatarUrl} size={64} />
+            <span className={avatarStyles.avatarEditBadge} aria-hidden="true">
+              <Icon name="edit" size={12} />
+            </span>
+          </button>
+        </Tooltip>
         <div style={{ display: "grid", gap: "0.3rem" }}>
           <div className={avatarStyles.avatarMetaRow}>
             <strong>{isId ? "Foto Profil / Avatar" : "Profile Photo / Avatar"}</strong>
             {avatarUrl && (
               <div className={avatarStyles.avatarIconActions}>
-                <button
-                  type="button"
-                  className={avatarStyles.avatarIconBtn}
-                  disabled={busy}
-                  aria-label={isId ? "Sesuaikan ulang avatar" : "Re-edit avatar"}
-                  data-tooltip={isId ? "Sesuaikan ulang" : "Re-edit"}
-                  title={isId ? "Sesuaikan ulang" : "Re-edit"}
-                  onClick={() => setEditorSource(avatarUrl)}
-                >
-                  <Icon name="crop" size={14} />
-                </button>
-                <button
-                  type="button"
-                  className={`${avatarStyles.avatarIconBtn} ${avatarStyles.avatarIconBtnDanger}`}
-                  disabled={busy}
-                  aria-label={isId ? "Hapus avatar" : "Remove avatar"}
-                  data-tooltip={isId ? "Hapus" : "Remove"}
-                  title={isId ? "Hapus" : "Remove"}
-                  onClick={removeAvatar}
-                >
-                  <Icon name="trash" size={14} />
-                </button>
+                <Tooltip content={isId ? "Sesuaikan ulang" : "Re-edit"} side="top">
+                  <button
+                    type="button"
+                    className={avatarStyles.avatarIconBtn}
+                    disabled={busy}
+                    aria-label={isId ? "Sesuaikan ulang avatar" : "Re-edit avatar"}
+                    onClick={() => setEditorSource(avatarUrl)}
+                  >
+                    <Icon name="crop" size={14} />
+                  </button>
+                </Tooltip>
+                <Tooltip content={isId ? "Hapus" : "Remove"} side="top">
+                  <button
+                    type="button"
+                    className={`${avatarStyles.avatarIconBtn} ${avatarStyles.avatarIconBtnDanger}`}
+                    disabled={busy}
+                    aria-label={isId ? "Hapus avatar" : "Remove avatar"}
+                    onClick={removeAvatar}
+                  >
+                    <Icon name="trash" size={14} />
+                  </button>
+                </Tooltip>
               </div>
             )}
           </div>

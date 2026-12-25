@@ -1,8 +1,21 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { hasLocale } from "next-intl";
+import { authFlows } from "@/app/[locale]/(auth)/[flow]/flows";
 import { homePath, routing } from "@/i18n/routing";
 
 const localeCookie = "NEXT_LOCALE";
+const validLocaleRootSegments = new Set<string>([
+  "about",
+  "acceptable-use",
+  "admin",
+  "creators",
+  "invitations",
+  "privacy",
+  "studio",
+  "support",
+  "terms",
+  ...authFlows,
+]);
 
 export function proxy(request: NextRequest) {
   const preferredLocale = request.cookies.get(localeCookie)?.value;
@@ -19,8 +32,16 @@ export function proxy(request: NextRequest) {
     return response;
   }
 
-  const locale = request.nextUrl.pathname.split("/")[1];
-  const response = NextResponse.next();
+  const segments = request.nextUrl.pathname.split("/").filter(Boolean);
+  const locale = segments[0];
+  const isUnknownSingleSegment =
+    hasLocale(routing.locales, locale) &&
+    segments.length === 2 &&
+    !validLocaleRootSegments.has(segments[1]);
+
+  const response = isUnknownSingleSegment
+    ? NextResponse.rewrite(new URL(`/${locale}/not-found-page`, request.url))
+    : NextResponse.next();
 
   if (hasLocale(routing.locales, locale) && preferredLocale !== locale) {
     response.cookies.set(localeCookie, locale, {

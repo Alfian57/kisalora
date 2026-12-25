@@ -1,6 +1,6 @@
 import { createClip, emptyComposition, type Clip, type Composition, type Source, type TimeRange, type TrackId } from "./composition";
 
-export type Media = Source & { name: string; mock: boolean };
+export type Media = Source & { name: string; mock: boolean; width?: number | null; height?: number | null };
 export type EditorScene = {
   id: string; title: string;
   shots: {
@@ -89,4 +89,65 @@ export function assembleStoryboard(scenes: EditorScene[], media: Map<string, Med
     cursor += shot.durationMs;
   }
   return { result, skippedShots, skippedAudio, missingMs };
+}
+
+/**
+ * Non-destructively syncs C1 captions from Storyboard dialogue aligned to existing shot clips
+ * on the timeline without altering any V1-V4, A1-A4, or T1-T2 edits.
+ */
+export function syncCaptionsFromDialogue(
+  composition: Composition,
+  scenes: readonly EditorScene[],
+): { composition: Composition; addedCount: number } {
+  const c1Locked = composition.tracks.some((t) => t.id === "C1" && t.locked);
+  if (c1Locked) return { composition, addedCount: 0 };
+
+  const shotMap = new Map<string, EditorScene["shots"][number]>();
+  for (const scene of scenes) {
+    for (const shot of scene.shots) {
+      shotMap.set(shot.id, shot);
+    }
+  }
+
+  // Locate each shot's earliest visual clip start on the timeline
+  const shotStartMs = new Map<string, number>();
+  for (const clip of composition.clips) {
+    if (!clip.shotId || !clip.trackId.startsWith("V")) continue;
+    const prev = shotStartMs.get(clip.shotId);
+    if (prev === undefined || clip.startMs < prev) {
+      shotStartMs.set(clip.shotId, clip.startMs);
+    }
+  }
+
+  const generated: Clip[] = [];
+  let fallbackCursor = 0;
+  for (const scene of scenes) {
+    for (const shot of scene.shots) {
+      const offset = shotStartMs.get(shot.id) ?? fallbackCursor;
+      generated.push(...captions(shot, offset));
+      fallbackCursor += shot.durationMs;
+    }
+  }
+  if (!generated.length) return { composition, addedCount: 0 };
+
+  // Ensure strict non-overlap on C1 while preserving existing style if C1 had one
+  const sampleStyle = composition.clips.find((clip) => clip.trackId === "C1")?.textStyle;
+  const nonCaption = composition.clips.filter((clip) => clip.trackId !== "C1");
+  const sorted = generated.sort((a, b) => a.startMs - b.startMs);
+  const placed: Clip[] = [];
+  let cursor = 0;
+  for (const clip of sorted) {
+    const startMs = Math.max(cursor, clip.startMs);
+    const nextClip: Clip = {
+      ...clip,
+      startMs,
+      textStyle: sampleStyle ? { ...sampleStyle } : clip.textStyle,
+    };
+    placed.push(nextClip);
+    cursor = startMs + nextClip.durationMs;
+  }
+  return {
+    composition: { ...composition, clips: [...nonCaption, ...placed] },
+    addedCount: placed.length,
+  };
 }

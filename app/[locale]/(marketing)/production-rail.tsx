@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
+import { Tooltip } from "@/app/studio-tooltip";
 import type messages from "@/messages/en.json";
 import study from "@/public/marketing/landing/elara-study.webp";
 import edit from "@/public/marketing/landing/archive-edit.webp";
@@ -83,16 +84,16 @@ export function ProductionRail({ copy }: ProductionProps) {
             {active !== null && (
               <div className={styles.phaseChoices}>
                 {copy.steps.map(({ phase }, index) => (
-                  <button
-                    key={phase}
-                    type="button"
-                    title={phase}
-                    aria-label={`0${index + 1} — ${phase}`}
-                    aria-current={index === active ? "step" : undefined}
-                    onClick={() => selectPhase(index)}
-                  >
-                    0{index + 1}
-                  </button>
+                  <Tooltip key={phase} content={phase} side="top">
+                    <button
+                      type="button"
+                      aria-label={`0${index + 1} — ${phase}`}
+                      aria-current={index === active ? "step" : undefined}
+                      onClick={() => selectPhase(index)}
+                    >
+                      0{index + 1}
+                    </button>
+                  </Tooltip>
                 ))}
               </div>
             )}

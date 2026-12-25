@@ -15,21 +15,22 @@
 | Versions per logical asset (retained) | 2 | 5 | 15 | 30 |
 | AI jobs pending + active, per account | 1 | 2 | 4 | 8 |
 | AI credits | 30 one time | 400/month | 1,200/month | 3,000/month |
-| Final MP4 render successful / billing month | 0 | 10 | 30 | 60 |
-| Maximum final MP4 duration seconds | N/A | 60 | 180 | 300 |
-| Maximum final MP4 resolution | N/A | 720p | 1080p | 1080p |
+| Final MP4 render successful / billing month | 3 | 10 | 30 | 60 |
+| Maximum final MP4 duration seconds | 30 | 60 | 180 | 300 |
+| Maximum final MP4 resolution | 720p | 720p | 1080p | 1080p |
 | Character reference kit | Basic | Full | Full | Full |
 | Continuity checks | Basic | Basic | Advanced | Advanced |
 | Image (standard + drafts) | Yes | Yes | Yes | Yes |
 | Standard video | No* | Yes | Yes | Yes |
 | Voice | Yes | Yes | Yes | Yes |
+| AI Auto Caption (Speech-to-Text) | No | Yes | Yes | Yes |
 | Premium image/video | No | No | Yes | Yes |
 | AI individual-shot regenerate feature | No | Yes | Yes | Yes |
 | Scene Sequencer | Yes | Yes | Yes | Yes |
 | Priority internal queue | No | No | Yes | Yes |
 | Original downloads | Yes | Yes | Yes | Yes |
 | Project JSON/prompt/reference exports | Yes | Yes | Yes | Yes |
-| Watermark added by Kisalora | No | No | No | No |
+| Watermark added by Kisalora on MP4 export | Yes (top-right) | No | No | No |
 
 * Explorer may spend previously purchased top-up credits on standard video generation after subscription lapse/downgrade, within Explorer quotas; welcome credits cannot fund video. No premium or final render unlock via top-up. Enforce eligible bucket for that generation.
 All tiers: core manual Character/World/Asset/Story/Storyboard Studio, external uploads and prompt/workflow exports, version history within limits. Reference Basic: manual upload/reference slots and individual image generations within credits; Full: guided 6-view kit batch and approval workflow. Basic continuity validates required metadata/refs/current conflicts; Advanced compares scene-state transitions and dependency versions. Priority queue only affects internal scheduling, not provider SLA. Starter+ can regenerate an individual shot as a new asset version without rerendering others; Explorer can create new basic draft images and versions but not dedicated shot regeneration.
@@ -50,6 +51,7 @@ Provider costs observed on fal official pages in Dec 2026; verify exact model ID
 | Premium video | Kling 3.0 Standard audio off | 5 sec | 100 | 0.42 |
 | Premium video | same | 10 sec | 200 | 0.84 |
 | Voice | ElevenLabs Multilingual v2 via fal | up to 1,000 provider-billed chars | 25 | up to 0.10 |
+| AI Auto Caption | Whisper via `fal-ai/whisper` (paid plans only) | per started audio minute (`ceil(durationMs / 60000)`) | 5 | ~0.006/min |
 | External upload, manual editing, prompt export | internal | action | 0 | 0 AI |
 
 Draft restrict to 1 billable MP; exact allowed resolutions verified per model; never assume rounding in provider billing. For voice use 25 × ceil(provider-compatible character units / 1000) for a nonempty text; reject excess model limits. Batch dialogue only for same voice/version/language when appropriate. Premium video starts without native audio, voice is separate. Multi-output count × cost, show before submit. Character kit is 6 standard reference jobs or a parent job with six independently settled child outputs; reserve full estimate and respect job concurrency via dispatcher (waiting child jobs do not exceed per-user scheduling caps). Clarify partial kit: charge for successful available views only; failed views released. Do not silently charge extra on fallback.
@@ -91,6 +93,6 @@ Fixed infra provisional $31–62/mo (VPS $25–45, encrypted backup $5–10, dom
 Validate willingness to pay, generation yield (retries), disk use, payment approvals, actual costs before public launch. Admin monitors provider spend vs credits + actual money collected. No marketplace/annual/regional/one-project pricing in MVP.
 
 ## Implemented Grouped Models & Permanent Voucher Guardrail
-- **Grouped AI catalog (21 models)**: Image, Video, LLM, and Audio models are defined with tiering (`draft`, `standard`, `premium`), estimated provider cost (`estimated_cost_micro_usd`), and a strict `$0.0042/credit` API cost ceiling. Admin configures per-plan `allowedModelCodes`, `monthlyLlmCalls`, and `modelMonthlyCaps`.
-- **Explorer plan safety**: Keeps `standardVideo: true`, `shots: 10`, and `individualShotRegeneration: true`, restricted to cost-safe draft models (`image-draft`, `image-gpt-mini`, `video-seedance-lite-5s` capped at 1/month, `llm-deepseek-v3`, `llm-gemini-flash`, `voice-en`, `voice-id`).
+- **Grouped AI catalog (22 models)**: Image, Video, LLM, and Audio models (including `audio-whisper` for paid-only AI Auto Caption at `5 credits/min`) are defined with tiering (`draft`, `standard`, `premium`), estimated provider cost (`estimated_cost_micro_usd`), and a strict `$0.0042/credit` API cost ceiling. Admin configures per-plan `allowedModelCodes`, `monthlyLlmCalls`, `modelMonthlyCaps`, `renderWatermark`, and `aiAutoCaption`.
+- **Explorer plan safety**: Keeps `standardVideo: true`, `shots: 10`, `individualShotRegeneration: true`, `renders: 3`, `maxRenderSeconds: 30`, `maxRenderHeight: 720`, `renderWatermark: true`, and `aiAutoCaption: false`, restricted to cost-safe draft models (`image-draft`, `image-gpt-mini`, `video-seedance-lite-5s` capped at 1/month, `llm-deepseek-v3`, `llm-gemini-flash`, `voice-en`, `voice-id`). Free Explorer MP4 exports always embed a server-side Kisalora watermark in the top-right corner; paid plans (`Starter`, `Creator`, `Studio`) have `renderWatermark: false` and `aiAutoCaption: true` (requiring paid subscription or top-up credits; welcome credits are excluded).
 - **Discount vouchers**: Admin-managed `vouchers` support `percentage`, `fixed`, and `percentage_capped` rules with active windows, usage caps, first-purchase limits, and a live minimum contribution margin check (`>= 20%` and `>= $1.00` unless explicitly overridden). Seeded forever-usable voucher **`KISALORA10`** provides 10% off capped at `$3.00` across eligible paid plans and top-ups while preserving positive contribution margin.

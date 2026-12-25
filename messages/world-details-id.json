@@ -29,6 +29,12 @@
   "relationNotes": "Catatan (opsional)",
   "conflictError": "Data telah diubah di tempat lain. Muat ulang untuk versi terbaru.",
   "saveFailed": "Gagal menyimpan detail. Coba lagi.",
+  "customCategoryOption": "+ Kategori kustom…",
+  "customCategoryPlaceholder": "mis. Teknologi, Perusahaan, Berkas Kasus",
+  "addSection": "Tambah bagian kustom",
+  "newSectionPlaceholder": "Judul bagian (mis. Anggaran, Aturan Keamanan, Bukti Kunci)",
+  "removeSection": "Hapus bagian",
+  "removeRelation": "Hapus entri terkait",
   "fields": {
     "artDirection": "Arah seni & inspirasi visual",
     "colorPhilosophy": "Filosofi palet & kontras warna",

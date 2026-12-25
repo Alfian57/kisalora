@@ -5,6 +5,7 @@ import { useSearchParams, useSelectedLayoutSegments } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useState, type DragEvent } from "react";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import type { StudioSidebarData } from "@/modules/universe/hub";
 import { FolderDialog, type FolderAction, usePreferences } from "../hub/folder-actions";
 import { Dropdown } from "./dropdown";
@@ -125,29 +126,30 @@ export function StudioHubSidebar({ data, account, collapsed }: {
       <aside id="project-hub-sidebar" className={styles.sidebar} data-collapsed={collapsed}>
         <nav className={styles.primaryNav} aria-label={st("navigation")} data-tour="studio-sidebar-nav">
           {projectTabKeys.map((key) => (
-            <Link
-              key={key}
-              href={categoryHref(key)}
-              aria-current={isProjectTabActive(key) ? "page" : undefined}
-              aria-label={collapsed ? t(key) : undefined}
-              title={t(key)}
-              {...(key === "all" ? dropProps("all") : {})}
-            >
-              <Icon name={projectTabs[key]} size={17} />
-              <span>{t(key)}</span>{" "}
-              <small>{data.counts[key]}</small>
-            </Link>
+            <Tooltip key={key} content={t(key)} side="right" disabled={!collapsed}>
+              <Link
+                href={categoryHref(key)}
+                aria-current={isProjectTabActive(key) ? "page" : undefined}
+                aria-label={collapsed ? t(key) : undefined}
+                {...(key === "all" ? dropProps("all") : {})}
+              >
+                <Icon name={projectTabs[key]} size={17} />
+                <span>{t(key)}</span>{" "}
+                <small>{data.counts[key]}</small>
+              </Link>
+            </Tooltip>
           ))}
-          <Link
-            href={`${base}/templates`}
-            aria-current={inStudio && segment === "templates" ? "page" : undefined}
-            aria-label={collapsed ? t("templates") : undefined}
-            title={t("templates")}
-          >
-            <Icon name="copy" size={17} />
-            <span>{t("templates")}</span>{" "}
-            <small>{data.counts.templates}</small>
-          </Link>
+          <Tooltip content={t("templates")} side="right" disabled={!collapsed}>
+            <Link
+              href={`${base}/templates`}
+              aria-current={inStudio && segment === "templates" ? "page" : undefined}
+              aria-label={collapsed ? t("templates") : undefined}
+            >
+              <Icon name="copy" size={17} />
+              <span>{t("templates")}</span>{" "}
+              <small>{data.counts.templates}</small>
+            </Link>
+          </Tooltip>
         </nav>
 
         <section className={styles.workspaceSection} aria-label={t("workspaceGroup")} data-tour="studio-workspace-links">
@@ -156,43 +158,47 @@ export function StudioHubSidebar({ data, account, collapsed }: {
           </header>
           <nav className={styles.workspaceNav} aria-label={t("workspaceGroup")}>
             {workspaceLinks.map((item) => (
-              <Link
-                key={item.key}
-                href={item.href}
-                aria-current={isWorkspaceActive(item.key) ? "page" : undefined}
-                aria-label={item.label}
-                title={item.label}
-              >
-                <Icon name={item.icon} size={17} />
-                <span>{item.label}</span>
-              </Link>
+              <Tooltip key={item.key} content={item.label} side="right" disabled={!collapsed}>
+                <Link
+                  href={item.href}
+                  aria-current={isWorkspaceActive(item.key) ? "page" : undefined}
+                  aria-label={item.label}
+                >
+                  <Icon name={item.icon} size={17} />
+                  <span>{item.label}</span>
+                </Link>
+              </Tooltip>
             ))}
           </nav>
         </section>
 
         <section className={styles.folders} aria-label={t("folders")}>
           <header>
-            <span title={t("privateFolders")}>{t("folders")}</span>
-            <button
-              type="button"
-              title={t("createFolder")}
-              aria-label={t("createFolder")}
-              onClick={() => setAction({ action: "createFolder" })}
-            >
-              <Icon name="folderPlus" size={17} />
-            </button>
+            <Tooltip content={t("privateFolders")} side="right">
+              <span>{t("folders")}</span>
+            </Tooltip>
+            <Tooltip content={t("createFolder")} side="right">
+              <button
+                type="button"
+                aria-label={t("createFolder")}
+                onClick={() => setAction({ action: "createFolder" })}
+              >
+                <Icon name="folderPlus" size={17} />
+              </button>
+            </Tooltip>
           </header>
           {data.folders.map((folder) => (
             <div key={folder.id} className={styles.folderRow} {...dropProps(folder.id)}>
-              <Link
-                href={categoryHref("all", folder.id)}
-                aria-label={folder.name}
-                title={folder.name}
-                aria-current={selectedFolderId === folder.id ? "page" : undefined}
-              >
-                <Icon name="folder" size={16} />
-                <span>{folder.name}</span>
-              </Link>
+              <Tooltip content={folder.name} side="right" disabled={!collapsed}>
+                <Link
+                  href={categoryHref("all", folder.id)}
+                  aria-label={folder.name}
+                  aria-current={selectedFolderId === folder.id ? "page" : undefined}
+                >
+                  <Icon name="folder" size={16} />
+                  <span>{folder.name}</span>
+                </Link>
+              </Tooltip>
               <Dropdown label={t("folderOptions", { name: folder.name })} align="end" summary={<Icon name="more" size={16} />}>
                 <button type="button" onClick={() => setAction({ action: "renameFolder", folder })}>
                   <Icon name="edit" />{t("renameFolder")}

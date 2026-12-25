@@ -28,7 +28,7 @@ export function ModelBrandLogo({
 }) {
   const brand = getModelBrand(code, endpoint, displayName);
   return (
-    <span className={css.logoBadge} title={brand.label} aria-hidden="true">
+    <span className={css.logoBadge} aria-hidden="true">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={brand.logoSrc} alt="" width={size} height={size} />
     </span>

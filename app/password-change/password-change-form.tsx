@@ -3,6 +3,7 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { PasswordInput } from "@/app/password-input";
 import dialogs from "@/app/dialog.module.css";
 import type messages from "@/messages/en.json";
@@ -25,11 +26,14 @@ export function PasswordChangeForm({ copy, busy, setBusy, onSuccess, cancel }: {
 
   function visibilityControl(field: keyof typeof visibility, label: string) {
     const shown = visibility[field];
-    return <button key={field} aria-label={`${shown ? copy.hidePassword : copy.showPassword}: ${label}`} aria-pressed={shown}
-      className={styles.visibilityToggle} disabled={busy} data-visibility={field} onClick={() => setVisibility((state) => ({ ...state, [field]: !state[field] }))}
-      title={`${shown ? copy.hidePassword : copy.showPassword}: ${label}`} type="button">
-      <Icon name={shown ? "eyeOff" : "eye"} size={18} />
-    </button>;
+    const tip = `${shown ? copy.hidePassword : copy.showPassword}: ${label}`;
+    return <Tooltip key={field} content={tip} side="top">
+      <button aria-label={tip} aria-pressed={shown}
+        className={styles.visibilityToggle} disabled={busy} data-visibility={field} onClick={() => setVisibility((state) => ({ ...state, [field]: !state[field] }))}
+        type="button">
+        <Icon name={shown ? "eyeOff" : "eye"} size={18} />
+      </button>
+    </Tooltip>;
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {

@@ -29,6 +29,12 @@
   "relationNotes": "Notes (optional)",
   "conflictError": "Updated elsewhere. Reload to get the latest version.",
   "saveFailed": "Could not save details. Please try again.",
+  "customCategoryOption": "+ Custom category…",
+  "customCategoryPlaceholder": "e.g. Technology, Company, Case File",
+  "addSection": "Add custom section",
+  "newSectionPlaceholder": "Section title (e.g. Budget, Safety Rules, Key Evidence)",
+  "removeSection": "Remove section",
+  "removeRelation": "Remove linked entry",
   "fields": {
     "artDirection": "Art direction & visual inspirations",
     "colorPhilosophy": "Color palette philosophy & contrast",

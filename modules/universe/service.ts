@@ -13,6 +13,7 @@ import { ApiError } from "@/lib/http";
 import { removeUniverseStorage } from "@/modules/asset/storage";
 import type { PlanLimits } from "@/modules/plans/catalog";
 import { enforceAccountCapacity, enforceCount, readEffectivePlan, type Transaction } from "@/modules/plans/entitlements";
+import { buildCreativeConfigFromPreset, getThemeStarterPack } from "./creative-config";
 import type { universeInput, universeListQuery, universeUpdate } from "./schemas";
 import { instantiateTemplate } from "./templates-apply";
 import { seedVerdant } from "./verdant";
@@ -25,6 +26,7 @@ const fields = {
   description: universes.description,
   genre: universes.genre,
   projectLanguage: universes.projectLanguage,
+  creativeConfig: universes.creativeConfig,
   coverAssetId: universes.coverAssetId,
   revision: universes.revision,
   archivedAt: universes.archivedAt,
@@ -106,13 +108,24 @@ export async function createUniverse(ownerId: string, input: z.infer<typeof univ
       const [{ used }] = await tx.select({ used: count() }).from(universes)
         .where(and(eq(universes.ownerUserId, ownerId), isNull(universes.deletedAt)));
       enforceCount(used, limits.universes);
-      const { template, templateId, folderId, ...details } = input;
+      const { template, templateId, folderId, themePreset, creativeConfig, ...details } = input;
       if (folderId) {
         const [folder] = await tx.select({ id: projectFolders.id }).from(projectFolders)
           .where(and(eq(projectFolders.id, folderId), eq(projectFolders.userId, ownerId))).for("key share");
         if (!folder) throw missing();
       }
-      const [entry] = await tx.insert(universes).values({ ...details, ownerUserId: ownerId }).returning(fields);
+      const presetLocale = details.projectLanguage.toLowerCase().startsWith("id") ? "id" : "en";
+      const resolvedPreset = themePreset ?? (template === "verdant" ? "fantasy" : undefined);
+      const resolvedConfig = creativeConfig
+        ?? (resolvedPreset ? buildCreativeConfigFromPreset(resolvedPreset, presetLocale) : {});
+      const pack = resolvedPreset ? getThemeStarterPack(resolvedPreset) : undefined;
+      const presetGenre = pack ? (presetLocale === "id" ? pack.idCopy.genre : pack.en.genre) : "";
+      const [entry] = await tx.insert(universes).values({
+        ...details,
+        genre: details.genre || presetGenre,
+        creativeConfig: resolvedConfig,
+        ownerUserId: ownerId,
+      }).returning(fields);
       if (folderId) await tx.insert(universePreferences).values({ userId: ownerId, universeId: entry.id, folderId });
       if (templateId) {
         const [selectedTemplate] = await tx.select({
@@ -129,9 +142,19 @@ export async function createUniverse(ownerId: string, input: z.infer<typeof univ
         const coverAssetId = await instantiateTemplate(
           tx, ownerId, entry.id, selectedTemplate.id, selectedTemplate.snapshot, limits, written,
         );
-        if (coverAssetId) {
-          await tx.update(universes).set({ coverAssetId }).where(eq(universes.id, entry.id));
-          return { ...entry, coverAssetId };
+        const templateCreative = !creativeConfig && !themePreset && selectedTemplate.snapshot.creativeConfig
+          ? selectedTemplate.snapshot.creativeConfig
+          : undefined;
+        if (coverAssetId || templateCreative) {
+          const patch: Partial<typeof universes.$inferInsert> = {};
+          if (coverAssetId) patch.coverAssetId = coverAssetId;
+          if (templateCreative) patch.creativeConfig = templateCreative;
+          await tx.update(universes).set(patch).where(eq(universes.id, entry.id));
+          return {
+            ...entry,
+            ...(coverAssetId ? { coverAssetId } : {}),
+            ...(templateCreative ? { creativeConfig: templateCreative } : {}),
+          };
         }
         return entry;
       }

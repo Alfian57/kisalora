@@ -5,10 +5,13 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import type messages from "@/messages/en.json";
 import type { EntityHistoryEntry, StoryHistorySnapshot } from "@/modules/history/entity-history";
+import type { ConnectedEntityLink } from "@/modules/universe/connections";
 import { Still, type Option } from "../../creative-ui";
+import { SceneContextStrip } from "../../entity-connections-panel";
 import { EntityHistoryPanel } from "../../entity-history-panel";
 import { HistoryPreviewBanner, StudioEmptyState } from "../../studio-cards";
 import { ResizableColumns } from "../../resizable-panels";
@@ -34,6 +37,7 @@ export function StoryboardDesk({
   locations,
   options,
   castNames,
+  sceneContext,
   editorCopy,
   toolbarSlot,
   shotStageSlot,
@@ -50,6 +54,15 @@ export function StoryboardDesk({
   locations: Option[];
   options: ShotOptions;
   castNames: Array<{ id: string; versionId: string; name: string }>;
+  sceneContext?: {
+    location: ConnectedEntityLink | null;
+    cast: ConnectedEntityLink[];
+    props: ConnectedEntityLink[];
+    worldRecords: ConnectedEntityLink[];
+    aiHandoffHref?: string;
+    sequencerHref?: string;
+    timelineClipCount?: number;
+  };
   editorCopy: EditorCopy;
   toolbarSlot: ReactNode;
   shotStageSlot: ReactNode;
@@ -134,15 +147,16 @@ export function StoryboardDesk({
               <div className={css.row}>
                 <span className={css.eyebrow}>{t("scenes")}</span>
                 {editable && (
-                  <button
-                    type="button"
-                    className={`${css.tab} ${css.end}`}
-                    aria-label={c("createScene")}
-                    title={c("createScene")}
-                    onClick={() => setCreateSceneOpen(true)}
-                  >
-                    <Icon name="plus" size={14} />
-                  </button>
+                  <Tooltip content={c("createScene")} side="bottom">
+                    <button
+                      type="button"
+                      className={`${css.tab} ${css.end}`}
+                      aria-label={c("createScene")}
+                      onClick={() => setCreateSceneOpen(true)}
+                    >
+                      <Icon name="plus" size={14} />
+                    </button>
+                  </Tooltip>
                 )}
               </div>
 
@@ -180,15 +194,16 @@ export function StoryboardDesk({
                   <div className={css.row}>
                     <h3>{t("shotList")}</h3>
                     {editable && (
-                      <button
-                        type="button"
-                        className={`${css.tab} ${css.end}`}
-                        aria-label={c("createShot")}
-                        title={c("createShot")}
-                        onClick={() => setCreateShotOpen(true)}
-                      >
-                        <Icon name="plus" size={14} />
-                      </button>
+                      <Tooltip content={c("createShot")} side="bottom">
+                        <button
+                          type="button"
+                          className={`${css.tab} ${css.end}`}
+                          aria-label={c("createShot")}
+                          onClick={() => setCreateShotOpen(true)}
+                        >
+                          <Icon name="plus" size={14} />
+                        </button>
+                      </Tooltip>
                     )}
                   </div>
                   <div className={css.rail}>
@@ -315,6 +330,7 @@ export function StoryboardDesk({
               </div>
             ) : (
               <div className={css.stack}>
+                {scene && sceneContext && <SceneContextStrip {...sceneContext} />}
                 {scene && (
                   <InlineSceneCard
                     key={`${scene.id}-${scene.revision}`}

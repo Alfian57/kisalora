@@ -4,6 +4,7 @@ import { useFormatter, useLocale, useTranslations } from "next-intl";
 import Image from "next/image";
 import Link from "next/link";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import type { ProjectSummary } from "@/modules/universe/hub";
 import { studioPath } from "@/modules/universe/preferences";
 import { Dropdown } from "../chrome/dropdown";
@@ -48,9 +49,13 @@ export function ProjectTile({ project, move, onSaveTemplate, portfolioEntry, onP
   const active = !archivedAt;
   const label = t(favorite ? "unfavorite" : "favorite", { name });
   const cover = <><Cover project={project} />
-    {shots.total > 0 && <span className={styles.approvals} title={t("approved", { count: shots.approved, total: shots.total })}>
-      <Icon name="check" size={14} />{shots.approved} / {shots.total}
-    </span>}
+    {shots.total > 0 && (
+      <Tooltip content={t("approved", { count: shots.approved, total: shots.total })} side="top">
+        <span className={styles.approvals}>
+          <Icon name="check" size={14} />{shots.approved} / {shots.total}
+        </span>
+      </Tooltip>
+    )}
   </>;
 
   return <article className={styles.card} draggable={active}
@@ -62,8 +67,12 @@ export function ProjectTile({ project, move, onSaveTemplate, portfolioEntry, onP
     <div className={styles.cardText}>
       <div className={styles.cardHeading}>
         <h3><Link prefetch={false} href={path}>{name}</Link></h3>
-        {active && <button type="button" className={styles.star} aria-label={label} aria-pressed={!!favorite} title={label}
-          disabled={busy} onClick={() => save(id, { favorite: !favorite })}><Icon name="star" size={16} filled={!!favorite} /></button>}
+        {active && (
+          <Tooltip content={label} side="top">
+            <button type="button" className={styles.star} aria-label={label} aria-pressed={!!favorite}
+              disabled={busy} onClick={() => save(id, { favorite: !favorite })}><Icon name="star" size={16} filled={!!favorite} /></button>
+          </Tooltip>
+        )}
         {active && <Dropdown label={t("options", { name })} align="end" summary={<Icon name="more" />}>
           <Link prefetch={false} href={path}><Icon name="home" />{t("open")}</Link>
           <button type="button" onClick={() => move({ action: "move", project })}><Icon name="folder" />{t("move")}</button>
@@ -81,7 +90,7 @@ export function ProjectTile({ project, move, onSaveTemplate, portfolioEntry, onP
       </div>
       <p className={styles.cardLine}>
         {!owned && <span>{studio("sharedProject")}</span>}
-        {folder && <span title={folder}><Icon name="folder" size={13} />{folder}</span>}
+        {folder && <Tooltip content={folder} side="top"><span><Icon name="folder" size={13} />{folder}</span></Tooltip>}
         <span>{t("storyCount", { count: project.storyCount })}</span>
         <span>{t("characterCount", { count: project.characterCount })}</span>
       </p>

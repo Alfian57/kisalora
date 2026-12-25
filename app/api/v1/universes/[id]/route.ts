@@ -14,7 +14,7 @@ export function GET(_request: Request, context: RouteContext<"/api/v1/universes/
 export function PATCH(request: Request, context: RouteContext<"/api/v1/universes/[id]">) {
   return accountMutation(request, async (ownerId) => {
     const id = universeId.parse((await context.params).id);
-    return updateUniverse(ownerId, id, universeUpdate.parse(await readJson(request)));
+    return updateUniverse(ownerId, id, universeUpdate.parse(await readJson(request, 65_536)));
   });
 }
 

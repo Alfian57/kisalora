@@ -2,13 +2,19 @@ import type { Metadata } from "next";
 import { getLocale, getMessages } from "next-intl/server";
 import styles from "@/app/workspace.module.css";
 import { homePath } from "@/i18n/routing";
-import { AboutContent, PolicyContent, SupportContent } from "./information-content";
+import { buildAlternates, buildPublicRobots, buildSocialMetadata, type OgVariant } from "@/lib/seo";
+import {
+  AboutContent,
+  InformationStructuredData,
+  PolicyContent,
+  SupportContent,
+} from "./information-content";
 import informationStyles from "./site-information.module.css";
 import { LandingHeader } from "./landing-header";
 import landingStyles from "./landing.module.css";
 
 export const informationPages = ["about", "support", "privacy", "terms", "acceptable-use"] as const;
-type InformationPage = (typeof informationPages)[number];
+export type InformationPage = (typeof informationPages)[number];
 
 export async function PublicFooter({
   landing = false,
@@ -33,11 +39,26 @@ export async function PublicFooter({
 }
 
 export async function informationMetadata(page: InformationPage): Promise<Metadata> {
-  const { publicInfo } = await getMessages();
+  const [locale, { publicInfo }] = await Promise.all([getLocale(), getMessages()]);
   const { title, introduction } = publicInfo.pages[page];
+  const path = `/${page}`;
+  const socialTitle = page === "about" ? title : `${title} · Kisalora`;
+  const variant: OgVariant =
+    page === "about" ? "about" : page === "support" ? "support" : "legal";
+
   return {
-    title: page === "about" ? title : `${title} · Kisalora`,
+    title: page === "about" ? { absolute: title } : title,
     description: introduction,
+    alternates: buildAlternates(locale, path),
+    robots: buildPublicRobots(),
+    ...buildSocialMetadata({
+      locale,
+      path,
+      title: socialTitle,
+      description: introduction,
+      variant,
+      ogTitle: title,
+    }),
   };
 }
 
@@ -46,6 +67,7 @@ export async function Information({ page }: { page: InformationPage }) {
   const home = homePath(locale);
   return (
     <div className={`${landingStyles.landingShell} ${informationStyles.shell}`}>
+      <InformationStructuredData copy={publicInfo} locale={locale} page={page} />
       <a className={landingStyles.skipLink} href="#main-content">{navigation.skipToContent}</a>
       <LandingHeader path={`/${page}`} />
       <main id="main-content" tabIndex={-1}>

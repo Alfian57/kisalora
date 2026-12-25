@@ -23,32 +23,32 @@ export const PROMPT_HARNESS_VERSION = "kisalora-harness-v2";
 
 const slotDirectives: Record<string, string> = {
   front: "full-body front view turnaround, neutral standing A-pose, facing directly forward, clear facial features, balanced lighting, plain studio backdrop",
-  back: "full-body rear back view turnaround matching the exact silhouette, hair length, cape/cloak, back accessories, and outfit seams from the front reference, plain studio backdrop",
-  sideLeft: "full-body left side profile turnaround view, exact height proportions, posture, nose/chin silhouette, and side costume layering matching front reference, plain studio backdrop",
+  back: "full-body rear back view turnaround matching the exact silhouette, hair length, outerwear, back accessories, and outfit seams from the front reference, plain studio backdrop",
+  sideLeft: "full-body left side profile turnaround view, exact height proportions, posture, nose/chin silhouette, and side outfit layering matching front reference, plain studio backdrop",
   sideRight: "full-body right side profile turnaround view, exact height proportions, posture, and side accessories matching front reference, plain studio backdrop",
   threeQuarter: "three-quarter 45-degree character turnaround portrait, expressive natural posture, preserving face and outfit continuity",
   faceDetail: "extreme close-up face study and micro-detail sheet, eyes, eyebrows, skin texture, hair strands, scars or freckles, ear jewelry, exact likeness consistency",
   bodyDetail: "anatomical proportion and body detail reference sheet, hands, footwear, posture notes, distinctive scars/marks/tattoos, consistent build",
-  outfitDetail: "costume, fabric texture, emblem, belt, clasp, and signature prop close-up detail sheet matching canonical wardrobe",
+  outfitDetail: "wardrobe, fabric texture, fastenings, accessories, and signature item close-up detail sheet matching canonical appearance",
   expression: "character expression sheet showing calm, determined, surprised, and warm emotions with identical facial structure",
   pose: "dynamic signature action pose maintaining exact face, body proportions, and outfit continuity",
 };
 
 const defaultVisualHarnessByFeature: Record<PromptFeature, string> = {
   character:
-    "Cohesive modern fantasy character design art, anatomically consistent proportions, crisp readable silhouette, rich material textures, soft directional studio lighting, high craft illustration.",
+    "Cohesive character design visual matching the project genre and visual bible, anatomically consistent proportions, crisp readable silhouette, rich material textures, soft directional studio lighting, high production craft.",
   place:
-    "Atmospheric architectural environment concept art, clear spatial depth and leading lines, grounded lighting and weather, cohesive worldbuilding mood, no foreground text.",
+    "Atmospheric environment visual matching the project genre, clear spatial depth and leading lines, grounded lighting and weather, cohesive production design, no foreground text.",
   world:
-    "Evocative worldbuilding concept illustration, tactile materials and lore-accurate motifs, museum-grade lighting, cohesive color harmony matching the universe style.",
+    "Evocative production design visual matching the project genre, tactile materials and authentic contextual motifs, clean lighting, cohesive color harmony matching the universe style.",
   scene:
     "Cinematic film still composition, clear subject-to-background separation, motivated practical lighting, natural depth of field, emotionally legible staging.",
   shot:
-    "Cinematic movie frame with continuous character identity, consistent wardrobe and props across shots, natural camera lens perspective, filmic color grading.",
+    "Cinematic movie frame with continuous character identity, consistent wardrobe and props across shots, natural camera lens perspective, cohesive color grading.",
   editor:
     "Cinematic visual frame ready for multi-track editing, balanced headroom and clean composition, consistent exposure and color palette.",
   general:
-    "Cohesive cinematic illustration crafted to match the project visual bible, grounded lighting, rich textures, clean composition.",
+    "Cohesive visual crafted to match the project creative direction, grounded lighting, rich textures, clean composition.",
 };
 
 function sanitizeText(value: string, maxChars = 1800): string {
@@ -140,7 +140,15 @@ export function compilePromptWithHarness(input: {
   const userText = sanitizeText(input.userPrompt ?? "", 1_800);
   const blocks: string[] = [];
 
-  // 1. Canonical Universe Visual Style (highest visual precedence)
+  // 1. Canonical Universe Genre, Theme Directive & Visual Style (highest visual precedence)
+  if (context.universeName || context.universeGenre) {
+    blocks.push(
+      `Project: ${context.universeName}${context.universeGenre ? ` (Genre/Theme: ${context.universeGenre})` : ""}.`,
+    );
+  }
+  if (context.visualStyleDirective) {
+    blocks.push(`Theme Visual Direction: ${sanitizeText(context.visualStyleDirective, 600)}`);
+  }
   if (context.style) {
     const styleParts = [
       `Visual Style (${context.style.title}): ${context.style.description}`,
@@ -150,10 +158,6 @@ export function compilePromptWithHarness(input: {
       readStringField(context.style.details, "lighting") && `lighting: ${readStringField(context.style.details, "lighting")}`,
     ].filter(Boolean);
     blocks.push(styleParts.join(". "));
-  } else if (context.universeName || context.universeGenre) {
-    blocks.push(
-      `Project: ${context.universeName}${context.universeGenre ? ` (${context.universeGenre})` : ""}.`,
-    );
   }
 
   // 2. Task-specific default pre-prompt harness (guarantees strong output even with vague/empty prompt)

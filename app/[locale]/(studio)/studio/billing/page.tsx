@@ -67,10 +67,14 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
 
   const modelCount = limits?.allowedModelCodes?.length ?? 0;
   const exportLabel = limits && limits.renders > 0
-    ? pricing("exportLimit", {
-        resolution: limits.maxRenderHeight,
-        duration: Math.max(1, Math.round(limits.maxRenderSeconds / 60)),
-      })
+    ? (
+      limits.maxRenderSeconds < 60
+        ? `${limits.maxRenderHeight}p · ${format.number(limits.maxRenderSeconds)} ${isId ? "dtk" : "sec"}${limits.renderWatermark ? (isId ? " (watermark)" : " (watermarked)") : ""}`
+        : `${pricing("exportLimit", {
+            resolution: limits.maxRenderHeight,
+            duration: Math.round(limits.maxRenderSeconds / 60),
+          })}${limits.renderWatermark ? (isId ? " (watermark)" : " (watermarked)") : ""}`
+    )
     : publicInfo.notAvailable;
 
   // 10 balanced metrics -> 5 per row x 2 rows on desktop

@@ -4,6 +4,7 @@ import { referenceSlots } from "@/db/schema";
 import { listCharacterHistory } from "@/modules/story/character-history";
 import { browseCharacterPage, characterBrowseQuery } from "@/modules/story/references";
 import { listCharacterRelationships } from "@/modules/story/relationships";
+import { getUniverseConnections } from "@/modules/universe/connections";
 import { referenceData } from "../reference-data";
 import { CharacterDesk } from "./character-desk";
 import { CreativeWorkspaceSkeleton } from "../workspace-skeleton";
@@ -14,10 +15,14 @@ export default async function CharactersPage({ params, searchParams }: PageProps
   const [{ id }, search, t] = await Promise.all([params, searchParams, getTranslations("studio")]);
   const query = characterBrowseQuery.safeParse({ q: search.q, cursor: search.cursor });
   const validQuery = query.success ? query.data : characterBrowseQuery.parse({});
-  const { ownerId, refs, path, usage, isOwner, editable, images, stories, plan, provider } = await referenceData(id);
-  const [page, relationships] = await Promise.all([
+  const {
+    ownerId, refs, path, usage, isOwner, editable, images, stories, plan, provider,
+    creativeConfig, universeRevision,
+  } = await referenceData(id);
+  const [page, relationships, connections] = await Promise.all([
     browseCharacterPage(ownerId, id, validQuery),
     listCharacterRelationships(ownerId, id),
+    getUniverseConnections(ownerId, id, path),
   ]);
   const initialCharacterId = typeof search.character === "string" && search.character
     ? search.character
@@ -37,6 +42,9 @@ export default async function CharactersPage({ params, searchParams }: PageProps
         planCode={plan.code}
         limits={plan.limits}
         provider={provider}
+        creativeConfig={creativeConfig}
+        universeRevision={universeRevision}
+        connectionsByCharacter={connections.byCharacter}
         {...{ id, path, usage, isOwner, editable, images, stories }}
         people={refs.characters}
         browserIds={page.ids}

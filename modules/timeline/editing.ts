@@ -110,6 +110,12 @@ export function snapTime(data: Composition, at: number, threshold: number, curso
   for (const clip of data.clips) {
     if (clip.id !== ignore) points.push(clip.startMs, endMs(clip));
   }
+  for (const marker of data.markers ?? []) {
+    points.push(marker.timeMs);
+  }
+  if (data.loopRange) {
+    points.push(data.loopRange.startMs, data.loopRange.endMs);
+  }
   let delta = threshold + 1;
   for (const point of points) {
     if (Math.abs(point - at) < Math.abs(delta)) delta = point - at;
@@ -345,4 +351,156 @@ export function extractAudioClip(
     }
   }
   return null;
+}
+
+/**
+ * CapCut Freeze Frame: splits a video clip at playhead `atMs` and inserts a still-frame hold
+ * (`freezeAtSourceMs`) of `holdDurationMs` (default 2000ms) right at the playhead.
+ */
+export function freezeFrameAtPlayhead(
+  data: Composition,
+  clip: Clip,
+  atMs: number,
+  holdDurationMs = 2000,
+): { data: Composition; created: Clip } | null {
+  if (!clip.trackId.startsWith("V") || !clip.assetId || clip.isAdjustmentLayer || locked(data, clip.trackId)) {
+    return null;
+  }
+  if (atMs < clip.startMs || atMs > endMs(clip)) return null;
+  const elapsed = Math.max(0, atMs - clip.startMs);
+  const frozenSourceMs = clip.freezeAtSourceMs !== null && clip.freezeAtSourceMs !== undefined
+    ? clip.freezeAtSourceMs
+    : clip.sourceMs + Math.round(elapsed * clip.speed);
+
+  const safeHold = Math.max(300, Math.min(30_000, Math.round(holdDurationMs)));
+  const freezeClip: Clip = {
+    ...clip,
+    id: crypto.randomUUID(),
+    startMs: Math.round(atMs),
+    durationMs: safeHold,
+    sourceMs: frozenSourceMs,
+    freezeAtSourceMs: frozenSourceMs,
+    speed: 1,
+    reversed: false,
+    muted: true,
+    fadeInMs: 0,
+    fadeOutMs: 0,
+    keyframes: [],
+    transitionIn: { kind: "none", durationMs: 500 },
+  };
+
+  let working = data;
+  if (atMs > clip.startMs && atMs < endMs(clip)) {
+    working = split(working, clip, atMs);
+  }
+  const inserted = insert(working, freezeClip);
+  const placed = inserted.clips.find((item) => item.id === freezeClip.id);
+  if (!placed) return null;
+  return { data: inserted, created: placed };
+}
+
+export function groupClips(data: Composition, ids: ReadonlySet<string>): Composition {
+  if (ids.size < 2) return data;
+  const groupId = crypto.randomUUID();
+  return {
+    ...data,
+    clips: data.clips.map((clip) => (ids.has(clip.id) && !locked(data, clip.trackId) ? { ...clip, groupId } : clip)),
+  };
+}
+
+export function ungroupClips(data: Composition, ids: ReadonlySet<string>): Composition {
+  const targetGroups = new Set(
+    data.clips.filter((clip) => ids.has(clip.id) && clip.groupId).map((clip) => clip.groupId as string),
+  );
+  if (!targetGroups.size) return data;
+  return {
+    ...data,
+    clips: data.clips.map((clip) =>
+      clip.groupId && targetGroups.has(clip.groupId) ? { ...clip, groupId: null } : clip),
+  };
+}
+
+export function expandGroupedSelection(data: Composition, ids: ReadonlySet<string>): Set<string> {
+  const groups = new Set(
+    data.clips.filter((clip) => ids.has(clip.id) && clip.groupId).map((clip) => clip.groupId as string),
+  );
+  const next = new Set(ids);
+  if (!groups.size) return next;
+  for (const clip of data.clips) {
+    if (clip.groupId && groups.has(clip.groupId)) next.add(clip.id);
+  }
+  return next;
+}
+
+export function toggleClipDisabled(data: Composition, ids: ReadonlySet<string>): Composition {
+  const unlocked = data.clips.filter((clip) => ids.has(clip.id) && !locked(data, clip.trackId));
+  if (!unlocked.length) return data;
+  const nextDisabled = !unlocked.every((clip) => clip.disabled);
+  return {
+    ...data,
+    clips: data.clips.map((clip) =>
+      ids.has(clip.id) && !locked(data, clip.trackId) ? { ...clip, disabled: nextDisabled } : clip),
+  };
+}
+
+export function applyCaptionStyleToAll(data: Composition, style: Clip["textStyle"]): Composition {
+  if (locked(data, "C1")) return data;
+  return {
+    ...data,
+    clips: data.clips.map((clip) => (clip.trackId === "C1" ? { ...clip, textStyle: { ...style } } : clip)),
+  };
+}
+
+export function addMarker(
+  data: Composition,
+  timeMs: number,
+  label = "",
+  color = "#d6b56e",
+): Composition {
+  const existing = data.markers ?? [];
+  if (existing.length >= 200) return data;
+  const clampedTime = clamp(Math.round(timeMs), 0, MAX_DURATION_MS);
+  if (existing.some((m) => Math.abs(m.timeMs - clampedTime) < 40)) return data;
+  return {
+    ...data,
+    markers: [...existing, { id: crypto.randomUUID(), timeMs: clampedTime, label: label.trim().slice(0, 80), color }]
+      .sort((a, b) => a.timeMs - b.timeMs),
+  };
+}
+
+export function removeMarker(data: Composition, markerId: string): Composition {
+  return {
+    ...data,
+    markers: (data.markers ?? []).filter((m) => m.id !== markerId),
+  };
+}
+
+export function setLoopRange(
+  data: Composition,
+  range: { startMs: number; endMs: number } | null,
+): Composition {
+  if (!range) return { ...data, loopRange: null };
+  const startMs = clamp(Math.round(range.startMs), 0, MAX_DURATION_MS - 34);
+  const endMs = clamp(Math.round(range.endMs), startMs + 34, MAX_DURATION_MS);
+  return { ...data, loopRange: { startMs, endMs } };
+}
+
+export function replaceCaptionsInRange(
+  data: Composition,
+  newCaptions: readonly Clip[],
+  range?: { startMs: number; endMs: number } | null,
+  replaceExisting = true,
+): Composition {
+  if (locked(data, "C1")) return data;
+  const kept = data.clips.filter((clip) => {
+    if (clip.trackId !== "C1") return true;
+    if (!replaceExisting) return true;
+    if (!range) return false;
+    return endMs(clip) <= range.startMs || clip.startMs >= range.endMs;
+  });
+  let next: Composition = { ...data, clips: kept };
+  for (const caption of newCaptions) {
+    next = insert(next, caption);
+  }
+  return next;
 }

@@ -54,7 +54,7 @@ const pacingDurations: Record<ScenePacing, readonly number[]> = {
   fast: [2500, 2200, 3000, 2500, 2800],
 };
 
-const toneDescriptors: Record<SceneTone, { id: string; en: string; lighting: { id: string; en: string } }> = {
+const toneDescriptors: Record<string, { id: string; en: string; lighting: { id: string; en: string } }> = {
   cinematic: {
     id: "sinematik dengan komposisi dramatis dan kedalaman bidang lebar",
     en: "cinematic with dramatic framing and rich depth of field",
@@ -76,8 +76,8 @@ const toneDescriptors: Record<SceneTone, { id: string; en: string; lighting: { i
     lighting: { id: "kabut tipis dan cahaya remang dingin", en: "misty haze with cool dim practical lights" },
   },
   fantasy: {
-    id: "fantasi modern megah dengan sentuhan magis elegan",
-    en: "modern fantasy grandeur with refined luminous atmosphere",
+    id: "fantasi megah dengan atmosfer magis yang elegan",
+    en: "elevated fantasy grandeur with refined luminous atmosphere",
     lighting: { id: "pendar cahaya hangat dan partikel atmosfer", en: "warm ethereal glow and drifting atmospheric motes" },
   },
   emotional: {
@@ -90,21 +90,87 @@ const toneDescriptors: Record<SceneTone, { id: string; en: string; lighting: { i
     en: "bright, expressive, and playful with buoyant pacing",
     lighting: { id: "cahaya alami cerah dan warna hangat", en: "crisp natural daylight and inviting colors" },
   },
+  documentary: {
+    id: "observasional, jujur, bergaya dokumenter dengan kamera handheld natural",
+    en: "observational, candid, documentary-style with natural handheld framing",
+    lighting: { id: "pencahayaan alami apa adanya", en: "authentic available natural lighting" },
+  },
+  comedy: {
+    id: "jenaka, ritmis, dengan timing komedi visual dan reaksi ekspresif",
+    en: "playful, snappy, with visual comedic timing and expressive reactions",
+    lighting: { id: "pencahayaan cerah merata dan warna hidup", en: "bright even lighting and lively colors" },
+  },
+  horror: {
+    id: "mencekam, sunyi, dan penuh ketegangan psikologis di balik bayangan",
+    en: "eerie, suspenseful, and steeped in psychological dread within shadows",
+    lighting: { id: "bayangan pekat dengan satu sumber cahaya redup", en: "deep encroaching shadows with a lone dim practical light" },
+  },
+  thriller: {
+    id: "tegang, penuh tekanan waktu, dan potongan cepat yang menahan napas",
+    en: "taut, high-stakes, with razor-sharp suspense and tight framing",
+    lighting: { id: "kontras tajam bernuansa dingin dan bayangan panjang", en: "sharp cool contrast and long angular shadows" },
+  },
+  romance: {
+    id: "romantis, lembut, penuh kedekatan visual dan ritme tenang",
+    en: "romantic, tender, with lingering glances and soft intimacy",
+    lighting: { id: "cahaya senja hangat dengan bokeh lembut", en: "warm golden-hour glow and soft shallow bokeh" },
+  },
+  sliceOfLife: {
+    id: "hangat, membumi, menangkap keseharian autentik secara tenang",
+    en: "grounded, cozy, capturing quiet everyday moments authentically",
+    lighting: { id: "cahaya jendela lembut dan nuansa natural", en: "soft window daylight and gentle natural tones" },
+  },
+  scifi: {
+    id: "futuristik, terukur, menonjolkan skala teknologi dan ruang modern",
+    en: "futuristic, sleek, highlighting architectural scale and advanced tech",
+    lighting: { id: "pantulan cahaya logam bersih dan aksen teal dingin", en: "clean metallic reflections and cool cyan accents" },
+  },
+  cyberpunk: {
+    id: "urban futuristik gelap, hujan neon, kontras tinggi di sudut kota",
+    en: "gritty neon-soaked urban sci-fi with high-contrast night atmosphere",
+    lighting: { id: "pendar lampu kota basah dan kontras neon hangat-dingin", en: "rain-slicked city glow and vivid high-contrast reflections" },
+  },
+  noir: {
+    id: "bergaya noir klasik dengan bayangan tirai, monolog batin, dan kontras tajam",
+    en: "classic noir mood with hard shadows, silhouette framing, and quiet cynicism",
+    lighting: { id: "pencahayaan hard-key monokromatik dengan bayangan geometris", en: "hard-key directional light with stark geometric shadows" },
+  },
+  historical: {
+    id: "bernuansa periode sejarah dengan komposisi klasik dan detail kostum autentik",
+    en: "period-authentic with classical framing and tactile historical detail",
+    lighting: { id: "cahaya lentera hangat dan sinar matahari alami", en: "warm lantern glow and diffused natural daylight" },
+  },
+  anime: {
+    id: "bergaya animasi ekspresif dengan sudut kamera dinamis dan komposisi tajam",
+    en: "expressive animated storytelling with bold camera angles and crisp staging",
+    lighting: { id: "cahaya rim dramatis dan langit bergradasi cerah", en: "crisp rim highlights and vivid stylized skies" },
+  },
 };
 
-function cleanTitleFromPrompt(prompt: string, language: "id" | "en", locationName?: string) {
+function describeTone(tone: SceneTone) {
+  const key = tone.trim();
+  if (toneDescriptors[key]) return toneDescriptors[key];
+  return {
+    id: `bernuansa ${key} dengan komposisi visual yang kuat`,
+    en: `${key}-styled with cohesive cinematic framing`,
+    lighting: { id: `pencahayaan atmosferik sesuai nuansa ${key}`, en: `atmospheric lighting tailored to a ${key} mood` },
+  };
+}
+
+function cleanTitleFromPrompt(prompt: string, isId: boolean, locationName?: string) {
   const firstClause = prompt.split(/[.!?\n]/)[0]?.trim() ?? prompt.trim();
   const words = firstClause.split(/\s+/).slice(0, 7).join(" ");
   if (words.length >= 6) return words.slice(0, 96);
   if (locationName) {
-    return language === "id" ? `Adegan di ${locationName}` : `Scene at ${locationName}`;
+    return isId ? `Adegan di ${locationName}` : `Scene at ${locationName}`;
   }
-  return language === "id" ? "Adegan Sinematik Baru" : "New Cinematic Scene";
+  return isId ? "Adegan Baru" : "New Scene";
 }
 
 function buildMockBlueprint(input: SceneGeneratePreviewInput, ctx: GroundedContext): SceneBlueprint {
-  const isId = input.language === "id";
-  const tone = toneDescriptors[input.tone];
+  const isId = input.language.toLowerCase().startsWith("id");
+  const langKey = isId ? "id" : "en";
+  const tone = describeTone(input.tone);
   const durations = pacingDurations[input.pacing];
   const locName = ctx.location?.name ?? (isId ? "lokasi utama adegan" : "the primary location");
   const locDesc = ctx.location?.description || ctx.location?.atmosphere || "";
@@ -113,78 +179,92 @@ function buildMockBlueprint(input: SceneGeneratePreviewInput, ctx: GroundedConte
   const styleTail = ctx.worldStyle
     ? (isId ? `Gaya visual: ${ctx.worldStyle}.` : `Visual style: ${ctx.worldStyle}.`)
     : "";
+  const isCasualTone = ["comedy", "lighthearted", "sliceOfLife", "romance"].includes(input.tone);
+  const isDocumentary = input.tone === "documentary";
+
+  const openingLine = isDocumentary
+    ? (isId ? `Di sinilah kisah di ${locName} bermula.` : `This is where the story at ${locName} begins.`)
+    : isCasualTone
+      ? (isId ? `Akhirnya sampai juga di ${locName}—suasananya pas sekali.` : `We finally made it to ${locName}—the atmosphere is just right.`)
+      : (isId ? `Kita akhirnya sampai di ${locName}. Tetap fokus.` : `We made it to ${locName}. Stay focused.`);
+
+  const turnLine = isDocumentary
+    ? (isId ? "Setiap detail kecil di sini menyimpan cerita di balik layar." : "Every small detail here carries the deeper story behind the surface.")
+    : isCasualTone
+      ? (isId ? "Tunggu dulu—apa kamu baru saja melihat itu?" : "Wait a second—did you just notice that?")
+      : (isId ? "Jika kita mengambil langkah ini, tidak ada jalan kembali." : "Once we cross this line, there is no turning back.");
 
   const beats = isId
     ? [
         {
           title: "Shot Pembuka & Suasana",
-          camera: "Wide Establishing Shot · Slow Push-in",
+          camera: isDocumentary ? "Observational Wide · Natural Handheld" : "Wide Establishing Shot · Slow Push-in",
           action: `Kamera membuka suasana di ${locName} (${tone.lighting.id}). ${input.prompt}${locDesc ? ` Latar menampilkan ${locDesc.slice(0, 180)}.` : ""}`,
-          line: () => `Kita akhirnya sampai di ${locName}. Tetap waspada.`,
+          line: () => openingLine,
         },
         {
           title: lead ? `Fokus Karakter: ${lead.name}` : "Masuknya Tokoh Utama",
           camera: "Medium Tracking Shot · Eye Level",
           action: lead
-            ? `${lead.name} melangkah masuk dengan ekspresi penuh tekad. ${lead.appearance || lead.identity}. Nuansa ${tone.id}.`
+            ? `${lead.name} masuk ke dalam frame dengan gestur autentik. ${lead.appearance || lead.identity}. Nuansa ${tone.id}.`
             : `Tokoh utama bergerak memasuki pusat adegan sesuai arahan: ${input.prompt}.`,
-          line: (speaker: string) => `${speaker}: Ini bukan kebetulan—semuanya mengarah ke momen ini.`,
+          line: (speaker: string) => `${speaker}: ${isCasualTone ? "Hari ini bakal jadi momen yang tidak terlupakan." : "Semuanya mengarah ke momen ini."}`,
         },
         {
-          title: partner ? `Interaksi ${lead?.name ?? "Tokoh"} & ${partner.name}` : "Titik Konflik & Aksi",
+          title: partner ? `Interaksi ${lead?.name ?? "Tokoh"} & ${partner.name}` : "Titik Balik & Momen Kunci",
           camera: "Over-the-Shoulder Shot · Handheld Subtle",
           action: partner
-            ? `${partner.name} merespons situasi sementara ketegangan meningkat di antara ${lead?.name ?? "mereka"} dan ${partner.name}. Fokus pada reaksi wajah dan gestur tangan.`
-            : `Titik balik adegan terjadi: detail penting terungkap di tengah ${locName} dengan tempo ${input.pacing}.`,
-          line: (speaker: string) => `${speaker}: Jika kita mengambil langkah ini, tidak ada jalan kembali.`,
+            ? `${partner.name} merespons situasi bersama ${lead?.name ?? "tokoh utama"}. Fokus pada ekspresi wajah dan ritme dialog bernuansa ${input.tone}.`
+            : `Titik balik adegan terjadi di tengah ${locName} dengan tempo ${input.pacing}.`,
+          line: (speaker: string) => `${speaker}: ${turnLine}`,
         },
         {
           title: "Close-Up Emosi & Detail Kunci",
           camera: "Close-Up · Shallow Depth of Field",
-          action: `Sorotan dekat pada ekspresi ${lead?.name ?? "tokoh utama"} serta objek kunci yang menentukan arah cerita. Pencahayaan ${tone.lighting.id}.`,
-          line: (speaker: string) => `${speaker}: Aku sudah mengambil keputusan.`,
+          action: `Sorotan dekat pada ekspresi ${lead?.name ?? "tokoh utama"} serta detail visual penting. Pencahayaan ${tone.lighting.id}.`,
+          line: (speaker: string) => `${speaker}: ${isCasualTone ? "Ayo kita lakukan sekarang juga." : "Aku sudah mengambil keputusan."}`,
         },
         {
           title: "Resolusi & Transisi Adegan",
-          camera: "Wide Pull-Back / Low Angle Hero Shot",
-          action: `Kamera menjauh perlahan memperlihatkan konsekuensi adegan di ${locName}, membangun jembatan dramatis menuju adegan berikutnya.`,
-          line: (speaker: string) => `${speaker}: Babak sebenarnya baru saja dimulai.`,
+          camera: "Wide Pull-Back · Closing Frame",
+          action: `Kamera menjauh perlahan memperlihatkan suasana akhir di ${locName}, membangun jembatan mulus menuju adegan berikutnya.`,
+          line: (speaker: string) => `${speaker}: ${isDocumentary ? "Dan perjalanan ini terus berlanjut." : "Babak berikutnya baru saja dimulai."}`,
         },
       ]
     : [
         {
           title: "Establishing Atmosphere",
-          camera: "Wide Establishing Shot · Slow Push-in",
+          camera: isDocumentary ? "Observational Wide · Natural Handheld" : "Wide Establishing Shot · Slow Push-in",
           action: `The camera reveals ${locName} bathed in ${tone.lighting.en}. ${input.prompt}${locDesc ? ` Environment highlights: ${locDesc.slice(0, 180)}.` : ""}`,
-          line: () => `We made it to ${locName}. Stay sharp.`,
+          line: () => openingLine,
         },
         {
           title: lead ? `Character Focus: ${lead.name}` : "Protagonist Entrance",
           camera: "Medium Tracking Shot · Eye Level",
           action: lead
-            ? `${lead.name} steps into frame with focused resolve. ${lead.appearance || lead.identity}. Framed ${tone.en}.`
+            ? `${lead.name} steps into frame naturally. ${lead.appearance || lead.identity}. Framed ${tone.en}.`
             : `The protagonist enters the center of the scene following the beat: ${input.prompt}.`,
-          line: (speaker: string) => `${speaker}: This was never a coincidence—everything leads here.`,
+          line: (speaker: string) => `${speaker}: ${isCasualTone ? "Something tells me today is going to be memorable." : "Everything has been leading to this moment."}`,
         },
         {
-          title: partner ? `${lead?.name ?? "Lead"} & ${partner.name} Exchange` : "Rising Conflict & Action",
+          title: partner ? `${lead?.name ?? "Lead"} & ${partner.name} Exchange` : "Turning Point & Beat",
           camera: "Over-the-Shoulder Shot · Subtle Handheld",
           action: partner
-            ? `${partner.name} reacts as tension escalates with ${lead?.name ?? "the protagonist"}, highlighting body language and shifting stakes.`
+            ? `${partner.name} responds to ${lead?.name ?? "the lead"}, highlighting body language and ${input.tone} chemistry.`
             : `A turning point unfolds inside ${locName}, driving the ${input.pacing}-paced momentum forward.`,
-          line: (speaker: string) => `${speaker}: Once we cross this line, there is no turning back.`,
+          line: (speaker: string) => `${speaker}: ${turnLine}`,
         },
         {
           title: "Key Detail & Emotional Close-Up",
           camera: "Close-Up · Shallow Depth of Field",
           action: `Tight framing on ${lead?.name ?? "the protagonist"}'s expression and the pivotal visual cue under ${tone.lighting.en}.`,
-          line: (speaker: string) => `${speaker}: I know what I have to do.`,
+          line: (speaker: string) => `${speaker}: ${isCasualTone ? "Let's go for it right now." : "I know what I have to do."}`,
         },
         {
           title: "Resolution & Scene Transition",
-          camera: "Wide Pull-Back · Low-Angle Finale",
-          action: `The camera pulls back across ${locName}, framing the aftermath and propelling the story into the next scene.`,
-          line: (speaker: string) => `${speaker}: The real chapter starts now.`,
+          camera: "Wide Pull-Back · Closing Frame",
+          action: `The camera pulls back across ${locName}, framing the closing mood and propelling the story into the next scene.`,
+          line: (speaker: string) => `${speaker}: ${isDocumentary ? "And the story continues from here." : "The next chapter starts now."}`,
         },
       ];
 
@@ -223,22 +303,20 @@ function buildMockBlueprint(input: SceneGeneratePreviewInput, ctx: GroundedConte
   }
 
   return {
-    title: cleanTitleFromPrompt(input.prompt, input.language, ctx.location?.name),
-    summary: (isId
-      ? `[AI Scene · ${input.tone}] ${input.prompt}`
-      : `[AI Scene · ${input.tone}] ${input.prompt}`).slice(0, 980),
+    title: cleanTitleFromPrompt(input.prompt, isId, ctx.location?.name),
+    summary: `[AI Scene · ${input.tone}] ${input.prompt}`.slice(0, 980),
     locationVersionId: ctx.location?.versionId ?? null,
     before: {
       time: isId ? "Awal adegan" : "Scene opening",
-      condition: tone.lighting[input.language],
+      condition: tone.lighting[langKey],
     },
     after: {
       time: isId ? "Akhir adegan" : "Scene closing",
-      condition: isId ? "Ketegangan meningkat menuju adegan berikutnya" : "Stakes raised for the following scene",
+      condition: isId ? "Momen berlanjut menuju adegan berikutnya" : "Momentum carries into the following scene",
     },
     transition: isId
-      ? "Potongan sinematik mulus mengikuti pergerakan terakhir kamera."
-      : "Cinematic cut carrying momentum from the closing camera movement.",
+      ? "Potongan mulus mengikuti pergerakan terakhir kamera."
+      : "Clean cut carrying momentum from the closing camera movement.",
     shots: shotList,
   };
 }

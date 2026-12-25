@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import type messages from "@/messages/en.json";
 import type { EntityHistoryEntry } from "@/modules/history/entity-history";
 import type { AssetHistorySnapshot } from "@/modules/history/graph-asset-history";
@@ -224,16 +225,17 @@ export function AssetColumns({
                   <div className={assetsCss.inspectorMediaWrap}>
                     {inspectorMediaSlot}
                     {shownAsset.assetType === "image" && (
-                      <button
-                        type="button"
-                        className={assetsCss.inspectorPreviewBtn}
-                        aria-label={copy.previewLarge}
-                        title={copy.previewLarge}
-                        onClick={() => setPreviewAssetId(shownAsset.id)}
-                      >
-                        <Icon name="expand" size={13} />
-                        <span>{copy.preview}</span>
-                      </button>
+                      <Tooltip content={copy.previewLarge} side="top">
+                        <button
+                          type="button"
+                          className={assetsCss.inspectorPreviewBtn}
+                          aria-label={copy.previewLarge}
+                          onClick={() => setPreviewAssetId(shownAsset.id)}
+                        >
+                          <Icon name="expand" size={13} />
+                          <span>{copy.preview}</span>
+                        </button>
+                      </Tooltip>
                     )}
                   </div>
                   <div>

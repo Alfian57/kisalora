@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getMessages, getTranslations } from "next-intl/server";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { getDatabase } from "@/db/client";
 import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
 import { ApiError } from "@/lib/http";
@@ -10,6 +11,8 @@ import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { castIds } from "@/modules/story/production";
 import { listReferences } from "@/modules/story/references";
 import { listStories, readStoryboard } from "@/modules/story/service";
+import { getUniverseConnections } from "@/modules/universe/connections";
+import { normalizeCreativeConfig } from "@/modules/universe/creative-config";
 import { studioPath } from "@/modules/universe/preferences";
 import { universeId } from "@/modules/universe/schemas";
 import { listWorldRecords } from "@/modules/world/service";
@@ -29,7 +32,7 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
   const { ownerId, role, universe, path } = await ownedUniverse(id);
   const editable = role !== "reviewer" && !universe.archivedAt;
   const owner = editable && role === "owner";
-  const [board, allStories, refs, plan, assets, world] = await Promise.all([
+  const [board, allStories, refs, plan, assets, world, connectionsIndex] = await Promise.all([
     readStoryboard(ownerId, storyId).catch((error: unknown) => {
       if (error instanceof ApiError && error.status === 404) notFound();
       throw error;
@@ -39,6 +42,7 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
     getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId)),
     mediaIndex(ownerId, id),
     listWorldRecords(ownerId, id),
+    getUniverseConnections(ownerId, id, path),
   ]);
   if (board.universeId !== id) notFound();
   const { scenes, ...story } = board;
@@ -90,11 +94,29 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
     copy: copy.generation,
   } : undefined;
 
+  const creativeConfig = normalizeCreativeConfig(universe.creativeConfig);
+  const sceneConn = scene ? connectionsIndex.byScene[scene.id] : undefined;
+  const storyConn = connectionsIndex.byStory[story.id];
+  const aiParams = new URLSearchParams({ tab: "image" });
+  if (sceneConn?.cast[0]) aiParams.set("character", sceneConn.cast[0].id);
+  if (sceneConn?.location) aiParams.set("place", sceneConn.location.id);
+  const sceneContext = scene ? {
+    location: sceneConn?.location ?? null,
+    cast: sceneConn?.cast ?? [],
+    props: sceneConn?.props ?? [],
+    worldRecords: sceneConn?.worldRecords ?? [],
+    aiHandoffHref: `${path}/ai?${aiParams.toString()}`,
+    sequencerHref: studioPath(path, "edit", story.id),
+    timelineClipCount: storyConn?.timelineClipCount ?? 0,
+  } : undefined;
+
   const toolbarSlot = (
     <header className={css.tools} data-tour="storyboard-toolbar">
-      <Link className={css.tab} href={studioPath(path, "stories")} aria-label={c.stories}>
-        <Icon name="chevronLeft" />
-      </Link>
+      <Tooltip content={c.stories} side="bottom">
+        <Link className={css.tab} href={studioPath(path, "stories")} aria-label={c.stories}>
+          <Icon name="chevronLeft" />
+        </Link>
+      </Tooltip>
       <h1 className={css.srOnly}>{story.title}</h1>
       <StoryEpisodeSwitcher
         path={path}
@@ -121,6 +143,7 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
           planCode={plan.code}
           enabled={limits.aiSceneGenerator}
           editable={editable}
+          creativeConfig={creativeConfig}
           stories={[{ value: story.id, label: story.title }]}
           locations={locations}
           characters={options.cast}
@@ -163,6 +186,7 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
       locations={locations}
       options={options}
       castNames={castNames}
+      sceneContext={sceneContext}
       editorCopy={editor}
       toolbarSlot={toolbarSlot}
       shotStageSlot={shotStageSlot}

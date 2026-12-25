@@ -13,20 +13,37 @@ export async function ReferenceUsage({ actorId, projectId, assetId, path }: {
     listReferences(actorId, projectId), listWorldRecords(actorId, projectId), mediaTimelineUsage(actorId, projectId, assetId)]);
   const references: { title: string; href: string; icon: IconName }[] = [];
   for (const person of refs.characters) {
-    if (person.imageId === assetId || person.slots.some((row) => row.assetId === assetId)
-      || person.profile.gallery?.some((row) => row.imageId === assetId)) {
-      references.push({ title: person.name+" · v"+person.version, icon: "user",
-        href: path+"/characters?character="+person.id+"&version="+person.versionId });
+    if (
+      person.imageId === assetId
+      || person.profile.referenceImageIds?.includes(assetId)
+      || person.slots.some((row) => row.assetId === assetId)
+      || person.profile.gallery?.some((row) => row.imageId === assetId || row.referenceImageIds?.includes(assetId))
+    ) {
+      references.push({
+        title: `${person.name} · v${person.version}`,
+        icon: "user",
+        href: `${path}/characters?character=${person.id}&version=${person.versionId}`,
+      });
     }
   }
   for (const place of refs.locations) {
-    if (place.imageId === assetId) references.push({ title: place.name+" · v"+place.version, icon: "globe",
-      href: path+"/world?location="+place.versionId });
+    if (place.imageId === assetId || place.details.referenceImageIds?.includes(assetId)) {
+      references.push({
+        title: `${place.name} · v${place.version}`,
+        icon: "mapPin",
+        href: `${path}/places?place=${place.id}`,
+      });
+    }
   }
   for (const row of world) {
     for (const version of row.versions) {
-      if (version.referenceId === assetId) references.push({ title: version.title+" · v"+version.version,
-        icon: "book", href: path+"/world?record="+version.id });
+      if (version.referenceId === assetId || version.details.referenceImageIds?.includes(assetId)) {
+        references.push({
+          title: `${version.title} · v${version.version}`,
+          icon: "book",
+          href: `${path}/world?record=${row.id}`,
+        });
+      }
     }
   }
   return <>

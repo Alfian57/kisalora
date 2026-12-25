@@ -4,14 +4,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { FieldCaption } from "@/app/form-fields";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { useBrowseUrl } from "@/app/browse-url";
 import { BrowseSearchInput } from "@/app/browse-search-input";
 import { recordKinds } from "@/modules/world/contracts";
 import type { EntityHistoryEntry, LocationHistorySnapshot, WorldRecordHistorySnapshot } from "@/modules/history/entity-history";
+import type { EntityConnections } from "@/modules/universe/connections";
+import { sanitizeSlug, type NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import { Still, useSave, type Option } from "../creative-ui";
 import type { Place, Usage } from "../reference-data";
+import { EntityConnectionsPanel } from "../entity-connections-panel";
 import { EntityHistoryPanel } from "../entity-history-panel";
 import { HistoryPreviewBanner, StudioEmptyState, UsageListTab } from "../studio-cards";
 import { WorldForm, type Entry, type Kind } from "./world-form";
@@ -26,16 +30,22 @@ import tabCss from "../characters/character-tabs.module.css";
 type Props = {
   id: string; path: string; usage: Usage; isOwner?: boolean; editable: boolean; images: Option[]; stories: Option[];
   plan: { code: string; limits: PlanLimits }; provider: "mock" | "fal";
+  creativeConfig: NormalizedCreativeConfig;
+  connectionsByWorld: Record<string, EntityConnections>;
+  connectionsByPlace: Record<string, EntityConnections>;
   people: Option[]; locations: Place[]; records: Entry[]; initial: string;
   browserItems: { id: string; kind: Kind; name: string; image: string | null; archivedAt: Date | null }[];
   browserCounts: Partial<Record<Kind, number>>; browserTotal: number; nextCursor: string | null;
 };
 
 type WorldTab = "details" | "profile" | "usage";
-const kinds = ["location", ...recordKinds] as const;
+const builtinKinds = ["location", ...recordKinds] as const;
+const builtinKindSet = new Set<string>(builtinKinds);
 
 export function WorldRecords({
-  id, path, usage, isOwner = false, editable, images, stories, plan, provider, people, locations, records, initial,
+  id, path, usage, isOwner = false, editable, images, stories, plan, provider,
+  creativeConfig, connectionsByWorld, connectionsByPlace,
+  people, locations, records, initial,
   browserItems, browserCounts, browserTotal, nextCursor,
 }: Props) {
   const router = useRouter();
@@ -48,7 +58,24 @@ export function WorldRecords({
 
   const [aiOpen, setAiOpen] = useState(false);
   const [createKind, setCreateKind] = useState<Kind | null>(null);
+  const [customKindDraft, setCustomKindDraft] = useState("");
   const createDialogRef = useRef<HTMLDialogElement>(null);
+
+  const customCats = creativeConfig.worldCategories;
+  const allKinds: Kind[] = Array.from(
+    new Set<Kind>([
+      ...builtinKinds,
+      ...customCats.map((cat) => cat.slug),
+      ...records.map((rec) => rec.kind),
+    ]),
+  );
+
+  const labelForKind = (kind: string) => {
+    const custom = customCats.find((cat) => cat.slug === kind);
+    if (custom) return custom.label;
+    if (builtinKindSet.has(kind)) return t(kind as (typeof builtinKinds)[number]);
+    return kind.replace(/[-_]+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
+  };
 
   useEffect(() => {
     const el = createDialogRef.current;
@@ -222,9 +249,9 @@ export function WorldRecords({
 
   const worldPrompt = name
     ? [
-        `Worldbuilding visual for ${name} (${t(category)})`,
+        `Worldbuilding visual for ${name} (${labelForKind(category)})`,
         description,
-        "Rich atmospheric concept art, cinematic lighting",
+        "Rich atmospheric visual design, cinematic lighting",
       ].filter(Boolean).join(". ").slice(0, 1800)
     : "";
 
@@ -270,23 +297,25 @@ export function WorldRecords({
           content: (
             <div className={css.tight} data-tour="world-list">
               <BrowseSearchInput query={query} onSearch={updateSearch} placeholder={t("search")} label={t("search")} />
-              {kinds.map((key) => {
+              {allKinds.map((key) => {
                 const rows = browserItems.filter((item) => item.kind === key);
                 if (!rows.length && query) return null;
+                const kindTitle = labelForKind(key);
                 return (
                   <div key={key}>
                     <div className={css.row}>
-                      <span className={css.eyebrow}>{t(key)} · {browserCounts[key] ?? 0}</span>
+                      <span className={css.eyebrow}>{kindTitle} · {browserCounts[key] ?? 0}</span>
                       {editable && (
-                        <button
-                          type="button"
-                          className={`${css.tab} ${css.end}`}
-                          aria-label={`${w("create")} · ${t(key)}`}
-                          title={`${w("create")} · ${t(key)}`}
-                          onClick={() => setCreateKind(key)}
-                        >
-                          <Icon name="plus" size={14} />
-                        </button>
+                        <Tooltip content={`${w("create")} · ${kindTitle}`}>
+                          <button
+                            type="button"
+                            className={`${css.tab} ${css.end}`}
+                            aria-label={`${w("create")} · ${kindTitle}`}
+                            onClick={() => setCreateKind(key)}
+                          >
+                            <Icon name="plus" size={14} />
+                          </button>
+                        </Tooltip>
                       )}
                     </div>
                     <div className={css.rail}>
@@ -372,7 +401,7 @@ export function WorldRecords({
                   <div className={tabCss.heroMain}>
                     <h2 className={tabCss.heroName}>{name}</h2>
                     <span className={tabCss.heroRole}>
-                      {t(category)}{displayEntry?.archivedAt ? ` · ${w("archived")}` : ""}
+                      {labelForKind(category)}{displayEntry?.archivedAt ? ` · ${w("archived")}` : ""}
                     </span>
                     {description && <p className={tabCss.heroIdentity}>{description}</p>}
                   </div>
@@ -385,30 +414,32 @@ export function WorldRecords({
                       </div>
                       <div className={css.row}>
                         {entry && editable && !isPreview && (
-                          <button
-                            type="button"
-                            className={tabCss.heroIconBtn}
-                            disabled={busy}
-                            aria-label={entry.archivedAt ? w("restore") : w("archive")}
-                            title={entry.archivedAt ? w("restore") : w("archive")}
-                            onClick={() => void save(`/api/v1/world-records/${entry.id}`, {
-                              action: entry.archivedAt ? "restore" : "archive",
-                            }, "POST", () => { void loadHistory(); })}
-                          >
-                            <Icon name={entry.archivedAt ? "history" : "archive"} size={15} />
-                          </button>
+                          <Tooltip content={entry.archivedAt ? w("restore") : w("archive")} wrapDisabled>
+                            <button
+                              type="button"
+                              className={tabCss.heroIconBtn}
+                              disabled={busy}
+                              aria-label={entry.archivedAt ? w("restore") : w("archive")}
+                              onClick={() => void save(`/api/v1/world-records/${entry.id}`, {
+                                action: entry.archivedAt ? "restore" : "archive",
+                              }, "POST", () => { void loadHistory(); })}
+                            >
+                              <Icon name={entry.archivedAt ? "history" : "archive"} size={15} />
+                            </button>
+                          </Tooltip>
                         )}
                         {canEditNow && (
-                          <button
-                            type="button"
-                            className={tabCss.heroIconBtn}
-                            data-active={isEditingActiveTab || undefined}
-                            aria-label={isEditingActiveTab ? t("close") : t("edit")}
-                            title={isEditingActiveTab ? t("close") : t("edit")}
-                            onClick={toggleHeroEdit}
-                          >
-                            <Icon name={isEditingActiveTab ? "close" : "edit"} size={15} />
-                          </button>
+                          <Tooltip content={isEditingActiveTab ? t("close") : t("edit")}>
+                            <button
+                              type="button"
+                              className={tabCss.heroIconBtn}
+                              data-active={isEditingActiveTab || undefined}
+                              aria-label={isEditingActiveTab ? t("close") : t("edit")}
+                              onClick={toggleHeroEdit}
+                            >
+                              <Icon name={isEditingActiveTab ? "close" : "edit"} size={15} />
+                            </button>
+                          </Tooltip>
                         )}
                       </div>
                     </div>
@@ -482,6 +513,7 @@ export function WorldRecords({
                     key={`${displayEntry.id}-${displayEntry.profileRevision}-${previewEntry?.id ?? "live"}`}
                     recordId={displayEntry.id}
                     kind={displayEntry.kind}
+                    creativeConfig={creativeConfig}
                     path={path}
                     editable={canEditNow}
                     editing={editingProfile && canEditNow}
@@ -500,12 +532,22 @@ export function WorldRecords({
                 )}
 
                 {activeTab === "usage" && (
-                  <UsageListTab
-                    usage={itemUsage}
-                    path={path}
-                    emptyTitle={t("worldUsageEmptyTitle")}
-                    emptyBody={t("worldUsageEmptyBody")}
-                  />
+                  <div className={css.stack}>
+                    <EntityConnectionsPanel
+                      connections={entry ? connectionsByWorld[entry.id] : place ? connectionsByPlace[place.id] : undefined}
+                      aiStudioHref={entry
+                        ? `${path}/ai?tab=image&record=${encodeURIComponent(entry.id)}`
+                        : place
+                          ? `${path}/ai?tab=image&place=${encodeURIComponent(place.id)}`
+                          : undefined}
+                    />
+                    <UsageListTab
+                      usage={itemUsage}
+                      path={path}
+                      emptyTitle={t("worldUsageEmptyTitle")}
+                      emptyBody={t("worldUsageEmptyBody")}
+                    />
+                  </div>
                 )}
               </div>
             )}
@@ -549,27 +591,40 @@ export function WorldRecords({
       <WorkspaceDialog
         ref={createDialogRef}
         size="xl"
-        title={createKind ? `${w("create")} · ${t(createKind)}` : w("create")}
-        onClose={() => setCreateKind(null)}
+        title={createKind ? `${w("create")} · ${labelForKind(createKind)}` : w("create")}
+        onClose={() => { setCreateKind(null); setCustomKindDraft(""); }}
       >
         {createKind && (
           <WorldForm
             key={`create-${createKind}`}
             id={id}
-            kind={createKind}
+            kind={createKind === "__custom__" ? (sanitizeSlug(customKindDraft) || "lore") : createKind}
             kindField={
-              <label>
-                <FieldCaption required>{t("kind")}</FieldCaption>
-                <select
-                  required
-                  value={createKind}
-                  onChange={(e) => setCreateKind(kinds.find((k) => k === e.target.value) ?? "location")}
-                >
-                  {kinds.map((key) => <option value={key} key={key}>{t(key)}</option>)}
-                </select>
-              </label>
+              <div style={{ display: "grid", gap: 6 }}>
+                <label>
+                  <FieldCaption required>{t("kind")}</FieldCaption>
+                  <select
+                    required
+                    value={createKind}
+                    onChange={(e) => setCreateKind(e.target.value)}
+                  >
+                    {allKinds.map((key) => <option value={key} key={key}>{labelForKind(key)}</option>)}
+                    <option value="__custom__">+ {wd("customCategoryOption")}</option>
+                  </select>
+                </label>
+                {createKind === "__custom__" && (
+                  <input
+                    value={customKindDraft}
+                    maxLength={48}
+                    required
+                    placeholder={wd("customCategoryPlaceholder")}
+                    aria-label={wd("customCategoryOption")}
+                    onChange={(e) => setCustomKindDraft(e.target.value)}
+                  />
+                )}
+              </div>
             }
-            onCancel={() => setCreateKind(null)}
+            onCancel={() => { setCreateKind(null); setCustomKindDraft(""); }}
             images={images}
             people={people}
             places={options}

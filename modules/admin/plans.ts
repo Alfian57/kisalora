@@ -114,12 +114,18 @@ export async function updatePlanFeatures(actorId: string, planId: string, input:
       before: {
         credits: existing.limits.credits,
         storageBytes: existing.limits.storageBytes,
+        renders: existing.limits.renders,
+        renderWatermark: existing.limits.renderWatermark ?? false,
+        aiAutoCaption: existing.limits.aiAutoCaption ?? false,
         monthlyLlmCalls: existing.limits.monthlyLlmCalls,
         allowedModels: existing.limits.allowedModelCodes?.length ?? 0,
       },
       after: {
         credits: limits.credits,
         storageBytes: limits.storageBytes,
+        renders: limits.renders,
+        renderWatermark: limits.renderWatermark,
+        aiAutoCaption: limits.aiAutoCaption,
         monthlyLlmCalls: limits.monthlyLlmCalls,
         allowedModels: limits.allowedModelCodes.length,
         active: existing.active,

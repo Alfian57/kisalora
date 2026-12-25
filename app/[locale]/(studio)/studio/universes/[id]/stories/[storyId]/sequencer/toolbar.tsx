@@ -1,4 +1,7 @@
+import Link from "next/link";
 import { useTranslations } from "next-intl";
+import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { Tool } from "./controls";
 import { EpisodeSwitcher } from "./episode-switcher";
 import type { TimelineState } from "./use-timeline";
@@ -17,14 +20,21 @@ export function Toolbar({ project, layout, timeline, open, onOpenHistory, histor
     <>
       <header className={styles.toolbar} data-tour="sequencer-toolbar">
         <EpisodeSwitcher project={project} timeline={timeline} />
+        <Tooltip content={t("backToStoryboard")}>
+          <Link href={`${project.path}/stories/${project.storyId}`} className={styles.optional}>
+            <Icon name="storyboard" size={14} />
+            <span>{t("storyboardLink")}</span>
+          </Link>
+        </Tooltip>
         <i />
-        <Tool name="undo" label={t("undo")} disabled={!timeline.undo} onClick={timeline.undo} />
-        <Tool name="redo" label={t("redo")} disabled={!timeline.redo} onClick={timeline.redo} />
+        <Tool name="undo" label={t("undo")} shortcut="Ctrl+Z" disabled={!timeline.undo} onClick={timeline.undo} />
+        <Tool name="redo" label={t("redo")} shortcut="Ctrl+Shift+Z" disabled={!timeline.redo} onClick={timeline.redo} />
         <Tool name="history" label={t("history")} active={historyActive} onClick={onOpenHistory} />
+        <Tool name="bookmark" label={t("checkpointsTitle")} disabled={!canEdit} onClick={() => open("checkpoints")} />
         <Tool name="keyboard" label={t("shortcuts")} className={styles.optional} onClick={() => open("shortcuts")} />
         <Tool name="panel" label={t("resetLayout")} onClick={layout.reset} />
         <span className={styles.spacer} />
-        {canEdit ? <Tool name={status === "saved" ? "check" : "save"} label={t("save")}
+        {canEdit ? <Tool name={status === "saved" ? "check" : "save"} label={t("save")} shortcut="Ctrl+S"
           disabled={status === "saved" || status === "saving" || status === "conflict" || status === "recovery"}
           className={styles.save} onClick={() => void flush()}>
           <span aria-live="polite">{t(status === "saved" ? "saved" : status === "saving" ? "saving" : "dirty")}</span>

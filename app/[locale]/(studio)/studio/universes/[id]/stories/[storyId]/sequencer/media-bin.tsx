@@ -2,6 +2,7 @@ import Image from "next/image";
 import { useCallback, useRef, useState, type ChangeEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { BrowseSearchInput } from "@/app/browse-search-input";
 import { notifyError } from "@/lib/ui/toast";
 import { useBrowseUrl } from "@/app/browse-url";
@@ -83,35 +84,43 @@ function MediaBinState({ project, media, add, build, receive, boardReady }: Medi
           <Tool name="upload" label={t("upload")} disabled={busy} onClick={() => file.current?.click()} />
           <input hidden type="file" ref={file} onChange={upload} accept=".png,.jpg,.jpeg,.webp,.mp4,.webm,.mp3,.wav,.aac,.m4a" />
         </>}
-        <a aria-label={t("assets")} title={t("assets")} href={studioPath(project.path, "assets")}><Icon name="folder" size={16} /></a>
+        <Tooltip content={t("assets")}>
+          <a aria-label={t("assets")} href={studioPath(project.path, "assets")}><Icon name="folder" size={16} /></a>
+        </Tooltip>
       </div>
       <div className={styles.tabs}>
         {(["all", "video", "image", "audio"] as const).map((filter) => (
-          <button key={filter} aria-pressed={type === filter} title={t(filter)} aria-label={t(filter)} onClick={() => push({ type: filter }, true)}>
-            {filter === "all" ? t(filter) : <Icon name={filter} size={16} />}
-          </button>
+          <Tooltip key={filter} content={t(filter)}>
+            <button aria-pressed={type === filter} aria-label={t(filter)} onClick={() => push({ type: filter }, true)}>
+              {filter === "all" ? t(filter) : <Icon name={filter} size={16} />}
+            </button>
+          </Tooltip>
         ))}
         <span className={styles.spacer} />
-        <select aria-label={t("addTrack")} title={t("addTrack")} value={lane} onChange={(event) => setLane(Number(event.target.value))}>
-          {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{type === "all" ? "V/A" : type === "audio" ? "A" : "V"}{n}</option>)}
-        </select>
+        <Tooltip content={t("addTrack")}>
+          <select aria-label={t("addTrack")} value={lane} onChange={(event) => setLane(Number(event.target.value))}>
+            {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{type === "all" ? "V/A" : type === "audio" ? "A" : "V"}{n}</option>)}
+          </select>
+        </Tooltip>
       </div>
       <div className={styles.libraryScroll}>
         <div className={styles.mediaGrid}>
           {items.map((item) => (
-            <button key={item.id} draggable={project.canEdit} title={item.name} aria-label={t("add", { name: item.name })}
-              disabled={!project.canEdit} onClick={() => add(item, `${item.type === "audio" ? "A" : "V"}${lane}` as TrackId)}
-              onDragStart={(event) => {
-                event.dataTransfer.setData("application/x-kisalora-asset", item.id);
-                event.dataTransfer.effectAllowed = "copy";
-              }}>
-              <div className={styles.thumbnail}>
-                <Thumbnail item={item} />
-                <i><Icon name={item.type} size={12} />{item.durationMs && timecode(item.durationMs, false).slice(3)}</i>
-                {item.mock && <em>{t("mock")}</em>}
-              </div>
-              <span>{item.name}</span>
-            </button>
+            <Tooltip key={item.id} content={item.name} wrapDisabled>
+              <button draggable={project.canEdit} aria-label={t("add", { name: item.name })}
+                disabled={!project.canEdit} onClick={() => add(item, `${item.type === "audio" ? "A" : "V"}${lane}` as TrackId)}
+                onDragStart={(event) => {
+                  event.dataTransfer.setData("application/x-kisalora-asset", item.id);
+                  event.dataTransfer.effectAllowed = "copy";
+                }}>
+                <div className={styles.thumbnail}>
+                  <Thumbnail item={item} />
+                  <i><Icon name={item.type} size={12} />{item.durationMs && timecode(item.durationMs, false).slice(3)}</i>
+                  {item.mock && <em>{t("mock")}</em>}
+                </div>
+                <span>{item.name}</span>
+              </button>
+            </Tooltip>
           ))}
         </div>
         {!items.length && <p>{t("libraryEmpty")}</p>}
@@ -120,9 +129,11 @@ function MediaBinState({ project, media, add, build, receive, boardReady }: Medi
       </div>
       <footer>
         {boardReady ? <Tool name="storyboard" text disabled={!project.canEdit} label={t("build")} onClick={build} />
-          : <a href={studioPath(project.path, "storyboard", project.storyId)} title={t("noShots")}>
-            <Icon name="storyboard" />{t("board")}<Icon name="arrowRight" size={14} />
-          </a>}
+          : <Tooltip content={t("noShots")}>
+            <a href={studioPath(project.path, "storyboard", project.storyId)}>
+              <Icon name="storyboard" />{t("board")}<Icon name="arrowRight" size={14} />
+            </a>
+          </Tooltip>}
       </footer>
     </div>
   );

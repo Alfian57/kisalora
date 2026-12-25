@@ -4,8 +4,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import type { CustomTaxonomyItem } from "@/modules/universe/creative-config";
 import { CharacterCustomLooks, type CustomLookItem } from "./character-custom-looks";
 import { useCharacterQuotePreview } from "./use-character-quote-preview";
 import prodCss from "../production.module.css";
@@ -34,13 +36,13 @@ type SlotItem = {
 
 const slotLabels: Record<string, { en: string; id: string; hintEn: string; hintId: string }> = {
   front: { en: "Front View", id: "Tampak Depan", hintEn: "Full body facing forward", hintId: "Badan penuh menghadap depan" },
-  back: { en: "Back View", id: "Tampak Belakang", hintEn: "Rear silhouette & cape/hair", hintId: "Siluet belakang, rambut & jubah" },
+  back: { en: "Back View", id: "Tampak Belakang", hintEn: "Rear silhouette, hair & outfit back", hintId: "Siluet belakang, rambut & bagian belakang kostum" },
   sideLeft: { en: "Left Side", id: "Samping Kiri", hintEn: "Full left profile", hintId: "Profil samping kiri penuh" },
   sideRight: { en: "Right Side", id: "Samping Kanan", hintEn: "Full right profile", hintId: "Profil samping kanan penuh" },
   threeQuarter: { en: "3/4 Angle", id: "Sudut 3/4", hintEn: "45° turnaround angle", hintId: "Sudut putar 45 derajat" },
-  faceDetail: { en: "Face Details", id: "Detail Wajah", hintEn: "Eyes, scars, hair close-up", hintId: "Close-up mata, rambut & ciri wajah" },
+  faceDetail: { en: "Face Details", id: "Detail Wajah", hintEn: "Eyes, features & hair close-up", hintId: "Close-up mata, rambut & ciri wajah" },
   bodyDetail: { en: "Body Details", id: "Detail Tubuh", hintEn: "Proportions, hands, posture, marks", hintId: "Proporsi, tangan, postur & tanda tubuh" },
-  outfitDetail: { en: "Outfit & Props", id: "Detail Kostum", hintEn: "Fabric, emblem, belt, accessories", hintId: "Tekstur kain, emblem & aksesori" },
+  outfitDetail: { en: "Outfit & Props", id: "Detail Kostum", hintEn: "Fabric, attire & key accessories", hintId: "Tekstur kain, busana & aksesori utama" },
   expression: { en: "Expressions", id: "Ekspresi", hintEn: "Mood & facial range", hintId: "Variasi ekspresi emosi" },
   pose: { en: "Action Pose", id: "Pose Aksi", hintEn: "Signature dynamic stance", hintId: "Pose gerakan khas karakter" },
 };
@@ -54,6 +56,7 @@ export function CharacterReferenceSheet({
   aiAllowed = false,
   fullReferenceKit,
   provider,
+  customLookKinds = [],
   slots,
   looks = [],
   images,
@@ -65,6 +68,7 @@ export function CharacterReferenceSheet({
   aiAllowed?: boolean;
   fullReferenceKit: boolean;
   provider: "mock" | "fal";
+  customLookKinds?: CustomTaxonomyItem[];
   slots: SlotItem[];
   looks?: CustomLookItem[];
   images: Array<{ value: string; label: string }>;
@@ -329,29 +333,23 @@ export function CharacterReferenceSheet({
             {t("galleryProgress", { filled: filledCount, total: referenceSlots.length })}
           </span>
           {editable && aiAllowed && (
-            <div className={css.kitTooltipWrap} tabIndex={0}>
+            <Tooltip
+              content={kitTooltipText}
+              description={!fullReferenceKit ? t("referenceKitMinPlan") : undefined}
+              wrapDisabled
+            >
               <button
                 type="button"
                 className={prodCss.btn}
                 disabled={kitBusy || !fullReferenceKit || missingCoreCount === 0}
                 onClick={requestFullKit}
-                aria-describedby="reference-kit-tooltip"
               >
                 <Icon name={fullReferenceKit ? "sparkles" : "lock"} size={14} />
                 {kitBusy
                   ? t("loading")
                   : t("generateReferenceKit")}
               </button>
-              <div id="reference-kit-tooltip" className={css.kitTooltip} role="tooltip">
-                <div>{kitTooltipText}</div>
-                {!fullReferenceKit && (
-                  <span className={css.kitTooltipPlan}>
-                    <Icon name="lock" size={12} />
-                    {t("referenceKitMinPlan")}
-                  </span>
-                )}
-              </div>
-            </div>
+            </Tooltip>
           )}
         </div>
       </div>
@@ -394,14 +392,13 @@ export function CharacterReferenceSheet({
                 </div>
 
                 {anyNotes && (
-                  <div className={css.slotNotesWrap} tabIndex={0}>
-                    <div className={css.slotNotes}>
-                      <span className={css.slotNotesText}>{entry?.notes || hint}</span>
+                  <Tooltip content={entry?.notes || hint}>
+                    <div className={css.slotNotesWrap} tabIndex={0}>
+                      <div className={css.slotNotes}>
+                        <span className={css.slotNotesText}>{entry?.notes || hint}</span>
+                      </div>
                     </div>
-                    <div className={css.slotNotesTooltip} role="tooltip">
-                      {entry?.notes || hint}
-                    </div>
-                  </div>
+                  </Tooltip>
                 )}
 
                 {editable && aiAllowed && (
@@ -431,6 +428,7 @@ export function CharacterReferenceSheet({
         editable={editable}
         aiAllowed={aiAllowed}
         provider={provider}
+        customLookKinds={customLookKinds}
         looks={looks}
         images={images}
         onMutated={onMutated}

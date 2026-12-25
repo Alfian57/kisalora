@@ -1,13 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { z } from "zod";
 import type messages from "@/messages/en.json";
 import { FieldCaption } from "@/app/form-fields";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import styles from "@/app/workspace.module.css";
+import { getThemeStarterPack, THEME_STARTER_PACKS, type ThemePresetId } from "@/modules/universe/creative-config";
 import type { TemplateSummary } from "@/modules/universe/template-contracts";
 import { requestError } from "./studio-actions";
 
@@ -43,11 +44,15 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
   onBusyChange?: (busy: boolean) => void;
 }) {
   const router = useRouter();
+  const locale = useLocale();
   const tt = useTranslations("templates");
+  const ct = useTranslations("universeUx.creativeConfig");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const initialTemplate = preset?.templateId ?? preset?.template ?? "blank";
   const [selectedTemplate, setSelectedTemplate] = useState<string>(initialTemplate);
+  const [themePreset, setThemePreset] = useState<ThemePresetId>("custom");
+  const [genreValue, setGenreValue] = useState<string>(universe?.genre ?? "");
 
   const customTemplates = [...(templates?.global ?? []), ...(templates?.personal ?? [])];
   const chosenCustom = customTemplates.find((item) => item.id === selectedTemplate);
@@ -66,7 +71,7 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
 
     const isBuiltIn = selectedTemplate === "blank" || selectedTemplate === "verdant";
     const templatePayload = isBuiltIn
-      ? { template: selectedTemplate, folderId }
+      ? { template: selectedTemplate, folderId, ...(selectedTemplate === "blank" ? { themePreset } : {}) }
       : { template: "blank" as const, templateId: selectedTemplate, folderId };
 
     try {
@@ -125,8 +130,45 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
         <textarea defaultValue={universe?.description ?? chosenCustom?.description ?? ""} maxLength={2000} name="description" placeholder={copy.descriptionPlaceholder} />
       </label>
       <label data-field="genre"><FieldCaption>{copy.genre}</FieldCaption>
-        <input defaultValue={universe?.genre ?? chosenCustom?.genre ?? ""} maxLength={80} name="genre" placeholder={copy.genrePlaceholder} />
+        <input
+          value={genreValue || chosenCustom?.genre || ""}
+          onChange={(e) => setGenreValue(e.target.value)}
+          maxLength={80}
+          name="genre"
+          placeholder={copy.genrePlaceholder}
+        />
       </label>
+      {!universe && selectedTemplate === "blank" && (
+        <div data-field="themePreset" style={{ display: "grid", gap: "0.35rem" }}>
+          <label>
+            <FieldCaption>{ct("themeStarterField")}</FieldCaption>
+            <select
+              value={themePreset}
+              onChange={(event) => {
+                const next = event.target.value as ThemePresetId;
+                setThemePreset(next);
+                const pack = getThemeStarterPack(next);
+                if (pack) {
+                  const localized = locale === "id" ? pack.idCopy : pack.en;
+                  if (localized.genre) setGenreValue(localized.genre);
+                }
+              }}
+            >
+              {THEME_STARTER_PACKS.map((pack) => {
+                const localized = locale === "id" ? pack.idCopy : pack.en;
+                return <option key={pack.id} value={pack.id}>{localized.name}</option>;
+              })}
+            </select>
+          </label>
+          <small style={{ color: "var(--text-muted)", lineHeight: 1.45 }}>
+            {(() => {
+              const pack = getThemeStarterPack(themePreset);
+              if (!pack) return "";
+              return locale === "id" ? pack.idCopy.tagline : pack.en.tagline;
+            })()}
+          </small>
+        </div>
+      )}
       <div data-field="language" style={{ display: "grid", gap: "0.35rem" }}>
         <label><FieldCaption required>{copy.language}</FieldCaption>
           <select

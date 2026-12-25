@@ -91,10 +91,13 @@ function enforceGenerationFeature(
   limits: PlanLimits,
   kind: ModelKind,
   modelCode: string,
-  feature?: GenerationFeature,
+  feature?: GenerationFeature | "auto-caption",
   shotId?: string | null,
 ) {
   if (!isModelAllowedForPlan(limits, modelCode)) {
+    throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+  }
+  if (feature === "auto-caption" && !limits.aiAutoCaption) {
     throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
   }
   if (isPremiumModel(modelCode) && !limits.premiumGeneration) {

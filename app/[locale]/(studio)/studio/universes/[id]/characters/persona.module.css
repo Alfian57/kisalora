@@ -507,3 +507,97 @@
   gap: 8px;
   padding-top: 6px;
 }
+
+.traitBoxHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.spectrumToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.spectrumToolbar select {
+  min-height: 30px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-bg);
+  color: var(--studio-text);
+  font-size: 12px;
+}
+
+.spectrumHint {
+  margin: -4px 0 2px;
+  font-size: 12px;
+  color: var(--studio-muted);
+  line-height: 1.45;
+}
+
+.axisEditCard {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--studio-bg);
+  border: 1px solid var(--studio-border);
+}
+
+.axisEditHead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.axisEditHead input {
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-panel);
+  color: var(--studio-text);
+  font-size: 12.5px;
+}
+
+.axisEditActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.axisAddRow,
+.inlineAdderRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 8px;
+  align-items: center;
+  margin-top: 4px;
+}
+
+.inlineAdderRow {
+  grid-template-columns: 1fr auto;
+}
+
+.axisAddRow input,
+.inlineAdderRow input {
+  min-width: 0;
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-bg);
+  color: var(--studio-text);
+  font-size: 12.5px;
+}
+
+@media (max-width: 640px) {
+  .axisEditHead,
+  .axisAddRow {
+    grid-template-columns: 1fr;
+  }
+}

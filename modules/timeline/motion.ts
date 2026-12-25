@@ -38,6 +38,7 @@ export const keyframeSchema = z.strictObject({
   scale: z.number().min(0.05).max(4).optional(),
   rotation: z.number().min(-360).max(360).optional(),
   opacity: fraction.optional(),
+  gain: z.number().min(0).max(2).optional(),
 });
 
 export const transitionSchema = z.strictObject({
@@ -145,7 +146,7 @@ export function hasDynamicMotion(clip: MotionClipLike, transitions?: ClipTransit
 
 function interpolateField(
   keyframes: readonly Keyframe[],
-  field: "x" | "y" | "scale" | "rotation" | "opacity",
+  field: "x" | "y" | "scale" | "rotation" | "opacity" | "gain",
   base: number,
   elapsedMs: number,
 ): number {
@@ -350,10 +351,17 @@ export function sliceMotion(clip: MotionClipLike, fromMs: number, toMs: number) 
   return { keyframes: capped, animation, transitionIn };
 }
 
+export function evaluateClipGain(
+  clip: { gain: number; keyframes: readonly Keyframe[] },
+  elapsedMs: number,
+): number {
+  return clamp(interpolateField(clip.keyframes, "gain", clip.gain, Math.max(0, elapsedMs)), 0, 2);
+}
+
 export function upsertKeyframe(
   keyframes: readonly Keyframe[],
   timeMs: number,
-  values: Partial<Pick<Keyframe, "x" | "y" | "scale" | "rotation" | "opacity" | "easing">>,
+  values: Partial<Pick<Keyframe, "x" | "y" | "scale" | "rotation" | "opacity" | "gain" | "easing">>,
 ): Keyframe[] {
   const snapped = Math.max(0, Math.round(timeMs));
   const existing = keyframes.find((kf) => Math.abs(kf.timeMs - snapped) <= 20);

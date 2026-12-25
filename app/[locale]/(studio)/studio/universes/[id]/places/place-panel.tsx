@@ -4,19 +4,26 @@ import Link from "next/link";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import type { EntityHistoryEntry, LocationHistorySnapshot } from "@/modules/history/entity-history";
 import {
+  getPlaceCategoryPalette,
+  locationConnectionCategories,
+  locationConnectionStatuses,
   normalizePlaceProfile,
-  placeCategoryPalette,
+  placeTypes,
   type LocationConnectionItem,
   type PlaceNodeItem,
 } from "@/modules/world/place-contracts";
+import type { EntityConnections } from "@/modules/universe/connections";
+import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import {
   ReferenceImageStrip,
   resolveReferenceImageIds,
   toGalleryOptions,
 } from "../ai/reference-gallery-picker";
 import { Still, type Option } from "../creative-ui";
+import { EntityConnectionsPanel } from "../entity-connections-panel";
 import { HistoryPreviewBanner, StudioEmptyState } from "../studio-cards";
 import { PlaceInlineEditor } from "./place-inline-editor";
 import cardCss from "../studio-cards.module.css";
@@ -31,6 +38,8 @@ type Selection =
 type PanelProps = {
   path: string;
   editable: boolean;
+  creativeConfig: NormalizedCreativeConfig;
+  connectionsByPlace: Record<string, EntityConnections>;
   places: PlaceNodeItem[];
   connections: LocationConnectionItem[];
   filteredConnections: LocationConnectionItem[];
@@ -47,14 +56,31 @@ type PanelProps = {
   onDeleteConnection: (conn: LocationConnectionItem) => void;
 };
 
+const builtinTypeSet = new Set<string>(placeTypes);
+const builtinCatSet = new Set<string>(locationConnectionCategories);
+const builtinStatusSet = new Set<string>(locationConnectionStatuses);
+
 export function PlacePanel({
-  path, editable, places, connections, filteredConnections, characters, stories, images, selection,
+  path, editable, creativeConfig, connectionsByPlace, places, connections, filteredConnections,
+  characters, stories, images, selection,
   locationPreview, onExitLocationPreview,
   onSelectEdge, onSelectNode, onPlaceUpdated, onEditConnection, onDeleteConnection,
 }: PanelProps) {
   const t = useTranslations("places");
   const pt = useTranslations("production");
   const [editingNode, setEditingNode] = useState(false);
+
+  const typeLabel = (kind: string) => {
+    const custom = creativeConfig.placeTypes.find((item) => item.slug === kind);
+    if (custom) return custom.label;
+    return builtinTypeSet.has(kind) ? t(`types.${kind as (typeof placeTypes)[number]}`) : kind;
+  };
+  const catLabel = (cat: string) => {
+    const custom = creativeConfig.connectionCategories.find((item) => item.slug === cat);
+    if (custom) return custom.label;
+    return builtinCatSet.has(cat) ? t(`categories.${cat as (typeof locationConnectionCategories)[number]}`) : cat;
+  };
+  const statusLabel = (st: string) => (builtinStatusSet.has(st) ? t(`statuses.${st as (typeof locationConnectionStatuses)[number]}`) : st);
   const selectedNodeId = selection.kind === "node" ? selection.id : null;
   const resetKey = `${selectedNodeId ?? ""}:${locationPreview?.id ?? ""}`;
   const [prevResetKey, setPrevResetKey] = useState(resetKey);
@@ -73,7 +99,7 @@ export function PlacePanel({
     if (edge) {
       const source = placeMap.get(edge.sourceLocationId);
       const target = placeMap.get(edge.targetLocationId);
-      const palette = placeCategoryPalette[edge.category];
+      const palette = getPlaceCategoryPalette(edge.category);
       return (
         <aside className={css.panel}>
           <div className={css.panelHeader}>
@@ -81,29 +107,31 @@ export function PlacePanel({
               <h2 style={{ margin: 0 }}>{edge.label}</h2>
               {editable && (
                 <div style={{ display: "flex", gap: 6 }}>
-                  <button
-                    type="button"
-                    className={cardCss.iconEditBtn}
-                    aria-label={t("editConnection")}
-                    title={t("editConnection")}
-                    onClick={() => onEditConnection(edge)}
-                  >
-                    <Icon name="edit" size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className={cardCss.iconEditBtn}
-                    aria-label={t("deleteConnection")}
-                    title={t("deleteConnection")}
-                    onClick={() => onDeleteConnection(edge)}
-                  >
-                    <Icon name="trash" size={14} />
-                  </button>
+                  <Tooltip content={t("editConnection")}>
+                    <button
+                      type="button"
+                      className={cardCss.iconEditBtn}
+                      aria-label={t("editConnection")}
+                      onClick={() => onEditConnection(edge)}
+                    >
+                      <Icon name="edit" size={14} />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content={t("deleteConnection")}>
+                    <button
+                      type="button"
+                      className={cardCss.iconEditBtn}
+                      aria-label={t("deleteConnection")}
+                      onClick={() => onDeleteConnection(edge)}
+                    >
+                      <Icon name="trash" size={14} />
+                    </button>
+                  </Tooltip>
                 </div>
               )}
             </div>
             <small style={{ color: palette.text, fontWeight: 600 }}>
-              {t(`categories.${edge.category}`)} · {t(`statuses.${edge.status}`)} · {t(`directions.${edge.direction}`)}
+              {catLabel(edge.category)} · {statusLabel(edge.status)} · {t(`directions.${edge.direction}`)}
             </small>
             {edge.reverseLabel && (
               <small style={{ color: "var(--studio-muted)" }}>
@@ -174,20 +202,21 @@ export function PlacePanel({
               </span>
               <div className={css.nodeMeta}>
                 <h2>{displayName}</h2>
-                <span className={css.nodeSub}>{t(`types.${profile.placeType}`)}</span>
+                <span className={css.nodeSub}>{typeLabel(profile.placeType)}</span>
               </div>
             </div>
             {canEdit && (
-              <button
-                type="button"
-                className={cardCss.iconEditBtn}
-                data-active={editingNode || undefined}
-                aria-label={editingNode ? pt("close") : t("editPlace")}
-                title={editingNode ? pt("close") : t("editPlace")}
-                onClick={() => setEditingNode((v) => !v)}
-              >
-                <Icon name={editingNode ? "close" : "edit"} size={14} />
-              </button>
+              <Tooltip content={editingNode ? pt("close") : t("editPlace")}>
+                <button
+                  type="button"
+                  className={cardCss.iconEditBtn}
+                  data-active={editingNode || undefined}
+                  aria-label={editingNode ? pt("close") : t("editPlace")}
+                  onClick={() => setEditingNode((v) => !v)}
+                >
+                  <Icon name={editingNode ? "close" : "edit"} size={14} />
+                </button>
+              </Tooltip>
             )}
           </div>
         </div>
@@ -205,6 +234,7 @@ export function PlacePanel({
           <PlaceInlineEditor
             key={`${selectedNode.id}-${selectedNode.placeRevision}-${selectedNode.versionRevision}`}
             place={selectedNode}
+            creativeConfig={creativeConfig}
             characters={characters}
             stories={stories}
             images={images}
@@ -305,6 +335,11 @@ export function PlacePanel({
               </div>
             )}
 
+            <EntityConnectionsPanel
+              connections={connectionsByPlace[selectedNode.id]}
+              aiStudioHref={`${path}/ai?tab=image&place=${encodeURIComponent(selectedNode.id)}`}
+            />
+
             <div className={css.sectionBlock}>
               <span className={css.sectionLabel}>{t("placeConnections")} ({nodeEdges.length})</span>
               {nodeEdges.length > 0 ? (
@@ -312,13 +347,13 @@ export function PlacePanel({
                   {nodeEdges.map((conn) => {
                     const isSource = conn.sourceLocationId === selectedNode.id;
                     const other = placeMap.get(isSource ? conn.targetLocationId : conn.sourceLocationId);
-                    const palette = placeCategoryPalette[conn.category];
+                    const palette = getPlaceCategoryPalette(conn.category);
                     return (
                       <button key={conn.id} type="button" className={css.bondRow} onClick={() => onSelectEdge(conn.id)}>
                         <div className={css.bondRowTop}>
                           <strong>{isSource ? conn.label : (conn.reverseLabel || conn.label)}</strong>
                           <small style={{ color: palette.text, fontWeight: 600 }}>
-                            {t(`categories.${conn.category}`)}
+                            {catLabel(conn.category)}
                           </small>
                         </div>
                         <span className={css.bondRowSub}>
@@ -351,13 +386,13 @@ export function PlacePanel({
           {filteredConnections.map((conn) => {
             const source = placeMap.get(conn.sourceLocationId);
             const target = placeMap.get(conn.targetLocationId);
-            const palette = placeCategoryPalette[conn.category];
+            const palette = getPlaceCategoryPalette(conn.category);
             return (
               <button key={conn.id} type="button" className={css.bondRow} onClick={() => onSelectEdge(conn.id)}>
                 <div className={css.bondRowTop}>
                   <strong>{conn.label}</strong>
                   <small style={{ color: palette.text, fontWeight: 600 }}>
-                    {t(`categories.${conn.category}`)}
+                    {catLabel(conn.category)}
                   </small>
                 </div>
                 <span className={css.bondRowSub}>

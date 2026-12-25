@@ -141,10 +141,12 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode,
                 {
                   label: landing.plans.maxExport,
                   value: plan.limits.renders > 0
-                    ? `${pricing("exportLimit", {
-                        resolution: plan.limits.maxRenderHeight,
-                        duration: Math.max(1, Math.round(plan.limits.maxRenderSeconds / 60)),
-                      })} (${plan.limits.renders}/${isId ? "bln" : "mo"})`
+                    ? `${plan.limits.maxRenderSeconds < 60
+                        ? `${plan.limits.maxRenderHeight}p · ${format.number(plan.limits.maxRenderSeconds)} ${isId ? "dtk" : "sec"}`
+                        : pricing("exportLimit", {
+                            resolution: plan.limits.maxRenderHeight,
+                            duration: Math.round(plan.limits.maxRenderSeconds / 60),
+                          })} (${plan.limits.renders}/${isId ? "bln" : "mo"})`
                     : publicInfo.notAvailable,
                 },
                 {
@@ -154,6 +156,12 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode,
               ];
 
               const perks: string[] = [];
+              if (!plan.limits.renderWatermark && plan.limits.renders > 0) {
+                perks.push(isId ? "Ekspor MP4 tanpa watermark" : "Watermark-free MP4 exports");
+              }
+              if (plan.limits.aiAutoCaption) {
+                perks.push(isId ? "AI Auto Caption di editor video" : "AI Auto Caption in video editor");
+              }
               if (plan.limits.fullReferenceKit) perks.push(publicInfo.features.fullReferenceKit);
               if (plan.limits.aiSceneGenerator) perks.push(publicInfo.features.aiSceneGenerator);
               if (plan.limits.standardVideo && plan.limits.aiVoiceGeneration) {

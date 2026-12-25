@@ -9,7 +9,10 @@ import { userAvatarUrl } from "@/modules/asset/avatar";
 import chrome from "../../(studio)/studio/chrome/studio.module.css";
 import { AdminShell } from "./admin-shell";
 
-export const metadata: Metadata = { robots: { index: false }, title: "Kisalora Admin" };
+export const metadata: Metadata = {
+  robots: { index: false, follow: false },
+  title: { absolute: "Kisalora Admin" },
+};
 export const instant = false;
 
 async function AdminWorkspace({ children }: { children: ReactNode }) {

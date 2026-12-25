@@ -14,6 +14,7 @@ import {
   recordTimelineSnapshot,
   recordWorldRecordSnapshot,
 } from "@/modules/history/snapshots";
+import { defaultColorAdjust } from "@/modules/timeline/color";
 import { compositionSchema, createClip, emptyComposition } from "@/modules/timeline/composition";
 import { TEXT_PRESETS } from "@/modules/timeline/text";
 import { copyDemoMedia } from "./demo-media";
@@ -369,7 +370,7 @@ export async function seedVerdant(
       fadeInMs: i === 0 ? 900 : 0,
       fadeOutMs: i === seededShots.length - 1 ? 1400 : 0,
       transitionIn: shotTransitions[i],
-      color: shotGrades[i],
+      color: { ...defaultColorAdjust(), ...shotGrades[i] },
       keyframes: isVideo
         ? [
             { id: crypto.randomUUID(), timeMs: 0, easing: "easeInOut", scale: 1, x: 0, y: 0 },

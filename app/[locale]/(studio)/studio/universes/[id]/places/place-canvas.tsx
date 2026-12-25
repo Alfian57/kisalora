@@ -3,12 +3,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type WheelEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import {
-  placeCategoryPalette,
+  getPlaceCategoryPalette,
+  placeTypes,
   type LocationConnectionItem,
   type LocationConnectionStatus,
   type PlaceNodeItem,
 } from "@/modules/world/place-contracts";
+import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import { Still } from "../creative-ui";
 import {
   NODE_HEIGHT,
@@ -26,6 +29,7 @@ type CanvasProps = {
   edges: LocationConnectionItem[];
   positions: PositionMap;
   editable: boolean;
+  creativeConfig?: NormalizedCreativeConfig;
   selectedNodeId: string | null;
   selectedEdgeId: string | null;
   fitSignal: number;
@@ -71,11 +75,18 @@ function dashForStatus(status: LocationConnectionStatus): string | undefined {
   return undefined;
 }
 
+const builtinPlaceTypeSet = new Set<string>(placeTypes);
+
 export function PlaceCanvas({
-  nodes, edges, positions, editable, selectedNodeId, selectedEdgeId, fitSignal,
+  nodes, edges, positions, editable, creativeConfig, selectedNodeId, selectedEdgeId, fitSignal,
   onPositionsChange, onNodeDragEnd, onSelectNode, onSelectEdge, onClearSelection, onConnectPlaces,
 }: CanvasProps) {
   const t = useTranslations("places");
+  const placeTypeLabel = (kind: string) => {
+    const custom = creativeConfig?.placeTypes.find((item) => item.slug === kind);
+    if (custom) return custom.label;
+    return builtinPlaceTypeSet.has(kind) ? t(`types.${kind as (typeof placeTypes)[number]}`) : kind;
+  };
   const containerRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ panX: 0, panY: 0, zoom: 1 });
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -303,7 +314,7 @@ export function PlaceCanvas({
       >
         <svg className={css.edgeLayer} width="1" height="1" aria-hidden="true">
           {renderedEdges.map(({ edge, curve }) => {
-            const palette = placeCategoryPalette[edge.category];
+            const palette = getPlaceCategoryPalette(edge.category);
             const selected = edge.id === selectedEdgeId;
             return (
               <g key={edge.id}>
@@ -345,27 +356,27 @@ export function PlaceCanvas({
         </svg>
 
         {renderedEdges.map(({ edge, curve }) => {
-          const palette = placeCategoryPalette[edge.category];
+          const palette = getPlaceCategoryPalette(edge.category);
           const selected = edge.id === selectedEdgeId;
           const fullLabel = edge.travelTime ? `${edge.label} · ${edge.travelTime}` : edge.label;
           return (
-            <button
-              key={`pill-${edge.id}`}
-              type="button"
-              data-graph-interactive="true"
-              data-selected={selected || undefined}
-              className={css.edgePill}
-              title={fullLabel}
-              style={{
-                left: curve.labelX,
-                top: curve.labelY,
-                ["--edge-color" as string]: palette.stroke,
-              } as CSSProperties}
-              onClick={(e) => { e.stopPropagation(); onSelectEdge(edge.id); }}
-            >
-              <span className={css.edgeDot} />
-              <span className={css.edgePillText}>{edge.label}</span>
-            </button>
+            <Tooltip key={`pill-${edge.id}`} content={fullLabel}>
+              <button
+                type="button"
+                data-graph-interactive="true"
+                data-selected={selected || undefined}
+                className={css.edgePill}
+                style={{
+                  left: curve.labelX,
+                  top: curve.labelY,
+                  ["--edge-color" as string]: palette.stroke,
+                } as CSSProperties}
+                onClick={(e) => { e.stopPropagation(); onSelectEdge(edge.id); }}
+              >
+                <span className={css.edgeDot} />
+                <span className={css.edgePillText}>{edge.label}</span>
+              </button>
+            </Tooltip>
           );
         })}
 
@@ -374,6 +385,7 @@ export function PlaceCanvas({
           const selected = node.id === selectedNodeId;
           const dropTarget = connecting?.dropTargetId === node.id;
           const count = connectionCounts.get(node.id) ?? 0;
+          const typeText = placeTypeLabel(node.placeProfile.placeType);
           return (
             <div
               key={node.id}
@@ -397,25 +409,24 @@ export function PlaceCanvas({
                 <Still id={node.imageId} alt={node.name} icon="mapPin" />
               </span>
               <div className={css.nodeMeta}>
-                <span className={css.nodeName} title={node.name}>{node.name}</span>
-                <span className={css.nodeSub} title={t(`types.${node.placeProfile.placeType}`)}>
-                  {t(`types.${node.placeProfile.placeType}`)}
-                </span>
+                <span className={css.nodeName}>{node.name}</span>
+                <span className={css.nodeSub}>{typeText}</span>
                 <span className={css.nodeFoot}>{t("statsConnections", { count })}</span>
               </div>
               {editable && (
-                <button
-                  type="button"
-                  data-connect-handle="true"
-                  data-graph-interactive="true"
-                  className={css.connectHandle}
-                  title={t("connectHandle", { name: node.name })}
-                  aria-label={t("connectHandle", { name: node.name })}
-                  onPointerDown={(e) => startConnectDrag(e, node.id)}
-                  onClick={(e) => { e.stopPropagation(); onSelectNode(node.id); }}
-                >
-                  <Icon name="plus" size={13} />
-                </button>
+                <Tooltip content={t("connectHandle", { name: node.name })}>
+                  <button
+                    type="button"
+                    data-connect-handle="true"
+                    data-graph-interactive="true"
+                    className={css.connectHandle}
+                    aria-label={t("connectHandle", { name: node.name })}
+                    onPointerDown={(e) => startConnectDrag(e, node.id)}
+                    onClick={(e) => { e.stopPropagation(); onSelectNode(node.id); }}
+                  >
+                    <Icon name="plus" size={13} />
+                  </button>
+                </Tooltip>
               )}
             </div>
           );
@@ -423,16 +434,22 @@ export function PlaceCanvas({
       </div>
 
       <div className={css.canvasHud} data-graph-interactive="true">
-        <button type="button" className={css.iconBtn} onClick={() => zoomBy(-0.15)} title={t("zoomOut")} aria-label={t("zoomOut")}>
-          <Icon name="zoomOut" size={15} />
-        </button>
+        <Tooltip content={t("zoomOut")}>
+          <button type="button" className={css.iconBtn} onClick={() => zoomBy(-0.15)} aria-label={t("zoomOut")}>
+            <Icon name="zoomOut" size={15} />
+          </button>
+        </Tooltip>
         <span className={css.zoomLabel}>{Math.round(viewport.zoom * 100)}%</span>
-        <button type="button" className={css.iconBtn} onClick={() => zoomBy(0.15)} title={t("zoomIn")} aria-label={t("zoomIn")}>
-          <Icon name="zoomIn" size={15} />
-        </button>
-        <button type="button" className={css.iconBtn} onClick={fitView} title={t("fitView")} aria-label={t("fitView")}>
-          <Icon name="fit" size={15} />
-        </button>
+        <Tooltip content={t("zoomIn")}>
+          <button type="button" className={css.iconBtn} onClick={() => zoomBy(0.15)} aria-label={t("zoomIn")}>
+            <Icon name="zoomIn" size={15} />
+          </button>
+        </Tooltip>
+        <Tooltip content={t("fitView")}>
+          <button type="button" className={css.iconBtn} onClick={fitView} aria-label={t("fitView")}>
+            <Icon name="fit" size={15} />
+          </button>
+        </Tooltip>
       </div>
     </div>
   );

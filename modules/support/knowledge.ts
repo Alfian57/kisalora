@@ -392,11 +392,20 @@ async function loadPublicCatalogChunks(): Promise<SupportChunk[]> {
       const priceId = plan.priceCents === 0 ? "Gratis" : `$${(plan.priceCents / 100).toFixed(2)}/bulan`;
       const modelCount = plan.limits.allowedModelCodes?.length ?? 0;
 
+      const renderEn = plan.limits.renders > 0
+        ? `${plan.limits.renders} MP4 exports/month (up to ${plan.limits.maxRenderSeconds}s, ${plan.limits.maxRenderHeight}p, ${plan.limits.renderWatermark ? "with Kisalora watermark" : "watermark-free"})`
+        : "no MP4 exports";
+      const renderId = plan.limits.renders > 0
+        ? `${plan.limits.renders} ekspor MP4/bulan (maks ${plan.limits.maxRenderSeconds} dtk, ${plan.limits.maxRenderHeight}p, ${plan.limits.renderWatermark ? "dengan watermark Kisalora" : "tanpa watermark"})`
+        : "tanpa ekspor MP4";
+      const captionEn = plan.limits.aiAutoCaption ? "AI Auto Caption included" : "AI Auto Caption requires a paid plan";
+      const captionId = plan.limits.aiAutoCaption ? "AI Auto Caption tersedia" : "AI Auto Caption khusus paket berbayar";
+
       chunks.push({
         id: `plan:${plan.code}:en`,
         title: `${planName} Plan (${priceEn})`,
         source: "Plans & Credits",
-        text: `${plan.limits.credits} AI credits, up to ${plan.limits.universes} projects, ${plan.limits.characters} characters per project, ${plan.limits.stories} stories, and ${modelCount} AI models.`,
+        text: `${plan.limits.credits} AI credits, up to ${plan.limits.universes} projects, ${plan.limits.characters} characters per project, ${plan.limits.stories} stories, ${renderEn}, ${captionEn}, and ${modelCount} AI models.`,
         href: "/en/studio/billing",
         locale: "en",
         topic: "plans",
@@ -406,7 +415,7 @@ async function loadPublicCatalogChunks(): Promise<SupportChunk[]> {
         id: `plan:${plan.code}:id`,
         title: `Paket ${planName} (${priceId})`,
         source: "Paket & Kredit",
-        text: `${plan.limits.credits} kredit AI, hingga ${plan.limits.universes} proyek, ${plan.limits.characters} karakter per proyek, ${plan.limits.stories} cerita, dan ${modelCount} model AI.`,
+        text: `${plan.limits.credits} kredit AI, hingga ${plan.limits.universes} proyek, ${plan.limits.characters} karakter per proyek, ${plan.limits.stories} cerita, ${renderId}, ${captionId}, dan ${modelCount} model AI.`,
         href: "/id/studio/billing",
         locale: "id",
         topic: "plans",

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { SupportChatMessage } from "./support-chat-message";
 import css from "./support-chat-widget.module.css";
 
@@ -258,29 +259,25 @@ export function SupportChatWidget({ locale }: { locale: string }) {
   return (
     <div className={css.root}>
       <div className={css.fabWrap} data-open={open ? "true" : "false"}>
-        <button
-          ref={triggerRef}
-          type="button"
-          className={css.launcher}
-          aria-label={launcherLabel}
-          aria-expanded={open}
-          aria-controls="kisalora-support-chat"
-          aria-describedby={!open ? "kisalora-support-chat-tooltip" : undefined}
-          data-support-chat-launcher=""
-          onClick={() => setOpen((value) => !value)}
+        <Tooltip
+          content={tooltipText}
+          side="left"
+          disabled={open}
+          tooltipProps={{ "data-support-chat-tooltip": "" }}
         >
-          <Icon name="chat" size={21} />
-        </button>
-        {!open && (
-          <span
-            id="kisalora-support-chat-tooltip"
-            role="tooltip"
-            className={css.tooltip}
-            data-support-chat-tooltip=""
+          <button
+            ref={triggerRef}
+            type="button"
+            className={css.launcher}
+            aria-label={launcherLabel}
+            aria-expanded={open}
+            aria-controls="kisalora-support-chat"
+            data-support-chat-launcher=""
+            onClick={() => setOpen((value) => !value)}
           >
-            {tooltipText}
-          </span>
-        )}
+            <Icon name="chat" size={21} />
+          </button>
+        </Tooltip>
       </div>
 
       {open && (
@@ -303,28 +300,31 @@ export function SupportChatWidget({ locale }: { locale: string }) {
             </div>
             <div className={css.headerActions}>
               {hasConversation && (
+                <Tooltip content={isId ? "Mulai percakapan baru" : "Start new conversation"} side="bottom">
+                  <button
+                    type="button"
+                    className={css.closeBtn}
+                    aria-label={isId ? "Mulai percakapan baru" : "Start new conversation"}
+                    disabled={busy}
+                    onClick={() => void resetChat()}
+                  >
+                    <Icon name="refresh" size={15} />
+                  </button>
+                </Tooltip>
+              )}
+              <Tooltip content={isId ? "Tutup bantuan" : "Close support chat"} side="bottom">
                 <button
                   type="button"
                   className={css.closeBtn}
-                  title={isId ? "Mulai percakapan baru" : "Start new conversation"}
-                  aria-label={isId ? "Mulai percakapan baru" : "Start new conversation"}
-                  disabled={busy}
-                  onClick={() => void resetChat()}
+                  aria-label={isId ? "Tutup bantuan" : "Close support chat"}
+                  onClick={() => {
+                    setOpen(false);
+                    triggerRef.current?.focus();
+                  }}
                 >
-                  <Icon name="refresh" size={15} />
+                  <Icon name="close" size={16} />
                 </button>
-              )}
-              <button
-                type="button"
-                className={css.closeBtn}
-                aria-label={isId ? "Tutup bantuan" : "Close support chat"}
-                onClick={() => {
-                  setOpen(false);
-                  triggerRef.current?.focus();
-                }}
-              >
-                <Icon name="close" size={16} />
-              </button>
+              </Tooltip>
             </div>
           </header>
 
@@ -397,14 +397,16 @@ export function SupportChatWidget({ locale }: { locale: string }) {
                 aria-label={isId ? "Pesan bantuan" : "Support message"}
                 disabled={busy}
               />
-              <button
-                type="submit"
-                className={css.sendBtn}
-                disabled={busy || !input.trim()}
-                aria-label={isId ? "Kirim pesan" : "Send message"}
-              >
-                <Icon name="arrowUp" size={16} />
-              </button>
+              <Tooltip content={isId ? "Kirim pesan" : "Send message"} side="top">
+                <button
+                  type="submit"
+                  className={css.sendBtn}
+                  disabled={busy || !input.trim()}
+                  aria-label={isId ? "Kirim pesan" : "Send message"}
+                >
+                  <Icon name="arrowUp" size={16} />
+                </button>
+              </Tooltip>
             </div>
           </form>
         </section>

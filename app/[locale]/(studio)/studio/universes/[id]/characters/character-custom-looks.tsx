@@ -5,9 +5,11 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ConfirmationDialog } from "@/app/confirmation-button";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import dialogStyles from "@/app/dialog.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import type { CustomTaxonomyItem } from "@/modules/universe/creative-config";
 import { CardField, StudioEmptyState } from "../studio-cards";
 import { ReferenceGalleryPicker } from "../ai/reference-gallery-picker";
 import { useCharacterQuotePreview } from "./use-character-quote-preview";
@@ -16,14 +18,15 @@ import cardCss from "../studio-cards.module.css";
 import css from "./character-tabs.module.css";
 
 export type CustomLookItem = {
-  kind: "wardrobe" | "expression" | "pose";
+  kind: string;
   name: string;
   imageId?: string | null;
   referenceImageIds?: string[];
   notes?: string;
 };
 
-const lookKinds = ["wardrobe", "expression", "pose"] as const;
+const builtinLookKinds = ["wardrobe", "expression", "pose"] as const;
+const builtinLookSet = new Set<string>(builtinLookKinds);
 const terminalJobStatuses = new Set(["COMPLETED", "FAILED", "CANCELLED"]);
 
 export function CharacterCustomLooks({
@@ -32,6 +35,7 @@ export function CharacterCustomLooks({
   editable,
   aiAllowed = false,
   provider,
+  customLookKinds = [],
   looks,
   images,
   onMutated,
@@ -41,6 +45,7 @@ export function CharacterCustomLooks({
   editable: boolean;
   aiAllowed?: boolean;
   provider: "mock" | "fal";
+  customLookKinds?: CustomTaxonomyItem[];
   looks: CustomLookItem[];
   images: Array<{ value: string; label: string }>;
   onMutated?: () => void;
@@ -330,7 +335,17 @@ export function CharacterCustomLooks({
     void executeLookGeneration(action.index, action.idempotencyKey, consentAccepted);
   }
 
-  const kindOptions = lookKinds.map((value) => ({ value, label: t(value) }));
+  const kindOptions = [
+    ...builtinLookKinds.map((value) => ({ value, label: t(value) })),
+    ...customLookKinds
+      .filter((item) => !builtinLookSet.has(item.slug))
+      .map((item) => ({ value: item.slug, label: item.label })),
+  ];
+  const resolveKindLabel = (kind: string) => {
+    if (builtinLookSet.has(kind)) return t(kind as (typeof builtinLookKinds)[number]);
+    const custom = customLookKinds.find((item) => item.slug === kind);
+    return custom?.label ?? kind;
+  };
 
   return (
     <div className={css.panelStack}>
@@ -389,30 +404,32 @@ export function CharacterCustomLooks({
                       <span>{t("galleryEmptySlot")}</span>
                     </div>
                   )}
-                  <span className={css.lookKindPill}>{t(look.kind)}</span>
+                  <span className={css.lookKindPill}>{resolveKindLabel(look.kind)}</span>
                   {editable && (
                     <div className={css.lookOverlayActions}>
-                      <button
-                        type="button"
-                        className={css.lookIconBtn}
-                        disabled={busy || isGenerating}
-                        aria-label={isEditing ? t("close") : t("edit")}
-                        title={isEditing ? t("close") : t("edit")}
-                        onClick={() => (isEditing ? setEditingIndex(null) : startEdit(index))}
-                      >
-                        <Icon name={isEditing ? "close" : "edit"} size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        className={css.lookIconBtn}
-                        data-danger="true"
-                        disabled={busy || isGenerating}
-                        aria-label={t("customLooksDelete")}
-                        title={t("customLooksDelete")}
-                        onClick={() => setDeleteIndex(index)}
-                      >
-                        <Icon name="trash" size={13} />
-                      </button>
+                      <Tooltip content={isEditing ? t("close") : t("edit")} wrapDisabled>
+                        <button
+                          type="button"
+                          className={css.lookIconBtn}
+                          disabled={busy || isGenerating}
+                          aria-label={isEditing ? t("close") : t("edit")}
+                          onClick={() => (isEditing ? setEditingIndex(null) : startEdit(index))}
+                        >
+                          <Icon name={isEditing ? "close" : "edit"} size={13} />
+                        </button>
+                      </Tooltip>
+                      <Tooltip content={t("customLooksDelete")} wrapDisabled>
+                        <button
+                          type="button"
+                          className={css.lookIconBtn}
+                          data-danger="true"
+                          disabled={busy || isGenerating}
+                          aria-label={t("customLooksDelete")}
+                          onClick={() => setDeleteIndex(index)}
+                        >
+                          <Icon name="trash" size={13} />
+                        </button>
+                      </Tooltip>
                     </div>
                   )}
                   {isGenerating && (
@@ -430,7 +447,7 @@ export function CharacterCustomLooks({
                         title={t("kind")}
                         value={editKind}
                         controlled
-                        onChange={(val) => setEditKind(lookKinds.find((k) => k === val) ?? "wardrobe")}
+                        onChange={(val) => setEditKind(val || "wardrobe")}
                         options={kindOptions}
                         required
                         disabled={busy}
@@ -476,19 +493,20 @@ export function CharacterCustomLooks({
                   ) : (
                     <>
                       <div className={css.slotHead}>
-                        <strong className={css.slotTitle} title={look.name}>{look.name}</strong>
-                        <small className={css.slotHint}>{t(look.kind)}</small>
+                        <Tooltip content={look.name}>
+                          <strong className={css.slotTitle}>{look.name}</strong>
+                        </Tooltip>
+                        <small className={css.slotHint}>{resolveKindLabel(look.kind)}</small>
                       </div>
 
                       {noteText && (
-                        <div className={css.slotNotesWrap} tabIndex={0}>
-                          <div className={css.slotNotes}>
-                            <span className={css.slotNotesText}>{noteText}</span>
+                        <Tooltip content={noteText}>
+                          <div className={css.slotNotesWrap} tabIndex={0}>
+                            <div className={css.slotNotes}>
+                              <span className={css.slotNotesText}>{noteText}</span>
+                            </div>
                           </div>
-                          <div className={css.slotNotesTooltip} role="tooltip">
-                            {noteText}
-                          </div>
-                        </div>
+                        </Tooltip>
                       )}
 
                       {editable && aiAllowed && (
@@ -529,7 +547,7 @@ export function CharacterCustomLooks({
               title={t("kind")}
               value={newKind}
               controlled
-              onChange={(val) => setNewKind(lookKinds.find((k) => k === val) ?? "wardrobe")}
+              onChange={(val) => setNewKind(val || "wardrobe")}
               options={kindOptions}
               required
               disabled={busy}

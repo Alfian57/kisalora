@@ -113,7 +113,7 @@ export function AdminTemplatesConsole({ initialTemplates, sourceUniverses }: {
               </div>
               {item.description && <p className={adminStyles.templateDesc}>{item.description}</p>}
               <div className={adminStyles.templateStatsLine}>
-                <span>{t(`categories.${item.category}`)}</span>
+                <span>{templateCategories.includes(item.category as (typeof templateCategories)[number]) ? t(`categories.${item.category}` as Parameters<typeof t>[0]) : item.category}</span>
                 <span aria-hidden="true">·</span>
                 <span>{t("statsCharacters", { count: item.stats.characters })}</span>
                 <span aria-hidden="true">·</span>

@@ -13,6 +13,7 @@ export function buildPrompt(
   location: { name?: string; description: string; details: LocationDetails } | undefined,
   props: (WorldVersion & { id: string })[],
   style?: WorldVersion,
+  universeMeta?: { name?: string; genre?: string; visualStyleDirective?: string },
 ) {
   const camera = shot.production;
   const userDirection = [
@@ -36,8 +37,9 @@ export function buildPrompt(
     kind: "image",
     userPrompt: userDirection,
     context: {
-      universeName: story.title,
-      universeGenre: "",
+      universeName: universeMeta?.name || story.title,
+      universeGenre: universeMeta?.genre || "",
+      visualStyleDirective: universeMeta?.visualStyleDirective || undefined,
       projectLanguage: story.language,
       style: style
         ? {

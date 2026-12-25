@@ -113,10 +113,15 @@ function grantOrder(a: GrantBalance, b: GrantBalance) {
 }
 
 export async function reserveCredits(
-  tx: Transaction, ownerId: string, jobId: string, amount: number, now: Date, onlyPurchased = false,
+  tx: Transaction, ownerId: string, jobId: string, amount: number, now: Date,
+  onlyPurchased = false, excludeWelcome = false,
 ) {
   const balances = await expireAndReadCredit(tx, ownerId, now);
-  const grants = onlyPurchased ? balances.grants.filter((grant) => grant.source === "TOPUP") : balances.grants;
+  const grants = balances.grants.filter((grant) => {
+    if (onlyPurchased && grant.source !== "TOPUP") return false;
+    if (excludeWelcome && grant.source === "WELCOME") return false;
+    return true;
+  });
   const available = grants.reduce((total, grant) => total + grant.available, 0);
   if (available < amount) throw new ApiError(403, "INSUFFICIENT_CREDITS", "errors.insufficientCredits");
   await tx.insert(creditReservations).values({ jobId, ownerUserId: ownerId, total: amount });

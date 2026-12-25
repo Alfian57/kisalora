@@ -60,6 +60,8 @@
   "validationError": "Lengkapi semua kolom wajib.",
   "conflictError": "Hubungan ini telah diubah di tempat lain. Muat ulang untuk versi terbaru.",
   "saveFailed": "Gagal menyimpan perubahan. Coba lagi.",
+  "customCategoryOption": "+ Kategori kustom…",
+  "customCategoryPlaceholder": "mis. Rekan kerja, Teman band, Tersangka",
   "categories": {
     "family": "Keluarga",
     "ally": "Sekutu",

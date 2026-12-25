@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import css from "./textarea-enhancer.module.css";
 
 type TextareaLabels = {
@@ -241,18 +242,19 @@ export function GlobalTextareaEnhancer({ labels }: { labels: TextareaLabels }) {
   return (
     <>
       {anchor && !modal && createPortal(
-        <button
-          type="button"
-          className={css.expandBtn}
-          style={{ top: anchor.top, left: anchor.left }}
-          data-textarea-expand-trigger="true"
-          aria-label={labels.expand}
-          title={labels.expand}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={openMaximize}
-        >
-          <Icon name="expand" size={14} />
-        </button>,
+        <Tooltip content={labels.expand} side="left">
+          <button
+            type="button"
+            className={css.expandBtn}
+            style={{ top: anchor.top, left: anchor.left }}
+            data-textarea-expand-trigger="true"
+            aria-label={labels.expand}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={openMaximize}
+          >
+            <Icon name="expand" size={14} />
+          </button>
+        </Tooltip>,
         anchor.host,
       )}
 
@@ -275,15 +277,16 @@ export function GlobalTextareaEnhancer({ labels }: { labels: TextareaLabels }) {
                 <Icon name="expand" size={15} />
                 <span>{modal.title}</span>
               </h2>
-              <button
-                type="button"
-                className={css.closeBtn}
-                aria-label={labels.close}
-                title={labels.close}
-                onClick={closeMaximize}
-              >
-                <Icon name="close" size={15} />
-              </button>
+              <Tooltip content={labels.close} side="bottom">
+                <button
+                  type="button"
+                  className={css.closeBtn}
+                  aria-label={labels.close}
+                  onClick={closeMaximize}
+                >
+                  <Icon name="close" size={15} />
+                </button>
+              </Tooltip>
             </header>
 
             <div className={css.dialogBody}>

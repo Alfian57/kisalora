@@ -1,0 +1,304 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { z } from "zod";
+import { FieldCaption } from "@/app/form-fields";
+import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import { syncCaptionsFromDialogue, type EditorScene, type Media } from "@/modules/timeline/assembly";
+import { type Clip, type Composition } from "@/modules/timeline/composition";
+import { replaceCaptionsInRange } from "@/modules/timeline/editing";
+import { captionClipsToSrt, cuesToCaptionClips, parseSubtitles } from "@/modules/timeline/srt";
+import type { TextPreset } from "@/modules/timeline/text";
+import { RequestError, requestData } from "./requests";
+import { Tool } from "./controls";
+import styles from "./editor.module.css";
+
+const quoteResponseSchema = z.object({
+  credits: z.number(),
+  durationMs: z.number(),
+  provider: z.enum(["mock", "fal"]),
+  modelCode: z.string(),
+});
+
+const generateResponseSchema = z.object({
+  provider: z.enum(["mock", "fal"]),
+  mock: z.boolean().optional(),
+  modelCode: z.string(),
+  creditsCharged: z.number(),
+  captions: z.array(z.unknown()),
+  durationMs: z.number(),
+});
+
+const CAPTION_PRESETS: readonly TextPreset[] = ["karaoke", "subtitle", "lowerThird", "badge"];
+const CAPTION_LANGUAGES = ["auto", "en", "id", "ja", "ko", "es", "fr"] as const;
+
+export function CaptionTools({
+  storyId, storyTitle, data, media, scenes, canEdit, aiAutoCaption, owner, change, flush,
+}: {
+  storyId: string;
+  storyTitle: string;
+  data: Composition;
+  media: Map<string, Media>;
+  scenes: readonly EditorScene[];
+  canEdit: boolean;
+  aiAutoCaption: boolean;
+  owner: boolean;
+  change: (next: Composition, group?: string) => boolean;
+  flush: () => Promise<{ revision: number } | null>;
+}) {
+  const t = useTranslations("editor");
+  const locale = useLocale();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [scope, setScope] = useState<"timeline" | "clip">("timeline");
+  const [selectedClipId, setSelectedClipId] = useState<string>("");
+  const [language, setLanguage] = useState<string>("auto");
+  const [stylePreset, setStylePreset] = useState<TextPreset>("karaoke");
+  const [maxWordsPerCue, setMaxWordsPerCue] = useState(6);
+  const [replaceExisting, setReplaceExisting] = useState(true);
+  const [quote, setQuote] = useState<{ credits: number; durationMs: number; provider: "mock" | "fal" } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const audioClips = data.clips.filter((clip) => {
+    if (clip.disabled || !clip.assetId) return false;
+    const item = media.get(clip.assetId);
+    return item && (item.type === "audio" || item.type === "video");
+  });
+
+  const activeClipId = selectedClipId && audioClips.some((c) => c.id === selectedClipId)
+    ? selectedClipId
+    : (audioClips[0]?.id ?? "");
+
+  useEffect(() => {
+    if (!aiAutoCaption || !owner || !audioClips.length) {
+      return;
+    }
+    let cancelled = false;
+    const payload = scope === "clip" && activeClipId
+      ? { scope: "selection", clipIds: [activeClipId] }
+      : { scope: "timeline" };
+    void requestData(`/api/v1/stories/${encodeURIComponent(storyId)}/timeline/auto-caption/quote`, quoteResponseSchema, "POST", payload)
+      .then((res) => { if (!cancelled) setQuote(res); })
+      .catch(() => { if (!cancelled) setQuote(null); });
+    return () => { cancelled = true; };
+  }, [aiAutoCaption, owner, storyId, scope, activeClipId, audioClips.length]);
+
+  const activeQuote = aiAutoCaption && owner && audioClips.length > 0 ? quote : null;
+
+  const runAutoCaption = useCallback(async () => {
+    if (busy || !canEdit || !aiAutoCaption || !owner) return;
+    setBusy(true);
+    setError("");
+    try {
+      const saved = await flush();
+      if (!saved) {
+        setError(t("saveError"));
+        return;
+      }
+      const key = `ac:${storyId}:${saved.revision}:${scope}:${activeClipId}:${language}:${stylePreset}:${maxWordsPerCue}:${Date.now()}`;
+      const body = {
+        scope: scope === "clip" && activeClipId ? "selection" : "timeline",
+        ...(scope === "clip" && activeClipId ? { clipIds: [activeClipId] } : {}),
+        language,
+        stylePreset,
+        maxWordsPerCue,
+        replaceExisting,
+      };
+      const result = await requestData(
+        `/api/v1/stories/${encodeURIComponent(storyId)}/timeline/auto-caption`,
+        generateResponseSchema,
+        "POST",
+        body,
+        key,
+      );
+      const generated = result.captions as Clip[];
+      if (!generated.length) {
+        notifyError(t("autoCaptionEmpty"));
+        return;
+      }
+      const targetClip = scope === "clip" ? audioClips.find((c) => c.id === activeClipId) : undefined;
+      const range = targetClip ? { startMs: targetClip.startMs, endMs: targetClip.startMs + targetClip.durationMs } : null;
+      const updated = replaceCaptionsInRange(data, generated, range, replaceExisting);
+      change(updated);
+      notifySuccess(
+        result.provider === "mock"
+          ? t("autoCaptionDoneMock", { count: generated.length })
+          : t("autoCaptionDone", { count: generated.length, credits: result.creditsCharged }),
+      );
+    } catch (err) {
+      if (err instanceof RequestError && (err.code === "INSUFFICIENT_CREDITS" || err.status === 402)) {
+        setError(t("autoCaptionNoCredits"));
+      } else if (err instanceof RequestError && err.status === 403) {
+        setError(t("autoCaptionUpgradeRequired"));
+      } else {
+        setError(t("autoCaptionFailed"));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }, [
+    activeClipId, aiAutoCaption, audioClips, busy, canEdit, change, data, flush,
+    language, maxWordsPerCue, owner, replaceExisting, scope, storyId, stylePreset, t,
+  ]);
+
+  function handleSyncDialogue() {
+    const synced = syncCaptionsFromDialogue(data, scenes);
+    if (!synced.addedCount) {
+      notifyError(t("syncDialogueEmpty"));
+      return;
+    }
+    change(synced.composition);
+    notifySuccess(t("syncDialogueDone", { count: synced.addedCount }));
+  }
+
+  function handleExportSrt() {
+    const srt = captionClipsToSrt(data.clips);
+    if (!srt.trim()) {
+      notifyError(t("srtExportEmpty"));
+      return;
+    }
+    const blob = new Blob([srt], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${(storyTitle || "captions").replace(/[^a-z0-9-_]+/gi, "-").toLowerCase()}.srt`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleImportSrt(file: File | undefined) {
+    if (!file) return;
+    const raw = await file.text();
+    const cues = parseSubtitles(raw);
+    if (!cues.length) {
+      notifyError(t("srtImportInvalid"));
+      return;
+    }
+    const clips = cuesToCaptionClips(cues, stylePreset);
+    change(replaceCaptionsInRange(data, clips, null, true));
+    notifySuccess(t("srtImportDone", { count: clips.length }));
+  }
+
+  return (
+    <div className={styles.captionTools}>
+      <div className={styles.captionSection}>
+        <strong className={styles.captionHeading}>
+          <Icon name="subtitles" size={14} />
+          {t("subtitleUtilities")}
+        </strong>
+        <div className={styles.presetRow}>
+          <Tool name="refresh" text label={t("syncDialogue")} disabled={!canEdit} onClick={handleSyncDialogue} />
+          <Tool name="upload" text label={t("importSrt")} disabled={!canEdit}
+            onClick={() => fileInputRef.current?.click()} />
+          <Tool name="download" text label={t("exportSrt")} onClick={handleExportSrt} />
+        </div>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".srt,.vtt,text/plain"
+          className={styles.srOnly}
+          onChange={(e) => { void handleImportSrt(e.currentTarget.files?.[0]); e.currentTarget.value = ""; }}
+        />
+      </div>
+
+      <div className={styles.captionSection}>
+        <strong className={styles.captionHeading}>
+          <Icon name="sparkles" size={14} />
+          {t("autoCaptionTitle")}
+        </strong>
+
+        {!aiAutoCaption ? (
+          <div className={styles.upgradeCallout}>
+            <p>{t("autoCaptionPaidOnly")}</p>
+            <div className={styles.row}>
+              <Tooltip content={t("autoCaptionPaidOnly")} wrapDisabled>
+                <button type="button" disabled className={styles.primary}>
+                  <Icon name="lock" size={13} />
+                  {t("autoCaptionGenerate")}
+                </button>
+              </Tooltip>
+              <a href={`/${locale}/studio/billing`} className={styles.upgradeLink}>
+                {t("upgradePlan")}
+              </a>
+            </div>
+          </div>
+        ) : (
+          <div className={styles.autoCaptionForm}>
+            <label>
+              <FieldCaption>{t("autoCaptionScope")}</FieldCaption>
+              <select value={scope} disabled={busy} onChange={(e) => setScope(e.target.value as "timeline" | "clip")}>
+                <option value="timeline">{t("autoCaptionWholeTimeline")}</option>
+                <option value="clip" disabled={!audioClips.length}>{t("autoCaptionSingleClip")}</option>
+              </select>
+            </label>
+            {scope === "clip" && audioClips.length > 0 && (
+              <label>
+                <FieldCaption>{t("autoCaptionSourceClip")}</FieldCaption>
+                <select value={activeClipId} disabled={busy} onChange={(e) => setSelectedClipId(e.target.value)}>
+                  {audioClips.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.trackId} · {media.get(c.assetId ?? "")?.name ?? c.id.slice(0, 6)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <div className={styles.row}>
+              <label style={{ flex: 1 }}>
+                <FieldCaption>{t("autoCaptionLanguage")}</FieldCaption>
+                <select value={language} disabled={busy} onChange={(e) => setLanguage(e.target.value)}>
+                  {CAPTION_LANGUAGES.map((lang) => (
+                    <option key={lang} value={lang}>{t(`lang_${lang}`)}</option>
+                  ))}
+                </select>
+              </label>
+              <label style={{ flex: 1 }}>
+                <FieldCaption>{t("autoCaptionStyle")}</FieldCaption>
+                <select value={stylePreset} disabled={busy} onChange={(e) => setStylePreset(e.target.value as TextPreset)}>
+                  {CAPTION_PRESETS.map((p) => (
+                    <option key={p} value={p}>{t(`preset_${p}`)}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <label className={styles.row}>
+              <FieldCaption>{t("autoCaptionWordsPerLine")}</FieldCaption>
+              <input
+                type="number"
+                min={2}
+                max={12}
+                value={maxWordsPerCue}
+                disabled={busy}
+                style={{ width: 64 }}
+                onChange={(e) => setMaxWordsPerCue(Math.max(2, Math.min(12, Number(e.target.value) || 6)))}
+              />
+            </label>
+            <label className={styles.checkboxRow}>
+              <input type="checkbox" checked={replaceExisting} disabled={busy}
+                onChange={(e) => setReplaceExisting(e.target.checked)} />
+              <span>{t("autoCaptionReplaceExisting")}</span>
+            </label>
+            {activeQuote && (
+              <p className={styles.panelHint}>
+                {t("autoCaptionQuote", { credits: activeQuote.credits, seconds: Math.max(1, Math.round(activeQuote.durationMs / 1000)) })}
+                {activeQuote.provider === "mock" ? ` · ${t("mock")}` : ""}
+              </p>
+            )}
+            {error && <p role="alert" className={styles.warning}>{error}</p>}
+            <button
+              type="button"
+              className={styles.primary}
+              disabled={busy || !canEdit || !owner || !audioClips.length}
+              onClick={() => void runAutoCaption()}
+            >
+              <Icon name="sparkles" size={14} />
+              {busy ? t("pending") : t("autoCaptionGenerate")}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

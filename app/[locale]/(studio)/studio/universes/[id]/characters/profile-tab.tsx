@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import type { Option } from "../creative-ui";
 import type { Person } from "../reference-data";
 import { CharacterOverviewTab } from "./character-tab-panels";
@@ -12,6 +13,7 @@ import css from "./character-tabs.module.css";
 export function CharacterProfileTab({
   universeId,
   person,
+  creativeConfig,
   editable,
   editing,
   images,
@@ -22,6 +24,7 @@ export function CharacterProfileTab({
 }: {
   universeId: string;
   person: Person;
+  creativeConfig?: NormalizedCreativeConfig;
   editable: boolean;
   editing: boolean;
   images: Option[];
@@ -39,6 +42,7 @@ export function CharacterProfileTab({
           key={`${person.versionId}-${person.revision}`}
           id={universeId}
           person={person}
+          creativeConfig={creativeConfig}
           images={images}
           stories={stories}
           slots={slots}
@@ -57,6 +61,7 @@ export function CharacterProfileTab({
     <div className={css.panelStack}>
       <CharacterOverviewTab
         person={person}
+        creativeConfig={creativeConfig}
         images={images}
         emptyAction={editable ? (
           <button type="button" className={prodCss.primary} onClick={() => onEditingChange(true)}>

@@ -558,7 +558,7 @@ export async function deleteCharacterVersion(actorId: string, versionId: string)
 }
 
 export type CharacterLookInput = {
-  kind: "wardrobe" | "expression" | "pose";
+  kind: string;
   name: string;
   imageId?: string | null;
   referenceImageIds?: string[];

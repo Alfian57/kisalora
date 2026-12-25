@@ -92,10 +92,10 @@ export const projectOverviewSteps: readonly TourStep[] = [
   {
     id: "project-nav-settings",
     selector: "[data-tool='settings']",
-    titleEn: "Project Settings",
-    titleId: "Pengaturan Proyek",
-    bodyEn: "Update project metadata, story language, template export, archive status, and ownership options.",
-    bodyId: "Ubah detail proyek, bahasa cerita, simpan sebagai template, arsipkan proyek, dan pengaturan lainnya.",
+    titleEn: "Project Settings & Creative Theme",
+    titleId: "Pengaturan Proyek & Tema Kreatif",
+    bodyEn: "Customize your universe's genre pack, personality spectrum axes, custom world/place/relationship categories, visual style directives, story language, and accent color.",
+    bodyId: "Atur paket tema genre, sumbu Spektrum Kepribadian, kategori dunia/tempat/hubungan kustom, arahan gaya visual, bahasa cerita, dan aksen studio proyek.",
   },
   {
     id: "project-tour-help",
@@ -250,8 +250,8 @@ export const featurePageTourSteps = {
       selector: "[data-tour='world-list']",
       titleEn: "World Codex Categories",
       titleId: "Kategori Studio Dunia",
-      bodyEn: "Browse Locations, Visual Style, Props, Lore, Regions, Organizations, Cultures, History, Rules, and Powers—or click + to add a new entry.",
-      bodyId: "Jelajahi Lokasi, Gaya Visual, Properti, Lore, Wilayah, Organisasi, Budaya, Sejarah, Aturan, dan Kekuatan—atau klik + untuk menambah entri baru.",
+      bodyEn: "Browse built-in and custom World Codex categories tailored to your project's genre—from props and organizations to rules, lore, or your own custom entries.",
+      bodyId: "Jelajahi kategori Studio Dunia bawaan maupun kustom sesuai genre proyek Anda—mulai dari properti, organisasi, aturan, hingga kategori kreasi Anda sendiri.",
     },
     {
       id: "world-toolbar",
@@ -408,10 +408,10 @@ export const featurePageTourSteps = {
     {
       id: "sequencer-timeline",
       selector: "[data-tour='sequencer-timeline']",
-      titleEn: "Multi-Track Timeline",
-      titleId: "Linimasa Multi-Track",
-      bodyEn: "Drag, trim, split, snap, and add transitions across video, text, and audio tracks.",
-      bodyId: "Geser, potong, trim, aktifkan snap, dan tambahkan transisi di berbagai track video, teks, serta audio.",
+      titleEn: "CapCut-Class Multi-Track Timeline",
+      titleId: "Linimasa Multi-Track Lanjutan",
+      bodyEn: "Drag, razor-cut, snap, group clips, add markers or beat sync, animate captions, mix audio EQ/effects, and generate AI Auto Captions on paid plans.",
+      bodyId: "Geser, potong dengan Razor, aktifkan snap, kelompokkan klip, tambah marker atau beat sync, animasikan teks, olah EQ/efek audio, serta gunakan Auto Caption AI di paket berbayar.",
     },
     {
       id: "sequencer-right",

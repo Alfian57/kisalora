@@ -5,6 +5,7 @@ import { z } from "zod";
 import { ConfirmationDialog } from "@/app/confirmation-button";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import workspace from "@/app/workspace.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { McpSetupTokenItem } from "@/modules/mcp/tokens";
@@ -324,38 +325,41 @@ export function McpTokenManager({
 
                   <div className={css.tokenActions}>
                     {active && t.tokenValue && !isSelected && (
-                      <button
-                        type="button"
-                        className={css.iconAction}
-                        title={isId ? "Pakai di Setup" : "Use in Setup"}
-                        aria-label={isId ? `Pakai ${t.name} di Setup` : `Use ${t.name} in Setup`}
-                        onClick={() => onSelectToken(t.id)}
-                      >
-                        <Icon name="check" size={15} />
-                      </button>
+                      <Tooltip content={isId ? "Pakai di Setup" : "Use in Setup"} side="top">
+                        <button
+                          type="button"
+                          className={css.iconAction}
+                          aria-label={isId ? `Pakai ${t.name} di Setup` : `Use ${t.name} in Setup`}
+                          onClick={() => onSelectToken(t.id)}
+                        >
+                          <Icon name="check" size={15} />
+                        </button>
+                      </Tooltip>
                     )}
                     {active && t.tokenValue && (
-                      <button
-                        type="button"
-                        className={css.iconAction}
-                        title={isId ? "Salin Token" : "Copy Token"}
-                        aria-label={isId ? `Salin token ${t.name}` : `Copy token ${t.name}`}
-                        onClick={() => void copyRawToken(t.tokenValue!)}
-                      >
-                        <Icon name="copy" size={15} />
-                      </button>
+                      <Tooltip content={isId ? "Salin Token" : "Copy Token"} side="top">
+                        <button
+                          type="button"
+                          className={css.iconAction}
+                          aria-label={isId ? `Salin token ${t.name}` : `Copy token ${t.name}`}
+                          onClick={() => void copyRawToken(t.tokenValue!)}
+                        >
+                          <Icon name="copy" size={15} />
+                        </button>
+                      </Tooltip>
                     )}
                     {!t.revokedAt && (
-                      <button
-                        type="button"
-                        aria-haspopup="dialog"
-                        className={`${css.iconAction} ${css.iconActionDanger}`}
-                        title={isId ? "Cabut Token" : "Revoke Token"}
-                        aria-label={isId ? `Cabut token ${t.name}` : `Revoke token ${t.name}`}
-                        onClick={() => setConfirmDelete(t)}
-                      >
-                        <Icon name="trash" size={15} />
-                      </button>
+                      <Tooltip content={isId ? "Cabut Token" : "Revoke Token"} side="top">
+                        <button
+                          type="button"
+                          aria-haspopup="dialog"
+                          className={`${css.iconAction} ${css.iconActionDanger}`}
+                          aria-label={isId ? `Cabut token ${t.name}` : `Revoke token ${t.name}`}
+                          onClick={() => setConfirmDelete(t)}
+                        >
+                          <Icon name="trash" size={15} />
+                        </button>
+                      </Tooltip>
                     )}
                   </div>
                 </article>

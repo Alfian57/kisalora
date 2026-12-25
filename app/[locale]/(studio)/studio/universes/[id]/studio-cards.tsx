@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import { useTranslations } from "next-intl";
 import { Icon, type IconName } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import type { Option } from "./creative-ui";
 import type { Usage } from "./reference-data";
 import prodCss from "./production.module.css";
@@ -212,17 +213,18 @@ export function ScrollToSaveFab({
 
   return (
     <div className={css.saveFabDock}>
-      <button
-        type="button"
-        className={css.saveFab}
-        aria-label={pt("scrollToSave")}
-        title={pt("scrollToSave")}
-        onClick={() => footerRef.current?.scrollIntoView({ behavior: "smooth", block: "end" })}
-      >
-        <Icon name="save" size={15} />
-        <span>{label ?? t("save")}</span>
-        <Icon name="chevronDown" size={14} />
-      </button>
+      <Tooltip content={pt("scrollToSave")} side="top">
+        <button
+          type="button"
+          className={css.saveFab}
+          aria-label={pt("scrollToSave")}
+          onClick={() => footerRef.current?.scrollIntoView({ behavior: "smooth", block: "end" })}
+        >
+          <Icon name="save" size={15} />
+          <span>{label ?? t("save")}</span>
+          <Icon name="chevronDown" size={14} />
+        </button>
+      </Tooltip>
     </div>
   );
 }

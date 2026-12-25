@@ -8,6 +8,7 @@ import { UniverseStateButton } from "../../../universe-state-button";
 import { CreativeAction } from "../creative-controls";
 import { ownedUniverse } from "../owned-universe";
 import styles from "../overview.module.css";
+import { CreativeConfigEditor } from "./creative-config-editor";
 import { ProjectThumbnailCard } from "./project-thumbnail-card";
 
 export const instant = false;
@@ -57,6 +58,14 @@ export default async function UniverseSettingsPage({ params }: PageProps<"/[loca
             universe={universe}
           />
         </section>
+      )}
+
+      {!universe.archivedAt && (
+        <CreativeConfigEditor
+          universeId={id}
+          initialRevision={universe.revision}
+          initialConfig={universe.creativeConfig}
+        />
       )}
 
       <section className={styles.panel} aria-labelledby="project-portability">

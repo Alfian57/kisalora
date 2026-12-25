@@ -4,6 +4,14 @@ import { Suspense } from "react";
 import { ContentSkeleton, SkeletonBlock } from "@/app/content-skeleton";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { homePath } from "@/i18n/routing";
+import {
+  JsonLd,
+  SEO_COPY,
+  buildAlternates,
+  buildPublicRobots,
+  buildSocialMetadata,
+  getSiteOrigin,
+} from "@/lib/seo";
 import { activePlanCatalog } from "@/modules/plans/service";
 import { FilmSequence } from "./film-sequence";
 import { HeroVideo } from "./hero-video";
@@ -17,11 +25,22 @@ import { SubscriptionComparison } from "./subscription-comparison";
 import { SupportChatWidget } from "../support-chat-widget";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslations("metadata");
+  const [locale, t] = await Promise.all([getLocale(), getTranslations("metadata")]);
+  const title = t("title");
+  const description = t("description");
 
   return {
-    title: t("title"),
-    description: t("description"),
+    title: { absolute: title },
+    description,
+    alternates: buildAlternates(locale, ""),
+    robots: buildPublicRobots(),
+    ...buildSocialMetadata({
+      locale,
+      path: "",
+      title,
+      description,
+      variant: "home",
+    }),
   };
 }
 
@@ -29,9 +48,74 @@ export default async function LandingPage() {
   const [locale, t, { landing }] = await Promise.all([getLocale(), getTranslations(), getMessages()]);
   const home = homePath(locale);
   const signUp = `${home}/sign-up`;
+  const origin = getSiteOrigin();
+  const seoCopy = SEO_COPY[locale];
+  const inLanguage = locale === "id" ? "id-ID" : "en-US";
+  const pageUrl = `${origin}${home}`;
+  const structuredData: Record<string, unknown> = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": `${origin}/#organization`,
+        name: "Kisalora",
+        url: origin,
+        logo: {
+          "@type": "ImageObject",
+          url: `${origin}/brand/kisalora-icon-512.png`,
+          width: 512,
+          height: 512,
+        },
+      },
+      {
+        "@type": "WebSite",
+        "@id": `${origin}/#website`,
+        name: "Kisalora",
+        url: pageUrl,
+        inLanguage,
+        publisher: { "@id": `${origin}/#organization` },
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": `${origin}/#application`,
+        name: "Kisalora",
+        applicationCategory: "MultimediaApplication",
+        operatingSystem: "Web",
+        url: pageUrl,
+        image: `${origin}/og?locale=${locale}&variant=home`,
+        inLanguage: ["en", "id"],
+        description: t("metadata.description"),
+        publisher: { "@id": `${origin}/#organization` },
+        offers: {
+          "@type": "Offer",
+          name: seoCopy.softwareOfferName,
+          price: "0",
+          priceCurrency: "USD",
+          availability: "https://schema.org/InStock",
+          url: `${origin}${signUp}`,
+        },
+        featureList: seoCopy.softwareFeatureList,
+      },
+      {
+        "@type": "FAQPage",
+        "@id": `${pageUrl}#faq`,
+        url: `${pageUrl}#faq`,
+        inLanguage,
+        mainEntity: landing.faq.items.map(({ question, answer }) => ({
+          "@type": "Question",
+          name: question,
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: answer,
+          },
+        })),
+      },
+    ],
+  };
 
   return (
     <div className={styles.landingShell}>
+      <JsonLd data={structuredData} />
       <a className={styles.skipLink} href="#main-content">
         {t("navigation.skipToContent")}
       </a>

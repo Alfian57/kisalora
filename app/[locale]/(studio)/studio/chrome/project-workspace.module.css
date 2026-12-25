@@ -24,7 +24,24 @@
   scrollbar-width: thin;
   scrollbar-color: #363d42 transparent;
   padding: 6px 5px;
+  gap: 6px;
+}
+.navGroup {
+  display: flex;
+  flex-direction: column;
   gap: 2px;
+}
+.navGroup + .navGroup {
+  padding-top: 6px;
+  border-top: 1px solid var(--studio-border);
+}
+.navGroupLabel {
+  padding: 4px 14px 2px;
+  font-size: 10.5px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--studio-muted);
 }
 .navFooter {
   display: flex;

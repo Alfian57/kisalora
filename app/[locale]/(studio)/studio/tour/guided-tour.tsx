@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import type { TourId } from "@/modules/universe/tours";
 import { tourSteps, tourTitles, type TourStep } from "./tour-steps";
 import css from "./guided-tour.module.css";
@@ -264,15 +265,16 @@ export function GuidedTour({
               {index + 1} / {steps.length}
             </span>
           </div>
-          <button
-            type="button"
-            className={css.closeBtn}
-            aria-label={isId ? "Tutup panduan" : "Close tour"}
-            title={isId ? "Tutup" : "Close"}
-            onClick={() => closeTour("skipped")}
-          >
-            <Icon name="close" size={14} />
-          </button>
+          <Tooltip content={isId ? "Tutup" : "Close"} side="bottom">
+            <button
+              type="button"
+              className={css.closeBtn}
+              aria-label={isId ? "Tutup panduan" : "Close tour"}
+              onClick={() => closeTour("skipped")}
+            >
+              <Icon name="close" size={14} />
+            </button>
+          </Tooltip>
         </div>
 
         <h3 id="kisalora-tour-title" className={css.title}>

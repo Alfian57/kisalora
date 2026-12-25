@@ -17,6 +17,7 @@ COPY tsconfig.json ./
 COPY db ./db
 COPY lib/config.ts ./lib/config.ts
 COPY modules/plans/catalog.ts ./modules/plans/catalog.ts
+COPY modules/universe/creative-config.ts ./modules/universe/creative-config.ts
 COPY modules/world/contracts.ts ./modules/world/contracts.ts
 USER node
 CMD ["bun", "run", "db:migrate"]
@@ -24,7 +25,7 @@ CMD ["bun", "run", "db:migrate"]
 FROM dependencies AS worker
 COPY . .
 RUN bun run worker:build
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core \
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core fonts-dejavu-extra \
   && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production
 USER node

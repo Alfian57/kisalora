@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { SceneState, WorldDetails, referenceSlots, worldRecordKinds } from "@/db/schema";
+import type { SceneState, WorldDetails, referenceSlots } from "@/db/schema";
 import type { CharacterPersona } from "@/modules/story/persona";
 import type { CharacterProfile, LocationDetails, ShotProduction } from "@/modules/story/production";
 import type {
@@ -9,6 +9,7 @@ import type {
   RelationshipStoryLink,
 } from "@/modules/story/relationship-contracts";
 import type { Composition } from "@/modules/timeline/composition";
+import type { UniverseCreativeConfig } from "@/modules/universe/creative-config";
 import type {
   LocationConnectionCategory,
   LocationConnectionDirection,
@@ -28,8 +29,16 @@ export const templateCategories = [
   "worldbuilding",
   "characterPack",
   "animation",
+  "documentary",
+  "musicVideo",
+  "visualNovel",
+  "commercial",
+  "custom",
 ] as const;
-export type TemplateCategory = (typeof templateCategories)[number];
+export type BuiltinTemplateCategory = (typeof templateCategories)[number];
+export type TemplateCategory = string;
+
+export const templateCategorySchema = z.string().trim().min(1).max(48);
 
 export type TemplateAssetSnapshot = {
   id: string;
@@ -112,7 +121,7 @@ export type TemplateLocationConnectionSnapshot = {
 
 export type TemplateWorldRecordSnapshot = {
   id: string;
-  kind: (typeof worldRecordKinds)[number];
+  kind: string;
   activeVersion: number | null;
   profile?: WorldProfile;
   versions: Array<{
@@ -171,6 +180,7 @@ export type TemplateStorySnapshot = {
 export type ProjectTemplateSnapshot = {
   schemaVersion: 1;
   coverAssetId: string | null;
+  creativeConfig?: UniverseCreativeConfig;
   assets: TemplateAssetSnapshot[];
   characters: TemplateCharacterSnapshot[];
   characterRelationships: TemplateRelationshipSnapshot[];
@@ -220,7 +230,7 @@ export const saveTemplateInput = z.strictObject({
   name: z.string().trim().min(1).max(120),
   description: z.string().trim().max(2000).default(""),
   genre: z.string().trim().max(80).default(""),
-  category: z.enum(templateCategories).default("general"),
+  category: templateCategorySchema.default("general"),
   includeMedia: z.boolean().default(true),
 });
 
@@ -231,7 +241,7 @@ export const updateTemplateInput = z.strictObject({
   name: z.string().trim().min(1).max(120).optional(),
   description: z.string().trim().max(2000).optional(),
   genre: z.string().trim().max(80).optional(),
-  category: z.enum(templateCategories).optional(),
+  category: templateCategorySchema.optional(),
 }).refine((value) => Object.keys(value).length > 1);
 
 export type UpdateTemplateInput = z.infer<typeof updateTemplateInput>;
@@ -260,7 +270,7 @@ export const adminCreateTemplateInput = z.discriminatedUnion("source", [
     name: z.string().trim().min(1).max(120),
     description: z.string().trim().max(2000).default(""),
     genre: z.string().trim().max(80).default(""),
-    category: z.enum(templateCategories).default("general"),
+    category: templateCategorySchema.default("general"),
     includeMedia: z.boolean().default(true),
     published: z.boolean().default(true),
   }),
@@ -270,7 +280,7 @@ export const adminCreateTemplateInput = z.discriminatedUnion("source", [
     description: z.string().trim().max(2000).default(""),
     genre: z.string().trim().max(80).default(""),
     projectLanguage: projectLanguage.default("en"),
-    category: z.enum(templateCategories).default("general"),
+    category: templateCategorySchema.default("general"),
     published: z.boolean().default(true),
     characters: z.array(starterCharacterInput).max(10).default([]),
     locations: z.array(starterLocationInput).max(10).default([]),
@@ -285,7 +295,7 @@ export const adminUpdateTemplateInput = z.strictObject({
   name: z.string().trim().min(1).max(120).optional(),
   description: z.string().trim().max(2000).optional(),
   genre: z.string().trim().max(80).optional(),
-  category: z.enum(templateCategories).optional(),
+  category: templateCategorySchema.optional(),
   published: z.boolean().optional(),
 }).refine((value) => Object.keys(value).length > 1);
 

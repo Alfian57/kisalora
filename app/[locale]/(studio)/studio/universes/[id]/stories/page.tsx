@@ -6,6 +6,7 @@ import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { listReferences } from "@/modules/story/references";
 import { productionUsage } from "@/modules/story/usage";
 import { listStoryPage, storyBrowseQuery } from "@/modules/story/service";
+import { normalizeCreativeConfig } from "@/modules/universe/creative-config";
 import { studioPath } from "@/modules/universe/preferences";
 import { ownedUniverse } from "../owned-universe";
 import { Still } from "../creative-ui";
@@ -62,6 +63,7 @@ export default async function StoriesPage({ params, searchParams }: PageProps<"/
               planCode={plan.code}
               enabled={plan.limits.aiSceneGenerator}
               editable={editable}
+              creativeConfig={normalizeCreativeConfig(universe.creativeConfig)}
               stories={storyOptions}
               locations={locationOptions}
               characters={characterOptions}

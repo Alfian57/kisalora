@@ -28,7 +28,11 @@ export async function generateMetadata({ params }: PageProps<"/[locale]/[flow]">
   const { flow } = await params;
   if (!isAuthFlow(flow)) notFound();
   const t = await getTranslations("auth");
-  return { title: `${t(`pages.${flow}.title`)} · Kisalora`, robots: { index: false } };
+  return {
+    title: t(`pages.${flow}.title`),
+    description: t(`pages.${flow}.description`),
+    robots: { index: false, follow: false },
+  };
 }
 
 async function LoginFields({ flow }: { flow: AuthFlow }) {
@@ -126,7 +130,8 @@ async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[f
 }
 
 export default async function AuthPage(props: PageProps<"/[locale]/[flow]">) {
-  const t = await getTranslations("auth");
+  const [{ flow }, t] = await Promise.all([props.params, getTranslations("auth")]);
+  if (!isAuthFlow(flow)) notFound();
   return <Suspense fallback={<PageLoading label={t("loading")} />}>
     <AuthPageContent {...props} />
   </Suspense>;

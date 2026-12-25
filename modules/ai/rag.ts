@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { normalizeCreativeConfig } from "@/modules/universe/creative-config";
 import type { Database, Transaction } from "@/db/connect";
 import {
   characterReferenceSlots,
@@ -56,6 +57,7 @@ export type UniverseRagContext = {
   universeName: string;
   universeGenre: string;
   projectLanguage: string;
+  visualStyleDirective?: string;
   style?: RetrievedWorldEntry;
   characters: RetrievedCharacter[];
   locations: RetrievedLocation[];
@@ -115,6 +117,7 @@ export async function retrieveUniverseContext(
       name: universes.name,
       genre: universes.genre,
       projectLanguage: universes.projectLanguage,
+      creativeConfig: universes.creativeConfig,
     })
     .from(universes)
     .where(and(eq(universes.id, input.universeId), isNull(universes.deletedAt)));
@@ -398,10 +401,13 @@ export async function retrieveUniverseContext(
     }
   }
 
+  const normalizedConfig = normalizeCreativeConfig(universe.creativeConfig);
+
   return {
     universeName: universe.name,
     universeGenre: universe.genre,
     projectLanguage: universe.projectLanguage,
+    visualStyleDirective: normalizedConfig.visualStyleDirective || undefined,
     style,
     characters: selectedCharacters.slice(0, 4),
     locations: selectedLocations.slice(0, 2),

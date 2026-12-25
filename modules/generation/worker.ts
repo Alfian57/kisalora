@@ -201,7 +201,7 @@ type GenerationInput = {
   parameters: {
     prompt?: string;
     text?: string;
-    language?: "en" | "id";
+    language?: string;
     feature?: string;
     characterVersionId?: string;
     targetSlot?: string;

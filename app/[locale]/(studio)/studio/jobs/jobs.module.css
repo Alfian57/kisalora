@@ -23,11 +23,19 @@
 .card { display: grid; align-content: start; gap: .55rem; overflow-wrap: anywhere; }
 .head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: .5rem 1rem; }
 .status {
-  background: var(--studio-raised);
-  border-radius: 999px;
-  padding: .25rem .65rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: .8rem;
-  color: var(--studio-text);
+  font-weight: 600;
+  color: var(--studio-muted);
+}
+.statusDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
 }
 .status[data-active="true"] { color: var(--studio-accent); }
 .updated { color: var(--studio-muted); font-size: .8rem; }

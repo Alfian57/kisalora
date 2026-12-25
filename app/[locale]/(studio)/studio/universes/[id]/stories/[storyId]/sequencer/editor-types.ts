@@ -9,7 +9,16 @@ export type EditorProps = {
   episodes: EditorEpisodeSummary[];
   initial: Timeline; items: Media[]; poolIds: string[]; nextCursor: string | null; scenes: EditorScene[];
   canEdit: boolean; owner: boolean; archived: boolean;
-  limits: { sequencer: boolean; maxRenderSeconds: number; maxRenderHeight: number; renders: number; versions: number; stories: number };
+  limits: {
+    sequencer: boolean;
+    maxRenderSeconds: number;
+    maxRenderHeight: number;
+    renders: number;
+    versions: number;
+    stories: number;
+    renderWatermark: boolean;
+    aiAutoCaption: boolean;
+  };
   planCode: string;
   aiLimits: PlanLimits;
   aiProvider: "mock" | "fal";
@@ -39,8 +48,24 @@ export type Command =
   | "clearSelection"
   | "resetTransform"
   | "extractAudio"
+  | "freezeFrame"
+  | "reverse"
+  | "group"
+  | "ungroup"
+  | "toggleDisable"
+  | "addMarker"
+  | "prevMarker"
+  | "nextMarker"
+  | "setLoopIn"
+  | "setLoopOut"
+  | "clearLoop"
+  | "razorMode"
+  | "selectMode"
+  | "shuttleBack"
+  | "shuttleStop"
+  | "shuttleForward"
   | "zoomIn"
   | "zoomOut"
   | "fit";
-export type DialogKind = "export" | "history" | "shortcuts" | "build" | "delete" | "ripple" | null;
+export type DialogKind = "export" | "history" | "checkpoints" | "shortcuts" | "build" | "delete" | "ripple" | null;
 export const contentUrl = (id: string) => `/api/v1/assets/${id}/content`;

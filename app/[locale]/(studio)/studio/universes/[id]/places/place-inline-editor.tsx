@@ -3,12 +3,14 @@
 import { useState, type FormEvent, type KeyboardEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import {
   placeTypes,
   type NormalizedPlaceProfile,
   type PlaceNodeItem,
   type PlaceType,
 } from "@/modules/world/place-contracts";
+import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import { requestError } from "../../../studio-actions";
 import {
   ReferenceGalleryPicker,
@@ -22,8 +24,11 @@ import cardCss from "../studio-cards.module.css";
 import personaCss from "../characters/persona.module.css";
 import worldProfileCss from "../world/world-profile.module.css";
 
+const builtinTypeSet = new Set<string>(placeTypes);
+
 export function PlaceInlineEditor({
   place,
+  creativeConfig,
   characters,
   stories,
   images,
@@ -31,6 +36,7 @@ export function PlaceInlineEditor({
   onSaved,
 }: {
   place: PlaceNodeItem;
+  creativeConfig?: NormalizedCreativeConfig;
   characters: Option[];
   stories: Option[];
   images: Option[];
@@ -41,9 +47,17 @@ export function PlaceInlineEditor({
   const c = useTranslations("creative");
   const initial = place.placeProfile;
   const initialRefIds = resolveReferenceImageIds(place.imageId, place.referenceImageIds);
+  const typeOptions = [
+    ...placeTypes.map((value) => ({ value, label: t(`types.${value}`) })),
+    ...(creativeConfig?.placeTypes ?? [])
+      .filter((item) => !builtinTypeSet.has(item.slug))
+      .map((item) => ({ value: item.slug, label: item.label })),
+  ];
+  const isKnownType = typeOptions.some((o) => o.value === initial.placeType);
 
   const [name, setName] = useState(place.name);
-  const [placeType, setPlaceType] = useState<PlaceType>(initial.placeType);
+  const [placeType, setPlaceType] = useState<PlaceType>(isKnownType ? initial.placeType : "__custom__");
+  const [customPlaceType, setCustomPlaceType] = useState<string>(isKnownType ? "" : initial.placeType);
   const [summary, setSummary] = useState(initial.summary || place.description);
   const [atmosphere, setAtmosphere] = useState(initial.atmosphere);
   const [architecture, setArchitecture] = useState(initial.architecture);
@@ -86,14 +100,16 @@ export function PlaceInlineEditor({
       return;
     }
 
+    const resolvedType = placeType === "__custom__" ? (customPlaceType.trim() || "other") : placeType;
     const profilePayload: NormalizedPlaceProfile = {
-      placeType,
+      placeType: resolvedType,
       summary: summary.trim(),
       atmosphere: atmosphere.trim(),
       architecture: architecture.trim(),
       history: history.trim(),
       secrets: secrets.trim(),
       tags,
+      customFields: initial.customFields ?? [],
       linkedCharacterIds,
       linkedStoryIds,
     };
@@ -182,11 +198,23 @@ export function PlaceInlineEditor({
         title={t("placeType")}
         value={placeType}
         controlled
-        onChange={(next) => setPlaceType(placeTypes.find((item) => item === next) ?? "other")}
-        options={placeTypes.map((value) => ({ value, label: t(`types.${value}`) }))}
+        onChange={(next) => setPlaceType(next || "other")}
+        options={[...typeOptions, { value: "__custom__", label: `+ ${t("customTypeOption")}` }]}
         required
         disabled={busy}
       />
+      {placeType === "__custom__" && (
+        <CardField
+          title={t("customTypeOption")}
+          value={customPlaceType}
+          controlled
+          onChange={setCustomPlaceType}
+          max={48}
+          required
+          disabled={busy}
+          placeholder={t("customTypePlaceholder")}
+        />
+      )}
 
       <div className={cardCss.traitBox}>
         <small>{t("tags")}</small>
@@ -218,16 +246,17 @@ export function PlaceInlineEditor({
             onChange={(e) => setTagDraft(e.target.value)}
             onKeyDown={handleTagKey}
           />
-          <button
-            type="button"
-            className={personaCss.traitAddBtn}
-            disabled={busy || !tagDraft.trim()}
-            aria-label={t("addTag")}
-            title={t("addTag")}
-            onClick={commitTag}
-          >
-            <Icon name="plus" size={14} />
-          </button>
+          <Tooltip content={t("addTag")} wrapDisabled>
+            <button
+              type="button"
+              className={personaCss.traitAddBtn}
+              disabled={busy || !tagDraft.trim()}
+              aria-label={t("addTag")}
+              onClick={commitTag}
+            >
+              <Icon name="plus" size={14} />
+            </button>
+          </Tooltip>
         </div>
       </div>
 

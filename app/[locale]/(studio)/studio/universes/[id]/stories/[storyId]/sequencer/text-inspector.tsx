@@ -3,22 +3,25 @@ import { useTranslations } from "next-intl";
 import { FieldCaption } from "@/app/form-fields";
 import { isTitleTrack, type Clip } from "@/modules/timeline/composition";
 import {
-  fontFamilies, textAligns, TEXT_PRESETS, type FontFamily, type TextStyle,
+  fontFamilies, textAligns, textAnimKinds, TEXT_PRESETS,
+  type FontFamily, type TextAnimKind, type TextStyle,
 } from "@/modules/timeline/text";
-import { NumberField } from "./controls";
+import { NumberField, Tool } from "./controls";
 import styles from "./editor.module.css";
 
 const TEXT_SWATCHES = ["#ffffff", "#f6f4ed", "#d4b06a", "#81b99c", "#17251c", "#e05845"] as const;
 const BOX_SWATCHES = ["#000000", "#17251c", "#d4b06a", "#f6f4ed"] as const;
 
-export function TextInspector({ clip, patch }: {
+export function TextInspector({ clip, patch, onApplyStyleToAllCaptions }: {
   clip: Clip;
   patch: (clip: Clip, values: Partial<Clip>, group?: string) => void;
+  onApplyStyleToAllCaptions?: (style: TextStyle) => void;
 }) {
   const t = useTranslations("editor");
   const [draft, setDraft] = useState(clip.text);
   const style = clip.textStyle;
   const isTitle = isTitleTrack(clip.trackId);
+  const isCaption = clip.trackId === "C1";
   const setStyle = (values: Partial<TextStyle>, group?: string) =>
     patch(clip, { textStyle: { ...style, ...values } }, group && `${clip.id}:textStyle:${group}`);
 
@@ -68,8 +71,25 @@ export function TextInspector({ clip, patch }: {
             </button>
           ))}
         </div>
+        <label className={styles.row}>
+          <FieldCaption>{t("textAnimation")}</FieldCaption>
+          <select value={style.textAnim} onChange={(e) => setStyle({ textAnim: e.target.value as TextAnimKind })}>
+            {textAnimKinds.map((kind) => <option key={kind} value={kind}>{t(`textAnim_${kind}`)}</option>)}
+          </select>
+        </label>
+        {(style.textAnim === "karaoke" || style.textAnim === "wordPop") && (
+          <div className={styles.swatchRow}>
+            <span>{t("highlightColor")}</span>
+            <input type="color" aria-label={t("highlightColor")} value={style.highlightColor}
+              onChange={(e) => setStyle({ highlightColor: e.target.value }, "hlColor")} />
+          </div>
+        )}
         <NumberField label={t("fontSize")} min={2} max={20} step={0.2} slider suffix="%"
           value={style.size * 100} change={(value) => setStyle({ size: Number((value / 100).toFixed(4)) }, "size")} />
+        <NumberField label={t("letterSpacing")} min={-4} max={20} step={0.5} slider suffix="px"
+          value={style.letterSpacing} change={(value) => setStyle({ letterSpacing: value }, "spacing")} />
+        <NumberField label={t("lineHeight")} min={0.9} max={2.2} step={0.05} slider
+          value={style.lineHeight} change={(value) => setStyle({ lineHeight: Number(value.toFixed(2)) }, "lh")} />
         <div className={styles.swatchRow}>
           <span>{t("textColor")}</span>
           <input type="color" aria-label={t("textColor")} value={style.color}
@@ -89,6 +109,8 @@ export function TextInspector({ clip, patch }: {
               onChange={(event) => setStyle({ strokeColor: event.target.value }, "strokeColor")} />
           </div>
         )}
+        <NumberField label={t("textShadowBlur")} min={0} max={32} step={1} slider suffix="px"
+          value={style.shadowBlur} change={(value) => setStyle({ shadowBlur: Math.round(value) }, "shadowBlur")} />
         <div className={styles.swatchRow}>
           <span>{t("textBg")}</span>
           <button type="button" aria-pressed={!style.bgColor} onClick={() => setStyle({ bgColor: null })}>
@@ -103,8 +125,18 @@ export function TextInspector({ clip, patch }: {
           ))}
         </div>
         {style.bgColor && (
-          <NumberField label={t("textBgOpacity")} min={10} max={100} step={1} slider suffix="%"
-            value={style.bgOpacity * 100} change={(value) => setStyle({ bgOpacity: Number((value / 100).toFixed(2)) }, "bgOpacity")} />
+          <>
+            <NumberField label={t("textBgOpacity")} min={10} max={100} step={1} slider suffix="%"
+              value={style.bgOpacity * 100} change={(value) => setStyle({ bgOpacity: Number((value / 100).toFixed(2)) }, "bgOpacity")} />
+            <NumberField label={t("cornerRadius")} min={0} max={40} step={1} slider suffix="px"
+              value={style.bgRadius} change={(value) => setStyle({ bgRadius: Math.round(value) }, "bgRadius")} />
+          </>
+        )}
+        {isCaption && onApplyStyleToAllCaptions && (
+          <div className={styles.row} style={{ marginTop: 8 }}>
+            <Tool name="subtitles" text label={t("applyStyleToAllCaptions")}
+              onClick={() => onApplyStyleToAllCaptions(style)} />
+          </div>
         )}
       </details>
     </>

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocale } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import type { GalleryImageOption } from "./reference-gallery-picker";
 import css from "./reference-gallery-picker.module.css";
 
@@ -79,14 +80,16 @@ export function ReferenceImageStrip({
             <div className={css.modalTitleWrap}>
               <h3 className={css.modalTitle}>{previewTitle}</h3>
             </div>
-            <button
-              type="button"
-              className={css.closeBtn}
-              aria-label={isId ? "Tutup" : "Close"}
-              onClick={() => setPreviewId(null)}
-            >
-              <Icon name="close" size={16} />
-            </button>
+            <Tooltip content={isId ? "Tutup" : "Close"} side="bottom">
+              <button
+                type="button"
+                className={css.closeBtn}
+                aria-label={isId ? "Tutup" : "Close"}
+                onClick={() => setPreviewId(null)}
+              >
+                <Icon name="close" size={16} />
+              </button>
+            </Tooltip>
           </div>
           <div className={css.lightboxBody}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -109,23 +112,23 @@ export function ReferenceImageStrip({
         {ids.map((id, idx) => {
           const title = imageMap.get(id) ?? `${isId ? "Referensi" : "Reference"} #${idx + 1}`;
           return (
-            <button
-              key={id}
-              type="button"
-              className={compact ? css.stripCardCompact : css.stripCard}
-              title={title}
-              aria-label={title}
-              onClick={() => setPreviewId(id)}
-            >
-              <span className={compact ? css.stripThumbCompact : css.selectedThumb}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={`/api/v1/assets/${id}/content`} alt={title} loading="lazy" />
-                {ids.length > 1 && (
-                  <span className={css.selectedOrder} aria-hidden="true">{idx + 1}</span>
-                )}
-              </span>
-              <span className={css.selectedCaption}>{title}</span>
-            </button>
+            <Tooltip key={id} content={title} side="top">
+              <button
+                type="button"
+                className={compact ? css.stripCardCompact : css.stripCard}
+                aria-label={title}
+                onClick={() => setPreviewId(id)}
+              >
+                <span className={compact ? css.stripThumbCompact : css.selectedThumb}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={`/api/v1/assets/${id}/content`} alt={title} loading="lazy" />
+                  {ids.length > 1 && (
+                    <span className={css.selectedOrder} aria-hidden="true">{idx + 1}</span>
+                  )}
+                </span>
+                <span className={css.selectedCaption}>{title}</span>
+              </button>
+            </Tooltip>
           );
         })}
       </div>

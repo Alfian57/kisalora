@@ -61,7 +61,7 @@ export async function submitFalGeneration(input: {
     prompt?: string;
     negativePrompt?: string;
     text?: string;
-    language?: "en" | "id";
+    language?: string;
     aspectRatio?: AspectRatio;
   };
   references?: ReferenceFileInput[];
@@ -264,4 +264,70 @@ function extractOutputFile(record: Record<string, unknown>) {
     throw new Error("fal.ai result did not include an output file.");
   }
   return { url: candidate.url };
+}
+
+export type WhisperWordChunk = {
+  text: string;
+  startMs: number;
+  endMs: number;
+};
+
+export async function transcribeFalWhisper(input: {
+  audioPath: string;
+  mime: string;
+  language?: string;
+  endpointOverride?: string;
+}): Promise<{ text: string; words: WhisperWordChunk[] }> {
+  assertFalConfigured();
+  const client = getFalClient();
+  const endpoint = input.endpointOverride || falEndpoint("audio-whisper");
+  const audioUrl = await uploadReference(client, { path: input.audioPath, mime: input.mime });
+  const payload: Record<string, unknown> = {
+    audio_url: audioUrl,
+    task: "transcribe",
+    chunk_level: "word",
+    version: "3",
+  };
+  if (input.language && input.language !== "auto") {
+    payload.language = input.language;
+  }
+
+  const submitted = await client.queue.submit(endpoint, {
+    input: payload,
+    storageSettings: { expiresIn: "1d" },
+  });
+  if (!submitted.request_id) {
+    throw new Error("fal.ai did not return a queue request identifier for transcription.");
+  }
+  await client.queue.subscribeToStatus(endpoint, {
+    requestId: submitted.request_id,
+    mode: "polling",
+    timeout: 10 * 60_000,
+    pollBackoff: { initial: 1000, maximum: 5_000, multiplier: 1.4, jitter: 0.2 },
+  });
+  const result = await client.queue.result(endpoint, { requestId: submitted.request_id });
+  const data = result.data as Record<string, unknown> | null;
+  if (!data || typeof data !== "object") {
+    throw new Error("fal.ai returned an invalid transcription result.");
+  }
+  const text = typeof data.text === "string" ? data.text.trim() : "";
+  const rawChunks = Array.isArray(data.chunks) ? data.chunks : [];
+  const words: WhisperWordChunk[] = [];
+  for (const item of rawChunks) {
+    if (!item || typeof item !== "object") continue;
+    const chunk = item as { text?: unknown; timestamp?: unknown };
+    const chunkText = typeof chunk.text === "string" ? chunk.text.trim() : "";
+    if (!chunkText) continue;
+    const ts = Array.isArray(chunk.timestamp) ? chunk.timestamp : [];
+    const startSec = typeof ts[0] === "number" && Number.isFinite(ts[0]) ? Math.max(0, ts[0]) : 0;
+    const endSec = typeof ts[1] === "number" && Number.isFinite(ts[1])
+      ? Math.max(startSec + 0.08, ts[1])
+      : startSec + 0.28;
+    words.push({
+      text: chunkText,
+      startMs: Math.round(startSec * 1000),
+      endMs: Math.round(endSec * 1000),
+    });
+  }
+  return { text, words };
 }

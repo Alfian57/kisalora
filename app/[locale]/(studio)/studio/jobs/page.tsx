@@ -64,7 +64,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/[locale]/st
         project={byProject.get(job.universeId)} copy={copy.generation} ui={copyJobs} locale={locale} />)}
       {renders?.items.map((job) => <RenderJobCard key={`${job.id}:${job.updatedAt.toISOString()}:${job.hasRetry}`}
         initial={{ id: job.id, status: job.status, outputAssetId: job.outputAssetId, updatedAt: job.updatedAt.toISOString(),
-          outputReadyAt: job.outputReadyAt?.toISOString() ?? null }}
+          outputReadyAt: job.outputReadyAt?.toISOString() ?? null, watermark: Boolean(job.watermark) }}
         universeId={job.universeId} storyId={job.storyAvailable ? job.storyId : null} canRetryStory={!job.storyId || job.storyAvailable}
         height={job.height} hasRetry={job.hasRetry} latestHref={href("render")} project={byProject.get(job.universeId)}
         copy={copy.renderExport} ui={copyJobs} locale={locale} />)}

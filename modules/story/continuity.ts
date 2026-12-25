@@ -11,13 +11,22 @@ import { buildPrompt } from "./prompt";
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 export async function shotContinuity(tx: Transaction, ownerId: string, universeId: string, shotId: string, advanced: boolean) {
-  const [current] = await tx.select({ shot: shots, scene: scenes, story: stories }).from(shots)
+  const [current] = await tx.select({
+    shot: shots,
+    scene: scenes,
+    story: stories,
+    universe: {
+      name: universes.name,
+      genre: universes.genre,
+      creativeConfig: universes.creativeConfig,
+    },
+  }).from(shots)
     .innerJoin(scenes, eq(scenes.id, shots.sceneId)).innerJoin(stories, eq(stories.id, scenes.storyId))
     .innerJoin(universes, eq(universes.id, stories.universeId))
     .where(and(eq(shots.id, shotId), eq(stories.universeId, universeId), eq(universes.ownerUserId, ownerId),
       isNull(shots.deletedAt), isNull(scenes.deletedAt), isNull(stories.deletedAt), isNull(universes.deletedAt)));
   if (!current) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
-  const { shot, scene, story } = current;
+  const { shot, scene, story, universe } = current;
   const [location] = scene.locationVersionId ? await tx.select({ id: locationVersions.id, locationId: locations.id, name: locations.name, imageId: locationVersions.imageId,
     description: locationVersions.description, details: locationVersions.details }).from(locationVersions)
     .innerJoin(locations, eq(locations.id, locationVersions.locationId)).where(and(eq(locations.universeId, universeId),
@@ -106,8 +115,20 @@ export async function shotContinuity(tx: Transaction, ownerId: string, universeI
       if (before && after && before.toLowerCase() !== after.toLowerCase()) warn(field, before, after);
     }
   }
-  const prompt = buildPrompt(shot, scene, story, cast, location,
-    props.map(({ version }) => version).sort((a, b) => propIds.indexOf(a.id) - propIds.indexOf(b.id)), style);
+  const prompt = buildPrompt(
+    shot,
+    scene,
+    story,
+    cast,
+    location,
+    props.map(({ version }) => version).sort((a, b) => propIds.indexOf(a.id) - propIds.indexOf(b.id)),
+    style,
+    {
+      name: universe.name,
+      genre: universe.genre,
+      visualStyleDirective: universe.creativeConfig?.visualStyleDirective,
+    },
+  );
   return { stamp, warnings, prompt };
 }
 
