@@ -69,7 +69,6 @@ export async function FilmOpening() {
         <nav aria-label={film.indexLabel} className={styles.reelCuts}>
           {reel.map(({ id, image }, index) => (
             <a
-              aria-label={`${film.shots[id].framing} · ${film.shots[id].title}`}
               className={styles.reelCut}
               data-shot={id}
               href={`#film-${id}`}
