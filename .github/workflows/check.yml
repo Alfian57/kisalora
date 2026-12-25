@@ -26,6 +26,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: bun install --frozen-lockfile
       - run: bun run lint
       - run: bun run typecheck
@@ -76,7 +77,7 @@ jobs:
           POSTGRES_USER: kisalora_test
           POSTGRES_PASSWORD: kisalora-test-local
         ports:
-          - 55432:5432
+          - 15432:5432
         options: >-
           --health-cmd "pg_isready -U kisalora_test -d kisalora_test"
           --health-interval 5s
@@ -100,16 +101,20 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
+      - name: Free unused runner disk space for realistic >15% disk guard
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+          df -h .
       - run: bun install --frozen-lockfile
       - run: bunx playwright install --with-deps chromium
       - name: Prepare test environment
         run: |
           cp env/.env.test.example env/.env.test
           SECRET="$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")"
-          sed -i "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=${SECRET}/" env/.env.test
+          sed -i "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=${SECRET}/; s/127.0.0.1:55432/127.0.0.1:15432/g" env/.env.test
           mkdir -p .local/test-storage
-          bun --env-file=env/.env.test run db:migrate
-          bun run db:seed:test
+          STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run db:migrate
+          STORAGE_ROOT="$PWD/.local/test-storage" bun run db:seed:test
       - name: Run Playwright E2E tests
         run: |
           STORAGE_ROOT="$PWD/.local/test-storage" bun run test:web > .local/e2e-web.log 2>&1 &
@@ -143,7 +148,7 @@ jobs:
           POSTGRES_USER: kisalora_test
           POSTGRES_PASSWORD: kisalora-test-local
         ports:
-          - 55432:5432
+          - 15432:5432
         options: >-
           --health-cmd "pg_isready -U kisalora_test -d kisalora_test"
           --health-interval 5s
@@ -167,16 +172,20 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
+      - name: Free unused runner disk space for realistic >15% disk guard
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+          df -h .
       - run: bun install --frozen-lockfile
       - run: bunx playwright install --with-deps webkit firefox
       - name: Prepare test environment
         run: |
           cp env/.env.test.example env/.env.test
           SECRET="$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")"
-          sed -i "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=${SECRET}/" env/.env.test
+          sed -i "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=${SECRET}/; s/127.0.0.1:55432/127.0.0.1:15432/g" env/.env.test
           mkdir -p .local/test-storage
-          bun --env-file=env/.env.test run db:migrate
-          bun run db:seed:test
+          STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run db:migrate
+          STORAGE_ROOT="$PWD/.local/test-storage" bun run db:seed:test
       - name: Run WebKit critical-flow and Firefox smoke tests
         run: |
           STORAGE_ROOT="$PWD/.local/test-storage" bun run test:web > .local/e2e-cross-web.log 2>&1 &
@@ -210,7 +219,7 @@ jobs:
           POSTGRES_USER: kisalora_test
           POSTGRES_PASSWORD: kisalora-test-local
         ports:
-          - 55432:5432
+          - 15432:5432
         options: >-
           --health-cmd "pg_isready -U kisalora_test -d kisalora_test"
           --health-interval 5s
@@ -224,6 +233,10 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
+      - name: Free unused runner disk space for realistic >15% disk guard
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+          df -h .
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
       - run: bun install --frozen-lockfile
       - run: bunx playwright install --with-deps chromium
@@ -231,10 +244,10 @@ jobs:
         run: |
           cp env/.env.test.example env/.env.test
           SECRET="$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")"
-          sed -i "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=${SECRET}/" env/.env.test
+          sed -i "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=${SECRET}/; s/127.0.0.1:55432/127.0.0.1:15432/g" env/.env.test
           mkdir -p .local/test-storage
-          bun --env-file=env/.env.test run db:migrate
-          bun run db:seed:test
+          STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run db:migrate
+          STORAGE_ROOT="$PWD/.local/test-storage" bun run db:seed:test
           bun run worker:build
       - name: Run render export E2E test
         env:
@@ -366,7 +379,7 @@ jobs:
           printf 'private-media-bytes-0123456789' > "$WORK/users/u1/w1/images/sample.bin"
           openssl req -x509 -newkey rsa:2048 -nodes -keyout "$WORK/tls/privkey.pem" -out "$WORK/tls/fullchain.pem" -days 1 -subj "/CN=kisalora.test" 2>/dev/null
           KISALORA_DOMAIN=kisalora.test envsubst '${KISALORA_DOMAIN}' < deploy/nginx.conf.template > "$WORK/nginx.conf"
-          sed -i "s|/run/tls/|$WORK/tls/|g; s|/srv/kisalora/storage/users/|$WORK/users/|g; s|http://web:3000|http://127.0.0.1:13000|g; s|resolver 127.0.0.11 valid=10s ipv6=off;||g; s|/tmp/nginx.pid|$WORK/nginx.pid|g; s|/tmp/|$WORK/|g" "$WORK/nginx.conf"
+          sed -i "s|/tmp/|$WORK/|g; s|/run/tls/|$WORK/tls/|g; s|/srv/kisalora/storage/users/|$WORK/users/|g; s|http://web:3000|http://127.0.0.1:13000|g; s|resolver 127.0.0.11 valid=10s ipv6=off;||g" "$WORK/nginx.conf"
           mkdir -p "$WORK/client_body" "$WORK/proxy" "$WORK/fastcgi" "$WORK/uwsgi" "$WORK/scgi"
           node -e '
             const http = require("node:http");
