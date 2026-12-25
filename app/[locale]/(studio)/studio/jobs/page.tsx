@@ -1,26 +1,77 @@
+import Link from "next/link";
 import { getLocale, getMessages } from "next-intl/server";
-import styles from "@/app/workspace.module.css";
 import { getDatabase } from "@/db/client";
 import { requireAccount } from "@/lib/auth/session";
 import { jobView, pageInput } from "@/modules/generation/contracts";
 import { listJobs } from "@/modules/generation/service";
-import { JobList } from "./job-list";
+import { listRenderHistory } from "@/modules/render/service";
+import { listOwnedProjectLabels } from "@/modules/universe/service";
+import styles from "@/app/workspace.module.css";
+import { Icon } from "@/app/studio-icon";
+import { GenerationJobCard, RenderJobCard } from "./job-list";
+import jobsStyles from "./jobs.module.css";
+
+export const instant = false;
 
 export default async function JobsPage({ searchParams }: PageProps<"/[locale]/studio/jobs">) {
-  const [locale, { generation: copy }, query] = await Promise.all([getLocale(), getMessages(), searchParams]);
+  const [locale, copy, query] = await Promise.all([getLocale(), getMessages(), searchParams]);
   const account = await requireAccount(locale);
-  const page = pageInput.safeParse(query);
-  const jobs = await listJobs(getDatabase(), account.id, page.success ? page.data : { limit: 20 });
-  const items = jobs.items.map((job) => jobView.parse({
-    ...job, createdAt: job.createdAt.toISOString(), updatedAt: job.updatedAt.toISOString(),
-    cancelRequestedAt: job.cancelRequestedAt?.toISOString() ?? null,
-  }));
-  return (
-    <>
-      <h1 className={styles.title}>{copy.jobs}</h1>
-      <p className={styles.intro}>{copy.simulation}</p>
-      <JobList initial={items} copy={copy} locale={locale} />
-      {jobs.nextCursor && <a className={styles.breadcrumb} href={`?cursor=${jobs.nextCursor}`}>{copy.more}</a>}
-    </>
-  );
+  const parsed = pageInput.safeParse(query);
+  const page = parsed.success ? parsed.data : { limit: 20 };
+  const render = query.view === "render";
+  const db = getDatabase();
+  const [generation, renders] = await Promise.all([
+    render ? undefined : listJobs(db, account.id, page),
+    render ? listRenderHistory(db, account.id, page) : undefined,
+  ]);
+  const items = renders?.items ?? generation?.items ?? [];
+  const projects = await listOwnedProjectLabels(account.id, [...new Set(items.map(({ universeId }) => universeId))]);
+  const byProject = new Map(projects.map((project) => [project.id, { name: project.name, archived: Boolean(project.archivedAt) }]));
+  const base = `/${locale}/studio/jobs`;
+  const copyJobs = copy.jobsPage;
+  const nextCursor = renders?.nextCursor ?? generation?.nextCursor;
+  function href(view: "generation" | "render", cursor?: string) {
+    const params = new URLSearchParams();
+    if (view === "render") params.set("view", view);
+    if (page.limit !== 20) params.set("limit", String(page.limit));
+    if (cursor) params.set("cursor", cursor);
+    return params.size ? `${base}?${params}` : base;
+  }
+
+  return <>
+    <h1 className={styles.title}>{copy.generation.jobs}</h1>
+    <p className={styles.intro}>{copyJobs.description}</p>
+    <nav className={jobsStyles.tabs} aria-label={copy.generation.jobs}>
+      <Link aria-current={!render ? "page" : undefined} href={href("generation")}>
+        <Icon name="sparkles" size={16} />{copyJobs.generation}
+      </Link>
+      <Link aria-current={render ? "page" : undefined} href={href("render")}>
+        <Icon name="film" size={16} />{copyJobs.render}
+      </Link>
+    </nav>
+    {!items.length && <section className={jobsStyles.empty}>
+      <span className={jobsStyles.emptyIcon} aria-hidden="true">
+        <Icon name={render ? "film" : "sparkles"} size={22} />
+      </span>
+      <h2 className={jobsStyles.emptyTitle}>{page.cursor ? copyJobs.noOlder : render ? copyJobs.renderEmpty : copyJobs.generationEmpty}</h2>
+      <p className={jobsStyles.emptyText}>{page.cursor ? copyJobs.latestHint : render ? copyJobs.renderHint : copyJobs.generationHint}</p>
+      {!page.cursor && <Link className={`${styles.secondary} ${jobsStyles.emptyAction}`} href={`/${locale}/studio`}>{copy.hub.goToProjects}</Link>}
+    </section>}
+    <div className={jobsStyles.list}>
+      {generation?.items.map((job) => <GenerationJobCard key={`${job.id}:${job.updatedAt.toISOString()}`}
+        initial={jobView.parse({ ...job, createdAt: job.createdAt.toISOString(), updatedAt: job.updatedAt.toISOString(),
+          cancelRequestedAt: job.cancelRequestedAt?.toISOString() ?? null })}
+        project={byProject.get(job.universeId)} copy={copy.generation} ui={copyJobs} locale={locale} />)}
+      {renders?.items.map((job) => <RenderJobCard key={`${job.id}:${job.updatedAt.toISOString()}:${job.hasRetry}`}
+        initial={{ id: job.id, status: job.status, outputAssetId: job.outputAssetId, updatedAt: job.updatedAt.toISOString(),
+          outputReadyAt: job.outputReadyAt?.toISOString() ?? null }}
+        universeId={job.universeId} storyId={job.storyAvailable ? job.storyId : null} canRetryStory={!job.storyId || job.storyAvailable}
+        height={job.height} hasRetry={job.hasRetry} latestHref={href("render")} project={byProject.get(job.universeId)}
+        copy={copy.renderExport} ui={copyJobs} locale={locale} />)}
+    </div>
+    {(page.cursor || nextCursor) && <nav className={jobsStyles.pagination} aria-label={copyJobs.historyNavigation}>
+      {page.cursor && <Link className={styles.secondary} href={href(render ? "render" : "generation")}>{copyJobs.latest}</Link>}
+      {nextCursor && <Link className={styles.secondary} href={href(render ? "render" : "generation", nextCursor)}>{copy.generation.more}</Link>}
+    </nav>}
+  </>;
 }

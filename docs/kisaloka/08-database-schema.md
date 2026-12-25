@@ -8,18 +8,20 @@ PostgreSQL + Drizzle. This is a conceptual schema for implementation, not final 
 | users | id, email unique normalized, name, locale, role user/admin, verification, `must_change_password`, auth-maintained fields |
 | sessions, accounts, verifications | Better Auth schema as required; use its migration strategy, don't duplicate passwords/sessions |
 | universes | id, owner_user_id FK, name, description, genre, project_language, cover_asset_version_id nullable, archived_at, deleted_at |
+| project_templates | id, owner_user_id nullable FK cascade (null for global), scope (personal/global), name, description, genre, project_language, category, published, snapshot JSONB (self-contained full project snapshot), stats JSONB, revision |
 | universe_members | universe_id FK, user_id FK, role editor/reviewer, invited_by, joined_at; unique project+user |
 | universe_invitations | universe_id FK, normalized email, role editor/reviewer, unique token hash, invited_by, expires_at, accepted_at, revoked_at; one active invite per project+email |
 | universe_styles | id, universe_id FK, version_no, medium, palette JSONB, lighting, mood, camera notes, aspect_ratio, negative_constraints, approved_at |
-| characters | id, universe_id FK, name, summary, active_version_id nullable, archived_at |
+| characters | id, universe_id FK, name, persona JSONB (archetype, spectrum, secrets, arcs), persona_revision, graph_x/graph_y nullable coordinates |
 | character_versions | id, character_id FK, version_no, identity JSONB typed schema (traits/backstory), status draft/approved, approved_at, immutable once approved |
 | character_appearances | id, character_id FK, version_no, character_version_id FK, outfit/accessories/appearance JSONB, approved_at |
 | character_references | id, character_version_id FK, appearance_id nullable, slot, asset_version_id FK, status, approved_at, active flag |
-| character_relationships | universe_id, source_character_id, target_character_id, type, description; unique scoped relation where appropriate, no cross universe/self unless explicitly allowed |
-| locations | id, universe_id, name, active_version_id, archived_at |
+| character_relationships | id, universe_id FK cascade, source_character_id FK cascade, target_character_id FK cascade, label, reverse_label, category, direction, status, strength (1..5), description, story_links JSONB, revision; distinct source/target check, universe-scoped |
+| locations | id, universe_id, name, place_profile JSONB (type, summary, atmosphere, architecture, history, secrets, linked characters/stories), place_revision, map_x/map_y nullable coordinates |
+| location_connections | id, universe_id FK cascade, source_location_id FK cascade, target_location_id FK cascade, label, reverse_label, category, direction, status, travel_time, description, story_links JSONB, revision; distinct source/target check |
 | location_versions | location_id, version_no, typed content, status, approved_at |
 | location_references | location_version_id, slot/view, asset_version_id, approval |
-| world_rules | universe_id, title, description, category, order |
+| world_records | id, universe_id, kind (style/prop/lore/region/organization/culture/history/rule/power), active_version, profile JSONB (tailored per-kind sections, overview, tags, secrets, continuity_notes, multi-links & relations), profile_revision, archived_at |
 | props | universe_id, name, description, active_version_id nullable |
 | prop_versions | prop_id, version_no, description, reference asset_version_id, approved_at |
 | stories | id, universe_id, title, synopsis, content, language, revision, archived_at |

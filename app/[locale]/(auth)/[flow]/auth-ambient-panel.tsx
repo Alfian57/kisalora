@@ -1,30 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import styles from "./auth.module.css";
 
-type AuthPanelCopy = {
-  kicker: string;
-  title: string;
-  description: string;
-};
-
-const desktopQuery = "(min-width: 54.01rem)";
+const desktopQuery = "(min-width: 54rem)";
 const motionQuery = "(prefers-reduced-motion: no-preference)";
+const previewVideo = "/marketing/landing/auth-elara-window.mp4";
+const previewPoster = "/marketing/landing/auth-elara-window.webp";
 
-export function AuthAmbientPanel({
-  copy,
-  playLabel,
-  pauseLabel,
-}: {
-  copy: AuthPanelCopy;
-  playLabel: string;
-  pauseLabel: string;
+export function AuthAmbientPanel({ children, copy }: {
+  children: ReactNode;
+  copy: { title: string; description: string };
 }) {
   const video = useRef<HTMLVideoElement>(null);
-  const preference = useRef<boolean | null>(null);
-  const [state, setState] = useState<"poster" | "playing" | "paused">("poster");
-  const playing = state === "playing";
+  const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
     const clip = video.current;
@@ -34,8 +23,9 @@ export function AuthAmbientPanel({
     const motion = window.matchMedia(motionQuery);
 
     const syncPlayback = () => {
-      if (desktop.matches && !document.hidden && (preference.current ?? motion.matches)) {
-        void clip.play().catch(() => setState("poster"));
+      if (!document.hidden && desktop.matches && motion.matches) {
+        // The poster stays visible if the browser blocks autoplay.
+        void clip.play().catch(() => {});
       } else {
         clip.pause();
       }
@@ -52,48 +42,26 @@ export function AuthAmbientPanel({
     };
   }, []);
 
-  function togglePlayback() {
-    const clip = video.current;
-    if (!clip) return;
-
-    preference.current = clip.paused;
-    if (clip.paused) void clip.play().catch(() => setState("poster"));
-    else clip.pause();
-  }
-
   return (
-    <aside className={styles.art}>
+    <figure className={styles.art}>
+      <figcaption className={styles.artCaption}>
+        {children}
+        <p className={styles.artHeadline}>{copy.title}</p>
+        <p className={styles.artDescription}>{copy.description}</p>
+      </figcaption>
       <video
         aria-hidden="true"
         className={styles.artVideo}
-        data-state={state}
+        hidden={unavailable}
         loop
         muted
-        onPause={() => setState((previous) => (previous === "poster" ? previous : "paused"))}
-        onPlaying={() => setState("playing")}
+        onError={() => setUnavailable(true)}
         playsInline
-        poster="/marketing/landing/auth-elara-window.webp"
+        poster={previewPoster}
         preload="none"
         ref={video}
-        src="/marketing/landing/auth-elara-window.mp4"
+        src={previewVideo}
       />
-      <div className={styles.artScrim} aria-hidden="true" />
-      <div className={styles.artContent}>
-        <div className={styles.artBottom}>
-          <div className={styles.artCopy}>
-            <p className={styles.artKicker}>{copy.kicker}</p>
-            <p className={styles.artTitle}>{copy.title}</p>
-            <p className={styles.artDescription}>{copy.description}</p>
-          </div>
-          <button
-            aria-label={playing ? pauseLabel : playLabel}
-            className={styles.artToggle}
-            data-playing={playing}
-            onClick={togglePlayback}
-            type="button"
-          />
-        </div>
-      </div>
-    </aside>
+    </figure>
   );
 }

@@ -1,49 +1,48 @@
 import { Suspense } from "react";
-import { getLocale, getTranslations } from "next-intl/server";
+import { getLocale, getMessages, getTranslations } from "next-intl/server";
+import { z } from "zod";
+import { PageLoading } from "@/app/loading-state";
 import { requireAccount } from "@/lib/auth/session";
-import { listUniverses } from "@/modules/universe/service";
-import { readPortfolioWorkspace } from "@/modules/portfolio/service";
-import styles from "@/app/workspace.module.css";
-import { PortfolioEntryForm, PortfolioProfileForm } from "./portfolio-controls";
+import { listPublishedPortfolios, readPortfolioWorkspace } from "@/modules/portfolio/service";
+import { PortfolioWorkspace } from "./portfolio-controls";
 
-async function PortfolioSettingsContent() {
-  const [locale, t] = await Promise.all([getLocale(), getTranslations("portfolio")]);
+type SearchParams = PageProps<"/[locale]/studio/portfolio">["searchParams"];
+
+const pageSchema = z.coerce.number().int().min(1).default(1);
+
+async function PortfolioSettingsContent({ searchParams }: { searchParams: SearchParams }) {
+  const [locale, { portfolio }, search] = await Promise.all([getLocale(), getMessages(), searchParams]);
   const account = await requireAccount(locale);
-  const [{ profile, entries }, { items: universes }] = await Promise.all([
-    readPortfolioWorkspace(account.id), listUniverses(account.id, { limit: 30 }),
+  const parsedPage = pageSchema.safeParse(Array.isArray(search.page) ? search.page[0] : search.page);
+  const requestedPage = parsedPage.success ? parsedPage.data : 1;
+  const [{ profile }, community] = await Promise.all([
+    readPortfolioWorkspace(account.id),
+    listPublishedPortfolios({ viewerId: account.id, page: requestedPage, pageSize: 12, excludeOwn: true }),
   ]);
-  const byUniverse = new Map(entries.map((entry) => [entry.universeId, entry]));
-  const copy = {
-    slug: t("slug"), displayName: t("displayName"), bio: t("bio"), makePublic: t("makePublic"), privacy: t("privacy"),
-    save: t("save"), working: t("working"), saved: t("saved"), failed: t("failed"), entryTitle: t("entryTitle"),
-    preview: t("preview"), publishThis: t("publishThis"), profileMustBePublic: t("profileMustBePublic"),
-    saveEntry: t("saveEntry"), hidden: t("hidden"), unpublish: t("unpublish"),
-  };
-  return <div>
-    <a className={styles.breadcrumb} href={`/${locale}/studio`}>{t("back")}</a>
-    <h1 className={styles.title}>{t("settingsTitle")}</h1>
-    <p className={styles.intro}>{t("settingsDescription")}</p>
-    <section className={`${styles.panel} ${styles.narrow}`}>
-      <h2 className={styles.cardTitle}>{t("profileTitle")}</h2>
-      <PortfolioProfileForm copy={copy} profile={profile} />
-      {profile?.isPublic && <p className={styles.section}><a href={`/${locale}/creators/${profile.slug}`}>{t("openPublic")}</a></p>}
-    </section>
-    <section className={styles.section}>
-      <h2 className={styles.cardTitle}>{t("projectsTitle")}</h2>
-      <p className={styles.cardText}>{t("projectsDescription")}</p>
-      {universes.length ? <div className={styles.grid}>
-        {universes.filter((universe) => !universe.archivedAt).map((universe) => <PortfolioEntryForm
-          copy={copy} entry={byUniverse.get(universe.id)} key={universe.id} profilePublic={profile?.isPublic ?? false}
-          universeId={universe.id} universeName={universe.name}
-        />)}
-      </div> : <p className={styles.cardText}>{t("noProjects")}</p>}
-    </section>
-  </div>;
+
+  return (
+    <PortfolioWorkspace
+      copy={portfolio}
+      locale={locale}
+      profile={profile}
+      community={{
+        ...community,
+        items: community.items.map((item) => ({
+          ...item,
+          updatedAt: item.updatedAt.toISOString(),
+        })),
+      }}
+    />
+  );
 }
 
-export default async function PortfolioSettingsPage() {
+export const instant = false;
+
+export default async function PortfolioSettingsPage({ searchParams }: { searchParams: SearchParams }) {
   const t = await getTranslations("portfolio");
-  return <Suspense fallback={<p role="status" className={styles.cardText}>{t("loading")}</p>}>
-    <PortfolioSettingsContent />
-  </Suspense>;
+  return (
+    <Suspense fallback={<PageLoading label={t("loading")} />}>
+      <PortfolioSettingsContent searchParams={searchParams} />
+    </Suspense>
+  );
 }

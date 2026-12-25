@@ -1,7 +1,7 @@
 CREATE TABLE world_records (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   universe_id uuid NOT NULL REFERENCES universes(id),
-  kind varchar(16) NOT NULL CHECK (kind IN ('style', 'prop', 'lore')),
+  kind varchar(16) NOT NULL CHECK (kind IN ('style', 'prop', 'lore', 'region', 'organization', 'culture', 'history', 'rule', 'power')),
   active_version integer,
   archived_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -22,3 +22,5 @@ CREATE TABLE world_record_versions (
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX world_record_versions_number ON world_record_versions(record_id, version_number);
+--> statement-breakpoint
+ALTER TABLE "world_record_versions" ADD COLUMN "revision" integer DEFAULT 1 NOT NULL;

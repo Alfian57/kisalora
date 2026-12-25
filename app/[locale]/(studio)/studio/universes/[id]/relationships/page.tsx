@@ -1,0 +1,47 @@
+import { Suspense } from "react";
+import { getTranslations } from "next-intl/server";
+import type { GraphCharacterNode } from "@/modules/story/relationship-contracts";
+import { listCharacterRelationships } from "@/modules/story/relationships";
+import { referenceData } from "../reference-data";
+import { CreativeWorkspaceSkeleton } from "../workspace-skeleton";
+import { RelationshipWorkspace } from "./relationship-workspace";
+
+export const instant = false;
+
+export default async function RelationshipsPage({ params }: PageProps<"/[locale]/studio/universes/[id]/relationships">) {
+  const [{ id }, t] = await Promise.all([params, getTranslations("studio")]);
+  const { ownerId, path, editable, refs, stories } = await referenceData(id);
+  const relationships = await listCharacterRelationships(ownerId, id);
+
+  const latestByCharacter = new Map<string, (typeof refs.characters)[number]>();
+  for (const row of refs.characters) {
+    latestByCharacter.set(row.id, row);
+  }
+
+  const characters: GraphCharacterNode[] = Array.from(latestByCharacter.values()).map((row) => ({
+    id: row.id,
+    name: row.name,
+    role: row.profile.role ?? "",
+    identity: row.identity,
+    imageId: row.imageId ?? row.slots[0]?.assetId ?? null,
+    approved: Boolean(row.approvedAt),
+    version: row.version,
+    persona: row.persona,
+    personaRevision: row.personaRevision,
+    graphX: row.graphX,
+    graphY: row.graphY,
+  }));
+
+  return (
+    <Suspense fallback={<CreativeWorkspaceSkeleton label={t("loading")} />}>
+      <RelationshipWorkspace
+        universeId={id}
+        path={path}
+        editable={editable}
+        characters={characters}
+        initialRelationships={relationships}
+        stories={stories}
+      />
+    </Suspense>
+  );
+}

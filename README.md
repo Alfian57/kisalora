@@ -13,19 +13,23 @@ bun install
 bun run dev:all
 ```
 
-`dev:all` starts PostgreSQL and Mailpit, applies migrations, prepares the seed accounts and catalog, and starts Kisalora at [localhost:3000](http://localhost:3000). For an optimized loopback-only preview, use `bun run start:all`. Both commands deliver development mail to [Mailpit](http://127.0.0.1:8025). Stop the web server with `Ctrl+C` and the containers with `docker compose --env-file env/.env.development -f compose.dev.yaml down`.
+`dev:all` starts PostgreSQL and Mailpit, applies migrations, prepares the seed accounts and catalog, builds and starts the background generation/render worker, and starts Kisalora at [localhost:3000](http://localhost:3000). For an optimized loopback-only preview (including the worker), use `bun run start:all`. Both commands deliver development mail to [Mailpit](http://127.0.0.1:8025). Stop both the web server and worker with `Ctrl+C`, and stop the containers with `docker compose --env-file env/.env.development -f compose.dev.yaml down`.
 
 Register at `/en/sign-up` or `/id/sign-up` and enter the code from Mailpit. The code is valid for 10 minutes and can be resent after two minutes. Signing in with correct credentials before verification returns to the same flow without asking for an email again. The verified user goes directly to the Studio or the requested in-app page. Password reset emails contain a link.
 
 The development seeds are `kykyrizky57@gmail.com` (user) and `alfiangadingsaputra@gmail.com` (admin). Both are preverified and must change the local temporary password (`password`) on first sign-in. On existing development data, `dev:all` can replace the two legacy seed addresses in place if their current passwords still match the development seed password. Reruns preserve rotated passwords. Use the deployment guide to prepare separate production password files.
 
-Run `bun run worker:dev` in a second terminal to process queued image, video, voice, and render jobs. In mock mode, media is generated locally and labeled as mock; video is a still-image animation and audio is a tone. In staging, Dodo Test Mode can be enabled with dedicated test credentials, product IDs, and a reachable webhook endpoint. Dodo credits are granted only after a verified webhook. Subscription management through Dodo is not yet connected. Paid plans can export private H.264/AAC MP4 files with optional audio and burned subtitles.
+Both `dev:all` and `start:all` automatically run the background worker alongside the web server (`bun run worker:dev` remains available if you want to run the worker standalone in a separate terminal) to process queued image, video, voice, and render jobs. In mock mode, media is generated locally and labeled as mock; video is a still-image animation and audio is a tone. In staging, Dodo Test Mode can be enabled with dedicated test credentials, product IDs, and a reachable webhook endpoint. Dodo credits are granted only after a verified webhook. Subscription management through Dodo is not yet connected. Paid plans can export private H.264/AAC MP4 files with optional audio and burned subtitles.
+
+Open Studio and select **Try a sample project** to create The Verdant Archive. Its private media, storyboard, and 15-second edit are ready to preview. On an eligible plan, open **Edit** to change the composition and **Export** to render a scene or range.
+
+The Studio changes update existing Drizzle migrations. Start with a fresh database for this version. For an installation with data, create a coordinated database and media backup before planning any reset or data import. The normal migration command skips versions that have already been applied.
 
 Operators can run `scripts/ops/backup.sh` and `scripts/ops/restore-drill.sh` with the documented Restic and isolated PostgreSQL settings. The local backup/restore drill passed; an offsite repository and scheduled monitoring still need deployment configuration.
 
 `/healthz` reports process liveness. `/readyz` checks auth configuration, the seeded database, and writable storage. Public pricing shows the proposed tiers as a preview.
 
-An operator with database access can grant an existing verified account access to the aggregate-only `/en/admin` and `/id/admin` views using `bun --env-file=env/.env.development run db:grant-admin <email>`.
+An operator with database access can grant an existing verified account access to the role-gated `/en/admin` and `/id/admin` workspaces using `bun --env-file=env/.env.development run db:grant-admin <email>`.
 
 Run the static checks with:
 
@@ -46,6 +50,19 @@ bun run test:web
 ```
 
 With the test web server running on port 3107, run `bun run test:e2e` in another terminal. Integration tests create disposable databases using the local `kisalora_test` connection.
+
+The browser export test uses a real render worker and mock billing. Keep the test web server running, then start the worker with the same test database and storage directory.
+
+```bash
+bun run worker:build
+STORAGE_ROOT="$PWD/.local/test-storage" node --env-file=env/.env.test build/worker/index.mjs
+```
+
+Run the export test from a separate terminal with the test worker active.
+
+```bash
+KISALORA_E2E_RENDER=1 bun run test:e2e -- tests/e2e/studio-export.spec.ts --project=en-desktop
+```
 
 The [deployment guide](docs/kisaloka/12-deployment-backup-restore.md#studio-deployment-and-transactional-email) covers the production environment, Postfix, DNS, and protected seed credentials.
 
@@ -80,3 +97,8 @@ Visual references and fictional demo assets are under [`docs/assets/`](docs/asse
 - Use deterministic mock providers by default in development and tests. Clearly label mock output.
 - Keep AI and billing credentials server-side. Do not make paid provider calls, create real checkouts, or deploy without explicit owner authorization.
 - Treat the pricing, provider, capacity, and business figures in the specs as assumptions until validated.
+
+## Test pyramid & MCP integration
+
+- Run fast DB-free unit tests with `bun run test:unit`, PostgreSQL/route integration tests with `bun run test:integration`, and Playwright E2E flows with `bun run test:e2e`.
+- External AI agents (Claude Code, Codex CLI, Antigravity) can connect to `/api/v1/mcp` using scoped personal Bearer tokens (`ksl_...`) managed in **Studio → Settings → MCP Access**.

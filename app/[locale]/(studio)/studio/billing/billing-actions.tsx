@@ -7,10 +7,20 @@ import styles from "@/app/workspace.module.css";
 import type messages from "@/messages/en.json";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { checkoutInput } from "@/modules/billing/contracts";
-import { ConfirmationButton } from "../confirmation-button";
+import { ConfirmationButton } from "@/app/confirmation-button";
 import { requestError } from "../studio-actions";
+import css from "./billing.module.css";
 
 const checkoutRedirect = z.object({ data: z.object({ checkoutUrl: z.string().min(1).max(2048) }) });
+const voucherPreviewSchema = z.object({
+  data: z.object({
+    code: z.string(),
+    name: z.string(),
+    originalPriceCents: z.number(),
+    discountCents: z.number(),
+    finalPriceCents: z.number(),
+  }),
+});
 
 export function CheckoutButton({ copy, locale, input, label }: {
   copy: typeof messages.billing;
@@ -18,9 +28,37 @@ export function CheckoutButton({ copy, locale, input, label }: {
   input: z.infer<typeof checkoutInput>;
   label: string;
 }) {
+  const isId = locale === "id";
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const [voucherCode, setVoucherCode] = useState("");
+  const [preview, setPreview] = useState<z.infer<typeof voucherPreviewSchema>["data"] | null>(null);
+  const [voucherError, setVoucherError] = useState("");
   const key = useRef<string | null>(null);
+
+  async function applyVoucher() {
+    const trimmed = voucherCode.trim().toUpperCase();
+    if (!trimmed) return;
+    setVoucherError("");
+    setPreview(null);
+    try {
+      const response = await fetch("/api/v1/billing/vouchers/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: trimmed, kind: input.kind, itemCode: input.code }),
+      });
+      if (!response.ok) {
+        setVoucherError(isId ? "Kode voucher tidak berlaku atau sudah kedaluwarsa." : "Voucher code is invalid or expired.");
+        return;
+      }
+      const parsed = voucherPreviewSchema.parse(await response.json());
+      setPreview(parsed.data);
+      setVoucherCode(parsed.data.code);
+      key.current = null;
+    } catch {
+      setVoucherError(isId ? "Gagal memeriksa voucher." : "Failed to verify voucher.");
+    }
+  }
 
   async function startCheckout() {
     setBusy(true);
@@ -29,9 +67,14 @@ export function CheckoutButton({ copy, locale, input, label }: {
       const response = await fetch("/api/v1/billing/checkout", {
         method: "POST",
         headers: {
-          "Content-Type": "application/json", "Idempotency-Key": key.current, "x-kisalora-locale": locale,
+          "Content-Type": "application/json",
+          "Idempotency-Key": key.current,
+          "x-kisalora-locale": locale,
         },
-        body: JSON.stringify(input),
+        body: JSON.stringify({
+          ...input,
+          ...(preview ? { voucherCode: preview.code } : {}),
+        }),
       });
       if (!response.ok) {
         const code = await requestError(response);
@@ -56,30 +99,92 @@ export function CheckoutButton({ copy, locale, input, label }: {
   }
 
   return (
-    <div>
-      <button className={styles.primary} disabled={busy} onClick={startCheckout} type="button">
+    <div className={css.checkoutControl}>
+      <div className={css.voucherRow}>
+        <input
+          type="text"
+          className={css.voucherInput}
+          aria-label={isId ? "Kode voucher" : "Voucher code"}
+          placeholder="KISALORA10"
+          maxLength={32}
+          disabled={busy}
+          value={voucherCode}
+          onChange={(e) => {
+            setVoucherCode(e.target.value.toUpperCase());
+            if (preview) {
+              setPreview(null);
+              key.current = null;
+            }
+            setVoucherError("");
+          }}
+        />
+        <button
+          type="button"
+          className={css.voucherApply}
+          disabled={busy || voucherCode.trim().length < 3}
+          onClick={applyVoucher}
+        >
+          {isId ? "Pakai" : "Apply"}
+        </button>
+      </div>
+      {voucherError && <p className={css.voucherError} role="alert">{voucherError}</p>}
+      {preview && (
+        <div className={css.voucherPreview} role="status">
+          <span>
+            <s>${(preview.originalPriceCents / 100).toFixed(2)}</s>{" "}
+            <strong>${(preview.finalPriceCents / 100).toFixed(2)}</strong>
+          </span>
+          <span>{isId ? "hemat" : "save"} ${(preview.discountCents / 100).toFixed(2)}</span>
+        </div>
+      )}
+      <button
+        className={`${styles.primary} ${css.fullWidthAction}`}
+        disabled={busy}
+        onClick={startCheckout}
+        type="button"
+      >
         {busy ? copy.working : label}
       </button>
     </div>
   );
 }
 
-export function BillingAction({ copy, label, path, body, confirmation, portalLocale }: {
+export function BillingAction({
+  copy,
+  label,
+  path,
+  body,
+  confirmation,
+  portalLocale,
+  variant = "secondary",
+  fullWidth = false,
+}: {
   copy: typeof messages.billing;
   label: string;
   path: string;
   body?: { code: string } | { periodEnd: string } | { action: "confirm" | "cancel" | "refund" };
   confirmation?: { message: string; subject?: string; destructive?: boolean };
   portalLocale?: "en" | "id";
+  variant?: "primary" | "secondary" | "danger";
+  fullWidth?: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+
+  const buttonClass = [
+    variant === "primary" ? styles.primary : variant === "danger" ? styles.danger : styles.secondary,
+    fullWidth ? css.fullWidthAction : "",
+  ].filter(Boolean).join(" ");
 
   async function act() {
     try {
       const response = await fetch(path, {
         method: "POST",
-        headers: body ? { "Content-Type": "application/json" } : portalLocale ? { "x-kisalora-locale": portalLocale } : undefined,
+        headers: body
+          ? { "Content-Type": "application/json" }
+          : portalLocale
+            ? { "x-kisalora-locale": portalLocale }
+            : undefined,
         body: body ? JSON.stringify(body) : undefined,
       });
       if (!response.ok) {
@@ -107,15 +212,13 @@ export function BillingAction({ copy, label, path, body, confirmation, portalLoc
     setBusy(false);
   }
 
+  if (confirmation) {
+    return <ConfirmationButton className={buttonClass} label={label} {...confirmation} onConfirm={act} />;
+  }
+
   return (
-    <div>
-      {confirmation ? (
-        <ConfirmationButton className={styles.secondary} label={label} {...confirmation} onConfirm={act} />
-      ) : (
-        <button className={styles.secondary} disabled={busy} onClick={run} type="button">
-          {busy ? copy.working : label}
-        </button>
-      )}
-    </div>
+    <button className={buttonClass} disabled={busy} onClick={run} type="button">
+      {busy ? copy.working : label}
+    </button>
   );
 }

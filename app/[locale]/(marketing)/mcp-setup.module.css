@@ -1,0 +1,335 @@
+.mcpSection {
+  position: relative;
+  isolation: isolate;
+  padding-block: clamp(4.25rem, 9.5dvh, 7.5rem);
+  border-block-start: 1px solid var(--landing-rule);
+  background:
+    radial-gradient(ellipse at 78% 22%, rgb(217 184 117 / 0.085), transparent 60%),
+    radial-gradient(ellipse at 18% 82%, rgb(41 82 65 / 0.16), transparent 58%),
+    linear-gradient(180deg, #0c1210 0%, #101915 50%, #0c1210 100%);
+}
+
+.mcpSection::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: url("/marketing/landing/verdant-archive-pattern.webp") center top / clamp(17rem, 29vw, 25rem) auto repeat;
+  mask-image: linear-gradient(90deg, black, rgb(0 0 0 / 0.65) 18%, rgb(0 0 0 / 0.65) 82%, black);
+  opacity: 0.22;
+  content: "";
+  pointer-events: none;
+}
+
+.container {
+  inline-size: var(--landing-width);
+  margin-inline: auto;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.04fr);
+  gap: clamp(2rem, 4.5vw, 4rem);
+  align-items: center;
+}
+
+.copyColumn {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.eyebrow {
+  margin: 0;
+  color: var(--landing-accent);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+
+.title {
+  margin: 0;
+  color: var(--landing-text);
+  font-family: var(--body-font);
+  font-size: clamp(2rem, 3.6vw, 3.25rem);
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  line-height: 1.09;
+  text-wrap: balance;
+}
+
+.subtitle {
+  margin: 0;
+  max-inline-size: 36rem;
+  color: var(--landing-muted);
+  font-size: clamp(0.95rem, 1.2vw, 1.0625rem);
+  line-height: 1.68;
+}
+
+.capabilities {
+  list-style: none;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.8rem;
+}
+
+.capabilityItem {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.95rem 1.05rem;
+  border-radius: 0.9rem;
+  border: 1px solid rgb(243 240 231 / 0.08);
+  background: rgb(17 25 20 / 0.72);
+  transition: border-color 180ms var(--landing-ease), background 180ms var(--landing-ease);
+}
+
+.capabilityItem:hover {
+  border-color: rgb(217 184 117 / 0.28);
+  background: rgb(21 31 25 / 0.88);
+}
+
+.capabilityHeader {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.capabilityIcon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
+  border-radius: 0.65rem;
+  border: 1px solid rgb(217 184 117 / 0.26);
+  background: linear-gradient(155deg, rgb(217 184 117 / 0.14), rgb(217 184 117 / 0.04));
+  color: var(--landing-accent);
+}
+
+.capabilityHeader strong {
+  color: var(--landing-text);
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.capabilityDescription {
+  margin: 0;
+  color: var(--landing-muted);
+  font-size: 0.86rem;
+  line-height: 1.55;
+}
+
+.showcaseCard {
+  display: grid;
+  gap: 1.125rem;
+  padding: clamp(1.15rem, 2.4vw, 1.5rem);
+  border-radius: 1.25rem;
+  border: 1px solid rgb(217 184 117 / 0.22);
+  background: linear-gradient(160deg, rgb(20 31 25 / 0.94) 0%, rgb(13 20 17 / 0.96) 100%);
+  box-shadow:
+    inset 0 1px 0 rgb(243 240 231 / 0.08),
+    0 24px 56px rgb(0 0 0 / 0.45);
+}
+
+.showcaseHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding-block-end: 0.875rem;
+  border-block-end: 1px solid rgb(243 240 231 / 0.08);
+}
+
+.protocolBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--landing-text);
+  font-size: 0.84rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.protocolIcon {
+  color: var(--landing-accent);
+  flex: none;
+}
+
+.agentList {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.agentRow {
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.85rem 0.95rem;
+  border-radius: 0.9rem;
+  border: 1px solid rgb(243 240 231 / 0.08);
+  background: rgb(243 240 231 / 0.032);
+  transition:
+    border-color 180ms var(--landing-ease),
+    background 180ms var(--landing-ease),
+    transform 180ms var(--landing-ease);
+}
+
+.agentRow:hover {
+  border-color: rgb(217 184 117 / 0.34);
+  background: rgb(243 240 231 / 0.055);
+  transform: translateY(-1px);
+}
+
+.agentLogoBox {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 3rem;
+  block-size: 3rem;
+  border-radius: 0.8rem;
+  border: 1px solid rgb(243 240 231 / 0.1);
+  background: linear-gradient(155deg, rgb(25 38 31 / 0.95), rgb(14 22 18 / 0.95));
+  box-shadow: inset 0 1px 0 rgb(243 240 231 / 0.08);
+}
+
+.agentLogo {
+  display: block;
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}
+
+.agentInfo {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.agentNameRow {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.agentNameRow strong {
+  color: var(--landing-text);
+  font-size: 0.96rem;
+  font-weight: 650;
+}
+
+.agentMaker {
+  color: var(--landing-muted);
+  font-size: 0.76rem;
+  font-weight: 500;
+}
+
+.agentInfo p {
+  margin: 0;
+  color: var(--landing-muted);
+  font-size: 0.81rem;
+  line-height: 1.42;
+}
+
+.statStrip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin: 0;
+}
+
+.statItem {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.75rem;
+  border: 1px solid rgb(243 240 231 / 0.07);
+  background: rgb(10 16 14 / 0.55);
+  text-align: center;
+}
+
+.statItem dt {
+  order: 2;
+  color: var(--landing-muted);
+  font-size: 0.72rem;
+}
+
+.statItem dd {
+  order: 1;
+  margin: 0;
+  color: var(--landing-accent);
+  font-size: 1.15rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.promptCard {
+  margin: 0;
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.95rem 1.05rem;
+  border-radius: 0.9rem;
+  border: 1px solid rgb(243 240 231 / 0.08);
+  background: rgb(10 16 14 / 0.58);
+  transition: border-color 180ms var(--landing-ease), background 180ms var(--landing-ease);
+}
+
+.promptCard:hover {
+  border-color: rgb(217 184 117 / 0.24);
+  background: rgb(12 19 16 / 0.72);
+}
+
+.promptCaption {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--landing-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.promptCaptionIcon {
+  color: var(--landing-accent);
+  flex: none;
+}
+
+.promptQuote {
+  margin: 0;
+  color: #f1ede0;
+  font-size: 0.87rem;
+  font-weight: 450;
+  line-height: 1.58;
+  text-wrap: pretty;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .capabilityItem,
+  .agentRow,
+  .promptCard {
+    transition: none;
+  }
+
+  .agentRow:hover {
+    transform: none;
+  }
+}
+
+@media (max-width: 960px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 540px) {
+  .agentRow {
+    grid-template-columns: 2.75rem minmax(0, 1fr);
+  }
+
+  .statStrip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

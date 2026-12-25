@@ -1,116 +1,243 @@
-import Image from "next/image";
-import { FieldCaption } from "@/app/form-fields";
-import { getFormatter, getLocale, getMessages } from "next-intl/server";
+import { Suspense } from "react";
+import Link from "next/link";
+import { getFormatter, getMessages, getTranslations } from "next-intl/server";
+import { Icon } from "@/app/studio-icon";
 import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
-import styles from "@/app/workspace.module.css";
 import { assetQuery } from "@/modules/asset/library";
-import { AssetMetadata } from "./asset-metadata";
-import { browseAssets, listAssets } from "@/modules/asset/service";
+import { assetDetails, browseAssets, mediaIndex } from "@/modules/asset/service";
 import { getDatabase } from "@/db/client";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
+import { productionUsage } from "@/modules/story/usage";
+import { universeId } from "@/modules/universe/schemas";
+import { Backlinks } from "../backlinks";
 import { CreativeAction } from "../creative-controls";
+import { Still } from "../creative-ui";
 import { ownedUniverse } from "../owned-universe";
-import { MediaUpload } from "./media-upload";
-import { GenerateImage } from "./generate-image";
-import { RenderExport } from "./render-export";
+import { ReferenceUsage } from "./reference-usage";
+import { AssetsAiTrigger } from "./ai-generate-trigger";
+import { AssetColumns } from "./asset-columns";
+import { AssetHeaderDialogs } from "./asset-header-dialogs";
+import type { ActiveAssetFilter } from "./asset-gallery-stage";
+import type { PreviewAssetItem } from "./asset-preview-dialog";
+import css from "../production.module.css";
+
+type Asset = Awaited<ReturnType<typeof mediaIndex>>[number];
+type DetailedAsset = Awaited<ReturnType<typeof browseAssets>>["items"][number];
+
+export const instant = false;
 
 export default async function AssetsPage({ params, searchParams }: PageProps<"/[locale]/studio/universes/[id]/assets">) {
-  const [{ id }, copy, format, locale, search] = await Promise.all([params, getMessages(), getFormatter(), getLocale(), searchParams]);
+  const [{ id }, copy, format, search, t] = await Promise.all([params, getMessages(), getFormatter(), searchParams, getTranslations("production")]);
   const { ownerId, role, universe, path } = await ownedUniverse(id);
-  const isOwner = role === "owner";
-  const canEdit = role !== "reviewer";
-  const sanitized = Object.fromEntries(Object.entries(search).filter(([, value]) => typeof value === "string" && value !== ""));
-  const parsed = assetQuery.safeParse(sanitized);
+  const a = copy.assets;
+  const editable = role !== "reviewer" && !universe.archivedAt;
+  const owner = role === "owner" && editable;
+  const query = Object.fromEntries(Object.entries(search).filter((e): e is [string, string] => typeof e[1] === "string" && !!e[1]));
+  const parsed = assetQuery.safeParse(query);
   const filter = parsed.success ? parsed.data : assetQuery.parse({});
-  const [assets, plan, library] = await Promise.all([listAssets(ownerId, id), getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId)), browseAssets(ownerId, id, filter)]);
-  const images = assets.filter((asset) => asset.assetType === "image");
+  const selectedId = universeId.safeParse(query.asset);
+  const [assets, plan, library, selected, usage] = await Promise.all([
+    mediaIndex(ownerId, id), getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId)),
+    browseAssets(ownerId, id, filter), selectedId.success ? assetDetails(ownerId, id, selectedId.data) : undefined,
+    productionUsage(ownerId, id),
+  ]);
+  const current = selected ?? library.items[0];
+  const active = assets.filter((row) => !row.archivedAt);
+  const folders = [...new Set(active.map((row) => row.folder).filter(Boolean))].sort();
+  const name = (row: Pick<Asset, "id" | "title" | "originalName">) => row.title || row.originalName || row.id;
+  function href(changes: Record<string, string | null>) {
+    const params = new URLSearchParams(query);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value === null) params.delete(key);
+      else params.set(key, value);
+    }
+    return path + "/assets?" + params;
+  }
+  const formatMetaLine = (row: DetailedAsset) =>
+    `${row.mime ?? ""} · ${format.number(row.bytes / 1e6, { style: "unit", unit: "megabyte", maximumFractionDigits: 2 })}${row.width && row.height ? ` · ${row.width} × ${row.height}` : ""}`;
+  const formatDuration = (durationMs: number | null) =>
+    durationMs
+      ? format.number(durationMs / 1000, { style: "unit", unit: "second", unitDisplay: "narrow", maximumFractionDigits: 1 })
+      : "";
+  const toPreviewItem = (row: DetailedAsset): PreviewAssetItem => ({
+    id: row.id,
+    name: name(row),
+    assetType: row.assetType,
+    mime: row.mime ?? "",
+    metaLine: formatMetaLine(row),
+    durationLabel: formatDuration(row.durationMs),
+    approved: Boolean(row.approvedAt),
+    archived: Boolean(row.archivedAt),
+    mock: row.renderSource === "mock",
+    detailHref: href({ asset: row.id }),
+  });
+
+  const src = current && `/api/v1/assets/${current.id}/content`;
+  const approvedImages = active.filter((row) => row.assetType === "image" && row.approvedAt).map((row) => ({ id: row.id, title: name(row) }));
+  const aiProvider = getGenerationProviderMode() === "fal" ? "fal" as const : "mock" as const;
+  const metaLine = current ? formatMetaLine(current) : "";
+  const parents = current
+    ? assets
+        .filter((row) => row.assetType === current.assetType && row.createdAt < current.createdAt)
+        .map((row) => ({ id: row.id, name: name(row) }))
+    : [];
+
+  const galleryItems = library.items.map(toPreviewItem);
+  const currentPreviewItem = current ? toPreviewItem(current) : null;
+  const typeTabs = ([undefined, "image", "video", "audio"] as const).map((type) => ({
+    key: type ?? "all",
+    label: type ? a[type] : a.all,
+    href: href({ type: type ?? null, cursor: null, page: null, asset: null }),
+    active: filter.type === type,
+  }));
+
+  const sourceLabels: Record<string, string> = {
+    upload: a.upload,
+    mock: copy.generation.mock,
+    fal: "fal.ai",
+    render: "MP4",
+  };
+  const activeFilters: ActiveAssetFilter[] = [
+    ...(filter.source ? [{ key: "source" as const, label: `${a.source}: ${sourceLabels[filter.source] ?? filter.source}` }] : []),
+    ...(filter.tag ? [{ key: "tag" as const, label: `${a.tag}: ${filter.tag}` }] : []),
+    ...(filter.approved ? [{ key: "approved" as const, label: `${a.approval}: ${filter.approved === "yes" ? copy.creative.approved : copy.creative.draft}` }] : []),
+  ];
+
   return (
-    <>
-      <a className={styles.breadcrumb} href={path}>{universe.name}</a>
-      <h1 className={styles.title}>{copy.assets.title}</h1>
-      <p className={styles.intro}>{copy.assets.description}</p>
-      {isOwner && !universe.archivedAt && (
-        <section className={styles.panel} aria-label={copy.assets.upload}>
-          <MediaUpload copy={copy.assets} universeId={id} />
-        </section>
-      )}
-      {isOwner && !universe.archivedAt && generationAvailable() && (
-        <GenerateImage universeId={id} premiumAvailable={plan.limits.premiumGeneration} provider={getGenerationProviderMode() === "fal" ? "fal" : "mock"}
-          jobsPath={`/${locale}/studio/jobs`} copy={copy.generation}
-          images={images.filter((image) => image.approvedAt).map((image) => ({
-            id: image.id, title: image.originalName ?? copy.assets.title,
-          }))} />
-      )}
-      {isOwner && !universe.archivedAt && <RenderExport assets={assets.map((asset) => ({
-        id: asset.id, name: asset.originalName ?? copy.assets.title, assetType: asset.assetType, durationMs: asset.durationMs,
-      }))} copy={copy.renderExport} universeId={id} enabled={plan.limits.sequencer}
-        maxHeight={plan.limits.maxRenderHeight} maxDuration={plan.limits.maxRenderSeconds} />}
-      {isOwner && <details className={styles.panel}>
-        <summary>{copy.assets.exportZip}</summary>
-        <form className={styles.form} method="get" action={`/api/v1/universes/${id}/exports/portable`}>
-          <p>{copy.assets.exportZipHelp}</p>
-          {assets.map((asset) => <label className={styles.checkRow} key={asset.id}>
-            <input type="checkbox" name="asset" value={asset.id} /><FieldCaption>{asset.originalName}</FieldCaption>
-          </label>)}
-          <button className={styles.secondary} type="submit">{copy.assets.exportZip}</button>
-        </form>
-      </details>}
-      <form className={styles.form} method="get">
-        <label><FieldCaption>{copy.assets.search}</FieldCaption><input name="q" maxLength={120} defaultValue={filter.q} placeholder={copy.assets.searchPlaceholder} /></label>
-        <label><FieldCaption>{copy.assets.mediaType}</FieldCaption><select name="type" defaultValue={filter.type ?? ""}>
-          <option value="">{copy.assets.all}</option><option value="image">{copy.assets.image}</option>
-          <option value="video">{copy.assets.video}</option><option value="audio">{copy.assets.audio}</option>
-        </select></label>
-        <label><FieldCaption>{copy.assets.source}</FieldCaption><select name="source" defaultValue={filter.source ?? ""}>
-          <option value="">{copy.assets.all}</option><option value="upload">{copy.assets.upload}</option>
-          <option value="mock">{copy.generation.mock}</option><option value="fal">fal.ai</option>
-          <option value="render">MP4</option>
-        </select></label>
-        <label><FieldCaption>{copy.assets.tag}</FieldCaption><input name="tag" maxLength={32} defaultValue={filter.tag} placeholder={copy.assets.tagPlaceholder} /></label>
-        <label><FieldCaption>{copy.assets.approval}</FieldCaption><select name="approved" defaultValue={filter.approved ?? ""}>
-          <option value="">{copy.assets.all}</option><option value="yes">{copy.creative.approved}</option>
-          <option value="no">{copy.creative.draft}</option>
-        </select></label>
-        <label className={styles.checkRow}><input name="archived" value="1" type="checkbox" defaultChecked={Boolean(filter.archived)} /><FieldCaption>{copy.assets.archived}</FieldCaption></label>
-        <button className={styles.secondary} type="submit">{copy.assets.filter}</button>
-      </form>
-      {library.items.length === 0 && <p>{copy.assets.noResults}</p>}
-      {library.items.length > 0 && (
-        <div className={styles.grid}>
-          {library.items.map((image) => {
-            const source = `/api/v1/assets/${image.id}/content`;
-            return (
-              <article className={styles.panel} key={image.id}>
-                {image.assetType === "image" ? <Image
-                  alt={image.originalName ?? copy.assets.title} className={styles.assetImage}
-                  height={image.height ?? 1} src={source} unoptimized width={image.width ?? 1}
-                /> : image.assetType === "video" ? <video className={styles.assetImage} controls preload="metadata" src={source} />
-                  : <audio controls preload="metadata" src={source} />}
-                <p className={styles.cardText}>{image.title || image.originalName}</p>
-                {image.tags.length > 0 && <p>{image.tags.join(" · ")}</p>}
-                <p className={styles.cardText}>
-                  {image.assetType === "image" ? image.approvedAt ? copy.creative.approved : copy.creative.draft : copy.assets[image.assetType]}
-                  {image.generationJobId ? ` · ${image.renderSource === "mock" ? copy.generation.mock : copy.generation.providerFal}` : ""}
-                  {" · "}{format.number(image.bytes / 1e6, { style: "unit", unit: "megabyte", maximumFractionDigits: 2 })}
-                </p>
-                <div className={styles.actions}>
-                  <a className={styles.secondary} href={`${source}?download`}>{copy.assets.download}</a>
-                  {canEdit && !universe.archivedAt && image.assetType === "image" && !image.approvedAt && (
-                    <CreativeAction copy={copy.creative} label={copy.creative.approve} path={`/api/v1/asset-versions/${image.id}/approve`} />
-                  )}
-                </div>
-                {canEdit && !universe.archivedAt && <AssetMetadata copy={copy.assets} asset={{
-                  id: image.id, title: image.title, tags: image.tags, originPrompt: image.originPrompt,
-                  originProvider: image.originProvider, archived: Boolean(image.archivedAt),
-                }} />}
-              </article>
-            );
-          })}
+    <section className={css.workspace}>
+      <header className={css.tools}>
+        <Icon name="layers" />
+        <h1>{a.title}</h1>
+        <span className={css.grow} />
+        <div className={css.row} data-tour="assets-actions">
+          <Suspense fallback={null}>
+            <AssetHeaderDialogs
+              universeId={id}
+              canUpload={owner}
+              filter={{
+                source: filter.source ?? "",
+                tag: filter.tag,
+                approved: filter.approved ?? "",
+              }}
+              copy={a}
+              generationMockLabel={copy.generation.mock}
+              approvedLabel={copy.creative.approved}
+              draftLabel={copy.creative.draft}
+            />
+          </Suspense>
+          {owner && generationAvailable() && (
+            <AssetsAiTrigger
+              universeId={id}
+              path={path}
+              planCode={plan.code}
+              limits={plan.limits}
+              provider={aiProvider}
+              editable={editable}
+              images={approvedImages}
+            />
+          )}
         </div>
-      )}
-      {library.nextCursor && <a className={styles.secondary} href={`?${new URLSearchParams({
-        ...Object.fromEntries(Object.entries(sanitized).map(([key, value]) => [key, String(value)])), cursor: library.nextCursor,
-      })}`}>{copy.assets.more}</a>}
-    </>
+      </header>
+      <AssetColumns
+        universeId={id}
+        leftTitle={t("library")}
+        leftContent={
+          <div className={css.stack} data-tour="assets-library">
+            <nav className={css.rail}>
+              <Link className={css.item} href={href({ folder: null, asset: null, cursor: null, page: null, archived: null })} aria-current={!filter.folder && !filter.archived || undefined}>
+                <Icon name="grid" size={16} />{a.all}<small className={css.end}>{active.length}</small>
+              </Link>
+              {folders.map((folder) => (
+                <Link
+                  key={folder}
+                  className={css.item}
+                  href={href({ folder, asset: null, cursor: null, page: null, archived: null })}
+                  aria-current={filter.folder === folder || undefined}
+                >
+                  <Icon name="folder" size={16} />{folder}
+                </Link>
+              ))}
+              <Link className={css.item} href={href({ archived: "1", asset: null, cursor: null, page: null, folder: null })} aria-current={!!filter.archived || undefined}>
+                <Icon name="archive" size={16} />{a.archived}
+              </Link>
+            </nav>
+          </div>
+        }
+        galleryItems={galleryItems}
+        currentPreviewItem={currentPreviewItem}
+        typeTabs={typeTabs}
+        searchInitial={filter.q}
+        activeFilters={activeFilters}
+        folders={folders}
+        archivedView={Boolean(filter.archived)}
+        pagination={{
+          page: library.page,
+          totalPages: library.totalPages,
+          total: library.total,
+          limit: library.limit,
+        }}
+        loadingLabel={copy.studio.loading}
+        generationMockLabel={copy.generation.mock}
+        approvedLabel={copy.creative.approved}
+        draftLabel={copy.creative.draft}
+        inspectorTitle={t("inspector")}
+        inspectorMediaSlot={
+          current && src ? (
+            <div className={css.viewer}>
+              {current.assetType === "image" ? (
+                <Still id={current.id} alt={name(current)} />
+              ) : current.assetType === "video" ? (
+                <video controls preload="metadata" src={src} aria-label={name(current)} />
+              ) : (
+                <audio controls src={src} aria-label={name(current)} />
+              )}
+            </div>
+          ) : null
+        }
+        inspectorActionsSlot={
+          current && src ? (
+            <>
+              <a className={css.btn} href={`${src}?download`}>
+                <Icon name="download" size={15} />{a.download}
+              </a>
+              {editable && !current.archivedAt && !current.approvedAt && (
+                <CreativeAction
+                  copy={copy.creative}
+                  label={copy.creative.approve}
+                  path={`/api/v1/asset-versions/${current.id}/approve`}
+                />
+              )}
+            </>
+          ) : null
+        }
+        inspectorFooterSlot={
+          current ? (
+            <>
+              <ReferenceUsage actorId={ownerId} projectId={id} assetId={current.id} path={path} />
+              <Backlinks path={path} usage={usage.filter((row) => row.media.includes(current.id))} />
+            </>
+          ) : null
+        }
+        currentAsset={
+          current ? {
+            id: current.id,
+            assetType: current.assetType,
+            displayName: name(current),
+            title: current.title,
+            tags: current.tags,
+            originPrompt: current.originPrompt,
+            originProvider: current.originProvider,
+            archived: Boolean(current.archivedAt),
+            approved: Boolean(current.approvedAt),
+            folder: current.folder,
+            parentAssetId: current.parentAssetId,
+            metaLine,
+          } : null
+        }
+        parents={parents}
+        copy={a}
+        editable={editable}
+      />
+    </section>
   );
 }

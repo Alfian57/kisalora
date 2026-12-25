@@ -17,3 +17,7 @@ CREATE TABLE dialogue_lines (
 );
 --> statement-breakpoint
 CREATE INDEX dialogue_lines_shot_order_idx ON dialogue_lines(shot_id, start_ms, id);
+--> statement-breakpoint
+ALTER TABLE "dialogue_lines" ADD COLUMN "audio_id" uuid;
+--> statement-breakpoint
+ALTER TABLE "dialogue_lines" ADD CONSTRAINT "dialogue_lines_audio_id_stored_images_id_fk" FOREIGN KEY ("audio_id") REFERENCES "public"."stored_images"("id") ON DELETE no action ON UPDATE no action;

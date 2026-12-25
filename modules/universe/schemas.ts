@@ -17,10 +17,13 @@ const details = z.strictObject({
 
 export const universeInput = details.extend({
   template: z.enum(["blank", "verdant"]).default("blank"),
+  templateId: z.uuid().optional(),
+  folderId: z.uuid().optional(),
 });
 
 export const universeUpdate = details.partial().extend({
   revision: z.number().int().positive(),
+  coverAssetId: z.uuid().nullable().optional(),
 }).refine((value) => Object.keys(value).length > 1);
 export const universeId = z.uuid();
 export const universeListQuery = z.object({

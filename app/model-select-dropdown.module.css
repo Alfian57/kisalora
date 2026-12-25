@@ -1,0 +1,226 @@
+.root {
+  position: relative;
+  width: 100%;
+}
+
+.trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  border: 1px solid #454c50;
+  background: var(--studio-bg, #121618);
+  color: var(--studio-text, #f3efe4);
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+}
+
+.trigger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--studio-accent, #e0bf7a) 50%, #454c50);
+  background: #171c1f;
+}
+
+.trigger[aria-expanded="true"] {
+  border-color: var(--studio-accent, #e0bf7a);
+  box-shadow: 0 0 0 2px rgb(224 191 122 / 0.16);
+}
+
+.trigger:disabled {
+  opacity: 0.56;
+  cursor: default;
+}
+
+.triggerLeft {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.logoBadge {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.05);
+  border: 1px solid rgb(255 255 255 / 0.09);
+  padding: 3px;
+}
+
+.logoBadge img {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  display: block;
+}
+
+.triggerMeta {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.triggerName {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--studio-text, #f3efe4);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.triggerSub {
+  font-size: 11px;
+  color: var(--studio-muted, #9ba6a0);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.triggerRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  color: var(--studio-muted, #9ba6a0);
+}
+
+.chevron {
+  transition: transform 160ms ease;
+}
+
+.trigger[aria-expanded="true"] .chevron {
+  transform: rotate(180deg);
+  color: var(--studio-accent, #e0bf7a);
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 80;
+  max-height: min(320px, 50vh);
+  overflow-y: auto;
+  padding: 5px;
+  border-radius: 10px;
+  border: 1px solid #3f474a;
+  background: #171c1f;
+  box-shadow: 0 18px 42px rgb(0 0 0 / 0.62);
+  display: grid;
+  gap: 3px;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 9px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--studio-text, #f3efe4);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.option:hover:not([aria-disabled="true"]),
+.option[data-active="true"]:not([aria-disabled="true"]) {
+  background: #22292d;
+  border-color: rgb(255 255 255 / 0.08);
+}
+
+.option[aria-selected="true"] {
+  background: color-mix(in srgb, var(--studio-accent, #e0bf7a) 12%, #171c1f);
+  border-color: color-mix(in srgb, var(--studio-accent, #e0bf7a) 42%, transparent);
+}
+
+.option[aria-disabled="true"] {
+  opacity: 0.66;
+  cursor: not-allowed;
+}
+
+.option[aria-disabled="true"]:hover {
+  background: rgb(255 255 255 / 0.025);
+}
+
+.optionLeft {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.optionText {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.optionTitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--studio-text, #f3efe4);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.optionSub {
+  font-size: 11px;
+  color: var(--studio-muted, #9ba6a0);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.optionRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+}
+
+.creditTag {
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--studio-muted, #9ba6a0);
+}
+
+.option[aria-selected="true"] .creditTag {
+  color: var(--studio-accent, #e0bf7a);
+}
+
+.lockInfo {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid rgb(224 191 122 / 0.28);
+  background: rgb(224 191 122 / 0.08);
+  color: var(--studio-accent, #e0bf7a);
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: capitalize;
+}
+
+.checkIcon {
+  color: var(--studio-green, #93c6a4);
+}

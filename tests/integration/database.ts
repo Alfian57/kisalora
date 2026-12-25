@@ -43,7 +43,7 @@ export async function startTestDatabase(upgrade = false) {
   }
 
   try {
-    let legacy: undefined | Awaited<ReturnType<typeof fixture>>;
+    let legacy: undefined | { account: { id: string; email: string }; project: { id: string; name: string; ownerUserId: string } };
     if (upgrade) {
       const folder = join(root, "legacy-migrations");
       await mkdir(join(folder, "meta"), { recursive: true });
@@ -79,8 +79,12 @@ async function legacyFixture(db: Database) {
     INSERT INTO users (id, name, email, email_verified)
     VALUES (${account.id}, 'Integration creator', ${account.email}, true)
   `);
-  const [project] = await db.insert(universes).values({
-    name: "A private universe", projectLanguage: "en", ownerUserId: account.id,
-  }).returning();
+  const project = { id: randomUUID(), name: "A private universe", ownerUserId: account.id };
+  // This fixture runs before the latest migrations. Insert only columns from
+  // the original schema so newer Drizzle fields do not leak into the upgrade path.
+  await db.execute(sql`
+    INSERT INTO universes (id, owner_user_id, name, project_language)
+    VALUES (${project.id}, ${account.id}, ${project.name}, 'en')
+  `);
   return { account, project };
 }

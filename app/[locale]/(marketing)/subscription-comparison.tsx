@@ -1,6 +1,6 @@
 import Image from "next/image";
 import { getFormatter, getLocale, getTranslations } from "next-intl/server";
-import { plansCatalog } from "@/modules/plans/catalog";
+import type { CatalogPlan } from "@/modules/plans/service";
 import { localizedPrice } from "@/modules/plans/pricing-display";
 import layout from "./film-landing.module.css";
 import styles from "./subscription-comparison.module.css";
@@ -30,8 +30,8 @@ const separateSubscriptions = [
   },
 ] as const;
 
-export async function SubscriptionComparison() {
-  const starter = plansCatalog.find(({ code }) => code === "starter");
+export async function SubscriptionComparison({ catalog }: { catalog: CatalogPlan[] }) {
+  const starter = catalog.find(({ code }) => code === "starter");
   if (!starter) return null;
 
   const [locale, t, plans, pricing, format] = await Promise.all([

@@ -7,6 +7,6 @@ import { universeId } from "@/modules/universe/schemas";
 export function POST(request: Request, context: RouteContext<"/api/v1/locations/[id]/versions">) {
   return accountMutation(request, async (ownerId) => {
     const id = universeId.parse((await context.params).id);
-    return addLocationVersion(ownerId, id, locationVersionInput.parse(await readJson(request)));
+    return addLocationVersion(ownerId, id, locationVersionInput.parse(await readJson(request, 256_000)));
   }, 201);
 }

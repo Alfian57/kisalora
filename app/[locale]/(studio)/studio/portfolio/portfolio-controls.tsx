@@ -1,102 +1,174 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
-import { FieldCaption } from "@/app/form-fields";
-import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import Link from "next/link";
+import { useFormatter, useTranslations } from "next-intl";
+import { useState } from "react";
+import { Icon } from "@/app/studio-icon";
+import { UserAvatar } from "@/app/user-avatar";
+import type { Locale } from "@/i18n/routing";
 import styles from "@/app/workspace.module.css";
+import type messages from "@/messages/en.json";
+import { PortfolioProfileForm } from "./portfolio-profile";
+import type { Profile } from "./portfolio-data";
+import layout from "./portfolio.module.css";
 
-type Profile = { slug: string; displayName: string; bio: string; isPublic: boolean } | null;
-type Entry = { universeId: string; universeName: string; title: string; preview: string; published: boolean };
+type CommunityCardItem = {
+  id: string;
+  slug: string;
+  title: string;
+  preview: string;
+  updatedAt: string;
+  creatorSlug: string;
+  creatorDisplayName: string;
+  creatorAvatarUrl?: string | null;
+};
 
-async function send(path: string, method: "PATCH" | "POST" | "DELETE", body?: unknown) {
-  return fetch(path, {
-    method,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
-}
+type CommunityPage = {
+  items: CommunityCardItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+};
 
-export function PortfolioProfileForm({ profile, copy }: { profile: Profile; copy: Record<string, string> }) {
-  const router = useRouter();
-  const [pending, setPending] = useState(false);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setPending(true);
-    const values = new FormData(event.currentTarget);
-    try {
-      const response = await send("/api/v1/portfolio/profile", "PATCH", {
-        slug: values.get("slug"), displayName: values.get("displayName"), bio: values.get("bio"),
-        isPublic: values.get("isPublic") === "on",
-      });
-      if (!response.ok) throw new Error("save");
-      notifySuccess(copy.saved);
-      router.refresh();
-    } catch {
-      notifyError(copy.failed);
-    } finally {
-      setPending(false);
-    }
+function visiblePages(current: number, total: number): Array<number | "ellipsis"> {
+  if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1);
+  const pages = new Set<number>([1, total, current - 1, current, current + 1].filter((n) => n >= 1 && n <= total));
+  const sorted = [...pages].sort((a, b) => a - b);
+  const result: Array<number | "ellipsis"> = [];
+  for (let index = 0; index < sorted.length; index += 1) {
+    const value = sorted[index];
+    if (index > 0 && value - sorted[index - 1] > 1) result.push("ellipsis");
+    result.push(value);
   }
-
-  return <form className={styles.form} onSubmit={submit}>
-    <label><FieldCaption required>{copy.slug}</FieldCaption><input autoComplete="off" defaultValue={profile?.slug ?? ""} maxLength={48} name="slug" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder={copy.slugPlaceholder} required /></label>
-    <label><FieldCaption required>{copy.displayName}</FieldCaption><input defaultValue={profile?.displayName ?? ""} maxLength={80} name="displayName" placeholder={copy.displayNamePlaceholder} required /></label>
-    <label><FieldCaption>{copy.bio}</FieldCaption><textarea defaultValue={profile?.bio ?? ""} maxLength={500} name="bio" placeholder={copy.bioPlaceholder} /></label>
-    <label className={styles.checkRow}><input defaultChecked={profile?.isPublic ?? false} name="isPublic" type="checkbox" /><FieldCaption>{copy.makePublic}</FieldCaption></label>
-    <p className={styles.cardText}>{copy.privacy}</p>
-    <button className={styles.primary} disabled={pending} type="submit">{pending ? copy.working : copy.save}</button>
-  </form>;
+  return result;
 }
 
-export function PortfolioEntryForm({ entry, universeId, universeName, profilePublic, copy }: {
-  entry?: Entry; universeId: string; universeName: string; profilePublic: boolean; copy: Record<string, string>;
+export function PortfolioWorkspace({ profile: initialProfile, community, copy, locale }: {
+  profile: (Profile & { avatarUrl?: string | null }) | null;
+  community: CommunityPage;
+  copy: typeof messages.portfolio;
+  locale: Locale;
 }) {
-  const router = useRouter();
-  const [pending, setPending] = useState(false);
+  const format = useFormatter();
+  const pt = useTranslations("portfolio");
+  const [profile, setProfile] = useState(initialProfile);
+  const base = `/${locale}/studio/portfolio`;
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setPending(true);
-    const values = new FormData(event.currentTarget);
-    try {
-      const response = await send(`/api/v1/universes/${universeId}/portfolio`, "POST", {
-        title: values.get("title"), preview: values.get("preview"), published: values.get("published") === "on",
-      });
-      if (!response.ok) throw new Error("save");
-      notifySuccess(copy.saved);
-      router.refresh();
-    } catch {
-      notifyError(copy.failed);
-    } finally {
-      setPending(false);
-    }
+  function pageHref(pageNumber: number) {
+    return pageNumber <= 1 ? `${base}#community-portfolios` : `${base}?page=${pageNumber}#community-portfolios`;
   }
 
-  async function unpublish() {
-    setPending(true);
-    try {
-      const response = await send(`/api/v1/universes/${universeId}/portfolio`, "DELETE");
-      if (!response.ok) throw new Error("save");
-      notifySuccess(copy.hidden);
-      router.refresh();
-    } catch {
-      notifyError(copy.failed);
-    } finally {
-      setPending(false);
-    }
-  }
+  return (
+    <div className={layout.page}>
+      <header className={layout.hero}>
+        <h1 className={styles.title}>{copy.settingsTitle}</h1>
+        <p className={layout.heroDesc}>{copy.settingsDescription}</p>
+      </header>
 
-  return <article className={styles.panel}>
-    <h3 className={styles.cardTitle}>{universeName}</h3>
-    <form className={styles.form} onSubmit={submit}>
-      <label><FieldCaption required>{copy.entryTitle}</FieldCaption><input defaultValue={entry?.title ?? universeName} maxLength={100} name="title" placeholder={copy.entryTitlePlaceholder} required /></label>
-      <label><FieldCaption required>{copy.preview}</FieldCaption><textarea defaultValue={entry?.preview ?? ""} maxLength={2400} name="preview" placeholder={copy.previewPlaceholder} required /></label>
-      <label className={styles.checkRow}><input defaultChecked={entry?.published ?? false} disabled={!profilePublic} name="published" type="checkbox" /><FieldCaption>{copy.publishThis}</FieldCaption></label>
-      {!profilePublic && <p className={styles.cardText}>{copy.profileMustBePublic}</p>}
-      <button className={styles.primary} disabled={pending} type="submit">{pending ? copy.working : copy.saveEntry}</button>
-      {entry?.published && <button className={styles.secondary} disabled={pending} onClick={unpublish} type="button">{copy.unpublish}</button>}
-    </form>
-  </article>;
+      <section className={layout.profileCard} data-public={Boolean(profile?.isPublic)} aria-labelledby="portfolio-profile">
+        <PortfolioProfileForm copy={copy} locale={locale} profile={profile} onSaved={setProfile} />
+      </section>
+
+      <section className={layout.projectsSection} id="community-portfolios" aria-labelledby="community-portfolios-heading">
+        <header className={layout.sectionHeading}>
+          <div className={layout.sectionTitleGroup}>
+            <div className={layout.sectionTitleRow}>
+              <h2 className={layout.sectionTitle} id="community-portfolios-heading">{copy.communityShowcaseTitle}</h2>
+              <span className={layout.countBadge}>{community.total}</span>
+            </div>
+            <p className={layout.sectionDesc}>{copy.communityShowcaseDescription}</p>
+          </div>
+        </header>
+
+        {community.items.length ? (
+          <div className={layout.cards}>
+            {community.items.map((item) => {
+              const creatorHref = `/${locale}/creators/${item.creatorSlug}`;
+              return (
+                <article key={item.id} className={layout.communityCard}>
+                  <header className={layout.creatorRow}>
+                    <UserAvatar name={item.creatorDisplayName} avatarUrl={item.creatorAvatarUrl} size={34} className={layout.creatorAvatar} />
+                    <div className={layout.creatorMeta}>
+                      <Link href={creatorHref} className={layout.creatorName}>{item.creatorDisplayName}</Link>
+                      <span className={layout.creatorHandle}>/creators/{item.creatorSlug}</span>
+                    </div>
+                    <time className={layout.updatedDate} dateTime={item.updatedAt}>
+                      {format.dateTime(new Date(item.updatedAt), { dateStyle: "medium", timeZone: "UTC" })}
+                    </time>
+                  </header>
+
+                  <div className={layout.communityBody}>
+                    <h3 className={layout.projectName}>
+                      <Link href={creatorHref}>{item.title}</Link>
+                    </h3>
+                    <p className={layout.previewText}>{item.preview}</p>
+                  </div>
+
+                  <footer className={layout.cardFooter}>
+                    <Link href={creatorHref} className={layout.viewLink}>
+                      {copy.viewCreatorPortfolio}
+                      <Icon name="arrowRight" size={14} />
+                    </Link>
+                  </footer>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <div className={layout.empty}>
+            <span className={layout.emptyIcon} aria-hidden="true">
+              <Icon name="globe" size={22} />
+            </span>
+            <h3 className={layout.emptyTitle}>{copy.communityShowcaseEmptyTitle}</h3>
+            <p className={layout.emptyText}>{copy.communityShowcaseEmptyBody}</p>
+          </div>
+        )}
+
+        {community.totalPages > 1 && (
+          <nav className={layout.pagination} aria-label={copy.projectPages}>
+            <span className={layout.pageSummary}>
+              {pt("pageIndicator", { page: community.page, totalPages: community.totalPages })}
+            </span>
+            <div className={layout.pageButtons}>
+              {community.page > 1 ? (
+                <Link className={layout.pageBtn} href={pageHref(community.page - 1)}>
+                  <Icon name="chevronLeft" size={14} />{copy.previousPage}
+                </Link>
+              ) : (
+                <span className={`${layout.pageBtn} ${layout.pageBtnDisabled}`} aria-disabled="true">
+                  <Icon name="chevronLeft" size={14} />{copy.previousPage}
+                </span>
+              )}
+
+              {visiblePages(community.page, community.totalPages).map((entry, index) => (
+                entry === "ellipsis" ? (
+                  <span key={`ellipsis-${index}`} className={layout.pageEllipsis} aria-hidden="true">…</span>
+                ) : (
+                  <Link
+                    key={entry}
+                    href={pageHref(entry)}
+                    className={layout.pageNum}
+                    aria-current={entry === community.page ? "page" : undefined}
+                  >
+                    {entry}
+                  </Link>
+                )
+              ))}
+
+              {community.page < community.totalPages ? (
+                <Link className={layout.pageBtn} href={pageHref(community.page + 1)}>
+                  {copy.nextPage}<Icon name="chevronRight" size={14} />
+                </Link>
+              ) : (
+                <span className={`${layout.pageBtn} ${layout.pageBtnDisabled}`} aria-disabled="true">
+                  {copy.nextPage}<Icon name="chevronRight" size={14} />
+                </span>
+              )}
+            </div>
+          </nav>
+        )}
+      </section>
+    </div>
+  );
 }

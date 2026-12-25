@@ -26,7 +26,11 @@ Pagination cursor + limit default 20 max 100; filters validated and scoped; stab
 | GET | /me | safe profile, locale, role, plan summary |
 | PATCH | /me | display name / locale |
 | POST | /me/password | verify the current password, rotate it, revoke other sessions, and clear any required seed-password rotation |
-| GET,POST | /universes | scoped list / create |
+| GET,POST | /universes | scoped list / create (supports built-in `template` or `templateId` for personal/published global templates) |
+| GET,POST | /templates | list personal + published global templates / save an owned universe as a personal template |
+| PATCH,DELETE | /templates/:id | update personal template metadata (with revision) / delete personal template and its private storage |
+| GET,POST | /admin/templates | admin list global templates / create global template (from project snapshot or custom starter, audited) |
+| PATCH,DELETE | /admin/templates/:id | admin update metadata or publish state / delete global template (audited) |
 | GET,PATCH,DELETE | /universes/:id | read/update/soft-delete |
 | GET,POST | /universes/:id/collaborators | owner reads roster or issues an email-bound Editor/Reviewer invitation link |
 | DELETE | /universes/:id/collaborators/:memberId | owner removes project access |
@@ -35,6 +39,10 @@ Pagination cursor + limit default 20 max 100; filters validated and scoped; stab
 | POST | /universes/:id/archive or /restore | state change |
 | GET,POST | /universes/:id/styles | visual style versions |
 | GET,POST | /universes/:id/characters | list/create |
+| PATCH | /characters/:id/persona | update detailed character persona with optimistic revision (editable anytime) |
+| GET,POST | /universes/:id/relationships | list/create character relationships in a universe |
+| PATCH,DELETE | /universes/:id/relationships/:relationshipId | update (with revision) or delete a character relationship |
+| PATCH | /universes/:id/relationships/layout | persist character node (x, y) coordinates on the relationship graph |
 | GET,PATCH,DELETE | /characters/:id | character metadata (scope via universe) |
 | GET,POST | /characters/:id/versions | draft/approved versions |
 | POST | /character-versions/:id/approve | approve explicit version |
@@ -42,6 +50,11 @@ Pagination cursor + limit default 20 max 100; filters validated and scoped; stab
 | GET,POST | /character-versions/:id/references | attach refs |
 | POST | /references/:id/approve | approve reference |
 | GET,POST | /universes/:id/locations | list/create |
+| PATCH | /locations/:id/profile | update detailed place profile and linked characters/episodes (editable anytime with optimistic revision) |
+| GET,POST | /universes/:id/place-connections | list/create connections between places in a universe |
+| PATCH,DELETE | /universes/:id/place-connections/:connectionId | update (with revision) or delete a place connection |
+| PATCH | /universes/:id/place-connections/layout | persist place node (x, y) coordinates on the place map |
+| PATCH | /world-records/:id/profile | update tailored deep detail profile for any world record kind (editable anytime with optimistic revision) |
 | POST | /location-versions/:id/approve | approve explicit version |
 | GET,PATCH,DELETE | /locations/:id | read/update |
 | GET,POST | /locations/:id/versions | version + refs |
@@ -87,9 +100,18 @@ Pagination cursor + limit default 20 max 100; filters validated and scoped; stab
 | POST | /account/export | request account data export |
 | POST | /account/delete | reauthentication/confirm, async |
 | GET | /admin/overview | privileged budget/queue/storage summary |
-| PATCH | /admin/models/:id | validated catalog version + audit |
-| GET | /admin/jobs or /admin/webhooks | scoped admin monitoring |
-| GET | /admin/backups | status/run IDs, no credentials |
+| GET | /admin/accounts?q=:term | admin-only user lookup with plan and credit balances |
+| POST | /admin/accounts/search | global search suggestions by account name or email |
+| POST | /admin/accounts/directory | paginated account directory and name or email search |
+| GET | /admin/accounts/:id/ledger | recent safe credit ledger entries for the active payment mode |
+| POST | /admin/accounts/:id/credits | append an audited manual credit grant with required reason and confirmation |
+| GET,POST | /admin/plans | list versions or create a draft with validated limits and price |
+| POST | /admin/plans/:id/product | verify and map the exact Dodo product for the active payment mode |
+| POST | /admin/plans/:id/activate | activate a verified version for new checkout requests |
+| GET | /admin/models | admin-only versioned generation settings |
+| PATCH | /admin/models/:code | publish an enabled/credit-cost model version + audit |
+| PATCH | /admin/billing-reviews/:id | reconcile a payment exception, optionally granting audited compensation |
+| GET,PATCH | /admin/portfolio | read the moderation queue and record an audited decision |
 
 Auth handler /api/auth/[...all] managed by Better Auth; only safe configured callbacks. Webhooks /api/webhooks/fal and /api/webhooks/payment: raw body bounded, verify signatures/replay rules as documented, durable insert/inbox, idempotent processing; no user cookie requirement on signed integrations. Health /healthz and /readyz minimal safe outputs; do not leak config.
 
@@ -103,7 +125,15 @@ The current generation catalog exposes `image-draft`, `image-reference`, `video-
 
 `POST /billing/checkout` accepts a server-known subscription tier or top-up code and an `Idempotency-Key`. In mock mode, `GET /billing/checkout/:id` reads the owner's intent; `POST /billing/checkout/:id/simulate` accepts `confirm`, `cancel`, or `refund`; and `/billing/simulate-renewal` applies a simulated renewal once the stored period ends. In Dodo Test or Live mode, checkout creates a hosted Dodo session after retrieving and validating the configured product and price. Only a verified payment webhook settles credits; the return URL does not. Test mode is allowed in development/staging; live mode is accepted only by a built production deployment configured for production. The UI labels test transactions and hides mock confirmation/refund controls for Dodo intents.
 
-The Dodo adapter currently processes successful payments, refunds, and disputes. Provider subscription plan changes/cancellations and the customer portal are not yet connected; those controls remain mock-only and are unavailable for Dodo accounts. Live release therefore still requires completing and verifying subscription management, alongside merchant approval and real webhook delivery.
+The Dodo adapter processes successful payments, refunds, disputes, plan changes, and cancellations. Subscription changes and cancellations have not yet been verified against an approved Dodo sandbox, and the customer portal is not implemented. Live release still requires external subscription lifecycle verification, merchant approval, and real webhook delivery.
+
+Global account suggestions accept a same-origin JSON request with `q` (2–120 characters after trimming). `POST /api/v1/admin/accounts/search` returns up to six case-insensitive matches in `data`, each with `id`, `name`, and `email`. It is a read-only operation. Query text stays in the request body and the response uses `Cache-Control: private, no-store`. A selected account opens its Admin detail by UUID, with the usual authorization before the server reads its details.
+
+The account directory accepts a same-origin JSON object with optional `q` (2–120 characters after trimming) and a `cursor` account UUID. Results contain `id`, `name`, `email`, and `emailVerified` in `data`, with `nextCursor` and `hasMore` in `meta`. Each page returns up to 20 accounts in descending creation time and ID order. Keyword matching is case-insensitive and treats wildcard characters as text. A cursor whose row is absent or excluded by the active search returns an empty page. The endpoint is private, read-only, and admin-only.
+
+Admin routes require an authenticated admin role. Regular Studio routes redirect admins to the localized admin dashboard, and regular `/api/v1` account authorization rejects admin sessions. `/admin/overview` summarizes accepted events and verified webhook processing failures; a failure is recorded only after signature validation and stores the provider event ID, mode, safe error code, attempt count and timestamp, never the raw body. Plan versions retain every entitlement field and subscriptions remain linked to their original plan row. In Dodo Test or Live mode, a draft paid version cannot activate until its Dodo product is retrieved and verified against that version's exact monthly USD price; activation checks the product again. Product mappings are immutable per plan version and payment mode. Existing v1 plans retain their configured environment product mapping for current subscriptions.
+
+Manual adjustment requests require `{ "requestId": "uuid", "credits": 25, "reason": "…", "confirm": true }`; retries with changed details conflict. Billing review decisions require a note. Choosing `credited` also requires a positive `credits` amount, a request ID, and confirmation; the credit grant, resolution, and actor audit are written in one transaction. Review rows are keyed by provider payment ID so multiple unresolved payments for one account stay visible. Conflicting concurrent moderation decisions return `409 MODERATION_CONFLICT`.
 
 ### Public portfolio endpoints
 - `GET/PATCH /api/v1/portfolio/profile` reads or saves the signed-in creator's opt-in profile. Public slugs are unique and never expose account email.
@@ -140,3 +170,25 @@ POST /generation/jobs with Idempotency-Key header (unique per operation) and bod
 - Render payload references owned immutable asset versions, clips trims in ms, ratios, output resolution, dialogue/subtitles; validate entire timeline and source existence, quote count/duration, reserve slot and storage; never accept arbitrary ffmpeg args/path.
 - Billing request only a known server-mapped plan/pack code, no client prices or external customer IDs. Do not mark subscription active or credit purchased based on return URL; wait for verified webhooks.
 - Revision-aware PATCH uses revision/If-Match, 409 if stale; user can reload/merge explicitly. Confirm destructive operations in UI, authorize server-side. Every state change has corresponding tests.
+
+## Studio preferences and timeline
+
+- `POST /api/v1/me/project-folders` creates a personal folder with a name. `PATCH` and `DELETE /api/v1/me/project-folders/:id` rename it or release its projects back to the unfiled view.
+- `PATCH /api/v1/universes/:id/preferences` stores that user's folder, favorite or resume position. Resume data includes a mode, an episode ID, a playhead in milliseconds and a selected clip ID. The episode must belong to the project. Folders and preferences are personal, including those for shared projects.
+- `GET /api/v1/stories/:id/timeline` returns the saved composition and checkpoints. `PUT` takes the prior revision and complete new composition. Stale writes return `409 REVISION_CONFLICT`. Track and asset validation occurs on the server.
+- `POST /api/v1/stories/:id/timeline/checkpoints` creates a named checkpoint. `POST /api/v1/stories/:id/timeline/checkpoints/:checkpointId/restore` restores it against a supplied current revision. `DELETE` at the checkpoint resource removes only that checkpoint.
+- `POST /api/v1/render/jobs` accepts `schemaVersion: 2`, `universeId`, `storyId`, `revision`, `range` with `startMs` and `endMs`, and `height` of 720 or 1080. The server snapshots the specified revision. A retry uses `{ "retryJobId": "…" }` and the failed job's input snapshot. Both requests require an `Idempotency-Key`. Legacy quick export requests still work.
+- `GET /api/v1/render/jobs?storyId=:id` filters the owner's render history to an episode. Job reads return job state and output ID without the composition.
+
+
+## Additional Implemented Endpoints (AI, Vouchers, Audit, Avatar, Tours, MCP, Support)
+- `GET /api/v1/ai/models` — grouped model catalog (`image`, `video`, `llm`, `audio`) filtered and annotated with the caller's plan entitlements and monthly caps.
+- `GET/PUT/DELETE /api/v1/character-versions/:id/reference-kit` — manage up to 10 turnaround and body/outfit detail reference slots with creator notes.
+- `POST /api/v1/billing/vouchers/preview` — validate and compute server-authoritative discount preview (supports `KISALORA10` forever promo).
+- `GET/POST /api/v1/admin/vouchers` & `PATCH /api/v1/admin/vouchers/:id` — admin voucher CRUD with minimum margin guardrail and audit logging.
+- `GET /api/v1/admin/audit-logs` — paginated configuration change log (`audit_logs`) with sanitized details.
+- `POST/DELETE /api/v1/me/avatar` & `GET /api/v1/users/:id/avatar` — private avatar upload (512px WebP under `STORAGE_ROOT/users/<userId>/avatars/`) and authorized streaming (`X-Accel-Redirect`).
+- `PATCH /api/v1/me/tours` — persist guided tour state (`completed`, `skipped`, `reset`) for `studio` and `project` tours.
+- `GET/POST /api/v1/me/mcp-tokens` & `DELETE /api/v1/me/mcp-tokens/:id` — personal Bearer token CRUD (`ksl_...`, SHA-256 hashed, scopes `read | write | generate`).
+- `POST /api/v1/mcp` — Streamable HTTP JSON-RPC 2.0 MCP server (27 domain tools + 2 resources, Bearer auth, Origin DNS-rebinding guard, PG-backed 60 req/min rate limit).
+- `POST /api/v1/support/chat` — bilingual RAG customer support chatbot strictly allowlisted to public product docs, FAQs, and live public catalog facts; rejects `system`/`tool` roles, enforces PG-backed rate limits, and scrubs secrets/HTML.

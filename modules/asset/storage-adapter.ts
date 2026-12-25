@@ -181,12 +181,6 @@ export function getAssetStorage() {
   return selected;
 }
 
-export function resetAssetStorageForTests() {
-  selected = undefined;
-  s3Client?.destroy();
-  s3Client = undefined;
-}
-
 export function assetStorageKey(ownerId: string, universeId: string, type: StoredAssetType, id: string) {
   const directory = type === "image" ? "images" : type === "audio" ? "audio" : "videos";
   return validateKey(`${ownerId}/${universeId}/${directory}/${id}`);

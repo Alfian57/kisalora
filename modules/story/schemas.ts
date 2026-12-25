@@ -1,17 +1,48 @@
 import { z } from "zod";
+import { characterProfile, locationDetails, shotProduction, voiceCode } from "./production";
 
 const title = z.string().trim().min(1).max(120);
 
+export const characterSlotEnum = z.enum([
+  "front",
+  "back",
+  "sideLeft",
+  "sideRight",
+  "threeQuarter",
+  "faceDetail",
+  "bodyDetail",
+  "outfitDetail",
+  "expression",
+  "pose",
+]);
+
 export const characterVersionInput = z.strictObject({
+  label: z.string().trim().max(80).default(""),
   identity: z.string().trim().min(1).max(2000),
   appearance: z.string().trim().max(2000).default(""),
+  profile: characterProfile.optional(),
+  slots: z.partialRecord(characterSlotEnum, z.uuid()).optional(),
+  slotNotes: z.partialRecord(characterSlotEnum, z.string().trim().max(500)).optional(),
   imageId: z.uuid().nullable().default(null),
+});
+
+export const createCharacterVersionInput = characterVersionInput.extend({
+  activate: z.boolean().default(true),
+});
+
+export const renameCharacterVersionInput = z.strictObject({
+  label: z.string().trim().max(80),
+});
+
+export const activateCharacterVersionInput = z.strictObject({
+  versionId: z.uuid(),
 });
 
 export const characterInput = characterVersionInput.extend({ name: title });
 
 export const locationVersionInput = z.strictObject({
   description: z.string().trim().min(1).max(2000),
+  details: locationDetails.optional(),
   imageId: z.uuid().nullable().default(null),
 });
 
@@ -20,7 +51,10 @@ export const locationInput = locationVersionInput.extend({ name: title });
 export const storyInput = z.strictObject({
   title,
   synopsis: z.string().trim().max(2000).default(""),
-});
+  season: z.int().min(1).max(9999).nullable().optional(),
+  episode: z.int().min(1).max(9999).nullable().optional(),
+}).refine(({ season, episode }) => (season === undefined && episode === undefined)
+  || (season === null && episode === null) || (typeof season === "number" && typeof episode === "number"));
 
 export const sceneInput = z.strictObject({
   title,
@@ -34,6 +68,7 @@ export const shotInput = z.strictObject({
   camera: z.string().trim().max(160).default(""),
   durationMs: z.number().int().min(100).max(60_000),
   characterVersionId: z.uuid().nullable().default(null),
+  production: shotProduction.optional(),
 });
 
 export const sceneStateFields = ["outfit", "props", "time", "condition"] as const;
@@ -50,10 +85,10 @@ const language = z.string().trim().min(2).max(35).transform((value, context) => 
   }
 });
 
-export const storyUpdate = storyInput.extend({
+export const storyUpdate = storyInput.safeExtend({
   revision: revisionInput.shape.revision,
   language,
-  narrative: z.string().trim().max(6000),
+  narrative: z.string().trim().max(100000),
   style: z.string().trim().max(160),
 });
 
@@ -80,8 +115,9 @@ export const dialogueInput = z.strictObject({
   speaker: z.string().trim().min(1).max(120),
   text: z.string().trim().min(1).max(2000),
   spokenLanguage,
-  voiceProfileCode: z.string().trim().min(1).max(80).regex(/^[a-zA-Z0-9._-]+$/).default("default"),
-  voiceProfileVersion: z.number().int().positive().default(1),
+  voiceProfileCode: voiceCode.default("default"),
+  voiceProfileVersion: z.int().positive().max(2147483647).default(1),
+  audioId: z.uuid().nullable().optional(),
   startMs: z.number().int().nonnegative().max(1_800_000),
   endMs: z.number().int().positive().max(1_800_000),
 }).refine((line) => line.endMs > line.startMs, { path: ["endMs"], message: "End time must be after start time." });

@@ -1,7 +1,7 @@
 import { statfs } from "node:fs/promises";
-import { eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Transaction } from "@/db/connect";
-import { renderJobs, storedImages } from "@/db/schema";
+import { renderJobs, storedImages, universes } from "@/db/schema";
 import type { StoredAssetType } from "./storage";
 import { ApiError } from "@/lib/api-error";
 import { getStorageRoot } from "@/lib/config";
@@ -17,7 +17,9 @@ export async function reserveImageBytes(
     active: sql<number>`count(*) FILTER (WHERE ${storedImages.readyAt} IS NULL AND NOT EXISTS (
       SELECT 1 FROM ${renderJobs} WHERE output_asset_id = ${storedImages.id} AND status = 'FAILED'
     ))`.mapWith(Number),
-  }).from(storedImages).where(eq(storedImages.ownerUserId, ownerUserId));
+  }).from(storedImages)
+    .innerJoin(universes, eq(universes.id, storedImages.universeId))
+    .where(and(eq(storedImages.ownerUserId, ownerUserId), isNull(universes.deletedAt)));
   if (usage + bytes > limits.storageBytes) {
     throw new ApiError(403, "STORAGE_QUOTA_EXCEEDED", "errors.storageQuota");
   }
@@ -26,7 +28,9 @@ export async function reserveImageBytes(
   }
   const [{ reserved }] = await tx.select({
     reserved: sql<number>`coalesce(sum(${storedImages.bytes}), 0)`.mapWith(Number),
-  }).from(storedImages).where(isNull(storedImages.readyAt));
+  }).from(storedImages)
+    .innerJoin(universes, eq(universes.id, storedImages.universeId))
+    .where(and(isNull(storedImages.readyAt), isNull(universes.deletedAt)));
   const disk = await statfs(getStorageRoot(), { bigint: true }).catch(() => null);
   if (!disk) throw new ApiError(503, "STORAGE_UNAVAILABLE", "errors.storageUnavailable");
   const available = disk.bavail * disk.bsize;

@@ -1,8 +1,11 @@
 import { Cormorant_Garamond } from "next/font/google";
 import Image from "next/image";
 import { getFormatter, getLocale, getMessages, getTranslations } from "next-intl/server";
+import { Icon } from "@/app/studio-icon";
 import { homePath } from "@/i18n/routing";
-import { plansCatalog } from "@/modules/plans/catalog";
+import { paymentAvailable } from "@/lib/config";
+import { getModelRegistryEntry } from "@/modules/generation/model-registry";
+import type { CatalogPlan } from "@/modules/plans/service";
 import { localizedPrice } from "@/modules/plans/pricing-display";
 import closeCard from "@/public/marketing/landing/shot-s03.webp";
 import wideCard from "@/public/marketing/landing/shot-s01.webp";
@@ -16,7 +19,9 @@ import { SceneLoop } from "./scene-loop";
 const italic = Cormorant_Garamond({ style: "italic", weight: "500", subsets: ["latin"] });
 
 const comparison = [
-  "standardVideo", "renders", "advancedContinuity",
+  "aiImageGeneration", "aiCharacterStudio", "aiWorldStudio", "aiSceneGenerator",
+  "standardVideo", "aiVoiceGeneration", "individualShotRegeneration",
+  "renders", "advancedContinuity", "fullReferenceKit",
   "locations", "stories", "scenes", "shots", "versions", "jobs",
   "maxRenderSeconds", "maxRenderHeight", "premiumGeneration",
   "sequencer", "priorityQueue",
@@ -53,8 +58,6 @@ export async function FilmOpening() {
               <SceneLoop
                 src="/marketing/landing/v01.mp4"
                 poster={openingFrame.src}
-                playLabel={film.play}
-                pauseLabel={film.pause}
               />
             </div>
             <figcaption>
@@ -88,19 +91,24 @@ export async function FilmOpening() {
   );
 }
 
-export async function PricingSection() {
+export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
   const [locale, t, format, { landing, publicInfo }] = await Promise.all([
     getLocale(), getTranslations("pricing"), getFormatter(), getMessages(),
   ]);
   const { plans } = landing;
   const signUp = `${homePath(locale)}/sign-up`;
-  const cards = plansCatalog.map(({ code, priceCents, limits }) => {
+  const checkoutLive = paymentAvailable();
+  const cards = catalog.map(({ code, priceCents, limits }) => {
     const { amount, prefix, numberOptions } = localizedPrice(priceCents, locale);
     const price = format.number(amount, numberOptions);
     const storage = limits.storageBytes;
     const size = format.number(storage < 1e9 ? storage / 1e6 : storage / 1e9, {
       style: "unit", unit: storage < 1e9 ? "megabyte" : "gigabyte",
     });
+    const allowedEntries = (limits.allowedModelCodes ?? [])
+      .map((m) => getModelRegistryEntry(m))
+      .filter((e): e is NonNullable<typeof e> => Boolean(e));
+    const countByKind = (kind: string) => allowedEntries.filter((e) => e.kind === kind).length;
     return {
       code,
       currency: priceCents ? prefix : null,
@@ -112,6 +120,7 @@ export async function PricingSection() {
         [plans.aiCredits, limits.creditPeriod === "once"
           ? t("creditsOnce", { total: limits.credits })
           : t("creditsMonthly", { total: limits.credits })],
+        [locale === "id" ? "Model AI" : "AI models", `${countByKind("image")} img · ${countByKind("video")} vid · ${countByKind("llm")} LLM`],
         [plans.maxExport, limits.renders
           ? t("exportLimit", { resolution: limits.maxRenderHeight, duration: limits.maxRenderSeconds / 60 })
           : publicInfo.notAvailable],
@@ -154,6 +163,10 @@ export async function PricingSection() {
                   <a className={styles.planAction} href={signUp}>
                     {t("openAccount")} <span aria-hidden="true">↗</span>
                   </a>
+                ) : checkoutLive ? (
+                  <a className={styles.planAction} href={`${homePath(locale)}/studio/billing?plan=${code}`}>
+                    {locale === "id" ? `Pilih ${t(code)}` : `Choose ${t(code)}`} <span aria-hidden="true">↗</span>
+                  </a>
                 ) : (
                   <p>{plans.previewLabel}</p>
                 )}
@@ -169,14 +182,14 @@ export async function PricingSection() {
               <thead>
                 <tr>
                   <th scope="col">{publicInfo.feature}</th>
-                  {plansCatalog.map(({ code }) => <th key={code} scope="col">{t(code)}</th>)}
+                  {catalog.map(({ code }) => <th key={code} scope="col">{t(code)}</th>)}
                 </tr>
               </thead>
               <tbody>
                 {comparison.map((key) => (
                   <tr key={key}>
                     <th scope="row">{publicInfo.features[key]}</th>
-                    {plansCatalog.map(({ code, limits }) => {
+                    {catalog.map(({ code, limits }) => {
                       const value = limits[key];
                       if (key === "advancedContinuity") {
                         return <td key={code}>{value ? plans.advanced : plans.basic}</td>;
@@ -205,10 +218,40 @@ export async function LandingFaq() {
   const { landing } = await getMessages();
   const { faq } = landing;
 
+  const highlights = [
+    {
+      icon: "book" as const,
+      title: faq.cards.explorerTitle,
+      body: faq.cards.explorerBody,
+    },
+    {
+      icon: "chat" as const,
+      title: faq.cards.supportTitle,
+      body: faq.cards.supportBody,
+    },
+  ];
+
   return (
     <section aria-labelledby="faq-title" className={styles.faq} id="faq">
       <div className={`${styles.container} ${styles.faqLayout}`}>
-        <h2 className={styles.display} id="faq-title">{faq.title}</h2>
+        <div className={styles.faqAside}>
+          <p className={styles.label}>{faq.label}</p>
+          <h2 className={styles.display} id="faq-title">{faq.title}</h2>
+          <p className={styles.faqDescription}>{faq.description}</p>
+          <ul className={styles.faqCards}>
+            {highlights.map((item) => (
+              <li className={styles.faqCard} key={item.title}>
+                <div className={styles.faqCardHeader}>
+                  <span className={styles.faqCardIcon} aria-hidden="true">
+                    <Icon name={item.icon} size={17} />
+                  </span>
+                  <strong>{item.title}</strong>
+                </div>
+                <p className={styles.faqCardBody}>{item.body}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
         <div className={styles.questions}>
           {faq.items.map(({ question, answer }) => (
             <details key={question} suppressHydrationWarning>
@@ -239,8 +282,6 @@ export async function FilmOutro() {
           className={styles.outroArt}
           src="/marketing/landing/v03.mp4"
           poster={closingFrame.src}
-          playLabel={t("hero.playVideo")}
-          pauseLabel={t("hero.pauseVideo")}
         />
       </div>
     </section>

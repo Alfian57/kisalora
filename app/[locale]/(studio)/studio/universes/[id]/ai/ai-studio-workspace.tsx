@@ -1,0 +1,353 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
+import { useBrowseUrl } from "@/app/browse-url";
+import { Icon } from "@/app/studio-icon";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import { terminalStatuses } from "@/modules/generation/contracts";
+import type { PlanLimits } from "@/modules/plans/catalog";
+import { ResizableColumns } from "../resizable-panels";
+import { AiPromptWorkbench } from "./ai-prompt-drawer";
+import { SceneGeneratorPanel } from "./scene-generator-panel";
+import { UniverseContextPanel, type ContextEntityItem } from "./universe-context-panel";
+import css from "./ai-studio.module.css";
+
+type StudioTab = "image" | "video" | "scene" | "voice";
+
+export type JobFeedItem = {
+  id: string;
+  status: "QUEUED" | "PROCESSING" | "SAVING" | "COMPLETED" | "FAILED" | "CANCELLED" | "RECONCILIATION";
+  modelCode: string;
+  creditAmount: number;
+  assetId: string | null;
+  provider: "mock" | "fal";
+  createdAt: string;
+};
+
+type Props = {
+  universeId: string;
+  path: string;
+  editable: boolean;
+  initialTab?: string;
+  status: {
+    available: boolean;
+    providerMode: "off" | "mock" | "fal";
+    workerOnline: boolean;
+    availableCredits: number;
+    planCode: string;
+    limits: PlanLimits;
+  };
+  characters: ContextEntityItem[];
+  places: ContextEntityItem[];
+  worldStyleTitle: string;
+  worldStyle: string;
+  stories: Array<{ value: string; label: string }>;
+  images: Array<{ id: string; title: string }>;
+  initialJobs: JobFeedItem[];
+};
+
+const validTabs: readonly StudioTab[] = ["image", "video", "scene", "voice"];
+
+export function AiStudioWorkspace({
+  universeId,
+  path,
+  editable,
+  initialTab,
+  status,
+  characters,
+  places,
+  worldStyleTitle,
+  worldStyle,
+  stories,
+  images,
+  initialJobs,
+}: Props) {
+  const t = useTranslations("aiStudio");
+  const router = useRouter();
+  const { params, push } = useBrowseUrl();
+  const urlTab = params.get("tab");
+  const tab: StudioTab = validTabs.includes(urlTab as StudioTab)
+    ? (urlTab as StudioTab)
+    : validTabs.includes(initialTab as StudioTab)
+      ? (initialTab as StudioTab)
+      : "image";
+
+  function selectTab(next: StudioTab) {
+    if (next === tab && urlTab === next) return;
+    push({ tab: next });
+  }
+  const [promptDraft, setPromptDraft] = useState("");
+  const [scenePromptDraft, setScenePromptDraft] = useState("");
+  const [selectedRefs, setSelectedRefs] = useState<string[]>(() => (images[0]?.id ? [images[0].id] : []));
+  const [jobs, setJobs] = useState<JobFeedItem[]>(initialJobs);
+  const [approvedIds, setApprovedIds] = useState<Set<string>>(() => new Set());
+
+  const hasActiveJobs = jobs.some((job) => !terminalStatuses.has(job.status));
+
+  const refreshQueue = useCallback(async () => {
+    try {
+      const jobsRes = await fetch("/api/v1/generation/jobs?limit=30");
+      if (jobsRes.ok) {
+        const json = (await jobsRes.json()) as { data?: Array<JobFeedItem & { universeId: string }> };
+        if (Array.isArray(json.data)) {
+          setJobs(json.data.filter((item) => item.universeId === universeId).slice(0, 20));
+        }
+      }
+    } catch {
+      // Ignore transient polling failures
+    }
+  }, [universeId]);
+
+  useEffect(() => {
+    if (!hasActiveJobs) return;
+    const timer = window.setInterval(() => { void refreshQueue(); }, 2500);
+    return () => window.clearInterval(timer);
+  }, [hasActiveJobs, refreshQueue]);
+
+  const activePromptDraft = tab === "scene" ? scenePromptDraft : promptDraft;
+  const maxRefsForTab = tab === "video" ? 1 : 6;
+  const activeRefsForTab = tab === "video" ? selectedRefs.slice(0, 1) : selectedRefs;
+
+  function toggleContextSnippet(snippet: string) {
+    const clean = snippet.trim();
+    if (!clean) return;
+    const setter = tab === "scene" ? setScenePromptDraft : setPromptDraft;
+    setter((prev) => {
+      if (prev.includes(clean)) {
+        const lines = prev.split("\n").filter((line) => line.trim() !== clean);
+        const joined = lines.join("\n").trim();
+        if (joined !== prev.trim()) return joined;
+        return prev.replace(clean, "").replace(/\n{3,}/g, "\n\n").trim();
+      }
+      return (prev.trim() ? `${prev.trim()}\n${clean}` : clean).slice(0, 2000);
+    });
+  }
+
+  function toggleReference(imageId: string) {
+    setSelectedRefs((prev) => {
+      if (prev.includes(imageId)) return prev.filter((id) => id !== imageId);
+      if (tab === "video") return [imageId];
+      if (prev.length >= 6) return prev;
+      return [...prev, imageId];
+    });
+  }
+
+  async function approveAsset(assetId: string) {
+    const res = await fetch(`/api/v1/asset-versions/${assetId}/approve`, { method: "POST" });
+    if (!res.ok) {
+      notifyError(t("jobFailed"));
+      return;
+    }
+    setApprovedIds((prev) => new Set(prev).add(assetId));
+    notifySuccess(t("approvedBadge"));
+    router.refresh();
+  }
+
+  async function cancelJob(jobId: string) {
+    const res = await fetch(`/api/v1/generation/jobs/${jobId}/cancel`, { method: "POST" });
+    if (!res.ok) {
+      notifyError(t("jobFailed"));
+      return;
+    }
+    notifySuccess(t("jobCancelled"));
+    await refreshQueue();
+  }
+
+  const provider = status.providerMode === "fal" ? "fal" as const : "mock" as const;
+
+  return (
+    <section className={css.workspace}>
+      <header className={css.toolbar}>
+        <div className={css.toolbarTitle}>
+          <Icon name="sparkles" size={18} />
+          <h1>{t("title")}</h1>
+        </div>
+
+        <div className={css.tabs} role="tablist" aria-label={t("title")} data-tour="ai-tabs">
+          {(["image", "video", "scene", "voice"] as const).map((entry) => (
+            <button
+              key={entry}
+              type="button"
+              className={css.tab}
+              aria-pressed={tab === entry}
+              onClick={() => selectTab(entry)}
+            >
+              <Icon
+                name={
+                  entry === "image" ? "image"
+                    : entry === "video" ? "film"
+                      : entry === "scene" ? "storyboard" : "mic"
+                }
+                size={14}
+              />
+              {t(`tabs.${entry}`)}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      <ResizableColumns
+        storageKey="ai-studio"
+        left={{
+          title: t("contextPanel"),
+          icon: "layers",
+          defaultWidth: 304,
+          minWidth: 230,
+          maxWidth: 440,
+          content: (
+            <div data-tour="ai-context">
+              <UniverseContextPanel
+                path={path}
+                activeTab={tab}
+                promptDraft={activePromptDraft}
+                worldStyleTitle={worldStyleTitle}
+                worldStyle={worldStyle}
+                characters={characters}
+                places={places}
+                images={images}
+                selectedRefIds={activeRefsForTab}
+                maxRefs={maxRefsForTab}
+                onTogglePromptSnippet={toggleContextSnippet}
+                onToggleReference={toggleReference}
+                onClearReferences={() => setSelectedRefs([])}
+              />
+            </div>
+          ),
+        }}
+        center={
+          <div className={css.stage} data-tour="ai-workbench">
+            {(tab === "image" || tab === "video" || tab === "voice") && (
+              <AiPromptWorkbench
+                key={tab}
+                universeId={universeId}
+                path={path}
+                planCode={status.planCode}
+                limits={status.limits}
+                provider={provider}
+                editable={editable}
+                images={images}
+                fixedKind={tab === "voice" ? "audio" : tab}
+                externalPrompt={promptDraft}
+                externalReferences={activeRefsForTab}
+                onPromptChange={setPromptDraft}
+                onReferencesChange={setSelectedRefs}
+                onJobCreated={() => { void refreshQueue(); }}
+                onSwitchToImage={() => selectTab("image")}
+              />
+            )}
+
+            {tab === "scene" && (
+              <SceneGeneratorPanel
+                path={path}
+                planCode={status.planCode}
+                enabled={status.limits.aiSceneGenerator}
+                editable={editable}
+                stories={stories}
+                locations={places.map((p) => ({ value: p.versionId, label: p.name }))}
+                characters={characters.map((c) => ({ value: c.versionId, label: c.name }))}
+                externalPrompt={scenePromptDraft}
+                onPromptChange={setScenePromptDraft}
+              />
+            )}
+          </div>
+        }
+        right={{
+          title: `${t("queuePanel")} (${jobs.length})`,
+          icon: "history",
+          defaultWidth: 332,
+          minWidth: 250,
+          maxWidth: 480,
+          content: (
+            <div className={css.queueList} data-tour="ai-queue">
+              {jobs.length === 0 ? (
+                <p className={css.muted}>{t("emptyQueue")}</p>
+              ) : (
+                jobs.map((job) => (
+                  <JobCard
+                    key={job.id}
+                    job={job}
+                    path={path}
+                    approved={job.assetId ? approvedIds.has(job.assetId) : false}
+                    onApprove={approveAsset}
+                    onCancel={cancelJob}
+                  />
+                ))
+              )}
+            </div>
+          ),
+        }}
+      />
+    </section>
+  );
+}
+
+function JobCard({
+  job,
+  path,
+  approved,
+  onApprove,
+  onCancel,
+}: {
+  job: JobFeedItem;
+  path: string;
+  approved: boolean;
+  onApprove: (assetId: string) => Promise<void>;
+  onCancel: (jobId: string) => Promise<void>;
+}) {
+  const t = useTranslations("aiStudio");
+  const isVideo = job.modelCode.startsWith("video");
+  const isAudio = job.modelCode.startsWith("voice");
+  const mediaSrc = job.assetId ? `/api/v1/assets/${job.assetId}/content` : null;
+
+  return (
+    <article className={css.jobCard}>
+      <div className={css.jobHead}>
+        <strong>{job.modelCode}</strong>
+        <span className={`${css.pill} ${job.status === "COMPLETED" ? css.pillGreen : css.pillGold}`}>
+          {t(`status.${job.status}`)}
+        </span>
+      </div>
+      <small className={css.muted}>
+        {job.provider === "fal" ? t("providerFal") : t("providerMock")} · {job.creditAmount} cr
+      </small>
+      {mediaSrc && job.status === "COMPLETED" && (
+        <div className={css.jobMedia}>
+          {isVideo ? (
+            <video controls preload="metadata" src={mediaSrc} />
+          ) : isAudio ? (
+            <audio controls src={mediaSrc} />
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={mediaSrc} alt={job.modelCode} />
+          )}
+        </div>
+      )}
+      <div className={css.actions}>
+        {!terminalStatuses.has(job.status) && (
+          <button type="button" className={css.btn} onClick={() => onCancel(job.id)}>
+            {t("cancelJob")}
+          </button>
+        )}
+        {job.assetId && job.status === "COMPLETED" && (
+          <>
+            <Link className={css.btn} href={`${path}/assets?asset=${job.assetId}`}>
+              {t("openInMedia")}
+            </Link>
+            <button
+              type="button"
+              className={css.primaryBtn}
+              disabled={approved}
+              onClick={() => onApprove(job.assetId!)}
+            >
+              <Icon name="check" size={13} />
+              {approved ? t("approvedBadge") : t("approveMedia")}
+            </button>
+          </>
+        )}
+      </div>
+    </article>
+  );
+}

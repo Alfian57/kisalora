@@ -1,0 +1,313 @@
+.sidebar {
+  position: sticky;
+  top: 52px;
+  align-self: start;
+  height: var(--studio-height);
+  overflow: auto;
+  background: #15181a;
+  border-inline-end: 1px solid var(--studio-border);
+  padding: 20px 12px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.primaryNav,
+.workspaceNav {
+  display: grid;
+  gap: 4px;
+}
+
+.primaryNav a,
+.workspaceNav a,
+.folderRow > a,
+.folders header,
+.workspaceSection header,
+.folderRow {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+  height: 40px;
+  padding-inline: 12px;
+  font-size: 13px;
+  font-weight: 550;
+  text-align: start;
+  text-decoration: none;
+  color: var(--studio-muted);
+  border-radius: 7px;
+}
+
+.sidebar :is(button, a):hover,
+.folderRow:has(> a:hover) {
+  color: var(--studio-text);
+  background: var(--studio-raised);
+}
+
+.sidebar a[aria-current="page"],
+.folderRow:has(> a[aria-current="page"]) {
+  color: #b6e1c4;
+  background: var(--studio-active);
+}
+
+.sidebar [data-dragging="true"] {
+  outline: 2px dashed var(--studio-green);
+}
+
+.sidebar a[aria-current="page"] svg {
+  color: var(--studio-green);
+}
+
+.primaryNav small {
+  font-size: 12px;
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.folders,
+.workspaceSection {
+  border-top: 1px solid var(--studio-border);
+  padding-block-start: 12px;
+  margin-block-start: 16px;
+}
+
+.folders header,
+.workspaceSection header {
+  height: 32px;
+  padding-inline: 12px 4px;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #8b9496;
+}
+
+.workspaceSection header {
+  margin-block-end: 4px;
+}
+
+.folders header button {
+  display: inline-grid;
+  place-items: center;
+  border-radius: 6px;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  color: var(--studio-muted);
+}
+
+.folderRow {
+  padding-inline-end: 4px;
+  gap: 4px;
+}
+
+.folderRow > a {
+  flex: 1;
+  padding: 0;
+  color: inherit;
+  background: none !important;
+}
+
+.folderRow > a span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.folderRow details > div {
+  min-width: min(180px, 70vw);
+}
+
+.usage {
+  margin: auto 6px 0;
+  padding: 14px 8px 0;
+  border-top: 1px solid var(--studio-border);
+  display: grid;
+  gap: 7px;
+  color: var(--studio-muted);
+}
+
+.usage:hover {
+  color: var(--studio-text);
+  background: transparent !important;
+}
+
+.usage > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.usage strong {
+  margin-inline-start: auto;
+  text-transform: capitalize;
+  color: var(--studio-green);
+  font-size: 12px;
+}
+
+.usage progress {
+  width: 100%;
+  height: 5px;
+  appearance: none;
+  background: #384039;
+  border-radius: 6px;
+}
+
+.usage progress::-webkit-progress-bar {
+  border-radius: 6px;
+  background: #384039;
+}
+
+.usage progress::-webkit-progress-value {
+  border-radius: 6px;
+  background: var(--studio-green);
+}
+
+.usage progress::-moz-progress-bar {
+  border-radius: 6px;
+  background: var(--studio-green);
+}
+
+.usage small {
+  font-size: 12px;
+}
+
+@media (min-width: 851px) {
+  .sidebar[data-collapsed="true"] {
+    padding-inline: 8px;
+  }
+
+  .sidebar[data-collapsed="true"] .primaryNav a,
+  .sidebar[data-collapsed="true"] .workspaceNav a {
+    width: 40px;
+    justify-content: center;
+    gap: 0;
+    margin-inline: auto;
+    padding-inline: 0;
+  }
+
+  .sidebar[data-collapsed="true"] .primaryNav a span,
+  .sidebar[data-collapsed="true"] .primaryNav a small,
+  .sidebar[data-collapsed="true"] .workspaceNav a span,
+  .sidebar[data-collapsed="true"] .workspaceSection header {
+    display: none;
+  }
+
+  .sidebar[data-collapsed="true"] .folders header {
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .sidebar[data-collapsed="true"] .folders header > span {
+    display: none;
+  }
+
+  .sidebar[data-collapsed="true"] .folderRow {
+    width: 40px;
+    justify-content: center;
+    margin-inline: auto;
+    padding-inline: 0;
+  }
+
+  .sidebar[data-collapsed="true"] .folderRow > a {
+    flex: 0 0 40px;
+    width: 40px;
+    justify-content: center;
+  }
+
+  .sidebar[data-collapsed="true"] .folderRow > a span,
+  .sidebar[data-collapsed="true"] .folderRow details,
+  .sidebar[data-collapsed="true"] .usage {
+    display: none;
+  }
+}
+
+@media (max-width: 850px) {
+  .sidebar {
+    position: static;
+    height: auto;
+    padding: 10px 14px;
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--studio-border);
+    gap: 6px;
+    overflow: visible;
+  }
+
+  .primaryNav,
+  .workspaceNav {
+    display: flex;
+    gap: 6px;
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+
+  .primaryNav a,
+  .workspaceNav a {
+    flex-shrink: 0;
+    height: 44px;
+    gap: 6px;
+    padding-inline: 10px;
+  }
+
+  .folders {
+    display: flex;
+    padding: 0;
+    gap: 4px;
+    align-items: center;
+    flex-wrap: wrap;
+    border: none;
+    margin-block-start: 0;
+  }
+
+  .workspaceSection {
+    border-top: 1px solid var(--studio-border);
+    padding-block-start: 6px;
+    margin-block-start: 2px;
+  }
+
+  .workspaceSection header {
+    display: none;
+  }
+
+  .folders header,
+  .folderRow {
+    padding: 0 6px;
+  }
+
+  .folderRow {
+    max-width: 100%;
+    background: var(--studio-panel);
+    position: relative;
+  }
+
+  .folderRow details {
+    position: static;
+  }
+
+  .folderRow details > div {
+    top: 100%;
+    right: auto;
+    left: 0;
+  }
+
+  .folderRow:nth-child(n+3) details > div {
+    left: auto;
+    right: 0;
+  }
+
+  .usage {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .folderRow details > div,
+  .folderRow:nth-child(n+3) details > div {
+    position: fixed;
+    inset: auto 16px 12px;
+    width: calc(100% - 32px);
+    max-width: none;
+  }
+}

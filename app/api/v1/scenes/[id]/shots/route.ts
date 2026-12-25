@@ -7,6 +7,6 @@ import { createShot } from "@/modules/story/service";
 export function POST(request: Request, context: RouteContext<"/api/v1/scenes/[id]/shots">) {
   return accountMutation(request, async (ownerId) => {
     const id = universeId.parse((await context.params).id);
-    return createShot(ownerId, id, shotInput.parse(await readJson(request)));
+    return createShot(ownerId, id, shotInput.parse(await readJson(request, 256_000)));
   }, 201);
 }

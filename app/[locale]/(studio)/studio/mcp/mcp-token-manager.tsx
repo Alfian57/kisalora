@@ -1,0 +1,353 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { z } from "zod";
+import { ConfirmationDialog } from "@/app/confirmation-button";
+import { FieldCaption } from "@/app/form-fields";
+import { Icon } from "@/app/studio-icon";
+import workspace from "@/app/workspace.module.css";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import type { McpSetupTokenItem } from "@/modules/mcp/tokens";
+import type { McpScope } from "@/modules/mcp/types";
+import css from "./mcp-studio.module.css";
+
+const createResponseSchema = z.object({
+  data: z.object({
+    token: z.string(),
+    summary: z.object({
+      id: z.string(),
+      name: z.string(),
+      tokenPrefix: z.string(),
+      scopes: z.array(z.enum(["read", "write", "generate"])),
+      expiresAt: z.string().nullable(),
+      lastUsedAt: z.string().nullable(),
+      revokedAt: z.string().nullable(),
+      createdAt: z.string(),
+    }),
+  }),
+});
+
+export function isTokenActive(token: McpSetupTokenItem): boolean {
+  if (token.revokedAt) return false;
+  if (token.expiresAt && new Date(token.expiresAt).getTime() <= Date.now()) return false;
+  return true;
+}
+
+export function McpTokenManager({
+  tokens,
+  selectedTokenId,
+  locale,
+  onCreated,
+  onDeleted,
+  onSelectToken,
+}: {
+  tokens: McpSetupTokenItem[];
+  selectedTokenId: string | null;
+  locale: string;
+  onCreated: (created: McpSetupTokenItem) => void;
+  onDeleted: (id: string) => void;
+  onSelectToken: (id: string) => void;
+}) {
+  const isId = locale === "id";
+  const [name, setName] = useState("");
+  const [scopes, setScopes] = useState<McpScope[]>(["read", "write"]);
+  const [expiresInDays, setExpiresInDays] = useState("90");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState<McpSetupTokenItem | null>(null);
+
+  function toggleScope(scope: McpScope) {
+    setScopes((prev) =>
+      prev.includes(scope) ? prev.filter((item) => item !== scope) : [...prev, scope],
+    );
+  }
+
+  async function handleCreate(event: FormEvent) {
+    event.preventDefault();
+    if (busy || scopes.length === 0) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/v1/me/mcp-tokens", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: name.trim(),
+          scopes,
+          expiresInDays: expiresInDays === "never" ? null : Number(expiresInDays),
+        }),
+      });
+      if (!response.ok) {
+        const msg = isId
+          ? "Gagal membuat personal token. Maksimal 10 token aktif."
+          : "Failed to create personal token. Maximum 10 active tokens allowed.";
+        setError(msg);
+        notifyError(msg);
+        return;
+      }
+      const parsed = createResponseSchema.parse(await response.json());
+      const newItem: McpSetupTokenItem = {
+        ...parsed.data.summary,
+        tokenValue: parsed.data.token,
+      };
+      onCreated(newItem);
+      setName("");
+      notifySuccess(
+        isId
+          ? "Personal token dibuat dan langsung disisipkan ke command setup."
+          : "Personal token created and auto-filled into setup commands.",
+      );
+    } catch {
+      const msg = isId ? "Gagal membuat personal token." : "Failed to create personal token.";
+      setError(msg);
+      notifyError(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDelete(id: string): Promise<string | void> {
+    try {
+      const response = await fetch(`/api/v1/me/mcp-tokens/${id}`, { method: "DELETE" });
+      if (!response.ok) {
+        const msg = isId ? "Gagal menghapus personal token." : "Failed to delete personal token.";
+        notifyError(msg);
+        return msg;
+      }
+      onDeleted(id);
+      notifySuccess(isId ? "Personal token dihapus." : "Personal token deleted.");
+    } catch {
+      const msg = isId ? "Gagal menghapus personal token." : "Failed to delete personal token.";
+      notifyError(msg);
+      return msg;
+    }
+  }
+
+  async function copyRawToken(tokenValue: string) {
+    try {
+      await navigator.clipboard.writeText(tokenValue);
+      notifySuccess(isId ? "Personal token disalin." : "Personal token copied.");
+    } catch {
+      notifyError(isId ? "Gagal menyalin token." : "Failed to copy token.");
+    }
+  }
+
+  const activeCount = tokens.filter(isTokenActive).length;
+
+  return (
+    <section className={css.card} aria-labelledby="mcp-tokens-heading">
+      <header className={css.cardHeader}>
+        <div>
+          <h2 id="mcp-tokens-heading" className={css.cardTitle}>
+            <Icon name="lock" size={18} />
+            <span>{isId ? "Kelola Personal Token" : "Manage Personal Tokens"}</span>
+          </h2>
+          <p className={css.cardDescription}>
+            {isId
+              ? "Buat token personal ber-scope untuk setiap perangkat atau AI agent. Token aktif otomatis menggantikan placeholder PERSONAL_TOKEN saat kamu menyalin command."
+              : "Create scoped personal tokens per device or AI agent. Active tokens automatically replace PERSONAL_TOKEN when you copy setup commands."}
+          </p>
+        </div>
+        <span className={css.countPill}>
+          {activeCount} / 10 {isId ? "aktif" : "active"}
+        </span>
+      </header>
+
+      <form className={css.tokenForm} onSubmit={handleCreate}>
+        <div className={css.formGrid}>
+          <label className={css.field}>
+            <FieldCaption required>{isId ? "Nama Token" : "Token Name"}</FieldCaption>
+            <input
+              required
+              minLength={2}
+              maxLength={80}
+              disabled={busy}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={isId ? "Mis. Claude Code Laptop" : "e.g. Claude Code Laptop"}
+            />
+          </label>
+          <label className={css.field}>
+            <FieldCaption>{isId ? "Masa Berlaku" : "Expiration"}</FieldCaption>
+            <select
+              disabled={busy}
+              value={expiresInDays}
+              onChange={(e) => setExpiresInDays(e.target.value)}
+            >
+              <option value="30">{isId ? "30 hari" : "30 days"}</option>
+              <option value="90">{isId ? "90 hari" : "90 days"}</option>
+              <option value="365">{isId ? "1 tahun" : "1 year"}</option>
+              <option value="never">{isId ? "Tanpa batas" : "Never"}</option>
+            </select>
+          </label>
+        </div>
+
+        <fieldset className={css.scopeGroup}>
+          <legend>{isId ? "Izin akses (Scopes)" : "Access permissions (Scopes)"}</legend>
+          <div className={css.scopeList}>
+            {(["read", "write", "generate"] as const).map((scope) => (
+              <label key={scope} className={css.scopeOption}>
+                <input
+                  type="checkbox"
+                  disabled={busy}
+                  checked={scopes.includes(scope)}
+                  onChange={() => toggleScope(scope)}
+                />
+                <span>
+                  {scope === "read"
+                    ? isId
+                      ? "Baca proyek (read)"
+                      : "Read projects (read)"
+                    : scope === "write"
+                      ? isId
+                        ? "Edit konten (write)"
+                        : "Edit content (write)"
+                      : isId
+                        ? "Generate AI (generate)"
+                        : "Run AI generation (generate)"}
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        {error && (
+          <p className={workspace.error} role="alert">
+            {error}
+          </p>
+        )}
+
+        <div className={css.formActions}>
+          <button
+            type="submit"
+            className={css.submitBtn}
+            disabled={busy || scopes.length === 0}
+          >
+            <Icon name="plus" size={15} />
+            <span>
+              {busy
+                ? isId
+                  ? "Membuat..."
+                  : "Creating..."
+                : isId
+                  ? "Buat Personal Token"
+                  : "Create Personal Token"}
+            </span>
+          </button>
+        </div>
+      </form>
+
+      <div className={css.tokenListWrap}>
+        <h3 className={css.subHeading}>
+          {isId ? "Daftar Personal Token" : "Your Personal Tokens"} ({tokens.length})
+        </h3>
+        {tokens.length === 0 ? (
+          <p className={css.emptyNote}>
+            {isId
+              ? "Belum ada personal token. Buat token baru di atas agar command setup langsung terisi otomatis."
+              : "No personal tokens yet. Create one above so setup commands auto-fill with your real token."}
+          </p>
+        ) : (
+          <div className={css.tokenList}>
+            {tokens.map((t) => {
+              const active = isTokenActive(t);
+              const isSelected = active && selectedTokenId === t.id;
+              return (
+                <article
+                  key={t.id}
+                  className={css.tokenRow}
+                  data-selected={isSelected ? "true" : undefined}
+                >
+                  <div className={css.tokenInfo}>
+                    <div className={css.tokenTitleRow}>
+                      <strong>{t.name}</strong>
+                      <code className={css.tokenPrefix}>{t.tokenPrefix}…</code>
+                      {isSelected && (
+                        <span className={css.selectedBadge}>
+                          {isId ? "Dipakai di setup" : "Active in setup"}
+                        </span>
+                      )}
+                      {!active && (
+                        <span className={css.revokedBadge}>
+                          {t.revokedAt ? (isId ? "Dicabut" : "Revoked") : (isId ? "Kedaluwarsa" : "Expired")}
+                        </span>
+                      )}
+                    </div>
+                    <p className={css.tokenMeta}>
+                      <span>{t.scopes.join(" · ")}</span>
+                      <span>
+                        {t.expiresAt
+                          ? `${isId ? "Berlaku s.d." : "Expires"} ${t.expiresAt.slice(0, 10)}`
+                          : isId
+                            ? "Tanpa batas waktu"
+                            : "No expiration"}
+                      </span>
+                      {active && !t.tokenValue && (
+                        <span className={css.legacyHint}>
+                          {isId
+                            ? "Token lama (buat baru untuk auto-fill)"
+                            : "Legacy token (create new for auto-fill)"}
+                        </span>
+                      )}
+                    </p>
+                  </div>
+
+                  <div className={css.tokenActions}>
+                    {active && t.tokenValue && !isSelected && (
+                      <button
+                        type="button"
+                        className={css.iconAction}
+                        title={isId ? "Pakai di Setup" : "Use in Setup"}
+                        aria-label={isId ? `Pakai ${t.name} di Setup` : `Use ${t.name} in Setup`}
+                        onClick={() => onSelectToken(t.id)}
+                      >
+                        <Icon name="check" size={15} />
+                      </button>
+                    )}
+                    {active && t.tokenValue && (
+                      <button
+                        type="button"
+                        className={css.iconAction}
+                        title={isId ? "Salin Token" : "Copy Token"}
+                        aria-label={isId ? `Salin token ${t.name}` : `Copy token ${t.name}`}
+                        onClick={() => void copyRawToken(t.tokenValue!)}
+                      >
+                        <Icon name="copy" size={15} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      aria-haspopup="dialog"
+                      className={`${css.iconAction} ${css.iconActionDanger}`}
+                      title={isId ? "Hapus Token" : "Delete Token"}
+                      aria-label={isId ? `Hapus token ${t.name}` : `Delete token ${t.name}`}
+                      onClick={() => setConfirmDelete(t)}
+                    >
+                      <Icon name="trash" size={15} />
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {confirmDelete && (
+        <ConfirmationDialog
+          destructive
+          label={isId ? "Hapus" : "Delete"}
+          message={
+            isId
+              ? "Token ini akan langsung dihapus permanen dan AI agent yang memakainya tidak lagi memiliki akses ke proyekmu."
+              : "This token will be permanently deleted and any AI agent using it will immediately lose access to your projects."
+          }
+          subject={`${confirmDelete.name} (${confirmDelete.tokenPrefix}…)`}
+          title={isId ? "Hapus personal token?" : "Delete personal token?"}
+          onClose={() => setConfirmDelete(null)}
+          onConfirm={() => handleDelete(confirmDelete.id)}
+        />
+      )}
+    </section>
+  );
+}

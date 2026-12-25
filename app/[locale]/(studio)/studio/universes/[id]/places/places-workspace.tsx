@@ -1,0 +1,740 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
+import { Icon } from "@/app/studio-icon";
+import { WorkspaceDialog } from "@/app/workspace-dialog";
+import dialogStyles from "@/app/dialog.module.css";
+import { notifySuccess } from "@/lib/ui/toast";
+import type { EntityHistoryEntry, LocationHistorySnapshot } from "@/modules/history/entity-history";
+import type { GraphPositionRecord, PlaceMapHistorySnapshot } from "@/modules/history/graph-asset-history";
+import {
+  locationConnectionCategories,
+  placeTypes,
+  type LocationConnectionCategory,
+  type LocationConnectionItem,
+  type PlaceNodeItem,
+  type PlaceType,
+} from "@/modules/world/place-contracts";
+import { Still, type Option } from "../creative-ui";
+import { EntityHistoryPanel } from "../entity-history-panel";
+import { ResizableColumns } from "../resizable-panels";
+import { HistoryPreviewBanner } from "../studio-cards";
+import { AiPromptDialog } from "../ai/ai-prompt-drawer";
+import type { PlanLimits } from "@/modules/plans/catalog";
+import { NODE_HEIGHT, NODE_WIDTH, type NodePoint, type PositionMap } from "../relationships/graph-layout";
+import relCss from "../relationships/relationships.module.css";
+import { PlaceConnectionDialog, type ConnectionDraftSeed } from "./connection-dialog";
+import { PlaceCanvas } from "./place-canvas";
+import { PlaceDialog } from "./place-dialog";
+import { PlacePanel } from "./place-panel";
+import css from "./places.module.css";
+
+type WorkspaceProps = {
+  universeId: string;
+  path: string;
+  editable: boolean;
+  initialPlaces: PlaceNodeItem[];
+  initialConnections: LocationConnectionItem[];
+  characters: Option[];
+  stories: Option[];
+  images: Option[];
+  planCode: string;
+  limits: PlanLimits;
+  provider: "mock" | "fal";
+};
+
+type Selection =
+  | { kind: "none" }
+  | { kind: "node"; id: string }
+  | { kind: "edge"; id: string };
+
+function initialPlacePositions(nodes: PlaceNodeItem[]): PositionMap {
+  const positions: PositionMap = {};
+  const unpositioned: PlaceNodeItem[] = [];
+  for (const node of nodes) {
+    if (node.mapX !== null && node.mapY !== null) positions[node.id] = { x: node.mapX, y: node.mapY };
+    else unpositioned.push(node);
+  }
+  const radius = Math.max(220, Math.min(460, nodes.length * 58));
+  unpositioned.forEach((node, idx) => {
+    const angle = (2 * Math.PI * idx) / Math.max(1, unpositioned.length) - Math.PI / 2;
+    positions[node.id] = {
+      x: Math.round(480 + Math.cos(angle) * radius - NODE_WIDTH / 2),
+      y: Math.round(300 + Math.sin(angle) * radius - NODE_HEIGHT / 2),
+    };
+  });
+  return positions;
+}
+
+function autoPlacePositions(nodes: PlaceNodeItem[], edges: LocationConnectionItem[]): PositionMap {
+  const positions: PositionMap = {};
+  if (!nodes.length) return positions;
+  if (nodes.length === 1) {
+    positions[nodes[0].id] = { x: 360, y: 240 };
+    return positions;
+  }
+  const degree = new Map<string, number>();
+  for (const n of nodes) degree.set(n.id, 0);
+  for (const e of edges) {
+    degree.set(e.sourceLocationId, (degree.get(e.sourceLocationId) ?? 0) + 1);
+    degree.set(e.targetLocationId, (degree.get(e.targetLocationId) ?? 0) + 1);
+  }
+  const sorted = [...nodes].sort((a, b) => (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0));
+  const rx = Math.max(250, sorted.length * 64);
+  const ry = Math.max(180, sorted.length * 42);
+  sorted.forEach((node, idx) => {
+    const angle = (2 * Math.PI * idx) / sorted.length - Math.PI / 2;
+    positions[node.id] = {
+      x: Math.round(500 + Math.cos(angle) * rx - NODE_WIDTH / 2),
+      y: Math.round(320 + Math.sin(angle) * ry - NODE_HEIGHT / 2),
+    };
+  });
+  return positions;
+}
+
+export function PlacesWorkspace({
+  universeId, path, editable, initialPlaces, initialConnections, characters, stories, images, planCode, limits, provider,
+}: WorkspaceProps) {
+  const t = useTranslations("places");
+  const pt = useTranslations("production");
+  const ai = useTranslations("aiStudio");
+  const router = useRouter();
+  const [aiOpen, setAiOpen] = useState(false);
+  const [view, setView] = useState<"map" | "list">("map");
+  const [places, setPlaces] = useState<PlaceNodeItem[]>(initialPlaces);
+  const [connections, setConnections] = useState<LocationConnectionItem[]>(initialConnections);
+  const [positions, setPositions] = useState<PositionMap>(() => initialPlacePositions(initialPlaces));
+  const [selection, setSelection] = useState<Selection>({ kind: "none" });
+  const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState<PlaceType | "all">("all");
+  const [categoryFilter, setCategoryFilter] = useState<LocationConnectionCategory | "all">("all");
+  const [storyFilter, setStoryFilter] = useState("all");
+  const [placeDialog, setPlaceDialog] = useState<{ open: boolean; editing: PlaceNodeItem | null }>({ open: false, editing: null });
+  const [connSeed, setConnSeed] = useState<ConnectionDraftSeed | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<LocationConnectionItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const [layoutStatus, setLayoutStatus] = useState<"" | "saving" | "saved">("");
+  const [fitSignal, setFitSignal] = useState(0);
+  const [mapHistory, setMapHistory] = useState<EntityHistoryEntry<PlaceMapHistorySnapshot>[]>([]);
+  const [mapHistoryLoading, setMapHistoryLoading] = useState(false);
+  const [mapPreview, setMapPreview] = useState<EntityHistoryEntry<PlaceMapHistorySnapshot> | null>(null);
+  const [locationHistory, setLocationHistory] = useState<EntityHistoryEntry<LocationHistorySnapshot>[]>([]);
+  const [locationHistoryLoading, setLocationHistoryLoading] = useState(false);
+  const [locationPreview, setLocationPreview] = useState<EntityHistoryEntry<LocationHistorySnapshot> | null>(null);
+  const [prevInitialPlaces, setPrevInitialPlaces] = useState(initialPlaces);
+  const [prevInitialConnections, setPrevInitialConnections] = useState(initialConnections);
+  const [prevSelectedNodeId, setPrevSelectedNodeId] = useState<string | null>(null);
+  const deleteDialogRef = useRef<HTMLDialogElement>(null);
+
+  if (initialPlaces !== prevInitialPlaces) {
+    setPrevInitialPlaces(initialPlaces);
+    setPlaces(initialPlaces);
+    setPositions(initialPlacePositions(initialPlaces));
+  }
+
+  if (initialConnections !== prevInitialConnections) {
+    setPrevInitialConnections(initialConnections);
+    setConnections(initialConnections);
+  }
+
+  const selectedNodeId = selection.kind === "node" ? selection.id : null;
+  if (selectedNodeId !== prevSelectedNodeId) {
+    setPrevSelectedNodeId(selectedNodeId);
+    setLocationPreview(null);
+    if (selectedNodeId) {
+      setMapPreview(null);
+    } else {
+      setLocationHistory([]);
+    }
+  }
+
+  const selectedPlace = useMemo(
+    () => (selectedNodeId ? places.find((pl) => pl.id === selectedNodeId) ?? null : null),
+    [places, selectedNodeId],
+  );
+
+  const loadMapHistory = useCallback(async () => {
+    setMapHistoryLoading(true);
+    try {
+      const res = await fetch(`/api/v1/universes/${encodeURIComponent(universeId)}/places/history`, { cache: "no-store" });
+      if (res.ok) {
+        const json = (await res.json()) as { data?: EntityHistoryEntry<PlaceMapHistorySnapshot>[] };
+        setMapHistory(Array.isArray(json.data) ? json.data : []);
+      }
+    } catch {
+      // Ignore transient errors
+    } finally {
+      setMapHistoryLoading(false);
+    }
+  }, [universeId]);
+
+  const loadLocationHistory = useCallback(async (locId: string | null) => {
+    if (!locId) {
+      setLocationHistory([]);
+      return;
+    }
+    setLocationHistoryLoading(true);
+    try {
+      const res = await fetch(`/api/v1/locations/${encodeURIComponent(locId)}/history`, { cache: "no-store" });
+      if (res.ok) {
+        const json = (await res.json()) as { data?: EntityHistoryEntry<LocationHistorySnapshot>[] };
+        setLocationHistory(Array.isArray(json.data) ? json.data : []);
+      }
+    } catch {
+      // Ignore transient errors
+    } finally {
+      setLocationHistoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void loadMapHistory(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadMapHistory]);
+
+  useEffect(() => {
+    if (!selectedNodeId) return;
+    const timer = window.setTimeout(() => { void loadLocationHistory(selectedNodeId); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [selectedNodeId, loadLocationHistory]);
+
+  const applyMapPositions = useCallback(
+    (snapPositions: GraphPositionRecord | undefined): PositionMap => {
+      const merged = places.map((pl) => {
+        const ptVal = snapPositions?.[pl.id];
+        return ptVal ? { ...pl, mapX: ptVal.x, mapY: ptVal.y } : pl;
+      });
+      return initialPlacePositions(merged);
+    },
+    [places],
+  );
+
+  const effectiveConnections = mapPreview ? mapPreview.snapshot.connections : connections;
+  const effectivePositions = useMemo(
+    () => (mapPreview ? applyMapPositions(mapPreview.snapshot.positions) : positions),
+    [mapPreview, applyMapPositions, positions],
+  );
+  const effectiveEditable = editable && !mapPreview;
+
+  useEffect(() => {
+    const el = deleteDialogRef.current;
+    if (!el) return;
+    if (deleteTarget) {
+      if (!el.open) el.showModal();
+    } else if (el.open) {
+      el.close();
+    }
+  }, [deleteTarget]);
+
+  const placeNameMap = useMemo(() => new Map(places.map((pl) => [pl.id, pl.name])), [places]);
+
+  const filteredConnections = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return effectiveConnections.filter((conn) => {
+      if (categoryFilter !== "all" && conn.category !== categoryFilter) return false;
+      if (storyFilter !== "all" && !conn.storyLinks.some((link) => link.storyId === storyFilter)) return false;
+      if (!q) return true;
+      const src = (placeNameMap.get(conn.sourceLocationId) ?? "").toLowerCase();
+      const dst = (placeNameMap.get(conn.targetLocationId) ?? "").toLowerCase();
+      return conn.label.toLowerCase().includes(q)
+        || conn.reverseLabel.toLowerCase().includes(q)
+        || conn.travelTime.toLowerCase().includes(q)
+        || conn.description.toLowerCase().includes(q)
+        || src.includes(q)
+        || dst.includes(q);
+    });
+  }, [effectiveConnections, categoryFilter, storyFilter, search, placeNameMap]);
+
+  const visiblePlaces = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return places.filter((pl) => {
+      if (typeFilter !== "all" && pl.placeProfile.placeType !== typeFilter) return false;
+      if (storyFilter !== "all") {
+        const linkedDirect = pl.placeProfile.linkedStoryIds.includes(storyFilter);
+        const linkedViaEdge = filteredConnections.some(
+          (conn) => conn.sourceLocationId === pl.id || conn.targetLocationId === pl.id,
+        );
+        if (!linkedDirect && !linkedViaEdge) return false;
+      }
+      if (!q) return true;
+      return pl.name.toLowerCase().includes(q)
+        || pl.description.toLowerCase().includes(q)
+        || pl.placeProfile.summary.toLowerCase().includes(q)
+        || pl.placeProfile.tags.some((tag) => tag.toLowerCase().includes(q))
+        || filteredConnections.some((conn) => conn.sourceLocationId === pl.id || conn.targetLocationId === pl.id);
+    });
+  }, [places, typeFilter, storyFilter, search, filteredConnections]);
+
+  async function persistPositions(entries: Array<{ locationId: string; x: number; y: number }>) {
+    if (!effectiveEditable || !entries.length) return;
+    setLayoutStatus("saving");
+    try {
+      const response = await fetch(`/api/v1/universes/${universeId}/place-connections/layout`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ positions: entries }),
+      });
+      if (response.ok) {
+        setLayoutStatus("saved");
+        window.setTimeout(() => setLayoutStatus(""), 1800);
+        void loadMapHistory();
+      } else {
+        setLayoutStatus("");
+      }
+    } catch {
+      setLayoutStatus("");
+    }
+  }
+
+  function handleNodeDragEnd(locationId: string, point: NodePoint) {
+    if (!effectiveEditable) return;
+    void persistPositions([{ locationId, x: point.x, y: point.y }]);
+  }
+
+  function handleAutoArrange() {
+    if (mapPreview) return;
+    const next = autoPlacePositions(places, connections);
+    setPositions(next);
+    setFitSignal((v) => v + 1);
+    void persistPositions(Object.entries(next).map(([locationId, ptVal]) => ({ locationId, x: ptVal.x, y: ptVal.y })));
+  }
+
+  function openNewConnection(sourceId?: string, targetId?: string) {
+    if (!effectiveEditable || places.length < 2) return;
+    const first = sourceId ?? places[0].id;
+    const second = targetId && targetId !== first
+      ? targetId
+      : (places.find((p) => p.id !== first)?.id ?? places[1].id);
+    setConnSeed({ sourceLocationId: first, targetLocationId: second });
+  }
+
+  function handlePlaceSaved(saved: PlaceNodeItem, isNew: boolean) {
+    if (isNew) {
+      const nextPlaces = [...places, saved];
+      setPlaces(nextPlaces);
+      setPositions((prev) => ({
+        ...prev,
+        [saved.id]: { x: 380 + (nextPlaces.length * 40) % 280, y: 240 + (nextPlaces.length * 36) % 200 },
+      }));
+      setFitSignal((v) => v + 1);
+    } else {
+      setPlaces((prev) => prev.map((row) => (row.id === saved.id ? saved : row)));
+    }
+    setSelection({ kind: "node", id: saved.id });
+    setPlaceDialog({ open: false, editing: null });
+    notifySuccess(t("saved"));
+    void loadLocationHistory(saved.id);
+    router.refresh();
+  }
+
+  function handleConnectionSaved(saved: LocationConnectionItem, isNew: boolean) {
+    setConnections((prev) => (isNew ? [...prev, saved] : prev.map((row) => (row.id === saved.id ? saved : row))));
+    setSelection({ kind: "edge", id: saved.id });
+    setConnSeed(null);
+    notifySuccess(t("connectionSaved"));
+    void loadMapHistory();
+    router.refresh();
+  }
+
+  async function confirmDeleteConnection() {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      const res = await fetch(`/api/v1/universes/${universeId}/place-connections/${deleteTarget.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        setDeleteError(t("saveFailed"));
+        return;
+      }
+      setConnections((prev) => prev.filter((row) => row.id !== deleteTarget.id));
+      if (selection.kind === "edge" && selection.id === deleteTarget.id) setSelection({ kind: "none" });
+      setDeleteTarget(null);
+      notifySuccess(t("connectionDeleted"));
+      void loadMapHistory();
+      router.refresh();
+    } catch {
+      setDeleteError(t("saveFailed"));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  const hasFilters = Boolean(search.trim()) || typeFilter !== "all" || categoryFilter !== "all" || storyFilter !== "all";
+
+  return (
+    <section className={relCss.workspace}>
+      <header className={relCss.toolbar} data-tour="places-toolbar">
+        <div className={relCss.toolbarTitle}>
+          <Icon name="mapPin" size={18} />
+          <h1>{t("title")}</h1>
+        </div>
+
+        <div className={css.viewToggle} role="group">
+          <button type="button" className={css.viewBtn} aria-pressed={view === "map"} onClick={() => setView("map")}>
+            <Icon name="network" size={14} />{t("mapView")}
+          </button>
+          <button type="button" className={css.viewBtn} aria-pressed={view === "list"} onClick={() => setView("list")}>
+            <Icon name="grid" size={14} />{t("listView")}
+          </button>
+        </div>
+
+        <div className={relCss.toolbarFilters}>
+          <div className={relCss.searchWrap}>
+            <Icon name="search" size={14} />
+            <input
+              className={relCss.searchInput}
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t("searchPlaceholder")}
+              aria-label={t("searchPlaceholder")}
+            />
+          </div>
+
+          <select className={relCss.filterSelect} aria-label={t("placeType")} value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value as PlaceType | "all")}>
+            <option value="all">{t("allTypes")}</option>
+            {placeTypes.map((kind) => <option key={kind} value={kind}>{t(`types.${kind}`)}</option>)}
+          </select>
+
+          <select className={relCss.filterSelect} aria-label={t("category")} value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value as LocationConnectionCategory | "all")}>
+            <option value="all">{t("allCategories")}</option>
+            {locationConnectionCategories.map((cat) => <option key={cat} value={cat}>{t(`categories.${cat}`)}</option>)}
+          </select>
+
+          {stories.length > 0 && (
+            <select className={relCss.filterSelect} aria-label={t("linkedStories")} value={storyFilter}
+              onChange={(e) => setStoryFilter(e.target.value)}>
+              <option value="all">{t("allEpisodes")}</option>
+              {stories.map((st) => <option key={st.value} value={st.value}>{st.label}</option>)}
+            </select>
+          )}
+
+          {hasFilters && (
+            <button type="button" className={relCss.btn}
+              onClick={() => { setSearch(""); setTypeFilter("all"); setCategoryFilter("all"); setStoryFilter("all"); }}>
+              {t("clearFilters")}
+            </button>
+          )}
+        </div>
+
+        <div className={relCss.toolbarActions}>
+          {layoutStatus && (
+            <small style={{ color: "var(--studio-green)", marginInlineEnd: 4 }} role="status">
+              {layoutStatus === "saving" ? t("savingLayout") : t("layoutSaved")}
+            </small>
+          )}
+          {view === "map" && places.length >= 2 && (
+            <button type="button" className={relCss.btn} onClick={handleAutoArrange}>
+              <Icon name="sparkles" size={14} />{t("autoLayout")}
+            </button>
+          )}
+          {editable && places.length >= 2 && (
+            <button type="button" className={relCss.btn} onClick={() => openNewConnection()}>
+              <Icon name="link" size={14} />{t("addConnection")}
+            </button>
+          )}
+          {editable && (
+            <button type="button" className={relCss.btn} onClick={() => setAiOpen(true)}>
+              <Icon name="sparkles" size={14} />{ai("generatePlace")}
+            </button>
+          )}
+          {editable && (
+            <button type="button" className={relCss.primaryBtn} onClick={() => setPlaceDialog({ open: true, editing: null })}>
+              <Icon name="plus" size={15} />{t("addPlace")}
+            </button>
+          )}
+        </div>
+      </header>
+
+      {places.length === 0 ? (
+        <div className={relCss.emptyState}>
+          <Icon name="mapPin" size={44} />
+          <h2>{t("emptyTitle")}</h2>
+          <p>{t("emptyBody")}</p>
+          {editable && (
+            <button type="button" className={relCss.primaryBtn} onClick={() => setPlaceDialog({ open: true, editing: null })}>
+              <Icon name="plus" size={15} />{t("addPlace")}
+            </button>
+          )}
+        </div>
+      ) : (
+        <ResizableColumns
+          storageKey="places"
+          center={
+            <div data-tour="places-stage" style={{ display: "grid", gridTemplateRows: mapPreview ? "auto minmax(0, 1fr)" : "minmax(0, 1fr)", height: "100%", minHeight: 0 }}>
+              {mapPreview && (
+                <div style={{ padding: "10px 14px", background: "var(--studio-bg)", borderBottom: "1px solid var(--studio-border)" }}>
+                  <HistoryPreviewBanner
+                    versionNumber={mapPreview.versionNumber}
+                    subtitle={pt("historyPreviewMapHint")}
+                    editable={editable}
+                    onExit={() => setMapPreview(null)}
+                  />
+                </div>
+              )}
+              {view === "map" ? (
+                <PlaceCanvas
+                  nodes={visiblePlaces}
+                  edges={filteredConnections}
+                  positions={effectivePositions}
+                  editable={effectiveEditable}
+                  selectedNodeId={selection.kind === "node" ? selection.id : null}
+                  selectedEdgeId={selection.kind === "edge" ? selection.id : null}
+                  fitSignal={fitSignal}
+                  onPositionsChange={(next) => {
+                    if (!mapPreview) setPositions(next);
+                  }}
+                  onNodeDragEnd={handleNodeDragEnd}
+                  onSelectNode={(id) => setSelection({ kind: "node", id })}
+                  onSelectEdge={(id) => setSelection({ kind: "edge", id })}
+                  onClearSelection={() => setSelection({ kind: "none" })}
+                  onConnectPlaces={(sourceId, targetId) => openNewConnection(sourceId, targetId)}
+                />
+              ) : (
+                <div className={css.listStage}>
+                  <div className={css.placeGrid}>
+                    {visiblePlaces.map((pl) => (
+                      <button
+                        key={pl.id}
+                        type="button"
+                        className={css.placeCard}
+                        data-selected={selection.kind === "node" && selection.id === pl.id || undefined}
+                        onClick={() => setSelection({ kind: "node", id: pl.id })}
+                      >
+                        <div className={css.placeCardBody}>
+                          <div className={css.placeCardMedia}>
+                            <Still id={pl.imageId} alt={pl.name} icon="mapPin" />
+                          </div>
+                          <div className={css.placeCardHead}>
+                            <h3>{pl.name}</h3>
+                            <span className={relCss.badge}>{t(`types.${pl.placeProfile.placeType}`)}</span>
+                          </div>
+                          <p className={css.placeCardDesc}>{pl.placeProfile.summary || pl.description}</p>
+                        </div>
+                        {pl.placeProfile.tags.length > 0 && (
+                          <div className={css.tagWrap}>
+                            {pl.placeProfile.tags.slice(0, 4).map((tag) => (
+                              <span key={tag} className={css.tagChip}>{tag}</span>
+                            ))}
+                          </div>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                  {!visiblePlaces.length && <p className={relCss.bondRowSub}>{t("noMatches")}</p>}
+                </div>
+              )}
+            </div>
+          }
+          right={[
+            {
+              id: "inspector",
+              title: t("overviewHeading"),
+              icon: "sliders",
+              defaultWidth: 360,
+              minWidth: 260,
+              maxWidth: 540,
+              defaultHeightRatio: 0.58,
+              padded: false,
+              content: (
+                <div data-tour="places-inspector" style={{ height: "100%" }}>
+                  <PlacePanel
+                    path={path}
+                    editable={effectiveEditable}
+                    places={places}
+                    connections={effectiveConnections}
+                    filteredConnections={filteredConnections}
+                    characters={characters}
+                    stories={stories}
+                    images={images}
+                    selection={selection}
+                    locationPreview={locationPreview}
+                    onExitLocationPreview={() => setLocationPreview(null)}
+                    onSelectEdge={(id) => setSelection({ kind: "edge", id })}
+                    onSelectNode={(id) => setSelection({ kind: "node", id })}
+                    onPlaceUpdated={(updated) => handlePlaceSaved(updated, false)}
+                    onEditConnection={(conn) => setConnSeed({
+                      sourceLocationId: conn.sourceLocationId,
+                      targetLocationId: conn.targetLocationId,
+                      editing: conn,
+                    })}
+                    onDeleteConnection={(conn) => { setDeleteError(""); setDeleteTarget(conn); }}
+                  />
+                </div>
+              ),
+            },
+            {
+              id: "history",
+              title: pt("historyPanel"),
+              icon: "history",
+              padded: true,
+              content: (
+                <div data-tour="places-history">
+                  {selectedPlace ? (
+                    <EntityHistoryPanel
+                      key={`loc-${selectedPlace.id}`}
+                      compact
+                      contextLabel={selectedPlace.name}
+                      entries={locationHistory}
+                      loading={locationHistoryLoading}
+                      editable={editable}
+                      previewId={locationPreview?.id ?? null}
+                      restorePath={(historyId) => `/api/v1/locations/${encodeURIComponent(selectedPlace.id)}/history/${encodeURIComponent(historyId)}/restore`}
+                      onSelectPreview={(entry) => setLocationPreview(entry)}
+                      onRestored={async () => {
+                        setLocationPreview(null);
+                        await loadLocationHistory(selectedPlace.id);
+                        router.refresh();
+                      }}
+                    />
+                  ) : (
+                    <EntityHistoryPanel
+                      key="place-map"
+                      compact
+                      contextLabel={pt("placesMapHistoryLabel")}
+                      entries={mapHistory}
+                      loading={mapHistoryLoading}
+                      editable={editable}
+                      previewId={mapPreview?.id ?? null}
+                      restorePath={(historyId) => `/api/v1/universes/${encodeURIComponent(universeId)}/places/history/${encodeURIComponent(historyId)}/restore`}
+                      onSelectPreview={(entry) => {
+                        setMapPreview(entry);
+                        setFitSignal((v) => v + 1);
+                      }}
+                      onRestored={async (json) => {
+                        const payload = json as { data?: { connections?: LocationConnectionItem[]; positions?: GraphPositionRecord } } | null;
+                        if (payload?.data?.connections) {
+                          setConnections(payload.data.connections);
+                        }
+                        if (payload?.data?.positions) {
+                          setPositions(applyMapPositions(payload.data.positions));
+                          setFitSignal((v) => v + 1);
+                        }
+                        setMapPreview(null);
+                        setSelection({ kind: "none" });
+                        await loadMapHistory();
+                        router.refresh();
+                      }}
+                    />
+                  )}
+                </div>
+              ),
+            },
+          ]}
+        />
+      )}
+
+      {placeDialog.open && (
+        <PlaceDialog
+          key={placeDialog.editing ? `${placeDialog.editing.id}-${placeDialog.editing.placeRevision}` : "new-place"}
+          universeId={universeId}
+          editing={placeDialog.editing}
+          characters={characters}
+          stories={stories}
+          images={images}
+          onClose={() => setPlaceDialog({ open: false, editing: null })}
+          onSaved={handlePlaceSaved}
+        />
+      )}
+
+      {connSeed && (
+        <PlaceConnectionDialog
+          key={connSeed.editing?.id ?? `${connSeed.sourceLocationId}-${connSeed.targetLocationId}`}
+          universeId={universeId}
+          places={places}
+          stories={stories}
+          seed={connSeed}
+          onClose={() => setConnSeed(null)}
+          onSaved={handleConnectionSaved}
+        />
+      )}
+
+      <WorkspaceDialog
+        ref={deleteDialogRef}
+        busy={deleting}
+        title={t("deleteConnectionTitle")}
+        description={deleteTarget ? t("deleteConnectionBody", {
+          label: deleteTarget.label,
+          source: placeNameMap.get(deleteTarget.sourceLocationId) ?? "",
+          target: placeNameMap.get(deleteTarget.targetLocationId) ?? "",
+        }) : undefined}
+        onClose={() => setDeleteTarget(null)}
+      >
+        {deleteError && <p className={dialogStyles.error} role="alert">{deleteError}</p>}
+        <div className={dialogStyles.actions}>
+          <button type="button" className={relCss.btn} onClick={() => setDeleteTarget(null)} disabled={deleting}>
+            {t("cancel")}
+          </button>
+          <button type="button" className={dialogStyles.destructive} onClick={confirmDeleteConnection} disabled={deleting}>
+            {t("deleteConnection")}
+          </button>
+        </div>
+      </WorkspaceDialog>
+
+      <AiPromptDialog
+        open={aiOpen}
+        title={ai("drawer.placeTitle")}
+        onClose={() => setAiOpen(false)}
+        universeId={universeId}
+        path={path}
+        planCode={planCode}
+        limits={limits}
+        provider={provider}
+        editable={editable}
+        images={images.map((item) => ({ id: item.value, title: item.label }))}
+        feature="place"
+        fixedKind="image"
+        locationVersionId={selection.kind === "node" ? places.find((pl) => pl.id === selection.id)?.versionId : undefined}
+        initialTitle={selection.kind === "node" ? (placeNameMap.get(selection.id) ?? "") : ""}
+        initialPrompt={(() => {
+          const picked = selection.kind === "node" ? places.find((pl) => pl.id === selection.id) : places[0];
+          if (!picked) return "";
+          return [
+            `Cinematic environment art of ${picked.name}`,
+            picked.placeProfile.summary || picked.description,
+            picked.placeProfile.atmosphere ? `Atmosphere: ${picked.placeProfile.atmosphere}` : "",
+            picked.placeProfile.architecture ? `Architecture: ${picked.placeProfile.architecture}` : "",
+          ].filter(Boolean).join(". ").slice(0, 1800);
+        })()}
+        autoPromptText={(() => {
+          const picked = selection.kind === "node" ? places.find((pl) => pl.id === selection.id) : places[0];
+          if (!picked) return "";
+          return [
+            `Cinematic environment art of ${picked.name}`,
+            picked.placeProfile.summary || picked.description,
+            picked.placeProfile.atmosphere ? `Atmosphere: ${picked.placeProfile.atmosphere}` : "",
+            picked.placeProfile.architecture ? `Architecture: ${picked.placeProfile.architecture}` : "",
+          ].filter(Boolean).join(". ").slice(0, 1800);
+        })()}
+        applyLabel={selection.kind === "node" ? ai("applyToTarget") : undefined}
+        onAssetApproved={async (assetId) => {
+          const picked = selection.kind === "node" ? places.find((pl) => pl.id === selection.id) : null;
+          if (!picked) {
+            notifySuccess(ai("approvedBadge"));
+            return;
+          }
+          const nextRefs = [assetId, ...picked.referenceImageIds.filter((refId) => refId !== assetId)].slice(0, 6);
+          const nextDetails = { ...picked.details, referenceImageIds: nextRefs };
+          const res = await fetch(`/api/v1/locations/${picked.id}/versions`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ description: picked.description, imageId: assetId, details: nextDetails }),
+          });
+          if (res.ok) {
+            setPlaces((prev) => prev.map((row) => (
+              row.id === picked.id ? { ...row, imageId: assetId, referenceImageIds: nextRefs, details: nextDetails } : row
+            )));
+            notifySuccess(ai("drawer.appliedSuccess"));
+            setAiOpen(false);
+            router.refresh();
+          }
+        }}
+      />
+    </section>
+  );
+}

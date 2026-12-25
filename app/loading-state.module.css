@@ -1,0 +1,69 @@
+.dialog[open] {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  inline-size: 100%;
+  block-size: 100%;
+  max-inline-size: none;
+  max-block-size: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.surface {
+  display: grid;
+  grid-template-columns: minmax(0, 12rem);
+  align-content: center;
+  justify-content: center;
+  justify-items: center;
+  gap: .75rem;
+  padding: 1.25rem;
+  background: var(--studio-bg);
+  color: var(--studio-text);
+  color-scheme: dark;
+  text-align: center;
+}
+
+.surface[data-loading-variant="section"] {
+  min-block-size: 5rem;
+  background: transparent;
+}
+
+.status {
+  font-size: .875rem;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.track {
+  inline-size: 100%;
+  block-size: .1875rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--studio-raised);
+}
+
+.track::before {
+  display: block;
+  inline-size: 36%;
+  block-size: 100%;
+  margin-inline: auto;
+  border-radius: inherit;
+  background: var(--studio-accent);
+  content: "";
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .track::before {
+    margin-inline: 0;
+    animation: sweep 1.35s ease-in-out infinite;
+  }
+}
+
+@keyframes sweep {
+  from { translate: -100% 0; }
+  to { translate: 280% 0; }
+}

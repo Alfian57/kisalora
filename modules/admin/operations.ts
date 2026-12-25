@@ -1,0 +1,212 @@
+import "server-only";
+import { and, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import { z } from "zod";
+import type { Database, Transaction } from "@/db/connect";
+import { getDatabase } from "@/db/client";
+import {
+  auditLogs, billingReviews, creditGrants, creditLedger, mockSubscriptions, plans, user,
+} from "@/db/schema";
+import { ApiError } from "@/lib/api-error";
+import { getPaymentProviderMode } from "@/lib/config";
+import { userAvatarUrl } from "@/modules/asset/avatar";
+import { grantCredit, lockVerifiedOwner } from "@/modules/credit/ledger";
+
+export const creditAdjustmentInput = z.strictObject({
+  requestId: z.uuid(),
+  credits: z.number().int().min(1).max(100_000),
+  reason: z.string().trim().min(8).max(500),
+  confirm: z.literal(true),
+});
+
+const reviewNote = z.string().trim().min(8).max(500);
+export const billingReviewResolutionInput = z.discriminatedUnion("resolution", [
+  z.strictObject({ resolution: z.literal("reconciled"), note: reviewNote }),
+  z.strictObject({ resolution: z.literal("declined"), note: reviewNote }),
+  z.strictObject({ resolution: z.literal("credited"), note: reviewNote,
+    credits: z.number().int().min(1).max(100_000), requestId: z.uuid(), confirm: z.literal(true) }),
+]);
+
+function paymentMode() {
+  const mode = getPaymentProviderMode();
+  return mode === "off" ? "mock" : mode;
+}
+
+async function lockCustomerAccount(tx: Transaction, ownerId: string) {
+  await lockVerifiedOwner(tx, ownerId);
+  const [account] = await tx.select({ role: user.role }).from(user).where(eq(user.id, ownerId)).limit(1);
+  if (account?.role !== "user") throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+}
+
+const accountIdentity = { id: user.id, name: user.name, email: user.email };
+const accountFields = {
+  ...accountIdentity, role: user.role, emailVerified: user.emailVerified, image: user.image, createdAt: user.createdAt,
+};
+
+function matchAccount(term: string) {
+  const literal = term.replace(/[\\%_]/g, (character) => `\\${character}`);
+  const pattern = `%${literal}%`;
+  return or(ilike(user.name, pattern), ilike(user.email, pattern));
+}
+
+export async function suggestAccounts(term: string) {
+  return getDatabase().select(accountIdentity).from(user)
+    .where(matchAccount(term))
+    .orderBy(sql`lower(${user.email}) = lower(${term}) desc`, sql`lower(${user.name})`, user.id)
+    .limit(6);
+}
+
+export async function listAdminAccounts({ q, cursor }: { q?: string; cursor?: string } = {}) {
+  const db = getDatabase();
+  const match = q ? matchAccount(q) : undefined;
+  const beforeCursor = cursor ? sql`(${user.createdAt}, ${user.id}) < (
+    select ${user.createdAt}, ${user.id} from ${user}
+    where ${and(eq(user.id, cursor), match)}
+  )` : undefined;
+  const rows = await db.select({ ...accountIdentity, emailVerified: user.emailVerified })
+    .from(user).where(and(match, beforeCursor))
+    .orderBy(desc(user.createdAt), desc(user.id)).limit(21);
+  const items = rows.slice(0, 20);
+  return { items, nextCursor: rows.length > 20 ? items.at(-1)?.id ?? null : null };
+}
+
+export async function lookupAccounts(query: string) {
+  const term = query.trim();
+  if (term.length < 2) return [];
+  const db = getDatabase();
+  const rows = await db.select(accountFields).from(user)
+    .where(or(ilike(user.email, `%${term}%`), ilike(user.name, `%${term}%`)))
+    .orderBy(desc(user.createdAt)).limit(20);
+  return withAccountUsage(db, rows);
+}
+
+export async function readAdminAccount(id: string) {
+  const db = getDatabase();
+  const rows = await db.select(accountFields).from(user).where(eq(user.id, id)).limit(1);
+  const [account] = await withAccountUsage(db, rows);
+  return account ?? null;
+}
+
+async function withAccountUsage(db: Database, rows: Pick<typeof user.$inferSelect, keyof typeof accountFields>[]) {
+  if (!rows.length) return [];
+  const ids = rows.map((row) => row.id);
+  const mode = paymentMode();
+  const now = new Date();
+  const [subscriptions, balances] = await Promise.all([
+    db.select({ ownerUserId: mockSubscriptions.ownerUserId, code: plans.code, version: plans.version,
+      periodStart: mockSubscriptions.periodStart, periodEnd: mockSubscriptions.periodEnd,
+      endedAt: mockSubscriptions.endedAt })
+      .from(mockSubscriptions).innerJoin(plans, eq(plans.id, mockSubscriptions.planId))
+      .where(and(inArray(mockSubscriptions.ownerUserId, ids), eq(mockSubscriptions.paymentMode, mode))),
+    db.select({ ownerUserId: creditGrants.ownerUserId,
+      available: sql<number>`coalesce(sum(case
+        when ${creditGrants.expiresAt} is null or ${creditGrants.expiresAt} > ${now}
+        then ${creditLedger.availableDelta} else 0 end), 0)`.mapWith(Number),
+      reserved: sql<number>`coalesce(sum(${creditLedger.reservedDelta}), 0)`.mapWith(Number),
+    }).from(creditGrants).innerJoin(creditLedger, eq(creditLedger.grantId, creditGrants.id))
+      .where(and(inArray(creditGrants.ownerUserId, ids), eq(creditGrants.mode, mode))).groupBy(creditGrants.ownerUserId),
+  ]);
+  const subscriptionByOwner = new Map(subscriptions.map((item) => [item.ownerUserId, item]));
+  const balanceByOwner = new Map(balances.map((item) => [item.ownerUserId, item]));
+  return rows.map((account) => {
+    const subscription = subscriptionByOwner.get(account.id);
+    const balance = balanceByOwner.get(account.id);
+    const current = Boolean(subscription && !subscription.endedAt
+      && subscription.periodStart <= now && subscription.periodEnd > now);
+    return { ...account, paymentMode: mode,
+      avatarUrl: userAvatarUrl(account.id, account.image),
+      plan: current && subscription ? `${subscription.code} v${subscription.version}` : "explorer v1",
+      periodEnd: current && subscription ? subscription.periodEnd : null,
+      availableCredits: balance?.available ?? 0, reservedCredits: balance?.reserved ?? 0 };
+  });
+}
+
+export async function listAccountCreditLedger(ownerId: string) {
+  const db = getDatabase();
+  const [account] = await db.select({ id: user.id }).from(user).where(eq(user.id, ownerId)).limit(1);
+  if (!account) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+  return db.select({ id: creditLedger.id, source: creditGrants.source, type: creditLedger.type,
+    availableDelta: creditLedger.availableDelta, reservedDelta: creditLedger.reservedDelta,
+    createdAt: creditLedger.createdAt })
+    .from(creditLedger).innerJoin(creditGrants, eq(creditGrants.id, creditLedger.grantId))
+    .where(and(eq(creditLedger.ownerUserId, ownerId), eq(creditGrants.mode, paymentMode())))
+    .orderBy(desc(creditLedger.createdAt), desc(creditLedger.id)).limit(50);
+}
+
+export async function adjustCredits(actorId: string, ownerId: string, input: z.infer<typeof creditAdjustmentInput>) {
+  const db = getDatabase();
+  const sourceEvent = `admin-adjustment:${input.requestId}`;
+  return db.transaction(async (tx) => {
+    await lockCustomerAccount(tx, ownerId);
+    const grantId = await grantCredit(tx, ownerId, "ADJUSTMENT", sourceEvent, input.credits, null, paymentMode());
+    if (!grantId) {
+      const [previous] = await tx.select({ id: creditGrants.id, ownerUserId: creditGrants.ownerUserId,
+        totalCredits: creditGrants.totalCredits }).from(creditGrants).where(eq(creditGrants.sourceEvent, sourceEvent));
+      const [previousAudit] = previous ? await tx.select({ actorUserId: auditLogs.actorUserId, details: auditLogs.details })
+        .from(auditLogs).where(and(eq(auditLogs.action, "credit.manual_adjustment"), eq(auditLogs.entityId, previous.id))).limit(1) : [];
+      if (previous && previousAudit && previous.ownerUserId === ownerId && previous.totalCredits === input.credits
+        && previousAudit.actorUserId === actorId && previousAudit.details.requestId === input.requestId
+        && previousAudit.details.reason === input.reason && previousAudit.details.credits === input.credits) {
+        return { grantId: previous.id, credits: previous.totalCredits, duplicate: true };
+      }
+      throw new ApiError(409, "IDEMPOTENCY_CONFLICT", "errors.idempotencyConflict");
+    }
+    await tx.insert(auditLogs).values({ actorUserId: actorId, action: "credit.manual_adjustment",
+      entityType: "credit_grant", entityId: grantId,
+      details: { ownerUserId: ownerId, credits: input.credits, reason: input.reason, requestId: input.requestId } });
+    return { grantId, credits: input.credits, duplicate: false };
+  });
+}
+
+export async function resolveBillingReview(actorId: string, reviewId: string, input: z.infer<typeof billingReviewResolutionInput>) {
+  const db = getDatabase();
+  return db.transaction(async (tx) => {
+    const [review] = await tx.select().from(billingReviews).where(eq(billingReviews.id, reviewId)).for("update");
+    if (!review) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    await lockCustomerAccount(tx, review.ownerUserId);
+
+    if (review.resolvedAt) {
+      const [priorAudit] = await tx.select({ actorUserId: auditLogs.actorUserId, details: auditLogs.details })
+        .from(auditLogs).where(and(eq(auditLogs.action, "billing.review.resolved"), eq(auditLogs.entityId, review.id))).limit(1);
+      const sameCredit = input.resolution !== "credited" || Boolean(priorAudit
+        && priorAudit.details.requestId === input.requestId && priorAudit.details.credits === input.credits);
+      if (review.resolution === input.resolution && review.note === input.note && review.resolvedBy === actorId && sameCredit) {
+        return review;
+      }
+      throw new ApiError(409, "BILLING_REVIEW_CONFLICT", "admin.reviewConflict");
+    }
+
+    let grantId: string | null = null;
+    if (input.resolution === "credited") {
+      const sourceEvent = `billing-review:${review.id}:${input.requestId}`;
+      const mode = z.enum(["mock", "test", "live"]).parse(review.paymentMode);
+      grantId = await grantCredit(tx, review.ownerUserId, "ADJUSTMENT", sourceEvent, input.credits,
+        null, mode);
+      if (!grantId) {
+        const [existingGrant] = await tx.select({ id: creditGrants.id, ownerUserId: creditGrants.ownerUserId,
+          totalCredits: creditGrants.totalCredits }).from(creditGrants).where(eq(creditGrants.sourceEvent, sourceEvent));
+        if (!existingGrant || existingGrant.ownerUserId !== review.ownerUserId || existingGrant.totalCredits !== input.credits) {
+          throw new ApiError(409, "IDEMPOTENCY_CONFLICT", "errors.idempotencyConflict");
+        }
+        grantId = existingGrant.id;
+      }
+    }
+
+    const [resolved] = await tx.update(billingReviews).set({ resolvedAt: new Date(), resolvedBy: actorId,
+      resolution: input.resolution, note: input.note }).where(and(
+      eq(billingReviews.id, reviewId), isNull(billingReviews.resolvedAt),
+    )).returning();
+    if (!resolved) throw new ApiError(409, "BILLING_REVIEW_CONFLICT", "admin.reviewConflict");
+    await tx.insert(auditLogs).values({ actorUserId: actorId, action: "billing.review.resolved",
+      entityType: "billing_review", entityId: resolved.id,
+      details: { ownerUserId: resolved.ownerUserId, intentId: resolved.intentId,
+        providerPaymentId: resolved.providerPaymentId, resolution: input.resolution,
+        ...(input.resolution === "credited" ? { requestId: input.requestId, credits: input.credits, grantId } : {}) } });
+    if (grantId && input.resolution === "credited") {
+      await tx.insert(auditLogs).values({ actorUserId: actorId, action: "credit.manual_adjustment",
+        entityType: "credit_grant", entityId: grantId,
+        details: { ownerUserId: review.ownerUserId, credits: input.credits, reason: input.note,
+          requestId: input.requestId } });
+    }
+    return resolved;
+  });
+}

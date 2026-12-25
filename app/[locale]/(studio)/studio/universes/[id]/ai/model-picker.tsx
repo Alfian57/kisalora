@@ -1,0 +1,176 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import { useLocale } from "next-intl";
+import { z } from "zod";
+import { ModelSelectDropdown, type ModelSelectOption } from "@/app/model-select-dropdown";
+import { Icon } from "@/app/studio-icon";
+import type { ModelKind } from "@/modules/generation/model-registry";
+import css from "./ai-studio.module.css";
+
+const modelSchema = z.object({
+  code: z.string(),
+  displayName: z.string(),
+  kind: z.enum(["image", "video", "llm", "audio"]),
+  tier: z.enum(["draft", "standard", "premium"]),
+  credits: z.number(),
+  minReferences: z.number().optional(),
+  maxReferences: z.number().optional(),
+  durationSeconds: z.number().optional(),
+  language: z.enum(["en", "id"]).optional(),
+  allowedByPlan: z.boolean().optional(),
+  requiredPlan: z.string().nullable().optional(),
+  monthlyCap: z.number().nullable().optional(),
+  provider: z.string(),
+});
+
+const modelsResponseSchema = z.object({
+  data: z.object({
+    planCode: z.string(),
+    models: z.array(modelSchema),
+    groups: z.object({
+      image: z.array(modelSchema),
+      video: z.array(modelSchema),
+      llm: z.array(modelSchema),
+      audio: z.array(modelSchema),
+    }),
+  }),
+});
+
+export type SelectableAiModel = z.infer<typeof modelSchema>;
+
+export function ModelPicker({
+  kind,
+  value,
+  onChange,
+  onModelsLoaded,
+  languageFilter,
+  disabled = false,
+  label,
+}: {
+  kind: ModelKind;
+  value: string;
+  onChange: (modelCode: string, model: SelectableAiModel | undefined) => void;
+  onModelsLoaded?: (models: SelectableAiModel[]) => void;
+  languageFilter?: "en" | "id";
+  disabled?: boolean;
+  label?: string;
+}) {
+  const locale = useLocale();
+  const isId = locale === "id";
+  const [models, setModels] = useState<SelectableAiModel[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/v1/ai/models", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: unknown) => {
+        if (!active || !json) return;
+        const parsed = modelsResponseSchema.safeParse(json);
+        if (!parsed.success) return;
+        const list = parsed.data.data.groups[kind] ?? [];
+        setModels(list);
+        onModelsLoaded?.(list);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [kind, onModelsLoaded]);
+
+  const filtered = useMemo(
+    () => (languageFilter ? models.filter((m) => !m.language || m.language === languageFilter) : models),
+    [models, languageFilter],
+  );
+
+  useEffect(() => {
+    if (!filtered.length) return;
+    const current = filtered.find((m) => m.code === value);
+    if (!current || current.allowedByPlan === false) {
+      const firstAllowed = filtered.find((m) => m.allowedByPlan !== false) ?? filtered[0];
+      if (firstAllowed && firstAllowed.code !== value) {
+        onChange(firstAllowed.code, firstAllowed);
+      }
+    }
+  }, [filtered, value, onChange]);
+
+  const selected = filtered.find((m) => m.code === value);
+  const groupTitle =
+    label ??
+    (isId
+      ? kind === "image"
+        ? "Model Gambar"
+        : kind === "video"
+          ? "Model Video"
+          : kind === "llm"
+            ? "Model LLM (Storyboard & Naskah)"
+            : "Model Suara"
+      : kind === "image"
+        ? "Image Model"
+        : kind === "video"
+          ? "Video Model"
+          : kind === "llm"
+            ? "LLM Model (Storyboard & Script)"
+            : "Voice Model");
+
+  const options: ModelSelectOption[] = filtered.map((model) => {
+    const locked = model.allowedByPlan === false;
+    const subParts: string[] = [model.tier];
+    if (model.durationSeconds) subParts.push(`${model.durationSeconds}s`);
+    if (model.maxReferences && model.maxReferences > 0) {
+      subParts.push(isId ? `maks ${model.maxReferences} ref` : `up to ${model.maxReferences} refs`);
+    }
+    if (model.monthlyCap) {
+      subParts.push(isId ? `maks ${model.monthlyCap}/bln` : `max ${model.monthlyCap}/mo`);
+    }
+    return {
+      code: model.code,
+      displayName: model.displayName,
+      subtitle: subParts.join(" · "),
+      rightText: `${model.credits} cr`,
+      locked,
+      lockLabel: locked ? (model.requiredPlan ?? (isId ? "Upgrade" : "Upgrade")) : undefined,
+    };
+  });
+
+  return (
+    <div className={css.field}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+        <span style={{ fontSize: 12, fontWeight: 600 }}>{groupTitle}</span>
+        {selected && (
+          <small className={css.muted}>
+            {selected.credits} {isId ? "kredit" : "credits"} · {selected.tier}
+            {selected.durationSeconds ? ` · ${selected.durationSeconds}s` : ""}
+          </small>
+        )}
+      </div>
+      <ModelSelectDropdown
+        ariaLabel={groupTitle}
+        options={options}
+        value={selected?.code ?? value}
+        disabled={disabled}
+        loading={loading}
+        loadingText={isId ? "Memuat model..." : "Loading models..."}
+        emptyText={isId ? "Tidak ada model tersedia" : "No models available"}
+        onChange={(code) => {
+          const picked = filtered.find((m) => m.code === code);
+          onChange(code, picked);
+        }}
+      />
+      {filtered.some((m) => m.allowedByPlan === false) && (
+        <small className={css.muted} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <Icon name="lock" size={12} />
+          {isId ? "Beberapa model terkunci pada paket saat ini." : "Some models require a higher plan."}{" "}
+          <Link href={`/${locale}/studio/billing`} style={{ textDecoration: "underline" }}>
+            {isId ? "Upgrade paket" : "Upgrade plan"}
+          </Link>
+        </small>
+      )}
+    </div>
+  );
+}

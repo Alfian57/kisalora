@@ -103,17 +103,16 @@
 }
 
 .openingCopy > .label,
-.filmIntro,
 .productionStepCopy > .label,
-.sectionIntro .label {
+.sectionIntro .label,
+.faqAside > .label {
   position: relative;
 }
 
 .openingCopy > .label::after,
-.filmIntro::after,
 .productionStepCopy > .label::after,
 .sectionIntro .label::after,
-.faqLayout .display::after,
+.faqAside > .label::after,
 .outroPanel::after {
   display: block;
   background-position: center;
@@ -125,14 +124,15 @@
 
 .openingCopy > .label::after,
 .sectionIntro .label::after,
-.faqLayout .display::after {
+.faqAside > .label::after {
   aspect-ratio: 640 / 427;
   background-image: url("/marketing/landing/archive-fern.webp");
 }
 
 .openingCopy > .label::after,
 .productionStepCopy > .label::after,
-.sectionIntro .label::after {
+.sectionIntro .label::after,
+.faqAside > .label::after {
   position: absolute;
   inset-block-start: 50%;
   inset-inline-start: calc(100% + 0.75rem);
@@ -277,20 +277,8 @@
 }
 
 .filmIntro {
-  --pendant-width: clamp(5rem, 10vw, 9rem);
   display: grid;
   gap: clamp(0.375rem, 1dvh, 0.75rem);
-  padding-inline-end: calc(var(--pendant-width) + 0.75rem);
-}
-
-.filmIntro::after {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-end: 0;
-  inline-size: var(--pendant-width);
-  aspect-ratio: 3 / 2;
-  background-image: url("/marketing/landing/amber-pendant-ornament.webp");
-  opacity: 0.62;
 }
 
 .filmIntro .display {
@@ -378,45 +366,6 @@
 .clipProgress span[data-current="true"]::after {
   inline-size: 2rem;
   opacity: 1;
-}
-
-.playback {
-  position: absolute;
-  inset-block-end: 0.75rem;
-  inset-inline-end: 0.75rem;
-  display: grid;
-  place-items: center;
-  inline-size: 2.75rem;
-  block-size: 2.75rem;
-  border: 1px solid rgb(241 237 223 / 0.52);
-  border-radius: 50%;
-  background: rgb(8 15 12 / 0.72);
-  color: var(--landing-text);
-  cursor: pointer;
-}
-
-.playback:focus-visible {
-  outline-offset: 2px;
-}
-
-.playback:hover {
-  color: var(--landing-accent);
-  border-color: currentColor;
-}
-
-.playback::before {
-  margin-inline-start: 0.125rem;
-  border-block: 0.375rem solid transparent;
-  border-inline-start: 0.625rem solid currentColor;
-  content: "";
-}
-
-.playback[data-playing="true"]::before {
-  inline-size: 0.625rem;
-  block-size: 0.75rem;
-  margin: 0;
-  border: 0;
-  border-inline: 0.1875rem solid currentColor;
 }
 
 .shot {
@@ -989,24 +938,89 @@
 }
 
 .faq {
+  overflow-x: clip;
   border-block-start: 1px solid var(--landing-rule);
   background: linear-gradient(110deg, var(--forest-950), var(--landing-panel) 70%);
+}
+
+.faqLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.86fr) minmax(0, 1.14fr);
+  align-items: start;
+  gap: clamp(1.75rem, 3.5vw, 3.5rem);
+}
+
+.faqAside {
+  position: sticky;
+  inset-block-start: 5.5rem;
+  display: grid;
+  justify-items: start;
+  gap: 0.9rem;
+}
+
+.faqAside > .label {
+  inline-size: fit-content;
+}
+
+.faqAside > .label::after {
+  inline-size: clamp(4.25rem, 7vw, 6rem);
+  opacity: 0.55;
 }
 
 .faqLayout .display {
   font-size: clamp(1.875rem, 3.45vw, 3.125rem);
 }
 
-.faqLayout .display::after {
-  inline-size: min(75%, 18rem);
-  margin-block-start: 1.25rem;
-  opacity: 0.45;
+.faqDescription {
+  margin: 0;
+  max-inline-size: 28rem;
+  color: var(--landing-muted);
+  font-size: clamp(0.9375rem, 1.15vw, 1rem);
+  line-height: 1.65;
+  text-wrap: pretty;
 }
 
-.faqLayout {
+.faqCards {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
   display: grid;
-  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
-  gap: 1.25rem 3rem;
+  inline-size: 100%;
+  max-inline-size: 26rem;
+}
+
+.faqCard {
+  display: grid;
+  gap: 0.35rem;
+  padding-block: 1rem;
+  border-block-start: 1px solid var(--landing-rule);
+}
+
+.faqCardHeader {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.faqCardIcon {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  color: var(--landing-accent);
+}
+
+.faqCardHeader strong {
+  color: var(--landing-text);
+  font-size: 0.9375rem;
+  font-weight: 550;
+  line-height: 1.35;
+}
+
+.faqCardBody {
+  margin: 0;
+  color: var(--landing-muted);
+  font-size: 0.875rem;
+  line-height: 1.58;
 }
 
 .questions details {
@@ -1105,7 +1119,6 @@
   .reelCaption strong,
   .reelArrow,
   .textAction,
-  .playback,
   .phaseChoices button,
   .questions summary {
     transition: color 200ms ease;
@@ -1179,18 +1192,12 @@
     background: var(--landing-panel);
   }
 
-  .filmIntro {
-    --pendant-width: clamp(2rem, 8vw, 3.5rem);
-    padding-inline-end: 0;
+  .faqAside {
+    position: static;
   }
 
-  .filmIntro .label {
-    padding-inline-end: calc(var(--pendant-width) + 0.25rem);
-  }
-
-  .faqLayout .display::after {
-    inline-size: 6.25rem;
-    margin-block-start: 0.375rem;
+  .faqCards {
+    max-inline-size: none;
   }
 
   .outroPanel::before {
@@ -1304,10 +1311,6 @@
   .outroPanel {
     padding-block-end: 1.25rem;
     padding-inline: 1rem;
-  }
-
-  .outroPanel .playback {
-    inset: 1rem 1rem auto auto;
   }
 
   .planCard {

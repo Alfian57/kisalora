@@ -6,7 +6,7 @@ import { and, count, eq } from "drizzle-orm";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
-  creditGrants, creditLedger, generationJobs, generationOutbox, mockSubscriptions, plans, storedImages, universes,
+  creditGrants, creditLedger, generationJobs, generationOutbox, generationQuotes, mockSubscriptions, plans, renderJobs, storedImages, stories, storyTimelines, universes,
 } from "@/db/schema";
 import { assetFiles, imageFiles } from "@/modules/asset/storage";
 import { readUsage } from "@/modules/credit/usage";
@@ -18,6 +18,7 @@ import { dispatchGeneration, processGeneration, recoverGeneration, startGenerati
 import { renderInput } from "@/modules/render/contracts";
 import { createRenderJob, readRenderJob } from "@/modules/render/service";
 import { processNextRender } from "@/modules/render/worker";
+import { createClip, emptyComposition } from "@/modules/timeline/composition";
 import { fixture, startTestDatabase } from "./database";
 
 describe("mock generation with PostgreSQL", () => {
@@ -112,10 +113,11 @@ const execFile = promisify(execFileCallback);
     const { db } = setup;
     const { account, project } = await fixture(db);
     const { quoteId } = await createQuote(db, account.id, draft(project.id));
+    const [savedQuote] = await db.select().from(generationQuotes).where(eq(generationQuotes.id, quoteId));
     const { jobId } = await submitJob(db, account.id, { quoteId, acknowledgedWarningIds: [] }, randomUUID());
     const [image] = await db.select().from(storedImages).where(eq(storedImages.generationJobId, jobId));
     const paths = await imageFiles(account.id, project.id, image.id, true);
-    await writeFile(paths.original, await renderMockImage(prompt));
+    await writeFile(paths.original, await renderMockImage(savedQuote?.compiledPrompt || prompt));
     await db.update(generationJobs).set({
       status: "SAVING", attemptToken: randomUUID(), attempts: 1, leaseUntil: new Date(Date.now() - 1000),
     }).where(eq(generationJobs.id, jobId));
@@ -143,6 +145,11 @@ const execFile = promisify(execFileCallback);
   it("releases both reservations after a terminal storage failure", async () => {
     const { db } = setup;
     const { account, project } = await fixture(db);
+    const [starter] = await db.select().from(plans).where(eq(plans.code, "starter"));
+    await db.insert(mockSubscriptions).values({
+      ownerUserId: account.id, planId: starter.id,
+      periodStart: new Date(Date.now() - 60_000), periodEnd: new Date(Date.now() + 60_000),
+    });
     const image = await reference(account.id, project.id);
     const { quoteId } = await createQuote(db, account.id, quoteInput.parse({
       ...draft(project.id), modelCode: "image-reference", referenceVersionIds: [image],
@@ -238,7 +245,7 @@ const execFile = promisify(execFileCallback);
     vi.stubEnv("AI_PROVIDER_MODE", "mock");
   });
 
-  it("renders an owned image, audio, and subtitle into a private MP4 export", async () => {
+  it("renders a saved timeline range to MP4 and reuses an idempotent request", async () => {
     const { db } = setup;
     const { account, project } = await fixture(db);
     const [starter] = await db.select().from(plans).where(eq(plans.code, "starter"));
@@ -246,33 +253,38 @@ const execFile = promisify(execFileCallback);
       ownerUserId: account.id, planId: starter.id,
       periodStart: new Date(Date.now() - 60_000), periodEnd: new Date(Date.now() + 60_000),
     });
+    const [story] = await db.insert(stories).values({ universeId: project.id, title: "Range export", language: "en" }).returning();
     const imageId = await reference(account.id, project.id);
     const imagePath = await imageFiles(account.id, project.id, imageId, true);
-    await writeFile(imagePath.original, await renderMockImage("Archive cover for an export"));
-    const audioId = randomUUID();
-    const audioPath = await assetFiles(account.id, project.id, "audio", audioId, true);
-    await renderMockVoice(4, audioPath.original);
-    const audioBytes = await readFile(audioPath.original);
-    const [audio] = await db.insert(storedImages).values({
-      id: audioId, ownerUserId: account.id, universeId: project.id, assetType: "audio", renderSource: "mock",
-      originalName: "narration.mp3", mime: "audio/mpeg", bytes: audioBytes.length,
-      sha256: createHash("sha256").update(audioBytes).digest("hex"), durationMs: 4_000, readyAt: new Date(),
-    }).returning();
-    const job = await createRenderJob(db, account.id, renderInput.parse({
-      universeId: project.id, aspectRatio: "16:9", height: 720,
-      clips: [{ assetId: imageId, trimStartMs: 0, trimEndMs: 3000 }],
-      audio: [{ assetId: audio.id, startMs: 0, endMs: 3000, gain: 1 }],
-      subtitles: [{ startMs: 0, endMs: 3000, text: "An export subtitle" }],
-    }), randomUUID());
+    const webp = await sharp({ create: { width: 128, height: 72, channels: 3, background: "#a44829" } }).webp().toBuffer();
+    await writeFile(imagePath.original, webp);
+    await db.update(storedImages).set({ mime: "image/webp", bytes: webp.length, sha256: createHash("sha256").update(webp).digest("hex"), width: 128, height: 72 })
+      .where(eq(storedImages.id, imageId));
+    const composition = emptyComposition();
+    composition.clips = [
+      { ...createClip("V1", 0, 4000, imageId), fadeInMs: 1000, fadeOutMs: 1000 },
+      { ...createClip("C1", 0, 4000, null, "Verdant: 'Archive' 100% ready!"), fadeInMs: 0, fadeOutMs: 0 },
+    ];
+    await db.insert(storyTimelines).values({ storyId: story.id, revision: 1, composition, updatedBy: account.id });
+    const request = renderInput.parse({
+      schemaVersion: 2, universeId: project.id, storyId: story.id, revision: 1,
+      range: { startMs: 1000, endMs: 4000 }, height: 720,
+    });
+    const key = randomUUID();
+    const first = await createRenderJob(db, account.id, request, key);
+    const repeated = await createRenderJob(db, account.id, request, key);
+    expect(repeated.id).toBe(first.id);
     expect(await processNextRender(db)).toBe(true);
-    const result = await readRenderJob(db, account.id, job.id);
-    expect(result).toMatchObject({ status: "COMPLETED", outputReadyAt: expect.any(Date) });
-    const outputPath = await assetFiles(account.id, project.id, "video", job.outputAssetId);
+    const result = await readRenderJob(db, account.id, first.id);
+    expect(result).toMatchObject({ status: "COMPLETED", outputReadyAt: expect.any(Date), storyId: story.id, revision: 1, range: { startMs: 1000, endMs: 4000 }, height: 720 });
+    const [storedJob] = await db.select({ manifest: renderJobs.manifest }).from(renderJobs).where(eq(renderJobs.id, first.id));
+    expect(storedJob.manifest).toMatchObject({ schemaVersion: 2, durationMs: 3000, composition: { clips: expect.any(Array) } });
+    const outputPath = await assetFiles(account.id, project.id, "video", first.outputAssetId);
     const { stdout } = await execFile("ffprobe", ["-v", "error", "-show_entries", "format=format_name,duration:stream=codec_type,width,height", "-of", "json", outputPath.original]);
     const media = JSON.parse(stdout) as { format: { format_name: string; duration: string }; streams: Array<{ codec_type: string; width?: number; height?: number }> };
     expect(media.format.format_name).toContain("mp4");
     expect(Number(media.format.duration)).toBeGreaterThan(2.8);
-    expect(media.streams.some((stream) => stream.codec_type === "audio")).toBe(true);
+    expect(Number(media.format.duration)).toBeLessThan(3.3);
     expect(media.streams.find((stream) => stream.codec_type === "video")).toMatchObject({ width: 1280, height: 720 });
   });
 });

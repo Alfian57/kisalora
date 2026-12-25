@@ -12,28 +12,42 @@ Use the approved PNG logo first, palette and live text from 02, actual hero illu
 | /support | Self-service help for accounts, projects, billing and portfolio reporting |
 | /privacy, /terms, /acceptable-use | Draft policies with section links (review before publication) |
 | /sign-in, /sign-up, /verify-email, /forgot-password, /reset-password | Auth |
-| /change-password | Required, non-dismissible password-change dialog for seeded accounts still using their seed password |
 | /onboarding | New user + universe choice |
-| /studio | Dashboard / your universes |
-| /studio/universes/new | Universe creation |
-| /studio/universes/[id] | Universe overview |
-| /studio/universes/[id]/characters, /characters/[characterId] | Character browse/editor |
-| /studio/universes/[id]/world | Lore, locations, props and world style |
+| /studio | Project hub |
+| /studio/templates | Personal and official project templates library |
+| /studio/universes/new | Create project from built-in, official, or personal template |
+| /studio/universes/[id] | Project analytics dashboard (KPIs, quota meters, shot/media/episode/worldbuilding charts, and direct project actions) |
+| /studio/universes/[id]/settings | Dedicated project settings page (name, cover, genre, story language, description; owner-only) |
+| /studio/universes/[id]/characters | Character library, detailed persona studio and references |
+| /studio/universes/[id]/relationships | Interactive drag-and-drop character relationship graph and bond stories |
+| /studio/universes/[id]/places | Dedicated places library, detailed place profiles, and interactive drag-and-drop place connection map |
+| /studio/universes/[id]/world | Detailed world codex (visual style, regions, organizations, cultures, history, rules, power systems, props, lore) |
 | /studio/universes/[id]/assets | Asset library |
-| /studio/universes/[id]/stories, /stories/[storyId] | Story/storyboard |
-| /studio/universes/[id]/stories/[storyId]/motion | Shot generation and clips |
-| /studio/universes/[id]/stories/[storyId]/voice | Dialogue and voices |
-| /studio/universes/[id]/stories/[storyId]/sequencer | Final composition |
-| /studio/jobs | Generation/render/export jobs |
+| /studio/universes/[id]/stories | Films, seasons and episodes |
+| /studio/universes/[id]/stories/[storyId] | Storyboard, shot generation and dialogue |
+| /studio/universes/[id]/stories/[storyId]?mode=script | Script and scene outline |
+| /studio/universes/[id]/stories/[storyId]/sequencer | Timeline, mixer and MP4 export |
+| /studio/jobs | Generation jobs and private MP4 export history |
+| /studio/portfolio | Manage the public creator profile and separate text previews |
 | /studio/settings | Profile/language/security/export |
 | /studio/billing | Plans, credits, usage history, invoices |
-| /admin | Admin dashboard, protected by server-side role |
+| /admin | Operational overview, protected by server-side role |
+| /admin/accounts | Account lookup and credit operations |
+| /admin/plans | Plan versions, product mapping, and activation |
+| /admin/templates | Manage official global project templates (draft/publish/snapshot/custom starter) |
+| /admin/models | Versioned generation model settings |
+| /admin/billing-reviews | Payment reconciliation and compensation |
+| /admin/moderation | Portfolio comment and report moderation |
 
 Actual feature availability follows roadmap; unavailable routes should not pretend functionality. Routes may use nested template segments, preserve stable navigation.
 
+## Loading states
+
+Route loading uses a full-screen charcoal Studio surface with a small transparent emblem, a localized status, and a thin indeterminate progress bar. The loader enters the browser’s top layer after hydration. A section such as landing pricing or the authentication form uses a compact status and progress bar within its own space. Reduced-motion mode displays a stationary progress indicator.
+
 ## Landing page layout
 
-The landing header shows the gold portal emblem at the upper left, cropped in CSS from the approved logo. It links to the current locale’s home page. On short landscape screens the emblem sits beside the playback control. The hero retains its oversized Kisalora wordmark, centered desktop navigation and gold sign-up action. Portrait screens up to a 3:4 aspect ratio open on a vertical still with manual playback of the existing film. Wider screens play the muted loop when visible.
+The landing header uses the transparent gold portal emblem at the upper left. It links to the current locale’s home page. On short landscape screens the emblem sits beside the playback control. The hero retains its oversized Kisalora wordmark, centered desktop navigation and gold sign-up action. Portrait screens up to a 3:4 aspect ratio open on a vertical observatory still with manual playback. Wider screens start the muted loop when visible if reduced motion is off. If autoplay waits more than 200 ms for the first frame, the full-screen loader covers the landing content. Playback, failure, or cancellation dismisses it. After 2.2 seconds of waiting, the still and hero actions return so the page can be used while the video continues to load.
 
 The [landing page positioning](02-brand-design-system.md#landing-page-positioning) comes through in the opening section after the hero. The library interior and three linked frames introduce a sample first episode of *The Verdant Archive*. The storyboard pins the preview and marks the active shot as the reader scrolls. Elara’s pendant illustrates how a creator can carry a visual detail into a later episode.
 
@@ -59,17 +73,33 @@ Landing light content sections can use warm ivory; subtle gold/forest separators
 
 ## Authentication
 
-The five auth routes share a warm ivory form pane with language navigation and links to Support and Privacy. The observatory artwork appears alongside the form on wide screens. The minimum password length is shown next to the field on registration and reset. An invalid reset link offers a path to request a new one. Registration automatically sends a six-digit code and opens email verification. A correct email/password sign-in returns an unverified user to the same page. It shows a masked address, an accessible one-time-code field, and a resend countdown. A valid code opens the intended local destination or Studio. Seeded accounts that still have a temporary password go to password change first.
+The five auth routes share a split layout in the Studio palette. On wide screens, the Elara clip fills the left pane from the top to the bottom of the viewport and plays silently when the page is visible. The Kisalora home link, brand tagline, and playback control sit over the clip. The right pane centers the form and places language navigation in its top-right corner. On narrow screens, a shorter preview spans the width above the form and starts on its poster. Users who prefer reduced motion also see the poster first. Inline errors and successful code resends use a labeled message with a status icon.
 
-Required password rotation uses a compact ivory dialog over a lightly blurred, inactive Studio shell. The shell shows navigation and placeholder cards. Project data stays behind the server-side rotation gate. The dialog has localized input placeholders, visible password guidance, and a single save action.
+The minimum password length is shown next to the field on registration and reset. An invalid reset link offers a path to request a new one. Registration automatically sends a six-digit code and opens email verification. A correct email/password sign-in returns an unverified user to the same page. It shows a masked address, an accessible one-time-code field, and a resend countdown. A valid code opens the intended local destination or the role-appropriate app. On sign-in, keyboard focus moves from email directly to password. The password visibility control and Forgot password link follow it. The password-change dialog tabs through current, new, and confirmation inputs before the visibility controls and save action. Seeded accounts that still have a temporary password land in their app shell with a forced password-change dialog.
 
-## Dashboard / studio shell
-Refer to assets/mockups/dashboard-desktop.png.
-- Left forest sidebar containing logo, account/active universe switch, navigation (Overview, Characters, World, Assets, Stories, Motion, Voice, jobs), bottom settings/billing.
-- Top toolbar breadcrumbs, relevant search if functional, job status indicator, credit balance, account dropdown. No decorative buttons.
-- Main surface warm ivory, page title "Your universes", primary New universe action, cards with real project cover, title, last updated, quick stats; "Continue working" story/shot card, relevant jobs/usage.
-- Empty state: "Create your first world" plus sample template. The dashboard mockup contains example illustrative numbers (including an inaccurate 100 GB storage figure); replace them with real seeded/server values from docs/05. No filler vanity charts. Show skeleton, error recovery, empty, quota-reached, offline and loading.
-- Mobile: top nav/menu, single-column cards, clear actions; no forced horizontal overflow at 320px. Desktop editing prioritizes canvas, panel can collapse, use responsive drawer.
+Required password rotation uses a non-dismissible dialog over the role-appropriate app shell. Regular users see the actual inactive Studio project hub, with its normal navigation and empty state, without fetching or exposing private projects or usage data. Admins see the restricted overview in the Admin shell. Its sidebar and navbar match the Studio palette. The restricted view provides no operational data or working navigation. Both backgrounds remain inert under a light, slightly blurred backdrop until password rotation succeeds. The dialog has localized input placeholders, visible password guidance, and a single save action.
+
+## Project hub and workspace
+
+The home view shows actual project covers, approved shot counts, last edits, and a link to continue the last visited production view. Creators can switch between grid and list views, search, sort, and organize accessible projects using personal folders and favorites. The Archive view provides recovery and permanent deletion actions for owners; active projects can also be deleted permanently with confirmation (no Trash/Recycle Bin view). Folder deletion leaves its projects accessible. Project categories have dedicated routes: `/studio` for all projects and `/studio/favorites`, `/studio/shared`, and `/studio/archived` for the other sidebar categories. Search, sort, grid/list layout, cursor pagination, and folder selection remain URL query state; changing category preserves search, sort, and layout, and resets cursor and folder.
+
+The toolbar switches projects and episodes, opens account and job views, and shows the balance. The account menu's sign-out action includes an icon and opens a localized confirmation dialog; cancel leaves the session active, while confirming signs out. The production rail links overview, characters, world, media, episodes, script, storyboard, and editor (audio mixer and MP4 export are accessed inside the editor). On narrow screens the rail becomes a drawer.
+
+Each film or episode has an independent timeline. On desktop, resizable panels hold the media/text library, interactive composition preview (with direct transform handles, snap guides, aspect ratio, and canvas background selector), and tabbed inspector (Basic, Color, Motion, and Audio Mixer) above the timeline. On narrow screens the preview and timeline stay visible, and the library and inspector open in dialogs. Timeline controls support multi-select, marquee selection, context menus, keyframe diamonds, clickable cut-boundary transition badges, cursor-centered wheel zoom, and keyboard shortcuts. The export dialog previews the chosen range and lists previous renders.
+
+## Admin, Jobs, and creator portfolio
+
+Admin uses a sticky navbar, a collapsible desktop sidebar, and a mobile navigation drawer. Admin pages share the Studio palette, typographic hierarchy, cards, and form states. The overview emphasizes key metrics and groups operational activity, provider spend, storage, and webhook events. Operational lists and the account credit ledger are visible in their panels. Operational statuses and payment mode appear as text. The catalog shows active plans separately from inactive versions and uses wide dialogs for plan limits and draft creation. The moderation queue uses compact tabs with counts and stores the active queue in `?tab=comments` or `?tab=reports`. An unspecified or unknown tab opens Comments, or Reports when only the reports queue has items.
+
+Admin summary cards line up their labels, primary values, and secondary context. Provider costs and storage use matching two-by-two panels on desktop. Each cost estimate sits beside the budget for the same period. Queue totals and timestamps have dedicated positions in their lists. Counts and measurements use localized units in cards, plan limits, ledgers, and moderation tabs. The account detail groups balances and metadata in one panel. Model settings use rows with identity, base credits, availability, and publish controls that wrap with the available content width. The plan dialogs group seven entries each under Projects, Quota and rendering, and Features. Their columns stack on narrow screens. Billing reviews separate payment details from the resolution form and show both the full provider payment ID and, when available, the payment intent ID. Billing and moderation empty states explain what appears in each queue.
+
+Global search sits to the left of the navbar controls, next to the brand area. Desktop uses a field and mobile uses an icon that opens a dialog. Ctrl+K or Command+K opens it. It lists localized Admin pages immediately and searches accounts by name or email after two characters. Arrow keys move among results, Enter opens the selected result, and Escape closes the search. An account result opens its detail view with plan, balance, ledger, and existing credit operations. Only the account ID appears in the detail URL. The account directory opens with the latest 20 accounts. Its compact search field accepts a name or email, submits with Enter or its search icon, and clears back to the latest accounts. Results use cursor navigation. The navbar switches language while retaining the current section. The account menus in Admin and Studio offer sign-out and allow accounts with a password credential to change it. Voluntary password changes keep the current page open after success.
+
+Toast notifications stack vertically in the bottom-right corner. Each new notification appears at the bottom and moves older visible notifications upward. Each notification can be dismissed individually.
+
+Jobs has separate generation and MP4 histories with cursor navigation. Active rows refresh from their existing status endpoints. The user can request cancellation of generation or retry a failed render using the saved inputs where eligible. Completed output links use the private asset route. Portable ZIP remains available from the project asset library.
+
+Portfolio has a saved profile visibility indicator and a paginated list of active projects owned by the account. The public page shows the separately published title and preview text. Visibility changes ask for confirmation. Making the profile private hides every preview and making it public again reveals any previews that are still marked published.
 
 ## Character Studio
 Refer to assets/mockups/character-studio-desktop.png. Layout: left navigation, main area with portrait/name/tabs, reference gallery (front/profile/back/expressions), editable Identity/Appearance/Bio/reference selectors, right inspector when wide. Reference kit actions: upload, generate, approve, modify and versions. Quote displayed before AI generate. Separate "canonical identity" and mutable outfit/state in UI. Save explicit error/dirty state; no fake autosave.
@@ -78,11 +108,11 @@ Refer to assets/mockups/character-studio-desktop.png. Layout: left navigation, m
 Refer to assets/mockups/storyboard-desktop.png. Main area story scenes in ordered list or accordion; selected scene shots in cards with preview, action/camera, duration, state/continuity warnings. Right inspector for references, prompt, model, duration, quote; bottom generate status when relevant. A scene can be created entirely manually. Motion page selects approved frame/shot, model and duration; explicit append new generation vs replace approval. Keyboard accessible reorder.
 
 ## Billing and generation dialogs
-- Studio uses compact native dialogs over a lightly blurred view of the current page for generation quotes, billing confirmations, moving a universe to the trash, and deleting storyboard items or dialogue lines. Escape and the cancel button dismiss the dialog while it is idle. A failed confirmation leaves the dialog open with an inline message.
+- Admin and Studio use shared native dialog styles for account, publishing, billing, generation, and destructive actions. The sequencer export uses a wider variant. Escape and the cancel button dismiss a regular dialog while it is idle. A failed confirmation leaves the dialog open with an inline message.
 - Pricing rendered from canonical plan config; price/limits from server not hard-coded inconsistent UI.
 - Before generation: chosen model, estimated exact credits, available balance, remaining credits, source reference, options and safety notes; confirm only if permitted.
 - If no credits: keep editing possible; paid top-up CTA where allowed; show reason for quota restriction.
-- Usage dashboard: monthly credits, purchased credits, pending reservations, storage bytes, cycle dates; ledger entries human-readable, actual transaction history, no sensitive metadata.
+- The usage dashboard shows the effective plan, balance, pending reservations, storage, and the active subscription period when there is one. The ledger shows account-scoped transaction history with localized labels.
 - Payment handling: redirect/embedded provider checkout, waiting for verified server event; cancel/retry UI; do not unlock on client redirect alone.
 - Downgrade over quota: show retained data, download/export/delete allowed, blocked create action and reason.
 - Accessibility: semantic forms, keyboard navigation/focus trap dialogs, ARIA live for generation status, reduced motion, alt text for art; localized error strings. Critical touch actions ≥44px; do not rely on color or icons alone.

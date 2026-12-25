@@ -1,96 +1,183 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, type ReactNode } from "react";
 import { z } from "zod";
+import { ConfirmationButton } from "@/app/confirmation-button";
+import { Icon } from "@/app/studio-icon";
 import styles from "@/app/workspace.module.css";
+import type { Locale } from "@/i18n/routing";
 import type messages from "@/messages/en.json";
-import { notifyError } from "@/lib/ui/toast";
 import { jobView, terminalStatuses } from "@/modules/generation/contracts";
+import { getModelRegistryEntry } from "@/modules/generation/model-registry";
+import { studioPath } from "@/modules/universe/preferences";
+import { requestError } from "../studio-actions";
+import jobsStyles from "./jobs.module.css";
+import { useJobStatus } from "./use-job-status";
 
-const jobResponse = z.object({ data: jobView });
-type Job = z.infer<typeof jobView>;
+const generationResponse = z.object({ data: jobView });
+const renderView = z.object({
+  id: z.uuid(),
+  status: z.enum(["QUEUED", "PROCESSING", "COMPLETED", "FAILED"]),
+  outputAssetId: z.uuid(),
+  updatedAt: z.iso.datetime(),
+  outputReadyAt: z.iso.datetime().nullable(),
+});
+const renderResponse = z.object({ data: renderView });
+const startedRender = z.object({ data: z.object({ id: z.uuid() }) });
+type GenerationJob = z.infer<typeof jobView>;
+type RenderJob = z.infer<typeof renderView>;
+type Project = { name: string; archived: boolean };
+type JobCopy = typeof messages.jobsPage;
 
-export function JobList({ initial, copy, locale }: {
-  initial: Job[];
-  copy: typeof messages.generation;
-  locale: string;
-}) {
-  return initial.length === 0 ? <p>{copy.empty}</p> : (
-    <div className={styles.stack}>
-      {initial.map((job) => <JobCard key={job.id} initial={job} copy={copy} locale={locale} />)}
-    </div>
-  );
+function generationActive(job: GenerationJob) {
+  return !terminalStatuses.has(job.status);
 }
 
-function JobCard({ initial, copy, locale }: { initial: Job; copy: typeof messages.generation; locale: string }) {
-  const [job, setJob] = useState(initial);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const active = !terminalStatuses.has(job.status);
-  const endpoint = `/api/v1/generation/jobs/${job.id}`;
+function renderActive(job: RenderJob) {
+  return job.status === "QUEUED" || job.status === "PROCESSING";
+}
 
-  useEffect(() => {
-    if (!active) return;
-    const controller = new AbortController();
-    let timeout: ReturnType<typeof setTimeout>;
-    let delay = 2000;
+function JobCard({ title, project, status, active, updatedAt, locale, ui, error, children, actions }: {
+  title: string;
+  project?: Project;
+  status: string;
+  active: boolean;
+  updatedAt: string;
+  locale: Locale;
+  ui: JobCopy;
+  error?: string;
+  children?: ReactNode;
+  actions?: ReactNode;
+}) {
+  const time = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+  return <article className={`${styles.panel} ${jobsStyles.card}`}>
+    <header className={jobsStyles.head}>
+      <div>
+        <h2 className={styles.cardTitle}>{title}</h2>
+        <p className={styles.cardText}>{project?.name ?? ui.unavailableProject}</p>
+      </div>
+      <span className={jobsStyles.status} data-active={active} role="status">{status}</span>
+    </header>
+    <p className={jobsStyles.updated}>{ui.updated} · <time dateTime={updatedAt}>{time.format(new Date(updatedAt))} UTC</time></p>
+    {children}
+    {error && <p className={styles.error} role="alert">{error}</p>}
+    {actions && <div className={jobsStyles.actions}>{actions}</div>}
+  </article>;
+}
 
-    async function poll() {
-      try {
-        const response = await fetch(endpoint, { signal: controller.signal });
-        if (!response.ok) throw new Error("Could not refresh job.");
-        const result = jobResponse.parse(await response.json());
-        if (controller.signal.aborted) return;
-        setJob(result.data);
-        setError("");
-        delay = 2000;
-        if (terminalStatuses.has(result.data.status)) return;
-      } catch {
-        if (controller.signal.aborted) return;
-        setError(copy.refreshFailed);
-        delay = Math.min(delay * 2, 10_000);
-      }
-      timeout = setTimeout(poll, delay + Math.random() * 300);
-    }
-    timeout = setTimeout(poll, delay);
-    return () => {
-      clearTimeout(timeout);
-      controller.abort();
-    };
-  }, [active, copy.refreshFailed, endpoint]);
+export function GenerationJobCard({ initial, project, copy, ui, locale }: {
+  initial: GenerationJob;
+  project?: Project;
+  copy: typeof messages.generation;
+  ui: JobCopy;
+  locale: Locale;
+}) {
+  const [cancelling, setCancelling] = useState(false);
+  const [cannotCancel, setCannotCancel] = useState(false);
+  const endpoint = `/api/v1/generation/jobs/${initial.id}`;
+  const { job, setJob, error } = useJobStatus({ initial, schema: generationResponse, endpoint, active: generationActive,
+    stopped: cancelling, copy: ui });
+  const active = generationActive(job);
+  const title = getModelRegistryEntry(job.modelCode)?.displayName
+    ?? (job.modelCode === "image-reference" ? copy.referenceModel : job.modelCode.startsWith("video-") ? copy.video
+      : job.modelCode.startsWith("voice-") ? copy.voice : copy.draft);
 
   async function cancel() {
-    setBusy(true);
-    setError("");
+    if (!generationActive(job) || job.cancelRequestedAt) return;
+    if (cannotCancel) return ui.cannotCancel;
+    setCancelling(true);
     try {
       const response = await fetch(`${endpoint}/cancel`, { method: "POST" });
-      if (!response.ok) throw new Error();
-      setJob(jobResponse.parse(await response.json()).data);
+      if (!response.ok) {
+        if (await requestError(response) === "PROVIDER_JOB_CANNOT_CANCEL") {
+          setCannotCancel(true);
+          return ui.cannotCancel;
+        }
+        return copy.failed;
+      }
+      setJob(generationResponse.parse(await response.json()).data);
     } catch {
-      notifyError(copy.failed);
+      return copy.failed;
     } finally {
-      setBusy(false);
+      setCancelling(false);
     }
   }
 
-  return (
-    <article className={styles.panel}>
-      <h2 className={styles.cardTitle}>{job.modelCode === "image-reference" ? copy.referenceModel
-        : job.modelCode.startsWith("video-") ? copy.video
-          : job.modelCode.startsWith("voice-") ? copy.voice : copy.draft}</h2>
-      <p className={styles.cardText} role="status">
-        {job.provider === "mock" ? copy.mock : copy.providerFal} · {job.cancelRequestedAt && active ? copy.cancelRequested : copy.status[job.status]}
-      </p>
-      {job.creditsReserved > 0 && <p>{copy.reserved} {job.creditsReserved}</p>}
-      {job.status === "FAILED" && <p className={styles.error}>{copy.released}</p>}
-      {job.status === "RECONCILIATION" && <p className={styles.error}>{copy.review}</p>}
-      {error && <p className={styles.error} role="alert">{error}</p>}
-      {active && !job.cancelRequestedAt && (
-        <button className={styles.secondary} disabled={busy} onClick={cancel} type="button">{copy.cancel}</button>
-      )}
-      {job.assetId && (
-        <a className={styles.secondary} href={`/${locale}/studio/universes/${job.universeId}/assets`}>{copy.openAssets}</a>
-      )}
-    </article>
-  );
+  const canCancel = (job.status === "QUEUED" || job.status === "PROCESSING") && !job.cancelRequestedAt;
+  const hasResult = Boolean(project && job.assetId && job.status === "COMPLETED");
+  return <JobCard title={title} project={project} status={active && job.cancelRequestedAt ? copy.cancelRequested : copy.status[job.status]}
+    active={active} updatedAt={job.updatedAt} locale={locale} ui={ui} error={error}
+    actions={(canCancel || hasResult) && <>
+      {canCancel && <ConfirmationButton className={styles.secondary} disabled={cancelling || cannotCancel} label={copy.cancel}
+        message={ui.cancelMessage} subject={project?.name} onConfirm={cancel} />}
+      {hasResult && <Link className={styles.secondary} href={`/${locale}/studio/universes/${job.universeId}/assets?asset=${job.assetId}`}>
+        {copy.openAssets}
+      </Link>}
+    </>}>
+    <p className={styles.cardText}>{ui.provider} · {job.provider === "mock" ? copy.mock : copy.providerFal}</p>
+    {job.creditsReserved > 0 && <p>{copy.reserved} · {new Intl.NumberFormat(locale).format(job.creditsReserved)}</p>}
+    {job.status === "FAILED" && <p>{copy.released}</p>}
+    {job.status === "CANCELLED" && <p>{ui.cancelled}</p>}
+    {job.status === "RECONCILIATION" && <p>{copy.review}</p>}
+    {cannotCancel && active && <p className={styles.cardText}>{ui.cannotCancel}</p>}
+  </JobCard>;
+}
+
+export function RenderJobCard({ initial, universeId, storyId, height, hasRetry, canRetryStory, latestHref, project, copy, ui, locale }: {
+  initial: RenderJob;
+  universeId: string;
+  storyId: string | null;
+  height: number;
+  hasRetry: boolean;
+  canRetryStory: boolean;
+  latestHref: string;
+  project?: Project;
+  copy: typeof messages.renderExport;
+  ui: JobCopy;
+  locale: Locale;
+}) {
+  const router = useRouter();
+  const [retried, setRetried] = useState(false);
+  const endpoint = "/api/v1/render/jobs";
+  const { job, error } = useJobStatus({ initial, schema: renderResponse, endpoint: `${endpoint}/${initial.id}`, active: renderActive, copy: ui });
+  const base = `/${locale}/studio/universes/${universeId}`;
+  const ready = Boolean(project && job.status === "COMPLETED" && job.outputReadyAt);
+  const canRetry = job.status === "FAILED" && Boolean(project && !project.archived) && !hasRetry && !retried && canRetryStory;
+
+  async function retry() {
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": `retry:${job.id}` },
+        body: JSON.stringify({ retryJobId: job.id }),
+      });
+      if (!response.ok) {
+        const code = await requestError(response);
+        return code === "PLAN_LIMIT_REACHED" || code === "RENDER_LIMIT_REACHED" ? copy.planLimit : ui.retryFailed;
+      }
+      startedRender.parse(await response.json());
+      setRetried(true);
+      if (new URLSearchParams(window.location.search).has("cursor")) router.push(latestHref);
+      else router.refresh();
+    } catch {
+      return ui.retryFailed;
+    }
+  }
+
+  return <JobCard title={`MP4 · ${height}p`} project={project} status={copy.status[job.status]} active={renderActive(job)}
+    locale={locale} updatedAt={job.updatedAt} ui={ui} error={error}
+    actions={project && <>
+      {storyId && <Link className={styles.secondary} href={studioPath(base, "export", storyId)}>{ui.openTimeline}</Link>}
+      {!storyId && <Link className={styles.secondary} href={`${base}/assets${ready ? `?asset=${job.outputAssetId}` : ""}`}>{ui.openProjectAssets}</Link>}
+      {ready && <a className={styles.secondary} href={`/api/v1/assets/${job.outputAssetId}/content?download`}>
+        <Icon name="download" size={16} />{copy.download}
+      </a>}
+      {canRetry && <ConfirmationButton className={styles.secondary} label={ui.retry} message={ui.retryMessage} onConfirm={retry} />}
+    </>}>
+    {job.status === "FAILED" && <p>{copy.failed}</p>}
+    {job.status === "COMPLETED" && !ready && <p className={styles.cardText}>{ui.outputUnavailable}</p>}
+    {retried && <p role="status">{ui.renderQueued}</p>}
+  </JobCard>;
 }

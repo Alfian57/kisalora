@@ -1,0 +1,219 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { eq } from "drizzle-orm";
+import type { Database } from "@/db/connect";
+import { auditLogs, checkoutIntents, user, voucherRedemptions, vouchers } from "@/db/schema";
+import {
+  createAdminVoucher,
+  deleteAdminVoucher,
+  listAdminVouchers,
+  PERMANENT_VOUCHER_CODE,
+  permanentVoucherSeed,
+  previewVoucher,
+  reserveVoucherForCheckout,
+  settleVoucherRedemption,
+  updateAdminVoucher,
+  voucherInput,
+} from "@/modules/billing/vouchers";
+import { startTestDatabase } from "./database";
+
+vi.mock("server-only", () => ({}));
+
+const state = vi.hoisted(() => ({ db: null as Database | null }));
+vi.mock("@/db/client", () => ({
+  getDatabase: () => {
+    if (!state.db) throw new Error("Test database not started.");
+    return state.db;
+  },
+}));
+
+describe("vouchers, profitability guardrail, and redemption lifecycle", () => {
+  let setup: Awaited<ReturnType<typeof startTestDatabase>>;
+  let adminId: string;
+  let userId: string;
+
+  beforeAll(async () => {
+    setup = await startTestDatabase();
+    state.db = setup.db;
+    const inserted = await setup.db
+      .insert(user)
+      .values([
+        { name: "Admin", email: "voucher-admin@example.test", role: "admin", emailVerified: true },
+        { name: "Buyer", email: "voucher-buyer@example.test", role: "user", emailVerified: true },
+      ])
+      .returning({ id: user.id });
+    adminId = inserted[0]!.id;
+    userId = inserted[1]!.id;
+    await setup.db.insert(vouchers).values(permanentVoucherSeed);
+  });
+
+  afterAll(async () => {
+    state.db = null;
+    await setup?.close();
+  });
+
+  it("previews permanent KISALORA10 safely on subscriptions and top-ups", async () => {
+    const subPreview = await previewVoucher(setup.db, userId, {
+      code: PERMANENT_VOUCHER_CODE,
+      kind: "subscription",
+      itemCode: "studio",
+    });
+    expect(subPreview.discountCents).toBe(300); // 10% of $39 = $3.90, capped at $3.00
+    expect(subPreview.finalPriceCents).toBe(3600);
+
+    const starterPreview = await previewVoucher(setup.db, userId, {
+      code: "kisalora10",
+      kind: "subscription",
+      itemCode: "starter",
+    });
+    expect(starterPreview.discountCents).toBe(90); // 10% of $9 = $0.90
+    expect(starterPreview.finalPriceCents).toBe(810);
+
+    const topupPreview = await previewVoucher(setup.db, userId, {
+      code: PERMANENT_VOUCHER_CODE,
+      kind: "topup",
+      itemCode: "medium",
+    });
+    expect(topupPreview.discountCents).toBeGreaterThan(0);
+    expect(topupPreview.finalPriceCents).toBeLessThan(topupPreview.originalPriceCents);
+  });
+
+  it("enforces margin guardrails on admin create/update and writes audit logs", async () => {
+    await expect(
+      createAdminVoucher(
+        setup.db,
+        adminId,
+        voucherInput.parse({
+          code: "TOOBIG80",
+          name: "Unsafe 80%",
+          discountType: "percentage",
+          percentBps: 8000,
+          appliesTo: "all",
+          active: true,
+        }),
+      ),
+    ).rejects.toMatchObject({ status: 422 });
+
+    const created = await createAdminVoucher(
+      setup.db,
+      adminId,
+      voucherInput.parse({
+        code: "ONEUSE5",
+        name: "One Use Five Percent",
+        discountType: "percentage",
+        percentBps: 500,
+        maxTotalUses: 1,
+        maxUsesPerUser: 1,
+        appliesTo: "subscription",
+        active: true,
+      }),
+    );
+    expect(created.code).toBe("ONEUSE5");
+
+    const updated = await updateAdminVoucher(setup.db, adminId, created.id, { active: false });
+    expect(updated.active).toBe(false);
+
+    const logs = await setup.db.select().from(auditLogs);
+    expect(logs.some((l) => l.action === "voucher.created")).toBe(true);
+    expect(logs.some((l) => l.action === "voucher.updated")).toBe(true);
+
+    const list = await listAdminVouchers(setup.db);
+    expect(list.some((v) => v.code === PERMANENT_VOUCHER_CODE && v.margin.safe)).toBe(true);
+
+    await deleteAdminVoucher(setup.db, adminId, created.id);
+    const afterDelete = await setup.db.select().from(vouchers).where(eq(vouchers.id, created.id));
+    expect(afterDelete).toHaveLength(0);
+  });
+
+  it("reserves, settles, and enforces per-user caps on checkout vouchers", async () => {
+    const single = await createAdminVoucher(
+      setup.db,
+      adminId,
+      voucherInput.parse({
+        code: "SINGLE10",
+        name: "Single Use 10%",
+        discountType: "percentage_capped",
+        percentBps: 1000,
+        maxDiscountCents: 200,
+        maxTotalUses: 1,
+        maxUsesPerUser: 1,
+        appliesTo: "all",
+        active: true,
+      }),
+    );
+
+    const [intent1] = await setup.db
+      .insert(checkoutIntents)
+      .values({
+        ownerUserId: userId,
+        paymentMode: "mock",
+        kind: "subscription",
+        code: "starter",
+        key: "voucher-intent-1",
+        priceCents: 810,
+        credits: 400,
+        currency: "USD",
+        voucherId: single.id,
+        voucherCode: "SINGLE10",
+        originalPriceCents: 900,
+        discountCents: 90,
+        status: "PENDING",
+        expiresAt: new Date(Date.now() + 30 * 60_000),
+      })
+      .returning({ id: checkoutIntents.id });
+
+    await setup.db.transaction(async (tx) =>
+      reserveVoucherForCheckout(tx, userId, {
+        voucherId: single.id,
+        checkoutIntentId: intent1!.id,
+        paymentMode: "mock",
+        originalPriceCents: 900,
+        discountCents: 90,
+        finalPriceCents: 810,
+      }),
+    );
+
+    const [intent2] = await setup.db
+      .insert(checkoutIntents)
+      .values({
+        ownerUserId: userId,
+        paymentMode: "mock",
+        kind: "subscription",
+        code: "starter",
+        key: "voucher-intent-2",
+        priceCents: 810,
+        credits: 400,
+        currency: "USD",
+        voucherId: single.id,
+        voucherCode: "SINGLE10",
+        originalPriceCents: 900,
+        discountCents: 90,
+        status: "PENDING",
+        expiresAt: new Date(Date.now() + 30 * 60_000),
+      })
+      .returning({ id: checkoutIntents.id });
+
+    // Second concurrent reservation must fail because maxTotalUses = 1
+    await expect(
+      setup.db.transaction(async (tx) =>
+        reserveVoucherForCheckout(tx, userId, {
+          voucherId: single.id,
+          checkoutIntentId: intent2!.id,
+          paymentMode: "mock",
+          originalPriceCents: 900,
+          discountCents: 90,
+          finalPriceCents: 810,
+        }),
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+
+    await setup.db.transaction(async (tx) =>
+      settleVoucherRedemption(tx, intent1!.id, "REDEEMED"),
+    );
+
+    const [row] = await setup.db
+      .select()
+      .from(voucherRedemptions)
+      .where(eq(voucherRedemptions.checkoutIntentId, intent1!.id));
+    expect(row?.status).toBe("REDEEMED");
+  });
+});

@@ -1,18 +1,30 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getFormatter, getLocale, getMessages, getTranslations } from "next-intl/server";
 import { z } from "zod";
+import { Icon } from "@/app/studio-icon";
 import styles from "@/app/workspace.module.css";
 import { getDatabase } from "@/db/client";
 import { requireAccount } from "@/lib/auth/session";
 import { ApiError } from "@/lib/api-error";
 import { checkoutStates, paidPlans, topUpCodes } from "@/modules/billing/contracts";
 import { readCheckout } from "@/modules/billing/service";
+import { localizedPrice } from "@/modules/plans/pricing-display";
+import css from "../../billing.module.css";
 import { BillingAction } from "../../billing-actions";
+
+export const instant = false;
 
 export default async function CheckoutPage({ params }: PageProps<"/[locale]/studio/billing/checkout/[id]">) {
   const [locale, { billing: copy }, t, pricing, format, { id }] = await Promise.all([
-    getLocale(), getMessages(), getTranslations("billing"), getTranslations("pricing"), getFormatter(), params,
+    getLocale(),
+    getMessages(),
+    getTranslations("billing"),
+    getTranslations("pricing"),
+    getFormatter(),
+    params,
   ]);
+  const isId = locale === "id";
   const account = await requireAccount(locale);
   const key = z.uuid().safeParse(id);
   if (!key.success) notFound();
@@ -25,7 +37,19 @@ export default async function CheckoutPage({ params }: PageProps<"/[locale]/stud
     ? t(`packs.${z.enum(topUpCodes).parse(intent.code)}`)
     : pricing(z.enum(paidPlans).parse(intent.code));
   const expired = state === "PENDING" && intent.expiresAt <= new Date();
+  const statusKey = expired ? "EXPIRED" : state;
+  const statusLabel = expired ? copy.expired : t(`status.${state}`);
   const path = `/api/v1/billing/checkout/${intent.id}/simulate`;
+  const formatUsd = (cents: number) =>
+    format.number(cents / 100, { style: "currency", currency: intent.currency, currencyDisplay: "code" });
+  const idrEstimate = isId
+    ? (() => {
+        const { amount, options } = localizedPrice(intent.priceCents, locale);
+        return format.number(amount, options);
+      })()
+    : null;
+  const hasDiscount = Boolean(intent.voucherCode && intent.discountCents > 0);
+
   const dodoCheckoutUrl = intent.provider === "dodo" && intent.checkoutUrl && (() => {
     try {
       const checkout = new URL(intent.checkoutUrl);
@@ -34,31 +58,113 @@ export default async function CheckoutPage({ params }: PageProps<"/[locale]/stud
       return null;
     }
   })();
+
+  const hasActions =
+    (intent.provider === "mock" && (state === "PENDING" || state === "PAID"))
+    || (intent.provider === "dodo" && state === "PENDING" && !expired && Boolean(dodoCheckoutUrl));
+
   return (
-    <>
-      <a className={styles.breadcrumb} href={`/${locale}/studio/billing`}>{copy.title}</a>
-      <div className={styles.panel}>
-        <h1 className={styles.title}>{intent.provider === "mock" ? copy.checkout : copy.providerCheckout}</h1>
-        <p className={styles.intro}>{intent.providerMode === "mock"
-          ? copy.mockDescription
-          : intent.providerMode === "test" ? copy.dodoTestDescription : copy.dodoLiveDescription}</p>
-        <dl>
-          <dt>{copy.product}</dt><dd>{name}</dd>
-          <dt>{copy.amount}</dt><dd>{format.number(intent.priceCents / 100, { style: "currency", currency: intent.currency, currencyDisplay: "code" })}</dd>
-          <dt>{copy.purchaseCredits}</dt><dd>{format.number(intent.credits)}</dd>
-          <dt>{copy.state}</dt><dd role="status">{expired ? copy.expired : t(`status.${state}`)}</dd>
-        </dl>
-        <div className={`${styles.actions} ${styles.section}`}>
-          {intent.provider === "mock" && state === "PENDING" && !expired && <BillingAction copy={copy} path={path} body={{ action: "confirm" }} label={copy.pay} />}
-          {intent.provider === "mock" && state === "PENDING" && <BillingAction copy={copy} path={path} body={{ action: "cancel" }} label={copy.cancelCheckout} />}
-          {intent.provider === "mock" && state === "PAID" && <BillingAction copy={copy} path={path} body={{ action: "refund" }} label={copy.refund}
-            confirmation={{ message: copy.refundConfirm, subject: name, destructive: true }} />}
-          {intent.provider === "dodo" && state === "PENDING" && !expired && dodoCheckoutUrl && (
-            <a className={styles.primary} href={dodoCheckoutUrl} rel="noreferrer" target="_blank">{copy.continueToDodo}</a>
+    <div className={css.checkoutWrap}>
+      <Link className={css.backLink} href={`/${locale}/studio/billing`}>
+        <Icon name="chevronLeft" size={15} />
+        <span>{copy.title}</span>
+      </Link>
+
+      <section className={css.checkoutCard} aria-labelledby="checkout-title">
+        <header className={css.checkoutHead}>
+          <div className={css.checkoutTopMeta}>
+            <span className={css.statusIndicator} data-status={statusKey} role="status">
+              <span className={css.statusDot} aria-hidden="true" />
+              <span>{statusLabel}</span>
+            </span>
+            <span className={css.checkoutOrderId}>#{intent.id.slice(0, 8)}</span>
+          </div>
+          <h1 id="checkout-title">{intent.provider === "mock" ? copy.checkout : copy.providerCheckout}</h1>
+          <p className={css.checkoutIntro}>
+            {intent.providerMode === "mock"
+              ? copy.mockDescription
+              : intent.providerMode === "test"
+                ? copy.dodoTestDescription
+                : copy.dodoLiveDescription}
+          </p>
+        </header>
+
+        <div className={css.checkoutAmountHero}>
+          <span className={css.checkoutAmountValue}>{formatUsd(intent.priceCents)}</span>
+          {idrEstimate && (
+            <span className={css.checkoutAmountEstimate}>≈ {idrEstimate}</span>
           )}
         </div>
-        {intent.provider === "dodo" && state === "PENDING" && <p className={styles.cardText}>{copy.paymentWebhookPending}</p>}
-      </div>
-    </>
+
+        <dl className={css.summaryList}>
+          <div className={css.summaryRow}>
+            <dt>{copy.product}</dt>
+            <dd>{name}</dd>
+          </div>
+          <div className={css.summaryRow}>
+            <dt>{copy.purchaseCredits}</dt>
+            <dd>{t("creditsCount", { count: intent.credits })}</dd>
+          </div>
+          <div className={css.summaryRow}>
+            <dt>{isId ? "Dibuat" : "Created"}</dt>
+            <dd>{format.dateTime(intent.createdAt, { dateStyle: "medium", timeStyle: "short" })}</dd>
+          </div>
+          {hasDiscount && (
+            <>
+              <div className={css.summaryRow}>
+                <dt>Subtotal</dt>
+                <dd>{formatUsd(intent.originalPriceCents)}</dd>
+              </div>
+              <div className={`${css.summaryRow} ${css.summaryDiscount}`}>
+                <dt>Voucher ({intent.voucherCode})</dt>
+                <dd>-{formatUsd(intent.discountCents)}</dd>
+              </div>
+            </>
+          )}
+        </dl>
+
+        {hasActions && (
+          <div className={css.checkoutActions}>
+            {intent.provider === "mock" && state === "PENDING" && (
+              <BillingAction
+                copy={copy}
+                path={path}
+                body={{ action: "cancel" }}
+                label={copy.cancelCheckout}
+                variant="secondary"
+              />
+            )}
+            {intent.provider === "mock" && state === "PENDING" && !expired && (
+              <BillingAction
+                copy={copy}
+                path={path}
+                body={{ action: "confirm" }}
+                label={copy.pay}
+                variant="primary"
+              />
+            )}
+            {intent.provider === "dodo" && state === "PENDING" && !expired && dodoCheckoutUrl && (
+              <a className={styles.primary} href={dodoCheckoutUrl} rel="noreferrer" target="_blank">
+                {copy.continueToDodo}
+              </a>
+            )}
+            {intent.provider === "mock" && state === "PAID" && (
+              <BillingAction
+                copy={copy}
+                path={path}
+                body={{ action: "refund" }}
+                label={copy.refund}
+                variant="danger"
+                confirmation={{ message: copy.refundConfirm, subject: name, destructive: true }}
+              />
+            )}
+          </div>
+        )}
+
+        {intent.provider === "dodo" && state === "PENDING" && (
+          <p className={css.checkoutNote}>{copy.paymentWebhookPending}</p>
+        )}
+      </section>
+    </div>
   );
 }

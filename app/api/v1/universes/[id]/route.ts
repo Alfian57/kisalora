@@ -1,7 +1,8 @@
 import { requireApiAccount } from "@/lib/auth/session";
-import { apiResponse, readJson, requireSameOrigin } from "@/lib/http";
+import { apiResponse, readJson } from "@/lib/http";
+import { accountMutation } from "@/lib/auth/api";
 import { universeId, universeUpdate } from "@/modules/universe/schemas";
-import { getUniverse, setUniverseState, updateUniverse } from "@/modules/universe/service";
+import { deleteUniverse, getUniverse, updateUniverse } from "@/modules/universe/service";
 
 export function GET(_request: Request, context: RouteContext<"/api/v1/universes/[id]">) {
   return apiResponse(async () => {
@@ -11,18 +12,13 @@ export function GET(_request: Request, context: RouteContext<"/api/v1/universes/
 }
 
 export function PATCH(request: Request, context: RouteContext<"/api/v1/universes/[id]">) {
-  return apiResponse(async () => {
-    requireSameOrigin(request);
-    const { id: ownerId } = await requireApiAccount();
+  return accountMutation(request, async (ownerId) => {
     const id = universeId.parse((await context.params).id);
     return updateUniverse(ownerId, id, universeUpdate.parse(await readJson(request)));
   });
 }
 
 export function DELETE(request: Request, context: RouteContext<"/api/v1/universes/[id]">) {
-  return apiResponse(async () => {
-    requireSameOrigin(request);
-    const { id: ownerId } = await requireApiAccount();
-    return setUniverseState(ownerId, universeId.parse((await context.params).id), "delete");
-  });
+  return accountMutation(request, async (ownerId) =>
+    deleteUniverse(ownerId, universeId.parse((await context.params).id)));
 }

@@ -1,0 +1,39 @@
+import "server-only";
+import { and, eq, inArray, isNull, isNotNull } from "drizzle-orm";
+import { getDatabase } from "@/db/client";
+import { storedImages } from "@/db/schema";
+import { browseAssets } from "@/modules/asset/service";
+import { assetQuery } from "@/modules/asset/library";
+import { getStory } from "@/modules/story/service";
+import { getUniverse } from "@/modules/universe/service";
+import type { Media } from "./assembly";
+
+const fields = {
+  id: storedImages.id, assetType: storedImages.assetType, durationMs: storedImages.durationMs,
+  title: storedImages.title, originalName: storedImages.originalName, renderSource: storedImages.renderSource,
+};
+
+function toMedia(row: Pick<typeof storedImages.$inferSelect, keyof typeof fields>): Media {
+  return { id: row.id, type: row.assetType, name: row.title || row.originalName || row.id,
+    mock: row.renderSource === "mock", durationMs: row.durationMs };
+}
+
+export async function listMedia(actorId: string, storyId: string, cursor?: string | null,
+  filter: { q?: string; type?: Media["type"]; ids?: string[] } = {}) {
+  const { universeId } = await getStory(actorId, storyId);
+  if (filter.ids?.length) {
+    return { items: await referencedMedia(actorId, universeId, new Set(filter.ids)), nextCursor: null };
+  }
+  const page = await browseAssets(actorId, universeId, assetQuery.parse({ limit: 80, q: filter.q, type: filter.type, cursor: cursor ?? undefined }));
+  return { items: page.items.map(toMedia), nextCursor: page.nextCursor };
+}
+
+export async function referencedMedia(actorId: string, universeId: string, ids: Set<string>) {
+  if (!ids.size) return [];
+  const project = await getUniverse(actorId, universeId);
+  const rows = await getDatabase().select(fields).from(storedImages).where(and(
+    eq(storedImages.ownerUserId, project.ownerUserId), eq(storedImages.universeId, universeId),
+    isNotNull(storedImages.readyAt), isNull(storedImages.archivedAt), inArray(storedImages.id, [...ids]),
+  ));
+  return rows.map(toMedia);
+}

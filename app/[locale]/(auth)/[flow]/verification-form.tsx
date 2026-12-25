@@ -4,7 +4,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { FieldCaption } from "@/app/form-fields";
+import { Icon } from "@/app/studio-icon";
+import workspace from "@/app/workspace.module.css";
 import type messages from "@/messages/en.json";
+import { AuthFeedback } from "./auth-feedback";
 import styles from "./auth.module.css";
 
 const base = "/api/v1/auth/email-verification";
@@ -83,25 +86,34 @@ export function VerificationForm({ copy, email, retryAt, now, locale }: {
 
   return (
     <form className={styles.form} onSubmit={submit}>
-      <p id="verification-email">{copy.sentTo.replace("{email}", email)}</p>
+      <p className={styles.verificationAddress} id="verification-email">
+        <Icon name="info" size={17} />
+        <span>{copy.sentTo.replace("{email}", email)}</span>
+      </p>
       <label>
         <FieldCaption required>{copy.label}</FieldCaption>
-        <input
-          aria-describedby="verification-email"
-          autoComplete="one-time-code"
-          inputMode="numeric"
-          maxLength={6}
-          name="otp"
-          pattern="[0-9]{6}"
-          required
-        />
+        <span className={styles.inputControl}>
+          <Icon name="lock" size={17} />
+          <input
+            aria-describedby="verification-email"
+            autoComplete="one-time-code"
+            className={styles.otpInput}
+            inputMode="numeric"
+            maxLength={6}
+            name="otp"
+            placeholder={copy.placeholder}
+            pattern="[0-9]{6}"
+            required
+          />
+        </span>
       </label>
-      {error && <p className={styles.error} role="alert">{error}</p>}
-      {status && <p className={styles.status} role="status">{status}</p>}
-      <button className={styles.primary} disabled={busy || expired} type="submit">
+      {error && <AuthFeedback tone="error">{error}</AuthFeedback>}
+      {status && <AuthFeedback tone="success">{status}</AuthFeedback>}
+      <button className={`${workspace.primary} ${styles.action}`} disabled={busy || expired} type="submit">
         {copy.submit}
       </button>
-      <button className={styles.secondary} disabled={busy || expired || remaining > 0} onClick={() => perform("resend")} type="button">
+      <button className={`${workspace.secondary} ${styles.action}`} disabled={busy || expired || remaining > 0}
+        onClick={() => perform("resend")} type="button">
         {remaining > 0 ? copy.resendIn.replace("{seconds}", String(remaining)) : copy.resend}
       </button>
     </form>

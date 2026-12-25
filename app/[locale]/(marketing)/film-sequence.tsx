@@ -25,18 +25,12 @@ function subscribeToMotion(onChange: () => void) {
 
 export function FilmSequence({
   copy,
-  playLabel,
-  pauseLabel,
 }: {
   copy: typeof messages.landing.film;
-  playLabel: string;
-  pauseLabel: string;
 }) {
   const [active, setActive] = useState(0);
   const [inView, setInView] = useState(false);
-  const [playback, setPlayback] = useState<boolean | null>(null);
   const [displayedClip, setDisplayedClip] = useState<string | null>(null);
-  const [playingClip, setPlayingClip] = useState<string | null>(null);
   const reducedMotion = useSyncExternalStore(
     subscribeToMotion,
     () => window.matchMedia(motionQuery).matches,
@@ -48,8 +42,7 @@ export function FilmSequence({
   const steps = useRef<(HTMLLIElement | null)[]>([]);
   const shot = shots[active];
   const src = `/marketing/films/${shot.id}.mp4`;
-  const playing = playingClip === src;
-  const shouldPlay = inView && (playback ?? !reducedMotion);
+  const shouldPlay = inView && !reducedMotion;
 
   useEffect(() => {
     const monitor = stage.current;
@@ -105,14 +98,6 @@ export function FilmSequence({
     else clip.pause();
   }, [src, shouldPlay]);
 
-  function togglePlayback() {
-    const clip = video.current;
-    if (!clip) return;
-    setPlayback(clip.paused);
-    if (clip.paused) void clip.play().catch(() => {});
-    else clip.pause();
-  }
-
   return (
     <section aria-labelledby="film-title" className={styles.filmSection} id="example">
       <div className={styles.container}>
@@ -143,8 +128,6 @@ export function FilmSequence({
                   key={src}
                   loop
                   muted
-                  onPause={() => setPlayingClip((current) => current === src ? null : current)}
-                  onPlay={() => setPlayingClip(src)}
                   onPlaying={() => setDisplayedClip(src)}
                   playsInline
                   preload="none"
@@ -156,13 +139,6 @@ export function FilmSequence({
                     <span key={number} data-current={index === active}>{number}</span>
                   ))}
                 </div>
-                <button
-                  aria-label={playing ? pauseLabel : playLabel}
-                  className={styles.playback}
-                  data-playing={playing}
-                  onClick={togglePlayback}
-                  type="button"
-                />
               </div>
             </div>
           </div>

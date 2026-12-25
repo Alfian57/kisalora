@@ -1,0 +1,313 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { useTranslations } from "next-intl";
+import { Icon } from "@/app/studio-icon";
+import { hasPersonaDetails, spectrumAxes } from "@/modules/story/persona";
+import {
+  categoryPalette,
+  type GraphCharacterNode,
+  type RelationshipItem,
+} from "@/modules/story/relationship-contracts";
+import { Still, type Option } from "../creative-ui";
+import { StudioEmptyState } from "../studio-cards";
+import { RelationshipInlineEditor } from "./relationship-inline-editor";
+import cardCss from "../studio-cards.module.css";
+import css from "./relationships.module.css";
+
+type Selection =
+  | { kind: "none" }
+  | { kind: "node"; id: string }
+  | { kind: "edge"; id: string };
+
+type PanelProps = {
+  universeId: string;
+  path: string;
+  editable: boolean;
+  characters: GraphCharacterNode[];
+  relationships: RelationshipItem[];
+  filteredRelationships: RelationshipItem[];
+  stories: Option[];
+  selection: Selection;
+  onSelectEdge: (id: string) => void;
+  onSelectNode: (id: string) => void;
+  onEdgeUpdated: (edge: RelationshipItem) => void;
+  onDeleteEdge: (edge: RelationshipItem) => void;
+};
+
+export function RelationshipPanel({
+  universeId, path, editable, characters, relationships, filteredRelationships, stories, selection,
+  onSelectEdge, onSelectNode, onEdgeUpdated, onDeleteEdge,
+}: PanelProps) {
+  const t = useTranslations("relationships");
+  const pt = useTranslations("persona");
+  const prod = useTranslations("production");
+  const [editingEdge, setEditingEdge] = useState(false);
+
+  const selectedEdgeId = selection.kind === "edge" ? selection.id : null;
+  const [prevSelectedEdgeId, setPrevSelectedEdgeId] = useState<string | null>(selectedEdgeId);
+  if (selectedEdgeId !== prevSelectedEdgeId) {
+    setPrevSelectedEdgeId(selectedEdgeId);
+    setEditingEdge(false);
+  }
+
+  const charMap = new Map(characters.map((ch) => [ch.id, ch]));
+  const storyLabel = (storyId: string) => stories.find((st) => st.value === storyId)?.label ?? storyId;
+
+  if (selection.kind === "edge") {
+    const edge = relationships.find((item) => item.id === selection.id);
+    if (edge) {
+      const source = charMap.get(edge.sourceCharacterId);
+      const target = charMap.get(edge.targetCharacterId);
+      const palette = categoryPalette[edge.category];
+      return (
+        <aside className={css.panel}>
+          <div className={css.panelHeader}>
+            <div className={cardCss.cardHead}>
+              <h2 style={{ margin: 0 }}>{edge.label}</h2>
+              {editable && (
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button
+                    type="button"
+                    className={cardCss.iconEditBtn}
+                    data-active={editingEdge || undefined}
+                    aria-label={editingEdge ? prod("close") : t("edit")}
+                    title={editingEdge ? prod("close") : t("edit")}
+                    onClick={() => setEditingEdge((v) => !v)}
+                  >
+                    <Icon name={editingEdge ? "close" : "edit"} size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className={cardCss.iconEditBtn}
+                    aria-label={t("delete")}
+                    title={t("delete")}
+                    onClick={() => onDeleteEdge(edge)}
+                  >
+                    <Icon name="trash" size={14} />
+                  </button>
+                </div>
+              )}
+            </div>
+            <small style={{ color: palette.text, fontWeight: 600 }}>
+              {t(`categories.${edge.category}`)} · {t(`statuses.${edge.status}`)} · {t(`directions.${edge.direction}`)}
+            </small>
+            {edge.reverseLabel && !editingEdge && (
+              <small style={{ color: "var(--studio-muted)" }}>
+                {t("reverseLabel")}: <strong style={{ color: "var(--studio-text)" }}>{edge.reverseLabel}</strong>
+              </small>
+            )}
+          </div>
+
+          <div className={css.pairBanner}>
+            {source && (
+              <button type="button" className={css.btn} onClick={() => onSelectNode(source.id)}>
+                {source.name}
+              </button>
+            )}
+            <span className={css.pairArrow} style={{ color: palette.text }}>{edge.direction === "mutual" ? "↕" : "↓"}</span>
+            {target && (
+              <button type="button" className={css.btn} onClick={() => onSelectNode(target.id)}>
+                {target.name}
+              </button>
+            )}
+          </div>
+
+          {editingEdge && editable ? (
+            <RelationshipInlineEditor
+              key={`${edge.id}-${edge.revision}`}
+              universeId={universeId}
+              edge={edge}
+              onCancel={() => setEditingEdge(false)}
+              onSaved={(updated) => {
+                setEditingEdge(false);
+                onEdgeUpdated(updated);
+              }}
+            />
+          ) : (
+            <>
+              <div className={cardCss.traitBox}>
+                <small>{t("strength")}</small>
+                <div className={css.chipRow}>
+                  <span className={css.strengthBar} aria-label={t(`strengthLevels.${edge.strength as 1 | 2 | 3 | 4 | 5}`)}>
+                    {[1, 2, 3, 4, 5].map((pip) => (
+                      <span key={pip} className={css.strengthPip} data-filled={pip <= edge.strength || undefined} />
+                    ))}
+                  </span>
+                  <small style={{ color: "var(--studio-muted)" }}>
+                    {t(`strengthLevels.${edge.strength as 1 | 2 | 3 | 4 | 5}`)}
+                  </small>
+                </div>
+              </div>
+
+              {edge.description && (
+                <div className={cardCss.traitBox}>
+                  <small>{t("description")}</small>
+                  <p>{edge.description}</p>
+                </div>
+              )}
+
+              {edge.storyLinks.length > 0 && (
+                <div className={css.sectionBlock}>
+                  <span className={css.sectionLabel}>{t("storyLinks")}</span>
+                  {edge.storyLinks.map((link, idx) => (
+                    <div key={`${link.storyId}-${idx}`} className={css.momentCard}>
+                      <Link className={css.momentLink} href={`${path}/stories/${link.storyId}`}>
+                        {storyLabel(link.storyId)}
+                      </Link>
+                      <p className={css.storyText} style={{ fontSize: 12.5 }}>{link.moment}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </aside>
+      );
+    }
+  }
+
+  if (selection.kind === "node") {
+    const node = charMap.get(selection.id);
+    if (node) {
+      const nodeEdges = relationships.filter(
+        (rel) => rel.sourceCharacterId === node.id || rel.targetCharacterId === node.id,
+      );
+      const hasPersona = hasPersonaDetails(node.persona);
+      return (
+        <aside className={css.panel}>
+          <div className={css.panelHeader}>
+            <div className={css.chipRow}>
+              <span className={css.nodeAvatar} style={{ width: 46, height: 46 }}>
+                <Still id={node.imageId} alt={node.name} icon="user" />
+              </span>
+              <div className={css.nodeMeta}>
+                <h2>{node.name}</h2>
+                <span className={css.nodeSub}>{node.persona.archetype || node.role || node.identity}</span>
+              </div>
+            </div>
+          </div>
+
+          {node.persona.motto && <blockquote className={css.mottoQuote}>“{node.persona.motto}”</blockquote>}
+
+          {hasPersona ? (
+            <>
+              {node.persona.summary && (
+                <div className={cardCss.traitBox}>
+                  <small>{pt("summary")}</small>
+                  <p>{node.persona.summary}</p>
+                </div>
+              )}
+
+              <div className={cardCss.traitBox}>
+                <small>{pt("spectrumSection")}</small>
+                <div className={css.miniSpectrum}>
+                  {spectrumAxes.map((axis) => (
+                    <div key={axis} className={css.miniAxis}>
+                      <div className={css.miniAxisLabels}>
+                        <span>{pt(`axes.${axis}.left`)}</span>
+                        <span>{pt(`axes.${axis}.right`)}</span>
+                      </div>
+                      <div className={css.miniTrack}>
+                        <span className={css.miniThumb} style={{ left: `${node.persona.spectrum[axis]}%` }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {node.persona.motivations && (
+                <div className={cardCss.traitBox}>
+                  <small>{pt("motivations")}</small>
+                  <p>{node.persona.motivations}</p>
+                </div>
+              )}
+
+              {node.persona.greatestSecret && (
+                <div className={cardCss.secretBox}>
+                  <small>{pt("greatestSecret")}</small>
+                  <p>{node.persona.greatestSecret}</p>
+                </div>
+              )}
+            </>
+          ) : (
+            <p className={css.bondRowSub}>{pt("previewEmpty")}</p>
+          )}
+
+          <div className={css.sectionBlock}>
+            <span className={css.sectionLabel}>{t("characterBonds")} ({nodeEdges.length})</span>
+            {nodeEdges.length > 0 ? (
+              <div className={css.bondList}>
+                {nodeEdges.map((edge) => {
+                  const isSource = edge.sourceCharacterId === node.id;
+                  const other = charMap.get(isSource ? edge.targetCharacterId : edge.sourceCharacterId);
+                  const palette = categoryPalette[edge.category];
+                  return (
+                    <button key={edge.id} type="button" className={css.bondRow} onClick={() => onSelectEdge(edge.id)}>
+                      <div className={css.bondRowTop}>
+                        <strong>{isSource ? edge.label : (edge.reverseLabel || edge.label)}</strong>
+                        <small style={{ color: palette.text, fontWeight: 600 }}>
+                          {t(`categories.${edge.category}`)}
+                        </small>
+                      </div>
+                      <span className={css.bondRowSub}>
+                        {isSource ? "→" : "←"} {other?.name ?? "?"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className={css.bondRowSub}>{t("noCharacterBonds")}</p>
+            )}
+          </div>
+        </aside>
+      );
+    }
+  }
+
+  return (
+    <aside className={css.panel}>
+      <div className={css.panelHeader}>
+        <h2>{t("overviewHeading")}</h2>
+        <small style={{ color: "var(--studio-muted)" }}>
+          {t("statsCharacters", { count: characters.length })} · {t("statsLinks", { count: relationships.length })}
+        </small>
+        <p className={css.bondRowSub}>{t("dragHint")}</p>
+      </div>
+
+      <div className={css.sectionBlock}>
+        <span className={css.sectionLabel}>{t("allBonds")} ({filteredRelationships.length})</span>
+        {filteredRelationships.length > 0 ? (
+          <div className={css.bondList}>
+            {filteredRelationships.map((edge) => {
+              const source = charMap.get(edge.sourceCharacterId);
+              const target = charMap.get(edge.targetCharacterId);
+              const palette = categoryPalette[edge.category];
+              return (
+                <button key={edge.id} type="button" className={css.bondRow} onClick={() => onSelectEdge(edge.id)}>
+                  <div className={css.bondRowTop}>
+                    <strong>{edge.label}</strong>
+                    <small style={{ color: palette.text, fontWeight: 600 }}>
+                      {t(`categories.${edge.category}`)}
+                    </small>
+                  </div>
+                  <span className={css.bondRowSub}>
+                    {source?.name ?? "?"} {edge.direction === "mutual" ? "↔" : "→"} {target?.name ?? "?"}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <StudioEmptyState
+            icon="network"
+            title={t("allBonds")}
+            body={relationships.length ? t("noMatches") : t("noRelationshipsHint")}
+          />
+        )}
+      </div>
+    </aside>
+  );
+}

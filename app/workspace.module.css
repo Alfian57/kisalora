@@ -83,6 +83,25 @@
   gap: 1rem;
 }
 
+.formActions {
+  display: grid;
+  gap: 0.5rem;
+  margin-block-start: 0.25rem;
+}
+
+.formButtonRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.formButtonRow > button {
+  flex: 0 0 auto;
+  width: auto;
+}
+
 .form label {
   display: grid;
   gap: 0.4rem;
@@ -98,7 +117,7 @@
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--text-muted);
   border-radius: 0.5rem;
-  background: var(--surface-light);
+  background-color: var(--surface-light);
   font-size: 1rem;
   font-weight: 400;
 }
@@ -265,4 +284,104 @@
   border-block-end: 1px solid var(--border-light);
   padding: 0.75rem;
   text-align: start;
+}
+
+/* Reuse account and legacy production forms inside the dark Studio only. */
+:global([data-studio]) .title {
+  font-size: clamp(1.375rem, 3vw, 1.875rem);
+  font-weight: 700;
+  letter-spacing: -.035em;
+}
+:global([data-studio]) .intro { margin-block: .5rem 1.25rem; }
+:global([data-studio]) .panel {
+  min-inline-size: 0;
+  padding: clamp(.875rem, 2vw, 1.4rem);
+  border: 1px solid var(--studio-border);
+  border-radius: .65rem;
+  background: var(--studio-panel);
+}
+:global([data-studio]) .cardTitle { font-size: 1.025rem; line-height: 1.4; }
+:global([data-studio]) .cardText { margin-block: .375rem; font-size: .85rem; }
+:global([data-studio]) .form { min-width: 0; gap: .875rem; }
+:global([data-studio]) :is(form,fieldset) > button { justify-self: end; }
+:global([data-studio]) .actions { justify-content: flex-end; }
+:global([data-studio]) .form label { min-width: 0; font-size: .825rem; font-weight: 550; }
+:global([data-studio]) .form :is(input,select,textarea):not([type="checkbox"],[type="radio"]) {
+  min-height: 38px;
+  min-width: 0;
+  background-color: var(--studio-bg);
+  border: 1px solid #42494c;
+  border-radius: 6px;
+  font-size: .875rem;
+}
+:global([data-studio]) .form select { padding-inline-end: 2rem; }
+:global([data-studio]) .form input[type="checkbox"] { accent-color: var(--studio-accent); }
+:global([data-studio]) .form textarea { min-height: 5rem; }
+:global([data-studio]) :is(.primary,.secondary,.danger) {
+  min-block-size: 38px;
+  border-radius: 7px;
+  padding: 8px 14px;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+:global([data-studio]) .primary:not(:disabled):hover { background: #eed092; }
+:global([data-studio]) .secondary { background: var(--studio-raised); border-color: #42494c; }
+:global([data-studio]) .secondary:not(:disabled):hover { background: #303539; }
+:global([data-studio]) .secondary:disabled { cursor: not-allowed; }
+:global([data-studio]) :is(.danger,.error) { color: var(--studio-danger); }
+:global([data-studio]) .danger { border-color: #864d48; }
+:global([data-studio]) .danger:not(:disabled):hover { background: #3c2421; }
+:global([data-studio]) .assetImage { background: #0a0c0c; border-radius: 6px; }
+:global([data-studio]) .actions { gap: 8px; }
+:global([data-studio]) .breadcrumb { margin-block-end: .625rem; text-decoration: none; }
+:global([data-studio]) .breadcrumb:hover { color: var(--studio-accent); }
+:global([data-studio]) .table th,
+:global([data-studio]) .table td { font-size: .8125rem; }
+@media (pointer: coarse), (max-width: 700px) {
+  :global([data-studio]) :is(.primary,.secondary,.danger) { min-height: 44px; }
+  :global([data-studio]) .form :is(input,select,textarea):not([type="checkbox"],[type="radio"]) {
+    min-height: 44px;
+    font-size: 1rem;
+  }
+}
+
+.form[data-layout="dialog"] {
+  max-width: none;
+  margin-block-start: 0.75rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas:
+    "name genre"
+    "language template"
+    "description description"
+    "form-actions form-actions";
+  align-items: start;
+}
+
+.form[data-layout="dialog"] > [data-field="name"] { grid-area: name; }
+.form[data-layout="dialog"] > [data-field="genre"] { grid-area: genre; }
+.form[data-layout="dialog"] > [data-field="language"] { grid-area: language; }
+.form[data-layout="dialog"] > [data-field="template"] { grid-area: template; }
+.form[data-layout="dialog"] > [data-field="description"] { grid-area: description; }
+.form[data-layout="dialog"] > [data-form-actions] {
+  grid-area: form-actions;
+  display: grid;
+  gap: 0.5rem;
+}
+.form[data-layout="dialog"] [data-action-row] {
+  justify-content: flex-end;
+}
+
+@media (max-width: 600px) {
+  .form[data-layout="dialog"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "name"
+      "genre"
+      "language"
+      "template"
+      "description"
+      "form-actions";
+  }
 }

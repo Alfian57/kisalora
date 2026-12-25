@@ -1,18 +1,47 @@
-import poster from "@/public/marketing/elara-observatory-poster.webp";
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { PageLoading } from "@/app/loading-state";
 import styles from "./landing.module.css";
 import { SceneLoop } from "./scene-loop";
 
-export function HeroVideo({ playLabel, pauseLabel }: { playLabel: string; pauseLabel: string }) {
+const loadingDelayMs = 200;
+const restoreHeroAfterMs = 2200;
+
+export function HeroVideo({ loadingLabel }: {
+  loadingLabel: string;
+}) {
+  const [pending, setPending] = useState(false);
+  const [showLoading, setShowLoading] = useState(false);
+
+  const updateLoading = useCallback((waiting: boolean) => {
+    setPending(waiting);
+    if (!waiting) setShowLoading(false);
+  }, []);
+
+  useEffect(() => {
+    if (!pending) return;
+
+    const reveal = window.setTimeout(() => setShowLoading(true), loadingDelayMs);
+    // The film is decorative. Restore access to the still and the hero actions on a slow connection.
+    const dismiss = window.setTimeout(() => setShowLoading(false), restoreHeroAfterMs);
+    return () => {
+      window.clearTimeout(reveal);
+      window.clearTimeout(dismiss);
+    };
+  }, [pending]);
+
   return (
-    <div className={styles.heroArt}>
-      <SceneLoop
-        autoplayQuery="(aspect-ratio > 3/4) and (prefers-reduced-motion: no-preference)"
-        desktopSrc="/marketing/elara-observatory-desktop.mp4"
-        src="/marketing/elara-observatory-loop.mp4"
-        poster={poster.src}
-        playLabel={playLabel}
-        pauseLabel={pauseLabel}
-      />
-    </div>
+    <>
+      <div className={styles.heroArt}>
+        <SceneLoop
+          autoplayQuery="(aspect-ratio > 3/4) and (prefers-reduced-motion: no-preference)"
+          desktopSrc="/marketing/elara-observatory-desktop.mp4"
+          src="/marketing/elara-observatory-loop.mp4"
+          onAutoplayLoadingChange={updateLoading}
+        />
+      </div>
+      {pending && showLoading && <PageLoading label={loadingLabel} />}
+    </>
   );
 }

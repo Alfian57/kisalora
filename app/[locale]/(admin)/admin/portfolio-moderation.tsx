@@ -1,53 +1,147 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { notifyError } from "@/lib/ui/toast";
-import styles from "@/app/workspace.module.css";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useId, useRef, useState, type KeyboardEvent } from "react";
+import type { Locale } from "@/i18n/routing";
+import type messages from "@/messages/en.json";
+import { requestError } from "../../(studio)/studio/studio-actions";
+import workspace from "@/app/workspace.module.css";
+import { Icon } from "@/app/studio-icon";
+import { notifySuccess } from "@/lib/ui/toast";
+import { AdminEmpty, AdminStatus } from "./admin-ui";
+import styles from "./admin.module.css";
 
+type Copy = typeof messages.portfolio;
 type QueueItem = { id: string; slug: string; displayName: string; createdAt: string };
 type CommentItem = QueueItem & { body: string };
 type ReportItem = QueueItem & { reason: string; details: string };
+type Action = "approved" | "rejected" | "reviewed" | "dismissed";
 
-export function PortfolioModeration({ comments, reports, copy }: {
-  comments: CommentItem[]; reports: ReportItem[]; copy: Record<string, string>;
+type Queue = "comments" | "reports";
+
+export function PortfolioModeration({ comments, reports, copy, locale, admin }: {
+  comments: CommentItem[];
+  reports: ReportItem[];
+  copy: Copy;
+  admin: typeof messages.admin;
+  locale: Locale;
+}) {
+  const requested = useSearchParams().get("tab");
+  const [defaultQueue] = useState<Queue>(!comments.length && reports.length ? "reports" : "comments");
+  const active: Queue = requested === "comments" || requested === "reports"
+    ? requested : defaultQueue;
+  const uid = useId();
+  const commentsTab = useRef<HTMLButtonElement>(null);
+  const reportsTab = useRef<HTMLButtonElement>(null);
+  const count = new Intl.NumberFormat(locale);
+  const tabs = [
+    { id: "comments", label: admin.moderationComments, icon: "script", items: comments,
+      empty: admin.noPendingComments, emptyDescription: admin.noPendingCommentsDescription },
+    { id: "reports", label: admin.moderationReports, icon: "warning", items: reports,
+      empty: admin.noPendingReports, emptyDescription: admin.noPendingReportsDescription },
+  ] as const;
+
+  function selectTab(queue: Queue) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", queue);
+    if (url.href !== window.location.href) window.history.pushState(null, "", url);
+  }
+
+  function switchTab(event: KeyboardEvent<HTMLButtonElement>, current: Queue) {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === "Home" ? tabs[0] : event.key === "End" || current === "comments" ? tabs[1] : tabs[0];
+    selectTab(next.id);
+    (next.id === "comments" ? commentsTab : reportsTab).current?.focus();
+  }
+
+  return <section className={styles.sectionStack}>
+    <div className={styles.reviewTabs} role="tablist" aria-label={admin.navModeration}>
+      {tabs.map(({ id, label, icon, items }) => <button key={id} ref={id === "comments" ? commentsTab : reportsTab} role="tab" type="button"
+        id={`${uid}-${id}`} aria-controls={`${uid}-${id}-items`} aria-selected={active === id} tabIndex={active === id ? 0 : -1}
+        onClick={() => selectTab(id)} onKeyDown={(event) => switchTab(event, id)}>
+        <Icon name={icon} size={15} />
+        <span>{label}</span>
+        <span className={styles.reviewTabCount}>{count.format(items.length)}</span>
+      </button>)}
+    </div>
+    {tabs.map(({ id, icon, items, empty, emptyDescription }) => <div key={id} id={`${uid}-${id}-items`} role="tabpanel" aria-labelledby={`${uid}-${id}`}
+      tabIndex={active === id ? 0 : -1} hidden={active !== id}>
+      {items.length ? <div className={styles.reviewList}>
+        {items.map((item) => <ModerationCard key={item.id} item={item} copy={copy} admin={admin} locale={locale} />)}
+      </div> : <AdminEmpty icon={icon} title={empty} description={emptyDescription} />}
+    </div>)}
+  </section>;
+}
+
+function ModerationCard({ item, copy, admin, locale }: {
+  item: CommentItem | ReportItem;
+  copy: Copy;
+  admin: typeof messages.admin;
+  locale: Locale;
 }) {
   const router = useRouter();
-  const [pendingId, setPendingId] = useState("");
+  const submitting = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [decided, setDecided] = useState(false);
+  const [error, setError] = useState("");
+  const comment = "body" in item;
+  const reasons: Record<string, string> = {
+    spam: copy.spam, copyright: copy.copyright, harassment: copy.harassment, privacy: copy.privacyReason, other: copy.other,
+  };
 
-  async function decide(kind: "comment" | "report", id: string, status: string) {
-    setPendingId(id);
+  async function decide(status: Action) {
+    if (submitting.current || decided) return;
+    submitting.current = true;
+    setPending(true);
+    setError("");
     try {
       const response = await fetch("/api/v1/admin/portfolio", {
-        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, id, status }),
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: comment ? "comment" : "report", id: item.id, status }),
       });
-      if (!response.ok) throw new Error("moderation");
+      if (!response.ok) {
+        setError(await requestError(response) === "MODERATION_CONFLICT" ? copy.moderationConflict : copy.moderationFailed);
+        return;
+      }
+      setDecided(true);
+      notifySuccess(copy.saved);
       router.refresh();
     } catch {
-      notifyError(copy.failed);
+      setError(copy.moderationFailed);
     } finally {
-      setPendingId("");
+      submitting.current = false;
+      setPending(false);
     }
   }
 
-  return <section className={styles.section}>
-    <h2 className={styles.cardTitle}>{copy.title}</h2>
-    {comments.length === 0 && reports.length === 0 && <p className={styles.cardText}>{copy.empty}</p>}
-    {comments.map((item) => <article className={`${styles.panel} ${styles.section}`} key={item.id}>
-      <h3>{copy.commentFor} {item.displayName}</h3>
-      <p className={styles.cardText}>{item.body}</p>
-      <div className={styles.actions}>
-        <button className={styles.primary} disabled={pendingId === item.id} onClick={() => decide("comment", item.id, "approved")} type="button">{copy.approve}</button>
-        <button className={styles.secondary} disabled={pendingId === item.id} onClick={() => decide("comment", item.id, "rejected")} type="button">{copy.reject}</button>
+  return <article className={`${workspace.panel} ${styles.moderationCard}`} aria-busy={pending}>
+    <header className={styles.itemHeader}>
+      <div className={styles.identification}>
+        <span className={styles.itemIcon}><Icon name={comment ? "script" : "warning"} size={18} /></span>
+        <div><h2 className={workspace.cardTitle}>{item.displayName || item.slug}</h2>
+          <p className={`${styles.muted} ${styles.itemMetadata}`}>
+            {item.displayName && <span>{item.slug}</span>}<time dateTime={item.createdAt}>
+            {new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(new Date(item.createdAt))} UTC
+          </time></p>
+        </div>
       </div>
-    </article>)}
-    {reports.map((item) => <article className={`${styles.panel} ${styles.section}`} key={item.id}>
-      <h3>{copy.reportFor} {item.displayName}</h3>
-      <p className={styles.cardText}>{item.reason}: {item.details}</p>
-      <div className={styles.actions}>
-        <button className={styles.primary} disabled={pendingId === item.id} onClick={() => decide("report", item.id, "reviewed")} type="button">{copy.reviewed}</button>
-        <button className={styles.secondary} disabled={pendingId === item.id} onClick={() => decide("report", item.id, "dismissed")} type="button">{copy.dismiss}</button>
-      </div>
-    </article>)}
-  </section>;
+      <AdminStatus tone={comment ? "neutral" : "warning"}>
+        {comment ? admin.commentType : `${admin.reportType} · ${reasons[item.reason] ?? copy.other}`}
+      </AdminStatus>
+    </header>
+    {comment && <p className={styles.moderationText}>{item.body}</p>}
+    {!comment && item.details && <p className={styles.moderationText}>{item.details}</p>}
+    {error && <p role="alert" className={workspace.error}>{error}</p>}
+    <footer className={styles.moderationActions}>
+      {decided ? <p className={styles.status} role="status">{copy.saved}</p> : <div className={styles.formActions}>
+        <button className={workspace.secondary} disabled={pending} onClick={() => void decide(comment ? "rejected" : "dismissed")} type="button">
+          {comment ? copy.reject : copy.dismiss}
+        </button>
+        <button className={workspace.primary} disabled={pending} onClick={() => void decide(comment ? "approved" : "reviewed")} type="button">
+          {pending ? copy.working : comment ? copy.approve : copy.markReviewed}
+        </button>
+      </div>}
+    </footer>
+  </article>;
 }

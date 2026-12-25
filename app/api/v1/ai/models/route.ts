@@ -1,10 +1,11 @@
+import { getDatabase } from "@/db/client";
 import { requireApiAccount } from "@/lib/auth/session";
 import { apiResponse } from "@/lib/http";
-import { listModels } from "@/modules/generation/service";
+import { listModelsForAccount } from "@/modules/generation/service";
 
-export function GET() {
+export async function GET() {
   return apiResponse(async () => {
-    await requireApiAccount();
-    return listModels();
+    const account = await requireApiAccount();
+    return listModelsForAccount(getDatabase(), account.id);
   });
 }

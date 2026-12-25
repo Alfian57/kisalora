@@ -1,54 +1,19 @@
 import { createHash, randomUUID } from "node:crypto";
 import { execFile as execFileCallback } from "node:child_process";
 import { createReadStream } from "node:fs";
-import { link, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { link, rm, stat } from "node:fs/promises";
 import { promisify } from "node:util";
 import { and, asc, eq, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
 import type { Database } from "@/db/connect";
 import { renderJobs, storedImages, universes } from "@/db/schema";
-import type { RenderManifest } from "@/db/schema";
+import { renderSourceIds } from "./manifest";
+import { renderComposition } from "./render-composition";
 import { assetFiles } from "@/modules/asset/storage";
 
 const execFile = promisify(execFileCallback);
 const renderTimeoutMs = 30 * 60_000;
 
 type RenderClaim = typeof renderJobs.$inferSelect;
-type SourceAsset = Pick<typeof storedImages.$inferSelect, "id" | "ownerUserId" | "universeId" | "assetType" | "mime" | "durationMs" | "readyAt">;
-
-function seconds(milliseconds: number) {
-  return (milliseconds / 1000).toFixed(3);
-}
-
-function encodeSubtitleText(text: string) {
-  return text.replace(/[\r\n]+/g, " ").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim();
-}
-
-function subtitleDocument(manifest: RenderManifest) {
-  return manifest.subtitles.map((line, index) => [
-    String(index + 1),
-    `${formatSrtTime(line.startMs)} --> ${formatSrtTime(line.endMs)}`,
-    encodeSubtitleText(line.text),
-    "",
-  ].join("\n")).join("\n");
-}
-
-function formatSrtTime(milliseconds: number) {
-  const whole = Math.floor(milliseconds / 1000);
-  const hours = Math.floor(whole / 3600);
-  const minutes = Math.floor(whole % 3600 / 60);
-  const secondsPart = whole % 60;
-  const fraction = milliseconds % 1000;
-  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(secondsPart).padStart(2, "0")},${String(fraction).padStart(3, "0")}`;
-}
-
-async function mediaPath(asset: SourceAsset) {
-  if (!asset.readyAt || !asset.mime || (asset.assetType !== "image" && asset.assetType !== "audio" && asset.assetType !== "video")) {
-    throw new Error("Render source is not a ready media asset.");
-  }
-  const paths = await assetFiles(asset.ownerUserId, asset.universeId, asset.assetType, asset.id);
-  if (await realpath(paths.original) !== paths.original) throw new Error("Render source path is invalid.");
-  return paths.original;
-}
 
 async function claimRender(db: Database) {
   return db.transaction(async (tx) => {
@@ -62,67 +27,6 @@ async function claimRender(db: Database) {
       .where(eq(renderJobs.id, pending.id)).returning();
     return claim ? { ...claim, previousAttempt: pending.attempt, recovered: pending.status === "PROCESSING" } : null;
   });
-}
-
-async function renderCommand(manifest: RenderManifest, assets: Map<string, SourceAsset>, output: string, subtitlePath: string) {
-  const args: string[] = ["-hide_banner", "-nostdin", "-y", "-threads", "2"];
-  const filter: string[] = [];
-  const clipLabels: string[] = [];
-  let index = 0;
-
-  for (const clip of manifest.clips) {
-    const asset = assets.get(clip.assetId);
-    if (!asset) throw new Error("Render source is missing.");
-    const path = await mediaPath(asset);
-    const duration = clip.trimEndMs - clip.trimStartMs;
-    args.push("-protocol_whitelist", "file,pipe");
-    if (asset.assetType === "image") {
-      args.push("-loop", "1", "-framerate", "30", "-t", seconds(duration), "-i", path);
-    } else if (asset.assetType === "video") {
-      args.push("-ss", seconds(clip.trimStartMs), "-t", seconds(duration), "-i", path);
-    } else {
-      throw new Error("Audio cannot be used as a video clip.");
-    }
-    const label = `clip${index}`;
-    filter.push(`[${index}:v]trim=duration=${seconds(duration)},setpts=PTS-STARTPTS,scale=${manifest.width}:${manifest.height}:force_original_aspect_ratio=decrease,pad=${manifest.width}:${manifest.height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[${label}]`);
-    clipLabels.push(`[${label}]`);
-    index += 1;
-  }
-  filter.push(`${clipLabels.join("")}concat=n=${clipLabels.length}:v=1:a=0[vbase]`);
-  let videoOutput = "vbase";
-  if (manifest.subtitles.length) {
-    filter.push(`[${videoOutput}]subtitles=${subtitlePath}[vout]`);
-    videoOutput = "vout";
-  }
-
-  const audioLabels: string[] = [];
-  for (const track of manifest.audio) {
-    const asset = assets.get(track.assetId);
-    if (!asset || asset.assetType !== "audio") throw new Error("Render audio source is missing.");
-    const path = await mediaPath(asset);
-    const duration = track.endMs - track.startMs;
-    args.push("-protocol_whitelist", "file,pipe", "-t", seconds(duration), "-i", path);
-    const delay = Math.round(track.startMs);
-    const label = `audio${audioLabels.length}`;
-    filter.push(`[${index}:a]volume=${track.gain.toFixed(3)},adelay=${delay}|${delay},apad,atrim=duration=${seconds(manifest.durationMs)}[${label}]`);
-    audioLabels.push(`[${label}]`);
-    index += 1;
-  }
-  if (!audioLabels.length) {
-    args.push("-f", "lavfi", "-t", seconds(manifest.durationMs), "-i", "anullsrc=channel_layout=stereo:sample_rate=48000");
-    filter.push(`[${index}:a]atrim=duration=${seconds(manifest.durationMs)}[aout]`);
-  } else if (audioLabels.length === 1) {
-    filter.push(`${audioLabels[0]}atrim=duration=${seconds(manifest.durationMs)}[aout]`);
-  } else {
-    filter.push(`${audioLabels.join("")}amix=inputs=${audioLabels.length}:duration=longest:normalize=0,atrim=duration=${seconds(manifest.durationMs)}[aout]`);
-  }
-  args.push(
-    "-filter_complex", filter.join(";"), "-map", `[${videoOutput}]`, "-map", "[aout]",
-    "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
-    "-r", "30", "-c:a", "aac", "-b:a", "128k", "-t", seconds(manifest.durationMs),
-    "-movflags", "+faststart", "-f", "mp4", output,
-  );
-  await execFile("ffmpeg", args, { timeout: renderTimeoutMs, maxBuffer: 2_000_000 });
 }
 
 async function probe(path: string) {
@@ -182,7 +86,6 @@ export async function processNextRender(db: Database) {
   const claim = await claimRender(db);
   if (!claim) return false;
   let paths: Awaited<ReturnType<typeof assetFiles>> | undefined;
-  let subtitlePath: string | undefined;
   try {
     const manifest = claim.manifest;
     const destination = await assetFiles(claim.ownerUserId, claim.universeId, "video", claim.outputAssetId, true);
@@ -191,21 +94,20 @@ export async function processNextRender(db: Database) {
       const previous = claim.previousAttempt ? `${destination.temporary}.${claim.previousAttempt}` : destination.temporary;
       await rm(previous, { force: true });
       await rm(`${previous}.srt`, { force: true });
+      await rm(`${previous}.parts`, { recursive: true, force: true });
     }
-    const ids = [...new Set([...manifest.clips.map((clip) => clip.assetId), ...manifest.audio.map((track) => track.assetId)])];
+    const ids = renderSourceIds(manifest);
     const sourceRows = await db.select({
       id: storedImages.id, ownerUserId: storedImages.ownerUserId, universeId: storedImages.universeId,
       assetType: storedImages.assetType, mime: storedImages.mime, durationMs: storedImages.durationMs,
-      readyAt: storedImages.readyAt,
+      readyAt: storedImages.readyAt, width: storedImages.width, height: storedImages.height,
     }).from(storedImages).where(and(
       inArray(storedImages.id, ids), eq(storedImages.ownerUserId, claim.ownerUserId),
       eq(storedImages.universeId, claim.universeId), isNotNull(storedImages.readyAt),
     ));
     if (sourceRows.length !== ids.length) throw new Error("Render sources changed before processing.");
     const assets = new Map(sourceRows.map((asset) => [asset.id, asset]));
-    subtitlePath = `${paths.temporary}.srt`;
-    if (manifest.subtitles.length) await writeFile(subtitlePath, subtitleDocument(manifest), { flag: "wx", mode: 0o600 });
-    await renderCommand(manifest, assets, paths.temporary, subtitlePath);
+    await renderComposition(manifest, assets, paths.temporary, renderTimeoutMs);
     const metadata = await probe(paths.temporary);
     if (metadata.width !== manifest.width || metadata.height !== manifest.height
       || Math.abs(metadata.durationMs - manifest.durationMs) > 1500) throw new Error("Rendered output does not match its timeline.");
@@ -218,11 +120,14 @@ export async function processNextRender(db: Database) {
     for await (const chunk of createReadStream(paths.temporary)) hash.update(chunk);
     const digest = hash.digest("hex");
     await finalize(db, claim, paths, metadata, fileStats.size, digest);
-  } catch {
+  } catch (error) {
+    console.error("[render] Render job failed.", {
+      jobId: claim.id,
+      message: error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300),
+    });
     await fail(db, claim, paths).catch(() => console.error("[render] Failed render needs storage reconciliation.", { jobId: claim.id }));
   } finally {
     if (paths) await rm(paths.temporary, { force: true }).catch(() => undefined);
-    if (subtitlePath) await rm(subtitlePath, { force: true }).catch(() => undefined);
   }
   return true;
 }

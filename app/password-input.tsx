@@ -5,20 +5,33 @@ import { useState, type InputHTMLAttributes } from "react";
 type PasswordInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & {
   showLabel: string;
   hideLabel: string;
+  showToggle?: boolean;
+  visible?: boolean;
+  onVisibleChange?: (visible: boolean) => void;
 };
 
-export function PasswordInput({ hideLabel, showLabel, ...props }: PasswordInputProps) {
-  const [visible, setVisible] = useState(false);
+export function PasswordInput({ hideLabel, showLabel, showToggle = true, visible: controlledVisible, onVisibleChange, ...props }: PasswordInputProps) {
+  const [localVisible, setLocalVisible] = useState(false);
+  const visible = controlledVisible ?? localVisible;
   const label = visible ? hideLabel : showLabel;
+  const input = <input {...props} className={`passwordInput${props.className ? ` ${props.className}` : ""}`} type={visible ? "text" : "password"} />;
+
+  function toggle() {
+    const next = !visible;
+    if (controlledVisible === undefined) setLocalVisible(next);
+    onVisibleChange?.(next);
+  }
+
+  if (!showToggle) return input;
 
   return (
     <span className="passwordControl">
-      <input {...props} className={`passwordInput${props.className ? ` ${props.className}` : ""}`} type={visible ? "text" : "password"} />
+      {input}
       <button
         aria-label={label}
         aria-pressed={visible}
         className="passwordToggle"
-        onClick={() => setVisible((current) => !current)}
+        onClick={toggle}
         title={label}
         type="button"
       >

@@ -82,6 +82,8 @@ CREATE TABLE "users" (
 	"image" text,
 	"locale" "interface_locale" DEFAULT 'en' NOT NULL,
 	"role" "user_role" DEFAULT 'user' NOT NULL,
+	"tour_state" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"sample_project_seeded_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "users_email_unique" UNIQUE("email")

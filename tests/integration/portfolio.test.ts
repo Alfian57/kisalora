@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { and, count, eq } from "drizzle-orm";
+import { auditLogs, universes, user } from "@/db/schema";
 import type { Database } from "@/db/connect";
 import { fixture, startTestDatabase } from "./database";
 import {
-  addPortfolioComment, moderatePortfolio, portfolioModerationQueue, publicPortfolio,
+  addPortfolioComment, listPublishedPortfolios, moderatePortfolio, portfolioModerationQueue, publicPortfolio,
   reportPortfolio, savePortfolioEntry, savePortfolioProfile,
 } from "@/modules/portfolio/service";
 
@@ -20,6 +22,21 @@ describe("public creator portfolios", () => {
   let setup: Awaited<ReturnType<typeof startTestDatabase>>;
   beforeAll(async () => { setup = await startTestDatabase(); state.db = setup.db; });
   afterAll(async () => { state.db = null; await setup?.close(); });
+
+  it("rejects entries for another owner's or archived project", async () => {
+    const owner = await fixture(setup.db);
+    const other = await fixture(setup.db);
+    await savePortfolioProfile(owner.account.id, {
+      slug: "owned-worlds", displayName: "Owned Worlds", bio: "", isPublic: true,
+    });
+
+    const entry = { title: "A public world", preview: "An approved text preview.", published: true };
+    await expect(savePortfolioEntry(owner.account.id, other.project.id, entry))
+      .rejects.toMatchObject({ status: 404 });
+    await setup.db.update(universes).set({ archivedAt: new Date() }).where(eq(universes.id, owner.project.id));
+    await expect(savePortfolioEntry(owner.account.id, owner.project.id, entry))
+      .rejects.toMatchObject({ status: 404 });
+  });
 
   it("publishes only the separately written text preview and hides it when the profile is private", async () => {
     const { account, project } = await fixture(setup.db);
@@ -47,6 +64,8 @@ describe("public creator portfolios", () => {
   it("holds comments for moderation, restricts moderator actions, and de-duplicates reports", async () => {
     const { account, project } = await fixture(setup.db);
     const visitor = await fixture(setup.db);
+    const admin = await fixture(setup.db);
+    await setup.db.update(user).set({ role: "admin" }).where(eq(user.id, admin.account.id));
     await savePortfolioProfile(account.id, { slug: "story-garden", displayName: "Story Garden", bio: "", isPublic: true });
     await savePortfolioEntry(account.id, project.id, { title: "Garden", preview: "A world in progress.", published: true });
 
@@ -55,8 +74,26 @@ describe("public creator portfolios", () => {
     expect((await publicPortfolio("story-garden"))?.comments).toEqual([]);
     await expect(moderatePortfolio("user", { kind: "comment", id: comment.id, status: "approved" }))
       .rejects.toMatchObject({ code: "FORBIDDEN" });
-    await moderatePortfolio("admin", { kind: "comment", id: comment.id, status: "approved" });
+    await moderatePortfolio("admin", { kind: "comment", id: comment.id, status: "approved" }, admin.account.id);
     expect((await publicPortfolio("story-garden"))?.comments).toMatchObject([{ body: "A thoughtful world." }]);
+    const [commentAudit] = await setup.db.select().from(auditLogs).where(and(
+      eq(auditLogs.entityId, comment.id), eq(auditLogs.action, "portfolio.comment.approved"),
+    ));
+    expect(commentAudit).toMatchObject({ actorUserId: admin.account.id, entityType: "portfolio_comment" });
+
+    const contested = await addPortfolioComment(visitor.account.id, "story-garden", "Resolve this comment once.");
+    const decisions = await Promise.allSettled([
+      moderatePortfolio("admin", { kind: "comment", id: contested.id, status: "approved" }, admin.account.id),
+      moderatePortfolio("admin", { kind: "comment", id: contested.id, status: "rejected" }, admin.account.id),
+    ]);
+    expect(decisions.filter((decision) => decision.status === "fulfilled")).toHaveLength(1);
+    expect(decisions.filter((decision) => decision.status === "rejected")).toMatchObject([
+      { reason: { code: "MODERATION_CONFLICT" } },
+    ]);
+    const [contestedAudits] = await setup.db.select({ total: count() }).from(auditLogs).where(and(
+      eq(auditLogs.entityId, contested.id), eq(auditLogs.entityType, "portfolio_comment"),
+    ));
+    expect(contestedAudits.total).toBe(1);
 
     const report = await reportPortfolio(visitor.account.id, "story-garden", { reason: "privacy", details: "Please review this profile." });
     expect(report.status).toBe("pending");
@@ -64,6 +101,46 @@ describe("public creator portfolios", () => {
       .rejects.toMatchObject({ code: "REPORT_ALREADY_SENT" });
     const queue = await portfolioModerationQueue("admin");
     expect(queue.reports).toMatchObject([{ id: report.id, reason: "privacy", slug: "story-garden" }]);
-    await moderatePortfolio("admin", { kind: "report", id: report.id, status: "dismissed" });
+    await moderatePortfolio("admin", { kind: "report", id: report.id, status: "dismissed" }, admin.account.id);
+  });
+
+  it("paginates published portfolios from other creators without leaking private project ids", async () => {
+    const viewer = await fixture(setup.db);
+    const creatorA = await fixture(setup.db);
+    const creatorB = await fixture(setup.db);
+    const hiddenCreator = await fixture(setup.db);
+
+    await savePortfolioProfile(viewer.account.id, { slug: "viewer-self", displayName: "Viewer Self", bio: "", isPublic: true });
+    await savePortfolioEntry(viewer.account.id, viewer.project.id, { title: "My Own World", preview: "Own preview", published: true });
+
+    await savePortfolioProfile(creatorA.account.id, { slug: "creator-alpha", displayName: "Creator Alpha", bio: "", isPublic: true });
+    await savePortfolioEntry(creatorA.account.id, creatorA.project.id, { title: "Alpha Tale", preview: "Alpha public text", published: true });
+
+    await savePortfolioProfile(creatorB.account.id, { slug: "creator-beta", displayName: "Creator Beta", bio: "", isPublic: true });
+    await savePortfolioEntry(creatorB.account.id, creatorB.project.id, { title: "Beta Tale", preview: "Beta public text", published: true });
+
+    await savePortfolioProfile(hiddenCreator.account.id, { slug: "creator-hidden", displayName: "Hidden", bio: "", isPublic: false });
+    await savePortfolioEntry(hiddenCreator.account.id, hiddenCreator.project.id, { title: "Private Draft", preview: "Draft text", published: false });
+
+    const page1 = await listPublishedPortfolios({ viewerId: viewer.account.id, page: 1, pageSize: 1, excludeOwn: true });
+    expect(page1.page).toBe(1);
+    expect(page1.pageSize).toBe(1);
+    expect(page1.items).toHaveLength(1);
+    expect(page1.total).toBeGreaterThanOrEqual(2);
+    expect(page1.totalPages).toBe(page1.total);
+
+    const allOther = await listPublishedPortfolios({ viewerId: viewer.account.id, page: 1, pageSize: 20, excludeOwn: true });
+    const slugs = allOther.items.map((item) => item.creatorSlug);
+    expect(slugs).toContain("creator-alpha");
+    expect(slugs).toContain("creator-beta");
+    expect(slugs).not.toContain("viewer-self");
+    expect(slugs).not.toContain("creator-hidden");
+    expect(JSON.stringify(allOther)).not.toContain(creatorA.project.id);
+    expect(JSON.stringify(allOther)).not.toContain(creatorB.project.id);
+
+    const ownerView = await publicPortfolio("viewer-self", viewer.account.id);
+    expect(ownerView?.isOwner).toBe(true);
+    const visitorView = await publicPortfolio("creator-alpha", viewer.account.id);
+    expect(visitorView?.isOwner).toBe(false);
   });
 });

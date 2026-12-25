@@ -1,0 +1,239 @@
+.detailShell {
+  display: grid;
+  gap: 16px;
+  padding: 18px;
+  align-content: start;
+  min-height: 440px;
+}
+
+.detailHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--studio-border);
+}
+
+.headerMeta {
+  display: grid;
+  gap: 6px;
+}
+
+.ticketCode {
+  font-family: ui-monospace, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--studio-muted);
+}
+
+.headerMeta h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--studio-text);
+}
+
+.userMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--studio-muted);
+}
+
+.userLink {
+  color: var(--studio-accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.userLink:hover {
+  text-decoration: underline;
+}
+
+.controlsRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  align-items: end;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 0.65rem;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-subtle);
+}
+
+.controlField {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--studio-muted);
+}
+
+.controlField select {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 2.1rem 6px 10px;
+  border-radius: 7px;
+  border: 1px solid #42494c;
+  background-color: var(--studio-bg);
+  color: var(--studio-text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.assignBox {
+  display: flex;
+  align-items: stretch;
+}
+
+.assignBox > button {
+  width: 100%;
+  justify-content: center;
+}
+
+.thread {
+  display: grid;
+  gap: 10px;
+}
+
+.msgCard {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 0.65rem;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-subtle);
+}
+
+.msgCard[data-role="admin"] {
+  border-color: #30493c;
+  background: #15211b;
+}
+
+.msgCard[data-internal="true"] {
+  border-color: #5e4b27;
+  background: #211d14;
+}
+
+.msgHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.msgAuthor {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 650;
+  color: var(--studio-text);
+}
+
+.msgCard[data-role="admin"] .msgAuthor {
+  color: var(--studio-green);
+}
+
+.msgCard[data-internal="true"] .msgAuthor {
+  color: var(--studio-accent);
+}
+
+.internalLabel {
+  color: var(--studio-accent);
+  font-size: 11.5px;
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+.msgTime {
+  font-size: 11.5px;
+  color: var(--studio-muted);
+}
+
+.msgBody {
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--studio-text);
+}
+
+.composer {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--studio-border);
+}
+
+.modeTabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.modeGroup {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--studio-subtle);
+  border: 1px solid var(--studio-border);
+}
+
+.modeBtn {
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--studio-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.modeBtn[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--studio-accent) 40%, transparent);
+  background: color-mix(in srgb, var(--studio-accent) 12%, var(--studio-panel));
+  color: var(--studio-accent);
+}
+
+.composer textarea {
+  width: 100%;
+  padding: 10px 38px 10px 12px;
+  border-radius: 7px;
+  border: 1px solid #42494c;
+  background: var(--studio-bg);
+  color: var(--studio-text);
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.composerFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.nextStatusSelect {
+  min-height: 38px;
+  padding: 6px 2.1rem 6px 10px;
+  border-radius: 7px;
+  border: 1px solid #42494c;
+  background-color: var(--studio-bg);
+  color: var(--studio-text);
+  font: inherit;
+  font-size: 12.5px;
+}

@@ -1,0 +1,16 @@
+.region { min-width: 0; }
+.shapes { min-width: 0; }
+.block {
+  display: block;
+  min-width: 0;
+  border-radius: 6px;
+  background: linear-gradient(100deg, var(--studio-raised, #282e30) 25%, #3a4241 45%, var(--studio-raised, #282e30) 65%);
+  background-size: 220% 100%;
+  animation: skeleton-shimmer 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .block { animation: none; background: var(--studio-raised, #282e30); }
+}
+@keyframes skeleton-shimmer {
+  to { background-position-x: -220%; }
+}

@@ -1,0 +1,379 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { useTranslations } from "next-intl";
+import { Icon } from "@/app/studio-icon";
+import type { EntityHistoryEntry, LocationHistorySnapshot } from "@/modules/history/entity-history";
+import {
+  normalizePlaceProfile,
+  placeCategoryPalette,
+  type LocationConnectionItem,
+  type PlaceNodeItem,
+} from "@/modules/world/place-contracts";
+import {
+  ReferenceImageStrip,
+  resolveReferenceImageIds,
+  toGalleryOptions,
+} from "../ai/reference-gallery-picker";
+import { Still, type Option } from "../creative-ui";
+import { HistoryPreviewBanner, StudioEmptyState } from "../studio-cards";
+import { PlaceInlineEditor } from "./place-inline-editor";
+import cardCss from "../studio-cards.module.css";
+import personaCss from "../characters/persona.module.css";
+import css from "../relationships/relationships.module.css";
+
+type Selection =
+  | { kind: "none" }
+  | { kind: "node"; id: string }
+  | { kind: "edge"; id: string };
+
+type PanelProps = {
+  path: string;
+  editable: boolean;
+  places: PlaceNodeItem[];
+  connections: LocationConnectionItem[];
+  filteredConnections: LocationConnectionItem[];
+  characters: Option[];
+  stories: Option[];
+  images: Option[];
+  selection: Selection;
+  locationPreview: EntityHistoryEntry<LocationHistorySnapshot> | null;
+  onExitLocationPreview: () => void;
+  onSelectEdge: (id: string) => void;
+  onSelectNode: (id: string) => void;
+  onPlaceUpdated: (place: PlaceNodeItem) => void;
+  onEditConnection: (conn: LocationConnectionItem) => void;
+  onDeleteConnection: (conn: LocationConnectionItem) => void;
+};
+
+export function PlacePanel({
+  path, editable, places, connections, filteredConnections, characters, stories, images, selection,
+  locationPreview, onExitLocationPreview,
+  onSelectEdge, onSelectNode, onPlaceUpdated, onEditConnection, onDeleteConnection,
+}: PanelProps) {
+  const t = useTranslations("places");
+  const pt = useTranslations("production");
+  const [editingNode, setEditingNode] = useState(false);
+  const selectedNodeId = selection.kind === "node" ? selection.id : null;
+  const resetKey = `${selectedNodeId ?? ""}:${locationPreview?.id ?? ""}`;
+  const [prevResetKey, setPrevResetKey] = useState(resetKey);
+  if (resetKey !== prevResetKey) {
+    setPrevResetKey(resetKey);
+    setEditingNode(false);
+  }
+
+  const placeMap = new Map(places.map((pl) => [pl.id, pl]));
+  const selectedNode = selectedNodeId ? placeMap.get(selectedNodeId) ?? null : null;
+  const charLabel = (id: string) => characters.find((ch) => ch.value === id)?.label;
+  const storyLabel = (id: string) => stories.find((st) => st.value === id)?.label ?? id;
+
+  if (selection.kind === "edge") {
+    const edge = connections.find((item) => item.id === selection.id);
+    if (edge) {
+      const source = placeMap.get(edge.sourceLocationId);
+      const target = placeMap.get(edge.targetLocationId);
+      const palette = placeCategoryPalette[edge.category];
+      return (
+        <aside className={css.panel}>
+          <div className={css.panelHeader}>
+            <div className={cardCss.cardHead}>
+              <h2 style={{ margin: 0 }}>{edge.label}</h2>
+              {editable && (
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button
+                    type="button"
+                    className={cardCss.iconEditBtn}
+                    aria-label={t("editConnection")}
+                    title={t("editConnection")}
+                    onClick={() => onEditConnection(edge)}
+                  >
+                    <Icon name="edit" size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className={cardCss.iconEditBtn}
+                    aria-label={t("deleteConnection")}
+                    title={t("deleteConnection")}
+                    onClick={() => onDeleteConnection(edge)}
+                  >
+                    <Icon name="trash" size={14} />
+                  </button>
+                </div>
+              )}
+            </div>
+            <small style={{ color: palette.text, fontWeight: 600 }}>
+              {t(`categories.${edge.category}`)} · {t(`statuses.${edge.status}`)} · {t(`directions.${edge.direction}`)}
+            </small>
+            {edge.reverseLabel && (
+              <small style={{ color: "var(--studio-muted)" }}>
+                {t("reverseLabel")}: <strong style={{ color: "var(--studio-text)" }}>{edge.reverseLabel}</strong>
+              </small>
+            )}
+          </div>
+
+          <div className={css.pairBanner}>
+            {source && <button type="button" className={css.btn} onClick={() => onSelectNode(source.id)}>{source.name}</button>}
+            <span className={css.pairArrow} style={{ color: palette.text }}>{edge.direction === "mutual" ? "↕" : "↓"}</span>
+            {target && <button type="button" className={css.btn} onClick={() => onSelectNode(target.id)}>{target.name}</button>}
+          </div>
+
+          {edge.travelTime && (
+            <div className={cardCss.traitBox}>
+              <small>{t("travelTime")}</small>
+              <p>{edge.travelTime}</p>
+            </div>
+          )}
+
+          {edge.description && (
+            <div className={cardCss.traitBox}>
+              <small>{t("connectionDescription")}</small>
+              <p>{edge.description}</p>
+            </div>
+          )}
+
+          {edge.storyLinks.length > 0 && (
+            <div className={css.sectionBlock}>
+              <span className={css.sectionLabel}>{t("storyLinks")}</span>
+              {edge.storyLinks.map((link, idx) => (
+                <div key={`${link.storyId}-${idx}`} className={css.momentCard}>
+                  <Link className={css.momentLink} href={`${path}/stories/${link.storyId}`}>
+                    {storyLabel(link.storyId)}
+                  </Link>
+                  <p className={css.storyText} style={{ fontSize: 12.5 }}>{link.moment}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </aside>
+      );
+    }
+  }
+
+  if (selection.kind === "node" && selectedNode) {
+    const snap = locationPreview?.snapshot ?? null;
+    const displayName = snap ? snap.name : selectedNode.name;
+    const displayImage = snap ? snap.imageId : selectedNode.imageId;
+    const displayRefIds = snap
+      ? resolveReferenceImageIds(snap.imageId, snap.details?.referenceImageIds)
+      : resolveReferenceImageIds(selectedNode.imageId, selectedNode.referenceImageIds);
+    const displayDesc = snap ? snap.description : selectedNode.description;
+    const profile = snap ? normalizePlaceProfile(snap.placeProfile) : selectedNode.placeProfile;
+    const nodeEdges = connections.filter(
+      (conn) => conn.sourceLocationId === selectedNode.id || conn.targetLocationId === selectedNode.id,
+    );
+    const canEdit = editable && !locationPreview;
+
+    return (
+      <aside className={css.panel}>
+        <div className={css.panelHeader}>
+          <div className={cardCss.cardHead}>
+            <div className={css.chipRow}>
+              <span className={css.nodeAvatar} style={{ width: 44, height: 44 }}>
+                <Still id={displayImage} alt={displayName} icon="mapPin" />
+              </span>
+              <div className={css.nodeMeta}>
+                <h2>{displayName}</h2>
+                <span className={css.nodeSub}>{t(`types.${profile.placeType}`)}</span>
+              </div>
+            </div>
+            {canEdit && (
+              <button
+                type="button"
+                className={cardCss.iconEditBtn}
+                data-active={editingNode || undefined}
+                aria-label={editingNode ? pt("close") : t("editPlace")}
+                title={editingNode ? pt("close") : t("editPlace")}
+                onClick={() => setEditingNode((v) => !v)}
+              >
+                <Icon name={editingNode ? "close" : "edit"} size={14} />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {locationPreview && (
+          <HistoryPreviewBanner
+            versionNumber={locationPreview.versionNumber}
+            subtitle={pt("historyPreviewReadOnly")}
+            editable={editable}
+            onExit={onExitLocationPreview}
+          />
+        )}
+
+        {editingNode && canEdit ? (
+          <PlaceInlineEditor
+            key={`${selectedNode.id}-${selectedNode.placeRevision}-${selectedNode.versionRevision}`}
+            place={selectedNode}
+            characters={characters}
+            stories={stories}
+            images={images}
+            onCancel={() => setEditingNode(false)}
+            onSaved={(updated) => {
+              setEditingNode(false);
+              onPlaceUpdated(updated);
+            }}
+          />
+        ) : (
+          <>
+            {profile.tags.length > 0 && (
+              <div className={cardCss.traitBox}>
+                <small>{t("tags")}</small>
+                <ul className={personaCss.traitList}>
+                  {profile.tags.map((item) => (
+                    <li key={item} className={personaCss.traitListItem} data-tone="green">
+                      <span className={personaCss.traitDot} aria-hidden="true" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {(profile.summary || displayDesc) && (
+              <div className={cardCss.traitBox}>
+                <small>{t("summary")}</small>
+                <p>{profile.summary || displayDesc}</p>
+              </div>
+            )}
+
+            {profile.atmosphere && (
+              <div className={cardCss.traitBox}>
+                <small>{t("atmosphere")}</small>
+                <p>{profile.atmosphere}</p>
+              </div>
+            )}
+
+            {profile.architecture && (
+              <div className={cardCss.traitBox}>
+                <small>{t("architecture")}</small>
+                <p>{profile.architecture}</p>
+              </div>
+            )}
+
+            {profile.history && (
+              <div className={cardCss.traitBox}>
+                <small>{t("history")}</small>
+                <p>{profile.history}</p>
+              </div>
+            )}
+
+            {profile.secrets && (
+              <div className={cardCss.secretBox}>
+                <small>{t("secrets")}</small>
+                <p>{profile.secrets}</p>
+              </div>
+            )}
+
+            {profile.linkedCharacterIds.length > 0 && (
+              <div className={cardCss.traitBox}>
+                <small>{t("linkedCharacters")}</small>
+                <div className={css.chipRow}>
+                  {profile.linkedCharacterIds.map((chId) => {
+                    const label = charLabel(chId);
+                    return label ? (
+                      <Link key={chId} className={css.btn} href={`${path}/characters?character=${chId}`}>
+                        <Icon name="user" size={13} />{label}
+                      </Link>
+                    ) : null;
+                  })}
+                </div>
+              </div>
+            )}
+
+            {profile.linkedStoryIds.length > 0 && (
+              <div className={cardCss.traitBox}>
+                <small>{t("linkedStories")}</small>
+                <div className={css.chipRow}>
+                  {profile.linkedStoryIds.map((stId) => (
+                    <Link key={stId} className={css.btn} href={`${path}/stories/${stId}`}>
+                      <Icon name="film" size={13} />{storyLabel(stId)}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {displayRefIds.length > 0 && (
+              <div className={cardCss.traitBox}>
+                <ReferenceImageStrip
+                  ids={displayRefIds}
+                  images={toGalleryOptions(images)}
+                  label={t("referenceImage")}
+                  compact
+                />
+              </div>
+            )}
+
+            <div className={css.sectionBlock}>
+              <span className={css.sectionLabel}>{t("placeConnections")} ({nodeEdges.length})</span>
+              {nodeEdges.length > 0 ? (
+                <div className={css.bondList}>
+                  {nodeEdges.map((conn) => {
+                    const isSource = conn.sourceLocationId === selectedNode.id;
+                    const other = placeMap.get(isSource ? conn.targetLocationId : conn.sourceLocationId);
+                    const palette = placeCategoryPalette[conn.category];
+                    return (
+                      <button key={conn.id} type="button" className={css.bondRow} onClick={() => onSelectEdge(conn.id)}>
+                        <div className={css.bondRowTop}>
+                          <strong>{isSource ? conn.label : (conn.reverseLabel || conn.label)}</strong>
+                          <small style={{ color: palette.text, fontWeight: 600 }}>
+                            {t(`categories.${conn.category}`)}
+                          </small>
+                        </div>
+                        <span className={css.bondRowSub}>
+                          {isSource ? "→" : "←"} {other?.name ?? "?"}{conn.travelTime ? ` · ${conn.travelTime}` : ""}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className={css.bondRowSub}>{t("noPlaceConnections")}</p>
+              )}
+            </div>
+          </>
+        )}
+      </aside>
+    );
+  }
+
+  return (
+    <aside className={css.panel}>
+      <div className={css.panelHeader}>
+        <h2>{t("overviewHeading")}</h2>
+        <small style={{ color: "var(--studio-muted)" }}>
+          {t("statsPlaces", { count: places.length })} · {t("statsConnections", { count: connections.length })}
+        </small>
+      </div>
+      {filteredConnections.length > 0 ? (
+        <div className={css.bondList}>
+          {filteredConnections.map((conn) => {
+            const source = placeMap.get(conn.sourceLocationId);
+            const target = placeMap.get(conn.targetLocationId);
+            const palette = placeCategoryPalette[conn.category];
+            return (
+              <button key={conn.id} type="button" className={css.bondRow} onClick={() => onSelectEdge(conn.id)}>
+                <div className={css.bondRowTop}>
+                  <strong>{conn.label}</strong>
+                  <small style={{ color: palette.text, fontWeight: 600 }}>
+                    {t(`categories.${conn.category}`)}
+                  </small>
+                </div>
+                <span className={css.bondRowSub}>
+                  {source?.name ?? "?"} {conn.direction === "mutual" ? "↔" : "→"} {target?.name ?? "?"}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <StudioEmptyState
+          icon="mapPin"
+          title={t("overviewHeading")}
+          body={t("noPlaceConnections")}
+        />
+      )}
+    </aside>
+  );
+}

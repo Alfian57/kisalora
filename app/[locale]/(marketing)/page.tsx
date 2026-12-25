@@ -1,14 +1,20 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import { ContentSkeleton, SkeletonBlock } from "@/app/content-skeleton";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { homePath } from "@/i18n/routing";
+import { activePlanCatalog } from "@/modules/plans/service";
 import { FilmSequence } from "./film-sequence";
 import { HeroVideo } from "./hero-video";
 import { LandingHeader } from "./landing-header";
 import { FilmOpening, FilmOutro, LandingFaq, PricingSection } from "./landing-sections";
 import styles from "./landing.module.css";
+import { McpSetupSection } from "./mcp-setup-section";
 import { ProductionRail } from "./production-rail";
 import { PublicFooter } from "./site-information";
 import { SubscriptionComparison } from "./subscription-comparison";
+import { SupportChatWidget } from "../support-chat-widget";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("metadata");
@@ -21,7 +27,8 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function LandingPage() {
   const [locale, t, { landing }] = await Promise.all([getLocale(), getTranslations(), getMessages()]);
-  const signUp = `${homePath(locale)}/sign-up`;
+  const home = homePath(locale);
+  const signUp = `${home}/sign-up`;
 
   return (
     <div className={styles.landingShell}>
@@ -43,24 +50,46 @@ export default async function LandingPage() {
                 </a>
               </div>
             </div>
-            <HeroVideo playLabel={t("hero.playVideo")} pauseLabel={t("hero.pauseVideo")} />
+            <HeroVideo loadingLabel={t("hero.loadingVideo")} />
           </div>
         </section>
 
         <FilmOpening />
-        <FilmSequence copy={landing.film} playLabel={t("landing.film.play")} pauseLabel={t("landing.film.pause")} />
-        <ProductionRail
-          copy={landing.production}
-          playLabel={t("hero.playVideo")}
-          pauseLabel={t("hero.pauseVideo")}
-        />
-        <SubscriptionComparison />
-        <PricingSection />
+        <FilmSequence copy={landing.film} />
+        <ProductionRail copy={landing.production} />
+        <McpSetupSection locale={locale} />
+        <Suspense fallback={<ContentSkeleton className={`${styles.planLoading} ${styles.planSkeleton}`} label={t("pricing.loading")}>
+          <SkeletonBlock className={styles.planSkeletonHeading} />
+          <SkeletonBlock className={styles.planSkeletonIntro} />
+          <div className={styles.planSkeletonCards}>
+            {Array.from({ length: 4 }, (_, index) => <div className={styles.planSkeletonCard} key={index}>
+              <SkeletonBlock className={styles.planSkeletonTitle} />
+              <SkeletonBlock className={styles.planSkeletonPrice} />
+              <SkeletonBlock className={styles.planSkeletonLine} />
+              <SkeletonBlock className={styles.planSkeletonLine} />
+              <SkeletonBlock className={styles.planSkeletonLineShort} />
+              <SkeletonBlock className={styles.planSkeletonButton} />
+            </div>)}
+          </div>
+          <SkeletonBlock className={styles.planSkeletonComparison} />
+        </ContentSkeleton>}>
+          <DynamicPlanSections />
+        </Suspense>
         <LandingFaq />
         <FilmOutro />
       </main>
 
       <PublicFooter landing />
+      <SupportChatWidget locale={locale} />
     </div>
   );
+}
+
+async function DynamicPlanSections() {
+  await connection();
+  const catalog = await activePlanCatalog();
+  return <>
+    <SubscriptionComparison catalog={catalog} />
+    <PricingSection catalog={catalog} />
+  </>;
 }

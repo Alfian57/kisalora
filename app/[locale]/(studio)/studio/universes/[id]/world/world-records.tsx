@@ -1,64 +1,609 @@
-import type messages from "@/messages/en.json";
-import styles from "@/app/workspace.module.css";
-import { detailFields } from "@/modules/world/contracts";
-import type { listWorldRecords } from "@/modules/world/service";
-import { CreativeAction, CreativeForm } from "../creative-controls";
+"use client";
 
-type Record = Awaited<ReturnType<typeof listWorldRecords>>[number];
-type Copy = typeof messages.world;
-type Version = Record["versions"][number];
-const kinds = ["style", "prop", "lore"] as const;
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { Icon } from "@/app/studio-icon";
+import { FieldCaption } from "@/app/form-fields";
+import { WorkspaceDialog } from "@/app/workspace-dialog";
+import { useBrowseUrl } from "@/app/browse-url";
+import { BrowseSearchInput } from "@/app/browse-search-input";
+import { recordKinds } from "@/modules/world/contracts";
+import type { EntityHistoryEntry, LocationHistorySnapshot, WorldRecordHistorySnapshot } from "@/modules/history/entity-history";
+import { Still, useSave, type Option } from "../creative-ui";
+import type { Place, Usage } from "../reference-data";
+import { EntityHistoryPanel } from "../entity-history-panel";
+import { HistoryPreviewBanner, StudioEmptyState, UsageListTab } from "../studio-cards";
+import { WorldForm, type Entry, type Kind } from "./world-form";
+import { WorldDetailsTab } from "./world-details-tab";
+import { WorldProfileStudio } from "./world-profile-studio";
+import { ResizableColumns } from "../resizable-panels";
+import { AiPromptDialog } from "../ai/ai-prompt-drawer";
+import type { PlanLimits } from "@/modules/plans/catalog";
+import css from "../production.module.css";
+import tabCss from "../characters/character-tabs.module.css";
 
-export function WorldRecords({ entries, copy, creative, images, universeId, readOnly }: {
-  entries: Record[]; copy: Copy; creative: typeof messages.creative;
-  images: { value: string; label: string }[]; universeId: string; readOnly: boolean;
-}) {
-  function fields(kind: Record["kind"], version?: Version) {
-    const metadata = kind === "style" ? detailFields.filter((field) => field !== "chronology")
-      : kind === "lore" ? (["chronology", "constraints"] as const) : (["constraints"] as const);
-    return [
-      { kind: "text" as const, name: "title", label: creative.name, max: 120, initial: version?.title },
-      { kind: "textarea" as const, name: "description", label: creative.description, max: 2000, optional: true, initial: version?.description },
-      { kind: "reference" as const, name: "referenceId", label: creative.image, options: images, optional: true, initial: version?.referenceId ?? undefined },
-      ...metadata.map((field) => ({
-        kind: "text" as const, name: field, label: copy[field], max: 300, optional: true, initial: version?.details[field],
-      })),
-    ];
+type Props = {
+  id: string; path: string; usage: Usage; editable: boolean; images: Option[]; stories: Option[];
+  plan: { code: string; limits: PlanLimits }; provider: "mock" | "fal";
+  people: Option[]; locations: Place[]; records: Entry[]; initial: string;
+  browserItems: { id: string; kind: Kind; name: string; image: string | null; archivedAt: Date | null }[];
+  browserCounts: Partial<Record<Kind, number>>; browserTotal: number; nextCursor: string | null;
+};
+
+type WorldTab = "details" | "profile" | "usage";
+const kinds = ["location", ...recordKinds] as const;
+
+export function WorldRecords({
+  id, path, usage, editable, images, stories, plan, provider, people, locations, records, initial,
+  browserItems, browserCounts, browserTotal, nextCursor,
+}: Props) {
+  const router = useRouter();
+  const t = useTranslations("production");
+  const c = useTranslations("creative");
+  const w = useTranslations("world");
+  const wd = useTranslations("worldDetails");
+  const h = useTranslations("hub");
+  const ai = useTranslations("aiStudio");
+
+  const [aiOpen, setAiOpen] = useState(false);
+  const [createKind, setCreateKind] = useState<Kind | null>(null);
+  const createDialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const el = createDialogRef.current;
+    if (!el) return;
+    if (createKind) {
+      if (!el.open) el.showModal();
+    } else if (el.open) {
+      el.close();
+    }
+  }, [createKind]);
+  const [editingDetails, setEditingDetails] = useState(false);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [historyEntries, setHistoryEntries] = useState<EntityHistoryEntry<WorldRecordHistorySnapshot | LocationHistorySnapshot>[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [previewEntry, setPreviewEntry] = useState<EntityHistoryEntry<WorldRecordHistorySnapshot | LocationHistorySnapshot> | null>(null);
+
+  const places = Array.from(new Map(locations.map((row) => [row.id, row])).values());
+  const { params, push, replace } = useBrowseUrl();
+  const query = params.get("q") ?? "";
+  const updateSearch = useCallback((value: string) => replace({ q: value || null }, true), [replace]);
+
+  const items = [
+    ...places.map((row) => ({ id: row.id, kind: "location" as const, name: row.name, image: row.imageId, archivedAt: null })),
+    ...records.map((row) => ({
+      id: row.id, kind: row.kind, name: row.versions[0].title, image: row.versions[0].referenceId, archivedAt: row.archivedAt,
+    })),
+  ];
+
+  const picked = params.get("location") ?? params.get("record") ?? initial;
+  const chronology = params.get("view") === "timeline";
+  const { busy, save } = useSave();
+
+  const entry = records.find((row) => row.id === picked || row.versions.some((v) => v.id === picked))
+    ?? (!places.length && !picked ? records[0] : undefined);
+  const place = !entry
+    ? locations.find((row) => row.versionId === picked) ?? places.find((row) => row.id === picked) ?? places[0]
+    : undefined;
+  const version = entry?.versions.find((row) => row.id === picked) ?? entry?.versions[0];
+  const category: Kind = entry?.kind ?? "location";
+
+  const activeEntityId = entry?.id ?? place?.id ?? null;
+  const activeEntityKind: "world_record" | "location" | null = entry ? "world_record" : place ? "location" : null;
+  const historyEndpoint = activeEntityId && activeEntityKind
+    ? activeEntityKind === "world_record"
+      ? `/api/v1/world-records/${encodeURIComponent(activeEntityId)}/history`
+      : `/api/v1/locations/${encodeURIComponent(activeEntityId)}/history`
+    : null;
+
+  const rawTab = params.get("tab");
+  const activeTab: WorldTab = rawTab === "usage"
+    ? "usage"
+    : rawTab === "profile" && Boolean(entry)
+      ? "profile"
+      : "details";
+
+  const setTab = useCallback((next: WorldTab) => {
+    setEditingDetails(false);
+    setEditingProfile(false);
+    push({ tab: next === "details" ? null : next, view: null });
+  }, [push]);
+
+  const loadHistory = useCallback(async () => {
+    if (!historyEndpoint) {
+      setHistoryEntries([]);
+      return;
+    }
+    setHistoryLoading(true);
+    try {
+      const res = await fetch(historyEndpoint, { cache: "no-store" });
+      if (res.ok) {
+        const json = (await res.json()) as { data?: EntityHistoryEntry<WorldRecordHistorySnapshot | LocationHistorySnapshot>[] };
+        setHistoryEntries(Array.isArray(json.data) ? json.data : []);
+      }
+    } catch {
+      // Ignore transient fetch errors
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [historyEndpoint]);
+
+  const revStamp = entry
+    ? `${entry.id}:${entry.profileRevision}:${version?.revision ?? 0}:${entry.archivedAt ? 1 : 0}`
+    : place
+      ? `${place.id}:${place.revision}`
+      : "";
+
+  const [prevActiveEntityId, setPrevActiveEntityId] = useState<string | null>(activeEntityId);
+  if (activeEntityId !== prevActiveEntityId) {
+    setPrevActiveEntityId(activeEntityId);
+    setPreviewEntry(null);
+    setEditingDetails(false);
+    setEditingProfile(false);
   }
-  return <div className={styles.stack}>
-    {kinds.map((kind) => <section className={styles.panel} key={kind}>
-      <h2 className={styles.cardTitle}>{copy[kind]}</h2>
-      {entries.filter((record) => record.kind === kind).map((record) => {
-        const path = `/api/v1/world-records/${record.id}`;
-        const selected = record.versions.find((version) => version.version === record.activeVersion) ?? record.versions[0];
-        return <article className={styles.section} key={record.id}>
-          <h3>{selected.title} {record.archivedAt ? `· ${copy.archived}` : ""}</h3>
-          <p>{selected.description}</p>
-          <dl>{detailFields.filter((field) => selected.details[field]).map((field) => <div key={field}>
-            <dt>{copy[field]}</dt><dd>{selected.details[field]}</dd>
-          </div>)}</dl>
-          {selected.referenceId && <a href={`/api/v1/assets/${selected.referenceId}/content`}>{creative.image}</a>}
-          <details>
-            <summary>{copy.history}</summary>
-            <ul>{record.versions.map((version) => <li key={version.id}>
-              {version.version} · {version.title} · {record.activeVersion === version.version ? copy.active : version.approvedAt ? creative.approved : creative.draft}
-              {!readOnly && !record.archivedAt && record.activeVersion !== version.version && <CreativeAction copy={creative}
-                path={path} label={copy.activate} payload={{ action: "approve", versionId: version.id }} />}
-            </li>)}</ul>
-          </details>
-          {!readOnly && <CreativeAction copy={creative} path={path}
-            label={record.archivedAt ? copy.restore : copy.archive} payload={{ action: record.archivedAt ? "restore" : "archive" }} />}
-          {!readOnly && !record.archivedAt && <details>
-            <summary>{creative.createVersion}</summary>
-            <CreativeForm copy={creative} path={path} label={creative.createVersion} fields={fields(kind, selected)} extra={{ action: "version" }} />
-          </details>}
-        </article>;
-      })}
-      {!readOnly && <details>
-        <summary>{copy.create}</summary>
-        <CreativeForm copy={creative} path={`/api/v1/universes/${universeId}/world-records`}
-          label={copy.create} fields={fields(kind)} extra={{ kind }} />
-      </details>}
-    </section>)}
-  </div>;
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void loadHistory(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadHistory, revStamp]);
+
+  // Build effective display models when previewing a historical snapshot
+  const isPreview = Boolean(previewEntry);
+  const previewRecordSnap = isPreview && activeEntityKind === "world_record"
+    ? (previewEntry!.snapshot as WorldRecordHistorySnapshot)
+    : null;
+  const previewLocationSnap = isPreview && activeEntityKind === "location"
+    ? (previewEntry!.snapshot as LocationHistorySnapshot)
+    : null;
+
+  const displayEntry: Entry | undefined = entry
+    ? previewRecordSnap
+      ? {
+          ...entry,
+          profile: previewRecordSnap.profile,
+          archivedAt: previewRecordSnap.archived ? new Date() : null,
+        }
+      : entry
+    : undefined;
+
+  const displayVersion: Entry["versions"][number] | undefined = version
+    ? previewRecordSnap
+      ? {
+          ...version,
+          title: previewRecordSnap.title,
+          description: previewRecordSnap.description,
+          referenceId: previewRecordSnap.referenceId,
+          details: previewRecordSnap.details,
+        }
+      : version
+    : undefined;
+
+  const displayPlace: Place | undefined = place
+    ? previewLocationSnap
+      ? {
+          ...place,
+          name: previewLocationSnap.name,
+          description: previewLocationSnap.description,
+          imageId: previewLocationSnap.imageId,
+          details: previewLocationSnap.details,
+        }
+      : place
+    : undefined;
+
+  const name = displayPlace?.name ?? displayVersion?.title;
+  const description = displayPlace?.description ?? displayVersion?.description ?? "";
+  const ref = displayPlace?.imageId ?? displayVersion?.referenceId;
+  const versionId = place?.versionId ?? version?.id;
+  const canEditNow = editable && !isPreview && !entry?.archivedAt;
+
+  const options = places.map((item) => ({ value: item.id, label: item.name }));
+  const other = records.filter((row) => row.id !== entry?.id && !row.archivedAt)
+    .map((row) => ({ value: row.id, label: row.versions[0].title }));
+  const regions = records.filter((row) => row.kind === "region" && !row.archivedAt)
+    .map((row) => ({ value: row.id, label: row.versions[0].title }));
+  const events = records.filter((row) => !row.archivedAt && row.versions[0].details.chronology)
+    .sort((a, b) => (a.versions[0].details.chronology ?? "").localeCompare(b.versions[0].details.chronology ?? "", undefined, { numeric: true }));
+
+  const itemUsage = versionId
+    ? usage.filter((row) => row.location === versionId || row.props.includes(versionId))
+    : [];
+
+  function choose(key: string) {
+    setPreviewEntry(null);
+    setEditingDetails(false);
+    setEditingProfile(false);
+    if (locations.some((row) => row.id === key || row.versionId === key)) push({ location: key, record: null, view: null });
+    else if (records.some((row) => row.id === key || row.versions.some((v) => v.id === key))) push({ record: key, location: null, view: null });
+    else if (createKind === "location") push({ location: key, record: null, view: null });
+    else push({ record: key, location: null, view: null });
+    setCreateKind(null);
+  }
+
+  const worldPrompt = name
+    ? [
+        `Worldbuilding visual for ${name} (${t(category)})`,
+        description,
+        "Rich atmospheric concept art, cinematic lighting",
+      ].filter(Boolean).join(". ").slice(0, 1800)
+    : "";
+
+  const isEditingActiveTab = activeTab === "details" ? editingDetails : activeTab === "profile" ? editingProfile : false;
+
+  function toggleHeroEdit() {
+    if (activeTab === "details") setEditingDetails((v) => !v);
+    else if (activeTab === "profile") setEditingProfile((v) => !v);
+  }
+
+  return (
+    <section className={css.workspace}>
+      <header className={css.tools} data-tour="world-toolbar">
+        <Icon name="globe" />
+        <h1>{w("title")}</h1>
+        <span className={css.muted}>{items.length}</span>
+        <button
+          type="button"
+          className={css.tab}
+          aria-pressed={chronology}
+          onClick={() => push({ view: chronology ? null : "timeline" })}
+        >
+          <Icon name="history" size={15} />
+          {t("timeline")}
+        </button>
+        <span className={css.grow} />
+        {editable && (
+          <button type="button" className={css.primary} onClick={() => setAiOpen(true)}>
+            <Icon name="sparkles" size={15} />
+            {ai("generateWorld")}
+          </button>
+        )}
+      </header>
+
+      <ResizableColumns
+        storageKey="world"
+        left={{
+          title: w("title"),
+          icon: "globe",
+          defaultWidth: 256,
+          minWidth: 190,
+          maxWidth: 420,
+          content: (
+            <div className={css.tight} data-tour="world-list">
+              <BrowseSearchInput query={query} onSearch={updateSearch} placeholder={t("search")} label={t("search")} />
+              {kinds.map((key) => {
+                const rows = browserItems.filter((item) => item.kind === key);
+                if (!rows.length && query) return null;
+                return (
+                  <div key={key}>
+                    <div className={css.row}>
+                      <span className={css.eyebrow}>{t(key)} · {browserCounts[key] ?? 0}</span>
+                      {editable && (
+                        <button
+                          type="button"
+                          className={`${css.tab} ${css.end}`}
+                          aria-label={`${w("create")} · ${t(key)}`}
+                          title={`${w("create")} · ${t(key)}`}
+                          onClick={() => setCreateKind(key)}
+                        >
+                          <Icon name="plus" size={14} />
+                        </button>
+                      )}
+                    </div>
+                    <div className={css.rail}>
+                      {rows.map((row) => (
+                        <button
+                          key={row.id}
+                          type="button"
+                          className={css.item}
+                          onClick={() => choose(row.id)}
+                          aria-current={row.id === activeEntityId || undefined}
+                        >
+                          <span className={css.avatar}>
+                            <Still id={row.image} alt="" icon={row.kind === "location" ? "mapPin" : "book"} />
+                          </span>
+                          <span className={css.ellipsis}>
+                            <strong>{row.name}</strong>
+                            {row.archivedAt && <small>{w("archived")}</small>}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+              {query && browserTotal === 0 && <small>{t("noItems")}</small>}
+              {nextCursor && (
+                <button type="button" className={css.btn} onClick={() => push({ cursor: nextCursor })}>
+                  {h("more")}
+                </button>
+              )}
+            </div>
+          ),
+        }}
+        center={
+          <div className={css.stage} data-tour="world-stage">
+            {chronology ? (
+              <div className={css.stack}>
+                <h2>{t("timeline")}</h2>
+                {events.map((row) => (
+                  <button key={row.id} type="button" className={css.item} onClick={() => choose(row.id)}>
+                    <span className={css.mono}>{row.versions[0].details.chronology}</span>
+                    <span>
+                      <strong>{row.versions[0].title}</strong>
+                      <small>{row.versions[0].description}</small>
+                    </span>
+                  </button>
+                ))}
+                {!events.length && (
+                  <StudioEmptyState icon="history" title={t("timeline")} body={t("noItems")} stage />
+                )}
+              </div>
+            ) : !name ? (
+              <StudioEmptyState
+                icon="globe"
+                title={w("title")}
+                body={c("locationsIntro")}
+                stage
+                actions={editable ? (
+                  <button type="button" className={css.primary} onClick={() => setCreateKind("location")}>
+                    <Icon name="plus" size={14} />
+                    {w("create")}
+                  </button>
+                ) : undefined}
+              />
+            ) : (
+              <div className={css.stack}>
+                {previewEntry && (
+                  <HistoryPreviewBanner
+                    versionNumber={previewEntry.versionNumber}
+                    subtitle={t("historyPreviewReadOnly")}
+                    editable={editable}
+                    onExit={() => setPreviewEntry(null)}
+                  />
+                )}
+
+                <section className={tabCss.heroBanner}>
+                  {ref && (
+                    <div className={tabCss.heroBg} aria-hidden="true">
+                      <Still id={ref} alt={name} icon="globe" />
+                    </div>
+                  )}
+                  <div className={tabCss.heroScrim} aria-hidden="true" />
+                  <div className={tabCss.heroMain}>
+                    <h2 className={tabCss.heroName}>{name}</h2>
+                    <span className={tabCss.heroRole}>
+                      {t(category)}{displayEntry?.archivedAt ? ` · ${w("archived")}` : ""}
+                    </span>
+                    {description && <p className={tabCss.heroIdentity}>{description}</p>}
+                  </div>
+
+                  {(activeTab === "details" || activeTab === "profile") && (
+                    <div className={tabCss.heroPersonaBar}>
+                      <div className={tabCss.heroPersonaMeta}>
+                        <h3>{activeTab === "details" ? t("worldDetailsHeroTitle") : wd("title")}</h3>
+                        <small>{activeTab === "details" ? t("worldDetailsHeroSubtitle") : wd("subtitle")}</small>
+                      </div>
+                      <div className={css.row}>
+                        {entry && editable && !isPreview && (
+                          <button
+                            type="button"
+                            className={tabCss.heroIconBtn}
+                            disabled={busy}
+                            aria-label={entry.archivedAt ? w("restore") : w("archive")}
+                            title={entry.archivedAt ? w("restore") : w("archive")}
+                            onClick={() => void save(`/api/v1/world-records/${entry.id}`, {
+                              action: entry.archivedAt ? "restore" : "archive",
+                            }, "POST", () => { void loadHistory(); })}
+                          >
+                            <Icon name={entry.archivedAt ? "history" : "archive"} size={15} />
+                          </button>
+                        )}
+                        {canEditNow && (
+                          <button
+                            type="button"
+                            className={tabCss.heroIconBtn}
+                            data-active={isEditingActiveTab || undefined}
+                            aria-label={isEditingActiveTab ? t("close") : t("edit")}
+                            title={isEditingActiveTab ? t("close") : t("edit")}
+                            onClick={toggleHeroEdit}
+                          >
+                            <Icon name={isEditingActiveTab ? "close" : "edit"} size={15} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                <div className={tabCss.tabBar} role="tablist" aria-label={w("title")}>
+                  <button
+                    type="button"
+                    role="tab"
+                    className={tabCss.tabBtn}
+                    aria-selected={activeTab === "details"}
+                    onClick={() => setTab("details")}
+                  >
+                    <Icon name={category === "location" ? "mapPin" : "sliders"} size={14} />
+                    <span>{t("worldTabDetails")}</span>
+                  </button>
+                  {entry && (
+                    <button
+                      type="button"
+                      role="tab"
+                      className={tabCss.tabBtn}
+                      aria-selected={activeTab === "profile"}
+                      onClick={() => setTab("profile")}
+                    >
+                      <Icon name="book" size={14} />
+                      <span>{t("worldTabEncyclopedia")}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    role="tab"
+                    className={tabCss.tabBtn}
+                    aria-selected={activeTab === "usage"}
+                    onClick={() => setTab("usage")}
+                  >
+                    <Icon name="link" size={14} />
+                    <span>{t("usedIn")}</span>
+                    <span className={tabCss.tabCount}>{itemUsage.length}</span>
+                  </button>
+                </div>
+
+                {activeTab === "details" && (
+                  <WorldDetailsTab
+                    universeId={id}
+                    path={path}
+                    kind={category}
+                    place={displayPlace}
+                    entry={displayEntry}
+                    version={displayVersion}
+                    editable={canEditNow}
+                    editing={editingDetails && canEditNow}
+                    images={images}
+                    people={people}
+                    places={options.filter((row) => row.value !== place?.id)}
+                    regions={regions}
+                    other={other}
+                    stories={stories}
+                    allItems={items}
+                    onSelectItem={choose}
+                    onEditingChange={setEditingDetails}
+                    onSaved={() => {
+                      void loadHistory();
+                      router.refresh();
+                    }}
+                  />
+                )}
+
+                {activeTab === "profile" && displayEntry && (
+                  <WorldProfileStudio
+                    key={`${displayEntry.id}-${displayEntry.profileRevision}-${previewEntry?.id ?? "live"}`}
+                    recordId={displayEntry.id}
+                    kind={displayEntry.kind}
+                    path={path}
+                    editable={canEditNow}
+                    editing={editingProfile && canEditNow}
+                    onEditingChange={setEditingProfile}
+                    initialProfile={displayEntry.profile}
+                    initialRevision={displayEntry.profileRevision}
+                    people={people}
+                    places={options}
+                    stories={stories}
+                    otherRecords={other}
+                    onSelectRecord={choose}
+                    onProfileSaved={() => {
+                      void loadHistory();
+                    }}
+                  />
+                )}
+
+                {activeTab === "usage" && (
+                  <UsageListTab
+                    usage={itemUsage}
+                    path={path}
+                    emptyTitle={t("worldUsageEmptyTitle")}
+                    emptyBody={t("worldUsageEmptyBody")}
+                  />
+                )}
+              </div>
+            )}
+          </div>
+        }
+        right={{
+          title: t("historyPanel"),
+          icon: "history",
+          defaultWidth: 336,
+          minWidth: 250,
+          maxWidth: 480,
+          content: (
+            <div data-tour="world-history">
+              {activeEntityId && historyEndpoint ? (
+                <EntityHistoryPanel
+                  entries={historyEntries}
+                  loading={historyLoading}
+                  editable={editable}
+                  previewId={previewEntry?.id ?? null}
+                  restorePath={(historyId) => `${historyEndpoint}/${encodeURIComponent(historyId)}/restore`}
+                  onSelectPreview={(next) => {
+                    setPreviewEntry(next);
+                    if (next) {
+                      setEditingDetails(false);
+                      setEditingProfile(false);
+                    }
+                  }}
+                  onRestored={async () => {
+                    await loadHistory();
+                    router.refresh();
+                  }}
+                />
+              ) : (
+                <StudioEmptyState icon="history" title={t("historyEmptyTitle")} body={t("historyEmptyBody")} />
+              )}
+            </div>
+          ),
+        }}
+      />
+
+      <WorkspaceDialog
+        ref={createDialogRef}
+        size="xl"
+        title={createKind ? `${w("create")} · ${t(createKind)}` : w("create")}
+        onClose={() => setCreateKind(null)}
+      >
+        {createKind && (
+          <WorldForm
+            key={`create-${createKind}`}
+            id={id}
+            kind={createKind}
+            kindField={
+              <label>
+                <FieldCaption required>{t("kind")}</FieldCaption>
+                <select
+                  required
+                  value={createKind}
+                  onChange={(e) => setCreateKind(kinds.find((k) => k === e.target.value) ?? "location")}
+                >
+                  {kinds.map((key) => <option value={key} key={key}>{t(key)}</option>)}
+                </select>
+              </label>
+            }
+            onCancel={() => setCreateKind(null)}
+            images={images}
+            people={people}
+            places={options}
+            regions={regions}
+            other={records.filter((r) => !r.archivedAt).map((r) => ({ value: r.id, label: r.versions[0].title }))}
+            stories={stories}
+            done={(createdKey) => {
+              setCreateKind(null);
+              choose(createdKey);
+              router.refresh();
+            }}
+          />
+        )}
+      </WorkspaceDialog>
+
+      <AiPromptDialog
+        open={aiOpen}
+        title={ai("drawer.worldTitle")}
+        onClose={() => setAiOpen(false)}
+        universeId={id}
+        path={path}
+        planCode={plan.code}
+        limits={plan.limits}
+        provider={provider}
+        editable={editable}
+        images={images.map((item) => ({ id: item.value, title: item.label }))}
+        feature="world"
+        fixedKind="image"
+        worldRecordId={entry?.id}
+        locationVersionId={place?.versionId}
+        initialTitle={name ?? ""}
+        initialPrompt={worldPrompt}
+        autoPromptText={worldPrompt}
+      />
+    </section>
+  );
 }

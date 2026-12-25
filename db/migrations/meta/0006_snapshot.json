@@ -160,17 +160,37 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
+        "actor_user_id": {
+          "name": "actor_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "action": {
           "name": "action",
           "type": "varchar(80)",
           "primaryKey": false,
           "notNull": true
         },
+        "entity_type": {
+          "name": "entity_type",
+          "type": "varchar(48)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'unknown'"
+        },
         "entity_id": {
           "name": "entity_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
+        },
+        "details": {
+          "name": "details",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
         },
         "created_at": {
           "name": "created_at",
@@ -180,8 +200,71 @@
           "default": "now()"
         }
       },
-      "indexes": {},
-      "foreignKeys": {},
+      "indexes": {
+        "audit_logs_actor_created_idx": {
+          "name": "audit_logs_actor_created_idx",
+          "columns": [
+            {
+              "expression": "actor_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "audit_logs_entity_idx": {
+          "name": "audit_logs_entity_idx",
+          "columns": [
+            {
+              "expression": "entity_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "entity_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "audit_logs_actor_user_id_users_id_fk": {
+          "name": "audit_logs_actor_user_id_users_id_fk",
+          "tableFrom": "audit_logs",
+          "tableTo": "users",
+          "columnsFrom": [
+            "actor_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -192,17 +275,60 @@
       "name": "billing_reviews",
       "schema": "",
       "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
         "owner_user_id": {
           "name": "owner_user_id",
           "type": "uuid",
-          "primaryKey": true,
+          "primaryKey": false,
           "notNull": true
         },
         "intent_id": {
           "name": "intent_id",
           "type": "uuid",
           "primaryKey": false,
+          "notNull": false
+        },
+        "provider_payment_id": {
+          "name": "provider_payment_id",
+          "type": "varchar(80)",
+          "primaryKey": false,
           "notNull": true
+        },
+        "payment_mode": {
+          "name": "payment_mode",
+          "type": "varchar(8)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resolved_at": {
+          "name": "resolved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resolved_by": {
+          "name": "resolved_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resolution": {
+          "name": "resolution",
+          "type": "varchar(32)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "note": {
+          "name": "note",
+          "type": "varchar(500)",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -212,7 +338,55 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "billing_reviews_intent_idx": {
+          "name": "billing_reviews_intent_idx",
+          "columns": [
+            {
+              "expression": "intent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "billing_reviews_open_provider_payment_idx": {
+          "name": "billing_reviews_open_provider_payment_idx",
+          "columns": [
+            {
+              "expression": "provider_payment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"billing_reviews\".\"resolved_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "billing_reviews_open_created_idx": {
+          "name": "billing_reviews_open_created_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"billing_reviews\".\"resolved_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "billing_reviews_owner_user_id_users_id_fk": {
           "name": "billing_reviews_owner_user_id_users_id_fk",
@@ -239,12 +413,34 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "billing_reviews_resolved_by_users_id_fk": {
+          "name": "billing_reviews_resolved_by_users_id_fk",
+          "tableFrom": "billing_reviews",
+          "tableTo": "users",
+          "columnsFrom": [
+            "resolved_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "billing_reviews_payment_mode_check": {
+          "name": "billing_reviews_payment_mode_check",
+          "value": "\"billing_reviews\".\"payment_mode\" IN ('mock', 'test', 'live')"
+        },
+        "billing_reviews_resolution_check": {
+          "name": "billing_reviews_resolution_check",
+          "value": "\n    (\"billing_reviews\".\"resolved_at\" IS NULL AND \"billing_reviews\".\"resolved_by\" IS NULL AND \"billing_reviews\".\"resolution\" IS NULL) OR\n    (\"billing_reviews\".\"resolved_at\" IS NOT NULL AND \"billing_reviews\".\"resolved_by\" IS NOT NULL AND \"billing_reviews\".\"resolution\" IS NOT NULL)\n  "
+        }
+      },
       "isRLSEnabled": false
     },
     "public.character_versions": {
@@ -1410,6 +1606,12 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "estimated_provider_cost_micro_usd": {
+          "name": "estimated_provider_cost_micro_usd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
         },
         "estimated_storage_bytes": {
           "name": "estimated_storage_bytes",

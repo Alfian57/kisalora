@@ -6,5 +6,5 @@ import { createWorldRecord } from "@/modules/world/service";
 
 export function POST(request: Request, context: RouteContext<"/api/v1/universes/[id]/world-records">) {
   return accountMutation(request, async (ownerId) => createWorldRecord(ownerId,
-    z.uuid().parse((await context.params).id), recordInput.parse(await readJson(request))), 201);
+    z.uuid().parse((await context.params).id), recordInput.parse(await readJson(request, 256_000))), 201);
 }

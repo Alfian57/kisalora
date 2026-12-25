@@ -1,6 +1,6 @@
 import { apiResponse } from "@/lib/http";
-import { plansCatalog } from "@/modules/plans/catalog";
+import { activePlanCatalog } from "@/modules/plans/service";
 
 export function GET() {
-  return apiResponse(() => plansCatalog);
+  return apiResponse(activePlanCatalog);
 }

@@ -3,7 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import styles from "@/app/workspace.module.css";
+import dialogStyles from "@/app/dialog.module.css";
 import { FieldCaption } from "@/app/form-fields";
+import { Icon } from "@/app/studio-icon";
 import type messages from "@/messages/en.json";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { requestError } from "../../../studio-actions";
@@ -14,7 +16,19 @@ const formats = {
   video: ".mp4,.webm",
 };
 
-export function MediaUpload({ copy, universeId }: { copy: typeof messages.assets; universeId: string }) {
+export function MediaUpload({
+  copy,
+  universeId,
+  onUploaded,
+  onCancel,
+  cancelLabel,
+}: {
+  copy: typeof messages.assets;
+  universeId: string;
+  onUploaded?: () => void;
+  onCancel?: () => void;
+  cancelLabel?: string;
+}) {
   const [type, setType] = useState<keyof typeof formats>("image");
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -44,6 +58,7 @@ export function MediaUpload({ copy, universeId }: { copy: typeof messages.assets
       }
       form.reset();
       notifySuccess(copy.saved);
+      onUploaded?.();
       router.refresh();
     } catch {
       notifyError(copy.failed);
@@ -68,7 +83,17 @@ export function MediaUpload({ copy, universeId }: { copy: typeof messages.assets
         <input key={type} accept={formats[type]} disabled={busy} name="file" required type="file" />
       </label>
       {error && <p className={styles.error} role="alert">{error}</p>}
-      <button className={styles.primary} disabled={busy} type="submit">{busy ? copy.uploading : copy.upload}</button>
+      <div className={dialogStyles.actions}>
+        {onCancel && (
+          <button className={styles.secondary} disabled={busy} type="button" onClick={onCancel}>
+            {cancelLabel ?? "Cancel"}
+          </button>
+        )}
+        <button className={styles.primary} disabled={busy} type="submit">
+          <Icon name="upload" size={14} />
+          {busy ? copy.uploading : copy.upload}
+        </button>
+      </div>
     </form>
   );
 }
