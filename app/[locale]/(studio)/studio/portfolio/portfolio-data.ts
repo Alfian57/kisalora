@@ -2,7 +2,13 @@ import { z } from "zod";
 import type messages from "@/messages/en.json";
 import { requestError } from "../studio-actions";
 
-export const profileShape = z.object({ slug: z.string(), displayName: z.string(), bio: z.string(), isPublic: z.boolean() });
+export const profileShape = z.object({
+  slug: z.string(),
+  displayName: z.string(),
+  bio: z.string(),
+  isPublic: z.boolean(),
+  avatarUrl: z.string().nullable().optional(),
+});
 export const entryShape = z.object({ title: z.string(), preview: z.string(), published: z.boolean() });
 export type Profile = z.infer<typeof profileShape>;
 export type Entry = z.infer<typeof entryShape>;

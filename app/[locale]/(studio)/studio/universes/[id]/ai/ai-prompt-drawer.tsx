@@ -583,9 +583,14 @@ export function AiPromptWorkbench({
         <div className={css.jobCard}>
           <div className={css.jobHead}>
             <strong>{activeJob.modelCode}</strong>
-            <span className={`${css.pill} ${activeJob.status === "COMPLETED" ? css.pillGreen : css.pillGold}`}>
-              {t(`status.${activeJob.status}`)}
-            </span>
+            <div className={css.actions}>
+              {activeJob.provider === "mock" && (
+                <span className={css.pill}>{t("providerMock")}</span>
+              )}
+              <span className={`${css.pill} ${activeJob.status === "COMPLETED" ? css.pillGreen : css.pillGold}`}>
+                {t(`status.${activeJob.status}`)}
+              </span>
+            </div>
           </div>
           {mediaSrc && activeJob.status === "COMPLETED" && (
             <div className={css.jobMedia}>

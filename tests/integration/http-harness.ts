@@ -45,3 +45,7 @@ export type MockSessionAccount = {
   locale: "en" | "id";
   image?: string | null;
 } | null;
+
+export function sessionFromAccount(account: MockSessionAccount) {
+  return account ? { user: account } : null;
+}

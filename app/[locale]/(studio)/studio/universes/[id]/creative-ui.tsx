@@ -47,25 +47,37 @@ export function useSave() {
   const editor = useTranslations("storyEditor");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  async function save(path: string, body: object, method: "POST" | "PATCH" = "POST", done?: (saved: Saved) => void) {
-    if (busy) return;
+  async function save(
+    path: string,
+    body: object,
+    method: "POST" | "PATCH" = "POST",
+    done?: (saved: Saved) => void,
+    options?: { silentSuccess?: boolean; onError?: (message: string) => void },
+  ) {
+    if (busy) return false;
     setBusy(true);
     setError("");
     try {
       const response = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (!response.ok) {
         const code = await requestError(response);
-        setError(code === "DUPLICATE_EPISODE" ? t("duplicate") : code === "DIALOGUE_OUT_OF_RANGE" ? t("outside")
+        const msg = code === "DUPLICATE_EPISODE" ? t("duplicate") : code === "DIALOGUE_OUT_OF_RANGE" ? t("outside")
           : code === "PLAN_LIMIT_REACHED" ? copy("planLimit") : response.status === 409 ? editor("conflict")
-            : code === "INVALID_REFERENCE" ? t("invalid") : response.status === 400 ? copy("validation") : copy("failed"));
-        return;
+            : code === "INVALID_REFERENCE" ? t("invalid") : response.status === 400 ? copy("validation") : copy("failed");
+        setError(msg);
+        options?.onError?.(msg);
+        return false;
       }
       const { data } = result.parse(await response.json());
       done?.(data);
-      notifySuccess(copy("saved"));
+      if (!options?.silentSuccess) notifySuccess(copy("saved"));
       router.refresh();
+      return true;
     } catch {
-      setError(copy("failed"));
+      const msg = copy("failed");
+      setError(msg);
+      options?.onError?.(msg);
+      return false;
     } finally {
       setBusy(false);
     }

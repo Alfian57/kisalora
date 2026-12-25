@@ -13,8 +13,12 @@
     "worker:build": "bun build --target=node --format=esm --packages=external --entry-naming=index.mjs --outdir=build/worker workers/index.ts",
     "worker:dev": "bun run worker:build && node --env-file=env/.env.development build/worker/index.mjs",
     "test:unit": "vitest run --config vitest.unit.config.mts",
+    "test:coverage:unit": "vitest run --config vitest.unit.config.mts --coverage",
     "test:integration": "bun --env-file=env/.env.test run vitest run",
+    "test:coverage:integration": "bun --env-file=env/.env.test run vitest run --coverage",
     "test:e2e": "bun --env-file=env/.env.test run playwright test",
+    "test:mutate": "stryker run",
+    "test:mutate:integration": "stryker run stryker.integration.config.json",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun --no-env-file db/migrate.ts",
     "db:seed:dev": "bun --env-file=env/.env.development db/seed.ts",
@@ -23,7 +27,8 @@
     "db:grant-admin": "bun db/grant-admin.ts",
     "storage:migrate": "bun scripts/ops/migrate-storage.ts",
     "dev:setup": "mkdir -p .local/storage && docker compose --env-file env/.env.development -f compose.dev.yaml up -d --wait postgres mailpit && bun --env-file=env/.env.development run db:migrate && bun run db:seed:dev",
-    "test:web": "mkdir -p .local/test-storage && STORAGE_ROOT=\"$PWD/.local/test-storage\" bun --env-file=env/.env.test run next dev --hostname 127.0.0.1 --port 3107"
+    "test:web": "mkdir -p .local/test-storage && STORAGE_ROOT=\"$PWD/.local/test-storage\" bun --env-file=env/.env.test run next dev --hostname 127.0.0.1 --port 3107",
+    "test:web:prod": "mkdir -p .local/test-storage && STORAGE_ROOT=\"$PWD/.local/test-storage\" bun --env-file=env/.env.test run next start --hostname 127.0.0.1 --port 3107"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1193.0",
@@ -47,7 +52,10 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.66.1",
+    "@stryker-mutator/core": "10.2.0",
+    "@stryker-mutator/vitest-runner": "10.2.0",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/busboy": "1.5.4",
     "@types/node": "^20",
@@ -56,6 +64,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/yazl": "3.3.1",
+    "@vitest/coverage-v8": "4.1.5",
     "drizzle-kit": "0.31.11",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",

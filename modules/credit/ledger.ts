@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import type { Transaction } from "@/db/connect";
-import { checkoutIntents, creditAllocations, creditGrants, creditLedger, creditReservations, user } from "@/db/schema";
+import { checkoutIntents, creditAllocations, creditGrants, creditLedger, creditReservations, plans, user } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { getPaymentProviderMode } from "@/lib/config";
 
@@ -32,6 +33,15 @@ export async function grantCredit(
   return grant.id;
 }
 
+export async function readWelcomeCreditsAmount(tx: Transaction): Promise<number> {
+  const [explorer] = await tx
+    .select({ limits: plans.limits })
+    .from(plans)
+    .where(and(eq(plans.code, "explorer"), eq(plans.active, true)))
+    .limit(1);
+  return explorer?.limits.credits ?? 30;
+}
+
 export async function welcomeCredit(tx: Transaction, ownerId: string, credits: number) {
   const mode = ledgerPaymentMode();
   await grantCredit(tx, ownerId, "WELCOME", `kisalora:${mode}:welcome:${ownerId}`, credits, null, mode);
@@ -52,15 +62,41 @@ export function grantBalances(tx: Transaction, ownerId: string) {
 type GrantBalance = Awaited<ReturnType<typeof grantBalances>>[number];
 
 export async function expireAndReadCredit(tx: Transaction, ownerId: string, now: Date) {
+  await tx.select({ id: user.id }).from(user).where(eq(user.id, ownerId)).for("update");
   const grants = await grantBalances(tx, ownerId);
-  for (const grant of grants) {
-    if (grant.expiresAt && grant.expiresAt <= now && grant.available > 0) {
-      await tx.insert(creditLedger).values({
-        ownerUserId: ownerId, grantId: grant.id, eventKey: `expire:${grant.id}`,
-        type: "EXPIRE", availableDelta: -grant.available, reservedDelta: 0,
-      });
+  const expiredGrants = grants
+    .filter((grant) => grant.expiresAt && grant.expiresAt <= now && grant.available > 0)
+    .sort((a, b) => a.id.localeCompare(b.id));
+  for (const grant of expiredGrants) {
+    await tx.select({ id: creditGrants.id }).from(creditGrants)
+      .where(eq(creditGrants.id, grant.id)).for("update");
+    const [latest] = await tx.select({
+      available: sql<number>`COALESCE(SUM(${creditLedger.availableDelta}), 0)`.mapWith(Number),
+    }).from(creditLedger).where(eq(creditLedger.grantId, grant.id));
+    const availableToExpire = latest?.available ?? 0;
+    if (availableToExpire <= 0) {
       grant.available = 0;
+      continue;
     }
+    const [inserted] = await tx.insert(creditLedger).values({
+      ownerUserId: ownerId, grantId: grant.id, eventKey: `expire:${grant.id}`,
+      type: "EXPIRE", availableDelta: -availableToExpire, reservedDelta: 0,
+    }).onConflictDoNothing({ target: creditLedger.eventKey }).returning({ id: creditLedger.id });
+    if (!inserted) {
+      const [retried] = await tx.insert(creditLedger).values({
+        ownerUserId: ownerId, grantId: grant.id,
+        eventKey: `expire:${grant.id}:${availableToExpire}:${now.getTime()}`,
+        type: "EXPIRE", availableDelta: -availableToExpire, reservedDelta: 0,
+      }).onConflictDoNothing({ target: creditLedger.eventKey }).returning({ id: creditLedger.id });
+      if (!retried) {
+        await tx.insert(creditLedger).values({
+          ownerUserId: ownerId, grantId: grant.id,
+          eventKey: `expire:${grant.id}:${randomUUID()}`,
+          type: "EXPIRE", availableDelta: -availableToExpire, reservedDelta: 0,
+        });
+      }
+    }
+    grant.available = 0;
   }
   return {
     grants,
@@ -111,6 +147,7 @@ export async function settleCredits(
 
   const allocations = await tx.select({
     grantId: creditAllocations.grantId, amount: creditAllocations.amount, expiresAt: creditGrants.expiresAt,
+    revokedAt: creditGrants.revokedAt,
     paymentStatus: checkoutIntents.status,
   }).from(creditAllocations).innerJoin(creditGrants, eq(creditGrants.id, creditAllocations.grantId))
     .leftJoin(checkoutIntents, eq(checkoutIntents.grantId, creditGrants.id))
@@ -119,7 +156,7 @@ export async function settleCredits(
     jobId, grantId: allocation.grantId, ownerUserId: ownerId,
     eventKey: `${operation}:${jobId}:${allocation.grantId}`, type: operation,
     reservedDelta: -allocation.amount,
-    availableDelta: operation === "RELEASE" && allocation.paymentStatus !== "REFUNDED"
+    availableDelta: operation === "RELEASE" && !allocation.revokedAt && allocation.paymentStatus !== "REFUNDED"
       && (!allocation.expiresAt || allocation.expiresAt > now)
       ? allocation.amount : 0,
   })));

@@ -69,6 +69,29 @@ export function reserveVerificationMail(userId: string, ip: string, automatic: b
         await tx.insert(verification).values({ identifier: key, value, expiresAt });
       }
     }
-    return { send: true, availableAt: retryAt([...accountHistory, now], [...ipHistory, now]) };
+    return { send: true, reservedAt: now, availableAt: retryAt([...accountHistory, now], [...ipHistory, now]) };
+  });
+}
+
+export async function releaseVerificationMailCooldown(userId: string, reservedAt: number) {
+  const accountKey = identifier("account", userId);
+  await getDatabase().transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${accountKey}, 403219))`);
+    const [account] = await tx
+      .select({ id: verification.id, value: verification.value })
+      .from(verification)
+      .where(eq(verification.identifier, accountKey))
+      .limit(1);
+    if (!account) return;
+    const now = Date.now();
+    const filtered = recent(account.value, now).filter((ts) => ts !== reservedAt);
+    if (filtered.length === 0) {
+      await tx.delete(verification).where(eq(verification.id, account.id));
+    } else {
+      await tx
+        .update(verification)
+        .set({ value: JSON.stringify(filtered), expiresAt: new Date(now + hour), updatedAt: new Date(now) })
+        .where(eq(verification.id, account.id));
+    }
   });
 }

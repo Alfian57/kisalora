@@ -428,6 +428,31 @@ export async function activateCharacterVersion(actorId: string, characterId: str
   if (!entry) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
   return editUniverseContent(actorId, entry.universeId, async (tx) => {
+    const [charRow] = await tx
+      .select({ id: characters.id })
+      .from(characters)
+      .where(and(eq(characters.id, characterId), eq(characters.universeId, entry.universeId)))
+      .for("update");
+    const [verRow] = charRow
+      ? await tx
+          .select()
+          .from(characterVersions)
+          .where(and(eq(characterVersions.id, versionId), eq(characterVersions.characterId, characterId)))
+          .for("update")
+      : [];
+    if (!charRow || !verRow) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+
+    const slotRows = await tx
+      .select({ slot: characterReferenceSlots.slot, assetId: characterReferenceSlots.assetId })
+      .from(characterReferenceSlots)
+      .where(eq(characterReferenceSlots.versionId, versionId));
+    const slotsMap = Object.fromEntries(slotRows.map((row) => [row.slot, row.assetId]));
+    await checkCharacter(tx, entry.universeId, characterId, {
+      profile: verRow.profile,
+      slots: slotsMap,
+      imageId: verRow.imageId,
+    });
+
     const now = new Date();
     await tx
       .update(characterVersions)
@@ -475,6 +500,20 @@ export async function deleteCharacterVersion(actorId: string, versionId: string)
   if (!entry) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
   return editUniverseContent(actorId, entry.universeId, async (tx) => {
+    const [currentChar] = await tx
+      .select({ id: characters.id, activeVersionId: characters.activeVersionId })
+      .from(characters)
+      .where(and(eq(characters.id, entry.characterId), eq(characters.universeId, entry.universeId)))
+      .for("update");
+    const [targetVersion] = currentChar
+      ? await tx
+          .select({ id: characterVersions.id })
+          .from(characterVersions)
+          .where(and(eq(characterVersions.id, versionId), eq(characterVersions.characterId, entry.characterId)))
+          .for("update")
+      : [];
+    if (!currentChar || !targetVersion) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+
     const [{ total }] = await tx
       .select({ total: count() })
       .from(characterVersions)
@@ -497,8 +536,8 @@ export async function deleteCharacterVersion(actorId: string, versionId: string)
       throw new ApiError(409, "VERSION_IN_USE", "errors.conflict");
     }
 
-    let nextActiveVersionId = entry.activeVersionId;
-    if (entry.activeVersionId === versionId) {
+    let nextActiveVersionId = currentChar.activeVersionId;
+    if (currentChar.activeVersionId === versionId) {
       const [fallback] = await tx
         .select({ id: characterVersions.id })
         .from(characterVersions)

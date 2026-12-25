@@ -1,5 +1,6 @@
 import { requireApiAccount } from "@/lib/auth/session";
 import { apiResponse, readJson, requireSameOrigin } from "@/lib/http";
+import { assertWritesEnabled } from "@/lib/maintenance";
 import {
   createTicketSchema,
   userTicketFilterSchema,
@@ -23,6 +24,7 @@ export function GET(request: Request) {
 export function POST(request: Request) {
   return apiResponse(async () => {
     requireSameOrigin(request);
+    await assertWritesEnabled();
     const account = await requireApiAccount();
     const body = createTicketSchema.parse(await readJson(request, 24_576));
     return createUserTicket(account.id, body);

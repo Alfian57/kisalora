@@ -55,7 +55,7 @@ export default async function StoriesPage({ params, searchParams }: PageProps<"/
       <header className={css.tools}>
         <Icon name="film" /><h1>{c("stories")}</h1><span className={css.muted}>{page.total}</span>
         <span className={css.grow} />
-        {editable && stories.length > 0 && (
+        {editable && role === "owner" && stories.length > 0 && (
           <div data-tour="stories-ai">
             <SceneGeneratorTrigger
               path={path}

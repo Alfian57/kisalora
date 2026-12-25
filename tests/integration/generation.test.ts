@@ -10,7 +10,6 @@ import {
 } from "@/db/schema";
 import { assetFiles, imageFiles } from "@/modules/asset/storage";
 import { readUsage } from "@/modules/credit/usage";
-import { renderMockVoice } from "@/modules/generation/mock-media";
 import { quoteInput } from "@/modules/generation/contracts";
 import { renderMockImage } from "@/modules/generation/mock-image";
 import { createQuote, getJob, requestCancellation, submitJob } from "@/modules/generation/service";
@@ -19,15 +18,31 @@ import { renderInput } from "@/modules/render/contracts";
 import { createRenderJob, readRenderJob } from "@/modules/render/service";
 import { processNextRender } from "@/modules/render/worker";
 import { createClip, emptyComposition } from "@/modules/timeline/composition";
+import type { Database } from "@/db/connect";
 import { fixture, startTestDatabase } from "./database";
+
+vi.mock("server-only", () => ({}));
+const dbState = vi.hoisted(() => ({ db: null as Database | null }));
+vi.mock("@/db/client", () => ({
+  getDatabase: () => {
+    if (!dbState.db) throw new Error("Test database not started.");
+    return dbState.db;
+  },
+}));
 
 describe("mock generation with PostgreSQL", () => {
   let setup: Awaited<ReturnType<typeof startTestDatabase>>;
   const prompt = "First light behind the archive";
 const execFile = promisify(execFileCallback);
 
-  beforeAll(async () => { setup = await startTestDatabase(true); });
-  afterAll(async () => { await setup?.close(); });
+  beforeAll(async () => {
+    setup = await startTestDatabase(true);
+    dbState.db = setup.db;
+  });
+  afterAll(async () => {
+    dbState.db = null;
+    await setup?.close();
+  });
 
   function draft(id: string) {
     return quoteInput.parse({ universeId: id, modelCode: "image-draft", kind: "image", parameters: { prompt } });
@@ -286,5 +301,19 @@ const execFile = promisify(execFileCallback);
     expect(Number(media.format.duration)).toBeGreaterThan(2.8);
     expect(Number(media.format.duration)).toBeLessThan(3.3);
     expect(media.streams.find((stream) => stream.codec_type === "video")).toMatchObject({ width: 1280, height: 720 });
+  });
+
+  it("B-3: blocks deleteUniverse with 409 UNIVERSE_HAS_ACTIVE_JOBS while a generation job is active", async () => {
+    const { db } = setup;
+    const { account, project } = await fixture(db);
+    const { quoteId } = await createQuote(db, account.id, quoteInput.parse({
+      universeId: project.id, modelCode: "image-draft", kind: "image", parameters: { prompt: "In-flight generation" },
+    }));
+    await submitJob(db, account.id, { quoteId, acknowledgedWarningIds: [] }, randomUUID());
+    const { deleteUniverse } = await import("@/modules/universe/service");
+    await expect(deleteUniverse(account.id, project.id)).rejects.toMatchObject({
+      status: 409,
+      code: "UNIVERSE_HAS_ACTIVE_JOBS",
+    });
   });
 });

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { checkoutIntents, creditGrants, creditLedger, mockPaymentEvents, universes } from "@/db/schema";
 import { paymentAvailable } from "@/lib/config";
 import {
-  createCheckout, readCheckout, scheduleSubscription, simulateCheckout, simulateRenewal,
+  changeSubscription, createCheckout, readCheckout, scheduleSubscription, simulateCheckout, simulateRenewal,
 } from "@/modules/billing/service";
 import { readUsage } from "@/modules/credit/usage";
 import { quoteInput } from "@/modules/generation/contracts";
@@ -155,5 +155,22 @@ describe("simulated billing with PostgreSQL", () => {
     vi.stubEnv("KISALORA_ENV", "test");
     vi.stubEnv("NODE_ENV", "test");
     vi.stubEnv("PAYMENT_PROVIDER_MODE", "mock");
+  });
+
+  it("B-20: rejects changeSubscription with 503 CHECKOUT_UNAVAILABLE when payment mode is off", async () => {
+    const { account } = await fixture(setup.db);
+    vi.stubEnv("PAYMENT_PROVIDER_MODE", "off");
+    try {
+      await expect(changeSubscription(setup.db, account.id, "starter")).rejects.toMatchObject({
+        status: 503,
+        code: "CHECKOUT_UNAVAILABLE",
+      });
+      await expect(changeSubscription(setup.db, account.id, null)).rejects.toMatchObject({
+        status: 503,
+        code: "CHECKOUT_UNAVAILABLE",
+      });
+    } finally {
+      vi.stubEnv("PAYMENT_PROVIDER_MODE", "mock");
+    }
   });
 });

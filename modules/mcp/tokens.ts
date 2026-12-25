@@ -1,10 +1,11 @@
 import "server-only";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { and, count, desc, eq, gt, isNull, or } from "drizzle-orm";
+import { and, count, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import { mcpTokens, user } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { isMaintenanceEnabled } from "@/lib/maintenance";
 import { enforceDbRateLimit } from "@/lib/rate-limit";
 import { mcpScopes, type McpScope } from "./types";
 
@@ -172,20 +173,6 @@ export async function createMcpToken(userId: string, rawInput: unknown) {
   const db = getDatabase();
   const now = new Date();
 
-  const [{ activeCount }] = await db
-    .select({ activeCount: count() })
-    .from(mcpTokens)
-    .where(
-      and(
-        eq(mcpTokens.userId, userId),
-        isNull(mcpTokens.revokedAt),
-        or(isNull(mcpTokens.expiresAt), gt(mcpTokens.expiresAt, now)),
-      ),
-    );
-  if (activeCount >= MAX_ACTIVE_TOKENS) {
-    throw new ApiError(409, "TOKEN_LIMIT_REACHED", "errors.planLimit");
-  }
-
   const secret = `ksl_${randomBytes(24).toString("base64url")}`;
   const tokenPrefix = secret.slice(0, 12);
   const tokenHash = hashToken(secret);
@@ -194,27 +181,47 @@ export async function createMcpToken(userId: string, rawInput: unknown) {
     ? new Date(now.getTime() + input.expiresInDays * 24 * 60 * 60 * 1000)
     : null;
 
-  const [created] = await db
-    .insert(mcpTokens)
-    .values({
-      userId,
-      name: input.name,
-      tokenPrefix,
-      tokenHash,
-      encryptedToken,
-      scopes: input.scopes,
-      expiresAt,
-    })
-    .returning({
-      id: mcpTokens.id,
-      name: mcpTokens.name,
-      tokenPrefix: mcpTokens.tokenPrefix,
-      scopes: mcpTokens.scopes,
-      expiresAt: mcpTokens.expiresAt,
-      lastUsedAt: mcpTokens.lastUsedAt,
-      revokedAt: mcpTokens.revokedAt,
-      createdAt: mcpTokens.createdAt,
-    });
+  const [created] = await db.transaction(async (tx) => {
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtextextended(${`mcp-token:${userId}`}, 714209))`,
+    );
+
+    const [{ activeCount }] = await tx
+      .select({ activeCount: count() })
+      .from(mcpTokens)
+      .where(
+        and(
+          eq(mcpTokens.userId, userId),
+          isNull(mcpTokens.revokedAt),
+          or(isNull(mcpTokens.expiresAt), gt(mcpTokens.expiresAt, now)),
+        ),
+      );
+    if (activeCount >= MAX_ACTIVE_TOKENS) {
+      throw new ApiError(409, "TOKEN_LIMIT_REACHED", "errors.planLimit");
+    }
+
+    return tx
+      .insert(mcpTokens)
+      .values({
+        userId,
+        name: input.name,
+        tokenPrefix,
+        tokenHash,
+        encryptedToken,
+        scopes: input.scopes,
+        expiresAt,
+      })
+      .returning({
+        id: mcpTokens.id,
+        name: mcpTokens.name,
+        tokenPrefix: mcpTokens.tokenPrefix,
+        scopes: mcpTokens.scopes,
+        expiresAt: mcpTokens.expiresAt,
+        lastUsedAt: mcpTokens.lastUsedAt,
+        revokedAt: mcpTokens.revokedAt,
+        createdAt: mcpTokens.createdAt,
+      });
+  });
 
   return {
     token: secret,
@@ -234,22 +241,30 @@ export async function createMcpToken(userId: string, rawInput: unknown) {
 export async function revokeMcpToken(userId: string, tokenId: string) {
   const parsedId = z.uuid().parse(tokenId);
   const db = getDatabase();
-  const [deleted] = await db
-    .delete(mcpTokens)
-    .where(and(eq(mcpTokens.id, parsedId), eq(mcpTokens.userId, userId)))
-    .returning({ id: mcpTokens.id });
+  const now = new Date();
+  const [revoked] = await db
+    .update(mcpTokens)
+    .set({ revokedAt: now })
+    .where(
+      and(
+        eq(mcpTokens.id, parsedId),
+        eq(mcpTokens.userId, userId),
+        isNull(mcpTokens.revokedAt),
+      ),
+    )
+    .returning({ id: mcpTokens.id, revokedAt: mcpTokens.revokedAt });
 
-  if (!deleted) {
+  if (!revoked) {
     throw new ApiError(404, "NOT_FOUND", "errors.notFound");
   }
-  return { id: deleted.id, revokedAt: new Date().toISOString() };
+  return { id: revoked.id, revokedAt: revoked.revokedAt!.toISOString() };
 }
 
 export async function authenticateMcpBearer(authorizationHeader: string | null): Promise<McpAuthContext> {
   if (!authorizationHeader) {
     throw new ApiError(401, "UNAUTHENTICATED", "errors.unauthenticated");
   }
-  const match = /^Bearer\s+(ksl_[A-Za-z0-9_-]{20,})$/.exec(authorizationHeader.trim());
+  const match = /^Bearer\s+(ksl_[A-Za-z0-9_-]{20,128})$/.exec(authorizationHeader.trim());
   if (!match) {
     throw new ApiError(401, "UNAUTHENTICATED", "errors.unauthenticated");
   }
@@ -288,17 +303,20 @@ export async function authenticateMcpBearer(authorizationHeader: string | null):
     throw new ApiError(403, "PASSWORD_CHANGE_REQUIRED", "passwordChange.required");
   }
 
-  await enforceDbRateLimit({
-    key: `mcp:${row.tokenId}`,
-    max: MCP_REQUESTS_PER_MINUTE,
-    windowSeconds: 60,
-  });
+  const maintenance = await isMaintenanceEnabled();
+  if (!maintenance) {
+    await enforceDbRateLimit({
+      key: `mcp:${row.tokenId}`,
+      max: MCP_REQUESTS_PER_MINUTE,
+      windowSeconds: 60,
+    });
 
-  if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() > 60_000) {
-    await db
-      .update(mcpTokens)
-      .set({ lastUsedAt: now })
-      .where(eq(mcpTokens.id, row.tokenId));
+    if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() > 60_000) {
+      await db
+        .update(mcpTokens)
+        .set({ lastUsedAt: now })
+        .where(eq(mcpTokens.id, row.tokenId));
+    }
   }
 
   return {

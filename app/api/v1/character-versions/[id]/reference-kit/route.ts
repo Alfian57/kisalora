@@ -1,14 +1,18 @@
-import { randomUUID } from "node:crypto";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
-import { characterReferenceSlots, characters, characterVersions, referenceSlots, universes } from "@/db/schema";
+import { characterReferenceSlots, characters, characterVersions, referenceSlots, storedImages, universes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { accountMutation } from "@/lib/auth/api";
 import { readJson } from "@/lib/http";
-import { createQuote, submitJob } from "@/modules/generation/service";
+import {
+  buildScopedIdempotencyKey,
+  findExistingIdempotentJob,
+  selectCharacterImageModel,
+} from "@/modules/generation/character-slot";
+import { idempotencyKey } from "@/modules/generation/contracts";
+import { createQuote, listModels, submitJob } from "@/modules/generation/service";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
-import { universeAccessCondition } from "@/modules/universe/service";
 import { universeId } from "@/modules/universe/schemas";
 
 const kitInput = z.strictObject({
@@ -30,12 +34,14 @@ export async function POST(
 ) {
   return accountMutation(request, async (ownerId) => {
     const versionId = universeId.parse((await context.params).id);
+    const key = idempotencyKey.parse(request.headers.get("Idempotency-Key"));
     const body = kitInput.parse(await readJson(request));
     const db = getDatabase();
 
     const [entry] = await db
       .select({
         universeId: characters.universeId,
+        projectLanguage: universes.projectLanguage,
         characterId: characters.id,
         characterName: characters.name,
         anchorImageId: characterVersions.imageId,
@@ -46,55 +52,93 @@ export async function POST(
       .where(
         and(
           eq(characterVersions.id, versionId),
-          universeAccessCondition(ownerId),
+          eq(universes.ownerUserId, ownerId),
           isNull(universes.deletedAt),
         ),
       );
     if (!entry) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
-    const { limits } = await db.transaction((tx) => readEffectivePlan(tx, ownerId));
+    const [{ limits }, enabledModels, existingSlots] = await Promise.all([
+      db.transaction((tx) => readEffectivePlan(tx, ownerId)),
+      listModels(db),
+      db
+        .select({ slot: characterReferenceSlots.slot, assetId: characterReferenceSlots.assetId })
+        .from(characterReferenceSlots)
+        .where(eq(characterReferenceSlots.versionId, versionId)),
+    ]);
     if (!limits.fullReferenceKit) {
       throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
     }
 
-    const existingSlots = await db
-      .select({ slot: characterReferenceSlots.slot, assetId: characterReferenceSlots.assetId })
-      .from(characterReferenceSlots)
-      .where(eq(characterReferenceSlots.versionId, versionId));
-    const anchorAssetId =
+    const candidateAnchorId =
       existingSlots.find((s) => s.slot === "front")?.assetId ?? entry.anchorImageId;
+    const [validAnchor] = candidateAnchorId
+      ? await db
+          .select({ id: storedImages.id })
+          .from(storedImages)
+          .where(and(
+            eq(storedImages.id, candidateAnchorId),
+            eq(storedImages.universeId, entry.universeId),
+            eq(storedImages.assetType, "image"),
+            isNotNull(storedImages.readyAt),
+            isNotNull(storedImages.approvedAt),
+            isNull(storedImages.archivedAt),
+          ))
+          .limit(1)
+      : [];
+    const anchorAssetId = validAnchor?.id ?? null;
 
+    const uniqueSlots = [...new Set(body.slots)];
     const existingSet = new Set(existingSlots.map((s) => s.slot));
-    const targetSlots = body.slots.filter((slot) => !existingSet.has(slot));
+    const targetSlots = uniqueSlots.filter((slot) => !existingSet.has(slot));
     if (targetSlots.length === 0) {
-      return { queued: [], skipped: body.slots, message: "All requested slots already populated." };
+      return { queued: [], skipped: uniqueSlots, message: "All requested slots already populated." };
     }
 
-    const useModel = anchorAssetId ? body.modelCode : "image-draft";
+    const chosen = selectCharacterImageModel(
+      enabledModels,
+      limits.allowedModelCodes,
+      anchorAssetId ? 1 : 0,
+      anchorAssetId ? body.modelCode : "image-draft",
+    );
+    const useModel = chosen.code;
+    const useRefs = anchorAssetId && (chosen.capabilities.maxReferences ?? 0) > 0 ? [anchorAssetId] : [];
+    const folder = entry.projectLanguage === "id" ? "Karakter AI" : "AI Characters";
     const queued: Array<{ slot: string; jobId: string; status: string; creditsReserved: number }> = [];
     const failed: Array<{ slot: string; code: string }> = [];
 
     for (const slot of targetSlots) {
       try {
+        const fullKey = buildScopedIdempotencyKey("refkit", [versionId, slot, key]);
+        const existingJob = await findExistingIdempotentJob(db, ownerId, fullKey);
+        if (existingJob) {
+          queued.push({
+            slot,
+            jobId: existingJob.jobId,
+            status: existingJob.status,
+            creditsReserved: existingJob.creditsReserved,
+          });
+          continue;
+        }
         const quote = await createQuote(db, ownerId, {
           universeId: entry.universeId,
           modelCode: useModel,
           kind: "image",
           providerProcessingAccepted: body.providerProcessingAccepted,
-          referenceVersionIds: anchorAssetId && useModel !== "image-draft" ? [anchorAssetId] : [],
+          referenceVersionIds: useRefs,
           parameters: {
             feature: "character",
             characterVersionId: versionId,
             targetSlot: slot,
             title: `${entry.characterName} — ${slot}`,
-            folder: "Karakter AI",
+            folder,
           },
         });
         const job = await submitJob(
           db,
           ownerId,
           { quoteId: quote.quoteId, acknowledgedWarningIds: [] },
-          `refkit:${versionId}:${slot}:${randomUUID()}`,
+          fullKey,
         );
         queued.push({ slot, jobId: job.jobId, status: job.status, creditsReserved: job.creditsReserved });
       } catch (error) {

@@ -134,7 +134,7 @@ export async function organizeAsset(ownerId: string, assetId: string, metadata: 
   const { archived, ...fields } = metadata;
   return editUniverseContent(ownerId, file.universeId, async (tx) => {
     if (archived) {
-      const reference = JSON.stringify([{ assetId }]);
+      const reference = JSON.stringify([{ assetId: file.id }]);
       const [used] = await tx.select({ id: stories.id }).from(stories).where(and(
         eq(stories.universeId, file.universeId), isNull(stories.deletedAt),
         sql`(exists (select 1 from ${storyTimelines} where ${storyTimelines.storyId} = ${stories.id}
@@ -269,19 +269,25 @@ export async function bulkOrganizeAssets(actorId: string, universeId: string, co
   });
 }
 
+type DbTransaction = Parameters<Parameters<typeof editUniverseContent>[2]>[0];
+
+async function cleanupOverdueUploads(tx: DbTransaction, ownerId: string) {
+  const cutoff = new Date(Date.now() - 30 * 60_000);
+  const overdue = await tx.select({ id: storedImages.id, universeId: storedImages.universeId, type: storedImages.assetType }).from(storedImages).where(and(
+    eq(storedImages.ownerUserId, ownerId), isNull(storedImages.readyAt),
+    isNull(storedImages.generationJobId), lt(storedImages.createdAt, cutoff),
+    notExists(tx.select({ id: renderJobs.id }).from(renderJobs).where(eq(renderJobs.outputAssetId, storedImages.id))),
+  )).for("update").limit(10);
+  for (const entry of overdue) {
+    const paths = await assetFiles(ownerId, entry.universeId, entry.type, entry.id, true);
+    await Promise.all([rm(paths.temporary, { force: true }), rm(paths.original, { force: true })]);
+    await tx.delete(storedImages).where(eq(storedImages.id, entry.id));
+  }
+}
+
 async function reserveImage(ownerId: string, universeId: string, bytes: number) {
   return editUniverseContent(ownerId, universeId, async (tx, limits) => {
-    const cutoff = new Date(Date.now() - 30 * 60_000);
-    const overdue = await tx.select({ id: storedImages.id, universeId: storedImages.universeId, type: storedImages.assetType }).from(storedImages).where(and(
-      eq(storedImages.ownerUserId, ownerId), isNull(storedImages.readyAt),
-      isNull(storedImages.generationJobId), lt(storedImages.createdAt, cutoff),
-      notExists(tx.select({ id: renderJobs.id }).from(renderJobs).where(eq(renderJobs.outputAssetId, storedImages.id))),
-    )).for("update").limit(10);
-    for (const entry of overdue) {
-      const paths = await assetFiles(ownerId, entry.universeId, entry.type, entry.id, true);
-      await Promise.all([rm(paths.temporary, { force: true }), rm(paths.original, { force: true })]);
-      await tx.delete(storedImages).where(eq(storedImages.id, entry.id));
-    }
+    await cleanupOverdueUploads(tx, ownerId);
     await enforceAccountCapacity(tx, ownerId, limits);
     return reserveImageBytes(tx, ownerId, universeId, bytes, limits);
   });
@@ -332,12 +338,14 @@ export async function uploadMedia(ownerId: string, universeId: string, request: 
   await requireUniverseOwner(ownerId, universeId);
   const reserved = mediaReservationSize(request, type);
   const id = await editUniverseContent(ownerId, universeId, async (tx, limits) => {
+    await cleanupOverdueUploads(tx, ownerId);
     await enforceAccountCapacity(tx, ownerId, limits);
     return reserveImageBytes(tx, ownerId, universeId, reserved, limits, undefined, type, "upload");
   });
-  const paths = await assetFiles(ownerId, universeId, type, id, true);
+  let paths: Awaited<ReturnType<typeof assetFiles>> | undefined;
   let committed = false;
   try {
+    paths = await assetFiles(ownerId, universeId, type, id, true);
     const media = await receiveMedia(request, paths.temporary, reserved, type);
     await link(paths.temporary, paths.original);
     const saved = await editUniverseContent(ownerId, universeId, async (tx) => {
@@ -357,13 +365,16 @@ export async function uploadMedia(ownerId: string, universeId: string, request: 
   } finally {
     if (!committed) {
       try {
-        await getDatabase().delete(storedImages).where(and(eq(storedImages.id, id), isNull(storedImages.readyAt)));
-        await rm(paths.original, { force: true });
+        const [released] = await getDatabase().delete(storedImages)
+          .where(and(eq(storedImages.id, id), isNull(storedImages.readyAt))).returning({ id: storedImages.id });
+        if (released && paths) await rm(paths.original, { force: true });
       } catch {
         console.error("[storage] Media reservation requires recovery.");
       }
     }
-    await rm(paths.temporary, { force: true }).catch(() => console.error("[storage] Temporary media cleanup failed."));
+    if (paths) {
+      await rm(paths.temporary, { force: true }).catch(() => console.error("[storage] Temporary media cleanup failed."));
+    }
   }
 }
 
@@ -420,8 +431,8 @@ export async function serveAsset(
     "Content-Disposition": `${download ? "attachment" : "inline"}; filename*=UTF-8''${name}`,
     "X-Content-Type-Options": "nosniff",
   });
-  if (process.env.NODE_ENV === "production") {
-    headers.set("X-Accel-Redirect", `/_private_media/${internalAssetKey(file.storageOwnerId, file.universeId, file.assetType, id)}`);
+  if (process.env.NODE_ENV === "production" && process.env.KISALORA_ENV !== "test") {
+    headers.set("X-Accel-Redirect", `/_private_media/${internalAssetKey(file.storageOwnerId, file.universeId, file.assetType, file.id)}`);
     return new Response(null, { headers });
   }
   headers.set("Content-Length", String(file.bytes));
@@ -429,7 +440,7 @@ export async function serveAsset(
     headers.set("Content-Length", String(byteRange.end - byteRange.start + 1));
     headers.set("Content-Range", `bytes ${byteRange.start}-${byteRange.end}/${file.bytes}`);
   }
-  return new Response(head ? null : await openDevelopmentAsset(file.storageOwnerId, file.universeId, file.assetType, id, byteRange), {
+  return new Response(head ? null : await openDevelopmentAsset(file.storageOwnerId, file.universeId, file.assetType, file.id, byteRange), {
     status: byteRange ? 206 : 200, headers,
   });
 }

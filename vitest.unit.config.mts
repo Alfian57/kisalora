@@ -13,5 +13,12 @@ export default defineConfig({
     fileParallelism: true,
     hookTimeout: 5_000,
     testTimeout: 5_000,
+    coverage: {
+      provider: "v8",
+      reporter: ["text", "html", "json-summary"],
+      reportsDirectory: "coverage/unit",
+      include: ["modules/**/*.ts", "lib/**/*.ts", "app/api/**/*.ts", "proxy.ts", "workers/**/*.ts"],
+      exclude: ["**/*.d.ts", "**/*.test.ts"],
+    },
   },
 });

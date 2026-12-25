@@ -302,7 +302,15 @@ export function sliceMotion(clip: MotionClipLike, fromMs: number, toMs: number) 
   if (clip.keyframes.length) {
     const hasStart = keyframes.some((kf) => kf.timeMs === 0);
     const hasEnd = keyframes.some((kf) => kf.timeMs === newDuration);
+    const dropInterior = () => {
+      const idx = keyframes.findLastIndex((kf) => kf.timeMs !== 0 && kf.timeMs !== newDuration);
+      keyframes.splice(idx >= 0 ? idx : Math.max(0, keyframes.length - 2), 1);
+    };
     if (fromMs > 0 && !hasStart) {
+      if (keyframes.length >= 64) {
+        // Reserve room for the final keyframe at newDuration by dropping an interior keyframe.
+        dropInterior();
+      }
       keyframes.unshift({
         id: crypto.randomUUID(),
         timeMs: 0,
@@ -314,7 +322,11 @@ export function sliceMotion(clip: MotionClipLike, fromMs: number, toMs: number) 
         opacity: interpolateField(clip.keyframes, "opacity", clip.opacity, fromMs),
       });
     }
-    if (toMs < clip.durationMs && !hasEnd && keyframes.length < 64) {
+    if (toMs < clip.durationMs && !hasEnd) {
+      if (keyframes.length >= 64) {
+        // Preserve the end pose at toMs by dropping an interior keyframe instead of truncating.
+        dropInterior();
+      }
       keyframes.push({
         id: crypto.randomUUID(),
         timeMs: newDuration,
@@ -327,12 +339,15 @@ export function sliceMotion(clip: MotionClipLike, fromMs: number, toMs: number) 
       });
     }
   }
+  const capped = keyframes.length > 64
+    ? [...keyframes.slice(0, 63), keyframes[keyframes.length - 1]]
+    : keyframes;
   const animation: ClipAnimation = {
     in: fromMs > 0 ? { kind: "none", durationMs: 500 } : { ...clip.animation.in },
     out: toMs < clip.durationMs ? { kind: "none", durationMs: 500 } : { ...clip.animation.out },
   };
   const transitionIn: Transition = fromMs > 0 ? defaultTransition() : { ...clip.transitionIn };
-  return { keyframes: keyframes.slice(0, 64), animation, transitionIn };
+  return { keyframes: capped, animation, transitionIn };
 }
 
 export function upsertKeyframe(

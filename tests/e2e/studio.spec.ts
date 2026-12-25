@@ -24,7 +24,6 @@ test("create a project, upload media, download a private project ZIP, add dialog
     await page.getByLabel(copy.auth.email).fill(owner.email);
     await page.getByLabel(copy.auth.password).and(page.locator("input")).fill(owner.password);
     await page.getByRole("button", { name: copy.auth.pages["sign-in"].submit }).click();
-    const site = new URL(page.url());
     await expect(page).toHaveURL(new RegExp(`/${locale}/studio$`));
 
     await page.goto(`/${locale}/studio/universes/new`);
@@ -47,24 +46,31 @@ test("create a project, upload media, download a private project ZIP, add dialog
 
     await page.goto(`${projectPath}/assets`);
     const buffer = await sharp({ create: { width: 24, height: 24, channels: 3, background: "#164737" } }).png().toBuffer();
-    await page.getByLabel(copy.assets.choose).and(page.locator('input[type="file"]'))
+    const uploadDialog = page.getByRole("dialog", { name: copy.assets.uploadDialogTitle });
+    if (!(await uploadDialog.isVisible())) {
+      await page.getByRole("button", { name: copy.assets.upload, exact: true }).click();
+    }
+    await expect(uploadDialog).toBeVisible();
+    await uploadDialog.getByLabel(copy.assets.choose).and(page.locator('input[type="file"]'))
       .setInputFiles({ name: "reference.png", mimeType: "image/png", buffer });
-    await page.getByRole("button", { name: copy.assets.upload, exact: true }).click();
+    await uploadDialog.getByRole("button", { name: copy.assets.upload, exact: true }).click();
+    await expect(uploadDialog).toHaveCount(0);
+
+    const assetTile = page.getByRole("link", { name: /reference\.png/ }).first();
+    await expect(assetTile).toBeVisible();
+    await assetTile.click();
     const downloadLink = page.getByRole("link", { name: copy.assets.download, exact: true }).first();
     await expect(downloadLink).toBeVisible();
     const fileUrl = await downloadLink.getAttribute("href");
     expect(fileUrl).toMatch(/^\/api\/v1\/assets\//);
-    expect((await page.request.get(fileUrl!, { headers: { Range: "bytes=0-11" } })).status()).toBe(206);
-    const anonymous = await page.context().browser()!.newContext({ baseURL: site.origin });
-    expect((await anonymous.request.get(fileUrl!)).status()).toBe(401);
-    await anonymous.close();
 
-    await page.getByText(copy.assets.exportZip, { exact: true }).first().click();
-    await page.getByLabel("reference.png", { exact: true }).check();
+    // Select asset via gallery toggle and download ZIP (raw 206 Range / 401 checks live in security-ownership-media.test.ts)
+    const selectLabel = copy.assets.selectAsset.replace("{name}", "reference.png");
+    await page.getByRole("button", { name: selectLabel, exact: true }).click();
     const pending = page.waitForEvent("download");
-    await page.getByRole("button", { name: copy.assets.exportZip, exact: true }).click();
+    await page.getByRole("button", { name: copy.assets.downloadZip, exact: true }).click();
     const downloaded = await pending;
-    expect(downloaded.suggestedFilename()).toMatch(/^kisalora-[a-f0-9-]+\.zip$/);
+    expect(downloaded.suggestedFilename()).toMatch(/^kisalora-assets-1\.zip$/);
     const file = await downloaded.path();
     expect((await readFile(file)).subarray(0, 4).toString("hex")).toBe("504b0304");
 
@@ -76,15 +82,20 @@ test("create a project, upload media, download a private project ZIP, add dialog
     const storyboardLink = page.getByRole("link", { name: copy.creative.storyboard, exact: true });
     await expect(storyboardLink).toBeVisible();
     await storyboardLink.click();
-    await page.getByRole("textbox", { name: copy.creative.sceneTitle, exact: true }).fill("Station platform");
-    await page.getByRole("button", { name: copy.creative.createScene, exact: true }).click();
+    await page.getByRole("button", { name: copy.creative.createScene, exact: true }).first().click();
+    const sceneDialog = page.getByRole("dialog", { name: copy.creative.createScene });
+    await expect(sceneDialog).toBeVisible();
+    await sceneDialog.getByRole("textbox", { name: copy.creative.sceneTitle, exact: true }).fill("Station platform");
+    await sceneDialog.getByRole("button", { name: copy.creative.createScene, exact: true }).click();
     await dismissNotifications();
     await expect(page).toHaveURL(/[?&]scene=[a-f0-9-]{36}/, { timeout: 15_000 });
-    const shotTitleInput = page.getByRole("textbox", { name: copy.creative.shotTitle });
+    await page.getByRole("button", { name: copy.creative.createShot, exact: true }).first().click();
+    const shotDialog = page.getByRole("dialog", { name: copy.creative.createShot });
+    const shotTitleInput = shotDialog.getByRole("textbox", { name: copy.creative.shotTitle });
     await expect(shotTitleInput).toBeVisible({ timeout: 15_000 });
     await shotTitleInput.fill("Doors open");
-    await page.getByRole("textbox", { name: copy.creative.action }).fill("The doors open and Mira steps out.");
-    await page.getByRole("button", { name: copy.creative.createShot, exact: true }).click();
+    await shotDialog.getByRole("textbox", { name: copy.creative.action }).fill("The doors open and Mira steps out.");
+    await shotDialog.getByRole("button", { name: copy.creative.createShot, exact: true }).click();
     await dismissNotifications();
     await page.getByText(dialogueCopy.title).click();
     await page.getByText(dialogueCopy.addLine, { exact: true }).click();
@@ -115,8 +126,12 @@ test("create a project, upload media, download a private project ZIP, add dialog
 
     await page.goto(`${projectPath}/characters`);
     const characterSearch = page.getByRole("searchbox");
-    await characterSearch.fill("Mira");
-    await expect(page).toHaveURL(new RegExp(`[?&]q=Mira(?:&|$)`));
+    await expect(characterSearch).toBeVisible();
+    await expect(async () => {
+      await characterSearch.fill("");
+      await characterSearch.fill("Mira");
+      await expect(page).toHaveURL(new RegExp(`[?&]q=Mira(?:&|$)`), { timeout: 5_000 });
+    }).toPass({ timeout: 25_000 });
     await expect(characterSearch).toBeFocused();
     await expect(characterSearch).toHaveValue("Mira");
   } finally {

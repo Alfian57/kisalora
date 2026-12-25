@@ -28,6 +28,7 @@ const adminVoucherSchema = z.object({
   maxUsesPerUser: z.number().nullable(),
   firstPurchaseOnly: z.boolean(),
   active: z.boolean(),
+  dodoDiscountCode: z.string().nullable().optional(),
   redeemedCount: z.number(),
   reservedCount: z.number(),
   totalDiscountCents: z.number(),
@@ -65,6 +66,9 @@ export function VouchersConsole({
   const [maxTotalUses, setMaxTotalUses] = useState("");
   const [maxUsesPerUser, setMaxUsesPerUser] = useState("");
   const [firstPurchaseOnly, setFirstPurchaseOnly] = useState(false);
+  const [dodoDiscountCode, setDodoDiscountCode] = useState("");
+  const [editingDodoId, setEditingDodoId] = useState<string | null>(null);
+  const [editingDodoValue, setEditingDodoValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -86,6 +90,7 @@ export function VouchersConsole({
         maxTotalUses: maxTotalUses ? Number(maxTotalUses) : null,
         maxUsesPerUser: maxUsesPerUser ? Number(maxUsesPerUser) : null,
         firstPurchaseOnly,
+        dodoDiscountCode: dodoDiscountCode.trim() || null,
         active: true,
       };
       await adminRequest("/api/v1/admin/vouchers", { method: "POST", body: JSON.stringify(payload) }, z.unknown());
@@ -93,6 +98,7 @@ export function VouchersConsole({
       setVouchers(fresh.items);
       setCode("");
       setName("");
+      setDodoDiscountCode("");
       notifySuccess(isId ? "Voucher berhasil dibuat." : "Voucher created.");
       router.refresh();
     } catch {
@@ -118,6 +124,23 @@ export function VouchersConsole({
       router.refresh();
     } catch {
       notifyError(isId ? "Gagal memperbarui voucher." : "Failed to update voucher.");
+    }
+  }
+
+  async function saveDodoCode(item: AdminVoucherItem) {
+    const normalized = editingDodoValue.trim() || null;
+    try {
+      await adminRequest(
+        `/api/v1/admin/vouchers/${item.id}`,
+        { method: "PATCH", body: JSON.stringify({ dodoDiscountCode: normalized }) },
+        z.unknown(),
+      );
+      setVouchers((prev) => prev.map((v) => (v.id === item.id ? { ...v, dodoDiscountCode: normalized } : v)));
+      setEditingDodoId(null);
+      notifySuccess(isId ? "Kode diskon Dodo diperbarui." : "Dodo discount code updated.");
+      router.refresh();
+    } catch {
+      notifyError(isId ? "Gagal memperbarui kode diskon Dodo." : "Failed to update Dodo discount code.");
     }
   }
 
@@ -182,6 +205,10 @@ export function VouchersConsole({
             <FieldCaption>{isId ? "Batas per User" : "Per-User Limit"}</FieldCaption>
             <input type="number" min={1} value={maxUsesPerUser} onChange={(e) => setMaxUsesPerUser(e.target.value)} placeholder="∞" />
           </label>
+          <label>
+            <FieldCaption>{isId ? "Kode Diskon Dodo (opsional)" : "Dodo Discount Code (optional)"}</FieldCaption>
+            <input maxLength={32} value={dodoDiscountCode} onChange={(e) => setDodoDiscountCode(e.target.value.trim())} placeholder="DODO_SAVE10" />
+          </label>
         </div>
 
         <label className={styles.checkbox}>
@@ -215,7 +242,8 @@ export function VouchersConsole({
                   : v.appliesTo === "topup"
                     ? isId ? "Top-up" : "Top-ups"
                     : isId ? "Semua" : "All";
-              return (
+
+  return (
                 <article key={v.id} className={`${workspace.panel} ${styles.voucherCard}`}>
                   <header className={styles.voucherHeader}>
                     <div className={styles.voucherIdentity}>
@@ -256,6 +284,43 @@ export function VouchersConsole({
                     <div>
                       <dt>{isId ? "Total diskon" : "Total discount"}</dt>
                       <dd>${(v.totalDiscountCents / 100).toFixed(2)}</dd>
+                    </div>
+                    <div>
+                      <dt>{isId ? "Kode Dodo" : "Dodo code"}</dt>
+                      <dd>
+                        {editingDodoId === v.id ? (
+                          <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                            <input
+                              aria-label={isId ? "Kode diskon Dodo" : "Dodo discount code"}
+                              maxLength={32}
+                              value={editingDodoValue}
+                              onChange={(e) => setEditingDodoValue(e.target.value)}
+                              placeholder="DODO_SAVE10"
+                              style={{ width: 120 }}
+                            />
+                            <button type="button" className={workspace.secondary} onClick={() => void saveDodoCode(v)}>
+                              {isId ? "Simpan" : "Save"}
+                            </button>
+                            <button type="button" className={workspace.secondary} onClick={() => setEditingDodoId(null)}>
+                              {isId ? "Batal" : "Cancel"}
+                            </button>
+                          </span>
+                        ) : (
+                          <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                            <span>{v.dodoDiscountCode || (isId ? "Belum diatur" : "Not set")}</span>
+                            <button
+                              type="button"
+                              className={workspace.secondary}
+                              onClick={() => {
+                                setEditingDodoId(v.id);
+                                setEditingDodoValue(v.dodoDiscountCode ?? "");
+                              }}
+                            >
+                              {isId ? "Ubah" : "Edit"}
+                            </button>
+                          </span>
+                        )}
+                      </dd>
                     </div>
                   </dl>
                 </article>

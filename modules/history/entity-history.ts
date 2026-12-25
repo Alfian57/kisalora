@@ -23,8 +23,8 @@ import {
   type WorldDetails,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
-import type { LocationDetails } from "@/modules/story/production";
-import { compositionSchema, type Composition } from "@/modules/timeline/composition";
+import type { LocationDetails, ShotProduction } from "@/modules/story/production";
+import { compositionSchema, isTextTrack, sourceSpanMs, validateSources, type Composition } from "@/modules/timeline/composition";
 import { editUniverseContent, universeAccessCondition } from "@/modules/universe/service";
 import { normalizePlaceProfile } from "@/modules/world/place-contracts";
 import { normalizeWorldProfile } from "@/modules/world/world-profile";
@@ -160,24 +160,51 @@ export async function listEntityHistory<TSnapshot = Record<string, unknown>>(
   }));
 }
 
-async function validUniverseImageIds(tx: Transaction, universeId: string, candidateIds: string[]) {
+async function validUniverseAssets(
+  tx: Transaction,
+  universeId: string,
+  ownerUserId: string,
+  candidateIds: string[],
+  options: { assetType?: "image" | "audio"; requireApproved?: boolean } = {},
+) {
   const unique = [...new Set(candidateIds.filter(Boolean))];
-  if (!unique.length) return new Set<string>();
-  const rows = await tx
-    .select({ id: storedImages.id })
+  if (!unique.length) return [];
+  const { assetType, requireApproved = true } = options;
+  return tx
+    .select({
+      id: storedImages.id,
+      type: storedImages.assetType,
+      durationMs: storedImages.durationMs,
+    })
     .from(storedImages)
     .where(and(
       eq(storedImages.universeId, universeId),
+      eq(storedImages.ownerUserId, ownerUserId),
       inArray(storedImages.id, unique),
+      assetType ? eq(storedImages.assetType, assetType) : undefined,
+      requireApproved ? isNotNull(storedImages.approvedAt) : undefined,
       isNotNull(storedImages.readyAt),
       isNull(storedImages.archivedAt),
     ));
+}
+
+async function validUniverseImageIds(
+  tx: Transaction,
+  universeId: string,
+  ownerUserId: string,
+  candidateIds: string[],
+  assetType: "image" | "audio" = "image",
+) {
+  const rows = await validUniverseAssets(tx, universeId, ownerUserId, candidateIds, {
+    assetType,
+    requireApproved: true,
+  });
   return new Set(rows.map((row) => row.id));
 }
 
 export async function restoreWorldRecordHistory(actorId: string, recordId: string, historyId: string) {
   const universeId = await assertEntityAccess(actorId, "world_record", recordId);
-  return editUniverseContent(actorId, universeId, async (tx) => {
+  return editUniverseContent(actorId, universeId, async (tx, _limits, ownerId) => {
     const [target] = await tx
       .select()
       .from(entityHistory)
@@ -204,10 +231,10 @@ export async function restoreWorldRecordHistory(actorId: string, recordId: strin
     const rawRefIds = Array.isArray(snap.details?.referenceImageIds)
       ? snap.details.referenceImageIds.filter((id): id is string => typeof id === "string" && Boolean(id))
       : undefined;
-    const validImgs = await validUniverseImageIds(tx, universeId, [
+    const validImgs = await validUniverseImageIds(tx, universeId, ownerId, [
       ...(snap.referenceId ? [snap.referenceId] : []),
       ...(rawRefIds ?? []),
-    ]);
+    ], "image");
     const validRefIds = rawRefIds?.filter((id) => validImgs.has(id));
     const refId = (snap.referenceId && validImgs.has(snap.referenceId) ? snap.referenceId : null) ?? validRefIds?.[0] ?? null;
     const nextDetails: WorldDetails = { ...(snap.details ?? {}) };
@@ -215,6 +242,20 @@ export async function restoreWorldRecordHistory(actorId: string, recordId: strin
       if (validRefIds.length > 0) nextDetails.referenceImageIds = validRefIds;
       else delete nextDetails.referenceImageIds;
     }
+    const [activeStories, activeWorldRecords] = await Promise.all([
+      tx.select({ id: stories.id }).from(stories).where(and(eq(stories.universeId, universeId), isNull(stories.deletedAt))),
+      tx.select({ id: worldRecords.id }).from(worldRecords).where(and(eq(worldRecords.universeId, universeId), isNull(worldRecords.archivedAt))),
+    ]);
+    const activeStorySet = new Set(activeStories.map((s) => s.id));
+    const activeWorldSet = new Set(activeWorldRecords.map((r) => r.id));
+    if (nextDetails.storyId && !activeStorySet.has(nextDetails.storyId)) nextDetails.storyId = null;
+    if (nextDetails.relatedRecordId && !activeWorldSet.has(nextDetails.relatedRecordId)) nextDetails.relatedRecordId = null;
+    if (Array.isArray(nextDetails.history)) {
+      nextDetails.history = nextDetails.history.filter((entry) => activeStorySet.has(entry.storyId));
+    }
+    const normalizedWorldProfile = normalizeWorldProfile(snap.profile, record.kind);
+    normalizedWorldProfile.linkedStoryIds = normalizedWorldProfile.linkedStoryIds.filter((id) => activeStorySet.has(id));
+    normalizedWorldProfile.relations = normalizedWorldProfile.relations.filter((rel) => activeWorldSet.has(rel.recordId));
     const now = new Date();
 
     await tx
@@ -232,7 +273,7 @@ export async function restoreWorldRecordHistory(actorId: string, recordId: strin
     await tx
       .update(worldRecords)
       .set({
-        profile: normalizeWorldProfile(snap.profile, record.kind),
+        profile: normalizedWorldProfile,
         profileRevision: sql`${worldRecords.profileRevision} + 1`,
         activeVersion: latestVer.version,
         archivedAt: snap.archived ? now : null,
@@ -256,7 +297,7 @@ export async function restoreWorldRecordHistory(actorId: string, recordId: strin
 
 export async function restoreLocationHistory(actorId: string, locationId: string, historyId: string) {
   const universeId = await assertEntityAccess(actorId, "location", locationId);
-  return editUniverseContent(actorId, universeId, async (tx) => {
+  return editUniverseContent(actorId, universeId, async (tx, _limits, ownerId) => {
     const [target] = await tx
       .select()
       .from(entityHistory)
@@ -283,10 +324,10 @@ export async function restoreLocationHistory(actorId: string, locationId: string
     const rawRefIds = Array.isArray(snap.details?.referenceImageIds)
       ? snap.details.referenceImageIds.filter((id): id is string => typeof id === "string" && Boolean(id))
       : undefined;
-    const validImgs = await validUniverseImageIds(tx, universeId, [
+    const validImgs = await validUniverseImageIds(tx, universeId, ownerId, [
       ...(snap.imageId ? [snap.imageId] : []),
       ...(rawRefIds ?? []),
-    ]);
+    ], "image");
     const validRefIds = rawRefIds?.filter((id) => validImgs.has(id));
     const imageId = (snap.imageId && validImgs.has(snap.imageId) ? snap.imageId : null) ?? validRefIds?.[0] ?? null;
     const nextDetails: LocationDetails = { ...(snap.details ?? {}) };
@@ -294,13 +335,33 @@ export async function restoreLocationHistory(actorId: string, locationId: string
       if (validRefIds.length > 0) nextDetails.referenceImageIds = validRefIds;
       else delete nextDetails.referenceImageIds;
     }
+    if (nextDetails.regionId) {
+      const [validRegion] = await tx
+        .select({ id: worldRecords.id })
+        .from(worldRecords)
+        .where(
+          and(
+            eq(worldRecords.id, nextDetails.regionId),
+            eq(worldRecords.universeId, universeId),
+            eq(worldRecords.kind, "region"),
+            isNull(worldRecords.archivedAt),
+          ),
+        )
+        .limit(1);
+      if (!validRegion) delete nextDetails.regionId;
+    }
+    const activeStoryRowsForLoc = await tx.select({ id: stories.id }).from(stories)
+      .where(and(eq(stories.universeId, universeId), isNull(stories.deletedAt)));
+    const activeStorySetForLoc = new Set(activeStoryRowsForLoc.map((s) => s.id));
+    const normalizedLocProfile = normalizePlaceProfile(snap.placeProfile);
+    normalizedLocProfile.linkedStoryIds = normalizedLocProfile.linkedStoryIds.filter((id) => activeStorySetForLoc.has(id));
     const now = new Date();
 
     await tx
       .update(locations)
       .set({
         name: snap.name || loc.name,
-        placeProfile: normalizePlaceProfile(snap.placeProfile),
+        placeProfile: normalizedLocProfile,
         placeRevision: sql`${locations.placeRevision} + 1`,
       })
       .where(eq(locations.id, locationId));
@@ -333,7 +394,7 @@ export async function restoreLocationHistory(actorId: string, locationId: string
 
 export async function restoreStoryHistory(actorId: string, storyId: string, historyId: string) {
   const universeId = await assertEntityAccess(actorId, "story", storyId);
-  return editUniverseContent(actorId, universeId, async (tx) => {
+  return editUniverseContent(actorId, universeId, async (tx, _limits, ownerId) => {
     const [target] = await tx
       .select()
       .from(entityHistory)
@@ -399,7 +460,10 @@ export async function restoreStoryHistory(actorId: string, storyId: string, hist
         : [],
     );
 
-    const candidateCharIds = snapScenes.flatMap((s) => s.shots.map((sh) => sh.characterVersionId)).filter((v): v is string => Boolean(v));
+    const candidateCharIds = snapScenes.flatMap((s) => s.shots.flatMap((sh) => [
+      ...(sh.characterVersionId ? [sh.characterVersionId] : []),
+      ...(Array.isArray(sh.production?.castVersionIds) ? sh.production.castVersionIds : []),
+    ])).filter((v): v is string => Boolean(v));
     const validCharIds = new Set(
       candidateCharIds.length
         ? (await tx.select({ id: characterVersions.id }).from(characterVersions)
@@ -409,10 +473,39 @@ export async function restoreStoryHistory(actorId: string, storyId: string, hist
         : [],
     );
 
+    const candidatePropVerIds = snapScenes.flatMap((s) =>
+      s.shots.flatMap((sh) => (Array.isArray(sh.production?.props) ? sh.production.props.map((p) => p.versionId) : [])),
+    ).filter((v): v is string => Boolean(v));
+    const validPropVerIds = new Set(
+      candidatePropVerIds.length
+        ? (await tx.select({ id: worldRecordVersions.id }).from(worldRecordVersions)
+            .innerJoin(worldRecords, eq(worldRecords.id, worldRecordVersions.recordId))
+            .where(and(
+              eq(worldRecords.universeId, universeId),
+              isNull(worldRecords.archivedAt),
+              inArray(worldRecordVersions.id, candidatePropVerIds),
+            )))
+            .map((r) => r.id)
+        : [],
+    );
+
+    const candidateMediaIds = snapScenes.flatMap((s) =>
+      s.shots.flatMap((sh) => [
+        sh.production?.pictureId,
+        sh.production?.videoId,
+        ...(Array.isArray(sh.production?.takeIds) ? sh.production.takeIds : []),
+      ]),
+    ).filter((v): v is string => Boolean(v));
+    const validMediaRows = await validUniverseAssets(tx, universeId, ownerId, candidateMediaIds, { requireApproved: true });
+    const validMediaIds = new Set(validMediaRows.map((r) => r.id));
+
     const candidateAudioIds = snapScenes.flatMap((s) =>
       s.shots.flatMap((sh) => sh.dialogue.map((d) => d.audioId)),
     ).filter((v): v is string => Boolean(v));
-    const validAudioIds = await validUniverseImageIds(tx, universeId, candidateAudioIds);
+    const validAudioIds = await validUniverseImageIds(tx, universeId, ownerId, candidateAudioIds, "audio");
+
+    // Delete all dialogue lines for the story upfront so lines moved between shots never collide on PK
+    await tx.delete(dialogueLines).where(eq(dialogueLines.storyId, storyId));
 
     const existingScenes = await tx.select({ id: scenes.id, position: scenes.position }).from(scenes)
       .where(eq(scenes.storyId, storyId));
@@ -484,6 +577,18 @@ export async function restoreStoryHistory(actorId: string, storyId: string, hist
         const shotPos = shIdx + 1;
         const charVerId = sh.characterVersionId && validCharIds.has(sh.characterVersionId) ? sh.characterVersionId : null;
         const durationMs = Math.max(100, Number(sh.durationMs) || 5000);
+        const rawProd = (sh.production ?? {}) as ShotProduction;
+        const sanitizedPictureId = rawProd.pictureId && validMediaIds.has(rawProd.pictureId) ? rawProd.pictureId : null;
+        const sanitizedVideoId = rawProd.videoId && validMediaIds.has(rawProd.videoId) ? rawProd.videoId : null;
+        const sanitizedProd: ShotProduction = {
+          ...rawProd,
+          pictureId: sanitizedPictureId,
+          videoId: sanitizedVideoId,
+          ...(Array.isArray(rawProd.takeIds) ? { takeIds: rawProd.takeIds.filter((id) => validMediaIds.has(id)) } : {}),
+          ...(Array.isArray(rawProd.castVersionIds) ? { castVersionIds: rawProd.castVersionIds.filter((id) => validCharIds.has(id)) } : {}),
+          ...(Array.isArray(rawProd.props) ? { props: rawProd.props.filter((p) => validPropVerIds.has(p.versionId)) } : {}),
+          status: rawProd.status === "approved" && !sanitizedPictureId && !sanitizedVideoId ? "draft" : rawProd.status,
+        };
         if (existingShotSet.has(sh.id)) {
           await tx.update(shots).set({
             position: shotPos,
@@ -492,7 +597,7 @@ export async function restoreStoryHistory(actorId: string, storyId: string, hist
             camera: sh.camera ?? "",
             durationMs,
             characterVersionId: charVerId,
-            production: sh.production ?? {},
+            production: sanitizedProd,
             deletedAt: null,
             revision: sql`${shots.revision} + 1`,
           }).where(eq(shots.id, sh.id));
@@ -506,11 +611,10 @@ export async function restoreStoryHistory(actorId: string, storyId: string, hist
             camera: sh.camera ?? "",
             durationMs,
             characterVersionId: charVerId,
-            production: sh.production ?? {},
+            production: sanitizedProd,
           });
         }
 
-        await tx.delete(dialogueLines).where(eq(dialogueLines.shotId, sh.id));
         const lines = Array.isArray(sh.dialogue) ? sh.dialogue : [];
         if (lines.length > 0) {
           await tx.insert(dialogueLines).values(
@@ -548,7 +652,7 @@ export async function restoreStoryHistory(actorId: string, storyId: string, hist
 
 export async function restoreTimelineHistory(actorId: string, storyId: string, historyId: string) {
   const universeId = await assertEntityAccess(actorId, "timeline", storyId);
-  return editUniverseContent(actorId, universeId, async (tx, limits) => {
+  return editUniverseContent(actorId, universeId, async (tx, limits, ownerId) => {
     if (!limits.sequencer) throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
 
     const [target] = await tx
@@ -566,11 +670,39 @@ export async function restoreTimelineHistory(actorId: string, storyId: string, h
     const parsed = compositionSchema.parse(snap.composition);
 
     const candidateAssetIds = parsed.clips.map((c) => c.assetId).filter((v): v is string => Boolean(v));
-    const validAssets = await validUniverseImageIds(tx, universeId, candidateAssetIds);
+    const assets = await validUniverseAssets(tx, universeId, ownerId, candidateAssetIds, {
+      requireApproved: false,
+    });
+    const sourceMap = new Map(assets.map((asset) => [asset.id, asset]));
+    const candidateShotIds = [...new Set(parsed.clips.flatMap((c) => c.shotId ? [c.shotId] : []))];
+    const validShotIds = candidateShotIds.length
+      ? new Set(
+          (await tx
+            .select({ id: shots.id })
+            .from(shots)
+            .innerJoin(scenes, eq(scenes.id, shots.sceneId))
+            .where(and(eq(scenes.storyId, storyId), inArray(shots.id, candidateShotIds))))
+            .map((row) => row.id),
+        )
+      : new Set<string>();
     const cleaned: Composition = {
       ...parsed,
-      clips: parsed.clips.filter((clip) => !clip.assetId || validAssets.has(clip.assetId)),
+      clips: parsed.clips.filter((clip) => {
+        if (clip.shotId && !validShotIds.has(clip.shotId)) return false;
+        if (isTextTrack(clip.trackId)) return !clip.assetId && !clip.extractedAudio;
+        const asset = clip.assetId ? sourceMap.get(clip.assetId) : undefined;
+        if (!asset) return false;
+        if (clip.trackId.startsWith("A")) {
+          const validType = clip.extractedAudio ? asset.type === "video" : asset.type === "audio";
+          return validType && asset.durationMs !== null && clip.sourceMs + sourceSpanMs(clip) <= asset.durationMs;
+        }
+        return !clip.extractedAudio && asset.type !== "audio"
+          && (asset.type === "image" || (asset.durationMs !== null && clip.sourceMs + sourceSpanMs(clip) <= asset.durationMs));
+      }),
     };
+    if (!validateSources(cleaned, assets)) {
+      throw new ApiError(422, "INVALID_TIMELINE", "errors.validation");
+    }
 
     const [current] = await tx
       .select({ revision: storyTimelines.revision })

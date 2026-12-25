@@ -5,6 +5,7 @@ import { user } from "@/db/schema";
 import { routing } from "@/i18n/routing";
 import { requireApiAccount } from "@/lib/auth/session";
 import { apiResponse, readJson, requireSameOrigin } from "@/lib/http";
+import { assertWritesEnabled } from "@/lib/maintenance";
 import { userAvatarUrl } from "@/modules/asset/avatar";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
 
@@ -26,6 +27,7 @@ export function GET() {
 export function PATCH(request: Request) {
   return apiResponse(async () => {
     requireSameOrigin(request);
+    await assertWritesEnabled();
     const { id } = await requireApiAccount();
     const input = updateProfile.parse(await readJson(request));
     return getDatabase().transaction(async (tx) => {

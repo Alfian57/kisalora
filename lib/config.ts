@@ -32,7 +32,7 @@ export function simulationEnabled(feature: "generation" | "payment") {
   const deployment = readEnv("KISALORA_ENV")
     ?? (process.env.NODE_ENV === "production" ? "production" : "development");
   if (!["development", "staging", "test"].includes(deployment)) return false;
-  if (process.env.NODE_ENV === "production" && deployment !== "staging") return false;
+  if (process.env.NODE_ENV === "production" && !["staging", "test"].includes(deployment)) return false;
   return feature === "generation"
     ? getGenerationProviderMode() === "mock"
     : getPaymentProviderMode() === "mock";
@@ -41,6 +41,7 @@ export function simulationEnabled(feature: "generation" | "payment") {
 export function generationAvailable() {
   const deployment = readEnv("KISALORA_ENV")
     ?? (process.env.NODE_ENV === "production" ? "production" : "development");
+  if (process.env.NODE_ENV === "production" && deployment === "development") return false;
   const mode = getGenerationProviderMode();
   if (deployment === "production") return process.env.NODE_ENV === "production" && mode === "fal";
   return ["development", "staging", "test"].includes(deployment) && mode !== "off";
@@ -49,6 +50,7 @@ export function generationAvailable() {
 export function paymentAvailable() {
   const deployment = readEnv("KISALORA_ENV")
     ?? (process.env.NODE_ENV === "production" ? "production" : "development");
+  if (process.env.NODE_ENV === "production" && deployment === "development") return false;
   const mode = getPaymentProviderMode();
   if (deployment === "production") return process.env.NODE_ENV === "production" && mode === "live";
   if (deployment === "staging") return mode === "mock" || mode === "test";
@@ -99,7 +101,6 @@ export function getS3StorageConfig() {
   });
   if (!parsed.success) throw new Error("Check S3_ENDPOINT, S3_REGION, S3_BUCKET, and S3 credentials.");
   const settings = parsed.data;
-  const deployment = deploymentName();
   if (process.env.NODE_ENV === "production" && settings.endpoint && new URL(settings.endpoint).protocol !== "https:") {
     throw new Error("S3_ENDPOINT must use HTTPS in production.");
   }
@@ -108,9 +109,6 @@ export function getS3StorageConfig() {
   }
   if (settings.endpoint && new URL(settings.endpoint).password) {
     throw new Error("S3_ENDPOINT must not include credentials.");
-  }
-  if (!settings.endpoint && deployment !== "development" && deployment !== "test") {
-    return settings;
   }
   return settings;
 }
@@ -139,11 +137,11 @@ export function getAuthConfig() {
 
   const settings = parsed.data;
   const url = new URL(settings.url);
-  // Keep the HTTP exception limited to the loopback-only built staging preview.
-  const localStagingPreview = settings.deployment === "staging"
+  // Keep the HTTP exception limited to loopback-only built staging/test previews.
+  const localLoopbackPreview = (settings.deployment === "staging" || settings.deployment === "test")
     && url.protocol === "http:"
     && ["localhost", "127.0.0.1", "[::1]", "::1"].includes(url.hostname);
-  if (url.href !== `${url.origin}/` || (production && url.protocol !== "https:" && !localStagingPreview)) {
+  if (url.href !== `${url.origin}/` || (production && url.protocol !== "https:" && !localLoopbackPreview)) {
     throw new Error("APP_URL must be a site origin and must use HTTPS in production.");
   }
   if (Boolean(settings.googleClientId) !== Boolean(settings.googleClientSecret)) {
@@ -166,10 +164,10 @@ export function getAuthConfig() {
     ? { transport: "file" as const }
     : mailTransport === "smtp" && smtp.success ? { transport: "smtp" as const, ...smtp.data } : null;
   if (!mail) throw new Error("Check MAIL_TRANSPORT, SMTP_HOST, SMTP_PORT and MAIL_FROM.");
-  if ((settings.deployment === "development" || settings.deployment === "test" || localStagingPreview)
+  if ((settings.deployment === "development" || settings.deployment === "test" || localLoopbackPreview)
     && mail.transport === "smtp" && !["localhost", "127.0.0.1", "::1"].includes(mail.host)) {
     throw new Error("Local SMTP must target the loopback Mailpit service.");
   }
 
-  return { ...settings, mail, url: url.origin, production: production && !localStagingPreview };
+  return { ...settings, mail, url: url.origin, production: production && !localLoopbackPreview };
 }

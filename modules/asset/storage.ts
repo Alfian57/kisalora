@@ -5,6 +5,9 @@ import { z } from "zod";
 import { getStorageRoot } from "@/lib/config";
 
 const key = z.uuid();
+function normalizeKey(value: string) {
+  return key.parse(value).toLowerCase();
+}
 export type StoredAssetType = "image" | "audio" | "video";
 
 function assetDirectory(type: StoredAssetType) {
@@ -35,17 +38,18 @@ export async function imageFiles(ownerId: string, universeId: string, id: string
 }
 
 export async function assetFiles(ownerId: string, universeId: string, type: StoredAssetType, id: string, create = false) {
-  const parts = [key.parse(ownerId), key.parse(universeId), assetDirectory(type), key.parse(id)];
+  const assetId = normalizeKey(id);
+  const parts = [normalizeKey(ownerId), normalizeKey(universeId), assetDirectory(type), assetId];
   const [temporary, images] = await Promise.all([
     storageDirectory(["temporary"], create),
     storageDirectory(["users", ...parts.slice(0, -1)], create),
   ]);
-  return { temporary: join(temporary, id), original: join(images, id) };
+  return { temporary: join(temporary, assetId), original: join(images, assetId) };
 }
 
 export async function removeUniverseStorage(ownerId: string, universeId: string) {
   try {
-    const dir = await storageDirectory(["users", key.parse(ownerId), key.parse(universeId)], false);
+    const dir = await storageDirectory(["users", normalizeKey(ownerId), normalizeKey(universeId)], false);
     await rm(dir, { recursive: true, force: true });
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return;
@@ -54,8 +58,8 @@ export async function removeUniverseStorage(ownerId: string, universeId: string)
 }
 
 export async function templateAssetFile(templateId: string, type: StoredAssetType, assetId: string, create = false) {
-  const dir = await storageDirectory(["templates", key.parse(templateId), assetDirectory(type)], create);
-  return join(dir, key.parse(assetId));
+  const dir = await storageDirectory(["templates", normalizeKey(templateId), assetDirectory(type)], create);
+  return join(dir, normalizeKey(assetId));
 }
 
 export async function copyUniverseAssetToTemplate(
@@ -87,7 +91,7 @@ export async function copyTemplateAssetToUniverse(
 
 export async function removeTemplateStorage(templateId: string) {
   try {
-    const dir = await storageDirectory(["templates", key.parse(templateId)], false);
+    const dir = await storageDirectory(["templates", normalizeKey(templateId)], false);
     await rm(dir, { recursive: true, force: true });
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return;
@@ -96,7 +100,7 @@ export async function removeTemplateStorage(templateId: string) {
 }
 
 export function internalAssetKey(ownerId: string, universeId: string, type: StoredAssetType, id: string) {
-  return [key.parse(ownerId), key.parse(universeId), assetDirectory(type), key.parse(id)].join("/");
+  return [normalizeKey(ownerId), normalizeKey(universeId), assetDirectory(type), normalizeKey(id)].join("/");
 }
 
 export async function openDevelopmentAsset(

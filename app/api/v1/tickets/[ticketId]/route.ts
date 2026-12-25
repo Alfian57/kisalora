@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { requireApiAccount } from "@/lib/auth/session";
 import { apiResponse, readJson, requireSameOrigin } from "@/lib/http";
+import { assertWritesEnabled } from "@/lib/maintenance";
 import { userUpdateTicketSchema } from "@/modules/support/ticket-contracts";
 import { getUserTicketDetail, updateUserTicketStatus } from "@/modules/support/tickets";
 
@@ -17,6 +18,7 @@ export function GET(_request: Request, context: { params: Promise<{ ticketId: st
 export function PATCH(request: Request, context: { params: Promise<{ ticketId: string }> }) {
   return apiResponse(async () => {
     requireSameOrigin(request);
+    await assertWritesEnabled();
     const account = await requireApiAccount();
     const { ticketId } = await context.params;
     const body = userUpdateTicketSchema.parse(await readJson(request, 4_096));

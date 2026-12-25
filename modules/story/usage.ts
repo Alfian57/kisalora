@@ -45,6 +45,6 @@ export async function mediaTimelineUsage(actorId: string, universeId: string, as
   return getDatabase().select({ id: stories.id, title: stories.title }).from(storyTimelines)
     .innerJoin(stories, eq(stories.id, storyTimelines.storyId)).innerJoin(universes, eq(universes.id, stories.universeId))
     .where(and(eq(universes.id, universeId), universeAccessCondition(actorId), isNull(universes.deletedAt),
-      isNull(stories.deletedAt), sql`${storyTimelines.composition} -> 'clips' @> ${JSON.stringify([{ assetId }])}::jsonb`))
+      isNull(stories.deletedAt), sql`${storyTimelines.composition} -> 'clips' @> ${JSON.stringify([{ assetId: assetId.toLowerCase() }])}::jsonb`))
     .orderBy(stories.season, stories.episode, stories.title);
 }

@@ -348,10 +348,13 @@ export function McpStudioClient({
           setSelectedTokenId(item.id);
         }}
         onDeleted={(id) => {
-          const remaining = tokens.filter((t) => t.id !== id);
-          setTokens(remaining);
+          const revokedAt = new Date().toISOString();
+          const updated = tokens.map((t) =>
+            t.id === id ? { ...t, revokedAt, tokenValue: null } : t,
+          );
+          setTokens(updated);
           if (selectedTokenId === id) {
-            const nextUsable = remaining.find((t) => isTokenActive(t) && t.tokenValue);
+            const nextUsable = updated.find((t) => isTokenActive(t) && t.tokenValue);
             setSelectedTokenId(nextUsable?.id ?? null);
           }
         }}

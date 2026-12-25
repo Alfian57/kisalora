@@ -1,20 +1,41 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
-import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { Database } from "@/db/connect";
 import {
   characterReferenceSlots,
   characters,
   characterVersions,
-  generationModelCatalog,
+  generationJobs,
+  generationQuotes,
   referenceSlots,
   storedImages,
   universes,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { getModelRegistryEntry } from "@/modules/generation/model-registry";
-import { createQuote, submitJob } from "@/modules/generation/service";
-import { universeAccessCondition } from "@/modules/universe/service";
+import { createQuote, listModels, submitJob, type PublicModelEntry } from "@/modules/generation/service";
+import { readEffectivePlan } from "@/modules/plans/entitlements";
+
+export function buildScopedIdempotencyKey(prefix: string, parts: readonly (string | number)[]) {
+  const digest = createHash("sha256").update(parts.map(String).join(":")).digest("hex").slice(0, 48);
+  return `${prefix}:${digest}`;
+}
+
+export async function findExistingIdempotentJob(db: Database, ownerId: string, fullKey: string) {
+  const [existing] = await db
+    .select({
+      jobId: generationJobs.id,
+      status: generationJobs.status,
+      creditsReserved: generationQuotes.credits,
+      modelCode: generationQuotes.modelCode,
+    })
+    .from(generationJobs)
+    .innerJoin(generationQuotes, eq(generationQuotes.id, generationJobs.quoteId))
+    .where(and(eq(generationJobs.ownerUserId, ownerId), eq(generationJobs.idempotencyKey, fullKey)))
+    .limit(1);
+  return existing ?? null;
+}
 
 export type ReferenceSlot = (typeof referenceSlots)[number];
 
@@ -44,18 +65,50 @@ const slotTitleMap: Record<ReferenceSlot, string> = {
   pose: "Action Pose",
 };
 
+export function selectCharacterImageModel(
+  availableModels: PublicModelEntry[],
+  allowedModelCodes: ReadonlyArray<string> | undefined,
+  referenceCount: number,
+  preferredOverride?: string,
+): PublicModelEntry {
+  const allowedSet = new Set(allowedModelCodes ?? []);
+  const eligible = availableModels.filter((m) => {
+    if (m.kind !== "image") return false;
+    if (!allowedSet.has(m.code)) return false;
+    const minRefs = m.capabilities.minReferences ?? 0;
+    return minRefs <= referenceCount;
+  });
+  const priority = preferredOverride
+    ? [preferredOverride, "image-reference", "image-gpt-mini", "image-draft"]
+    : referenceCount > 0
+      ? ["image-reference", "image-gpt-mini", "image-draft"]
+      : ["image-draft", "image-gpt-mini", "image-reference"];
+  for (const code of priority) {
+    const match = eligible.find((m) => m.code === code);
+    if (match) return match;
+  }
+  if (eligible[0]) return eligible[0];
+  throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
+}
+
+function defaultCharacterFolder(projectLanguage: string) {
+  return projectLanguage === "id" ? "Karakter AI" : "AI Characters";
+}
+
 export async function generateCharacterReferenceSlot(
   db: Database,
   ownerId: string,
   input: {
     versionId: string;
     slot: ReferenceSlot;
+    idempotencyKey: string;
     providerProcessingAccepted?: true;
   },
 ) {
   const [entry] = await db
     .select({
       universeId: characters.universeId,
+      projectLanguage: universes.projectLanguage,
       characterId: characters.id,
       characterName: characters.name,
       anchorImageId: characterVersions.imageId,
@@ -66,28 +119,19 @@ export async function generateCharacterReferenceSlot(
     .where(
       and(
         eq(characterVersions.id, input.versionId),
-        universeAccessCondition(ownerId),
+        eq(universes.ownerUserId, ownerId),
         isNull(universes.deletedAt),
       ),
     );
   if (!entry) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
-  const [existingSlots, enabledImageModels] = await Promise.all([
+  const [existingSlots, enabledModels, effective] = await Promise.all([
     db
       .select({ slot: characterReferenceSlots.slot, assetId: characterReferenceSlots.assetId })
       .from(characterReferenceSlots)
       .where(eq(characterReferenceSlots.versionId, input.versionId)),
-    db
-      .select({ code: generationModelCatalog.code })
-      .from(generationModelCatalog)
-      .where(
-        and(
-          eq(generationModelCatalog.kind, "image"),
-          eq(generationModelCatalog.active, true),
-          eq(generationModelCatalog.enabled, true),
-        ),
-      )
-      .orderBy(asc(generationModelCatalog.sortOrder)),
+    listModels(db),
+    db.transaction((tx) => readEffectivePlan(tx, ownerId)),
   ]);
 
   const bySlot = new Map(existingSlots.map((row) => [row.slot, row.assetId]));
@@ -113,6 +157,7 @@ export async function generateCharacterReferenceSlot(
         and(
           inArray(storedImages.id, candidateIds),
           eq(storedImages.universeId, entry.universeId),
+          eq(storedImages.assetType, "image"),
           isNotNull(storedImages.readyAt),
           isNotNull(storedImages.approvedAt),
           isNull(storedImages.archivedAt),
@@ -122,21 +167,29 @@ export async function generateCharacterReferenceSlot(
     approvedRefs = candidateIds.filter((id) => validSet.has(id));
   }
 
-  const enabledCodes = new Set(enabledImageModels.map((m) => m.code));
-  const preferredModel =
-    approvedRefs.length > 0 && enabledCodes.has("image-reference")
-      ? "image-reference"
-      : enabledCodes.has("image-draft")
-        ? "image-draft"
-        : enabledImageModels[0]?.code;
-
-  if (!preferredModel) {
-    throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
-  }
+  const chosen = selectCharacterImageModel(
+    enabledModels,
+    effective.limits.allowedModelCodes,
+    approvedRefs.length,
+  );
+  const preferredModel = chosen.code;
 
   const registry = getModelRegistryEntry(preferredModel);
   const maxRefs = registry?.capabilities.maxReferences ?? 0;
   const referenceVersionIds = maxRefs > 0 ? approvedRefs.slice(0, Math.min(maxRefs, 4)) : [];
+
+  const fullKey = buildScopedIdempotencyKey("charslot", [input.versionId, input.slot, input.idempotencyKey]);
+  const existingJob = await findExistingIdempotentJob(db, ownerId, fullKey);
+  if (existingJob) {
+    return {
+      jobId: existingJob.jobId,
+      status: existingJob.status,
+      creditsReserved: existingJob.creditsReserved,
+      modelCode: existingJob.modelCode,
+      slot: input.slot,
+      referenceCount: referenceVersionIds.length,
+    };
+  }
 
   const quote = await createQuote(db, ownerId, {
     universeId: entry.universeId,
@@ -150,7 +203,7 @@ export async function generateCharacterReferenceSlot(
       targetSlot: input.slot,
       aspectRatio: "3:4",
       title: `${entry.characterName} · ${slotTitleMap[input.slot]}`,
-      folder: "Karakter AI",
+      folder: defaultCharacterFolder(entry.projectLanguage),
     },
   });
 
@@ -158,7 +211,7 @@ export async function generateCharacterReferenceSlot(
     db,
     ownerId,
     { quoteId: quote.quoteId, acknowledgedWarningIds: [] },
-    `charslot:${input.versionId}:${input.slot}:${randomUUID()}`,
+    fullKey,
   );
 
   return {
@@ -183,12 +236,14 @@ export async function generateCharacterCustomLook(
   input: {
     versionId: string;
     lookIndex: number;
+    idempotencyKey: string;
     providerProcessingAccepted?: true;
   },
 ) {
   const [entry] = await db
     .select({
       universeId: characters.universeId,
+      projectLanguage: universes.projectLanguage,
       characterId: characters.id,
       characterName: characters.name,
       anchorImageId: characterVersions.imageId,
@@ -201,7 +256,7 @@ export async function generateCharacterCustomLook(
     .where(
       and(
         eq(characterVersions.id, input.versionId),
-        universeAccessCondition(ownerId),
+        eq(universes.ownerUserId, ownerId),
         isNull(universes.deletedAt),
       ),
     );
@@ -211,22 +266,13 @@ export async function generateCharacterCustomLook(
   const targetLook = gallery[input.lookIndex];
   if (!targetLook) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
-  const [existingSlots, enabledImageModels] = await Promise.all([
+  const [existingSlots, enabledModels, effective] = await Promise.all([
     db
       .select({ slot: characterReferenceSlots.slot, assetId: characterReferenceSlots.assetId })
       .from(characterReferenceSlots)
       .where(eq(characterReferenceSlots.versionId, input.versionId)),
-    db
-      .select({ code: generationModelCatalog.code })
-      .from(generationModelCatalog)
-      .where(
-        and(
-          eq(generationModelCatalog.kind, "image"),
-          eq(generationModelCatalog.active, true),
-          eq(generationModelCatalog.enabled, true),
-        ),
-      )
-      .orderBy(asc(generationModelCatalog.sortOrder)),
+    listModels(db),
+    db.transaction((tx) => readEffectivePlan(tx, ownerId)),
   ]);
 
   const bySlot = new Map(existingSlots.map((row) => [row.slot, row.assetId]));
@@ -252,6 +298,7 @@ export async function generateCharacterCustomLook(
         and(
           inArray(storedImages.id, candidateIds),
           eq(storedImages.universeId, entry.universeId),
+          eq(storedImages.assetType, "image"),
           isNotNull(storedImages.readyAt),
           isNotNull(storedImages.approvedAt),
           isNull(storedImages.archivedAt),
@@ -261,17 +308,12 @@ export async function generateCharacterCustomLook(
     approvedRefs = candidateIds.filter((id) => validSet.has(id));
   }
 
-  const enabledCodes = new Set(enabledImageModels.map((m) => m.code));
-  const preferredModel =
-    approvedRefs.length > 0 && enabledCodes.has("image-reference")
-      ? "image-reference"
-      : enabledCodes.has("image-draft")
-        ? "image-draft"
-        : enabledImageModels[0]?.code;
-
-  if (!preferredModel) {
-    throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
-  }
+  const chosen = selectCharacterImageModel(
+    enabledModels,
+    effective.limits.allowedModelCodes,
+    approvedRefs.length,
+  );
+  const preferredModel = chosen.code;
 
   const registry = getModelRegistryEntry(preferredModel);
   const maxRefs = registry?.capabilities.maxReferences ?? 0;
@@ -283,6 +325,19 @@ export async function generateCharacterCustomLook(
     entry.appearance ? `Base character continuity: ${entry.appearance}.` : "",
     "Consistent character identity, face, hair, and proportions; studio concept art sheet lighting.",
   ].filter(Boolean);
+
+  const fullKey = buildScopedIdempotencyKey("charlook", [input.versionId, input.lookIndex, input.idempotencyKey]);
+  const existingJob = await findExistingIdempotentJob(db, ownerId, fullKey);
+  if (existingJob) {
+    return {
+      jobId: existingJob.jobId,
+      status: existingJob.status,
+      creditsReserved: existingJob.creditsReserved,
+      modelCode: existingJob.modelCode,
+      lookIndex: input.lookIndex,
+      referenceCount: referenceVersionIds.length,
+    };
+  }
 
   const quote = await createQuote(db, ownerId, {
     universeId: entry.universeId,
@@ -297,7 +352,7 @@ export async function generateCharacterCustomLook(
       prompt: promptParts.join(" ").slice(0, 1950),
       aspectRatio: "3:4",
       title: `${entry.characterName} · ${targetLook.name}`.slice(0, 120),
-      folder: "Karakter AI",
+      folder: defaultCharacterFolder(entry.projectLanguage),
     },
   });
 
@@ -305,7 +360,7 @@ export async function generateCharacterCustomLook(
     db,
     ownerId,
     { quoteId: quote.quoteId, acknowledgedWarningIds: [] },
-    `charlook:${input.versionId}:${input.lookIndex}:${randomUUID()}`,
+    fullKey,
   );
 
   return {

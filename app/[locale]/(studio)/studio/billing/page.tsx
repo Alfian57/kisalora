@@ -7,6 +7,7 @@ import { requireAccount } from "@/lib/auth/session";
 import { readLedger, readUsage } from "@/modules/credit/usage";
 import { pageInput } from "@/modules/generation/contracts";
 import { getPaymentProviderMode, paymentAvailable } from "@/lib/config";
+import { findActivePromoVoucherForUser } from "@/modules/billing/vouchers";
 import { activePlanCatalog } from "@/modules/plans/service";
 import css from "./billing.module.css";
 import { BillingControls } from "./simulation-controls";
@@ -45,6 +46,10 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
     readLedger(db, account.id, page.success ? page.data : { limit: 20 }),
   ]);
   const paymentMode = getPaymentProviderMode();
+  const promo = paymentAvailable() && paymentMode !== "off"
+    ? await findActivePromoVoucherForUser(db, account.id, paymentMode)
+    : null;
+  const selectedPlan = typeof query.plan === "string" ? query.plan : null;
   const activePlan = catalog.find((item) => item.code === usage.plan);
   const limits = activePlan?.limits;
 
@@ -160,14 +165,14 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
             className={`${css.metricCell} ${item.highlight ? css.metricCellHighlight : ""}`}
             key={item.label}
           >
-            <div className={css.metricHead}>
-              <dt>{item.label}</dt>
+            <dt className={css.metricHead}>
+              <span>{item.label}</span>
               <Icon name={item.icon} size={14} className={css.metricIcon} />
-            </div>
-            <div className={css.metricBody}>
-              <dd className={`${css.metricValue} ${item.compact ? css.metricValueCompact : ""}`}>
+            </dt>
+            <dd className={css.metricBody}>
+              <span className={`${css.metricValue} ${item.compact ? css.metricValueCompact : ""}`}>
                 {item.value}
-              </dd>
+              </span>
               {item.progress !== undefined && (
                 <div className={css.metricBar} aria-hidden="true">
                   <span
@@ -177,7 +182,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
                   />
                 </div>
               )}
-            </div>
+            </dd>
           </div>
         ))}
       </dl>
@@ -188,6 +193,8 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
           currentPlan={usage.plan}
           underReview={usage.underReview}
           mode={paymentMode}
+          promo={promo}
+          selectedPlan={selectedPlan}
         />
       )}
 

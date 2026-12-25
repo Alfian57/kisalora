@@ -143,4 +143,47 @@ describe("public creator portfolios", () => {
     const visitorView = await publicPortfolio("creator-alpha", viewer.account.id);
     expect(visitorView?.isOwner).toBe(false);
   });
+
+  it("B-27: deduplicates duplicate and non-Latin entry slugs within the same profile", async () => {
+    const owner = await fixture(setup.db);
+    const second = await fixture(setup.db);
+    const third = await fixture(setup.db);
+    await savePortfolioProfile(owner.account.id, {
+      slug: "slug-dedup-creator",
+      displayName: "Slug Dedup",
+      bio: "",
+      isPublic: true,
+    });
+
+    const firstEntry = await savePortfolioEntry(owner.account.id, owner.project.id, {
+      title: "Same World Title",
+      preview: "First world preview",
+      published: true,
+    });
+    const [secondOwned] = await setup.db.update(universes)
+      .set({ ownerUserId: owner.account.id })
+      .where(eq(universes.id, second.project.id))
+      .returning();
+    const secondEntry = await savePortfolioEntry(owner.account.id, secondOwned!.id, {
+      title: "Same World Title",
+      preview: "Second world preview",
+      published: true,
+    });
+    const [thirdOwned] = await setup.db.update(universes)
+      .set({ ownerUserId: owner.account.id })
+      .where(eq(universes.id, third.project.id))
+      .returning();
+    const nonLatinEntry = await savePortfolioEntry(owner.account.id, thirdOwned!.id, {
+      title: "世界の記録",
+      preview: "Non-Latin preview",
+      published: true,
+    });
+
+    expect(firstEntry.slug).not.toBe(secondEntry.slug);
+    expect(secondEntry.slug).toMatch(/^same-world-title-2$/);
+    expect(nonLatinEntry.slug.length).toBeGreaterThan(0);
+
+    const view = await publicPortfolio("slug-dedup-creator");
+    expect(view?.entries).toHaveLength(3);
+  });
 });

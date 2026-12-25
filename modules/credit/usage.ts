@@ -3,7 +3,7 @@ import type { Database } from "@/db/connect";
 import { billingReviews, creditGrants, creditLedger, storedImages, universes } from "@/db/schema";
 import { generationAvailable, getPaymentProviderMode, paymentAvailable, simulationEnabled } from "@/lib/config";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
-import { expireAndReadCredit, lockVerifiedOwner, welcomeCredit } from "./ledger";
+import { expireAndReadCredit, lockVerifiedOwner, readWelcomeCreditsAmount, welcomeCredit } from "./ledger";
 
 export async function readUsage(db: Database, ownerId: string, now = new Date()) {
   return db.transaction(async (tx) => {
@@ -19,7 +19,7 @@ export async function readUsage(db: Database, ownerId: string, now = new Date())
       .where(and(eq(storedImages.ownerUserId, ownerId), isNull(universes.deletedAt)));
     const mock = simulationEnabled("generation") || simulationEnabled("payment");
     const walletEnabled = generationAvailable() || paymentAvailable();
-    if (walletEnabled) await welcomeCredit(tx, ownerId, 30);
+    if (walletEnabled) await welcomeCredit(tx, ownerId, await readWelcomeCreditsAmount(tx));
     const { available, reserved } = walletEnabled
       ? await expireAndReadCredit(tx, ownerId, now)
       : { available: 0, reserved: 0 };

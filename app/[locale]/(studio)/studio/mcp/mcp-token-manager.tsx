@@ -27,6 +27,36 @@ const createResponseSchema = z.object({
   }),
 });
 
+const errorResponseSchema = z.object({
+  error: z.object({
+    code: z.string(),
+    messageKey: z.string().optional(),
+  }),
+});
+
+function getCreateErrorMessage(code: string | null, isId: boolean): string {
+  switch (code) {
+    case "TOKEN_LIMIT_REACHED":
+      return isId
+        ? "Maksimal 10 token aktif. Hapus token yang ada terlebih dahulu."
+        : "Maximum 10 active tokens allowed. Delete an existing token first.";
+    case "VALIDATION_ERROR":
+      return isId
+        ? "Periksa nama token, izin (scopes), dan masa berlaku."
+        : "Check token name, scopes, and expiration settings.";
+    case "MAINTENANCE":
+      return isId
+        ? "Pembuatan token sedang dijeda sementara untuk pemeliharaan."
+        : "Token creation is temporarily paused for maintenance.";
+    case "RATE_LIMITED":
+      return isId
+        ? "Terlalu banyak permintaan. Coba lagi sebentar lagi."
+        : "Too many requests. Please try again shortly.";
+    default:
+      return isId ? "Gagal membuat personal token." : "Failed to create personal token.";
+  }
+}
+
 export function isTokenActive(token: McpSetupTokenItem): boolean {
   if (token.revokedAt) return false;
   if (token.expiresAt && new Date(token.expiresAt).getTime() <= Date.now()) return false;
@@ -78,9 +108,9 @@ export function McpTokenManager({
         }),
       });
       if (!response.ok) {
-        const msg = isId
-          ? "Gagal membuat personal token. Maksimal 10 token aktif."
-          : "Failed to create personal token. Maximum 10 active tokens allowed.";
+        const parsedError = errorResponseSchema.safeParse(await response.json().catch(() => null));
+        const code = parsedError.success ? parsedError.data.error.code : null;
+        const msg = getCreateErrorMessage(code, isId);
         setError(msg);
         notifyError(msg);
         return;
@@ -110,14 +140,14 @@ export function McpTokenManager({
     try {
       const response = await fetch(`/api/v1/me/mcp-tokens/${id}`, { method: "DELETE" });
       if (!response.ok) {
-        const msg = isId ? "Gagal menghapus personal token." : "Failed to delete personal token.";
+        const msg = isId ? "Gagal mencabut personal token." : "Failed to revoke personal token.";
         notifyError(msg);
         return msg;
       }
       onDeleted(id);
-      notifySuccess(isId ? "Personal token dihapus." : "Personal token deleted.");
+      notifySuccess(isId ? "Personal token dicabut." : "Personal token revoked.");
     } catch {
-      const msg = isId ? "Gagal menghapus personal token." : "Failed to delete personal token.";
+      const msg = isId ? "Gagal mencabut personal token." : "Failed to revoke personal token.";
       notifyError(msg);
       return msg;
     }
@@ -315,16 +345,18 @@ export function McpTokenManager({
                         <Icon name="copy" size={15} />
                       </button>
                     )}
-                    <button
-                      type="button"
-                      aria-haspopup="dialog"
-                      className={`${css.iconAction} ${css.iconActionDanger}`}
-                      title={isId ? "Hapus Token" : "Delete Token"}
-                      aria-label={isId ? `Hapus token ${t.name}` : `Delete token ${t.name}`}
-                      onClick={() => setConfirmDelete(t)}
-                    >
-                      <Icon name="trash" size={15} />
-                    </button>
+                    {!t.revokedAt && (
+                      <button
+                        type="button"
+                        aria-haspopup="dialog"
+                        className={`${css.iconAction} ${css.iconActionDanger}`}
+                        title={isId ? "Cabut Token" : "Revoke Token"}
+                        aria-label={isId ? `Cabut token ${t.name}` : `Revoke token ${t.name}`}
+                        onClick={() => setConfirmDelete(t)}
+                      >
+                        <Icon name="trash" size={15} />
+                      </button>
+                    )}
                   </div>
                 </article>
               );
@@ -336,14 +368,14 @@ export function McpTokenManager({
       {confirmDelete && (
         <ConfirmationDialog
           destructive
-          label={isId ? "Hapus" : "Delete"}
+          label={isId ? "Cabut" : "Revoke"}
           message={
             isId
-              ? "Token ini akan langsung dihapus permanen dan AI agent yang memakainya tidak lagi memiliki akses ke proyekmu."
-              : "This token will be permanently deleted and any AI agent using it will immediately lose access to your projects."
+              ? "Token ini akan langsung dicabut dan AI agent yang memakainya tidak lagi memiliki akses ke proyekmu."
+              : "This token will be immediately revoked and any AI agent using it will lose access to your projects."
           }
           subject={`${confirmDelete.name} (${confirmDelete.tokenPrefix}…)`}
-          title={isId ? "Hapus personal token?" : "Delete personal token?"}
+          title={isId ? "Cabut personal token?" : "Revoke personal token?"}
           onClose={() => setConfirmDelete(null)}
           onConfirm={() => handleDelete(confirmDelete.id)}
         />

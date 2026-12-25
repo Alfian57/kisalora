@@ -91,7 +91,7 @@ export function CharacterHistoryPanel({
       {loading ? (
         <div className={css.historyEmpty}>
           <Icon name="history" size={20} />
-          <p>Loading...</p>
+          <p>{t("loading")}</p>
         </div>
       ) : !entries.length ? (
         <div className={css.historyEmpty}>

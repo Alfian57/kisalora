@@ -7,16 +7,19 @@ import { activePlanCatalog } from "@/modules/plans/service";
 import { localizedPrice } from "@/modules/plans/pricing-display";
 import { getModelRegistryEntry } from "@/modules/generation/model-registry";
 import { billingActivity } from "@/modules/billing/service";
+import type { ActivePromoOffer } from "@/modules/billing/vouchers";
 import { checkoutStates, paidPlans, topUpCodes, topUps } from "@/modules/billing/contracts";
 import css from "./billing.module.css";
 import { BillingAction, CheckoutButton } from "./billing-actions";
 import { PromoFab } from "./promo-fab";
 
-export async function BillingControls({ ownerId, currentPlan, underReview, mode }: {
+export async function BillingControls({ ownerId, currentPlan, underReview, mode, promo = null, selectedPlan = null }: {
   ownerId: string;
   currentPlan: string;
   underReview: boolean;
   mode: "mock" | "test" | "live";
+  promo?: ActivePromoOffer | null;
+  selectedPlan?: string | null;
 }) {
   const [locale, { billing: copy, publicInfo, landing }, t, pricing, format, activity, catalog] = await Promise.all([
     getLocale(),
@@ -31,8 +34,10 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode 
   const { purchases, subscription, scheduledPlan } = activity;
   const simulation = mode === "mock";
   const paid = currentPlan !== "explorer";
-  const canRenew = subscription && !subscription.endedAt && !subscription.cancelAtPeriodEnd
-    && subscription.periodEnd <= new Date();
+  const canRenew = Boolean(
+    simulation && !underReview && subscription && !subscription.endedAt && !subscription.cancelAtPeriodEnd
+    && subscription.periodEnd <= new Date(),
+  );
 
   const catalogMoney = (priceCents: number) => {
     const { amount, options } = localizedPrice(priceCents, locale);
@@ -60,7 +65,7 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode 
         </div>
       </div>
 
-      {paid && subscription && (
+      {(paid || canRenew) && subscription && (
         <div className={css.cycleStrip}>
           <span>
             {t("cycleEnds", { date: format.dateTime(subscription.periodEnd, { dateStyle: "medium" }) })}
@@ -72,7 +77,7 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode 
                 : copy.noChange}
           </span>
           <div className={css.manageActions}>
-            {!subscription.cancelAtPeriodEnd && (!scheduledPlan || simulation) && (
+            {paid && !subscription.cancelAtPeriodEnd && (!scheduledPlan || simulation) && (
               <BillingAction
                 copy={copy}
                 path="/api/v1/billing/cancel"
@@ -81,7 +86,7 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode 
                 confirmation={{ message: copy.cancelSubscriptionConfirm, destructive: true }}
               />
             )}
-            {!simulation && (
+            {paid && !simulation && (
               <BillingAction
                 copy={copy}
                 path="/api/v1/billing/portal"
@@ -163,6 +168,7 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode 
                   className={css.planCard}
                   data-current={isCurrent || undefined}
                   data-recommended={isRecommended || undefined}
+                  data-selected={code === selectedPlan || undefined}
                   key={code}
                 >
                   <header className={css.planHeader}>
@@ -321,10 +327,9 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode 
               );
             })}
           </ul>
-          <PromoFab locale={locale} />
-    </section>
+        </section>
       )}
-      <PromoFab locale={locale} />
+      {promo && <PromoFab locale={locale} promo={promo} />}
     </section>
   );
 }

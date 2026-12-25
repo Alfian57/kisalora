@@ -18,7 +18,7 @@ describe("email verification mail limits", () => {
   afterAll(async () => { await setup?.close(); });
 
   it("reserves a single send across concurrent requests and enforces rolling account limits", async () => {
-    const time = Date.now();
+    const time = Date.UTC(2026, 1, 28, 23, 55, 0);
     const clock = vi.spyOn(Date, "now").mockReturnValue(time);
     const account = randomUUID();
     const ip = "192.0.2.10";

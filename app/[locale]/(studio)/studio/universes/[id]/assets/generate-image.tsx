@@ -35,7 +35,7 @@ export type GeneratorOptions = {
   line?: { text: string; spokenLanguage: string };
   initialPrompt?: string;
 };
-export function GenerateImage({ copy, images, jobsPath, provider, universeId, premiumAvailable = false, shotId, initialReference = "", line, initialPrompt }: GeneratorOptions) {
+export function GenerateImage({ copy, images, jobsPath, provider, universeId, shotId, initialReference = "", line, initialPrompt }: GeneratorOptions) {
   const studio = useTranslations("production");
   const router = useRouter();
   const t = useTranslations("dialogs");

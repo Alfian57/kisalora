@@ -57,6 +57,7 @@
   "indonesian": "Bahasa Indonesia",
   "premiumToggle": "Gunakan Model AI Premium (detail lebih tinggi & biaya kredit lebih besar)",
   "providerConsent": "Saya memahami prompt dan referensi terpilih akan dikirim ke fal.ai untuk diproses.",
+  "providerMock": "Output simulasi mock",
   "stylePresets": "Preset Gaya Cepat",
   "presets": {
     "cinematic": "Frame film sinematik 35mm, pencahayaan dramatis, depth of field dangkal",

@@ -3,11 +3,26 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "@/app/studio-icon";
 import { notifySuccess } from "@/lib/ui/toast";
+import type { ActivePromoOffer } from "@/modules/billing/vouchers";
 import css from "./billing.module.css";
 
-const PROMO_CODE = "KISALORA10";
+function formatOfferHeadline(offer: ActivePromoOffer, isId: boolean) {
+  if ((offer.discountType === "percentage" || offer.discountType === "percentage_capped") && offer.percentBps !== null) {
+    const pct = Math.round(offer.percentBps / 100);
+    if (offer.maxDiscountCents) {
+      const cap = (offer.maxDiscountCents / 100).toFixed(2);
+      return isId ? `Diskon ${pct}% hingga $${cap}` : `${pct}% off up to $${cap}`;
+    }
+    return isId ? `Diskon ${pct}%` : `${pct}% off`;
+  }
+  if (offer.discountType === "fixed" && offer.fixedAmountCents !== null) {
+    const amt = (offer.fixedAmountCents / 100).toFixed(2);
+    return isId ? `Potongan $${amt}` : `$${amt} off`;
+  }
+  return offer.name;
+}
 
-export function PromoFab({ locale }: { locale: string }) {
+export function PromoFab({ locale, promo }: { locale: string; promo: ActivePromoOffer }) {
   const isId = locale === "id";
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -37,12 +52,12 @@ export function PromoFab({ locale }: { locale: string }) {
   async function copyCode() {
     if (typeof navigator === "undefined" || !navigator.clipboard) return;
     try {
-      await navigator.clipboard.writeText(PROMO_CODE);
+      await navigator.clipboard.writeText(promo.code);
       setCopied(true);
       notifySuccess(
         isId
-          ? `Kode ${PROMO_CODE} disalin. Tempelkan di kolom voucher paket pilihanmu.`
-          : `${PROMO_CODE} copied. Paste it into the voucher field on any plan.`,
+          ? `Kode ${promo.code} disalin. Tempelkan di kolom voucher paket pilihanmu.`
+          : `${promo.code} copied. Paste it into the voucher field on any plan.`,
       );
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
       copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
@@ -56,12 +71,20 @@ export function PromoFab({ locale }: { locale: string }) {
       ? "Tutup promo khusus"
       : "Close special offer"
     : isId
-      ? `Buka promo khusus ${PROMO_CODE}`
-      : `Open special offer ${PROMO_CODE}`;
+      ? `Buka promo khusus ${promo.code}`
+      : `Open special offer ${promo.code}`;
 
   const tooltipText = isId
-    ? `Promo khusus · ${PROMO_CODE}`
-    : `Special offer · ${PROMO_CODE}`;
+    ? `Promo khusus · ${promo.code}`
+    : `Special offer · ${promo.code}`;
+
+  const scopeNote = promo.appliesTo === "subscription"
+    ? (isId ? "Gunakan kode di bawah ini pada langganan paket." : "Apply the code below on any subscription plan.")
+    : promo.appliesTo === "topup"
+      ? (isId ? "Gunakan kode di bawah ini pada top-up kredit." : "Apply the code below on any credit top-up.")
+      : (isId
+        ? "Gunakan kode di bawah ini pada langganan paket maupun top-up kredit."
+        : "Apply the code below on any subscription plan or credit top-up.");
 
   return (
     <div className={css.promoFabRoot}>
@@ -91,18 +114,12 @@ export function PromoFab({ locale }: { locale: string }) {
           </div>
 
           <div className={css.promoPopoverBody}>
-            <strong>
-              {isId ? "Diskon 10% hingga $3.00" : "10% off up to $3.00"}
-            </strong>
-            <p>
-              {isId
-                ? "Promo aktif untuk akunmu. Gunakan kode di bawah ini pada langganan paket maupun top-up kredit."
-                : "Active offer for your account. Apply the code below on any subscription plan or credit top-up."}
-            </p>
+            <strong>{formatOfferHeadline(promo, isId)}</strong>
+            <p>{promo.description || scopeNote}</p>
           </div>
 
           <div className={css.promoCodeBox}>
-            <code className={css.promoCodeValue}>{PROMO_CODE}</code>
+            <code className={css.promoCodeValue}>{promo.code}</code>
             <button
               type="button"
               className={css.promoCopyBtn}

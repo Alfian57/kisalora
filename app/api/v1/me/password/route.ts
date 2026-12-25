@@ -5,6 +5,7 @@ import { user } from "@/db/schema";
 import { getAccount } from "@/lib/auth/session";
 import { getAuth } from "@/lib/auth/server";
 import { ApiError, apiResponse, readJson, requireSameOrigin } from "@/lib/http";
+import { assertWritesEnabled } from "@/lib/maintenance";
 
 const passwordChange = z.strictObject({
   currentPassword: z.string().min(1).max(128),
@@ -15,6 +16,7 @@ export function POST(request: Request) {
   let authResponse: Response | undefined;
   return apiResponse(async () => {
     requireSameOrigin(request);
+    await assertWritesEnabled();
     const account = await getAccount();
     if (!account) {
       throw new ApiError(401, "UNAUTHENTICATED", "errors.unauthenticated");

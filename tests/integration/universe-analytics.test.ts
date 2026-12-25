@@ -1,10 +1,12 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/db/connect";
-import { mockSubscriptions, plans } from "@/db/schema";
+import { mockSubscriptions, plans, scenes } from "@/db/schema";
 import { createCharacter, createLocation, listReferences } from "@/modules/story/references";
 import { createCharacterRelationship, updateCharacterPersona } from "@/modules/story/relationships";
 import { createScene, createShot, createStory } from "@/modules/story/service";
+import { editScene, editShot } from "@/modules/story/editing";
+import { createDialogueLine } from "@/modules/story/dialogue";
 import { createClip, emptyComposition } from "@/modules/timeline/composition";
 import { saveTimeline } from "@/modules/timeline/service";
 import { getUniverseAnalytics } from "@/modules/universe/analytics";
@@ -218,5 +220,55 @@ describe("universe analytics aggregation with PostgreSQL", () => {
       timelineClips: 1,
       timelineMs: 6000,
     });
+
+    // B-39: soft-deleted shots and scenes must exclude their dialogue lines from totals.dialogues
+    const dialogueShot = await createShot(owner.id, sc2.id, {
+      title: "Spoken Shot",
+      action: "Speaks once",
+      camera: "close",
+      durationMs: 4000,
+      characterVersionId: null,
+    });
+    await createDialogueLine(owner.id, ep2.id, {
+      shotId: dialogueShot.id,
+      speaker: "Scout",
+      text: "Temp line",
+      spokenLanguage: "en",
+      voiceProfileCode: "neutral",
+      voiceProfileVersion: 1,
+      audioId: null,
+      startMs: 100,
+      endMs: 1000,
+    });
+    const withLine = await getUniverseAnalytics(owner.id, project.id);
+    expect(withLine.totals.dialogues).toBe(4);
+
+    await editShot(owner.id, dialogueShot.id, { revision: dialogueShot.revision });
+    const afterDeleteShot = await getUniverseAnalytics(owner.id, project.id);
+    expect(afterDeleteShot.totals.dialogues).toBe(3);
+
+    const sc3 = await createScene(owner.id, ep2.id, { title: "Deleted Scene", summary: "", locationVersionId: null });
+    const sc3Shot = await createShot(owner.id, sc3.id, {
+      title: "Scene Shot",
+      action: "Speaks in deleted scene",
+      camera: "wide",
+      durationMs: 4000,
+      characterVersionId: null,
+    });
+    await createDialogueLine(owner.id, ep2.id, {
+      shotId: sc3Shot.id,
+      speaker: "Scout",
+      text: "Gone with scene",
+      spokenLanguage: "en",
+      voiceProfileCode: "neutral",
+      voiceProfileVersion: 1,
+      audioId: null,
+      startMs: 100,
+      endMs: 1000,
+    });
+    const [freshSc3] = await setup.db.select({ revision: scenes.revision }).from(scenes).where(eq(scenes.id, sc3.id));
+    await editScene(owner.id, sc3.id, { revision: freshSc3!.revision });
+    const afterDeleteScene = await getUniverseAnalytics(owner.id, project.id);
+    expect(afterDeleteScene.totals.dialogues).toBe(3);
   });
 });

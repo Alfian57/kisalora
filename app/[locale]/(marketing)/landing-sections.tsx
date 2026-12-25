@@ -69,7 +69,6 @@ export async function FilmOpening() {
         <nav aria-label={film.indexLabel} className={styles.reelCuts}>
           {reel.map(({ id, image }, index) => (
             <a
-              aria-label={`${film.shots[id].framing} · ${film.shots[id].title}`}
               className={styles.reelCut}
               data-shot={id}
               href={`#film-${id}`}
@@ -164,7 +163,7 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
                     {t("openAccount")} <span aria-hidden="true">↗</span>
                   </a>
                 ) : checkoutLive ? (
-                  <a className={styles.planAction} href={`${homePath(locale)}/studio/billing?plan=${code}`}>
+                  <a className={styles.planAction} href={`${homePath(locale)}/sign-in?${new URLSearchParams({ callbackURL: `${homePath(locale)}/studio/billing?plan=${code}` }).toString()}`}>
                     {locale === "id" ? `Pilih ${t(code)}` : `Choose ${t(code)}`} <span aria-hidden="true">↗</span>
                   </a>
                 ) : (

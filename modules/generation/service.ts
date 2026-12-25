@@ -1,8 +1,10 @@
-import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database, Transaction } from "@/db/connect";
 import {
   billingReviews,
+  characters,
+  characterVersions,
   creditReservations,
   generationJobs,
   generationModelCatalog,
@@ -21,6 +23,7 @@ import { reserveImageBytes } from "@/modules/asset/capacity";
 import {
   expireAndReadCredit,
   lockVerifiedOwner,
+  readWelcomeCreditsAmount,
   reserveCredits,
   settleCredits,
   welcomeCredit,
@@ -34,8 +37,8 @@ import {
 import { enforceAccountCapacity, readEffectivePlan } from "@/modules/plans/entitlements";
 import { acknowledgeShotQuote, shotContinuity } from "@/modules/story/continuity";
 import { budgetQuote, configuredModelCost, reserveProviderBudget } from "./budget";
-import {
-  generationCreditCost,
+import { getLlmProviderMode } from "./providers/llm";
+import { generationCreditCost,
   imageSize,
   isPremiumModel,
   terminalStatuses,
@@ -155,29 +158,16 @@ async function readActivePlanList(db: Database): Promise<Plan[]> {
   return rows.map((row) => ({ ...row, currency: "USD" as const }));
 }
 
-async function readWelcomeCreditsAmount(tx: Transaction): Promise<number> {
-  const [explorer] = await tx
-    .select({ limits: plans.limits })
-    .from(plans)
-    .where(and(eq(plans.code, "explorer"), eq(plans.active, true)))
-    .limit(1);
-  return explorer?.limits.credits ?? 30;
-}
-
 export async function getGenerationWorkspaceStatus(
   db: Database,
   ownerId: string,
   universeId: string,
   now = new Date(),
 ) {
-  const accessCondition = or(
-    eq(universes.ownerUserId, ownerId),
-    sql`EXISTS (SELECT 1 FROM universe_members members WHERE members.universe_id = ${universes.id} AND members.user_id = ${ownerId})`,
-  );
   const [project] = await db
     .select({ id: universes.id, ownerUserId: universes.ownerUserId })
     .from(universes)
-    .where(and(eq(universes.id, universeId), accessCondition, isNull(universes.deletedAt)))
+    .where(and(eq(universes.id, universeId), eq(universes.ownerUserId, ownerId), isNull(universes.deletedAt)))
     .limit(1);
   if (!project) throw missing();
 
@@ -189,6 +179,7 @@ export async function getGenerationWorkspaceStatus(
       .where(eq(systemHeartbeats.process, "worker"))
       .limit(1),
     db.transaction(async (tx) => {
+      await lockVerifiedOwner(tx, project.ownerUserId);
       const plan = await readEffectivePlan(tx, project.ownerUserId, now);
       if (project.ownerUserId === ownerId) {
         const welcomeAmount = await readWelcomeCreditsAmount(tx);
@@ -254,7 +245,7 @@ export async function listModels(db: Database): Promise<PublicModelEntry[]> {
     return [
       {
         code: row.code,
-        provider: kind === "llm" ? (process.env.AI_LLM_PROVIDER_MODE?.trim() || "mock") : mode,
+        provider: kind === "llm" ? getLlmProviderMode() : mode,
         version: row.version,
         kind,
         displayName: row.displayName || registry.displayName,
@@ -349,6 +340,22 @@ export async function createQuote(
     const uniqueRefIds = [...new Set(input.referenceVersionIds)];
     const referenceId = uniqueRefIds[0] ?? null;
     await requireGenerationProject(tx, ownerId, input.universeId, uniqueRefIds);
+    if (input.parameters.characterVersionId) {
+      const [ownedCharVersion] = await tx
+        .select({ id: characterVersions.id })
+        .from(characterVersions)
+        .innerJoin(characters, eq(characters.id, characterVersions.characterId))
+        .innerJoin(universes, eq(universes.id, characters.universeId))
+        .where(
+          and(
+            eq(characterVersions.id, input.parameters.characterVersionId),
+            eq(characters.universeId, input.universeId),
+            eq(universes.ownerUserId, ownerId),
+          ),
+        )
+        .limit(1);
+      if (!ownedCharVersion) throw missing();
+    }
     const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now);
     await enforceAccountCapacity(tx, ownerId, limits);
     enforceGenerationFeature(limits, input.kind, input.modelCode, input.parameters.feature, input.shotId);
@@ -442,6 +449,7 @@ export async function createQuote(
       : balances.available;
     if (purchasedOnly && available < credits) throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
 
+    const quoteProviderMode = input.kind === "llm" ? getLlmProviderMode() : mode;
     const estimatedBytes = registry.capabilities.estimatedBytes ?? 2_500_000;
     const [quote] = await tx
       .insert(generationQuotes)
@@ -453,8 +461,8 @@ export async function createQuote(
         modelCode: input.modelCode,
         modelVersion: catalogModel.version,
         kind: registry.kind,
-        providerMode: mode,
-        providerConsentVersion: mode === "fal" ? "fal-processing-v1" : null,
+        providerMode: quoteProviderMode,
+        providerConsentVersion: quoteProviderMode === "fal" ? "fal-processing-v1" : null,
         parameters: {
           ...input.parameters,
           ...(input.kind === "audio" ? {} : { prompt: compiledPrompt }),
@@ -487,7 +495,7 @@ export async function createQuote(
       negativePrompt,
       contextSources,
       warnings: context?.warnings ?? [],
-      provider: mode,
+      provider: quoteProviderMode,
     };
   });
 }
@@ -548,7 +556,7 @@ export async function submitJob(
       !catalogModel ||
       generationCreditCost(quote.modelCode, quote.parameters.text, catalogModel.credits) !== quote.credits ||
       registry.kind !== quote.kind ||
-      quote.providerMode !== getGenerationProviderMode()
+      quote.providerMode !== (quote.kind === "llm" ? getLlmProviderMode() : getGenerationProviderMode())
     ) {
       throw new ApiError(409, "QUOTE_EXPIRED", "errors.quoteExpired");
     }
@@ -583,8 +591,11 @@ export async function submitJob(
       .where(and(eq(generationJobs.ownerUserId, ownerId), inArray(generationJobs.status, activeStatuses)));
     if (active >= limits.jobs) throw new ApiError(429, "JOB_LIMIT_REACHED", "errors.jobLimit", 2);
     await acknowledgeShotQuote(tx, quote, input.acknowledgedWarningIds, limits.advancedContinuity);
-    const providerBudget = quote.providerMode === "fal" && quote.kind !== "llm" ? quote.estimatedProviderCost : null;
-    if (quote.providerMode === "fal" && quote.kind !== "llm" && (!providerBudget || providerBudget <= 0)) {
+    if (quote.kind !== "image" && quote.kind !== "audio" && quote.kind !== "video") {
+      throw new ApiError(400, "UNSUPPORTED_KIND", "errors.validation");
+    }
+    const providerBudget = quote.providerMode === "fal" ? quote.estimatedProviderCost : null;
+    if (quote.providerMode === "fal" && (!providerBudget || providerBudget <= 0)) {
       throw new ApiError(409, "QUOTE_EXPIRED", "errors.quoteExpired");
     }
     if (providerBudget !== null) await reserveProviderBudget(tx, providerBudget, now);
@@ -609,7 +620,7 @@ export async function submitJob(
       quote.estimatedStorageBytes,
       limits,
       job.id,
-      quote.kind as "image" | "audio" | "video",
+      quote.kind,
       quote.providerMode,
     );
     await tx.insert(generationOutbox).values({ jobId: job.id });
@@ -639,7 +650,7 @@ function publicJob<T extends JobRow>(row: T) {
   return {
     ...publicFields,
     creditsReserved: reservationState === "RESERVED" ? row.creditAmount : 0,
-    provider: z.enum(["mock", "fal"]).parse(providerMode),
+    provider: z.enum(["mock", "fal", "openrouter", "direct"]).parse(providerMode),
     modelDisplayName: getModelRegistryEntry(
       (publicFields as { modelCode?: string }).modelCode ?? "",
     )?.displayName ?? null,

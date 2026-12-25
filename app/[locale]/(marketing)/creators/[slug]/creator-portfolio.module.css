@@ -1,6 +1,17 @@
+.shell {
+  min-height: calc(100dvh - 64px);
+  background: var(--studio-bg);
+  color: var(--studio-text);
+}
+
 .page {
   display: grid;
   gap: 1.5rem;
+  max-width: 1080px;
+  width: 100%;
+  margin: 0 auto;
+  padding: clamp(1.25rem, 3vw, 2.25rem) clamp(1rem, 3vw, 2rem) 3.5rem;
+  align-content: start;
 }
 
 .topBar {

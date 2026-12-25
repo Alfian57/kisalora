@@ -143,6 +143,7 @@ export const creditGrants = pgTable("credit_grants", {
   providerPaymentId: varchar("provider_payment_id", { length: 80 }),
   totalCredits: integer("total_credits").notNull(),
   expiresAt: time("expires_at"),
+  revokedAt: time("revoked_at"),
   createdAt: createdAt(),
 }, (table) => [
   index("credit_grants_owner_idx").on(table.ownerUserId),
@@ -725,6 +726,7 @@ export const renderJobs = pgTable("render_jobs", {
   outputAssetId: uuid("output_asset_id").notNull().unique().references(() => storedImages.id),
   idempotencyKey: varchar("idempotency_key", { length: 128 }).notNull(),
   status: varchar("status", { length: 16, enum: renderJobStatuses }).notNull().default("QUEUED"),
+  attempts: integer("attempts").notNull().default(0),
   attempt: uuid("attempt"),
   manifest: jsonb("manifest").$type<RenderManifest>().notNull(),
   errorCode: varchar("error_code", { length: 48 }),
@@ -911,7 +913,7 @@ export const creditLedger = pgTable("credit_ledger", {
 ]);
 
 export const mockSubscriptions = pgTable("mock_subscriptions", {
-  ownerUserId: uuid("owner_user_id").primaryKey().references(() => user.id),
+  ownerUserId: uuid("owner_user_id").notNull().references(() => user.id),
   planId: uuid("plan_id").notNull().references(() => plans.id),
   periodStart: time("period_start").notNull(),
   periodEnd: time("period_end").notNull(),
@@ -922,6 +924,7 @@ export const mockSubscriptions = pgTable("mock_subscriptions", {
   endedAt: time("ended_at"),
   updatedAt: updatedAt(),
 }, (table) => [
+  primaryKey({ columns: [table.ownerUserId, table.paymentMode], name: "mock_subscriptions_pk" }),
   check("mock_subscriptions_period_check", sql`${table.periodEnd} > ${table.periodStart}`),
 ]);
 

@@ -3,9 +3,14 @@ import { getLocale, getMessages } from "next-intl/server";
 import { Icon } from "@/app/studio-icon";
 import { requireAccount } from "@/lib/auth/session";
 import { userAvatarUrl } from "@/modules/asset/avatar";
-import { listMcpTokens } from "@/modules/mcp/tokens";
+import { listMcpTokens, type McpTokenSummary } from "@/modules/mcp/tokens";
 import styles from "@/app/workspace.module.css";
 import { ProfileForm } from "./profile-form";
+
+function countActiveTokens(tokens: McpTokenSummary[]) {
+  const now = Date.now();
+  return tokens.filter((t) => !t.revokedAt && (!t.expiresAt || Date.parse(t.expiresAt) > now)).length;
+}
 
 export const instant = false;
 
@@ -17,7 +22,7 @@ export default async function SettingsPage() {
   const isId = locale === "id";
   const account = await requireAccount(locale);
   const tokens = await listMcpTokens(account.id);
-  const activeTokens = tokens.filter((t) => !t.revokedAt).length;
+  const activeTokens = countActiveTokens(tokens);
 
   return (
     <>

@@ -116,7 +116,7 @@ export function GenerationJobCard({ initial, project, copy, ui, locale }: {
         {copy.openAssets}
       </Link>}
     </>}>
-    <p className={styles.cardText}>{ui.provider} · {job.provider === "mock" ? copy.mock : copy.providerFal}</p>
+    <p className={styles.cardText}>{ui.provider} · {job.provider === "mock" ? copy.mock : job.provider === "fal" ? copy.providerFal : job.provider === "openrouter" ? "OpenRouter" : "LLM"}</p>
     {job.creditsReserved > 0 && <p>{copy.reserved} · {new Intl.NumberFormat(locale).format(job.creditsReserved)}</p>}
     {job.status === "FAILED" && <p>{copy.released}</p>}
     {job.status === "CANCELLED" && <p>{ui.cancelled}</p>}

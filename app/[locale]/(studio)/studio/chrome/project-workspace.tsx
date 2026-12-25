@@ -86,7 +86,7 @@ export function ProjectWorkspace({ children, project, projects }: WorkspaceProps
 
   const nav = <nav aria-label={t("nav")} className={styles.nav}>
     <div className={styles.navPrimary}>
-      {sidebarModes.map((entry) => {
+      {sidebarModes.filter((entry) => entry !== "ai" || owner).map((entry) => {
         const isActive = !team && !settings && (
           mode === entry || (entry === "stories" && (mode === "script" || mode === "storyboard" || mode === "edit"))
         );

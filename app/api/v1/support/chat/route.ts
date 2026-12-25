@@ -1,8 +1,8 @@
-import { ApiError } from "@/lib/api-error";
+import { isIP } from "node:net";
 import { getAccount } from "@/lib/auth/session";
 import { apiResponse, readJson, requireSameOrigin } from "@/lib/http";
+import { assertWritesEnabled } from "@/lib/maintenance";
 import {
-  detectSupportLanguage,
   handleSupportChat,
   supportChatInputSchema,
 } from "@/modules/support/chat-service";
@@ -31,76 +31,47 @@ export async function POST(request: Request) {
 
   const response = await apiResponse(async () => {
     requireSameOrigin(request);
+    await assertWritesEnabled();
     const body = await readJson(request, 8_192);
     const input = supportChatInputSchema.parse(body);
     const account = await getAccount();
-    const clientIp =
-      request.headers.get("x-real-ip") ??
-      request.headers.get("x-forwarded-for")?.split(",")[0] ??
-      null;
+    const rawRealIp = request.headers.get("x-real-ip")?.trim() ?? "";
+    const clientIp = isIP(rawRealIp) ? rawRealIp : "loopback";
     const rawSessionToken = readCookieFromRequest(request, SUPPORT_CHAT_COOKIE_NAME);
     const latestUser = [...input.messages].reverse().find((m) => m.role === "user");
 
-    try {
-      const result = await handleSupportChat({
-        input,
-        userId: account?.id ?? null,
-        clientIp,
-      });
+    const result = await handleSupportChat({
+      input,
+      userId: account?.id ?? null,
+      clientIp,
+    });
 
-      if (latestUser) {
-        try {
-          const saved = await recordSupportChatExchange({
-            userId: account?.id ?? null,
-            rawSessionToken,
-            clientIp,
-            locale: result.detectedLocale,
-            userMessage: latestUser.content,
-            assistantReply: result.reply,
-            sources: result.sources,
-            status: result.status,
-            responseMode: result.responseMode,
-            modelUsed: result.modelUsed,
-            latencyMs: result.latencyMs,
-          });
-          pendingCookieToken = saved.newSessionToken;
-        } catch {
-          // Do not fail user support response if audit/log persistence briefly fails
-        }
+    if (latestUser) {
+      try {
+        const saved = await recordSupportChatExchange({
+          userId: account?.id ?? null,
+          rawSessionToken,
+          clientIp,
+          locale: result.detectedLocale,
+          userMessage: latestUser.content,
+          assistantReply: result.reply,
+          sources: result.sources,
+          status: result.status,
+          responseMode: result.responseMode,
+          modelUsed: result.modelUsed,
+          latencyMs: result.latencyMs,
+        });
+        pendingCookieToken = saved.newSessionToken;
+      } catch {
+        // Do not fail user support response if audit/log persistence briefly fails
       }
-
-      return {
-        reply: result.reply,
-        sources: result.sources,
-        mode: result.mode,
-      };
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 429 && latestUser) {
-        const detected = detectSupportLanguage(latestUser.content, input.locale);
-        try {
-          const saved = await recordSupportChatExchange({
-            userId: account?.id ?? null,
-            rawSessionToken,
-            clientIp,
-            locale: detected,
-            userMessage: latestUser.content,
-            assistantReply:
-              detected === "id"
-                ? "[Dibatasi: terlalu banyak permintaan dalam waktu singkat]"
-                : "[Rate limited: too many requests in a short period]",
-            sources: [],
-            status: "rate_limited",
-            responseMode: "mock",
-            modelUsed: "rate-limit",
-            latencyMs: 0,
-          });
-          pendingCookieToken = saved.newSessionToken;
-        } catch {
-          // Best-effort monitoring record
-        }
-      }
-      throw error;
     }
+
+    return {
+      reply: result.reply,
+      sources: result.sources,
+      mode: result.mode,
+    };
   });
 
   if (pendingCookieToken) {
@@ -112,6 +83,7 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   const response = await apiResponse(async () => {
     requireSameOrigin(request);
+    await assertWritesEnabled();
     const account = await getAccount();
     const rawSessionToken = readCookieFromRequest(request, SUPPORT_CHAT_COOKIE_NAME);
     await archiveActiveSupportSession({
@@ -120,6 +92,8 @@ export async function DELETE(request: Request) {
     });
     return { cleared: true };
   });
-  response.headers.append("Set-Cookie", buildSupportSessionCookieHeader("", 0));
+  if (response.ok) {
+    response.headers.append("Set-Cookie", buildSupportSessionCookieHeader("", 0));
+  }
   return response;
 }

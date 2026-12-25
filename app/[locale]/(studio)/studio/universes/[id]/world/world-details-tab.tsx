@@ -42,7 +42,6 @@ type WorldDetailsTabProps = {
 };
 
 export function WorldDetailsTab({
-  universeId,
   path,
   kind,
   place,

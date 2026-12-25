@@ -14,7 +14,7 @@ export default async function CharactersPage({ params, searchParams }: PageProps
   const [{ id }, search, t] = await Promise.all([params, searchParams, getTranslations("studio")]);
   const query = characterBrowseQuery.safeParse({ q: search.q, cursor: search.cursor });
   const validQuery = query.success ? query.data : characterBrowseQuery.parse({});
-  const { ownerId, refs, path, usage, editable, images, stories, plan, provider } = await referenceData(id);
+  const { ownerId, refs, path, usage, isOwner, editable, images, stories, plan, provider } = await referenceData(id);
   const [page, relationships] = await Promise.all([
     browseCharacterPage(ownerId, id, validQuery),
     listCharacterRelationships(ownerId, id),
@@ -37,7 +37,7 @@ export default async function CharactersPage({ params, searchParams }: PageProps
         planCode={plan.code}
         limits={plan.limits}
         provider={provider}
-        {...{ id, path, usage, editable, images, stories }}
+        {...{ id, path, usage, isOwner, editable, images, stories }}
         people={refs.characters}
         browserIds={page.ids}
         nextCursor={page.nextCursor}

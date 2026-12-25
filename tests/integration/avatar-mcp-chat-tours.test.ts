@@ -4,8 +4,8 @@ import { resolve } from "node:path";
 import sharp from "sharp";
 import type { Database } from "@/db/connect";
 import { eq } from "drizzle-orm";
-import { creatorProfiles, mcpTokens, universes, user } from "@/db/schema";
-import { canReadUserAvatar, deleteUserAvatar, uploadUserAvatar } from "@/modules/asset/avatar";
+import { creatorProfiles, mcpTokens, universeMembers, universes, user } from "@/db/schema";
+import { canReadUserAvatar, deleteUserAvatar, serveUserAvatar, uploadUserAvatar } from "@/modules/asset/avatar";
 import { dispatchMcpMessage } from "@/modules/mcp/protocol";
 import { authenticateMcpBearer, createMcpToken, listMcpTokens, revokeMcpToken } from "@/modules/mcp/tokens";
 import { handleSupportChat, supportChatInputSchema } from "@/modules/support/chat-service";
@@ -92,6 +92,30 @@ describe("avatars, guided tour state, MCP tokens/protocol, and support chatbot",
     await deleteUserAvatar(setup.db, ownerId);
     const [afterDel] = await setup.db.select({ image: user.image }).from(user).where(eq(user.id, ownerId));
     expect(afterDel?.image).toBeNull();
+  });
+
+  it("B-33: allows co-collaborators to view each other's avatar and returns 404 when avatar file is missing", async () => {
+    const [peerOwner, peerA, peerB] = await setup.db
+      .insert(user)
+      .values([
+        { name: "Peer Owner", email: "peer-owner@example.test", emailVerified: true, role: "user" },
+        { name: "Peer A", email: "peer-a@example.test", emailVerified: true, role: "user", image: `avatar:11111111-1111-4111-8111-111111111111` },
+        { name: "Peer B", email: "peer-b@example.test", emailVerified: true, role: "user" },
+      ])
+      .returning({ id: user.id });
+    const [shared] = await setup.db
+      .insert(universes)
+      .values({ ownerUserId: peerOwner!.id, name: "Shared World", projectLanguage: "en" })
+      .returning({ id: universes.id });
+    await setup.db.insert(universeMembers).values([
+      { universeId: shared!.id, userId: peerA!.id, role: "editor", invitedBy: peerOwner!.id },
+      { universeId: shared!.id, userId: peerB!.id, role: "reviewer", invitedBy: peerOwner!.id },
+    ]);
+
+    expect(await canReadUserAvatar(setup.db, { id: peerB!.id, role: "user" }, peerA!.id)).toBe(true);
+    expect(await canReadUserAvatar(setup.db, { id: strangerId, role: "user" }, peerA!.id)).toBe(false);
+    await expect(serveUserAvatar(setup.db, { id: peerB!.id, role: "user" }, peerA!.id))
+      .rejects.toMatchObject({ status: 404, code: "NOT_FOUND" });
   });
 
   it("persists guided tour completion, skip, and reset schema states", async () => {

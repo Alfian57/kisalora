@@ -15,10 +15,10 @@ import { profileShape, savePortfolio, type PortfolioCopy, type Profile } from ".
 import layout from "./portfolio.module.css";
 
 export function PortfolioProfileForm({ profile, copy, locale, onSaved }: {
-  profile: Profile & { avatarUrl?: string | null } | null;
+  profile: (Profile & { avatarUrl?: string | null }) | null;
   copy: PortfolioCopy;
   locale: Locale;
-  onSaved: (profile: Profile) => void;
+  onSaved: (profile: Profile & { avatarUrl?: string | null }) => void;
 }) {
   const saving = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -35,7 +35,7 @@ export function PortfolioProfileForm({ profile, copy, locale, onSaved }: {
     try {
       const result = await savePortfolio("/api/v1/portfolio/profile", "PATCH", profileShape, copy, values);
       if ("error" in result) return result.error;
-      onSaved(result.data);
+      onSaved({ ...result.data, avatarUrl: result.data.avatarUrl !== undefined ? result.data.avatarUrl : profile?.avatarUrl });
       setDraft(result.data);
       dialog.current?.close();
     } finally {
@@ -102,10 +102,10 @@ export function PortfolioProfileForm({ profile, copy, locale, onSaved }: {
             </Link>
           )}
           <Link
-            aria-label={locale === "id" ? "Edit Avatar" : "Edit Avatar"}
+            aria-label={copy.editAvatar}
             className={layout.iconBtn}
             href={`/${locale}/studio/settings`}
-            title={locale === "id" ? "Edit Avatar" : "Edit Avatar"}
+            title={copy.editAvatar}
           >
             <Icon name="user" size={16} />
           </Link>

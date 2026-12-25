@@ -13,16 +13,15 @@ test("edit, autosave, and render a custom range for download", async ({ page }, 
   const owner = await createVerifiedUser({ locale: "en" });
 
   try {
-    await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/en/sign-in");
     await page.getByLabel(copy.auth.email).fill(owner.email);
     await page.getByLabel(copy.auth.password).and(page.locator("input")).fill(owner.password);
     await page.getByRole("button", { name: copy.auth.pages["sign-in"].submit }).click();
     await expect(page).toHaveURL(/\/en\/studio$/);
 
-    // Auto-onboarding seeds The Verdant Archive automatically
+    // Auto-onboarding seeds The Verdant Archive automatically (allow extra time on cold dev server)
     const projectLink = page.locator("main a[href*='/studio/universes/']").first();
-    await expect(projectLink).toBeVisible();
+    await expect(projectLink).toBeVisible({ timeout: 45_000 });
     const projectPath = new URL((await projectLink.getAttribute("href")) ?? "", page.url()).pathname;
 
     // Upgrade to starter via mock checkout
@@ -48,9 +47,11 @@ test("edit, autosave, and render a custom range for download", async ({ page }, 
     await expect(clip).toBeVisible();
     await clip.click();
     await page.getByRole("button", { name: editor.duplicate, exact: true }).click();
-    await expect(page.getByText(new RegExp(`${editor.saved} · v2`))).toBeVisible({ timeout: 15_000 });
+    const saveButton = page.getByRole("button", { name: editor.save, exact: true });
+    await expect(saveButton).toHaveText(editor.saved, { timeout: 15_000 });
+    await expect(saveButton).toBeDisabled();
     await page.reload();
-    await expect(page.getByText(new RegExp(`${editor.saved} · v2`))).toBeVisible();
+    await expect(page.getByRole("button", { name: editor.save, exact: true })).toHaveText(editor.saved);
 
     await page.getByRole("button", { name: editor.export, exact: true }).click();
     const dialog = page.getByRole("dialog");

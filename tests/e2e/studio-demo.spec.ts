@@ -8,10 +8,10 @@ import editorEn from "@/messages/editor-en.json";
 import editorId from "@/messages/editor-id.json";
 import creativeEn from "@/messages/creative-en.json";
 import creativeId from "@/messages/creative-id.json";
-import { createVerifiedUser, deleteFixtureUsers } from "./fixtures";
+import { createVerifiedUser, deleteFixtureUsers, isMobileProject, projectLocale } from "./fixtures";
 
 test("open and preview the auto-seeded Verdant sample on the project hub", async ({ page }, info) => {
-  const locale = info.project.name.startsWith("id") ? "id" : "en";
+  const locale = projectLocale(info);
   const copy = locale === "en" ? en : id;
   const hub = locale === "en" ? hubEn : hubId;
   const editor = locale === "en" ? editorEn : editorId;
@@ -20,7 +20,6 @@ test("open and preview the auto-seeded Verdant sample on the project hub", async
   const owner = await createVerifiedUser({ locale });
 
   try {
-    await page.setViewportSize({ width: locale === "id" ? 320 : 1440, height: 900 });
     await page.goto(`/${locale}/sign-in`);
     await page.getByLabel(copy.auth.email).fill(owner.email);
     await page.getByLabel(copy.auth.password).and(page.locator("input")).fill(owner.password);
@@ -46,6 +45,7 @@ test("open and preview the auto-seeded Verdant sample on the project hub", async
     const storyLink = page.getByRole("main").getByRole("link", { name: copy.creative.storyboard, exact: true });
     await expect(storyLink).toBeVisible();
     await storyLink.click();
+    await expect(page).toHaveURL(/\/stories\/[a-f0-9-]{36}$/);
     await expect(page.getByRole("heading", { name: /The Archive Reveals|Rahasia Arsip Terungkap/ })).toBeVisible();
     await page.getByRole("link", { name: creative.sequence, exact: true }).click();
     const preview = page.getByRole("region", { name: editor.preview });
@@ -65,7 +65,7 @@ test("open and preview the auto-seeded Verdant sample on the project hub", async
     await expect.poll(() => time.textContent()).not.toBe("00:00:00:00");
     await preview.getByRole("button", { name: editor.pause, exact: true }).click();
 
-    if (locale === "id") {
+    if (isMobileProject(info)) {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow).toBeLessThanOrEqual(1);
     }

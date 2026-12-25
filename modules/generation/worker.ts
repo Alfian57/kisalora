@@ -14,6 +14,7 @@ import sharp from "sharp";
 import { z } from "zod";
 import type { Database, Transaction } from "@/db/connect";
 import {
+  characters,
   characterReferenceSlots,
   characterVersions,
   generationJobs,
@@ -260,9 +261,17 @@ async function createFalOutput(
       throw new Error("The provider model or cost has not been approved.");
     }
     if (claim.providerState !== "NOT_SUBMITTED") throw new Error("The provider submission needs reconciliation.");
-    await db.update(generationJobs).set({
+    const [submitting] = await db.update(generationJobs).set({
       providerState: "SUBMITTING", providerEndpoint: endpoint, leaseUntil: new Date(Date.now() + leaseMs), updatedAt: new Date(),
-    }).where(and(eq(generationJobs.id, claim.id), eq(generationJobs.attemptToken, claim.attemptToken)));
+    }).where(and(
+      eq(generationJobs.id, claim.id),
+      eq(generationJobs.attemptToken, claim.attemptToken),
+      isNull(generationJobs.cancelRequestedAt),
+      eq(generationJobs.providerState, "NOT_SUBMITTED"),
+    )).returning({ id: generationJobs.id });
+    if (!submitting) {
+      throw new Error("Generation job was cancelled or already submitted before provider dispatch.");
+    }
     const submission = await submitFalGeneration({
       jobId: claim.id,
       modelCode: input.modelCode,
@@ -370,9 +379,24 @@ export async function processGeneration(db: Database, id: string) {
       const current = await lockJob(tx, claim.ownerUserId, id);
       if (current?.attemptToken !== claim.attemptToken) return;
       const now = new Date();
+      const [quoteMeta] = await tx
+        .select({ providerMode: generationQuotes.providerMode })
+        .from(generationQuotes)
+        .where(eq(generationQuotes.id, current.quoteId))
+        .limit(1);
+      const isNonMockProvider = Boolean(quoteMeta && quoteMeta.providerMode !== "mock");
       if (current.providerState === "SUBMITTING" && !current.providerRequestId) {
         await tx.update(generationJobs).set({
           status: "RECONCILIATION", providerState: "UNKNOWN", errorCode: "PROVIDER_SUBMISSION_UNKNOWN",
+          leaseUntil: null, attemptToken: null, updatedAt: now,
+        }).where(eq(generationJobs.id, id));
+      } else if (
+        isNonMockProvider
+        && (current.providerRequestId || current.providerState === "SUBMITTING")
+        && (current.cancelRequestedAt || current.attempts >= maxAttempts)
+      ) {
+        await tx.update(generationJobs).set({
+          status: "RECONCILIATION", providerState: "UNKNOWN", errorCode: "PROVIDER_RESULT_REQUIRES_RECONCILIATION",
           leaseUntil: null, attemptToken: null, updatedAt: now,
         }).where(eq(generationJobs.id, id));
       } else if (current.cancelRequestedAt || current.attempts >= maxAttempts) {
@@ -410,7 +434,20 @@ async function saveOutput(
       eq(universes.id, claim.universeId), isNull(universes.deletedAt),
     )).for("update");
     const now = new Date();
-    if (!project || (current.cancelRequestedAt && input.providerMode === "mock")) {
+    if (!project) {
+      if (input.providerMode !== "mock" && current.providerState !== "NOT_SUBMITTED") {
+        await cleanupOutput(tx, claim.ownerUserId, claim.universeId, claim.id, claim.attemptToken).catch(() => undefined);
+        await tx.update(generationJobs).set({
+          status: "RECONCILIATION", providerState: "UNKNOWN", errorCode: "PROJECT_DELETED_AFTER_SUBMIT",
+          attemptToken: null, leaseUntil: null, updatedAt: now,
+        }).where(eq(generationJobs.id, claim.id));
+        return;
+      }
+      await cleanupOutput(tx, claim.ownerUserId, claim.universeId, claim.id, claim.attemptToken);
+      await releaseGeneration(tx, claim.ownerUserId, claim.id, "CANCELLED", now, null);
+      return;
+    }
+    if (current.cancelRequestedAt && input.providerMode === "mock") {
       await cleanupOutput(tx, claim.ownerUserId, claim.universeId, claim.id, claim.attemptToken);
       await releaseGeneration(tx, claim.ownerUserId, claim.id, "CANCELLED", now, null);
       return;
@@ -441,6 +478,29 @@ async function saveOutput(
         ? input.parameters.customLookIndex
         : null;
 
+    const ownedCharacterVersion =
+      (targetSlot || customLookIndex !== null) && input.parameters.characterVersionId
+        ? (
+            await tx
+              .select({
+                characterId: characterVersions.characterId,
+                profile: characterVersions.profile,
+                revision: characterVersions.revision,
+              })
+              .from(characterVersions)
+              .innerJoin(characters, eq(characters.id, characterVersions.characterId))
+              .innerJoin(universes, eq(universes.id, characters.universeId))
+              .where(
+                and(
+                  eq(characterVersions.id, input.parameters.characterVersionId),
+                  eq(characters.universeId, claim.universeId),
+                  eq(universes.ownerUserId, claim.ownerUserId),
+                ),
+              )
+              .limit(1)
+          )[0] ?? null
+        : null;
+
     await tx.update(storedImages).set({
       originalName: `kisalora-${input.providerMode}-${claim.id}.${extension(input.kind)}`,
       title: derivedTitle.slice(0, 120),
@@ -449,10 +509,10 @@ async function saveOutput(
       originProvider: input.providerMode === "fal" ? falEndpoint(input.modelCode) : "mock",
       assetType: input.kind, renderSource: input.providerMode, mime: metadata.mime, bytes, sha256: hash,
       width: metadata.width, height: metadata.height, durationMs: metadata.durationMs, readyAt: now,
-      ...(targetSlot || customLookIndex !== null ? { approvedAt: now } : {}),
+      ...(ownedCharacterVersion && (targetSlot || customLookIndex !== null) ? { approvedAt: now } : {}),
     }).where(and(eq(storedImages.id, input.imageId), isNull(storedImages.readyAt)));
 
-    if (targetSlot && input.parameters.characterVersionId) {
+    if (ownedCharacterVersion && targetSlot && input.parameters.characterVersionId) {
       await tx
         .insert(characterReferenceSlots)
         .values({
@@ -465,44 +525,28 @@ async function saveOutput(
           target: [characterReferenceSlots.versionId, characterReferenceSlots.slot],
           set: { assetId: input.imageId },
         });
-      const [verMeta] = await tx
-        .select({ characterId: characterVersions.characterId })
-        .from(characterVersions)
-        .where(eq(characterVersions.id, input.parameters.characterVersionId))
-        .limit(1);
-      if (verMeta) {
-        await recordCharacterSnapshot(tx, {
-          characterId: verMeta.characterId,
-          actorUserId: claim.ownerUserId,
-          changeType: "gallery_updated",
-          summary: targetSlot,
-          versionId: input.parameters.characterVersionId,
-        });
-      }
-    } else if (customLookIndex !== null && input.parameters.characterVersionId) {
-      const [verRow] = await tx
-        .select({
-          characterId: characterVersions.characterId,
-          profile: characterVersions.profile,
-          revision: characterVersions.revision,
-        })
-        .from(characterVersions)
-        .where(eq(characterVersions.id, input.parameters.characterVersionId))
-        .limit(1);
-      const gallery = verRow?.profile?.gallery ?? [];
-      if (verRow && gallery[customLookIndex]) {
+      await recordCharacterSnapshot(tx, {
+        characterId: ownedCharacterVersion.characterId,
+        actorUserId: claim.ownerUserId,
+        changeType: "gallery_updated",
+        summary: targetSlot,
+        versionId: input.parameters.characterVersionId,
+      });
+    } else if (ownedCharacterVersion && customLookIndex !== null && input.parameters.characterVersionId) {
+      const gallery = ownedCharacterVersion.profile?.gallery ?? [];
+      if (gallery[customLookIndex]) {
         const nextGallery = gallery.map((item, idx) =>
           idx === customLookIndex ? { ...item, imageId: input.imageId } : item,
         );
         await tx
           .update(characterVersions)
           .set({
-            profile: { ...(verRow.profile ?? {}), gallery: nextGallery },
-            revision: verRow.revision + 1,
+            profile: { ...(ownedCharacterVersion.profile ?? {}), gallery: nextGallery },
+            revision: ownedCharacterVersion.revision + 1,
           })
           .where(eq(characterVersions.id, input.parameters.characterVersionId));
         await recordCharacterSnapshot(tx, {
-          characterId: verRow.characterId,
+          characterId: ownedCharacterVersion.characterId,
           actorUserId: claim.ownerUserId,
           changeType: "gallery_updated",
           summary: gallery[customLookIndex].name,
@@ -531,6 +575,26 @@ export async function recoverGeneration(db: Database, now = new Date()) {
       ),
     ))),
   ));
+
+  // Reap stale synchronous LLM preview jobs (no outbox row, lease expired)
+  const staleLlmJobs = await db
+    .select({ id: generationJobs.id, ownerUserId: generationJobs.ownerUserId })
+    .from(generationJobs)
+    .innerJoin(generationQuotes, eq(generationQuotes.id, generationJobs.quoteId))
+    .where(and(
+      eq(generationQuotes.kind, "llm"),
+      eq(generationJobs.status, "PROCESSING"),
+      lte(generationJobs.leaseUntil, now),
+    ))
+    .limit(50);
+
+  for (const stale of staleLlmJobs) {
+    await db.transaction(async (tx) => {
+      const current = await lockJob(tx, stale.ownerUserId, stale.id);
+      if (!current || current.status !== "PROCESSING" || !current.leaseUntil || current.leaseUntil > now) return;
+      await releaseGeneration(tx, stale.ownerUserId, stale.id, "FAILED", now, "LLM_GENERATION_TIMEOUT");
+    });
+  }
 }
 
 export async function startGenerationWorker(

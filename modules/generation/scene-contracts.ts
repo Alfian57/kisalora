@@ -45,7 +45,10 @@ export const generatedShotSchema = z.strictObject({
   characterVersionId: z.uuid().nullable().default(null),
   visualPrompt: z.string().trim().max(2000).default(""),
   dialogue: z.array(generatedDialogueLineSchema).max(4).default([]),
-});
+}).refine(
+  (shot) => shot.dialogue.every((line) => line.startMs < shot.durationMs && line.endMs <= shot.durationMs),
+  { path: ["dialogue"], message: "Dialogue lines must fit within the shot duration." },
+);
 
 const sceneStateSchema = z.strictObject({
   outfit: z.string().trim().max(240).optional(),

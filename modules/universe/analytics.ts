@@ -187,7 +187,13 @@ export async function getUniverseAnalytics(actorId: string, universeId: string):
       : Promise.resolve([]),
     storyIds.length
       ? db.select({ storyId: dialogueLines.storyId }).from(dialogueLines)
-          .where(inArray(dialogueLines.storyId, storyIds))
+          .innerJoin(shots, eq(shots.id, dialogueLines.shotId))
+          .innerJoin(scenes, eq(scenes.id, shots.sceneId))
+          .where(and(
+            inArray(dialogueLines.storyId, storyIds),
+            isNull(shots.deletedAt),
+            isNull(scenes.deletedAt),
+          ))
       : Promise.resolve([]),
   ]);
 

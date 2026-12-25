@@ -42,7 +42,7 @@ function createAuth() {
     },
     trustedOrigins: [settings.url],
     disabledPaths: [
-      "/verify-email", "/send-verification-email",
+      "/verify-email", "/send-verification-email", "/update-user",
       "/email-otp/send-verification-otp", "/email-otp/check-verification-otp", "/email-otp/verify-email",
       "/sign-in/email-otp", "/email-otp/request-password-reset", "/forget-password/email-otp",
       "/email-otp/reset-password", "/email-otp/request-email-change", "/email-otp/change-email",

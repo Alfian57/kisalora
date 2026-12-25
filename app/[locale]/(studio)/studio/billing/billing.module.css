@@ -93,9 +93,6 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-}
-
-.metricHead dt {
   margin: 0;
   color: var(--studio-muted);
   font-size: 12px;
@@ -117,6 +114,7 @@
 .metricBody {
   display: grid;
   gap: 7px;
+  margin: 0;
 }
 
 .metricValue {
@@ -247,6 +245,11 @@
 .planCard[data-current="true"] {
   border-color: #446455;
   background: #17211d;
+}
+
+.planCard[data-selected="true"] {
+  border-color: var(--gold-400);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--gold-400) 45%, transparent);
 }
 
 .planHeader {

@@ -282,7 +282,7 @@ export async function restoreAssetHistory(
     const snap = target.snapshot as unknown as AssetHistorySnapshot;
 
     if (snap.archived && !current.archivedAt) {
-      const reference = JSON.stringify([{ assetId }]);
+      const reference = JSON.stringify([{ assetId: current.id }]);
       const [used] = await tx
         .select({ id: stories.id })
         .from(stories)
@@ -330,7 +330,7 @@ export async function restoreAssetHistory(
         originProvider: (snap.originProvider ?? "").slice(0, 120),
         parentAssetId: validParentId,
         archivedAt: snap.archived ? (current.archivedAt ?? now) : null,
-        approvedAt: snap.approved ? (current.approvedAt ?? now) : null,
+        approvedAt: snap.approved ? (current.approvedAt ?? now) : current.approvedAt,
       })
       .where(and(eq(storedImages.id, assetId), eq(storedImages.universeId, universeId)));
 

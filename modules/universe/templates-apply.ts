@@ -385,23 +385,28 @@ export async function instantiateTemplate(
           camera: sh.camera,
           durationMs: sh.durationMs,
           characterVersionId: remapOpt(charVerMap, sh.characterVersionId),
-          production: {
-            ...sh.production,
-            castVersionIds: sh.production.castVersionIds?.flatMap((id) => {
-              const mapped = charVerMap.get(id);
-              return mapped ? [mapped] : [];
-            }),
-            props: sh.production.props?.flatMap((prop) => {
-              const mappedVer = worldVerMap.get(prop.versionId);
-              return mappedVer ? [{ ...prop, versionId: mappedVer, ownerId: remapOpt(charMap, prop.ownerId) }] : [];
-            }),
-            pictureId: remapOpt(assetMap, sh.production.pictureId),
-            videoId: remapOpt(assetMap, sh.production.videoId),
-            takeIds: sh.production.takeIds?.flatMap((id) => {
-              const mapped = assetMap.get(id);
-              return mapped ? [mapped] : [];
-            }),
-          },
+          production: (() => {
+            const pic = remapOpt(assetMap, sh.production.pictureId);
+            const vid = remapOpt(assetMap, sh.production.videoId);
+            return {
+              ...sh.production,
+              castVersionIds: sh.production.castVersionIds?.flatMap((id) => {
+                const mapped = charVerMap.get(id);
+                return mapped ? [mapped] : [];
+              }),
+              props: sh.production.props?.flatMap((prop) => {
+                const mappedVer = worldVerMap.get(prop.versionId);
+                return mappedVer ? [{ ...prop, versionId: mappedVer, ownerId: remapOpt(charMap, prop.ownerId) }] : [];
+              }),
+              pictureId: pic,
+              videoId: vid,
+              takeIds: sh.production.takeIds?.flatMap((id) => {
+                const mapped = assetMap.get(id);
+                return mapped ? [mapped] : [];
+              }),
+              status: sh.production.status === "approved" && !pic && !vid ? "draft" : sh.production.status,
+            };
+          })(),
         });
 
         for (const line of sh.dialogueLines) {

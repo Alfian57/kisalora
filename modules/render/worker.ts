@@ -3,7 +3,7 @@ import { execFile as execFileCallback } from "node:child_process";
 import { createReadStream } from "node:fs";
 import { link, rm, stat } from "node:fs/promises";
 import { promisify } from "node:util";
-import { and, asc, eq, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { Database } from "@/db/connect";
 import { renderJobs, storedImages, universes } from "@/db/schema";
 import { renderSourceIds } from "./manifest";
@@ -12,6 +12,7 @@ import { assetFiles } from "@/modules/asset/storage";
 
 const execFile = promisify(execFileCallback);
 const renderTimeoutMs = 30 * 60_000;
+const maxRenderAttempts = 3;
 
 type RenderClaim = typeof renderJobs.$inferSelect;
 
@@ -23,9 +24,21 @@ async function claimRender(db: Database) {
       and(eq(renderJobs.status, "PROCESSING"), lt(renderJobs.updatedAt, cutoff))))
       .orderBy(asc(renderJobs.createdAt), asc(renderJobs.id)).limit(1).for("update", { skipLocked: true });
     if (!pending) return null;
-    const [claim] = await tx.update(renderJobs).set({ status: "PROCESSING", attempt: randomUUID(), updatedAt: now })
-      .where(eq(renderJobs.id, pending.id)).returning();
-    return claim ? { ...claim, previousAttempt: pending.attempt, recovered: pending.status === "PROCESSING" } : null;
+    if (pending.status === "PROCESSING" && pending.attempts >= maxRenderAttempts) {
+      await tx.update(renderJobs).set({ status: "FAILED", errorCode: "RENDER_FAILED", updatedAt: now })
+        .where(eq(renderJobs.id, pending.id));
+      await tx.update(storedImages).set({ bytes: 1 }).where(and(
+        eq(storedImages.id, pending.outputAssetId), isNull(storedImages.readyAt),
+      ));
+      return { ...pending, previousAttempt: pending.attempt, recovered: true, exhausted: true };
+    }
+    const [claim] = await tx.update(renderJobs).set({
+      status: "PROCESSING",
+      attempt: randomUUID(),
+      attempts: sql`${renderJobs.attempts} + 1`,
+      updatedAt: now,
+    }).where(eq(renderJobs.id, pending.id)).returning();
+    return claim ? { ...claim, previousAttempt: pending.attempt, recovered: pending.status === "PROCESSING", exhausted: false } : null;
   });
 }
 
@@ -85,6 +98,19 @@ async function fail(db: Database, claim: RenderClaim, paths?: Awaited<ReturnType
 export async function processNextRender(db: Database) {
   const claim = await claimRender(db);
   if (!claim) return false;
+  if (claim.exhausted) {
+    try {
+      const destination = await assetFiles(claim.ownerUserId, claim.universeId, "video", claim.outputAssetId, true);
+      const previous = claim.previousAttempt ? `${destination.temporary}.${claim.previousAttempt}` : destination.temporary;
+      await rm(previous, { force: true });
+      await rm(`${previous}.srt`, { force: true });
+      await rm(`${previous}.parts`, { recursive: true, force: true });
+      await rm(destination.original, { force: true });
+    } catch {
+      // Best-effort cleanup of exhausted poison-pill artifacts
+    }
+    return true;
+  }
   let paths: Awaited<ReturnType<typeof assetFiles>> | undefined;
   try {
     const manifest = claim.manifest;

@@ -265,13 +265,6 @@ export function SceneGeneratorPanel({
           </div>
         )}
 
-        <ModelPicker
-          kind="llm"
-          value={modelCode}
-          disabled={busy}
-          onChange={(code) => setModelCode(code)}
-        />
-
         <div className={css.fieldRow}>
           <label className={css.field}>
             <FieldCaption required>{t("scene.shotCountLabel")}</FieldCaption>
@@ -349,13 +342,6 @@ export function SceneGeneratorPanel({
             </span>
           </div>
 
-          <ModelPicker
-          kind="llm"
-          value={modelCode}
-          disabled={busy}
-          onChange={(code) => setModelCode(code)}
-        />
-
         <div className={css.fieldRow}>
             <label className={css.field}>
               <FieldCaption required>{t("scene.sceneTitle")}</FieldCaption>
@@ -406,13 +392,6 @@ export function SceneGeneratorPanel({
                   </button>
                 )}
               </div>
-
-              <ModelPicker
-          kind="llm"
-          value={modelCode}
-          disabled={busy}
-          onChange={(code) => setModelCode(code)}
-        />
 
         <div className={css.fieldRow}>
                 <label className={css.field}>

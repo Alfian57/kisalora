@@ -1,0 +1,11 @@
+{
+  "requestId": "req_fal_audio_01",
+  "data": {
+    "audio": {
+      "url": "https://v3.fal.media/files/example/output.mp3",
+      "content_type": "audio/mpeg",
+      "file_name": "output.mp3",
+      "file_size": 40960
+    }
+  }
+}

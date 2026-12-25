@@ -4,6 +4,13 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      run_sandbox_smoke:
+        description: "Run optional provider sandbox smoke tests (staging/test credentials only, never live)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,10 +26,21 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: bun install --frozen-lockfile
       - run: bun run lint
       - run: bun run typecheck
+      - name: Check Drizzle schema and migrations have zero drift
+        run: |
+          OUT="$(bunx drizzle-kit generate --name ci_drift_check 2>&1)"
+          echo "$OUT"
+          echo "$OUT" | grep -q "No schema changes, nothing to migrate"
+      - run: bun run test:coverage:unit
       - run: bun run build
+      - name: Build worker and verify no server-only imports
+        run: |
+          bun run worker:build
+          ! grep -q "server-only" build/worker/index.mjs
 
   integration:
     runs-on: ubuntu-latest
@@ -51,4 +69,442 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
       - run: bun install --frozen-lockfile
       - run: cp env/.env.test.example env/.env.test
-      - run: bun run test:integration
+      - run: bun run test:coverage:integration
+
+  e2e:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [en-desktop, id-mobile, en-mobile, id-desktop]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: kisalora_test
+          POSTGRES_USER: kisalora_test
+          POSTGRES_PASSWORD: kisalora-test-local
+        ports:
+          - 15432:5432
+        options: >-
+          --health-cmd "pg_isready -U kisalora_test -d kisalora_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+      mailpit:
+        image: axllent/mailpit:v1.35.1
+        ports:
+          - 11025:1025
+          - 18025:8025
+        options: >-
+          --health-cmd "/mailpit readyz"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Free unused runner disk space for realistic >15% disk guard
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+          df -h .
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps chromium
+      - name: Prepare test environment
+        run: |
+          cp env/.env.test.example env/.env.test
+          SECRET="$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")"
+          sed -i "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=${SECRET}/; s/127.0.0.1:55432/127.0.0.1:15432/g" env/.env.test
+          mkdir -p .local/test-storage
+          STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run db:migrate
+          STORAGE_ROOT="$PWD/.local/test-storage" bun run db:seed:test
+          STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run build
+      - name: Run Playwright E2E tests (${{ matrix.project }})
+        run: |
+          STORAGE_ROOT="$PWD/.local/test-storage" bun run test:web:prod > .local/e2e-web.log 2>&1 &
+          WEB_PID=$!
+          trap 'kill $WEB_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3107/readyz >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3107/readyz
+          curl -fsS http://127.0.0.1:3107/en/sign-in >/dev/null 2>&1 || true
+          bun --env-file=env/.env.test run playwright test --project=${{ matrix.project }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-artifacts-${{ matrix.project }}
+          path: |
+            playwright-report/
+            test-results/
+            .local/e2e-web.log
+          retention-days: 7
+
+  e2e-cross-browser:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: kisalora_test
+          POSTGRES_USER: kisalora_test
+          POSTGRES_PASSWORD: kisalora-test-local
+        ports:
+          - 15432:5432
+        options: >-
+          --health-cmd "pg_isready -U kisalora_test -d kisalora_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+      mailpit:
+        image: axllent/mailpit:v1.35.1
+        ports:
+          - 11025:1025
+          - 18025:8025
+        options: >-
+          --health-cmd "/mailpit readyz"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Free unused runner disk space for realistic >15% disk guard
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+          df -h .
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps webkit firefox
+      - name: Prepare test environment
+        run: |
+          cp env/.env.test.example env/.env.test
+          SECRET="$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")"
+          sed -i "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=${SECRET}/; s/127.0.0.1:55432/127.0.0.1:15432/g" env/.env.test
+          mkdir -p .local/test-storage
+          STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run db:migrate
+          STORAGE_ROOT="$PWD/.local/test-storage" bun run db:seed:test
+          STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run build
+      - name: Run WebKit critical-flow and Firefox smoke tests
+        run: |
+          STORAGE_ROOT="$PWD/.local/test-storage" bun run test:web:prod > .local/e2e-cross-web.log 2>&1 &
+          WEB_PID=$!
+          trap 'kill $WEB_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3107/readyz >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3107/readyz
+          bun --env-file=env/.env.test run playwright test --project=webkit-mobile-safari --project=firefox-smoke
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-cross-browser-artifacts
+          path: |
+            playwright-report/
+            test-results/
+            .local/e2e-cross-web.log
+          retention-days: 7
+
+  e2e-render:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: kisalora_test
+          POSTGRES_USER: kisalora_test
+          POSTGRES_PASSWORD: kisalora-test-local
+        ports:
+          - 15432:5432
+        options: >-
+          --health-cmd "pg_isready -U kisalora_test -d kisalora_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Free unused runner disk space for realistic >15% disk guard
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+          df -h .
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps chromium
+      - name: Prepare test environment and build worker
+        run: |
+          cp env/.env.test.example env/.env.test
+          SECRET="$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")"
+          sed -i "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=${SECRET}/; s/127.0.0.1:55432/127.0.0.1:15432/g" env/.env.test
+          mkdir -p .local/test-storage
+          STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run db:migrate
+          STORAGE_ROOT="$PWD/.local/test-storage" bun run db:seed:test
+          STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run build
+          bun run worker:build
+      - name: Run render export E2E test
+        env:
+          KISALORA_E2E_RENDER: "1"
+        run: |
+          STORAGE_ROOT="$PWD/.local/test-storage" node --env-file=env/.env.test build/worker/index.mjs > .local/e2e-worker.log 2>&1 &
+          WORKER_PID=$!
+          STORAGE_ROOT="$PWD/.local/test-storage" bun run test:web:prod > .local/e2e-web.log 2>&1 &
+          WEB_PID=$!
+          trap 'kill $WEB_PID $WORKER_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3107/readyz >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3107/readyz
+          kill -0 "$WORKER_PID"
+          for i in $(seq 1 30); do
+            HB="$(bun --env-file=env/.env.test -e 'import { openTestDb } from "./tests/e2e/fixtures"; const { db, pool } = openTestDb(); const r = await db.execute("SELECT count(*)::int AS c FROM system_heartbeats"); console.log(r.rows[0]?.c ?? 0); await pool.end();')"
+            if [ "${HB:-0}" -ge 1 ]; then break; fi
+            sleep 1
+          done
+          test "${HB:-0}" -ge 1
+          kill -0 "$WORKER_PID"
+          bun --env-file=env/.env.test run playwright test tests/e2e/studio-export.spec.ts --project=en-desktop
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-render-artifacts
+          path: |
+            playwright-report/
+            test-results/
+            .local/e2e-web.log
+            .local/e2e-worker.log
+          retention-days: 7
+
+  backup-restore:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: kisalora_test
+          POSTGRES_USER: kisalora_test
+          POSTGRES_PASSWORD: kisalora-test-local
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U kisalora_test -d kisalora_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Install restic and PostgreSQL 17 client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl ca-certificates gnupg restic
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-17
+      - run: bun install --frozen-lockfile
+      - name: Run backup and isolated restore drill
+        env:
+          DATABASE_URL: postgresql://kisalora_test:kisalora-test-local@127.0.0.1:55432/kisalora_test
+          RESTORE_DATABASE_URL: postgresql://kisalora_test:kisalora-test-local@127.0.0.1:55432/kisalora_restore_drill
+          KISALORA_ENV: test
+        run: |
+          set -Eeuo pipefail
+          DRILL_ROOT="$(mktemp -d)"
+          trap 'rm -rf "$DRILL_ROOT"' EXIT
+          export STORAGE_ROOT="$DRILL_ROOT/storage"
+          export KISALORA_BACKUP_ROOT="$DRILL_ROOT/backups"
+          export KISALORA_OPERATIONS_HOST="$DRILL_ROOT/ops"
+          export RESTIC_REPOSITORY="$DRILL_ROOT/restic-repo"
+          export RESTIC_PASSWORD_FILE="$DRILL_ROOT/restic.pass"
+          export RESTORE_ROOT="$DRILL_ROOT/restored"
+          export KISALORA_BACKUP_DB_MODE=url
+          export KISALORA_COMPOSE_CONTROL=0
+          export KISALORA_OPERATIONS_GID="$(id -g)"
+          mkdir -p "$STORAGE_ROOT/users" "$KISALORA_BACKUP_ROOT" "$KISALORA_OPERATIONS_HOST"
+          node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))" > "$RESTIC_PASSWORD_FILE"
+          chmod 0600 "$RESTIC_PASSWORD_FILE"
+          restic init
+          bun --no-env-file db/migrate.ts
+          # Seed one user, universe, and private media file with matching DB sha256
+          SEED_META="$(bun -e '
+            const { randomUUID, createHash } = require("node:crypto");
+            const { mkdirSync, writeFileSync } = require("node:fs");
+            const { join } = require("node:path");
+            const ownerId = randomUUID();
+            const universeId = randomUUID();
+            const assetId = randomUUID();
+            const bytes = Buffer.from("kisalora-backup-drill-payload");
+            const sha = createHash("sha256").update(bytes).digest("hex");
+            const dir = join(process.env.STORAGE_ROOT, "users", ownerId, universeId, "images");
+            mkdirSync(dir, { recursive: true });
+            writeFileSync(join(dir, assetId), bytes);
+            console.log([ownerId, universeId, assetId, bytes.length, sha].join(" "));
+          ')"
+          read -r OWNER_ID UNIVERSE_ID ASSET_ID ASSET_BYTES ASSET_SHA <<< "$SEED_META"
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "
+            INSERT INTO users (id, name, email, email_verified) VALUES ('$OWNER_ID', 'Drill User', 'drill@example.test', true);
+            INSERT INTO universes (id, owner_user_id, name, project_language) VALUES ('$UNIVERSE_ID', '$OWNER_ID', 'Drill World', 'en');
+            INSERT INTO stored_images (id, owner_user_id, universe_id, asset_type, original_name, mime, bytes, sha256, width, height, ready_at)
+            VALUES ('$ASSET_ID', '$OWNER_ID', '$UNIVERSE_ID', 'image', 'drill.png', 'image/png', $ASSET_BYTES, '$ASSET_SHA', 1, 1, now());
+          "
+          bash scripts/ops/backup.sh
+          SNAP_ID="$(restic snapshots --json | node -e 'const d = JSON.parse(require("node:fs").readFileSync(0,"utf8")); console.log(d.at(-1).id);')"
+          psql "postgresql://kisalora_test:kisalora-test-local@127.0.0.1:55432/postgres" -v ON_ERROR_STOP=1 -c "CREATE DATABASE kisalora_restore_drill;"
+          RESTORE_SNAPSHOT_ID="$SNAP_ID" KISALORA_RESTORE_ISOLATED=YES bash scripts/ops/restore-drill.sh
+          SRC_USERS="$(psql -tA "$DATABASE_URL" -c "SELECT count(*) FROM users;")"
+          DST_USERS="$(psql -tA "$RESTORE_DATABASE_URL" -c "SELECT count(*) FROM users;")"
+          test "$SRC_USERS" = "$DST_USERS"
+          SRC_ASSETS="$(psql -tA "$DATABASE_URL" -c "SELECT count(*) FROM stored_images WHERE ready_at IS NOT NULL;")"
+          DST_ASSETS="$(psql -tA "$RESTORE_DATABASE_URL" -c "SELECT count(*) FROM stored_images WHERE ready_at IS NOT NULL;")"
+          test "$SRC_ASSETS" = "$DST_ASSETS"
+          test -f "$RESTORE_ROOT$STORAGE_ROOT/users/$OWNER_ID/$UNIVERSE_ID/images/$ASSET_ID"
+
+  nginx:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y nginx openssl gettext-base
+      - name: Render nginx config and verify internal storage, X-Accel-Redirect, and security headers
+        run: |
+          set -Eeuo pipefail
+          WORK="$(mktemp -d)"
+          trap 'kill "${UPSTREAM_PID:-}" "${NGINX_PID:-}" 2>/dev/null || true; rm -rf "$WORK"' EXIT
+          mkdir -p "$WORK/tls" "$WORK/users/u1/w1/images"
+          printf 'private-media-bytes-0123456789' > "$WORK/users/u1/w1/images/sample.bin"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$WORK/tls/privkey.pem" -out "$WORK/tls/fullchain.pem" -days 1 -subj "/CN=kisalora.test" 2>/dev/null
+          KISALORA_DOMAIN=kisalora.test envsubst '${KISALORA_DOMAIN}' < deploy/nginx.conf.template > "$WORK/nginx.conf"
+          sed -i "s|/tmp/|$WORK/|g; s|/run/tls/|$WORK/tls/|g; s|/srv/kisalora/storage/users/|$WORK/users/|g; s|http://web:3000|http://127.0.0.1:13000|g; s|resolver 127.0.0.11 valid=10s ipv6=off;||g" "$WORK/nginx.conf"
+          mkdir -p "$WORK/client_body" "$WORK/proxy" "$WORK/fastcgi" "$WORK/uwsgi" "$WORK/scgi"
+          cat > "$WORK/upstream.cjs" <<'EOF'
+          const http = require("node:http");
+          http.createServer((req, res) => {
+            if (req.url === "/private-file") {
+              res.writeHead(200, {
+                "Content-Type": "application/octet-stream",
+                "X-Accel-Redirect": "/_private_media/u1/w1/images/sample.bin",
+              });
+              res.end();
+              return;
+            }
+            res.writeHead(200, {
+              "Content-Type": "text/plain",
+              "X-Content-Type-Options": "nosniff",
+              "X-Frame-Options": "DENY",
+              "Referrer-Policy": "strict-origin-when-cross-origin",
+              "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+              "Content-Security-Policy": "default-src 'self'",
+            });
+            res.end("ok");
+          }).listen(13000, "127.0.0.1");
+          EOF
+          node "$WORK/upstream.cjs" &
+          UPSTREAM_PID=$!
+          for i in $(seq 1 20); do
+            curl -fsS http://127.0.0.1:13000/ >/dev/null 2>&1 && break
+            sleep 0.25
+          done
+          curl -fsS http://127.0.0.1:13000/ >/dev/null
+          nginx -t -c "$WORK/nginx.conf"
+          nginx -c "$WORK/nginx.conf" -g "daemon off;" &
+          NGINX_PID=$!
+          for i in $(seq 1 20); do
+            curl -ksS https://127.0.0.1:8443/ --resolve kisalora.test:8443:127.0.0.1 >/dev/null 2>&1 && break
+            sleep 0.25
+          done
+          DIRECT_STATUS="$(curl -k -s -o /dev/null -w '%{http_code}' https://kisalora.test:8443/_private_media/u1/w1/images/sample.bin --resolve kisalora.test:8443:127.0.0.1)"
+          test "$DIRECT_STATUS" = "404" -o "$DIRECT_STATUS" = "403"
+          ACCEL_BODY="$(curl -ksS https://kisalora.test:8443/private-file --resolve kisalora.test:8443:127.0.0.1)"
+          test "$ACCEL_BODY" = "private-media-bytes-0123456789"
+          RANGE_STATUS="$(curl -k -s -o /dev/null -w '%{http_code}' -H 'Range: bytes=0-6' https://kisalora.test:8443/private-file --resolve kisalora.test:8443:127.0.0.1)"
+          test "$RANGE_STATUS" = "206"
+          HEADERS="$(curl -ksSI https://kisalora.test:8443/ --resolve kisalora.test:8443:127.0.0.1)"
+          echo "$HEADERS" | grep -iq '^strict-transport-security:'
+          test "$(echo "$HEADERS" | grep -ic '^x-content-type-options: nosniff')" = "1"
+          test "$(echo "$HEADERS" | grep -ic '^referrer-policy: strict-origin-when-cross-origin')" = "1"
+          test "$(echo "$HEADERS" | grep -ic '^x-frame-options: DENY')" = "1"
+          test "$(echo "$HEADERS" | grep -ic '^permissions-policy: camera=(), microphone=(), geolocation=()')" = "1"
+          test "$(echo "$HEADERS" | grep -ic '^content-security-policy:.*frame-ancestors')" = "1"
+          test "$(echo "$HEADERS" | grep -ic '^content-security-policy:')" = "1"
+
+  mutation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: bun install --frozen-lockfile
+      - run: bun run test:mutate
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutation-report
+          path: reports/mutation/
+          retention-days: 7
+
+  provider-sandbox-smoke:
+    if: github.event_name == 'workflow_dispatch' && inputs.run_sandbox_smoke == true
+    runs-on: ubuntu-latest
+    environment: staging-sandbox
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - name: Verify sandbox-only credentials (never live)
+        env:
+          AI_PROVIDER_MODE: fal
+          PAYMENT_PROVIDER_MODE: test
+          FAL_KEY: ${{ secrets.STAGING_FAL_KEY }}
+          DODO_PAYMENTS_API_KEY_TEST: ${{ secrets.STAGING_DODO_TEST_API_KEY }}
+          DODO_PAYMENTS_WEBHOOK_KEY_TEST: ${{ secrets.STAGING_DODO_TEST_WEBHOOK_KEY }}
+        run: |
+          set -Eeuo pipefail
+          test "$PAYMENT_PROVIDER_MODE" = "test"
+          test -n "${FAL_KEY:-}"
+          test -n "${DODO_PAYMENTS_API_KEY_TEST:-}"
+          bun -e '
+            import { dodoClient } from "./modules/billing/dodo-provider";
+            const client = dodoClient("test");
+            const page = await client.products.list({ page_size: 1 });
+            console.log("Dodo test mode reachable; products sampled:", page.items.length);
+            const falRes = await fetch("https://queue.fal.run/fal-ai/flux/schnell/requests/00000000-0000-0000-0000-000000000000/status", {
+              method: "GET",
+              headers: { Authorization: `Key ${process.env.FAL_KEY}` },
+            });
+            if (falRes.status === 401 || falRes.status === 403 || falRes.status >= 500) {
+              throw new Error(`fal.ai probe failed: HTTP ${falRes.status}`);
+            }
+            console.log("fal.ai queue endpoint reachable; status:", falRes.status);
+          '

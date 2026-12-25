@@ -58,6 +58,8 @@ async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[f
     }
   }
   const localeSwitchSuffix = localeSwitchQuery.size ? `?${localeSwitchQuery.toString()}` : "";
+  const rawCallback = typeof query.callbackURL === "string" ? query.callbackURL : Array.isArray(query.callbackURL) ? query.callbackURL[0] : "";
+  const callbackSuffix = rawCallback ? `?${new URLSearchParams({ callbackURL: rawCallback }).toString()}` : "";
 
   return (
     <main className={`${chrome.studio} ${styles.page}`} data-studio="">
@@ -78,7 +80,7 @@ async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[f
               </span>
             ) : (
               <a
-                aria-label={languages[language]}
+                aria-label={`${language.toUpperCase()} — ${languages[language]}`}
                 href={`${homePath(language)}/${flow}${localeSwitchSuffix}`}
                 hrefLang={language}
                 key={language}
@@ -105,12 +107,12 @@ async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[f
           </Suspense>
           <div className={styles.links}>
             {flow === "sign-in" ? (
-              <p>{auth.noAccount} <a href={`${home}/sign-up`}>{auth.pages["sign-up"].title}</a></p>
+              <p>{auth.noAccount} <a href={`${home}/sign-up${callbackSuffix}`}>{auth.pages["sign-up"].title}</a></p>
             ) : flow === "sign-up" ? (
-              <p>{auth.haveAccount} <a href={`${home}/sign-in`}>{auth.pages["sign-in"].title}</a></p>
+              <p>{auth.haveAccount} <a href={`${home}/sign-in${callbackSuffix}`}>{auth.pages["sign-in"].title}</a></p>
             ) : (
               <>
-                <a href={`${home}/sign-in`}>{auth.backToSignIn}</a>
+                <a href={`${home}/sign-in${callbackSuffix}`}>{auth.backToSignIn}</a>
                 {flow === "reset-password" && (
                   <a href={`${home}/forgot-password`}>{auth.requestResetLink}</a>
                 )}

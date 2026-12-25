@@ -77,7 +77,7 @@ export async function listUserTickets(
           : undefined,
         filters.cursor
           ? sql`(${supportTickets.lastMessageAt}, ${supportTickets.id}) < (
-              SELECT last_message_at, id FROM support_tickets WHERE id = ${filters.cursor}
+              SELECT last_message_at, id FROM support_tickets WHERE id = ${filters.cursor} AND user_id = ${userId}
             )`
           : undefined,
       ),
@@ -144,6 +144,7 @@ export async function createUserTicket(
 ): Promise<UserTicketDetail> {
   const db = getDatabase();
   const createdId = await db.transaction(async (tx) => {
+    await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
     const [{ activeCount }] = await tx
       .select({ activeCount: sql<number>`count(*)::int` })
       .from(supportTickets)
@@ -241,6 +242,7 @@ export async function updateUserTicketStatus(
 ): Promise<UserTicketDetail> {
   const db = getDatabase();
   await db.transaction(async (tx) => {
+    await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
     const [ticket] = await tx
       .select()
       .from(supportTickets)
@@ -262,6 +264,15 @@ export async function updateUserTicketStatus(
         })
         .where(eq(supportTickets.id, ticket.id));
     } else {
+      if (!activeStatuses.includes(ticket.status)) {
+        const [{ activeCount }] = await tx
+          .select({ activeCount: sql<number>`count(*)::int` })
+          .from(supportTickets)
+          .where(and(eq(supportTickets.userId, userId), inArray(supportTickets.status, activeStatuses)));
+        if ((activeCount ?? 0) >= MAX_ACTIVE_TICKETS_PER_USER) {
+          throw new ApiError(429, "TICKET_LIMIT_REACHED", "errors.rateLimited");
+        }
+      }
       await tx
         .update(supportTickets)
         .set({
@@ -516,13 +527,24 @@ export async function replyToAdminTicket(
     });
 
     if (input.internalNote) {
+      const nextAssignedAdminId = ticket.assignedAdminId ?? adminUserId;
       await tx
         .update(supportTickets)
         .set({
-          assignedAdminId: ticket.assignedAdminId ?? adminUserId,
+          assignedAdminId: nextAssignedAdminId,
           updatedAt: now,
         })
         .where(eq(supportTickets.id, ticket.id));
+
+      await recordConfigAudit(tx, {
+        actorUserId: adminUserId,
+        action: "support_ticket.internal_note",
+        entityType: "support_ticket",
+        entityId: ticket.id,
+        before: { assignedAdminId: ticket.assignedAdminId },
+        after: { assignedAdminId: nextAssignedAdminId, internalNote: true },
+        summary: `Added internal note to ${ticket.ticketNumber}`,
+      });
     } else {
       const nextStatus: SupportTicketStatus =
         input.nextStatus ?? (ticket.status === "open" || ticket.status === "in_progress" ? "waiting_user" : ticket.status);
