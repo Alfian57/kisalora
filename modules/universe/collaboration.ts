@@ -127,28 +127,33 @@ export async function removeCollaborator(ownerId: string, universeId: string, me
 
 export async function acceptInvitation(userId: string, token: string) {
   const digest = tokenDigest(z.string().min(32).max(128).parse(token));
-  return getDatabase().transaction(async (tx) => {
-    const [account] = await tx.select({ id: user.id, email: user.email, emailVerified: user.emailVerified }).from(user)
-      .where(eq(user.id, userId)).for("update");
-    if (!account?.emailVerified) throw new ApiError(403, "EMAIL_UNVERIFIED", "errors.verifyEmail");
-    const [invitation] = await tx.select({ invitation: universeInvitations, ownerUserId: universes.ownerUserId })
-      .from(universeInvitations).innerJoin(universes, eq(universes.id, universeInvitations.universeId)).where(and(
-        eq(universeInvitations.tokenHash, digest), isNull(universeInvitations.acceptedAt),
-        isNull(universeInvitations.revokedAt), gt(universeInvitations.expiresAt, new Date()),
-        isNull(universes.deletedAt), isNull(universes.archivedAt),
-      )).for("update", { of: universeInvitations });
-    if (!invitation || invitation.invitation.email !== account.email.toLowerCase() || invitation.ownerUserId === userId) throw notFound();
-    const [project] = await tx.select({ id: universes.id, archivedAt: universes.archivedAt, deletedAt: universes.deletedAt })
-      .from(universes).where(eq(universes.id, invitation.invitation.universeId)).for("update");
-    if (!project || project.deletedAt || project.archivedAt) throw notFound();
-    await tx.insert(universeMembers).values({
-      universeId: invitation.invitation.universeId, userId, role: invitation.invitation.role,
-      invitedBy: invitation.invitation.invitedBy,
+  try {
+    return await getDatabase().transaction(async (tx) => {
+      const [account] = await tx.select({ id: user.id, email: user.email, emailVerified: user.emailVerified }).from(user)
+        .where(eq(user.id, userId)).for("update");
+      if (!account?.emailVerified) throw new ApiError(403, "EMAIL_UNVERIFIED", "errors.verifyEmail");
+      const [invitation] = await tx.select({ invitation: universeInvitations, ownerUserId: universes.ownerUserId })
+        .from(universeInvitations).innerJoin(universes, eq(universes.id, universeInvitations.universeId)).where(and(
+          eq(universeInvitations.tokenHash, digest), isNull(universeInvitations.acceptedAt),
+          isNull(universeInvitations.revokedAt), gt(universeInvitations.expiresAt, new Date()),
+          isNull(universes.deletedAt), isNull(universes.archivedAt),
+        )).for("update", { of: universeInvitations });
+      if (!invitation || invitation.invitation.email !== account.email.toLowerCase() || invitation.ownerUserId === userId) throw notFound();
+      const [project] = await tx.select({ id: universes.id, archivedAt: universes.archivedAt, deletedAt: universes.deletedAt })
+        .from(universes).where(eq(universes.id, invitation.invitation.universeId)).for("update");
+      if (!project || project.deletedAt || project.archivedAt) throw notFound();
+      await tx.insert(universeMembers).values({
+        universeId: invitation.invitation.universeId, userId, role: invitation.invitation.role,
+        invitedBy: invitation.invitation.invitedBy,
+      });
+      const [accepted] = await tx.update(universeInvitations).set({ acceptedAt: new Date() }).where(and(
+        eq(universeInvitations.id, invitation.invitation.id), isNull(universeInvitations.acceptedAt),
+      )).returning({ universeId: universeInvitations.universeId, role: universeInvitations.role });
+      if (!accepted) throw notFound();
+      return { universeId: accepted.universeId, role: accepted.role };
     });
-    const [accepted] = await tx.update(universeInvitations).set({ acceptedAt: new Date() }).where(and(
-      eq(universeInvitations.id, invitation.invitation.id), isNull(universeInvitations.acceptedAt),
-    )).returning({ universeId: universeInvitations.universeId, role: universeInvitations.role });
-    if (!accepted) throw notFound();
-    return { universeId: accepted.universeId, role: accepted.role };
-  });
+  } catch (error) {
+    if (uniqueViolation(error)) throw new ApiError(409, "CONFLICT", "errors.conflict");
+    throw error;
+  }
 }

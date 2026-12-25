@@ -27,6 +27,36 @@ const createResponseSchema = z.object({
   }),
 });
 
+const errorResponseSchema = z.object({
+  error: z.object({
+    code: z.string(),
+    messageKey: z.string().optional(),
+  }),
+});
+
+function getCreateErrorMessage(code: string | null, isId: boolean): string {
+  switch (code) {
+    case "TOKEN_LIMIT_REACHED":
+      return isId
+        ? "Maksimal 10 token aktif. Hapus token yang ada terlebih dahulu."
+        : "Maximum 10 active tokens allowed. Delete an existing token first.";
+    case "VALIDATION_ERROR":
+      return isId
+        ? "Periksa nama token, izin (scopes), dan masa berlaku."
+        : "Check token name, scopes, and expiration settings.";
+    case "MAINTENANCE":
+      return isId
+        ? "Pembuatan token sedang dijeda sementara untuk pemeliharaan."
+        : "Token creation is temporarily paused for maintenance.";
+    case "RATE_LIMITED":
+      return isId
+        ? "Terlalu banyak permintaan. Coba lagi sebentar lagi."
+        : "Too many requests. Please try again shortly.";
+    default:
+      return isId ? "Gagal membuat personal token." : "Failed to create personal token.";
+  }
+}
+
 export function isTokenActive(token: McpSetupTokenItem): boolean {
   if (token.revokedAt) return false;
   if (token.expiresAt && new Date(token.expiresAt).getTime() <= Date.now()) return false;
@@ -78,9 +108,9 @@ export function McpTokenManager({
         }),
       });
       if (!response.ok) {
-        const msg = isId
-          ? "Gagal membuat personal token. Maksimal 10 token aktif."
-          : "Failed to create personal token. Maximum 10 active tokens allowed.";
+        const parsedError = errorResponseSchema.safeParse(await response.json().catch(() => null));
+        const code = parsedError.success ? parsedError.data.error.code : null;
+        const msg = getCreateErrorMessage(code, isId);
         setError(msg);
         notifyError(msg);
         return;

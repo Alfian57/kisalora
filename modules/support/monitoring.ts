@@ -39,7 +39,12 @@ export function readCookieFromRequest(request: Request, name: string): string | 
     const key = part.slice(0, idx).trim();
     if (key === name) {
       const value = part.slice(idx + 1).trim();
-      return value ? decodeURIComponent(value) : null;
+      if (!value) return null;
+      try {
+        return decodeURIComponent(value);
+      } catch {
+        return null;
+      }
     }
   }
   return null;
@@ -82,7 +87,11 @@ export async function getActiveSupportSessionHistory({
     const [byToken] = await db
       .select({ id: supportChatSessions.id })
       .from(supportChatSessions)
-      .where(and(eq(supportChatSessions.sessionTokenHash, tokenHash), isNull(supportChatSessions.archivedAt)))
+      .where(and(
+        eq(supportChatSessions.sessionTokenHash, tokenHash),
+        isNull(supportChatSessions.userId),
+        isNull(supportChatSessions.archivedAt),
+      ))
       .limit(1);
     sessionRow = byToken;
   }
@@ -135,7 +144,11 @@ export async function archiveActiveSupportSession({
     await db
       .update(supportChatSessions)
       .set({ archivedAt: now })
-      .where(and(eq(supportChatSessions.sessionTokenHash, tokenHash), isNull(supportChatSessions.archivedAt)));
+      .where(and(
+        eq(supportChatSessions.sessionTokenHash, tokenHash),
+        isNull(supportChatSessions.userId),
+        isNull(supportChatSessions.archivedAt),
+      ));
   }
 }
 
@@ -178,13 +191,25 @@ export async function recordSupportChatExchange(input: {
       const [byToken] = await tx
         .select({ id: supportChatSessions.id, userId: supportChatSessions.userId })
         .from(supportChatSessions)
-        .where(and(eq(supportChatSessions.sessionTokenHash, existingTokenHash), isNull(supportChatSessions.archivedAt)))
+        .where(and(
+          eq(supportChatSessions.sessionTokenHash, existingTokenHash),
+          isNull(supportChatSessions.userId),
+          isNull(supportChatSessions.archivedAt),
+        ))
         .limit(1);
       existing = byToken;
     }
 
     if (!existing) {
       let tokenHashToInsert = existingTokenHash;
+      if (tokenHashToInsert) {
+        const [collision] = await tx
+          .select({ id: supportChatSessions.id })
+          .from(supportChatSessions)
+          .where(eq(supportChatSessions.sessionTokenHash, tokenHashToInsert))
+          .limit(1);
+        if (collision) tokenHashToInsert = null;
+      }
       if (!tokenHashToInsert) {
         newSessionToken = generateSupportSessionToken();
         tokenHashToInsert = hashSupportToken(newSessionToken);

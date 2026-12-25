@@ -74,7 +74,7 @@ export async function lookupAccounts(query: string) {
   if (term.length < 2) return [];
   const db = getDatabase();
   const rows = await db.select(accountFields).from(user)
-    .where(or(ilike(user.email, `%${term}%`), ilike(user.name, `%${term}%`)))
+    .where(matchAccount(term))
     .orderBy(desc(user.createdAt)).limit(20);
   return withAccountUsage(db, rows);
 }
@@ -96,7 +96,12 @@ async function withAccountUsage(db: Database, rows: Pick<typeof user.$inferSelec
       periodStart: mockSubscriptions.periodStart, periodEnd: mockSubscriptions.periodEnd,
       endedAt: mockSubscriptions.endedAt })
       .from(mockSubscriptions).innerJoin(plans, eq(plans.id, mockSubscriptions.planId))
-      .where(and(inArray(mockSubscriptions.ownerUserId, ids), eq(mockSubscriptions.paymentMode, mode))),
+      .where(and(inArray(mockSubscriptions.ownerUserId, ids), eq(mockSubscriptions.paymentMode, mode)))
+      .orderBy(
+        sql`${mockSubscriptions.endedAt} is null desc`,
+        desc(mockSubscriptions.periodEnd),
+        desc(mockSubscriptions.updatedAt),
+      ),
     db.select({ ownerUserId: creditGrants.ownerUserId,
       available: sql<number>`coalesce(sum(case
         when ${creditGrants.expiresAt} is null or ${creditGrants.expiresAt} > ${now}
@@ -105,7 +110,12 @@ async function withAccountUsage(db: Database, rows: Pick<typeof user.$inferSelec
     }).from(creditGrants).innerJoin(creditLedger, eq(creditLedger.grantId, creditGrants.id))
       .where(and(inArray(creditGrants.ownerUserId, ids), eq(creditGrants.mode, mode))).groupBy(creditGrants.ownerUserId),
   ]);
-  const subscriptionByOwner = new Map(subscriptions.map((item) => [item.ownerUserId, item]));
+  const subscriptionByOwner = new Map<string, (typeof subscriptions)[number]>();
+  for (const item of subscriptions) {
+    if (!subscriptionByOwner.has(item.ownerUserId)) {
+      subscriptionByOwner.set(item.ownerUserId, item);
+    }
+  }
   const balanceByOwner = new Map(balances.map((item) => [item.ownerUserId, item]));
   return rows.map((account) => {
     const subscription = subscriptionByOwner.get(account.id);

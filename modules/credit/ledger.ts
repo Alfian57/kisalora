@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import type { Transaction } from "@/db/connect";
 import { checkoutIntents, creditAllocations, creditGrants, creditLedger, creditReservations, user } from "@/db/schema";
@@ -52,15 +53,41 @@ export function grantBalances(tx: Transaction, ownerId: string) {
 type GrantBalance = Awaited<ReturnType<typeof grantBalances>>[number];
 
 export async function expireAndReadCredit(tx: Transaction, ownerId: string, now: Date) {
+  await tx.select({ id: user.id }).from(user).where(eq(user.id, ownerId)).for("update");
   const grants = await grantBalances(tx, ownerId);
-  for (const grant of grants) {
-    if (grant.expiresAt && grant.expiresAt <= now && grant.available > 0) {
-      await tx.insert(creditLedger).values({
-        ownerUserId: ownerId, grantId: grant.id, eventKey: `expire:${grant.id}`,
-        type: "EXPIRE", availableDelta: -grant.available, reservedDelta: 0,
-      });
+  const expiredGrants = grants
+    .filter((grant) => grant.expiresAt && grant.expiresAt <= now && grant.available > 0)
+    .sort((a, b) => a.id.localeCompare(b.id));
+  for (const grant of expiredGrants) {
+    await tx.select({ id: creditGrants.id }).from(creditGrants)
+      .where(eq(creditGrants.id, grant.id)).for("update");
+    const [latest] = await tx.select({
+      available: sql<number>`COALESCE(SUM(${creditLedger.availableDelta}), 0)`.mapWith(Number),
+    }).from(creditLedger).where(eq(creditLedger.grantId, grant.id));
+    const availableToExpire = latest?.available ?? 0;
+    if (availableToExpire <= 0) {
       grant.available = 0;
+      continue;
     }
+    const [inserted] = await tx.insert(creditLedger).values({
+      ownerUserId: ownerId, grantId: grant.id, eventKey: `expire:${grant.id}`,
+      type: "EXPIRE", availableDelta: -availableToExpire, reservedDelta: 0,
+    }).onConflictDoNothing({ target: creditLedger.eventKey }).returning({ id: creditLedger.id });
+    if (!inserted) {
+      const [retried] = await tx.insert(creditLedger).values({
+        ownerUserId: ownerId, grantId: grant.id,
+        eventKey: `expire:${grant.id}:${availableToExpire}:${now.getTime()}`,
+        type: "EXPIRE", availableDelta: -availableToExpire, reservedDelta: 0,
+      }).onConflictDoNothing({ target: creditLedger.eventKey }).returning({ id: creditLedger.id });
+      if (!retried) {
+        await tx.insert(creditLedger).values({
+          ownerUserId: ownerId, grantId: grant.id,
+          eventKey: `expire:${grant.id}:${randomUUID()}`,
+          type: "EXPIRE", availableDelta: -availableToExpire, reservedDelta: 0,
+        });
+      }
+    }
+    grant.available = 0;
   }
   return {
     grants,

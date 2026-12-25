@@ -15,8 +15,9 @@ function checkOriginIfPresent(request: Request) {
   } catch {
     throw new ApiError(403, "ORIGIN_FORBIDDEN", "errors.forbidden");
   }
-  const appOrigin = process.env.APP_URL ? new URL(process.env.APP_URL).origin : new URL(request.url).origin;
-  const isLocal = originUrl.hostname === "localhost" || originUrl.hostname === "127.0.0.1";
+  const appOrigin = new URL(process.env.APP_URL?.trim() || request.url).origin;
+  const isLocal = process.env.NODE_ENV !== "production"
+    && (originUrl.hostname === "localhost" || originUrl.hostname === "127.0.0.1");
   if (originUrl.origin !== appOrigin && !isLocal) {
     throw new ApiError(403, "ORIGIN_FORBIDDEN", "errors.forbidden");
   }

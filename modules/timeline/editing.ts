@@ -6,7 +6,8 @@ import {
 export const frameAt = (ms: number) => Math.round(ms * FPS / 1000);
 export const frameTime = (index: number) => Math.round(index * 1000 / FPS);
 export const endMs = (clip: Clip) => clip.startMs + clip.durationMs;
-export const clamp = (number: number, min: number, max: number) => Math.min(max, Math.max(min, number));
+export const clamp = (number: number, min: number, max: number) =>
+  Number.isFinite(number) ? Math.min(max, Math.max(min, number)) : min;
 
 export function timecode(ms: number, frames = true) {
   const index = frameAt(ms);
@@ -44,8 +45,22 @@ export function replaceClip(data: Composition, clip: Clip): Composition {
 export function split(data: Composition, clip: Clip, at: number) {
   if (locked(data, clip.trackId) || at <= clip.startMs || at >= endMs(clip)) return data;
   const offset = at - clip.startMs;
-  const right = { ...sliceClip(clip, offset, clip.durationMs), id: crypto.randomUUID() };
+  const origEndSource = clip.sourceMs + sourceSpanMs(clip);
+  const rawRight = sliceClip(clip, offset, clip.durationMs);
+  let rightDuration = Math.min(
+    rawRight.durationMs,
+    Math.max(0, Math.floor((origEndSource - rawRight.sourceMs) / clip.speed)),
+  );
+  while (rightDuration > 0 && rawRight.sourceMs + sourceSpanMs({ durationMs: rightDuration, speed: clip.speed }) > origEndSource) {
+    rightDuration -= 1;
+  }
   const left = sliceClip(clip, 0, offset);
+  if (rightDuration <= 0) {
+    return replaceClip(data, left);
+  }
+  const fadeInMs = Math.min(rawRight.fadeInMs, rightDuration);
+  const fadeOutMs = Math.min(rawRight.fadeOutMs, Math.max(0, rightDuration - fadeInMs));
+  const right = { ...rawRight, id: crypto.randomUUID(), durationMs: rightDuration, fadeInMs, fadeOutMs };
   return { ...data, clips: [...replaceClip(data, left).clips, right] };
 }
 
@@ -59,22 +74,25 @@ export function remove(data: Composition, clip: Clip, ripple = false): Compositi
 
 // Insert at the indicated position, opening room only where a collision occurs.
 export function insert(data: Composition, clip: Clip): Composition {
-  if (locked(data, clip.trackId)) return data;
+  if (locked(data, clip.trackId) || !Number.isFinite(clip.startMs) || !Number.isFinite(clip.durationMs)) return data;
   const clips = data.clips.filter((item) => item.trackId !== clip.trackId);
-  let start = clip.startMs;
+  let start = Math.max(0, clip.startMs);
   let end = start + clip.durationMs;
+  const placedOnTrack: Clip[] = [];
   for (const item of onTrack(data, clip.trackId)) {
     if (item.startMs < start) {
-      clips.push(item);
+      placedOnTrack.push(item);
       start = Math.max(endMs(item), start);
       end = start + clip.durationMs;
     } else {
       const placed = { ...item, startMs: Math.max(end, item.startMs) };
-      clips.push(placed);
+      if (endMs(placed) > MAX_DURATION_MS) return data;
+      placedOnTrack.push(placed);
       end = endMs(placed);
     }
   }
-  return { ...data, clips: [...clips, { ...clip, startMs: start }] };
+  if (!Number.isFinite(start) || start + clip.durationMs > MAX_DURATION_MS) return data;
+  return { ...data, clips: [...clips, ...placedOnTrack, { ...clip, startMs: start }] };
 }
 
 export function reorder(data: Composition, clip: Clip, direction: -1 | 1): Composition {
@@ -199,6 +217,7 @@ export function duplicateMany(data: Composition, ids: ReadonlySet<string>): { da
 }
 
 export function pasteClips(data: Composition, clipboard: readonly Clip[], atMs: number): { data: Composition; created: Clip[] } {
+  if (!Number.isFinite(atMs)) return { data, created: [] };
   const unlocked = clipboard.filter((clip) => !locked(data, clip.trackId)).sort((a, b) => a.startMs - b.startMs);
   if (!unlocked.length) return { data, created: [] };
   const baseStart = Math.min(...unlocked.map((clip) => clip.startMs));

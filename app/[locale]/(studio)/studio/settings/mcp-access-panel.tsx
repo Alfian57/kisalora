@@ -25,6 +25,42 @@ const createResponseSchema = z.object({
   }),
 });
 
+const errorResponseSchema = z.object({
+  error: z.object({
+    code: z.string(),
+    messageKey: z.string().optional(),
+  }),
+});
+
+function isTokenActive(token: McpTokenSummary): boolean {
+  if (token.revokedAt) return false;
+  if (token.expiresAt && new Date(token.expiresAt).getTime() <= Date.now()) return false;
+  return true;
+}
+
+function getCreateErrorMessage(code: string | null, isId: boolean): string {
+  switch (code) {
+    case "TOKEN_LIMIT_REACHED":
+      return isId
+        ? "Maksimal 10 token aktif. Cabut token yang ada terlebih dahulu."
+        : "Maximum 10 active tokens allowed. Revoke an existing token first.";
+    case "VALIDATION_ERROR":
+      return isId
+        ? "Periksa nama token, izin (scopes), dan masa berlaku."
+        : "Check token name, scopes, and expiration settings.";
+    case "MAINTENANCE":
+      return isId
+        ? "Pembuatan token sedang dijeda sementara untuk pemeliharaan."
+        : "Token creation is temporarily paused for maintenance.";
+    case "RATE_LIMITED":
+      return isId
+        ? "Terlalu banyak permintaan. Coba lagi sebentar lagi."
+        : "Too many requests. Please try again shortly.";
+    default:
+      return isId ? "Gagal membuat token MCP." : "Failed to create MCP token.";
+  }
+}
+
 type ClientTab = "claude" | "codex" | "antigravity";
 
 export function McpAccessPanel({
@@ -71,9 +107,9 @@ export function McpAccessPanel({
         }),
       });
       if (!response.ok) {
-        const msg = isId
-          ? "Gagal membuat token MCP. Maksimal 10 token aktif."
-          : "Failed to create MCP token. Maximum 10 active tokens allowed.";
+        const parsedError = errorResponseSchema.safeParse(await response.json().catch(() => null));
+        const code = parsedError.success ? parsedError.data.error.code : null;
+        const msg = getCreateErrorMessage(code, isId);
         setError(msg);
         notifyError(msg);
         return;
@@ -280,7 +316,7 @@ export function McpAccessPanel({
 
       <div style={{ display: "grid", gap: 8 }}>
         <h3 style={{ margin: 0, fontSize: "0.95rem" }}>
-          {isId ? "Daftar Token" : "Your Tokens"} ({tokens.filter((t) => !t.revokedAt).length})
+          {isId ? "Daftar Token" : "Your Tokens"} ({tokens.filter(isTokenActive).length})
         </h3>
         {tokens.length === 0 ? (
           <p style={{ margin: 0, opacity: 0.75, fontSize: "0.86rem" }}>
@@ -288,43 +324,48 @@ export function McpAccessPanel({
           </p>
         ) : (
           <div style={{ display: "grid", gap: 8 }}>
-            {tokens.map((t) => (
-              <div
-                key={t.id}
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: 10,
-                  flexWrap: "wrap",
-                  padding: "10px 12px",
-                  borderRadius: 10,
-                  border: "1px solid rgba(255,255,255,0.1)",
-                }}
-              >
-                <div style={{ display: "grid", gap: 2 }}>
-                  <strong>
-                    {t.name} <code style={{ opacity: 0.75, fontWeight: 400 }}>{t.tokenPrefix}…</code>
-                  </strong>
-                  <small style={{ opacity: 0.75 }}>
-                    {t.scopes.join(", ")} · {t.revokedAt
-                      ? (isId ? "Dicabut" : "Revoked")
-                      : t.expiresAt
-                        ? `${isId ? "s.d." : "expires"} ${t.expiresAt.slice(0, 10)}`
-                        : (isId ? "Aktif" : "Active")}
-                  </small>
+            {tokens.map((t) => {
+              const active = isTokenActive(t);
+              return (
+                <div
+                  key={t.id}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 10,
+                    flexWrap: "wrap",
+                    padding: "10px 12px",
+                    borderRadius: 10,
+                    border: "1px solid rgba(255,255,255,0.1)",
+                  }}
+                >
+                  <div style={{ display: "grid", gap: 2 }}>
+                    <strong>
+                      {t.name} <code style={{ opacity: 0.75, fontWeight: 400 }}>{t.tokenPrefix}…</code>
+                    </strong>
+                    <small style={{ opacity: 0.75 }}>
+                      {t.scopes.join(", ")} · {t.revokedAt
+                        ? (isId ? "Dicabut" : "Revoked")
+                        : !active
+                          ? (isId ? "Kedaluwarsa" : "Expired")
+                          : t.expiresAt
+                            ? `${isId ? "s.d." : "expires"} ${t.expiresAt.slice(0, 10)}`
+                            : (isId ? "Aktif" : "Active")}
+                    </small>
+                  </div>
+                  {active && (
+                    <button
+                      type="button"
+                      className={styles.secondary}
+                      onClick={() => void handleRevoke(t.id)}
+                    >
+                      {isId ? "Cabut" : "Revoke"}
+                    </button>
+                  )}
                 </div>
-                {!t.revokedAt && (
-                  <button
-                    type="button"
-                    className={styles.secondary}
-                    onClick={() => void handleRevoke(t.id)}
-                  >
-                    {isId ? "Cabut" : "Revoke"}
-                  </button>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

@@ -41,6 +41,7 @@ export function simulationEnabled(feature: "generation" | "payment") {
 export function generationAvailable() {
   const deployment = readEnv("KISALORA_ENV")
     ?? (process.env.NODE_ENV === "production" ? "production" : "development");
+  if (process.env.NODE_ENV === "production" && deployment === "development") return false;
   const mode = getGenerationProviderMode();
   if (deployment === "production") return process.env.NODE_ENV === "production" && mode === "fal";
   return ["development", "staging", "test"].includes(deployment) && mode !== "off";
@@ -49,6 +50,7 @@ export function generationAvailable() {
 export function paymentAvailable() {
   const deployment = readEnv("KISALORA_ENV")
     ?? (process.env.NODE_ENV === "production" ? "production" : "development");
+  if (process.env.NODE_ENV === "production" && deployment === "development") return false;
   const mode = getPaymentProviderMode();
   if (deployment === "production") return process.env.NODE_ENV === "production" && mode === "live";
   if (deployment === "staging") return mode === "mock" || mode === "test";
@@ -99,7 +101,6 @@ export function getS3StorageConfig() {
   });
   if (!parsed.success) throw new Error("Check S3_ENDPOINT, S3_REGION, S3_BUCKET, and S3 credentials.");
   const settings = parsed.data;
-  const deployment = deploymentName();
   if (process.env.NODE_ENV === "production" && settings.endpoint && new URL(settings.endpoint).protocol !== "https:") {
     throw new Error("S3_ENDPOINT must use HTTPS in production.");
   }
@@ -108,9 +109,6 @@ export function getS3StorageConfig() {
   }
   if (settings.endpoint && new URL(settings.endpoint).password) {
     throw new Error("S3_ENDPOINT must not include credentials.");
-  }
-  if (!settings.endpoint && deployment !== "development" && deployment !== "test") {
-    return settings;
   }
   return settings;
 }

@@ -12,15 +12,15 @@ test.describe("Landing page dynamic pricing and hero video loading", () => {
     for (const planCode of ["Explorer", "Starter", "Creator", "Studio"]) {
       await expect(page.locator("#pricing").getByText(new RegExp(planCode, "i")).first()).toBeVisible();
     }
-    // Navbar MCP link and interactive MCP Setup section
+    // Navbar MCP link and MCP showcase section (interactive token setup lives in /studio/mcp)
     const mcpLink = page.locator("header a[href$='#mcp']").first();
     await expect(mcpLink).toBeAttached();
     const mcpSection = page.locator("#mcp");
     await expect(mcpSection).toBeVisible();
-    await mcpSection.getByRole("tab", { name: "Codex CLI" }).click();
-    await expect(mcpSection).toContainText("KISALORA_MCP_TOKEN");
-    await mcpSection.getByRole("tab", { name: "Antigravity" }).click();
-    await expect(mcpSection).toContainText("mcpServers");
+    await expect(mcpSection).toContainText("Model Context Protocol");
+    for (const agent of ["Claude Code", "Codex CLI", "Antigravity"]) {
+      await expect(mcpSection).toContainText(agent);
+    }
     await expect(page.getByRole("link", { name: copy.hero.start }).first()).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(1);
@@ -53,9 +53,11 @@ test.describe("Landing page dynamic pricing and hero video loading", () => {
       await expect(page.getByRole("link", { name: copy.hero.start }).first()).toBeVisible();
     }
 
-    // Reduced motion keeps video paused and shows poster/controls
+    // Reduced motion keeps video paused, hero CTA interactive, and pricing visible
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(`/${locale}`);
     await expect(page.getByRole("link", { name: copy.hero.start }).first()).toBeVisible();
+    await expect(page.getByRole("link", { name: copy.hero.start }).first()).toBeEnabled();
+    await expect(page.locator("#pricing")).toBeVisible();
   });
 });

@@ -17,11 +17,15 @@ const extensions: Record<string, string> = {
   "audio/wav": "wav", "audio/mp4": "m4a", "audio/aac": "aac",
 };
 
+function isNotFound(error: unknown) {
+  return error instanceof Error && "code" in error && error.code === "ENOENT";
+}
+
 export async function portableProject(ownerId: string, universeId: string, assetIds: string[]) {
   const project = await exportUniverse(ownerId, universeId);
   const access = await getUniverse(ownerId, universeId);
   const assets = assetIds.length ? await getDatabase().select().from(storedImages).where(and(
-    eq(storedImages.ownerUserId, access.ownerUserId), eq(storedImages.universeId, universeId),
+    eq(storedImages.ownerUserId, access.ownerUserId), eq(storedImages.universeId, access.id),
     isNotNull(storedImages.readyAt), inArray(storedImages.id, assetIds),
   )) : [];
   if (assets.length !== assetIds.length) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
@@ -29,8 +33,15 @@ export async function portableProject(ownerId: string, universeId: string, asset
     throw new ApiError(413, "PAYLOAD_TOO_LARGE", "errors.validation");
   }
   const files = await Promise.all(assets.map(async (asset) => {
-    const source = await assetFiles(access.ownerUserId, universeId, asset.assetType, asset.id);
-    if (await realpath(source.original) !== source.original) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    const source = await assetFiles(access.ownerUserId, access.id, asset.assetType, asset.id);
+    let resolved: string;
+    try {
+      resolved = await realpath(source.original);
+    } catch (error) {
+      if (isNotFound(error)) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+      throw error;
+    }
+    if (resolved !== source.original) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
     return { asset, path: source.original, archivePath: `media/${asset.id}.${extensions[asset.mime ?? ""] ?? "bin"}` };
   }));
   const zip = new ZipFile();
@@ -58,12 +69,26 @@ export async function portableProject(ownerId: string, universeId: string, asset
     zip.addReadStreamLazy(archivePath, { compress: false, size: asset.bytes }, (callback) => {
       void open(path, constants.O_RDONLY | constants.O_NOFOLLOW).then(async (file) => {
         if (output.destroyed) {
-          await file.close();
-          throw new Error("The download was closed.");
+          await file.close().catch(() => undefined);
+          callback(new Error("The download was closed."), Readable.from([]));
+          return;
         }
-        active = file.createReadStream();
-        callback(null, active);
-      }).catch((error: unknown) => callback(error instanceof Error ? error : new Error("File unavailable."), Readable.from([])));
+        let stream: Readable;
+        try {
+          stream = file.createReadStream();
+        } catch (error) {
+          await file.close().catch(() => undefined);
+          throw error;
+        }
+        active = stream;
+        stream.once("error", (err) => output.destroy(err));
+        callback(null, stream);
+      }).catch((error: unknown) => {
+        const err = isNotFound(error)
+          ? new ApiError(404, "NOT_FOUND", "errors.notFound")
+          : error instanceof Error ? error : new Error("File unavailable.");
+        callback(err, Readable.from([]));
+      });
     });
   }
   zip.end();

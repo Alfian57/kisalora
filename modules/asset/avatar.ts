@@ -19,20 +19,21 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}
 export function parseAvatarId(image: string | null | undefined): string | null {
   if (!image || !image.startsWith(AVATAR_PREFIX)) return null;
   const id = image.slice(AVATAR_PREFIX.length);
-  return uuidPattern.test(id) ? id : null;
+  return uuidPattern.test(id) ? id.toLowerCase() : null;
 }
 
 export function userAvatarUrl(userId: string, image: string | null | undefined): string | null {
   const avatarId = parseAvatarId(image);
   if (!avatarId) return null;
-  return `/api/v1/users/${encodeURIComponent(userId)}/avatar?v=${encodeURIComponent(avatarId)}`;
+  return `/api/v1/users/${encodeURIComponent(userId.toLowerCase())}/avatar?v=${encodeURIComponent(avatarId)}`;
 }
 
 async function ensureAvatarDir(userId: string, create: boolean): Promise<string> {
   if (!uuidPattern.test(userId)) throw new Error("Invalid user id.");
+  const normalizedUserId = userId.toLowerCase();
   const root = await realpath(getStorageRoot());
   let current = root;
-  for (const segment of ["users", userId, "avatars"]) {
+  for (const segment of ["users", normalizedUserId, "avatars"]) {
     current = join(/*turbopackIgnore: true*/ current, segment);
     if (create) {
       await mkdir(current, { mode: 0o750 }).catch((error: unknown) => {
@@ -56,20 +57,46 @@ async function readMultipartImage(request: Request): Promise<Buffer> {
   }
 
   return new Promise<Buffer>((resolve, reject) => {
-    const parser = busboy({
-      headers: { "content-type": contentType },
-      limits: { files: 1, fileSize: MAX_AVATAR_UPLOAD_BYTES, fields: 4 },
-    });
+    let parser: ReturnType<typeof busboy>;
+    try {
+      parser = busboy({
+        headers: { "content-type": contentType },
+        limits: { files: 1, fileSize: MAX_AVATAR_UPLOAD_BYTES, fields: 4 },
+      });
+    } catch {
+      reject(new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "errors.validation"));
+      return;
+    }
+    const source = Readable.fromWeb(request.body as unknown as Parameters<typeof Readable.fromWeb>[0]);
     const chunks: Buffer[] = [];
     let bytes = 0;
     let fileSeen = false;
     let failed = false;
 
+    const onAbort = () => fail(new ApiError(400, "INVALID_IMAGE", "errors.invalidImage"));
+    const timer = setTimeout(() => fail(new ApiError(408, "REQUEST_TIMEOUT", "errors.validation")), 30_000);
+    const cleanup = () => {
+      clearTimeout(timer);
+      request.signal.removeEventListener("abort", onAbort);
+    };
+
     const fail = (error: ApiError) => {
       if (failed) return;
       failed = true;
+      cleanup();
+      source.unpipe(parser);
+      source.destroy();
+      parser.destroy();
       reject(error);
     };
+
+    request.signal.addEventListener("abort", onAbort, { once: true });
+    if (request.signal.aborted) {
+      onAbort();
+      return;
+    }
+
+    source.on("error", () => fail(new ApiError(400, "INVALID_IMAGE", "errors.invalidImage")));
 
     parser.on("file", (fieldName, stream) => {
       if (fieldName !== "file" && fieldName !== "avatar") {
@@ -97,14 +124,16 @@ async function readMultipartImage(request: Request): Promise<Buffer> {
         fail(new ApiError(400, "INVALID_IMAGE", "errors.invalidImage"));
         return;
       }
+      cleanup();
       resolve(Buffer.concat(chunks));
     });
 
-    Readable.fromWeb(request.body as unknown as Parameters<typeof Readable.fromWeb>[0]).pipe(parser);
+    source.pipe(parser);
   });
 }
 
 export async function uploadUserAvatar(db: Database, userId: string, request: Request) {
+  const normalizedUserId = userId.toLowerCase();
   const raw = await readMultipartImage(request);
   let output: Buffer;
   try {
@@ -123,15 +152,21 @@ export async function uploadUserAvatar(db: Database, userId: string, request: Re
   }
 
   const avatarId = randomUUID();
-  const dir = await ensureAvatarDir(userId, true);
+  const dir = await ensureAvatarDir(normalizedUserId, true);
   const filePath = join(dir, `${avatarId}.webp`);
   await writeFile(filePath, output, { flag: "wx", mode: 0o640 });
 
-  const [previous] = await db.select({ image: user.image }).from(user).where(eq(user.id, userId)).limit(1);
-  await db
-    .update(user)
-    .set({ image: `${AVATAR_PREFIX}${avatarId}`, updatedAt: new Date() })
-    .where(eq(user.id, userId));
+  let previous: { image: string | null } | undefined;
+  try {
+    [previous] = await db.select({ image: user.image }).from(user).where(eq(user.id, normalizedUserId)).limit(1);
+    await db
+      .update(user)
+      .set({ image: `${AVATAR_PREFIX}${avatarId}`, updatedAt: new Date() })
+      .where(eq(user.id, normalizedUserId));
+  } catch (error) {
+    await rm(filePath, { force: true }).catch(() => undefined);
+    throw error;
+  }
 
   const oldId = parseAvatarId(previous?.image);
   if (oldId && oldId !== avatarId) {
@@ -140,18 +175,19 @@ export async function uploadUserAvatar(db: Database, userId: string, request: Re
 
   return {
     avatarId,
-    avatarUrl: `/api/v1/users/${encodeURIComponent(userId)}/avatar?v=${encodeURIComponent(avatarId)}`,
+    avatarUrl: `/api/v1/users/${encodeURIComponent(normalizedUserId)}/avatar?v=${encodeURIComponent(avatarId)}`,
     bytes: output.length,
   };
 }
 
 export async function deleteUserAvatar(db: Database, userId: string) {
-  const [previous] = await db.select({ image: user.image }).from(user).where(eq(user.id, userId)).limit(1);
-  await db.update(user).set({ image: null, updatedAt: new Date() }).where(eq(user.id, userId));
+  const normalizedUserId = userId.toLowerCase();
+  const [previous] = await db.select({ image: user.image }).from(user).where(eq(user.id, normalizedUserId)).limit(1);
+  await db.update(user).set({ image: null, updatedAt: new Date() }).where(eq(user.id, normalizedUserId));
   const oldId = parseAvatarId(previous?.image);
   if (oldId) {
     try {
-      const dir = await ensureAvatarDir(userId, false);
+      const dir = await ensureAvatarDir(normalizedUserId, false);
       await rm(join(dir, `${oldId}.webp`), { force: true });
     } catch {
       // Directory may not exist yet
@@ -166,12 +202,13 @@ export async function canReadUserAvatar(
   targetUserId: string,
 ): Promise<boolean> {
   if (!uuidPattern.test(targetUserId)) return false;
-  if (viewer && (viewer.id === targetUserId || viewer.role === "admin")) return true;
+  const normalizedTargetId = targetUserId.toLowerCase();
+  if (viewer && (viewer.id.toLowerCase() === normalizedTargetId || viewer.role === "admin")) return true;
 
   const [publicProfile] = await db
     .select({ id: creatorProfiles.id })
     .from(creatorProfiles)
-    .where(and(eq(creatorProfiles.ownerUserId, targetUserId), eq(creatorProfiles.isPublic, true)))
+    .where(and(eq(creatorProfiles.ownerUserId, normalizedTargetId), eq(creatorProfiles.isPublic, true)))
     .limit(1);
   if (publicProfile) return true;
 
@@ -185,7 +222,7 @@ export async function canReadUserAvatar(
     .where(
       and(
         eq(universes.ownerUserId, viewer.id),
-        eq(universeMembers.userId, targetUserId),
+        eq(universeMembers.userId, normalizedTargetId),
       ),
     )
     .limit(1);
@@ -197,7 +234,7 @@ export async function canReadUserAvatar(
     .innerJoin(universeMembers, eq(universeMembers.universeId, universes.id))
     .where(
       and(
-        eq(universes.ownerUserId, targetUserId),
+        eq(universes.ownerUserId, normalizedTargetId),
         eq(universeMembers.userId, viewer.id),
       ),
     )
@@ -213,10 +250,11 @@ export async function serveUserAvatar(
   if (!(await canReadUserAvatar(db, viewer, targetUserId))) {
     throw new ApiError(404, "NOT_FOUND", "errors.notFound");
   }
+  const normalizedTargetId = targetUserId.toLowerCase();
   const [target] = await db
     .select({ image: user.image })
     .from(user)
-    .where(eq(user.id, targetUserId))
+    .where(eq(user.id, normalizedTargetId))
     .limit(1);
   const avatarId = parseAvatarId(target?.image);
   if (!avatarId) {
@@ -231,11 +269,11 @@ export async function serveUserAvatar(
   });
 
   if (process.env.NODE_ENV === "production") {
-    headers.set("X-Accel-Redirect", `/_private_media/${targetUserId}/avatars/${avatarId}.webp`);
+    headers.set("X-Accel-Redirect", `/_private_media/${normalizedTargetId}/avatars/${avatarId}.webp`);
     return new Response(null, { headers });
   }
 
-  const dir = await ensureAvatarDir(targetUserId, false);
+  const dir = await ensureAvatarDir(normalizedTargetId, false);
   const filePath = join(dir, `${avatarId}.webp`);
   if (await realpath(filePath) !== filePath) {
     throw new ApiError(404, "NOT_FOUND", "errors.notFound");

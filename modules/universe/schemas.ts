@@ -8,11 +8,17 @@ const projectLanguage = z.string().trim().min(2).max(35).refine((value) => {
   }
 }).transform((value) => Intl.getCanonicalLocales(value)[0]);
 
-const details = z.strictObject({
+const baseDetails = {
   name: z.string().trim().min(1).max(120),
-  description: z.string().trim().max(2000).default(""),
-  genre: z.string().trim().max(80).default(""),
+  description: z.string().trim().max(2000),
+  genre: z.string().trim().max(80),
   projectLanguage,
+};
+
+const details = z.strictObject({
+  ...baseDetails,
+  description: baseDetails.description.default(""),
+  genre: baseDetails.genre.default(""),
 });
 
 export const universeInput = details.extend({
@@ -21,7 +27,7 @@ export const universeInput = details.extend({
   folderId: z.uuid().optional(),
 });
 
-export const universeUpdate = details.partial().extend({
+export const universeUpdate = z.strictObject(baseDetails).partial().extend({
   revision: z.number().int().positive(),
   coverAssetId: z.uuid().nullable().optional(),
 }).refine((value) => Object.keys(value).length > 1);

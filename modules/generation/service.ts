@@ -3,6 +3,8 @@ import { z } from "zod";
 import type { Database, Transaction } from "@/db/connect";
 import {
   billingReviews,
+  characters,
+  characterVersions,
   creditReservations,
   generationJobs,
   generationModelCatalog,
@@ -189,6 +191,7 @@ export async function getGenerationWorkspaceStatus(
       .where(eq(systemHeartbeats.process, "worker"))
       .limit(1),
     db.transaction(async (tx) => {
+      await lockVerifiedOwner(tx, project.ownerUserId);
       const plan = await readEffectivePlan(tx, project.ownerUserId, now);
       if (project.ownerUserId === ownerId) {
         const welcomeAmount = await readWelcomeCreditsAmount(tx);
@@ -349,6 +352,22 @@ export async function createQuote(
     const uniqueRefIds = [...new Set(input.referenceVersionIds)];
     const referenceId = uniqueRefIds[0] ?? null;
     await requireGenerationProject(tx, ownerId, input.universeId, uniqueRefIds);
+    if (input.parameters.characterVersionId) {
+      const [ownedCharVersion] = await tx
+        .select({ id: characterVersions.id })
+        .from(characterVersions)
+        .innerJoin(characters, eq(characters.id, characterVersions.characterId))
+        .innerJoin(universes, eq(universes.id, characters.universeId))
+        .where(
+          and(
+            eq(characterVersions.id, input.parameters.characterVersionId),
+            eq(characters.universeId, input.universeId),
+            eq(universes.ownerUserId, ownerId),
+          ),
+        )
+        .limit(1);
+      if (!ownedCharVersion) throw missing();
+    }
     const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now);
     await enforceAccountCapacity(tx, ownerId, limits);
     enforceGenerationFeature(limits, input.kind, input.modelCode, input.parameters.feature, input.shotId);
@@ -583,8 +602,11 @@ export async function submitJob(
       .where(and(eq(generationJobs.ownerUserId, ownerId), inArray(generationJobs.status, activeStatuses)));
     if (active >= limits.jobs) throw new ApiError(429, "JOB_LIMIT_REACHED", "errors.jobLimit", 2);
     await acknowledgeShotQuote(tx, quote, input.acknowledgedWarningIds, limits.advancedContinuity);
-    const providerBudget = quote.providerMode === "fal" && quote.kind !== "llm" ? quote.estimatedProviderCost : null;
-    if (quote.providerMode === "fal" && quote.kind !== "llm" && (!providerBudget || providerBudget <= 0)) {
+    if (quote.kind !== "image" && quote.kind !== "audio" && quote.kind !== "video") {
+      throw new ApiError(400, "UNSUPPORTED_KIND", "errors.validation");
+    }
+    const providerBudget = quote.providerMode === "fal" ? quote.estimatedProviderCost : null;
+    if (quote.providerMode === "fal" && (!providerBudget || providerBudget <= 0)) {
       throw new ApiError(409, "QUOTE_EXPIRED", "errors.quoteExpired");
     }
     if (providerBudget !== null) await reserveProviderBudget(tx, providerBudget, now);
@@ -609,7 +631,7 @@ export async function submitJob(
       quote.estimatedStorageBytes,
       limits,
       job.id,
-      quote.kind as "image" | "audio" | "video",
+      quote.kind,
       quote.providerMode,
     );
     await tx.insert(generationOutbox).values({ jobId: job.id });

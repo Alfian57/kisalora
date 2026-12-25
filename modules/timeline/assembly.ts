@@ -46,29 +46,41 @@ export function assembleStoryboard(scenes: EditorScene[], media: Map<string, Med
   let missingMs = 0;
   const audioEnds = [0, 0, 0, 0];
   for (const shot of scenes.flatMap((scene) => scene.shots)) {
+    if (shot.durationMs <= 0) {
+      skippedShots++;
+      continue;
+    }
     const picture = shotMedia(shot, media);
     if (!picture) {
       skippedShots++;
       continue;
     }
     const length = Math.min(shot.durationMs, picture.durationMs ?? shot.durationMs);
+    if (length <= 0) {
+      skippedShots++;
+      continue;
+    }
     const visual = createClip("V1", cursor, length, picture.id);
     result.clips.push({ ...visual, shotId: shot.id });
     const remaining = shot.durationMs - length;
     const still = media.get(shot.pictureId ?? "");
-    if (remaining && still) {
+    if (remaining > 0 && still) {
       result.clips.push({ ...createClip("V1", cursor + length, remaining, still.id), shotId: shot.id });
-    } else missingMs += remaining;
+    } else missingMs += Math.max(0, remaining);
     for (const line of shot.dialogue) {
       if (!line.audioId) continue;
       const source = media.get(line.audioId);
       const start = cursor + line.startMs;
       const index = audioEnds.findIndex((end) => end <= start);
-      if (index < 0 || !source?.durationMs) {
+      if (index < 0 || !source?.durationMs || source.durationMs <= 0) {
         skippedAudio++;
         continue;
       }
       const duration = Math.min(line.endMs - line.startMs, source.durationMs);
+      if (duration <= 0) {
+        skippedAudio++;
+        continue;
+      }
       const voice = createClip(`A${index + 1}` as TrackId, start, duration, source.id);
       result.clips.push({ ...voice, shotId: shot.id });
       audioEnds[index] = start + duration;

@@ -8,7 +8,6 @@ import { accountMutation } from "@/lib/auth/api";
 import { readJson } from "@/lib/http";
 import { createQuote, submitJob } from "@/modules/generation/service";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
-import { universeAccessCondition } from "@/modules/universe/service";
 import { universeId } from "@/modules/universe/schemas";
 
 const kitInput = z.strictObject({
@@ -46,7 +45,7 @@ export async function POST(
       .where(
         and(
           eq(characterVersions.id, versionId),
-          universeAccessCondition(ownerId),
+          eq(universes.ownerUserId, ownerId),
           isNull(universes.deletedAt),
         ),
       );
@@ -64,10 +63,11 @@ export async function POST(
     const anchorAssetId =
       existingSlots.find((s) => s.slot === "front")?.assetId ?? entry.anchorImageId;
 
+    const uniqueSlots = [...new Set(body.slots)];
     const existingSet = new Set(existingSlots.map((s) => s.slot));
-    const targetSlots = body.slots.filter((slot) => !existingSet.has(slot));
+    const targetSlots = uniqueSlots.filter((slot) => !existingSet.has(slot));
     if (targetSlots.length === 0) {
-      return { queued: [], skipped: body.slots, message: "All requested slots already populated." };
+      return { queued: [], skipped: uniqueSlots, message: "All requested slots already populated." };
     }
 
     const useModel = anchorAssetId ? body.modelCode : "image-draft";

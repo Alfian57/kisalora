@@ -1,4 +1,4 @@
-import { and, count, desc, eq, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database, Transaction } from "@/db/connect";
 import { checkoutIntents, plans, voucherAppliesTo, voucherDiscountTypes, voucherRedemptions, vouchers } from "@/db/schema";
@@ -412,10 +412,14 @@ export async function settleVoucherRedemption(
   checkoutIntentId: string,
   status: "REDEEMED" | "RELEASED",
 ) {
+  const allowedStatuses =
+    status === "REDEEMED"
+      ? inArray(voucherRedemptions.status, ["RESERVED", "RELEASED"])
+      : eq(voucherRedemptions.status, "RESERVED");
   await tx
     .update(voucherRedemptions)
     .set({ status, updatedAt: new Date() })
-    .where(and(eq(voucherRedemptions.checkoutIntentId, checkoutIntentId), eq(voucherRedemptions.status, "RESERVED")));
+    .where(and(eq(voucherRedemptions.checkoutIntentId, checkoutIntentId), allowedStatuses));
 }
 
 export async function listAdminVouchers(db: Database) {

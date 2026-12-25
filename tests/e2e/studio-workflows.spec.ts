@@ -43,7 +43,8 @@ test.describe("P1 Studio workflows, tours, English project creation, MCP, chatbo
       await expect(langSelect).toHaveValue("en");
       await page.keyboard.press("Escape");
 
-      // Support chatbot FAB is icon-only, reveals tooltip on hover, answers KISALORA10, and blocks coding exploits
+      // Support chatbot FAB lives on the marketing landing page: icon-only, tooltip on hover, KISALORA10, blocks coding
+      await page.goto(`/${locale}`);
       const chatLauncher = page.locator("[data-support-chat-launcher]");
       await expect(chatLauncher).toBeVisible();
       await expect(chatLauncher).toHaveText("");
@@ -66,13 +67,15 @@ test.describe("P1 Studio workflows, tours, English project creation, MCP, chatbo
       await expect(chatPanel).toContainText(/coding/i);
       await page.keyboard.press("Escape");
 
-      // Settings page: Avatar controls + MCP token create/revoke
-      await page.goto(`/${locale}/studio/settings`);
+      // MCP Setup page: create & delete personal token
+      await page.goto(`/${locale}/studio/mcp`);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       await page.getByPlaceholder(/Claude Code/i).fill("E2E Test Agent");
-      await page.getByRole("button", { name: /Create MCP Token|Buat Token MCP/i }).click();
+      await page.getByRole("button", { name: /Create Personal Token|Buat Personal Token/i }).click();
       await expect(page.locator("code").filter({ hasText: /^ksl_/ }).first()).toBeVisible();
-      await page.getByRole("button", { name: /Revoke|Cabut/i }).first().click();
+      await page.getByRole("button", { name: /Delete token E2E Test Agent|Hapus token E2E Test Agent/i }).click();
+      await page.getByRole("dialog").getByRole("button", { name: /^Delete$|^Hapus$/i }).click();
+      await expect(page.getByText("E2E Test Agent")).toHaveCount(0);
 
       // Billing page shows KISALORA10 promo text
       await page.goto(`/${locale}/studio/billing`);

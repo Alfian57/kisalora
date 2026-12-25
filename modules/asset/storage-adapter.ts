@@ -1,5 +1,5 @@
-import { createReadStream, createWriteStream } from "node:fs";
-import { link, lstat, mkdir, realpath, rm } from "node:fs/promises";
+import { constants, createReadStream, createWriteStream } from "node:fs";
+import { link, lstat, mkdir, open, realpath, rm } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
@@ -60,6 +60,10 @@ function localStorage(): AssetStorage {
       const digest = createHash("sha256");
       const meter = new Transform({ transform(chunk: Buffer, _encoding, callback) {
         bytes += chunk.length;
+        if (bytes > size) {
+          callback(new Error("Private media exceeded declared size."));
+          return;
+        }
         digest.update(chunk);
         callback(null, chunk);
       } });
@@ -74,16 +78,23 @@ function localStorage(): AssetStorage {
       }
     },
     async get(key, range) {
-      const path = await localPath(key);
-      return createReadStream(path, range);
+      const { handle } = await openLocalFile(key);
+      try {
+        return handle.createReadStream(range);
+      } catch (error) {
+        await handle.close().catch(() => undefined);
+        throw error;
+      }
     },
     async stat(key) {
-      const path = await localPath(key);
-      const info = await lstat(path);
-      if (!info.isFile() || info.isSymbolicLink()) throw new Error("Private media is not a regular file.");
-      const hash = createHash("sha256");
-      for await (const chunk of createReadStream(path)) hash.update(chunk);
-      return { size: info.size, sha256: hash.digest("hex") };
+      const { handle, info } = await openLocalFile(key);
+      try {
+        const hash = createHash("sha256");
+        for await (const chunk of handle.createReadStream({ autoClose: false })) hash.update(chunk);
+        return { size: info.size, sha256: hash.digest("hex") };
+      } finally {
+        await handle.close().catch(() => undefined);
+      }
     },
     async delete(key) {
       const path = await localPath(key).catch((error: unknown) => {
@@ -103,6 +114,31 @@ function localStorage(): AssetStorage {
       }
     },
   };
+}
+
+async function openLocalFile(key: string) {
+  const parts = validateKey(key).split("/");
+  const folder = await safeDirectory(join(getStorageRoot(), "users", ...parts.slice(0, -1)), false);
+  const path = join(folder, parts.at(-1)!);
+  let handle;
+  try {
+    handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ELOOP") {
+      throw new Error("Private media is not a regular file.");
+    }
+    throw error;
+  }
+  try {
+    const info = await handle.stat();
+    if (!info.isFile()) {
+      throw new Error("Private media is not a regular file.");
+    }
+    return { handle, info };
+  } catch (error) {
+    await handle.close().catch(() => undefined);
+    throw error;
+  }
 }
 
 async function localPath(key: string) {

@@ -47,6 +47,9 @@ export function getLlmProviderMode(): LlmProviderMode {
   if (configured === "openrouter" || configured === "direct" || configured === "mock") {
     return configured;
   }
+  if ((process.env.AI_PROVIDER_MODE ?? "mock").trim().toLowerCase() === "mock") {
+    return "mock";
+  }
   if (process.env.OPENROUTER_API_KEY?.trim()) return "openrouter";
   return "mock";
 }

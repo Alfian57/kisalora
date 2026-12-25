@@ -9,6 +9,9 @@ import { compileClipMotion, frameStepCount } from "./motion-expr";
 export const seconds = (ms: number) => (ms / 1000).toFixed(6);
 
 export function atempoChain(speed: number): string[] {
+  if (!Number.isFinite(speed) || speed <= 0) {
+    throw new Error(`Invalid playback speed: ${speed}`);
+  }
   if (Math.abs(speed - 1) < 0.0001) return [];
   const factors: string[] = [];
   let remaining = speed;

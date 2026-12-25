@@ -102,7 +102,7 @@ export async function restoreCharacterHistory(actorId: string, characterId: stri
     .limit(1);
   if (!charAccess) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
-  return editUniverseContent(actorId, charAccess.universeId, async (tx) => {
+  return editUniverseContent(actorId, charAccess.universeId, async (tx, _limits, ownerId) => {
     const [target] = await tx
       .select()
       .from(characterHistory)
@@ -148,7 +148,10 @@ export async function restoreCharacterHistory(actorId: string, characterId: stri
         .where(
           and(
             eq(storedImages.universeId, charAccess.universeId),
+            eq(storedImages.ownerUserId, ownerId),
+            eq(storedImages.assetType, "image"),
             inArray(storedImages.id, candidateImageIds),
+            isNotNull(storedImages.approvedAt),
             isNotNull(storedImages.readyAt),
             isNull(storedImages.archivedAt),
           ),

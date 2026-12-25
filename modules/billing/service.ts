@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Database, Transaction } from "@/db/connect";
 import {
   billingReviews, checkoutIntents, creditGrants, creditLedger, mockPaymentEvents, mockSubscriptions,
-  paymentWebhookEvents, paymentWebhookFailures, planProductMappings, plans, user,
+  paymentWebhookEvents, paymentWebhookFailures, planProductMappings, plans, user, vouchers,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { getAuthConfig, getPaymentProviderMode, simulationEnabled } from "@/lib/config";
@@ -134,7 +134,8 @@ export async function createCheckout(
       eq(checkoutIntents.ownerUserId, ownerId), eq(checkoutIntents.key, intentKey),
     ));
     if (previous) {
-      if (previous.code !== input.code || previous.kind !== input.kind) {
+      const normalizedVoucher = input.voucherCode?.trim().toUpperCase() || null;
+      if (previous.code !== input.code || previous.kind !== input.kind || (previous.voucherCode ?? null) !== normalizedVoucher) {
         throw stateError("IDEMPOTENCY_CONFLICT", "errors.idempotencyConflict");
       }
       return publicIntent(previous);
@@ -197,7 +198,13 @@ export async function createProviderCheckout(
       eq(checkoutIntents.ownerUserId, ownerId), eq(checkoutIntents.key, intentKey),
     ));
     if (previous) {
-      if (previous.code !== input.code || previous.kind !== input.kind || previous.paymentMode !== mode) {
+      const normalizedVoucher = input.voucherCode?.trim().toUpperCase() || null;
+      if (
+        previous.code !== input.code
+        || previous.kind !== input.kind
+        || previous.paymentMode !== mode
+        || (previous.voucherCode ?? null) !== normalizedVoucher
+      ) {
         throw stateError("IDEMPOTENCY_CONFLICT", "errors.idempotencyConflict");
       }
       const [account] = await tx.select({ email: user.email, name: user.name, locale: user.locale }).from(user)
@@ -205,7 +212,15 @@ export async function createProviderCheckout(
       if (!account) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
       const [plan] = previous.planId
         ? await tx.select().from(plans).where(eq(plans.id, previous.planId)).limit(1) : [];
-      return { intent: previous, account, productId: plan ? await planProductId(tx, plan, mode) : undefined };
+      const [voucherRow] = previous.voucherId
+        ? await tx.select({ dodoDiscountCode: vouchers.dodoDiscountCode }).from(vouchers)
+            .where(eq(vouchers.id, previous.voucherId)).limit(1) : [];
+      return {
+        intent: previous,
+        account,
+        productId: plan ? await planProductId(tx, plan, mode) : undefined,
+        dodoDiscountCode: voucherRow?.dodoDiscountCode ?? null,
+      };
     }
     await assertBillable(tx, ownerId);
     checkPurchase(input.kind, await accountSubscription(tx, ownerId), now);
@@ -387,6 +402,9 @@ export async function simulateCheckout(
   return db.transaction(async (tx) => {
     await lockVerifiedOwner(tx, ownerId);
     const intent = await ownedIntent(tx, ownerId, id);
+    if (intent.paymentMode !== "mock") {
+      throw stateError("INVALID_PAYMENT_MODE", "errors.checkoutUnavailable");
+    }
     if (action === "confirm") return publicIntent(await confirm(tx, intent, now));
     if (action === "refund") return publicIntent(await refund(tx, intent, now));
     if (intent.status === "CANCELLED") return publicIntent(intent);
@@ -532,6 +550,7 @@ async function holdRefundedCredits(
     eq(creditGrants.providerPaymentId, paymentId), eq(creditGrants.mode, mode),
   ));
   if (!grant) throw new ApiError(503, "PAYMENT_RECONCILIATION_REQUIRED", "errors.unavailable");
+  await lockVerifiedOwner(tx, grant.ownerUserId);
   const { grants } = await expireAndReadCredit(tx, grant.ownerUserId, now);
   const balance = grants.find((item) => item.id === grant.id);
   if (!balance) throw new ApiError(503, "PAYMENT_RECONCILIATION_REQUIRED", "errors.unavailable");
@@ -545,6 +564,18 @@ async function holdRefundedCredits(
   const [intent] = await tx.select({ id: checkoutIntents.id }).from(checkoutIntents).where(and(
     eq(checkoutIntents.grantId, grant.id), eq(checkoutIntents.ownerUserId, grant.ownerUserId),
   )).limit(1);
+  if (intent) {
+    await tx.update(checkoutIntents).set({ status: "REFUNDED", updatedAt: now }).where(and(
+      eq(checkoutIntents.id, intent.id), eq(checkoutIntents.status, "PAID"),
+    ));
+  }
+  if (grant.source === "SUBSCRIPTION" && grant.expiresAt) {
+    await tx.update(mockSubscriptions).set({ endedAt: now, cancelAtPeriodEnd: false, updatedAt: now }).where(and(
+      eq(mockSubscriptions.ownerUserId, grant.ownerUserId),
+      eq(mockSubscriptions.paymentMode, mode),
+      eq(mockSubscriptions.periodEnd, grant.expiresAt),
+    ));
+  }
   await tx.insert(billingReviews).values({ ownerUserId: grant.ownerUserId, intentId: intent?.id ?? null,
     providerPaymentId: paymentId, paymentMode: mode })
     .onConflictDoNothing();
@@ -554,7 +585,14 @@ export async function processDodoWebhook(db: Database, rawBody: string, headers:
   const mode = dodoMode();
   const eventId = headers.get("webhook-id")?.trim();
   if (!eventId || eventId.length > 128) throw new ApiError(401, "INVALID_WEBHOOK", "errors.unauthenticated");
-  const event = unwrapDodoWebhook(rawBody, headers, mode);
+  let event: ReturnType<typeof unwrapDodoWebhook>;
+  try {
+    event = unwrapDodoWebhook(rawBody, headers, mode);
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    if (error instanceof SyntaxError) throw new ApiError(400, "WEBHOOK_INVALID", "errors.validation");
+    throw new ApiError(401, "WEBHOOK_INVALID", "errors.forbidden");
+  }
   try {
     return await db.transaction(async (tx) => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`dodo:${mode}:${eventId}`}), 5840301)`);
@@ -639,6 +677,7 @@ export async function processDodoWebhook(db: Database, rawBody: string, headers:
             planLimits.parse(plan.limits).credits, period.end, mode, payment.payment_id);
           if (grantId && period.start >= subscription.periodStart) await tx.update(mockSubscriptions).set({
             planId: plan.id, periodStart: period.start, periodEnd: period.end,
+            endedAt: null, cancelAtPeriodEnd: false,
             scheduledPlanId: null, updatedAt: new Date(),
           }).where(eq(mockSubscriptions.ownerUserId, subscription.ownerUserId));
         } else {

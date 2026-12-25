@@ -454,6 +454,7 @@ export async function previewGeneratedScene(
     };
   } catch (error) {
     await db.transaction(async (tx) => {
+      await lockVerifiedOwner(tx, ownerId);
       await settleCredits(tx, ownerId, reservation.jobId, "RELEASE", new Date());
       await tx
         .update(generationJobs)

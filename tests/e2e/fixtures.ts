@@ -17,16 +17,15 @@ import {
   user,
 } from "@/db/schema";
 import { emptyComposition } from "@/modules/timeline/composition";
-import type { UserTourState } from "@/modules/universe/tours";
+import { tourIds, type UserTourState } from "@/modules/universe/tours";
 
 const TEST_DB_URL =
   process.env.TEST_DATABASE_URL ??
   "postgresql://kisalora_test:kisalora-test-local@127.0.0.1:55432/kisalora_test";
 
-const COMPLETED_TOURS: UserTourState = {
-  studio: { status: "completed", updatedAt: "2026-01-01T00:00:00.000Z" },
-  project: { status: "completed", updatedAt: "2026-01-01T00:00:00.000Z" },
-};
+const COMPLETED_TOURS: UserTourState = Object.fromEntries(
+  tourIds.map((id) => [id, { status: "completed" as const, updatedAt: "2026-01-01T00:00:00.000Z" }]),
+);
 
 export function openTestDb() {
   return connectDatabase(4, TEST_DB_URL);

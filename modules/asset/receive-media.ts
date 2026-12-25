@@ -57,32 +57,63 @@ function safeName(name: string) {
   }).join("").trim() || "media";
 }
 
+const allowedAudioFormats = new Set(["mp3", "wav", "aac", "mov,mp4,m4a,3gp,3g2,mj2"]);
+const allowedVideoFormats = new Set(["mov,mp4,m4a,3gp,3g2,mj2", "matroska,webm"]);
+const disallowedBrands = ["3gp", "3g2", "mjp2"];
+
 async function probeMedia(path: string, type: "audio" | "video") {
-  const { stdout } = await execFile("ffprobe", ["-v", "error", "-protocol_whitelist", "file,pipe", "-show_entries", "format=format_name,duration:stream=codec_type,codec_name,width,height", "-of", "json", path], {
-    timeout: 20_000, maxBuffer: 256_000,
-  });
-  const result = JSON.parse(stdout) as {
-    format?: { format_name?: string; duration?: string };
+  const formatWhitelist = type === "audio" ? "mp3,wav,mov,mp4,m4a,aac" : "mov,mp4,m4a,matroska,webm";
+  let result: {
+    format?: { format_name?: string; duration?: string; tags?: { major_brand?: string } };
     streams?: Array<{ codec_type?: string; codec_name?: string; width?: number; height?: number }>;
   };
+  try {
+    const { stdout } = await execFile("ffprobe", [
+      "-v", "error",
+      "-protocol_whitelist", "file,pipe",
+      "-format_whitelist", formatWhitelist,
+      "-show_entries", "format=format_name,duration:format_tags=major_brand:stream=codec_type,codec_name,width,height",
+      "-of", "json",
+      path,
+    ], {
+      timeout: 20_000, maxBuffer: 256_000,
+    });
+    result = JSON.parse(stdout) as typeof result;
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw unsupported();
+  }
   const durationMs = Math.round(Number(result.format?.duration) * 1000);
   if (!Number.isSafeInteger(durationMs) || durationMs < 100 || durationMs > 30 * 60_000) throw unsupported();
-  const formats = result.format?.format_name?.split(",") ?? [];
+  const formatName = result.format?.format_name?.trim() ?? "";
+  const majorBrand = result.format?.tags?.major_brand?.trim().toLowerCase() ?? "";
+  if (majorBrand && disallowedBrands.some((brand) => majorBrand.startsWith(brand))) throw unsupported();
   const streams = result.streams ?? [];
+  if (!streams.length || streams.some((stream) => stream.codec_type !== "audio" && stream.codec_type !== "video")) {
+    throw unsupported();
+  }
   if (type === "audio") {
+    if (!allowedAudioFormats.has(formatName)) throw unsupported();
     const audio = streams.find((stream) => stream.codec_type === "audio");
     if (!audio || !(audio.codec_name === "mp3" || audio.codec_name === "aac" || audio.codec_name === "alac"
       || audio.codec_name?.startsWith("pcm_"))) throw unsupported();
     const mime = audio.codec_name === "mp3" ? "audio/mpeg"
       : audio.codec_name.startsWith("pcm_") ? "audio/wav"
-        : formats.includes("mov") || formats.includes("m4a") ? "audio/mp4" : "audio/aac";
+        : formatName === "mov,mp4,m4a,3gp,3g2,mj2" ? "audio/mp4" : "audio/aac";
     return { assetType: "audio" as const, mime, durationMs, width: null, height: null };
   }
+  if (!allowedVideoFormats.has(formatName)) throw unsupported();
   const video = streams.find((stream) => stream.codec_type === "video");
-  const mp4 = formats.includes("mp4") || formats.includes("mov");
-  const webm = formats.includes("webm");
-  const allowedVideo = video?.codec_name && ["h264", "hevc", "mpeg4", "vp9", "av1"].includes(video.codec_name);
-  if (!video?.width || !video.height || !allowedVideo || (!mp4 && !webm)
+  const audio = streams.find((stream) => stream.codec_type === "audio");
+  const mp4 = formatName === "mov,mp4,m4a,3gp,3g2,mj2";
+  const webm = formatName === "matroska,webm";
+  const mp4VideoCodecs = ["h264", "hevc", "mpeg4", "vp9", "av1"];
+  const webmVideoCodecs = ["vp8", "vp9", "av1"];
+  const allowedVideo = Boolean(
+    video?.codec_name && (mp4 ? mp4VideoCodecs : webmVideoCodecs).includes(video.codec_name),
+  );
+  const allowedWebmAudio = !webm || !audio || Boolean(audio.codec_name && ["opus", "vorbis"].includes(audio.codec_name));
+  if (!video?.width || !video.height || !allowedVideo || !allowedWebmAudio || (!mp4 && !webm)
     || video.width * video.height > 16_000_000 || video.width > 4096 || video.height > 4096) throw unsupported();
   return { assetType: "video" as const, mime: mp4 ? "video/mp4" : "video/webm", durationMs, width: video.width, height: video.height };
 }

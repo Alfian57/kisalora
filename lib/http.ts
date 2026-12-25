@@ -87,7 +87,7 @@ export async function readJson(request: Request, maxBytes = 16_384): Promise<unk
 
 export function requireSameOrigin(request: Request) {
   const origin = request.headers.get("origin");
-  const host = process.env.APP_URL ?? request.url;
+  const host = process.env.APP_URL?.trim() || request.url;
   if (!origin || origin !== new URL(host).origin) {
     throw new ApiError(403, "ORIGIN_FORBIDDEN", "errors.forbidden");
   }
