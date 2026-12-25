@@ -61,10 +61,13 @@ describe("email verification flow and SMTP failure cooldown rollback (B-31d, B-3
   beforeAll(async () => {
     setup = await startTestDatabase();
     state.db = setup.db;
+    vi.stubEnv("BETTER_AUTH_SECRET", "isolated-verification-flow-secret-long-enough");
+    vi.stubEnv("APP_URL", "http://127.0.0.1:3107");
   });
 
   afterAll(async () => {
     state.db = null;
+    vi.unstubAllEnvs();
     await setup?.close();
   });
 
