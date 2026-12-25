@@ -57,7 +57,7 @@ export function AuthForm({ copy, flow, google, locale }: {
           if (result.error.code === "EMAIL_NOT_VERIFIED") {
             router.push(`${prefix}/verify-email`);
           } else {
-            notifyError(copy.invalidSignIn);
+            setError(copy.invalidSignIn);
           }
         } else {
           const signedInUser = result.data?.user;
