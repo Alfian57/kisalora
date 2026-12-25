@@ -13,6 +13,7 @@ async function assertNoSeriousA11yViolations(page: Page, routeLabel: string) {
     const summary = severe
       .map((v) => `[${v.impact}] ${v.id}: ${v.help} (${v.nodes.length} nodes)`)
       .join("\n");
+    console.error(`Serious/critical accessibility violations on ${routeLabel}:\n${summary}`);
     throw new Error(`Serious/critical accessibility violations on ${routeLabel}:\n${summary}`);
   }
 }

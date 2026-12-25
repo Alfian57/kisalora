@@ -69,6 +69,10 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [en-desktop, id-mobile, en-mobile, id-desktop]
     services:
       postgres:
         image: postgres:17
@@ -115,7 +119,7 @@ jobs:
           mkdir -p .local/test-storage
           STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run db:migrate
           STORAGE_ROOT="$PWD/.local/test-storage" bun run db:seed:test
-      - name: Run Playwright E2E tests
+      - name: Run Playwright E2E tests (${{ matrix.project }})
         run: |
           STORAGE_ROOT="$PWD/.local/test-storage" bun run test:web > .local/e2e-web.log 2>&1 &
           WEB_PID=$!
@@ -127,11 +131,12 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:3107/readyz
-          bun --env-file=env/.env.test run playwright test --project=en-desktop --project=id-mobile --project=en-mobile --project=id-desktop
+          curl -fsS http://127.0.0.1:3107/en/sign-in >/dev/null 2>&1 || true
+          bun --env-file=env/.env.test run playwright test --project=${{ matrix.project }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: e2e-artifacts
+          name: e2e-artifacts-${{ matrix.project }}
           path: |
             playwright-report/
             test-results/
@@ -265,6 +270,7 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:3107/readyz
+          curl -fsS http://127.0.0.1:3107/en/sign-in >/dev/null 2>&1 || true
           bun --env-file=env/.env.test run playwright test tests/e2e/studio-export.spec.ts --project=en-desktop
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -381,26 +387,35 @@ jobs:
           KISALORA_DOMAIN=kisalora.test envsubst '${KISALORA_DOMAIN}' < deploy/nginx.conf.template > "$WORK/nginx.conf"
           sed -i "s|/tmp/|$WORK/|g; s|/run/tls/|$WORK/tls/|g; s|/srv/kisalora/storage/users/|$WORK/users/|g; s|http://web:3000|http://127.0.0.1:13000|g; s|resolver 127.0.0.11 valid=10s ipv6=off;||g" "$WORK/nginx.conf"
           mkdir -p "$WORK/client_body" "$WORK/proxy" "$WORK/fastcgi" "$WORK/uwsgi" "$WORK/scgi"
-          node -e '
-            const http = require("node:http");
-            http.createServer((req, res) => {
-              if (req.url === "/private-file") {
-                res.writeHead(200, { "Content-Type": "application/octet-stream", "X-Accel-Redirect": "/_private_media/u1/w1/images/sample.bin" });
-                res.end();
-                return;
-              }
+          cat > "$WORK/upstream.cjs" <<'EOF'
+          const http = require("node:http");
+          http.createServer((req, res) => {
+            if (req.url === "/private-file") {
               res.writeHead(200, {
-                "Content-Type": "text/plain",
-                "X-Content-Type-Options": "nosniff",
-                "X-Frame-Options": "DENY",
-                "Referrer-Policy": "strict-origin-when-cross-origin",
-                "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
-                "Content-Security-Policy": "default-src \x27self\x27",
+                "Content-Type": "application/octet-stream",
+                "X-Accel-Redirect": "/_private_media/u1/w1/images/sample.bin",
               });
-              res.end("ok");
-            }).listen(13000, "127.0.0.1");
-          ' &
+              res.end();
+              return;
+            }
+            res.writeHead(200, {
+              "Content-Type": "text/plain",
+              "X-Content-Type-Options": "nosniff",
+              "X-Frame-Options": "DENY",
+              "Referrer-Policy": "strict-origin-when-cross-origin",
+              "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+              "Content-Security-Policy": "default-src 'self'",
+            });
+            res.end("ok");
+          }).listen(13000, "127.0.0.1");
+          EOF
+          node "$WORK/upstream.cjs" &
           UPSTREAM_PID=$!
+          for i in $(seq 1 20); do
+            curl -fsS http://127.0.0.1:13000/ >/dev/null 2>&1 && break
+            sleep 0.25
+          done
+          curl -fsS http://127.0.0.1:13000/ >/dev/null
           nginx -t -c "$WORK/nginx.conf"
           nginx -c "$WORK/nginx.conf" -g "daemon off;" &
           NGINX_PID=$!

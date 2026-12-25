@@ -20,9 +20,9 @@ test("edit, autosave, and render a custom range for download", async ({ page }, 
     await page.getByRole("button", { name: copy.auth.pages["sign-in"].submit }).click();
     await expect(page).toHaveURL(/\/en\/studio$/);
 
-    // Auto-onboarding seeds The Verdant Archive automatically
+    // Auto-onboarding seeds The Verdant Archive automatically (allow extra time on cold dev server)
     const projectLink = page.locator("main a[href*='/studio/universes/']").first();
-    await expect(projectLink).toBeVisible();
+    await expect(projectLink).toBeVisible({ timeout: 45_000 });
     const projectPath = new URL((await projectLink.getAttribute("href")) ?? "", page.url()).pathname;
 
     // Upgrade to starter via mock checkout

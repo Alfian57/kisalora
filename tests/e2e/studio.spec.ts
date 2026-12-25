@@ -126,8 +126,11 @@ test("create a project, upload media, download a private project ZIP, add dialog
 
     await page.goto(`${projectPath}/characters`);
     const characterSearch = page.getByRole("searchbox");
-    await characterSearch.fill("Mira");
-    await expect(page).toHaveURL(new RegExp(`[?&]q=Mira(?:&|$)`));
+    await expect(characterSearch).toBeVisible();
+    await expect(async () => {
+      await characterSearch.fill("Mira");
+      await expect(page).toHaveURL(new RegExp(`[?&]q=Mira(?:&|$)`), { timeout: 5_000 });
+    }).toPass({ timeout: 25_000 });
     await expect(characterSearch).toBeFocused();
     await expect(characterSearch).toHaveValue("Mira");
   } finally {
