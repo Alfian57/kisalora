@@ -160,14 +160,14 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
             className={`${css.metricCell} ${item.highlight ? css.metricCellHighlight : ""}`}
             key={item.label}
           >
-            <div className={css.metricHead}>
-              <dt>{item.label}</dt>
+            <dt className={css.metricHead}>
+              <span>{item.label}</span>
               <Icon name={item.icon} size={14} className={css.metricIcon} />
-            </div>
-            <div className={css.metricBody}>
-              <dd className={`${css.metricValue} ${item.compact ? css.metricValueCompact : ""}`}>
+            </dt>
+            <dd className={css.metricBody}>
+              <span className={`${css.metricValue} ${item.compact ? css.metricValueCompact : ""}`}>
                 {item.value}
-              </dd>
+              </span>
               {item.progress !== undefined && (
                 <div className={css.metricBar} aria-hidden="true">
                   <span
@@ -177,7 +177,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
                   />
                 </div>
               )}
-            </div>
+            </dd>
           </div>
         ))}
       </dl>
