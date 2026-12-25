@@ -129,23 +129,23 @@ export function StudioHubSidebar({ data, account, collapsed }: {
               key={key}
               href={categoryHref(key)}
               aria-current={isProjectTabActive(key) ? "page" : undefined}
-              aria-label={collapsed ? t(key) : `${t(key)} ${data.counts[key]}`}
+              aria-label={collapsed ? t(key) : undefined}
               title={t(key)}
               {...(key === "all" ? dropProps("all") : {})}
             >
               <Icon name={projectTabs[key]} size={17} />
-              <span>{t(key)}</span>
+              <span>{t(key)}</span>{" "}
               <small>{data.counts[key]}</small>
             </Link>
           ))}
           <Link
             href={`${base}/templates`}
             aria-current={inStudio && segment === "templates" ? "page" : undefined}
-            aria-label={collapsed ? t("templates") : `${t("templates")} ${data.counts.templates}`}
+            aria-label={collapsed ? t("templates") : undefined}
             title={t("templates")}
           >
             <Icon name="copy" size={17} />
-            <span>{t("templates")}</span>
+            <span>{t("templates")}</span>{" "}
             <small>{data.counts.templates}</small>
           </Link>
         </nav>
