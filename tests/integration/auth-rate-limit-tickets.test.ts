@@ -803,4 +803,79 @@ describe("auth, rate limit, maintenance, support chat/tickets, history restore, 
       });
     });
   });
+
+  describe("Phase 3 hardening (B-24, B-35, B-36)", () => {
+    it("B-35: mints a fresh server-generated token when guest sends an unknown session cookie", async () => {
+      const attackerToken = "attacker-supplied-fixation-token-12345";
+      const saved = await recordSupportChatExchange({
+        userId: null,
+        rawSessionToken: attackerToken,
+        clientIp: "203.0.113.55",
+        locale: "en",
+        userMessage: "Hello guest",
+        assistantReply: "Hi there!",
+        sources: [],
+        status: "answered",
+        responseMode: "mock",
+        modelUsed: "rag-local",
+        latencyMs: 5,
+      });
+      expect(saved.newSessionToken).toBeTruthy();
+      expect(saved.newSessionToken).not.toBe(attackerToken);
+
+      const { hashSupportToken } = await import("@/modules/support/monitoring");
+      const [row] = await setup.db
+        .select({ hash: supportChatSessions.sessionTokenHash })
+        .from(supportChatSessions)
+        .where(eq(supportChatSessions.id, saved.sessionId));
+      expect(row?.hash).not.toBe(hashSupportToken(attackerToken));
+      expect(row?.hash).toBe(hashSupportToken(saved.newSessionToken!));
+    });
+
+    it("B-24: prunes expired rate_limits rows while keeping recent rows", async () => {
+      const { pruneExpiredRateLimits } = await import("@/lib/rate-limit");
+      const { rateLimit } = await import("@/db/schema");
+      const nowMs = Date.now();
+      const oldKey = `prune-old-${crypto.randomUUID()}`;
+      const freshKey = `prune-fresh-${crypto.randomUUID()}`;
+      await setup.db.insert(rateLimit).values([
+        { key: oldKey, count: 1, lastRequest: nowMs - 48 * 3_600_000 },
+        { key: freshKey, count: 1, lastRequest: nowMs - 1_000 },
+      ]);
+
+      const removed = await pruneExpiredRateLimits(24 * 3_600_000, nowMs);
+      expect(removed).toBeGreaterThanOrEqual(1);
+
+      const remaining = await setup.db.select({ key: rateLimit.key }).from(rateLimit);
+      expect(remaining.some((r) => r.key === oldKey)).toBe(false);
+      expect(remaining.some((r) => r.key === freshKey)).toBe(true);
+    });
+
+    it("B-36: records an audit_logs entry when an admin adds an internal ticket note", async () => {
+      const creator = await createUser("Audit Ticket User");
+      const [admin] = await setup.db
+        .insert(user)
+        .values({ name: "Audit Admin", email: `audit-admin-${crypto.randomUUID()}@example.test`, emailVerified: true, role: "admin" })
+        .returning({ id: user.id });
+      const { createUserTicket, replyToAdminTicket } = await import("@/modules/support/tickets");
+      const { auditLogs } = await import("@/db/schema");
+      const ticket = await createUserTicket(creator.id, {
+        subject: "Need billing help",
+        category: "billing",
+        priority: "normal",
+        body: "Please check my invoice.",
+      });
+
+      await replyToAdminTicket(admin!.id, ticket.id, {
+        body: "Internal investigation note.",
+        internalNote: true,
+      });
+
+      const logs = await setup.db
+        .select()
+        .from(auditLogs)
+        .where(eq(auditLogs.entityId, ticket.id));
+      expect(logs.some((l) => l.action === "support_ticket.internal_note")).toBe(true);
+    });
+  });
 });

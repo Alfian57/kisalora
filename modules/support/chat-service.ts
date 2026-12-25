@@ -272,7 +272,7 @@ export async function handleSupportChat({
       sources:
         guardVerdict.reason === "injection"
           ? [{ title: replyLocale === "id" ? "Privasi & Keamanan" : "Privacy & Security", href: `/${replyLocale}/privacy` }]
-          : [{ title: replyLocale === "id" ? "Pusat Bantuan" : "Help Center", href: `/${replyLocale}/help` }],
+          : [{ title: replyLocale === "id" ? "Pusat Bantuan" : "Help Center", href: `/${replyLocale}/support` }],
       mode: "mock",
       detectedLocale: replyLocale,
       status: guardReasonToStatus(guardVerdict.reason),
@@ -295,7 +295,7 @@ export async function handleSupportChat({
   if (!isGrounded || focused.length === 0) {
     return {
       reply: deterministic(),
-      sources: [{ title: replyLocale === "id" ? "Pusat Bantuan" : "Help Center", href: `/${replyLocale}/help` }],
+      sources: [{ title: replyLocale === "id" ? "Pusat Bantuan" : "Help Center", href: `/${replyLocale}/support` }],
       mode: "mock",
       detectedLocale: replyLocale,
       status: "out_of_scope",

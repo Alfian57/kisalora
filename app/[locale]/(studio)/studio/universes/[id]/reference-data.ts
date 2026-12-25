@@ -16,7 +16,7 @@ export async function referenceData(id: string) {
   ]);
   const provider = getGenerationProviderMode() === "fal" ? "fal" as const : "mock" as const;
   return {
-    ownerId, path, editable: role !== "reviewer" && !universe.archivedAt, refs, usage,
+    ownerId, path, isOwner: role === "owner", editable: role !== "reviewer" && !universe.archivedAt, refs, usage,
     plan: { code: plan.code, limits: plan.limits },
     provider,
     stories: stories.map((s) => ({ value: s.id, label: (s.season ? `S${s.season} E${s.episode} · ` : "") + s.title })),

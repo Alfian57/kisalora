@@ -257,7 +257,9 @@ describe("security, ownership, and media gaps", () => {
       expect(zeroSuffix.headers.get("content-range")).toBe(`bytes */${bytes.length}`);
 
       const previousNodeEnv = process.env.NODE_ENV;
+      const previousKisaloraEnv = process.env.KISALORA_ENV;
       vi.stubEnv("NODE_ENV", "production");
+      vi.stubEnv("KISALORA_ENV", "production");
       try {
         const accel = await serveAsset(owner.account.id, asset.id, true, false);
         expect(accel.headers.get("x-accel-redirect"))
@@ -266,6 +268,7 @@ describe("security, ownership, and media gaps", () => {
         expect(await accel.text()).toBe("");
       } finally {
         vi.stubEnv("NODE_ENV", previousNodeEnv ?? "test");
+        vi.stubEnv("KISALORA_ENV", previousKisaloraEnv ?? "test");
       }
     });
 

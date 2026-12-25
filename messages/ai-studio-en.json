@@ -57,6 +57,7 @@
   "indonesian": "Indonesian",
   "premiumToggle": "Use Premium AI Model (higher fidelity & credit cost)",
   "providerConsent": "I understand the prompt and selected reference will be sent to fal.ai for generation.",
+  "providerMock": "Mock simulation output",
   "stylePresets": "Quick Style Presets",
   "presets": {
     "cinematic": "Cinematic 35mm film still, dramatic lighting, shallow depth of field",

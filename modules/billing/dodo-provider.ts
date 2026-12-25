@@ -87,13 +87,14 @@ export async function createDodoSession(input: {
     metadata: { kisalora_intent_id: input.intentId },
     return_url: returnUrl,
     cancel_url: checkoutReturnUrl(input.locale, "cancel"),
+    billing_currency: "USD",
     customization: { force_language: input.locale },
+    feature_flags: { allow_discount_code: false, allow_currency_selection: false },
     ...(input.dodoDiscountCode
       ? {
           discount_codes: [input.dodoDiscountCode],
-          feature_flags: { allow_discount_code: false },
         }
-      : { feature_flags: { allow_discount_code: false } }),
+      : {}),
   };
   const session = await client.checkoutSessions.create(request, { idempotencyKey: `kisalora-${input.intentId}` });
   if (!session.checkout_url || !session.session_id) throw new Error("Dodo did not return a hosted checkout URL.");

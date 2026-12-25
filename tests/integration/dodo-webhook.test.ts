@@ -1,6 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { and, count, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  billingReviews,
+  checkoutIntents,
   creditGrants,
   creditLedger,
   mockSubscriptions,
@@ -8,6 +11,7 @@ import {
   paymentWebhookFailures,
   planProductMappings,
   plans,
+  vouchers,
 } from "@/db/schema";
 import { processDodoWebhook } from "@/modules/billing/service";
 import { fixture, startTestDatabase } from "./database";
@@ -194,5 +198,277 @@ describe("Dodo subscription webhook handling and resilience", () => {
     expect(updatedContract?.planId).toBe(starterV2!.id);
     expect(newGrant).toMatchObject({ mode: "test", totalCredits: 700 });
     expect(versionEvents).toBeGreaterThanOrEqual(2);
+  });
+
+  it("B-1: records a billing review and rejects overcharged pending checkout webhooks", async () => {
+    const { account } = await fixture(setup.db);
+    const [starter] = await setup.db.select().from(plans).where(and(eq(plans.code, "starter"), eq(plans.version, 1)));
+    const intentId = randomUUID();
+    const paymentId = `pay-overcharge-${randomUUID()}`;
+    await setup.db.insert(checkoutIntents).values({
+      id: intentId,
+      ownerUserId: account.id,
+      key: `test:overcharge:${intentId}`,
+      kind: "subscription",
+      code: "starter",
+      planId: starter!.id,
+      priceCents: 810,
+      originalPriceCents: 900,
+      discountCents: 90,
+      currency: "USD",
+      credits: 400,
+      paymentMode: "test",
+      providerSessionId: "cks_overcharge_1",
+      status: "PENDING",
+      expiresAt: new Date(Date.now() + 900_000),
+    });
+
+    state.event = {
+      type: "payment.succeeded",
+      data: {
+        payment_id: paymentId,
+        metadata: { kisalora_intent_id: intentId },
+        product_cart: [{ product_id: "subscription-starter-test", quantity: 1 }],
+        currency: "USD",
+        total_amount: 900,
+        tax: 0,
+        checkout_session_id: "cks_overcharge_1",
+        subscription_ids: [`sub-overcharge-${intentId}`],
+        service_periods: [{
+          subscription_id: `sub-overcharge-${intentId}`,
+          starts_at: "2026-02-01T00:00:00Z",
+          ends_at: "2026-03-01T00:00:00Z",
+        }],
+      },
+    };
+
+    await expect(receive(`evt-overcharge-${intentId}`)).rejects.toMatchObject({ code: "PAYMENT_RECONCILIATION_REQUIRED" });
+    const [review] = await setup.db.select().from(billingReviews).where(eq(billingReviews.providerPaymentId, paymentId));
+    expect(review).toBeDefined();
+    expect(review?.ownerUserId).toBe(account.id);
+    const [intentAfter] = await setup.db.select().from(checkoutIntents).where(eq(checkoutIntents.id, intentId));
+    expect(intentAfter?.status).toBe("PENDING");
+  });
+
+  it("B-5: accepts discounted renewal while within recurringCycles and rejects after cycles exhaust", async () => {
+    const { account } = await fixture(setup.db);
+    const [starter] = await setup.db.select().from(plans).where(and(eq(plans.code, "starter"), eq(plans.version, 1)));
+    const subId = `sub-recur-${randomUUID()}`;
+    const [voucher] = await setup.db.insert(vouchers).values({
+      code: `REC${randomUUID().slice(0, 6).toUpperCase()}`,
+      name: "Recurring 10%",
+      discountType: "percentage",
+      percentBps: 1000,
+      recurringCycles: 2,
+      dodoDiscountCode: "DODO_REC10",
+      active: true,
+    }).returning();
+    const [grant1] = await setup.db.insert(creditGrants).values({
+      ownerUserId: account.id,
+      source: "SUBSCRIPTION",
+      sourceEvent: `dodo:test:period:${subId}:2026-01-01T00:00:00.000Z`,
+      mode: "test",
+      providerPaymentId: `pay-recur-1-${randomUUID()}`,
+      totalCredits: 400,
+      expiresAt: new Date("2026-02-01T00:00:00Z"),
+    }).returning();
+    await setup.db.insert(checkoutIntents).values({
+      ownerUserId: account.id,
+      key: `test:recur:${randomUUID()}`,
+      kind: "subscription",
+      code: "starter",
+      planId: starter!.id,
+      priceCents: 810,
+      originalPriceCents: 900,
+      discountCents: 90,
+      voucherId: voucher!.id,
+      voucherCode: voucher!.code,
+      currency: "USD",
+      credits: 400,
+      paymentMode: "test",
+      status: "PAID",
+      grantId: grant1!.id,
+      expiresAt: new Date("2026-02-01T00:00:00Z"),
+    });
+    await setup.db.insert(mockSubscriptions).values({
+      ownerUserId: account.id,
+      planId: starter!.id,
+      paymentMode: "test",
+      periodStart: new Date("2026-01-01T00:00:00Z"),
+      periodEnd: new Date("2026-02-01T00:00:00Z"),
+      providerSubscriptionId: subId,
+    });
+
+    // Cycle 2 at discounted price (810) succeeds
+    paymentEvent(`pay-recur-2-${randomUUID()}`, "subscription-starter-test", 810, "2026-02-01T00:00:00Z", "2026-03-01T00:00:00Z", subId);
+    await expect(receive(`evt-recur-2-${randomUUID()}`)).resolves.toMatchObject({ received: true, duplicate: false });
+
+    // Cycle 3 at discounted price (810) is rejected because recurringCycles = 2 is exhausted
+    paymentEvent(`pay-recur-3-${randomUUID()}`, "subscription-starter-test", 810, "2026-03-01T00:00:00Z", "2026-04-01T00:00:00Z", subId);
+    await expect(receive(`evt-recur-3-${randomUUID()}`)).rejects.toMatchObject({ code: "PAYMENT_RECONCILIATION_REQUIRED" });
+  });
+
+  it("B-6: verifies non-USD payments using USD settlement amount and rejects non-USD settlements", async () => {
+    const { account } = await fixture(setup.db);
+    const [starter] = await setup.db.select().from(plans).where(and(eq(plans.code, "starter"), eq(plans.version, 1)));
+    const subId = `sub-fx-${randomUUID()}`;
+    await setup.db.insert(mockSubscriptions).values({
+      ownerUserId: account.id,
+      planId: starter!.id,
+      paymentMode: "test",
+      periodStart: new Date("2026-01-01T00:00:00Z"),
+      periodEnd: new Date("2026-02-01T00:00:00Z"),
+      providerSubscriptionId: subId,
+    });
+
+    state.event = {
+      type: "payment.succeeded",
+      data: {
+        payment_id: `pay-fx-bad-${randomUUID()}`,
+        metadata: { kisalora_intent_id: "none" },
+        product_cart: [{ product_id: "subscription-starter-test", quantity: 1 }],
+        currency: "EUR",
+        total_amount: 850,
+        settlement_currency: "EUR",
+        settlement_amount: 850,
+        checkout_session_id: "fx-bad",
+        subscription_ids: [subId],
+        service_periods: [{ subscription_id: subId, starts_at: "2026-02-01T00:00:00Z", ends_at: "2026-03-01T00:00:00Z" }],
+      },
+    };
+    await expect(receive(`evt-fx-bad-${randomUUID()}`)).rejects.toMatchObject({ code: "PAYMENT_RECONCILIATION_REQUIRED" });
+
+    state.event = {
+      type: "payment.succeeded",
+      data: {
+        payment_id: `pay-fx-ok-${randomUUID()}`,
+        metadata: { kisalora_intent_id: "none" },
+        product_cart: [{ product_id: "subscription-starter-test", quantity: 1 }],
+        currency: "IDR",
+        total_amount: 153000,
+        settlement_currency: "USD",
+        settlement_amount: 999,
+        settlement_tax: 99,
+        checkout_session_id: "fx-ok",
+        subscription_ids: [subId],
+        service_periods: [{ subscription_id: subId, starts_at: "2026-02-01T00:00:00Z", ends_at: "2026-03-01T00:00:00Z" }],
+      },
+    };
+    await expect(receive(`evt-fx-ok-${randomUUID()}`)).resolves.toMatchObject({ received: true, duplicate: false });
+  });
+
+  it("B-7: refuses to overwrite an active subscription with a different providerSubscriptionId", async () => {
+    const { account } = await fixture(setup.db);
+    const [starter] = await setup.db.select().from(plans).where(and(eq(plans.code, "starter"), eq(plans.version, 1)));
+    const existingSubId = `sub-keep-${randomUUID()}`;
+    const conflictSubId = `sub-conflict-${randomUUID()}`;
+    const intentId = randomUUID();
+    const paymentId = `pay-conflict-${randomUUID()}`;
+    await setup.db.insert(mockSubscriptions).values({
+      ownerUserId: account.id,
+      planId: starter!.id,
+      paymentMode: "test",
+      periodStart: new Date(Date.now() - 60_000),
+      periodEnd: new Date(Date.now() + 86_400_000),
+      providerSubscriptionId: existingSubId,
+    });
+    await setup.db.insert(checkoutIntents).values({
+      id: intentId,
+      ownerUserId: account.id,
+      key: `test:conflict:${intentId}`,
+      kind: "subscription",
+      code: "starter",
+      planId: starter!.id,
+      priceCents: 900,
+      currency: "USD",
+      credits: 400,
+      paymentMode: "test",
+      providerSessionId: "cks_conflict",
+      status: "PENDING",
+      expiresAt: new Date(Date.now() + 900_000),
+    });
+
+    state.event = {
+      type: "payment.succeeded",
+      data: {
+        payment_id: paymentId,
+        metadata: { kisalora_intent_id: intentId },
+        product_cart: [{ product_id: "subscription-starter-test", quantity: 1 }],
+        currency: "USD",
+        total_amount: 900,
+        checkout_session_id: "cks_conflict",
+        subscription_ids: [conflictSubId],
+        service_periods: [{ subscription_id: conflictSubId, starts_at: "2026-02-01T00:00:00Z", ends_at: "2026-03-01T00:00:00Z" }],
+      },
+    };
+    await expect(receive(`evt-conflict-${intentId}`)).rejects.toMatchObject({ code: "PAYMENT_RECONCILIATION_REQUIRED" });
+    const [subAfter] = await setup.db.select().from(mockSubscriptions).where(and(
+      eq(mockSubscriptions.ownerUserId, account.id),
+      eq(mockSubscriptions.paymentMode, "test"),
+    ));
+    expect(subAfter?.providerSubscriptionId).toBe(existingSubId);
+    const [review] = await setup.db.select().from(billingReviews).where(eq(billingReviews.providerPaymentId, paymentId));
+    expect(review).toBeDefined();
+  });
+
+  it("B-22: handles subscription portal lifecycle events idempotently", async () => {
+    const { account } = await fixture(setup.db);
+    const [starter] = await setup.db.select().from(plans).where(and(eq(plans.code, "starter"), eq(plans.version, 1)));
+    const [creator] = await setup.db.select().from(plans).where(and(eq(plans.code, "creator"), eq(plans.version, 1)));
+    const subId = `sub-lifecycle-${randomUUID()}`;
+    await setup.db.insert(mockSubscriptions).values({
+      ownerUserId: account.id,
+      planId: starter!.id,
+      paymentMode: "test",
+      periodStart: new Date("2026-01-01T00:00:00Z"),
+      periodEnd: new Date("2026-02-01T00:00:00Z"),
+      providerSubscriptionId: subId,
+    });
+
+    state.event = {
+      type: "subscription.updated",
+      data: {
+        subscription_id: subId,
+        status: "active",
+        cancel_at_next_billing_date: true,
+        next_billing_date: "2026-02-05T00:00:00Z",
+        scheduled_change: { product_id: "subscription-creator-test" },
+      },
+    };
+    await expect(receive(`evt-sub-upd-${subId}`)).resolves.toMatchObject({ received: true });
+    let [row] = await setup.db.select().from(mockSubscriptions).where(eq(mockSubscriptions.ownerUserId, account.id));
+    expect(row?.cancelAtPeriodEnd).toBe(true);
+    expect(row?.scheduledPlanId).toBe(creator!.id);
+
+    state.event = {
+      type: "subscription.plan_changed",
+      data: {
+        subscription_id: subId,
+        product_id: "subscription-creator-test",
+        cancel_at_next_billing_date: false,
+        previous_billing_date: "2026-02-05T00:00:00Z",
+        next_billing_date: "2026-03-05T00:00:00Z",
+      },
+    };
+    await expect(receive(`evt-sub-chg-${subId}`)).resolves.toMatchObject({ received: true });
+    [row] = await setup.db.select().from(mockSubscriptions).where(eq(mockSubscriptions.ownerUserId, account.id));
+    expect(row?.planId).toBe(creator!.id);
+    expect(row?.scheduledPlanId).toBeNull();
+    expect(row?.cancelAtPeriodEnd).toBe(false);
+
+    state.event = { type: "subscription.on_hold", data: { subscription_id: subId } };
+    await expect(receive(`evt-sub-hold-${subId}`)).resolves.toMatchObject({ received: true });
+    [row] = await setup.db.select().from(mockSubscriptions).where(eq(mockSubscriptions.ownerUserId, account.id));
+    expect(row?.endedAt).not.toBeNull();
+
+    state.event = { type: "subscription.cancelled", data: { subscription_id: subId, cancelled_at: "2026-02-10T00:00:00Z" } };
+    await expect(receive(`evt-sub-cancel-${subId}`)).resolves.toMatchObject({ received: true });
+    [row] = await setup.db.select().from(mockSubscriptions).where(eq(mockSubscriptions.ownerUserId, account.id));
+    expect(row?.endedAt?.toISOString()).toBe("2026-02-10T00:00:00.000Z");
+
+    state.event = { type: "subscription.expired", data: { subscription_id: subId, expires_at: "2026-03-05T00:00:00Z" } };
+    await expect(receive(`evt-sub-exp-${subId}`)).resolves.toMatchObject({ received: true });
+    [row] = await setup.db.select().from(mockSubscriptions).where(eq(mockSubscriptions.ownerUserId, account.id));
+    expect(row?.endedAt?.toISOString()).toBe("2026-03-05T00:00:00.000Z");
   });
 });

@@ -121,7 +121,23 @@ export async function savePortfolioEntry(ownerId: string, universeId: string, in
     if (input.published && !profile.isPublic) throw new ApiError(409, "PORTFOLIO_PRIVATE", "portfolio.profilePrivate");
     const [existing] = await tx.select({ id: portfolioEntries.id, slug: portfolioEntries.slug }).from(portfolioEntries)
       .where(eq(portfolioEntries.universeId, universeId)).for("update");
-    const slug = existing?.slug ?? slugFor(title);
+    let slug = existing?.slug ?? slugFor(title);
+    if (!existing) {
+      const siblingRows = await tx
+        .select({ slug: portfolioEntries.slug })
+        .from(portfolioEntries)
+        .where(eq(portfolioEntries.profileId, profile.id));
+      const usedSlugs = new Set(siblingRows.map((row) => row.slug));
+      if (usedSlugs.has(slug)) {
+        const base = slug;
+        let suffix = 2;
+        while (usedSlugs.has(slug)) {
+          const tag = `-${suffix}`;
+          slug = `${base.slice(0, Math.max(1, 64 - tag.length)).replace(/-+$/g, "")}${tag}`;
+          suffix += 1;
+        }
+      }
+    }
     const values = { profileId: profile.id, universeId, slug, title, preview, published: input.published, updatedAt: new Date() };
     const [saved] = existing
       ? await tx.update(portfolioEntries).set(values).where(eq(portfolioEntries.id, existing.id)).returning({ id: portfolioEntries.id })

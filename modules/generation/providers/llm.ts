@@ -42,6 +42,18 @@ const geminiResponseSchema = z.object({
 
 export type LlmProviderMode = "mock" | "openrouter" | "direct";
 
+export function extractJsonObject(raw: string): unknown {
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  const candidate = (fenced ? fenced[1] : trimmed).trim();
+  const start = candidate.indexOf("{");
+  const end = candidate.lastIndexOf("}");
+  if (start >= 0 && end > start) {
+    return JSON.parse(candidate.slice(start, end + 1));
+  }
+  return JSON.parse(candidate);
+}
+
 export function getLlmProviderMode(): LlmProviderMode {
   const configured = process.env.AI_LLM_PROVIDER_MODE?.trim().toLowerCase();
   if (configured === "openrouter" || configured === "direct" || configured === "mock") {

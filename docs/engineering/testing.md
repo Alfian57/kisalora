@@ -71,22 +71,33 @@ Keep the final report to six lines or fewer. Include changed files, each verific
 
 ## Kisalora test suite layout & CI jobs
 
-- **Unit tests (`tests/unit/*.test.ts`)**: Organized per domain (`plans`, `billing`, `generation`, `story`, `timeline`, `support`, `universe`, `mcp-schema-parity`, `admin-audit-sanitization`, `proxy`, `worker-runtime`, `i18n-integrity`, `security-headers`, `provider-contracts`, `migrate-storage-guards`). Run with `bun run test:unit` or `bun run test:coverage:unit` (writes `coverage/unit/`).
+- **Unit tests (`tests/unit/*.test.ts`)**: Organized per domain (`plans`, `billing`, `generation`, `story`, `timeline`, `support`, `universe`, `mcp-schema-parity`, `admin-audit-sanitization`, `proxy`, `worker-runtime`, `i18n-integrity`, `security-headers`, `provider-contracts`, `provider-and-mail-guards`, `migrate-storage-guards`, `auth-session-gate`, `llm-provider`). Run with `bun run test:unit` or `bun run test:coverage:unit` (writes `coverage/unit/`).
+  - `security-headers.test.ts` invokes the real `next.config.ts` `headers()` function directly.
+  - `i18n-integrity.test.ts` validates identical EN/ID keys with non-empty values and enforces the client JSX hardcoded-string baseline ceiling (`<= 1`).
+  - `support-rag-security.test.ts` verifies every allowed public doc exists on disk and every allowed support href maps to a live App Router page.
 - **Integration tests (`tests/integration/*.test.ts`)**: Isolated disposable PostgreSQL database per file via `tests/integration/database.ts`.
-  - **Route auth-guard & CSRF sweep**: `api-route-auth-guard.test.ts` scans all `app/api/v1/**/route.ts` files and enforces `401` when unauthenticated (except documented allowlist), `403 ORIGIN_FORBIDDEN` on cross-origin/missing-origin mutations, and `400 VALIDATION_ERROR` when required `Idempotency-Key` headers are missing.
-  - **Route contract validation**: `api-route-validation.test.ts` verifies mutation routes return `400`/`404`/`415`/`422` `ApiError` (never `500`) on invalid JSON.
-  - **Authorization matrix**: `api-authorization-matrix.test.ts` uses table-driven cases for `unauth`, `stranger`, `reviewer` (read-only), `editor`, `owner`, `admin`, and `restrictedAdmin`.
-  - **Time & migrations**: `time-boundaries.test.ts` uses fake timers / injected clocks across exact expiry boundaries and February rollovers. `migrations-upgrade.test.ts` validates upgrade paths (`<0006`, `0006`, `0018`) and runtime Postgres parity with `db/schema.ts`.
+  - **Shared route auth harness (`tests/integration/http-harness.ts` & `api-route-inventory.ts`)**: HTTP route suites mock only `@/lib/auth/server` (`getAuth().api.getSession`), `next/headers`, and React `cache` so the real `lib/auth/session.ts` (including `emailVerified` and `disableCookieCache: true`) executes on every route request.
+  - **Route auth-guard, CSRF, idempotency, & maintenance sweep**: `api-route-auth-guard.test.ts` scans all `app/api/v1/**/route.ts` files and enforces `401` when unauthenticated (except the shared allowlist in `api-route-inventory.ts`), `403 ORIGIN_FORBIDDEN` on cross-origin/missing-origin mutations, `400 VALIDATION_ERROR` when required `Idempotency-Key` headers are missing, and `503 MAINTENANCE` across the 11 maintenance-gated mutation routes when `MAINTENANCE_GATE_FILE=CLOSED`.
+  - **Route contract validation**: `api-route-validation.test.ts` sends guaranteed-invalid JSON (`[]`) and requires `400`/`415`/`422` `ApiError` (never `404` or `500`).
+  - **Authorization matrix**: `api-authorization-matrix.test.ts` combines rich per-role assertions with a table-driven `it.each` completeness sweep covering 100% of exported `/api/v1` handlers (plus zero stale allowlist guard).
+  - **Webhook route, verification, character slots, & MCP**: Dedicated integration suites cover `app/api/webhooks/payment/route.ts` (`payment-webhook-route.test.ts`), `lib/auth/verification-flow.ts` (`verification-flow.test.ts`), `modules/generation/character-slot.ts` (`character-slot.test.ts`), and `modules/mcp/{protocol,tools}.ts` (`mcp-protocol-tools.test.ts`).
+  - **Time & migrations**: `time-boundaries.test.ts` uses fake timers / injected clocks across exact expiry boundaries and February rollovers (with `createInvitation` stamping `createdAt` from the same clock as `expiresAt`). `migrations-upgrade.test.ts` validates upgrade paths (`<0006`, `0006`, `0018`, `0021`) and runtime Postgres parity with `db/schema.ts`.
   - **Scale / N+1 guard**: `query-performance.test.ts` checks 1,050+ assets/jobs cursor stability and bounded SQL query counts per page.
   - Run with `bun run test:integration` or `bun run test:coverage:integration` (writes `coverage/integration/`).
-- **E2E tests (`tests/e2e/*.spec.ts`)**: Configured in `playwright.config.ts` with `en-desktop`, `id-mobile`, `en-mobile`, `id-desktop`, `webkit-mobile-safari` (critical flows), and `firefox-smoke` (`landing.spec.ts`). Includes `accessibility.spec.ts` (`@axe-core/playwright`, fails only on `serious`/`critical`) and `ui-states-and-scale.spec.ts` (empty, API error, >100 items).
+- **E2E tests (`tests/e2e/*.spec.ts`)**: Configured in `playwright.config.ts` with `en-desktop`, `id-mobile`, `en-mobile`, `id-desktop`, `webkit-mobile-safari` (critical flows), and `firefox-smoke` (`landing.spec.ts`).
+  - Use `projectLocale(info)` and `isMobileProject(info)` from `tests/e2e/fixtures.ts` rather than hardcoded project-name checks or viewport overrides.
+  - Includes `accessibility.spec.ts` (`@axe-core/playwright`, fails only on `serious`/`critical`), `ui-states-and-scale.spec.ts` (empty, client API 500 error, >100 items), `auth-password-reset.spec.ts` (Mailpit reset flow), `billing-checkout.spec.ts` (mock checkout, voucher preview, cancel), and `collaborator-invite.spec.ts` (editor AI gating, reviewer read-only).
+  - `jobs-and-portfolio.spec.ts` verifies private `/creators/[slug]` returns `404` and published portfolios render publicly (`200`) without Studio chrome.
 - **Provider contract fixtures (`tests/fixtures/providers/`)**: Validated against `dodopayments` and `@fal-ai/client` SDK shapes in `tests/unit/provider-contracts.test.ts`.
-- **Optional mutation testing**: `bun run test:mutate` runs Stryker (`stryker.config.json`) against critical billing, credit, and auth modules. Not part of required CI.
+- **Optional mutation testing**:
+  - `bun run test:mutate` runs Stryker (`stryker.config.json`, unit runner) against `modules/billing/contracts.ts`, `modules/plans/pricing-display.ts`, `modules/plans/catalog.ts`, `lib/auth/session.ts`, and `lib/auth/api.ts` with `thresholds.break: 60`.
+  - `bun run test:mutate:integration` runs Stryker (`stryker.integration.config.json`, integration runner) against `modules/credit/ledger.ts`. Not part of required CI.
 - **CI workflow (`.github/workflows/check.yml`)**:
-  - `web`: lint, typecheck, unit tests, production build.
-  - `integration`: PostgreSQL 17 + ffmpeg + full integration suite.
-  - `e2e`: PostgreSQL 17 + Mailpit + `test:web` + Playwright + failure artifacts.
-  - `e2e-render`: PostgreSQL 17 + ffmpeg + built worker + `KISALORA_E2E_RENDER=1` `studio-export.spec.ts`.
+  - `web`: lint, typecheck, Drizzle zero-drift check, `test:coverage:unit`, production build.
+  - `integration`: PostgreSQL 17 + ffmpeg + `test:coverage:integration`.
+  - `e2e`: PostgreSQL 17 + Mailpit + production build (`next build` + `test:web:prod`) + Playwright matrix + failure artifacts.
+  - `e2e-cross-browser`: PostgreSQL 17 + Mailpit + production build + `webkit-mobile-safari` & `firefox-smoke`.
+  - `e2e-render`: PostgreSQL 17 + ffmpeg + production build + built worker + `system_heartbeats` readiness check + `KISALORA_E2E_RENDER=1` `studio-export.spec.ts`.
   - `backup-restore`: disposable local Restic repo running `scripts/ops/backup.sh` and `scripts/ops/restore-drill.sh`.
   - `nginx`: renders `deploy/nginx.conf.template`, verifies direct `/_private_media/` denial, `X-Accel-Redirect` + `Range` 206, and security headers.
-  - `provider-sandbox-smoke`: optional manual `workflow_dispatch` job (`run_sandbox_smoke=true`), staging/test credentials only, never live.
+  - `provider-sandbox-smoke`: optional manual `workflow_dispatch` job (`run_sandbox_smoke=true`) checking Dodo test mode and fal.ai queue connectivity without live billing or paid generation.

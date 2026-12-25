@@ -225,6 +225,20 @@ export async function deleteUniverse(ownerId: string, id: string) {
       .where(and(owned(ownerId, id), isNull(universes.deletedAt))).for("update");
     if (!project) throw missing();
 
+    const [activeGen] = await tx.select({ id: generationJobs.id }).from(generationJobs).where(and(
+      eq(generationJobs.universeId, id),
+      inArray(generationJobs.status, ["QUEUED", "PROCESSING", "SAVING", "RECONCILIATION"]),
+    )).limit(1);
+    const [activeRender] = !activeGen
+      ? await tx.select({ id: renderJobs.id }).from(renderJobs).where(and(
+          eq(renderJobs.universeId, id),
+          inArray(renderJobs.status, ["QUEUED", "PROCESSING"]),
+        )).limit(1)
+      : [];
+    if (activeGen || activeRender) {
+      throw new ApiError(409, "UNIVERSE_HAS_ACTIVE_JOBS", "errors.conflict");
+    }
+
     await tx.update(universes).set({ coverAssetId: null }).where(owned(ownerId, id));
     await tx.delete(universePreferences).where(eq(universePreferences.universeId, id));
     await tx.delete(universeMembers).where(eq(universeMembers.universeId, id));

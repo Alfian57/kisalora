@@ -169,8 +169,7 @@ describe("time-based business logic and calendar boundaries", () => {
 
   it("expires collaboration invitations at the exact 7-day mark using fake timers", async () => {
     vi.useFakeTimers();
-    // Future February date so JS expiresAt stays strictly greater than PostgreSQL default created_at
-    const createdAt = new Date("2027-02-24T10:00:00.000Z");
+    const createdAt = new Date("2026-02-24T10:00:00.000Z");
     vi.setSystemTime(createdAt);
 
     const owner = await fixture(setup.db);

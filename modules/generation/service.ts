@@ -23,6 +23,7 @@ import { reserveImageBytes } from "@/modules/asset/capacity";
 import {
   expireAndReadCredit,
   lockVerifiedOwner,
+  readWelcomeCreditsAmount,
   reserveCredits,
   settleCredits,
   welcomeCredit,
@@ -36,8 +37,8 @@ import {
 import { enforceAccountCapacity, readEffectivePlan } from "@/modules/plans/entitlements";
 import { acknowledgeShotQuote, shotContinuity } from "@/modules/story/continuity";
 import { budgetQuote, configuredModelCost, reserveProviderBudget } from "./budget";
-import {
-  generationCreditCost,
+import { getLlmProviderMode } from "./providers/llm";
+import { generationCreditCost,
   imageSize,
   isPremiumModel,
   terminalStatuses,
@@ -157,15 +158,6 @@ async function readActivePlanList(db: Database): Promise<Plan[]> {
   return rows.map((row) => ({ ...row, currency: "USD" as const }));
 }
 
-async function readWelcomeCreditsAmount(tx: Transaction): Promise<number> {
-  const [explorer] = await tx
-    .select({ limits: plans.limits })
-    .from(plans)
-    .where(and(eq(plans.code, "explorer"), eq(plans.active, true)))
-    .limit(1);
-  return explorer?.limits.credits ?? 30;
-}
-
 export async function getGenerationWorkspaceStatus(
   db: Database,
   ownerId: string,
@@ -253,7 +245,7 @@ export async function listModels(db: Database): Promise<PublicModelEntry[]> {
     return [
       {
         code: row.code,
-        provider: kind === "llm" ? (process.env.AI_LLM_PROVIDER_MODE?.trim() || "mock") : mode,
+        provider: kind === "llm" ? getLlmProviderMode() : mode,
         version: row.version,
         kind,
         displayName: row.displayName || registry.displayName,

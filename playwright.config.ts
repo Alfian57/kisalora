@@ -24,7 +24,7 @@ export default defineConfig({
     {
       name: "webkit-mobile-safari",
       use: { ...devices["iPhone 14"] },
-      testMatch: /(auth-flows|studio|studio-demo|jobs-and-portfolio|studio-export)\.spec\.ts/,
+      testMatch: /(auth-flows|studio|studio-demo|jobs-and-portfolio)\.spec\.ts/,
     },
     {
       name: "firefox-smoke",

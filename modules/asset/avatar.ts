@@ -5,6 +5,7 @@ import { mkdir, open, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { and, eq } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import sharp from "sharp";
 import type { Database } from "@/db/connect";
 import { creatorProfiles, universeMembers, universes, user } from "@/db/schema";
@@ -239,7 +240,22 @@ export async function canReadUserAvatar(
       ),
     )
     .limit(1);
-  return Boolean(sharedAsMember);
+  if (sharedAsMember) return true;
+
+  // Check if viewer and target are co-collaborators on the same universe
+  const peerMembers = alias(universeMembers, "peer_universe_members");
+  const [sharedAsPeers] = await db
+    .select({ universeId: universeMembers.universeId })
+    .from(universeMembers)
+    .innerJoin(peerMembers, eq(peerMembers.universeId, universeMembers.universeId))
+    .where(
+      and(
+        eq(universeMembers.userId, viewer.id),
+        eq(peerMembers.userId, normalizedTargetId),
+      ),
+    )
+    .limit(1);
+  return Boolean(sharedAsPeers);
 }
 
 export async function serveUserAvatar(
@@ -268,22 +284,30 @@ export async function serveUserAvatar(
     "X-Content-Type-Options": "nosniff",
   });
 
-  if (process.env.NODE_ENV === "production") {
+  if (process.env.NODE_ENV === "production" && process.env.KISALORA_ENV !== "test") {
     headers.set("X-Accel-Redirect", `/_private_media/${normalizedTargetId}/avatars/${avatarId}.webp`);
     return new Response(null, { headers });
   }
 
-  const dir = await ensureAvatarDir(normalizedTargetId, false);
-  const filePath = join(dir, `${avatarId}.webp`);
-  if (await realpath(filePath) !== filePath) {
-    throw new ApiError(404, "NOT_FOUND", "errors.notFound");
-  }
-  const handle = await open(filePath, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
-    const bytes = await handle.readFile();
-    headers.set("Content-Length", String(bytes.length));
-    return new Response(new Uint8Array(bytes), { status: 200, headers });
-  } finally {
-    await handle.close();
+    const dir = await ensureAvatarDir(normalizedTargetId, false);
+    const filePath = join(dir, `${avatarId}.webp`);
+    if (await realpath(filePath) !== filePath) {
+      throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    }
+    const handle = await open(filePath, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      const bytes = await handle.readFile();
+      headers.set("Content-Length", String(bytes.length));
+      return new Response(new Uint8Array(bytes), { status: 200, headers });
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    }
+    throw error;
   }
 }

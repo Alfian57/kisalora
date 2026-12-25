@@ -12,7 +12,7 @@ import { getAuthConfig } from "@/lib/config";
 import { ApiError, readJson } from "@/lib/http";
 import { sendAuthMail } from "./mail";
 import { getAuth } from "./server";
-import { resendAvailableAt, reserveVerificationMail } from "./verification-limits";
+import { releaseVerificationMailCooldown, resendAvailableAt, reserveVerificationMail } from "./verification-limits";
 
 const lifetime = 1800;
 const purpose = "kisalora-email-verification";
@@ -146,7 +146,10 @@ export async function resendVerification(request: Request) {
     throw new ApiError(429, "OTP_RESEND_WAIT", "auth.verification.wait", retryAfter);
   }
   if (account && !await trySendCode(pending.email, request)) {
-    throw new ApiError(503, "OTP_DELIVERY_FAILED", "auth.verification.deliveryFailed", retryAfter);
+    if ("reservedAt" in reservation && typeof reservation.reservedAt === "number") {
+      await releaseVerificationMailCooldown(pending.id, reservation.reservedAt).catch(() => undefined);
+    }
+    throw new ApiError(503, "OTP_DELIVERY_FAILED", "auth.verification.deliveryFailed", 1);
   }
   return { retryAt: reservation.availableAt };
 }
@@ -173,8 +176,13 @@ export async function verifyEmailCode(otp: string, request: Request) {
   (await cookies()).set(name, "", { ...attributes, maxAge: 0 });
   const [verified] = await getDatabase().select({ mustChangePassword: user.mustChangePassword, role: user.role })
     .from(user).where(eq(user.id, account.id)).limit(1);
-  const destination = verified?.role === "admin" ? `/${pending.locale}/admin`
-    : verified?.mustChangePassword ? `/${pending.locale}/studio` : pending.destination;
+  const requestedLocale = request.headers.get("x-kisalora-locale");
+  const activeLocale = routing.locales.find((entry) => entry === requestedLocale) ?? pending.locale;
+  const localizedDestination = pending.destination.startsWith(`/${pending.locale}/`)
+    ? `/${activeLocale}${pending.destination.slice(pending.locale.length + 1)}`
+    : pending.destination;
+  const destination = verified?.role === "admin" ? `/${activeLocale}/admin`
+    : verified?.mustChangePassword ? `/${activeLocale}/studio` : localizedDestination;
   return {
     cookies: response.headers.getSetCookie(),
     destination,

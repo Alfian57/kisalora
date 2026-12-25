@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { CharacterCustomLooks, type CustomLookItem } from "./character-custom-looks";
 import prodCss from "../production.module.css";
@@ -48,6 +49,7 @@ const terminalJobStatuses = new Set(["COMPLETED", "FAILED", "CANCELLED"]);
 export function CharacterReferenceSheet({
   versionId,
   editable,
+  aiAllowed = false,
   fullReferenceKit,
   provider,
   slots,
@@ -57,6 +59,7 @@ export function CharacterReferenceSheet({
 }: {
   versionId: string;
   editable: boolean;
+  aiAllowed?: boolean;
   fullReferenceKit: boolean;
   provider: "mock" | "fal";
   slots: SlotItem[];
@@ -70,7 +73,24 @@ export function CharacterReferenceSheet({
   const isId = locale === "id";
   const [generatingSlots, setGeneratingSlots] = useState<Record<string, string>>({});
   const [kitBusy, setKitBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState<
+    | { kind: "slot"; slot: string; label: string; idempotencyKey: string }
+    | { kind: "kit"; idempotencyKey: string }
+    | null
+  >(null);
+  const [consentAccepted, setConsentAccepted] = useState(false);
+  const confirmDialogRef = useRef<HTMLDialogElement>(null);
   const pollTimers = useRef<Map<string, number>>(new Map());
+
+  useEffect(() => {
+    const dialog = confirmDialogRef.current;
+    if (!dialog) return;
+    if (pendingAction) {
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [pendingAction]);
 
   useEffect(() => {
     const timers = pollTimers.current;
@@ -152,16 +172,17 @@ export function CharacterReferenceSheet({
     pollTimers.current.set(slot, timer);
   }
 
-  async function generateSlot(slot: string, label: string) {
+  async function executeSlotGeneration(slot: string, label: string, idempotencyKey: string, accepted: boolean) {
     if (!editable || generatingSlots[slot]) return;
+    if (provider === "fal" && !accepted) return;
     setGeneratingSlots((prev) => ({ ...prev, [slot]: "starting" }));
     try {
       const res = await fetch(`/api/v1/character-versions/${versionId}/references/generate`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
         body: JSON.stringify({
           slot,
-          ...(provider === "fal" ? { providerProcessingAccepted: true as const } : {}),
+          ...(provider === "fal" && accepted ? { providerProcessingAccepted: true as const } : {}),
         }),
       });
       if (!res.ok) {
@@ -199,17 +220,18 @@ export function CharacterReferenceSheet({
     }
   }
 
-  async function generateFullKit() {
+  async function executeFullKit(idempotencyKey: string, accepted: boolean) {
     if (!editable || kitBusy || !fullReferenceKit || missingCoreCount === 0) return;
+    if (provider === "fal" && !accepted) return;
     setKitBusy(true);
     try {
       const res = await fetch(`/api/v1/character-versions/${versionId}/reference-kit`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
         body: JSON.stringify({
           modelCode: "image-reference",
           slots: [...coreKitSlots],
-          ...(provider === "fal" ? { providerProcessingAccepted: true as const } : {}),
+          ...(provider === "fal" && accepted ? { providerProcessingAccepted: true as const } : {}),
         }),
       });
       if (!res.ok) {
@@ -246,6 +268,30 @@ export function CharacterReferenceSheet({
     }
   }
 
+  function requestSlotGeneration(slot: string, label: string) {
+    if (!editable || generatingSlots[slot]) return;
+    setConsentAccepted(false);
+    setPendingAction({ kind: "slot", slot, label, idempotencyKey: crypto.randomUUID() });
+  }
+
+  function requestFullKit() {
+    if (!editable || kitBusy || !fullReferenceKit || missingCoreCount === 0) return;
+    setConsentAccepted(false);
+    setPendingAction({ kind: "kit", idempotencyKey: crypto.randomUUID() });
+  }
+
+  function confirmPendingAction() {
+    if (!pendingAction) return;
+    if (provider === "fal" && !consentAccepted) return;
+    const action = pendingAction;
+    setPendingAction(null);
+    if (action.kind === "slot") {
+      void executeSlotGeneration(action.slot, action.label, action.idempotencyKey, consentAccepted);
+    } else {
+      void executeFullKit(action.idempotencyKey, consentAccepted);
+    }
+  }
+
   const anyNotes = referenceSlots.some((slot) => Boolean(bySlot.get(slot)?.notes));
   const kitTooltipText = !fullReferenceKit
     ? t("referenceKitTooltipLocked")
@@ -272,19 +318,19 @@ export function CharacterReferenceSheet({
           <span className={css.countPill}>
             {t("galleryProgress", { filled: filledCount, total: referenceSlots.length })}
           </span>
-          {editable && (
+          {editable && aiAllowed && (
             <div className={css.kitTooltipWrap} tabIndex={0}>
               <button
                 type="button"
                 className={prodCss.btn}
                 disabled={kitBusy || !fullReferenceKit || missingCoreCount === 0}
-                onClick={generateFullKit}
+                onClick={requestFullKit}
                 aria-describedby="reference-kit-tooltip"
               >
                 <Icon name={fullReferenceKit ? "sparkles" : "lock"} size={14} />
                 {kitBusy
-                  ? isId ? "Menjadwalkan..." : "Queuing..."
-                  : "Generate Reference Kit"}
+                  ? t("loading")
+                  : t("generateReferenceKit")}
               </button>
               <div id="reference-kit-tooltip" className={css.kitTooltip} role="tooltip">
                 <div>{kitTooltipText}</div>
@@ -348,13 +394,13 @@ export function CharacterReferenceSheet({
                   </div>
                 )}
 
-                {editable && (
+                {editable && aiAllowed && (
                   <div className={css.slotActions}>
                     <button
                       type="button"
                       className={`${prodCss.btn} ${css.slotActionBtn}`}
                       disabled={isGenerating}
-                      onClick={() => void generateSlot(slot, label)}
+                      onClick={() => requestSlotGeneration(slot, label)}
                     >
                       <Icon name="sparkles" size={13} />
                       {isGenerating
@@ -372,11 +418,64 @@ export function CharacterReferenceSheet({
       <CharacterCustomLooks
         versionId={versionId}
         editable={editable}
+        aiAllowed={aiAllowed}
         provider={provider}
         looks={looks}
         images={images}
         onMutated={onMutated}
       />
+
+      <WorkspaceDialog
+        ref={confirmDialogRef}
+        title={pendingAction?.kind === "kit"
+          ? (isId ? "Konfirmasi Reference Kit" : "Confirm Reference Kit")
+          : (isId ? "Konfirmasi Generate Referensi" : "Confirm Reference Generation")}
+        onClose={() => setPendingAction(null)}
+      >
+        <p style={{ margin: 0 }}>
+          {pendingAction?.kind === "kit"
+            ? (isId
+                ? `Akan mengantrekan ${missingCoreCount} sudut referensi karakter menggunakan kredit paket aktif.`
+                : `This will queue ${missingCoreCount} character reference views using credits from your active plan.`)
+            : pendingAction?.kind === "slot"
+              ? (isId
+                  ? `Akan membuat gambar referensi "${pendingAction.label}" menggunakan kredit yang tersedia.`
+                  : `This will generate the "${pendingAction.label}" reference image using available credits.`)
+              : null}
+        </p>
+        {provider === "mock" && (
+          <p role="note" style={{ margin: "10px 0 0", opacity: 0.85 }}>
+            {isId ? "Mode mock aktif — hasil bersifat simulasi deterministik." : "Mock mode active — output is a deterministic simulation."}
+          </p>
+        )}
+        {provider === "fal" && (
+          <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 12 }}>
+            <input
+              type="checkbox"
+              checked={consentAccepted}
+              onChange={(event) => setConsentAccepted(event.target.checked)}
+            />
+            <span>
+              {isId
+                ? "Saya menyetujui prompt dan gambar referensi diproses oleh penyedia AI eksternal (fal.ai)."
+                : "I agree to send the prompt and reference images to the external AI provider (fal.ai) for processing."}
+            </span>
+          </label>
+        )}
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 16 }}>
+          <button type="button" className={prodCss.btn} onClick={() => setPendingAction(null)}>
+            {isId ? "Batal" : "Cancel"}
+          </button>
+          <button
+            type="button"
+            className={prodCss.primary}
+            disabled={provider === "fal" && !consentAccepted}
+            onClick={confirmPendingAction}
+          >
+            {isId ? "Lanjutkan Generate" : "Confirm & Generate"}
+          </button>
+        </div>
+      </WorkspaceDialog>
     </div>
   );
 }

@@ -1,11 +1,12 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/db/connect";
-import { mockSubscriptions, plans, storedImages } from "@/db/schema";
+import { characterVersions, mockSubscriptions, plans, storedImages } from "@/db/schema";
 import { productionUsage } from "@/modules/story/usage";
 import { readContinuity, acknowledgeContinuity } from "@/modules/story/checks";
 import { createDialogueLine } from "@/modules/story/dialogue";
-import { editCharacterDraft, approveCharacter, addCharacterVersion, browseCharacterPage, characterBrowseQuery, createCharacter, createLocation, approveLocation, listReferences } from "@/modules/story/references";
+import { activateCharacterVersion, deleteCharacterVersion, editCharacterDraft, approveCharacter, addCharacterVersion, browseCharacterPage, characterBrowseQuery, createCharacter, createLocation, approveLocation, listReferences } from "@/modules/story/references";
+import { organizeAsset } from "@/modules/asset/service";
 import { createScene, createShot, createStory, exportUniverse, listStoryPage, readStoryboard } from "@/modules/story/service";
 import { editScene, editShot } from "@/modules/story/editing";
 import { characterInput, characterVersionInput, locationInput } from "@/modules/story/schemas";
@@ -327,5 +328,47 @@ describe("creative production data with PostgreSQL", () => {
       startMs: 500,
       endMs: 1200,
     })).rejects.toMatchObject({ status: 422, code: "INVALID_REFERENCE" });
+  });
+
+  it("B-29: validates draft character references before approving on activate and blocks deleting the active version inside tx", async () => {
+    const { account, project } = await fixture(setup.db);
+    await creatorPlan(account.id);
+    const img = await approvedAsset(account.id, project.id, "image");
+    const hero = await createCharacter(account.id, project.id, characterInput.parse({
+      name: "Versioned Hero",
+      identity: "Scout",
+      imageId: null,
+    }));
+    await approveCharacter(account.id, hero.versionId);
+
+    // Deleting the sole remaining version fails with 409 LAST_VERSION
+    await expect(deleteCharacterVersion(account.id, hero.versionId)).rejects.toMatchObject({
+      status: 409,
+      code: "LAST_VERSION",
+    });
+
+    const v2 = await addCharacterVersion(account.id, hero.id, characterVersionInput.parse({
+      identity: "Scout v2",
+      imageId: img.id,
+    }));
+    await editCharacterDraft(account.id, v2.versionId, {
+      revision: v2.revision,
+      ...characterVersionInput.parse({ identity: "Scout v2 draft", imageId: img.id }),
+    });
+    await activateCharacterVersion(account.id, hero.id, hero.versionId);
+
+    await organizeAsset(account.id, img.id, { archived: true });
+    // Draft with archived image must fail validation on activate rather than auto-approving invalid ref
+    await setup.db
+      .update(characterVersions)
+      .set({ approvedAt: null })
+      .where(eq(characterVersions.id, v2.versionId));
+    await expect(activateCharacterVersion(account.id, hero.id, v2.versionId)).rejects.toMatchObject({
+      status: 422,
+    });
+    // Deleting unused v2 succeeds cleanly
+    const deleted = await deleteCharacterVersion(account.id, v2.versionId);
+    expect(deleted.deletedVersionId).toBe(v2.versionId);
+    expect(deleted.activeVersionId).toBe(hero.versionId);
   });
 });

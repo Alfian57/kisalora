@@ -430,6 +430,62 @@ describe("concurrency, quota, credit ledger, and billing webhook invariants", ()
     }
   });
 
+  it("B-4: keeps renewal grant balance at 0 when in-flight job releases after refund or dispute.lost", async () => {
+    const { db } = setup;
+    vi.stubEnv("PAYMENT_PROVIDER_MODE", "test");
+    try {
+      const { account, project } = await fixture(db);
+      const now = new Date();
+      const subId = `provider-sub-b4-${randomUUID()}`;
+      const paymentId = `pay-b4-${randomUUID()}`;
+      const periodStart = new Date(now.getTime() - 60_000);
+      const periodEnd = new Date(now.getTime() + 86_400_000);
+
+      // Simulate a renewal grant with NO checkout_intents row
+      const grantId = await db.transaction(async (tx) => {
+        const welcomeId = await grantCredit(tx, account.id, "WELCOME", `kisalora:test:welcome:${account.id}`, 1, null, "test");
+        if (welcomeId) {
+          await tx.insert(creditLedger).values({
+            ownerUserId: account.id, grantId: welcomeId, eventKey: `zero-b4:${welcomeId}`,
+            type: "ADJUSTMENT", availableDelta: -1, reservedDelta: 0,
+          });
+        }
+        return grantCredit(
+          tx, account.id, "SUBSCRIPTION",
+          `dodo:test:period:${subId}:${periodStart.toISOString()}`,
+          400, periodEnd, "test", paymentId,
+        );
+      });
+      await db.insert(mockSubscriptions).values({
+        ownerUserId: account.id, planId: starterPlan.id, paymentMode: "test",
+        periodStart, periodEnd, providerSubscriptionId: subId,
+      });
+
+      const { quoteId } = await createQuote(
+        db, account.id,
+        quoteInput.parse({ universeId: project.id, modelCode: "image-draft", kind: "image", parameters: { prompt: "B-4 renewal refund" } }),
+        now,
+      );
+      const job = await submitJob(db, account.id, { quoteId, acknowledgedWarningIds: [] }, randomUUID(), now);
+
+      shared.event = { type: "dispute.opened", data: { payment_id: paymentId } };
+      await receiveWebhook(db, `evt-b4-open-${randomUUID()}`);
+
+      shared.event = { type: "dispute.lost", data: { payment_id: paymentId } };
+      await receiveWebhook(db, `evt-b4-lost-${randomUUID()}`);
+
+      await requestCancellation(db, account.id, job.jobId, now);
+
+      const balances = await db.transaction((tx) => expireAndReadCredit(tx, account.id, now));
+      const [grantRow] = await db.select().from(creditGrants).where(eq(creditGrants.id, grantId!));
+      expect(grantRow?.revokedAt).not.toBeNull();
+      expect(balances.available).toBe(0);
+      expect(balances.reserved).toBe(0);
+    } finally {
+      vi.stubEnv("PAYMENT_PROVIDER_MODE", "mock");
+    }
+  });
+
   it("C-11: subscription renewal webhook clears stale endedAt and cancelAtPeriodEnd flags", async () => {
     const { db } = setup;
     vi.stubEnv("PAYMENT_PROVIDER_MODE", "test");

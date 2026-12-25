@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Database, Transaction } from "@/db/connect";
 import { checkoutIntents, plans, voucherAppliesTo, voucherDiscountTypes, voucherRedemptions, vouchers } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { getPaymentProviderMode } from "@/lib/config";
 import { recordConfigAudit } from "@/modules/admin/audit";
 import { MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT } from "@/modules/generation/model-registry";
 import { paidPlans, topUpCodes, topUps } from "./contracts";
@@ -42,8 +43,8 @@ export const voucherInput = z
     recurringCycles: z.number().int().min(1).max(120).nullable().optional(),
     firstPurchaseOnly: z.boolean().default(false),
     active: z.boolean().default(true),
-    dodoDiscountCode: z.string().trim().max(32).nullable().optional(),
-    dodoDiscountId: z.string().trim().max(80).nullable().optional(),
+    dodoDiscountCode: z.string().trim().max(32).transform((v) => v || null).nullable().optional(),
+    dodoDiscountId: z.string().trim().max(80).transform((v) => v || null).nullable().optional(),
     confirmLowMargin: z.boolean().optional(),
   })
   .refine(
@@ -222,12 +223,25 @@ async function resolveItemPrice(
   return { priceCents: plan.priceCents, credits: plan.limits.credits };
 }
 
+function currentPaymentMode(): "mock" | "test" | "live" {
+  const mode = getPaymentProviderMode();
+  return mode === "off" ? "mock" : mode;
+}
+
 export async function validateVoucherForPurchase(
   tx: Transaction | Database,
   ownerId: string,
-  input: { code: string; kind: "subscription" | "topup"; itemCode: string; originalPriceCents: number; now?: Date },
+  input: {
+    code: string;
+    kind: "subscription" | "topup";
+    itemCode: string;
+    originalPriceCents: number;
+    paymentMode?: "mock" | "test" | "live";
+    now?: Date;
+  },
 ) {
   const now = input.now ?? new Date();
+  const paymentMode = input.paymentMode ?? currentPaymentMode();
   const normalizedCode = voucherCodeSchema.parse(input.code);
   const [voucher] = await tx
     .select()
@@ -236,6 +250,9 @@ export async function validateVoucherForPurchase(
     .limit(1);
   if (!voucher) throw new ApiError(404, "VOUCHER_NOT_FOUND", "billing.voucherNotFound");
   if (!voucher.active) throw new ApiError(422, "VOUCHER_INACTIVE", "billing.voucherInactive");
+  if ((paymentMode === "test" || paymentMode === "live") && !voucher.dodoDiscountCode?.trim()) {
+    throw new ApiError(422, "VOUCHER_UNAVAILABLE_FOR_PROVIDER", "billing.voucherUnavailableForProvider");
+  }
   if (voucher.startsAt && voucher.startsAt > now) {
     throw new ApiError(422, "VOUCHER_NOT_STARTED", "billing.voucherNotStarted");
   }
@@ -255,7 +272,11 @@ export async function validateVoucherForPurchase(
     const [{ paidCount }] = await tx
       .select({ paidCount: count() })
       .from(checkoutIntents)
-      .where(and(eq(checkoutIntents.ownerUserId, ownerId), eq(checkoutIntents.status, "PAID")));
+      .where(and(
+        eq(checkoutIntents.ownerUserId, ownerId),
+        eq(checkoutIntents.paymentMode, paymentMode),
+        inArray(checkoutIntents.status, ["PAID", "REFUNDED"]),
+      ));
     if (Number(paidCount) > 0) {
       throw new ApiError(422, "VOUCHER_NOT_APPLICABLE", "billing.voucherFirstPurchaseOnly");
     }
@@ -268,6 +289,7 @@ export async function validateVoucherForPurchase(
       .where(
         and(
           eq(voucherRedemptions.voucherId, voucher.id),
+          eq(voucherRedemptions.paymentMode, paymentMode),
           sql`(
             ${voucherRedemptions.status} = 'REDEEMED'
             OR (${voucherRedemptions.status} = 'RESERVED' AND ${checkoutIntents.status} = 'PENDING' AND ${checkoutIntents.expiresAt} > ${now.toISOString()}::timestamptz)
@@ -287,6 +309,7 @@ export async function validateVoucherForPurchase(
         and(
           eq(voucherRedemptions.voucherId, voucher.id),
           eq(voucherRedemptions.ownerUserId, ownerId),
+          eq(voucherRedemptions.paymentMode, paymentMode),
           sql`(
             ${voucherRedemptions.status} = 'REDEEMED'
             OR (${voucherRedemptions.status} = 'RESERVED' AND ${checkoutIntents.status} = 'PENDING' AND ${checkoutIntents.expiresAt} > ${now.toISOString()}::timestamptz)
@@ -356,13 +379,14 @@ export async function reserveVoucherForCheckout(
     .from(vouchers)
     .where(eq(vouchers.id, input.voucherId))
     .for("update");
-  // Lazily release expired pending reservations for this voucher
+  // Lazily release expired pending reservations for this voucher in the same payment mode
   await tx.execute(sql`
     UPDATE voucher_redemptions vr
     SET status = 'RELEASED', updated_at = NOW()
     FROM checkout_intents ci
     WHERE vr.checkout_intent_id = ci.id
       AND vr.voucher_id = ${input.voucherId}
+      AND vr.payment_mode = ${input.paymentMode}
       AND vr.status = 'RESERVED'
       AND (ci.status <> 'PENDING' OR ci.expires_at <= NOW())
   `);
@@ -373,6 +397,7 @@ export async function reserveVoucherForCheckout(
       .where(
         and(
           eq(voucherRedemptions.voucherId, input.voucherId),
+          eq(voucherRedemptions.paymentMode, input.paymentMode),
           sql`${voucherRedemptions.status} IN ('RESERVED', 'REDEEMED')`,
         ),
       );
@@ -388,6 +413,7 @@ export async function reserveVoucherForCheckout(
         and(
           eq(voucherRedemptions.voucherId, input.voucherId),
           eq(voucherRedemptions.ownerUserId, ownerId),
+          eq(voucherRedemptions.paymentMode, input.paymentMode),
           sql`${voucherRedemptions.status} IN ('RESERVED', 'REDEEMED')`,
         ),
       );
@@ -420,6 +446,95 @@ export async function settleVoucherRedemption(
     .update(voucherRedemptions)
     .set({ status, updatedAt: new Date() })
     .where(and(eq(voucherRedemptions.checkoutIntentId, checkoutIntentId), allowedStatuses));
+}
+
+export type ActivePromoOffer = {
+  code: string;
+  name: string;
+  description: string;
+  discountType: (typeof voucherDiscountTypes)[number];
+  percentBps: number | null;
+  fixedAmountCents: number | null;
+  maxDiscountCents: number | null;
+  appliesTo: (typeof voucherAppliesTo)[number];
+};
+
+export async function findActivePromoVoucherForUser(
+  db: Database | Transaction,
+  ownerId: string,
+  paymentMode: "mock" | "test" | "live" = currentPaymentMode(),
+  now = new Date(),
+): Promise<ActivePromoOffer | null> {
+  const candidates = await db
+    .select()
+    .from(vouchers)
+    .where(eq(vouchers.active, true))
+    .orderBy(desc(vouchers.updatedAt), desc(vouchers.createdAt));
+
+  for (const voucher of candidates) {
+    if ((paymentMode === "test" || paymentMode === "live") && !voucher.dodoDiscountCode?.trim()) {
+      continue;
+    }
+    if (voucher.startsAt && voucher.startsAt > now) continue;
+    if (voucher.expiresAt && voucher.expiresAt <= now) continue;
+
+    if (voucher.firstPurchaseOnly) {
+      const [{ paidCount }] = await db
+        .select({ paidCount: count() })
+        .from(checkoutIntents)
+        .where(and(
+          eq(checkoutIntents.ownerUserId, ownerId),
+          eq(checkoutIntents.paymentMode, paymentMode),
+          inArray(checkoutIntents.status, ["PAID", "REFUNDED"]),
+        ));
+      if (Number(paidCount) > 0) continue;
+    }
+
+    if (voucher.maxTotalUses !== null) {
+      const [{ totalUsed }] = await db
+        .select({ totalUsed: count() })
+        .from(voucherRedemptions)
+        .innerJoin(checkoutIntents, eq(checkoutIntents.id, voucherRedemptions.checkoutIntentId))
+        .where(and(
+          eq(voucherRedemptions.voucherId, voucher.id),
+          eq(voucherRedemptions.paymentMode, paymentMode),
+          sql`(
+            ${voucherRedemptions.status} = 'REDEEMED'
+            OR (${voucherRedemptions.status} = 'RESERVED' AND ${checkoutIntents.status} = 'PENDING' AND ${checkoutIntents.expiresAt} > ${now.toISOString()}::timestamptz)
+          )`,
+        ));
+      if (Number(totalUsed) >= voucher.maxTotalUses) continue;
+    }
+
+    if (voucher.maxUsesPerUser !== null) {
+      const [{ userUsed }] = await db
+        .select({ userUsed: count() })
+        .from(voucherRedemptions)
+        .innerJoin(checkoutIntents, eq(checkoutIntents.id, voucherRedemptions.checkoutIntentId))
+        .where(and(
+          eq(voucherRedemptions.voucherId, voucher.id),
+          eq(voucherRedemptions.ownerUserId, ownerId),
+          eq(voucherRedemptions.paymentMode, paymentMode),
+          sql`(
+            ${voucherRedemptions.status} = 'REDEEMED'
+            OR (${voucherRedemptions.status} = 'RESERVED' AND ${checkoutIntents.status} = 'PENDING' AND ${checkoutIntents.expiresAt} > ${now.toISOString()}::timestamptz)
+          )`,
+        ));
+      if (Number(userUsed) >= voucher.maxUsesPerUser) continue;
+    }
+
+    return {
+      code: voucher.code,
+      name: voucher.name,
+      description: voucher.description,
+      discountType: voucher.discountType,
+      percentBps: voucher.percentBps,
+      fixedAmountCents: voucher.fixedAmountCents,
+      maxDiscountCents: voucher.maxDiscountCents,
+      appliesTo: voucher.appliesTo,
+    };
+  }
+  return null;
 }
 
 export async function listAdminVouchers(db: Database) {
@@ -568,6 +683,14 @@ export async function updateAdminVoucher(db: Database, actorId: string, id: stri
       dodoDiscountId: raw.dodoDiscountId !== undefined ? raw.dodoDiscountId : existing.dodoDiscountId,
       confirmLowMargin: raw.confirmLowMargin,
     });
+    if (merged.code !== existing.code) {
+      const [duplicate] = await tx
+        .select({ id: vouchers.id })
+        .from(vouchers)
+        .where(eq(vouchers.code, merged.code))
+        .limit(1);
+      if (duplicate) throw new ApiError(409, "VOUCHER_CODE_EXISTS", "admin.voucherCodeExists");
+    }
     const activePlans = await tx
       .select({ code: plans.code, priceCents: plans.priceCents, limits: plans.limits })
       .from(plans)
@@ -584,7 +707,7 @@ export async function updateAdminVoucher(db: Database, actorId: string, id: stri
       },
       activePlans.map((p) => ({ code: p.code, priceCents: p.priceCents, credits: p.limits.credits })),
     );
-    if (!margin.safe && !merged.confirmLowMargin) {
+    if (merged.active && !margin.safe && !merged.confirmLowMargin) {
       throw new ApiError(422, "VOUCHER_MARGIN_UNSAFE", "admin.voucherMarginUnsafe");
     }
 

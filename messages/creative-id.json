@@ -121,6 +121,8 @@
     "asset_approved": "Aset disetujui",
     "restored": "Dipulihkan dari riwayat {summary}"
   },
+  "generateReferenceKit": "Buat Reference Kit",
+  "loading": "Memuat…",
   "historySubtitle": "Setiap perubahan tersimpan otomatis. Klik riwayat mana saja untuk meninjau atau rollback.",
   "historyCurrentBadge": "Terkini",
   "historyPreviewingBadge": "Pratinjau",

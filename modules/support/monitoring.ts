@@ -201,19 +201,9 @@ export async function recordSupportChatExchange(input: {
     }
 
     if (!existing) {
-      let tokenHashToInsert = existingTokenHash;
-      if (tokenHashToInsert) {
-        const [collision] = await tx
-          .select({ id: supportChatSessions.id })
-          .from(supportChatSessions)
-          .where(eq(supportChatSessions.sessionTokenHash, tokenHashToInsert))
-          .limit(1);
-        if (collision) tokenHashToInsert = null;
-      }
-      if (!tokenHashToInsert) {
-        newSessionToken = generateSupportSessionToken();
-        tokenHashToInsert = hashSupportToken(newSessionToken);
-      }
+      // Always mint a fresh server-generated session token for new sessions to prevent session fixation.
+      newSessionToken = generateSupportSessionToken();
+      const tokenHashToInsert = hashSupportToken(newSessionToken);
       const [created] = await tx
         .insert(supportChatSessions)
         .values({

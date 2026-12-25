@@ -46,7 +46,7 @@ const tabIcons: Record<CharacterTab, IconName> = {
 };
 
 type Desk = {
-  id: string; path: string; usage: Usage; editable: boolean; images: Option[]; stories: Option[];
+  id: string; path: string; usage: Usage; isOwner?: boolean; editable: boolean; images: Option[]; stories: Option[];
   planCode: string; limits: PlanLimits; provider: "mock" | "fal";
   people: Person[]; relationships: RelationshipItem[]; browserIds: string[]; browserTotal: number; nextCursor: string | null;
   slots: Slot[]; initial: string; initialVersion: string; initialTab: string;
@@ -54,7 +54,7 @@ type Desk = {
 };
 
 export function CharacterDesk({
-  id, path, usage, editable, images, stories, planCode, limits, provider,
+  id, path, usage, isOwner = false, editable, images, stories, planCode, limits, provider,
   people, relationships, browserIds, browserTotal, nextCursor, slots,
   initial, initialVersion, initialTab, initialHistory,
 }: Desk) {
@@ -235,10 +235,11 @@ export function CharacterDesk({
       appearance: person.appearance,
       profile: { ...person.profile, referenceImageIds: nextRefs },
       slots: Object.fromEntries(person.slots.map((slot) => [slot.slot, slot.assetId])),
-    }, "PATCH");
-    notifySuccess(ai("drawer.appliedSuccess"));
-    setAiOpen(false);
-    void refreshHistory(person.id);
+    }, "PATCH", () => {
+      notifySuccess(ai("drawer.appliedSuccess"));
+      setAiOpen(false);
+      void refreshHistory(person.id);
+    });
   }
 
   const fmt = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
@@ -254,7 +255,7 @@ export function CharacterDesk({
     <header className={css.tools}>
       <Icon name="users" /><h1>{c("characters")}</h1><span className={css.muted}>{query ? browserTotal : latest.length}</span>
       <span className={css.grow} />
-      {editable && (
+      {editable && isOwner && (
         <button type="button" className={css.primary} data-tour="characters-ai" onClick={() => setAiOpen(true)}>
           <Icon name="sparkles" size={15} />{ai("generateCharacter")}
         </button>
@@ -430,6 +431,7 @@ export function CharacterDesk({
               <CharacterReferenceSheet
                 versionId={displayPerson.versionId}
                 editable={canEditNow}
+                aiAllowed={canEditNow && isOwner}
                 fullReferenceKit={limits.fullReferenceKit}
                 provider={provider}
                 slots={displayPerson.slots.map((s) => ({
@@ -500,27 +502,29 @@ export function CharacterDesk({
         ),
       }}
     />
-    <AiPromptDialog
-      key={`${person?.versionId ?? "new"}:portrait`}
-      open={aiOpen}
-      title={ai("drawer.characterTitle")}
-      onClose={() => setAiOpen(false)}
-      universeId={id}
-      path={path}
-      planCode={planCode}
-      limits={limits}
-      provider={provider}
-      editable={editable}
-      images={images.map((item) => ({ id: item.value, title: item.label }))}
-      feature="character"
-      fixedKind="image"
-      characterVersionId={person?.versionId}
-      initialReference=""
-      initialTitle={person ? `${person.name} Portrait` : ""}
-      initialPrompt={autoPrompt}
-      autoPromptText={autoPrompt}
-      applyLabel={person ? ai("applyToTarget") : undefined}
-      onAssetApproved={applyGeneratedPortrait}
-    />
+    {editable && isOwner && (
+      <AiPromptDialog
+        key={`${person?.versionId ?? "new"}:portrait`}
+        open={aiOpen}
+        title={ai("drawer.characterTitle")}
+        onClose={() => setAiOpen(false)}
+        universeId={id}
+        path={path}
+        planCode={planCode}
+        limits={limits}
+        provider={provider}
+        editable={editable}
+        images={images.map((item) => ({ id: item.value, title: item.label }))}
+        feature="character"
+        fixedKind="image"
+        characterVersionId={person?.versionId}
+        initialReference=""
+        initialTitle={person ? `${person.name} Portrait` : ""}
+        initialPrompt={autoPrompt}
+        autoPromptText={autoPrompt}
+        applyLabel={person ? ai("applyToTarget") : undefined}
+        onAssetApproved={applyGeneratedPortrait}
+      />
+    )}
   </section>;
 }

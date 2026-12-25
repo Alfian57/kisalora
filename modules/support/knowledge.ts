@@ -42,7 +42,7 @@ export type SupportChunk = {
  * records (07, 08, 12, 13, 14, 16, etc.) are intentionally excluded.
  */
 export const ALLOWED_PUBLIC_DOC_FILES: readonly { file: string; label: string; hrefEn: string; hrefId: string }[] = [
-  { file: "docs/kisaloka/01-product-vision-and-mvp.md", label: "Product Overview", hrefEn: "/en/help", hrefId: "/id/help" },
+  { file: "docs/kisaloka/01-product-business.md", label: "Product Overview", hrefEn: "/en/support", hrefId: "/id/support" },
   { file: "docs/kisaloka/03-functional-requirements.md", label: "Getting Started & Workflows", hrefEn: "/en/studio", hrefId: "/id/studio" },
   { file: "docs/kisaloka/04-ux-ui-spec.md", label: "Projects, Characters & Stories", hrefEn: "/en/studio", hrefId: "/id/studio" },
   { file: "docs/kisaloka/05-plans-pricing-credits.md", label: "Plans, Credits & Vouchers", hrefEn: "/en/studio/billing", hrefId: "/id/studio/billing" },
@@ -59,7 +59,7 @@ export const ALLOWED_SUPPORT_HREFS: ReadonlySet<string> = new Set([
   "/en/studio/mcp", "/id/studio/mcp",
   "/en/studio/portfolio", "/id/studio/portfolio",
   "/en/studio/jobs", "/id/studio/jobs",
-  "/en/help", "/id/help",
+  "/en/support", "/id/support",
   "/en/privacy", "/id/privacy",
   "/en/sign-up", "/id/sign-up",
   "/en/sign-in", "/id/sign-in",
@@ -160,7 +160,7 @@ function extractFaqChunks(locale: SupportLocale): SupportChunk[] {
           title: item.question.slice(0, 90),
           source: locale === "id" ? "FAQ Publik" : "Public FAQ",
           text: item.answer.trim(),
-          href: `/${locale}/help`,
+          href: `/${locale}/support`,
           locale,
           topic: "faq",
           curated: true,

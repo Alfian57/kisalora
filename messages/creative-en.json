@@ -121,6 +121,8 @@
     "asset_approved": "Asset approved",
     "restored": "Restored from history {summary}"
   },
+  "generateReferenceKit": "Generate Reference Kit",
+  "loading": "Loading…",
   "historySubtitle": "Every change is recorded automatically. Click any snapshot to preview or roll back.",
   "historyCurrentBadge": "Current",
   "historyPreviewingBadge": "Preview",

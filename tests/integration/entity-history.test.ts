@@ -23,6 +23,7 @@ import {
   type RelationshipMapHistorySnapshot,
 } from "@/modules/history/graph-asset-history";
 import { createCharacter, createLocation, editCharacterDraft, editLocationDraft, listReferences } from "@/modules/story/references";
+import { createDialogueLine, updateDialogueLine } from "@/modules/story/dialogue";
 import { listCharacterHistory, restoreCharacterHistory } from "@/modules/story/character-history";
 import {
   createCharacterRelationship,
@@ -31,8 +32,8 @@ import {
   saveRelationshipGraphLayout,
   updateCharacterRelationship,
 } from "@/modules/story/relationships";
-import { editStory } from "@/modules/story/editing";
-import { createStory } from "@/modules/story/service";
+import { editShot, editStory } from "@/modules/story/editing";
+import { createScene, createShot, createStory, readStoryboard } from "@/modules/story/service";
 import { createClip, emptyComposition } from "@/modules/timeline/composition";
 import { readTimeline, saveTimeline } from "@/modules/timeline/service";
 import { recordInput } from "@/modules/world/contracts";
@@ -358,5 +359,118 @@ describe("entity history recording, listing, and restore across studio features"
     expect(restoredWorld.versions[0].details.referenceImageIds).toEqual([img2.id]);
     expect(restoredChar.imageId).toBe(img2.id);
     expect(restoredChar.profile.referenceImageIds).toEqual([img2.id]);
+  });
+
+  it("B-14: restores story history after dialogue moved across shots and sanitizes archived shot media", async () => {
+    const { account: owner, project } = await fixture(setup.db);
+    await grantStarter(owner.id);
+    const shotImg = await makeImage(owner.id, project.id, "Shot Approved", true);
+    const story = await createStory(owner.id, project.id, { title: "Move Dialogue Story", synopsis: "v1", season: 1, episode: 1 });
+    const scene1 = await createScene(owner.id, story.id, { title: "Scene One", summary: "", locationVersionId: null });
+    const scene2 = await createScene(owner.id, story.id, { title: "Scene Two", summary: "", locationVersionId: null });
+    const shot1 = await createShot(owner.id, scene1.id, {
+      title: "Shot One",
+      action: "Starts here",
+      camera: "wide",
+      durationMs: 5000,
+      characterVersionId: null,
+      production: { pictureId: shotImg.id, status: "approved" },
+    });
+    const shot2 = await createShot(owner.id, scene2.id, {
+      title: "Shot Two",
+      action: "Moves here",
+      camera: "close",
+      durationMs: 5000,
+      characterVersionId: null,
+    });
+    const line = await createDialogueLine(owner.id, story.id, {
+      shotId: shot1.id,
+      speaker: "Elara",
+      text: "Stay on shot one.",
+      spokenLanguage: "en",
+      voiceProfileCode: "neutral",
+      voiceProfileVersion: 1,
+      audioId: null,
+      startMs: 200,
+      endMs: 1800,
+    });
+
+    const histBeforeMove = await listEntityHistory<StoryHistorySnapshot>(owner.id, "story", story.id);
+    const snapWithShot1Line = histBeforeMove[0]!;
+
+    await updateDialogueLine(owner.id, line.id, {
+      revision: line.revision,
+      shotId: shot2.id,
+      speaker: line.speaker,
+      text: line.text,
+      spokenLanguage: line.spokenLanguage,
+      voiceProfileCode: line.voiceProfileCode,
+      voiceProfileVersion: line.voiceProfileVersion,
+      audioId: null,
+      startMs: line.startMs,
+      endMs: line.endMs,
+    });
+    await organizeAsset(owner.id, shotImg.id, { archived: true });
+
+    await restoreStoryHistory(owner.id, story.id, snapWithShot1Line.id);
+
+    const board = await readStoryboard(owner.id, story.id);
+    const restoredShot1 = board.scenes[0]!.shots[0]!;
+    expect(restoredShot1.dialogue.map((d) => d.id)).toContain(line.id);
+    expect(restoredShot1.production.pictureId).toBeNull();
+    expect(restoredShot1.production.status).toBe("draft");
+
+    // Subsequent edit must succeed without 422 due to stale archived pictureId
+    const edited = await editShot(owner.id, restoredShot1.id, {
+      revision: restoredShot1.revision,
+      title: "Shot One Edited",
+      action: restoredShot1.action,
+      camera: restoredShot1.camera,
+      durationMs: restoredShot1.durationMs,
+      characterVersionId: null,
+      production: restoredShot1.production,
+    });
+    expect(edited.id).toBe(restoredShot1.id);
+  });
+
+  it("B-28: preserves approvedAt when restoring an asset history snapshot captured before approval", async () => {
+    const { account: owner, project } = await fixture(setup.db);
+    await grantStarter(owner.id);
+    const asset = await makeImage(owner.id, project.id, "Kept Approval", false);
+    await organizeAsset(owner.id, asset.id, { title: "Draft Title", folder: "Drafts", tags: ["draft"] });
+    const draftSnap = (await listEntityHistory<AssetHistorySnapshot>(owner.id, "asset", asset.id))[0]!;
+    expect(draftSnap.snapshot.approved).toBe(false);
+
+    await approveImage(owner.id, asset.id);
+    const [approvedRow] = await setup.db.select({ approvedAt: storedImages.approvedAt }).from(storedImages).where(eq(storedImages.id, asset.id));
+    expect(approvedRow?.approvedAt).not.toBeNull();
+
+    await restoreAssetHistory(owner.id, asset.id, draftSnap.id);
+    const [afterRestore] = await setup.db.select().from(storedImages).where(eq(storedImages.id, asset.id));
+    expect(afterRestore?.title).toBe("Draft Title");
+    expect(afterRestore?.approvedAt).not.toBeNull();
+  });
+
+  it("B-38: filters deleted stories and archived world records when restoring character history", async () => {
+    const { account: owner, project } = await fixture(setup.db);
+    await grantStarter(owner.id);
+    const story = await createStory(owner.id, project.id, { title: "Ephemeral Story", synopsis: "", season: 1, episode: 9 });
+    const hero = await createCharacter(owner.id, project.id, {
+      name: "History Hero",
+      label: "",
+      identity: "Traveler",
+      appearance: "",
+      imageId: null,
+      profile: { states: [{ storyId: story.id, emotion: "focused", condition: "well", knowledge: "", outfit: "" }] },
+    });
+    const histBeforeDelete = await listCharacterHistory(owner.id, hero.id);
+    const snapWithStory = histBeforeDelete[0]!;
+
+    await editStory(owner.id, story.id, { revision: story.revision });
+    await restoreCharacterHistory(owner.id, hero.id, snapWithStory.id);
+
+    const refs = await listReferences(owner.id, project.id);
+    const restoredHero = refs.characters.find((c) => c.id === hero.id)!;
+    expect(restoredHero.profile.states ?? []).toEqual([]);
   });
 });

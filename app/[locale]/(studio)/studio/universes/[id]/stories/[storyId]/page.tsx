@@ -115,7 +115,7 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
         </Link>
       </div>
       <span className={css.grow} />
-      {editable && (
+      {owner && (
         <SceneGeneratorTrigger
           path={path}
           planCode={plan.code}

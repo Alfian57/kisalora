@@ -281,12 +281,17 @@ export async function captureUniverseSnapshot(
           camera: sh.camera,
           durationMs: sh.durationMs,
           characterVersionId: sh.characterVersionId,
-          production: {
-            ...sh.production,
-            pictureId: keepAsset(sh.production.pictureId),
-            videoId: keepAsset(sh.production.videoId),
-            takeIds: sh.production.takeIds?.filter((id) => validAssetIds.has(id)),
-          },
+          production: (() => {
+            const pic = keepAsset(sh.production.pictureId);
+            const vid = keepAsset(sh.production.videoId);
+            return {
+              ...sh.production,
+              pictureId: pic,
+              videoId: vid,
+              takeIds: sh.production.takeIds?.filter((id) => validAssetIds.has(id)),
+              status: sh.production.status === "approved" && !pic && !vid ? "draft" : sh.production.status,
+            };
+          })(),
           dialogueLines: (dialogueByShot.get(sh.id) ?? []).map((line) => ({
             speaker: line.speaker,
             text: line.text,

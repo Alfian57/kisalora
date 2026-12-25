@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { connectDatabase } from "@/db/connect";
 import { systemHeartbeats } from "@/db/schema";
 import { generationAvailable, getDatabaseUrl } from "@/lib/config";
@@ -37,6 +38,11 @@ const result = await runWorkerRuntime({
   recover: () => recoverGeneration(db),
   dispatch: (boss) => dispatchGeneration(db, boss),
   processRender: () => processNextRender(db),
+  pruneRateLimits: async () => {
+    const cutoff = Date.now() - 24 * 3_600_000;
+    const result = await db.execute(sql`DELETE FROM rate_limits WHERE last_request < ${cutoff}`);
+    return result.rowCount ?? 0;
+  },
   closePool: () => pool.end(),
   stopSignal: stop.signal,
 });

@@ -4,9 +4,22 @@ import { join, relative, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/db/connect";
 import { startTestDatabase } from "./database";
-import { jsonRequest, stubTestOrigin, type MockSessionAccount } from "./http-harness";
+import { jsonRequest, sessionFromAccount, stubTestOrigin, type MockSessionAccount } from "./http-harness";
 
 vi.mock("server-only", () => ({}));
+vi.mock("react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react")>();
+  return { ...actual, cache: <T extends (...args: never[]) => unknown>(fn: T) => fn };
+});
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers(),
+  cookies: async () => ({
+    get: () => undefined,
+    set: () => undefined,
+    delete: () => undefined,
+    getAll: () => [],
+  }),
+}));
 vi.mock("next/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("next/server")>();
   return { ...actual, connection: async () => undefined };
@@ -24,24 +37,14 @@ vi.mock("@/db/client", () => ({
   },
 }));
 
-vi.mock("@/lib/auth/session", async () => {
-  const { ApiError } = await import("@/lib/api-error");
-  return {
-    getAccount: async () => state.account,
-    requireApiAccount: async () => {
-      if (!state.account) throw new ApiError(401, "UNAUTHENTICATED", "errors.unauthenticated");
-      if (state.account.mustChangePassword) throw new ApiError(403, "PASSWORD_CHANGE_REQUIRED", "passwordChange.required");
-      if (state.account.role === "admin") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
-      return state.account;
+vi.mock("@/lib/auth/server", () => ({
+  getAuth: () => ({
+    api: {
+      getSession: async () => sessionFromAccount(state.account),
     },
-    requireApiAdminAccount: async () => {
-      if (!state.account) throw new ApiError(401, "UNAUTHENTICATED", "errors.unauthenticated");
-      if (state.account.mustChangePassword) throw new ApiError(403, "PASSWORD_CHANGE_REQUIRED", "passwordChange.required");
-      if (state.account.role !== "admin") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
-      return state.account;
-    },
-  };
-});
+    handler: async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+  }),
+}));
 
 const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as const;
 const MUTATION_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -253,6 +256,52 @@ describe("API v1 automated auth-guard, CSRF origin, and idempotency checks", () 
       expect(res.status, item.name).toBe(400);
       const body = (await res.json()) as { error?: { code?: string; messageKey?: string } };
       expect(body.error?.code, item.name).toBe("VALIDATION_ERROR");
+    }
+  });
+
+  it("B-25: blocks all 11 mutation routes with 503 MAINTENANCE when maintenance gate is CLOSED", async () => {
+    const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { user } = await import("@/db/schema");
+    const dir = await mkdtemp(join(tmpdir(), "kisalora-maint-"));
+    const gateFile = join(dir, "maintenance");
+    await writeFile(gateFile, "CLOSED", "utf8");
+    const prevGate = process.env.MAINTENANCE_GATE_FILE;
+    process.env.MAINTENANCE_GATE_FILE = gateFile;
+    try {
+      const [u, a] = await setup.db.insert(user).values([
+        { name: "Maint User", email: `maint-u-${randomUUID()}@example.test`, role: "user", emailVerified: true },
+        { name: "Maint Admin", email: `maint-a-${randomUUID()}@example.test`, role: "admin", emailVerified: true },
+      ]).returning();
+      const regular: NonNullable<MockSessionAccount> = { ...u!, locale: "en" };
+      const admin: NonNullable<MockSessionAccount> = { ...a!, locale: "en" };
+
+      const id = randomUUID();
+      const checks: Array<{ name: string; role: "user" | "admin" | "guest"; run: () => Promise<Response> }> = [
+        { name: "POST /tickets", role: "user", run: async () => (await import("@/app/api/v1/tickets/route")).POST(jsonRequest("/api/v1/tickets", { body: {} })) },
+        { name: "PATCH /tickets/[ticketId]", role: "user", run: async () => (await import("@/app/api/v1/tickets/[ticketId]/route")).PATCH(jsonRequest(`/api/v1/tickets/${id}`, { method: "PATCH", body: {} }), { params: Promise.resolve({ ticketId: id }) }) },
+        { name: "POST /tickets/[ticketId]/messages", role: "user", run: async () => (await import("@/app/api/v1/tickets/[ticketId]/messages/route")).POST(jsonRequest(`/api/v1/tickets/${id}/messages`, { body: {} }), { params: Promise.resolve({ ticketId: id }) }) },
+        { name: "PATCH /admin/tickets/[ticketId]", role: "admin", run: async () => (await import("@/app/api/v1/admin/tickets/[ticketId]/route")).PATCH(jsonRequest(`/api/v1/admin/tickets/${id}`, { method: "PATCH", body: {} }), { params: Promise.resolve({ ticketId: id }) }) },
+        { name: "POST /admin/tickets/[ticketId]/messages", role: "admin", run: async () => (await import("@/app/api/v1/admin/tickets/[ticketId]/messages/route")).POST(jsonRequest(`/api/v1/admin/tickets/${id}/messages`, { body: {} }), { params: Promise.resolve({ ticketId: id }) }) },
+        { name: "PATCH /me", role: "user", run: async () => (await import("@/app/api/v1/me/route")).PATCH(jsonRequest("/api/v1/me", { method: "PATCH", body: {} })) },
+        { name: "POST /me/password", role: "user", run: async () => (await import("@/app/api/v1/me/password/route")).POST(jsonRequest("/api/v1/me/password", { body: {} })) },
+        { name: "POST /support/chat", role: "guest", run: async () => (await import("@/app/api/v1/support/chat/route")).POST(jsonRequest("/api/v1/support/chat", { body: { message: "hi" } })) },
+        { name: "POST /auth/email-verification/resend", role: "guest", run: async () => (await import("@/app/api/v1/auth/email-verification/resend/route")).POST(jsonRequest("/api/v1/auth/email-verification/resend", { body: {} })) },
+        { name: "POST /auth/email-verification/verify", role: "guest", run: async () => (await import("@/app/api/v1/auth/email-verification/verify/route")).POST(jsonRequest("/api/v1/auth/email-verification/verify", { body: {} })) },
+        { name: "POST /api/auth/sign-in/email", role: "guest", run: async () => (await import("@/app/api/auth/[...all]/route")).POST(jsonRequest("/api/auth/sign-in/email", { body: {} })) },
+      ];
+
+      for (const check of checks) {
+        state.account = check.role === "admin" ? admin : check.role === "user" ? regular : null;
+        const res = await check.run();
+        expect(res.status, check.name).toBe(503);
+        const body = (await res.json()) as { error?: { code?: string } };
+        expect(body.error?.code, check.name).toBe("MAINTENANCE");
+      }
+    } finally {
+      if (prevGate === undefined) delete process.env.MAINTENANCE_GATE_FILE;
+      else process.env.MAINTENANCE_GATE_FILE = prevGate;
+      await rm(dir, { recursive: true, force: true });
     }
   });
 });

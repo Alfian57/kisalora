@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { dispatchMcpMessage, MCP_PROTOCOL_VERSION } from "@/modules/mcp/protocol";
 import type { McpAuthContext } from "@/modules/mcp/tokens";
@@ -11,7 +13,7 @@ import {
   sanitizeSupportOutput,
   supportChatInputSchema,
 } from "@/modules/support/chat-service";
-import { ALLOWED_PUBLIC_DOC_FILES } from "@/modules/support/knowledge";
+import { ALLOWED_PUBLIC_DOC_FILES, ALLOWED_SUPPORT_HREFS } from "@/modules/support/knowledge";
 import {
   MIN_RAG_RELEVANCE_SCORE,
   localizeSupportHref,
@@ -206,5 +208,34 @@ describe("support chatbot RAG security", () => {
         temperature: 0.2,
       }).success,
     ).toBe(false);
+  });
+
+  it("B-15: verifies every public doc file exists on disk and every allowed support href maps to a real route", () => {
+    for (const entry of ALLOWED_PUBLIC_DOC_FILES) {
+      expect(existsSync(resolve(process.cwd(), entry.file)), `Missing doc: ${entry.file}`).toBe(true);
+      expect(ALLOWED_SUPPORT_HREFS.has(entry.hrefEn), `Disallowed hrefEn: ${entry.hrefEn}`).toBe(true);
+      expect(ALLOWED_SUPPORT_HREFS.has(entry.hrefId), `Disallowed hrefId: ${entry.hrefId}`).toBe(true);
+    }
+
+    const expectedRouteDirs: Record<string, string> = {
+      "": "app/[locale]/(marketing)/page.tsx",
+      "/support": "app/[locale]/(marketing)/support/page.tsx",
+      "/privacy": "app/[locale]/(marketing)/privacy/page.tsx",
+      "/sign-in": "app/[locale]/(auth)/[flow]/page.tsx",
+      "/sign-up": "app/[locale]/(auth)/[flow]/page.tsx",
+      "/studio": "app/[locale]/(studio)/studio/page.tsx",
+      "/studio/billing": "app/[locale]/(studio)/studio/billing/page.tsx",
+      "/studio/settings": "app/[locale]/(studio)/studio/settings/page.tsx",
+      "/studio/mcp": "app/[locale]/(studio)/studio/mcp/page.tsx",
+      "/studio/portfolio": "app/[locale]/(studio)/studio/portfolio/page.tsx",
+      "/studio/jobs": "app/[locale]/(studio)/studio/jobs/page.tsx",
+    };
+
+    for (const href of ALLOWED_SUPPORT_HREFS) {
+      const relative = href.replace(/^\/(en|id)/, "");
+      const pageFile = expectedRouteDirs[relative];
+      expect(pageFile, `Unmapped support href: ${href}`).toBeDefined();
+      expect(existsSync(resolve(process.cwd(), pageFile!)), `Missing route file: ${pageFile}`).toBe(true);
+    }
   });
 });

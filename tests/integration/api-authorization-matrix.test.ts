@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/db/connect";
@@ -27,9 +28,31 @@ import { createLocationConnection } from "@/modules/world/places";
 import { locationConnectionInput } from "@/modules/world/place-contracts";
 import { createWorldRecord } from "@/modules/world/service";
 import { startTestDatabase } from "./database";
-import { jsonRequest, stubTestOrigin, type MockSessionAccount } from "./http-harness";
+import { jsonRequest, sessionFromAccount, stubTestOrigin, type MockSessionAccount } from "./http-harness";
+import {
+  HTTP_METHODS,
+  MUTATION_METHODS,
+  PUBLIC_OR_ALTERNATE_AUTH_ROUTES,
+  buildRouteParams,
+  buildRouteUrlPath,
+  discoverApiV1RouteFiles,
+  type HttpMethod,
+} from "./api-route-inventory";
 
 vi.mock("server-only", () => ({}));
+vi.mock("react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react")>();
+  return { ...actual, cache: <T extends (...args: never[]) => unknown>(fn: T) => fn };
+});
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers(),
+  cookies: async () => ({
+    get: () => undefined,
+    set: () => undefined,
+    delete: () => undefined,
+    getAll: () => [],
+  }),
+}));
 vi.mock("next/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("next/server")>();
   return { ...actual, connection: async () => undefined };
@@ -47,24 +70,13 @@ vi.mock("@/db/client", () => ({
   },
 }));
 
-vi.mock("@/lib/auth/session", async () => {
-  const { ApiError } = await import("@/lib/api-error");
-  return {
-    getAccount: async () => state.account,
-    requireApiAccount: async () => {
-      if (!state.account) throw new ApiError(401, "UNAUTHENTICATED", "errors.unauthenticated");
-      if (state.account.mustChangePassword) throw new ApiError(403, "PASSWORD_CHANGE_REQUIRED", "passwordChange.required");
-      if (state.account.role === "admin") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
-      return state.account;
+vi.mock("@/lib/auth/server", () => ({
+  getAuth: () => ({
+    api: {
+      getSession: async () => sessionFromAccount(state.account),
     },
-    requireApiAdminAccount: async () => {
-      if (!state.account) throw new ApiError(401, "UNAUTHENTICATED", "errors.unauthenticated");
-      if (state.account.mustChangePassword) throw new ApiError(403, "PASSWORD_CHANGE_REQUIRED", "passwordChange.required");
-      if (state.account.role !== "admin") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
-      return state.account;
-    },
-  };
-});
+  }),
+}));
 
 import * as universeRoute from "@/app/api/v1/universes/[id]/route";
 import * as universesRoute from "@/app/api/v1/universes/route";
@@ -983,5 +995,133 @@ describe("API v1 table-driven authorization matrix (owner, editor, reviewer, str
     expect(storiesRes.status).toBe(200);
     const storiesJson = (await storiesRes.json()) as { data: Array<{ id: string }> };
     expect(storiesJson.data).toEqual([]);
+  });
+
+  // T-3: Exhaustive completeness matrix covering 100% of exported /api/v1 handlers via real lib/auth/session.ts.
+  type ExportedHandlerEntry = { key: string; method: HttpMethod; abs: string; rel: string; isAdmin: boolean };
+  const routeFiles = discoverApiV1RouteFiles();
+  const discoveredEntries: ExportedHandlerEntry[] = [];
+
+  for (const { abs, rel } of routeFiles) {
+    const src = readFileSync(abs, "utf8");
+    for (const method of HTTP_METHODS) {
+      if (new RegExp(`export\\s+(?:async\\s+)?(?:function|const)\\s+${method}\\b`).test(src)) {
+        discoveredEntries.push({
+          key: `${method} ${rel}`,
+          method,
+          abs,
+          rel,
+          isAdmin: rel.includes("/admin/"),
+        });
+      }
+    }
+  }
+
+  it("T-3: covers 100% of exported /api/v1 route handlers with zero stale allowlist entries", () => {
+    const discoveredKeys = new Set(discoveredEntries.map((e) => e.key));
+    const stale = Object.keys(PUBLIC_OR_ALTERNATE_AUTH_ROUTES).filter((k) => !discoveredKeys.has(k));
+    expect(stale).toEqual([]);
+    expect(discoveredEntries.length).toBeGreaterThanOrEqual(180);
+  });
+
+  it.each(
+    discoveredEntries.filter((e) => !(e.key in PUBLIC_OR_ALTERNATE_AUTH_ROUTES)),
+  )("T-3 matrix: $key enforces unauth/restrictedAdmin/role/cross-tenant gates", async ({ method, abs, rel, isAdmin }) => {
+    const mod = (await import(abs)) as Partial<Record<HttpMethod, (req: Request, ctx: { params: Promise<Record<string, string>> }) => Promise<Response> | Response>>;
+    const handler = mod[method]!;
+    const isMutation = MUTATION_METHODS.has(method);
+
+    const makeOverrides = (): Record<string, string> => {
+      if (rel.startsWith("app/api/v1/universes/[id]")) return { id: ids.universeId };
+      if (rel.startsWith("app/api/v1/stories/[id]")) return { id: ids.storyId };
+      if (rel.startsWith("app/api/v1/scenes/[id]")) return { id: ids.sceneId };
+      if (rel.startsWith("app/api/v1/shots/[id]")) return { id: ids.shotId };
+      if (rel.startsWith("app/api/v1/dialogue/[id]")) return { id: ids.dialogueId };
+      if (rel.startsWith("app/api/v1/characters/[id]")) return { id: ids.characterId };
+      if (rel.startsWith("app/api/v1/character-versions/[id]")) return { id: ids.characterVersionId };
+      if (rel.startsWith("app/api/v1/locations/[id]")) return { id: ids.locationId };
+      if (rel.startsWith("app/api/v1/location-versions/[id]")) return { id: ids.locationVersionId };
+      if (rel.startsWith("app/api/v1/assets/[id]")) return { id: ids.assetId };
+      if (rel.startsWith("app/api/v1/asset-versions/[id]")) return { id: ids.assetId };
+      if (rel.startsWith("app/api/v1/world-records/[id]")) return { id: ids.worldRecordId };
+      if (rel.startsWith("app/api/v1/generation/jobs/[id]")) return { id: ids.genJobId };
+      if (rel.startsWith("app/api/v1/render/jobs/[id]")) return { id: ids.renderJobId };
+      if (rel.startsWith("app/api/v1/tickets/[ticketId]")) return { ticketId: ids.ticketId };
+      if (rel.startsWith("app/api/v1/admin/tickets/[ticketId]")) return { ticketId: ids.ticketId };
+      return {};
+    };
+
+    const callAs = async (role: RoleKey) => {
+      state.account = roles[role];
+      const params = buildRouteParams(rel, makeOverrides());
+      const req = jsonRequest(buildRouteUrlPath(rel, params), {
+        method,
+        body: isMutation ? {} : undefined,
+        headers: isMutation ? { "Idempotency-Key": `matrix-${randomUUID()}` } : {},
+      });
+      return handler(req, { params: Promise.resolve(params) });
+    };
+
+    // 1. Unauthenticated -> 401
+    expect((await callAs("unauth")).status, `${method} ${rel} unauth`).toBe(401);
+
+    // 2. mustChangePassword -> 403 (except /me/password which must remain reachable to rotate password)
+    const restrictedRes = await callAs("restrictedAdmin");
+    if (rel === "app/api/v1/me/password/route.ts") {
+      expect([400, 422]).toContain(restrictedRes.status);
+    } else {
+      expect(restrictedRes.status, `${method} ${rel} restrictedAdmin`).toBe(403);
+    }
+
+    // 3. Role separation: regular user cannot hit admin routes; admin cannot hit user routes
+    if (isAdmin) {
+      expect((await callAs("owner")).status, `${method} ${rel} owner on admin`).toBe(403);
+      expect((await callAs("stranger")).status, `${method} ${rel} stranger on admin`).toBe(403);
+    } else if (rel === "app/api/v1/me/password/route.ts") {
+      // Both regular users and admins can rotate their own password.
+      expect([400, 422]).toContain((await callAs("admin")).status);
+    } else {
+      expect((await callAs("admin")).status, `${method} ${rel} admin on user`).toBe(403);
+    }
+
+    // 4. Stranger on scoped resource mutations / details must never succeed with 2xx
+    const isScopedResource =
+      rel.includes("[id]")
+      || rel.includes("[ticketId]")
+      || rel.includes("[memberId]")
+      || rel.includes("[invitationId]")
+      || rel.includes("[historyId]")
+      || rel.includes("[checkpointId]")
+      || rel.includes("[connectionId]")
+      || rel.includes("[relationshipId]");
+    if (!isAdmin && isScopedResource && isMutation) {
+      const strangerRes = await callAs("stranger");
+      expect([400, 403, 404, 422]).toContain(strangerRes.status);
+    }
+
+    // 5. Reviewer must be read-only on universe/content mutations
+    const isUniverseContentMutation =
+      !isAdmin
+      && isMutation
+      && (
+        rel.startsWith("app/api/v1/universes/[id]/")
+        || rel.startsWith("app/api/v1/stories/[id]/")
+        || rel.startsWith("app/api/v1/scenes/[id]/")
+        || rel.startsWith("app/api/v1/shots/[id]/")
+        || rel.startsWith("app/api/v1/dialogue/[id]/")
+        || rel.startsWith("app/api/v1/characters/[id]/")
+        || rel.startsWith("app/api/v1/character-versions/[id]/")
+        || rel.startsWith("app/api/v1/locations/[id]/")
+        || rel.startsWith("app/api/v1/location-versions/[id]/")
+        || rel.startsWith("app/api/v1/assets/[id]/")
+        || rel.startsWith("app/api/v1/asset-versions/[id]/")
+        || rel.startsWith("app/api/v1/world-records/[id]/")
+      )
+      && rel !== "app/api/v1/universes/[id]/preferences/route.ts"
+      && rel !== "app/api/v1/universes/[id]/exports/route.ts";
+    if (isUniverseContentMutation) {
+      const revRes = await callAs("reviewer");
+      expect([400, 403, 404, 422]).toContain(revRes.status);
+    }
   });
 });

@@ -1,11 +1,25 @@
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/db/connect";
-import { auditLogs, generationModelCatalog, plans, storedImages } from "@/db/schema";
+import {
+  auditLogs,
+  billingReviews,
+  entityHistory,
+  generationJobs,
+  generationModelCatalog,
+  generationQuotes,
+  plans,
+  scenes,
+  storedImages,
+  universeMembers,
+  universes,
+  user,
+} from "@/db/schema";
 import { planFeaturesInput, updatePlanFeatures } from "@/modules/admin/plans";
 import { createQuote, getGenerationWorkspaceStatus, submitJob } from "@/modules/generation/service";
 import { commitGeneratedScene, previewGeneratedScene } from "@/modules/generation/scene-generator";
-import { processGeneration } from "@/modules/generation/worker";
+import { processGeneration, recoverGeneration } from "@/modules/generation/worker";
+import { expireAndReadCredit } from "@/modules/credit/ledger";
 import { approveCharacter, approveLocation, createCharacter, createLocation } from "@/modules/story/references";
 import { createStory, readStoryboard } from "@/modules/story/service";
 import { fixture, startTestDatabase } from "./database";
@@ -224,5 +238,85 @@ describe("AI Film Studio, Scene Generator, and Dynamic Admin Plan Features", () 
     expect(createdScene?.locationVersionId).toBe(loc.versionId);
     expect(createdScene?.shots).toHaveLength(4);
     expect(createdScene?.shots.some((shot) => shot.dialogue.length > 0)).toBe(true);
+  });
+
+  it("B-2 & B-13: enforces owner/archived/billing-review guards, reaps stale LLM jobs, and commits after scene delete", async () => {
+    const { account: owner, project } = await fixture(setup.db);
+    const [reviewer] = await setup.db
+      .insert(user)
+      .values({ name: "Reviewer", email: "b2-reviewer@example.test", emailVerified: true, role: "user" })
+      .returning({ id: user.id });
+    await setup.db.insert(universeMembers).values({
+      universeId: project.id, userId: reviewer!.id, role: "reviewer", invitedBy: owner.id,
+    });
+    const story = await createStory(owner.id, project.id, {
+      title: "Guarded Episode", synopsis: "", season: 1, episode: 2,
+    });
+
+    // Reviewer cannot call previewGeneratedScene
+    await expect(previewGeneratedScene(reviewer!.id, story.id, {
+      prompt: "Reviewer attempt", modelCode: "llm-deepseek-v3", shotCount: 2,
+      tone: "cinematic", pacing: "balanced", language: "en",
+      locationVersionId: null, characterVersionIds: [], includeDialogue: false,
+    })).rejects.toMatchObject({ status: 404 });
+
+    // Open billing review blocks previewGeneratedScene with 403 BILLING_REVIEW
+    await setup.db.insert(billingReviews).values({
+      ownerUserId: owner.id, providerPaymentId: "pay-b2-open", paymentMode: "mock",
+    });
+    await expect(previewGeneratedScene(owner.id, story.id, {
+      prompt: "Blocked by review", modelCode: "llm-deepseek-v3", shotCount: 2,
+      tone: "cinematic", pacing: "balanced", language: "en",
+      locationVersionId: null, characterVersionIds: [], includeDialogue: false,
+    })).rejects.toMatchObject({ status: 403, code: "BILLING_REVIEW" });
+    await setup.db.delete(billingReviews).where(eq(billingReviews.ownerUserId, owner.id));
+
+    // Archived universe blocks previewGeneratedScene with 404
+    await setup.db.update(universes).set({ archivedAt: new Date() }).where(eq(universes.id, project.id));
+    await expect(previewGeneratedScene(owner.id, story.id, {
+      prompt: "Archived attempt", modelCode: "llm-deepseek-v3", shotCount: 2,
+      tone: "cinematic", pacing: "balanced", language: "en",
+      locationVersionId: null, characterVersionIds: [], includeDialogue: false,
+    })).rejects.toMatchObject({ status: 404 });
+    await setup.db.update(universes).set({ archivedAt: null }).where(eq(universes.id, project.id));
+
+    // Normal preview + commit after soft-deleting previous scene records history & avoids scenes_order_idx collision
+    const preview1 = await previewGeneratedScene(owner.id, story.id, {
+      prompt: "First scene", modelCode: "llm-deepseek-v3", shotCount: 2,
+      tone: "cinematic", pacing: "balanced", language: "en",
+      locationVersionId: null, characterVersionIds: [], includeDialogue: false,
+    });
+    const first = await commitGeneratedScene(owner.id, story.id, { blueprint: preview1.blueprint });
+    await setup.db.update(scenes).set({ deletedAt: new Date() }).where(eq(scenes.id, first.sceneId));
+    const second = await commitGeneratedScene(owner.id, story.id, { blueprint: preview1.blueprint });
+    expect(second.sceneId).not.toBe(first.sceneId);
+
+    const histRows = await setup.db.select().from(entityHistory)
+      .where(and(eq(entityHistory.entityType, "story"), eq(entityHistory.entityId, story.id)));
+    expect(histRows.length).toBeGreaterThanOrEqual(2);
+
+    // Stale LLM PROCESSING job (attempts = 0, no outbox) is reaped and releases credits
+    const beforeBal = await setup.db.transaction((tx) => expireAndReadCredit(tx, owner.id, new Date()));
+    const [staleQuote] = await setup.db.insert(generationQuotes).values({
+      ownerUserId: owner.id, universeId: project.id, modelCode: "llm-deepseek-v3", modelVersion: 1,
+      kind: "llm", providerMode: "mock", parameters: { prompt: "stale" }, prompt: "stale",
+      credits: 2, estimatedStorageBytes: 1024, expiresAt: new Date(Date.now() + 60_000),
+    }).returning({ id: generationQuotes.id });
+    const [staleJob] = await setup.db.insert(generationJobs).values({
+      ownerUserId: owner.id, universeId: project.id, quoteId: staleQuote!.id,
+      idempotencyKey: `stale-llm-${staleQuote!.id}`, status: "PROCESSING",
+      attempts: 0, leaseUntil: new Date(Date.now() - 10_000),
+    }).returning({ id: generationJobs.id });
+    const { reserveCredits } = await import("@/modules/credit/ledger");
+    await setup.db.transaction((tx) => reserveCredits(tx, owner.id, staleJob!.id, 2, new Date()));
+
+    await recoverGeneration(setup.db, new Date());
+
+    const [reaped] = await setup.db.select().from(generationJobs).where(eq(generationJobs.id, staleJob!.id));
+    expect(reaped?.status).toBe("FAILED");
+    expect(reaped?.errorCode).toBe("LLM_GENERATION_TIMEOUT");
+    const afterBal = await setup.db.transaction((tx) => expireAndReadCredit(tx, owner.id, new Date()));
+    expect(afterBal.available).toBe(beforeBal.available);
+    expect(afterBal.reserved).toBe(beforeBal.reserved);
   });
 });

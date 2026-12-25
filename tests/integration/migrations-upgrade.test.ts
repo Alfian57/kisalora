@@ -181,6 +181,25 @@ describe("database migrations upgrade integrity and schema parity", () => {
         sql`SELECT entity_type FROM entity_history WHERE id = ${historyId}`,
       );
       expect(hist.rows[0]?.entity_type).toBe("relationship_map");
+
+      // Confirm 0021_billing_ledger_render_hardening preserves mock_subscriptions with composite PK
+      const pkCols = await db.execute<{ attname: string }>(sql`
+        SELECT a.attname
+        FROM pg_index i
+        JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
+        WHERE i.indrelid = 'mock_subscriptions'::regclass AND i.indisprimary
+        ORDER BY array_position(i.indkey, a.attnum)
+      `);
+      expect(pkCols.rows.map((r) => r.attname)).toEqual(["owner_user_id", "payment_mode"]);
+
+      const colCheck = await db.execute<{ table_name: string; column_name: string }>(sql`
+        SELECT table_name, column_name
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND ((table_name = 'credit_grants' AND column_name = 'revoked_at')
+            OR (table_name = 'render_jobs' AND column_name = 'attempts'))
+      `);
+      expect(colCheck.rows).toHaveLength(2);
     });
   });
 

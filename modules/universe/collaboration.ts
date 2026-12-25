@@ -64,7 +64,8 @@ export async function createInvitation(ownerId: string, universeId: string, valu
   }
 
   const token = randomBytes(32).toString("base64url");
-  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
   try {
     const result = await getDatabase().transaction(async (tx) => {
       await tx.select({ id: user.id }).from(user).where(eq(user.id, ownerId)).for("update");
@@ -72,7 +73,7 @@ export async function createInvitation(ownerId: string, universeId: string, valu
         deletedAt: universes.deletedAt }).from(universes).where(eq(universes.id, universeId)).for("update");
       if (!projectState || projectState.ownerUserId !== ownerId || projectState.archivedAt || projectState.deletedAt) throw notFound();
       const [{ recent }] = await tx.select({ recent: count() }).from(universeInvitations).where(and(
-        eq(universeInvitations.invitedBy, ownerId), gt(universeInvitations.createdAt, new Date(Date.now() - 60 * 60_000)),
+        eq(universeInvitations.invitedBy, ownerId), gt(universeInvitations.createdAt, new Date(now.getTime() - 60 * 60_000)),
       ));
       if (recent >= 10) throw new ApiError(429, "RATE_LIMITED", "errors.rateLimited", 3600);
       const [invitee] = await tx.select({ id: user.id }).from(user).where(eq(user.email, input.email)).limit(1);
@@ -82,12 +83,12 @@ export async function createInvitation(ownerId: string, universeId: string, valu
         )).limit(1);
         if (member) throw new ApiError(409, "ALREADY_MEMBER", "collaboration.alreadyMember");
       }
-      await tx.update(universeInvitations).set({ revokedAt: new Date() }).where(and(
+      await tx.update(universeInvitations).set({ revokedAt: now }).where(and(
         eq(universeInvitations.universeId, universeId), eq(universeInvitations.email, input.email),
         isNull(universeInvitations.acceptedAt), isNull(universeInvitations.revokedAt),
       ));
       const [created] = await tx.insert(universeInvitations).values({
-        universeId, email: input.email, role: input.role, tokenHash: tokenDigest(token), invitedBy: ownerId, expiresAt,
+        universeId, email: input.email, role: input.role, tokenHash: tokenDigest(token), invitedBy: ownerId, expiresAt, createdAt: now,
       }).returning({ id: universeInvitations.id, email: universeInvitations.email, role: universeInvitations.role,
         expiresAt: universeInvitations.expiresAt, createdAt: universeInvitations.createdAt });
       return created!;

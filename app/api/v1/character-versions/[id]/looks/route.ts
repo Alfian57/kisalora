@@ -20,7 +20,7 @@ export function PATCH(
 ) {
   return accountMutation(request, async (actorId) => {
     const versionId = universeId.parse((await context.params).id);
-    const { looks } = looksPayload.parse(await readJson(request));
+    const { looks } = looksPayload.parse(await readJson(request, 256_000));
     return updateCharacterLooks(actorId, versionId, looks);
   });
 }

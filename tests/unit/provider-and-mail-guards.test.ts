@@ -528,25 +528,30 @@ describe("lib/auth/mail", () => {
     )).toBe(true);
   });
 
-  it("writes raw recipient header verbatim in file mode without CRLF stripping", async () => {
+  it("rejects recipient addresses containing CRLF header injection characters", async () => {
     const storageRoot = await makeTempDir("kisalora-mail-crlf-");
     process.env.STORAGE_ROOT = storageRoot;
 
-    await sendAuthMail(
-      baseAuthSettings({ transport: "file" }, "staging"),
-      "verify",
-      "victim@example.com\r\nBcc: attacker@evil.example",
-      "999999",
-    );
-
-    const mailDir = resolve(storageRoot, "mail");
-    const [file] = await readdir(mailDir);
-    const body = await readFile(join(mailDir, file), "utf8");
-    // Documents current behavior: sendAuthMail relies on callers to validate recipient addresses.
-    expect(body).toContain("To: victim@example.com\r\nBcc: attacker@evil.example\n");
+    await expect(
+      sendAuthMail(
+        baseAuthSettings({ transport: "file" }, "staging"),
+        "verify",
+        "victim@example.com\r\nBcc: attacker@evil.example",
+        "999999",
+      ),
+    ).rejects.toThrow("Invalid mail recipient address.");
+    await expect(
+      sendAuthMail(
+        baseAuthSettings({ transport: "file" }, "staging"),
+        "verify",
+        "victim@example.com\nBcc: attacker@evil.example",
+        "999999",
+      ),
+    ).rejects.toThrow("Invalid mail recipient address.");
+    expect(mailMocks.sendMail).not.toHaveBeenCalled();
   });
 
-  it("passes hardened file/url flags and timeouts to nodemailer, and documents A-13 SMTP TLS/auth options", async () => {
+  it("passes hardened file/url flags, timeouts, and port-465 TLS to nodemailer", async () => {
     const settings = baseAuthSettings(
       { transport: "smtp", host: "smtp.example.com", port: 465, from: "no-reply@kisalora.com" },
       "production",
@@ -559,17 +564,13 @@ describe("lib/auth/mail", () => {
     expect(transportOptions).toEqual({
       host: "smtp.example.com",
       port: 465,
-      secure: false,
+      secure: true,
       connectionTimeout: 4000,
       greetingTimeout: 4000,
       socketTimeout: 8000,
       disableFileAccess: true,
       disableUrlAccess: true,
     });
-    // Finding A-13 snapshot: no requireTLS, no auth, and secure is hardcoded to false even on port 465.
-    expect(transportOptions.requireTLS).toBeUndefined();
-    expect(transportOptions.auth).toBeUndefined();
-
     expect(mailMocks.sendMail).toHaveBeenCalledWith({
       from: { name: "Kisalora", address: "no-reply@kisalora.com" },
       to: "user@example.com",

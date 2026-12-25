@@ -28,6 +28,7 @@ const terminalJobStatuses = new Set(["COMPLETED", "FAILED", "CANCELLED"]);
 export function CharacterCustomLooks({
   versionId,
   editable,
+  aiAllowed = false,
   provider,
   looks,
   images,
@@ -35,6 +36,7 @@ export function CharacterCustomLooks({
 }: {
   versionId: string;
   editable: boolean;
+  aiAllowed?: boolean;
   provider: "mock" | "fal";
   looks: CustomLookItem[];
   images: Array<{ value: string; label: string }>;
@@ -52,6 +54,9 @@ export function CharacterCustomLooks({
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [deleteIndex, setDeleteIndex] = useState<number | null>(null);
   const [generatingMap, setGeneratingMap] = useState<Record<number, string>>({});
+  const [pendingLook, setPendingLook] = useState<{ index: number; name: string; idempotencyKey: string } | null>(null);
+  const [consentAccepted, setConsentAccepted] = useState(false);
+  const confirmDialogRef = useRef<HTMLDialogElement>(null);
 
   // Create dialog state
   const [createOpen, setCreateOpen] = useState(false);
@@ -86,6 +91,16 @@ export function CharacterCustomLooks({
       el.close();
     }
   }, [createOpen]);
+
+  useEffect(() => {
+    const dialog = confirmDialogRef.current;
+    if (!dialog) return;
+    if (pendingLook) {
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [pendingLook]);
 
   useEffect(() => {
     const timers = pollTimers.current;
@@ -242,17 +257,18 @@ export function CharacterCustomLooks({
     pollTimers.current.set(lookIndex, timer);
   }
 
-  async function generateLook(index: number) {
+  async function executeLookGeneration(index: number, idempotencyKey: string, accepted: boolean) {
     const item = items[index];
     if (!editable || !item || generatingMap[index]) return;
+    if (provider === "fal" && !accepted) return;
     setGeneratingMap((prev) => ({ ...prev, [index]: "starting" }));
     try {
       const res = await fetch(`/api/v1/character-versions/${encodeURIComponent(versionId)}/looks/generate`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
         body: JSON.stringify({
           lookIndex: index,
-          ...(provider === "fal" ? { providerProcessingAccepted: true as const } : {}),
+          ...(provider === "fal" && accepted ? { providerProcessingAccepted: true as const } : {}),
         }),
       });
       if (!res.ok) {
@@ -288,6 +304,21 @@ export function CharacterCustomLooks({
       });
       notifyError(isId ? `Gagal menjadwalkan generate ${item.name}.` : `Failed to start generation for ${item.name}.`);
     }
+  }
+
+  function generateLook(index: number) {
+    const item = items[index];
+    if (!editable || !item || generatingMap[index]) return;
+    setConsentAccepted(false);
+    setPendingLook({ index, name: item.name, idempotencyKey: crypto.randomUUID() });
+  }
+
+  function confirmLookGeneration() {
+    if (!pendingLook) return;
+    if (provider === "fal" && !consentAccepted) return;
+    const action = pendingLook;
+    setPendingLook(null);
+    void executeLookGeneration(action.index, action.idempotencyKey, consentAccepted);
   }
 
   const kindOptions = lookKinds.map((value) => ({ value, label: t(value) }));
@@ -451,7 +482,7 @@ export function CharacterCustomLooks({
                         </div>
                       )}
 
-                      {editable && (
+                      {editable && aiAllowed && (
                         <div className={css.slotActions}>
                           <button
                             type="button"
@@ -552,6 +583,52 @@ export function CharacterCustomLooks({
           onConfirm={handleConfirmDelete}
         />
       )}
+
+      <WorkspaceDialog
+        ref={confirmDialogRef}
+        title={isId ? "Konfirmasi Generate Tampilan" : "Confirm Look Generation"}
+        onClose={() => setPendingLook(null)}
+      >
+        <p style={{ margin: 0 }}>
+          {pendingLook
+            ? (isId
+                ? `Akan membuat gambar tampilan "${pendingLook.name}" menggunakan kredit yang tersedia.`
+                : `This will generate the "${pendingLook.name}" look using available credits.`)
+            : null}
+        </p>
+        {provider === "mock" && (
+          <p role="note" style={{ margin: "10px 0 0", opacity: 0.85 }}>
+            {isId ? "Mode mock aktif — hasil bersifat simulasi deterministik." : "Mock mode active — output is a deterministic simulation."}
+          </p>
+        )}
+        {provider === "fal" && (
+          <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 12 }}>
+            <input
+              type="checkbox"
+              checked={consentAccepted}
+              onChange={(event) => setConsentAccepted(event.target.checked)}
+            />
+            <span>
+              {isId
+                ? "Saya menyetujui prompt dan gambar referensi diproses oleh penyedia AI eksternal (fal.ai)."
+                : "I agree to send the prompt and reference images to the external AI provider (fal.ai) for processing."}
+            </span>
+          </label>
+        )}
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 16 }}>
+          <button type="button" className={prodCss.btn} onClick={() => setPendingLook(null)}>
+            {isId ? "Batal" : "Cancel"}
+          </button>
+          <button
+            type="button"
+            className={prodCss.primary}
+            disabled={provider === "fal" && !consentAccepted}
+            onClick={confirmLookGeneration}
+          >
+            {isId ? "Lanjutkan Generate" : "Confirm & Generate"}
+          </button>
+        </div>
+      </WorkspaceDialog>
     </div>
   );
 }

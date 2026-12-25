@@ -37,6 +37,7 @@ export type WorkerRuntimeDeps<TBoss extends WorkerBossHandle> = {
   recover: () => Promise<void>;
   dispatch: (boss: TBoss) => Promise<unknown>;
   processRender: () => Promise<boolean>;
+  pruneRateLimits?: () => Promise<number>;
   closePool: () => Promise<void>;
   stopSignal: AbortSignal;
   heartbeatIntervalMs?: number;
@@ -72,6 +73,7 @@ export async function runWorkerRuntime<TBoss extends WorkerBossHandle>(
   let bossRestarts = 0;
   let totalRestarts = 0;
   let exitCode = 0;
+  let lastPruneAt = 0;
 
   function markFatalBossError(error: unknown) {
     logger.error("[generation] Fatal pg-boss schema error detected.", extractErrorInfo(error));
@@ -157,6 +159,12 @@ export async function runWorkerRuntime<TBoss extends WorkerBossHandle>(
         }
         await deps.recover();
         await deps.dispatch(boss);
+        if (deps.pruneRateLimits && Date.now() - lastPruneAt >= 15 * 60_000) {
+          lastPruneAt = Date.now();
+          await deps.pruneRateLimits().catch((err) => {
+            logger.warn("[worker] Rate limit pruning failed.", extractErrorInfo(err));
+          });
+        }
         bossRestarts = 0;
       } catch (error) {
         if (isMissingPgBossRelation(error)) {

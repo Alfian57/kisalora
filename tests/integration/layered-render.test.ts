@@ -280,4 +280,41 @@ describe("layered MP4 rendering", () => {
     expect(rLate).toBeGreaterThan(170);
     expect(bLate).toBeLessThan(60);
   });
+
+  it("B-23: transitions exhausted stale render jobs to FAILED without retrying ffmpeg", async () => {
+    const { db } = setup;
+    const { account, project } = await fixture(db);
+    const [starter] = await db.select().from(plans).where(eq(plans.code, "starter"));
+    await db.insert(mockSubscriptions).values({ ownerUserId: account.id, planId: starter.id,
+      periodStart: new Date(Date.now() - 60_000), periodEnd: new Date(Date.now() + 60_000) });
+    const [story] = await db.insert(stories).values({ universeId: project.id, title: "Poison Pill", language: "en" }).returning();
+    const imgId = randomUUID();
+    const imgPath = await assetFiles(account.id, project.id, "image", imgId, true);
+    const buf = await sharp({ create: { width: 64, height: 64, channels: 4, background: { r: 20, g: 40, b: 230, alpha: 1 } } }).webp().toBuffer();
+    await writeFile(imgPath.original, buf);
+    await db.insert(storedImages).values({ id: imgId, ownerUserId: account.id, universeId: project.id,
+      assetType: "image", renderSource: "mock", originalName: "p.webp", mime: "image/webp", bytes: buf.length,
+      sha256: createHash("sha256").update(buf).digest("hex"), width: 64, height: 64, readyAt: new Date() });
+
+    const composition = emptyComposition();
+    composition.clips = [createClip("V1", 0, 1000, imgId)];
+    await db.insert(storyTimelines).values({ storyId: story.id, revision: 1, composition, updatedBy: account.id });
+    const request = renderInput.parse({ schemaVersion: 2, universeId: project.id, storyId: story.id, revision: 1,
+      range: { startMs: 0, endMs: 1000 }, height: 720 });
+    const job = await createRenderJob(db, account.id, request, randomUUID());
+
+    // Simulate a poison-pill job stuck in PROCESSING past lease timeout with 3 attempts already spent
+    const { renderJobs } = await import("@/db/schema");
+    await db.update(renderJobs).set({
+      status: "PROCESSING",
+      attempts: 3,
+      attempt: randomUUID(),
+      updatedAt: new Date(Date.now() - 60 * 60_000),
+    }).where(eq(renderJobs.id, job.id));
+
+    expect(await processNextRender(db)).toBe(true);
+    expect(await readRenderJob(db, account.id, job.id)).toMatchObject({ status: "FAILED", errorCode: "RENDER_FAILED" });
+    const [outputRow] = await db.select({ bytes: storedImages.bytes }).from(storedImages).where(eq(storedImages.id, job.outputAssetId));
+    expect(outputRow?.bytes).toBe(1);
+  });
 });

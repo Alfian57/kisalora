@@ -40,3 +40,10 @@ export async function enforceDbRateLimit({
     throw new ApiError(429, "RATE_LIMITED", "errors.rateLimited", retryAfter);
   }
 }
+
+export async function pruneExpiredRateLimits(maxAgeMs = 24 * 3_600_000, nowMs = Date.now()): Promise<number> {
+  const db = getDatabase();
+  const cutoff = nowMs - Math.max(60_000, maxAgeMs);
+  const result = await db.execute(sql`DELETE FROM rate_limits WHERE last_request < ${cutoff}`);
+  return result.rowCount ?? 0;
+}

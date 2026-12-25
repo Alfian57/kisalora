@@ -118,6 +118,9 @@ describe("worker runtime lifecycle and resilience", () => {
     let starts = 0;
     let dispatches = 0;
     const bossStops: boolean[] = [];
+    const writeHeartbeat = vi.fn(async () => undefined);
+    let releaseSecondStart!: () => void;
+    let sawFirstFailure = false;
 
     const makeBoss = (): WorkerBossHandle => ({
       stop: vi.fn(async (opts) => {
@@ -128,14 +131,22 @@ describe("worker runtime lifecycle and resilience", () => {
     const result = await runWorkerRuntime({
       startBoss: async () => {
         starts += 1;
+        if (starts === 2) {
+          await new Promise<void>((resolve) => {
+            releaseSecondStart = resolve;
+            setTimeout(resolve, 25);
+          });
+        }
         return makeBoss();
       },
-      writeHeartbeat: async () => undefined,
+      writeHeartbeat,
       isMaintenance: async () => false,
       recover: async () => undefined,
       dispatch: async () => {
         dispatches += 1;
         if (dispatches === 1) {
+          sawFirstFailure = true;
+          writeHeartbeat.mockClear();
           throw Object.assign(new Error('relation "pgboss.job" does not exist'), { code: "42P01" });
         }
         stop.abort();
@@ -143,15 +154,18 @@ describe("worker runtime lifecycle and resilience", () => {
       processRender: async () => false,
       closePool: async () => undefined,
       stopSignal: stop.signal,
-      heartbeatIntervalMs: 10,
+      heartbeatIntervalMs: 5,
       pollIntervalMs: 5,
       restartBaseBackoffMs: 1,
       logger: silentLogger(),
     });
 
+    expect(sawFirstFailure).toBe(true);
+    expect(releaseSecondStart).toBeDefined();
     expect(result).toEqual({ exitCode: 0, bossRestarts: 1 });
     expect(starts).toBe(2);
     expect(bossStops).toEqual([false, true]);
+    expect(writeHeartbeat).not.toHaveBeenCalled();
   });
 
   it("exits with code 1 after exceeding maximum pg-boss restart attempts", async () => {

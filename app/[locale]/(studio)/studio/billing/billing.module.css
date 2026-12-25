@@ -247,6 +247,11 @@
   background: #17211d;
 }
 
+.planCard[data-selected="true"] {
+  border-color: var(--gold-400);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--gold-400) 45%, transparent);
+}
+
 .planHeader {
   display: grid;
   gap: 8px;

@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import dialogStyles from "@/app/dialog.module.css";
-import { notifySuccess } from "@/lib/ui/toast";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { EntityHistoryEntry, LocationHistorySnapshot } from "@/modules/history/entity-history";
 import type { GraphPositionRecord, PlaceMapHistorySnapshot } from "@/modules/history/graph-asset-history";
 import {
@@ -34,6 +34,7 @@ import css from "./places.module.css";
 type WorkspaceProps = {
   universeId: string;
   path: string;
+  isOwner?: boolean;
   editable: boolean;
   initialPlaces: PlaceNodeItem[];
   initialConnections: LocationConnectionItem[];
@@ -95,7 +96,7 @@ function autoPlacePositions(nodes: PlaceNodeItem[], edges: LocationConnectionIte
 }
 
 export function PlacesWorkspace({
-  universeId, path, editable, initialPlaces, initialConnections, characters, stories, images, planCode, limits, provider,
+  universeId, path, isOwner = false, editable, initialPlaces, initialConnections, characters, stories, images, planCode, limits, provider,
 }: WorkspaceProps) {
   const t = useTranslations("places");
   const pt = useTranslations("production");
@@ -438,7 +439,7 @@ export function PlacesWorkspace({
               <Icon name="link" size={14} />{t("addConnection")}
             </button>
           )}
-          {editable && (
+          {editable && isOwner && (
             <button type="button" className={relCss.btn} onClick={() => setAiOpen(true)}>
               <Icon name="sparkles" size={14} />{ai("generatePlace")}
             </button>
@@ -676,65 +677,69 @@ export function PlacesWorkspace({
         </div>
       </WorkspaceDialog>
 
-      <AiPromptDialog
-        open={aiOpen}
-        title={ai("drawer.placeTitle")}
-        onClose={() => setAiOpen(false)}
-        universeId={universeId}
-        path={path}
-        planCode={planCode}
-        limits={limits}
-        provider={provider}
-        editable={editable}
-        images={images.map((item) => ({ id: item.value, title: item.label }))}
-        feature="place"
-        fixedKind="image"
-        locationVersionId={selection.kind === "node" ? places.find((pl) => pl.id === selection.id)?.versionId : undefined}
-        initialTitle={selection.kind === "node" ? (placeNameMap.get(selection.id) ?? "") : ""}
-        initialPrompt={(() => {
-          const picked = selection.kind === "node" ? places.find((pl) => pl.id === selection.id) : places[0];
-          if (!picked) return "";
-          return [
-            `Cinematic environment art of ${picked.name}`,
-            picked.placeProfile.summary || picked.description,
-            picked.placeProfile.atmosphere ? `Atmosphere: ${picked.placeProfile.atmosphere}` : "",
-            picked.placeProfile.architecture ? `Architecture: ${picked.placeProfile.architecture}` : "",
-          ].filter(Boolean).join(". ").slice(0, 1800);
-        })()}
-        autoPromptText={(() => {
-          const picked = selection.kind === "node" ? places.find((pl) => pl.id === selection.id) : places[0];
-          if (!picked) return "";
-          return [
-            `Cinematic environment art of ${picked.name}`,
-            picked.placeProfile.summary || picked.description,
-            picked.placeProfile.atmosphere ? `Atmosphere: ${picked.placeProfile.atmosphere}` : "",
-            picked.placeProfile.architecture ? `Architecture: ${picked.placeProfile.architecture}` : "",
-          ].filter(Boolean).join(". ").slice(0, 1800);
-        })()}
-        applyLabel={selection.kind === "node" ? ai("applyToTarget") : undefined}
-        onAssetApproved={async (assetId) => {
-          const picked = selection.kind === "node" ? places.find((pl) => pl.id === selection.id) : null;
-          if (!picked) {
-            notifySuccess(ai("approvedBadge"));
-            return;
-          }
-          const nextRefs = [assetId, ...picked.referenceImageIds.filter((refId) => refId !== assetId)].slice(0, 6);
-          const nextDetails = { ...picked.details, referenceImageIds: nextRefs };
-          const res = await fetch(`/api/v1/locations/${picked.id}/versions`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ description: picked.description, imageId: assetId, details: nextDetails }),
-          });
-          if (res.ok) {
+      {editable && isOwner && (
+        <AiPromptDialog
+          open={aiOpen}
+          title={ai("drawer.placeTitle")}
+          onClose={() => setAiOpen(false)}
+          universeId={universeId}
+          path={path}
+          planCode={planCode}
+          limits={limits}
+          provider={provider}
+          editable={editable}
+          images={images.map((item) => ({ id: item.value, title: item.label }))}
+          feature="place"
+          fixedKind="image"
+          locationVersionId={selection.kind === "node" ? places.find((pl) => pl.id === selection.id)?.versionId : undefined}
+          initialTitle={selection.kind === "node" ? (placeNameMap.get(selection.id) ?? "") : ""}
+          initialPrompt={(() => {
+            const picked = selection.kind === "node" ? places.find((pl) => pl.id === selection.id) : places[0];
+            if (!picked) return "";
+            return [
+              `Cinematic environment art of ${picked.name}`,
+              picked.placeProfile.summary || picked.description,
+              picked.placeProfile.atmosphere ? `Atmosphere: ${picked.placeProfile.atmosphere}` : "",
+              picked.placeProfile.architecture ? `Architecture: ${picked.placeProfile.architecture}` : "",
+            ].filter(Boolean).join(". ").slice(0, 1800);
+          })()}
+          autoPromptText={(() => {
+            const picked = selection.kind === "node" ? places.find((pl) => pl.id === selection.id) : places[0];
+            if (!picked) return "";
+            return [
+              `Cinematic environment art of ${picked.name}`,
+              picked.placeProfile.summary || picked.description,
+              picked.placeProfile.atmosphere ? `Atmosphere: ${picked.placeProfile.atmosphere}` : "",
+              picked.placeProfile.architecture ? `Architecture: ${picked.placeProfile.architecture}` : "",
+            ].filter(Boolean).join(". ").slice(0, 1800);
+          })()}
+          applyLabel={selection.kind === "node" ? ai("applyToTarget") : undefined}
+          onAssetApproved={async (assetId) => {
+            const picked = selection.kind === "node" ? places.find((pl) => pl.id === selection.id) : null;
+            if (!picked) {
+              notifySuccess(ai("approvedBadge"));
+              return;
+            }
+            const nextRefs = [assetId, ...picked.referenceImageIds.filter((refId) => refId !== assetId)].slice(0, 6);
+            const nextDetails = { ...picked.details, referenceImageIds: nextRefs };
+            const res = await fetch(`/api/v1/locations/${picked.id}/versions`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ description: picked.description, imageId: assetId, details: nextDetails }),
+            }).catch(() => null);
+            if (!res || !res.ok) {
+              notifyError(ai("jobFailed"));
+              return;
+            }
             setPlaces((prev) => prev.map((row) => (
               row.id === picked.id ? { ...row, imageId: assetId, referenceImageIds: nextRefs, details: nextDetails } : row
             )));
             notifySuccess(ai("drawer.appliedSuccess"));
             setAiOpen(false);
             router.refresh();
-          }
-        }}
-      />
+          }}
+        />
+      )}
     </section>
   );
 }

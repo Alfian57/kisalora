@@ -13,7 +13,7 @@ export async function GET(
     const viewer = await getAccount();
     return await serveUserAvatar(
       getDatabase(),
-      viewer ? { id: viewer.id, role: viewer.role } : null,
+      viewer && !viewer.mustChangePassword ? { id: viewer.id, role: viewer.role } : null,
       targetId,
     );
   } catch (error) {

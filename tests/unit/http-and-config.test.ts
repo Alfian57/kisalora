@@ -346,6 +346,17 @@ describe("lib/config getAuthConfig", () => {
       production: false,
       mail: { transport: "file" },
     });
+
+    // Built test server (next start with KISALORA_ENV=test) also permits loopback HTTP only
+    vi.stubEnv("KISALORA_ENV", "test");
+    vi.stubEnv("APP_URL", "http://127.0.0.1:3107");
+    expect(getAuthConfig()).toMatchObject({
+      url: "http://127.0.0.1:3107",
+      deployment: "test",
+      production: false,
+    });
+    vi.stubEnv("APP_URL", "http://kisalora.test");
+    expect(() => getAuthConfig()).toThrow("APP_URL must be a site origin and must use HTTPS in production.");
   });
 
   it("rejects non-loopback SMTP host in development", () => {

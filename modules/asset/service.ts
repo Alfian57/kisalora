@@ -134,7 +134,7 @@ export async function organizeAsset(ownerId: string, assetId: string, metadata: 
   const { archived, ...fields } = metadata;
   return editUniverseContent(ownerId, file.universeId, async (tx) => {
     if (archived) {
-      const reference = JSON.stringify([{ assetId }]);
+      const reference = JSON.stringify([{ assetId: file.id }]);
       const [used] = await tx.select({ id: stories.id }).from(stories).where(and(
         eq(stories.universeId, file.universeId), isNull(stories.deletedAt),
         sql`(exists (select 1 from ${storyTimelines} where ${storyTimelines.storyId} = ${stories.id}
@@ -431,7 +431,7 @@ export async function serveAsset(
     "Content-Disposition": `${download ? "attachment" : "inline"}; filename*=UTF-8''${name}`,
     "X-Content-Type-Options": "nosniff",
   });
-  if (process.env.NODE_ENV === "production") {
+  if (process.env.NODE_ENV === "production" && process.env.KISALORA_ENV !== "test") {
     headers.set("X-Accel-Redirect", `/_private_media/${internalAssetKey(file.storageOwnerId, file.universeId, file.assetType, file.id)}`);
     return new Response(null, { headers });
   }

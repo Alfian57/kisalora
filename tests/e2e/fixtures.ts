@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+import type { TestInfo } from "@playwright/test";
 import { hashPassword } from "better-auth/crypto";
 import { eq, inArray } from "drizzle-orm";
 import { connectDatabase } from "@/db/connect";
@@ -22,6 +25,14 @@ import { tourIds, type UserTourState } from "@/modules/universe/tours";
 const TEST_DB_URL =
   process.env.TEST_DATABASE_URL ??
   "postgresql://kisalora_test:kisalora-test-local@127.0.0.1:55432/kisalora_test";
+
+export function projectLocale(info: Pick<TestInfo, "project">): "en" | "id" {
+  return info.project.name.startsWith("id") ? "id" : "en";
+}
+
+export function isMobileProject(info: Pick<TestInfo, "project">): boolean {
+  return info.project.name.includes("mobile");
+}
 
 const COMPLETED_TOURS: UserTourState = Object.fromEntries(
   tourIds.map((id) => [id, { status: "completed" as const, updatedAt: "2026-01-01T00:00:00.000Z" }]),
@@ -253,10 +264,66 @@ export async function deleteFixtureUsers(ids: string[]) {
   if (!valid.length) return;
   const { db, pool } = openTestDb();
   try {
-    await db.delete(user).where(inArray(user.id, valid));
-  } catch {
-    // Best-effort cleanup
+    // Delete non-cascading disposable E2E ledger/project rows in dependency order before deleting users.
+    await db.transaction(async (tx) => {
+      const {
+        billingReviews,
+        checkoutIntents,
+        creditAllocations,
+        creditReservations,
+        generationOutbox,
+        mockPaymentEvents,
+        voucherRedemptions,
+      } = await import("@/db/schema");
+      const userJobRows = await tx
+        .select({ id: generationJobs.id })
+        .from(generationJobs)
+        .where(inArray(generationJobs.ownerUserId, valid));
+      const jobIds = userJobRows.map((r) => r.id);
+
+      if (jobIds.length) {
+        await tx.delete(creditAllocations).where(inArray(creditAllocations.jobId, jobIds));
+        await tx.delete(creditReservations).where(inArray(creditReservations.jobId, jobIds));
+        await tx.delete(generationOutbox).where(inArray(generationOutbox.jobId, jobIds));
+        await tx.delete(generationJobs).where(inArray(generationJobs.id, jobIds));
+      }
+      await tx.delete(creditReservations).where(inArray(creditReservations.ownerUserId, valid));
+      const ledgerUsers = new Set(
+        (await tx
+          .select({ ownerUserId: creditLedger.ownerUserId })
+          .from(creditLedger)
+          .where(inArray(creditLedger.ownerUserId, valid))).map((r) => r.ownerUserId),
+      );
+      const deletableIds = valid.filter((id) => !ledgerUsers.has(id));
+      if (deletableIds.length) {
+        const remainingUniverseOwners = new Set(
+          (await tx
+            .select({ ownerUserId: universes.ownerUserId })
+            .from(universes)
+            .where(inArray(universes.ownerUserId, deletableIds))).map((r) => r.ownerUserId),
+        );
+        const safeUserIds = deletableIds.filter((id) => !remainingUniverseOwners.has(id));
+        if (safeUserIds.length) {
+          await tx.delete(renderJobs).where(inArray(renderJobs.ownerUserId, safeUserIds));
+          await tx.delete(generationQuotes).where(inArray(generationQuotes.ownerUserId, safeUserIds));
+          await tx.delete(mockPaymentEvents).where(inArray(mockPaymentEvents.ownerUserId, safeUserIds));
+          await tx.delete(billingReviews).where(inArray(billingReviews.ownerUserId, safeUserIds));
+          await tx.delete(voucherRedemptions).where(inArray(voucherRedemptions.ownerUserId, safeUserIds));
+          await tx.delete(checkoutIntents).where(inArray(checkoutIntents.ownerUserId, safeUserIds));
+          await tx.delete(creditGrants).where(inArray(creditGrants.ownerUserId, safeUserIds));
+          await tx.delete(user).where(inArray(user.id, safeUserIds));
+        }
+      }
+    });
+  } catch (error) {
+    console.error("[e2e-fixtures] Failed to delete fixture users:", valid, error);
   } finally {
     await pool.end();
+  }
+  const storageRoot = process.env.STORAGE_ROOT || join(process.cwd(), ".local", "test-storage");
+  for (const id of valid) {
+    await rm(join(storageRoot, "users", id), { recursive: true, force: true }).catch((error) => {
+      console.error(`[e2e-fixtures] Failed to remove storage for user ${id}:`, error);
+    });
   }
 }

@@ -434,7 +434,20 @@ async function saveOutput(
       eq(universes.id, claim.universeId), isNull(universes.deletedAt),
     )).for("update");
     const now = new Date();
-    if (!project || (current.cancelRequestedAt && input.providerMode === "mock")) {
+    if (!project) {
+      if (input.providerMode !== "mock" && current.providerState !== "NOT_SUBMITTED") {
+        await cleanupOutput(tx, claim.ownerUserId, claim.universeId, claim.id, claim.attemptToken).catch(() => undefined);
+        await tx.update(generationJobs).set({
+          status: "RECONCILIATION", providerState: "UNKNOWN", errorCode: "PROJECT_DELETED_AFTER_SUBMIT",
+          attemptToken: null, leaseUntil: null, updatedAt: now,
+        }).where(eq(generationJobs.id, claim.id));
+        return;
+      }
+      await cleanupOutput(tx, claim.ownerUserId, claim.universeId, claim.id, claim.attemptToken);
+      await releaseGeneration(tx, claim.ownerUserId, claim.id, "CANCELLED", now, null);
+      return;
+    }
+    if (current.cancelRequestedAt && input.providerMode === "mock") {
       await cleanupOutput(tx, claim.ownerUserId, claim.universeId, claim.id, claim.attemptToken);
       await releaseGeneration(tx, claim.ownerUserId, claim.id, "CANCELLED", now, null);
       return;
@@ -562,6 +575,26 @@ export async function recoverGeneration(db: Database, now = new Date()) {
       ),
     ))),
   ));
+
+  // Reap stale synchronous LLM preview jobs (no outbox row, lease expired)
+  const staleLlmJobs = await db
+    .select({ id: generationJobs.id, ownerUserId: generationJobs.ownerUserId })
+    .from(generationJobs)
+    .innerJoin(generationQuotes, eq(generationQuotes.id, generationJobs.quoteId))
+    .where(and(
+      eq(generationQuotes.kind, "llm"),
+      eq(generationJobs.status, "PROCESSING"),
+      lte(generationJobs.leaseUntil, now),
+    ))
+    .limit(50);
+
+  for (const stale of staleLlmJobs) {
+    await db.transaction(async (tx) => {
+      const current = await lockJob(tx, stale.ownerUserId, stale.id);
+      if (!current || current.status !== "PROCESSING" || !current.leaseUntil || current.leaseUntil > now) return;
+      await releaseGeneration(tx, stale.ownerUserId, stale.id, "FAILED", now, "LLM_GENERATION_TIMEOUT");
+    });
+  }
 }
 
 export async function startGenerationWorker(

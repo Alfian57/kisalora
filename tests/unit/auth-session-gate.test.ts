@@ -1,69 +1,164 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({
-  session: null as null | { user: {
-    id: string; emailVerified: boolean; mustChangePassword: boolean; role: "user" | "admin";
-  } },
+const mocks = vi.hoisted(() => ({
+  getSession: vi.fn(),
+  headers: vi.fn(async () => new Headers()),
+  credentialRow: null as { id: string } | null,
+  requireSameOrigin: vi.fn(),
+  assertWritesEnabled: vi.fn(async () => undefined),
 }));
 
 vi.mock("server-only", () => ({}));
-vi.mock("react", () => ({ cache: <T>(callback: T) => callback }));
-vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
-vi.mock("next/navigation", () => ({
-  redirect: (path: string) => { throw new Error(`redirect:${path}`); },
-}));
+vi.mock("react", async () => {
+  const actual = await vi.importActual<typeof import("react")>("react");
+  return { ...actual, cache: <T extends (...args: never[]) => unknown>(fn: T) => fn };
+});
+vi.mock("next/headers", () => ({ headers: mocks.headers }));
+vi.mock("next/server", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("next/server")>();
+  return { ...actual, connection: async () => undefined };
+});
 vi.mock("@/lib/auth/server", () => ({
-  getAuth: () => ({ api: { getSession: async () => state.session } }),
+  getAuth: () => ({ api: { getSession: mocks.getSession } }),
+}));
+vi.mock("@/db/client", () => ({
+  getDatabase: () => ({
+    select: () => ({
+      from: () => ({
+        where: () => ({
+          limit: async () => (mocks.credentialRow ? [mocks.credentialRow] : []),
+        }),
+      }),
+    }),
+  }),
 }));
 
-import { requireAccount, requireAdminAccount, requireApiAccount, requireApiAdminAccount } from "@/lib/auth/session";
+vi.mock("@/lib/http", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/http")>();
+  return { ...actual, requireSameOrigin: mocks.requireSameOrigin };
+});
+vi.mock("@/lib/maintenance", () => ({
+  assertWritesEnabled: mocks.assertWritesEnabled,
+}));
 
-describe("password-change session gate", () => {
+import { accountMutation, adminMutation } from "@/lib/auth/api";
+import {
+  accountCanChangePassword,
+  getAccount,
+  requireApiAccount,
+  requireApiAdminAccount,
+  requireAuthenticatedAccount,
+} from "@/lib/auth/session";
+
+describe("auth session gate (B-10, T-4)", () => {
   beforeEach(() => {
-    state.session = { user: { id: "seed-user", emailVerified: true, mustChangePassword: true, role: "user" } };
+    mocks.getSession.mockReset();
+    mocks.credentialRow = null;
   });
 
-  it("routes forced user password changes through the Studio shell", async () => {
-    await expect(requireAccount("id")).rejects.toThrow("redirect:/id/studio");
+  it("always calls Better Auth getSession with disableCookieCache: true", async () => {
+    mocks.getSession.mockResolvedValueOnce(null);
+    await expect(getAccount()).resolves.toBeNull();
+    expect(mocks.getSession).toHaveBeenCalledWith(
+      expect.objectContaining({ query: { disableCookieCache: true } }),
+    );
   });
 
-  it("denies protected APIs while the seed password is still required", async () => {
-    await expect(requireApiAccount()).rejects.toMatchObject({
-      status: 403,
-      code: "PASSWORD_CHANGE_REQUIRED",
+  it("rejects null sessions and unverified emails cleanly", async () => {
+    mocks.getSession.mockResolvedValueOnce(null);
+    await expect(requireApiAccount()).rejects.toMatchObject({ status: 401, code: "UNAUTHENTICATED" });
+
+    mocks.getSession.mockResolvedValueOnce({
+      user: { id: "u1", name: "Unverified", email: "u@example.test", emailVerified: false, locale: "en", role: "user" },
     });
+    await expect(requireApiAccount()).rejects.toMatchObject({ status: 401, code: "UNAUTHENTICATED" });
+
+    mocks.getSession.mockResolvedValueOnce({
+      user: { id: "u1", name: "Unverified", email: "u@example.test", emailVerified: false, locale: "en", role: "user" },
+    });
+    await expect(requireAuthenticatedAccount("en")).rejects.toThrow("NEXT_REDIRECT");
   });
 
-  it("restores access after the account flag is cleared", async () => {
-    if (!state.session) throw new Error("Expected an authenticated session.");
-    state.session.user.mustChangePassword = false;
-    await expect(requireApiAccount()).resolves.toMatchObject({ id: "seed-user" });
+  it("enforces mustChangePassword on requireApiAccount and requireApiAdminAccount", async () => {
+    mocks.getSession.mockResolvedValue({
+      user: {
+        id: "a1", name: "Admin", email: "a@example.test", emailVerified: true,
+        locale: "en", role: "admin", mustChangePassword: true,
+      },
+    });
+    const acct = await requireAuthenticatedAccount("en");
+    expect(acct.mustChangePassword).toBe(true);
+    await expect(requireApiAccount()).rejects.toMatchObject({ status: 403, code: "PASSWORD_CHANGE_REQUIRED" });
+    await expect(requireApiAdminAccount()).rejects.toMatchObject({ status: 403, code: "PASSWORD_CHANGE_REQUIRED" });
   });
 
-  it("routes admins away from Studio pages and denies Studio APIs", async () => {
-    if (!state.session) throw new Error("Expected an authenticated session.");
-    state.session.user.mustChangePassword = false;
-    state.session.user.role = "admin";
-    await expect(requireAccount("id")).rejects.toThrow("redirect:/id/admin");
+  it("denies non-admin users from requireApiAdminAccount and admins from requireApiAccount", async () => {
+    mocks.getSession.mockResolvedValueOnce({
+      user: { id: "u2", name: "User", email: "u2@example.test", emailVerified: true, locale: "en", role: "user", mustChangePassword: false },
+    });
+    await expect(requireApiAdminAccount()).rejects.toMatchObject({ status: 403, code: "FORBIDDEN" });
+
+    mocks.getSession.mockResolvedValueOnce({
+      user: { id: "a2", name: "Admin", email: "a2@example.test", emailVerified: true, locale: "en", role: "admin", mustChangePassword: false },
+    });
     await expect(requireApiAccount()).rejects.toMatchObject({ status: 403, code: "FORBIDDEN" });
   });
 
-  it("allows only admins into admin pages and APIs", async () => {
-    if (!state.session) throw new Error("Expected an authenticated session.");
-    state.session.user.mustChangePassword = false;
-    state.session.user.role = "admin";
-    await expect(requireAdminAccount("en")).resolves.toMatchObject({ id: "seed-user", role: "admin" });
-    await expect(requireApiAdminAccount()).resolves.toMatchObject({ id: "seed-user", role: "admin" });
-
-    state.session.user.role = "user";
-    await expect(requireAdminAccount("en")).rejects.toThrow("redirect:/en/studio");
-    await expect(requireApiAdminAccount()).rejects.toMatchObject({ status: 403, code: "FORBIDDEN" });
+  it("checks credential password availability via accountCanChangePassword", async () => {
+    mocks.credentialRow = { id: "cred-1" };
+    await expect(accountCanChangePassword("u1")).resolves.toBe(true);
+    mocks.credentialRow = null;
+    await expect(accountCanChangePassword("u1")).resolves.toBe(false);
   });
 
-  it("allows forced admin password rotation only through the admin shell", async () => {
-    if (!state.session) throw new Error("Expected an authenticated session.");
-    state.session.user.role = "admin";
-    await expect(requireAdminAccount("id")).resolves.toMatchObject({ id: "seed-user", mustChangePassword: true });
-    await expect(requireApiAdminAccount()).rejects.toMatchObject({ status: 403, code: "PASSWORD_CHANGE_REQUIRED" });
+  it("B-10: lists /update-user in Better Auth disabledPaths", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("lib/auth/server.ts", "utf8");
+    expect(src).toContain('"/update-user"');
+  });
+
+  it("T-5: accountMutation and adminMutation enforce origin, maintenance gate, and role session checks", async () => {
+    const { ApiError } = await import("@/lib/api-error");
+    mocks.requireSameOrigin.mockReset();
+    mocks.assertWritesEnabled.mockReset();
+    mocks.assertWritesEnabled.mockResolvedValue(undefined);
+
+    const req = new Request("http://127.0.0.1:3107/api/v1/test", { method: "POST" });
+
+    // Origin rejected before maintenance or auth
+    mocks.requireSameOrigin.mockImplementationOnce(() => {
+      throw new ApiError(403, "ORIGIN_FORBIDDEN", "errors.originForbidden");
+    });
+    const originRes = await accountMutation(req, async () => ({ ok: true }));
+    expect(originRes.status).toBe(403);
+    expect(mocks.assertWritesEnabled).not.toHaveBeenCalled();
+
+    // Maintenance gate blocks writes with 503
+    mocks.assertWritesEnabled.mockRejectedValueOnce(new ApiError(503, "MAINTENANCE", "errors.maintenance"));
+    const maintRes = await accountMutation(req, async () => ({ ok: true }));
+    expect(maintRes.status).toBe(503);
+
+    // Valid user succeeds on accountMutation with custom status
+    mocks.getSession.mockResolvedValueOnce({
+      user: { id: "u-ok", name: "Ok", email: "ok@example.test", emailVerified: true, role: "user", mustChangePassword: false, locale: "en" },
+    });
+    const userRes = await accountMutation(req, async (ownerId) => ({ ownerId }), 201);
+    expect(userRes.status).toBe(201);
+    expect(await userRes.json()).toMatchObject({ data: { ownerId: "u-ok" } });
+
+    // Regular user denied on adminMutation
+    mocks.getSession.mockResolvedValueOnce({
+      user: { id: "u-ok", name: "Ok", email: "ok@example.test", emailVerified: true, role: "user", mustChangePassword: false, locale: "en" },
+    });
+    const forbiddenAdminRes = await adminMutation(req, async (adminId) => ({ adminId }));
+    expect(forbiddenAdminRes.status).toBe(403);
+
+    // Admin succeeds on adminMutation
+    mocks.getSession.mockResolvedValueOnce({
+      user: { id: "a-ok", name: "Admin", email: "a@example.test", emailVerified: true, role: "admin", mustChangePassword: false, locale: "en" },
+    });
+    const adminRes = await adminMutation(req, async (adminId) => ({ adminId }), 202);
+    expect(adminRes.status).toBe(202);
+    expect(await adminRes.json()).toMatchObject({ data: { adminId: "a-ok" } });
   });
 });

@@ -216,4 +216,115 @@ describe("vouchers, profitability guardrail, and redemption lifecycle", () => {
       .where(eq(voucherRedemptions.checkoutIntentId, intent1!.id));
     expect(row?.status).toBe("REDEEMED");
   });
+
+  it("B-1: rejects vouchers without dodoDiscountCode when payment mode is Dodo test/live", async () => {
+    vi.stubEnv("PAYMENT_PROVIDER_MODE", "test");
+    try {
+      await expect(
+        previewVoucher(setup.db, userId, {
+          code: PERMANENT_VOUCHER_CODE,
+          kind: "subscription",
+          itemCode: "starter",
+        }),
+      ).rejects.toMatchObject({ status: 422, code: "VOUCHER_UNAVAILABLE_FOR_PROVIDER" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("B-18: isolates voucher quotas and firstPurchaseOnly across mock and test payment modes", async () => {
+    const [buyer] = await setup.db
+      .insert(user)
+      .values({ name: "Mode Buyer", email: "voucher-mode@example.test", role: "user", emailVerified: true })
+      .returning({ id: user.id });
+    const firstOnly = await createAdminVoucher(
+      setup.db,
+      adminId,
+      voucherInput.parse({
+        code: "FIRSTONLY10",
+        name: "First Purchase Only",
+        discountType: "percentage",
+        percentBps: 1000,
+        maxTotalUses: 1,
+        maxUsesPerUser: 1,
+        firstPurchaseOnly: true,
+        dodoDiscountCode: "DODO_FIRST10",
+        active: true,
+      }),
+    );
+
+    const [mockIntent] = await setup.db
+      .insert(checkoutIntents)
+      .values({
+        ownerUserId: buyer!.id,
+        paymentMode: "mock",
+        kind: "subscription",
+        code: "starter",
+        key: "mode-mock-first",
+        priceCents: 810,
+        credits: 400,
+        currency: "USD",
+        voucherId: firstOnly.id,
+        voucherCode: firstOnly.code,
+        status: "REFUNDED",
+        expiresAt: new Date(Date.now() + 30 * 60_000),
+      })
+      .returning({ id: checkoutIntents.id });
+    await setup.db.insert(voucherRedemptions).values({
+      voucherId: firstOnly.id,
+      ownerUserId: buyer!.id,
+      checkoutIntentId: mockIntent!.id,
+      paymentMode: "mock",
+      originalPriceCents: 900,
+      discountCents: 90,
+      finalPriceCents: 810,
+      status: "REDEEMED",
+    });
+
+    // In mock mode, REFUNDED intent counts as prior purchase -> blocked
+    vi.stubEnv("PAYMENT_PROVIDER_MODE", "mock");
+    try {
+      await expect(
+        previewVoucher(setup.db, buyer!.id, { code: "FIRSTONLY10", kind: "subscription", itemCode: "starter" }),
+      ).rejects.toMatchObject({ status: 422, code: "VOUCHER_NOT_APPLICABLE" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+
+    // In test mode, quota & firstPurchaseOnly are isolated -> allowed
+    vi.stubEnv("PAYMENT_PROVIDER_MODE", "test");
+    try {
+      const preview = await previewVoucher(setup.db, buyer!.id, {
+        code: "FIRSTONLY10",
+        kind: "subscription",
+        itemCode: "starter",
+      });
+      expect(preview.finalPriceCents).toBe(810);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("B-21: allows disabling low-margin vouchers and returns 409 on duplicate code rename", async () => {
+    const lowMargin = await createAdminVoucher(
+      setup.db,
+      adminId,
+      voucherInput.parse({
+        code: "LOWMARGIN80",
+        name: "Low Margin Promo",
+        discountType: "percentage",
+        percentBps: 8000,
+        appliesTo: "all",
+        active: true,
+        confirmLowMargin: true,
+      }),
+    );
+
+    const disabled = await updateAdminVoucher(setup.db, adminId, lowMargin.id, { active: false });
+    expect(disabled.active).toBe(false);
+
+    await expect(
+      updateAdminVoucher(setup.db, adminId, lowMargin.id, { code: PERMANENT_VOUCHER_CODE }),
+    ).rejects.toMatchObject({ status: 409, code: "VOUCHER_CODE_EXISTS" });
+  });
 });

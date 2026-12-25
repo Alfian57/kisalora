@@ -2,6 +2,7 @@ import "server-only";
 import { and, count, eq, gte, isNull, max, sql } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import {
+  billingReviews,
   dialogueLines,
   generationJobs,
   generationModelCatalog,
@@ -9,19 +10,21 @@ import {
   scenes,
   shots,
   stories,
+  universes,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { generationAvailable } from "@/lib/config";
 import { compilePromptWithHarness } from "@/modules/ai/prompt-harness";
 import { retrieveUniverseContext } from "@/modules/ai/rag";
-import { expireAndReadCredit, lockVerifiedOwner, reserveCredits, settleCredits, welcomeCredit } from "@/modules/credit/ledger";
+import { expireAndReadCredit, lockVerifiedOwner, readWelcomeCreditsAmount, reserveCredits, settleCredits, welcomeCredit } from "@/modules/credit/ledger";
+import { recordStorySnapshot } from "@/modules/history/snapshots";
 import { isModelAllowedForPlan } from "@/modules/plans/catalog";
-import { enforceCount, readEffectivePlan } from "@/modules/plans/entitlements";
+import { enforceAccountCapacity, enforceCount, readEffectivePlan } from "@/modules/plans/entitlements";
 import { assertApprovedReference } from "@/modules/story/references";
 import { getStory } from "@/modules/story/service";
 import { editUniverseContent } from "@/modules/universe/service";
 import { getModelRegistryEntry } from "./model-registry";
-import { generateLlmCompletion } from "./providers/llm";
+import { extractJsonObject, generateLlmCompletion, getLlmProviderMode } from "./providers/llm";
 import {
   sceneBlueprintSchema,
   type GeneratedShot,
@@ -256,9 +259,23 @@ export async function previewGeneratedScene(
   }
 
   const now = new Date();
+  const llmMode = getLlmProviderMode();
   const reservation = await db.transaction(async (tx) => {
     await lockVerifiedOwner(tx, ownerId);
+    const [review] = await tx.select({ id: billingReviews.id }).from(billingReviews)
+      .where(and(eq(billingReviews.ownerUserId, ownerId), isNull(billingReviews.resolvedAt))).limit(1);
+    if (review) throw new ApiError(403, "BILLING_REVIEW", "errors.billingReview");
+
+    const [ownedUniverse] = await tx.select({ id: universes.id }).from(universes).where(and(
+      eq(universes.id, story.universeId),
+      eq(universes.ownerUserId, ownerId),
+      isNull(universes.archivedAt),
+      isNull(universes.deletedAt),
+    )).limit(1);
+    if (!ownedUniverse) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+
     const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now);
+    await enforceAccountCapacity(tx, ownerId, limits);
     if (!limits.aiSceneGenerator || !isModelAllowedForPlan(limits, input.modelCode)) {
       throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
     }
@@ -305,7 +322,7 @@ export async function previewGeneratedScene(
       throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
     }
 
-    await welcomeCredit(tx, ownerId, 30);
+    await welcomeCredit(tx, ownerId, await readWelcomeCreditsAmount(tx));
     await expireAndReadCredit(tx, ownerId, now);
 
     const rag = await retrieveUniverseContext(tx, {
@@ -331,7 +348,7 @@ export async function previewGeneratedScene(
         modelCode: input.modelCode,
         modelVersion: catalogModel.version,
         kind: "llm",
-        providerMode: "mock",
+        providerMode: llmMode,
         parameters: {
           prompt: input.prompt,
           language: input.language,
@@ -359,6 +376,7 @@ export async function previewGeneratedScene(
         quoteId: quote.id,
         idempotencyKey: `scene-preview:${quote.id}`,
         status: "PROCESSING",
+        leaseUntil: new Date(now.getTime() + 120_000),
         createdAt: now,
         updatedAt: now,
       })
@@ -430,17 +448,50 @@ export async function previewGeneratedScene(
       mockJson,
     );
 
-    const parsed = sceneBlueprintSchema.safeParse(JSON.parse(completion.text));
-    const blueprint = parsed.success ? parsed.data : buildMockBlueprint(normalizedInput, context);
+    let decoded: unknown = null;
+    try {
+      decoded = extractJsonObject(completion.text);
+    } catch {
+      decoded = null;
+    }
+    const parsed = decoded !== null ? sceneBlueprintSchema.safeParse(decoded) : null;
+    let blueprint: SceneBlueprint;
+    if (parsed?.success) {
+      blueprint = parsed.data;
+    } else if (completion.provider === "mock") {
+      blueprint = buildMockBlueprint(normalizedInput, context);
+    } else {
+      throw new ApiError(502, "PROVIDER_INVALID_OUTPUT", "errors.providerFailed");
+    }
     const provider = completion.provider === "mock" ? "mock" as const : "llm" as const;
 
-    await db.transaction(async (tx) => {
+    const committed = await db.transaction(async (tx) => {
+      await lockVerifiedOwner(tx, ownerId);
+      const [currentJob] = await tx
+        .select({ status: generationJobs.status, cancelRequestedAt: generationJobs.cancelRequestedAt })
+        .from(generationJobs)
+        .where(eq(generationJobs.id, reservation.jobId))
+        .for("update");
+      if (!currentJob || currentJob.status !== "PROCESSING" || currentJob.cancelRequestedAt) {
+        await settleCredits(tx, ownerId, reservation.jobId, "RELEASE", new Date());
+        if (currentJob && currentJob.status === "PROCESSING") {
+          await tx
+            .update(generationJobs)
+            .set({ status: "CANCELLED", leaseUntil: null, updatedAt: new Date() })
+            .where(eq(generationJobs.id, reservation.jobId));
+        }
+        return false;
+      }
       await settleCredits(tx, ownerId, reservation.jobId, "COMMIT", new Date());
       await tx
         .update(generationJobs)
-        .set({ status: "COMPLETED", updatedAt: new Date() })
+        .set({ status: "COMPLETED", leaseUntil: null, updatedAt: new Date() })
         .where(eq(generationJobs.id, reservation.jobId));
+      return true;
     });
+    if (!committed) {
+      throw new ApiError(409, "JOB_CANCELLED", "errors.conflict");
+    }
 
     return {
       provider,
@@ -480,10 +531,12 @@ export async function commitGeneratedScene(
       .where(and(eq(stories.id, storyId), isNull(stories.deletedAt)));
     if (!parent) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
-    const [{ usedScenes, maxPos }] = await tx.select({
+    const [{ usedScenes }] = await tx.select({
       usedScenes: count(),
-      maxPos: max(scenes.position),
     }).from(scenes).where(and(eq(scenes.storyId, storyId), isNull(scenes.deletedAt)));
+    const [{ maxPos }] = await tx.select({
+      maxPos: max(scenes.position),
+    }).from(scenes).where(eq(scenes.storyId, storyId));
     enforceCount(usedScenes, limits.scenes);
 
     if (blueprint.shots.length > limits.shots) {
@@ -545,6 +598,13 @@ export async function commitGeneratedScene(
     await tx.update(stories)
       .set({ revision: sql`${stories.revision} + 1`, updatedAt: new Date() })
       .where(eq(stories.id, storyId));
+
+    await recordStorySnapshot(tx, {
+      storyId,
+      actorUserId: ownerId,
+      changeType: "scene_created",
+      summary: blueprint.title.slice(0, 120),
+    });
 
     return {
       sceneId: createdScene.id,

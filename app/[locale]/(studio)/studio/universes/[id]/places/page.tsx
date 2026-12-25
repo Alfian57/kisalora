@@ -10,7 +10,7 @@ export const instant = false;
 
 export default async function PlacesPage({ params }: PageProps<"/[locale]/studio/universes/[id]/places">) {
   const [{ id }, t] = await Promise.all([params, getTranslations("studio")]);
-  const { ownerId, path, editable, refs, stories, images, plan, provider } = await referenceData(id);
+  const { ownerId, path, isOwner, editable, refs, stories, images, plan, provider } = await referenceData(id);
   const connections = await listLocationConnections(ownerId, id);
 
   const latestLocations = new Map<string, (typeof refs.locations)[number]>();
@@ -50,6 +50,7 @@ export default async function PlacesPage({ params }: PageProps<"/[locale]/studio
       <PlacesWorkspace
         universeId={id}
         path={path}
+        isOwner={isOwner}
         editable={editable}
         initialPlaces={places}
         initialConnections={connections}

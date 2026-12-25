@@ -12,7 +12,8 @@ import {
   saveRelationshipGraphLayout,
   updateCharacterPersona,
 } from "@/modules/story/relationships";
-import { listStories } from "@/modules/story/service";
+import { editShot } from "@/modules/story/editing";
+import { listStories, readStoryboard } from "@/modules/story/service";
 import { readTimeline } from "@/modules/timeline/service";
 import { createUniverse, deleteUniverse } from "@/modules/universe/service";
 import {
@@ -336,5 +337,62 @@ describe("project templates (personal studio & admin global) with PostgreSQL", (
     expect(logs.map((row) => row.action)).toEqual(["template.global.created", "template.global.updated"]);
     await deleteGlobalTemplate(admin.id, draftGlobal.id);
     await deleteGlobalTemplate(admin.id, oversized.id);
+  });
+
+  it("B-30: downgrades approved shots without media to draft when cloning a template with includeMedia=false", async () => {
+    const { account: owner } = await fixture(setup.db);
+    await grantStarter(owner.id);
+
+    const source = await createUniverse(owner.id, {
+      name: "Approved Shot Source",
+      description: "Source with approved shots and media",
+      genre: "Fantasy",
+      projectLanguage: "en",
+      template: "verdant",
+    });
+
+    const sourceStories = await listStories(owner.id, source.id);
+    const sourceBoard = await readStoryboard(owner.id, sourceStories[0]!.id);
+    const hasApprovedSource = sourceBoard.scenes.some((sc) => sc.shots.some((sh) => sh.production.status === "approved"));
+    expect(hasApprovedSource).toBe(true);
+
+    const template = await saveUniverseAsTemplate(owner.id, {
+      universeId: source.id,
+      name: "No Media Approved Template",
+      description: "Tests status downgrade",
+      genre: "Fantasy",
+      category: "series",
+      includeMedia: false,
+    });
+
+    const cloned = await createUniverse(owner.id, {
+      name: "Cloned No Media",
+      description: "",
+      genre: "Fantasy",
+      projectLanguage: "en",
+      template: "blank",
+      templateId: template.id,
+    });
+    const clonedStories = await listStories(owner.id, cloned.id);
+    const clonedBoard = await readStoryboard(owner.id, clonedStories[0]!.id);
+    const clonedShots = clonedBoard.scenes.flatMap((sc) => sc.shots);
+    expect(clonedShots.length).toBeGreaterThan(0);
+    for (const sh of clonedShots) {
+      expect(sh.production.pictureId).toBeNull();
+      expect(sh.production.videoId).toBeNull();
+      expect(sh.production.status).not.toBe("approved");
+    }
+
+    const firstShot = clonedShots[0]!;
+    const updated = await editShot(owner.id, firstShot.id, {
+      revision: firstShot.revision,
+      title: `${firstShot.title} Updated`,
+      action: firstShot.action,
+      camera: firstShot.camera,
+      durationMs: firstShot.durationMs,
+      characterVersionId: firstShot.characterVersionId,
+      production: firstShot.production,
+    });
+    expect(updated.id).toBe(firstShot.id);
   });
 });

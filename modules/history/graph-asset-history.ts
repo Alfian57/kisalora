@@ -330,7 +330,7 @@ export async function restoreAssetHistory(
         originProvider: (snap.originProvider ?? "").slice(0, 120),
         parentAssetId: validParentId,
         archivedAt: snap.archived ? (current.archivedAt ?? now) : null,
-        approvedAt: snap.approved ? (current.approvedAt ?? now) : null,
+        approvedAt: snap.approved ? (current.approvedAt ?? now) : current.approvedAt,
       })
       .where(and(eq(storedImages.id, assetId), eq(storedImages.universeId, universeId)));
 

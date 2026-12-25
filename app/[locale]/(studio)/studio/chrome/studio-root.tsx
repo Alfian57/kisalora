@@ -86,7 +86,7 @@ export function StudioRoot({ account, sidebar, children, modal }: {
           <div aria-hidden={modal ? true : undefined} inert={modal ? true : undefined}>
             {inProject ? children : (
               <>
-                <StudioBar hubSidebar sidebarCollapsed={sidebarCollapsed} activeTour="studio" />
+                <StudioBar hubSidebar sidebarCollapsed={sidebarCollapsed} activeTour="studio" showTourButton={inStudioHub} />
                 <div className={styles.hubShell} data-sidebar-collapsed={sidebarCollapsed}>
                   <StudioHubSidebar data={sidebar} account={account} collapsed={sidebarCollapsed} />
                   <main className={styles.hubMain}>{children}</main>
@@ -110,12 +110,13 @@ export function StudioRoot({ account, sidebar, children, modal }: {
   );
 }
 
-export function StudioBar({ children, toggle, hubSidebar = false, sidebarCollapsed = false, activeTour }: {
+export function StudioBar({ children, toggle, hubSidebar = false, sidebarCollapsed = false, activeTour, showTourButton = true }: {
   children?: ReactNode;
   toggle?: ReactNode;
   sidebarCollapsed?: boolean;
   hubSidebar?: boolean;
   activeTour?: TourId;
+  showTourButton?: boolean;
 }) {
   const locale = useLocale();
   const t = useTranslations("hub");
@@ -163,7 +164,7 @@ export function StudioBar({ children, toggle, hubSidebar = false, sidebarCollaps
       tools={(
         <>
           <div className={styles.tools} id="studio-actions" />
-          {!account.restricted && tour && (
+          {showTourButton && !account.restricted && tour && (
             <button
               type="button"
               className={styles.tourReplay}

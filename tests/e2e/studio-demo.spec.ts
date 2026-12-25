@@ -46,6 +46,7 @@ test("open and preview the auto-seeded Verdant sample on the project hub", async
     const storyLink = page.getByRole("main").getByRole("link", { name: copy.creative.storyboard, exact: true });
     await expect(storyLink).toBeVisible();
     await storyLink.click();
+    await expect(page).toHaveURL(/\/stories\/[a-f0-9-]{36}$/);
     await expect(page.getByRole("heading", { name: /The Archive Reveals|Rahasia Arsip Terungkap/ })).toBeVisible();
     await page.getByRole("link", { name: creative.sequence, exact: true }).click();
     const preview = page.getByRole("region", { name: editor.preview });

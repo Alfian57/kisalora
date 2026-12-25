@@ -345,16 +345,18 @@ export function McpTokenManager({
                         <Icon name="copy" size={15} />
                       </button>
                     )}
-                    <button
-                      type="button"
-                      aria-haspopup="dialog"
-                      className={`${css.iconAction} ${css.iconActionDanger}`}
-                      title={isId ? "Hapus Token" : "Delete Token"}
-                      aria-label={isId ? `Hapus token ${t.name}` : `Delete token ${t.name}`}
-                      onClick={() => setConfirmDelete(t)}
-                    >
-                      <Icon name="trash" size={15} />
-                    </button>
+                    {!t.revokedAt && (
+                      <button
+                        type="button"
+                        aria-haspopup="dialog"
+                        className={`${css.iconAction} ${css.iconActionDanger}`}
+                        title={isId ? "Cabut Token" : "Revoke Token"}
+                        aria-label={isId ? `Cabut token ${t.name}` : `Revoke token ${t.name}`}
+                        onClick={() => setConfirmDelete(t)}
+                      >
+                        <Icon name="trash" size={15} />
+                      </button>
+                    )}
                   </div>
                 </article>
               );
@@ -366,14 +368,14 @@ export function McpTokenManager({
       {confirmDelete && (
         <ConfirmationDialog
           destructive
-          label={isId ? "Hapus" : "Delete"}
+          label={isId ? "Cabut" : "Revoke"}
           message={
             isId
-              ? "Token ini akan langsung dihapus permanen dan AI agent yang memakainya tidak lagi memiliki akses ke proyekmu."
-              : "This token will be permanently deleted and any AI agent using it will immediately lose access to your projects."
+              ? "Token ini akan langsung dicabut dan AI agent yang memakainya tidak lagi memiliki akses ke proyekmu."
+              : "This token will be immediately revoked and any AI agent using it will lose access to your projects."
           }
           subject={`${confirmDelete.name} (${confirmDelete.tokenPrefix}…)`}
-          title={isId ? "Hapus personal token?" : "Delete personal token?"}
+          title={isId ? "Cabut personal token?" : "Revoke personal token?"}
           onClose={() => setConfirmDelete(null)}
           onConfirm={() => handleDelete(confirmDelete.id)}
         />

@@ -13,7 +13,6 @@ test("edit, autosave, and render a custom range for download", async ({ page }, 
   const owner = await createVerifiedUser({ locale: "en" });
 
   try {
-    await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/en/sign-in");
     await page.getByLabel(copy.auth.email).fill(owner.email);
     await page.getByLabel(copy.auth.password).and(page.locator("input")).fill(owner.password);

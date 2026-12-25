@@ -6,42 +6,43 @@ import { getFormatter, getLocale, getTranslations } from "next-intl/server";
 import { PageLoading } from "@/app/loading-state";
 import { Icon } from "@/app/studio-icon";
 import { UserAvatar } from "@/app/user-avatar";
-import { getAccount, requireAccount } from "@/lib/auth/session";
+import { getAccount } from "@/lib/auth/session";
 import { publicPortfolio } from "@/modules/portfolio/service";
+import { LandingHeader } from "../../landing-header";
 import { PortfolioFeedback } from "./portfolio-feedback";
 import css from "./creator-portfolio.module.css";
 
 export const instant = false;
 
 export async function generateMetadata({ params }: PageProps<"/[locale]/creators/[slug]">): Promise<Metadata> {
-  const account = await getAccount();
-  if (!account || account.role === "admin" || account.mustChangePassword) {
-    return { title: "Creator portfolio · Kisalora", robots: { index: false } };
-  }
-  const { slug } = await params;
-  const data = await publicPortfolio(slug, account.id);
+  const [account, { slug }] = await Promise.all([getAccount(), params]);
+  const data = await publicPortfolio(slug, account?.id);
   if (!data) return { title: "Creator portfolio · Kisalora", robots: { index: false } };
   return { title: `${data.profile.displayName} · Kisalora`, description: data.profile.bio, robots: { index: false } };
 }
 
 async function CreatorPortfolioContent({ params }: { params: Promise<{ locale: string; slug: string }> }) {
-  const [{ slug }, t, locale, format] = await Promise.all([
+  const [{ slug }, t, locale, format, account] = await Promise.all([
     params,
     getTranslations("portfolio"),
     getLocale(),
     getFormatter(),
+    getAccount(),
   ]);
-  const account = await requireAccount(locale);
-  const data = await publicPortfolio(slug, account.id);
+  const data = await publicPortfolio(slug, account?.id);
   if (!data) notFound();
+  const canInteract = Boolean(account && account.role !== "admin" && !account.mustChangePassword && !data.isOwner);
+  const signInHref = `/${locale}/sign-in?callbackURL=${encodeURIComponent(`/${locale}/creators/${slug}`)}`;
 
   return (
-    <div className={css.page}>
-      <div className={css.topBar}>
-        <Link className={css.backLink} href={`/${locale}/studio/portfolio`}>
-          <Icon name="chevronLeft" size={16} />{t("backToPortfolio")}
-        </Link>
-      </div>
+    <>
+      <LandingHeader path={`/creators/${slug}`} />
+      <main className={css.page}>
+        <div className={css.topBar}>
+          <Link className={css.backLink} href={data.isOwner ? `/${locale}/studio/portfolio` : `/${locale}`}>
+            <Icon name="chevronLeft" size={16} />{data.isOwner ? t("backToPortfolio") : "Kisalora"}
+          </Link>
+        </div>
 
       <header className={css.profileBanner}>
         <div className={css.profileIdentity}>
@@ -129,7 +130,7 @@ async function CreatorPortfolioContent({ params }: { params: Promise<{ locale: s
           </div>
         )}
 
-        {!data.isOwner && (
+        {canInteract ? (
           <PortfolioFeedback
             copy={{
               commentSent: t("commentSent"),
@@ -153,9 +154,16 @@ async function CreatorPortfolioContent({ params }: { params: Promise<{ locale: s
             }}
             slug={slug}
           />
-        )}
+        ) : !data.isOwner && !account ? (
+          <div className={`${css.empty} ${css.emptyCompact}`}>
+            <Link className={css.editBtn} href={signInHref}>
+              {locale === "id" ? "Masuk untuk berkomentar" : "Sign in to comment"}
+            </Link>
+          </div>
+        ) : null}
       </section>
-    </div>
+      </main>
+    </>
   );
 }
 

@@ -102,6 +102,52 @@ describe("provider SDK contract tests (Dodo Payments & fal.ai)", () => {
       .rejects.toThrow();
   });
 
+  it("B-6: requests USD billing_currency and disables currency/discount overrides on Dodo checkout", async () => {
+    const capturedBodies: unknown[] = [];
+    vi.stubEnv("KISALORA_ENV", "test");
+    vi.stubEnv("PAYMENT_PROVIDER_MODE", "test");
+    vi.stubEnv("DODO_PAYMENTS_API_KEY_TEST", "dodo_test_key");
+    vi.stubEnv("DODO_PAYMENTS_WEBHOOK_KEY_TEST", "whsec_test");
+    vi.stubEnv("BETTER_AUTH_URL", "http://127.0.0.1:3107");
+    vi.stubEnv("BETTER_AUTH_SECRET", "a".repeat(32));
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/products/")) {
+        return new Response(JSON.stringify({
+          product_id: "pdt_sub_starter",
+          is_recurring: true,
+          price: { type: "recurring_price", currency: "USD", price: 900, payment_frequency_interval: "Month", payment_frequency_count: 1 },
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (typeof init?.body === "string") capturedBodies.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({
+        session_id: "cks_test_usd",
+        checkout_url: "https://test.checkout.dodopayments.com/session/cks_test_usd",
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    try {
+      const { createDodoSession } = await import("@/modules/billing/dodo-provider");
+      await createDodoSession({
+        mode: "test",
+        kind: "subscription",
+        code: "starter",
+        productId: "pdt_sub_starter",
+        expectedPriceCents: 900,
+        intentId: "11111111-1111-4111-8111-111111111111",
+        email: "buyer@example.test",
+        name: "Buyer",
+        locale: "en",
+      });
+      expect(capturedBodies).toHaveLength(1);
+      expect(capturedBodies[0]).toMatchObject({
+        billing_currency: "USD",
+        feature_flags: { allow_discount_code: false, allow_currency_selection: false },
+      });
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it.each([
     { label: "image", fixture: falImageFixture, expectedUrl: "https://v3.fal.media/files/example/output.png" },
     { label: "video", fixture: falVideoFixture, expectedUrl: "https://v3.fal.media/files/example/output.mp4" },

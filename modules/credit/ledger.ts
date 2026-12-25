@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import type { Transaction } from "@/db/connect";
-import { checkoutIntents, creditAllocations, creditGrants, creditLedger, creditReservations, user } from "@/db/schema";
+import { checkoutIntents, creditAllocations, creditGrants, creditLedger, creditReservations, plans, user } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { getPaymentProviderMode } from "@/lib/config";
 
@@ -31,6 +31,15 @@ export async function grantCredit(
     type: "GRANT", availableDelta: totalCredits, reservedDelta: 0,
   });
   return grant.id;
+}
+
+export async function readWelcomeCreditsAmount(tx: Transaction): Promise<number> {
+  const [explorer] = await tx
+    .select({ limits: plans.limits })
+    .from(plans)
+    .where(and(eq(plans.code, "explorer"), eq(plans.active, true)))
+    .limit(1);
+  return explorer?.limits.credits ?? 30;
 }
 
 export async function welcomeCredit(tx: Transaction, ownerId: string, credits: number) {
@@ -138,6 +147,7 @@ export async function settleCredits(
 
   const allocations = await tx.select({
     grantId: creditAllocations.grantId, amount: creditAllocations.amount, expiresAt: creditGrants.expiresAt,
+    revokedAt: creditGrants.revokedAt,
     paymentStatus: checkoutIntents.status,
   }).from(creditAllocations).innerJoin(creditGrants, eq(creditGrants.id, creditAllocations.grantId))
     .leftJoin(checkoutIntents, eq(checkoutIntents.grantId, creditGrants.id))
@@ -146,7 +156,7 @@ export async function settleCredits(
     jobId, grantId: allocation.grantId, ownerUserId: ownerId,
     eventKey: `${operation}:${jobId}:${allocation.grantId}`, type: operation,
     reservedDelta: -allocation.amount,
-    availableDelta: operation === "RELEASE" && allocation.paymentStatus !== "REFUNDED"
+    availableDelta: operation === "RELEASE" && !allocation.revokedAt && allocation.paymentStatus !== "REFUNDED"
       && (!allocation.expiresAt || allocation.expiresAt > now)
       ? allocation.amount : 0,
   })));

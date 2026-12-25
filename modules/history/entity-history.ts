@@ -23,7 +23,7 @@ import {
   type WorldDetails,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
-import type { LocationDetails } from "@/modules/story/production";
+import type { LocationDetails, ShotProduction } from "@/modules/story/production";
 import { compositionSchema, isTextTrack, sourceSpanMs, validateSources, type Composition } from "@/modules/timeline/composition";
 import { editUniverseContent, universeAccessCondition } from "@/modules/universe/service";
 import { normalizePlaceProfile } from "@/modules/world/place-contracts";
@@ -242,6 +242,20 @@ export async function restoreWorldRecordHistory(actorId: string, recordId: strin
       if (validRefIds.length > 0) nextDetails.referenceImageIds = validRefIds;
       else delete nextDetails.referenceImageIds;
     }
+    const [activeStories, activeWorldRecords] = await Promise.all([
+      tx.select({ id: stories.id }).from(stories).where(and(eq(stories.universeId, universeId), isNull(stories.deletedAt))),
+      tx.select({ id: worldRecords.id }).from(worldRecords).where(and(eq(worldRecords.universeId, universeId), isNull(worldRecords.archivedAt))),
+    ]);
+    const activeStorySet = new Set(activeStories.map((s) => s.id));
+    const activeWorldSet = new Set(activeWorldRecords.map((r) => r.id));
+    if (nextDetails.storyId && !activeStorySet.has(nextDetails.storyId)) nextDetails.storyId = null;
+    if (nextDetails.relatedRecordId && !activeWorldSet.has(nextDetails.relatedRecordId)) nextDetails.relatedRecordId = null;
+    if (Array.isArray(nextDetails.history)) {
+      nextDetails.history = nextDetails.history.filter((entry) => activeStorySet.has(entry.storyId));
+    }
+    const normalizedWorldProfile = normalizeWorldProfile(snap.profile, record.kind);
+    normalizedWorldProfile.linkedStoryIds = normalizedWorldProfile.linkedStoryIds.filter((id) => activeStorySet.has(id));
+    normalizedWorldProfile.relations = normalizedWorldProfile.relations.filter((rel) => activeWorldSet.has(rel.recordId));
     const now = new Date();
 
     await tx
@@ -259,7 +273,7 @@ export async function restoreWorldRecordHistory(actorId: string, recordId: strin
     await tx
       .update(worldRecords)
       .set({
-        profile: normalizeWorldProfile(snap.profile, record.kind),
+        profile: normalizedWorldProfile,
         profileRevision: sql`${worldRecords.profileRevision} + 1`,
         activeVersion: latestVer.version,
         archivedAt: snap.archived ? now : null,
@@ -321,13 +335,18 @@ export async function restoreLocationHistory(actorId: string, locationId: string
       if (validRefIds.length > 0) nextDetails.referenceImageIds = validRefIds;
       else delete nextDetails.referenceImageIds;
     }
+    const activeStoryRowsForLoc = await tx.select({ id: stories.id }).from(stories)
+      .where(and(eq(stories.universeId, universeId), isNull(stories.deletedAt)));
+    const activeStorySetForLoc = new Set(activeStoryRowsForLoc.map((s) => s.id));
+    const normalizedLocProfile = normalizePlaceProfile(snap.placeProfile);
+    normalizedLocProfile.linkedStoryIds = normalizedLocProfile.linkedStoryIds.filter((id) => activeStorySetForLoc.has(id));
     const now = new Date();
 
     await tx
       .update(locations)
       .set({
         name: snap.name || loc.name,
-        placeProfile: normalizePlaceProfile(snap.placeProfile),
+        placeProfile: normalizedLocProfile,
         placeRevision: sql`${locations.placeRevision} + 1`,
       })
       .where(eq(locations.id, locationId));
@@ -426,7 +445,10 @@ export async function restoreStoryHistory(actorId: string, storyId: string, hist
         : [],
     );
 
-    const candidateCharIds = snapScenes.flatMap((s) => s.shots.map((sh) => sh.characterVersionId)).filter((v): v is string => Boolean(v));
+    const candidateCharIds = snapScenes.flatMap((s) => s.shots.flatMap((sh) => [
+      ...(sh.characterVersionId ? [sh.characterVersionId] : []),
+      ...(Array.isArray(sh.production?.castVersionIds) ? sh.production.castVersionIds : []),
+    ])).filter((v): v is string => Boolean(v));
     const validCharIds = new Set(
       candidateCharIds.length
         ? (await tx.select({ id: characterVersions.id }).from(characterVersions)
@@ -436,10 +458,39 @@ export async function restoreStoryHistory(actorId: string, storyId: string, hist
         : [],
     );
 
+    const candidatePropVerIds = snapScenes.flatMap((s) =>
+      s.shots.flatMap((sh) => (Array.isArray(sh.production?.props) ? sh.production.props.map((p) => p.versionId) : [])),
+    ).filter((v): v is string => Boolean(v));
+    const validPropVerIds = new Set(
+      candidatePropVerIds.length
+        ? (await tx.select({ id: worldRecordVersions.id }).from(worldRecordVersions)
+            .innerJoin(worldRecords, eq(worldRecords.id, worldRecordVersions.recordId))
+            .where(and(
+              eq(worldRecords.universeId, universeId),
+              isNull(worldRecords.archivedAt),
+              inArray(worldRecordVersions.id, candidatePropVerIds),
+            )))
+            .map((r) => r.id)
+        : [],
+    );
+
+    const candidateMediaIds = snapScenes.flatMap((s) =>
+      s.shots.flatMap((sh) => [
+        sh.production?.pictureId,
+        sh.production?.videoId,
+        ...(Array.isArray(sh.production?.takeIds) ? sh.production.takeIds : []),
+      ]),
+    ).filter((v): v is string => Boolean(v));
+    const validMediaRows = await validUniverseAssets(tx, universeId, ownerId, candidateMediaIds, { requireApproved: true });
+    const validMediaIds = new Set(validMediaRows.map((r) => r.id));
+
     const candidateAudioIds = snapScenes.flatMap((s) =>
       s.shots.flatMap((sh) => sh.dialogue.map((d) => d.audioId)),
     ).filter((v): v is string => Boolean(v));
     const validAudioIds = await validUniverseImageIds(tx, universeId, ownerId, candidateAudioIds, "audio");
+
+    // Delete all dialogue lines for the story upfront so lines moved between shots never collide on PK
+    await tx.delete(dialogueLines).where(eq(dialogueLines.storyId, storyId));
 
     const existingScenes = await tx.select({ id: scenes.id, position: scenes.position }).from(scenes)
       .where(eq(scenes.storyId, storyId));
@@ -511,6 +562,18 @@ export async function restoreStoryHistory(actorId: string, storyId: string, hist
         const shotPos = shIdx + 1;
         const charVerId = sh.characterVersionId && validCharIds.has(sh.characterVersionId) ? sh.characterVersionId : null;
         const durationMs = Math.max(100, Number(sh.durationMs) || 5000);
+        const rawProd = (sh.production ?? {}) as ShotProduction;
+        const sanitizedPictureId = rawProd.pictureId && validMediaIds.has(rawProd.pictureId) ? rawProd.pictureId : null;
+        const sanitizedVideoId = rawProd.videoId && validMediaIds.has(rawProd.videoId) ? rawProd.videoId : null;
+        const sanitizedProd: ShotProduction = {
+          ...rawProd,
+          pictureId: sanitizedPictureId,
+          videoId: sanitizedVideoId,
+          ...(Array.isArray(rawProd.takeIds) ? { takeIds: rawProd.takeIds.filter((id) => validMediaIds.has(id)) } : {}),
+          ...(Array.isArray(rawProd.castVersionIds) ? { castVersionIds: rawProd.castVersionIds.filter((id) => validCharIds.has(id)) } : {}),
+          ...(Array.isArray(rawProd.props) ? { props: rawProd.props.filter((p) => validPropVerIds.has(p.versionId)) } : {}),
+          status: rawProd.status === "approved" && !sanitizedPictureId && !sanitizedVideoId ? "draft" : rawProd.status,
+        };
         if (existingShotSet.has(sh.id)) {
           await tx.update(shots).set({
             position: shotPos,
@@ -519,7 +582,7 @@ export async function restoreStoryHistory(actorId: string, storyId: string, hist
             camera: sh.camera ?? "",
             durationMs,
             characterVersionId: charVerId,
-            production: sh.production ?? {},
+            production: sanitizedProd,
             deletedAt: null,
             revision: sql`${shots.revision} + 1`,
           }).where(eq(shots.id, sh.id));
@@ -533,11 +596,10 @@ export async function restoreStoryHistory(actorId: string, storyId: string, hist
             camera: sh.camera ?? "",
             durationMs,
             characterVersionId: charVerId,
-            production: sh.production ?? {},
+            production: sanitizedProd,
           });
         }
 
-        await tx.delete(dialogueLines).where(eq(dialogueLines.shotId, sh.id));
         const lines = Array.isArray(sh.dialogue) ? sh.dialogue : [];
         if (lines.length > 0) {
           await tx.insert(dialogueLines).values(

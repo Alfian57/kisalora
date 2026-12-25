@@ -28,15 +28,20 @@ export async function sendAuthMail(
   codeOrLink: string,
   request?: Request,
 ) {
+  if (/[\r\n\0]/.test(to) || !to.trim()) {
+    throw new Error("Invalid mail recipient address.");
+  }
+  const safeTo = to.trim();
   const requestedLocale = request?.headers.get("x-kisalora-locale");
   const locale = hasLocale(routing.locales, requestedLocale) ? requestedLocale : routing.defaultLocale;
-  const [subject, instructions] = mailCopy[locale][kind];
+  const [rawSubject, instructions] = mailCopy[locale][kind];
+  const subject = rawSubject.replace(/[\r\n]+/g, " ");
   const text = `${instructions}\n\n${codeOrLink}\n`;
 
   if (settings.mail.transport === "file") {
     const folder = resolve(getStorageRoot(), "mail");
     await mkdir(folder, { recursive: true, mode: 0o700 });
-    await writeFile(resolve(folder, `${Date.now()}-${randomUUID()}.txt`), `To: ${to}\nSubject: ${subject}\n\n${text}`, {
+    await writeFile(resolve(folder, `${Date.now()}-${randomUUID()}.txt`), `To: ${safeTo}\nSubject: ${subject}\n\n${text}`, {
       mode: 0o600,
       flag: "wx",
     });
@@ -46,12 +51,12 @@ export async function sendAuthMail(
   const transport = createTransport({
     host: settings.mail.host,
     port: settings.mail.port,
-    secure: false,
+    secure: settings.mail.port === 465,
     connectionTimeout: 4000,
     greetingTimeout: 4000,
     socketTimeout: 8000,
     disableFileAccess: true,
     disableUrlAccess: true,
   });
-  await transport.sendMail({ from: { name: "Kisalora", address: settings.mail.from }, to, subject, text });
+  await transport.sendMail({ from: { name: "Kisalora", address: settings.mail.from }, to: safeTo, subject, text });
 }

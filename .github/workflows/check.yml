@@ -35,8 +35,12 @@ jobs:
           OUT="$(bunx drizzle-kit generate --name ci_drift_check 2>&1)"
           echo "$OUT"
           echo "$OUT" | grep -q "No schema changes, nothing to migrate"
-      - run: bun run test:unit
+      - run: bun run test:coverage:unit
       - run: bun run build
+      - name: Build worker and verify no server-only imports
+        run: |
+          bun run worker:build
+          ! grep -q "server-only" build/worker/index.mjs
 
   integration:
     runs-on: ubuntu-latest
@@ -119,9 +123,10 @@ jobs:
           mkdir -p .local/test-storage
           STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run db:migrate
           STORAGE_ROOT="$PWD/.local/test-storage" bun run db:seed:test
+          STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run build
       - name: Run Playwright E2E tests (${{ matrix.project }})
         run: |
-          STORAGE_ROOT="$PWD/.local/test-storage" bun run test:web > .local/e2e-web.log 2>&1 &
+          STORAGE_ROOT="$PWD/.local/test-storage" bun run test:web:prod > .local/e2e-web.log 2>&1 &
           WEB_PID=$!
           trap 'kill $WEB_PID 2>/dev/null || true' EXIT
           for i in $(seq 1 60); do
@@ -191,9 +196,10 @@ jobs:
           mkdir -p .local/test-storage
           STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run db:migrate
           STORAGE_ROOT="$PWD/.local/test-storage" bun run db:seed:test
+          STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run build
       - name: Run WebKit critical-flow and Firefox smoke tests
         run: |
-          STORAGE_ROOT="$PWD/.local/test-storage" bun run test:web > .local/e2e-cross-web.log 2>&1 &
+          STORAGE_ROOT="$PWD/.local/test-storage" bun run test:web:prod > .local/e2e-cross-web.log 2>&1 &
           WEB_PID=$!
           trap 'kill $WEB_PID 2>/dev/null || true' EXIT
           for i in $(seq 1 60); do
@@ -253,6 +259,7 @@ jobs:
           mkdir -p .local/test-storage
           STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run db:migrate
           STORAGE_ROOT="$PWD/.local/test-storage" bun run db:seed:test
+          STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run build
           bun run worker:build
       - name: Run render export E2E test
         env:
@@ -260,7 +267,7 @@ jobs:
         run: |
           STORAGE_ROOT="$PWD/.local/test-storage" node --env-file=env/.env.test build/worker/index.mjs > .local/e2e-worker.log 2>&1 &
           WORKER_PID=$!
-          STORAGE_ROOT="$PWD/.local/test-storage" bun run test:web > .local/e2e-web.log 2>&1 &
+          STORAGE_ROOT="$PWD/.local/test-storage" bun run test:web:prod > .local/e2e-web.log 2>&1 &
           WEB_PID=$!
           trap 'kill $WEB_PID $WORKER_PID 2>/dev/null || true' EXIT
           for i in $(seq 1 60); do
@@ -270,7 +277,14 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:3107/readyz
-          curl -fsS http://127.0.0.1:3107/en/sign-in >/dev/null 2>&1 || true
+          kill -0 "$WORKER_PID"
+          for i in $(seq 1 30); do
+            HB="$(bun --env-file=env/.env.test -e 'import { openTestDb } from "./tests/e2e/fixtures"; const { db, pool } = openTestDb(); const r = await db.execute("SELECT count(*)::int AS c FROM system_heartbeats"); console.log(r.rows[0]?.c ?? 0); await pool.end();')"
+            if [ "${HB:-0}" -ge 1 ]; then break; fi
+            sleep 1
+          done
+          test "${HB:-0}" -ge 1
+          kill -0 "$WORKER_PID"
           bun --env-file=env/.env.test run playwright test tests/e2e/studio-export.spec.ts --project=en-desktop
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -438,6 +452,25 @@ jobs:
           test "$(echo "$HEADERS" | grep -ic '^content-security-policy:.*frame-ancestors')" = "1"
           test "$(echo "$HEADERS" | grep -ic '^content-security-policy:')" = "1"
 
+  mutation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run test:mutate
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutation-report
+          path: reports/mutation/
+          retention-days: 7
+
   provider-sandbox-smoke:
     if: github.event_name == 'workflow_dispatch' && inputs.run_sandbox_smoke == true
     runs-on: ubuntu-latest
@@ -465,4 +498,12 @@ jobs:
             const client = dodoClient("test");
             const page = await client.products.list({ page_size: 1 });
             console.log("Dodo test mode reachable; products sampled:", page.items.length);
+            const falRes = await fetch("https://queue.fal.run/fal-ai/flux/schnell/requests/00000000-0000-0000-0000-000000000000/status", {
+              method: "GET",
+              headers: { Authorization: `Key ${process.env.FAL_KEY}` },
+            });
+            if (falRes.status === 401 || falRes.status === 403) {
+              throw new Error(`fal.ai credentials rejected: HTTP ${falRes.status}`);
+            }
+            console.log("fal.ai queue endpoint reachable; status:", falRes.status);
           '

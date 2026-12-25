@@ -117,6 +117,6 @@ describe("i18n message bundle integrity", () => {
 
     // Track current baseline count so regressions fail immediately without breaking on pre-existing strings.
     // Lower this ceiling as hardcoded literals are migrated into messages/*.json.
-    expect(suspected.length, `Hardcoded client JSX strings:\n${suspected.slice(0, 30).join("\n")}`).toBeLessThanOrEqual(40);
+    expect(suspected.length, `Hardcoded client JSX strings:\n${suspected.slice(0, 30).join("\n")}`).toBeLessThanOrEqual(1);
   });
 });

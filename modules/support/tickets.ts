@@ -527,13 +527,24 @@ export async function replyToAdminTicket(
     });
 
     if (input.internalNote) {
+      const nextAssignedAdminId = ticket.assignedAdminId ?? adminUserId;
       await tx
         .update(supportTickets)
         .set({
-          assignedAdminId: ticket.assignedAdminId ?? adminUserId,
+          assignedAdminId: nextAssignedAdminId,
           updatedAt: now,
         })
         .where(eq(supportTickets.id, ticket.id));
+
+      await recordConfigAudit(tx, {
+        actorUserId: adminUserId,
+        action: "support_ticket.internal_note",
+        entityType: "support_ticket",
+        entityId: ticket.id,
+        before: { assignedAdminId: ticket.assignedAdminId },
+        after: { assignedAdminId: nextAssignedAdminId, internalNote: true },
+        summary: `Added internal note to ${ticket.ticketNumber}`,
+      });
     } else {
       const nextStatus: SupportTicketStatus =
         input.nextStatus ?? (ticket.status === "open" || ticket.status === "in_progress" ? "waiting_user" : ticket.status);

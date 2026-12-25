@@ -8,6 +8,7 @@ import {
   characterVersions,
   referenceSlots,
   storedImages,
+  stories,
   universes,
   user,
   type CharacterHistoryChangeType,
@@ -110,11 +111,17 @@ export async function restoreCharacterHistory(actorId: string, characterId: stri
       .limit(1);
     if (!target) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
-    const [activeVer] = charAccess.activeVersionId
+    const [currentChar] = await tx
+      .select({ activeVersionId: characters.activeVersionId })
+      .from(characters)
+      .where(and(eq(characters.id, characterId), eq(characters.universeId, charAccess.universeId)))
+      .for("update");
+    const targetVersionId = currentChar?.activeVersionId ?? null;
+    const [activeVer] = targetVersionId
       ? await tx
           .select()
           .from(characterVersions)
-          .where(and(eq(characterVersions.id, charAccess.activeVersionId), eq(characterVersions.characterId, characterId)))
+          .where(and(eq(characterVersions.id, targetVersionId), eq(characterVersions.characterId, characterId)))
           .limit(1)
       : await tx
           .select()
@@ -178,6 +185,17 @@ export async function restoreCharacterHistory(actorId: string, characterId: stri
         };
       });
     }
+    const activeStoryRows = await tx
+      .select({ id: stories.id })
+      .from(stories)
+      .where(and(eq(stories.universeId, charAccess.universeId), isNull(stories.deletedAt)));
+    const activeStoryIds = new Set(activeStoryRows.map((row) => row.id));
+    if (Array.isArray(nextProfile.states)) {
+      nextProfile.states = nextProfile.states.filter((state) => activeStoryIds.has(state.storyId));
+    }
+    const nextPersona = normalizeCharacterPersona(snap.persona);
+    nextPersona.arcs = nextPersona.arcs.filter((arc) => activeStoryIds.has(arc.storyId));
+
     const now = new Date();
     await tx
       .update(characterVersions)
@@ -211,7 +229,7 @@ export async function restoreCharacterHistory(actorId: string, characterId: stri
       .update(characters)
       .set({
         activeVersionId: activeVer.id,
-        persona: normalizeCharacterPersona(snap.persona),
+        persona: nextPersona,
         personaRevision: sql`${characters.personaRevision} + 1`,
       })
       .where(eq(characters.id, characterId));

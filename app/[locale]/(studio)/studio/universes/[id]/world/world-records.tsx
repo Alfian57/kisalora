@@ -24,7 +24,7 @@ import css from "../production.module.css";
 import tabCss from "../characters/character-tabs.module.css";
 
 type Props = {
-  id: string; path: string; usage: Usage; editable: boolean; images: Option[]; stories: Option[];
+  id: string; path: string; usage: Usage; isOwner?: boolean; editable: boolean; images: Option[]; stories: Option[];
   plan: { code: string; limits: PlanLimits }; provider: "mock" | "fal";
   people: Option[]; locations: Place[]; records: Entry[]; initial: string;
   browserItems: { id: string; kind: Kind; name: string; image: string | null; archivedAt: Date | null }[];
@@ -35,7 +35,7 @@ type WorldTab = "details" | "profile" | "usage";
 const kinds = ["location", ...recordKinds] as const;
 
 export function WorldRecords({
-  id, path, usage, editable, images, stories, plan, provider, people, locations, records, initial,
+  id, path, usage, isOwner = false, editable, images, stories, plan, provider, people, locations, records, initial,
   browserItems, browserCounts, browserTotal, nextCursor,
 }: Props) {
   const router = useRouter();
@@ -251,7 +251,7 @@ export function WorldRecords({
           {t("timeline")}
         </button>
         <span className={css.grow} />
-        {editable && (
+        {editable && isOwner && (
           <button type="button" className={css.primary} onClick={() => setAiOpen(true)}>
             <Icon name="sparkles" size={15} />
             {ai("generateWorld")}
@@ -585,25 +585,27 @@ export function WorldRecords({
         )}
       </WorkspaceDialog>
 
-      <AiPromptDialog
-        open={aiOpen}
-        title={ai("drawer.worldTitle")}
-        onClose={() => setAiOpen(false)}
-        universeId={id}
-        path={path}
-        planCode={plan.code}
-        limits={plan.limits}
-        provider={provider}
-        editable={editable}
-        images={images.map((item) => ({ id: item.value, title: item.label }))}
-        feature="world"
-        fixedKind="image"
-        worldRecordId={entry?.id}
-        locationVersionId={place?.versionId}
-        initialTitle={name ?? ""}
-        initialPrompt={worldPrompt}
-        autoPromptText={worldPrompt}
-      />
+      {editable && isOwner && (
+        <AiPromptDialog
+          open={aiOpen}
+          title={ai("drawer.worldTitle")}
+          onClose={() => setAiOpen(false)}
+          universeId={id}
+          path={path}
+          planCode={plan.code}
+          limits={plan.limits}
+          provider={provider}
+          editable={editable}
+          images={images.map((item) => ({ id: item.value, title: item.label }))}
+          feature="world"
+          fixedKind="image"
+          worldRecordId={entry?.id}
+          locationVersionId={place?.versionId}
+          initialTitle={name ?? ""}
+          initialPrompt={worldPrompt}
+          autoPromptText={worldPrompt}
+        />
+      )}
     </section>
   );
 }

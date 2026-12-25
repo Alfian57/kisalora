@@ -8,9 +8,16 @@ import { listAdminAccounts, lookupAccounts, readAdminAccount, suggestAccounts } 
 import { createPlanVersion, updatePlanFeatures } from "@/modules/admin/plans";
 import { updateModel } from "@/modules/admin/models";
 import { startTestDatabase } from "./database";
-import { jsonRequest, stubTestOrigin, type MockSessionAccount } from "./http-harness";
+import { jsonRequest, sessionFromAccount, stubTestOrigin, type MockSessionAccount } from "./http-harness";
 
 vi.mock("server-only", () => ({}));
+vi.mock("react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react")>();
+  return { ...actual, cache: <T extends (...args: never[]) => unknown>(fn: T) => fn };
+});
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers(),
+}));
 vi.mock("next/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("next/server")>();
   return { ...actual, connection: async () => undefined };
@@ -28,24 +35,13 @@ vi.mock("@/db/client", () => ({
   },
 }));
 
-vi.mock("@/lib/auth/session", async () => {
-  const { ApiError } = await import("@/lib/api-error");
-  return {
-    getAccount: async () => state.account,
-    requireApiAccount: async () => {
-      if (!state.account) throw new ApiError(401, "UNAUTHENTICATED", "errors.unauthenticated");
-      if (state.account.mustChangePassword) throw new ApiError(403, "PASSWORD_CHANGE_REQUIRED", "passwordChange.required");
-      if (state.account.role === "admin") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
-      return state.account;
+vi.mock("@/lib/auth/server", () => ({
+  getAuth: () => ({
+    api: {
+      getSession: async () => sessionFromAccount(state.account),
     },
-    requireApiAdminAccount: async () => {
-      if (!state.account) throw new ApiError(401, "UNAUTHENTICATED", "errors.unauthenticated");
-      if (state.account.mustChangePassword) throw new ApiError(403, "PASSWORD_CHANGE_REQUIRED", "passwordChange.required");
-      if (state.account.role !== "admin") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
-      return state.account;
-    },
-  };
-});
+  }),
+}));
 
 import { POST as searchRoute } from "@/app/api/v1/admin/accounts/search/route";
 import { POST as directoryRoute } from "@/app/api/v1/admin/accounts/directory/route";

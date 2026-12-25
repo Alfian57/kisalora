@@ -267,7 +267,7 @@ export function TicketsStudioClient({
             <div className={css.detailPanel}>
               {loadingDetail ? (
                 <div className={css.emptyState} style={{ border: 0 }}>
-                  <p>Loading...</p>
+                  <p>{t("loading")}</p>
                 </div>
               ) : !detail ? (
                 <div className={css.emptyState} style={{ border: 0 }}>

@@ -5,9 +5,22 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/db/connect";
 import { user } from "@/db/schema";
 import { startTestDatabase } from "./database";
-import { jsonRequest, stubTestOrigin, type MockSessionAccount } from "./http-harness";
+import { jsonRequest, sessionFromAccount, stubTestOrigin, type MockSessionAccount } from "./http-harness";
 
 vi.mock("server-only", () => ({}));
+vi.mock("react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react")>();
+  return { ...actual, cache: <T extends (...args: never[]) => unknown>(fn: T) => fn };
+});
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers(),
+  cookies: async () => ({
+    get: () => undefined,
+    set: () => undefined,
+    delete: () => undefined,
+    getAll: () => [],
+  }),
+}));
 vi.mock("next/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("next/server")>();
   return { ...actual, connection: async () => undefined };
@@ -25,24 +38,13 @@ vi.mock("@/db/client", () => ({
   },
 }));
 
-vi.mock("@/lib/auth/session", async () => {
-  const { ApiError } = await import("@/lib/api-error");
-  return {
-    getAccount: async () => state.account,
-    requireApiAccount: async () => {
-      if (!state.account) throw new ApiError(401, "UNAUTHENTICATED", "errors.unauthenticated");
-      if (state.account.mustChangePassword) throw new ApiError(403, "PASSWORD_CHANGE_REQUIRED", "passwordChange.required");
-      if (state.account.role === "admin") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
-      return state.account;
+vi.mock("@/lib/auth/server", () => ({
+  getAuth: () => ({
+    api: {
+      getSession: async () => sessionFromAccount(state.account),
     },
-    requireApiAdminAccount: async () => {
-      if (!state.account) throw new ApiError(401, "UNAUTHENTICATED", "errors.unauthenticated");
-      if (state.account.mustChangePassword) throw new ApiError(403, "PASSWORD_CHANGE_REQUIRED", "passwordChange.required");
-      if (state.account.role !== "admin") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
-      return state.account;
-    },
-  };
-});
+  }),
+}));
 
 const MUTATION_METHODS = ["POST", "PUT", "PATCH"] as const;
 
@@ -72,9 +74,6 @@ const NON_JSON_OR_PARAM_ONLY_MUTATIONS = new Set([
   "POST app/api/v1/characters/[id]/history/[historyId]/restore/route.ts",
   "POST app/api/v1/character-versions/[id]/approve/route.ts",
   "POST app/api/v1/character-versions/[id]/references/route.ts",
-  "POST app/api/v1/character-versions/[id]/references/generate/route.ts",
-  "POST app/api/v1/character-versions/[id]/looks/generate/route.ts",
-  "POST app/api/v1/character-versions/[id]/reference-kit/route.ts",
   "POST app/api/v1/generation/jobs/[id]/cancel/route.ts",
   "POST app/api/v1/locations/[id]/history/[historyId]/restore/route.ts",
   "POST app/api/v1/location-versions/[id]/approve/route.ts",
@@ -166,11 +165,11 @@ describe("API v1 mutation contract validation sweep", () => {
         const handler = mod[method]!;
         const req = jsonRequest(urlPathFromRouteFile(rel), {
           method,
-          body: { __invalid_contract_probe__: 12345, unexpectedNested: { bad: true } },
+          body: [{ __invalid_contract_probe__: 12345 }],
           headers: { "Idempotency-Key": `probe-${randomUUID()}` },
         });
         const res = await handler(req, { params: Promise.resolve(buildParams(rel)) });
-        if (![400, 404, 415, 422].includes(res.status)) {
+        if (![400, 415, 422].includes(res.status)) {
           failures.push(`${key} returned ${res.status} for invalid body`);
           continue;
         }
