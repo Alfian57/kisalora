@@ -90,7 +90,7 @@ export function WorkspaceBar({ base, brandLabel, name, avatarUrl, accountLabel, 
     </div>
     {children}
     {tools}
-    <Dropdown label={studio("locale")} align="end" className={styles.languagePicker}
+    <Dropdown label={`${locale.toUpperCase()} — ${studio("locale")}`} align="end" className={styles.languagePicker}
       summary={<span className={styles.languageSummary}><Icon name="globe" size={15} /><span>{locale.toUpperCase()}</span></span>}>
       {routing.locales.map((language) => <a key={language} href={localePath(pathname, language)} lang={language}
         aria-current={language === locale ? "page" : undefined} aria-disabled={switching || language === locale}

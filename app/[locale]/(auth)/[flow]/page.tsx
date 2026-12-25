@@ -78,7 +78,7 @@ async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[f
               </span>
             ) : (
               <a
-                aria-label={languages[language]}
+                aria-label={`${language.toUpperCase()} — ${languages[language]}`}
                 href={`${homePath(language)}/${flow}${localeSwitchSuffix}`}
                 hrefLang={language}
                 key={language}

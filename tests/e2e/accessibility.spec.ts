@@ -11,7 +11,13 @@ async function assertNoSeriousA11yViolations(page: Page, routeLabel: string) {
   const severe = results.violations.filter((v) => v.impact && SERIOUS_IMPACTS.has(v.impact));
   if (severe.length > 0) {
     const summary = severe
-      .map((v) => `[${v.impact}] ${v.id}: ${v.help} (${v.nodes.length} nodes)`)
+      .map((v) => {
+        const targets = v.nodes
+          .slice(0, 5)
+          .map((n) => `  - ${n.target.join(" ")} :: ${n.html.slice(0, 180)}`)
+          .join("\n");
+        return `[${v.impact}] ${v.id}: ${v.help} (${v.nodes.length} nodes)\n${targets}`;
+      })
       .join("\n");
     console.error(`Serious/critical accessibility violations on ${routeLabel}:\n${summary}`);
     throw new Error(`Serious/critical accessibility violations on ${routeLabel}:\n${summary}`);
