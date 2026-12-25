@@ -87,7 +87,7 @@ export function ProductionRail({ copy }: ProductionProps) {
                     key={phase}
                     type="button"
                     title={phase}
-                    aria-label={phase}
+                    aria-label={`0${index + 1} — ${phase}`}
                     aria-current={index === active ? "step" : undefined}
                     onClick={() => selectPhase(index)}
                   >

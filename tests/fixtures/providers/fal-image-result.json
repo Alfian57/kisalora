@@ -1,0 +1,15 @@
+{
+  "requestId": "req_fal_image_01",
+  "data": {
+    "images": [
+      {
+        "url": "https://v3.fal.media/files/example/output.png",
+        "width": 1024,
+        "height": 1024,
+        "content_type": "image/png"
+      }
+    ],
+    "prompt": "Emerald archive library lit by lanterns",
+    "seed": 42
+  }
+}

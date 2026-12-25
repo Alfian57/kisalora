@@ -4,14 +4,32 @@ export default defineConfig({
   testDir: "./tests/e2e",
   timeout: 90_000,
   expect: { timeout: 20_000 },
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 1 : 0,
   workers: 1,
+  reporter: process.env.CI
+    ? [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]]
+    : [["list"]],
   use: {
     baseURL: process.env.KISALORA_E2E_URL ?? "http://127.0.0.1:3107",
     launchOptions: process.env.KISALORA_E2E_CHROME ? { executablePath: process.env.KISALORA_E2E_CHROME } : {},
-    trace: "off",
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
   },
   projects: [
     { name: "en-desktop", use: { ...devices["Desktop Chrome"] } },
     { name: "id-mobile", use: { ...devices["Pixel 7"] } },
+    { name: "en-mobile", use: { ...devices["Pixel 7"] } },
+    { name: "id-desktop", use: { ...devices["Desktop Chrome"] } },
+    {
+      name: "webkit-mobile-safari",
+      use: { ...devices["iPhone 14"] },
+      testMatch: /(auth-flows|studio|studio-demo|jobs-and-portfolio|studio-export)\.spec\.ts/,
+    },
+    {
+      name: "firefox-smoke",
+      use: { ...devices["Desktop Firefox"] },
+      testMatch: /landing\.spec\.ts/,
+    },
   ],
 });

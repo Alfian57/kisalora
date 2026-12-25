@@ -19,9 +19,8 @@ describe("shot dialogue", () => {
   beforeAll(async () => { setup = await startTestDatabase(); state.db = setup.db; });
   afterAll(async () => { state.db = null; await setup?.close(); });
 
-  it("stores localized voice timing, includes it in the storyboard, and enforces ownership and revisions", async () => {
+  async function seedShot() {
     const { account, project } = await fixture(setup.db);
-    const outsider = await fixture(setup.db);
     const story = await createStory(account.id, project.id, { title: "A quiet arrival", synopsis: "" });
     const scene = await createScene(account.id, story.id, { title: "The station", summary: "", locationVersionId: null });
     const shot = await createShot(account.id, scene.id, {
@@ -31,15 +30,33 @@ describe("shot dialogue", () => {
       shotId: shot.id, speaker: "Mira", text: "We made it.", spokenLanguage: "id-ID",
       voiceProfileCode: "licensed-default", voiceProfileVersion: 2, startMs: 1200, endMs: 3100,
     };
+    return { account, project, story, scene, shot, input };
+  }
+
+  it("stores localized voice timing and includes dialogue in the storyboard", async () => {
+    const { account, story, input } = await seedShot();
     const line = await createDialogueLine(account.id, story.id, input);
+
     expect(line.spokenLanguage).toBe("id-ID");
-    expect((await listDialogueLines(account.id, story.id))).toMatchObject([{ text: "We made it." }]);
+    expect(await listDialogueLines(account.id, story.id)).toMatchObject([{ text: "We made it." }]);
     expect((await readStoryboard(account.id, story.id)).scenes[0]?.shots[0]?.dialogue).toMatchObject([{ speaker: "Mira" }]);
+  });
+
+  it("blocks outsiders from reading or updating another creator's dialogue", async () => {
+    const { account, story, input } = await seedShot();
+    const outsider = await fixture(setup.db);
+    const line = await createDialogueLine(account.id, story.id, input);
+
     await expect(listDialogueLines(outsider.account.id, story.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(updateDialogueLine(outsider.account.id, line.id, { ...input, revision: line.revision }))
       .rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
 
+  it("enforces optimistic revision locking on update and deletes cleanly", async () => {
+    const { account, story, input } = await seedShot();
+    const line = await createDialogueLine(account.id, story.id, input);
     const updated = await updateDialogueLine(account.id, line.id, { ...input, text: "Kita sampai.", revision: line.revision });
+
     await expect(updateDialogueLine(account.id, line.id, { ...input, revision: line.revision }))
       .rejects.toMatchObject({ code: "REVISION_CONFLICT" });
     expect(await deleteDialogueLine(account.id, updated.id)).toMatchObject({ deleted: true });

@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database, Transaction } from "@/db/connect";
 import {
@@ -172,14 +172,10 @@ export async function getGenerationWorkspaceStatus(
   universeId: string,
   now = new Date(),
 ) {
-  const accessCondition = or(
-    eq(universes.ownerUserId, ownerId),
-    sql`EXISTS (SELECT 1 FROM universe_members members WHERE members.universe_id = ${universes.id} AND members.user_id = ${ownerId})`,
-  );
   const [project] = await db
     .select({ id: universes.id, ownerUserId: universes.ownerUserId })
     .from(universes)
-    .where(and(eq(universes.id, universeId), accessCondition, isNull(universes.deletedAt)))
+    .where(and(eq(universes.id, universeId), eq(universes.ownerUserId, ownerId), isNull(universes.deletedAt)))
     .limit(1);
   if (!project) throw missing();
 

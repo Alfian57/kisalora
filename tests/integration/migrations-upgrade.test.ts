@@ -1,0 +1,226 @@
+import { randomUUID } from "node:crypto";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { getTableColumns, getTableName, isTable, sql } from "drizzle-orm";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { Pool } from "pg";
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { connectDatabase } from "@/db/connect";
+import * as schema from "@/db/schema";
+import { startTestDatabase } from "./database";
+
+const connectionString =
+  process.env.TEST_DATABASE_URL ??
+  "postgresql://kisalora_test:kisalora-test-local@127.0.0.1:55432/kisalora_test";
+const journalSchema = z.object({ entries: z.array(z.object({ tag: z.string() }).passthrough()) }).passthrough();
+
+async function withDisposableDb(run: (ctx: { db: ReturnType<typeof connectDatabase>["db"]; dir: string }) => Promise<void>) {
+  const base = new URL(connectionString);
+  const dir = await mkdtemp(join(tmpdir(), "kisalora-mig-"));
+  const admin = new Pool({ connectionString });
+  const dbName = `mig_${randomUUID().replaceAll("-", "")}`;
+  await admin.query(`CREATE DATABASE ${dbName}`);
+  base.pathname = `/${dbName}`;
+  const { db, pool } = connectDatabase(4, base.href);
+  try {
+    await run({ db, dir });
+  } finally {
+    await pool.end();
+    await admin.query(`DROP DATABASE ${dbName} WITH (FORCE)`).catch(() => undefined);
+    await admin.end();
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+async function applyMigrationsUpTo(db: ReturnType<typeof connectDatabase>["db"], dir: string, maxTagInclusive: string) {
+  const folder = join(dir, `mig-${maxTagInclusive}`);
+  await mkdir(join(folder, "meta"), { recursive: true });
+  const manifest = journalSchema.parse(JSON.parse(await readFile("db/migrations/meta/_journal.json", "utf8")));
+  manifest.entries = manifest.entries.filter(({ tag }) => tag <= maxTagInclusive);
+  await writeFile(join(folder, "meta/_journal.json"), JSON.stringify(manifest));
+  await Promise.all(
+    manifest.entries.map(({ tag }) => copyFile(`db/migrations/${tag}.sql`, join(folder, `${tag}.sql`))),
+  );
+  await migrate(db, { migrationsFolder: folder });
+}
+
+describe("database migrations upgrade integrity and schema parity", () => {
+  it("preserves legacy user and universe records when upgrading from pre-0006 through latest", async () => {
+    const setup = await startTestDatabase(true);
+    try {
+      const legacy = setup.legacy!;
+      const users = await setup.db.execute<{ id: string; email: string }>(
+        sql`SELECT id, email FROM users WHERE id = ${legacy.account.id}`,
+      );
+      expect(users.rows).toEqual([{ id: legacy.account.id, email: legacy.account.email }]);
+
+      const projects = await setup.db.execute<{ id: string; name: string; owner_user_id: string }>(
+        sql`SELECT id, name, owner_user_id FROM universes WHERE id = ${legacy.project.id}`,
+      );
+      expect(projects.rows).toEqual([
+        { id: legacy.project.id, name: legacy.project.name, owner_user_id: legacy.account.id },
+      ]);
+    } finally {
+      await setup.close();
+    }
+  });
+
+  it("preserves populated rows when upgrading from 0006_simulation_ledger through latest", async () => {
+    await withDisposableDb(async ({ db, dir }) => {
+      await applyMigrationsUpTo(db, dir, "0006_simulation_ledger");
+      const userId = randomUUID();
+      const universeId = randomUUID();
+      const storyId = randomUUID();
+      const charId = randomUUID();
+      const locId = randomUUID();
+      const imageId = randomUUID();
+      const grantId = randomUUID();
+
+      await db.execute(sql`
+        INSERT INTO users (id, name, email, email_verified)
+        VALUES (${userId}, 'Legacy 0006', ${`${userId}@example.test`}, true)
+      `);
+      await db.execute(sql`
+        INSERT INTO universes (id, owner_user_id, name, project_language)
+        VALUES (${universeId}, ${userId}, 'World 0006', 'en')
+      `);
+      await db.execute(sql`
+        INSERT INTO stories (id, universe_id, title, language)
+        VALUES (${storyId}, ${universeId}, 'Pilot 0006', 'en')
+      `);
+      await db.execute(sql`
+        INSERT INTO characters (id, universe_id, name)
+        VALUES (${charId}, ${universeId}, 'Hero 0006')
+      `);
+      await db.execute(sql`
+        INSERT INTO locations (id, universe_id, name)
+        VALUES (${locId}, ${universeId}, 'Hall 0006')
+      `);
+      await db.execute(sql`
+        INSERT INTO stored_images (id, owner_user_id, universe_id, original_name, mime, bytes, sha256, width, height, ready_at)
+        VALUES (${imageId}, ${userId}, ${universeId}, 'legacy.png', 'image/png', 1024, ${"a".repeat(64)}, 64, 64, now())
+      `);
+      await db.execute(sql`
+        INSERT INTO credit_grants (id, owner_user_id, source, source_event, total_credits)
+        VALUES (${grantId}, ${userId}, 'WELCOME', 'upgrade-0006', 400)
+      `);
+
+      // Upgrade through 0020_entity_history_types
+      await migrate(db, { migrationsFolder: "db/migrations" });
+
+      const userRow = await db.execute<{ name: string; tour_state: unknown }>(
+        sql`SELECT name, tour_state FROM users WHERE id = ${userId}`,
+      );
+      expect(userRow.rows[0]?.name).toBe("Legacy 0006");
+      expect(userRow.rows[0]?.tour_state).toEqual({});
+
+      const imgRow = await db.execute<{ asset_type: string; bytes: string; archived_at: unknown }>(
+        sql`SELECT asset_type, bytes, archived_at FROM stored_images WHERE id = ${imageId}`,
+      );
+      expect(imgRow.rows[0]).toMatchObject({ asset_type: "image", archived_at: null });
+      expect(Number(imgRow.rows[0]?.bytes)).toBe(1024);
+
+      const grantRow = await db.execute<{ mode: string; total_credits: number }>(
+        sql`SELECT mode, total_credits FROM credit_grants WHERE id = ${grantId}`,
+      );
+      expect(grantRow.rows[0]).toEqual({ mode: "legacy", total_credits: 400 });
+
+      const charRow = await db.execute<{ name: string; persona: unknown; persona_revision: number }>(
+        sql`SELECT name, persona, persona_revision FROM characters WHERE id = ${charId}`,
+      );
+      expect(charRow.rows[0]).toEqual({ name: "Hero 0006", persona: {}, persona_revision: 1 });
+
+      const locRow = await db.execute<{ name: string; place_profile: unknown; place_revision: number }>(
+        sql`SELECT name, place_profile, place_revision FROM locations WHERE id = ${locId}`,
+      );
+      expect(locRow.rows[0]).toEqual({ name: "Hall 0006", place_profile: {}, place_revision: 1 });
+    });
+  });
+
+  it("preserves populated rows when upgrading from 0018_universe_collaboration through 0019 and 0020", async () => {
+    await withDisposableDb(async ({ db, dir }) => {
+      await applyMigrationsUpTo(db, dir, "0018_universe_collaboration");
+      const userId = randomUUID();
+      const universeId = randomUUID();
+      const recordId = randomUUID();
+
+      await db.execute(sql`
+        INSERT INTO users (id, name, email, email_verified)
+        VALUES (${userId}, 'Creator 0018', ${`${userId}@example.test`}, true)
+      `);
+      await db.execute(sql`
+        INSERT INTO universes (id, owner_user_id, name, project_language)
+        VALUES (${universeId}, ${userId}, 'World 0018', 'en')
+      `);
+      await db.execute(sql`
+        INSERT INTO world_records (id, universe_id, kind)
+        VALUES (${recordId}, ${universeId}, 'lore')
+      `);
+
+      await migrate(db, { migrationsFolder: "db/migrations" });
+
+      const userRow = await db.execute<{ name: string; must_change_password: boolean }>(
+        sql`SELECT name, must_change_password FROM users WHERE id = ${userId}`,
+      );
+      expect(userRow.rows[0]).toEqual({ name: "Creator 0018", must_change_password: false });
+
+      const recordRow = await db.execute<{ kind: string; profile: unknown; profile_revision: number }>(
+        sql`SELECT kind, profile, profile_revision FROM world_records WHERE id = ${recordId}`,
+      );
+      expect(recordRow.rows[0]).toEqual({ kind: "lore", profile: {}, profile_revision: 1 });
+
+      // Confirm 0020_entity_history_types allows asset, relationship_map, and place_map types
+      const historyId = randomUUID();
+      await db.execute(sql`
+        INSERT INTO entity_history (id, universe_id, entity_type, entity_id, version_number, change_type, snapshot)
+        VALUES (${historyId}, ${universeId}, 'relationship_map', ${universeId}, 1, 'created', '{}'::jsonb)
+      `);
+      const hist = await db.execute<{ entity_type: string }>(
+        sql`SELECT entity_type FROM entity_history WHERE id = ${historyId}`,
+      );
+      expect(hist.rows[0]?.entity_type).toBe("relationship_map");
+    });
+  });
+
+  it("matches every table and column defined in db/schema.ts after applying all SQL migrations", async () => {
+    const setup = await startTestDatabase();
+    try {
+      const cols = await setup.db.execute<{ table_name: string; column_name: string }>(sql`
+        SELECT table_name, column_name
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+      `);
+      const actual = new Map<string, Set<string>>();
+      for (const row of cols.rows) {
+        let set = actual.get(row.table_name);
+        if (!set) {
+          set = new Set();
+          actual.set(row.table_name, set);
+        }
+        set.add(row.column_name);
+      }
+
+      const missing: string[] = [];
+      for (const value of Object.values(schema)) {
+        if (!isTable(value)) continue;
+        const tableName = getTableName(value);
+        const tableCols = actual.get(tableName);
+        if (!tableCols) {
+          missing.push(`Missing table: ${tableName}`);
+          continue;
+        }
+        for (const col of Object.values(getTableColumns(value))) {
+          if (!tableCols.has(col.name)) {
+            missing.push(`Missing column: ${tableName}.${col.name}`);
+          }
+        }
+      }
+
+      expect(missing, missing.join("\n")).toEqual([]);
+    } finally {
+      await setup.close();
+    }
+  });
+});

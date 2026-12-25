@@ -19,7 +19,7 @@ test("resumes email verification after login and returns to the intended page", 
 
   await expect(page).toHaveURL("/" + locale + "/verify-email");
   await expect(page.locator("input[name=email]:visible")).toHaveCount(0);
-  await expect.poll(() => verificationCode(email)).toMatch(/^\d{6}$/);
+  await expect.poll(() => verificationCode(email), { timeout: 15_000, intervals: [200, 500, 1_000] }).toMatch(/^\d{6}$/);
   const code = await verificationCode(email);
 
   await page.goto(where);

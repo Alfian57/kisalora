@@ -97,7 +97,7 @@ export async function LandingHeader({
             {routing.locales.map((language) => (
               <a
                 aria-current={locale === language ? "page" : undefined}
-                aria-label={languages[language]}
+                aria-label={`${language.toUpperCase()} — ${languages[language]}`}
                 href={`${homePath(language)}${path}`}
                 hrefLang={language}
                 key={language}

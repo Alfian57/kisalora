@@ -1,0 +1,258 @@
+import { randomUUID } from "node:crypto";
+import { readdirSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { Database } from "@/db/connect";
+import { startTestDatabase } from "./database";
+import { jsonRequest, stubTestOrigin, type MockSessionAccount } from "./http-harness";
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/server", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("next/server")>();
+  return { ...actual, connection: async () => undefined };
+});
+
+const state = vi.hoisted(() => ({
+  db: null as Database | null,
+  account: null as MockSessionAccount,
+}));
+
+vi.mock("@/db/client", () => ({
+  getDatabase: () => {
+    if (!state.db) throw new Error("Test database not started.");
+    return state.db;
+  },
+}));
+
+vi.mock("@/lib/auth/session", async () => {
+  const { ApiError } = await import("@/lib/api-error");
+  return {
+    getAccount: async () => state.account,
+    requireApiAccount: async () => {
+      if (!state.account) throw new ApiError(401, "UNAUTHENTICATED", "errors.unauthenticated");
+      if (state.account.mustChangePassword) throw new ApiError(403, "PASSWORD_CHANGE_REQUIRED", "passwordChange.required");
+      if (state.account.role === "admin") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+      return state.account;
+    },
+    requireApiAdminAccount: async () => {
+      if (!state.account) throw new ApiError(401, "UNAUTHENTICATED", "errors.unauthenticated");
+      if (state.account.mustChangePassword) throw new ApiError(403, "PASSWORD_CHANGE_REQUIRED", "passwordChange.required");
+      if (state.account.role !== "admin") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+      return state.account;
+    },
+  };
+});
+
+const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as const;
+const MUTATION_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+/**
+ * Explicit allowlist of /api/v1 routes that intentionally do NOT require a
+ * standard authenticated user/admin session cookie.
+ */
+const PUBLIC_OR_ALTERNATE_AUTH_ROUTES: Record<string, string> = {
+  // Public plan catalog displayed on marketing and pricing pages.
+  "GET app/api/v1/plans/route.ts": "public plan catalog",
+  // Pre-verification endpoints authenticated by an encrypted HTTP-only continuation cookie.
+  "POST app/api/v1/auth/email-verification/resend/route.ts": "continuation cookie auth (pre-verification)",
+  "POST app/api/v1/auth/email-verification/verify/route.ts": "continuation cookie auth (pre-verification)",
+  // MCP JSON-RPC endpoint authenticated via Bearer token (not session cookie).
+  "POST app/api/v1/mcp/route.ts": "bearer MCP token auth",
+  // MCP stateless transport explicitly rejects SSE GET with 405 Method Not Allowed.
+  "GET app/api/v1/mcp/route.ts": "returns 405 Allow: POST, DELETE",
+  // MCP stateless transport session termination no-op returning 204.
+  "DELETE app/api/v1/mcp/route.ts": "stateless MCP no-op returning 204",
+  // Guest-accessible support chat widget (uses optional session + signed cookie).
+  "GET app/api/v1/support/chat/route.ts": "guest-accessible support chat",
+  "POST app/api/v1/support/chat/route.ts": "guest-accessible support chat",
+  "DELETE app/api/v1/support/chat/route.ts": "guest-accessible support chat",
+  // Serves avatar only if creator profile is public (returns 404 for private profiles when signed out).
+  "GET app/api/v1/users/[id]/avatar/route.ts": "public for published creator profiles; private returns 404",
+};
+
+function discoverRouteFiles(dir: string): string[] {
+  const results: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) results.push(...discoverRouteFiles(full));
+    else if (entry.name === "route.ts") results.push(full);
+  }
+  return results.sort();
+}
+
+function buildParams(relPath: string): Record<string, string> {
+  const params: Record<string, string> = {};
+  for (const match of relPath.matchAll(/\[([^\]]+)\]/g)) {
+    const name = match[1]!;
+    params[name] = name === "code" ? "image-draft" : name === "slug" ? "nonexistent-slug" : randomUUID();
+  }
+  return params;
+}
+
+function urlPathFromRouteFile(relPath: string): string {
+  const clean = relPath
+    .replace(/^app/, "")
+    .replace(/\/route\.ts$/, "")
+    .replace(/\[([^\]]+)\]/g, (_, name: string) =>
+      name === "code" ? "image-draft" : name === "slug" ? "nonexistent-slug" : randomUUID(),
+    );
+  return clean;
+}
+
+type RouteHandler = (request: Request, context: { params: Promise<Record<string, string>> }) => Promise<Response> | Response;
+type RouteModule = Partial<Record<(typeof HTTP_METHODS)[number], RouteHandler>>;
+
+const apiV1Root = resolve(process.cwd(), "app/api/v1");
+const routeFiles = discoverRouteFiles(apiV1Root).map((abs) => ({
+  abs,
+  rel: relative(process.cwd(), abs).replaceAll("\\", "/"),
+}));
+
+describe("API v1 automated auth-guard, CSRF origin, and idempotency checks", () => {
+  let setup: Awaited<ReturnType<typeof startTestDatabase>>;
+
+  beforeAll(async () => {
+    setup = await startTestDatabase();
+    state.db = setup.db;
+    stubTestOrigin();
+  });
+
+  afterAll(async () => {
+    state.db = null;
+    state.account = null;
+    await setup?.close();
+  });
+
+  it("discovers all /api/v1 route files", () => {
+    expect(routeFiles.length).toBeGreaterThanOrEqual(140);
+  });
+
+  it("rejects unauthenticated requests on every non-allowlisted /api/v1 route method", async () => {
+    state.account = null;
+    const failures: string[] = [];
+    const seenKeys = new Set<string>();
+
+    for (const { abs, rel } of routeFiles) {
+      const mod = (await import(abs)) as RouteModule;
+      const exported = HTTP_METHODS.filter((method) => typeof mod[method] === "function");
+      expect(exported.length, `No HTTP handler exported in ${rel}`).toBeGreaterThan(0);
+
+      for (const method of exported) {
+        const key = `${method} ${rel}`;
+        seenKeys.add(key);
+        if (key in PUBLIC_OR_ALTERNATE_AUTH_ROUTES) continue;
+
+        const handler = mod[method]!;
+        const isMutation = MUTATION_METHODS.has(method);
+        const req = jsonRequest(urlPathFromRouteFile(rel), {
+          method,
+          body: isMutation ? {} : undefined,
+        });
+        const res = await handler(req, { params: Promise.resolve(buildParams(rel)) });
+        if (res.status !== 401) {
+          failures.push(`${key} returned ${res.status} instead of 401`);
+          continue;
+        }
+        if (method !== "HEAD") {
+          const payload = (await res.json()) as { error?: { code?: string; messageKey?: string }; meta?: { requestId?: string } };
+          if (!payload.error?.code || !payload.error?.messageKey || !payload.meta?.requestId) {
+            failures.push(`${key} did not return standard ApiError shape: ${JSON.stringify(payload)}`);
+          }
+        }
+      }
+    }
+
+    // Ensure allowlist has no stale entries
+    for (const allowKey of Object.keys(PUBLIC_OR_ALTERNATE_AUTH_ROUTES)) {
+      if (!seenKeys.has(allowKey)) {
+        failures.push(`Stale allowlist entry (route/method not found): ${allowKey}`);
+      }
+    }
+
+    expect(failures, failures.join("\n")).toEqual([]);
+  }, 60_000);
+
+  it("enforces same-origin CSRF protection on every non-allowlisted /api/v1 mutation method", async () => {
+    const { user } = await import("@/db/schema");
+    const inserted = await setup.db
+      .insert(user)
+      .values([
+        { name: "CSRF User", email: `csrf-user-${randomUUID()}@example.test`, role: "user", emailVerified: true },
+        { name: "CSRF Admin", email: `csrf-admin-${randomUUID()}@example.test`, role: "admin", emailVerified: true },
+      ])
+      .returning();
+    const csrfUser: NonNullable<MockSessionAccount> = { ...inserted[0]!, locale: "en" };
+    const csrfAdmin: NonNullable<MockSessionAccount> = { ...inserted[1]!, locale: "en" };
+    const failures: string[] = [];
+
+    for (const { abs, rel } of routeFiles) {
+      const mod = (await import(abs)) as RouteModule;
+      state.account = rel.includes("/admin/") ? csrfAdmin : csrfUser;
+      for (const method of HTTP_METHODS) {
+        if (!MUTATION_METHODS.has(method) || typeof mod[method] !== "function") continue;
+        const key = `${method} ${rel}`;
+        if (key in PUBLIC_OR_ALTERNATE_AUTH_ROUTES) continue;
+
+        const handler = mod[method]!;
+        for (const origin of ["https://evil.example", null]) {
+          const req = jsonRequest(urlPathFromRouteFile(rel), {
+            method,
+            origin,
+            body: {},
+          });
+          const res = await handler(req, { params: Promise.resolve(buildParams(rel)) });
+          if (res.status !== 403) {
+            failures.push(`${key} (origin=${String(origin)}) returned ${res.status} instead of 403`);
+            continue;
+          }
+          const payload = (await res.json()) as { error?: { code?: string } };
+          if (payload.error?.code !== "ORIGIN_FORBIDDEN") {
+            failures.push(`${key} (origin=${String(origin)}) returned code=${payload.error?.code} instead of ORIGIN_FORBIDDEN`);
+          }
+        }
+      }
+    }
+
+    expect(failures, failures.join("\n")).toEqual([]);
+  }, 60_000);
+
+  it("rejects missing Idempotency-Key with 400 VALIDATION_ERROR on idempotent endpoints", async () => {
+    const { fixture } = await import("./database");
+    const { account } = await fixture(setup.db);
+    state.account = {
+      id: account.id,
+      name: "Idem Creator",
+      email: account.email,
+      role: "user",
+      emailVerified: true,
+      mustChangePassword: false,
+      locale: "en",
+    };
+
+    const { POST: checkoutPost } = await import("@/app/api/v1/billing/checkout/route");
+    const { POST: generationPost } = await import("@/app/api/v1/generation/jobs/route");
+    const { POST: renderPost } = await import("@/app/api/v1/render/jobs/route");
+
+    const cases = [
+      {
+        name: "POST /api/v1/billing/checkout",
+        run: () => checkoutPost(jsonRequest("/api/v1/billing/checkout", { body: { kind: "subscription", code: "starter" } })),
+      },
+      {
+        name: "POST /api/v1/generation/jobs",
+        run: () => generationPost(jsonRequest("/api/v1/generation/jobs", { body: { quoteId: randomUUID() } })),
+      },
+      {
+        name: "POST /api/v1/render/jobs",
+        run: () => renderPost(jsonRequest("/api/v1/render/jobs", { body: { storyId: randomUUID(), scope: "timeline", height: 720 } })),
+      },
+    ];
+
+    for (const item of cases) {
+      const res = await item.run();
+      expect(res.status, item.name).toBe(400);
+      const body = (await res.json()) as { error?: { code?: string; messageKey?: string } };
+      expect(body.error?.code, item.name).toBe("VALIDATION_ERROR");
+    }
+  });
+});

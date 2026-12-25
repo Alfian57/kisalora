@@ -68,3 +68,25 @@ Keep the final report to six lines or fewer. Include changed files, each verific
 
 [Project context](../project/context.md)
 <!-- END my-skill-gweh -->
+
+## Kisalora test suite layout & CI jobs
+
+- **Unit tests (`tests/unit/*.test.ts`)**: Organized per domain (`plans`, `billing`, `generation`, `story`, `timeline`, `support`, `universe`, `mcp-schema-parity`, `admin-audit-sanitization`, `proxy`, `worker-runtime`, `i18n-integrity`, `security-headers`, `provider-contracts`, `migrate-storage-guards`). Run with `bun run test:unit` or `bun run test:coverage:unit` (writes `coverage/unit/`).
+- **Integration tests (`tests/integration/*.test.ts`)**: Isolated disposable PostgreSQL database per file via `tests/integration/database.ts`.
+  - **Route auth-guard & CSRF sweep**: `api-route-auth-guard.test.ts` scans all `app/api/v1/**/route.ts` files and enforces `401` when unauthenticated (except documented allowlist), `403 ORIGIN_FORBIDDEN` on cross-origin/missing-origin mutations, and `400 VALIDATION_ERROR` when required `Idempotency-Key` headers are missing.
+  - **Route contract validation**: `api-route-validation.test.ts` verifies mutation routes return `400`/`404`/`415`/`422` `ApiError` (never `500`) on invalid JSON.
+  - **Authorization matrix**: `api-authorization-matrix.test.ts` uses table-driven cases for `unauth`, `stranger`, `reviewer` (read-only), `editor`, `owner`, `admin`, and `restrictedAdmin`.
+  - **Time & migrations**: `time-boundaries.test.ts` uses fake timers / injected clocks across exact expiry boundaries and February rollovers. `migrations-upgrade.test.ts` validates upgrade paths (`<0006`, `0006`, `0018`) and runtime Postgres parity with `db/schema.ts`.
+  - **Scale / N+1 guard**: `query-performance.test.ts` checks 1,050+ assets/jobs cursor stability and bounded SQL query counts per page.
+  - Run with `bun run test:integration` or `bun run test:coverage:integration` (writes `coverage/integration/`).
+- **E2E tests (`tests/e2e/*.spec.ts`)**: Configured in `playwright.config.ts` with `en-desktop`, `id-mobile`, `en-mobile`, `id-desktop`, `webkit-mobile-safari` (critical flows), and `firefox-smoke` (`landing.spec.ts`). Includes `accessibility.spec.ts` (`@axe-core/playwright`, fails only on `serious`/`critical`) and `ui-states-and-scale.spec.ts` (empty, API error, >100 items).
+- **Provider contract fixtures (`tests/fixtures/providers/`)**: Validated against `dodopayments` and `@fal-ai/client` SDK shapes in `tests/unit/provider-contracts.test.ts`.
+- **Optional mutation testing**: `bun run test:mutate` runs Stryker (`stryker.config.json`) against critical billing, credit, and auth modules. Not part of required CI.
+- **CI workflow (`.github/workflows/check.yml`)**:
+  - `web`: lint, typecheck, unit tests, production build.
+  - `integration`: PostgreSQL 17 + ffmpeg + full integration suite.
+  - `e2e`: PostgreSQL 17 + Mailpit + `test:web` + Playwright + failure artifacts.
+  - `e2e-render`: PostgreSQL 17 + ffmpeg + built worker + `KISALORA_E2E_RENDER=1` `studio-export.spec.ts`.
+  - `backup-restore`: disposable local Restic repo running `scripts/ops/backup.sh` and `scripts/ops/restore-drill.sh`.
+  - `nginx`: renders `deploy/nginx.conf.template`, verifies direct `/_private_media/` denial, `X-Accel-Redirect` + `Range` 206, and security headers.
+  - `provider-sandbox-smoke`: optional manual `workflow_dispatch` job (`run_sandbox_smoke=true`), staging/test credentials only, never live.

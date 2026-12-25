@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { getDatabase } from "@/db/client";
 import { mediaIndex } from "@/modules/asset/service";
@@ -19,7 +20,8 @@ export default async function AiStudioPage({
 }: PageProps<"/[locale]/studio/universes/[id]/ai">) {
   const [{ id }, search, st] = await Promise.all([params, searchParams, getTranslations("studio")]);
   const { ownerId, role, universe, path } = await ownedUniverse(id);
-  const editable = role !== "reviewer" && !universe.archivedAt;
+  if (role !== "owner") notFound();
+  const editable = !universe.archivedAt;
 
   const [status, refs, world, stories, assets, jobs] = await Promise.all([
     getGenerationWorkspaceStatus(getDatabase(), ownerId, id),

@@ -32,14 +32,27 @@ test.describe("Landing page dynamic pricing and hero video loading", () => {
 
     if (info.project.name === "en-desktop") {
       await page.setViewportSize({ width: 1440, height: 900 });
-      await page.route("**/*.mp4", async (route) => {
-        await new Promise((r) => setTimeout(r, 450));
-        await route.continue();
+      let releaseVideo!: () => void;
+      const holdVideo = new Promise<void>((resolve) => {
+        releaseVideo = resolve;
       });
-      await page.goto(`/${locale}`);
-      // After loading completes or fallback activates, hero CTA must be usable
-      await expect(page.getByRole("link", { name: copy.hero.start }).first()).toBeVisible();
-      await page.unroute("**/*.mp4");
+      await page.route("**/elara-observatory-desktop.mp4", async (route) => {
+        await holdVideo;
+        await route.continue().catch(() => undefined);
+      });
+      try {
+        await page.goto(`/${locale}`);
+        // Observable condition: delayed video triggers the accessible loading overlay
+        const loadingDialog = page.getByRole("dialog", { name: copy.hero.loadingVideo });
+        await expect(loadingDialog).toBeVisible();
+        releaseVideo();
+        // Once released, loading clears and hero CTA remains usable
+        await expect(loadingDialog).toBeHidden();
+        await expect(page.getByRole("link", { name: copy.hero.start }).first()).toBeVisible();
+      } finally {
+        releaseVideo();
+        await page.unroute("**/elara-observatory-desktop.mp4");
+      }
 
       // Failure recovery: hero remains usable even if video returns 500
       await page.route("**/*.mp4", (route) => route.fulfill({ status: 500 }));
