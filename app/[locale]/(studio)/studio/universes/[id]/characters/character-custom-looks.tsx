@@ -10,6 +10,7 @@ import dialogStyles from "@/app/dialog.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { CardField, StudioEmptyState } from "../studio-cards";
 import { ReferenceGalleryPicker } from "../ai/reference-gallery-picker";
+import { useCharacterQuotePreview } from "./use-character-quote-preview";
 import prodCss from "../production.module.css";
 import cardCss from "../studio-cards.module.css";
 import css from "./character-tabs.module.css";
@@ -26,6 +27,7 @@ const lookKinds = ["wardrobe", "expression", "pose"] as const;
 const terminalJobStatuses = new Set(["COMPLETED", "FAILED", "CANCELLED"]);
 
 export function CharacterCustomLooks({
+  universeId,
   versionId,
   editable,
   aiAllowed = false,
@@ -34,6 +36,7 @@ export function CharacterCustomLooks({
   images,
   onMutated,
 }: {
+  universeId: string;
   versionId: string;
   editable: boolean;
   aiAllowed?: boolean;
@@ -57,6 +60,12 @@ export function CharacterCustomLooks({
   const [pendingLook, setPendingLook] = useState<{ index: number; name: string; idempotencyKey: string } | null>(null);
   const [consentAccepted, setConsentAccepted] = useState(false);
   const confirmDialogRef = useRef<HTMLDialogElement>(null);
+  const { loading: quoteLoading, preview: quotePreview } = useCharacterQuotePreview(
+    universeId,
+    Boolean(pendingLook),
+    1,
+    images.length > 0,
+  );
 
   // Create dialog state
   const [createOpen, setCreateOpen] = useState(false);
@@ -596,6 +605,28 @@ export function CharacterCustomLooks({
                 : `This will generate the "${pendingLook.name}" look using available credits.`)
             : null}
         </p>
+        {quoteLoading && (
+          <p style={{ margin: "10px 0 0", opacity: 0.75 }}>
+            {isId ? "Menghitung estimasi kredit…" : "Calculating credit estimate…"}
+          </p>
+        )}
+        {!quoteLoading && quotePreview && (
+          <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 12px", margin: "12px 0 0", fontSize: "0.9rem" }}>
+            <dt style={{ opacity: 0.75 }}>{isId ? "Model" : "Model"}</dt>
+            <dd style={{ margin: 0 }}>{quotePreview.modelName}</dd>
+            <dt style={{ opacity: 0.75 }}>{isId ? "Biaya kredit" : "Credit cost"}</dt>
+            <dd style={{ margin: 0 }}>{quotePreview.totalCredits} {isId ? "kredit" : "credits"}</dd>
+            <dt style={{ opacity: 0.75 }}>{isId ? "Saldo tersedia" : "Available balance"}</dt>
+            <dd style={{ margin: 0 }}>{quotePreview.availableCredits} {isId ? "kredit" : "credits"}</dd>
+            <dt style={{ opacity: 0.75 }}>{isId ? "Sisa setelah ini" : "Remaining after"}</dt>
+            <dd style={{ margin: 0 }}>{quotePreview.remainingCredits} {isId ? "kredit" : "credits"}</dd>
+          </dl>
+        )}
+        {!quoteLoading && quotePreview?.insufficient && (
+          <p role="alert" style={{ margin: "10px 0 0", color: "var(--danger, #c62828)" }}>
+            {isId ? "Saldo kredit tidak mencukupi untuk aksi ini." : "Insufficient credits for this generation."}
+          </p>
+        )}
         {provider === "mock" && (
           <p role="note" style={{ margin: "10px 0 0", opacity: 0.85 }}>
             {isId ? "Mode mock aktif — hasil bersifat simulasi deterministik." : "Mock mode active — output is a deterministic simulation."}
@@ -622,7 +653,7 @@ export function CharacterCustomLooks({
           <button
             type="button"
             className={prodCss.primary}
-            disabled={provider === "fal" && !consentAccepted}
+            disabled={quoteLoading || Boolean(quotePreview?.insufficient) || (provider === "fal" && !consentAccepted)}
             onClick={confirmLookGeneration}
           >
             {isId ? "Lanjutkan Generate" : "Confirm & Generate"}

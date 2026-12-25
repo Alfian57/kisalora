@@ -300,7 +300,6 @@ export function InlineSceneCard({
 }
 
 export function InlineShotCard({
-  sceneId,
   shot,
   options,
   castNames,
@@ -309,7 +308,7 @@ export function InlineShotCard({
   copy,
   onChanged,
 }: {
-  sceneId: string;
+  sceneId?: string;
   shot: Shot;
   options: ShotOptions;
   castNames: Array<{ id: string; versionId: string; name: string }>;

@@ -155,6 +155,13 @@
       "when": 1798196427405,
       "tag": "0021_billing_ledger_render_hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798203307619,
+      "tag": "0022_generation_quotes_llm_provider_modes",
+      "breakpoints": true
     }
   ]
 }

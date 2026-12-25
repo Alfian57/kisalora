@@ -88,7 +88,7 @@ export async function savePortfolioProfile(ownerId: string, input: z.infer<typeo
   if (!normalized.displayName) throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
   try {
     return await getDatabase().transaction(async (tx) => {
-      await tx.select({ id: user.id }).from(user).where(eq(user.id, ownerId)).for("update");
+      const [ownerRow] = await tx.select({ id: user.id, image: user.image }).from(user).where(eq(user.id, ownerId)).for("update");
       const [existing] = await tx.select({ id: creatorProfiles.id }).from(creatorProfiles)
         .where(eq(creatorProfiles.ownerUserId, ownerId)).for("update");
       const [slugOwner] = await tx.select({ ownerUserId: creatorProfiles.ownerUserId }).from(creatorProfiles)
@@ -98,7 +98,7 @@ export async function savePortfolioProfile(ownerId: string, input: z.infer<typeo
         ? await tx.update(creatorProfiles).set({ ...normalized, updatedAt: new Date() })
           .where(eq(creatorProfiles.ownerUserId, ownerId)).returning({ id: creatorProfiles.id })
         : await tx.insert(creatorProfiles).values({ ...normalized, ownerUserId: ownerId }).returning({ id: creatorProfiles.id });
-      return { id: saved!.id, ...normalized };
+      return { id: saved!.id, ...normalized, avatarUrl: userAvatarUrl(ownerId, ownerRow?.image) };
     });
   } catch (error) {
     if (isUniqueConflict(error)) throw new ApiError(409, "PORTFOLIO_SLUG_TAKEN", "portfolio.slugTaken");

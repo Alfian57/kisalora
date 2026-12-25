@@ -34,8 +34,10 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode,
   const { purchases, subscription, scheduledPlan } = activity;
   const simulation = mode === "mock";
   const paid = currentPlan !== "explorer";
-  const canRenew = subscription && !subscription.endedAt && !subscription.cancelAtPeriodEnd
-    && subscription.periodEnd <= new Date();
+  const canRenew = Boolean(
+    simulation && !underReview && subscription && !subscription.endedAt && !subscription.cancelAtPeriodEnd
+    && subscription.periodEnd <= new Date(),
+  );
 
   const catalogMoney = (priceCents: number) => {
     const { amount, options } = localizedPrice(priceCents, locale);

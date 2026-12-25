@@ -79,8 +79,16 @@ export async function browseWorldPage(ownerId: string, universeId: string, query
   const page = rows.slice(0, query.limit);
   const last = page.at(-1);
   const nextCursor = rows.length > query.limit && last ? `${last.kind === "location" ? "l" : "r"}_${last.id}` : null;
-  return { items: page.map(({ createdAt: _createdAt, ...item }) => item), total,
-    counts: { location: locationCountRows[0]?.value ?? 0, ...counts }, nextCursor };
+  return {
+    items: page.map((row) => {
+      const rest = { ...row };
+      delete (rest as { createdAt?: unknown }).createdAt;
+      return rest as Omit<typeof row, "createdAt">;
+    }),
+    total,
+    counts: { location: locationCountRows[0]?.value ?? 0, ...counts },
+    nextCursor,
+  };
 }
 
 type NewVersion = Omit<z.output<typeof recordInput>, "kind">;

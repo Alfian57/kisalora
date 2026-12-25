@@ -58,14 +58,12 @@ test.describe("P0 Jobs history & Portfolio privacy/moderation", () => {
     try {
       const { profileId } = await seedBulkPortfolioProjects(owner.id, slug, 4);
 
-      // Private profile MUST render 404 / not-found fallback (Next.js streaming Suspense may emit HTTP 200 with NEXT_HTTP_ERROR_FALLBACK;404) and leak nothing
+      // Private profile MUST return real HTTP 404 (not soft-404 HTTP 200) and leak nothing
       const anonCtx = await browser.newContext();
       const anonPage = await anonCtx.newPage();
       const privateRes = await anonPage.request.get(`/${locale}/creators/${slug}`);
       const privateHtml = await privateRes.text();
-      expect(
-        privateRes.status() === 404 || /NEXT_HTTP_ERROR_FALLBACK;404|not found|tidak ditemukan/i.test(privateHtml),
-      ).toBe(true);
+      expect(privateRes.status()).toBe(404);
       expect(privateHtml).not.toContain("Public Entry 0");
       expect(privateHtml).not.toContain("Safe public preview");
       expect(privateHtml).not.toContain("Portfolio Project");

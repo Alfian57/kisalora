@@ -318,5 +318,19 @@ describe("AI Film Studio, Scene Generator, and Dynamic Admin Plan Features", () 
     const afterBal = await setup.db.transaction((tx) => expireAndReadCredit(tx, owner.id, new Date()));
     expect(afterBal.available).toBe(beforeBal.available);
     expect(afterBal.reserved).toBe(beforeBal.reserved);
+
+    // Live LLM providerMode ('openrouter' / 'direct') must serialize cleanly in listJobs without ZodError
+    const { listJobs } = await import("@/modules/generation/service");
+    const [openRouterQuote] = await setup.db.insert(generationQuotes).values({
+      ownerUserId: owner.id, universeId: project.id, modelCode: "llm-deepseek-v3", modelVersion: 1,
+      kind: "llm", providerMode: "openrouter", parameters: { prompt: "live" }, prompt: "live",
+      credits: 2, estimatedStorageBytes: 1024, expiresAt: new Date(Date.now() + 60_000),
+    }).returning({ id: generationQuotes.id });
+    const [openRouterJob] = await setup.db.insert(generationJobs).values({
+      ownerUserId: owner.id, universeId: project.id, quoteId: openRouterQuote!.id,
+      idempotencyKey: `live-llm-${openRouterQuote!.id}`, status: "COMPLETED",
+    }).returning({ id: generationJobs.id });
+    const listed = await listJobs(setup.db, owner.id, { limit: 20 });
+    expect(listed.items.find((j) => j.id === openRouterJob!.id)?.provider).toBe("openrouter");
   });
 });

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import en from "@/messages/en.json";
 import id from "@/messages/id.json";
-import { createVerifiedAdmin, createVerifiedUser, deleteFixtureUsers } from "./fixtures";
+import { createVerifiedAdmin, createVerifiedUser, deleteFixtureUsers, isMobileProject, projectLocale } from "./fixtures";
 
 const ADMIN_SECTIONS = [
   "accounts",
@@ -16,7 +16,7 @@ const ADMIN_SECTIONS = [
 
 test.describe("P0 Admin authorization, all sections, and mustChangePassword enforcement", () => {
   test("verifies admin, regular user, and guest access across overview and all 8 subpages", async ({ page }, info) => {
-    const locale = info.project.name === "id-mobile" ? "id" : "en";
+    const locale = projectLocale(info);
     const copy = locale === "en" ? en : id;
     const admin = await createVerifiedAdmin({ locale });
     const regular = await createVerifiedUser({ locale, skipWelcomeSample: true });
@@ -48,7 +48,7 @@ test.describe("P0 Admin authorization, all sections, and mustChangePassword enfo
       for (const section of ADMIN_SECTIONS) {
         await page.goto(`/${locale}/admin/${section}`);
         await expect(page).toHaveURL(new RegExp(`/${locale}/admin/${section}$`));
-        if (info.project.name === "en-desktop") {
+        if (!isMobileProject(info)) {
           await expect(page.locator("aside nav a[aria-current='page']:visible")).toHaveCount(1);
         } else {
           await expect(page.locator(`nav a[aria-current='page'][href='/${locale}/admin/${section}']`).first()).toBeAttached();
@@ -70,7 +70,7 @@ test.describe("P0 Admin authorization, all sections, and mustChangePassword enfo
   });
 
   test("locks restricted admin with mustChangePassword and leaks zero private data", async ({ page }, info) => {
-    const locale = info.project.name === "id-mobile" ? "id" : "en";
+    const locale = projectLocale(info);
     const copy = locale === "en" ? en : id;
     const admin = await createVerifiedAdmin({ locale, mustChangePassword: true });
 

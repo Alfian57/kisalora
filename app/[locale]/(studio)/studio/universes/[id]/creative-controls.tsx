@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { z } from "zod";
 import type messages from "@/messages/en.json";
-import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import { notifyError } from "@/lib/ui/toast";
 import styles from "@/app/workspace.module.css";
 import { requestError } from "../../studio-actions";
 

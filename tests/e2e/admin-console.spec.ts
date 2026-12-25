@@ -85,18 +85,20 @@ test.describe("P0 & P1 Admin console, search, directory, vouchers, audit logs, a
       await page.goto(`/${locale}/admin/moderation?tab=comments`);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     } finally {
-      // Restore supportChatMode to its original value best-effort
-      await page.goto(`/${locale}/admin/models`).catch(() => undefined);
-      const modeSelect = page.locator("[data-support-chat-admin-card] select[name='supportChatMode']");
-      if (await modeSelect.isVisible().catch(() => false)) {
-        const cur = await modeSelect.inputValue().catch(() => originalMode);
-        if (cur !== originalMode) {
-          await modeSelect.selectOption(originalMode);
-          await Promise.all([
-            page.waitForResponse((res) => res.url().includes("/api/v1/admin/support-chat") && res.request().method() === "PATCH").catch(() => undefined),
-            page.locator("[data-support-chat-admin-card] button[type='submit']").click(),
-          ]);
-        }
+      // Restore supportChatMode directly in PostgreSQL so mid-test UI failures cannot pollute subsequent tests
+      const { eq, sql } = await import("drizzle-orm");
+      const { openTestDb } = await import("./fixtures");
+      const { appSettings } = await import("@/db/schema");
+      const { SUPPORT_CHAT_SETTING_KEY } = await import("@/modules/support/settings-contract");
+      const { db, pool } = openTestDb();
+      const restoredMode = originalMode === "rag_only" ? "rag_only" : "catalog";
+      try {
+        await db
+          .update(appSettings)
+          .set({ value: sql`jsonb_set(${appSettings.value}, '{mode}', to_jsonb(${restoredMode}::text), true)` })
+          .where(eq(appSettings.key, SUPPORT_CHAT_SETTING_KEY));
+      } finally {
+        await pool.end();
       }
       await deleteFixtureUsers([admin.id, target.id, ...bulkIds]);
     }

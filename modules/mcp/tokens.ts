@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import { mcpTokens, user } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { isMaintenanceEnabled } from "@/lib/maintenance";
 import { enforceDbRateLimit } from "@/lib/rate-limit";
 import { mcpScopes, type McpScope } from "./types";
 
@@ -302,17 +303,20 @@ export async function authenticateMcpBearer(authorizationHeader: string | null):
     throw new ApiError(403, "PASSWORD_CHANGE_REQUIRED", "passwordChange.required");
   }
 
-  await enforceDbRateLimit({
-    key: `mcp:${row.tokenId}`,
-    max: MCP_REQUESTS_PER_MINUTE,
-    windowSeconds: 60,
-  });
+  const maintenance = await isMaintenanceEnabled();
+  if (!maintenance) {
+    await enforceDbRateLimit({
+      key: `mcp:${row.tokenId}`,
+      max: MCP_REQUESTS_PER_MINUTE,
+      windowSeconds: 60,
+    });
 
-  if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() > 60_000) {
-    await db
-      .update(mcpTokens)
-      .set({ lastUsedAt: now })
-      .where(eq(mcpTokens.id, row.tokenId));
+    if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() > 60_000) {
+      await db
+        .update(mcpTokens)
+        .set({ lastUsedAt: now })
+        .where(eq(mcpTokens.id, row.tokenId));
+    }
   }
 
   return {

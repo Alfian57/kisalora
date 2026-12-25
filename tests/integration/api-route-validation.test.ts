@@ -54,15 +54,12 @@ const MUTATION_METHODS = ["POST", "PUT", "PATCH"] as const;
  */
 const NON_JSON_OR_PARAM_ONLY_MUTATIONS = new Set([
   "POST app/api/v1/auth/email-verification/resend/route.ts",
-  "POST app/api/v1/auth/email-verification/verify/route.ts",
   "POST app/api/v1/mcp/route.ts",
   "POST app/api/v1/me/avatar/route.ts",
   "POST app/api/v1/universes/[id]/uploads/route.ts",
   "POST app/api/v1/universes/[id]/media/route.ts",
   "POST app/api/v1/universes/[id]/archive/route.ts",
   "POST app/api/v1/universes/[id]/restore/route.ts",
-  "POST app/api/v1/universes/[id]/portfolio/route.ts",
-  "POST app/api/v1/universes/[id]/assets/zip/route.ts",
   "POST app/api/v1/universes/[id]/exports/route.ts",
   "POST app/api/v1/universes/[id]/places/history/[historyId]/restore/route.ts",
   "POST app/api/v1/universes/[id]/relationships/history/[historyId]/restore/route.ts",
@@ -70,22 +67,13 @@ const NON_JSON_OR_PARAM_ONLY_MUTATIONS = new Set([
   "POST app/api/v1/asset-versions/[id]/approve/route.ts",
   "POST app/api/v1/billing/cancel/route.ts",
   "POST app/api/v1/billing/portal/route.ts",
-  "POST app/api/v1/billing/simulate-renewal/route.ts",
   "POST app/api/v1/characters/[id]/history/[historyId]/restore/route.ts",
-  "POST app/api/v1/character-versions/[id]/approve/route.ts",
-  "POST app/api/v1/character-versions/[id]/references/route.ts",
   "POST app/api/v1/generation/jobs/[id]/cancel/route.ts",
   "POST app/api/v1/locations/[id]/history/[historyId]/restore/route.ts",
-  "POST app/api/v1/location-versions/[id]/approve/route.ts",
   "POST app/api/v1/stories/[id]/history/[historyId]/restore/route.ts",
   "POST app/api/v1/stories/[id]/timeline/history/[historyId]/restore/route.ts",
   "POST app/api/v1/stories/[id]/timeline/checkpoints/[checkpointId]/restore/route.ts",
   "POST app/api/v1/world-records/[id]/history/[historyId]/restore/route.ts",
-  "POST app/api/v1/world-records/[id]/route.ts",
-  "POST app/api/v1/admin/plans/[id]/activate/route.ts",
-  "POST app/api/v1/admin/plans/[id]/product/route.ts",
-  "POST app/api/v1/admin/accounts/directory/route.ts",
-  "POST app/api/v1/shots/[id]/continuity/route.ts",
 ]);
 
 function discoverRouteFiles(dir: string): string[] {

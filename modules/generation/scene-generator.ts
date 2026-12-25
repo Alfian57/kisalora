@@ -489,31 +489,31 @@ export async function previewGeneratedScene(
         .where(eq(generationJobs.id, reservation.jobId));
       return true;
     });
-    if (!committed) {
-      throw new ApiError(409, "JOB_CANCELLED", "errors.conflict");
+    if (committed) {
+      return {
+        provider,
+        modelCode: input.modelCode,
+        modelDisplayName: registry.displayName,
+        creditsCharged: reservation.credits,
+        contextSources: reservation.compiled.sources,
+        blueprint,
+        remainingSceneSlots: reservation.remainingSceneSlots,
+        maxShotsPerScene: reservation.maxShotsPerScene,
+      };
     }
-
-    return {
-      provider,
-      modelCode: input.modelCode,
-      modelDisplayName: registry.displayName,
-      creditsCharged: reservation.credits,
-      contextSources: reservation.compiled.sources,
-      blueprint,
-      remainingSceneSlots: reservation.remainingSceneSlots,
-      maxShotsPerScene: reservation.maxShotsPerScene,
-    };
   } catch (error) {
     await db.transaction(async (tx) => {
       await lockVerifiedOwner(tx, ownerId);
       await settleCredits(tx, ownerId, reservation.jobId, "RELEASE", new Date());
       await tx
         .update(generationJobs)
-        .set({ status: "FAILED", errorCode: "LLM_GENERATION_FAILED", updatedAt: new Date() })
-        .where(eq(generationJobs.id, reservation.jobId));
+        .set({ status: "FAILED", errorCode: "LLM_GENERATION_FAILED", leaseUntil: null, updatedAt: new Date() })
+        .where(and(eq(generationJobs.id, reservation.jobId), eq(generationJobs.status, "PROCESSING")));
     });
     throw error;
   }
+
+  throw new ApiError(409, "JOB_CANCELLED", "errors.conflict");
 }
 
 export async function commitGeneratedScene(

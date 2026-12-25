@@ -5,7 +5,11 @@ import { characterReferenceSlots, characters, characterVersions, referenceSlots,
 import { ApiError } from "@/lib/api-error";
 import { accountMutation } from "@/lib/auth/api";
 import { readJson } from "@/lib/http";
-import { selectCharacterImageModel } from "@/modules/generation/character-slot";
+import {
+  buildScopedIdempotencyKey,
+  findExistingIdempotentJob,
+  selectCharacterImageModel,
+} from "@/modules/generation/character-slot";
 import { idempotencyKey } from "@/modules/generation/contracts";
 import { createQuote, listModels, submitJob } from "@/modules/generation/service";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
@@ -105,6 +109,17 @@ export async function POST(
 
     for (const slot of targetSlots) {
       try {
+        const fullKey = buildScopedIdempotencyKey("refkit", [versionId, slot, key]);
+        const existingJob = await findExistingIdempotentJob(db, ownerId, fullKey);
+        if (existingJob) {
+          queued.push({
+            slot,
+            jobId: existingJob.jobId,
+            status: existingJob.status,
+            creditsReserved: existingJob.creditsReserved,
+          });
+          continue;
+        }
         const quote = await createQuote(db, ownerId, {
           universeId: entry.universeId,
           modelCode: useModel,
@@ -123,7 +138,7 @@ export async function POST(
           db,
           ownerId,
           { quoteId: quote.quoteId, acknowledgedWarningIds: [] },
-          `refkit:${versionId}:${slot}:${key}`,
+          fullKey,
         );
         queued.push({ slot, jobId: job.jobId, status: job.status, creditsReserved: job.creditsReserved });
       } catch (error) {

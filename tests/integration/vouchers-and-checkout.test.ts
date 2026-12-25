@@ -320,6 +320,11 @@ describe("vouchers, profitability guardrail, and redemption lifecycle", () => {
       }),
     );
 
+    // Editing only dodoDiscountCode on an active low-margin voucher must succeed without confirmLowMargin
+    const dodoUpdated = await updateAdminVoucher(setup.db, adminId, lowMargin.id, { dodoDiscountCode: "DODO80" });
+    expect(dodoUpdated.dodoDiscountCode).toBe("DODO80");
+    expect(dodoUpdated.active).toBe(true);
+
     const disabled = await updateAdminVoucher(setup.db, adminId, lowMargin.id, { active: false });
     expect(disabled.active).toBe(false);
 

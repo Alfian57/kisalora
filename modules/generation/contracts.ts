@@ -170,5 +170,5 @@ export const jobView = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   assetId: z.uuid().nullable(),
-  provider: z.enum(["mock", "fal"]),
+  provider: z.enum(["mock", "fal", "openrouter", "direct"]),
 });

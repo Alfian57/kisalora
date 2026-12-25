@@ -462,6 +462,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: bun install --frozen-lockfile
       - run: bun run test:mutate
       - uses: actions/upload-artifact@v4
@@ -502,8 +503,8 @@ jobs:
               method: "GET",
               headers: { Authorization: `Key ${process.env.FAL_KEY}` },
             });
-            if (falRes.status === 401 || falRes.status === 403) {
-              throw new Error(`fal.ai credentials rejected: HTTP ${falRes.status}`);
+            if (falRes.status === 401 || falRes.status === 403 || falRes.status >= 500) {
+              throw new Error(`fal.ai probe failed: HTTP ${falRes.status}`);
             }
             console.log("fal.ai queue endpoint reachable; status:", falRes.status);
           '

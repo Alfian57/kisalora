@@ -268,12 +268,32 @@ export async function deleteFixtureUsers(ids: string[]) {
     await db.transaction(async (tx) => {
       const {
         billingReviews,
+        characterReferenceSlots,
+        characterRelationships,
+        characters,
+        characterVersions,
         checkoutIntents,
         creditAllocations,
         creditReservations,
+        dialogueLines,
         generationOutbox,
+        locationConnections,
+        locations,
+        locationVersions,
         mockPaymentEvents,
+        mockSubscriptions,
+        portfolioEntries,
+        scenes,
+        shots,
+        stories,
+        storyAcknowledgments,
+        storyTimelines,
+        timelineCheckpoints,
+        universeInvitations,
+        universeMembers,
         voucherRedemptions,
+        worldRecords,
+        worldRecordVersions,
       } = await import("@/db/schema");
       const userJobRows = await tx
         .select({ id: generationJobs.id })
@@ -296,34 +316,87 @@ export async function deleteFixtureUsers(ids: string[]) {
       );
       const deletableIds = valid.filter((id) => !ledgerUsers.has(id));
       if (deletableIds.length) {
-        const remainingUniverseOwners = new Set(
-          (await tx
-            .select({ ownerUserId: universes.ownerUserId })
-            .from(universes)
-            .where(inArray(universes.ownerUserId, deletableIds))).map((r) => r.ownerUserId),
-        );
-        const safeUserIds = deletableIds.filter((id) => !remainingUniverseOwners.has(id));
-        if (safeUserIds.length) {
-          await tx.delete(renderJobs).where(inArray(renderJobs.ownerUserId, safeUserIds));
-          await tx.delete(generationQuotes).where(inArray(generationQuotes.ownerUserId, safeUserIds));
-          await tx.delete(mockPaymentEvents).where(inArray(mockPaymentEvents.ownerUserId, safeUserIds));
-          await tx.delete(billingReviews).where(inArray(billingReviews.ownerUserId, safeUserIds));
-          await tx.delete(voucherRedemptions).where(inArray(voucherRedemptions.ownerUserId, safeUserIds));
-          await tx.delete(checkoutIntents).where(inArray(checkoutIntents.ownerUserId, safeUserIds));
-          await tx.delete(creditGrants).where(inArray(creditGrants.ownerUserId, safeUserIds));
-          await tx.delete(user).where(inArray(user.id, safeUserIds));
+        const ownedUniverseRows = await tx
+          .select({ id: universes.id })
+          .from(universes)
+          .where(inArray(universes.ownerUserId, deletableIds));
+        const universeIds = ownedUniverseRows.map((r) => r.id);
+
+        await tx.delete(renderJobs).where(inArray(renderJobs.ownerUserId, deletableIds));
+        await tx.delete(generationQuotes).where(inArray(generationQuotes.ownerUserId, deletableIds));
+        await tx.delete(storyAcknowledgments).where(inArray(storyAcknowledgments.ownerId, deletableIds));
+        await tx.delete(storyTimelines).where(inArray(storyTimelines.updatedBy, deletableIds));
+        await tx.delete(timelineCheckpoints).where(inArray(timelineCheckpoints.createdBy, deletableIds));
+        await tx.delete(universeMembers).where(inArray(universeMembers.invitedBy, deletableIds));
+        await tx.delete(universeInvitations).where(inArray(universeInvitations.invitedBy, deletableIds));
+
+        if (universeIds.length) {
+          await tx.delete(universeMembers).where(inArray(universeMembers.universeId, universeIds));
+          await tx.delete(universeInvitations).where(inArray(universeInvitations.universeId, universeIds));
+          await tx.delete(portfolioEntries).where(inArray(portfolioEntries.universeId, universeIds));
+          await tx.delete(renderJobs).where(inArray(renderJobs.universeId, universeIds));
+          await tx.delete(generationQuotes).where(inArray(generationQuotes.universeId, universeIds));
+
+          const storyIds = (await tx.select({ id: stories.id }).from(stories).where(inArray(stories.universeId, universeIds))).map((r) => r.id);
+          if (storyIds.length) {
+            const sceneIds = (await tx.select({ id: scenes.id }).from(scenes).where(inArray(scenes.storyId, storyIds))).map((r) => r.id);
+            if (sceneIds.length) {
+              const shotIds = (await tx.select({ id: shots.id }).from(shots).where(inArray(shots.sceneId, sceneIds))).map((r) => r.id);
+              if (shotIds.length) {
+                await tx.delete(storyAcknowledgments).where(inArray(storyAcknowledgments.shotId, shotIds));
+                await tx.delete(dialogueLines).where(inArray(dialogueLines.shotId, shotIds));
+                await tx.delete(shots).where(inArray(shots.id, shotIds));
+              }
+              await tx.delete(scenes).where(inArray(scenes.id, sceneIds));
+            }
+            await tx.delete(storyTimelines).where(inArray(storyTimelines.storyId, storyIds));
+            await tx.delete(timelineCheckpoints).where(inArray(timelineCheckpoints.storyId, storyIds));
+            await tx.delete(stories).where(inArray(stories.id, storyIds));
+          }
+
+          await tx.delete(characterRelationships).where(inArray(characterRelationships.universeId, universeIds));
+          const charIds = (await tx.select({ id: characters.id }).from(characters).where(inArray(characters.universeId, universeIds))).map((r) => r.id);
+          if (charIds.length) {
+            const verIds = (await tx.select({ id: characterVersions.id }).from(characterVersions).where(inArray(characterVersions.characterId, charIds))).map((r) => r.id);
+            if (verIds.length) {
+              await tx.delete(characterReferenceSlots).where(inArray(characterReferenceSlots.versionId, verIds));
+              await tx.delete(characterVersions).where(inArray(characterVersions.id, verIds));
+            }
+            await tx.delete(characters).where(inArray(characters.id, charIds));
+          }
+
+          await tx.delete(locationConnections).where(inArray(locationConnections.universeId, universeIds));
+          const locIds = (await tx.select({ id: locations.id }).from(locations).where(inArray(locations.universeId, universeIds))).map((r) => r.id);
+          if (locIds.length) {
+            await tx.delete(locationVersions).where(inArray(locationVersions.locationId, locIds));
+            await tx.delete(locations).where(inArray(locations.id, locIds));
+          }
+
+          const recIds = (await tx.select({ id: worldRecords.id }).from(worldRecords).where(inArray(worldRecords.universeId, universeIds))).map((r) => r.id);
+          if (recIds.length) {
+            await tx.delete(worldRecordVersions).where(inArray(worldRecordVersions.recordId, recIds));
+            await tx.delete(worldRecords).where(inArray(worldRecords.id, recIds));
+          }
+
+          await tx.update(storedImages).set({ parentAssetId: null }).where(inArray(storedImages.universeId, universeIds));
+          await tx.delete(storedImages).where(inArray(storedImages.universeId, universeIds));
+          await tx.delete(universes).where(inArray(universes.id, universeIds));
         }
+
+        await tx.delete(mockSubscriptions).where(inArray(mockSubscriptions.ownerUserId, deletableIds));
+        await tx.delete(mockPaymentEvents).where(inArray(mockPaymentEvents.ownerUserId, deletableIds));
+        await tx.delete(billingReviews).where(inArray(billingReviews.ownerUserId, deletableIds));
+        await tx.delete(voucherRedemptions).where(inArray(voucherRedemptions.ownerUserId, deletableIds));
+        await tx.delete(checkoutIntents).where(inArray(checkoutIntents.ownerUserId, deletableIds));
+        await tx.delete(creditGrants).where(inArray(creditGrants.ownerUserId, deletableIds));
+        await tx.delete(user).where(inArray(user.id, deletableIds));
       }
     });
-  } catch (error) {
-    console.error("[e2e-fixtures] Failed to delete fixture users:", valid, error);
   } finally {
     await pool.end();
   }
   const storageRoot = process.env.STORAGE_ROOT || join(process.cwd(), ".local", "test-storage");
   for (const id of valid) {
-    await rm(join(storageRoot, "users", id), { recursive: true, force: true }).catch((error) => {
-      console.error(`[e2e-fixtures] Failed to remove storage for user ${id}:`, error);
-    });
+    await rm(join(storageRoot, "users", id), { recursive: true, force: true });
   }
 }

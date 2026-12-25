@@ -449,6 +449,7 @@ export async function createQuote(
       : balances.available;
     if (purchasedOnly && available < credits) throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
 
+    const quoteProviderMode = input.kind === "llm" ? getLlmProviderMode() : mode;
     const estimatedBytes = registry.capabilities.estimatedBytes ?? 2_500_000;
     const [quote] = await tx
       .insert(generationQuotes)
@@ -460,8 +461,8 @@ export async function createQuote(
         modelCode: input.modelCode,
         modelVersion: catalogModel.version,
         kind: registry.kind,
-        providerMode: mode,
-        providerConsentVersion: mode === "fal" ? "fal-processing-v1" : null,
+        providerMode: quoteProviderMode,
+        providerConsentVersion: quoteProviderMode === "fal" ? "fal-processing-v1" : null,
         parameters: {
           ...input.parameters,
           ...(input.kind === "audio" ? {} : { prompt: compiledPrompt }),
@@ -494,7 +495,7 @@ export async function createQuote(
       negativePrompt,
       contextSources,
       warnings: context?.warnings ?? [],
-      provider: mode,
+      provider: quoteProviderMode,
     };
   });
 }
@@ -555,7 +556,7 @@ export async function submitJob(
       !catalogModel ||
       generationCreditCost(quote.modelCode, quote.parameters.text, catalogModel.credits) !== quote.credits ||
       registry.kind !== quote.kind ||
-      quote.providerMode !== getGenerationProviderMode()
+      quote.providerMode !== (quote.kind === "llm" ? getLlmProviderMode() : getGenerationProviderMode())
     ) {
       throw new ApiError(409, "QUOTE_EXPIRED", "errors.quoteExpired");
     }
@@ -649,7 +650,7 @@ function publicJob<T extends JobRow>(row: T) {
   return {
     ...publicFields,
     creditsReserved: reservationState === "RESERVED" ? row.creditAmount : 0,
-    provider: z.enum(["mock", "fal"]).parse(providerMode),
+    provider: z.enum(["mock", "fal", "openrouter", "direct"]).parse(providerMode),
     modelDisplayName: getModelRegistryEntry(
       (publicFields as { modelCode?: string }).modelCode ?? "",
     )?.displayName ?? null,

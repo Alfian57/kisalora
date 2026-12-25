@@ -35,7 +35,7 @@ export function PortfolioProfileForm({ profile, copy, locale, onSaved }: {
     try {
       const result = await savePortfolio("/api/v1/portfolio/profile", "PATCH", profileShape, copy, values);
       if ("error" in result) return result.error;
-      onSaved({ ...result.data, avatarUrl: profile?.avatarUrl });
+      onSaved({ ...result.data, avatarUrl: result.data.avatarUrl !== undefined ? result.data.avatarUrl : profile?.avatarUrl });
       setDraft(result.data);
       dialog.current?.close();
     } finally {

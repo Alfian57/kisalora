@@ -84,8 +84,9 @@ describe("character slot generation model selection, idempotency, and authorizat
       }),
     ).rejects.toMatchObject({ status: 404 });
 
-    // Owner on Explorer with an approved reference succeeds (no 403) and retries are idempotent
-    const idemKey = randomUUID();
+    // Owner on Explorer with an approved reference succeeds (no 403), supports max-length 128-char keys, and retries are idempotent
+    const idemKey = `long-key-${"a".repeat(119)}`;
+    expect(idemKey).toHaveLength(128);
     const first = await generateCharacterReferenceSlot(setup.db, owner.id, {
       versionId: char.versionId,
       slot: "front",

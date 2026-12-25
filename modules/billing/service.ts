@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, count, desc, eq, gt, isNull, like, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database, Transaction } from "@/db/connect";
 import {
@@ -216,6 +216,9 @@ export async function createProviderCheckout(
       const [voucherRow] = previous.voucherId
         ? await tx.select({ dodoDiscountCode: vouchers.dodoDiscountCode }).from(vouchers)
             .where(eq(vouchers.id, previous.voucherId)).limit(1) : [];
+      if (previous.voucherId && !voucherRow?.dodoDiscountCode?.trim()) {
+        throw new ApiError(422, "VOUCHER_UNAVAILABLE_FOR_PROVIDER", "errors.voucherUnavailableForProvider");
+      }
       return {
         intent: previous,
         account,
@@ -288,13 +291,32 @@ export async function createProviderCheckout(
   });
   if (prepared.intent.checkoutUrl) return publicIntent(prepared.intent);
 
-  const session = await createDodoSession({
-    mode, kind: input.kind, code: input.code, productId: prepared.productId, intentId: prepared.intent.id,
-    email: prepared.account.email, name: prepared.account.name,
-    locale: prepared.account.locale === "id" ? "id" : locale,
-    expectedPriceCents: prepared.intent.originalPriceCents ?? prepared.intent.priceCents,
-    dodoDiscountCode: prepared.dodoDiscountCode,
-  });
+  let session: Awaited<ReturnType<typeof createDodoSession>>;
+  try {
+    session = await createDodoSession({
+      mode, kind: input.kind, code: input.code, productId: prepared.productId, intentId: prepared.intent.id,
+      email: prepared.account.email, name: prepared.account.name,
+      locale: prepared.account.locale === "id" ? "id" : locale,
+      expectedPriceCents: prepared.intent.originalPriceCents ?? prepared.intent.priceCents,
+      dodoDiscountCode: prepared.dodoDiscountCode,
+    });
+  } catch (error) {
+    await db.transaction(async (tx) => {
+      const [cancelled] = await tx.update(checkoutIntents).set({
+        status: "CANCELLED",
+        updatedAt: new Date(),
+      }).where(and(
+        eq(checkoutIntents.id, prepared.intent.id),
+        eq(checkoutIntents.paymentMode, mode),
+        eq(checkoutIntents.status, "PENDING"),
+        isNull(checkoutIntents.providerSessionId),
+      )).returning({ id: checkoutIntents.id });
+      if (cancelled) {
+        await settleVoucherRedemption(tx, prepared.intent.id, "RELEASED");
+      }
+    }).catch(() => undefined);
+    throw error;
+  }
   const [updated] = await db.update(checkoutIntents).set({
     providerSessionId: session.sessionId, checkoutUrl: session.checkoutUrl, updatedAt: new Date(),
   }).where(and(eq(checkoutIntents.id, prepared.intent.id), eq(checkoutIntents.paymentMode, mode)))
@@ -576,11 +598,13 @@ function resolveUsdPaymentAmount(payment: Extract<ReturnType<typeof unwrapDodoWe
 
 async function resolveExpectedRenewalDiscountedCents(
   tx: Transaction,
+  ownerUserId: string,
   subscriptionId: string,
   mode: "test" | "live",
   planPriceCents: number,
 ): Promise<number | null> {
-  const prefix = `dodo:${mode}:period:${subscriptionId}:%`;
+  const literalPrefix = `dodo:${mode}:period:${subscriptionId}:`;
+  const prefixMatch = sql`left(${creditGrants.sourceEvent}, ${literalPrefix.length}) = ${literalPrefix}`;
   const [original] = await tx
     .select({
       voucher: vouchers,
@@ -589,17 +613,23 @@ async function resolveExpectedRenewalDiscountedCents(
     .innerJoin(creditGrants, eq(creditGrants.id, checkoutIntents.grantId))
     .innerJoin(vouchers, eq(vouchers.id, checkoutIntents.voucherId))
     .where(and(
+      eq(checkoutIntents.ownerUserId, ownerUserId),
       eq(checkoutIntents.paymentMode, mode),
       eq(checkoutIntents.kind, "subscription"),
       eq(checkoutIntents.status, "PAID"),
-      like(creditGrants.sourceEvent, prefix),
+      eq(creditGrants.ownerUserId, ownerUserId),
+      prefixMatch,
     ))
     .limit(1);
   if (!original) return null;
   const [{ grantedCount }] = await tx
     .select({ grantedCount: count() })
     .from(creditGrants)
-    .where(and(eq(creditGrants.mode, mode), like(creditGrants.sourceEvent, prefix)));
+    .where(and(
+      eq(creditGrants.ownerUserId, ownerUserId),
+      eq(creditGrants.mode, mode),
+      prefixMatch,
+    ));
   const maxCycles = original.voucher.recurringCycles;
   if (maxCycles !== null && Number(grantedCount) >= maxCycles) return null;
   return calculateVoucherDiscount(planPriceCents, {
@@ -784,7 +814,9 @@ export async function processDodoWebhook(db: Database, rawBody: string, headers:
             throw new ApiError(503, "PAYMENT_RECONCILIATION_REQUIRED", "errors.unavailable");
           }
           if (paidNetCents !== plan.priceCents) {
-            const expectedDiscounted = await resolveExpectedRenewalDiscountedCents(tx, subscriptionId, mode, plan.priceCents);
+            const expectedDiscounted = await resolveExpectedRenewalDiscountedCents(
+              tx, subscription.ownerUserId, subscriptionId, mode, plan.priceCents,
+            );
             if (expectedDiscounted === null || paidNetCents !== expectedDiscounted) {
               throw new ReconciliationMismatchError({
                 ownerUserId: subscription.ownerUserId,
@@ -854,10 +886,13 @@ export async function processDodoWebhook(db: Database, rawBody: string, headers:
             }).where(whereClause);
           } else if (event.type === "subscription.plan_changed") {
             const nextPlan = await planForProduct(tx, mode, subData.product_id);
+            if (!nextPlan) {
+              throw new ApiError(503, "PAYMENT_RECONCILIATION_REQUIRED", "errors.unavailable");
+            }
             const nextStart = new Date(subData.previous_billing_date);
             const nextEnd = new Date(subData.next_billing_date);
             await tx.update(mockSubscriptions).set({
-              ...(nextPlan ? { planId: nextPlan.id } : {}),
+              planId: nextPlan.id,
               scheduledPlanId: null,
               cancelAtPeriodEnd: subData.cancel_at_next_billing_date,
               ...(Number.isFinite(nextStart.getTime()) && Number.isFinite(nextEnd.getTime()) && nextEnd > nextStart
@@ -868,6 +903,9 @@ export async function processDodoWebhook(db: Database, rawBody: string, headers:
           } else if (event.type === "subscription.updated") {
             const scheduledProductId = subData.scheduled_change?.product_id ?? null;
             const scheduledPlan = scheduledProductId ? await planForProduct(tx, mode, scheduledProductId) : null;
+            if (scheduledProductId && !scheduledPlan) {
+              throw new ApiError(503, "PAYMENT_RECONCILIATION_REQUIRED", "errors.unavailable");
+            }
             const nextEnd = new Date(subData.next_billing_date);
             await tx.update(mockSubscriptions).set({
               cancelAtPeriodEnd: subData.cancel_at_next_billing_date,

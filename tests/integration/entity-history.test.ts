@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/db/connect";
-import { characters, entityHistory, locations, mockSubscriptions, plans, storedImages } from "@/db/schema";
+import { characters, entityHistory, locations, locationVersions, mockSubscriptions, plans, storedImages, worldRecords } from "@/db/schema";
 import { approveImage, organizeAsset } from "@/modules/asset/service";
 import {
   listEntityHistory,
@@ -472,5 +472,33 @@ describe("entity history recording, listing, and restore across studio features"
     const refs = await listReferences(owner.id, project.id);
     const restoredHero = refs.characters.find((c) => c.id === hero.id)!;
     expect(restoredHero.profile.states ?? []).toEqual([]);
+  });
+
+  it("B-38: strips archived region worldRecord from locationVersions.details.regionId on location history restore", async () => {
+    const { account: owner, project } = await fixture(setup.db);
+    await grantStarter(owner.id);
+    const region = await createWorldRecord(
+      owner.id,
+      project.id,
+      recordInput.parse({ kind: "region", title: "Northern Wastes", description: "Cold" }),
+    );
+    const loc = await createLocation(owner.id, project.id, {
+      name: "Frost Gate",
+      description: "Border fortress",
+      imageId: null,
+      details: { regionId: region.id },
+    });
+    const histBeforeArchive = await listEntityHistory<LocationHistorySnapshot>(owner.id, "location", loc.id);
+    expect(histBeforeArchive.length).toBeGreaterThanOrEqual(1);
+
+    await setup.db.update(worldRecords).set({ archivedAt: new Date() }).where(eq(worldRecords.id, region.id));
+    await restoreLocationHistory(owner.id, loc.id, histBeforeArchive[0]!.id);
+
+    const [latestVer] = await setup.db
+      .select({ details: locationVersions.details })
+      .from(locationVersions)
+      .where(eq(locationVersions.locationId, loc.id))
+      .limit(1);
+    expect(latestVer?.details?.regionId).toBeUndefined();
   });
 });

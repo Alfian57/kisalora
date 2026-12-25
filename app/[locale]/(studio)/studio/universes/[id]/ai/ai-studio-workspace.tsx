@@ -23,7 +23,7 @@ export type JobFeedItem = {
   modelCode: string;
   creditAmount: number;
   assetId: string | null;
-  provider: "mock" | "fal";
+  provider: "mock" | "fal" | "openrouter" | "direct";
   createdAt: string;
 };
 
@@ -311,7 +311,7 @@ function JobCard({
         </span>
       </div>
       <small className={css.muted}>
-        {job.provider === "fal" ? t("providerFal") : t("providerMock")} · {job.creditAmount} cr
+        {job.provider === "mock" ? t("providerMock") : job.provider === "fal" ? t("providerFal") : job.provider === "openrouter" ? "OpenRouter" : "LLM"} · {job.creditAmount} cr
       </small>
       {mediaSrc && job.status === "COMPLETED" && (
         <div className={css.jobMedia}>

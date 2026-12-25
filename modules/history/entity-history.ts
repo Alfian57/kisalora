@@ -335,6 +335,21 @@ export async function restoreLocationHistory(actorId: string, locationId: string
       if (validRefIds.length > 0) nextDetails.referenceImageIds = validRefIds;
       else delete nextDetails.referenceImageIds;
     }
+    if (nextDetails.regionId) {
+      const [validRegion] = await tx
+        .select({ id: worldRecords.id })
+        .from(worldRecords)
+        .where(
+          and(
+            eq(worldRecords.id, nextDetails.regionId),
+            eq(worldRecords.universeId, universeId),
+            eq(worldRecords.kind, "region"),
+            isNull(worldRecords.archivedAt),
+          ),
+        )
+        .limit(1);
+      if (!validRegion) delete nextDetails.regionId;
+    }
     const activeStoryRowsForLoc = await tx.select({ id: stories.id }).from(stories)
       .where(and(eq(stories.universeId, universeId), isNull(stories.deletedAt)));
     const activeStorySetForLoc = new Set(activeStoryRowsForLoc.map((s) => s.id));

@@ -707,7 +707,16 @@ export async function updateAdminVoucher(db: Database, actorId: string, id: stri
       },
       activePlans.map((p) => ({ code: p.code, priceCents: p.priceCents, credits: p.limits.credits })),
     );
-    if (merged.active && !margin.safe && !merged.confirmLowMargin) {
+    const marginFieldsChanged =
+      merged.discountType !== existing.discountType
+      || (merged.percentBps ?? null) !== (existing.percentBps ?? null)
+      || (merged.fixedAmountCents ?? null) !== (existing.fixedAmountCents ?? null)
+      || (merged.maxDiscountCents ?? null) !== (existing.maxDiscountCents ?? null)
+      || merged.minPurchaseCents !== existing.minPurchaseCents
+      || merged.appliesTo !== existing.appliesTo
+      || JSON.stringify(merged.allowedPlanCodes ?? null) !== JSON.stringify(existing.allowedPlanCodes ?? null);
+    const activating = !existing.active && merged.active;
+    if (merged.active && (activating || marginFieldsChanged) && !margin.safe && !merged.confirmLowMargin) {
       throw new ApiError(422, "VOUCHER_MARGIN_UNSAFE", "admin.voucherMarginUnsafe");
     }
 

@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
 import { getFormatter, getLocale, getTranslations } from "next-intl/server";
-import { PageLoading } from "@/app/loading-state";
 import { Icon } from "@/app/studio-icon";
 import { UserAvatar } from "@/app/user-avatar";
 import { getAccount } from "@/lib/auth/session";
 import { publicPortfolio } from "@/modules/portfolio/service";
+import chrome from "../../../(studio)/studio/chrome/studio.module.css";
 import { LandingHeader } from "../../landing-header";
 import { PortfolioFeedback } from "./portfolio-feedback";
 import css from "./creator-portfolio.module.css";
@@ -21,7 +20,7 @@ export async function generateMetadata({ params }: PageProps<"/[locale]/creators
   return { title: `${data.profile.displayName} · Kisalora`, description: data.profile.bio, robots: { index: false } };
 }
 
-async function CreatorPortfolioContent({ params }: { params: Promise<{ locale: string; slug: string }> }) {
+export default async function CreatorPortfolioPage({ params }: PageProps<"/[locale]/creators/[slug]">) {
   const [{ slug }, t, locale, format, account] = await Promise.all([
     params,
     getTranslations("portfolio"),
@@ -37,7 +36,8 @@ async function CreatorPortfolioContent({ params }: { params: Promise<{ locale: s
   return (
     <>
       <LandingHeader path={`/creators/${slug}`} />
-      <main className={css.page}>
+      <div className={`${chrome.studio} ${css.shell}`} data-studio="">
+        <main className={css.page}>
         <div className={css.topBar}>
           <Link className={css.backLink} href={data.isOwner ? `/${locale}/studio/portfolio` : `/${locale}`}>
             <Icon name="chevronLeft" size={16} />{data.isOwner ? t("backToPortfolio") : "Kisalora"}
@@ -162,16 +162,8 @@ async function CreatorPortfolioContent({ params }: { params: Promise<{ locale: s
           </div>
         ) : null}
       </section>
-      </main>
+        </main>
+      </div>
     </>
-  );
-}
-
-export default async function CreatorPortfolioPage({ params }: PageProps<"/[locale]/creators/[slug]">) {
-  const t = await getTranslations("portfolio");
-  return (
-    <Suspense fallback={<PageLoading label={t("loading")} />}>
-      <CreatorPortfolioContent params={params} />
-    </Suspense>
   );
 }

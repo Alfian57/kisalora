@@ -8,7 +8,7 @@ import { BrowseSearchInput } from "@/app/browse-search-input";
 import type { CharacterHistoryEntry } from "@/modules/story/character-history";
 import type { RelationshipItem } from "@/modules/story/relationship-contracts";
 import type { PlanLimits } from "@/modules/plans/catalog";
-import { notifySuccess } from "@/lib/ui/toast";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { Still, useSave, type Option } from "../creative-ui";
 import type { Person, Usage } from "../reference-data";
 import { AiPromptDialog } from "../ai/ai-prompt-drawer";
@@ -239,6 +239,9 @@ export function CharacterDesk({
       notifySuccess(ai("drawer.appliedSuccess"));
       setAiOpen(false);
       void refreshHistory(person.id);
+    }, {
+      silentSuccess: true,
+      onError: (msg) => notifyError(msg),
     });
   }
 
@@ -429,6 +432,7 @@ export function CharacterDesk({
             )}
             {tab === "gallery" && (
               <CharacterReferenceSheet
+                universeId={id}
                 versionId={displayPerson.versionId}
                 editable={canEditNow}
                 aiAllowed={canEditNow && isOwner}

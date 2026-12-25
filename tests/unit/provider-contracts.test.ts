@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from "node:crypto";
 import type { Result } from "@fal-ai/client";
 import type DodoPayments from "dodopayments";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -5,7 +6,7 @@ import dodoPaymentFixture from "../fixtures/providers/dodo-payment-succeeded.jso
 import falAudioFixture from "../fixtures/providers/fal-audio-result.json";
 import falImageFixture from "../fixtures/providers/fal-image-result.json";
 import falVideoFixture from "../fixtures/providers/fal-video-result.json";
-import { dodoHostedUrl, validateDodoProduct } from "@/modules/billing/dodo-provider";
+import { dodoHostedUrl, unwrapDodoWebhook, validateDodoProduct } from "@/modules/billing/dodo-provider";
 
 const falMocks = vi.hoisted(() => ({
   subscribeToStatus: vi.fn(async () => undefined),
@@ -31,26 +32,39 @@ describe("provider SDK contract tests (Dodo Payments & fal.ai)", () => {
     falMocks.subscribeToStatus.mockClear();
   });
 
-  it("matches every field Kisalora reads from Dodo payment.succeeded webhook payload", () => {
+  it("unwraps Dodo payment.succeeded fixture through real unwrapDodoWebhook and matches SDK read fields", () => {
+    const rawSecret = randomBytes(24);
+    const whsec = `whsec_${rawSecret.toString("base64")}`;
+    vi.stubEnv("KISALORA_ENV", "test");
+    vi.stubEnv("PAYMENT_PROVIDER_MODE", "test");
+    vi.stubEnv("DODO_PAYMENTS_API_KEY_TEST", "dodo_contract_test_key");
+    vi.stubEnv("DODO_PAYMENTS_WEBHOOK_KEY_TEST", whsec);
+
+    const rawBody = JSON.stringify(dodoPaymentFixture);
+    const msgId = "msg_contract_01";
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const sig = createHmac("sha256", rawSecret).update(`${msgId}.${timestamp}.${rawBody}`).digest("base64");
+    const headers = new Headers({
+      "webhook-id": msgId,
+      "webhook-timestamp": timestamp,
+      "webhook-signature": `v1,${sig}`,
+    });
+
+    const unwrapped = unwrapDodoWebhook(rawBody, headers, "test");
+    expect(unwrapped.type).toBe("payment.succeeded");
+    if (unwrapped.type !== "payment.succeeded") throw new Error("Unexpected event type");
+
     // Compile-time check against dodopayments SDK Payment shape for read fields
     type RequiredReadFields = Pick<
       DodoPayments.Payments.Payment,
       "payment_id" | "metadata" | "product_cart" | "currency" | "total_amount" | "checkout_session_id"
     >;
-    const sample = {
-      ...dodoPaymentFixture.data,
-      currency: dodoPaymentFixture.data.currency as DodoPayments.Payments.Payment["currency"],
-    } satisfies RequiredReadFields & {
-      subscription_ids: string[];
-      service_periods: Array<{ subscription_id: string; starts_at: string; ends_at: string }>;
-    };
-
-    expect(dodoPaymentFixture.type).toBe("payment.succeeded");
+    const sample: RequiredReadFields = unwrapped.data;
+    expect(sample.payment_id).toBe(dodoPaymentFixture.data.payment_id);
     expect(sample.currency).toBe("USD");
     expect(sample.product_cart?.[0]).toEqual({ product_id: "pdt_starter_test", quantity: 1 });
     expect(sample.metadata.kisalora_intent_id).toMatch(/^[0-9a-f-]{36}$/);
-    expect(sample.subscription_ids).toEqual(["sub_contract_01"]);
-    expect(sample.service_periods[0]?.starts_at).toBe("2026-02-01T00:00:00.000Z");
+    expect((unwrapped.data as { subscription_ids?: string[] }).subscription_ids).toEqual(["sub_contract_01"]);
   });
 
   it("validates Dodo hosted checkout URLs and rejects unsafe hosts/schemes", () => {

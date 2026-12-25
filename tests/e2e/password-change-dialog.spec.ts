@@ -92,7 +92,7 @@ test.describe("P0 Forced password rotation, menu password change, and sign-out",
     }
   });
 
-  test("hides Change Password for OAuth-only accounts", async ({ browser }, info) => {
+  test("hides Change Password for OAuth-only accounts", async ({ browser, baseURL }, info) => {
     const locale = projectLocale(info);
     const copy = locale === "en" ? en : id;
     const oauthUser = await createVerifiedUser({
@@ -100,14 +100,17 @@ test.describe("P0 Forced password rotation, menu password change, and sign-out",
       skipWelcomeSample: true,
       oauthOnly: true,
     });
-    const ctx = await browser.newContext();
+    const ctx = await browser.newContext({ baseURL });
     const page = await ctx.newPage();
 
     try {
-      // Seed Better Auth session cookie directly? Actually check via DB session insert so OAuth-only user loads Studio!
-      const { db, pool } = (await import("./fixtures")).openTestDb();
+      const { makeSignature } = await import("better-auth/crypto");
+      const { openTestDb } = await import("./fixtures");
       const { session } = await import("@/db/schema");
       const token = `e2e-oauth-${randomUUID()}`;
+      const secret = process.env.BETTER_AUTH_SECRET?.trim() ?? "";
+      if (!secret) throw new Error("BETTER_AUTH_SECRET is required to sign E2E OAuth session cookie.");
+      const { db, pool } = openTestDb();
       try {
         await db.insert(session).values({
           token,
@@ -117,19 +120,29 @@ test.describe("P0 Forced password rotation, menu password change, and sign-out",
       } finally {
         await pool.end();
       }
-      // Note: Better Auth signs session tokens; verify server-side accountCanChangePassword via settings API & direct UI check if cookie accepted.
-      // Instead of unsigned cookie, assert via openTestDb account row + providerId !== 'credential'
-      const { db: db2, pool: pool2 } = (await import("./fixtures")).openTestDb();
-      const { account: acctTable } = await import("@/db/schema");
-      const { eq } = await import("drizzle-orm");
-      try {
-        const rows = await db2.select({ providerId: acctTable.providerId }).from(acctTable).where(eq(acctTable.userId, oauthUser.id));
-        expect(rows.map((r) => r.providerId)).toEqual(["google"]);
-      } finally {
-        await pool2.end();
-      }
-      void copy;
-      void page;
+
+      const signedToken = `${token}.${await makeSignature(token, secret)}`;
+      const origin = baseURL ?? process.env.KISALORA_E2E_URL ?? "http://127.0.0.1:3107";
+      const secure = new URL(origin).protocol === "https:";
+      await ctx.addCookies([
+        {
+          name: secure ? "__Secure-better-auth.session_token" : "better-auth.session_token",
+          value: signedToken,
+          url: origin,
+          httpOnly: true,
+          secure,
+          sameSite: "Lax",
+        },
+      ]);
+
+      await page.goto(`/${locale}/studio`);
+      await expect(page).toHaveURL(new RegExp(`/${locale}/studio$`));
+
+      const accountMenu = page.locator("[data-tour='studio-account-menu'] summary").first();
+      await expect(accountMenu).toBeVisible();
+      await accountMenu.click();
+      await expect(page.getByRole("button", { name: copy.studio.signOut })).toBeVisible();
+      await expect(page.getByRole("button", { name: copy.passwordChange.change })).toHaveCount(0);
     } finally {
       await ctx.close();
       await deleteFixtureUsers([oauthUser.id]);

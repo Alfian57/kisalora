@@ -81,6 +81,7 @@ test.describe("T-11 & B-11: Collaborator invite UI, Editor AI gating, and Review
       await expect(reviewerPage.locator("a[data-tool='ai']")).toHaveCount(0);
       await reviewerPage.goto(`${projectPath}/characters`);
       await expect(reviewerPage.locator("[data-tour='characters-ai']")).toHaveCount(0);
+      await expect(reviewerPage.getByRole("button", { name: copy.creative.createCharacter })).toHaveCount(0);
     } finally {
       await ownerCtx.close();
       await editorCtx.close();

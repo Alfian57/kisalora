@@ -115,7 +115,14 @@ export async function handleCredentialAuth(request: Request) {
   const locale = routing.locales.find((entry) => entry === requestedLocale) ?? routing.defaultLocale;
   const settings = getAuthConfig();
   const reservation = await reserveVerificationMail(id, clientIp(request.headers), true);
-  if (account && reservation.send) after(async () => { await trySendCode(email, request); });
+  if (account && reservation.send) {
+    after(async () => {
+      const sent = await trySendCode(email, request);
+      if (!sent && reservation.reservedAt) {
+        await releaseVerificationMailCooldown(id, reservation.reservedAt).catch(() => undefined);
+      }
+    });
+  }
   const token = await symmetricEncodeJWT({
     id, email, locale, destination: safeDestination(callbackURL, locale, settings.url),
   } satisfies Pending, settings.secret, purpose, lifetime);

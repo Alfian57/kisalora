@@ -282,7 +282,7 @@ export async function restoreAssetHistory(
     const snap = target.snapshot as unknown as AssetHistorySnapshot;
 
     if (snap.archived && !current.archivedAt) {
-      const reference = JSON.stringify([{ assetId }]);
+      const reference = JSON.stringify([{ assetId: current.id }]);
       const [used] = await tx
         .select({ id: stories.id })
         .from(stories)

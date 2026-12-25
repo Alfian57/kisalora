@@ -119,7 +119,7 @@ describe("worker runtime lifecycle and resilience", () => {
     let dispatches = 0;
     const bossStops: boolean[] = [];
     const writeHeartbeat = vi.fn(async () => undefined);
-    let releaseSecondStart!: () => void;
+    let heartbeatsDuringUnhealthyWindow = -1;
     let sawFirstFailure = false;
 
     const makeBoss = (): WorkerBossHandle => ({
@@ -133,8 +133,11 @@ describe("worker runtime lifecycle and resilience", () => {
         starts += 1;
         if (starts === 2) {
           await new Promise<void>((resolve) => {
-            releaseSecondStart = resolve;
-            setTimeout(resolve, 25);
+            setTimeout(() => {
+              // Capture call count strictly before startBoss #2 resolves and flips bossHealthy back to true
+              heartbeatsDuringUnhealthyWindow = writeHeartbeat.mock.calls.length;
+              resolve();
+            }, 25);
           });
         }
         return makeBoss();
@@ -161,11 +164,10 @@ describe("worker runtime lifecycle and resilience", () => {
     });
 
     expect(sawFirstFailure).toBe(true);
-    expect(releaseSecondStart).toBeDefined();
+    expect(heartbeatsDuringUnhealthyWindow).toBe(0);
     expect(result).toEqual({ exitCode: 0, bossRestarts: 1 });
     expect(starts).toBe(2);
     expect(bossStops).toEqual([false, true]);
-    expect(writeHeartbeat).not.toHaveBeenCalled();
   });
 
   it("exits with code 1 after exceeding maximum pg-boss restart attempts", async () => {

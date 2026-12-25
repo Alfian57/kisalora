@@ -200,6 +200,21 @@ describe("database migrations upgrade integrity and schema parity", () => {
             OR (table_name = 'render_jobs' AND column_name = 'attempts'))
       `);
       expect(colCheck.rows).toHaveLength(2);
+
+      // Confirm 0022_generation_quotes_llm_provider_modes allows openrouter and direct provider_mode values
+      const llmQuoteId = randomUUID();
+      await db.execute(sql`
+        INSERT INTO generation_quotes (
+          id, owner_user_id, universe_id, model_code, model_version, kind, provider_mode, prompt, credits, estimated_storage_bytes, expires_at
+        )
+        VALUES (
+          ${llmQuoteId}, ${userId}, ${universeId}, 'llm-deepseek-v3', 1, 'llm', 'openrouter', 'upgrade check', 2, 1024, now() + interval '5 minutes'
+        )
+      `);
+      const qRow = await db.execute<{ provider_mode: string }>(
+        sql`SELECT provider_mode FROM generation_quotes WHERE id = ${llmQuoteId}`,
+      );
+      expect(qRow.rows[0]?.provider_mode).toBe("openrouter");
     });
   });
 

@@ -81,6 +81,7 @@ vi.mock("@/lib/auth/server", () => ({
 import * as universeRoute from "@/app/api/v1/universes/[id]/route";
 import * as universesRoute from "@/app/api/v1/universes/route";
 import * as archiveRoute from "@/app/api/v1/universes/[id]/archive/route";
+import * as restoreRoute from "@/app/api/v1/universes/[id]/restore/route";
 import * as collaboratorsRoute from "@/app/api/v1/universes/[id]/collaborators/route";
 import * as charactersRoute from "@/app/api/v1/universes/[id]/characters/route";
 import * as locationsRoute from "@/app/api/v1/universes/[id]/locations/route";
@@ -121,6 +122,12 @@ import * as renderJobDetailRoute from "@/app/api/v1/render/jobs/[id]/route";
 import * as billingUsageRoute from "@/app/api/v1/billing/usage/route";
 import * as billingLedgerRoute from "@/app/api/v1/billing/ledger/route";
 import * as billingCheckoutDetailRoute from "@/app/api/v1/billing/checkout/[id]/route";
+import * as billingCheckoutRoute from "@/app/api/v1/billing/checkout/route";
+import * as billingCancelRoute from "@/app/api/v1/billing/cancel/route";
+import * as scenePreviewRoute from "@/app/api/v1/stories/[id]/generate-scene/preview/route";
+import * as refGenerateRoute from "@/app/api/v1/character-versions/[id]/references/generate/route";
+import * as userAvatarRoute from "@/app/api/v1/users/[id]/avatar/route";
+import * as adminCreditsRoute from "@/app/api/v1/admin/accounts/[id]/credits/route";
 import * as ticketsRoute from "@/app/api/v1/tickets/route";
 import * as ticketDetailRoute from "@/app/api/v1/tickets/[ticketId]/route";
 import * as folderDetailRoute from "@/app/api/v1/me/project-folders/[id]/route";
@@ -702,8 +709,16 @@ describe("API v1 table-driven authorization matrix (owner, editor, reviewer, str
           jsonRequest(`/api/v1/universes/${ids.universeId}/archive`, { body: {} }),
           paramsCtx({ id: ids.universeId }),
         ),
-      // Checked in non-destructive order: test denied roles only? Actually archive is reversible! Better use unarchive or check order.
-      expected: { unauth: [401], stranger: [404], reviewer: [404], editor: [404], admin: [403] },
+      expected: { unauth: [401], stranger: [404], reviewer: [404], editor: [404], owner: [200], admin: [403] },
+    },
+    {
+      label: "POST /api/v1/universes/[id]/restore",
+      call: () =>
+        restoreRoute.POST(
+          jsonRequest(`/api/v1/universes/${ids.universeId}/restore`, { body: {} }),
+          paramsCtx({ id: ids.universeId }),
+        ),
+      expected: { unauth: [401], stranger: [404], reviewer: [404], editor: [404], owner: [200], admin: [403] },
     },
     {
       label: "POST /api/v1/universes/[id]/media",
@@ -715,7 +730,8 @@ describe("API v1 table-driven authorization matrix (owner, editor, reviewer, str
           }),
           paramsCtx({ id: ids.universeId }),
         ),
-      expected: { unauth: [401], stranger: [404], reviewer: [404], editor: [404], admin: [403] },
+      // Owner passes authz and hits upload validation (400/415); others get 401/403/404
+      expected: { unauth: [401], stranger: [404], reviewer: [404], editor: [404], owner: [400, 415], admin: [403] },
     },
     {
       label: "POST /api/v1/universes/[id]/portfolio",
@@ -726,7 +742,59 @@ describe("API v1 table-driven authorization matrix (owner, editor, reviewer, str
           }),
           paramsCtx({ id: ids.universeId }),
         ),
-      expected: { unauth: [401], stranger: [404], reviewer: [404], editor: [404], admin: [403] },
+      // Owner passes authz and hits profile-required or succeeds (201/409); others get 401/403/404
+      expected: { unauth: [401], stranger: [404], reviewer: [404], editor: [404], owner: [201, 409], admin: [403] },
+    },
+    {
+      label: "POST /api/v1/stories/[id]/generate-scene/preview (valid payload)",
+      call: () =>
+        scenePreviewRoute.POST(
+          jsonRequest(`/api/v1/stories/${ids.storyId}/generate-scene/preview`, {
+            body: {
+              prompt: "Auth matrix scene test",
+              modelCode: "llm-deepseek-v3",
+              shotCount: 2,
+              tone: "cinematic",
+              pacing: "balanced",
+              language: "en",
+              locationVersionId: null,
+              characterVersionIds: [],
+              includeDialogue: false,
+            },
+          }),
+          paramsCtx({ id: ids.storyId }),
+        ),
+      // Owner-only AI generation: stranger/reviewer/editor must receive 404, admin 403, owner passes authz (200/403 plan)
+      expected: { unauth: [401], stranger: [404], reviewer: [404], editor: [404], owner: [200, 403], admin: [403] },
+    },
+    {
+      label: "POST /api/v1/character-versions/[id]/references/generate (valid payload)",
+      call: () =>
+        refGenerateRoute.POST(
+          jsonRequest(`/api/v1/character-versions/${ids.characterVersionId}/references/generate`, {
+            body: { slot: "front" },
+            headers: { "Idempotency-Key": `matrix-ref-${randomUUID()}` },
+          }),
+          paramsCtx({ id: ids.characterVersionId }),
+        ),
+      // Owner-only AI generation: stranger/reviewer/editor must receive 404, admin 403
+      expected: { unauth: [401], stranger: [404], reviewer: [404], editor: [404], owner: [202, 402, 403, 429], admin: [403] },
+    },
+    {
+      label: "POST /api/v1/billing/checkout (valid payload)",
+      call: () =>
+        billingCheckoutRoute.POST(
+          jsonRequest("/api/v1/billing/checkout", {
+            body: { kind: "topup", code: "small" },
+            headers: { "Idempotency-Key": `matrix-co-${randomUUID()}` },
+          }),
+        ),
+      expected: { unauth: [401], admin: [403], owner: [201, 403] },
+    },
+    {
+      label: "POST /api/v1/billing/cancel",
+      call: () => billingCancelRoute.POST(jsonRequest("/api/v1/billing/cancel", { body: {} })),
+      expected: { unauth: [401], admin: [403], owner: [200, 409] },
     },
     {
       label: "GET /api/v1/generation/jobs/[id]",
@@ -939,6 +1007,22 @@ describe("API v1 table-driven authorization matrix (owner, editor, reviewer, str
       call: () => adminSupportChatLogsRoute.GET(jsonRequest("/api/v1/admin/support-chat/logs", { method: "GET" })),
       expected: { unauth: [401], owner: [403], stranger: [403], restrictedAdmin: [403], admin: [200] },
     },
+    {
+      label: "POST /api/v1/admin/accounts/[id]/credits (valid payload)",
+      call: () =>
+        adminCreditsRoute.POST(
+          jsonRequest(`/api/v1/admin/accounts/${roles.owner!.id}/credits`, {
+            body: {
+              credits: 10,
+              reason: "Matrix authorization check",
+              requestId: randomUUID(),
+              confirm: true,
+            },
+          }),
+          paramsCtx({ id: roles.owner!.id }),
+        ),
+      expected: { unauth: [401], owner: [403], stranger: [403], restrictedAdmin: [403], admin: [200] },
+    },
   ];
 
   it("enforces owner, editor, reviewer, stranger, and unauthenticated matrix across universe & account routes", async () => {
@@ -995,6 +1079,42 @@ describe("API v1 table-driven authorization matrix (owner, editor, reviewer, str
     expect(storiesRes.status).toBe(200);
     const storiesJson = (await storiesRes.json()) as { data: Array<{ id: string }> };
     expect(storiesJson.data).toEqual([]);
+  });
+
+  it("B-10: blocks restrictedAdmin (mustChangePassword) from reading private user avatars via GET /api/v1/users/[id]/avatar", async () => {
+    const { uploadUserAvatar } = await import("@/modules/asset/avatar");
+    const sharp = (await import("sharp")).default;
+    const png = await sharp({ create: { width: 16, height: 16, channels: 4, background: { r: 20, g: 80, b: 50, alpha: 1 } } })
+      .png()
+      .toBuffer();
+    const form = new FormData();
+    form.set("file", new File([new Uint8Array(png)], "avatar.png", { type: "image/png" }));
+    await uploadUserAvatar(setup.db, roles.owner!.id, new Request("http://127.0.0.1:3107/api/v1/me/avatar", { method: "POST", body: form }));
+
+    // Owner and unrestricted admin can read private avatar
+    state.account = roles.owner;
+    const ownerRes = await userAvatarRoute.GET(
+      jsonRequest(`/api/v1/users/${roles.owner!.id}/avatar`, { method: "GET" }),
+      paramsCtx({ id: roles.owner!.id }),
+    );
+    expect(ownerRes.status).toBe(200);
+
+    state.account = roles.admin;
+    const adminRes = await userAvatarRoute.GET(
+      jsonRequest(`/api/v1/users/${roles.owner!.id}/avatar`, { method: "GET" }),
+      paramsCtx({ id: roles.owner!.id }),
+    );
+    expect(adminRes.status).toBe(200);
+
+    // Restricted admin (mustChangePassword: true), stranger, and unauthenticated must get 404
+    for (const deniedRole of ["restrictedAdmin", "stranger", "unauth"] as const) {
+      state.account = roles[deniedRole];
+      const res = await userAvatarRoute.GET(
+        jsonRequest(`/api/v1/users/${roles.owner!.id}/avatar`, { method: "GET" }),
+        paramsCtx({ id: roles.owner!.id }),
+      );
+      expect(res.status, `avatar as ${deniedRole}`).toBe(404);
+    }
   });
 
   // T-3: Exhaustive completeness matrix covering 100% of exported /api/v1 handlers via real lib/auth/session.ts.

@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { Database } from "@/db/connect";
 import {
@@ -16,7 +17,12 @@ import { getModelRegistryEntry } from "@/modules/generation/model-registry";
 import { createQuote, listModels, submitJob, type PublicModelEntry } from "@/modules/generation/service";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
 
-async function findExistingIdempotentJob(db: Database, ownerId: string, fullKey: string) {
+export function buildScopedIdempotencyKey(prefix: string, parts: readonly (string | number)[]) {
+  const digest = createHash("sha256").update(parts.map(String).join(":")).digest("hex").slice(0, 48);
+  return `${prefix}:${digest}`;
+}
+
+export async function findExistingIdempotentJob(db: Database, ownerId: string, fullKey: string) {
   const [existing] = await db
     .select({
       jobId: generationJobs.id,
@@ -172,7 +178,7 @@ export async function generateCharacterReferenceSlot(
   const maxRefs = registry?.capabilities.maxReferences ?? 0;
   const referenceVersionIds = maxRefs > 0 ? approvedRefs.slice(0, Math.min(maxRefs, 4)) : [];
 
-  const fullKey = `charslot:${input.versionId}:${input.slot}:${input.idempotencyKey}`;
+  const fullKey = buildScopedIdempotencyKey("charslot", [input.versionId, input.slot, input.idempotencyKey]);
   const existingJob = await findExistingIdempotentJob(db, ownerId, fullKey);
   if (existingJob) {
     return {
@@ -320,7 +326,7 @@ export async function generateCharacterCustomLook(
     "Consistent character identity, face, hair, and proportions; studio concept art sheet lighting.",
   ].filter(Boolean);
 
-  const fullKey = `charlook:${input.versionId}:${input.lookIndex}:${input.idempotencyKey}`;
+  const fullKey = buildScopedIdempotencyKey("charlook", [input.versionId, input.lookIndex, input.idempotencyKey]);
   const existingJob = await findExistingIdempotentJob(db, ownerId, fullKey);
   if (existingJob) {
     return {

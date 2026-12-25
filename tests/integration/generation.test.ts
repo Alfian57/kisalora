@@ -10,7 +10,6 @@ import {
 } from "@/db/schema";
 import { assetFiles, imageFiles } from "@/modules/asset/storage";
 import { readUsage } from "@/modules/credit/usage";
-import { renderMockVoice } from "@/modules/generation/mock-media";
 import { quoteInput } from "@/modules/generation/contracts";
 import { renderMockImage } from "@/modules/generation/mock-image";
 import { createQuote, getJob, requestCancellation, submitJob } from "@/modules/generation/service";

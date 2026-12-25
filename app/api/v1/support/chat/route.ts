@@ -92,6 +92,8 @@ export async function DELETE(request: Request) {
     });
     return { cleared: true };
   });
-  response.headers.append("Set-Cookie", buildSupportSessionCookieHeader("", 0));
+  if (response.ok) {
+    response.headers.append("Set-Cookie", buildSupportSessionCookieHeader("", 0));
+  }
   return response;
 }

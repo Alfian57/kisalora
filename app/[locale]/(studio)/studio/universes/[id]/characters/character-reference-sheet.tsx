@@ -7,6 +7,7 @@ import { Icon } from "@/app/studio-icon";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { CharacterCustomLooks, type CustomLookItem } from "./character-custom-looks";
+import { useCharacterQuotePreview } from "./use-character-quote-preview";
 import prodCss from "../production.module.css";
 import css from "./character-tabs.module.css";
 
@@ -47,6 +48,7 @@ const slotLabels: Record<string, { en: string; id: string; hintEn: string; hintI
 const terminalJobStatuses = new Set(["COMPLETED", "FAILED", "CANCELLED"]);
 
 export function CharacterReferenceSheet({
+  universeId,
   versionId,
   editable,
   aiAllowed = false,
@@ -57,6 +59,7 @@ export function CharacterReferenceSheet({
   images,
   onMutated,
 }: {
+  universeId: string;
   versionId: string;
   editable: boolean;
   aiAllowed?: boolean;
@@ -105,6 +108,13 @@ export function CharacterReferenceSheet({
   const bySlot = new Map(slots.map((s) => [s.slot, s]));
   const filledCount = referenceSlots.filter((slot) => Boolean(bySlot.get(slot)?.assetId)).length;
   const missingCoreCount = coreKitSlots.filter((slot) => !bySlot.get(slot)?.assetId).length;
+  const pendingCount = pendingAction?.kind === "kit" ? missingCoreCount : pendingAction?.kind === "slot" ? 1 : 0;
+  const { loading: quoteLoading, preview: quotePreview } = useCharacterQuotePreview(
+    universeId,
+    Boolean(pendingAction),
+    pendingCount,
+    filledCount > 0 || images.length > 0,
+  );
 
   function scheduleJobPoll(slot: string, jobId: string, label: string, attempt = 0) {
     const existing = pollTimers.current.get(slot);
@@ -416,6 +426,7 @@ export function CharacterReferenceSheet({
       </div>
 
       <CharacterCustomLooks
+        universeId={universeId}
         versionId={versionId}
         editable={editable}
         aiAllowed={aiAllowed}
@@ -443,6 +454,33 @@ export function CharacterReferenceSheet({
                   : `This will generate the "${pendingAction.label}" reference image using available credits.`)
               : null}
         </p>
+        {quoteLoading && (
+          <p style={{ margin: "10px 0 0", opacity: 0.75 }}>
+            {isId ? "Menghitung estimasi kredit…" : "Calculating credit estimate…"}
+          </p>
+        )}
+        {!quoteLoading && quotePreview && (
+          <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 12px", margin: "12px 0 0", fontSize: "0.9rem" }}>
+            <dt style={{ opacity: 0.75 }}>{isId ? "Model" : "Model"}</dt>
+            <dd style={{ margin: 0 }}>{quotePreview.modelName}</dd>
+            <dt style={{ opacity: 0.75 }}>{isId ? "Biaya kredit" : "Credit cost"}</dt>
+            <dd style={{ margin: 0 }}>
+              {quotePreview.totalCredits} {isId ? "kredit" : "credits"}
+              {pendingAction?.kind === "kit" && missingCoreCount > 1
+                ? ` (${missingCoreCount} × ${quotePreview.creditsPerView})`
+                : ""}
+            </dd>
+            <dt style={{ opacity: 0.75 }}>{isId ? "Saldo tersedia" : "Available balance"}</dt>
+            <dd style={{ margin: 0 }}>{quotePreview.availableCredits} {isId ? "kredit" : "credits"}</dd>
+            <dt style={{ opacity: 0.75 }}>{isId ? "Sisa setelah ini" : "Remaining after"}</dt>
+            <dd style={{ margin: 0 }}>{quotePreview.remainingCredits} {isId ? "kredit" : "credits"}</dd>
+          </dl>
+        )}
+        {!quoteLoading && quotePreview?.insufficient && (
+          <p role="alert" style={{ margin: "10px 0 0", color: "var(--danger, #c62828)" }}>
+            {isId ? "Saldo kredit tidak mencukupi untuk aksi ini." : "Insufficient credits for this generation."}
+          </p>
+        )}
         {provider === "mock" && (
           <p role="note" style={{ margin: "10px 0 0", opacity: 0.85 }}>
             {isId ? "Mode mock aktif — hasil bersifat simulasi deterministik." : "Mock mode active — output is a deterministic simulation."}
@@ -469,7 +507,7 @@ export function CharacterReferenceSheet({
           <button
             type="button"
             className={prodCss.primary}
-            disabled={provider === "fal" && !consentAccepted}
+            disabled={quoteLoading || Boolean(quotePreview?.insufficient) || (provider === "fal" && !consentAccepted)}
             onClick={confirmPendingAction}
           >
             {isId ? "Lanjutkan Generate" : "Confirm & Generate"}

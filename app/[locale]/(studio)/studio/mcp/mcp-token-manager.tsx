@@ -140,14 +140,14 @@ export function McpTokenManager({
     try {
       const response = await fetch(`/api/v1/me/mcp-tokens/${id}`, { method: "DELETE" });
       if (!response.ok) {
-        const msg = isId ? "Gagal menghapus personal token." : "Failed to delete personal token.";
+        const msg = isId ? "Gagal mencabut personal token." : "Failed to revoke personal token.";
         notifyError(msg);
         return msg;
       }
       onDeleted(id);
-      notifySuccess(isId ? "Personal token dihapus." : "Personal token deleted.");
+      notifySuccess(isId ? "Personal token dicabut." : "Personal token revoked.");
     } catch {
-      const msg = isId ? "Gagal menghapus personal token." : "Failed to delete personal token.";
+      const msg = isId ? "Gagal mencabut personal token." : "Failed to revoke personal token.";
       notifyError(msg);
       return msg;
     }

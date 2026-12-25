@@ -470,5 +470,21 @@ describe("Dodo subscription webhook handling and resilience", () => {
     await expect(receive(`evt-sub-exp-${subId}`)).resolves.toMatchObject({ received: true });
     [row] = await setup.db.select().from(mockSubscriptions).where(eq(mockSubscriptions.ownerUserId, account.id));
     expect(row?.endedAt?.toISOString()).toBe("2026-03-05T00:00:00.000Z");
+
+    // Unmapped product_id on subscription.plan_changed must throw 503 PAYMENT_RECONCILIATION_REQUIRED (never silently 200 OK)
+    state.event = {
+      type: "subscription.plan_changed",
+      data: {
+        subscription_id: subId,
+        product_id: "unmapped-product-id-xyz",
+        cancel_at_next_billing_date: false,
+        previous_billing_date: "2026-02-05T00:00:00Z",
+        next_billing_date: "2026-03-05T00:00:00Z",
+      },
+    };
+    await expect(receive(`evt-sub-unmapped-${subId}`)).rejects.toMatchObject({
+      status: 503,
+      code: "PAYMENT_RECONCILIATION_REQUIRED",
+    });
   });
 });
