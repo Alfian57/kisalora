@@ -34,7 +34,7 @@ export default async function StoriesPage({ params, searchParams }: PageProps<"/
   const [page, usage, plan, refs] = await Promise.all([
     listStoryPage(ownerId, id, query),
     productionUsage(ownerId, id),
-    getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId)),
+    getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId, new Date(), id)),
     listReferences(ownerId, id),
   ]);
   const stories = page.stories;

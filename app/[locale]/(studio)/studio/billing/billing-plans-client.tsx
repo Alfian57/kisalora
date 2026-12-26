@@ -36,6 +36,8 @@ export function BillingPlansClient({
   locale,
   paid,
   simulation,
+  currentInterval = null,
+  scheduledBillingInterval = null,
   initialInterval = "year",
 }: {
   cards: StudioBillingPlanCard[];
@@ -43,6 +45,8 @@ export function BillingPlansClient({
   locale: string;
   paid: boolean;
   simulation: boolean;
+  currentInterval?: "month" | "year" | null;
+  scheduledBillingInterval?: "month" | "year" | null;
   initialInterval?: "month" | "year";
 }) {
   const isId = locale === "id";
@@ -157,13 +161,13 @@ export function BillingPlansClient({
             </ul>
 
             <div className={css.planFooter}>
-              {card.isCurrent ? (
+              {card.isCurrent && (!currentInterval || currentInterval === interval) ? (
                 <div className={css.currentPlanNote}>
                   <Icon name="check" size={14} />
                   <span>{isId ? "Paket aktif saat ini" : "Your active plan"}</span>
                 </div>
               ) : paid ? (
-                card.canChangePlan ? (
+                card.canChangePlan && !(card.isScheduled && (!scheduledBillingInterval || scheduledBillingInterval === interval)) ? (
                   <BillingAction
                     copy={copy}
                     path="/api/v1/billing/change-plan"
@@ -175,11 +179,16 @@ export function BillingPlansClient({
                   />
                 ) : (
                   <div className={css.currentPlanNote}>
-                    <span>{card.statusNote}</span>
+                    <span>
+                      {card.isScheduled && (!scheduledBillingInterval || scheduledBillingInterval === interval)
+                        ? copy.scheduledNextPeriod
+                        : card.statusNote}
+                    </span>
                   </div>
                 )
               ) : (
                 <CheckoutButton
+                  key={`${card.code}:${interval}`}
                   copy={copy}
                   locale={locale}
                   input={{ kind: "subscription", code: card.code, interval }}

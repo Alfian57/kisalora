@@ -26,6 +26,7 @@ import { EffectsPanel } from "./effects-panel";
 import { ExportDialog, useJobs } from "./export";
 import { Inspector, type InspectorPanelMode, type InspectorTab } from "./inspector";
 import { useLayout, Workspace } from "./layout-controls";
+import { SequencerLipSyncPanel } from "./lip-sync-panel";
 import { MediaBin } from "./media-bin";
 import { MediaBinSkeleton } from "./media-bin-skeleton";
 import { Player } from "./player";
@@ -455,6 +456,18 @@ export function Editor(project: EditorProps) {
       .map((item) => ({ id: item.id, title: item.name })),
     [media],
   );
+  const videoMedia = useMemo(
+    () => Array.from(media.values())
+      .filter((item) => item.type === "video")
+      .map((item) => ({ id: item.id, name: item.name })),
+    [media],
+  );
+  const audioMedia = useMemo(
+    () => Array.from(media.values())
+      .filter((item) => item.type === "audio")
+      .map((item) => ({ id: item.id, name: item.name })),
+    [media],
+  );
 
   async function addGeneratedToTimeline(assetId: string) {
     try {
@@ -530,21 +543,31 @@ export function Editor(project: EditorProps) {
                     />
                   : leftTab === "shapes"
                     ? <ShapesPanel canEdit={effectiveCanEdit} onAddShape={addShape} />
-                    : <AiPromptWorkbench
-                        compact
-                        universeId={project.projectId}
-                        storyId={project.storyId}
-                        defaultLanguage={project.storyLanguage}
-                        path={project.path}
-                        planCode={project.planCode}
-                        limits={project.aiLimits}
-                        provider={project.aiProvider}
-                        editable={effectiveCanEdit && project.owner}
-                        images={approvedImages}
-                        feature="editor"
-                        applyLabel={ai("insertToTimeline")}
-                        onAssetApproved={addGeneratedToTimeline}
-                      />}
+                    : <div style={{ display: "grid", gap: "0.5rem" }}>
+                        <AiPromptWorkbench
+                          compact
+                          universeId={project.projectId}
+                          storyId={project.storyId}
+                          defaultLanguage={project.storyLanguage}
+                          path={project.path}
+                          planCode={project.planCode}
+                          limits={project.aiLimits}
+                          provider={project.aiProvider}
+                          editable={effectiveCanEdit && project.owner}
+                          images={approvedImages}
+                          feature="editor"
+                          applyLabel={ai("insertToTimeline")}
+                          onAssetApproved={addGeneratedToTimeline}
+                        />
+                        {effectiveCanEdit && project.owner && (
+                          <SequencerLipSyncPanel
+                            universeId={project.projectId}
+                            videos={videoMedia}
+                            audios={audioMedia}
+                            providerMode={project.aiProvider}
+                          />
+                        )}
+                      </div>}
           </div>
         }
         preview={

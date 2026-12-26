@@ -1,7 +1,11 @@
 import { redirect } from "next/navigation";
 import { getMessages, getTranslations } from "next-intl/server";
 import { Icon } from "@/app/studio-icon";
+import { getDatabase } from "@/db/client";
+import { paymentAvailable } from "@/lib/config";
+import { listActiveProjectPasses } from "@/modules/billing/project-pass";
 import { coverOptions } from "@/modules/universe/overview";
+import { ProjectPassPanel } from "../../../billing/project-pass-panel";
 import { SaveTemplateButton } from "../../../save-template-dialog";
 import { UniverseForm } from "../../../universe-form";
 import { UniverseStateButton } from "../../../universe-state-button";
@@ -14,14 +18,25 @@ import { ProjectThumbnailCard } from "./project-thumbnail-card";
 export const instant = false;
 
 export default async function UniverseSettingsPage({ params }: PageProps<"/[locale]/studio/universes/[id]/settings">) {
-  const [{ id, locale }, { studio: copy, creative }, t, at] = await Promise.all([
+  const [{ id, locale }, { studio: copy, creative, projectPass }, t, at] = await Promise.all([
     params, getMessages(), getTranslations("hub"), getTranslations("analytics"),
   ]);
   const { ownerId, universe, path, role } = await ownedUniverse(id);
   if (role !== "owner") redirect(path);
 
   const studio = `/${locale}/studio`;
-  const covers = !universe.archivedAt ? await coverOptions(ownerId, id) : [];
+  const [covers, activePasses] = await Promise.all([
+    !universe.archivedAt ? coverOptions(ownerId, id) : Promise.resolve([]),
+    paymentAvailable() ? listActiveProjectPasses(getDatabase(), ownerId) : Promise.resolve([]),
+  ]);
+  const universePasses = activePasses
+    .filter((pass) => pass.universeId === id)
+    .map((pass) => ({
+      id: pass.id,
+      universeId: pass.universeId,
+      universeName: pass.universeName,
+      expiresAt: pass.expiresAt.toISOString(),
+    }));
   const validCoverId = covers.some(({ id: coverId }) => coverId === universe.coverAssetId)
     ? universe.coverAssetId
     : null;
@@ -65,6 +80,15 @@ export default async function UniverseSettingsPage({ params }: PageProps<"/[loca
           universeId={id}
           initialRevision={universe.revision}
           initialConfig={universe.creativeConfig}
+        />
+      )}
+
+      {!universe.archivedAt && paymentAvailable() && (
+        <ProjectPassPanel
+          copy={projectPass}
+          locale={locale === "id" ? "id" : "en"}
+          universes={[{ id, name: universe.name }]}
+          activePasses={universePasses}
         />
       )}
 

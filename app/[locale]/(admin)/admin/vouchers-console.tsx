@@ -29,6 +29,7 @@ const adminVoucherSchema = z.object({
   firstPurchaseOnly: z.boolean(),
   active: z.boolean(),
   dodoDiscountCode: z.string().nullable().optional(),
+  dodoDiscountId: z.string().nullable().optional(),
   redeemedCount: z.number(),
   reservedCount: z.number(),
   totalDiscountCents: z.number(),
@@ -130,17 +131,25 @@ export function VouchersConsole({
   async function saveDodoCode(item: AdminVoucherItem) {
     const normalized = editingDodoValue.trim() || null;
     try {
-      await adminRequest(
+      const updated = await adminRequest(
         `/api/v1/admin/vouchers/${item.id}`,
         { method: "PATCH", body: JSON.stringify({ dodoDiscountCode: normalized }) },
-        z.unknown(),
+        z.object({ dodoDiscountCode: z.string().nullable().optional(), dodoDiscountId: z.string().nullable().optional() }),
       );
-      setVouchers((prev) => prev.map((v) => (v.id === item.id ? { ...v, dodoDiscountCode: normalized } : v)));
+      setVouchers((prev) => prev.map((v) => (
+        v.id === item.id
+          ? { ...v, dodoDiscountCode: updated.dodoDiscountCode ?? normalized, dodoDiscountId: updated.dodoDiscountId ?? null }
+          : v
+      )));
       setEditingDodoId(null);
-      notifySuccess(isId ? "Kode diskon Dodo diperbarui." : "Dodo discount code updated.");
+      notifySuccess(isId ? "Kode diskon Dodo terverifikasi & diperbarui." : "Dodo discount code verified & updated.");
       router.refresh();
     } catch {
-      notifyError(isId ? "Gagal memperbarui kode diskon Dodo." : "Failed to update Dodo discount code.");
+      notifyError(
+        isId
+          ? "Kode diskon Dodo tidak valid atau persentase/batas maks tidak cocok dengan voucher ini."
+          : "Dodo discount code is invalid or does not match this voucher's discount rules.",
+      );
     }
   }
 
@@ -306,8 +315,11 @@ export function VouchersConsole({
                             </button>
                           </span>
                         ) : (
-                          <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                          <span style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                             <span>{v.dodoDiscountCode || (isId ? "Belum diatur" : "Not set")}</span>
+                            {v.dodoDiscountId && (
+                              <AdminStatus tone="success">{v.dodoDiscountId.slice(0, 14)}</AdminStatus>
+                            )}
                             <button
                               type="button"
                               className={workspace.secondary}

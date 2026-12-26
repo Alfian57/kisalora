@@ -1,8 +1,9 @@
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { and, count, eq, isNull } from "drizzle-orm";
 import type { Database } from "@/db/connect";
 import { universePreferences, universes, user } from "@/db/schema";
-import { getStorageRoot } from "@/lib/config";
+import { getStorageBackend, getStorageRoot } from "@/lib/config";
+import { deleteStoredObject } from "@/modules/asset/storage";
 import { enforceAccountCapacity, readEffectivePlan } from "@/modules/plans/entitlements";
 import { seedVerdant } from "./verdant";
 
@@ -34,7 +35,9 @@ export async function seedWelcomeSampleProject(
   const copy = indonesian ? welcomeUniverseCopy.id : welcomeUniverseCopy.en;
   const projectLanguage = indonesian ? "id" : "en";
 
-  await mkdir(getStorageRoot(), { recursive: true });
+  if (getStorageBackend() === "local") {
+    await mkdir(getStorageRoot(), { recursive: true });
+  }
 
   try {
     return await db.transaction(async (tx) => {
@@ -94,7 +97,7 @@ export async function seedWelcomeSampleProject(
       return entry.id;
     });
   } catch (error) {
-    await Promise.allSettled(written.map((filePath) => rm(filePath, { force: true })));
+    await Promise.allSettled(written.map((objectKey) => deleteStoredObject(objectKey)));
     throw error;
   }
 }

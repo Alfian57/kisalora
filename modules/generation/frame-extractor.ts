@@ -1,12 +1,12 @@
 import { execFile as execFileCallback } from "node:child_process";
-import { createHash } from "node:crypto";
-import { rm, stat } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { readFile, rm, stat } from "node:fs/promises";
 import { promisify } from "node:util";
 import { eq } from "drizzle-orm";
 import sharp from "sharp";
 import type { Transaction } from "@/db/connect";
-import { shots, storedImages } from "@/db/schema";
-import { assetFiles } from "@/modules/asset/storage";
+import { assetDependencies, shots, storedImages } from "@/db/schema";
+import { commitStagedAsset, createScratchFilePath, deleteAssetObject } from "@/modules/asset/storage";
 
 const execFile = promisify(execFileCallback);
 
@@ -44,7 +44,7 @@ export async function extractAndPersistVideoTailFrame(
 
   if (!inserted) return null;
   const tailId = inserted.id;
-  const files = await assetFiles(input.ownerUserId, input.universeId, "image", tailId, true);
+  const tempPath = await createScratchFilePath(`tail-${tailId}-${randomUUID()}.png`);
 
   try {
     try {
@@ -62,7 +62,7 @@ export async function extractAndPersistVideoTailFrame(
           input.videoPath,
           "-frames:v",
           "1",
-          files.original,
+          tempPath,
         ],
         { timeout: 25_000, maxBuffer: 256_000 },
       );
@@ -80,21 +80,31 @@ export async function extractAndPersistVideoTailFrame(
           input.videoPath,
           "-frames:v",
           "1",
-          files.original,
+          tempPath,
         ],
         { timeout: 25_000, maxBuffer: 256_000 },
       );
     }
 
-    const [fileInfo, meta] = await Promise.all([
-      stat(files.original),
-      sharp(files.original).metadata(),
+    const [fileInfo, meta, rawBytes] = await Promise.all([
+      stat(tempPath),
+      sharp(tempPath).metadata(),
+      readFile(tempPath),
     ]);
     if (!fileInfo.size || !meta.width || !meta.height) {
       throw new Error("Extracted tail frame is empty or unreadable.");
     }
-    const rawBuffer = await sharp(files.original).toBuffer();
-    const sha256 = createHash("sha256").update(rawBuffer).digest("hex");
+    const sha256 = createHash("sha256").update(rawBytes).digest("hex");
+    await commitStagedAsset(
+      input.ownerUserId,
+      input.universeId,
+      "image",
+      tailId,
+      tempPath,
+      fileInfo.size,
+      sha256,
+      "image/png",
+    );
 
     await tx
       .update(storedImages)
@@ -116,10 +126,21 @@ export async function extractAndPersistVideoTailFrame(
         .set({ tailFrameAssetId: tailId })
         .where(eq(shots.id, input.shotId));
     }
+    await tx
+      .insert(assetDependencies)
+      .values({
+        universeId: input.universeId,
+        sourceAssetId: input.videoAssetId,
+        targetAssetId: tailId,
+        relation: "video_to_tail_frame",
+      })
+      .onConflictDoNothing();
     return tailId;
   } catch {
-    await rm(files.original, { force: true }).catch(() => undefined);
+    await deleteAssetObject(input.ownerUserId, input.universeId, "image", tailId).catch(() => undefined);
     await tx.delete(storedImages).where(eq(storedImages.id, tailId));
     return null;
+  } finally {
+    await rm(tempPath, { force: true }).catch(() => undefined);
   }
 }

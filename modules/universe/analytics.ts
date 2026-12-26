@@ -119,7 +119,7 @@ export async function getUniverseAnalytics(actorId: string, universeId: string):
     renderRows,
     genRows,
   ] = await Promise.all([
-    db.transaction((tx) => readEffectivePlan(tx, project.ownerUserId)),
+    db.transaction((tx) => readEffectivePlan(tx, project.ownerUserId, new Date(), universeId)),
     db.select({ id: characters.id, persona: characters.persona }).from(characters)
       .where(eq(characters.universeId, universeId)),
     db.select({ id: characterRelationships.id }).from(characterRelationships)

@@ -3,11 +3,12 @@ import { z } from "zod";
 import type { Database, Transaction } from "@/db/connect";
 import { checkoutIntents, plans, voucherAppliesTo, voucherDiscountTypes, voucherRedemptions, vouchers } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
-import { getPaymentProviderMode } from "@/lib/config";
+import { getPaymentProviderMode, paymentAvailable } from "@/lib/config";
 import { recordConfigAudit } from "@/modules/admin/audit-writer";
 import { MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT } from "@/modules/generation/model-registry";
 import { resolvePlanPriceCents } from "@/modules/plans/catalog";
 import { paidPlans, topUpCodes, topUps } from "./contracts";
+import { dodoClient, validateDodoDiscount } from "./dodo-provider";
 
 export const PERMANENT_VOUCHER_CODE = "KISALORA10";
 
@@ -622,6 +623,31 @@ export async function createAdminVoucher(db: Database, actorId: string, raw: Vou
     throw new ApiError(422, "VOUCHER_MARGIN_UNSAFE", "admin.voucherMarginUnsafe");
   }
 
+  let verifiedDodoCode = input.dodoDiscountCode ?? null;
+  let verifiedDodoId = input.dodoDiscountId ?? null;
+  const activeMode = getPaymentProviderMode();
+  if (verifiedDodoCode && paymentAvailable() && (activeMode === "test" || activeMode === "live")) {
+    try {
+      const remote = await validateDodoDiscount(dodoClient(activeMode), verifiedDodoCode, {
+        discountType: input.discountType,
+        percentBps: input.discountType === "fixed" ? null : input.percentBps ?? null,
+        fixedAmountCents: input.discountType === "fixed" ? input.fixedAmountCents ?? null : null,
+        maxDiscountCents: input.discountType === "percentage_capped" ? input.maxDiscountCents ?? null : null,
+        minPurchaseCents: input.minPurchaseCents,
+        recurringCycles: input.recurringCycles ?? null,
+        startsAt: input.startsAt ? new Date(input.startsAt) : null,
+        firstPurchaseOnly: input.firstPurchaseOnly,
+      });
+      verifiedDodoCode = remote.code;
+      verifiedDodoId = remote.discountId;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(422, "VOUCHER_DODO_MISMATCH", "billing.voucherUnavailableForProvider");
+    }
+  } else if (!verifiedDodoCode) {
+    verifiedDodoId = null;
+  }
+
   return db.transaction(async (tx) => {
     const [existing] = await tx.select({ id: vouchers.id }).from(vouchers).where(eq(vouchers.code, input.code)).limit(1);
     if (existing) throw new ApiError(409, "VOUCHER_CODE_EXISTS", "admin.voucherCodeExists");
@@ -645,8 +671,8 @@ export async function createAdminVoucher(db: Database, actorId: string, raw: Vou
         recurringCycles: input.recurringCycles ?? null,
         firstPurchaseOnly: input.firstPurchaseOnly,
         active: input.active,
-        dodoDiscountCode: input.dodoDiscountCode ?? null,
-        dodoDiscountId: input.dodoDiscountId ?? null,
+        dodoDiscountCode: verifiedDodoCode,
+        dodoDiscountId: verifiedDodoId,
         createdBy: actorId,
       })
       .returning();
@@ -663,6 +689,8 @@ export async function createAdminVoucher(db: Database, actorId: string, raw: Vou
         fixedAmountCents: created.fixedAmountCents,
         maxDiscountCents: created.maxDiscountCents,
         active: created.active,
+        dodoDiscountCode: created.dodoDiscountCode,
+        dodoDiscountId: created.dodoDiscountId,
         lowestContributionPct: margin.lowestContributionPct,
       },
     });
@@ -671,6 +699,68 @@ export async function createAdminVoucher(db: Database, actorId: string, raw: Vou
 }
 
 export async function updateAdminVoucher(db: Database, actorId: string, id: string, raw: Partial<VoucherDraft>) {
+  const [preExisting] = await db.select().from(vouchers).where(eq(vouchers.id, id)).limit(1);
+  if (!preExisting) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+  const preMerged = voucherInput.parse({
+    code: raw.code ?? preExisting.code,
+    name: raw.name ?? preExisting.name,
+    description: raw.description ?? preExisting.description,
+    discountType: raw.discountType ?? preExisting.discountType,
+    percentBps: raw.percentBps !== undefined ? raw.percentBps : preExisting.percentBps,
+    fixedAmountCents: raw.fixedAmountCents !== undefined ? raw.fixedAmountCents : preExisting.fixedAmountCents,
+    maxDiscountCents: raw.maxDiscountCents !== undefined ? raw.maxDiscountCents : preExisting.maxDiscountCents,
+    minPurchaseCents: raw.minPurchaseCents ?? preExisting.minPurchaseCents,
+    appliesTo: raw.appliesTo ?? preExisting.appliesTo,
+    allowedPlanCodes: raw.allowedPlanCodes !== undefined ? raw.allowedPlanCodes : preExisting.allowedPlanCodes,
+    startsAt: raw.startsAt !== undefined ? raw.startsAt : preExisting.startsAt?.toISOString() ?? null,
+    expiresAt: raw.expiresAt !== undefined ? raw.expiresAt : preExisting.expiresAt?.toISOString() ?? null,
+    maxTotalUses: raw.maxTotalUses !== undefined ? raw.maxTotalUses : preExisting.maxTotalUses,
+    maxUsesPerUser: raw.maxUsesPerUser !== undefined ? raw.maxUsesPerUser : preExisting.maxUsesPerUser,
+    recurringCycles: raw.recurringCycles !== undefined ? raw.recurringCycles : preExisting.recurringCycles,
+    firstPurchaseOnly: raw.firstPurchaseOnly ?? preExisting.firstPurchaseOnly,
+    active: raw.active ?? preExisting.active,
+    dodoDiscountCode: raw.dodoDiscountCode !== undefined ? raw.dodoDiscountCode : preExisting.dodoDiscountCode,
+    dodoDiscountId: raw.dodoDiscountId !== undefined ? raw.dodoDiscountId : preExisting.dodoDiscountId,
+    confirmLowMargin: raw.confirmLowMargin,
+  });
+
+  let verifiedDodoCode = preMerged.dodoDiscountCode ?? null;
+  let verifiedDodoId = preMerged.dodoDiscountId ?? null;
+  const activeMode = getPaymentProviderMode();
+  const dodoRelevantChanged =
+    raw.dodoDiscountCode !== undefined
+    || raw.discountType !== undefined
+    || raw.percentBps !== undefined
+    || raw.fixedAmountCents !== undefined
+    || raw.maxDiscountCents !== undefined
+    || raw.minPurchaseCents !== undefined
+    || raw.recurringCycles !== undefined
+    || raw.firstPurchaseOnly !== undefined
+    || raw.startsAt !== undefined
+    || raw.expiresAt !== undefined
+    || raw.active === true;
+  if (verifiedDodoCode && dodoRelevantChanged && paymentAvailable() && (activeMode === "test" || activeMode === "live")) {
+    try {
+      const remote = await validateDodoDiscount(dodoClient(activeMode), verifiedDodoCode, {
+        discountType: preMerged.discountType,
+        percentBps: preMerged.discountType === "fixed" ? null : preMerged.percentBps ?? null,
+        fixedAmountCents: preMerged.discountType === "fixed" ? preMerged.fixedAmountCents ?? null : null,
+        maxDiscountCents: preMerged.discountType === "percentage_capped" ? preMerged.maxDiscountCents ?? null : null,
+        minPurchaseCents: preMerged.minPurchaseCents,
+        recurringCycles: preMerged.recurringCycles ?? null,
+        startsAt: preMerged.startsAt ? new Date(preMerged.startsAt) : null,
+        firstPurchaseOnly: preMerged.firstPurchaseOnly,
+      });
+      verifiedDodoCode = remote.code;
+      verifiedDodoId = remote.discountId;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError(422, "VOUCHER_DODO_MISMATCH", "billing.voucherUnavailableForProvider");
+    }
+  } else if (!verifiedDodoCode) {
+    verifiedDodoId = null;
+  }
+
   return db.transaction(async (tx) => {
     const [existing] = await tx.select().from(vouchers).where(eq(vouchers.id, id)).for("update");
     if (!existing) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
@@ -692,8 +782,8 @@ export async function updateAdminVoucher(db: Database, actorId: string, id: stri
       recurringCycles: raw.recurringCycles !== undefined ? raw.recurringCycles : existing.recurringCycles,
       firstPurchaseOnly: raw.firstPurchaseOnly ?? existing.firstPurchaseOnly,
       active: raw.active ?? existing.active,
-      dodoDiscountCode: raw.dodoDiscountCode !== undefined ? raw.dodoDiscountCode : existing.dodoDiscountCode,
-      dodoDiscountId: raw.dodoDiscountId !== undefined ? raw.dodoDiscountId : existing.dodoDiscountId,
+      dodoDiscountCode: verifiedDodoCode,
+      dodoDiscountId: verifiedDodoId,
       confirmLowMargin: raw.confirmLowMargin,
     });
     if (merged.code !== existing.code) {
@@ -753,8 +843,8 @@ export async function updateAdminVoucher(db: Database, actorId: string, id: stri
         recurringCycles: merged.recurringCycles ?? null,
         firstPurchaseOnly: merged.firstPurchaseOnly,
         active: merged.active,
-        dodoDiscountCode: merged.dodoDiscountCode ?? null,
-        dodoDiscountId: merged.dodoDiscountId ?? null,
+        dodoDiscountCode: verifiedDodoCode,
+        dodoDiscountId: verifiedDodoId,
         updatedAt: new Date(),
       })
       .where(eq(vouchers.id, id))
@@ -772,6 +862,7 @@ export async function updateAdminVoucher(db: Database, actorId: string, id: stri
         percentBps: existing.percentBps,
         fixedAmountCents: existing.fixedAmountCents,
         maxDiscountCents: existing.maxDiscountCents,
+        dodoDiscountCode: existing.dodoDiscountCode,
       },
       after: {
         active: updated.active,
@@ -779,6 +870,8 @@ export async function updateAdminVoucher(db: Database, actorId: string, id: stri
         percentBps: updated.percentBps,
         fixedAmountCents: updated.fixedAmountCents,
         maxDiscountCents: updated.maxDiscountCents,
+        dodoDiscountCode: updated.dodoDiscountCode,
+        dodoDiscountId: updated.dodoDiscountId,
       },
     });
     return { ...updated, margin };

@@ -7,7 +7,7 @@ import { ConfirmationDialog } from "@/app/confirmation-button";
 import { z } from "zod";
 import { Icon } from "@/app/studio-icon";
 import { FieldCaption } from "@/app/form-fields";
-import { notifySuccess } from "@/lib/ui/toast";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type messages from "@/messages/en.json";
 import type { listOpenBillingReviews } from "@/modules/admin/overview";
 import { AdminEmpty, AdminHeading, AdminNumberInput, AdminStatus } from "./admin-ui";
@@ -18,9 +18,69 @@ import workspace from "@/app/workspace.module.css";
 type Copy = typeof messages.admin;
 type Review = Awaited<ReturnType<typeof listOpenBillingReviews>>[number];
 
-export function BillingReviews({ reviews, copy, locale }: { reviews: Review[]; copy: Copy; locale: Locale }) {
+const reconcileSummarySchema = z.object({
+  checkedIntents: z.number(),
+  fulfilledIntents: z.number(),
+  cancelledIntents: z.number(),
+  checkedSubscriptions: z.number(),
+  syncedRenewals: z.number(),
+  syncedRefunds: z.number(),
+  errors: z.number(),
+});
+
+export function BillingReviews({
+  reviews,
+  copy,
+  locale,
+  canReconcile = false,
+}: {
+  reviews: Review[];
+  copy: Copy;
+  locale: Locale;
+  canReconcile?: boolean;
+}) {
+  const router = useRouter();
+  const [reconciling, setReconciling] = useState(false);
+
+  async function runReconciliation() {
+    if (reconciling) return;
+    setReconciling(true);
+    try {
+      const summary = await adminRequest(
+        "/api/v1/admin/billing-reviews/reconcile",
+        { method: "POST" },
+        reconcileSummarySchema,
+      );
+      notifySuccess(
+        copy.reconcileDone
+          .replace("{fulfilled}", String(summary.fulfilledIntents))
+          .replace("{renewals}", String(summary.syncedRenewals))
+          .replace("{refunds}", String(summary.syncedRefunds))
+          .replace("{errors}", String(summary.errors)),
+      );
+      router.refresh();
+    } catch {
+      notifyError(copy.requestFailed);
+    } finally {
+      setReconciling(false);
+    }
+  }
+
   return <div className={styles.pageStack}>
     <AdminHeading icon="wallet" title={copy.billingTitle} description={copy.billingDescription} />
+    {canReconcile && (
+      <div className={styles.formActions}>
+        <button
+          className={workspace.secondary}
+          disabled={reconciling}
+          onClick={() => void runReconciliation()}
+          type="button"
+        >
+          <Icon name="refresh" size={15} />
+          {reconciling ? copy.working : copy.reconcileNow}
+        </button>
+      </div>
+    )}
     {reviews.length ? <div className={styles.reviewList}>
       {reviews.map((review) => <ReviewCard copy={copy} locale={locale} key={review.id} review={review} />)}
     </div> : <AdminEmpty icon="wallet" title={copy.noReviews} description={copy.noReviewsDescription} />}
@@ -95,6 +155,7 @@ function ReviewCard({ copy, review, locale }: { copy: Copy; review: Review; loca
       <dl className={styles.reviewDetails}>
         <div><dt>{copy.paymentModeLabel}</dt><dd>{review.providerMode}</dd></div>
         <div><dt>{copy.paymentAmount}</dt><dd>{price}</dd></div>
+        {review.reasonCode && <div><dt>{copy.reviewReason}</dt><dd><code>{review.reasonCode}</code></dd></div>}
         {purchaseType && <div><dt>{copy.purchaseType}</dt><dd>{purchaseType}</dd></div>}
         {review.code && <div><dt>{copy.purchaseProduct}</dt><dd>{review.code}</dd></div>}
       </dl>

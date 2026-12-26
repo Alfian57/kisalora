@@ -1,4 +1,5 @@
-import { isAbsolute, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 
 const databaseUrl = z.url({ protocol: /^postgres(?:ql)?$/ });
@@ -6,6 +7,7 @@ const optional = z.string().trim().min(1).optional();
 const generationMode = z.enum(["off", "mock", "fal"]);
 const paymentMode = z.enum(["off", "mock", "test", "live"]);
 const storageBackend = z.enum(["local", "s3"]);
+const logLevelSchema = z.enum(["debug", "info", "warn", "error", "silent"]);
 
 function readEnv(name: string) {
   return process.env[name]?.trim() || undefined;
@@ -65,6 +67,10 @@ export function getDatabaseUrl() {
   return parsed.data;
 }
 
+export function getStorageBackend() {
+  return storageBackend.parse(readEnv("STORAGE_BACKEND") ?? "local");
+}
+
 export function getStorageRoot() {
   const path = readEnv("STORAGE_ROOT");
   if (path) {
@@ -73,14 +79,58 @@ export function getStorageRoot() {
     }
     return path;
   }
-  if (process.env.NODE_ENV === "production") {
-    throw new Error("Set STORAGE_ROOT to an absolute path in production.");
+  if (process.env.NODE_ENV === "production" && getStorageBackend() === "local") {
+    throw new Error("Set STORAGE_ROOT to an absolute path in production when STORAGE_BACKEND=local.");
   }
   return resolve(".local/storage");
 }
 
-export function getStorageBackend() {
-  return storageBackend.parse(readEnv("STORAGE_BACKEND") ?? "local");
+/**
+ * Returns the directory for ephemeral processing temp files (upload validation, FFmpeg, ZIP staging).
+ * In `local` mode this lives on the same filesystem as STORAGE_ROOT for atomic link().
+ * In `s3` mode this lives strictly in an isolated scratch directory so persistent STORAGE_ROOT is never touched.
+ */
+export function getScratchDir() {
+  if (getStorageBackend() === "s3") {
+    const custom = readEnv("STORAGE_SCRATCH_DIR");
+    if (custom) {
+      if (!isAbsolute(custom)) throw new Error("STORAGE_SCRATCH_DIR must be an absolute path.");
+      return custom;
+    }
+    return join(tmpdir(), "kisalora-scratch");
+  }
+  return join(getStorageRoot(), "temporary");
+}
+
+export function getStorageDiskThresholds(): {
+  maxDiskBytes: number | null;
+  minFreeBytes: number;
+} {
+  const rawMax = readEnv("STORAGE_MAX_DISK_BYTES");
+  const rawMin = readEnv("STORAGE_MIN_FREE_BYTES");
+  const parsedMax = rawMax ? Number(rawMax) : Number.NaN;
+  const parsedMin = rawMin ? Number(rawMin) : Number.NaN;
+  return {
+    maxDiskBytes: Number.isSafeInteger(parsedMax) && parsedMax > 0 ? parsedMax : null,
+    minFreeBytes: Number.isSafeInteger(parsedMin) && parsedMin > 0 ? parsedMin : 512_000_000,
+  };
+}
+
+export function getWelcomeDailyGrantCap(): number {
+  const raw = readEnv("WELCOME_DAILY_GRANT_CAP");
+  if (!raw) return 500;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed < 0) return 500;
+  return parsed;
+}
+
+export function isFalWebhookEnabled(): boolean {
+  return readEnv("FAL_WEBHOOK_ENABLED") === "true";
+}
+
+export function getLogLevel() {
+  const fallback = deploymentName() === "test" ? "warn" : "info";
+  return logLevelSchema.parse(readEnv("LOG_LEVEL")?.toLowerCase() ?? fallback);
 }
 
 export function getReferralHoldDays() {

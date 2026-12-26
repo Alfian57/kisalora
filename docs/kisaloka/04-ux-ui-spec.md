@@ -6,18 +6,21 @@ Use the approved PNG logo first, palette and live text from 02, actual hero illu
 ## Information architecture (localized /en or /id prefix)
 | Path after locale | Page |
 |---|---|
-| / | Public landing |
-| /#pricing | Plan cards, expandable limits comparison, and nearby FAQ. Old `/pricing` links redirect here. |
+| / | Public landing (includes Regional Display Currency selector in `/#pricing`) |
+| /#pricing | Plan cards, Regional Display Currency bar (`USD/IDR/EUR/GBP/SGD/MYR`), expandable limits comparison, and nearby FAQ. Old `/pricing` links redirect here. |
+| /marketplace | Public Creator Marketplace catalog of approved community starter templates |
 | /about | Product introduction, example scene and Explorer sign-up |
 | /support | Self-service help for accounts, projects, billing and portfolio reporting |
 | /privacy, /terms, /acceptable-use | Draft policies with section links (review before publication) |
 | /sign-in, /sign-up, /verify-email, /forgot-password, /reset-password | Auth |
-| /onboarding | New user + universe choice |
+| /onboarding | Standalone onboarding wizard outside `(studio)` chrome (goal cards with generated Forest/Gold/Ivory WebP artwork, language, starter choice) |
 | /studio | Project hub |
-| /studio/templates | Personal and official project templates library |
-| /studio/universes/new | Create project from built-in, official, or personal template |
+| /studio/marketplace | Creator Marketplace browse, unlock/purchase, and personal template publishing |
+| /studio/teams | Organization / Team Workspaces (create teams, invite/accept tokens, link/unlink projects) |
+| /studio/templates | Personal and official project templates library + Portable Project Pack ZIP import |
+| /studio/universes/new | Create project from built-in, official, personal, or purchased Marketplace template + Portable Project Pack ZIP import |
 | /studio/universes/[id] | Project analytics dashboard (4-stage Production Workflow Pipeline, KPIs, quota meters, shot/media/episode/worldbuilding charts, and direct project actions) |
-| /studio/universes/[id]/settings | Dedicated project settings & Creative Theme Customization page (name, cover, genre, story language, description, genre starter packs, custom personality spectrum axes, custom taxonomies, AI visual style, optional accent; owner-only) |
+| /studio/universes/[id]/settings | Dedicated project settings, Creative Theme Customization, and One-Project Pass panel (owner-only) |
 | /studio/universes/[id]/characters | Character library, detailed persona studio and references |
 | /studio/universes/[id]/relationships | Interactive drag-and-drop character relationship graph and bond stories |
 | /studio/universes/[id]/places | Dedicated places library, detailed place profiles, and interactive drag-and-drop place connection map |
@@ -27,17 +30,17 @@ Use the approved PNG logo first, palette and live text from 02, actual hero illu
 | /studio/universes/[id]/stories/[storyId] | Storyboard, shot generation and dialogue |
 | /studio/universes/[id]/stories/[storyId]?mode=script | Script and scene outline |
 | /studio/universes/[id]/stories/[storyId]/sequencer | Timeline, mixer and MP4 export |
-| /studio/jobs | Generation jobs and private MP4 export history |
+| /studio/jobs | Generation jobs, private MP4 export history, and async ZIP Export queue (`?view=exports`) |
 | /studio/portfolio | Manage the public creator profile and separate text previews |
-| /studio/settings | Profile/language/security/export |
-| /studio/billing | Plans, credits, usage history, invoices |
-| /admin | Operational overview, protected by server-side role |
+| /studio/settings | Profile, language, security, self-service Account Data Export & Account Deletion |
+| /studio/billing | Plans, Regional Display Currency bar, One-Project Pass, credits, usage history, invoices |
+| /admin | Operational overview (includes disk/backup/storage health alerts and `RECONCILIATION` job release/recover controls) |
 | /admin/accounts | Account lookup and credit operations |
 | /admin/plans | Plan versions, product mapping, and activation |
 | /admin/templates | Manage official global project templates (draft/publish/snapshot/custom starter) |
 | /admin/models | Versioned generation model settings |
 | /admin/billing-reviews | Payment reconciliation and compensation |
-| /admin/moderation | Portfolio comment and report moderation |
+| /admin/moderation | Portfolio comment/report moderation and Creator Marketplace listing moderation |
 
 Actual feature availability follows roadmap; unavailable routes should not pretend functionality. Routes may use nested template segments, preserve stable navigation.
 

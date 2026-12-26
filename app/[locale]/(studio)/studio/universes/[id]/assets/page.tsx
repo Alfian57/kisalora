@@ -4,7 +4,7 @@ import { getFormatter, getMessages, getTranslations } from "next-intl/server";
 import { Icon } from "@/app/studio-icon";
 import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
 import { assetQuery } from "@/modules/asset/library";
-import { assetDetails, browseAssets, mediaIndex } from "@/modules/asset/service";
+import { assetDetails, browseAssets, getAssetProvenance, mediaIndex } from "@/modules/asset/service";
 import { getDatabase } from "@/db/client";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { productionUsage } from "@/modules/story/usage";
@@ -14,6 +14,7 @@ import { CreativeAction } from "../creative-controls";
 import { Still } from "../creative-ui";
 import { ownedUniverse } from "../owned-universe";
 import { ReferenceUsage } from "./reference-usage";
+import { QueueExportButton } from "./queue-export-button";
 import { AssetsAiTrigger } from "./ai-generate-trigger";
 import { AssetColumns } from "./asset-columns";
 import { AssetHeaderDialogs } from "./asset-header-dialogs";
@@ -37,11 +38,12 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
   const filter = parsed.success ? parsed.data : assetQuery.parse({});
   const selectedId = universeId.safeParse(query.asset);
   const [assets, plan, library, selected, usage] = await Promise.all([
-    mediaIndex(ownerId, id), getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId)),
+    mediaIndex(ownerId, id), getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId, new Date(), id)),
     browseAssets(ownerId, id, filter), selectedId.success ? assetDetails(ownerId, id, selectedId.data) : undefined,
     productionUsage(ownerId, id),
   ]);
   const current = selected ?? library.items[0];
+  const provenance = current ? await getAssetProvenance(ownerId, id, current.id).catch(() => null) : null;
   const active = assets.filter((row) => !row.archivedAt);
   const folders = [...new Set(active.map((row) => row.folder).filter(Boolean))].sort();
   const name = (row: Pick<Asset, "id" | "title" | "originalName">) => row.title || row.originalName || row.id;
@@ -125,6 +127,7 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
               draftLabel={copy.creative.draft}
             />
           </Suspense>
+          <QueueExportButton universeId={id} copy={copy.exportQueue} />
           {owner && generationAvailable() && (
             <AssetsAiTrigger
               universeId={id}
@@ -200,6 +203,7 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
               <a className={css.btn} href={`${src}?download`}>
                 <Icon name="download" size={15} />{a.download}
               </a>
+              <QueueExportButton universeId={id} copy={copy.exportQueue} />
               {editable && !current.archivedAt && !current.approvedAt && (
                 <CreativeAction
                   copy={copy.creative}
@@ -215,6 +219,37 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
             <>
               <ReferenceUsage actorId={ownerId} projectId={id} assetId={current.id} path={path} />
               <Backlinks path={path} usage={usage.filter((row) => row.media.includes(current.id))} />
+              {provenance && (
+                <section aria-label={copy.lipSync.provenanceTitle} style={{ marginTop: "0.75rem", fontSize: "0.84rem", display: "grid", gap: "0.35rem" }}>
+                  <strong>{copy.lipSync.provenanceTitle}</strong>
+                  {provenance.upstream.length === 0 && provenance.downstream.length === 0 ? (
+                    <p style={{ margin: 0, opacity: 0.72 }}>{copy.lipSync.provenanceEmpty}</p>
+                  ) : (
+                    <>
+                      {provenance.upstream.length > 0 && (
+                        <div>
+                          <span>{copy.lipSync.provenanceUpstream}: </span>
+                          {provenance.upstream.map((u) => (
+                            <Link key={u.id} href={href({ asset: u.assetId })} style={{ marginRight: "0.5rem" }}>
+                              {u.title || u.assetId.slice(0, 8)} ({u.relation})
+                            </Link>
+                          ))}
+                        </div>
+                      )}
+                      {provenance.downstream.length > 0 && (
+                        <div>
+                          <span>{copy.lipSync.provenanceDownstream}: </span>
+                          {provenance.downstream.map((d) => (
+                            <Link key={d.id} href={href({ asset: d.assetId })} style={{ marginRight: "0.5rem" }}>
+                              {d.title || d.assetId.slice(0, 8)} ({d.relation})
+                            </Link>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </section>
+              )}
             </>
           ) : null
         }

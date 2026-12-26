@@ -31,12 +31,13 @@ export type WorkerBossHandle = {
 };
 
 export type WorkerRuntimeDeps<TBoss extends WorkerBossHandle> = {
-  startBoss: (onFatalError: (error: unknown) => void) => Promise<TBoss>;
+  startBoss: (onFatalError: (error: unknown) => void) => Promise<TBoss | null>;
   writeHeartbeat: () => Promise<void>;
   isMaintenance: () => Promise<boolean>;
   recover: () => Promise<void>;
   dispatch: (boss: TBoss) => Promise<unknown>;
   processRender: () => Promise<boolean>;
+  processExport?: () => Promise<boolean>;
   pruneRateLimits?: () => Promise<number>;
   runPeriodicBillingAndSync?: () => Promise<void>;
   closePool: () => Promise<void>;
@@ -114,16 +115,40 @@ export async function runWorkerRuntime<TBoss extends WorkerBossHandle>(
     }
   }
 
+  async function runExportLoop() {
+    if (!deps.processExport) return;
+    while (!lifecycleStop.signal.aborted) {
+      try {
+        if (await deps.isMaintenance()) {
+          await sleep(pollIntervalMs, undefined, { signal: lifecycleStop.signal }).catch(() => undefined);
+          continue;
+        }
+        const processed = await deps.processExport();
+        if (!processed) {
+          await sleep(pollIntervalMs, undefined, { signal: lifecycleStop.signal }).catch(() => undefined);
+        }
+      } catch (error) {
+        logger.error("[export] Export loop will retry.", extractErrorInfo(error));
+        await sleep(renderErrorDelayMs, undefined, { signal: lifecycleStop.signal }).catch(() => undefined);
+      }
+    }
+  }
+
   let boss = await deps.startBoss(markFatalBossError);
   bossHealthy = true;
-  logger.log("[generation] Media generation worker ready.");
+  logger.log(
+    boss
+      ? "[generation] Media generation worker ready."
+      : "[worker] Background worker ready (AI generation disabled; billing, render, export, and housekeeping active).",
+  );
 
   const heartbeatTask = runHeartbeatLoop();
   const renderTask = runRenderLoop();
+  const exportTask = runExportLoop();
 
   try {
     while (!lifecycleStop.signal.aborted) {
-      if (bossNeedsRestart) {
+      if (boss && bossNeedsRestart) {
         bossHealthy = false;
         bossRestarts += 1;
         if (bossRestarts > maxBossRestarts) {
@@ -159,8 +184,10 @@ export async function runWorkerRuntime<TBoss extends WorkerBossHandle>(
           await sleep(pollIntervalMs, undefined, { signal: lifecycleStop.signal }).catch(() => undefined);
           continue;
         }
-        await deps.recover();
-        await deps.dispatch(boss);
+        if (boss) {
+          await deps.recover();
+          await deps.dispatch(boss);
+        }
         if (deps.pruneRateLimits && Date.now() - lastPruneAt >= 15 * 60_000) {
           lastPruneAt = Date.now();
           await deps.pruneRateLimits().catch((err) => {
@@ -170,12 +197,12 @@ export async function runWorkerRuntime<TBoss extends WorkerBossHandle>(
         if (deps.runPeriodicBillingAndSync && Date.now() - lastPeriodicSyncAt >= 60 * 60_000) {
           lastPeriodicSyncAt = Date.now();
           await deps.runPeriodicBillingAndSync().catch((err) => {
-            logger.warn("[worker] Periodic billing/referral/fal sync failed.", extractErrorInfo(err));
+            logger.warn("[worker] Periodic billing/referral/fal/housekeeping sync failed.", extractErrorInfo(err));
           });
         }
         bossRestarts = 0;
       } catch (error) {
-        if (isMissingPgBossRelation(error)) {
+        if (boss && isMissingPgBossRelation(error)) {
           markFatalBossError(error);
         } else {
           logger.error("[generation] Queue dispatch will retry.", extractErrorInfo(error));
@@ -187,8 +214,10 @@ export async function runWorkerRuntime<TBoss extends WorkerBossHandle>(
     bossHealthy = false;
     lifecycleStop.abort();
     deps.stopSignal.removeEventListener("abort", onExternalAbort);
-    await Promise.allSettled([heartbeatTask, renderTask]);
-    await boss.stop({ graceful: true, timeout: gracefulStopTimeoutMs }).catch(() => undefined);
+    await Promise.allSettled([heartbeatTask, renderTask, exportTask]);
+    if (boss) {
+      await boss.stop({ graceful: true, timeout: gracefulStopTimeoutMs }).catch(() => undefined);
+    }
     await deps.closePool();
   }
 

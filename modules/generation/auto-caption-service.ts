@@ -178,62 +178,61 @@ async function extractMixedAudioToMp3(
 ): Promise<{ folder: string; mp3Path: string }> {
   const folder = await mkdtemp(join(tmpdir(), "kisalora-autocap-"));
   const mp3Path = join(folder, "mix.mp3");
-  const args = ["-nostdin", "-hide_banner", "-loglevel", "error", "-y"];
-  const filters: string[] = [
-    `anullsrc=r=16000:cl=mono,atrim=duration=${(selection.durationMs / 1000).toFixed(4)}[base]`,
-  ];
-  const mixInputs = ["[base]"];
-  let inputIdx = 0;
-
-  for (const clip of selection.clips) {
-    if (!clip.assetId) continue;
-    const asset = assetsById.get(clip.assetId);
-    if (!asset) continue;
-    const path = await mediaPath(asset);
-    const clipStart = Math.max(selection.rangeStartMs, clip.startMs);
-    const clipEnd = Math.min(selection.rangeEndMs, clip.startMs + clip.durationMs);
-    if (clipEnd <= clipStart) continue;
-
-    const offsetInClip = clipStart - clip.startMs;
-    const srcStartMs = clip.sourceMs + Math.round(offsetInClip * clip.speed);
-    const durMs = clipEnd - clipStart;
-    const srcDurMs = Math.max(100, sourceSpanMs({ durationMs: durMs, speed: clip.speed }));
-    const delayMs = clipStart - selection.rangeStartMs;
-
-    args.push(
-      "-protocol_whitelist", "file,pipe",
-      "-threads", "1",
-      "-ss", (srcStartMs / 1000).toFixed(4),
-      "-t", (srcDurMs / 1000).toFixed(4),
-      "-i", path,
-    );
-    filters.push(
-      `[${inputIdx}:a:0]aresample=16000,aformat=channel_layouts=mono,atrim=duration=${(durMs / 1000).toFixed(4)},asetpts=PTS-STARTPTS,adelay=${delayMs}:all=1[a${inputIdx}]`,
-    );
-    mixInputs.push(`[a${inputIdx}]`);
-    inputIdx += 1;
-    if (inputIdx >= 16) break;
-  }
-
-  if (inputIdx === 0) {
-    await rm(folder, { recursive: true, force: true });
-    throw new ApiError(422, "NO_AUDIO_TRACK", "errors.validation");
-  }
-
-  filters.push(
-    `${mixInputs.join("")}amix=inputs=${mixInputs.length}:duration=first:normalize=0[out]`,
-  );
-  args.push(
-    "-filter_complex", filters.join(";"),
-    "-map", "[out]",
-    "-ac", "1",
-    "-ar", "16000",
-    "-b:a", "48k",
-    "-t", (selection.durationMs / 1000).toFixed(4),
-    mp3Path,
-  );
-
   try {
+    const args = ["-nostdin", "-hide_banner", "-loglevel", "error", "-y"];
+    const filters: string[] = [
+      `anullsrc=r=16000:cl=mono,atrim=duration=${(selection.durationMs / 1000).toFixed(4)}[base]`,
+    ];
+    const mixInputs = ["[base]"];
+    let inputIdx = 0;
+
+    for (const clip of selection.clips) {
+      if (!clip.assetId) continue;
+      const asset = assetsById.get(clip.assetId);
+      if (!asset) continue;
+      const path = await mediaPath(asset, folder);
+      const clipStart = Math.max(selection.rangeStartMs, clip.startMs);
+      const clipEnd = Math.min(selection.rangeEndMs, clip.startMs + clip.durationMs);
+      if (clipEnd <= clipStart) continue;
+
+      const offsetInClip = clipStart - clip.startMs;
+      const srcStartMs = clip.sourceMs + Math.round(offsetInClip * clip.speed);
+      const durMs = clipEnd - clipStart;
+      const srcDurMs = Math.max(100, sourceSpanMs({ durationMs: durMs, speed: clip.speed }));
+      const delayMs = clipStart - selection.rangeStartMs;
+
+      args.push(
+        "-protocol_whitelist", "file,pipe",
+        "-threads", "1",
+        "-ss", (srcStartMs / 1000).toFixed(4),
+        "-t", (srcDurMs / 1000).toFixed(4),
+        "-i", path,
+      );
+      filters.push(
+        `[${inputIdx}:a:0]aresample=16000,aformat=channel_layouts=mono,atrim=duration=${(durMs / 1000).toFixed(4)},asetpts=PTS-STARTPTS,adelay=${delayMs}:all=1[a${inputIdx}]`,
+      );
+      mixInputs.push(`[a${inputIdx}]`);
+      inputIdx += 1;
+      if (inputIdx >= 16) break;
+    }
+
+    if (inputIdx === 0) {
+      throw new ApiError(422, "NO_AUDIO_TRACK", "errors.validation");
+    }
+
+    filters.push(
+      `${mixInputs.join("")}amix=inputs=${mixInputs.length}:duration=first:normalize=0[out]`,
+    );
+    args.push(
+      "-filter_complex", filters.join(";"),
+      "-map", "[out]",
+      "-ac", "1",
+      "-ar", "16000",
+      "-b:a", "48k",
+      "-t", (selection.durationMs / 1000).toFixed(4),
+      mp3Path,
+    );
+
     await execFile("ffmpeg", args, { timeout: 60_000, maxBuffer: 512_000 });
     return { folder, mp3Path };
   } catch (error) {
@@ -281,7 +280,7 @@ export async function quoteAutoCaption(
 
   const { planCode, allowedByPlan, available, unitCredits } = await db.transaction(async (tx) => {
     const now = new Date();
-    const { code, limits } = await readEffectivePlan(tx, ownerId, now);
+    const { code, limits } = await readEffectivePlan(tx, ownerId, now, storyRow.universeId);
     const [catalogModel] = await tx
       .select({ credits: generationModelCatalog.credits })
       .from(generationModelCatalog)
@@ -368,7 +367,7 @@ export async function generateAutoCaptions(
       throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
     }
 
-    const { limits } = await readEffectivePlan(tx, ownerId, now);
+    const { limits } = await readEffectivePlan(tx, ownerId, now, storyRow.universeId);
     await enforceAccountCapacity(tx, ownerId, limits);
 
     // STRICT PAID-ONLY SERVER GATE: Explorer / free plans are unconditionally blocked!

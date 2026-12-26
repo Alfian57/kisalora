@@ -58,6 +58,8 @@ export function StudioHubSidebar({ data, account, collapsed }: {
   const locale = useLocale();
   const t = useTranslations("hub");
   const st = useTranslations("studio");
+  const mkt = useTranslations("marketplace");
+  const tm = useTranslations("teams");
   const [root, segment] = useSelectedLayoutSegments();
   const searchParams = useSearchParams();
   const { save } = usePreferences();
@@ -109,13 +111,15 @@ export function StudioHubSidebar({ data, account, collapsed }: {
     return segment === key;
   }
 
-  function isWorkspaceActive(key: "portfolio" | "jobs" | "mcp" | "referrals" | "tickets") {
+  function isWorkspaceActive(key: "portfolio" | "marketplace" | "teams" | "jobs" | "mcp" | "referrals" | "tickets") {
     if (key === "portfolio") return (inStudio && segment === "portfolio") || root === "creators";
     return inStudio && segment === key;
   }
 
   const workspaceLinks = [
     { key: "portfolio" as const, href: `${base}/portfolio`, icon: "globe" as const, label: t("portfolio") },
+    { key: "marketplace" as const, href: `${base}/marketplace`, icon: "copy" as const, label: mkt("title") },
+    { key: "teams" as const, href: `${base}/teams`, icon: "users" as const, label: tm("title") },
     { key: "jobs" as const, href: `${base}/jobs`, icon: "jobs" as const, label: t("jobs") },
     { key: "mcp" as const, href: `${base}/mcp`, icon: "network" as const, label: t("mcp") },
     { key: "referrals" as const, href: `${base}/referrals`, icon: "star" as const, label: locale === "id" ? "Referral Kredit" : "Referrals" },

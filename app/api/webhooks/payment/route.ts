@@ -8,8 +8,16 @@ import { processDodoWebhook } from "@/modules/billing/service";
 const maximumWebhookBytes = 1_000_000;
 
 async function readWebhookBody(request: Request) {
-  const declaredSize = Number(request.headers.get("content-length") ?? 0);
-  if (declaredSize > maximumWebhookBytes) throw new ApiError(413, "PAYLOAD_TOO_LARGE", "errors.payloadTooLarge");
+  const rawContentLength = request.headers.get("content-length");
+  if (rawContentLength !== null) {
+    const declaredSize = Number(rawContentLength);
+    if (!Number.isFinite(declaredSize) || declaredSize < 0) {
+      throw new ApiError(400, "INVALID_WEBHOOK", "errors.validation");
+    }
+    if (declaredSize > maximumWebhookBytes) {
+      throw new ApiError(413, "PAYLOAD_TOO_LARGE", "errors.payloadTooLarge");
+    }
+  }
   if (!request.body) throw new ApiError(400, "INVALID_WEBHOOK", "errors.validation");
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -19,7 +27,10 @@ async function readWebhookBody(request: Request) {
       const { done, value } = await reader.read();
       if (done) break;
       bytes += value.byteLength;
-      if (bytes > maximumWebhookBytes) throw new ApiError(413, "PAYLOAD_TOO_LARGE", "errors.payloadTooLarge");
+      if (bytes > maximumWebhookBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new ApiError(413, "PAYLOAD_TOO_LARGE", "errors.payloadTooLarge");
+      }
       chunks.push(value);
     }
   } finally {

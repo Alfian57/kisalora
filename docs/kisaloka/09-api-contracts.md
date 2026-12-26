@@ -195,3 +195,17 @@ POST /generation/jobs with Idempotency-Key header (unique per operation) and bod
 - `GET/POST /api/v1/me/mcp-tokens` & `DELETE /api/v1/me/mcp-tokens/:id` — personal Bearer token CRUD (`ksl_...`, SHA-256 hashed, scopes `read | write | generate`).
 - `POST /api/v1/mcp` — Streamable HTTP JSON-RPC 2.0 MCP server (27 domain tools + 2 resources, Bearer auth, Origin DNS-rebinding guard, PG-backed 60 req/min rate limit).
 - `POST /api/v1/support/chat` — bilingual RAG customer support chatbot strictly allowlisted to public product docs, FAQs, and live public catalog facts; rejects `system`/`tool` roles, enforces PG-backed rate limits, and scrubs secrets/HTML.
+
+## Newly Implemented Platform Endpoints (Waves 2–5)
+- `GET/POST /api/v1/me/onboarding` — read/save standalone onboarding goal & locale, and optionally seed sample or create blank starter project.
+- `GET/POST /api/v1/account/export` & `POST /api/v1/account/delete` — queue privacy-safe Account Data Export ZIP; self-service account deletion with re-auth, open billing-review check, Dodo cancel scheduling, storage purge, PII anonymization, and purchased-template preservation.
+- `GET/POST /api/v1/universes/:id/voice-profiles`, `PATCH/DELETE /api/v1/voice-profiles/:id`, `POST /api/v1/voice-profiles/:id/versions`, `POST /api/v1/voice-profile-versions/:id/approve`, `GET /api/v1/voice-profiles/samples/:voiceCode` (0-credit WAV preview), and `POST /api/v1/dialogue/:id/generate-audio` (202 queued TTS with auto-link).
+- `POST /api/v1/universes/:id/exports/jobs`, `GET /api/v1/exports`, `GET /api/v1/exports/:id`, `GET /api/v1/exports/:id/download` — persistent async ZIP export queue & authorized streaming/redirect downloads across `local` or `s3`.
+- `POST /api/v1/universes/import-portable` — full portable project ZIP import (zip-slip/zip-bomb guards, Sharp + `ffprobe` validation, disk/storage quota checks, full entity & timeline ID remapping).
+- `GET /api/v1/universes/:id/assets/:assetId/provenance` — upstream/downstream `asset_dependencies` lineage.
+- `POST /api/v1/admin/generation-jobs/:id/resolve` — admin audited `release` or `recover` action for `RECONCILIATION` AI jobs.
+- `POST /api/webhooks/fal` — Fal ED25519 JWKS-verified webhook receiver (gated by `FAL_WEBHOOK_ENABLED=true`, 5-min replay window, incremental 1 MB cap, IP rate limit).
+- `GET /api/v1/marketplace` (public), `GET/POST /api/v1/marketplace/listings`, `PATCH/DELETE /api/v1/marketplace/listings/:id`, `POST /api/v1/marketplace/listings/:id/purchase`, `GET /api/v1/admin/marketplace`, `PATCH /api/v1/admin/marketplace/:id` — Creator Marketplace browse, publish, moderation, and idempotent 80/20 purchase.
+- `GET/POST /api/v1/billing/project-pass` — list active One-Project Passes or create a `$14 USD` / 30-day single-universe checkout intent (`mock` or Dodo).
+- `POST /api/v1/shots/:id/visual-consistency` — deterministic Sharp visual consistency scoring + optional consent/role/plan-gated OpenRouter vision augmentation.
+- `GET/POST /api/v1/teams`, `GET/PATCH/DELETE /api/v1/teams/:id`, `POST /api/v1/teams/:id/invitations`, `POST /api/v1/teams/invitations/accept`, `DELETE /api/v1/teams/:id/members/:memberId`, `PATCH /api/v1/universes/:id/team` — Organization / Team Workspaces CRUD, hashed invitations, seat-cap enforcement, and project linking.

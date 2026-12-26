@@ -23,7 +23,7 @@ import { fixture, startTestDatabase } from "./database";
 const state = vi.hoisted(() => ({
   db: null as Database | null,
   dodoMode: "test" as "test" | "live",
-  validations: [] as Array<{ productId: string; kind: "subscription" | "topup"; priceCents: number }>,
+  validations: [] as Array<{ productId: string; kind: "subscription" | "topup"; priceCents: number; interval?: string }>,
 }));
 
 vi.mock("server-only", () => ({}));
@@ -36,11 +36,12 @@ vi.mock("@/db/client", () => ({
 vi.mock("@/modules/billing/dodo-provider", () => ({
   dodoMode: () => state.dodoMode,
   dodoClient: () => ({}),
-  productCode: (kind: string, code: string, mode: string) => `${kind}-${code}-${mode}`,
+  productCode: (kind: string, code: string, mode: string, interval = "month") =>
+    `${kind}-${code}${kind === "subscription" && interval === "year" ? "-annual" : ""}-${mode}`,
   validateDodoProduct: async (
-    _client: unknown, productId: string, kind: "subscription" | "topup", priceCents: number,
+    _client: unknown, productId: string, kind: "subscription" | "topup", priceCents: number, interval = "month",
   ) => {
-    state.validations.push({ productId, kind, priceCents });
+    state.validations.push({ productId, kind, priceCents, interval });
     return { currency: "USD", price: priceCents };
   },
 }));
@@ -169,13 +170,20 @@ describe("admin operations with PostgreSQL", () => {
     expect(draft).toMatchObject({ code: "starter", version: 2, active: false, priceCents: 1_200 });
     await expect(activatePlanVersion(operator.id, draft.id)).rejects.toMatchObject({ code: "PLAN_PRODUCT_UNVERIFIED" });
     const mapping = await mapDodoPlanProduct(operator.id, draft.id, {
-      paymentMode: "test", productId: "starter-monthly-v2",
+      paymentMode: "test", billingInterval: "month", productId: "starter-monthly-v2",
     });
-    expect(mapping).toMatchObject({ planId: draft.id, paymentMode: "test", validated: true });
-    expect(state.validations).toEqual([{ productId: "starter-monthly-v2", kind: "subscription", priceCents: 1_200 }]);
+    expect(mapping).toMatchObject({ planId: draft.id, paymentMode: "test", billingInterval: "month", validated: true });
+    expect(state.validations).toEqual([{ productId: "starter-monthly-v2", kind: "subscription", priceCents: 1_200, interval: "month" }]);
+
+    // Still blocked until the annual Dodo product is mapped & verified
+    await expect(activatePlanVersion(operator.id, draft.id)).rejects.toMatchObject({ code: "PLAN_PRODUCT_UNVERIFIED" });
+    const annualMapping = await mapDodoPlanProduct(operator.id, draft.id, {
+      paymentMode: "test", billingInterval: "year", productId: "starter-annual-v2",
+    });
+    expect(annualMapping).toMatchObject({ planId: draft.id, paymentMode: "test", billingInterval: "year", validated: true });
 
     await activatePlanVersion(operator.id, draft.id);
-    expect(state.validations).toHaveLength(2);
+    expect(state.validations).toHaveLength(4);
     const [oldVersion] = await setup.db.select().from(plans).where(eq(plans.id, starter.id));
     const [newVersion] = await setup.db.select().from(plans).where(eq(plans.id, draft.id));
     const [subscription] = await setup.db.select().from(mockSubscriptions).where(eq(mockSubscriptions.ownerUserId, customer.account.id));

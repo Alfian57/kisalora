@@ -11,24 +11,38 @@ import {
   paymentWebhookFailures,
   planProductMappings,
   plans,
+  referrals,
   vouchers,
 } from "@/db/schema";
-import { processDodoWebhook } from "@/modules/billing/service";
+import { processAnnualCreditDrips, processDodoWebhook } from "@/modules/billing/service";
+import { readUsage } from "@/modules/credit/usage";
 import { fixture, startTestDatabase } from "./database";
 
 const state = vi.hoisted(() => ({
   event: null as unknown,
   throwError: null as Error | null,
+  remoteSubscriptions: new Map<string, Record<string, unknown>>(),
 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/modules/billing/dodo-provider", () => ({
   dodoMode: () => "test",
-  dodoClient: () => ({}),
+  dodoClient: () => ({
+    subscriptions: {
+      retrieve: async (id: string) => {
+        const found = state.remoteSubscriptions.get(id);
+        if (!found) throw new Error(`Unknown subscription ${id}`);
+        return found;
+      },
+    },
+  }),
   dodoHostedUrl: (url: string) => url,
+  mapDodoUpstreamError: (error: unknown) => error,
   createDodoSession: async () => { throw new Error("Checkout is outside this test."); },
-  productCode: (kind: string, code: string, mode: string) => `${kind}-${code}-${mode}`,
+  productCode: (kind: string, code: string, mode: string, interval = "month") =>
+    `${kind}-${code}${kind === "subscription" && interval === "year" ? "-year" : ""}-${mode}`,
   validateDodoProduct: async () => ({ currency: "USD", price: 0 }),
+  validateDodoDiscount: async (_client: unknown, code: string) => ({ discountId: `dsc_${code}`, code }),
   unwrapDodoWebhook: () => {
     if (state.throwError) throw state.throwError;
     return state.event;
@@ -45,6 +59,7 @@ describe("Dodo subscription webhook handling and resilience", () => {
     vi.stubEnv("PAYMENT_PROVIDER_MODE", "test");
     state.event = null;
     state.throwError = null;
+    state.remoteSubscriptions.clear();
   });
 
   function paymentEvent(paymentId: string, productId: string, priceCents: number, periodStart: string, periodEnd: string, subscriptionId = "provider-subscription-v1") {
@@ -455,6 +470,9 @@ describe("Dodo subscription webhook handling and resilience", () => {
     expect(row?.planId).toBe(creator!.id);
     expect(row?.scheduledPlanId).toBeNull();
     expect(row?.cancelAtPeriodEnd).toBe(false);
+    // R2-6 security invariant: subscription.plan_changed must NEVER extend periodEnd without a verified payment.succeeded
+    expect(row?.periodEnd.toISOString()).toBe("2026-02-01T00:00:00.000Z");
+    expect(row?.nextCreditDripAt).toBeNull();
 
     state.event = { type: "subscription.on_hold", data: { subscription_id: subId } };
     await expect(receive(`evt-sub-hold-${subId}`)).resolves.toMatchObject({ received: true });
@@ -486,5 +504,325 @@ describe("Dodo subscription webhook handling and resilience", () => {
       status: 503,
       code: "PAYMENT_RECONCILIATION_REQUIRED",
     });
+  });
+
+  it("F-01: fulfills real Dodo subscription webhooks where product_cart is null by resolving via subscriptions.retrieve", async () => {
+    const { account } = await fixture(setup.db);
+    const [starter] = await setup.db.select().from(plans).where(and(eq(plans.code, "starter"), eq(plans.version, 1)));
+    const intentId = randomUUID();
+    const subId = `sub-null-cart-${randomUUID()}`;
+    const paymentId = `pay-null-cart-${randomUUID()}`;
+
+    await setup.db.insert(checkoutIntents).values({
+      id: intentId,
+      ownerUserId: account.id,
+      key: `test:nullcart:${intentId}`,
+      kind: "subscription",
+      code: "starter",
+      billingInterval: "month",
+      planId: starter!.id,
+      priceCents: 1200,
+      originalPriceCents: 1200,
+      discountCents: 0,
+      currency: "USD",
+      credits: 450,
+      paymentMode: "test",
+      providerSessionId: `cks_${intentId}`,
+      status: "PENDING",
+      expiresAt: new Date(Date.now() + 86_400_000),
+    });
+
+    state.remoteSubscriptions.set(subId, {
+      subscription_id: subId,
+      product_id: "subscription-starter-test",
+      quantity: 1,
+      status: "active",
+      customer: { customer_id: "cus_real_sub_01" },
+      previous_billing_date: "2026-04-01T00:00:00.000Z",
+      next_billing_date: "2026-05-01T00:00:00.000Z",
+    });
+
+    state.event = {
+      type: "payment.succeeded",
+      timestamp: "2026-04-01T00:00:05.000Z",
+      data: {
+        payment_id: paymentId,
+        metadata: { kisalora_intent_id: intentId },
+        product_cart: null,
+        currency: "USD",
+        total_amount: 1200,
+        tax: 0,
+        checkout_session_id: `cks_${intentId}`,
+        subscription_ids: [subId],
+        service_periods: [{
+          subscription_id: subId,
+          starts_at: "2026-04-01T00:00:00.000Z",
+          ends_at: "2026-05-01T00:00:00.000Z",
+        }],
+      },
+    };
+
+    await expect(receive(`evt-null-cart-${intentId}`)).resolves.toMatchObject({ received: true, duplicate: false });
+    const [intentAfter] = await setup.db.select().from(checkoutIntents).where(eq(checkoutIntents.id, intentId));
+    expect(intentAfter?.status).toBe("PAID");
+    const [subAfter] = await setup.db.select().from(mockSubscriptions).where(and(
+      eq(mockSubscriptions.ownerUserId, account.id),
+      eq(mockSubscriptions.paymentMode, "test"),
+    ));
+    expect(subAfter).toMatchObject({
+      providerSubscriptionId: subId,
+      providerCustomerId: "cus_real_sub_01",
+      providerStatus: "active",
+    });
+  });
+
+  it("F-03: revokes annual subscription access AND all dripped monthly credits on refund/dispute", async () => {
+    const { account } = await fixture(setup.db);
+    const [starter] = await setup.db.select().from(plans).where(and(eq(plans.code, "starter"), eq(plans.version, 1)));
+    const intentId = randomUUID();
+    const subId = `sub-annual-refund-${randomUUID()}`;
+    const paymentId = `pay-annual-refund-${randomUUID()}`;
+
+    await setup.db.insert(checkoutIntents).values({
+      id: intentId,
+      ownerUserId: account.id,
+      key: `test:annual:${intentId}`,
+      kind: "subscription",
+      code: "starter",
+      billingInterval: "year",
+      planId: starter!.id,
+      priceCents: 11500,
+      originalPriceCents: 11500,
+      discountCents: 0,
+      currency: "USD",
+      credits: 450,
+      paymentMode: "test",
+      providerSessionId: `cks_${intentId}`,
+      status: "PENDING",
+      expiresAt: new Date(Date.now() + 86_400_000),
+    });
+
+    state.remoteSubscriptions.set(subId, {
+      subscription_id: subId,
+      product_id: "subscription-starter-year-test",
+      quantity: 1,
+      status: "active",
+      customer: { customer_id: "cus_annual_01" },
+      previous_billing_date: "2026-01-01T00:00:00.000Z",
+      next_billing_date: "2027-01-01T00:00:00.000Z",
+    });
+    state.event = {
+      type: "payment.succeeded",
+      timestamp: "2026-01-01T00:00:05.000Z",
+      data: {
+        payment_id: paymentId,
+        metadata: { kisalora_intent_id: intentId },
+        product_cart: null,
+        currency: "USD",
+        total_amount: 11500,
+        tax: 0,
+        checkout_session_id: `cks_${intentId}`,
+        subscription_ids: [subId],
+        service_periods: [{
+          subscription_id: subId,
+          starts_at: "2026-01-01T00:00:00.000Z",
+          ends_at: "2027-01-01T00:00:00.000Z",
+        }],
+      },
+    };
+    await expect(receive(`evt-annual-pay-${intentId}`)).resolves.toMatchObject({ received: true });
+
+    // Drip month 2 credits
+    const dripped = await processAnnualCreditDrips(setup.db, new Date("2026-02-02T00:00:00.000Z"));
+    expect(dripped).toBeGreaterThanOrEqual(1);
+
+    // Trigger refund.succeeded (partial or full)
+    state.event = {
+      type: "refund.succeeded",
+      timestamp: "2026-02-10T00:00:00.000Z",
+      data: { payment_id: paymentId, is_partial: false },
+    };
+    await expect(receive(`evt-annual-ref-${intentId}`)).resolves.toMatchObject({ received: true });
+
+    const [subAfter] = await setup.db.select().from(mockSubscriptions).where(and(
+      eq(mockSubscriptions.ownerUserId, account.id),
+      eq(mockSubscriptions.paymentMode, "test"),
+    ));
+    expect(subAfter?.endedAt).not.toBeNull();
+    expect(subAfter?.nextCreditDripAt).toBeNull();
+    expect(subAfter?.providerStatus).toBe("cancelled");
+
+    const subGrants = await setup.db.select().from(creditGrants).where(and(
+      eq(creditGrants.ownerUserId, account.id),
+      eq(creditGrants.source, "SUBSCRIPTION"),
+      eq(creditGrants.mode, "test"),
+    ));
+    expect(subGrants).toHaveLength(2);
+    expect(subGrants.every((g) => g.revokedAt !== null)).toBe(true);
+
+    const usageAfter = await readUsage(setup.db, account.id, new Date("2026-02-10T00:00:01.000Z"));
+    expect(usageAfter.plan).toBe("explorer");
+    expect(usageAfter.available).toBe(30); // Only welcome credits remain; all annual subscription + dripped credits revoked
+    expect(usageAfter.underReview).toBe(true);
+  });
+
+  it("F-05 & F-06: ignores payment-method-update charges, enforces out-of-order watermark & missing-sub retry, and handles disputes", async () => {
+    const { account } = await fixture(setup.db);
+    const [starter] = await setup.db.select().from(plans).where(and(eq(plans.code, "starter"), eq(plans.version, 1)));
+    const subId = `sub-hardening-${randomUUID()}`;
+
+    // Out-of-order subscription.cancelled before subscription exists MUST throw 503 (never swallow 200)
+    state.event = {
+      type: "subscription.cancelled",
+      timestamp: "2026-05-10T00:00:00.000Z",
+      data: { subscription_id: subId, cancelled_at: "2026-05-10T00:00:00.000Z" },
+    };
+    await expect(receive(`evt-ooo-sub-${subId}`)).rejects.toMatchObject({ status: 503, code: "PAYMENT_RECONCILIATION_REQUIRED" });
+
+    // Payment method update $0 payment.succeeded must be ignored cleanly without error or review
+    state.event = {
+      type: "payment.succeeded",
+      timestamp: "2026-05-01T00:00:00.000Z",
+      data: {
+        payment_id: `pay-pm-upd-${randomUUID()}`,
+        is_update_payment_method: true,
+        metadata: {},
+        currency: "USD",
+        total_amount: 0,
+        product_cart: null,
+        subscription_ids: [],
+        service_periods: [],
+      },
+    };
+    await expect(receive(`evt-pm-upd-${subId}`)).resolves.toMatchObject({ received: true, duplicate: false });
+
+    // Seed active subscription, cancel at T2, then replay stale subscription.updated at T1 < T2
+    await setup.db.insert(mockSubscriptions).values({
+      ownerUserId: account.id,
+      planId: starter!.id,
+      paymentMode: "test",
+      periodStart: new Date("2026-05-01T00:00:00.000Z"),
+      periodEnd: new Date("2026-06-01T00:00:00.000Z"),
+      providerSubscriptionId: subId,
+      providerStatus: "active",
+    });
+
+    state.event = {
+      type: "subscription.cancelled",
+      timestamp: "2026-05-10T12:00:00.000Z",
+      data: { subscription_id: subId, cancelled_at: "2026-05-10T12:00:00.000Z" },
+    };
+    await expect(receive(`evt-cancel-t2-${subId}`)).resolves.toMatchObject({ received: true });
+
+    // Stale event from earlier timestamp must NOT resurrect the cancelled subscription
+    state.event = {
+      type: "subscription.updated",
+      timestamp: "2026-05-09T12:00:00.000Z",
+      data: {
+        subscription_id: subId,
+        status: "active",
+        cancel_at_next_billing_date: false,
+        next_billing_date: "2026-09-01T00:00:00.000Z",
+      },
+    };
+    await expect(receive(`evt-stale-t1-${subId}`)).resolves.toMatchObject({ received: true });
+    const [rowAfterStale] = await setup.db.select().from(mockSubscriptions).where(and(
+      eq(mockSubscriptions.ownerUserId, account.id),
+      eq(mockSubscriptions.paymentMode, "test"),
+    ));
+    expect(rowAfterStale?.endedAt).not.toBeNull();
+    expect(rowAfterStale?.providerStatus).toBe("cancelled");
+    expect(rowAfterStale?.periodEnd.toISOString()).toBe("2026-06-01T00:00:00.000Z");
+
+    // dispute.accepted must claw back and record reasonCode DISPUTE_ACCEPTED
+    const payDispute = `pay-dispute-${randomUUID()}`;
+    await setup.db.insert(creditGrants).values({
+      ownerUserId: account.id,
+      source: "TOPUP",
+      sourceEvent: `dodo:test:payment:${payDispute}`,
+      mode: "test",
+      providerPaymentId: payDispute,
+      totalCredits: 300,
+    });
+    state.event = {
+      type: "dispute.accepted",
+      timestamp: "2026-05-11T00:00:00.000Z",
+      data: { payment_id: payDispute },
+    };
+    await expect(receive(`evt-disp-acc-${payDispute}`)).resolves.toMatchObject({ received: true });
+    const [review] = await setup.db.select().from(billingReviews).where(eq(billingReviews.providerPaymentId, payDispute));
+    expect(review?.reasonCode).toBe("DISPUTE_ACCEPTED");
+  });
+
+  it("R3-3: logs UNDER_REVIEW_PAYMENT and suppresses referral reward payout when account already has an open billing review", async () => {
+    const referrer = await fixture(setup.db);
+    const referee = await fixture(setup.db);
+    const [starter] = await setup.db.select().from(plans).where(and(eq(plans.code, "starter"), eq(plans.version, 1)));
+    const intentId = randomUUID();
+    const subId = `sub-under-rev-${randomUUID()}`;
+    const paymentId = `pay-under-rev-${randomUUID()}`;
+
+    await setup.db.insert(billingReviews).values({
+      ownerUserId: referee.account.id,
+      providerPaymentId: `prior-dispute-${randomUUID()}`,
+      paymentMode: "test",
+      reasonCode: "DISPUTE_OPENED",
+    });
+    await setup.db.insert(referrals).values({
+      referrerUserId: referrer.account.id,
+      refereeUserId: referee.account.id,
+      codeUsed: `REF${randomUUID().slice(0, 6).toUpperCase()}`,
+      paymentMode: "test",
+      status: "ATTRIBUTED",
+    });
+    await setup.db.insert(checkoutIntents).values({
+      id: intentId,
+      ownerUserId: referee.account.id,
+      key: `test:underrev:${intentId}`,
+      kind: "subscription",
+      code: "starter",
+      billingInterval: "month",
+      planId: starter!.id,
+      priceCents: 1200,
+      originalPriceCents: 1200,
+      discountCents: 0,
+      currency: "USD",
+      credits: 450,
+      paymentMode: "test",
+      providerSessionId: `cks_${intentId}`,
+      status: "PENDING",
+      expiresAt: new Date(Date.now() + 86_400_000),
+    });
+    state.remoteSubscriptions.set(subId, {
+      subscription_id: subId,
+      product_id: "subscription-starter-test",
+      quantity: 1,
+      status: "active",
+      customer: { customer_id: "cus_under_rev" },
+      previous_billing_date: "2026-07-01T00:00:00.000Z",
+      next_billing_date: "2026-08-01T00:00:00.000Z",
+    });
+    state.event = {
+      type: "payment.succeeded",
+      timestamp: "2026-07-01T00:00:02.000Z",
+      data: {
+        payment_id: paymentId,
+        metadata: { kisalora_intent_id: intentId },
+        product_cart: null,
+        currency: "USD",
+        total_amount: 1200,
+        tax: 0,
+        checkout_session_id: `cks_${intentId}`,
+        subscription_ids: [subId],
+        service_periods: [{ subscription_id: subId, starts_at: "2026-07-01T00:00:00.000Z", ends_at: "2026-08-01T00:00:00.000Z" }],
+      },
+    };
+
+    await expect(receive(`evt-under-rev-${intentId}`)).resolves.toMatchObject({ received: true });
+    const [underReviewRow] = await setup.db.select().from(billingReviews)
+      .where(eq(billingReviews.providerPaymentId, paymentId));
+    expect(underReviewRow?.reasonCode).toBe("UNDER_REVIEW_PAYMENT");
+    const [refRow] = await setup.db.select().from(referrals).where(eq(referrals.refereeUserId, referee.account.id));
+    expect(refRow?.status).toBe("ATTRIBUTED");
   });
 });

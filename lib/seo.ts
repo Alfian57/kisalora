@@ -189,6 +189,7 @@ export function JsonLd({ data }: { data: Record<string, unknown> }) {
 export const STATIC_MARKETING_PATHS = [
   "",
   "/about",
+  "/marketplace",
   "/support",
   "/privacy",
   "/terms",
@@ -201,6 +202,8 @@ export const ROBOTS_DISALLOW_PATHS = [
   "/readyz",
   "/en/studio",
   "/id/studio",
+  "/en/onboarding",
+  "/id/onboarding",
   "/en/admin",
   "/id/admin",
   "/en/invitations/",

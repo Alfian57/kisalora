@@ -33,13 +33,19 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode,
     activePlanCatalog(),
   ]);
   const isId = locale === "id";
-  const { purchases, subscription, scheduledPlan } = activity;
+  const { purchases, subscription, scheduledPlan, scheduledBillingInterval } = activity;
   const simulation = mode === "mock";
   const paid = currentPlan !== "explorer";
+  const currentInterval = paid && subscription ? subscription.billingInterval : null;
   const canRenew = Boolean(
     simulation && !underReview && subscription && !subscription.endedAt && !subscription.cancelAtPeriodEnd
     && subscription.periodEnd <= new Date(),
   );
+  const providerWarning = !simulation && subscription?.providerStatus === "past_due"
+    ? copy.subscriptionPastDueNotice
+    : !simulation && (subscription?.providerStatus === "paused" || subscription?.providerStatus === "on_hold")
+      ? copy.subscriptionPausedNotice
+      : null;
 
   const catalogMoney = (priceCents: number) => {
     const { amount, options } = localizedPrice(priceCents, locale);
@@ -67,6 +73,13 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode,
         </div>
       </div>
 
+      {providerWarning && (
+        <p className={css.reviewBanner} role="status">
+          <Icon name="warning" size={16} />
+          <span>{providerWarning}</span>
+        </p>
+      )}
+
       {(paid || canRenew) && subscription && (
         <div className={css.cycleStrip}>
           <span>
@@ -75,10 +88,28 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode,
             {subscription.cancelAtPeriodEnd
               ? copy.cancelsAtEnd
               : scheduledPlan
-                ? t("scheduled", { plan: pricing(scheduledPlan) })
+                ? `${t("scheduled", { plan: pricing(scheduledPlan) })}${scheduledBillingInterval ? ` (${scheduledBillingInterval === "year" ? copy.intervalAnnual : copy.intervalMonthly})` : ""}`
                 : copy.noChange}
           </span>
           <div className={css.manageActions}>
+            {paid && subscription.cancelAtPeriodEnd && !underReview && (
+              <BillingAction
+                copy={copy}
+                path="/api/v1/billing/reactivate"
+                label={copy.reactivateSubscription}
+                variant="primary"
+                confirmation={{ message: copy.reactivateSubscriptionConfirm }}
+              />
+            )}
+            {paid && scheduledPlan && !subscription.cancelAtPeriodEnd && (
+              <BillingAction
+                copy={copy}
+                path="/api/v1/billing/cancel-change"
+                label={copy.cancelScheduledChange}
+                variant="secondary"
+                confirmation={{ message: copy.cancelScheduledChangeConfirm }}
+              />
+            )}
             {paid && !subscription.cancelAtPeriodEnd && (!scheduledPlan || simulation) && (
               <BillingAction
                 copy={copy}
@@ -202,13 +233,18 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode,
                   specs,
                   perks,
                   canChangePlan: (!scheduledPlan || simulation) && !subscription?.cancelAtPeriodEnd,
-                  statusNote: isScheduled ? (isId ? "Dijadwalkan periode berikutnya" : "Scheduled next period") : copy.cancelsAtEnd,
+                  statusNote: subscription?.cancelAtPeriodEnd
+                    ? copy.cancelsAtEnd
+                    : copy.planChangeAlreadyScheduled,
                 };
               })
               .filter((card): card is StudioBillingPlanCard => card !== null)}
             copy={copy}
+            currentInterval={currentInterval}
+            initialInterval={currentInterval ?? "year"}
             locale={locale}
             paid={paid}
+            scheduledBillingInterval={scheduledBillingInterval}
             simulation={simulation}
           />
 

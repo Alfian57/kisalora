@@ -19,7 +19,7 @@ async function projectForShot(actorId: string, shotId: string) {
 export async function readContinuity(actorId: string, shotId: string) {
   const project = await projectForShot(actorId, shotId);
   return getDatabase().transaction(async (tx) => {
-    const { limits } = await readEffectivePlan(tx, project.owner);
+    const { limits } = await readEffectivePlan(tx, project.owner, new Date(), project.id);
     return shotContinuity(tx, project.owner, project.id, shotId, limits.advancedContinuity);
   });
 }

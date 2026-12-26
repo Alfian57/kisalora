@@ -111,8 +111,12 @@ const generationParameters = z
     folder: z.string().trim().max(80).optional(),
     aspectRatio: z.enum(aspectRatios).optional(),
     durationSeconds: z.number().int().min(1).max(60).optional(),
+    resolution: z.enum(["480p", "720p", "1080p"]).optional(),
     endReferenceId: z.uuid().optional(),
     audioReferenceId: z.uuid().optional(),
+    videoReferenceId: z.uuid().optional(),
+    dialogueId: z.uuid().optional(),
+    voiceProfileVersionId: z.uuid().optional(),
     seed: z.number().int().min(0).max(2_147_483_647).optional(),
     generateAudio: z.boolean().optional(),
     enhanceVisualPromptEn: z.boolean().optional(),
@@ -129,6 +133,7 @@ const generationParameters = z
   .refine((parameters) => {
     if (parameters.text) return true;
     if (parameters.prompt && parameters.prompt.trim().length > 0) return true;
+    if (parameters.videoReferenceId && parameters.audioReferenceId) return true;
     return Boolean(
       parameters.characterVersionId ||
         parameters.locationVersionId ||
@@ -137,7 +142,7 @@ const generationParameters = z
         parameters.sceneId ||
         parameters.targetSlot,
     );
-  }, { message: "Provide a prompt, text, or linked creative entity for context." });
+  }, { message: "Provide a prompt, text, lip-sync media pair, or linked creative entity for context." });
 
 export const quoteInput = z
   .strictObject({
@@ -162,11 +167,15 @@ export const quoteInput = z
         !input.parameters.aspectRatio
         || !supportedRatios
         || supportedRatios.includes(input.parameters.aspectRatio);
+      const videoRefOk = !model.capabilities.requiresVideoInput || Boolean(input.parameters.videoReferenceId);
+      const audioRefOk = !model.capabilities.requiresAudioInput || Boolean(input.parameters.audioReferenceId);
       return (
         input.kind === model.kind &&
         input.referenceVersionIds.length >= minRefs &&
         input.referenceVersionIds.length <= maxRefs &&
         ratioOk &&
+        videoRefOk &&
+        audioRefOk &&
         (model.kind !== "audio" || Boolean(input.parameters.text)) &&
         (model.kind === "audio" || !input.parameters.text) &&
         (!input.parameters.language ||

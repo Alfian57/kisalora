@@ -1,10 +1,14 @@
 import Link from "next/link";
+import { and, desc, eq } from "drizzle-orm";
 import { getLocale, getMessages } from "next-intl/server";
 import { Icon } from "@/app/studio-icon";
+import { getDatabase } from "@/db/client";
+import { exportJobs } from "@/db/schema";
 import { requireAccount } from "@/lib/auth/session";
 import { userAvatarUrl } from "@/modules/asset/avatar";
 import { listMcpTokens, type McpTokenSummary } from "@/modules/mcp/tokens";
 import styles from "@/app/workspace.module.css";
+import { AccountPrivacyPanel } from "./account-privacy-panel";
 import { ProfileForm } from "./profile-form";
 
 function countActiveTokens(tokens: McpTokenSummary[]) {
@@ -15,13 +19,27 @@ function countActiveTokens(tokens: McpTokenSummary[]) {
 export const instant = false;
 
 export default async function SettingsPage() {
-  const [locale, { studio: copy }] = await Promise.all([
+  const [locale, { studio: copy, accountPrivacy }] = await Promise.all([
     getLocale(),
     getMessages(),
   ]);
   const isId = locale === "id";
   const account = await requireAccount(locale);
-  const tokens = await listMcpTokens(account.id);
+  const [tokens, accountExports] = await Promise.all([
+    listMcpTokens(account.id),
+    getDatabase()
+      .select({
+        id: exportJobs.id,
+        status: exportJobs.status,
+        fileName: exportJobs.fileName,
+        bytes: exportJobs.bytes,
+        createdAt: exportJobs.createdAt,
+      })
+      .from(exportJobs)
+      .where(and(eq(exportJobs.ownerUserId, account.id), eq(exportJobs.kind, "account_export")))
+      .orderBy(desc(exportJobs.createdAt))
+      .limit(5),
+  ]);
   const activeTokens = countActiveTokens(tokens);
 
   return (
@@ -62,6 +80,15 @@ export default async function SettingsPage() {
             <span>{isId ? "Buka Setup MCP" : "Open MCP Setup"}</span>
           </Link>
         </section>
+
+        <AccountPrivacyPanel
+          copy={accountPrivacy}
+          locale={locale}
+          initialExports={accountExports.map((row) => ({
+            ...row,
+            createdAt: row.createdAt.toISOString(),
+          }))}
+        />
       </div>
     </>
   );

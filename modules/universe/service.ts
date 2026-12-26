@@ -1,16 +1,15 @@
 import "server-only";
-import { rm } from "node:fs/promises";
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import {
   characterReferenceSlots, characterRelationships, characterVersions, characters, dialogueLines, generationJobs, generationQuotes,
-  locationConnections, locationVersions, locations, portfolioEntries, projectFolders, projectTemplates, renderJobs, scenes, shots, storedImages,
+  locationConnections, locationVersions, locations, organizationMembers, portfolioEntries, projectFolders, projectTemplates, renderJobs, scenes, shots, storedImages,
   stories, storyAcknowledgments, storyTimelines, timelineCheckpoints, universeInvitations, universeMembers,
   universePreferences, universes, user, worldRecordVersions, worldRecords,
 } from "@/db/schema";
 import { ApiError } from "@/lib/http";
-import { removeUniverseStorage } from "@/modules/asset/storage";
+import { deleteStoredObject, removeUniverseStorage } from "@/modules/asset/storage";
 import type { PlanLimits } from "@/modules/plans/catalog";
 import { enforceAccountCapacity, enforceCount, readEffectivePlan, type Transaction } from "@/modules/plans/entitlements";
 import { buildCreativeConfigFromPreset, getThemeStarterPack } from "./creative-config";
@@ -22,6 +21,7 @@ import { lockVerifiedOwner } from "@/modules/credit/ledger";
 const fields = {
   id: universes.id,
   ownerUserId: universes.ownerUserId,
+  organizationId: universes.organizationId,
   name: universes.name,
   description: universes.description,
   genre: universes.genre,
@@ -39,6 +39,7 @@ export function universeAccessCondition(userId: string) {
   return or(
     eq(universes.ownerUserId, userId),
     sql`EXISTS (SELECT 1 FROM universe_members members WHERE members.universe_id = ${universes.id} AND members.user_id = ${userId})`,
+    sql`(${universes.organizationId} IS NOT NULL AND EXISTS (SELECT 1 FROM organization_members om WHERE om.organization_id = ${universes.organizationId} AND om.user_id = ${userId}))`,
   );
 }
 
@@ -58,9 +59,11 @@ export async function listUniverses(ownerId: string, query: z.infer<typeof unive
     query.cursor
       ? sql`(${universes.createdAt}, ${universes.id}) < (
           SELECT created_at, id FROM universes WHERE id = ${query.cursor} AND deleted_at IS NULL AND (
-            owner_user_id = ${ownerId} OR EXISTS (
-              SELECT 1 FROM universe_members members WHERE members.universe_id = universes.id AND members.user_id = ${ownerId}
-            )
+            owner_user_id = ${ownerId}
+            OR EXISTS (SELECT 1 FROM universe_members members WHERE members.universe_id = universes.id AND members.user_id = ${ownerId})
+            OR (universes.organization_id IS NOT NULL AND EXISTS (
+              SELECT 1 FROM organization_members om WHERE om.organization_id = universes.organization_id AND om.user_id = ${ownerId}
+            ))
           )
         )`
       : undefined,
@@ -94,8 +97,18 @@ export async function getUniverseRole(actorId: string, id: string) {
   const [membership] = await getDatabase().select({ role: universeMembers.role }).from(universeMembers).where(and(
     eq(universeMembers.universeId, id), eq(universeMembers.userId, actorId),
   )).limit(1);
-  if (!membership) throw missing();
-  return membership.role;
+  if (membership) return membership.role;
+  if (project.organizationId) {
+    const [orgMember] = await getDatabase()
+      .select({ role: organizationMembers.role })
+      .from(organizationMembers)
+      .where(and(eq(organizationMembers.organizationId, project.organizationId), eq(organizationMembers.userId, actorId)))
+      .limit(1);
+    if (orgMember) {
+      return orgMember.role === "reviewer" ? ("reviewer" as const) : ("editor" as const);
+    }
+  }
+  throw missing();
 }
 
 export async function createUniverse(ownerId: string, input: z.infer<typeof universeInput>) {
@@ -136,6 +149,11 @@ export async function createUniverse(ownerId: string, input: z.infer<typeof univ
           or(
             and(eq(projectTemplates.scope, "global"), eq(projectTemplates.published, true)),
             and(eq(projectTemplates.scope, "personal"), eq(projectTemplates.ownerUserId, ownerId)),
+            sql`EXISTS (
+              SELECT 1 FROM marketplace_purchases mp
+              INNER JOIN marketplace_listings ml ON ml.id = mp.listing_id
+              WHERE ml.template_id = ${projectTemplates.id} AND mp.buyer_user_id = ${ownerId}
+            )`,
           ),
         )).limit(1);
         if (!selectedTemplate) throw missing();
@@ -164,7 +182,7 @@ export async function createUniverse(ownerId: string, input: z.infer<typeof univ
       return { ...entry, coverAssetId };
     });
   } catch (error) {
-    await Promise.allSettled(written.map((path) => rm(path, { force: true })));
+    await Promise.allSettled(written.map((objectKey) => deleteStoredObject(objectKey)));
     throw error;
   }
 }
@@ -178,10 +196,17 @@ export async function editUniverseContent<T>(
   return getDatabase().transaction(async (tx) => {
     const writable = and(
       eq(universes.id, id), isNull(universes.deletedAt), isNull(universes.archivedAt),
-      or(eq(universes.ownerUserId, ownerId), sql`EXISTS (
-        SELECT 1 FROM universe_members members WHERE members.universe_id = ${universes.id}
-          AND members.user_id = ${ownerId} AND members.role = 'editor'
-      )`),
+      or(
+        eq(universes.ownerUserId, ownerId),
+        sql`EXISTS (
+          SELECT 1 FROM universe_members members WHERE members.universe_id = ${universes.id}
+            AND members.user_id = ${ownerId} AND members.role = 'editor'
+        )`,
+        sql`(${universes.organizationId} IS NOT NULL AND EXISTS (
+          SELECT 1 FROM organization_members om WHERE om.organization_id = ${universes.organizationId}
+            AND om.user_id = ${ownerId} AND om.role IN ('owner', 'admin', 'editor')
+        ))`,
+      ),
     );
     const project = tx.select({ ownerUserId: universes.ownerUserId }).from(universes).where(writable);
     const [candidate] = await project;
@@ -195,7 +220,7 @@ export async function editUniverseContent<T>(
     }
     const [universe] = await tx.select({ ownerUserId: universes.ownerUserId }).from(universes).where(writable).for("update");
     if (!universe) throw missing();
-    const { limits } = await readEffectivePlan(tx, universe.ownerUserId);
+    const { limits } = await readEffectivePlan(tx, universe.ownerUserId, new Date(), id);
     if (addsContent) await enforceAccountCapacity(tx, universe.ownerUserId, limits);
     return edit(tx, limits, universe.ownerUserId);
   });

@@ -6,7 +6,14 @@ import dodoPaymentFixture from "../fixtures/providers/dodo-payment-succeeded.jso
 import falAudioFixture from "../fixtures/providers/fal-audio-result.json";
 import falImageFixture from "../fixtures/providers/fal-image-result.json";
 import falVideoFixture from "../fixtures/providers/fal-video-result.json";
-import { dodoHostedUrl, unwrapDodoWebhook, validateDodoProduct } from "@/modules/billing/dodo-provider";
+import {
+  checkoutReturnUrl,
+  dodoHostedUrl,
+  productCode,
+  unwrapDodoWebhook,
+  validateDodoDiscount,
+  validateDodoProduct,
+} from "@/modules/billing/dodo-provider";
 
 const falMocks = vi.hoisted(() => ({
   subscribeToStatus: vi.fn(async () => undefined),
@@ -114,6 +121,138 @@ describe("provider SDK contract tests (Dodo Payments & fal.ai)", () => {
       .resolves.toMatchObject({ type: "one_time_price", price: 500 });
     await expect(validateDodoProduct(oneTimeClient, "pdt_topup_small", "subscription", 500))
       .rejects.toThrow();
+  });
+
+  it("enforces _ANNUAL_ env naming, intent return URLs, strict product pricing flags, discount validation, and business_id guard", async () => {
+    vi.stubEnv("KISALORA_ENV", "test");
+    vi.stubEnv("PAYMENT_PROVIDER_MODE", "test");
+    vi.stubEnv("APP_URL", "http://127.0.0.1:3107");
+    vi.stubEnv("BETTER_AUTH_SECRET", "a".repeat(32));
+    vi.stubEnv("DODO_PRODUCT_SUB_STARTER_ANNUAL_TEST", "pdt_starter_annual_test");
+    expect(productCode("subscription", "starter", "test", "year")).toBe("pdt_starter_annual_test");
+    expect(checkoutReturnUrl("id", "complete", "11111111-1111-4111-8111-111111111111")).toBe(
+      "http://127.0.0.1:3107/id/studio/billing?checkout=complete&intent=11111111-1111-4111-8111-111111111111",
+    );
+
+    const makeClient = (price: Record<string, unknown>, isRecurring = true) => ({
+      products: {
+        retrieve: vi.fn(async () => ({
+          product_id: "pdt_guard",
+          is_recurring: isRecurring,
+          price,
+        })),
+      },
+    }) as unknown as DodoPayments;
+
+    await expect(validateDodoProduct(makeClient({
+      type: "recurring_price", currency: "USD", price: 1200, payment_frequency_interval: "Month", payment_frequency_count: 1, tax_inclusive: true,
+    }), "pdt_guard", "subscription", 1200, "month")).rejects.toThrow(/tax-exclusive/i);
+    await expect(validateDodoProduct(makeClient({
+      type: "recurring_price", currency: "USD", price: 1200, payment_frequency_interval: "Month", payment_frequency_count: 1, purchasing_power_parity: true,
+    }), "pdt_guard", "subscription", 1200, "month")).rejects.toThrow(/purchasing power parity/i);
+    await expect(validateDodoProduct(makeClient({
+      type: "recurring_price", currency: "USD", price: 1200, payment_frequency_interval: "Month", payment_frequency_count: 1, discount_bps: 500,
+    }), "pdt_guard", "subscription", 1200, "month")).rejects.toThrow(/built-in product discount/i);
+    await expect(validateDodoProduct(makeClient({
+      type: "recurring_price", currency: "USD", price: 1200, payment_frequency_interval: "Month", payment_frequency_count: 1, trial_period_days: 7,
+    }), "pdt_guard", "subscription", 1200, "month")).rejects.toThrow(/trial period/i);
+    await expect(validateDodoProduct(makeClient({
+      type: "recurring_price", currency: "USD", price: 1200, payment_frequency_interval: "Month", payment_frequency_count: 1, subscription_period_interval: "Month", subscription_period_count: 1,
+    }), "pdt_guard", "subscription", 1200, "month")).rejects.toThrow(/single billing cycle/i);
+    await expect(validateDodoProduct(makeClient({
+      type: "one_time_price", currency: "USD", price: 900, pay_what_you_want: true,
+    }, false), "pdt_guard", "topup", 900)).rejects.toThrow(/pay-what-you-want/i);
+
+    const discountClient = {
+      discounts: {
+        retrieveByCode: vi.fn(async () => ({
+          discount_id: "dsc_k10",
+          code: "KISALORA10",
+          type: "percentage",
+          amount: 1000,
+          currency_options: [{ currency: "USD", is_default: true, max_amount_possible: 300, minimum_subtotal: 0 }],
+          starts_at: null,
+          expires_at: null,
+          subscription_cycles: null,
+        })),
+      },
+    } as unknown as DodoPayments;
+
+    await expect(validateDodoDiscount(discountClient, "kisalora10", {
+      discountType: "percentage_capped",
+      percentBps: 1000,
+      fixedAmountCents: null,
+      maxDiscountCents: 300,
+      minPurchaseCents: 0,
+    })).resolves.toEqual({ discountId: "dsc_k10", code: "KISALORA10" });
+
+    await expect(validateDodoDiscount(discountClient, "KISALORA10", {
+      discountType: "percentage_capped",
+      percentBps: 1000,
+      fixedAmountCents: null,
+      maxDiscountCents: 500,
+      minPurchaseCents: 0,
+    })).rejects.toMatchObject({ code: "VOUCHER_DODO_MISMATCH" });
+
+    // Audit Round 2 discount guardrails: exhausted usage_limit, specific/first_time eligibility, cycle mismatch, restricted_to
+    const makeDiscountClient = (overrides: Record<string, unknown>) => ({
+      discounts: {
+        retrieveByCode: vi.fn(async () => ({
+          discount_id: "dsc_r2",
+          code: "PROMO10",
+          type: "percentage",
+          amount: 1000,
+          usage_limit: null,
+          times_used: 0,
+          customer_eligibility: "any",
+          restricted_to: [],
+          currency_options: [{ currency: "USD", is_default: true, max_amount_possible: 300, minimum_subtotal: 0 }],
+          starts_at: null,
+          expires_at: null,
+          subscription_cycles: null,
+          ...overrides,
+        })),
+      },
+    }) as unknown as DodoPayments;
+    const baseSpec = {
+      discountType: "percentage_capped" as const,
+      percentBps: 1000,
+      fixedAmountCents: null,
+      maxDiscountCents: 300,
+      minPurchaseCents: 0,
+      recurringCycles: null,
+      firstPurchaseOnly: false,
+    };
+    await expect(validateDodoDiscount(makeDiscountClient({ usage_limit: 5, times_used: 5 }), "PROMO10", baseSpec))
+      .rejects.toMatchObject({ code: "VOUCHER_DODO_MISMATCH" });
+    await expect(validateDodoDiscount(makeDiscountClient({ customer_eligibility: "specific" }), "PROMO10", baseSpec))
+      .rejects.toMatchObject({ code: "VOUCHER_DODO_MISMATCH" });
+    await expect(validateDodoDiscount(makeDiscountClient({ customer_eligibility: "first_time" }), "PROMO10", baseSpec))
+      .rejects.toMatchObject({ code: "VOUCHER_DODO_MISMATCH" });
+    await expect(validateDodoDiscount(makeDiscountClient({ customer_eligibility: "first_time" }), "PROMO10", {
+      ...baseSpec,
+      firstPurchaseOnly: true,
+    })).resolves.toMatchObject({ discountId: "dsc_r2" });
+    await expect(validateDodoDiscount(makeDiscountClient({ subscription_cycles: 1 }), "PROMO10", baseSpec))
+      .rejects.toMatchObject({ code: "VOUCHER_DODO_MISMATCH" });
+    await expect(validateDodoDiscount(makeDiscountClient({ restricted_to: ["pdt_other"] }), "PROMO10", {
+      ...baseSpec,
+      productId: "pdt_starter",
+    })).rejects.toMatchObject({ code: "VOUCHER_DODO_MISMATCH" });
+
+    const rawSecret = randomBytes(24);
+    const whsec = `whsec_${rawSecret.toString("base64")}`;
+    vi.stubEnv("DODO_PAYMENTS_API_KEY_TEST", "dodo_contract_test_key");
+    vi.stubEnv("DODO_PAYMENTS_WEBHOOK_KEY_TEST", whsec);
+    vi.stubEnv("DODO_BUSINESS_ID_TEST", "bus_expected_only");
+    const rawBody = JSON.stringify(dodoPaymentFixture);
+    const ts = String(Math.floor(Date.now() / 1000));
+    const sig = createHmac("sha256", rawSecret).update(`msg_biz.${ts}.${rawBody}`).digest("base64");
+    expect(() => unwrapDodoWebhook(rawBody, new Headers({
+      "webhook-id": "msg_biz",
+      "webhook-timestamp": ts,
+      "webhook-signature": `v1,${sig}`,
+    }), "test")).toThrow(/business_id/i);
   });
 
   it("B-6: requests USD billing_currency and disables currency/discount overrides on Dodo checkout", async () => {

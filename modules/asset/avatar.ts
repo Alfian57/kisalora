@@ -1,16 +1,14 @@
 import busboy from "busboy";
 import { randomUUID } from "node:crypto";
-import { constants } from "node:fs";
-import { mkdir, open, realpath, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { Readable } from "node:stream";
 import { and, eq } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import sharp from "sharp";
 import type { Database } from "@/db/connect";
-import { creatorProfiles, universeMembers, universes, user } from "@/db/schema";
+import { creatorProfiles, organizationMembers, universeMembers, universes, user } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
-import { getStorageRoot } from "@/lib/config";
+import { getStorageBackend } from "@/lib/config";
+import { getAssetStorage, userAvatarObjectKey } from "./storage-adapter";
 
 const MAX_AVATAR_UPLOAD_BYTES = 5_000_000;
 const AVATAR_SIZE = 512;
@@ -27,25 +25,6 @@ export function userAvatarUrl(userId: string, image: string | null | undefined):
   const avatarId = parseAvatarId(image);
   if (!avatarId) return null;
   return `/api/v1/users/${encodeURIComponent(userId.toLowerCase())}/avatar?v=${encodeURIComponent(avatarId)}`;
-}
-
-async function ensureAvatarDir(userId: string, create: boolean): Promise<string> {
-  if (!uuidPattern.test(userId)) throw new Error("Invalid user id.");
-  const normalizedUserId = userId.toLowerCase();
-  const root = await realpath(getStorageRoot());
-  let current = root;
-  for (const segment of ["users", normalizedUserId, "avatars"]) {
-    current = join(/*turbopackIgnore: true*/ current, segment);
-    if (create) {
-      await mkdir(current, { mode: 0o750 }).catch((error: unknown) => {
-        if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
-      });
-    }
-    if (await realpath(/*turbopackIgnore: true*/ current) !== current) {
-      throw new Error("Unexpected avatar storage directory.");
-    }
-  }
-  return current;
 }
 
 async function readMultipartImage(request: Request): Promise<Buffer> {
@@ -153,9 +132,9 @@ export async function uploadUserAvatar(db: Database, userId: string, request: Re
   }
 
   const avatarId = randomUUID();
-  const dir = await ensureAvatarDir(normalizedUserId, true);
-  const filePath = join(dir, `${avatarId}.webp`);
-  await writeFile(filePath, output, { flag: "wx", mode: 0o640 });
+  const storage = getAssetStorage();
+  const objectKey = userAvatarObjectKey(normalizedUserId, avatarId);
+  await storage.putBuffer(objectKey, output, "image/webp");
 
   let previous: { image: string | null } | undefined;
   try {
@@ -165,13 +144,13 @@ export async function uploadUserAvatar(db: Database, userId: string, request: Re
       .set({ image: `${AVATAR_PREFIX}${avatarId}`, updatedAt: new Date() })
       .where(eq(user.id, normalizedUserId));
   } catch (error) {
-    await rm(filePath, { force: true }).catch(() => undefined);
+    await storage.delete(objectKey).catch(() => undefined);
     throw error;
   }
 
   const oldId = parseAvatarId(previous?.image);
   if (oldId && oldId !== avatarId) {
-    await rm(join(dir, `${oldId}.webp`), { force: true }).catch(() => undefined);
+    await storage.delete(userAvatarObjectKey(normalizedUserId, oldId)).catch(() => undefined);
   }
 
   return {
@@ -187,12 +166,7 @@ export async function deleteUserAvatar(db: Database, userId: string) {
   await db.update(user).set({ image: null, updatedAt: new Date() }).where(eq(user.id, normalizedUserId));
   const oldId = parseAvatarId(previous?.image);
   if (oldId) {
-    try {
-      const dir = await ensureAvatarDir(normalizedUserId, false);
-      await rm(join(dir, `${oldId}.webp`), { force: true });
-    } catch {
-      // Directory may not exist yet
-    }
+    await getAssetStorage().delete(userAvatarObjectKey(normalizedUserId, oldId)).catch(() => undefined);
   }
   return { deleted: true, avatarUrl: null };
 }
@@ -255,7 +229,22 @@ export async function canReadUserAvatar(
       ),
     )
     .limit(1);
-  return Boolean(sharedAsPeers);
+  if (sharedAsPeers) return true;
+
+  // Check if viewer and target belong to the same team organization
+  const peerOrgMembers = alias(organizationMembers, "peer_organization_members");
+  const [sharedInOrg] = await db
+    .select({ organizationId: organizationMembers.organizationId })
+    .from(organizationMembers)
+    .innerJoin(peerOrgMembers, eq(peerOrgMembers.organizationId, organizationMembers.organizationId))
+    .where(
+      and(
+        eq(organizationMembers.userId, viewer.id),
+        eq(peerOrgMembers.userId, normalizedTargetId),
+      ),
+    )
+    .limit(1);
+  return Boolean(sharedInOrg);
 }
 
 export async function serveUserAvatar(
@@ -284,28 +273,25 @@ export async function serveUserAvatar(
     "X-Content-Type-Options": "nosniff",
   });
 
-  if (process.env.NODE_ENV === "production" && process.env.KISALORA_ENV !== "test") {
+  if (getStorageBackend() === "local" && process.env.NODE_ENV === "production" && process.env.KISALORA_ENV !== "test") {
     headers.set("X-Accel-Redirect", `/_private_media/${normalizedTargetId}/avatars/${avatarId}.webp`);
     return new Response(null, { headers });
   }
 
   try {
-    const dir = await ensureAvatarDir(normalizedTargetId, false);
-    const filePath = join(dir, `${avatarId}.webp`);
-    if (await realpath(filePath) !== filePath) {
-      throw new ApiError(404, "NOT_FOUND", "errors.notFound");
-    }
-    const handle = await open(filePath, constants.O_RDONLY | constants.O_NOFOLLOW);
-    try {
-      const bytes = await handle.readFile();
-      headers.set("Content-Length", String(bytes.length));
-      return new Response(new Uint8Array(bytes), { status: 200, headers });
-    } finally {
-      await handle.close();
-    }
+    const storage = getAssetStorage();
+    const objectKey = userAvatarObjectKey(normalizedTargetId, avatarId);
+    const meta = await storage.stat(objectKey);
+    headers.set("Content-Length", String(meta.size));
+    const stream = await storage.getWebStream(objectKey);
+    return new Response(stream, { status: 200, headers });
   } catch (error) {
     if (error instanceof ApiError) throw error;
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+    const isNotFound =
+      (error instanceof Error && "code" in error && error.code === "ENOENT")
+      || (Boolean(error && typeof error === "object" && "name" in error && ["NotFound", "NoSuchKey", "NotFoundException"].includes(String(error.name))))
+      || (Boolean(error && typeof error === "object" && "$metadata" in error && (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404));
+    if (isNotFound) {
       throw new ApiError(404, "NOT_FOUND", "errors.notFound");
     }
     throw error;

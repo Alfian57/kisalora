@@ -73,7 +73,7 @@ export async function createInvitation(ownerId: string, universeId: string, valu
       const [projectState] = await tx.select({ ownerUserId: universes.ownerUserId, archivedAt: universes.archivedAt,
         deletedAt: universes.deletedAt }).from(universes).where(eq(universes.id, universeId)).for("update");
       if (!projectState || projectState.ownerUserId !== ownerId || projectState.archivedAt || projectState.deletedAt) throw notFound();
-      const effectivePlan = await readEffectivePlan(tx, ownerId, now);
+      const effectivePlan = await readEffectivePlan(tx, ownerId, now, universeId);
       const maxCollaborators = effectivePlan.limits.collaborators ?? 0;
       if (maxCollaborators <= 0) {
         throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");

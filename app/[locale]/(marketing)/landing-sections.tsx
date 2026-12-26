@@ -13,6 +13,7 @@ import wideCard from "@/public/marketing/landing/shot-s01.webp";
 import mediumCard from "@/public/marketing/landing/shot-s02.webp";
 import openingFrame from "@/public/marketing/landing/v01.webp";
 import closingFrame from "@/public/marketing/landing/v03.webp";
+import { CurrencyDisplayBar } from "@/app/[locale]/(studio)/studio/billing/currency-display-bar";
 import styles from "./film-landing.module.css";
 import landingStyles from "./landing.module.css";
 import { PricingCardsClient, type PricingCardData } from "./pricing-cards-client";
@@ -94,7 +95,7 @@ export async function FilmOpening() {
 }
 
 export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
-  const [locale, t, format, { landing, publicInfo }] = await Promise.all([
+  const [locale, t, format, { landing, publicInfo, currencySelector }] = await Promise.all([
     getLocale(), getTranslations("pricing"), getFormatter(), getMessages(),
   ]);
   const { plans } = landing;
@@ -180,6 +181,18 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
           monthlyLabel={isId ? "Bulanan" : "Monthly"}
           saveBadge={isId ? `Hemat ${ANNUAL_DISCOUNT_PERCENT}%` : `Save ${ANNUAL_DISCOUNT_PERCENT}%`}
         />
+
+        <div style={{ marginTop: "1.25rem" }}>
+          <CurrencyDisplayBar
+            copy={currencySelector}
+            locale={locale}
+            plans={catalog.map((plan) => ({
+              code: plan.code,
+              label: t(plan.code),
+              priceCents: plan.priceCents,
+            }))}
+          />
+        </div>
 
         <details className={styles.comparison} suppressHydrationWarning>
           <summary>{publicInfo.comparison}</summary>

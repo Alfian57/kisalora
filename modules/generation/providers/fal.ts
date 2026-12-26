@@ -1,6 +1,7 @@
 import { createFalClient, type FalClient } from "@fal-ai/client";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
+import { getAuthConfig, isFalWebhookEnabled } from "@/lib/config";
 import {
   getModelRegistryEntry,
   resolveEffectiveDurationSeconds,
@@ -95,11 +96,17 @@ async function uploadReference(client: FalClient, ref: ReferenceFileInput): Prom
   const handle = await open(ref.path, constants.O_RDONLY | constants.O_NOFOLLOW);
   let bytes: Buffer;
   try {
-    const isImage = ref.mime.toLowerCase().startsWith("image/");
-    const maxBytes = isImage ? 15_000_000 : 20_000_000;
+    const lowerMime = ref.mime.toLowerCase();
+    const isImage = lowerMime.startsWith("image/");
+    const isVideo = lowerMime.startsWith("video/");
+    const maxBytes = isVideo ? 100_000_000 : isImage ? 15_000_000 : 20_000_000;
     if ((await handle.stat()).size > maxBytes) {
       throw new Error(
-        isImage ? "Reference image exceeds its upload limit." : "Reference audio exceeds its upload limit.",
+        isVideo
+          ? "Reference video exceeds its upload limit."
+          : isImage
+            ? "Reference image exceeds its upload limit."
+            : "Reference audio exceeds its upload limit.",
       );
     }
     bytes = await handle.readFile();
@@ -109,6 +116,30 @@ async function uploadReference(client: FalClient, ref: ReferenceFileInput): Prom
   return client.storage.upload(new Blob([new Uint8Array(bytes)], { type: ref.mime }), {
     lifecycle: { expiresIn: "1d" },
   });
+}
+
+function resolveOptionalFalWebhookUrl(): string | undefined {
+  if (!isFalWebhookEnabled()) return undefined;
+  try {
+    const appUrl = new URL(getAuthConfig().url);
+    if (appUrl.protocol !== "https:" || appUrl.hostname === "localhost" || appUrl.hostname === "127.0.0.1") {
+      return undefined;
+    }
+    return new URL("/api/webhooks/fal", appUrl).href;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function cancelFalGeneration(endpoint: string, requestId: string): Promise<boolean> {
+  if (!process.env.FAL_KEY?.trim() || !endpoint || !requestId) return false;
+  try {
+    const client = getFalClient();
+    await client.queue.cancel(endpoint, { requestId });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function formatDurationWire(durationSeconds: number, caps?: ModelCapabilities): string | number {
@@ -128,12 +159,14 @@ export async function submitFalGeneration(input: {
     voiceProfileCode?: string;
     aspectRatio?: AspectRatio;
     durationSeconds?: number;
+    resolution?: string;
     seed?: number;
     generateAudio?: boolean;
   };
   references?: ReferenceFileInput[];
   endReference?: ReferenceFileInput | null;
   audioReference?: ReferenceFileInput | null;
+  videoReference?: ReferenceFileInput | null;
   referencePath?: string;
   referenceMime?: string;
 }) {
@@ -146,6 +179,12 @@ export async function submitFalGeneration(input: {
   };
   let endpoint = input.endpointOverride || falEndpoint(input.modelCode);
   const tags = { application: "kisalora", kisalora_job_id: input.jobId };
+  const webhookUrl = resolveOptionalFalWebhookUrl();
+  const queueMeta = {
+    storageSettings: { expiresIn: "1d" as const },
+    tags,
+    ...(webhookUrl ? { webhookUrl } : {}),
+  };
 
   const refs: ReferenceFileInput[] = input.references && input.references.length > 0
     ? input.references
@@ -177,8 +216,7 @@ export async function submitFalGeneration(input: {
           sync_mode: false,
           ...seedField,
         },
-        storageSettings: { expiresIn: "1d" },
-        tags,
+        ...queueMeta,
       });
       break;
     case "image-gpt-mini":
@@ -194,8 +232,7 @@ export async function submitFalGeneration(input: {
       if (refs.length > 0) payload.image_urls = await uploadAll();
       response = await client.queue.submit(endpoint, {
         input: payload,
-        storageSettings: { expiresIn: "1d" },
-        tags,
+        ...queueMeta,
       });
       break;
     }
@@ -210,8 +247,7 @@ export async function submitFalGeneration(input: {
           aspect_ratio: input.parameters.aspectRatio ?? "1:1",
           limit_generations: true,
         },
-        storageSettings: { expiresIn: "1d" },
-        tags,
+        ...queueMeta,
       });
       break;
     case "image-premium":
@@ -228,8 +264,7 @@ export async function submitFalGeneration(input: {
           enable_web_search: false,
           enable_image_search: false,
         },
-        storageSettings: { expiresIn: "1d" },
-        tags,
+        ...queueMeta,
       });
       break;
     case "video-seedance-lite-5s":
@@ -246,8 +281,7 @@ export async function submitFalGeneration(input: {
           ...endFrameField,
           ...seedField,
         },
-        storageSettings: { expiresIn: "1d" },
-        tags,
+        ...queueMeta,
       });
       break;
     }
@@ -263,8 +297,7 @@ export async function submitFalGeneration(input: {
           ...(audioUrl ? { audio_url: audioUrl } : {}),
           prompt,
         },
-        storageSettings: { expiresIn: "1d" },
-        tags,
+        ...queueMeta,
       });
       break;
     }
@@ -282,8 +315,7 @@ export async function submitFalGeneration(input: {
           ...endFrameField,
           enable_safety_checker: true,
         },
-        storageSettings: { expiresIn: "1d" },
-        tags,
+        ...queueMeta,
       });
       break;
     }
@@ -302,8 +334,43 @@ export async function submitFalGeneration(input: {
           generate_audio: Boolean(input.parameters.generateAudio && caps.supportsNativeAudio),
           enable_safety_checker: true,
         },
-        storageSettings: { expiresIn: "1d" },
-        tags,
+        ...queueMeta,
+      });
+      break;
+    }
+    case "video-veo-fast-8s": {
+      if (refs.length === 0) throw new Error("Approved image reference is required.");
+      const [firstUrl] = await uploadAll();
+      const veoAspect = input.parameters.aspectRatio === "9:16" ? "9:16" : "16:9";
+      const veoRes = input.parameters.resolution === "1080p" ? "1080p" : "720p";
+      response = await client.queue.submit(endpoint, {
+        input: {
+          image_url: firstUrl,
+          prompt,
+          duration: `${effectiveDuration}s`,
+          aspect_ratio: veoAspect,
+          resolution: veoRes,
+          generate_audio: Boolean(input.parameters.generateAudio && caps.supportsNativeAudio),
+        },
+        ...queueMeta,
+      });
+      break;
+    }
+    case "video-lipsync": {
+      if (!input.videoReference || !input.audioReference) {
+        throw new Error("Both source video and source audio references are required for lip sync.");
+      }
+      const [videoUrl, audioUrl] = await Promise.all([
+        uploadReference(client, input.videoReference),
+        uploadReference(client, input.audioReference),
+      ]);
+      response = await client.queue.submit(endpoint, {
+        input: {
+          video_url: videoUrl,
+          audio_url: audioUrl,
+          enable_safety_checker: true,
+        },
+        ...queueMeta,
       });
       break;
     }
@@ -315,8 +382,7 @@ export async function submitFalGeneration(input: {
           language_code: input.modelCode === "voice-id" ? "id" : "en",
           voice: resolveElevenLabsVoice(input.parameters.voiceProfileCode),
         },
-        storageSettings: { expiresIn: "1d" },
-        tags,
+        ...queueMeta,
       });
       break;
     default:

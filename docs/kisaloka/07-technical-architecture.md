@@ -1,7 +1,7 @@
 # Technical Architecture: Full-stack Next.js
 
 ## Architecture decisions
-Modular monolith; one repository, one PostgreSQL database, two app processes (web and worker) on a single VPS. Nginx terminates HTTPS and serves private media only after authorization; both app processes share persistent local storage. No separate backend project, Redis, S3, MinIO, microservices, GPU hosting, or Kubernetes for MVP. Node.js runtime (not static-only or Edge) for routes needing FS, PG, video processing, payment signatures.
+Modular monolith; one repository, one PostgreSQL database, two app processes (web and worker, both running by default in `compose.deploy.yaml`) on a single VPS. Nginx terminates HTTPS and serves private media in local storage mode via `X-Accel-Redirect` (`/_private_media/` and `/_private_exports/`). Storage supports two **strictly mutually exclusive** runtime backends selected via `STORAGE_BACKEND`: `local` (shared persistent host bind mount, never initializes S3) or `s3` (S3-compatible bucket via AWS SDK v3 with authorized app streaming + `206 Range`, never reads/writes permanent files under `STORAGE_ROOT/{users,templates,exports}`). Zero-dependency structured JSON logging (`lib/logger.ts`) redacts secrets and PII across both web and worker processes. No separate backend project, Redis, microservices, GPU hosting, or Kubernetes for MVP. Node.js runtime (not static-only or Edge) for routes needing FS, PG, video processing, payment signatures.
 
 ```mermaid
 flowchart TD
@@ -37,8 +37,8 @@ app/
   api/v1/...
   api/webhooks/...
 components/{ui,layout,shared}/
-modules/{universe,character,world,asset,story,storyboard,continuity,generation,voice,rendering,subscription,credit,storage,admin}/
-lib/{auth,ai,payment,queue,storage,email,config,logger,http}/
+modules/{account,admin,ai,asset,billing,credit,export,generation,history,marketplace,mcp,plans,portfolio,referral,render,story,support,teams,timeline,universe,voice,world}/
+lib/{auth,net,ui,api-error.ts,config.ts,http.ts,logger.ts,maintenance.ts,rate-limit.ts,seo.ts}
 db/{schema,migrations,seeders}/
 workers/
 stores/

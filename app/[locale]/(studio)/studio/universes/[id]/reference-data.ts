@@ -13,7 +13,7 @@ export async function referenceData(id: string) {
   const { ownerId, role, universe, path } = await ownedUniverse(id);
   const [refs, stories, assets, usage, plan] = await Promise.all([
     listReferences(ownerId, id), listStories(ownerId, id), mediaIndex(ownerId, id), productionUsage(ownerId, id),
-    getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId)),
+    getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId, new Date(), id)),
   ]);
   const provider = getGenerationProviderMode() === "fal" ? "fal" as const : "mock" as const;
   return {

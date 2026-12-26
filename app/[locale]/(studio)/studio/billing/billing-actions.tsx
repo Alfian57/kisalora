@@ -36,6 +36,31 @@ export function CheckoutButton({ copy, locale, input, label }: {
   const [voucherError, setVoucherError] = useState("");
   const key = useRef<string | null>(null);
 
+  function voucherErrorMessage(code: string | null) {
+    switch (code) {
+      case "VOUCHER_UNAVAILABLE_FOR_PROVIDER":
+        return copy.voucherUnavailableForProvider;
+      case "VOUCHER_NOT_FOUND":
+        return copy.voucherNotFound;
+      case "VOUCHER_INACTIVE":
+        return copy.voucherInactive;
+      case "VOUCHER_NOT_STARTED":
+        return copy.voucherNotStarted;
+      case "VOUCHER_EXPIRED":
+        return copy.voucherExpired;
+      case "VOUCHER_MIN_AMOUNT":
+        return copy.voucherMinAmount;
+      case "VOUCHER_NOT_APPLICABLE":
+        return copy.voucherNotApplicable;
+      case "VOUCHER_USAGE_EXCEEDED":
+        return copy.voucherUsageExceeded;
+      case "VOUCHER_USER_LIMIT_EXCEEDED":
+        return copy.voucherUserLimitExceeded;
+      default:
+        return isId ? "Kode voucher tidak berlaku atau sudah kedaluwarsa." : "Voucher code is invalid or expired.";
+    }
+  }
+
   async function applyVoucher() {
     const trimmed = voucherCode.trim().toUpperCase();
     if (!trimmed) return;
@@ -53,7 +78,8 @@ export function CheckoutButton({ copy, locale, input, label }: {
         }),
       });
       if (!response.ok) {
-        setVoucherError(isId ? "Kode voucher tidak berlaku atau sudah kedaluwarsa." : "Voucher code is invalid or expired.");
+        const code = await requestError(response);
+        setVoucherError(voucherErrorMessage(code));
         return;
       }
       const parsed = voucherPreviewSchema.parse(await response.json());
@@ -83,7 +109,16 @@ export function CheckoutButton({ copy, locale, input, label }: {
       });
       if (!response.ok) {
         const code = await requestError(response);
-        notifyError(code === "BILLING_REVIEW" ? copy.underReview : copy.failed);
+        key.current = null;
+        notifyError(
+          code === "BILLING_REVIEW"
+            ? copy.underReview
+            : code === "SUBSCRIPTION_CHECKOUT_PENDING"
+              ? copy.pendingCheckoutExists
+              : code === "VOUCHER_UNAVAILABLE_FOR_PROVIDER"
+                ? copy.voucherUnavailableForProvider
+                : copy.failed,
+        );
         return;
       }
       const { data } = checkoutRedirect.parse(await response.json());
@@ -194,7 +229,13 @@ export function BillingAction({
       });
       if (!response.ok) {
         const code = await requestError(response);
-        return code === "BILLING_REVIEW" ? copy.underReview : copy.failed;
+        if (code === "BILLING_REVIEW") return copy.underReview;
+        if (code === "CHECKOUT_ALREADY_PAID") {
+          router.refresh();
+          return copy.checkoutAlreadyPaid;
+        }
+        if (code === "CHECKOUT_PROCESSING") return copy.checkoutProcessing;
+        return copy.failed;
       }
       if (portalLocale) {
         const { data } = checkoutRedirect.parse(await response.json());

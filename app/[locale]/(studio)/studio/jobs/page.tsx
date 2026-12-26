@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getLocale, getMessages } from "next-intl/server";
 import { getDatabase } from "@/db/client";
 import { requireAccount } from "@/lib/auth/session";
+import { listExportJobs } from "@/modules/export/jobs";
 import { jobView, pageInput } from "@/modules/generation/contracts";
 import { listJobs } from "@/modules/generation/service";
 import { listRenderHistory } from "@/modules/render/service";
@@ -18,21 +19,25 @@ export default async function JobsPage({ searchParams }: PageProps<"/[locale]/st
   const account = await requireAccount(locale);
   const parsed = pageInput.safeParse(query);
   const page = parsed.success ? parsed.data : { limit: 20 };
-  const render = query.view === "render";
+  const view = query.view === "render" ? "render" : query.view === "exports" ? "exports" : "generation";
+  const render = view === "render";
+  const exportsView = view === "exports";
   const db = getDatabase();
-  const [generation, renders] = await Promise.all([
-    render ? undefined : listJobs(db, account.id, page),
+  const [generation, renders, exportList] = await Promise.all([
+    view === "generation" ? listJobs(db, account.id, page) : undefined,
     render ? listRenderHistory(db, account.id, page) : undefined,
+    exportsView ? listExportJobs(db, account.id) : undefined,
   ]);
   const items = renders?.items ?? generation?.items ?? [];
   const projects = await listOwnedProjectLabels(account.id, [...new Set(items.map(({ universeId }) => universeId))]);
   const byProject = new Map(projects.map((project) => [project.id, { name: project.name, archived: Boolean(project.archivedAt) }]));
   const base = `/${locale}/studio/jobs`;
   const copyJobs = copy.jobsPage;
+  const copyExports = copy.exportQueue;
   const nextCursor = renders?.nextCursor ?? generation?.nextCursor;
-  function href(view: "generation" | "render", cursor?: string) {
+  function href(targetView: "generation" | "render" | "exports", cursor?: string) {
     const params = new URLSearchParams();
-    if (view === "render") params.set("view", view);
+    if (targetView !== "generation") params.set("view", targetView);
     if (page.limit !== 20) params.set("limit", String(page.limit));
     if (cursor) params.set("cursor", cursor);
     return params.size ? `${base}?${params}` : base;
@@ -42,13 +47,54 @@ export default async function JobsPage({ searchParams }: PageProps<"/[locale]/st
     <h1 className={styles.title}>{copy.generation.jobs}</h1>
     <p className={styles.intro}>{copyJobs.description}</p>
     <nav className={jobsStyles.tabs} aria-label={copy.generation.jobs}>
-      <Link aria-current={!render ? "page" : undefined} href={href("generation")}>
+      <Link aria-current={view === "generation" ? "page" : undefined} href={href("generation")}>
         <Icon name="sparkles" size={16} />{copyJobs.generation}
       </Link>
       <Link aria-current={render ? "page" : undefined} href={href("render")}>
         <Icon name="film" size={16} />{copyJobs.render}
       </Link>
+      <Link aria-current={exportsView ? "page" : undefined} href={href("exports")}>
+        <Icon name="download" size={16} />{copyExports.tabLabel}
+      </Link>
     </nav>
+    {exportsView ? (
+      exportList && exportList.length > 0 ? (
+        <div className={jobsStyles.list}>
+          {exportList.map((job) => {
+            const kindLabel = job.kind === "portable_pack"
+              ? copyExports.kindPortable
+              : job.kind === "assets_zip"
+                ? copyExports.kindAssets
+                : copyExports.kindAccount;
+            return (
+              <article key={job.id} className={styles.panel} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
+                <div>
+                  <strong>{kindLabel}</strong>
+                  <p style={{ margin: "0.25rem 0 0", fontSize: "0.86rem", opacity: 0.8 }}>
+                    {job.fileName ?? job.id.slice(0, 8)} · {job.status}
+                    {job.bytes ? ` · ${Math.max(1, Math.round(job.bytes / 1024))} KB` : ""}
+                  </p>
+                </div>
+                {job.status === "COMPLETED" && (
+                  <a className={styles.primary} href={`/api/v1/exports/${job.id}/download`}>
+                    {copyExports.downloadAction}
+                  </a>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <section className={jobsStyles.empty}>
+          <span className={jobsStyles.emptyIcon} aria-hidden="true">
+            <Icon name="download" size={22} />
+          </span>
+          <h2 className={jobsStyles.emptyTitle}>{copyExports.emptyTitle}</h2>
+          <p className={jobsStyles.emptyText}>{copyExports.emptyHint}</p>
+        </section>
+      )
+    ) : (
+      <>
     {!items.length && <section className={jobsStyles.empty}>
       <span className={jobsStyles.emptyIcon} aria-hidden="true">
         <Icon name={render ? "film" : "sparkles"} size={22} />
@@ -73,5 +119,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/[locale]/st
       {page.cursor && <Link className={styles.secondary} href={href(render ? "render" : "generation")}>{copyJobs.latest}</Link>}
       {nextCursor && <Link className={styles.secondary} href={href(render ? "render" : "generation", nextCursor)}>{copy.generation.more}</Link>}
     </nav>}
+      </>
+    )}
   </>;
 }

@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { hasLocale } from "next-intl";
 import { createTransport } from "nodemailer";
 import { routing } from "@/i18n/routing";
-import { getAuthConfig, getStorageRoot } from "@/lib/config";
+import { getAuthConfig, getScratchDir, getStorageBackend, getStorageRoot } from "@/lib/config";
 
 type MailKind = "verify" | "reset";
 type Settings = ReturnType<typeof getAuthConfig>;
@@ -39,7 +39,8 @@ export async function sendAuthMail(
   const text = `${instructions}\n\n${codeOrLink}\n`;
 
   if (settings.mail.transport === "file") {
-    const folder = resolve(getStorageRoot(), "mail");
+    const baseDir = getStorageBackend() === "s3" ? getScratchDir() : getStorageRoot();
+    const folder = resolve(baseDir, "mail");
     await mkdir(folder, { recursive: true, mode: 0o700 });
     await writeFile(resolve(folder, `${Date.now()}-${randomUUID()}.txt`), `To: ${safeTo}\nSubject: ${subject}\n\n${text}`, {
       mode: 0o600,

@@ -6,11 +6,12 @@ import { universeId } from "@/modules/universe/schemas";
 import { listAvailableTemplates } from "@/modules/universe/templates";
 import styles from "@/app/workspace.module.css";
 import { UniverseForm } from "../../universe-form";
+import { ImportPortableCard } from "./import-portable-card";
 
 export const instant = false;
 
 export default async function NewUniversePage({ searchParams }: PageProps<"/[locale]/studio/universes/new">) {
-  const [locale, { studio: copy, hub }, query] = await Promise.all([getLocale(), getMessages(), searchParams]);
+  const [locale, { studio: copy, hub, portableImport }, query] = await Promise.all([getLocale(), getMessages(), searchParams]);
   const account = await requireAccount(locale);
   const templates = await listAvailableTemplates(account.id);
   const parsedTemplateId = universeId.safeParse(query.templateId);
@@ -30,6 +31,7 @@ export default async function NewUniversePage({ searchParams }: PageProps<"/[loc
         <UniverseForm copy={copy} defaultLanguage={locale} destination={`/${locale}/studio/universes`}
           preset={template} templates={templates} folderId={folder.data} />
       </div>
+      <ImportPortableCard copy={portableImport} locale={locale} />
     </div>
   );
 }

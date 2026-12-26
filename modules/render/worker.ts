@@ -1,14 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
 import { execFile as execFileCallback } from "node:child_process";
 import { createReadStream } from "node:fs";
-import { link, rm, stat } from "node:fs/promises";
+import { rm, stat } from "node:fs/promises";
 import { promisify } from "node:util";
 import { and, asc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { Database } from "@/db/connect";
-import { renderJobs, storedImages, universes } from "@/db/schema";
+import { assetDependencies, renderJobs, storedImages, universes } from "@/db/schema";
 import { renderSourceIds } from "./manifest";
 import { renderComposition } from "./render-composition";
-import { assetFiles } from "@/modules/asset/storage";
+import { assetFiles, commitStagedAsset, deleteAssetObject } from "@/modules/asset/storage";
 
 const execFile = promisify(execFileCallback);
 const renderTimeoutMs = 30 * 60_000;
@@ -69,26 +69,43 @@ async function finalize(db: Database, claim: RenderClaim, paths: Awaited<ReturnT
       isNull(universes.deletedAt),
     ));
     if (!project) throw new Error("Render project was removed.");
-    await rm(paths.original, { force: true });
-    await link(paths.temporary, paths.original);
+    await deleteAssetObject(claim.ownerUserId, claim.universeId, "video", claim.outputAssetId).catch(() => undefined);
+    await commitStagedAsset(
+      claim.ownerUserId, claim.universeId, "video", claim.outputAssetId,
+      paths.temporary, outputBytes, digest, "video/mp4",
+    );
     const [asset] = await tx.update(storedImages).set({
       assetType: "video", renderSource: "render", originalName: `render-${claim.id}.mp4`,
       mime: "video/mp4", bytes: outputBytes, sha256: digest,
       width: metadata.width, height: metadata.height, durationMs: metadata.durationMs, readyAt: now,
     }).where(and(eq(storedImages.id, claim.outputAssetId), isNull(storedImages.readyAt))).returning({ id: storedImages.id });
     if (!asset) throw new Error("Render reservation was already finalized.");
+    const sourceIds = renderSourceIds(claim.manifest).filter((id) => id !== claim.outputAssetId);
+    if (sourceIds.length > 0) {
+      await tx
+        .insert(assetDependencies)
+        .values(
+          sourceIds.map((sourceAssetId) => ({
+            universeId: claim.universeId,
+            sourceAssetId,
+            targetAssetId: claim.outputAssetId,
+            relation: "clip_to_render" as const,
+          })),
+        )
+        .onConflictDoNothing();
+    }
     await tx.update(renderJobs).set({ status: "COMPLETED", errorCode: null, updatedAt: now })
       .where(eq(renderJobs.id, claim.id));
   });
 }
 
-async function fail(db: Database, claim: RenderClaim, paths?: Awaited<ReturnType<typeof assetFiles>>) {
+async function fail(db: Database, claim: RenderClaim) {
   await db.transaction(async (tx) => {
     const [owned] = await tx.update(renderJobs).set({ status: "FAILED", errorCode: "RENDER_FAILED", updatedAt: new Date() })
       .where(and(eq(renderJobs.id, claim.id), eq(renderJobs.status, "PROCESSING"), eq(renderJobs.attempt, claim.attempt!)))
       .returning({ id: renderJobs.id });
     if (!owned) return;
-    if (paths) await rm(paths.original, { force: true });
+    await deleteAssetObject(claim.ownerUserId, claim.universeId, "video", claim.outputAssetId).catch(() => undefined);
     await tx.update(storedImages).set({ bytes: 1 }).where(and(
       eq(storedImages.id, claim.outputAssetId), isNull(storedImages.readyAt),
     ));
@@ -105,7 +122,7 @@ export async function processNextRender(db: Database) {
       await rm(previous, { force: true });
       await rm(`${previous}.srt`, { force: true });
       await rm(`${previous}.parts`, { recursive: true, force: true });
-      await rm(destination.original, { force: true });
+      await deleteAssetObject(claim.ownerUserId, claim.universeId, "video", claim.outputAssetId).catch(() => undefined);
     } catch {
       // Best-effort cleanup of exhausted poison-pill artifacts
     }
@@ -151,7 +168,7 @@ export async function processNextRender(db: Database) {
       jobId: claim.id,
       message: error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300),
     });
-    await fail(db, claim, paths).catch(() => console.error("[render] Failed render needs storage reconciliation.", { jobId: claim.id }));
+    await fail(db, claim).catch(() => console.error("[render] Failed render needs storage reconciliation.", { jobId: claim.id }));
   } finally {
     if (paths) await rm(paths.temporary, { force: true }).catch(() => undefined);
   }

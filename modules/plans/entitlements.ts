@@ -1,13 +1,18 @@
 import { and, count, eq, gt, isNull, lte, sql } from "drizzle-orm";
 import type { Transaction } from "@/db/connect";
-import { mockSubscriptions, plans, storedImages, universes } from "@/db/schema";
+import { mockSubscriptions, plans, projectPasses, storedImages, universes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { getPaymentProviderMode } from "@/lib/config";
 import { planLimits, type PlanLimits } from "./catalog";
 
 export type { Transaction } from "@/db/connect";
 
-export async function readEffectivePlan(tx: Transaction, ownerId: string, now = new Date()) {
+export async function readEffectivePlan(
+  tx: Transaction,
+  ownerId: string,
+  now = new Date(),
+  universeId?: string,
+) {
   const mode = getPaymentProviderMode();
   const [paid] = mode !== "off" ? await tx.select({
     code: plans.code, limits: plans.limits, billingInterval: mockSubscriptions.billingInterval,
@@ -22,11 +27,74 @@ export async function readEffectivePlan(tx: Transaction, ownerId: string, now = 
   const plan = paid ?? (explorer && {
     ...explorer, billingInterval: "month" as const, periodStart: null, periodEnd: null, cancelAtPeriodEnd: false,
   });
-  const limits = planLimits.safeParse(plan?.limits);
-  if (!plan || !limits.success) {
+  const parsed = planLimits.safeParse(plan?.limits);
+  if (!plan || !parsed.success) {
     throw new ApiError(503, "PLAN_UNAVAILABLE", "errors.unavailable");
   }
-  return { ...plan, limits: limits.data };
+
+  let effectiveLimits = parsed.data;
+  let projectPassActive = false;
+  let projectPassExpiresAt: Date | null = null;
+
+  // Phase 4: One-Project Pass elevates a specific universe to Creator-grade capabilities for 30 days.
+  if (universeId && mode !== "off" && (plan.code === "explorer" || plan.code === "starter")) {
+    const [activePass] = await tx
+      .select({ tier: projectPasses.tier, expiresAt: projectPasses.expiresAt })
+      .from(projectPasses)
+      .where(
+        and(
+          eq(projectPasses.ownerUserId, ownerId),
+          eq(projectPasses.universeId, universeId),
+          eq(projectPasses.paymentMode, mode),
+          lte(projectPasses.startsAt, now),
+          gt(projectPasses.expiresAt, now),
+          isNull(projectPasses.revokedAt),
+        ),
+      )
+      .limit(1);
+
+    if (activePass) {
+      const [tierPlan] = await tx
+        .select({ limits: plans.limits })
+        .from(plans)
+        .where(and(eq(plans.code, activePass.tier), eq(plans.active, true)))
+        .limit(1);
+      const tierParsed = planLimits.safeParse(tierPlan?.limits);
+      if (tierParsed.success) {
+        const boost = tierParsed.data;
+        effectiveLimits = {
+          ...effectiveLimits,
+          characters: Math.max(effectiveLimits.characters, boost.characters),
+          locations: Math.max(effectiveLimits.locations, boost.locations),
+          stories: Math.max(effectiveLimits.stories, boost.stories),
+          scenes: Math.max(effectiveLimits.scenes, boost.scenes),
+          shots: Math.max(effectiveLimits.shots, boost.shots),
+          versions: Math.max(effectiveLimits.versions, boost.versions),
+          jobs: Math.max(effectiveLimits.jobs, boost.jobs),
+          renders: Math.max(effectiveLimits.renders, boost.renders),
+          maxRenderSeconds: Math.max(effectiveLimits.maxRenderSeconds, boost.maxRenderSeconds),
+          maxRenderHeight: Math.max(effectiveLimits.maxRenderHeight, boost.maxRenderHeight),
+          renderWatermark: false,
+          collaborators: Math.max(effectiveLimits.collaborators, boost.collaborators),
+          fullReferenceKit: true,
+          advancedContinuity: true,
+          standardVideo: true,
+          premiumGeneration: true,
+          individualShotRegeneration: true,
+          sequencer: true,
+          priorityQueue: true,
+          aiAutoCaption: true,
+          monthlyLlmCalls: Math.max(effectiveLimits.monthlyLlmCalls, boost.monthlyLlmCalls),
+          allowedModelCodes: [...new Set([...effectiveLimits.allowedModelCodes, ...boost.allowedModelCodes])],
+          modelMonthlyCaps: {},
+        };
+        projectPassActive = true;
+        projectPassExpiresAt = activePass.expiresAt;
+      }
+    }
+  }
+
+  return { ...plan, limits: effectiveLimits, projectPassActive, projectPassExpiresAt };
 }
 
 export function enforceCount(used: number, limit: number) {

@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { and, count, desc, eq, isNull } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
-import { auditLogs, projectTemplates, universes, user } from "@/db/schema";
+import { auditLogs, marketplaceListings, marketplacePurchases, projectTemplates, universes, user } from "@/db/schema";
 import { ApiError } from "@/lib/http";
 import { copyUniverseAssetToTemplate, removeTemplateStorage } from "@/modules/asset/storage";
 import {
@@ -66,16 +66,24 @@ const conflict = () => new ApiError(409, "REVISION_CONFLICT", "errors.revisionCo
 
 export async function listAvailableTemplates(userId: string) {
   const db = getDatabase();
-  const [personalRows, globalRows] = await Promise.all([
+  const [personalRows, purchasedRows, globalRows] = await Promise.all([
     db.select(summaryFields).from(projectTemplates)
       .where(and(eq(projectTemplates.scope, "personal"), eq(projectTemplates.ownerUserId, userId)))
       .orderBy(desc(projectTemplates.updatedAt), desc(projectTemplates.id)),
+    db.select(summaryFields)
+      .from(marketplacePurchases)
+      .innerJoin(marketplaceListings, eq(marketplaceListings.id, marketplacePurchases.listingId))
+      .innerJoin(projectTemplates, eq(projectTemplates.id, marketplaceListings.templateId))
+      .where(eq(marketplacePurchases.buyerUserId, userId))
+      .orderBy(desc(marketplacePurchases.createdAt)),
     db.select(summaryFields).from(projectTemplates)
       .where(and(eq(projectTemplates.scope, "global"), eq(projectTemplates.published, true)))
       .orderBy(desc(projectTemplates.updatedAt), desc(projectTemplates.id)),
   ]);
+  const seen = new Set(personalRows.map((r) => r.id));
+  const combinedPersonal = [...personalRows, ...purchasedRows.filter((r) => !seen.has(r.id))];
   return {
-    personal: personalRows.map(toSummary),
+    personal: combinedPersonal.map(toSummary),
     global: globalRows.map(toSummary),
   };
 }
@@ -160,16 +168,41 @@ export async function updatePersonalTemplate(
 }
 
 export async function deletePersonalTemplate(ownerId: string, templateId: string) {
-  const [deleted] = await getDatabase().delete(projectTemplates)
-    .where(and(
-      eq(projectTemplates.id, templateId),
-      eq(projectTemplates.scope, "personal"),
-      eq(projectTemplates.ownerUserId, ownerId),
-    ))
-    .returning({ id: projectTemplates.id });
-  if (!deleted) throw missing();
-  await removeTemplateStorage(templateId).catch(() => undefined);
-  return { id: deleted.id, deleted: true as const };
+  const db = getDatabase();
+  const deletedId = await db.transaction(async (tx) => {
+    // Verify ownership & lock template row first (no 409-vs-404 info leak to non-owners)
+    const [tpl] = await tx
+      .select({ id: projectTemplates.id })
+      .from(projectTemplates)
+      .where(and(
+        eq(projectTemplates.id, templateId),
+        eq(projectTemplates.scope, "personal"),
+        eq(projectTemplates.ownerUserId, ownerId),
+      ))
+      .for("update");
+    if (!tpl) throw missing();
+
+    // Lock any marketplace listings pointing at this template to serialize against concurrent purchases
+    await tx
+      .select({ id: marketplaceListings.id })
+      .from(marketplaceListings)
+      .where(eq(marketplaceListings.templateId, templateId))
+      .for("update");
+
+    const [{ purchaseCount }] = await tx
+      .select({ purchaseCount: count() })
+      .from(marketplacePurchases)
+      .innerJoin(marketplaceListings, eq(marketplaceListings.id, marketplacePurchases.listingId))
+      .where(eq(marketplaceListings.templateId, templateId));
+    if (Number(purchaseCount) > 0) {
+      throw new ApiError(409, "TEMPLATE_HAS_MARKETPLACE_PURCHASES", "errors.conflict");
+    }
+
+    await tx.delete(projectTemplates).where(eq(projectTemplates.id, templateId));
+    return tpl.id;
+  });
+  await removeTemplateStorage(deletedId).catch(() => undefined);
+  return { id: deletedId, deleted: true as const };
 }
 
 export async function listAdminTemplates() {

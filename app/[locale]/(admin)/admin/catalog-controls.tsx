@@ -58,6 +58,9 @@ function PlanDraftForm({ active, copy, initial }: { active: AdminPlanVersion[]; 
   const submitting = useRef(false);
   const [code, setCode] = useState(initial.code);
   const [priceCents, setPriceCents] = useState(String(initial.priceCents));
+  const [annualPriceCents, setAnnualPriceCents] = useState(
+    String(initial.annualPriceCents ?? Math.round(initial.priceCents * 12 * 0.8)),
+  );
   const [limits, setLimits] = useState<PlanLimits>(initial.limits);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -70,10 +73,14 @@ function PlanDraftForm({ active, copy, initial }: { active: AdminPlanVersion[]; 
     setStatus("");
     try {
       await adminRequest("/api/v1/admin/plans", { method: "POST", body: JSON.stringify({
-        code, priceCents: Number(priceCents), limits,
+        code,
+        priceCents: Number(priceCents),
+        annualPriceCents: code === "explorer" ? 0 : Number(annualPriceCents),
+        limits,
       }) }, z.object({ id: z.uuid() }));
       const source = active.find((plan) => plan.code === code) ?? initial;
       setPriceCents(String(source.priceCents));
+      setAnnualPriceCents(String(source.annualPriceCents ?? Math.round(source.priceCents * 12 * 0.8)));
       setLimits(source.limits);
       dialog.current?.close();
       notifySuccess(copy.planVersionCreated);
@@ -102,6 +109,7 @@ function PlanDraftForm({ active, copy, initial }: { active: AdminPlanVersion[]; 
               if (plan) {
                 setCode(plan.code);
                 setPriceCents(String(plan.priceCents));
+                setAnnualPriceCents(String(plan.annualPriceCents ?? Math.round(plan.priceCents * 12 * 0.8)));
                 setLimits(plan.limits);
               }
             }} value={code}>
@@ -110,7 +118,18 @@ function PlanDraftForm({ active, copy, initial }: { active: AdminPlanVersion[]; 
           </label>
           <label><FieldCaption required>{copy.priceCents}</FieldCaption>
             <AdminNumberInput disabled={code === "explorer"} max={1000000} min={0} unit={copy.currencyCents}
-              onChange={(event) => setPriceCents(event.target.value)} required value={priceCents} />
+              onChange={(event) => {
+                const next = event.target.value;
+                setPriceCents(next);
+                const parsed = Number(next);
+                if (code !== "explorer" && Number.isFinite(parsed) && parsed > 0) {
+                  setAnnualPriceCents(String(Math.round(parsed * 12 * 0.8)));
+                }
+              }} required value={priceCents} />
+          </label>
+          <label><FieldCaption required>{copy.annualPriceCents}</FieldCaption>
+            <AdminNumberInput disabled={code === "explorer"} max={12000000} min={0} unit={copy.currencyCents}
+              onChange={(event) => setAnnualPriceCents(event.target.value)} required value={annualPriceCents} />
           </label>
           <PlanLimitsFields copy={copy} limits={limits} onChange={setLimits} />
         </fieldset>
@@ -131,25 +150,35 @@ function PlanVersion({ copy, mode, plan }: { copy: Copy; mode: string; plan: Adm
   const locale = useLocale();
   const money = new Intl.NumberFormat(locale, { style: "currency", currency: plan.currency, currencyDisplay: "code" });
   const quantity = formatAdminQuantity(locale, copy.quantity);
-  const [productId, setProductId] = useState("");
+  const [monthlyProductId, setMonthlyProductId] = useState("");
+  const [annualProductId, setAnnualProductId] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
-  const mapping = plan.products.find((product) => product.paymentMode === mode);
+  const monthlyMapping = plan.products.find(
+    (product) => product.paymentMode === mode && (product.billingInterval ?? "month") === "month",
+  );
+  const annualMapping = plan.products.find(
+    (product) => product.paymentMode === mode && product.billingInterval === "year",
+  );
   const dodoMode = mode === "test" || mode === "live";
+  const annualPrice = plan.annualPriceCents ?? 0;
+  const requiresAnnual = plan.code !== "explorer" && annualPrice > 0;
+  const allMapped = Boolean(monthlyMapping && (!requiresAnnual || annualMapping));
 
-  async function mapProduct(event: FormEvent<HTMLFormElement>) {
+  async function mapProduct(event: FormEvent<HTMLFormElement>, billingInterval: "month" | "year") {
     event.preventDefault();
     if (busy) return;
-    const product = productId.trim();
+    const product = (billingInterval === "year" ? annualProductId : monthlyProductId).trim();
     if (!product) return;
     setBusy(true);
     setStatus("");
     try {
       await adminRequest(`/api/v1/admin/plans/${plan.id}/product`, { method: "POST", body: JSON.stringify({
-        paymentMode: mode, productId: product,
+        paymentMode: mode, billingInterval, productId: product,
       }) }, z.object({ validated: z.literal(true) }));
       setStatus(copy.productVerified);
-      setProductId("");
+      if (billingInterval === "year") setAnnualProductId("");
+      else setMonthlyProductId("");
       router.refresh();
     } catch {
       setStatus(copy.requestFailed);
@@ -184,6 +213,9 @@ function PlanVersion({ copy, mode, plan }: { copy: Copy; mode: string; plan: Adm
     </header>
     <dl className={styles.keyValueList}>
       <div className={styles.keyValueRow}><dt>{copy.monthlyPrice}</dt><dd>{money.format(plan.priceCents / 100)}</dd></div>
+      {annualPrice > 0 && (
+        <div className={styles.keyValueRow}><dt>{copy.annualPrice}</dt><dd>{money.format(annualPrice / 100)}</dd></div>
+      )}
       <div className={styles.keyValueRow}><dt>{copy.planLimits.credits}</dt><dd>{quantity("credits", plan.limits.credits)}</dd></div>
       {plan.priceCents > 0 && (() => {
         const apiCeilingCents = Math.round(plan.limits.credits * 0.42);
@@ -201,16 +233,26 @@ function PlanVersion({ copy, mode, plan }: { copy: Copy; mode: string; plan: Adm
         </>;
       })()}
     </dl>
-    {dodoMode && mapping && <div className={styles.productStatus}>
-      <AdminStatus tone="success">{copy.productVerified}</AdminStatus><span>{mapping.productId}</span>
+    {dodoMode && monthlyMapping && <div className={styles.productStatus}>
+      <AdminStatus tone="success">{copy.productVerified} ({copy.intervalMonthly})</AdminStatus><span>{monthlyMapping.productId}</span>
     </div>}
-    {dodoMode && plan.code !== "explorer" && !mapping && <p className={styles.notice} data-tone="warning">
+    {dodoMode && annualMapping && <div className={styles.productStatus}>
+      <AdminStatus tone="success">{copy.productVerified} ({copy.intervalAnnual})</AdminStatus><span>{annualMapping.productId}</span>
+    </div>}
+    {dodoMode && plan.code !== "explorer" && !allMapped && <p className={styles.notice} data-tone="warning">
       {plan.active && plan.version === 1 ? copy.legacyProduct : copy.productRequired}
     </p>}
-    {dodoMode && plan.code !== "explorer" && !mapping && <form className={styles.catalogProduct} onSubmit={mapProduct} aria-busy={busy}>
-      <label className={styles.grow}><FieldCaption required>{copy.productId}</FieldCaption>
-        <input maxLength={80} onChange={(event) => setProductId(event.target.value)} required value={productId} /></label>
-      <button className={workspace.secondary} disabled={busy || !productId.trim()} type="submit">
+    {dodoMode && plan.code !== "explorer" && !monthlyMapping && <form className={styles.catalogProduct} onSubmit={(e) => mapProduct(e, "month")} aria-busy={busy}>
+      <label className={styles.grow}><FieldCaption required>{copy.productId} ({copy.intervalMonthly})</FieldCaption>
+        <input maxLength={80} onChange={(event) => setMonthlyProductId(event.target.value)} required value={monthlyProductId} /></label>
+      <button className={workspace.secondary} disabled={busy || !monthlyProductId.trim()} type="submit">
+        {busy ? copy.working : copy.mapProduct}
+      </button>
+    </form>}
+    {dodoMode && requiresAnnual && !annualMapping && <form className={styles.catalogProduct} onSubmit={(e) => mapProduct(e, "year")} aria-busy={busy}>
+      <label className={styles.grow}><FieldCaption required>{copy.productId} ({copy.intervalAnnual})</FieldCaption>
+        <input maxLength={80} onChange={(event) => setAnnualProductId(event.target.value)} required value={annualProductId} /></label>
+      <button className={workspace.secondary} disabled={busy || !annualProductId.trim()} type="submit">
         {busy ? copy.working : copy.mapProduct}
       </button>
     </form>}
@@ -220,7 +262,7 @@ function PlanVersion({ copy, mode, plan }: { copy: Copy; mode: string; plan: Adm
       <PlanFeaturesEditDialog copy={copy} plan={plan} />
       {!plan.active && (
         <div className={styles.planCardActivate}>
-          <ConfirmationButton className={workspace.primary} disabled={busy || (dodoMode && plan.code !== "explorer" && !mapping)}
+          <ConfirmationButton className={workspace.primary} disabled={busy || (dodoMode && plan.code !== "explorer" && !allMapped)}
             label={copy.activate} message={copy.confirmActivate.replace("{code}", plan.code).replace("{version}", String(plan.version))}
             onConfirm={activate} />
         </div>

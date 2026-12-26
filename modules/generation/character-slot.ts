@@ -131,7 +131,7 @@ export async function generateCharacterReferenceSlot(
       .from(characterReferenceSlots)
       .where(eq(characterReferenceSlots.versionId, input.versionId)),
     listModels(db),
-    db.transaction((tx) => readEffectivePlan(tx, ownerId)),
+    db.transaction((tx) => readEffectivePlan(tx, ownerId, new Date(), entry.universeId)),
   ]);
 
   const bySlot = new Map(existingSlots.map((row) => [row.slot, row.assetId]));
@@ -284,7 +284,7 @@ export async function generateCharacterCustomLook(
       .from(characterReferenceSlots)
       .where(eq(characterReferenceSlots.versionId, input.versionId)),
     listModels(db),
-    db.transaction((tx) => readEffectivePlan(tx, ownerId)),
+    db.transaction((tx) => readEffectivePlan(tx, ownerId, new Date(), entry.universeId)),
   ]);
 
   const bySlot = new Map(existingSlots.map((row) => [row.slot, row.assetId]));

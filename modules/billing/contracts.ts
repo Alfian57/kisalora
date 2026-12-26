@@ -33,3 +33,17 @@ export const changePlanInput = z.strictObject({
 export const renewalInput = z.strictObject({ periodEnd: z.iso.datetime() });
 
 export const checkoutStates = ["PENDING", "PAID", "CANCELLED", "REFUNDED"] as const;
+
+export const billingReviewReasonCodes = [
+  "AMOUNT_MISMATCH",
+  "SUBSCRIPTION_CONFLICT",
+  "REFUND_SPENT_CREDITS",
+  "PARTIAL_REFUND",
+  "DISPUTE_OPENED",
+  "DISPUTE_LOST",
+  "DISPUTE_ACCEPTED",
+  "DISPUTE_EXPIRED",
+  "UNDER_REVIEW_PAYMENT",
+  "RECONCILIATION_DRIFT",
+] as const;
+export type BillingReviewReasonCode = (typeof billingReviewReasonCodes)[number];

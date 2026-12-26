@@ -38,6 +38,7 @@ import {
 import { enforceAccountCapacity, readEffectivePlan } from "@/modules/plans/entitlements";
 import { acknowledgeShotQuote, shotContinuity } from "@/modules/story/continuity";
 import { budgetQuote, configuredModelCost, reserveProviderBudget } from "./budget";
+import { cancelFalGeneration } from "./fal-provider";
 import { getLlmProviderMode } from "./providers/llm";
 import { generationCreditCost,
   imageSize,
@@ -187,7 +188,7 @@ export async function getGenerationWorkspaceStatus(
       .limit(1),
     db.transaction(async (tx) => {
       await lockVerifiedOwner(tx, project.ownerUserId);
-      const plan = await readEffectivePlan(tx, project.ownerUserId, now);
+      const plan = await readEffectivePlan(tx, project.ownerUserId, now, project.id);
       if (project.ownerUserId === ownerId) {
         const welcomeAmount = await readWelcomeCreditsAmount(tx);
         await welcomeCredit(tx, ownerId, welcomeAmount);
@@ -294,6 +295,8 @@ async function requireGenerationProject(
   universeId: string,
   referenceIds: string[],
   audioReferenceId?: string | null,
+  videoReferenceId?: string | null,
+  requireApprovedAudio = true,
 ) {
   const [project] = await tx
     .select({ id: universes.id })
@@ -338,12 +341,29 @@ async function requireGenerationProject(
           eq(storedImages.universeId, universeId),
           eq(storedImages.assetType, "audio"),
           isNotNull(storedImages.readyAt),
-          isNotNull(storedImages.approvedAt),
+          ...(requireApprovedAudio ? [isNotNull(storedImages.approvedAt)] : []),
           isNull(storedImages.archivedAt),
         ),
       )
       .limit(1);
     if (!foundAudio) throw missing();
+  }
+  if (videoReferenceId) {
+    const [foundVideo] = await tx
+      .select({ id: storedImages.id })
+      .from(storedImages)
+      .where(
+        and(
+          eq(storedImages.id, videoReferenceId),
+          eq(storedImages.ownerUserId, ownerId),
+          eq(storedImages.universeId, universeId),
+          eq(storedImages.assetType, "video"),
+          isNotNull(storedImages.readyAt),
+          isNull(storedImages.archivedAt),
+        ),
+      )
+      .limit(1);
+    if (!foundVideo) throw missing();
   }
   const [review] = await tx
     .select({ id: billingReviews.intentId })
@@ -366,8 +386,17 @@ export async function createQuote(
     const referenceId = uniqueRefIds[0] ?? null;
     const endReferenceId = input.parameters.endReferenceId ?? null;
     const audioReferenceId = input.parameters.audioReferenceId ?? null;
+    const videoReferenceId = input.parameters.videoReferenceId ?? null;
     const allImageRefIds = endReferenceId ? [...new Set([...uniqueRefIds, endReferenceId])] : uniqueRefIds;
-    await requireGenerationProject(tx, ownerId, input.universeId, allImageRefIds, audioReferenceId);
+    await requireGenerationProject(
+      tx,
+      ownerId,
+      input.universeId,
+      allImageRefIds,
+      audioReferenceId,
+      videoReferenceId,
+      input.modelCode !== "video-lipsync",
+    );
     if (input.parameters.characterVersionId) {
       const [ownedCharVersion] = await tx
         .select({ id: characterVersions.id })
@@ -384,7 +413,7 @@ export async function createQuote(
         .limit(1);
       if (!ownedCharVersion) throw missing();
     }
-    const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now);
+    const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now, input.universeId);
     await enforceAccountCapacity(tx, ownerId, limits);
     enforceGenerationFeature(limits, input.kind, input.modelCode, input.parameters.feature, input.shotId);
 
@@ -444,6 +473,8 @@ export async function createQuote(
 
     if (input.kind === "audio") {
       compiledPrompt = input.parameters.text?.trim() ?? "";
+    } else if (input.modelCode === "video-lipsync") {
+      compiledPrompt = input.parameters.prompt?.trim() || "Lip sync source video to dialogue audio";
     } else {
       // Single-pass prompt compilation (eliminates double-harness bug and respects model maxInputChars!)
       const userDirection = [input.parameters.prompt?.trim(), context?.shotDirection]
@@ -507,9 +538,14 @@ export async function createQuote(
         ? budgetQuote(input.modelCode, credits, catalogModel.credits, catalogModel.estimatedCostMicroUsd)
         : null;
     const purchasedOnly = input.kind === "video" && !limits.standardVideo;
+    // Decision 3A: Explorer 1x/month video-seedance-lite-5s trial may spend welcome credits;
+    // all other video models exclude welcome credits.
+    const excludeWelcome = input.kind === "video" && input.modelCode !== "video-seedance-lite-5s";
     const available = purchasedOnly
       ? balances.grants.filter((grant) => grant.source === "TOPUP").reduce((total, grant) => total + grant.available, 0)
-      : balances.available;
+      : excludeWelcome
+        ? balances.grants.filter((grant) => grant.source !== "WELCOME").reduce((total, grant) => total + grant.available, 0)
+        : balances.available;
     if (purchasedOnly && available < credits) throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
 
     const quoteProviderMode = input.kind === "llm" ? getLlmProviderMode() : mode;
@@ -540,6 +576,7 @@ export async function createQuote(
         referenceId,
         endReferenceId,
         audioReferenceId,
+        videoReferenceId,
         durationSeconds: effectiveDurationSeconds ?? null,
         referenceIds: uniqueRefIds,
         credits,
@@ -654,8 +691,16 @@ export async function submitJob(
         ? [quote.referenceId]
         : [];
     const refIds = quote.endReferenceId ? [...new Set([...baseRefs, quote.endReferenceId])] : baseRefs;
-    await requireGenerationProject(tx, ownerId, quote.universeId, refIds, quote.audioReferenceId);
-    const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now);
+    await requireGenerationProject(
+      tx,
+      ownerId,
+      quote.universeId,
+      refIds,
+      quote.audioReferenceId,
+      quote.videoReferenceId,
+      quote.modelCode !== "video-lipsync",
+    );
+    const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now, quote.universeId);
     await enforceAccountCapacity(tx, ownerId, limits);
     enforceGenerationFeature(limits, registry.kind, quote.modelCode, quote.parameters.feature, quote.shotId);
 
@@ -695,7 +740,16 @@ export async function submitJob(
         updatedAt: now,
       })
       .returning({ id: generationJobs.id, status: generationJobs.status });
-    await reserveCredits(tx, ownerId, job.id, quote.credits, now, quote.kind === "video" && !limits.standardVideo);
+    const excludeWelcome = quote.kind === "video" && quote.modelCode !== "video-seedance-lite-5s";
+    await reserveCredits(
+      tx,
+      ownerId,
+      job.id,
+      quote.credits,
+      now,
+      quote.kind === "video" && !limits.standardVideo,
+      excludeWelcome,
+    );
     await reserveImageBytes(
       tx,
       ownerId,
@@ -794,22 +848,38 @@ export async function releaseGeneration(
 }
 
 export async function requestCancellation(db: Database, ownerId: string, id: string, now = new Date()) {
+  let providerCancelTarget: { endpoint: string; requestId: string } | null = null;
   await db.transaction(async (tx) => {
     await lockVerifiedOwner(tx, ownerId);
     const [job] = await tx
-      .select({ status: generationJobs.status, providerState: generationJobs.providerState })
+      .select({
+        status: generationJobs.status,
+        providerState: generationJobs.providerState,
+        providerEndpoint: generationJobs.providerEndpoint,
+        providerRequestId: generationJobs.providerRequestId,
+      })
       .from(generationJobs)
       .where(and(eq(generationJobs.ownerUserId, ownerId), eq(generationJobs.id, id)))
       .for("update");
     if (!job) throw missing();
-    if (job.providerState !== "NOT_SUBMITTED") {
+    if (job.providerState === "SUBMITTING" && !job.providerRequestId) {
       throw new ApiError(409, "PROVIDER_JOB_CANNOT_CANCEL", "errors.providerCancelUnavailable");
     }
-    if (job.status === "QUEUED") {
+    if (job.providerState !== "NOT_SUBMITTED" && !job.providerRequestId) {
+      throw new ApiError(409, "PROVIDER_JOB_CANNOT_CANCEL", "errors.providerCancelUnavailable");
+    }
+    if (job.providerState === "NOT_SUBMITTED" && job.status === "QUEUED") {
       await releaseGeneration(tx, ownerId, id, "CANCELLED", now, null);
     } else if (!terminalStatuses.has(job.status)) {
       await tx.update(generationJobs).set({ cancelRequestedAt: now, updatedAt: now }).where(eq(generationJobs.id, id));
+      if (job.providerEndpoint && job.providerRequestId && getGenerationProviderMode() === "fal") {
+        providerCancelTarget = { endpoint: job.providerEndpoint, requestId: job.providerRequestId };
+      }
     }
   });
+  if (providerCancelTarget) {
+    const target = providerCancelTarget as { endpoint: string; requestId: string };
+    await cancelFalGeneration(target.endpoint, target.requestId).catch(() => undefined);
+  }
   return getJob(db, ownerId, id);
 }

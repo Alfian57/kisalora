@@ -1,10 +1,10 @@
-import { statfs } from "node:fs/promises";
+import { mkdir, statfs } from "node:fs/promises";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Transaction } from "@/db/connect";
 import { renderJobs, storedImages, universes } from "@/db/schema";
 import type { StoredAssetType } from "./storage";
 import { ApiError } from "@/lib/api-error";
-import { getStorageRoot } from "@/lib/config";
+import { getScratchDir, getStorageBackend, getStorageDiskThresholds, getStorageRoot } from "@/lib/config";
 import type { PlanLimits } from "@/modules/plans/catalog";
 
 export async function reserveImageBytes(
@@ -26,18 +26,31 @@ export async function reserveImageBytes(
   if (active >= limits.jobs) {
     throw new ApiError(429, "JOB_LIMIT_REACHED", "errors.jobLimit", 2);
   }
-  const [{ reserved }] = await tx.select({
-    reserved: sql<number>`coalesce(sum(${storedImages.bytes}), 0)`.mapWith(Number),
+  const [{ reserved, totalStored }] = await tx.select({
+    reserved: sql<number>`coalesce(sum(${storedImages.bytes}) FILTER (WHERE ${storedImages.readyAt} IS NULL), 0)`.mapWith(Number),
+    totalStored: sql<number>`coalesce(sum(${storedImages.bytes}), 0)`.mapWith(Number),
   }).from(storedImages)
     .innerJoin(universes, eq(universes.id, storedImages.universeId))
-    .where(and(isNull(storedImages.readyAt), isNull(universes.deletedAt)));
-  const disk = await statfs(getStorageRoot(), { bigint: true }).catch(() => null);
+    .where(isNull(universes.deletedAt));
+
+  const { maxDiskBytes, minFreeBytes } = getStorageDiskThresholds();
+  if (maxDiskBytes !== null && totalStored + bytes > maxDiskBytes) {
+    throw new ApiError(503, "STORAGE_UNAVAILABLE", "errors.storageUnavailable");
+  }
+
+  const backend = getStorageBackend();
+  const checkPath = backend === "s3" ? getScratchDir() : getStorageRoot();
+  if (backend === "s3") {
+    await mkdir(checkPath, { recursive: true, mode: 0o750 }).catch(() => undefined);
+  }
+  const disk = await statfs(checkPath, { bigint: true }).catch(() => null);
   if (!disk) throw new ApiError(503, "STORAGE_UNAVAILABLE", "errors.storageUnavailable");
   const available = disk.bavail * disk.bsize;
-  if (
-    available < BigInt(reserved + bytes + 512_000_000) ||
-    available * BigInt(100) < disk.blocks * disk.bsize * BigInt(15)
-  ) {
+  const requiredHeadroom = backend === "s3"
+    ? BigInt(bytes + Math.min(minFreeBytes, 256_000_000))
+    : BigInt(reserved + bytes + minFreeBytes);
+  const lowPercent = backend === "local" && available * BigInt(100) < disk.blocks * disk.bsize * BigInt(15);
+  if (available < requiredHeadroom || lowPercent) {
     throw new ApiError(503, "STORAGE_UNAVAILABLE", "errors.storageUnavailable");
   }
   const [reservation] = await tx.insert(storedImages).values({

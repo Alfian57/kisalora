@@ -30,8 +30,8 @@ function remaining(deadline: number) {
 
 type Media = { path: string; audio: boolean; size: Frame; still: boolean };
 
-async function inspectSource(asset: SourceAsset, deadline: number): Promise<Media> {
-  const path = await mediaPath(asset);
+async function inspectSource(asset: SourceAsset, deadline: number, workDir: string): Promise<Media> {
+  const path = await mediaPath(asset, workDir);
   let audio = asset.assetType === "audio";
   let width = asset.width ?? 0;
   let height = asset.height ?? 0;
@@ -295,7 +295,7 @@ export async function renderComposition(
     if (existing) return existing;
     const asset = assets.get(id);
     if (!asset) throw new Error("Source missing.");
-    const media = await inspectSource(asset, deadline);
+    const media = await inspectSource(asset, deadline, directory);
     sources.set(id, media);
     return media;
   }

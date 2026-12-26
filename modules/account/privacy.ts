@@ -1,0 +1,272 @@
+import "server-only";
+import { verifyPassword } from "better-auth/crypto";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { z } from "zod";
+import { getDatabase } from "@/db/client";
+import {
+  account,
+  auditLogs,
+  billingReviews,
+  creatorProfiles,
+  exportJobs,
+  generationJobs,
+  marketplaceListings,
+  marketplacePurchases,
+  mcpTokens,
+  mockSubscriptions,
+  organizationMembers,
+  organizations,
+  projectTemplates,
+  renderJobs,
+  session,
+  universeMembers,
+  universes,
+  user,
+  verification,
+} from "@/db/schema";
+import { ApiError } from "@/lib/api-error";
+import { getPaymentProviderMode, paymentAvailable } from "@/lib/config";
+import { createLogger } from "@/lib/logger";
+import { removeTemplateStorage, removeUserAllStorage } from "@/modules/asset/storage";
+import { dodoClient } from "@/modules/billing/dodo-provider";
+import { enqueueExportJob } from "@/modules/export/jobs";
+import { releaseGeneration } from "@/modules/generation/service";
+
+const log = createLogger("account-privacy");
+
+export const deleteAccountInput = z.strictObject({
+  confirmationText: z.literal("DELETE MY ACCOUNT"),
+  password: z.string().min(1).max(200).optional(),
+});
+
+export async function requestAccountDataExport(ownerId: string, idempotencyKey: string) {
+  const db = getDatabase();
+  const job = await enqueueExportJob(db, ownerId, {
+    kind: "account_export",
+    idempotencyKey,
+  });
+  await db.insert(auditLogs).values({
+    actorUserId: ownerId,
+    action: "account.export_requested",
+    entityType: "export_job",
+    entityId: job.id,
+    details: { kind: "account_export" },
+  });
+  return job;
+}
+
+export async function deleteUserAccount(
+  ownerId: string,
+  input: z.infer<typeof deleteAccountInput>,
+) {
+  const db = getDatabase();
+  const now = new Date();
+
+  // Step 1: Verify user, re-authenticate password if credential account, block open reviews & admins.
+  const [accountRow] = await db
+    .select({
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      deletedAt: user.deletedAt,
+    })
+    .from(user)
+    .where(eq(user.id, ownerId))
+    .limit(1);
+
+  if (!accountRow || accountRow.deletedAt) {
+    throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+  }
+  if (accountRow.role === "admin") {
+    throw new ApiError(403, "ADMIN_SELF_DELETE_BLOCKED", "errors.forbidden");
+  }
+
+  const [credential] = await db
+    .select({ password: account.password })
+    .from(account)
+    .where(and(eq(account.userId, ownerId), eq(account.providerId, "credential")))
+    .limit(1);
+
+  if (credential?.password) {
+    if (!input.password) {
+      throw new ApiError(401, "REAUTH_REQUIRED", "errors.reauthRequired");
+    }
+    const valid = await verifyPassword({ hash: credential.password, password: input.password });
+    if (!valid) {
+      throw new ApiError(401, "INVALID_PASSWORD", "errors.invalidPassword");
+    }
+  } else {
+    // OAuth-only account: enforce fresh session authentication within last 30 minutes if sessions exist.
+    const [latestSession] = await db
+      .select({ createdAt: session.createdAt })
+      .from(session)
+      .where(eq(session.userId, ownerId))
+      .orderBy(desc(session.createdAt))
+      .limit(1);
+    if (latestSession && now.getTime() - latestSession.createdAt.getTime() > 30 * 60_000) {
+      throw new ApiError(401, "REAUTH_REQUIRED", "errors.reauthRequired");
+    }
+  }
+
+  const [openReview] = await db
+    .select({ id: billingReviews.id })
+    .from(billingReviews)
+    .where(and(eq(billingReviews.ownerUserId, ownerId), isNull(billingReviews.resolvedAt)))
+    .limit(1);
+  if (openReview) {
+    throw new ApiError(409, "BILLING_REVIEW_OPEN", "errors.billingReview");
+  }
+
+  // Step 2: Best-effort cancel any active Dodo subscriptions before scrubbing DB state.
+  const activeSubs = await db
+    .select({
+      paymentMode: mockSubscriptions.paymentMode,
+      providerSubscriptionId: mockSubscriptions.providerSubscriptionId,
+      endedAt: mockSubscriptions.endedAt,
+      cancelAtPeriodEnd: mockSubscriptions.cancelAtPeriodEnd,
+    })
+    .from(mockSubscriptions)
+    .where(and(eq(mockSubscriptions.ownerUserId, ownerId), isNull(mockSubscriptions.endedAt)));
+
+  const currentPayMode = getPaymentProviderMode();
+  for (const sub of activeSubs) {
+    if (
+      sub.providerSubscriptionId
+      && !sub.cancelAtPeriodEnd
+      && paymentAvailable()
+      && (sub.paymentMode === "test" || sub.paymentMode === "live")
+      && sub.paymentMode === currentPayMode
+    ) {
+      try {
+        await dodoClient(sub.paymentMode).subscriptions.update(sub.providerSubscriptionId, {
+          cancel_at_next_billing_date: true,
+        });
+      } catch (err) {
+        log.warn("Could not schedule remote Dodo subscription cancel during account deletion", {
+          ownerId,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+  }
+
+  // Step 3: Transactional DB scrub preserving append-only ledger, intents, audit logs, and buyer-purchased marketplace templates.
+  const removableTemplateIds = await db.transaction(async (tx) => {
+    const ownedTemplates = await tx
+      .select({ id: projectTemplates.id })
+      .from(projectTemplates)
+      .where(and(eq(projectTemplates.ownerUserId, ownerId), eq(projectTemplates.scope, "personal")))
+      .for("update");
+    const personalTemplateIds = ownedTemplates.map((t) => t.id);
+
+    // Lock seller's marketplace listings FOR UPDATE so no concurrent purchase can commit before delete/unpublish.
+    if (personalTemplateIds.length > 0) {
+      await tx
+        .select({ id: marketplaceListings.id })
+        .from(marketplaceListings)
+        .where(inArray(marketplaceListings.templateId, personalTemplateIds))
+        .for("update");
+    }
+    const purchasedTemplateIds = personalTemplateIds.length > 0
+      ? new Set(
+          (
+            await tx
+              .selectDistinct({ templateId: marketplaceListings.templateId })
+              .from(marketplacePurchases)
+              .innerJoin(marketplaceListings, eq(marketplaceListings.id, marketplacePurchases.listingId))
+              .where(inArray(marketplaceListings.templateId, personalTemplateIds))
+          ).map((row) => row.templateId),
+        )
+      : new Set<string>();
+    const removable = personalTemplateIds.filter((tplId) => !purchasedTemplateIds.has(tplId));
+    const preserved = personalTemplateIds.filter((tplId) => purchasedTemplateIds.has(tplId));
+
+    const activeGenJobs = await tx
+      .select({ id: generationJobs.id })
+      .from(generationJobs)
+      .where(
+        and(
+          eq(generationJobs.ownerUserId, ownerId),
+          inArray(generationJobs.status, ["QUEUED", "PROCESSING", "SAVING"]),
+        ),
+      );
+    for (const job of activeGenJobs) {
+      await releaseGeneration(tx, ownerId, job.id, "CANCELLED", now, "ACCOUNT_DELETED");
+    }
+
+    await tx
+      .update(renderJobs)
+      .set({ status: "FAILED", errorCode: "ACCOUNT_DELETED", updatedAt: now })
+      .where(and(eq(renderJobs.ownerUserId, ownerId), inArray(renderJobs.status, ["QUEUED", "PROCESSING"])));
+
+    await tx
+      .update(exportJobs)
+      .set({ status: "EXPIRED", storageKey: null, updatedAt: now })
+      .where(eq(exportJobs.ownerUserId, ownerId));
+
+    await tx
+      .update(mockSubscriptions)
+      .set({ cancelAtPeriodEnd: true, updatedAt: now })
+      .where(and(eq(mockSubscriptions.ownerUserId, ownerId), isNull(mockSubscriptions.endedAt)));
+
+    await tx
+      .update(universes)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(and(eq(universes.ownerUserId, ownerId), isNull(universes.deletedAt)));
+
+    if (preserved.length > 0) {
+      await tx
+        .update(marketplaceListings)
+        .set({ status: "UNPUBLISHED", updatedAt: now })
+        .where(inArray(marketplaceListings.templateId, preserved));
+      await tx
+        .update(projectTemplates)
+        .set({ ownerUserId: null, published: false, updatedAt: now })
+        .where(inArray(projectTemplates.id, preserved));
+    }
+    if (removable.length > 0) {
+      await tx
+        .delete(projectTemplates)
+        .where(and(eq(projectTemplates.ownerUserId, ownerId), inArray(projectTemplates.id, removable)));
+    }
+    await tx.delete(creatorProfiles).where(eq(creatorProfiles.ownerUserId, ownerId));
+    await tx.delete(mcpTokens).where(eq(mcpTokens.userId, ownerId));
+    await tx.delete(universeMembers).where(eq(universeMembers.userId, ownerId));
+    await tx.delete(organizationMembers).where(eq(organizationMembers.userId, ownerId));
+    await tx.delete(organizations).where(eq(organizations.ownerUserId, ownerId));
+    await tx.delete(session).where(eq(session.userId, ownerId));
+    await tx.delete(account).where(eq(account.userId, ownerId));
+    await tx.delete(verification).where(eq(verification.identifier, accountRow.email));
+
+    await tx
+      .update(user)
+      .set({
+        name: "Deleted User",
+        email: `deleted-${ownerId}@deleted.kisalora.invalid`,
+        emailVerified: false,
+        image: null,
+        deletedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(user.id, ownerId));
+
+    await tx.insert(auditLogs).values({
+      actorUserId: ownerId,
+      action: "account.deleted",
+      entityType: "user",
+      entityId: ownerId,
+      details: { anonymized: true },
+    });
+
+    return removable;
+  });
+
+  // Step 4: Purge user media, export archives, and unpurchased personal template objects in the active backend ONLY (local OR s3).
+  await Promise.allSettled([
+    removeUserAllStorage(ownerId),
+    ...removableTemplateIds.map((tplId) => removeTemplateStorage(tplId)),
+  ]);
+
+  log.info("Account deleted and anonymized", { ownerId });
+  return { deleted: true };
+}

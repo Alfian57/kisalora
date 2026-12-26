@@ -20,6 +20,7 @@ import { studioPath } from "@/modules/universe/preferences";
 import { universeId } from "@/modules/universe/schemas";
 import { listWorldRecords } from "@/modules/world/service";
 import { ownedUniverse } from "../../owned-universe";
+import { ShotAiTools } from "./shot-ai-tools";
 import { ShotStage } from "./shot-stage";
 import { StoryboardDesk } from "./storyboard-desk";
 import { StoryEpisodeSwitcher } from "./story-episode-switcher";
@@ -42,7 +43,7 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
     }),
     listStories(ownerId, id),
     listReferences(ownerId, id),
-    getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId)),
+    getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId, new Date(), id)),
     mediaIndex(ownerId, id),
     listWorldRecords(ownerId, id),
     getUniverseConnections(ownerId, id, path),
@@ -251,19 +252,35 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
   );
 
   const shotStageSlot = shot ? (
-    <ShotStage
-      actorId={ownerId}
-      path={path}
-      editable={editable}
-      shot={shot}
-      story={board}
-      people={refs.characters}
-      media={assets}
-      generator={generation}
-      shotAiLocked={owner && generationAvailable() && !limits.individualShotRegeneration}
-      planCode={plan.code}
-      voiceMode={voice}
-    />
+    <>
+      <ShotStage
+        actorId={ownerId}
+        path={path}
+        editable={editable}
+        shot={shot}
+        story={board}
+        people={refs.characters}
+        media={assets}
+        generator={generation}
+        shotAiLocked={owner && generationAvailable() && !limits.individualShotRegeneration}
+        planCode={plan.code}
+        voiceMode={voice}
+      />
+      <ShotAiTools
+        universeId={id}
+        shotId={shot.id}
+        dialogueLines={shot.dialogue.map((d) => ({ id: d.id, speaker: d.speaker, text: d.text, audioId: d.audioId }))}
+        videoClips={active.filter((r) => r.assetType === "video").map((r) => ({ value: r.id, label: r.title || r.originalName || r.id }))}
+        audioClips={active.filter((r) => r.assetType === "audio").map((r) => ({ value: r.id, label: r.title || r.originalName || r.id }))}
+        canGenerate={owner && generationAvailable()}
+        providerMode={getGenerationProviderMode() === "fal" ? "fal" : "mock"}
+        copy={{
+          visualConsistency: copy.visualConsistency,
+          lipSync: copy.lipSync,
+          voiceProfiles: copy.voiceProfiles,
+        }}
+      />
+    </>
   ) : null;
 
   return (

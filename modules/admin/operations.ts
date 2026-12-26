@@ -4,12 +4,15 @@ import { z } from "zod";
 import type { Database, Transaction } from "@/db/connect";
 import { getDatabase } from "@/db/client";
 import {
-  auditLogs, billingReviews, creditGrants, creditLedger, mockSubscriptions, plans, user,
+  auditLogs, billingReviews, creditGrants, creditLedger, generationJobs, generationOutbox,
+  mockSubscriptions, plans, storedImages, user,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { getPaymentProviderMode } from "@/lib/config";
 import { userAvatarUrl } from "@/modules/asset/avatar";
+import { deleteAssetObject } from "@/modules/asset/storage";
 import { grantCredit, lockVerifiedOwner } from "@/modules/credit/ledger";
+import { releaseGeneration } from "@/modules/generation/service";
 
 export const creditAdjustmentInput = z.strictObject({
   requestId: z.uuid(),
@@ -218,5 +221,104 @@ export async function resolveBillingReview(actorId: string, reviewId: string, in
           requestId: input.requestId } });
     }
     return resolved;
+  });
+}
+
+export const reconciliationJobResolutionInput = z.strictObject({
+  action: z.enum(["release", "recover"]),
+  note: reviewNote,
+});
+
+export async function resolveReconciliationJob(
+  actorId: string,
+  jobId: string,
+  input: z.infer<typeof reconciliationJobResolutionInput>,
+) {
+  const db = getDatabase();
+  const now = new Date();
+  return db.transaction(async (tx) => {
+    const [jobMeta] = await tx
+      .select({ ownerUserId: generationJobs.ownerUserId })
+      .from(generationJobs)
+      .where(eq(generationJobs.id, jobId))
+      .limit(1);
+    if (!jobMeta) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    await tx.select({ id: user.id }).from(user).where(eq(user.id, jobMeta.ownerUserId)).for("update");
+    const [job] = await tx
+      .select()
+      .from(generationJobs)
+      .where(eq(generationJobs.id, jobId))
+      .for("update");
+    if (!job) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    if (job.status !== "RECONCILIATION") {
+      throw new ApiError(409, "RECONCILIATION_CONFLICT", "admin.reconciliationConflict");
+    }
+
+    if (input.action === "recover") {
+      if (!job.providerRequestId) {
+        throw new ApiError(409, "RECONCILIATION_NO_PROVIDER_ID", "admin.reconciliationNoProviderId");
+      }
+      const [requeued] = await tx
+        .update(generationJobs)
+        .set({
+          status: "QUEUED",
+          providerState: "SUBMITTED",
+          attempts: 0,
+          cancelRequestedAt: null,
+          leaseUntil: null,
+          attemptToken: null,
+          errorCode: null,
+          updatedAt: now,
+        })
+        .where(and(eq(generationJobs.id, jobId), eq(generationJobs.status, "RECONCILIATION")))
+        .returning();
+      await tx
+        .insert(generationOutbox)
+        .values({ jobId, publishedAt: null, notBefore: now })
+        .onConflictDoUpdate({
+          target: generationOutbox.jobId,
+          set: { publishedAt: null, notBefore: now },
+        });
+      await tx.insert(auditLogs).values({
+        actorUserId: actorId,
+        action: "generation.reconciliation.recovered",
+        entityType: "generation_job",
+        entityId: jobId,
+        details: {
+          ownerUserId: job.ownerUserId,
+          providerRequestId: job.providerRequestId,
+          note: input.note,
+        },
+      });
+      return requeued;
+    }
+
+    const [unreadyAsset] = await tx
+      .select({ id: storedImages.id, assetType: storedImages.assetType })
+      .from(storedImages)
+      .where(and(eq(storedImages.generationJobId, jobId), isNull(storedImages.readyAt)))
+      .limit(1);
+    if (unreadyAsset) {
+      await deleteAssetObject(job.ownerUserId, job.universeId, unreadyAsset.assetType, unreadyAsset.id).catch(() => undefined);
+    }
+
+    await releaseGeneration(tx, job.ownerUserId, jobId, "FAILED", now, "ADMIN_RELEASED");
+    const [released] = await tx
+      .select()
+      .from(generationJobs)
+      .where(eq(generationJobs.id, jobId))
+      .limit(1);
+    await tx.insert(auditLogs).values({
+      actorUserId: actorId,
+      action: "generation.reconciliation.released",
+      entityType: "generation_job",
+      entityId: jobId,
+      details: {
+        ownerUserId: job.ownerUserId,
+        providerRequestId: job.providerRequestId,
+        note: input.note,
+      },
+    });
+    return released;
   });
 }

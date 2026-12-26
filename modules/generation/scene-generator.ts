@@ -382,7 +382,7 @@ export async function previewGeneratedScene(
     )).limit(1);
     if (!ownedUniverse) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
-    const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now);
+    const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now, story.universeId);
     await enforceAccountCapacity(tx, ownerId, limits);
     if (!limits.aiSceneGenerator || !isModelAllowedForPlan(limits, input.modelCode)) {
       throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
