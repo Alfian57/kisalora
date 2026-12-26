@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { and, count, eq } from "drizzle-orm";
 import { auditLogs, universes, user } from "@/db/schema";
+import { setUniverseState } from "@/modules/universe/service";
 import type { Database } from "@/db/connect";
 import { fixture, startTestDatabase } from "./database";
 import {
@@ -56,6 +57,13 @@ describe("public creator portfolios", () => {
       comments: [],
     });
     expect(JSON.stringify(await publicPortfolio("forest-maker"))).not.toContain(project.id);
+    await setUniverseState(account.id, project.id, "archive");
+    expect((await publicPortfolio("forest-maker"))?.entries).toHaveLength(0);
+    await setUniverseState(account.id, project.id, "restore");
+    expect((await publicPortfolio("forest-maker"))?.entries).toHaveLength(1);
+    await setUniverseState(account.id, project.id, "archive");
+    await setUniverseState(account.id, project.id, "restore", true);
+    expect((await publicPortfolio("forest-maker"))?.entries).toHaveLength(0);
 
     await savePortfolioProfile(account.id, { ...profile, isPublic: false });
     expect(await publicPortfolio("forest-maker")).toBeNull();

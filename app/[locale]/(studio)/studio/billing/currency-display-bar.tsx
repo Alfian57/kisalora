@@ -44,7 +44,7 @@ export function CurrencyDisplayBar({
       <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", fontSize: "0.88rem" }}>
         {plans.map((plan) => (
           <span key={plan.code}>
-            <strong>{plan.label}:</strong> {formatRegionalPrice(plan.priceCents, currency, locale).formatted}
+            <strong>{plan.label} ({copy.regularMonthly}):</strong> {formatRegionalPrice(plan.priceCents, currency, locale).formatted}
           </span>
         ))}
       </div>

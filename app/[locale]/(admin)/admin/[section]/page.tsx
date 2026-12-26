@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getLocale, getMessages } from "next-intl/server";
 import { Suspense } from "react";
@@ -38,7 +39,7 @@ export const instant = false;
 
 export default async function AdminSectionPage({ params, searchParams }: {
   params: Promise<{ section: string }>;
-  searchParams: Promise<{ account?: string | string[] }>;
+  searchParams: Promise<{ account?: string | string[]; marketplacePage?: string; marketplaceStatus?: string }>;
 }) {
   const [{ section }, locale, { admin, portfolio, marketplace }] = await Promise.all([params, getLocale(), getMessages()]);
   const account = await requireAdminAccount(locale);
@@ -142,9 +143,12 @@ export default async function AdminSectionPage({ params, searchParams }: {
       );
     }
     case "moderation": {
+      const search = await searchParams;
+      const marketplacePage = Math.max(1, Math.min(10000, Number.parseInt(search.marketplacePage ?? "1", 10) || 1));
+      const pendingOnly = search.marketplaceStatus !== "all";
       const [{ comments, reports }, marketplaceQueue] = await Promise.all([
         portfolioModerationQueue(account.role),
-        listPendingMarketplaceModeration(),
+        listPendingMarketplaceModeration(marketplacePage, pendingOnly, true),
       ]);
       return <div className={styles.pageStack}>
         <AdminHeading icon="script" title={portfolio.moderationTitle} description={admin.moderationDescription} />
@@ -166,7 +170,12 @@ export default async function AdminSectionPage({ params, searchParams }: {
             reports={reports.map((item) => ({ ...item, createdAt: item.createdAt.toISOString() }))}
             copy={portfolio} />
         </Suspense>
-        <MarketplaceModeration copy={marketplace} items={marketplaceQueue} />
+        <MarketplaceModeration copy={marketplace} items={marketplaceQueue.slice(0, 50)} />
+        <nav>
+          <Link href={`?marketplaceStatus=${pendingOnly ? "all" : "pending"}`}>{pendingOnly ? marketplace.allListings : marketplace.pendingOnly}</Link>
+          {marketplacePage > 1 && <Link href={`?marketplacePage=${marketplacePage - 1}&marketplaceStatus=${pendingOnly ? "pending" : "all"}`}>{marketplace.previousPage}</Link>}
+          {marketplaceQueue.length > 50 && <Link href={`?marketplacePage=${marketplacePage + 1}&marketplaceStatus=${pendingOnly ? "pending" : "all"}`}>{marketplace.nextPage}</Link>}
+        </nav>
       </div>;
     }
     default:

@@ -1395,6 +1395,9 @@
     "createEntry": "Prepare preview",
     "editEntry": "Edit preview",
     "profileRequired": "Save your portfolio profile first.",
+    "profileStillPublic": "Your profile is still public.",
+    "restorePublicWarning": "The published preview will become visible again.",
+    "restorePrivate": "Restore privately",
     "profilePrivate": "Make your profile public before publishing this preview.",
     "publishProfileTitle": "Publish profile",
     "publishProfileConfirm": "Your profile details and previously published project previews will be visible to anyone with the link.",
@@ -1672,6 +1675,8 @@
     }
   },
   "onboardingPage": {
+    "storyLanguageLabel": "Story language",
+    "projectNameTooLong": "Project name must be at most 120 characters.",
     "title": "Welcome to Kisalora Studio",
     "subtitle": "Choose how you want to start. You can switch languages or skip straight to your workspace anytime.",
     "goalHeading": "What are you creating first?",
@@ -1711,6 +1716,13 @@
     "errorGeneric": "Request failed. Verify your details and try again."
   },
   "exportQueue": {
+    "viewProgress": "View progress",
+    "partialTitle": "Partial project pack",
+    "partialAction": "Export partial pack",
+    "partialDescription": "The following media or references will be missing from the archive. Review the omissions before continuing.",
+    "omissionReasons": { "missing": "File unavailable", "limit": "Archive limit", "selection": "Excluded from selection" },
+    "recreate": "Create a new archive",
+    "metadataTooLarge": "Project metadata exceeds the portable ZIP limit of 95 MB or 200 entries.",
     "tabLabel": "Exports",
     "title": "Export Jobs",
     "emptyTitle": "No export archives yet",
@@ -1720,11 +1732,14 @@
     "kindAccount": "Account Data Export",
     "downloadAction": "Download ZIP",
     "expiresLabel": "Expires",
-    "queuePortableButton": "Queue Portable Pack ZIP",
+    "queuePortableButton": "Export entire project",
     "queuedNotice": "Export job queued. Refresh or open Jobs > Exports to download when ready.",
     "errorGeneric": "Could not start export job."
   },
   "portableImport": {
+    "legacyWarning": "This older archive may lack relationships, reference slots, and version approval data.",
+    "partialWarning": "Some media or references are missing from this archive. The imported project may have gaps.",
+    "acknowledgePartial": "I understand the limitations of this archive and want to import it.",
     "title": "Import Portable Project Pack (.zip)",
     "description": "Restore a full Kisalora project ZIP including characters, locations, world records, storyboards, voice profiles, and verified media files.",
     "fileLabel": "Portable Project ZIP file",
@@ -1735,8 +1750,11 @@
     "errorGeneric": "Import failed. Ensure this is a valid Kisalora portable project ZIP within your plan limits."
   },
   "voiceProfiles": {
+    "unlinkButton": "Unlink",
+    "pitchUnsupported": "Pitch is not supported by the current speech model.",
+    "cancelVersion": "Cancel",
     "title": "Voice Profiles",
-    "subtitle": "Manage reusable non-impersonation character voice profiles, approve versions, and audition zero-credit voice samples.",
+    "subtitle": "Manage reusable non-impersonation character voice profiles, approve versions, and listen to zero-credit simulated tones.",
     "createTitle": "New Voice Profile",
     "nameLabel": "Profile name",
     "codeLabel": "Voice code",
@@ -1746,7 +1764,7 @@
     "pitchLabel": "Pitch",
     "notesLabel": "Direction notes",
     "createButton": "Create Voice Profile",
-    "previewButton": "Preview sample (0 credits)",
+    "previewButton": "Simulated tone",
     "approveButton": "Approve version",
     "deleteButton": "Delete",
     "linkCharacterLabel": "Link to character",
@@ -1764,6 +1782,13 @@
     "errorGeneric": "Could not save voice profile."
   },
   "marketplace": {
+    "previousPage": "Previous page",
+    "nextPage": "Next page",
+    "allListings": "All listings",
+    "pendingOnly": "Pending review",
+    "priceReview": "Price",
+    "eligibleBalance": "Eligible credits (excluding welcome credits)",
+    "remainingBalance": "Remaining",
     "title": "Creator Marketplace",
     "subtitle": "Browse verified starter templates and asset packs shared by Kisalora creators, or publish your own original templates.",
     "browseTab": "Explore Listings",
@@ -1800,6 +1825,10 @@
     "errorGeneric": "Could not start One-Project Pass checkout."
   },
   "teams": {
+    "leaveTeam": "Leave team",
+    "otherTeam": "Another team",
+    "moveTitle": "Move project",
+    "moveDescription": "Confirm moving this project from its current team to the selected team.",
     "title": "Team Workspaces",
     "subtitle": "Collaborate across shared projects with role-based access (Owner, Admin, Editor, Reviewer). Available on Creator and Studio plans.",
     "createTitle": "Create Team Workspace",
@@ -1853,6 +1882,7 @@
     "errorGeneric": "Could not start Lip Sync job."
   },
   "currencySelector": {
+    "regularMonthly": "Regular monthly price",
     "label": "Display currency",
     "disclosure": "Estimated display conversion. All checkouts are authoritatively settled in USD."
   }

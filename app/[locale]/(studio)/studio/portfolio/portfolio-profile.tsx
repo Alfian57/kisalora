@@ -34,8 +34,13 @@ export function PortfolioProfileForm({ profile, copy, locale, onSaved }: {
     saving.current = true;
     setPending(true);
     try {
-      const result = await savePortfolio("/api/v1/portfolio/profile", "PATCH", profileShape, copy, values);
-      if ("error" in result) return result.error;
+      const { slug, displayName, bio, isPublic } = values;
+      const result = await savePortfolio("/api/v1/portfolio/profile", "PATCH", profileShape, copy, {
+        slug, displayName, bio, isPublic,
+      });
+      if ("error" in result) {
+        return profile?.isPublic ? `${result.error} ${copy.profileStillPublic}` : result.error;
+      }
       onSaved({ ...result.data, avatarUrl: result.data.avatarUrl !== undefined ? result.data.avatarUrl : profile?.avatarUrl });
       setDraft(result.data);
       dialog.current?.close();

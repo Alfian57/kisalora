@@ -902,6 +902,8 @@ export const generationQuotes = pgTable("generation_quotes", {
     audioReferenceId?: string;
     videoReferenceId?: string;
     dialogueId?: string;
+    dialogueRevision?: number;
+    voiceSpeed?: number;
     voiceProfileVersionId?: string;
     negativePrompt?: string;
     voiceProfileCode?: string;

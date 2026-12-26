@@ -7,16 +7,17 @@ import styles from "@/app/workspace.module.css";
 import { getDatabase } from "@/db/client";
 import { requireAccount } from "@/lib/auth/session";
 import { ApiError } from "@/lib/api-error";
-import { checkoutStates, paidPlans, topUpCodes } from "@/modules/billing/contracts";
+import { checkoutStates } from "@/modules/billing/contracts";
 import { readCheckout } from "@/modules/billing/service";
 import { localizedPrice } from "@/modules/plans/pricing-display";
 import css from "../../billing.module.css";
+import { checkoutName } from "../../checkout-name";
 import { BillingAction } from "../../billing-actions";
 
 export const instant = false;
 
 export default async function CheckoutPage({ params }: PageProps<"/[locale]/studio/billing/checkout/[id]">) {
-  const [locale, { billing: copy }, t, pricing, format, { id }] = await Promise.all([
+  const [locale, { billing: copy, projectPass }, t, pricing, format, { id }] = await Promise.all([
     getLocale(),
     getMessages(),
     getTranslations("billing"),
@@ -33,9 +34,7 @@ export default async function CheckoutPage({ params }: PageProps<"/[locale]/stud
     throw error;
   });
   const state = z.enum(checkoutStates).parse(intent.status);
-  const name = intent.kind === "topup"
-    ? t(`packs.${z.enum(topUpCodes).parse(intent.code)}`)
-    : pricing(z.enum(paidPlans).parse(intent.code));
+  const name = checkoutName(intent, { projectPass: projectPass.title, plan: pricing, pack: (code) => t(`packs.${code}`) });
   const expired = state === "PENDING" && intent.expiresAt <= new Date();
   const statusKey = expired ? "EXPIRED" : state;
   const statusLabel = expired ? copy.expired : t(`status.${state}`);

@@ -26,6 +26,9 @@ const modelCapabilitiesSchema = z.object({
   creditsPerSecond: z.number().optional(),
   supportsNativeAudio: z.boolean().optional(),
   supportsAudioInput: z.boolean().optional(),
+  requiresVideoInput: z.boolean().optional(),
+  requiresAudioInput: z.boolean().optional(),
+  supportedAspectRatios: z.array(z.enum(["1:1", "16:9", "9:16", "4:3", "3:4"])).optional(),
   supportsNegativePrompt: z.boolean().optional(),
   language: z.enum(["en", "id"]).optional(),
 }).passthrough();
@@ -94,7 +97,8 @@ export function ModelPicker({
         if (!active || !json) return;
         const parsed = modelsResponseSchema.safeParse(json);
         if (!parsed.success) return;
-        const list = parsed.data.data.groups[kind] ?? [];
+        const list = (parsed.data.data.groups[kind] ?? []).filter((model) =>
+          model.code !== "video-lipsync" && !model.capabilities?.requiresVideoInput && !model.capabilities?.requiresAudioInput);
         setModels(list);
         onModelsLoaded?.(list);
       })

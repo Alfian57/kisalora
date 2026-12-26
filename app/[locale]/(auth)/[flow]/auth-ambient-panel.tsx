@@ -9,11 +9,14 @@ const desktopQuery = "(min-width: 54rem)";
 const motionQuery = "(prefers-reduced-motion: no-preference)";
 const previewVideo = "/marketing/landing/auth-elara-window.mp4";
 
-export function AuthAmbientPanel({ children, copy }: {
+export function AuthAmbientPanel({ children, copy, locale }: {
+  locale: string;
   children: ReactNode;
   copy: { title: string; description: string };
 }) {
   const video = useRef<HTMLVideoElement>(null);
+  const manual = useRef<"play" | "pause" | null>(null);
+  const [playing, setPlaying] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
@@ -24,7 +27,7 @@ export function AuthAmbientPanel({ children, copy }: {
     const motion = window.matchMedia(motionQuery);
 
     const syncPlayback = () => {
-      if (!document.hidden && desktop.matches && motion.matches) {
+      if (!document.hidden && (manual.current === "play" || (manual.current !== "pause" && desktop.matches && motion.matches))) {
         // The poster stays visible if the browser blocks autoplay.
         void clip.play().catch(() => {});
       } else {
@@ -58,6 +61,12 @@ export function AuthAmbientPanel({ children, copy }: {
         {children}
         <p className={styles.artHeadline}>{copy.title}</p>
         <p className={styles.artDescription}>{copy.description}</p>
+        {!unavailable && <button type="button" className={styles.playbackControl} onClick={() => {
+          const clip = video.current;
+          if (!clip) return;
+          if (clip.paused) { manual.current = "play"; void clip.play().catch(() => setPlaying(false)); }
+          else { manual.current = "pause"; clip.pause(); }
+        }}>{playing ? (locale === "id" ? "Jeda" : "Pause") : (locale === "id" ? "Putar" : "Play")}</button>}
       </figcaption>
       <video
         aria-hidden="true"
@@ -66,6 +75,8 @@ export function AuthAmbientPanel({ children, copy }: {
         loop
         muted
         onError={() => setUnavailable(true)}
+        onPlaying={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
         playsInline
         preload="none"
         ref={video}

@@ -4,12 +4,12 @@ import { colorAdjustSchema, defaultColorAdjust } from "./color";
 import { videoEffectSchema } from "./effects";
 import {
   clipAnimationSchema, defaultAnimation, defaultTransition, keyframeSchema,
-  sliceMotion, transitionSchema,
+  interpolateField, sliceMotion, transitionSchema,
 } from "./motion";
 import {
   chromaKeySchema, defaultChromaKey, defaultMask, maskSchema, shapeStyleSchema,
 } from "./shapes";
-import { averageSpeedOfCurve, defaultSpeedCurve, hasActiveSpeedCurve, speedCurveSchema } from "./speed";
+import { averageSpeedOfCurve, defaultSpeedCurve, hasActiveSpeedCurve, sliceSpeedCurve, sourceOffsetFromSpeedCurve, speedCurveSchema } from "./speed";
 import { captionWordSchema, defaultTextStyle, textStyleSchema } from "./text";
 
 export const trackIds = ["T2", "T1", "C1", "V4", "V3", "V2", "V1", "A1", "A2", "A3", "A4"] as const;
@@ -308,14 +308,39 @@ export function envelope(clip: Clip, elapsedMs: number): number {
   return peakLevel;
 }
 
+export function clipSourceTime(clip: Clip, elapsedMs: number) {
+  if (clip.freezeAtSourceMs != null) return clip.freezeAtSourceMs;
+  const offset = sourceOffsetFromSpeedCurve(elapsedMs, clip.durationMs, clip.speedCurve, clip.speed);
+  const total = sourceOffsetFromSpeedCurve(clip.durationMs, clip.durationMs, clip.speedCurve, clip.speed);
+  return clip.sourceMs + (clip.reversed ? total - offset : offset);
+}
+
+export function hasVisibleRange(composition: Composition, range: TimeRange) {
+  const visibleTracks = new Set(composition.tracks.filter((track) =>
+    !track.hidden && (track.id.startsWith("V") || track.id.startsWith("T"))).map((track) => track.id));
+  return composition.clips.some((clip) => {
+    if (clip.disabled || clip.isAdjustmentLayer || !visibleTracks.has(clip.trackId)) return false;
+    const from = Math.max(0, range.startMs - clip.startMs);
+    const to = Math.min(clip.durationMs, range.endMs - clip.startMs);
+    if (from >= to) return false;
+    return interpolateField(clip.keyframes, "opacity", clip.opacity, from) > 0
+      || interpolateField(clip.keyframes, "opacity", clip.opacity, to) > 0
+      || clip.keyframes.some((keyframe) => keyframe.timeMs > from && keyframe.timeMs < to && (keyframe.opacity ?? 0) > 0);
+  });
+}
+
 export function sliceClip(clip: Clip, fromMs: number, toMs: number): Clip {
   const durationMs = toMs - fromMs;
   const fadeInMs = Math.max(0, Math.min(durationMs, clip.fadeInMs - fromMs));
   const fadeOutMs = Math.max(0, Math.min(durationMs, toMs - (clip.durationMs - clip.fadeOutMs)));
   const motion = sliceMotion(clip, fromMs, toMs);
-  const nextSourceMs = clip.freezeAtSourceMs !== null && clip.freezeAtSourceMs !== undefined
-    ? clip.sourceMs
-    : clip.sourceMs + Math.round(fromMs * clip.speed);
+  const speedCurve = sliceSpeedCurve(clip.speedCurve, clip.durationMs, fromMs, toMs);
+  const speed = hasActiveSpeedCurve(clip.speedCurve) ? 1 : clip.speed;
+  const span = sourceSpanMs({ ...clip, speedCurve, speed, durationMs });
+  const nextSourceMs = clip.freezeAtSourceMs != null ? clip.sourceMs : Math.max(0, Math.min(
+    Math.round(Math.min(clipSourceTime(clip, fromMs), clipSourceTime(clip, toMs))),
+    clip.sourceMs + sourceSpanMs(clip) - span,
+  ));
   const captionWords = (clip.captionWords ?? [])
     .filter((word) => word.endMs > fromMs && word.startMs < toMs)
     .map((word) => ({
@@ -330,6 +355,7 @@ export function sliceClip(clip: Clip, fromMs: number, toMs: number): Clip {
     captionWords,
     startMs: clip.startMs + fromMs,
     sourceMs: nextSourceMs,
+    speed, speedCurve,
     durationMs,
     fadeInMs,
     fadeOutMs,

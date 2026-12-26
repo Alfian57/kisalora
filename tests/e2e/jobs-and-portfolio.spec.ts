@@ -113,4 +113,33 @@ test.describe("P0 Jobs history & Portfolio privacy/moderation", () => {
       await deleteFixtureUsers([owner.id, admin.id]);
     }
   });
+  test("owner can edit and hide an existing public portfolio from Studio", async ({ page }, info) => {
+    test.setTimeout(150_000);
+    const locale = projectLocale(info);
+    const copy = locale === "id" ? id : en;
+    const slug = `hide-${Date.now().toString(36)}`;
+    const owner = await createVerifiedUser({ locale, skipWelcomeSample: true });
+    try {
+      const { profileId } = await seedBulkPortfolioProjects(owner.id, slug, 1);
+      const { db, pool } = openTestDb();
+      try {
+        await db.update(creatorProfiles).set({ isPublic: true }).where(eq(creatorProfiles.id, profileId));
+      } finally { await pool.end(); }
+      expect((await page.request.get(`/${locale}/creators/${slug}`)).status()).toBe(200);
+      await page.goto(`/${locale}/sign-in?callbackURL=${encodeURIComponent(`/${locale}/studio/portfolio`)}`);
+      await page.getByLabel(copy.auth.email).fill(owner.email);
+      await page.getByLabel(copy.auth.password).and(page.locator("input")).fill(owner.password);
+      await page.getByRole("button", { name: copy.auth.pages["sign-in"].submit }).click();
+      await expect(page).toHaveURL(new RegExp(`/${locale}/studio/portfolio`), { timeout: 60_000 });
+      await page.getByRole("button", { name: copy.portfolio.editProfile }).click();
+      await page.getByRole("checkbox", { name: copy.portfolio.makePublic }).uncheck();
+      await page.getByRole("button", { name: copy.portfolio.save, exact: true }).click();
+      await page.getByRole("button", { name: copy.portfolio.hideProfileTitle, exact: true }).click();
+      await expect(page.getByText(copy.portfolio.profilePrivateStatus, { exact: true })).toBeVisible();
+      expect((await page.request.get(`/${locale}/creators/${slug}`)).status()).toBe(404);
+    } finally {
+      await deleteFixtureUsers([owner.id]);
+    }
+  });
+
 });

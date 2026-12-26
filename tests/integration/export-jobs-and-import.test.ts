@@ -7,6 +7,12 @@ import type { Database } from "@/db/connect";
 import {
   characters,
   characterVersions,
+  characterReferenceSlots,
+  characterRelationships,
+  locationConnections,
+  storyTimelines,
+  worldRecords,
+  worldRecordVersions,
   dialogueLines,
   locations,
   locationVersions,
@@ -19,8 +25,11 @@ import {
 } from "@/db/schema";
 import { commitAssetBuffer } from "@/modules/asset/storage";
 import { getAssetStorage, userMediaObjectKey } from "@/modules/asset/storage-adapter";
-import { importPortableProjectZip } from "@/modules/export/import-portable";
-import { enqueueExportJob, openExportJobDownload, processNextExportJob } from "@/modules/export/jobs";
+import { importPortableProjectZip, previewPortableImport } from "@/modules/export/import-portable";
+import { enqueueExportJob, openExportJobDownload, processNextExportJob, previewPortableExport } from "@/modules/export/jobs";
+import { seedVerdant } from "@/modules/universe/verdant";
+import { readEffectivePlan } from "@/modules/plans/entitlements";
+import { validateSources } from "@/modules/timeline/composition";
 import { fixture, grantPlan, startTestDatabase } from "./database";
 
 const state = vi.hoisted(() => ({
@@ -79,13 +88,18 @@ describe("Async Export Jobs & Portable Project Pack ZIP Round-Trip Import Integr
       .insert(characters)
       .values({ universeId: project.id, name: "Kaelen" })
       .returning();
-    await setup.db.insert(characterVersions).values({
+    const [active] = await setup.db.insert(characterVersions).values({
       characterId: charRow!.id,
       version: 1,
       identity: "Archivist",
       imageId: assetId,
       approvedAt: new Date(),
-    });
+    }).returning();
+    await setup.db.update(characters).set({ activeVersionId: active!.id, persona: { summary: "Archivist persona" } }).where(eq(characters.id, charRow!.id));
+    await setup.db.insert(characterVersions).values({ characterId: charRow!.id, version: 2, identity: "Draft archivist" });
+    await setup.db.insert(characterReferenceSlots).values({ versionId: active!.id, slot: "front", assetId, notes: "Full body" });
+    const [prop] = await setup.db.insert(worldRecords).values({ universeId: project.id, kind: "prop", activeVersion: 1 }).returning();
+    const [propVersion] = await setup.db.insert(worldRecordVersions).values({ recordId: prop!.id, version: 1, title: "Seal", approvedAt: new Date() }).returning();
     const [locRow] = await setup.db
       .insert(locations)
       .values({ universeId: project.id, name: "Emerald Conservatory" })
@@ -110,7 +124,7 @@ describe("Async Export Jobs & Portable Project Pack ZIP Round-Trip Import Integr
 
     const [storyRow] = await setup.db
       .insert(stories)
-      .values({ universeId: project.id, title: "Chapter One", language: "en" })
+      .values({ universeId: project.id, title: "Chapter One", language: "en", season: 1, episode: 2 })
       .returning();
     const [sceneRow] = await setup.db
       .insert(scenes)
@@ -118,7 +132,7 @@ describe("Async Export Jobs & Portable Project Pack ZIP Round-Trip Import Integr
       .returning();
     const [shotRow] = await setup.db
       .insert(shots)
-      .values({ sceneId: sceneRow!.id, position: 1, title: "Wide Reveal", action: "Camera tracks in", durationMs: 4000 })
+      .values({ sceneId: sceneRow!.id, position: 1, title: "Wide Reveal", action: "Camera tracks in", durationMs: 4000, production: { props: [{ versionId: propVersion!.id, ownerId: charRow!.id }] } })
       .returning();
     await setup.db.insert(dialogueLines).values({
       storyId: storyRow!.id,
@@ -156,6 +170,7 @@ describe("Async Export Jobs & Portable Project Pack ZIP Round-Trip Import Integr
       locations: 1,
       stories: 1,
       voiceProfiles: 1,
+      worldRecords: 1,
     });
 
     const newAssets = await setup.db
@@ -171,6 +186,19 @@ describe("Async Export Jobs & Portable Project Pack ZIP Round-Trip Import Integr
       .from(characters)
       .where(eq(characters.universeId, imported.universe.id));
     expect(newChars[0]?.name).toBe("Kaelen");
+    expect(newChars[0]?.persona.summary).toBe("Archivist persona");
+    const newVersions = await setup.db.select().from(characterVersions).where(eq(characterVersions.characterId, newChars[0]!.id));
+    const newActive = newVersions.find((version) => version.version === 1)!;
+    expect(newChars[0]?.activeVersionId).toBe(newActive.id);
+    expect(newVersions.find((version) => version.version === 2)?.approvedAt).toBeNull();
+    const [slot] = await setup.db.select().from(characterReferenceSlots).where(eq(characterReferenceSlots.versionId, newActive.id));
+    expect(slot).toMatchObject({ assetId: newAssets[0]!.id, slot: "front" });
+    const [newStory] = await setup.db.select().from(stories).where(eq(stories.universeId, imported.universe.id));
+    expect(newStory).toMatchObject({ season: 1, episode: 2 });
+    const [newScene] = await setup.db.select().from(scenes).where(eq(scenes.storyId, newStory!.id));
+    const [newShot] = await setup.db.select().from(shots).where(eq(shots.sceneId, newScene!.id));
+    expect(newShot?.production.props?.[0]?.ownerId).toBe(newChars[0]!.id);
+    expect(newShot?.production.props?.[0]?.versionId).not.toBe(propVersion!.id);
 
     // 3. Reject corrupted/invalid ZIP buffers
     await expect(
@@ -206,4 +234,71 @@ describe("Async Export Jobs & Portable Project Pack ZIP Round-Trip Import Integr
       code: "INVALID_MEDIA",
     });
   });
+  it("requires explicit agreement to export and import a partial project with missing media", async () => {
+    const { account, project } = await fixture(setup.db);
+    await grantPlan(setup.db, account.id, "creator");
+    const missing = randomUUID();
+    await setup.db.insert(storedImages).values({
+      id: missing, ownerUserId: account.id, universeId: project.id, assetType: "image",
+      originalName: "missing.png", title: "Missing portrait", mime: "image/png",
+      bytes: 50, sha256: "a".repeat(64), width: 8, height: 8, readyAt: new Date(),
+    });
+    const preview = await previewPortableExport(setup.db, account.id, project.id);
+    expect(preview.omissions).toMatchObject([{ assetId: missing, reason: "missing" }]);
+    const input = { kind: "portable_pack" as const, universeId: project.id, idempotencyKey: randomUUID() };
+    await expect(enqueueExportJob(setup.db, account.id, input)).rejects.toMatchObject({ code: "PORTABLE_PARTIAL_REQUIRED" });
+    const job = await enqueueExportJob(setup.db, account.id, { ...input, partialKey: preview.partialKey });
+    await processNextExportJob(setup.db);
+    const download = await openExportJobDownload(setup.db, account.id, job.id);
+    const zip = Buffer.from(await download.arrayBuffer());
+    const review = previewPortableImport(zip);
+    expect(review.omissions).toMatchObject([{ assetId: missing }]);
+    await expect(importPortableProjectZip(account.id, zip)).rejects.toMatchObject({ code: "IMPORT_REVIEW_REQUIRED" });
+    const imported = await importPortableProjectZip(account.id, zip, { acknowledgedArchiveKey: review.archiveKey });
+    expect(imported.importedCounts.assets).toBe(0);
+  });
+
+  it("round-trips the Verdant reference sheets, relationships, place connections and timeline", async () => {
+    const { account, project } = await fixture(setup.db);
+    await grantPlan(setup.db, account.id, "creator");
+    await setup.db.transaction(async (tx) => {
+      const { limits } = await readEffectivePlan(tx, account.id, new Date(), project.id);
+      await seedVerdant(tx, account.id, project.id, "id", limits, []);
+    });
+    const preview = await previewPortableExport(setup.db, account.id, project.id);
+    expect(preview.omissions).toEqual([]);
+    const job = await enqueueExportJob(setup.db, account.id, { kind: "portable_pack", universeId: project.id, idempotencyKey: randomUUID() });
+    await processNextExportJob(setup.db);
+    const download = await openExportJobDownload(setup.db, account.id, job.id);
+    const zip = Buffer.from(await download.arrayBuffer());
+    const imported = await importPortableProjectZip(account.id, zip);
+    const id = imported.universe.id;
+    const slots = await setup.db.select().from(characterReferenceSlots)
+      .innerJoin(characterVersions, eq(characterReferenceSlots.versionId, characterVersions.id))
+      .innerJoin(characters, eq(characterVersions.characterId, characters.id)).where(eq(characters.universeId, id));
+    expect(slots).toHaveLength(30);
+    expect(await setup.db.select().from(characterRelationships).where(eq(characterRelationships.universeId, id))).toHaveLength(3);
+    expect(await setup.db.select().from(locationConnections).where(eq(locationConnections.universeId, id))).toHaveLength(2);
+    const [story] = await setup.db.select().from(stories).where(eq(stories.universeId, id));
+    const [timeline] = await setup.db.select().from(storyTimelines).where(eq(storyTimelines.storyId, story!.id));
+    const assets = await setup.db.select().from(storedImages).where(eq(storedImages.universeId, id));
+    expect(validateSources(timeline!.composition, assets.map((asset) => ({ id: asset.id, type: asset.assetType, durationMs: asset.durationMs })))).toBe(true);
+  }, 60_000);
+
+  it("counts the manifest and story prompts against the 200-entry limit", async () => {
+    const { account, project } = await fixture(setup.db);
+    await setup.db.insert(stories).values({ universeId: project.id, title: "Prompt", language: "en" });
+    const bytes = await sharp({ create: { width: 8, height: 8, channels: 3, background: "blue" } }).png().toBuffer();
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    const assets = Array.from({ length: 199 }, (_, index) => ({
+      id: randomUUID(), ownerUserId: account.id, universeId: project.id, assetType: "image" as const,
+      originalName: `asset-${index}.png`, mime: "image/png", bytes: bytes.length, sha256, width: 8, height: 8, readyAt: new Date(),
+    }));
+    await setup.db.insert(storedImages).values(assets);
+    for (const asset of assets) await commitAssetBuffer(account.id, project.id, "image", asset.id, bytes, "image/png");
+    const preview = await previewPortableExport(setup.db, account.id, project.id);
+    expect(preview.includedAssets).toBe(198);
+    expect(preview.omissions).toMatchObject([{ reason: "limit" }]);
+  });
+
 });

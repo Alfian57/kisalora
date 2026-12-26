@@ -485,6 +485,7 @@ export function CharacterDesk({
                 path={path}
                 characterId={displayPerson.id}
                 connections={connectionsByCharacter[displayPerson.id]}
+                versionId={displayPerson.versionId}
               />
             )}
           </div>

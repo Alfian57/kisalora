@@ -1,10 +1,10 @@
 import "server-only";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { Transaction } from "@/db/connect";
 import { checkLinks } from "./links";
 import { getDatabase } from "@/db/client";
-import { dialogueLines, shots, scenes, stories, universes } from "@/db/schema";
+import { dialogueLines, shots, scenes, stories, universes, voiceProfiles, voiceProfileVersions } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { recordStorySnapshot } from "@/modules/history/entity-history";
 import { getStory } from "@/modules/story/service";
@@ -38,13 +38,22 @@ async function checkLine(tx: Transaction, ownerId: string, storyId: string, inpu
   if (!row) throw missing();
   if (input.endMs > row.durationMs) throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
   await checkLinks(tx, row.universeId, { media: { audio: [input.audioId] } });
+  const [profile] = await tx.select({ id: voiceProfiles.id }).from(voiceProfiles)
+    .where(and(eq(voiceProfiles.universeId, row.universeId), eq(voiceProfiles.code, input.voiceProfileCode.toLowerCase())));
+  if (!profile) return null;
+  const [version] = await tx.select({ id: voiceProfileVersions.id }).from(voiceProfileVersions).where(and(
+    eq(voiceProfileVersions.profileId, profile.id), eq(voiceProfileVersions.version, input.voiceProfileVersion),
+    isNotNull(voiceProfileVersions.approvedAt),
+  ));
+  if (!version) throw new ApiError(409, "VOICE_VERSION_UNAVAILABLE", "errors.validation");
+  return version.id;
 }
 
 export async function createDialogueLine(ownerId: string, storyId: string, input: z.infer<typeof dialogueInput>) {
   const story = await getStory(ownerId, storyId);
   return editUniverseContent(ownerId, story.universeId, async (tx) => {
-    await checkLine(tx, ownerId, storyId, input);
-    const [line] = await tx.insert(dialogueLines).values({ ...input, storyId }).returning(resultFields);
+    const voiceProfileVersionId = await checkLine(tx, ownerId, storyId, input);
+    const [line] = await tx.insert(dialogueLines).values({ ...input, storyId, voiceProfileVersionId }).returning(resultFields);
     await tx.update(stories).set({ revision: sql`${stories.revision} + 1`, updatedAt: new Date() }).where(eq(stories.id, storyId));
     await recordStorySnapshot(tx, {
       storyId,
@@ -72,8 +81,8 @@ export async function updateDialogueLine(ownerId: string, lineId: string, input:
   if (!existing) throw missing();
   const { revision, ...changes } = input;
   return editUniverseContent(ownerId, existing.universeId, async (tx) => {
-    await checkLine(tx, ownerId, existing.line.storyId, input);
-    const [line] = await tx.update(dialogueLines).set({ ...changes, revision: sql`${dialogueLines.revision} + 1`, updatedAt: new Date() })
+    const voiceProfileVersionId = await checkLine(tx, ownerId, existing.line.storyId, input);
+    const [line] = await tx.update(dialogueLines).set({ ...changes, voiceProfileVersionId, revision: sql`${dialogueLines.revision} + 1`, updatedAt: new Date() })
       .where(and(eq(dialogueLines.id, lineId), eq(dialogueLines.revision, revision), eq(dialogueLines.storyId, existing.line.storyId)))
       .returning(resultFields);
     if (!line) throw conflict();

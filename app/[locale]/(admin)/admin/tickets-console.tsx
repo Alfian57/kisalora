@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Icon } from "@/app/studio-icon";
 import workspace from "@/app/workspace.module.css";
 import {
@@ -54,6 +54,8 @@ export function AdminTicketsConsole({
   const [selectedId, setSelectedId] = useState<string | null>(initialDetail?.id ?? initialItems[0]?.id ?? null);
   const [detail, setDetail] = useState<AdminTicketDetail | null>(initialDetail);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const selectedRef = useRef(selectedId);
+  const detailRequest = useRef(0);
 
   const fmt = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" });
 
@@ -80,24 +82,27 @@ export function AdminTicketsConsole({
   }
 
   async function openTicket(ticketId: string) {
+    const request = ++detailRequest.current;
+    selectedRef.current = ticketId;
     setSelectedId(ticketId);
+    setDetail(null);
     setLoadingDetail(true);
     try {
       const res = await fetch(`/api/v1/admin/tickets/${encodeURIComponent(ticketId)}`, { cache: "no-store" });
+      if (request !== detailRequest.current) return;
       if (!res.ok) {
         setDetail(null);
         return;
       }
       const json = (await res.json()) as { data: AdminTicketDetail };
-      setDetail(json.data);
+      if (request === detailRequest.current && selectedRef.current === json.data.id) setDetail(json.data);
     } finally {
-      setLoadingDetail(false);
+      if (request === detailRequest.current) setLoadingDetail(false);
     }
   }
 
   function handleTicketUpdated(updated: AdminTicketDetail) {
-    setDetail(updated);
-    setSelectedId(updated.id);
+    if (selectedRef.current === updated.id) setDetail(updated);
     const summary: AdminTicketSummary = {
       id: updated.id,
       ticketNumber: updated.ticketNumber,

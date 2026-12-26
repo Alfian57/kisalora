@@ -19,8 +19,10 @@ type VoiceProfileItem = {
     version: number;
     providerVoiceId: string;
     language: string;
-    pace: string;
-    pitch: string;
+    pace: "slow" | "normal" | "fast";
+    pitch: "low" | "normal" | "high";
+    style: string;
+    notes: string;
     approvedAt: string | null;
   }>;
 };
@@ -41,6 +43,7 @@ export function VoiceProfilesPanel({
   editable: boolean;
 }) {
   const router = useRouter();
+  const [versionDraft, setVersionDraft] = useState<{ profileId: string; settings: VoiceProfileItem["versions"][number] } | null>(null);
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [providerVoiceId, setProviderVoiceId] = useState(catalog[0]?.providerVoiceId ?? "Rachel");
@@ -83,14 +86,14 @@ export function VoiceProfilesPanel({
     }
   }
 
-  async function handleLinkCharacter(profileId: string, characterId: string) {
+  async function handleLinkCharacter(profileId: string, characterId: string, unlink = false) {
     setBusy(true);
     setError(null);
     try {
       const response = await fetch(`/api/v1/voice-profiles/${profileId}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ characterId: characterId || null }),
+        body: JSON.stringify(unlink ? { unlinkCharacterId: characterId } : { characterId }),
       });
       if (!response.ok) {
         setError(copy.errorGeneric);
@@ -104,7 +107,9 @@ export function VoiceProfilesPanel({
     }
   }
 
-  async function handleAddVersion(profileId: string) {
+  async function handleAddVersion() {
+    if (!versionDraft) return;
+    const { profileId, settings } = versionDraft;
     setBusy(true);
     setError(null);
     try {
@@ -112,10 +117,12 @@ export function VoiceProfilesPanel({
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          providerVoiceId,
-          language,
-          pace,
-          pitch,
+          providerVoiceId: settings.providerVoiceId,
+          language: settings.language,
+          pace: settings.pace,
+          pitch: settings.pitch,
+          style: settings.style,
+          notes: settings.notes,
           approveImmediately: false,
         }),
       });
@@ -123,6 +130,7 @@ export function VoiceProfilesPanel({
         setError(copy.errorGeneric);
         return;
       }
+      setVersionDraft(null);
       router.refresh();
     } catch {
       setError(copy.errorGeneric);
@@ -178,7 +186,7 @@ export function VoiceProfilesPanel({
             {initialProfiles.map((profile) => {
               const activeVer = profile.versions.find((v) => v.id === profile.activeVersionId) ?? profile.versions[0];
               const latestUnapproved = profile.versions.find((v) => !v.approvedAt);
-              const linkedCharId = profile.characters[0]?.id ?? "";
+              const linkedIds = new Set(profile.characters.map((character) => character.id));
               return (
                 <li key={profile.id} style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
                   <strong>{profile.name}</strong>
@@ -193,29 +201,34 @@ export function VoiceProfilesPanel({
                       {copy.previewButton}
                     </button>
                   ) : null}
+                  {profile.characters.map((character) => <span key={character.id}>
+                    {character.name} {editable && <button className={styles.secondary} type="button" disabled={busy}
+                      onClick={() => void handleLinkCharacter(profile.id, character.id, true)}>{copy.unlinkButton}</button>}
+                  </span>)}
                   {editable && characters.length > 0 ? (
                     <select
                       aria-label={copy.linkCharacterLabel}
                       className={styles.input}
                       style={{ width: "auto" }}
-                      value={linkedCharId}
+                      value=""
                       disabled={busy}
-                      onChange={(e) => void handleLinkCharacter(profile.id, e.target.value)}
+                      onChange={(e) => { if (e.target.value) void handleLinkCharacter(profile.id, e.target.value); }}
                     >
                       <option value="">{copy.unlinkedOption}</option>
-                      {characters.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                      {characters.filter((c) => !linkedIds.has(c.id)).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                     </select>
                   ) : null}
                   {editable ? (
                     <button
                       type="button"
                       className={styles.secondary}
-                      disabled={busy}
-                      onClick={() => void handleAddVersion(profile.id)}
+                      disabled={busy || !activeVer}
+                      onClick={() => { if (activeVer) setVersionDraft({ profileId: profile.id, settings: activeVer }); }}
                     >
                       {copy.addVersionButton}
                     </button>
                   ) : null}
+                  {latestUnapproved && <span>v{latestUnapproved.version} · {latestUnapproved.providerVoiceId} · {latestUnapproved.language} · {latestUnapproved.pace} · {latestUnapproved.pitch}</span>}
                   {editable && latestUnapproved ? (
                     <button
                       type="button"
@@ -241,6 +254,25 @@ export function VoiceProfilesPanel({
             })}
           </ul>
         )}
+
+        {versionDraft && <form className={styles.form} onSubmit={(event) => { event.preventDefault(); void handleAddVersion(); }}>
+          <strong>{copy.addVersionButton} · {initialProfiles.find((profile) => profile.id === versionDraft.profileId)?.name}</strong>
+          <label>{copy.presetLabel}<select className={styles.input} value={versionDraft.settings.providerVoiceId}
+            onChange={(event) => setVersionDraft({ ...versionDraft, settings: { ...versionDraft.settings, providerVoiceId: event.target.value } })}>
+            {catalog.map((preset) => <option key={preset.code} value={preset.providerVoiceId}>{preset.name}</option>)}
+          </select></label>
+          <label>{copy.languageLabel}<select className={styles.input} value={versionDraft.settings.language}
+            onChange={(event) => setVersionDraft({ ...versionDraft, settings: { ...versionDraft.settings, language: event.target.value } })}>
+            <option value="en">EN</option><option value="id">ID</option>
+          </select></label>
+          <label>{copy.paceLabel}<select className={styles.input} value={versionDraft.settings.pace}
+            onChange={(event) => setVersionDraft({ ...versionDraft, settings: { ...versionDraft.settings, pace: event.target.value as "slow" | "normal" | "fast" } })}>
+            <option value="slow">{copy.paceSlow}</option><option value="normal">{copy.paceNormal}</option><option value="fast">{copy.paceFast}</option>
+          </select></label>
+          <p>{copy.pitchUnsupported}</p>
+          <button type="submit" className={styles.primary} disabled={busy}>{copy.addVersionButton}</button>
+          <button type="button" className={styles.secondary} disabled={busy} onClick={() => setVersionDraft(null)}>{copy.cancelVersion}</button>
+        </form>}
 
         {previewCode ? (
           <audio controls autoPlay src={`/api/v1/voice-profiles/samples/${encodeURIComponent(previewCode)}`} />
@@ -288,8 +320,8 @@ export function VoiceProfilesPanel({
                 </select>
               </label>
               <label style={{ display: "grid", gap: "0.2rem", fontSize: "0.82rem" }}>
-                <span>{copy.pitchLabel}</span>
-                <select className={styles.input} value={pitch} onChange={(e) => setPitch(e.target.value as "low" | "normal" | "high")}>
+                <span>{copy.pitchLabel} · {copy.pitchUnsupported}</span>
+                <select className={styles.input} disabled value={pitch} onChange={(e) => setPitch(e.target.value as "low" | "normal" | "high")}>
                   <option value="low">{copy.pitchLow}</option>
                   <option value="normal">{copy.pitchNormal}</option>
                   <option value="high">{copy.pitchHigh}</option>

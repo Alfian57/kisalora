@@ -1,5 +1,5 @@
 import "server-only";
-import { and, count, desc, eq, ilike, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, isNull, lte, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import {
@@ -60,7 +60,7 @@ export function calculateMarketplaceSplit(priceCredits: number) {
 }
 
 export async function listMarketplaceListings(
-  filters?: { category?: string; genre?: string; q?: string; maxPrice?: number },
+  filters?: { category?: string; genre?: string; q?: string; maxPrice?: number; page?: number; listingId?: string },
   viewerId?: string | null,
 ) {
   const db = getDatabase();
@@ -90,14 +90,16 @@ export async function listMarketplaceListings(
     .where(
       and(
         eq(marketplaceListings.status, "APPROVED"),
+        filters?.listingId ? eq(marketplaceListings.id, filters.listingId) : undefined,
         filters?.category ? eq(marketplaceListings.category, filters.category) : undefined,
         filters?.genre ? eq(marketplaceListings.genre, filters.genre) : undefined,
         typeof filters?.maxPrice === "number" ? lte(marketplaceListings.priceCredits, filters.maxPrice) : undefined,
         pattern ? or(ilike(marketplaceListings.title, pattern), ilike(marketplaceListings.summary, pattern)) : undefined,
       ),
     )
-    .orderBy(desc(marketplaceListings.purchaseCount), desc(marketplaceListings.createdAt))
-    .limit(60);
+    .orderBy(desc(marketplaceListings.purchaseCount), desc(marketplaceListings.createdAt), desc(marketplaceListings.id))
+    .limit(filters?.page === undefined ? 60 : 61)
+    .offset((Math.max(1, filters?.page ?? 1) - 1) * 60);
 
   let purchasedIds = new Set<string>();
   if (viewerId && rows.length > 0) {
@@ -265,7 +267,7 @@ export async function deleteMarketplaceListing(sellerId: string, listingId: stri
   });
 }
 
-export async function listPendingMarketplaceModeration() {
+export async function listPendingMarketplaceModeration(page = 1, pendingOnly = true, includeNext = false) {
   const db = getDatabase();
   return db
     .select({
@@ -281,8 +283,9 @@ export async function listPendingMarketplaceModeration() {
     })
     .from(marketplaceListings)
     .innerJoin(user, eq(user.id, marketplaceListings.sellerUserId))
-    .orderBy(desc(marketplaceListings.createdAt))
-    .limit(50);
+    .where(pendingOnly ? eq(marketplaceListings.status, "PENDING_REVIEW") : undefined)
+    .orderBy(pendingOnly ? asc(marketplaceListings.createdAt) : desc(marketplaceListings.createdAt), asc(marketplaceListings.id))
+    .limit(includeNext ? 51 : 50).offset((Math.max(1, page) - 1) * 50);
 }
 
 export async function moderateMarketplaceListing(
@@ -329,6 +332,7 @@ export async function purchaseMarketplaceListing(
   listingId: string,
   idempotencyKey: string,
   now = new Date(),
+  expectedPriceCredits?: number,
 ) {
   const db = getDatabase();
   return db.transaction(async (tx) => {
@@ -382,6 +386,7 @@ export async function purchaseMarketplaceListing(
       return { purchase: alreadyOwned, templateId: listing.templateId, duplicate: true };
     }
 
+    if (expectedPriceCredits !== undefined && expectedPriceCredits !== listing.priceCredits) throw new ApiError(409, "PRICE_CHANGED", "errors.validation");
     const split = calculateMarketplaceSplit(listing.priceCredits);
 
     // Insert purchase row first so we have purchase.id for idempotent ledger event keys

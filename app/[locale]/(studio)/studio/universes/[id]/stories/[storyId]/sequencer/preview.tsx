@@ -127,8 +127,8 @@ export function Preview({ data, media, change, patch, canEdit, player, active, s
       </div>
       <div className={styles.transport}>
         <div className={styles.times}>
-          <b>{timecode(time)}</b>
-          <span> / {timecode(player.duration)}</span>
+          <b>{timecode(time, true, data.fps)}</b>
+          <span> / {timecode(player.duration, true, data.fps)}</span>
           {playing && shuttleRate !== 1 && <em className={styles.shuttleTag}> · {shuttleRate}×</em>}
         </div>
         <div className={styles.row}>

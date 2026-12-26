@@ -1,6 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { useInputQuote } from "@/lib/ui/use-input-quote";
+import type { ContinuityWarning } from "@/modules/story/production";
+import { LipSyncWarnings } from "@/app/lip-sync-warnings";
 import { useLocale } from "next-intl";
 import type messages from "@/messages/en.json";
 import type { VisualConsistencyReport } from "@/modules/story/visual-consistency";
@@ -17,7 +20,7 @@ type LipSyncQuote = {
   creditAmount: number;
   availableCredits: number;
   canGenerate: boolean;
-  warnings: Array<{ id: string }>;
+  warnings: ContinuityWarning[];
 };
 
 export function ShotAiTools({
@@ -48,7 +51,13 @@ export function ShotAiTools({
   const [videoRefId, setVideoRefId] = useState(videoClips[0]?.value ?? "");
   const [audioRefId, setAudioRefId] = useState(audioClips[0]?.value ?? "");
   const [falConsent, setFalConsent] = useState(false);
-  const [lipQuote, setLipQuote] = useState<LipSyncQuote | null>(null);
+  const [lipQuote, setLipQuote] = useInputQuote<LipSyncQuote>(JSON.stringify({
+    universeId, shotId, videoRefId, audioRefId, providerMode, falConsent, canGenerate,
+    availableVideo: videoClips.some((clip) => clip.value === videoRefId),
+    availableAudio: audioClips.some((clip) => clip.value === audioRefId),
+  }));
+  const [acknowledgedQuoteId, setAcknowledgedQuoteId] = useState<string | null>(null);
+  const needsAcknowledgment = lipQuote?.warnings?.some((warning) => !warning.acknowledged);
   const [lipBusy, setLipBusy] = useState(false);
   const [lipNotice, setLipNotice] = useState<string | null>(null);
 
@@ -104,7 +113,7 @@ export function ShotAiTools({
   }
 
   async function requestLipSyncQuote() {
-    if (!videoRefId || !audioRefId) return;
+    if (lipBusy || !videoClips.some((clip) => clip.value === videoRefId) || !audioClips.some((clip) => clip.value === audioRefId)) return;
     if (!consentSatisfied) {
       setLipNotice(copy.lipSync.falConsentLabel);
       return;
@@ -144,7 +153,7 @@ export function ShotAiTools({
   }
 
   async function submitLipSyncQuote() {
-    if (!lipQuote) return;
+    if (!lipQuote?.canGenerate || lipBusy || !canGenerate || !consentSatisfied || (needsAcknowledgment && acknowledgedQuoteId !== lipQuote.quoteId)) return;
     setLipBusy(true);
     setLipNotice(null);
     try {
@@ -156,7 +165,7 @@ export function ShotAiTools({
         },
         body: JSON.stringify({
           quoteId: lipQuote.quoteId,
-          acknowledgedWarningIds: (lipQuote.warnings ?? []).map((w) => w.id),
+          acknowledgedWarningIds: acknowledgedQuoteId === lipQuote.quoteId ? lipQuote.warnings.filter((w) => !w.acknowledged).map((w) => w.id) : [],
         }),
       });
       if (submitRes.ok) {
@@ -275,10 +284,12 @@ export function ShotAiTools({
                   .replace("{credits}", String(lipQuote.creditAmount))
                   .replace("{available}", String(lipQuote.availableCredits))}
               </span>
+              <LipSyncWarnings warnings={lipQuote.warnings ?? []} checked={acknowledgedQuoteId === lipQuote.quoteId}
+                onChange={(checked) => setAcknowledgedQuoteId(checked ? lipQuote.quoteId : null)} />
               <button
                 type="button"
                 className={styles.primary}
-                disabled={lipBusy || !lipQuote.canGenerate}
+                disabled={lipBusy || !lipQuote.canGenerate || !consentSatisfied || (needsAcknowledgment && acknowledgedQuoteId !== lipQuote.quoteId)}
                 onClick={() => void submitLipSyncQuote()}
               >
                 {copy.lipSync.submitButton}

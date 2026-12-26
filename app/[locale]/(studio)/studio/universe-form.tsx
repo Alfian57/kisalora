@@ -52,7 +52,9 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
   const initialTemplate = preset?.templateId ?? preset?.template ?? "blank";
   const [selectedTemplate, setSelectedTemplate] = useState<string>(initialTemplate);
   const [themePreset, setThemePreset] = useState<ThemePresetId>("custom");
-  const [genreValue, setGenreValue] = useState<string>(universe?.genre ?? "");
+  const [genreValue, setGenreValue] = useState<string | undefined>(universe?.genre);
+  const [descriptionValue, setDescriptionValue] = useState<string | undefined>(universe?.description);
+  const [languageEdited, setLanguageEdited] = useState(Boolean(universe));
 
   const customTemplates = [...(templates?.global ?? []), ...(templates?.personal ?? [])];
   const chosenCustom = customTemplates.find((item) => item.id === selectedTemplate);
@@ -127,11 +129,11 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
         <input defaultValue={universe?.name ?? preset?.name ?? ""} maxLength={120} name="name" placeholder={copy.namePlaceholder} required />
       </label>
       <label data-field="description"><FieldCaption>{copy.descriptionField}</FieldCaption>
-        <textarea defaultValue={universe?.description ?? chosenCustom?.description ?? ""} maxLength={2000} name="description" placeholder={copy.descriptionPlaceholder} />
+        <textarea value={descriptionValue ?? chosenCustom?.description ?? ""} onChange={(event) => setDescriptionValue(event.target.value)} maxLength={2000} name="description" placeholder={copy.descriptionPlaceholder} />
       </label>
       <label data-field="genre"><FieldCaption>{copy.genre}</FieldCaption>
         <input
-          value={genreValue || chosenCustom?.genre || ""}
+          value={genreValue ?? chosenCustom?.genre ?? ""}
           onChange={(e) => setGenreValue(e.target.value)}
           maxLength={80}
           name="genre"
@@ -177,6 +179,7 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
             value={languageChoice}
             onChange={(event) => {
               const val = event.target.value;
+              setLanguageEdited(true);
               setLanguageChoice(val);
               if (val === "en" || val === "id") setCustomLanguage(val);
             }}
@@ -194,7 +197,7 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
             placeholder={copy.languagePlaceholder}
             required
             value={customLanguage}
-            onChange={(event) => setCustomLanguage(event.target.value)}
+            onChange={(event) => { setLanguageEdited(true); setCustomLanguage(event.target.value); }}
           />
         )}
       </div>
@@ -210,8 +213,8 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
                 const nextId = event.target.value;
                 setSelectedTemplate(nextId);
                 const nextCustom = customTemplates.find((item) => item.id === nextId);
-                if (nextCustom?.projectLanguage) {
-                  const lang = nextCustom.projectLanguage;
+                if (!languageEdited) {
+                  const lang = nextCustom?.projectLanguage ?? defaultLanguage;
                   setLanguageChoice(lang === "en" || lang === "id" ? lang : "other");
                   setCustomLanguage(lang);
                 }

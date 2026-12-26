@@ -77,6 +77,8 @@ export default async function CharactersPage({ params, searchParams }: PageProps
             providerVoiceId: v.providerVoiceId,
             language: v.language,
             pace: v.pace,
+            style: v.style,
+            notes: v.notes,
             pitch: v.pitch,
             approvedAt: v.approvedAt?.toISOString() ?? null,
           })),

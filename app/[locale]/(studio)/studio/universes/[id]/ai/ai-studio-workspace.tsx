@@ -30,6 +30,8 @@ export type JobFeedItem = {
   assetId: string | null;
   provider: "mock" | "fal" | "openrouter" | "direct";
   createdAt: string;
+  approvedAt: string | null;
+  cancelRequestedAt: string | null;
 };
 
 type Props = {
@@ -96,9 +98,8 @@ export function AiStudioWorkspace({
   }
   const [promptDraft, setPromptDraft] = useState(initialPrompt);
   const [scenePromptDraft, setScenePromptDraft] = useState(initialPrompt);
-  const [selectedRefs, setSelectedRefs] = useState<string[]>(() => (
-    initialRefs.length > 0 ? initialRefs : (images[0]?.id ? [images[0].id] : [])
-  ));
+  const [selectedRefs, setSelectedRefs] = useState<string[]>(initialRefs);
+  const [referenceLimit, setReferenceLimit] = useState(6);
   const [jobs, setJobs] = useState<JobFeedItem[]>(initialJobs);
   const [approvedIds, setApprovedIds] = useState<Set<string>>(() => new Set());
 
@@ -106,11 +107,11 @@ export function AiStudioWorkspace({
 
   const refreshQueue = useCallback(async () => {
     try {
-      const jobsRes = await fetch("/api/v1/generation/jobs?limit=30");
+      const jobsRes = await fetch(`/api/v1/generation/jobs?limit=20&universeId=${encodeURIComponent(universeId)}`);
       if (jobsRes.ok) {
-        const json = (await jobsRes.json()) as { data?: Array<JobFeedItem & { universeId: string }> };
-        if (Array.isArray(json.data)) {
-          setJobs(json.data.filter((item) => item.universeId === universeId).slice(0, 20));
+        const json = (await jobsRes.json()) as { data?: { items: JobFeedItem[] } };
+        if (Array.isArray(json.data?.items)) {
+          setJobs(json.data.items);
         }
       }
     } catch {
@@ -125,8 +126,8 @@ export function AiStudioWorkspace({
   }, [hasActiveJobs, refreshQueue]);
 
   const activePromptDraft = tab === "scene" ? scenePromptDraft : promptDraft;
-  const maxRefsForTab = tab === "video" ? 1 : 6;
-  const activeRefsForTab = tab === "video" ? selectedRefs.slice(0, 1) : selectedRefs;
+  const maxRefsForTab = tab === "voice" ? 0 : tab === "scene" ? 6 : referenceLimit;
+  const activeRefsForTab = tab === "voice" ? [] : selectedRefs;
 
   function toggleContextSnippet(snippet: string) {
     const clean = snippet.trim();
@@ -146,8 +147,7 @@ export function AiStudioWorkspace({
   function toggleReference(imageId: string) {
     setSelectedRefs((prev) => {
       if (prev.includes(imageId)) return prev.filter((id) => id !== imageId);
-      if (tab === "video") return [imageId];
-      if (prev.length >= 6) return prev;
+      if (prev.length >= maxRefsForTab) return prev;
       return [...prev, imageId];
     });
   }
@@ -155,7 +155,7 @@ export function AiStudioWorkspace({
   async function approveAsset(assetId: string) {
     const res = await fetch(`/api/v1/asset-versions/${assetId}/approve`, { method: "POST" });
     if (!res.ok) {
-      notifyError(t("jobFailed"));
+      notifyError(t("approveFailed"));
       return;
     }
     setApprovedIds((prev) => new Set(prev).add(assetId));
@@ -166,10 +166,12 @@ export function AiStudioWorkspace({
   async function cancelJob(jobId: string) {
     const res = await fetch(`/api/v1/generation/jobs/${jobId}/cancel`, { method: "POST" });
     if (!res.ok) {
-      notifyError(t("jobFailed"));
+      notifyError(t("cancelFailed"));
       return;
     }
-    notifySuccess(t("jobCancelled"));
+    const { data } = await res.json() as { data: JobFeedItem };
+    setJobs((previous) => previous.map((job) => job.id === data.id ? data : job));
+    notifySuccess(data.status === "CANCELLED" ? t("jobCancelled") : t("cancelRequested"));
     await refreshQueue();
   }
 
@@ -254,6 +256,7 @@ export function AiStudioWorkspace({
                 externalReferences={activeRefsForTab}
                 onPromptChange={setPromptDraft}
                 onReferencesChange={setSelectedRefs}
+                onReferenceLimitChange={setReferenceLimit}
                 onJobCreated={() => { void refreshQueue(); }}
                 onSwitchToImage={() => selectTab("image")}
               />
@@ -291,7 +294,7 @@ export function AiStudioWorkspace({
                     key={job.id}
                     job={job}
                     path={path}
-                    approved={job.assetId ? approvedIds.has(job.assetId) : false}
+                    approved={Boolean(job.approvedAt || (job.assetId && approvedIds.has(job.assetId)))}
                     onApprove={approveAsset}
                     onCancel={cancelJob}
                   />
@@ -329,7 +332,7 @@ function JobCard({
         <strong>{job.modelCode}</strong>
         <span className={job.status === "COMPLETED" ? css.statusDone : css.statusActive}>
           <i className={css.statusDot} aria-hidden="true" />
-          {t(`status.${job.status}`)}
+          {job.cancelRequestedAt && !terminalStatuses.has(job.status) ? t("cancelRequested") : t(`status.${job.status}`)}
         </span>
       </div>
       <small className={css.muted}>
@@ -348,7 +351,7 @@ function JobCard({
         </div>
       )}
       <div className={css.actions}>
-        {!terminalStatuses.has(job.status) && (
+        {(job.status === "QUEUED" || job.status === "PROCESSING") && !job.cancelRequestedAt && (
           <button type="button" className={css.btn} onClick={() => onCancel(job.id)}>
             {t("cancelJob")}
           </button>

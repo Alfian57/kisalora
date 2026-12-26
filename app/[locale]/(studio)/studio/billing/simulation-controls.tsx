@@ -5,25 +5,27 @@ import { Icon } from "@/app/studio-icon";
 import { getDatabase } from "@/db/client";
 import { activePlanCatalog } from "@/modules/plans/service";
 import { effectiveMonthlyPriceCents, resolvePlanPriceCents } from "@/modules/plans/catalog";
-import { localizedPrice } from "@/modules/plans/pricing-display";
+import { formatExportDuration, localizedPrice } from "@/modules/plans/pricing-display";
 import { getModelRegistryEntry } from "@/modules/generation/model-registry";
 import { billingActivity } from "@/modules/billing/service";
 import type { ActivePromoOffer } from "@/modules/billing/vouchers";
 import { checkoutStates, paidPlans, topUpCodes, topUps } from "@/modules/billing/contracts";
 import css from "./billing.module.css";
+import { checkoutName } from "./checkout-name";
 import { BillingAction, CheckoutButton } from "./billing-actions";
 import { BillingPlansClient, type StudioBillingPlanCard } from "./billing-plans-client";
 import { PromoFab } from "./promo-fab";
 
-export async function BillingControls({ ownerId, currentPlan, underReview, mode, promo = null, selectedPlan = null }: {
+export async function BillingControls({ ownerId, currentPlan, underReview, mode, promo = null, selectedPlan = null, selectedInterval = null }: {
   ownerId: string;
   currentPlan: string;
   underReview: boolean;
   mode: "mock" | "test" | "live";
   promo?: ActivePromoOffer | null;
   selectedPlan?: string | null;
+  selectedInterval?: "month" | "year" | null;
 }) {
-  const [locale, { billing: copy, publicInfo, landing }, t, pricing, format, activity, catalog] = await Promise.all([
+  const [locale, { billing: copy, publicInfo, landing, projectPass }, t, pricing, format, activity, catalog] = await Promise.all([
     getLocale(),
     getMessages(),
     getTranslations("billing"),
@@ -181,12 +183,7 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode,
                   {
                     label: landing.plans.maxExport,
                     value: plan.limits.renders > 0
-                      ? `${plan.limits.maxRenderSeconds < 60
-                          ? `${plan.limits.maxRenderHeight}p · ${format.number(plan.limits.maxRenderSeconds)} ${isId ? "dtk" : "sec"}`
-                          : pricing("exportLimit", {
-                              resolution: plan.limits.maxRenderHeight,
-                              duration: Math.round(plan.limits.maxRenderSeconds / 60),
-                            })} (${plan.limits.renders}/${isId ? "bln" : "mo"})`
+                      ? `${plan.limits.maxRenderHeight}p · ${formatExportDuration(plan.limits.maxRenderSeconds, locale)} (${plan.limits.renders}/${isId ? "bln" : "mo"})`
                       : publicInfo.notAvailable,
                   },
                   {
@@ -241,7 +238,7 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode,
               .filter((card): card is StudioBillingPlanCard => card !== null)}
             copy={copy}
             currentInterval={currentInterval}
-            initialInterval={currentInterval ?? "year"}
+            initialInterval={selectedInterval ?? currentInterval ?? "year"}
             locale={locale}
             paid={paid}
             scheduledBillingInterval={scheduledBillingInterval}
@@ -297,9 +294,7 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode,
           <ul className={css.purchaseList} role="list">
             {purchases.map((item) => {
               const state = z.enum(checkoutStates).parse(item.status);
-              const name = item.kind === "topup"
-                ? t(`packs.${z.enum(topUpCodes).parse(item.code)}`)
-                : pricing(z.enum(paidPlans).parse(item.code));
+              const name = checkoutName(item, { projectPass: projectPass.title, plan: pricing, pack: (code) => t(`packs.${code}`) });
               return (
                 <li className={css.purchaseRow} key={item.id}>
                   <div className={css.purchaseMeta}>

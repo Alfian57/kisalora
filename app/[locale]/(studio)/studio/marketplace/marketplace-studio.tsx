@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ConfirmationDialog } from "@/app/confirmation-button";
 import { useState } from "react";
 import type messages from "@/messages/en.json";
 import styles from "@/app/workspace.module.css";
@@ -37,12 +38,14 @@ export function MarketplaceStudio({
   copy,
   locale,
   listings,
+  eligibleCredits,
   personalTemplates,
   myListings,
 }: {
   copy: MarketplaceCopy;
   locale: string;
   listings: PublicListing[];
+  eligibleCredits: number;
   personalTemplates: PersonalTemplate[];
   myListings: MyListing[];
 }) {
@@ -52,6 +55,7 @@ export function MarketplaceStudio({
   const [summary, setSummary] = useState("");
   const [category, setCategory] = useState("general");
   const [priceCredits, setPriceCredits] = useState(0);
+  const [purchase, setPurchase] = useState<PublicListing | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -87,7 +91,9 @@ export function MarketplaceStudio({
     }
   }
 
-  async function handlePurchase(listingId: string) {
+  async function handlePurchase(item: PublicListing) {
+    const listingId = item.id;
+    if (busyId || item.priceCredits > eligibleCredits) return copy.errorGeneric;
     setBusyId(listingId);
     setStatusMessage(null);
     try {
@@ -97,16 +103,17 @@ export function MarketplaceStudio({
           "content-type": "application/json",
           "idempotency-key": `mkt-${listingId}-${crypto.randomUUID()}`,
         },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ expectedPriceCredits: item.priceCredits }),
       });
       if (!response.ok) {
         setStatusMessage(copy.errorGeneric);
-        return;
+        return copy.errorGeneric;
       }
       setStatusMessage(copy.purchasedNotice);
       router.refresh();
     } catch {
       setStatusMessage(copy.errorGeneric);
+      return copy.errorGeneric;
     } finally {
       setBusyId(null);
     }
@@ -114,6 +121,9 @@ export function MarketplaceStudio({
 
   return (
     <div style={{ display: "grid", gap: "1.5rem" }}>
+      {purchase && <ConfirmationDialog title={copy.purchaseButton} label={copy.purchaseButton}
+        message={`${copy.priceReview} ${purchase.priceCredits} ${copy.creditsUnit} · ${copy.eligibleBalance} ${eligibleCredits} · ${copy.remainingBalance} ${eligibleCredits - purchase.priceCredits}`}
+        subject={purchase.title} onConfirm={() => handlePurchase(purchase)} onClose={() => setPurchase(null)} />}
       {statusMessage ? <p role="status" className={styles.panel} style={{ margin: 0 }}>{statusMessage}</p> : null}
 
       <section style={{ display: "grid", gap: "0.75rem" }}>
@@ -123,7 +133,7 @@ export function MarketplaceStudio({
         ) : (
           <div style={{ display: "grid", gap: "1rem", gridTemplateColumns: "repeat(auto-fill, minmax(17rem, 1fr))" }}>
             {listings.map((item) => (
-              <article key={item.id} className={styles.panel} style={{ display: "grid", gap: "0.5rem" }}>
+              <article id={`listing-${item.id}`} key={item.id} className={styles.panel} style={{ display: "grid", gap: "0.5rem" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem" }}>
                   <strong>{item.title}</strong>
                   <span>{item.priceCredits === 0 ? copy.freeLabel : `${item.priceCredits} ${copy.creditsUnit}`}</span>
@@ -139,8 +149,8 @@ export function MarketplaceStudio({
                     <button
                       type="button"
                       className={styles.primary}
-                      disabled={busyId === item.id}
-                      onClick={() => void handlePurchase(item.id)}
+                      disabled={Boolean(busyId) || item.priceCredits > eligibleCredits}
+                      onClick={() => item.priceCredits ? setPurchase(item) : void handlePurchase(item)}
                     >
                       {copy.purchaseButton}
                     </button>

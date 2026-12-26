@@ -202,6 +202,7 @@ export type TemplateStats = {
 
 export type TemplateSummary = {
   id: string;
+  canEdit?: boolean;
   scope: TemplateScope;
   name: string;
   description: string;

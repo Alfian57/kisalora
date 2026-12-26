@@ -66,7 +66,7 @@ export function Inspector(props: EditorData & {
       </div> : clip ? <ClipDetails {...props} clip={clip} key={clip.id} /> :
         <div className={styles.overview}>
           <strong>{t("timeline")}</strong>
-          <p>{data.aspectRatio} · {data.fps ?? 30} fps · {timecode(duration)}</p>
+          <p>{data.aspectRatio} · {data.fps ?? 30} fps · {timecode(duration, true, data.fps)}</p>
           <div className={styles.summary}>
             {([
               ["video", "video", "V"],

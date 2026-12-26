@@ -116,6 +116,8 @@ const generationParameters = z
     audioReferenceId: z.uuid().optional(),
     videoReferenceId: z.uuid().optional(),
     dialogueId: z.uuid().optional(),
+    dialogueRevision: z.number().int().positive().optional(),
+    voiceSpeed: z.number().min(0.7).max(1.2).optional(),
     voiceProfileVersionId: z.uuid().optional(),
     seed: z.number().int().min(0).max(2_147_483_647).optional(),
     generateAudio: z.boolean().optional(),
@@ -193,6 +195,7 @@ export const jobInput = z.strictObject({
 
 export const idempotencyKey = z.string().regex(/^[A-Za-z0-9.:_-]{1,128}$/);
 export const pageInput = z.object({
+  universeId: z.uuid().optional(),
   cursor: z.uuid().optional(),
   storyId: z.uuid().optional(),
   characterVersionId: z.uuid().optional(),

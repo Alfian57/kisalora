@@ -6,7 +6,7 @@ import {
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import {
-  compositionSchema, durationMs, FPS, sliceComposition, validateSources,
+  compositionSchema, durationMs, FPS, hasVisibleRange, sliceComposition, validateSources,
   type TimelineAspectRatio,
 } from "@/modules/timeline/composition";
 import type { RenderRequest, TimelineRenderRequest } from "./contracts";
@@ -42,17 +42,7 @@ export async function snapshotManifest(tx: Transaction, input: TimelineRenderReq
   const { range } = input;
   if (!saved.success || range.endMs > durationMs(saved.data)) invalid();
   const composition = sliceComposition(saved.data, range);
-  const visual = new Set(composition.tracks
-    .filter((track) => (track.id.startsWith("V") || track.id.startsWith("T")) && !track.hidden)
-    .map(({ id }) => id));
-  const hasVisibleContent = composition.clips.some(
-    (clip) =>
-      !clip.disabled
-      && !clip.isAdjustmentLayer
-      && visual.has(clip.trackId)
-      && (clip.opacity > 0 || clip.keyframes.length > 0),
-  );
-  if (!hasVisibleContent) invalid();
+  if (!hasVisibleRange(composition, { startMs: 0, endMs: range.endMs - range.startMs })) invalid();
   return {
     schemaVersion: 2,
     storyId: input.storyId,

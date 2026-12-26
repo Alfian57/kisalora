@@ -66,12 +66,18 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
   const active = assets.filter((row) => !row.archivedAt);
   const media = (kind: "image" | "video") => active.filter((row) => row.assetType === kind && row.approvedAt)
     .map((row) => ({ value: row.id, label: row.title || row.originalName || row.id }));
-  const locations = refs.locations.filter((row) => row.approvedAt).map((row) => ({ value: row.versionId, label: row.name }));
+  const activeLocationVersion = new Map<string, number>();
+  for (const row of refs.locations.filter((item) => item.approvedAt)) {
+    activeLocationVersion.set(row.id, Math.max(activeLocationVersion.get(row.id) ?? 0, row.version));
+  }
+  const locations = refs.locations.filter((row) => row.approvedAt).map((row) => ({
+    value: row.versionId, label: `${row.name} · v${row.version}${activeLocationVersion.get(row.id) === row.version ? ` · ${locale === "id" ? "aktif" : "active"}` : ""}`,
+  }));
   const images = media("image");
   const options = {
     images,
     clips: media("video"),
-    cast: refs.characters.filter((row) => row.approvedAt).map((row) => ({ value: row.versionId, label: row.name })),
+    cast: refs.characters.filter((row) => row.approvedAt).map((row) => ({ value: row.versionId, label: `${row.name} · v${row.version}${row.activeVersionId === row.versionId ? ` · ${locale === "id" ? "aktif" : "active"}` : ""}` })),
     people: Array.from(new Map(refs.characters.map((row) => [row.id, row.name])), ([value, label]) => ({ value, label })),
     props: world.filter((row) => row.kind === "prop" && !row.archivedAt).flatMap((row) =>
       row.versions.filter((v) => v.approvedAt).map((v) => ({ value: v.id, label: v.title }))),

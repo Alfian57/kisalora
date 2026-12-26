@@ -36,20 +36,27 @@ export default async function AiStudioPage({
   ]);
   const creativeConfig = normalizeCreativeConfig(universe.creativeConfig);
 
-  const approvedChars = Array.from(
-    new Map(refs.characters.filter((c) => c.approvedAt).map((c) => [c.id, c])).values(),
-  ).map((c) => ({
-    id: c.id,
-    versionId: c.versionId,
-    name: c.name,
-    subtitle: c.profile.role ?? "",
-    imageId: c.imageId,
-    summary: [c.appearance, c.identity].filter(Boolean).join(" · ").slice(0, 240),
+  const selectedCharVersions = new Map<string, typeof refs.characters[number]>();
+  for (const character of refs.characters.filter((item) => item.approvedAt)) {
+    const current = selectedCharVersions.get(character.id);
+    const requested = character.id === search.character && character.versionId === search.characterVersion;
+    if (!current || requested || (current.versionId !== search.characterVersion &&
+      (character.versionId === character.activeVersionId || (current.versionId !== current.activeVersionId && character.version > current.version)))) {
+      selectedCharVersions.set(character.id, character);
+    }
+  }
+  const approvedChars = Array.from(selectedCharVersions.values()).map((c) => ({
+    id: c.id, versionId: c.versionId, name: c.name, subtitle: c.profile.role ?? "",
+    imageId: c.imageId, summary: [c.appearance, c.identity].filter(Boolean).join(" · ").slice(0, 240),
   }));
 
-  const approvedPlaces = Array.from(
-    new Map(refs.locations.filter((l) => l.approvedAt).map((l) => [l.id, l])).values(),
-  ).map((l) => ({
+  const selectedPlaceVersions = new Map<string, typeof refs.locations[number]>();
+  for (const place of refs.locations.filter((item) => item.approvedAt)) {
+    const current = selectedPlaceVersions.get(place.id);
+    if (!current || place.versionId === search.placeVersion ||
+      (current.versionId !== search.placeVersion && place.version > current.version)) selectedPlaceVersions.set(place.id, place);
+  }
+  const approvedPlaces = Array.from(selectedPlaceVersions.values()).map((l) => ({
     id: l.id,
     versionId: l.versionId,
     name: l.name,
@@ -132,6 +139,8 @@ export default async function AiStudioPage({
     assetId: job.assetId,
     provider: job.provider,
     createdAt: job.createdAt.toISOString(),
+    approvedAt: job.approvedAt?.toISOString() ?? null,
+    cancelRequestedAt: job.cancelRequestedAt?.toISOString() ?? null,
   }));
 
   return (

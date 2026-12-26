@@ -11,9 +11,13 @@ import { getDatabase } from "@/db/client";
 import {
   characters,
   characterVersions,
+  characterRelationships,
+  characterReferenceSlots,
+  referenceSlots,
   dialogueLines,
   locations,
   locationVersions,
+  locationConnections,
   scenes,
   shots,
   storedImages,
@@ -31,10 +35,17 @@ import { commitAssetBuffer, deleteStoredObject } from "@/modules/asset/storage";
 import { userMediaObjectKey } from "@/modules/asset/storage-adapter";
 import { lockVerifiedOwner } from "@/modules/credit/ledger";
 import { enforceAccountCapacity, enforceCount, readEffectivePlan } from "@/modules/plans/entitlements";
-import { shotProduction, type ShotProduction } from "@/modules/story/production";
+import { characterProfile, locationDetails, shotProduction, type ShotProduction } from "@/modules/story/production";
 import { compositionSchema } from "@/modules/timeline/composition";
 import { normalizeCreativeConfig, universeCreativeConfigSchema } from "@/modules/universe/creative-config";
 import { readZipArchive } from "./zip-reader";
+import { portableAssetReferences, portableOmission } from "./portable-coverage";
+import { characterPersonaSchema } from "@/modules/story/persona";
+import { relationshipInput } from "@/modules/story/relationship-contracts";
+import { locationConnectionInput, placeProfileSchema } from "@/modules/world/place-contracts";
+import { worldProfileSchema } from "@/modules/world/world-profile";
+import { recordInput } from "@/modules/world/contracts";
+
 
 const execFile = promisify(execFileCallback);
 
@@ -126,11 +137,19 @@ const importedAssetMetaSchema = z.object({
   durationMs: z.number().int().positive().nullable().optional(),
   sha256: z.string().max(64).nullable().optional(),
   approved: z.boolean().optional(),
+  archived: z.boolean().optional(),
+  renderSource: z.string().max(16).optional(),
+  parentAssetId: z.string().nullable().optional(),
+  originPrompt: z.string().optional(),
+  originProvider: z.string().max(120).optional(),
   path: z.string().min(1).max(240),
 });
 
+const approvalDate = z.iso.datetime().nullable().optional();
+const versionFields = { approvedAt: approvalDate, id: z.string().optional() };
 const importedCharacterVersionSchema = z.object({
-  id: z.string().optional(),
+  ...versionFields,
+  profile: characterProfile.optional(),
   version: z.number().int().positive().default(1),
   label: z.string().max(80).optional(),
   identity: z.string().default(""),
@@ -139,6 +158,16 @@ const importedCharacterVersionSchema = z.object({
 });
 
 const importedCharacterSchema = z.object({
+  versionId: z.string().optional(),
+  version: z.number().int().positive().optional(),
+  profile: characterProfile.optional(),
+  approvedAt: approvalDate,
+  label: z.string().max(80).optional(),
+  activeVersionId: z.string().nullable().optional(),
+  voiceProfileId: z.string().nullable().optional(),
+  persona: characterPersonaSchema.partial().optional(),
+  graphX: z.number().int().nullable().optional(),
+  graphY: z.number().int().nullable().optional(),
   id: z.string().optional(),
   name: z.string().trim().min(1).max(120),
   versions: z.array(importedCharacterVersionSchema).max(20).optional(),
@@ -148,13 +177,21 @@ const importedCharacterSchema = z.object({
 });
 
 const importedLocationVersionSchema = z.object({
-  id: z.string().optional(),
+  ...versionFields,
+  details: locationDetails.optional(),
   version: z.number().int().positive().default(1),
   description: z.string().default(""),
   imageId: z.string().nullable().optional(),
 });
 
 const importedLocationSchema = z.object({
+  versionId: z.string().optional(),
+  version: z.number().int().positive().optional(),
+  details: locationDetails.optional(),
+  approvedAt: approvalDate,
+  placeProfile: placeProfileSchema.partial().optional(),
+  mapX: z.number().int().nullable().optional(),
+  mapY: z.number().int().nullable().optional(),
   id: z.string().optional(),
   name: z.string().trim().min(1).max(120),
   versions: z.array(importedLocationVersionSchema).max(20).optional(),
@@ -162,19 +199,30 @@ const importedLocationSchema = z.object({
   imageId: z.string().nullable().optional(),
 });
 
+const recordDetails = recordInput.omit({ kind: true, title: true, description: true, referenceId: true }).partial().extend({
+  material: z.string().optional(), source: z.string().optional(), era: z.string().optional(), base: z.string().optional(),
+});
 const importedWorldRecordSchema = z.object({
+  id: z.string().optional(),
+  activeVersion: z.number().int().positive().nullable().optional(),
+  profile: worldProfileSchema.partial().optional(),
+  archivedAt: approvalDate,
   kind: z.string().trim().min(1).max(48),
   versions: z.array(
     z.object({
+      ...versionFields,
+      details: recordDetails.optional(),
       version: z.number().int().positive().default(1),
       title: z.string().trim().min(1).max(120),
       description: z.string().default(""),
       referenceId: z.string().nullable().optional(),
     }),
-  ).min(1).max(20),
+  ).max(20),
 });
 
 const importedDialogueSchema = z.object({
+  id: z.string().optional(),
+  voiceProfileVersionId: z.string().nullable().optional(),
   speaker: z.string().trim().min(1).max(120),
   text: z.string().trim().min(1).max(2000),
   spokenLanguage: z.string().trim().min(2).max(35).default("en"),
@@ -195,11 +243,40 @@ const importedShotSchema = z.object({
   camera: z.string().max(160).optional(),
   durationMs: z.number().int().positive().max(600_000).default(4000),
   characterVersionId: z.string().nullable().optional(),
-  production: z.record(z.string(), z.unknown()).optional(),
+  production: shotProduction.optional(),
+  tailFrameAssetId: z.string().nullable().optional(),
+  continuityMeta: z.object({
+    isBridgeShot: z.boolean().optional(),
+    bridgeSourceSceneId: z.string().nullable().optional(),
+    relayFromShotId: z.string().nullable().optional(),
+    endFrameAssetId: z.string().nullable().optional(),
+    screenDirection: z.enum(["left-to-right", "right-to-left", "toward-camera", "away-from-camera", "neutral"]).optional(),
+    continuityWeave: z.string().optional(),
+    autoSplitGroupId: z.string().nullable().optional(),
+    autoSplitIndex: z.number().int().optional(),
+    autoSplitTotal: z.number().int().optional(),
+  }).optional(),
   dialogue: z.array(importedDialogueSchema).max(50).optional(),
 });
 
+const sceneState = z.object({
+  outfit: z.string().optional(), props: z.string().optional(), time: z.string().optional(),
+  condition: z.string().optional(), weather: z.string().optional(), lighting: z.string().optional(),
+  mood: z.string().optional(), custom: z.record(z.string(), z.string()).optional(),
+});
 const importedSceneSchema = z.object({
+  id: z.string().optional(),
+  before: sceneState.optional(),
+  after: sceneState.optional(),
+  continuitySnapshot: z.object({
+    cutGrammar: z.enum(["continuous", "j-cut", "l-cut", "match-cut", "dissolve", "fade-black", "time-skip"]).optional(),
+    inheritedFromSceneId: z.string().nullable().optional(),
+    bridgeArrivalNote: z.string().optional(),
+    smoothnessScore: z.number().optional(),
+    screenDirection: z.enum(["left-to-right", "right-to-left", "toward-camera", "away-from-camera", "neutral"]).optional(),
+    lightingPalette: z.string().optional(),
+    audioPreLapMs: z.number().optional(),
+  }).optional(),
   position: z.number().int().nonnegative().optional(),
   title: z.string().trim().min(1).max(120),
   summary: z.string().optional(),
@@ -209,6 +286,9 @@ const importedSceneSchema = z.object({
 });
 
 const importedStorySchema = z.object({
+  id: z.string().optional(),
+  season: z.number().int().positive().nullable().optional(),
+  episode: z.number().int().positive().nullable().optional(),
   title: z.string().trim().min(1).max(120),
   synopsis: z.string().optional(),
   narrative: z.string().optional(),
@@ -219,10 +299,14 @@ const importedStorySchema = z.object({
 });
 
 const importedVoiceProfileSchema = z.object({
+  id: z.string().optional(),
+  activeVersionId: z.string().nullable().optional(),
   name: z.string().trim().min(1).max(100),
   code: z.string().trim().min(1).max(80),
   versions: z.array(
     z.object({
+      ...versionFields,
+      sampleAssetId: z.string().nullable().optional(),
       version: z.number().int().positive().default(1),
       providerVoiceId: z.string().trim().min(1).max(80).default("Rachel"),
       language: z.string().trim().min(2).max(35).default("en"),
@@ -231,11 +315,13 @@ const importedVoiceProfileSchema = z.object({
       pitch: z.enum(["low", "normal", "high"]).default("normal"),
       notes: z.string().default(""),
     }),
-  ).min(1).max(15),
+  ).max(15),
 });
 
-const portableManifestSchema = z.object({
-  schemaVersion: z.literal(1),
+export const portableManifestSchema = z.object({
+  schemaVersion: z.union([z.literal(1), z.literal(2)]),
+  complete: z.boolean().optional(),
+  omissions: z.array(portableOmission).optional(),
   project: z.object({
     universe: z.object({
       name: z.string().trim().min(1).max(120),
@@ -254,6 +340,11 @@ const portableManifestSchema = z.object({
     world: z.array(importedWorldRecordSchema).max(100).optional(),
     voiceProfiles: z.array(importedVoiceProfileSchema).max(50).optional(),
     stories: z.array(importedStorySchema).max(50).optional(),
+    relationships: z.array(z.record(z.string(), z.unknown())).optional(),
+    connections: z.array(z.record(z.string(), z.unknown())).optional(),
+    slots: z.array(z.object({
+      versionId: z.string(), slot: z.enum(referenceSlots), assetId: z.string(), notes: z.string().max(500),
+    })).optional(),
   }),
   assets: z.array(importedAssetMetaSchema).max(200).default([]),
 });
@@ -264,11 +355,7 @@ const ALLOWED_MIMES: Record<"image" | "audio" | "video", readonly string[]> = {
   video: ["video/mp4", "video/webm"],
 };
 
-export async function importPortableProjectZip(
-  ownerId: string,
-  zipBuffer: Buffer,
-  options?: { nameOverride?: string },
-) {
+function inspectPortableArchive(zipBuffer: Buffer) {
   if (!zipBuffer.length) {
     throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
   }
@@ -276,7 +363,7 @@ export async function importPortableProjectZip(
     throw new ApiError(413, "PAYLOAD_TOO_LARGE", "errors.validation");
   }
 
-  let entries;
+  let entries: ReturnType<typeof readZipArchive>;
   try {
     entries = readZipArchive(zipBuffer);
   } catch {
@@ -295,8 +382,56 @@ export async function importPortableProjectZip(
     throw new ApiError(400, "INVALID_MANIFEST", "errors.validation");
   }
 
-  const charList = manifest.project.characters ?? manifest.project.references?.characters ?? [];
-  const locList = manifest.project.locations ?? manifest.project.references?.locations ?? [];
+
+  const omissions = [...(manifest.omissions ?? [])];
+  const included = new Set<string>();
+  const seen = new Set<string>();
+  for (const asset of manifest.assets) {
+    if (seen.has(asset.id)) throw new ApiError(400, "INVALID_MANIFEST", "errors.validation");
+    seen.add(asset.id);
+    if (entries.get(asset.path)?.data.length) included.add(asset.id);
+    else omissions.push({ assetId: asset.id, title: asset.title || asset.name || asset.id, reason: "missing", references: [] });
+  }
+  for (const [assetId, references] of portableAssetReferences(manifest.project)) {
+    if (!included.has(assetId) && !omissions.some((item) => item.assetId === assetId)) {
+      omissions.push({ assetId, title: assetId, reason: "missing", references });
+    }
+  }
+  if (manifest.schemaVersion === 2 && (manifest.complete === undefined
+    || (manifest.complete && omissions.length) || (!manifest.complete && !omissions.length))) {
+    throw new ApiError(400, "INVALID_MANIFEST", "errors.validation");
+  }
+  return { entries, manifest, omissions, legacy: manifest.schemaVersion === 1 };
+}
+
+export function previewPortableImport(zipBuffer: Buffer) {
+  const { omissions, legacy } = inspectPortableArchive(zipBuffer);
+  return { omissions, legacy, archiveKey: createHash("sha256").update(zipBuffer).digest("hex") };
+}
+
+export async function importPortableProjectZip(
+  ownerId: string,
+  zipBuffer: Buffer,
+  options?: { nameOverride?: string; acknowledgedArchiveKey?: string },
+) {
+  const { entries, manifest, omissions, legacy } = inspectPortableArchive(zipBuffer);
+  const legacyCharacters = Map.groupBy(manifest.project.references?.characters ?? [], (row) => row.id ?? randomUUID());
+  const charList = manifest.project.characters ?? Array.from(legacyCharacters.values(), (group) => ({
+    ...group[0],
+    versions: group.flatMap((row, index) => row.versions ?? [{
+      id: row.versionId, version: row.version ?? index + 1, profile: row.profile,
+      label: row.label, identity: row.identity ?? row.name, appearance: row.appearance,
+      imageId: row.imageId, approvedAt: row.approvedAt,
+    }]),
+  }));
+  const legacyLocations = Map.groupBy(manifest.project.references?.locations ?? [], (row) => row.id ?? randomUUID());
+  const locList = manifest.project.locations ?? Array.from(legacyLocations.values(), (group) => ({
+    ...group[0],
+    versions: group.flatMap((row, index) => row.versions ?? [{
+      id: row.versionId, version: row.version ?? index + 1, description: row.description ?? row.name,
+      details: row.details, imageId: row.imageId, approvedAt: row.approvedAt,
+    }]),
+  }));
   const storyList = manifest.project.stories ?? [];
   const worldList = manifest.project.world ?? [];
   const voiceList = manifest.project.voiceProfiles ?? [];
@@ -360,6 +495,9 @@ export async function importPortableProjectZip(
     });
   }
 
+  if ((legacy || omissions.length) && options?.acknowledgedArchiveKey !== createHash("sha256").update(zipBuffer).digest("hex")) {
+    throw new ApiError(409, "IMPORT_REVIEW_REQUIRED", "errors.validation");
+  }
   const totalImportBytes = preparedMedia.reduce((sum, m) => sum + m.data.length, 0);
   const writtenKeys: string[] = [];
   const db = getDatabase();
@@ -452,16 +590,67 @@ export async function importPortableProjectZip(
         .returning();
       const universeId = createdUniverse!.id;
 
+      const ids = new Map<string, string>();
+      function allocate(oldId: string | null | undefined) {
+        if (!oldId) return randomUUID();
+        if (ids.has(oldId)) throw new ApiError(400, "INVALID_MANIFEST", "errors.validation");
+        const id = randomUUID();
+        ids.set(oldId, id);
+        return id;
+      }
+      function mapped(oldId: string | null | undefined) {
+        return oldId ? ids.get(oldId) ?? null : null;
+      }
+      for (const item of preparedMedia) allocate(item.oldId);
+      for (const group of [charList, locList, worldList, voiceList]) {
+        for (const entity of group) {
+          if (entity.id) allocate(entity.id);
+          for (const version of entity.versions ?? []) if (version.id) allocate(version.id);
+        }
+      }
+      for (const story of storyList) {
+        if (story.id) allocate(story.id);
+        for (const scene of story.scenes ?? []) {
+          if (scene.id) allocate(scene.id);
+          for (const shot of scene.shots ?? []) {
+            if (shot.id) allocate(shot.id);
+            for (const line of shot.dialogue ?? []) if (line.id) allocate(line.id);
+          }
+        }
+      }
+      // Remap structured creative links; omitted media become null or are removed from ID arrays.
+      function remap(value: unknown, field = ""): unknown {
+        if (Array.isArray(value)) {
+          return value.map((item) => remap(item, field.endsWith("Ids") ? field.slice(0, -1) : field))
+            .filter((item) => item !== null);
+        }
+        if (value && typeof value === "object") {
+          return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, remap(item, key)]));
+        }
+        if (typeof value === "string" && field.endsWith("Id")) return mapped(value);
+        return value;
+      }
+      function creative<T>(schema: z.ZodType<T>, value: unknown): T | undefined {
+        if (value === undefined) return undefined;
+        const parsed = schema.safeParse(remap(value));
+        if (!parsed.success) throw new ApiError(400, "INVALID_MANIFEST", "errors.validation");
+        return parsed.data;
+      }
+
       // Persist media into active storage backend (strict local OR s3)
       const assetIdMap = new Map<string, string>();
       for (const item of preparedMedia) {
         const [insertedAsset] = await tx
           .insert(storedImages)
           .values({
+            id: mapped(item.oldId)!,
             ownerUserId: ownerId,
             universeId,
             assetType: item.meta.type,
-            renderSource: "upload",
+            renderSource: item.meta.renderSource ?? "upload",
+            originPrompt: item.meta.originPrompt ?? "",
+            originProvider: item.meta.originProvider ?? "",
+            archivedAt: item.meta.archived ? now : null,
             originalName: (item.meta.name || `imported-${item.oldId}`).slice(0, 180),
             title: (item.meta.title || item.meta.name || "Imported asset").slice(0, 120),
             folder: (item.meta.folder || "Imported").slice(0, 80),
@@ -473,7 +662,7 @@ export async function importPortableProjectZip(
             height: item.height,
             durationMs: item.durationMs,
             readyAt: now,
-            approvedAt: item.meta.approved === false ? null : now,
+            approvedAt: item.meta.approved === true ? now : null,
             createdAt: now,
           })
           .returning({ id: storedImages.id });
@@ -482,6 +671,11 @@ export async function importPortableProjectZip(
         await commitAssetBuffer(ownerId, universeId, item.meta.type, newAssetId, item.data, item.mime);
         writtenKeys.push(userMediaObjectKey(ownerId, universeId, item.meta.type, newAssetId));
         assetIdMap.set(item.oldId, newAssetId);
+      }
+
+      for (const item of preparedMedia) {
+        const parentAssetId = mapped(item.meta.parentAssetId);
+        if (parentAssetId) await tx.update(storedImages).set({ parentAssetId }).where(eq(storedImages.id, mapped(item.oldId)!));
       }
 
       if (manifest.project.universe.coverAssetId) {
@@ -495,13 +689,14 @@ export async function importPortableProjectZip(
       for (const vp of voiceList) {
         const [createdVp] = await tx
           .insert(voiceProfiles)
-          .values({ universeId, name: vp.name, code: vp.code, createdAt: now, updatedAt: now })
+          .values({ id: mapped(vp.id) ?? undefined, universeId, name: vp.name, code: vp.code, createdAt: now, updatedAt: now })
           .returning();
         let activeVerId: string | null = null;
         for (const [idx, ver] of vp.versions.entries()) {
           const [createdVer] = await tx
             .insert(voiceProfileVersions)
             .values({
+              id: mapped(ver.id) ?? undefined,
               profileId: createdVp!.id,
               version: ver.version || idx + 1,
               providerVoiceId: ver.providerVoiceId,
@@ -510,11 +705,12 @@ export async function importPortableProjectZip(
               pace: ver.pace,
               pitch: ver.pitch,
               notes: ver.notes,
-              approvedAt: now,
+              sampleAssetId: mapped(ver.sampleAssetId),
+              approvedAt: ver.approvedAt ? new Date(ver.approvedAt) : null,
               createdAt: now,
             })
             .returning({ id: voiceProfileVersions.id });
-          activeVerId = createdVer!.id;
+          if (ver.approvedAt && (vp.activeVersionId ? vp.activeVersionId === ver.id : vp.activeVersionId === undefined)) activeVerId = createdVer!.id;
         }
         if (activeVerId) {
           await tx.update(voiceProfiles).set({ activeVersionId: activeVerId }).where(eq(voiceProfiles.id, createdVp!.id));
@@ -526,9 +722,13 @@ export async function importPortableProjectZip(
       for (const ch of charList) {
         const [createdChar] = await tx
           .insert(characters)
-          .values({ universeId, name: ch.name, createdAt: now })
+          .values({
+            id: mapped(ch.id) ?? undefined, universeId, name: ch.name, createdAt: now,
+            persona: creative(characterPersonaSchema.partial(), ch.persona),
+            graphX: ch.graphX, graphY: ch.graphY, voiceProfileId: mapped(ch.voiceProfileId),
+          })
           .returning();
-        const versions = ch.versions?.length
+        const versions: z.infer<typeof importedCharacterVersionSchema>[] = ch.versions?.length
           ? ch.versions
           : [{ version: 1, identity: ch.identity ?? ch.name, appearance: ch.appearance ?? "", imageId: ch.imageId ?? null }];
         let lastVerId: string | null = null;
@@ -536,17 +736,19 @@ export async function importPortableProjectZip(
           const [createdVer] = await tx
             .insert(characterVersions)
             .values({
+              id: mapped(ver.id) ?? undefined,
               characterId: createdChar!.id,
-              version: idx + 1,
+              version: ver.version || idx + 1,
+              profile: creative(characterProfile, ver.profile),
               label: ver.label ?? "",
-              identity: ver.identity || ch.name,
+              identity: ver.identity,
               appearance: ver.appearance ?? "",
               imageId: ver.imageId ? (assetIdMap.get(ver.imageId) ?? null) : null,
-              approvedAt: now,
+              approvedAt: ver.approvedAt ? new Date(ver.approvedAt) : null,
               createdAt: now,
             })
             .returning({ id: characterVersions.id });
-          lastVerId = createdVer!.id;
+          if (ver.approvedAt && (ch.activeVersionId ? ch.activeVersionId === ver.id : ch.activeVersionId === undefined)) lastVerId = createdVer!.id;
           if (ver.id) charVersionMap.set(ver.id, createdVer!.id);
         }
         if (lastVerId) {
@@ -559,20 +761,23 @@ export async function importPortableProjectZip(
       for (const loc of locList) {
         const [createdLoc] = await tx
           .insert(locations)
-          .values({ universeId, name: loc.name, createdAt: now })
+          .values({ id: mapped(loc.id) ?? undefined, universeId, name: loc.name, createdAt: now,
+            placeProfile: creative(placeProfileSchema.partial(), loc.placeProfile), mapX: loc.mapX, mapY: loc.mapY })
           .returning();
-        const versions = loc.versions?.length
+        const versions: z.infer<typeof importedLocationVersionSchema>[] = loc.versions?.length
           ? loc.versions
           : [{ version: 1, description: loc.description ?? loc.name, imageId: loc.imageId ?? null }];
         for (const [idx, ver] of versions.entries()) {
           const [createdVer] = await tx
             .insert(locationVersions)
             .values({
+              id: mapped(ver.id) ?? undefined,
               locationId: createdLoc!.id,
-              version: idx + 1,
-              description: ver.description || loc.name,
+              version: ver.version || idx + 1,
+              details: creative(locationDetails, ver.details),
+              description: ver.description,
               imageId: ver.imageId ? (assetIdMap.get(ver.imageId) ?? null) : null,
-              approvedAt: now,
+              approvedAt: ver.approvedAt ? new Date(ver.approvedAt) : null,
               createdAt: now,
             })
             .returning({ id: locationVersions.id });
@@ -584,16 +789,21 @@ export async function importPortableProjectZip(
       for (const rec of worldList) {
         const [createdRec] = await tx
           .insert(worldRecords)
-          .values({ universeId, kind: rec.kind, activeVersion: rec.versions.length, createdAt: now })
+          .values({ id: mapped(rec.id) ?? undefined, universeId, kind: rec.kind,
+            activeVersion: rec.activeVersion !== undefined ? rec.activeVersion : Math.max(0, ...rec.versions.filter((version) => version.approvedAt).map((version) => version.version)) || null,
+            profile: creative(worldProfileSchema.partial(), rec.profile),
+            archivedAt: rec.archivedAt ? new Date(rec.archivedAt) : null, createdAt: now })
           .returning();
         for (const [idx, ver] of rec.versions.entries()) {
           await tx.insert(worldRecordVersions).values({
+            id: mapped(ver.id) ?? undefined,
             recordId: createdRec!.id,
-            version: idx + 1,
+            version: ver.version || idx + 1,
+            details: creative(recordDetails, ver.details),
             title: ver.title,
             description: ver.description,
             referenceId: ver.referenceId ? (assetIdMap.get(ver.referenceId) ?? null) : null,
-            approvedAt: now,
+            approvedAt: ver.approvedAt ? new Date(ver.approvedAt) : null,
             createdAt: now,
           });
         }
@@ -604,8 +814,11 @@ export async function importPortableProjectZip(
         const [createdStory] = await tx
           .insert(stories)
           .values({
+            id: mapped(st.id) ?? undefined,
             universeId,
             title: st.title,
+            season: st.season ?? null,
+            episode: st.episode ?? null,
             synopsis: st.synopsis ?? "",
             narrative: st.narrative ?? "",
             style: st.style ?? "",
@@ -615,11 +828,15 @@ export async function importPortableProjectZip(
           })
           .returning();
         const shotIdMap = new Map<string, string>();
+        const groups = new Map<string, string>();
         for (const [sceneIdx, sc] of (st.scenes ?? []).entries()) {
           const [createdScene] = await tx
             .insert(scenes)
             .values({
+              id: mapped(sc.id) ?? undefined,
               storyId: createdStory!.id,
+              before: sc.before, after: sc.after,
+              continuitySnapshot: sc.continuitySnapshot ? { ...sc.continuitySnapshot, inheritedFromSceneId: mapped(sc.continuitySnapshot.inheritedFromSceneId) } : undefined,
               position: sceneIdx + 1,
               title: sc.title,
               summary: sc.summary ?? "",
@@ -629,41 +846,31 @@ export async function importPortableProjectZip(
             })
             .returning();
           for (const [shotIdx, sh] of (sc.shots ?? []).entries()) {
-            let remappedProd: ShotProduction = {};
-            if (sh.production) {
-              const rawProd = sh.production;
-              const candidate: Record<string, unknown> = {};
-              if (typeof rawProd.pictureId === "string") {
-                candidate.pictureId = assetIdMap.get(rawProd.pictureId) ?? null;
-              }
-              if (typeof rawProd.videoId === "string") {
-                candidate.videoId = assetIdMap.get(rawProd.videoId) ?? null;
-              }
-              if (Array.isArray(rawProd.takeIds)) {
-                candidate.takeIds = rawProd.takeIds
-                  .filter((id): id is string => typeof id === "string")
-                  .map((id) => assetIdMap.get(id))
-                  .filter((id): id is string => Boolean(id));
-              }
-              if (Array.isArray(rawProd.castVersionIds)) {
-                candidate.castVersionIds = rawProd.castVersionIds
-                  .filter((id): id is string => typeof id === "string")
-                  .map((id) => charVersionMap.get(id))
-                  .filter((id): id is string => Boolean(id));
-              }
-              for (const k of ["status", "notes", "framing", "movement", "lens", "lighting", "sound"] as const) {
-                if (typeof rawProd[k] === "string") candidate[k] = rawProd[k];
-              }
-              const parsedProd = shotProduction.safeParse(candidate);
-              if (parsedProd.success) remappedProd = parsedProd.data;
-            }
+            const raw = sh.production;
+            const remappedProd: ShotProduction = raw ? {
+              ...raw,
+              pictureId: mapped(raw.pictureId), videoId: mapped(raw.videoId),
+              takeIds: raw.takeIds?.flatMap((id) => mapped(id) ?? []),
+              castVersionIds: raw.castVersionIds?.flatMap((id) => mapped(id) ?? []),
+              props: raw.props?.flatMap((prop) => {
+                const versionId = mapped(prop.versionId);
+                return versionId ? [{ ...prop, versionId, ownerId: mapped(prop.ownerId) }] : [];
+              }),
+              status: raw.status === "approved" && !mapped(raw.pictureId) && !mapped(raw.videoId) ? "draft" : raw.status,
+            } : {};
             const [createdShot] = await tx
               .insert(shots)
               .values({
+                id: mapped(sh.id) ?? undefined,
                 sceneId: createdScene!.id,
+                tailFrameAssetId: mapped(sh.tailFrameAssetId),
+                continuityMeta: sh.continuityMeta ? {
+                  ...sh.continuityMeta, bridgeSourceSceneId: mapped(sh.continuityMeta.bridgeSourceSceneId),
+                  relayFromShotId: mapped(sh.continuityMeta.relayFromShotId), endFrameAssetId: mapped(sh.continuityMeta.endFrameAssetId),
+                } : undefined,
                 position: shotIdx + 1,
                 title: sh.title,
-                action: sh.action || sh.title,
+                action: sh.action,
                 visualPrompt: sh.visualPrompt || sh.prompt || "",
                 camera: sh.camera ?? "",
                 durationMs: sh.durationMs,
@@ -676,11 +883,13 @@ export async function importPortableProjectZip(
               shotIdMap.set(sh.id, createdShot.id);
             }
             for (const dlg of sh.dialogue ?? []) {
-              const safeEnd = Math.max(dlg.startMs + 100, Math.min(dlg.endMs, sh.durationMs));
+              const safeEnd = Math.min(dlg.endMs, sh.durationMs);
               if (safeEnd <= dlg.startMs) continue;
               await tx.insert(dialogueLines).values({
+                id: mapped(dlg.id) ?? undefined,
                 storyId: createdStory!.id,
                 shotId: createdShot!.id,
+                voiceProfileVersionId: mapped(dlg.voiceProfileVersionId),
                 speaker: dlg.speaker,
                 text: dlg.text,
                 spokenLanguage: dlg.spokenLanguage,
@@ -702,8 +911,10 @@ export async function importPortableProjectZip(
               const mappedAssetId = clip.assetId ? (assetIdMap.get(clip.assetId) ?? null) : null;
               if (clip.assetId && !mappedAssetId) return [];
               const mappedShotId = clip.shotId ? (shotIdMap.get(clip.shotId) ?? null) : null;
+              if (clip.groupId && !groups.has(clip.groupId)) groups.set(clip.groupId, randomUUID());
               return [{
                 ...clip,
+                groupId: clip.groupId ? groups.get(clip.groupId)! : null,
                 id: randomUUID(),
                 assetId: mappedAssetId,
                 shotId: mappedShotId,
@@ -720,6 +931,21 @@ export async function importPortableProjectZip(
         }
       }
 
+      for (const row of manifest.project.relationships ?? []) {
+        const { sourceCharacterId, targetCharacterId, label, reverseLabel, category, direction, status, strength, description, storyLinks } = row;
+        const values = creative(relationshipInput, { sourceCharacterId, targetCharacterId, label, reverseLabel, category, direction, status, strength, description, storyLinks });
+        if (values) await tx.insert(characterRelationships).values({ ...values, universeId });
+      }
+      for (const row of manifest.project.connections ?? []) {
+        const { sourceLocationId, targetLocationId, label, reverseLabel, category, direction, status, travelTime, description, storyLinks } = row;
+        const values = creative(locationConnectionInput, { sourceLocationId, targetLocationId, label, reverseLabel, category, direction, status, travelTime, description, storyLinks });
+        if (values) await tx.insert(locationConnections).values({ ...values, universeId });
+      }
+      for (const slot of manifest.project.slots ?? []) {
+        const versionId = mapped(slot.versionId);
+        const assetId = mapped(slot.assetId);
+        if (versionId && assetId) await tx.insert(characterReferenceSlots).values({ versionId, assetId, slot: slot.slot, notes: slot.notes });
+      }
       return {
         universe: createdUniverse!,
         importedCounts: {

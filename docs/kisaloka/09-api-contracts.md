@@ -210,6 +210,10 @@ POST /generation/jobs with Idempotency-Key header (unique per operation) and bod
 - `POST /api/v1/shots/:id/visual-consistency` — deterministic Sharp visual consistency scoring + optional consent/role/plan-gated OpenRouter vision augmentation.
 - `GET/POST /api/v1/teams`, `GET/PATCH/DELETE /api/v1/teams/:id`, `POST /api/v1/teams/:id/invitations`, `POST /api/v1/teams/invitations/accept`, `DELETE /api/v1/teams/:id/members/:memberId`, `PATCH /api/v1/universes/:id/team` — Organization / Team Workspaces CRUD, hashed invitations, seat-cap enforcement, and project linking.
 
+### Audit portability and job filtering
+
+Portable project export jobs expose a preflight on `GET /api/v1/universes/{id}/exports/jobs?preview=portable_pack`, returning included media count, omitted media/references, and a confirmation key. A partial export POST supplies that key as `partialKey`; the worker checks the omissions again before writing its archive. Version 2 manifest imports use the same 95 MB/200-entry limits. The multipart import endpoint accepts `preview=true` and, for a partial or legacy archive, an `acknowledgedArchiveKey` from the preview response. Generation job lists accept an optional `universeId` filter applied before pagination. A private project restore uses `POST /api/v1/universes/{id}/restore?private=true` to unpublish its portfolio preview in the restore transaction.
+
 ### Structured generation jobs
 - `POST /api/v1/stories/:id/generate-scene/quote` accepts the scene request and returns the quote ID, price, balance and effective shot count.
 - `POST /api/v1/stories/:id/generate-scene/preview` and `POST /api/v1/stories/:id/timeline/auto-caption` accept `{ quoteId }` and an `Idempotency-Key`; both return HTTP 202 with a job ID.

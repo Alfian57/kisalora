@@ -876,6 +876,7 @@ export async function listJobs(db: Database, ownerId: string, page: z.infer<type
     .where(
       and(
         eq(generationJobs.ownerUserId, ownerId),
+        page.universeId ? eq(generationJobs.universeId, page.universeId) : undefined,
         page.characterVersionId ? sql`${generationQuotes.parameters}->>'characterVersionId' = ${page.characterVersionId}` : undefined,
         page.storyId ? sql`${generationQuotes.parameters}->>'storyId' = ${page.storyId}` : undefined,
         page.cursor

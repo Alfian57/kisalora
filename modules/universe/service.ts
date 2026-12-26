@@ -248,21 +248,22 @@ export async function updateUniverse(ownerId: string, id: string, input: z.infer
   });
 }
 
-export async function setUniverseState(ownerId: string, id: string, state: "archive" | "restore") {
+export async function setUniverseState(ownerId: string, id: string, state: "archive" | "restore", restorePrivate = false) {
   const now = new Date();
   const changes = {
     archive: { archivedAt: sql`coalesce(${universes.archivedAt}, ${now.toISOString()}::timestamptz)` },
     restore: { archivedAt: null },
   };
-  const [entry] = await getDatabase().update(universes).set({
-    ...changes[state], updatedAt: now, revision: sql`${universes.revision} + 1`,
-  })
-    .where(and(owned(ownerId, id), isNull(universes.deletedAt)))
-    .returning(fields);
-  if (!entry) {
-    throw missing();
-  }
-  return entry;
+  return getDatabase().transaction(async (tx) => {
+    const [entry] = await tx.update(universes).set({
+      ...changes[state], updatedAt: now, revision: sql`${universes.revision} + 1`,
+    }).where(and(owned(ownerId, id), isNull(universes.deletedAt))).returning(fields);
+    if (!entry) throw missing();
+    if (state === "restore" && restorePrivate) {
+      await tx.update(portfolioEntries).set({ published: false, updatedAt: now }).where(eq(portfolioEntries.universeId, id));
+    }
+    return entry;
+  });
 }
 
 export async function deleteUniverse(ownerId: string, id: string) {

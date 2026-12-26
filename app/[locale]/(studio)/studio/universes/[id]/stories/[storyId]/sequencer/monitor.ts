@@ -12,7 +12,9 @@ import {
 import {
   hasActiveMask, renderVectorShapeSvg, type ChromaKey, type ClipMask, type ShapeStyle,
 } from "@/modules/timeline/shapes";
-import { hasActiveSpeedCurve, sourceOffsetFromSpeedCurve, speedAtNormalized } from "@/modules/timeline/speed";
+import { textAnimationState } from "@/modules/timeline/text";
+import { clipSourceTime } from "@/modules/timeline/composition";
+import { hasActiveSpeedCurve, speedAtNormalized } from "@/modules/timeline/speed";
 import { cssFontFamily, textLayout } from "@/modules/timeline/text";
 import type { Media } from "@/modules/timeline/assembly";
 import { contentUrl } from "./editor-types";
@@ -578,19 +580,9 @@ export class Monitor {
         const volume = !inCore || track.muted || clip.muted || soloBlocked ? 0 : track.gain * dynamicGain * level;
 
         const isFrozen = clip.freezeAtSourceMs !== null && clip.freezeAtSourceMs !== undefined;
-        let mediaMs: number;
-        let currentSpeed = clip.speed;
-        if (isFrozen) {
-          mediaMs = clip.freezeAtSourceMs!;
-        } else if (hasActiveSpeedCurve(clip.speedCurve)) {
-          const offset = sourceOffsetFromSpeedCurve(clampedElapsed, clip.durationMs, clip.speedCurve, clip.speed);
-          mediaMs = clip.sourceMs + offset;
-          currentSpeed = speedAtNormalized(clip.speedCurve, clampedElapsed / Math.max(1, clip.durationMs));
-        } else if (clip.reversed) {
-          mediaMs = clip.sourceMs + Math.max(0, (clip.durationMs - clampedElapsed) * clip.speed);
-        } else {
-          mediaMs = clip.sourceMs + clampedElapsed * clip.speed;
-        }
+        const mediaMs = clipSourceTime(clip, clampedElapsed);
+        const currentSpeed = hasActiveSpeedCurve(clip.speedCurve)
+          ? speedAtNormalized(clip.speedCurve, clampedElapsed / Math.max(1, clip.durationMs)) : clip.speed;
 
         const effectiveRate = currentSpeed * Math.max(0.25, Math.abs(shuttleRate));
         if (!this.sync(node, clip, mediaMs / 1000, volume, playing && inCore, effectiveRate, isFrozen || clip.reversed)) {
@@ -811,20 +803,12 @@ function paintStyledText(
   mode: "caption" | "title", width: number, height: number,
 ) {
   const style = clip.textStyle;
-  const fullText = clip.text;
-  let visibleText = fullText;
-  if (style.textAnim === "typewriter") {
-    const progress = clamp(elapsed / Math.max(1, clip.durationMs * 0.85), 0, 1);
-    const chars = Math.max(1, Math.ceil(fullText.length * progress));
-    visibleText = fullText.slice(0, chars);
-  }
+  const animation = textAnimationState(clip.text, style, elapsed, clip.durationMs);
+  const visibleText = clip.text.slice(0, animation.visibleChars);
   const { lines, fontSize, lineHeight, firstBaseline, padX, padY } = textLayout(visibleText, style, width, height, mode);
   if (!lines.length) return;
   const pose = mode === "title" ? evaluateClipMotion(clip, elapsed) : null;
-  let alpha = pose ? pose.opacity : 1;
-  if (style.textAnim === "fadeWords") {
-    alpha *= clamp(elapsed / Math.min(450, clip.durationMs * 0.4), 0.15, 1);
-  }
+  const alpha = (pose ? pose.opacity : 1) * animation.alpha;
   if (alpha <= 0.001) return;
 
   context.save();
@@ -919,9 +903,7 @@ function paintStyledText(
     });
   } else {
     context.fillStyle = style.color;
-    const bounceY = style.textAnim === "bounce"
-      ? Math.sin(clamp(elapsed / Math.min(450, clip.durationMs), 0, 1) * Math.PI) * -fontSize * 0.25
-      : 0;
+    const bounceY = animation.bounce * fontSize;
     lines.forEach((line, index) => {
       const y = firstBaseline + index * lineHeight + bounceY;
       if (strokePx > 0) context.strokeText(line, x, y);

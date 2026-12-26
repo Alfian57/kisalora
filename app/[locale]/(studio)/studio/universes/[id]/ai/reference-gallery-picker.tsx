@@ -68,7 +68,7 @@ export function ReferenceGalleryPicker({
 
   function openPicker() {
     if (disabled || images.length === 0) return;
-    setDraftIds(selectedIds.slice(0, effectiveMax));
+    setDraftIds(selectedIds);
     setQuery("");
     setOpen(true);
   }
@@ -212,7 +212,7 @@ export function ReferenceGalleryPicker({
             <button type="button" className={css.btnSecondary} onClick={closePicker}>
               {isId ? "Batal" : "Cancel"}
             </button>
-            <button type="button" className={css.btnPrimary} onClick={applySelection}>
+            <button type="button" className={css.btnPrimary} disabled={draftIds.length > effectiveMax} onClick={applySelection}>
               <Icon name="check" size={14} />
               {draftIds.length > 0
                 ? isId

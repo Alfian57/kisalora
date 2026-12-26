@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getTranslations, getMessages } from "next-intl/server";
 import { Icon } from "@/app/studio-icon";
 import { terminalStatuses } from "@/modules/generation/contracts";
+import { listVoiceProfiles } from "@/modules/voice/service";
 import { castIds } from "@/modules/story/production";
 import { readContinuity } from "@/modules/story/checks";
 import { generatedTakes } from "@/modules/story/usage";
@@ -30,8 +31,8 @@ export async function ShotStage({ actorId, path, editable, story, shot, people, 
   actorId: string; path: string; editable: boolean; story: Board; shot: Shot; people: Person[]; media: Asset[];
   generator?: GeneratorOptions; shotAiLocked?: boolean; planCode?: string; voiceMode: boolean;
 }) {
-  const [t, ai, copy, check, jobs] = await Promise.all([
-    getTranslations("production"), getTranslations("aiStudio"), getMessages(), readContinuity(actorId, shot.id), generatedTakes(actorId, story.universeId, shot.id),
+  const [t, ai, copy, check, jobs, voiceProfiles] = await Promise.all([
+    getTranslations("production"), getTranslations("aiStudio"), getMessages(), readContinuity(actorId, shot.id), generatedTakes(actorId, story.universeId, shot.id), listVoiceProfiles(actorId, story.universeId),
   ]);
   const selected = shot.production.videoId ?? shot.production.pictureId;
   const preview = media.find((row) => row.id === selected);
@@ -48,7 +49,11 @@ export async function ShotStage({ actorId, path, editable, story, shot, people, 
     {editable ? <DialogueEditor key={`dialogue-${shot.id}`} lines={shot.dialogue} shotId={shot.id} storyId={story.id} shotTitle={shot.title}
       storyLanguage={story.language} shotDurationMs={shot.durationMs} initialOpen={voiceMode}
       copy={{ ...copy.dialogue, fieldPlaceholder: copy.storyEditor.fieldPlaceholder }} audio={audio} generator={generator}
-      cast={cast.map(({ name, profile }) => ({ name, code: profile.voiceProfileCode ?? "default", version: profile.voiceProfileVersion ?? 1 }))} />
+      cast={cast.map(({ id, name, profile }) => {
+        const linked = voiceProfiles.items.find((voice) => voice.characters.some((character) => character.id === id));
+        const active = linked?.versions.find((version) => version.id === linked.activeVersionId && version.approvedAt);
+        return { name, code: active && linked ? linked.code : profile.voiceProfileCode ?? "default", version: active?.version ?? profile.voiceProfileVersion ?? 1 };
+      })} />
       : shot.dialogue.map((line) => <section key={line.id} className={css.tight}><p><strong>{line.speaker}</strong> · {line.text}</p>
         <small>{line.startMs}–{line.endMs} ms · {line.spokenLanguage}</small>
         {line.audioId && <audio controls preload="none" aria-label={line.speaker} src={`/api/v1/assets/${line.audioId}/content`} />}</section>)}

@@ -469,7 +469,7 @@ export function UniverseContextPanel({
                       {visibleImages.map((img) => {
                         const orderIdx = selectedRefIds.indexOf(img.id);
                         const isSelected = orderIdx >= 0;
-                        const capped = !isSelected && maxRefs > 1 && selectedRefIds.length >= maxRefs;
+                        const capped = !isSelected && selectedRefIds.length >= maxRefs;
                         return (
                           <Tooltip key={img.id} content={img.title} side="top">
                             <button

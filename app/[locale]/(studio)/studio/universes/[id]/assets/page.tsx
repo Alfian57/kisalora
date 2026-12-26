@@ -203,7 +203,6 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
               <a className={css.btn} href={`${src}?download`}>
                 <Icon name="download" size={15} />{a.download}
               </a>
-              <QueueExportButton universeId={id} copy={copy.exportQueue} />
               {editable && !current.archivedAt && !current.approvedAt && (
                 <CreativeAction
                   copy={copy.creative}

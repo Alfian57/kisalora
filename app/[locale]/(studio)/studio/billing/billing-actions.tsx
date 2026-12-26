@@ -31,6 +31,7 @@ export function CheckoutButton({ copy, locale, input, label }: {
   const isId = locale === "id";
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const [checkingVoucher, setCheckingVoucher] = useState(false);
   const [voucherCode, setVoucherCode] = useState("");
   const [preview, setPreview] = useState<z.infer<typeof voucherPreviewSchema>["data"] | null>(null);
   const [voucherError, setVoucherError] = useState("");
@@ -63,7 +64,8 @@ export function CheckoutButton({ copy, locale, input, label }: {
 
   async function applyVoucher() {
     const trimmed = voucherCode.trim().toUpperCase();
-    if (!trimmed) return;
+    if (!trimmed || busy || checkingVoucher) return;
+    setCheckingVoucher(true);
     setVoucherError("");
     setPreview(null);
     try {
@@ -88,10 +90,13 @@ export function CheckoutButton({ copy, locale, input, label }: {
       key.current = null;
     } catch {
       setVoucherError(isId ? "Gagal memeriksa voucher." : "Failed to verify voucher.");
+    } finally {
+      setCheckingVoucher(false);
     }
   }
 
   async function startCheckout() {
+    if (busy || checkingVoucher || (voucherCode.trim() && !preview)) return;
     setBusy(true);
     key.current ??= crypto.randomUUID();
     try {
@@ -147,7 +152,7 @@ export function CheckoutButton({ copy, locale, input, label }: {
           aria-label={isId ? "Kode voucher" : "Voucher code"}
           placeholder="KISALORA10"
           maxLength={32}
-          disabled={busy}
+          disabled={busy || checkingVoucher}
           value={voucherCode}
           onChange={(e) => {
             setVoucherCode(e.target.value.toUpperCase());
@@ -161,10 +166,10 @@ export function CheckoutButton({ copy, locale, input, label }: {
         <button
           type="button"
           className={css.voucherApply}
-          disabled={busy || voucherCode.trim().length < 3}
+          disabled={busy || checkingVoucher || voucherCode.trim().length < 3}
           onClick={applyVoucher}
         >
-          {isId ? "Pakai" : "Apply"}
+          {checkingVoucher ? copy.working : isId ? "Pakai" : "Apply"}
         </button>
       </div>
       {voucherError && <p className={css.voucherError} role="alert">{voucherError}</p>}
@@ -179,7 +184,7 @@ export function CheckoutButton({ copy, locale, input, label }: {
       )}
       <button
         className={`${styles.primary} ${css.fullWidthAction}`}
-        disabled={busy}
+        disabled={busy || checkingVoucher || Boolean(voucherCode.trim() && !preview)}
         onClick={startCheckout}
         type="button"
       >

@@ -34,7 +34,7 @@ export function RangePreview({ data, media, range, watermark = false }: {
         <Tool label={t(playing ? "pause" : "play")} name={playing ? "pause" : "play"} onClick={player.toggle} />
         <input type="range" aria-label={t("seek")} min={0} max={length} step={1} value={time}
           onChange={(event) => player.seek(event.currentTarget.valueAsNumber)} />
-        <output>{timecode(startMs + time)}</output>
+        <output>{timecode(startMs + time, true, data.fps)}</output>
       </div>
       {failed && <button onClick={() => { player.pause(); setRetry(retry + 1); }}>{t("previewError")} {t("retry")}</button>}
     </section>

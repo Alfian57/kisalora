@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import {
@@ -37,6 +37,7 @@ export const createVoiceProfileInput = z.strictObject({
 export const updateVoiceProfileInput = z.strictObject({
   name: z.string().trim().min(1).max(100).optional(),
   characterId: z.uuid().nullable().optional(),
+  unlinkCharacterId: z.uuid().optional(),
 });
 
 export const createVoiceProfileVersionInput = z.strictObject({
@@ -193,6 +194,12 @@ export async function updateVoiceProfile(
         .returning();
       if (row) updated = row;
     }
+    if (input.unlinkCharacterId) {
+      await tx.update(characters).set({ voiceProfileId: null }).where(and(
+        eq(characters.id, input.unlinkCharacterId), eq(characters.universeId, profile.universeId),
+        eq(characters.voiceProfileId, profileId),
+      ));
+    }
     if (input.characterId !== undefined) {
       if (input.characterId === null) {
         await tx
@@ -337,57 +344,31 @@ export async function generateDialogueAudio(
   if (!lineRow) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
   const { line, universeId } = lineRow;
 
-  // Resolve voice profile version if linked or explicitly selected
+  // An explicitly selected profile uses its approved active version; a saved dialogue uses its exact version.
   let resolvedProviderVoice = line.voiceProfileCode;
   let resolvedLanguage: "en" | "id" = line.spokenLanguage.toLowerCase().startsWith("id") ? "id" : "en";
-  let resolvedVersionId = line.voiceProfileVersionId ?? undefined;
-
-  if (input.voiceProfileId) {
-    const [vp] = await db
-      .select()
-      .from(voiceProfiles)
-      .where(and(eq(voiceProfiles.id, input.voiceProfileId), eq(voiceProfiles.universeId, universeId)))
-      .limit(1);
-    if (!vp) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
-    if (vp.activeVersionId) {
-      const [ver] = await db
-        .select()
-        .from(voiceProfileVersions)
-        .where(eq(voiceProfileVersions.id, vp.activeVersionId))
-        .limit(1);
-      if (ver) {
-        resolvedProviderVoice = ver.providerVoiceId;
-        resolvedLanguage = ver.language.toLowerCase().startsWith("id") ? "id" : "en";
-        resolvedVersionId = ver.id;
-      }
-    }
+  let resolvedVersionId: string | undefined;
+  let voiceSpeed: number | undefined;
+  const [profile] = await db.select().from(voiceProfiles).where(and(
+    eq(voiceProfiles.universeId, universeId),
+    input.voiceProfileId ? eq(voiceProfiles.id, input.voiceProfileId) : eq(voiceProfiles.code, line.voiceProfileCode.toLowerCase()),
+  )).limit(1);
+  if (input.voiceProfileId && !profile) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+  if (profile) {
+    const [version] = await db.select().from(voiceProfileVersions).where(and(
+      eq(voiceProfileVersions.profileId, profile.id),
+      input.voiceProfileId
+        ? eq(voiceProfileVersions.id, profile.activeVersionId ?? "00000000-0000-0000-0000-000000000000")
+        : eq(voiceProfileVersions.version, line.voiceProfileVersion),
+      isNotNull(voiceProfileVersions.approvedAt),
+    )).limit(1);
+    if (!version) throw new ApiError(409, "VOICE_VERSION_UNAVAILABLE", "errors.validation");
+    resolvedProviderVoice = version.providerVoiceId;
+    resolvedLanguage = version.language.toLowerCase().startsWith("id") ? "id" : "en";
+    resolvedVersionId = version.id;
+    voiceSpeed = { slow: 0.85, normal: 1, fast: 1.15 }[version.pace];
   } else if (line.voiceProfileVersionId) {
-    const [ver] = await db
-      .select()
-      .from(voiceProfileVersions)
-      .where(eq(voiceProfileVersions.id, line.voiceProfileVersionId))
-      .limit(1);
-    if (ver) {
-      resolvedProviderVoice = ver.providerVoiceId;
-      resolvedLanguage = ver.language.toLowerCase().startsWith("id") ? "id" : "en";
-    }
-  } else {
-    const [vp] = await db
-      .select()
-      .from(voiceProfiles)
-      .where(and(eq(voiceProfiles.universeId, universeId), eq(voiceProfiles.code, line.voiceProfileCode.toLowerCase())))
-      .limit(1);
-    if (vp?.activeVersionId) {
-      const [ver] = await db
-        .select()
-        .from(voiceProfileVersions)
-        .where(eq(voiceProfileVersions.id, vp.activeVersionId))
-        .limit(1);
-      if (ver) {
-        resolvedProviderVoice = ver.providerVoiceId;
-        resolvedVersionId = ver.id;
-      }
-    }
+    throw new ApiError(409, "VOICE_VERSION_UNAVAILABLE", "errors.validation");
   }
 
   const modelCode = resolvedLanguage === "id" ? "voice-id" : "voice-en";
@@ -402,6 +383,8 @@ export async function generateDialogueAudio(
       language: resolvedLanguage,
       voiceProfileCode: resolvedProviderVoice,
       dialogueId: line.id,
+      dialogueRevision: line.revision,
+      ...(voiceSpeed === undefined ? {} : { voiceSpeed }),
       ...(resolvedVersionId ? { voiceProfileVersionId: resolvedVersionId } : {}),
       title: `${line.speaker}: ${line.text.slice(0, 48)}`,
       folder: "Dialogue TTS",

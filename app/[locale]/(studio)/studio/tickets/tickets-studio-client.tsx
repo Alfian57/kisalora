@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState, type FormEvent } from "react";
+import { useCallback, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
@@ -37,7 +37,12 @@ export function TicketsStudioClient({
   const [detail, setDetail] = useState<UserTicketDetail | null>(initialDetail);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
-  const [replyText, setReplyText] = useState("");
+  const selectedRef = useRef(selectedId);
+  const detailRequest = useRef(0);
+  const listRequest = useRef(0);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const replyText = selectedId ? drafts[selectedId] ?? "" : "";
+  const [hasSearched, setHasSearched] = useState(false);
   const [sendingReply, setSendingReply] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -45,20 +50,24 @@ export function TicketsStudioClient({
   const fmt = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
 
   const loadDetail = useCallback(async (ticketId: string) => {
+    const request = ++detailRequest.current;
+    selectedRef.current = ticketId;
     setSelectedId(ticketId);
+    setDetail(null);
     setLoadingDetail(true);
     try {
       const res = await fetch(`/api/v1/tickets/${encodeURIComponent(ticketId)}`, { cache: "no-store" });
+      if (request !== detailRequest.current) return;
       if (!res.ok) {
         notifyError(t("errorGeneric"));
         return;
       }
       const json = (await res.json()) as { data: UserTicketDetail };
-      setDetail(json.data);
+      if (request === detailRequest.current && selectedRef.current === json.data.id) setDetail(json.data);
     } catch {
       notifyError(t("errorGeneric"));
     } finally {
-      setLoadingDetail(false);
+      if (request === detailRequest.current) setLoadingDetail(false);
     }
   }, [t]);
 
@@ -68,7 +77,9 @@ export function TicketsStudioClient({
     cursor?: string | null;
     append?: boolean;
   } = {}) {
+    const request = ++listRequest.current;
     setLoadingList(true);
+    setHasSearched(true);
     try {
       const nextStatus = opts.status ?? statusFilter;
       const nextQ = opts.q ?? search;
@@ -79,14 +90,15 @@ export function TicketsStudioClient({
       const res = await fetch(`/api/v1/tickets?${params.toString()}`, { cache: "no-store" });
       if (!res.ok) return;
       const json = (await res.json()) as { data: { items: UserTicketSummary[]; nextCursor: string | null } };
+      if (request !== listRequest.current) return;
       setItems((prev) => (opts.append ? [...prev, ...json.data.items] : json.data.items));
       setNextCursor(json.data.nextCursor);
     } finally {
-      setLoadingList(false);
+      if (request === listRequest.current) setLoadingList(false);
     }
   }
 
-  function syncSummary(updated: UserTicketDetail) {
+  function syncSummary(updated: UserTicketDetail, select = false) {
     const summary: UserTicketSummary = {
       id: updated.id,
       ticketNumber: updated.ticketNumber,
@@ -101,14 +113,22 @@ export function TicketsStudioClient({
       closedAt: updated.closedAt,
       createdAt: updated.createdAt,
     };
-    setItems((prev) => [summary, ...prev.filter((row) => row.id !== summary.id)]);
-    setDetail(updated);
-    setSelectedId(updated.id);
+    setItems((prev) => statusFilter === "all" || summary.status === statusFilter
+      ? [summary, ...prev.filter((row) => row.id !== summary.id)]
+      : prev.filter((row) => row.id !== summary.id));
+    if (select) {
+      detailRequest.current += 1;
+      selectedRef.current = updated.id;
+      setSelectedId(updated.id);
+      setLoadingDetail(false);
+    }
+    if (selectedRef.current === updated.id) setDetail(updated);
+    void fetchList({ append: false });
   }
 
   async function handleReply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!detail || !replyText.trim() || sendingReply) return;
+    if (!detail || detail.id !== selectedId || !replyText.trim() || sendingReply) return;
     setSendingReply(true);
     try {
       const res = await fetch(`/api/v1/tickets/${encodeURIComponent(detail.id)}/messages`, {
@@ -121,7 +141,7 @@ export function TicketsStudioClient({
         return;
       }
       const json = (await res.json()) as { data: UserTicketDetail };
-      setReplyText("");
+      setDrafts((previous) => ({ ...previous, [detail.id]: "" }));
       syncSummary(json.data);
       notifySuccess(t("replySuccess"));
     } catch {
@@ -132,7 +152,7 @@ export function TicketsStudioClient({
   }
 
   async function handleStatusAction(action: "close" | "reopen") {
-    if (!detail || updatingStatus) return;
+    if (!detail || detail.id !== selectedId || updatingStatus) return;
     setUpdatingStatus(true);
     try {
       const res = await fetch(`/api/v1/tickets/${encodeURIComponent(detail.id)}`, {
@@ -154,7 +174,7 @@ export function TicketsStudioClient({
     }
   }
 
-  const hasAny = items.length > 0 || statusFilter !== "all" || Boolean(search.trim());
+  const hasAny = hasSearched || items.length > 0 || statusFilter !== "all" || Boolean(search.trim());
 
   return (
     <section className={css.page}>
@@ -269,7 +289,7 @@ export function TicketsStudioClient({
                 <div className={css.emptyState} style={{ border: 0 }}>
                   <p>{t("loading")}</p>
                 </div>
-              ) : !detail ? (
+              ) : !detail || detail.id !== selectedId ? (
                 <div className={css.emptyState} style={{ border: 0 }}>
                   <span className={css.emptyIcon}>
                     <Icon name="ticket" size={22} />
@@ -360,7 +380,7 @@ export function TicketsStudioClient({
                         value={replyText}
                         placeholder={t("replyPlaceholder")}
                         aria-label={t("replyPlaceholder")}
-                        onChange={(e) => setReplyText(e.target.value)}
+                        onChange={(e) => setDrafts((previous) => ({ ...previous, [detail.id]: e.target.value }))}
                       />
                       <div className={css.replyActions}>
                         <button type="submit" className={css.primaryBtn} disabled={sendingReply || !replyText.trim()}>
@@ -380,7 +400,7 @@ export function TicketsStudioClient({
       <TicketCreateDialog
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        onCreated={syncSummary}
+        onCreated={(created) => syncSummary(created, true)}
       />
     </section>
   );

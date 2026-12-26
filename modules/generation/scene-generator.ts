@@ -441,6 +441,6 @@ export async function commitGeneratedScene(
 export async function listUniverseGenerationJobs(ownerId: string, universeId: string, limit = 20) {
   const db = getDatabase();
   const { listJobs } = await import("./service");
-  const page = await listJobs(db, ownerId, { limit: Math.min(100, Math.max(limit * 2, 30)) });
-  return page.items.filter((job) => job.universeId === universeId).slice(0, limit);
+  const page = await listJobs(db, ownerId, { universeId, limit: Math.min(100, limit) });
+  return page.items;
 }

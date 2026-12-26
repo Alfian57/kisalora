@@ -133,20 +133,20 @@ describe("production readiness: SMTP auth, upload limits, and internal metrics",
     });
   });
 
-  it("defaults portable import upload cap to 95 MB in production and allows valid overrides", () => {
+  it("uses the same 95 MB portable import cap in every environment", () => {
     clearEnv("IMPORT_PORTABLE_MAX_BYTES");
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("KISALORA_ENV", "production");
     expect(getImportPortableMaxBytes()).toBe(95_000_000);
 
     vi.stubEnv("KISALORA_ENV", "test");
-    expect(getImportPortableMaxBytes()).toBe(250_000_000);
+    expect(getImportPortableMaxBytes()).toBe(95_000_000);
 
     vi.stubEnv("IMPORT_PORTABLE_MAX_BYTES", "50000000");
-    expect(getImportPortableMaxBytes()).toBe(50_000_000);
+    expect(getImportPortableMaxBytes()).toBe(95_000_000);
 
     vi.stubEnv("IMPORT_PORTABLE_MAX_BYTES", "999999999");
-    expect(getImportPortableMaxBytes()).toBe(250_000_000);
+    expect(getImportPortableMaxBytes()).toBe(95_000_000);
   });
 
   it("enforces minimum token length for getMetricsScrapeToken", () => {

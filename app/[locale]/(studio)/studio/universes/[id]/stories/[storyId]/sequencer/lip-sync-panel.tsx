@@ -1,6 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { useInputQuote } from "@/lib/ui/use-input-quote";
+import type { ContinuityWarning } from "@/modules/story/production";
+import { LipSyncWarnings } from "@/app/lip-sync-warnings";
 import { useTranslations } from "next-intl";
 import styles from "@/app/workspace.module.css";
 
@@ -11,7 +14,7 @@ type LipSyncQuote = {
   creditAmount: number;
   availableCredits: number;
   canGenerate: boolean;
-  warnings: Array<{ id: string }>;
+  warnings: ContinuityWarning[];
 };
 
 export function SequencerLipSyncPanel({
@@ -29,15 +32,19 @@ export function SequencerLipSyncPanel({
   const [videoRefId, setVideoRefId] = useState(videos[0]?.id ?? "");
   const [audioRefId, setAudioRefId] = useState(audios[0]?.id ?? "");
   const [falConsent, setFalConsent] = useState(false);
-  const [quote, setQuote] = useState<LipSyncQuote | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
-  if (videos.length === 0 || audios.length === 0) return null;
-
-  const effectiveVideoId = videos.some((v) => v.id === videoRefId) ? videoRefId : videos[0]!.id;
-  const effectiveAudioId = audios.some((a) => a.id === audioRefId) ? audioRefId : audios[0]!.id;
+  const effectiveVideoId = videos.some((v) => v.id === videoRefId) ? videoRefId : videos[0]?.id ?? "";
+  const effectiveAudioId = audios.some((a) => a.id === audioRefId) ? audioRefId : audios[0]?.id ?? "";
   const consentSatisfied = providerMode !== "fal" || falConsent;
+
+  const [quote, setQuote] = useInputQuote<LipSyncQuote>(JSON.stringify({
+    universeId, effectiveVideoId, effectiveAudioId, providerMode, falConsent,
+  }));
+  const [acknowledgedQuoteId, setAcknowledgedQuoteId] = useState<string | null>(null);
+  const needsAcknowledgment = quote?.warnings?.some((warning) => !warning.acknowledged);
+  if (videos.length === 0 || audios.length === 0) return null;
 
   async function requestQuote() {
     if (!consentSatisfied) {
@@ -78,7 +85,7 @@ export function SequencerLipSyncPanel({
   }
 
   async function submitQuote() {
-    if (!quote) return;
+    if (!quote?.canGenerate || busy || !consentSatisfied || (needsAcknowledgment && acknowledgedQuoteId !== quote.quoteId)) return;
     setBusy(true);
     setNotice(null);
     try {
@@ -90,7 +97,7 @@ export function SequencerLipSyncPanel({
         },
         body: JSON.stringify({
           quoteId: quote.quoteId,
-          acknowledgedWarningIds: (quote.warnings ?? []).map((w) => w.id),
+          acknowledgedWarningIds: acknowledgedQuoteId === quote.quoteId ? quote.warnings.filter((w) => !w.acknowledged).map((w) => w.id) : [],
         }),
       });
       if (res.ok) {
@@ -153,10 +160,12 @@ export function SequencerLipSyncPanel({
         {quote && (
           <div style={{ display: "grid", gap: "0.4rem", fontSize: "0.8rem" }}>
             <span>{t("quoteSummary", { credits: quote.creditAmount, available: quote.availableCredits })}</span>
+            <LipSyncWarnings warnings={quote.warnings ?? []} checked={acknowledgedQuoteId === quote.quoteId}
+              onChange={(checked) => setAcknowledgedQuoteId(checked ? quote.quoteId : null)} />
             <button
               type="button"
               className={styles.primary}
-              disabled={busy || !quote.canGenerate}
+              disabled={busy || !quote.canGenerate || !consentSatisfied || (needsAcknowledgment && acknowledgedQuoteId !== quote.quoteId)}
               onClick={() => void submitQuote()}
             >
               {t("submitButton")}

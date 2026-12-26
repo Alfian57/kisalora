@@ -18,7 +18,10 @@ export const getAccount = cache(async () => {
 export async function requireAuthenticatedAccount(locale: Locale) {
   const account = await getAccount();
   if (!account) {
-    redirect(`/${locale}/sign-in`);
+    const destination = (await headers()).get("x-kisalora-studio-destination");
+    const valid = destination && (destination === `/${locale}/studio` || destination.startsWith(`/${locale}/studio/`) || destination.startsWith(`/${locale}/studio?`))
+      && !destination.includes("\\");
+    redirect(`/${locale}/sign-in${valid ? `?callbackURL=${encodeURIComponent(destination)}` : ""}`);
   }
   return account;
 }

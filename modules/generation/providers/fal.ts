@@ -157,6 +157,7 @@ export async function submitFalGeneration(input: {
     text?: string;
     language?: string;
     voiceProfileCode?: string;
+    voiceSpeed?: number;
     aspectRatio?: AspectRatio;
     durationSeconds?: number;
     resolution?: string;
@@ -381,6 +382,7 @@ export async function submitFalGeneration(input: {
           text: input.parameters.text ?? "",
           language_code: input.modelCode === "voice-id" ? "id" : "en",
           voice: resolveElevenLabsVoice(input.parameters.voiceProfileCode),
+          ...(input.parameters.voiceSpeed !== undefined ? { speed: input.parameters.voiceSpeed } : {}),
         },
         ...queueMeta,
       });

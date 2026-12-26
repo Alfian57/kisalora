@@ -198,6 +198,8 @@ type GenerationInput = {
     durationSeconds?: number;
     resolution?: string;
     dialogueId?: string;
+    dialogueRevision?: number;
+    voiceSpeed?: number;
     seed?: number;
     generateAudio?: boolean;
   };
@@ -671,18 +673,21 @@ async function saveOutput(
     }
 
     // Auto-link completed dialogue TTS audio back onto its dialogue line (universe-scoped!)
-    if (input.kind === "audio" && input.parameters.dialogueId) {
-      const [line] = await tx
-        .select({ id: dialogueLines.id, text: dialogueLines.text })
-        .from(dialogueLines)
-        .innerJoin(stories, eq(stories.id, dialogueLines.storyId))
-        .where(and(eq(dialogueLines.id, input.parameters.dialogueId), eq(stories.universeId, claim.universeId)))
-        .limit(1);
-      if (line && line.text === input.parameters.text) {
-        await tx
-          .update(dialogueLines)
-          .set({ audioId: input.imageId, updatedAt: now })
-          .where(eq(dialogueLines.id, line.id));
+    if (input.kind === "audio" && input.parameters.dialogueId && input.parameters.dialogueRevision !== undefined) {
+      const [line] = await tx.select({ id: dialogueLines.id, storyId: dialogueLines.storyId })
+        .from(dialogueLines).innerJoin(stories, eq(stories.id, dialogueLines.storyId))
+        .where(and(eq(dialogueLines.id, input.parameters.dialogueId), eq(stories.universeId, claim.universeId),
+          isNull(stories.deletedAt)));
+      if (line) {
+        await tx.select({ id: stories.id }).from(stories).where(eq(stories.id, line.storyId)).for("update");
+        const [updated] = await tx.update(dialogueLines)
+          .set({ audioId: input.imageId, revision: sql`${dialogueLines.revision} + 1`, updatedAt: now })
+          .where(and(eq(dialogueLines.id, line.id), eq(dialogueLines.revision, input.parameters.dialogueRevision),
+            eq(dialogueLines.text, input.parameters.text ?? "")))
+          .returning({ id: dialogueLines.id });
+        if (updated) await tx.update(stories).set({
+          revision: sql`${stories.revision} + 1`, updatedAt: now,
+        }).where(eq(stories.id, line.storyId));
       }
     }
 

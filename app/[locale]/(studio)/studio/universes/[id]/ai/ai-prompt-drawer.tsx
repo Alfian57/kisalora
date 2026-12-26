@@ -8,6 +8,7 @@ import { z } from "zod";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
+import { useInputQuote } from "@/lib/ui/use-input-quote";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { terminalStatuses, type GenerationFeature } from "@/modules/generation/contracts";
 import type { PlanLimits } from "@/modules/plans/catalog";
@@ -80,6 +81,7 @@ export type AiPromptWorkbenchProps = {
   applyLabel?: string;
   onPromptChange?: (prompt: string) => void;
   onReferencesChange?: (references: string[]) => void;
+  onReferenceLimitChange?: (limit: number) => void;
   onJobCreated?: (jobId: string) => void;
   onAssetApproved?: (assetId: string, kind: MediaKind) => Promise<void> | void;
   onSwitchToImage?: () => void;
@@ -113,6 +115,7 @@ export function AiPromptWorkbench({
   applyLabel,
   onPromptChange,
   onReferencesChange,
+  onReferenceLimitChange,
   onJobCreated,
   onAssetApproved,
   onSwitchToImage,
@@ -138,7 +141,7 @@ export function AiPromptWorkbench({
         ? "video-seedance-lite-5s"
         : (externalReferences?.length || initialReference) ? "image-reference" : "image-draft",
   );
-  const [selectedModel, setSelectedModel] = useState<SelectableAiModel | undefined>(undefined);
+  const selectedModel = availableModels.find((model) => model.code === selectedModelCode);
 
   if (externalPrompt !== undefined && externalPrompt !== prevExternalPrompt) {
     setPrevExternalPrompt(externalPrompt);
@@ -158,7 +161,6 @@ export function AiPromptWorkbench({
         ) ?? availableModels.find((m) => m.allowedByPlan !== false && (m.maxReferences ?? 0) > 0);
         if (refCapable) {
           setSelectedModelCode(refCapable.code);
-          setSelectedModel(refCapable);
         }
       }
     }
@@ -170,12 +172,21 @@ export function AiPromptWorkbench({
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [quote, setQuote] = useState<(z.infer<typeof quoteSchema>["data"] & { key: string }) | null>(null);
   const [activeJob, setActiveJob] = useState<TrackedJob | null>(null);
   const [approving, setApproving] = useState(false);
   const [approvedIds, setApprovedIds] = useState<Set<string>>(() => new Set());
 
   const activeKind = fixedKind ?? kind;
+  const referenceLimit = activeKind === "audio" ? 0 : selectedModel?.maxReferences ?? (activeKind === "video" ? 1 : 6);
+  const tooManyReferences = activeKind !== "audio" && references.length > referenceLimit;
+  const allowedRatios = selectedModel?.capabilities?.supportedAspectRatios ?? ["16:9", "9:16", "1:1", "4:3", "3:4"];
+  useEffect(() => { onReferenceLimitChange?.(referenceLimit); }, [onReferenceLimitChange, referenceLimit]);
+  const [quote, setQuote] = useInputQuote<z.infer<typeof quoteSchema>["data"] & { key: string }>(JSON.stringify({
+    universeId, activeKind, selectedModelCode, prompt, title, references, aspectRatio, durationSeconds,
+    language, provider, consent, feature, characterVersionId, locationVersionId, worldRecordId, storyId,
+    sceneId, targetSlot, modelReferenceLimit: selectedModel?.maxReferences, supportedRatios: allowedRatios, editable,
+  }));
+  const consentSatisfied = provider !== "fal" || consent;
 
   const featureAllowed = (() => {
     if (activeKind === "image") {
@@ -202,7 +213,7 @@ export function AiPromptWorkbench({
           notifySuccess(t("jobCompleted"));
           router.refresh();
         } else if (parsed.data.data.status === "FAILED") {
-          notifyError(t("jobFailed"));
+          notifyError(t("requestFailed"));
         }
       } catch {
         // Retry on next poll
@@ -229,7 +240,6 @@ export function AiPromptWorkbench({
       ) ?? availableModels.find((m) => m.allowedByPlan !== false && (m.maxReferences ?? 0) > 0);
       if (refCapable) {
         setSelectedModelCode(refCapable.code);
-        setSelectedModel(refCapable);
       }
     }
   }
@@ -238,7 +248,7 @@ export function AiPromptWorkbench({
 
   async function requestQuote(event: FormEvent) {
     event.preventDefault();
-    if (busy || (!prompt.trim() && !hasEntityContext)) return;
+    if (busy || !editable || !consentSatisfied || tooManyReferences || !selectedModel || (!prompt.trim() && !hasEntityContext)) return;
     setBusy(true);
     setError("");
     setQuote(null);
@@ -256,7 +266,7 @@ export function AiPromptWorkbench({
         : {
             ...(prompt.trim() ? { prompt: prompt.trim() } : {}),
             feature,
-            aspectRatio,
+            aspectRatio: allowedRatios.includes(aspectRatio) ? aspectRatio : allowedRatios[0],
             ...(activeKind === "video" ? { durationSeconds } : {}),
             ...(title.trim() ? { title: title.trim() } : {}),
             ...(characterVersionId ? { characterVersionId } : {}),
@@ -270,7 +280,7 @@ export function AiPromptWorkbench({
       const maxAllowedRefs = activeKind === "audio"
         ? 0
         : selectedModel?.maxReferences ?? (activeKind === "video" ? 1 : 6);
-      const effectiveRefs = maxAllowedRefs > 0 ? references.slice(0, maxAllowedRefs) : [];
+      const effectiveRefs = maxAllowedRefs > 0 ? references : [];
 
       const response = await fetch("/api/v1/generation/quote", {
         method: "POST",
@@ -291,21 +301,21 @@ export function AiPromptWorkbench({
         if (code === "PLAN_LIMIT_REACHED") {
           setError(t("lockedBody", { plan: planCode }));
         } else {
-          setError(body?.error?.message || t("jobFailed"));
+          setError(body?.error?.message || t("requestFailed"));
         }
         return;
       }
       const parsed = quoteSchema.parse(await response.json());
       setQuote({ ...parsed.data, key: crypto.randomUUID() });
     } catch {
-      setError(t("jobFailed"));
+      setError(t("requestFailed"));
     } finally {
       setBusy(false);
     }
   }
 
   async function confirmGeneration() {
-    if (!quote || !quote.canGenerate || busy) return;
+    if (!quote || !quote.canGenerate || busy || !editable || !consentSatisfied) return;
     setBusy(true);
     setError("");
     try {
@@ -316,7 +326,7 @@ export function AiPromptWorkbench({
       });
       if (!response.ok) {
         const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
-        setError(body?.error?.message || t("jobFailed"));
+        setError(body?.error?.message || t("requestFailed"));
         return;
       }
       const json = (await response.json()) as { data: { jobId: string; status: TrackedJob["status"] } };
@@ -333,7 +343,7 @@ export function AiPromptWorkbench({
       onJobCreated?.(json.data.jobId);
       router.refresh();
     } catch {
-      setError(t("jobFailed"));
+      setError(t("requestFailed"));
     } finally {
       setBusy(false);
     }
@@ -346,7 +356,7 @@ export function AiPromptWorkbench({
       if (!approvedIds.has(assetId)) {
         const res = await fetch(`/api/v1/asset-versions/${assetId}/approve`, { method: "POST" });
         if (!res.ok) {
-          notifyError(t("jobFailed"));
+          notifyError(t("approveFailed"));
           return;
         }
         setApprovedIds((prev) => new Set(prev).add(assetId));
@@ -405,9 +415,6 @@ export function AiPromptWorkbench({
                   setKind(mode);
                   setQuote(null);
                   setError("");
-                  if (mode === "video" && references.length > 1) {
-                    setReferences(references.slice(0, 1));
-                  }
                   setSelectedModelCode(
                     mode === "audio" ? (language === "id" ? "voice-id" : "voice-en")
                       : mode === "video" ? "video-seedance-lite-5s"
@@ -430,7 +437,6 @@ export function AiPromptWorkbench({
           onModelsLoaded={setAvailableModels}
           onChange={(code, model) => {
             setSelectedModelCode(code);
-            setSelectedModel(model);
             const nextSpec = model?.capabilities?.durationSpec;
             if (nextSpec) {
               setDurationSeconds(nextSpec.defaultSeconds);
@@ -438,9 +444,8 @@ export function AiPromptWorkbench({
               setDurationSeconds(model.durationSeconds);
             }
             setQuote(null);
-            if (model && (model.maxReferences ?? 0) > 0 && references.length > (model.maxReferences ?? 0)) {
-              setReferences(references.slice(0, model.maxReferences));
-            }
+            const ratios = model?.capabilities?.supportedAspectRatios;
+            if (ratios?.length && !ratios.includes(aspectRatio)) setAspectRatio(ratios[0]);
           }}
         />
 
@@ -458,7 +463,7 @@ export function AiPromptWorkbench({
           </FieldCaption>
           <textarea
             required={activeKind === "audio" || !hasEntityContext}
-            disabled={busy}
+            disabled={busy || !selectedModel}
             maxLength={activeKind === "audio" ? 4000 : 2000}
             placeholder={activeKind === "audio" ? t("voiceTextPlaceholder") : t("promptPlaceholder")}
             value={prompt}
@@ -472,7 +477,7 @@ export function AiPromptWorkbench({
               <FieldCaption>{t("outputTitleLabel")}</FieldCaption>
               <input
                 maxLength={120}
-                disabled={busy}
+                disabled={busy || !selectedModel}
                 placeholder={t("outputTitlePlaceholder")}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
@@ -483,12 +488,8 @@ export function AiPromptWorkbench({
           {(activeKind === "image" || activeKind === "video") && (
             <label className={css.field}>
               <FieldCaption>{isId ? "Rasio Aspek" : "Aspect Ratio"}</FieldCaption>
-              <select value={aspectRatio} disabled={busy} onChange={(e) => { setAspectRatio(e.target.value as typeof aspectRatio); setQuote(null); }}>
-                <option value="16:9">16:9</option>
-                <option value="9:16">9:16</option>
-                <option value="1:1">1:1</option>
-                <option value="4:3">4:3</option>
-                <option value="3:4">3:4</option>
+              <select value={allowedRatios.includes(aspectRatio) ? aspectRatio : allowedRatios[0]} disabled={busy} onChange={(e) => { setAspectRatio(e.target.value as typeof aspectRatio); setQuote(null); }}>
+                {allowedRatios.map((ratio) => <option key={ratio} value={ratio}>{ratio}</option>)}
               </select>
             </label>
           )}
@@ -564,13 +565,15 @@ export function AiPromptWorkbench({
           </label>
         )}
 
+        {activeKind === "video" && <p className={css.muted}><Link href={`${path}/stories`}>{t("lipSyncSeparate")}</Link></p>}
+        {tooManyReferences && <p role="alert" className={css.errorText}>{t("referenceLimitExceeded", { max: referenceLimit })}</p>}
         {error && <p className={css.errorText} role="alert">{error}</p>}
 
         <div className={css.actions}>
           <button
             type="submit"
             className={css.primaryBtn}
-            disabled={busy || (!prompt.trim() && !hasEntityContext) || (needsReference && references.length === 0 && !hasEntityContext)}
+            disabled={busy || !consentSatisfied || tooManyReferences || !selectedModel || (!prompt.trim() && !hasEntityContext) || (needsReference && references.length === 0 && !hasEntityContext)}
           >
             <Icon name="sparkles" size={15} />
             {t("estimateAndGenerate")}
@@ -605,7 +608,7 @@ export function AiPromptWorkbench({
               <button
                 type="button"
                 className={css.primaryBtn}
-                disabled={busy || !quote.canGenerate}
+                disabled={busy || !quote.canGenerate || !consentSatisfied || !editable}
                 onClick={confirmGeneration}
               >
                 <Icon name="sparkles" size={14} />{t("confirmGenerate")}

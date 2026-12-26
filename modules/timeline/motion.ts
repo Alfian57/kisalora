@@ -144,7 +144,7 @@ export function hasDynamicMotion(clip: MotionClipLike, transitions?: ClipTransit
     || !!transitions?.out;
 }
 
-function interpolateField(
+export function interpolateField(
   keyframes: readonly Keyframe[],
   field: "x" | "y" | "scale" | "rotation" | "opacity" | "gain",
   base: number,

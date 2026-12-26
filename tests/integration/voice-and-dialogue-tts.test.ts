@@ -147,6 +147,17 @@ describe("Voice Profiles, Direct Dialogue TTS Auto-Link, and AI Lip Sync Integra
 
     const [updatedLine] = await setup.db.select().from(dialogueLines).where(eq(dialogueLines.id, line!.id));
     expect(updatedLine?.audioId).toBeTruthy();
+    expect(updatedLine?.revision).toBe(line!.revision + 1);
+
+    // Select v1 while v2 is active, then change the line while the old job waits.
+    await setup.db.update(dialogueLines).set({ voiceProfileVersion: 1, voiceProfileVersionId: null,
+      revision: updatedLine!.revision + 1 }).where(eq(dialogueLines.id, line!.id));
+    const stale = await generateDialogueAudio(account.id, line!.id, `tts-stale-${randomUUID()}`, {});
+    expect(stale.voiceProfileCode).toBe("Rachel");
+    await setup.db.update(dialogueLines).set({ revision: updatedLine!.revision + 2 }).where(eq(dialogueLines.id, line!.id));
+    await processGeneration(setup.db, stale.jobId);
+    const [preserved] = await setup.db.select().from(dialogueLines).where(eq(dialogueLines.id, line!.id));
+    expect(preserved?.audioId).toBe(updatedLine?.audioId);
 
     // 3. AI Lip Sync (video-lipsync) using a mock video + generated dialogue audio!
     const tmpImg = join(tmpdir(), `lipsync-src-${randomUUID()}.png`);

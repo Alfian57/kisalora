@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { z } from "zod";
 import { captionResultSchema } from "@/modules/generation/caption-contracts";
@@ -6,10 +6,11 @@ import { timelineInput, type Snapshot } from "@/modules/timeline/contracts";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
+import { useInputQuote } from "@/lib/ui/use-input-quote";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { syncCaptionsFromDialogue, type EditorScene, type Media } from "@/modules/timeline/assembly";
-import { type Composition } from "@/modules/timeline/composition";
-import { replaceCaptionsInRange } from "@/modules/timeline/editing";
+import { type Clip, type Composition } from "@/modules/timeline/composition";
+import { fits, locked, replaceCaptionsInRange } from "@/modules/timeline/editing";
 import { captionClipsToSrt, cuesToCaptionClips, parseSubtitles } from "@/modules/timeline/srt";
 import type { TextPreset } from "@/modules/timeline/text";
 import { RequestError, requestData } from "./requests";
@@ -19,6 +20,7 @@ import styles from "./editor.module.css";
 const quoteResponseSchema = z.object({
   quoteId: z.uuid().nullable(),
   allowed: z.boolean(),
+  reason: z.enum(["ok", "plan_locked", "no_audio", "duration_exceeded", "insufficient_credits"]),
   credits: z.number(),
   durationMs: z.number(),
   provider: z.enum(["mock", "fal"]),
@@ -55,9 +57,9 @@ export function CaptionTools({
   const [stylePreset, setStylePreset] = useState<TextPreset>("karaoke");
   const [maxWordsPerCue, setMaxWordsPerCue] = useState(6);
   const [replaceExisting, setReplaceExisting] = useState(true);
-  const [quote, setQuote] = useState<z.infer<typeof quoteResponseSchema> | null>(null);
+  const [importClips, setImportClips] = useState<Clip[] | null>(null);
   const [consent, setConsent] = useState(false);
-  const [pendingSubmission, setPendingSubmission] = useState<{ quoteId: string; key: string } | null>(null);
+
   const [jobId, setJobId] = useState<string | null>(null);
   const [result, setResult] = useState<z.infer<typeof captionResultSchema> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -73,27 +75,47 @@ export function CaptionTools({
     ? selectedClipId
     : (audioClips[0]?.id ?? "");
 
-  useEffect(() => {
-    if (!aiAutoCaption || !owner || !audioClips.length) {
-      return;
+  const captionsLocked = locked(data, "C1");
+  const quoteKey = JSON.stringify({ data, scope, activeClipId, language, stylePreset, maxWordsPerCue, replaceExisting, consent, storyId, owner, aiAutoCaption });
+  const [quote, setQuote] = useInputQuote<z.infer<typeof quoteResponseSchema>>(quoteKey);
+  const [pendingSubmission, setPendingSubmission] = useInputQuote<{ quoteId: string; key: string }>(quoteKey);
+  const quotePayload = {
+    scope: scope === "clip" && activeClipId ? "selection" : "timeline",
+    ...(scope === "clip" && activeClipId ? { clipIds: [activeClipId] } : {}),
+    language, stylePreset, maxWordsPerCue, replaceExisting, ...(consent ? { providerProcessingAccepted: true } : {}),
+  };
+  const refreshQuote = useEffectEvent(async (cancelled: () => boolean) => {
+    try {
+      const saved = await flush();
+      if (!saved || cancelled()) return;
+      const next = await requestData(`/api/v1/stories/${storyId}/timeline/auto-caption/quote`, quoteResponseSchema, "POST", quotePayload);
+      if (!cancelled()) setQuote(next);
+    } catch {
+      if (!cancelled()) setQuote(null);
     }
+  });
+  useEffect(() => {
+    if (!aiAutoCaption || !owner || !audioClips.length || captionsLocked) return;
     let cancelled = false;
-    const payload = scope === "clip" && activeClipId
-      ? { scope: "selection", clipIds: [activeClipId] }
-      : { scope: "timeline" };
-    void requestData(`/api/v1/stories/${encodeURIComponent(storyId)}/timeline/auto-caption/quote`, quoteResponseSchema, "POST", payload)
-      .then((res) => { if (!cancelled) setQuote(res); })
-      .catch(() => { if (!cancelled) setQuote(null); });
-    return () => { cancelled = true; };
-  }, [aiAutoCaption, owner, storyId, scope, activeClipId, audioClips.length]);
+    const timer = window.setTimeout(() => void refreshQuote(() => cancelled), 250);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [quoteKey, aiAutoCaption, owner, audioClips.length, captionsLocked]);
 
   const activeQuote = aiAutoCaption && owner && audioClips.length > 0 ? quote : null;
+  const quoteReason = activeQuote && !activeQuote.allowed ? {
+    plan_locked: t("autoCaptionUpgradeRequired"),
+    no_audio: t("autoCaptionEmpty"),
+    duration_exceeded: t("autoCaptionDurationExceeded"),
+    insufficient_credits: t("autoCaptionNoCredits"),
+    ok: "",
+  }[activeQuote.reason] : "";
 
   useEffect(() => {
     if (!owner || !aiAutoCaption) return;
     let active = true;
-    void fetch(`/api/v1/generation/jobs?storyId=${storyId}`).then((response) => response.json()).then(({ data }) => {
-      const latest = Array.isArray(data) ? data.find((item) => item.feature === "auto-caption" && ["QUEUED", "PROCESSING", "SAVING", "COMPLETED"].includes(item.status)) : null;
+    void fetch(`/api/v1/generation/jobs?storyId=${storyId}`).then((response) => response.json()).then((json: unknown) => {
+      const parsed = z.object({ data: z.object({ items: z.array(z.object({ id: z.uuid(), feature: z.string().nullable(), status: z.string() })) }) }).safeParse(json);
+      const latest = parsed.success ? parsed.data.data.items.find((item) => item.feature === "auto-caption" && ["QUEUED", "PROCESSING", "SAVING", "COMPLETED"].includes(item.status)) : null;
       if (active && latest) setJobId(latest.id);
     }).catch(() => undefined);
     return () => { active = false; };
@@ -121,14 +143,12 @@ export function CaptionTools({
   }, [jobId, t]);
 
   async function runAutoCaption() {
-    if (busy || !canEdit || !aiAutoCaption || !owner) return;
+    if (busy || !canEdit || !aiAutoCaption || !owner || captionsLocked || !quote?.allowed || (quote.provider === "fal" && !consent)) return;
     setBusy(true); setError("");
     try {
       const saved = await flush();
       if (!saved) throw new Error("Save required");
-      const body = { scope: scope === "clip" && activeClipId ? "selection" : "timeline",
-        ...(scope === "clip" && activeClipId ? { clipIds: [activeClipId] } : {}),
-        language, stylePreset, maxWordsPerCue, replaceExisting, ...(consent ? { providerProcessingAccepted: true } : {}) };
+      const body = quotePayload;
       let submission = pendingSubmission;
       if (!submission) {
         const nextQuote = await requestData(`/api/v1/stories/${storyId}/timeline/auto-caption/quote`, quoteResponseSchema, "POST", body);
@@ -166,12 +186,13 @@ export function CaptionTools({
   }
 
   function handleSyncDialogue() {
+    if (captionsLocked) { notifyError(t("locked")); return; }
     const synced = syncCaptionsFromDialogue(data, scenes);
     if (!synced.addedCount) {
       notifyError(t("syncDialogueEmpty"));
       return;
     }
-    change(synced.composition);
+    if (!change(synced.composition)) return;
     notifySuccess(t("syncDialogueDone", { count: synced.addedCount }));
   }
 
@@ -191,7 +212,7 @@ export function CaptionTools({
   }
 
   async function handleImportSrt(file: File | undefined) {
-    if (!file) return;
+    if (!file || captionsLocked || !canEdit) return;
     const raw = await file.text();
     const cues = parseSubtitles(raw);
     if (!cues.length) {
@@ -199,8 +220,18 @@ export function CaptionTools({
       return;
     }
     const clips = cuesToCaptionClips(cues, stylePreset);
-    change(replaceCaptionsInRange(data, clips, null, true));
-    notifySuccess(t("srtImportDone", { count: clips.length }));
+    setImportClips(clips);
+  }
+
+  function applyImport(replace: boolean) {
+    if (!importClips || captionsLocked || !canEdit) return;
+    const next = replace ? replaceCaptionsInRange(data, importClips, null, true)
+      : importClips.reduce<Composition>((current, clip) => fits(current, clip)
+        ? { ...current, clips: [...current.clips, clip] } : current, data);
+    const count = importClips.filter((clip) => next.clips.some((existing) => existing.id === clip.id)).length;
+    if (!count || !change(next)) { notifyError(t("srtImportInvalid")); return; }
+    notifySuccess(t("srtImportDone", { count }));
+    setImportClips(null);
   }
 
   return (
@@ -211,8 +242,8 @@ export function CaptionTools({
           {t("subtitleUtilities")}
         </strong>
         <div className={styles.presetRow}>
-          <Tool name="refresh" text label={t("syncDialogue")} disabled={!canEdit} onClick={handleSyncDialogue} />
-          <Tool name="upload" text label={t("importSrt")} disabled={!canEdit}
+          <Tool name="refresh" text label={t("syncDialogue")} disabled={!canEdit || captionsLocked} onClick={handleSyncDialogue} />
+          <Tool name="upload" text label={t("importSrt")} disabled={!canEdit || captionsLocked}
             onClick={() => fileInputRef.current?.click()} />
           <Tool name="download" text label={t("exportSrt")} onClick={handleExportSrt} />
         </div>
@@ -223,6 +254,15 @@ export function CaptionTools({
           className={styles.srOnly}
           onChange={(e) => { void handleImportSrt(e.currentTarget.files?.[0]); e.currentTarget.value = ""; }}
         />
+        {captionsLocked && <p role="status">{t("locked")}</p>}
+        {importClips && <div className={styles.panelHint}>
+          <p>{t("srtImportReview", { old: data.clips.filter((clip) => clip.trackId === "C1").length, incoming: importClips.length })}</p>
+          <div className={styles.row}>
+            <button type="button" className={styles.tool} disabled={captionsLocked} onClick={() => applyImport(false)}>{t("srtMerge")}</button>
+            <button type="button" className={styles.tool} disabled={captionsLocked} onClick={() => applyImport(true)}>{t("srtReplace")}</button>
+            <button type="button" className={styles.tool} onClick={() => setImportClips(null)}>{t("cancel")}</button>
+          </div>
+        </div>}
       </div>
 
       <div className={styles.captionSection}>
@@ -308,17 +348,18 @@ export function CaptionTools({
                 onChange={(e) => setReplaceExisting(e.target.checked)} />
               <span>{t("autoCaptionReplaceExisting")}</span>
             </label>
-            {activeQuote && (
+            {activeQuote?.allowed && (
               <p className={styles.panelHint}>
-                {t("autoCaptionQuote", { credits: activeQuote.credits, seconds: Math.max(1, Math.round(activeQuote.durationMs / 1000)) })}
+                {t("autoCaptionQuote", { credits: activeQuote.credits, seconds: Math.ceil(activeQuote.durationMs / 1000) })}
                 {activeQuote.provider === "mock" ? ` · ${t("mock")}` : ""}
               </p>
             )}
+            {quoteReason && <p role="status">{quoteReason}</p>}
             {error && <p role="alert" className={styles.warning}>{error}</p>}
             <button
               type="button"
               className={styles.primary}
-              disabled={busy || !canEdit || !owner || !audioClips.length}
+              disabled={busy || !canEdit || !owner || captionsLocked || !activeQuote?.allowed || (activeQuote.provider === "fal" && !consent)}
               onClick={() => void runAutoCaption()}
             >
               <Icon name="sparkles" size={14} />

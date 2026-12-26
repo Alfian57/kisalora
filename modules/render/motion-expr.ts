@@ -1,7 +1,7 @@
 import { envelope, FPS, type Clip } from "@/modules/timeline/composition";
 import { evaluateShakeOffset } from "@/modules/timeline/effects";
 import { evaluateClipGain, evaluateClipMotion, type ClipTransitions } from "@/modules/timeline/motion";
-import { hasActiveSpeedCurve, sourceOffsetFromSpeedCurve } from "@/modules/timeline/speed";
+import { hasActiveSpeedCurve, speedCurveSamples } from "@/modules/timeline/speed";
 
 export type SamplePoint = { tSec: number; value: number };
 
@@ -169,13 +169,8 @@ export function compileGainExpr(clip: Clip, trackGain: number): string {
  */
 export function compileSpeedCurvePtsExpr(clip: Clip): string | null {
   if (!hasActiveSpeedCurve(clip.speedCurve)) return null;
-  const samples = 24;
-  const pts: SamplePoint[] = [];
-  for (let i = 0; i <= samples; i += 1) {
-    const outMs = (clip.durationMs * i) / samples;
-    const srcMs = sourceOffsetFromSpeedCurve(outMs, clip.durationMs, clip.speedCurve, clip.speed);
-    pts.push({ tSec: srcMs / 1000, value: outMs / 1000 });
-  }
+  const pts: SamplePoint[] = speedCurveSamples(clip.durationMs, clip.speedCurve, clip.speed)
+    .map(({ outputMs, sourceMs }) => ({ tSec: sourceMs / 1000, value: outputMs / 1000 }));
   const expr = compilePiecewiseExpr(pts, "((PTS-STARTPTS)*TB)", 0.002);
   return `(${expr})/TB`;
 }

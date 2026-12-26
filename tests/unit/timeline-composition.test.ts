@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { compilePiecewiseExpr } from "@/modules/render/motion-expr";
 import { defaultColorAdjust, isNeutralColor, resolveColor } from "@/modules/timeline/color";
 import {
+  clipSourceTime,
+  hasVisibleRange,
+  sliceClip,
   compositionSchema,
   createClip,
   durationMs,
@@ -29,6 +32,31 @@ import {
 } from "@/modules/timeline/editing";
 
 describe("timeline composition", () => {
+  it("slices reverse and variable-speed clips using the same source time as playback", () => {
+    const clip = createClip("V1", 0, 10_000, crypto.randomUUID());
+    clip.reversed = true;
+    expect(sliceClip(clip, 0, 2_000).sourceMs).toBe(8_000);
+    clip.speedCurve = { preset: "custom", points: [{ t: 0, speed: 0.5 }, { t: 1, speed: 1.5 }] };
+    const cut = sliceClip(clip, 2_000, 7_000);
+    for (const elapsed of [0, 1000, 2500, 5000]) {
+      expect(clipSourceTime(cut, elapsed)).toBeCloseTo(clipSourceTime(clip, elapsed + 2000), 0);
+    }
+  });
+
+  it("uses animated opacity to decide whether a selected range is visible", () => {
+    const clip = createClip("V1", 0, 1000, crypto.randomUUID());
+    clip.opacity = 0;
+    clip.keyframes = [
+      { id: crypto.randomUUID(), timeMs: 0, easing: "linear", opacity: 0 },
+      { id: crypto.randomUUID(), timeMs: 1000, easing: "linear", opacity: 1 },
+    ];
+    const data = { ...emptyComposition(), clips: [clip] };
+    expect(hasVisibleRange(data, { startMs: 100, endMs: 200 })).toBe(true);
+    clip.opacity = 1;
+    clip.keyframes[1].opacity = 0;
+    expect(hasVisibleRange(data, { startMs: 0, endMs: 1000 })).toBe(false);
+  });
+
   it("starts with all production tracks and validates unique non-overlapping clips", () => {
     const composition = emptyComposition();
     expect(composition.tracks.map(({ id }) => id)).toEqual(["T2", "T1", "C1", "V4", "V3", "V2", "V1", "A1", "A2", "A3", "A4"]);

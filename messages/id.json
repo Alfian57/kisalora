@@ -1395,6 +1395,9 @@
     "createEntry": "Siapkan pratinjau",
     "editEntry": "Edit pratinjau",
     "profileRequired": "Simpan profil portofoliomu terlebih dahulu.",
+    "profileStillPublic": "Profil Anda masih bersifat publik.",
+    "restorePublicWarning": "Pratinjau akan terlihat lagi di portofolio.",
+    "restorePrivate": "Pulihkan secara privat",
     "profilePrivate": "Jadikan profil publik sebelum menerbitkan pratinjau ini.",
     "publishProfileTitle": "Terbitkan profil",
     "publishProfileConfirm": "Detail profil dan pratinjau yang pernah diterbitkan akan terlihat oleh siapa pun yang memiliki tautannya.",
@@ -1672,6 +1675,8 @@
     }
   },
   "onboardingPage": {
+    "storyLanguageLabel": "Bahasa cerita",
+    "projectNameTooLong": "Nama proyek maksimal 120 karakter.",
     "title": "Selamat Datang di Kisalora Studio",
     "subtitle": "Pilih cara memulai yang paling sesuai. Kamu bisa mengganti bahasa atau langsung ke workspace kapan saja.",
     "goalHeading": "Apa yang ingin kamu buat pertama kali?",
@@ -1711,6 +1716,13 @@
     "errorGeneric": "Permintaan gagal. Periksa kembali isianmu dan coba lagi."
   },
   "exportQueue": {
+    "viewProgress": "Lihat progres",
+    "partialTitle": "Paket proyek parsial",
+    "partialAction": "Ekspor paket parsial",
+    "partialDescription": "Media atau referensi berikut akan tertinggal dari arsip. Tinjau daftar sebelum melanjutkan.",
+    "omissionReasons": { "missing": "File tidak tersedia", "limit": "Batas arsip", "selection": "Tidak dipilih" },
+    "recreate": "Buat arsip baru",
+    "metadataTooLarge": "Metadata proyek melebihi batas ZIP portabel 95 MB atau 200 entri.",
     "tabLabel": "Ekspor",
     "title": "Antrean Ekspor",
     "emptyTitle": "Belum ada arsip ekspor",
@@ -1720,11 +1732,14 @@
     "kindAccount": "Ekspor Data Akun",
     "downloadAction": "Unduh ZIP",
     "expiresLabel": "Kedaluwarsa",
-    "queuePortableButton": "Antrekan Paket Portabel ZIP",
+    "queuePortableButton": "Ekspor seluruh proyek",
     "queuedNotice": "Ekspor masuk antrean. Muat ulang atau buka Pekerjaan > Ekspor untuk mengunduh saat selesai.",
     "errorGeneric": "Gagal memulai pekerjaan ekspor."
   },
   "portableImport": {
+    "legacyWarning": "Arsip lama ini mungkin tidak memuat relasi, slot referensi, dan data persetujuan versi.",
+    "partialWarning": "Sebagian media atau referensi tidak ada dalam arsip ini. Proyek hasil impor mungkin memiliki celah.",
+    "acknowledgePartial": "Saya memahami keterbatasan arsip ini dan ingin mengimpornya.",
     "title": "Impor Paket Proyek Portabel (.zip)",
     "description": "Pulihkan arsip ZIP proyek Kisalora lengkap berisi karakter, lokasi, catatan dunia, storyboard, profil suara, dan media terverifikasi.",
     "fileLabel": "File ZIP Proyek Portabel",
@@ -1735,8 +1750,11 @@
     "errorGeneric": "Impor gagal. Pastikan file merupakan ZIP proyek Kisalora yang valid dan sesuai kuota paketmu."
   },
   "voiceProfiles": {
+    "unlinkButton": "Lepas tautan",
+    "pitchUnsupported": "Tinggi nada belum didukung model suara saat ini.",
+    "cancelVersion": "Batal",
     "title": "Profil Suara",
-    "subtitle": "Kelola profil suara karakter sintetis non-impersonasi, setujui versi, dan dengarkan sampel suara 0 kredit.",
+    "subtitle": "Kelola profil suara karakter sintetis non-impersonasi, setujui versi, dan dengarkan simulasi nada 0 kredit.",
     "createTitle": "Profil Suara Baru",
     "nameLabel": "Nama profil",
     "codeLabel": "Kode suara",
@@ -1746,7 +1764,7 @@
     "pitchLabel": "Nada",
     "notesLabel": "Catatan arahan",
     "createButton": "Buat Profil Suara",
-    "previewButton": "Dengar sampel (0 kredit)",
+    "previewButton": "Simulasi nada",
     "approveButton": "Setujui versi",
     "deleteButton": "Hapus",
     "linkCharacterLabel": "Tautkan ke karakter",
@@ -1764,6 +1782,13 @@
     "errorGeneric": "Gagal menyimpan profil suara."
   },
   "marketplace": {
+    "previousPage": "Halaman sebelumnya",
+    "nextPage": "Halaman berikutnya",
+    "allListings": "Semua pengajuan",
+    "pendingOnly": "Menunggu moderasi",
+    "priceReview": "Harga",
+    "eligibleBalance": "Kredit yang dapat dipakai (di luar kredit sambutan)",
+    "remainingBalance": "Sisa saldo",
     "title": "Marketplace Kreator",
     "subtitle": "Jelajahi template dan paket aset terkurasi dari kreator Kisalora, atau publikasikan template orisinalmu.",
     "browseTab": "Jelajahi Katalog",
@@ -1800,6 +1825,10 @@
     "errorGeneric": "Gagal memulai checkout One-Project Pass."
   },
   "teams": {
+    "leaveTeam": "Keluar dari tim",
+    "otherTeam": "Tim lain",
+    "moveTitle": "Pindahkan proyek",
+    "moveDescription": "Konfirmasikan pemindahan proyek dari tim asal ke tim tujuan.",
     "title": "Workspace Tim",
     "subtitle": "Berkolaborasi lintas proyek bersama tim dengan akses peran (Owner, Admin, Editor, Reviewer). Tersedia pada paket Creator & Studio.",
     "createTitle": "Buat Workspace Tim",
@@ -1853,6 +1882,7 @@
     "errorGeneric": "Gagal memulai pekerjaan Lip Sync."
   },
   "currencySelector": {
+    "regularMonthly": "Harga bulanan reguler",
     "label": "Mata uang tampilan",
     "disclosure": "Konversi tampilan estimasi. Seluruh pembayaran diverifikasi secara otoritatif dalam USD."
   }

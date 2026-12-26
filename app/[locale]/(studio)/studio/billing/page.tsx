@@ -1,3 +1,4 @@
+import { formatExportDuration } from "@/modules/plans/pricing-display";
 import { and, eq, isNull } from "drizzle-orm";
 import { getFormatter, getLocale, getMessages, getTranslations } from "next-intl/server";
 import { z } from "zod";
@@ -61,6 +62,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
     ? await findActivePromoVoucherForUser(db, account.id, paymentMode)
     : null;
   const selectedPlan = typeof query.plan === "string" ? query.plan : null;
+  const selectedInterval = query.interval === "month" || query.interval === "year" ? query.interval : null;
   const checkoutOutcome = query.checkout === "complete" || query.checkout === "cancel" ? query.checkout : null;
   const checkoutIntentParsed = typeof query.intent === "string" ? z.uuid().safeParse(query.intent) : null;
   const checkoutIntentId = checkoutIntentParsed?.success ? checkoutIntentParsed.data : null;
@@ -82,14 +84,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
 
   const modelCount = limits?.allowedModelCodes?.length ?? 0;
   const exportLabel = limits && limits.renders > 0
-    ? (
-      limits.maxRenderSeconds < 60
-        ? `${limits.maxRenderHeight}p · ${format.number(limits.maxRenderSeconds)} ${isId ? "dtk" : "sec"}${limits.renderWatermark ? (isId ? " (watermark)" : " (watermarked)") : ""}`
-        : `${pricing("exportLimit", {
-            resolution: limits.maxRenderHeight,
-            duration: Math.round(limits.maxRenderSeconds / 60),
-          })}${limits.renderWatermark ? (isId ? " (watermark)" : " (watermarked)") : ""}`
-    )
+    ? `${limits.maxRenderHeight}p · ${formatExportDuration(limits.maxRenderSeconds, locale)}${limits.renderWatermark ? (isId ? " (watermark)" : " (watermarked)") : ""}`
     : publicInfo.notAvailable;
 
   // 10 balanced metrics -> 5 per row x 2 rows on desktop
@@ -231,6 +226,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
             mode={paymentMode}
             promo={promo}
             selectedPlan={selectedPlan}
+            selectedInterval={selectedInterval}
           />
           <ProjectPassPanel
             copy={projectPass}

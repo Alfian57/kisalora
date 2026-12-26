@@ -23,8 +23,11 @@ export function ProjectPassPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const activeByUniverse = new Map(activePasses.map((pass) => [pass.universeId, pass]));
+  const available = universes.filter((universe) => !activeByUniverse.has(universe.id));
+  const chosen = available.some((universe) => universe.id === universeId) ? universeId : available[0]?.id ?? "";
   async function handleBuy() {
-    if (!universeId) return;
+    if (!chosen || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -32,9 +35,9 @@ export function ProjectPassPanel({
         method: "POST",
         headers: {
           "content-type": "application/json",
-          "idempotency-key": `pass-${universeId}-${crypto.randomUUID()}`,
+          "idempotency-key": `pass-${chosen}-${crypto.randomUUID()}`,
         },
-        body: JSON.stringify({ universeId, locale }),
+        body: JSON.stringify({ universeId: chosen, locale }),
       });
       if (!response.ok) {
         setError(copy.errorGeneric);
@@ -73,13 +76,13 @@ export function ProjectPassPanel({
         <div style={{ display: "flex", gap: "0.65rem", flexWrap: "wrap", alignItems: "flex-end" }}>
           <label style={{ display: "grid", gap: "0.25rem", fontSize: "0.86rem" }}>
             <span>{copy.universeLabel}</span>
-            <select className={styles.input} value={universeId} onChange={(e) => setUniverseId(e.target.value)}>
+            <select className={styles.input} value={chosen} onChange={(e) => setUniverseId(e.target.value)}>
               {universes.map((u) => (
-                <option key={u.id} value={u.id}>{u.name}</option>
+                <option key={u.id} value={u.id} disabled={activeByUniverse.has(u.id)}>{u.name}{activeByUniverse.has(u.id) ? ` · ${copy.activeBadge}` : ""}</option>
               ))}
             </select>
           </label>
-          <button type="button" className={styles.primary} disabled={busy} onClick={() => void handleBuy()}>
+          <button type="button" className={styles.primary} disabled={busy || !chosen} onClick={() => void handleBuy()}>
             {copy.buyButton}
           </button>
         </div>
