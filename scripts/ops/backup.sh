@@ -21,7 +21,14 @@ operations_gid="${KISALORA_OPERATIONS_GID:-1000}"
 case "$KISALORA_BACKUP_ROOT/" in "$STORAGE_ROOT/"*)
   printf 'Backup staging must be outside persistent media storage.\n' >&2; exit 1;;
 esac
-[[ -d "$STORAGE_ROOT/users" ]] || { printf 'Persistent user media directory is missing.\n' >&2; exit 1; }
+storage_backend="${STORAGE_BACKEND:-local}"
+if [[ "$storage_backend" != "local" && "$storage_backend" != "s3" ]]; then
+  printf 'STORAGE_BACKEND must be local or s3.\n' >&2
+  exit 1
+fi
+if [[ "$storage_backend" == "local" ]]; then
+  [[ -d "$STORAGE_ROOT/users" ]] || { printf 'Persistent user media directory is missing.\n' >&2; exit 1; }
+fi
 
 mkdir -p -m 0700 "$KISALORA_BACKUP_ROOT"
 mkdir -p "$KISALORA_OPERATIONS_HOST"
@@ -113,14 +120,18 @@ else
   exit 1
 fi
 
-if find "$STORAGE_ROOT/users" -type l -print -quit | grep -q .; then
-  printf 'Symlinks are not allowed in persistent user media.\n' >&2
-  exit 1
+if [[ "$storage_backend" == "local" ]]; then
+  if find "$STORAGE_ROOT/users" -type l -print -quit | grep -q .; then
+    printf 'Symlinks are not allowed in persistent user media.\n' >&2
+    exit 1
+  fi
+  (
+    cd "$STORAGE_ROOT/users"
+    find . -type f -print0 | sort -z | xargs -0 -r sha256sum
+  ) > "$stage/storage.sha256"
+else
+  : > "$stage/storage.sha256"
 fi
-(
-  cd "$STORAGE_ROOT/users"
-  find . -type f -print0 | sort -z | xargs -0 -r sha256sum
-) > "$stage/storage.sha256"
 dump_hash="$(sha256sum "$stage/database.dump" | cut -d ' ' -f 1)"
 app_sha="${KISALORA_RELEASE_SHA:-unknown}"
 [[ "$app_sha" =~ ^[A-Za-z0-9._-]{1,80}$ ]] || { printf 'KISALORA_RELEASE_SHA contains invalid characters.\n' >&2; exit 1; }
@@ -128,11 +139,19 @@ app_sha="${KISALORA_RELEASE_SHA:-unknown}"
   printf 'runId=%s\n' "$run_id"
   printf 'createdAtUtc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   printf 'releaseSha=%s\n' "$app_sha"
+  printf 'storageBackend=%s\n' "$storage_backend"
+  if [[ "$storage_backend" == "s3" ]]; then
+    printf 's3Bucket=%s\n' "${S3_BUCKET:-unknown}"
+  fi
   printf 'databaseDumpSha256=%s\n' "$dump_hash"
 } > "$stage/manifest.env"
 chmod 0600 "$stage"/*
 
-restic backup "$stage" "$STORAGE_ROOT/users" --tag kisalora-coherent --tag "$run_id"
+if [[ "$storage_backend" == "local" ]]; then
+  restic backup "$stage" "$STORAGE_ROOT/users" --tag kisalora-coherent --tag "$run_id"
+else
+  restic backup "$stage" --tag kisalora-coherent --tag kisalora-s3 --tag "$run_id"
+fi
 restic snapshots --tag "$run_id" | grep -F "$run_id" >/dev/null
 restic check --read-data-subset=1%
 printf 'Coordinated backup verified: %s\n' "$run_id"
