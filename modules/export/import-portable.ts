@@ -26,7 +26,7 @@ import {
   worldRecordVersions,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
-import { getScratchDir, getStorageBackend, getStorageDiskThresholds, getStorageRoot } from "@/lib/config";
+import { getImportPortableMaxBytes, getScratchDir, getStorageBackend, getStorageDiskThresholds, getStorageRoot } from "@/lib/config";
 import { commitAssetBuffer, deleteStoredObject } from "@/modules/asset/storage";
 import { userMediaObjectKey } from "@/modules/asset/storage-adapter";
 import { lockVerifiedOwner } from "@/modules/credit/ledger";
@@ -38,7 +38,6 @@ import { readZipArchive } from "./zip-reader";
 
 const execFile = promisify(execFileCallback);
 
-const MAX_IMPORT_ZIP_BYTES = 250_000_000; // 250 MB
 const MAX_MEDIA_DURATION_MS = 3_600_000; // 60 min ceiling
 
 const ffprobeOutputSchema = z.object({
@@ -273,7 +272,7 @@ export async function importPortableProjectZip(
   if (!zipBuffer.length) {
     throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
   }
-  if (zipBuffer.length > MAX_IMPORT_ZIP_BYTES) {
+  if (zipBuffer.length > getImportPortableMaxBytes()) {
     throw new ApiError(413, "PAYLOAD_TOO_LARGE", "errors.validation");
   }
 

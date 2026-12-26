@@ -116,6 +116,24 @@ export function getStorageDiskThresholds(): {
   };
 }
 
+export function getImportPortableMaxBytes(): number {
+  const raw = readEnv("IMPORT_PORTABLE_MAX_BYTES");
+  if (raw) {
+    const parsed = Number.parseInt(raw, 10);
+    if (Number.isSafeInteger(parsed) && parsed >= 1_000_000 && parsed <= 250_000_000) {
+      return parsed;
+    }
+  }
+  // Cloudflare Free/Pro proxy caps HTTP request bodies at 100 MB; default to 95 MB in production.
+  return deploymentName() === "production" ? 95_000_000 : 250_000_000;
+}
+
+export function getMetricsScrapeToken(): string | undefined {
+  const token = readEnv("METRICS_SCRAPE_TOKEN");
+  if (!token || token.length < 32) return undefined;
+  return token;
+}
+
 export function getWelcomeDailyGrantCap(): number {
   const raw = readEnv("WELCOME_DAILY_GRANT_CAP");
   if (!raw) return 500;
@@ -209,6 +227,23 @@ export function getAuthConfig() {
     throw new Error("Choose staging or production when running a built app.");
   }
   const mailTransport = readEnv("MAIL_TRANSPORT") ?? (settings.deployment === "staging" ? "file" : "smtp");
+  const smtpUser = readEnv("SMTP_USER");
+  const smtpPass = readEnv("SMTP_PASS");
+  if (Boolean(smtpUser) !== Boolean(smtpPass)) {
+    throw new Error("Set both SMTP_USER and SMTP_PASS or leave both empty.");
+  }
+  const parseOptionalBool = (key: string) => {
+    const raw = readEnv(key)?.toLowerCase();
+    if (raw === undefined) return undefined;
+    if (raw === "true" || raw === "1") return true;
+    if (raw === "false" || raw === "0") return false;
+    return "invalid" as const;
+  };
+  const smtpSecure = parseOptionalBool("SMTP_SECURE");
+  const smtpRequireTls = parseOptionalBool("SMTP_REQUIRE_TLS");
+  if (smtpSecure === "invalid" || smtpRequireTls === "invalid") {
+    throw new Error("Check MAIL_TRANSPORT, SMTP_HOST, SMTP_PORT and MAIL_FROM.");
+  }
   const smtp = z.object({
     host: z.string().min(1),
     port: z.coerce.number().int().min(1).max(65535),
@@ -218,9 +253,29 @@ export function getAuthConfig() {
     port: readEnv("SMTP_PORT") ?? (settings.deployment === "production" ? 587 : settings.deployment === "test" ? 11025 : 1025),
     from: readEnv("MAIL_FROM") ?? (settings.deployment === "production" ? undefined : "no-reply@kisalora.test"),
   });
+  type SmtpMailConfig = {
+    transport: "smtp";
+    host: string;
+    port: number;
+    from: string;
+    user?: string;
+    pass?: string;
+    secure?: boolean;
+    requireTls?: boolean;
+  };
+  let smtpConfig: SmtpMailConfig | null = null;
+  if (mailTransport === "smtp" && smtp.success) {
+    smtpConfig = { transport: "smtp", ...smtp.data };
+    if (smtpUser && smtpPass) {
+      smtpConfig.user = smtpUser;
+      smtpConfig.pass = smtpPass;
+    }
+    if (smtpSecure !== undefined) smtpConfig.secure = smtpSecure;
+    if (smtpRequireTls !== undefined) smtpConfig.requireTls = smtpRequireTls;
+  }
   const mail = mailTransport === "file" && settings.deployment === "staging"
     ? { transport: "file" as const }
-    : mailTransport === "smtp" && smtp.success ? { transport: "smtp" as const, ...smtp.data } : null;
+    : smtpConfig;
   if (!mail) throw new Error("Check MAIL_TRANSPORT, SMTP_HOST, SMTP_PORT and MAIL_FROM.");
   if ((settings.deployment === "development" || settings.deployment === "test" || localLoopbackPreview)
     && mail.transport === "smtp" && !["localhost", "127.0.0.1", "::1"].includes(mail.host)) {

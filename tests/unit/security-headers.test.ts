@@ -39,8 +39,10 @@ describe("deployment nginx and application security headers", () => {
     expect(privateBlock).toContain("disable_symlinks on from=/srv/kisalora/storage/users/;");
   });
 
-  it("sets client_max_body_size to accommodate 100MB video uploads plus multipart overhead", () => {
-    expect(nginxTemplate).toContain("client_max_body_size 110m;");
+  it("sets Cloudflare-safe client_max_body_size and blocks /api/internal/ publicly", () => {
+    expect(nginxTemplate).toContain("client_max_body_size 95m;");
+    const internalBlock = nginxTemplate.match(/location \^~ \/api\/internal\/ \{[\s\S]*?\}/)?.[0] ?? "";
+    expect(internalBlock).toContain("return 404;");
   });
 
   it("emits X-Content-Type-Options: nosniff in application download and media handlers", () => {

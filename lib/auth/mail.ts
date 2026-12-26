@@ -49,15 +49,29 @@ export async function sendAuthMail(
     return;
   }
 
-  const transport = createTransport({
+  const secure = settings.mail.secure ?? settings.mail.port === 465;
+  const transportOptions: Parameters<typeof createTransport>[0] = {
     host: settings.mail.host,
     port: settings.mail.port,
-    secure: settings.mail.port === 465,
+    secure,
     connectionTimeout: 4000,
     greetingTimeout: 4000,
     socketTimeout: 8000,
     disableFileAccess: true,
     disableUrlAccess: true,
-  });
+  };
+  if (settings.mail.user && settings.mail.pass) {
+    transportOptions.auth = {
+      user: settings.mail.user,
+      pass: settings.mail.pass,
+    };
+    if (!secure && settings.mail.requireTls !== false) {
+      transportOptions.requireTLS = true;
+    }
+  }
+  if (settings.mail.requireTls !== undefined) {
+    transportOptions.requireTLS = settings.mail.requireTls;
+  }
+  const transport = createTransport(transportOptions);
   await transport.sendMail({ from: { name: "Kisalora", address: settings.mail.from }, to: safeTo, subject, text });
 }

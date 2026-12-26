@@ -1,9 +1,8 @@
 import { ApiError } from "@/lib/api-error";
 import { accountMutation } from "@/lib/auth/api";
+import { getImportPortableMaxBytes } from "@/lib/config";
 import { enforceDbRateLimit } from "@/lib/rate-limit";
 import { importPortableProjectZip } from "@/modules/export/import-portable";
-
-const MAX_UPLOAD_HEADER_BYTES = 255_000_000;
 
 export function POST(request: Request) {
   return accountMutation(
@@ -15,8 +14,10 @@ export function POST(request: Request) {
         windowSeconds: 900,
       });
 
+      const maxZipBytes = getImportPortableMaxBytes();
+      const maxUploadHeaderBytes = Math.min(255_000_000, maxZipBytes + 2_000_000);
       const contentLength = Number(request.headers.get("content-length"));
-      if (Number.isFinite(contentLength) && contentLength > MAX_UPLOAD_HEADER_BYTES) {
+      if (Number.isFinite(contentLength) && contentLength > maxUploadHeaderBytes) {
         throw new ApiError(413, "PAYLOAD_TOO_LARGE", "errors.validation");
       }
 
@@ -31,7 +32,7 @@ export function POST(request: Request) {
         if (!(file instanceof File)) {
           throw new ApiError(400, "MISSING_FILE", "errors.validation");
         }
-        if (file.size > MAX_UPLOAD_HEADER_BYTES) {
+        if (file.size > maxZipBytes) {
           throw new ApiError(413, "PAYLOAD_TOO_LARGE", "errors.validation");
         }
         if (typeof rawName === "string" && rawName.trim()) {
