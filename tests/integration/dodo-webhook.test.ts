@@ -109,7 +109,7 @@ describe("Dodo subscription webhook handling and resilience", () => {
     const [starter] = await setup.db.select().from(plans).where(and(eq(plans.code, "starter"), eq(plans.version, 1)));
     const subId = "provider-sub-ooo";
 
-    paymentEvent("payment-ooo-1", "subscription-starter-test", 900, "2026-02-01T00:00:00Z", "2026-03-01T00:00:00Z", subId);
+    paymentEvent("payment-ooo-1", "subscription-starter-test", 1200, "2026-02-01T00:00:00Z", "2026-03-01T00:00:00Z", subId);
     await expect(receive("evt-ooo-1")).rejects.toMatchObject({ code: "PAYMENT_RECONCILIATION_REQUIRED" });
     const [failed] = await setup.db.select().from(paymentWebhookFailures).where(eq(paymentWebhookFailures.eventId, "evt-ooo-1"));
     expect(failed).toMatchObject({ attempts: 1, failureCode: "PAYMENT_RECONCILIATION_REQUIRED" });
@@ -142,7 +142,7 @@ describe("Dodo subscription webhook handling and resilience", () => {
       providerSubscriptionId: subId,
     });
 
-    paymentEvent("payment-dup-1", "subscription-starter-test", 900, "2026-02-01T00:00:00Z", "2026-03-01T00:00:00Z", subId);
+    paymentEvent("payment-dup-1", "subscription-starter-test", 1200, "2026-02-01T00:00:00Z", "2026-03-01T00:00:00Z", subId);
     await expect(receive("evt-dup-1")).resolves.toMatchObject({ received: true, duplicate: false });
     // Same eventId replayed
     await expect(receive("evt-dup-1")).resolves.toMatchObject({ received: true, duplicate: true });
@@ -161,12 +161,12 @@ describe("Dodo subscription webhook handling and resilience", () => {
     if (!starter) throw new Error("Missing Starter v1.");
     const subId = "provider-sub-version-map";
     const [starterV2] = await setup.db.insert(plans).values({
-      code: "starter", version: 2, active: false, priceCents: 1_200, currency: "USD",
+      code: "starter", version: 2, active: false, priceCents: 1_500, annualPriceCents: 14_400, currency: "USD",
       limits: { ...starter.limits, credits: 700 },
     }).returning();
     await setup.db.insert(planProductMappings).values({
-      planId: starterV2!.id, paymentMode: "test", productId: "starter-monthly-v2",
-      verifiedPriceCents: 1_200, currency: "USD", validatedAt: new Date(),
+      planId: starterV2!.id, paymentMode: "test", billingInterval: "month", productId: "starter-monthly-v2",
+      verifiedPriceCents: 1_500, currency: "USD", validatedAt: new Date(),
     });
     await setup.db.insert(mockSubscriptions).values({
       ownerUserId: account.id, planId: starter.id, paymentMode: "test",
@@ -174,22 +174,22 @@ describe("Dodo subscription webhook handling and resilience", () => {
       providerSubscriptionId: subId,
     });
 
-    paymentEvent("payment-v1", "unknown-product", 900, "2026-02-01T00:00:00Z", "2026-03-01T00:00:00Z", subId);
+    paymentEvent("payment-v1", "unknown-product", 1_200, "2026-02-01T00:00:00Z", "2026-03-01T00:00:00Z", subId);
     await expect(receive("event-renewal-v1")).rejects.toMatchObject({ code: "PAYMENT_RECONCILIATION_REQUIRED" });
     const [failed] = await setup.db.select().from(paymentWebhookFailures)
       .where(eq(paymentWebhookFailures.eventId, "event-renewal-v1"));
     expect(failed).toMatchObject({ paymentMode: "test", attempts: 1, failureCode: "PAYMENT_RECONCILIATION_REQUIRED" });
 
-    paymentEvent("payment-v1", "subscription-starter-test", 900, "2026-02-01T00:00:00Z", "2026-03-01T00:00:00Z", subId);
+    paymentEvent("payment-v1", "subscription-starter-test", 1_200, "2026-02-01T00:00:00Z", "2026-03-01T00:00:00Z", subId);
     await expect(receive("event-renewal-v1")).resolves.toMatchObject({ received: true, duplicate: false });
     const [oldContract] = await setup.db.select().from(mockSubscriptions).where(eq(mockSubscriptions.ownerUserId, account.id));
     const [oldGrant] = await setup.db.select().from(creditGrants).where(eq(creditGrants.providerPaymentId, "payment-v1"));
     expect(oldContract?.planId).toBe(starter.id);
-    expect(oldGrant).toMatchObject({ mode: "test", totalCredits: 400 });
+    expect(oldGrant).toMatchObject({ mode: "test", totalCredits: 450 });
     expect(await setup.db.select().from(paymentWebhookFailures).where(eq(paymentWebhookFailures.eventId, "event-renewal-v1")))
       .toHaveLength(0);
 
-    paymentEvent("payment-v2", "starter-monthly-v2", 1_200, "2026-03-01T00:00:00Z", "2026-04-01T00:00:00Z", subId);
+    paymentEvent("payment-v2", "starter-monthly-v2", 1_500, "2026-03-01T00:00:00Z", "2026-04-01T00:00:00Z", subId);
     await expect(receive("event-renewal-v2")).resolves.toMatchObject({ received: true, duplicate: false });
     const [updatedContract] = await setup.db.select().from(mockSubscriptions).where(eq(mockSubscriptions.ownerUserId, account.id));
     const [newGrant] = await setup.db.select().from(creditGrants).where(eq(creditGrants.providerPaymentId, "payment-v2"));
@@ -269,7 +269,7 @@ describe("Dodo subscription webhook handling and resilience", () => {
       sourceEvent: `dodo:test:period:${subId}:2026-01-01T00:00:00.000Z`,
       mode: "test",
       providerPaymentId: `pay-recur-1-${randomUUID()}`,
-      totalCredits: 400,
+      totalCredits: 450,
       expiresAt: new Date("2026-02-01T00:00:00Z"),
     }).returning();
     await setup.db.insert(checkoutIntents).values({
@@ -278,13 +278,13 @@ describe("Dodo subscription webhook handling and resilience", () => {
       kind: "subscription",
       code: "starter",
       planId: starter!.id,
-      priceCents: 810,
-      originalPriceCents: 900,
-      discountCents: 90,
+      priceCents: 1080,
+      originalPriceCents: 1200,
+      discountCents: 120,
       voucherId: voucher!.id,
       voucherCode: voucher!.code,
       currency: "USD",
-      credits: 400,
+      credits: 450,
       paymentMode: "test",
       status: "PAID",
       grantId: grant1!.id,
@@ -299,12 +299,12 @@ describe("Dodo subscription webhook handling and resilience", () => {
       providerSubscriptionId: subId,
     });
 
-    // Cycle 2 at discounted price (810) succeeds
-    paymentEvent(`pay-recur-2-${randomUUID()}`, "subscription-starter-test", 810, "2026-02-01T00:00:00Z", "2026-03-01T00:00:00Z", subId);
+    // Cycle 2 at discounted price (1080) succeeds
+    paymentEvent(`pay-recur-2-${randomUUID()}`, "subscription-starter-test", 1080, "2026-02-01T00:00:00Z", "2026-03-01T00:00:00Z", subId);
     await expect(receive(`evt-recur-2-${randomUUID()}`)).resolves.toMatchObject({ received: true, duplicate: false });
 
-    // Cycle 3 at discounted price (810) is rejected because recurringCycles = 2 is exhausted
-    paymentEvent(`pay-recur-3-${randomUUID()}`, "subscription-starter-test", 810, "2026-03-01T00:00:00Z", "2026-04-01T00:00:00Z", subId);
+    // Cycle 3 at discounted price (1080) is rejected because recurringCycles = 2 is exhausted
+    paymentEvent(`pay-recur-3-${randomUUID()}`, "subscription-starter-test", 1080, "2026-03-01T00:00:00Z", "2026-04-01T00:00:00Z", subId);
     await expect(receive(`evt-recur-3-${randomUUID()}`)).rejects.toMatchObject({ code: "PAYMENT_RECONCILIATION_REQUIRED" });
   });
 
@@ -345,9 +345,9 @@ describe("Dodo subscription webhook handling and resilience", () => {
         metadata: { kisalora_intent_id: "none" },
         product_cart: [{ product_id: "subscription-starter-test", quantity: 1 }],
         currency: "IDR",
-        total_amount: 153000,
+        total_amount: 195000,
         settlement_currency: "USD",
-        settlement_amount: 999,
+        settlement_amount: 1299,
         settlement_tax: 99,
         checkout_session_id: "fx-ok",
         subscription_ids: [subId],

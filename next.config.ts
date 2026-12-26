@@ -30,6 +30,8 @@ const nextConfig: NextConfig = {
   output: process.env.KISALORA_STANDALONE === "1" ? "standalone" : undefined,
   experimental: {
     agentFeedback: true,
+    globalNotFound: true,
+    authInterrupts: true,
   },
   cacheComponents: true,
   partialPrefetching: true,

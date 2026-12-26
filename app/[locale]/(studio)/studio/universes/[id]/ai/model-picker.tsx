@@ -9,6 +9,27 @@ import { Icon } from "@/app/studio-icon";
 import type { ModelKind } from "@/modules/generation/model-registry";
 import css from "./ai-studio.module.css";
 
+const durationSpecSchema = z.object({
+  mode: z.enum(["enum", "range"]),
+  allowedSeconds: z.array(z.number()).optional(),
+  minSeconds: z.number().optional(),
+  maxSeconds: z.number().optional(),
+  defaultSeconds: z.number(),
+});
+
+const modelCapabilitiesSchema = z.object({
+  minReferences: z.number().optional(),
+  maxReferences: z.number().optional(),
+  durationSeconds: z.number().optional(),
+  durationSpec: durationSpecSchema.optional(),
+  endFrameParam: z.string().nullable().optional(),
+  creditsPerSecond: z.number().optional(),
+  supportsNativeAudio: z.boolean().optional(),
+  supportsAudioInput: z.boolean().optional(),
+  supportsNegativePrompt: z.boolean().optional(),
+  language: z.enum(["en", "id"]).optional(),
+}).passthrough();
+
 const modelSchema = z.object({
   code: z.string(),
   displayName: z.string(),
@@ -19,6 +40,7 @@ const modelSchema = z.object({
   maxReferences: z.number().optional(),
   durationSeconds: z.number().optional(),
   language: z.enum(["en", "id"]).optional(),
+  capabilities: modelCapabilitiesSchema.optional(),
   allowedByPlan: z.boolean().optional(),
   requiredPlan: z.string().nullable().optional(),
   monthlyCap: z.number().nullable().optional(),
@@ -121,7 +143,17 @@ export function ModelPicker({
   const options: ModelSelectOption[] = filtered.map((model) => {
     const locked = model.allowedByPlan === false;
     const subParts: string[] = [model.tier];
-    if (model.durationSeconds) subParts.push(`${model.durationSeconds}s`);
+    const spec = model.capabilities?.durationSpec;
+    if (spec?.mode === "enum" && spec.allowedSeconds && spec.allowedSeconds.length > 0) {
+      subParts.push(`${spec.allowedSeconds.join("/")}s`);
+    } else if (spec?.mode === "range" && spec.minSeconds && spec.maxSeconds) {
+      subParts.push(`${spec.minSeconds}–${spec.maxSeconds}s`);
+    } else if (model.durationSeconds) {
+      subParts.push(`${model.durationSeconds}s`);
+    }
+    if (model.capabilities?.endFrameParam) {
+      subParts.push(isId ? "start→end frame" : "start→end frame");
+    }
     if (model.maxReferences && model.maxReferences > 0) {
       subParts.push(isId ? `maks ${model.maxReferences} ref` : `up to ${model.maxReferences} refs`);
     }

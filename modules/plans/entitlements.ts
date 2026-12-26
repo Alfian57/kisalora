@@ -10,7 +10,8 @@ export type { Transaction } from "@/db/connect";
 export async function readEffectivePlan(tx: Transaction, ownerId: string, now = new Date()) {
   const mode = getPaymentProviderMode();
   const [paid] = mode !== "off" ? await tx.select({
-    code: plans.code, limits: plans.limits, periodStart: mockSubscriptions.periodStart,
+    code: plans.code, limits: plans.limits, billingInterval: mockSubscriptions.billingInterval,
+    periodStart: mockSubscriptions.periodStart,
     periodEnd: mockSubscriptions.periodEnd, cancelAtPeriodEnd: mockSubscriptions.cancelAtPeriodEnd,
   }).from(mockSubscriptions).innerJoin(plans, eq(plans.id, mockSubscriptions.planId)).where(and(
     eq(mockSubscriptions.ownerUserId, ownerId), lte(mockSubscriptions.periodStart, now),
@@ -18,7 +19,9 @@ export async function readEffectivePlan(tx: Transaction, ownerId: string, now = 
   )).limit(1) : [];
   const [explorer] = await tx.select({ code: plans.code, limits: plans.limits }).from(plans)
     .where(and(eq(plans.code, "explorer"), eq(plans.active, true))).limit(1);
-  const plan = paid ?? (explorer && { ...explorer, periodStart: null, periodEnd: null, cancelAtPeriodEnd: false });
+  const plan = paid ?? (explorer && {
+    ...explorer, billingInterval: "month" as const, periodStart: null, periodEnd: null, cancelAtPeriodEnd: false,
+  });
   const limits = planLimits.safeParse(plan?.limits);
   if (!plan || !limits.success) {
     throw new ApiError(503, "PLAN_UNAVAILABLE", "errors.unavailable");

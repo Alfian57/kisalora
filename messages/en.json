@@ -1015,7 +1015,8 @@
       "WELCOME": "Welcome credits",
       "SUBSCRIPTION": "Subscription",
       "TOPUP": "Top-up",
-      "ADJUSTMENT": "Admin credit adjustment"
+      "ADJUSTMENT": "Admin credit adjustment",
+      "REFERRAL": "Referral reward"
     },
     "simulateBilling": "Simulate billing",
     "mockDescription": "These actions use simulated payments and credits.",

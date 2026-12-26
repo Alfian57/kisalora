@@ -83,6 +83,14 @@ export function getStorageBackend() {
   return storageBackend.parse(readEnv("STORAGE_BACKEND") ?? "local");
 }
 
+export function getReferralHoldDays() {
+  const raw = readEnv("REFERRAL_HOLD_DAYS");
+  if (!raw) return 0;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed < 0) return 0;
+  return Math.min(parsed, 30);
+}
+
 export function getS3StorageConfig() {
   const parsed = z.object({
     endpoint: z.url({ protocol: /^https?$/ }).optional(),

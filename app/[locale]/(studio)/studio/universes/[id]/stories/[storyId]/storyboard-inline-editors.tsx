@@ -201,7 +201,7 @@ export function InlineSceneCard({
   }
 
   return (
-    <section className={cardCss.card}>
+    <section id="scene-editor" className={cardCss.card}>
       <div className={cardCss.cardHead}>
         <div className={cardCss.cardTitle}>
           <span className={cardCss.cardTitleLabel}>
@@ -213,6 +213,7 @@ export function InlineSceneCard({
           <Tooltip content={editing ? t("close") : t("edit")} side="top">
             <button
               type="button"
+              data-inline-edit-toggle="true"
               className={cardCss.iconEditBtn}
               data-active={editing || undefined}
               aria-label={editing ? t("close") : t("edit")}
@@ -357,7 +358,7 @@ export function InlineShotCard({
   }
 
   return (
-    <section className={cardCss.card}>
+    <section id="shot-inspector" className={cardCss.card}>
       <div className={cardCss.cardHead}>
         <div className={cardCss.cardTitle}>
           <span className={cardCss.cardTitleLabel}>
@@ -369,6 +370,7 @@ export function InlineShotCard({
           <Tooltip content={editing ? t("close") : t("edit")} side="top">
             <button
               type="button"
+              data-inline-edit-toggle="true"
               className={cardCss.iconEditBtn}
               data-active={editing || undefined}
               aria-label={editing ? t("close") : t("edit")}

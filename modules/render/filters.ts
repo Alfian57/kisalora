@@ -94,8 +94,8 @@ export async function watermarkFilters(
       `[${watermarkInputIndex}:v:0]scale=${iconSize}:${iconSize}:flags=lanczos,format=rgba,colorchannelmixer=aa=0.80[wm_icon]`,
       `[${base}][wm_icon]overlay=x=W-w-${pad}:y=${pad}:format=auto:eof_action=repeat:repeatlast=1[wm_iconed]`,
       `[wm_iconed]drawtext=fontfile=${fontfile}:textfile=${file}:expansion=none:`
-        + `fontcolor=0xF1EDE0@0.86:fontsize=${fontSize}:borderw=${borderW}:bordercolor=0x10251F@0.78:`
-        + `shadowx=1:shadowy=1:shadowcolor=0x10251F@0.60:`
+        + `fontcolor=0xF1EFE7@0.88:fontsize=${fontSize}:borderw=${borderW}:bordercolor=0x101214@0.82:`
+        + `shadowx=1:shadowy=1:shadowcolor=0x101214@0.65:`
         + `x=w-text_w-${pad + iconSize + gap}:y=${pad}+(${iconSize}-text_h)/2[${out}]`,
     ],
     out,

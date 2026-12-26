@@ -82,12 +82,12 @@ export function StoryEpisodeSwitcher({
           className={css.episodeTrigger}
           aria-expanded={open}
           aria-haspopup="menu"
-          aria-label={`${ht("chooseEpisode")} · ${current?.title ?? ""}`}
           onClick={() => {
             setQuery("");
             setOpen((v) => !v);
           }}
         >
+          <span className="sr-only">{ht("chooseEpisode")}: </span>
           <Icon name="film" size={14} />
           <span className={css.episodeTriggerLabel}>
             {currentTag ? `${currentTag} · ` : ""}{current?.title}

@@ -45,7 +45,12 @@ export function CheckoutButton({ copy, locale, input, label }: {
       const response = await fetch("/api/v1/billing/vouchers/preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: trimmed, kind: input.kind, itemCode: input.code }),
+        body: JSON.stringify({
+          code: trimmed,
+          kind: input.kind,
+          itemCode: input.code,
+          ...(input.kind === "subscription" && input.interval ? { interval: input.interval } : {}),
+        }),
       });
       if (!response.ok) {
         setVoucherError(isId ? "Kode voucher tidak berlaku atau sudah kedaluwarsa." : "Voucher code is invalid or expired.");
@@ -162,7 +167,7 @@ export function BillingAction({
   copy: typeof messages.billing;
   label: string;
   path: string;
-  body?: { code: string } | { periodEnd: string } | { action: "confirm" | "cancel" | "refund" };
+  body?: { code: string; interval?: "month" | "year" } | { periodEnd: string } | { action: "confirm" | "cancel" | "refund" };
   confirmation?: { message: string; subject?: string; destructive?: boolean };
   portalLocale?: "en" | "id";
   variant?: "primary" | "secondary" | "danger";

@@ -7,7 +7,7 @@ import {
   acceptInvitation, createInvitation, listCollaborators, removeCollaborator, revokeInvitation,
 } from "@/modules/universe/collaboration";
 import { getUniverse, listUniverses } from "@/modules/universe/service";
-import { fixture, startTestDatabase } from "./database";
+import { fixture, grantPlan, startTestDatabase } from "./database";
 
 vi.mock("server-only", () => ({}));
 
@@ -28,8 +28,25 @@ describe("project collaboration", () => {
   beforeAll(async () => { setup = await startTestDatabase(); state.db = setup.db; });
   afterAll(async () => { state.db = null; await setup?.close(); });
 
-  it("accepts an email-bound editor invitation and shares project access", async () => {
+  async function studioOwner() {
     const owner = await fixture(setup.db);
+    await grantPlan(setup.db, owner.account.id, "studio");
+    return owner;
+  }
+
+  it("blocks Explorer owners from inviting collaborators (0 collaborator seats)", async () => {
+    const explorer = await fixture(setup.db);
+    const invitee = await fixture(setup.db);
+    await expect(
+      createInvitation(explorer.account.id, explorer.project.id, {
+        email: invitee.account.email,
+        role: "editor",
+      }, "en"),
+    ).rejects.toMatchObject({ status: 403, code: "PLAN_LIMIT_REACHED" });
+  });
+
+  it("accepts an email-bound editor invitation and shares project access", async () => {
+    const owner = await studioOwner();
     const editor = await fixture(setup.db);
     const invitation = await createInvitation(owner.account.id, owner.project.id, {
       email: editor.account.email, role: "editor",
@@ -53,7 +70,7 @@ describe("project collaboration", () => {
   });
 
   it("rejects accepting an invitation with the wrong account email", async () => {
-    const owner = await fixture(setup.db);
+    const owner = await studioOwner();
     const invitee = await fixture(setup.db);
     const outsider = await fixture(setup.db);
     const invitation = await createInvitation(owner.account.id, owner.project.id, {
@@ -65,7 +82,7 @@ describe("project collaboration", () => {
   });
 
   it("rejects re-accepting an already accepted invitation", async () => {
-    const owner = await fixture(setup.db);
+    const owner = await studioOwner();
     const editor = await fixture(setup.db);
     const invitation = await createInvitation(owner.account.id, owner.project.id, {
       email: editor.account.email, role: "editor",
@@ -77,7 +94,7 @@ describe("project collaboration", () => {
   });
 
   it("rejects an expired invitation link", async () => {
-    const owner = await fixture(setup.db);
+    const owner = await studioOwner();
     const invitee = await fixture(setup.db);
     const invitation = await createInvitation(owner.account.id, owner.project.id, {
       email: invitee.account.email, role: "reviewer",
@@ -95,7 +112,7 @@ describe("project collaboration", () => {
   });
 
   it("revokes an active collaborator session immediately", async () => {
-    const owner = await fixture(setup.db);
+    const owner = await studioOwner();
     const editor = await fixture(setup.db);
     const invitation = await createInvitation(owner.account.id, owner.project.id, {
       email: editor.account.email, role: "editor",
@@ -117,7 +134,7 @@ describe("project collaboration", () => {
   });
 
   it("keeps reviewers read-only", async () => {
-    const owner = await fixture(setup.db);
+    const owner = await studioOwner();
     const reviewer = await fixture(setup.db);
     const pending = await createInvitation(owner.account.id, owner.project.id, {
       email: reviewer.account.email, role: "reviewer",
@@ -130,7 +147,7 @@ describe("project collaboration", () => {
   });
 
   it("allows owners to revoke pending invitation links before acceptance", async () => {
-    const owner = await fixture(setup.db);
+    const owner = await studioOwner();
     const other = await fixture(setup.db);
     const invite = await createInvitation(owner.account.id, owner.project.id, {
       email: other.account.email, role: "editor",
@@ -141,7 +158,7 @@ describe("project collaboration", () => {
   });
 
   it("rejects invitations from an unverified invitee account", async () => {
-    const owner = await fixture(setup.db);
+    const owner = await studioOwner();
     const unverified = await fixture(setup.db, false);
     const invite = await createInvitation(owner.account.id, owner.project.id, {
       email: unverified.account.email, role: "reviewer",
@@ -150,8 +167,8 @@ describe("project collaboration", () => {
       .rejects.toMatchObject({ status: 403, code: "EMAIL_UNVERIFIED" });
   });
 
-  it("rate limits owners to 10 invitations per hour (no total collaborator cap in current spec)", async () => {
-    const owner = await fixture(setup.db);
+  it("rate limits owners to 10 invitations per hour on Studio plan", async () => {
+    const owner = await studioOwner();
     for (let i = 0; i < 10; i += 1) {
       await createInvitation(owner.account.id, owner.project.id, {
         email: `limit-${i}@example.test`, role: "reviewer",

@@ -533,6 +533,8 @@ export function Editor(project: EditorProps) {
                     : <AiPromptWorkbench
                         compact
                         universeId={project.projectId}
+                        storyId={project.storyId}
+                        defaultLanguage={project.storyLanguage}
                         path={project.path}
                         planCode={project.planCode}
                         limits={project.aiLimits}

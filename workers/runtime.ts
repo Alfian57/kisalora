@@ -38,6 +38,7 @@ export type WorkerRuntimeDeps<TBoss extends WorkerBossHandle> = {
   dispatch: (boss: TBoss) => Promise<unknown>;
   processRender: () => Promise<boolean>;
   pruneRateLimits?: () => Promise<number>;
+  runPeriodicBillingAndSync?: () => Promise<void>;
   closePool: () => Promise<void>;
   stopSignal: AbortSignal;
   heartbeatIntervalMs?: number;
@@ -74,6 +75,7 @@ export async function runWorkerRuntime<TBoss extends WorkerBossHandle>(
   let totalRestarts = 0;
   let exitCode = 0;
   let lastPruneAt = 0;
+  let lastPeriodicSyncAt = 0;
 
   function markFatalBossError(error: unknown) {
     logger.error("[generation] Fatal pg-boss schema error detected.", extractErrorInfo(error));
@@ -163,6 +165,12 @@ export async function runWorkerRuntime<TBoss extends WorkerBossHandle>(
           lastPruneAt = Date.now();
           await deps.pruneRateLimits().catch((err) => {
             logger.warn("[worker] Rate limit pruning failed.", extractErrorInfo(err));
+          });
+        }
+        if (deps.runPeriodicBillingAndSync && Date.now() - lastPeriodicSyncAt >= 60 * 60_000) {
+          lastPeriodicSyncAt = Date.now();
+          await deps.runPeriodicBillingAndSync().catch((err) => {
+            logger.warn("[worker] Periodic billing/referral/fal sync failed.", extractErrorInfo(err));
           });
         }
         bossRestarts = 0;

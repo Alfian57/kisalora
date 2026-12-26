@@ -1,18 +1,31 @@
 @import "tailwindcss";
 
 :root {
+  --studio-void: #0b0d0f;
+  --studio-bg: #101214;
+  --studio-panel: #16191c;
+  --studio-raised: #1e2226;
+  --studio-border: #2c3136;
+  --studio-text: #f1efe7;
+  --studio-muted: #a9b2b4;
+  --studio-accent: #dfbe78;
+  --studio-green: #8ec4a0;
+  --studio-danger: #ff9486;
+  --studio-active: #1c382d;
+  --studio-subtle: #131619;
   --forest-950: #10251f;
   --forest-800: #1d352d;
-  --gold-400: #d6b56e;
-  --sage-400: #8baa91;
-  --ivory-100: #f1ede0;
-  --text-strong: #152820;
-  --text-muted: #55665b;
-  --surface-light: #faf8f2;
-  --border-light: #dbe1d7;
-  --focus-ring: var(--forest-950);
+  --gold-400: #dfbe78;
+  --sage-400: #8ec4a0;
+  --ivory-100: #f1efe7;
+  --text-strong: #f1efe7;
+  --text-muted: #a9b2b4;
+  --surface-light: #101214;
+  --border-light: #2c3136;
+  --focus-ring: var(--gold-400);
   --body-font: var(--font-jakarta, system-ui), sans-serif;
   --heading-font: var(--font-cormorant, Georgia), serif;
+  color-scheme: dark;
 }
 
 .kisalora-toaster[data-sonner-toaster] {
@@ -155,7 +168,7 @@
 
 body {
   min-block-size: 100vh;
-  background: var(--surface-light);
+  background: var(--studio-bg);
   color: var(--text-strong);
   font-family: var(--body-font);
   -webkit-font-smoothing: antialiased;
@@ -189,7 +202,7 @@ textarea:not([data-no-autogrow="true"]) {
 }
 
 .fieldRequired {
-  color: #b42318;
+  color: #ff9486;
   font-weight: 800;
 }
 
@@ -241,6 +254,6 @@ textarea:not([data-no-autogrow="true"]) {
 }
 
 .passwordToggle:hover {
-  background: color-mix(in srgb, var(--forest-950) 7%, transparent);
+  background: rgb(142 196 160 / 0.12);
   color: var(--text-strong);
 }

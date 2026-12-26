@@ -32,6 +32,8 @@ export function AuthForm({ copy, flow, google, locale }: {
     ? requestedCallback : `${prefix}/studio`;
   const options = { headers: { "x-kisalora-locale": locale } };
   const resetToken = search.get("token");
+  const initialRef = search.get("ref")?.trim().toUpperCase() ?? "";
+  const [referralCode, setReferralCode] = useState(initialRef);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -48,7 +50,14 @@ export function AuthForm({ copy, flow, google, locale }: {
           setError(copy.invalidName);
           return;
         }
-        const result = await auth.signUp.email({ name, email, password, callbackURL }, options);
+        const trimmedRef = referralCode.trim().toUpperCase();
+        const signUpOptions = {
+          headers: {
+            "x-kisalora-locale": locale,
+            ...(trimmedRef ? { "x-kisalora-ref": trimmedRef } : {}),
+          },
+        };
+        const result = await auth.signUp.email({ name, email, password, callbackURL }, signUpOptions);
         if (result.error) notifyError(copy.requestFailed);
         else router.push(`${prefix}/verify-email`);
       } else if (flow === "sign-in") {
@@ -155,6 +164,22 @@ export function AuthForm({ copy, flow, google, locale }: {
           )}
           {newPassword && <p className={styles.hint} id="password-hint">{copy.passwordHint}</p>}
         </div>
+      )}
+      {flow === "sign-up" && (
+        <label>
+          <FieldCaption>{locale === "id" ? "Kode referral (opsional)" : "Referral code (optional)"}</FieldCaption>
+          <span className={styles.inputControl}>
+            <Icon name="star" size={17} />
+            <input
+              autoComplete="off"
+              maxLength={24}
+              name="referralCode"
+              onChange={(event) => setReferralCode(event.target.value.toUpperCase())}
+              placeholder="KISA-7K9M"
+              value={referralCode}
+            />
+          </span>
+        </label>
       )}
       {error && <AuthFeedback tone="error">{error}</AuthFeedback>}
       <button className={`${workspace.primary} ${styles.action}`} disabled={busy} type="submit">

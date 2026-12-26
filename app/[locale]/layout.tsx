@@ -21,7 +21,7 @@ const bodyFont = Plus_Jakarta_Sans({
 });
 
 export const viewport: Viewport = {
-  themeColor: "#10251F",
+  themeColor: "#101214",
 };
 
 export async function generateMetadata({

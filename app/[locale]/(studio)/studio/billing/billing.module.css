@@ -5,6 +5,64 @@
   padding-bottom: 32px;
 }
 
+.intervalBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.intervalToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-panel);
+}
+
+.intervalBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--studio-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.intervalBtn[data-active="true"] {
+  border-color: rgb(142 196 160 / 0.34);
+  background: var(--studio-active);
+  color: var(--studio-text);
+}
+
+.intervalBadge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgb(223 190 120 / 0.16);
+  color: var(--studio-accent);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.intervalHint {
+  color: var(--studio-muted);
+  font-size: 12.5px;
+}
+
+.intervalSavingNote {
+  color: var(--studio-green);
+  font-weight: 600;
+}
+
 .pageHeader {
   display: flex;
   flex-wrap: wrap;

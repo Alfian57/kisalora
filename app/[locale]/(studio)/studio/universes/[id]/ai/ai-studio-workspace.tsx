@@ -188,8 +188,9 @@ export function AiStudioWorkspace({
             <button
               key={entry}
               type="button"
+              role="tab"
               className={css.tab}
-              aria-pressed={tab === entry}
+              aria-selected={tab === entry}
               onClick={() => selectTab(entry)}
             >
               <Icon

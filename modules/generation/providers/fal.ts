@@ -1,8 +1,42 @@
 import { createFalClient, type FalClient } from "@fal-ai/client";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
-import { getModelRegistryEntry, type AspectRatio } from "../model-registry";
+import {
+  getModelRegistryEntry,
+  resolveEffectiveDurationSeconds,
+  type AspectRatio,
+  type ModelCapabilities,
+} from "../model-registry";
 import type { ReferenceFileInput } from "./types";
+
+const CURATED_TTS_VOICES: Record<string, string> = {
+  default: "Rachel",
+  rachel: "Rachel",
+  adam: "Adam",
+  antoni: "Antoni",
+  arnold: "Arnold",
+  bella: "Bella",
+  charlotte: "Charlotte",
+  clyde: "Clyde",
+  domi: "Domi",
+  elli: "Elli",
+  josh: "Josh",
+  sam: "Sam",
+  narrator: "Adam",
+  warm_female: "Rachel",
+  warm_male: "Antoni",
+  deep_male: "Arnold",
+  bright_female: "Bella",
+  calm_female: "Charlotte",
+};
+
+export function resolveElevenLabsVoice(voiceProfileCode?: string | null): string {
+  const cleaned = voiceProfileCode?.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (cleaned && CURATED_TTS_VOICES[cleaned]) {
+    return CURATED_TTS_VOICES[cleaned];
+  }
+  return process.env.FAL_TTS_VOICE_ID?.trim() || "Rachel";
+}
 
 function getFalClient(): FalClient {
   const key = process.env.FAL_KEY?.trim();
@@ -22,7 +56,7 @@ export function falEndpoint(modelCode: string): string {
   return entry.endpoint;
 }
 
-function toFalImageSize(aspectRatio?: AspectRatio): string {
+export function toFalImageSize(aspectRatio?: AspectRatio): string {
   switch (aspectRatio) {
     case "16:9":
       return "landscape_16_9";
@@ -37,12 +71,36 @@ function toFalImageSize(aspectRatio?: AspectRatio): string {
   }
 }
 
+export function toGptImageSize(aspectRatio?: AspectRatio): string {
+  switch (aspectRatio) {
+    case "16:9":
+    case "4:3":
+      return "1536x1024";
+    case "9:16":
+    case "3:4":
+      return "1024x1536";
+    default:
+      return "1024x1024";
+  }
+}
+
+export function resolveGptImageEndpoint(baseEndpoint: string, hasReferences: boolean): string {
+  if (hasReferences && !baseEndpoint.endsWith("/edit")) {
+    return `${baseEndpoint}/edit`;
+  }
+  return baseEndpoint;
+}
+
 async function uploadReference(client: FalClient, ref: ReferenceFileInput): Promise<string> {
   const handle = await open(ref.path, constants.O_RDONLY | constants.O_NOFOLLOW);
   let bytes: Buffer;
   try {
-    if ((await handle.stat()).size > 15_000_000) {
-      throw new Error("Reference image exceeds its upload limit.");
+    const isImage = ref.mime.toLowerCase().startsWith("image/");
+    const maxBytes = isImage ? 15_000_000 : 20_000_000;
+    if ((await handle.stat()).size > maxBytes) {
+      throw new Error(
+        isImage ? "Reference image exceeds its upload limit." : "Reference audio exceeds its upload limit.",
+      );
     }
     bytes = await handle.readFile();
   } finally {
@@ -53,25 +111,40 @@ async function uploadReference(client: FalClient, ref: ReferenceFileInput): Prom
   });
 }
 
+function formatDurationWire(durationSeconds: number, caps?: ModelCapabilities): string | number {
+  return caps?.durationSpec?.wireType === "number" ? durationSeconds : String(durationSeconds);
+}
+
 export async function submitFalGeneration(input: {
   jobId: string;
   modelCode: string;
   endpointOverride?: string;
+  capabilitiesOverride?: ModelCapabilities;
   parameters: {
     prompt?: string;
     negativePrompt?: string;
     text?: string;
     language?: string;
+    voiceProfileCode?: string;
     aspectRatio?: AspectRatio;
+    durationSeconds?: number;
+    seed?: number;
+    generateAudio?: boolean;
   };
   references?: ReferenceFileInput[];
+  endReference?: ReferenceFileInput | null;
+  audioReference?: ReferenceFileInput | null;
   referencePath?: string;
   referenceMime?: string;
 }) {
   assertFalConfigured();
   const client = getFalClient();
   const entry = getModelRegistryEntry(input.modelCode);
-  const endpoint = input.endpointOverride || falEndpoint(input.modelCode);
+  const caps: ModelCapabilities = {
+    ...(entry?.capabilities ?? {}),
+    ...(input.capabilitiesOverride ?? {}),
+  };
+  let endpoint = input.endpointOverride || falEndpoint(input.modelCode);
   const tags = { application: "kisalora", kisalora_job_id: input.jobId };
 
   const refs: ReferenceFileInput[] = input.references && input.references.length > 0
@@ -81,9 +154,17 @@ export async function submitFalGeneration(input: {
       : [];
 
   const uploadAll = () => Promise.all(refs.map((ref) => uploadReference(client, ref)));
-  const prompt = input.parameters.prompt ?? "";
+  const prompt = (input.parameters.prompt ?? "").slice(0, caps.maxInputChars ?? 3000);
   const negativePrompt = input.parameters.negativePrompt?.trim();
-  const durationSeconds = entry?.capabilities.durationSeconds ?? 5;
+  const effectiveDuration = resolveEffectiveDurationSeconds(caps, input.parameters.durationSeconds);
+  const durationWire = formatDurationWire(effectiveDuration, caps);
+  const endFrameUrl = input.endReference && caps.endFrameParam
+    ? await uploadReference(client, input.endReference)
+    : null;
+  const endFrameField = endFrameUrl && caps.endFrameParam
+    ? { [caps.endFrameParam]: endFrameUrl }
+    : {};
+  const seedField = typeof input.parameters.seed === "number" ? { seed: input.parameters.seed } : {};
 
   let response: { request_id: string };
   switch (input.modelCode) {
@@ -94,6 +175,7 @@ export async function submitFalGeneration(input: {
           image_size: toFalImageSize(input.parameters.aspectRatio),
           output_format: "png",
           sync_mode: false,
+          ...seedField,
         },
         storageSettings: { expiresIn: "1d" },
         tags,
@@ -101,11 +183,13 @@ export async function submitFalGeneration(input: {
       break;
     case "image-gpt-mini":
     case "image-gpt-1-5": {
+      endpoint = resolveGptImageEndpoint(endpoint, refs.length > 0);
       const payload: Record<string, unknown> = {
         prompt,
-        image_size: toFalImageSize(input.parameters.aspectRatio),
+        image_size: toGptImageSize(input.parameters.aspectRatio),
         output_format: "png",
         num_images: 1,
+        quality: input.modelCode === "image-gpt-1-5" ? "medium" : "auto",
       };
       if (refs.length > 0) payload.image_urls = await uploadAll();
       response = await client.queue.submit(endpoint, {
@@ -156,8 +240,11 @@ export async function submitFalGeneration(input: {
         input: {
           image_url: firstUrl,
           prompt,
-          duration: String(durationSeconds),
-          resolution: entry?.capabilities.resolution ?? "480p",
+          duration: durationWire,
+          resolution: caps.resolution ?? (input.modelCode === "video-seedance-pro-5s" ? "720p" : "480p"),
+          ...(input.parameters.aspectRatio ? { aspect_ratio: input.parameters.aspectRatio } : {}),
+          ...endFrameField,
+          ...seedField,
         },
         storageSettings: { expiresIn: "1d" },
         tags,
@@ -167,9 +254,13 @@ export async function submitFalGeneration(input: {
     case "video-omni-5s": {
       if (refs.length === 0) throw new Error("Approved image reference is required.");
       const [firstUrl] = await uploadAll();
+      const audioUrl = input.audioReference
+        ? await uploadReference(client, input.audioReference)
+        : undefined;
       response = await client.queue.submit(endpoint, {
         input: {
           image_url: firstUrl,
+          ...(audioUrl ? { audio_url: audioUrl } : {}),
           prompt,
         },
         storageSettings: { expiresIn: "1d" },
@@ -185,8 +276,10 @@ export async function submitFalGeneration(input: {
         input: {
           image_url: firstUrl,
           prompt,
-          duration: String(durationSeconds),
+          duration: durationWire,
+          ...(input.parameters.aspectRatio ? { aspect_ratio: input.parameters.aspectRatio } : {}),
           ...(negativePrompt ? { negative_prompt: negativePrompt } : {}),
+          ...endFrameField,
           enable_safety_checker: true,
         },
         storageSettings: { expiresIn: "1d" },
@@ -202,9 +295,11 @@ export async function submitFalGeneration(input: {
         input: {
           start_image_url: firstUrl,
           prompt,
-          duration: String(durationSeconds),
+          duration: durationWire,
+          ...(input.parameters.aspectRatio ? { aspect_ratio: input.parameters.aspectRatio } : {}),
           ...(negativePrompt ? { negative_prompt: negativePrompt } : {}),
-          generate_audio: false,
+          ...endFrameField,
+          generate_audio: Boolean(input.parameters.generateAudio && caps.supportsNativeAudio),
           enable_safety_checker: true,
         },
         storageSettings: { expiresIn: "1d" },
@@ -218,7 +313,7 @@ export async function submitFalGeneration(input: {
         input: {
           text: input.parameters.text ?? "",
           language_code: input.modelCode === "voice-id" ? "id" : "en",
-          voice: process.env.FAL_TTS_VOICE_ID?.trim() || "Rachel",
+          voice: resolveElevenLabsVoice(input.parameters.voiceProfileCode),
         },
         storageSettings: { expiresIn: "1d" },
         tags,

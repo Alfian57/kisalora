@@ -276,7 +276,7 @@ export function ReferenceGalleryPicker({
             <div key={img.id} className={css.selectedCard}>
               <div className={css.selectedThumb}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={`/api/v1/assets/${img.id}/content`} alt={img.title} />
+                <img src={`/api/v1/assets/${img.id}/content`} alt={img.title} width={94} height={86} />
                 {effectiveMax > 1 && (
                   <span className={css.selectedOrder} aria-hidden="true">{idx + 1}</span>
                 )}

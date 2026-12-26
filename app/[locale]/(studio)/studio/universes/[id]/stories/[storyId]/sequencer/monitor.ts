@@ -778,12 +778,12 @@ function paintWatermarkOverlay(ctx: CanvasRenderingContext2D, width: number, hei
   const bx = width - margin - boxW;
   const by = margin;
 
-  ctx.globalAlpha = 0.62;
-  ctx.fillStyle = "#10251F";
+  ctx.globalAlpha = 0.72;
+  ctx.fillStyle = "#101214";
   ctx.beginPath();
   ctx.roundRect(bx, by, boxW, boxH, 6);
   ctx.fill();
-  ctx.strokeStyle = "#D6B56E";
+  ctx.strokeStyle = "#2E5646";
   ctx.lineWidth = 1;
   ctx.stroke();
 

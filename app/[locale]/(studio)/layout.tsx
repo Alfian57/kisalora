@@ -19,6 +19,7 @@ import styles from "./studio/chrome/studio.module.css";
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
   title: { absolute: "Kisalora Studio" },
+  description: "Kisalora creative universe studio for developing characters, worlds, storyboards, and AI film sequences.",
 };
 
 // Studio must read the request session before it can render a user's workspace.

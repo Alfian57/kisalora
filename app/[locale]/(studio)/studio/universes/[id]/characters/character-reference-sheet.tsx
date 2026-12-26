@@ -261,7 +261,12 @@ export function CharacterReferenceSheet({
         return;
       }
       const json = (await res.json()) as {
-        data: { queued: Array<{ slot: string; jobId: string }>; failed: unknown[] };
+        data: {
+          queued: Array<{ slot: string; jobId: string }>;
+          failed: Array<{ slot: string; code: string }>;
+          pendingSlots?: string[];
+          anchorFirst?: boolean;
+        };
       };
       for (const item of json.data.queued) {
         const meta = slotLabels[item.slot];
@@ -269,11 +274,27 @@ export function CharacterReferenceSheet({
         setGeneratingSlots((prev) => ({ ...prev, [item.slot]: item.jobId }));
         scheduleJobPoll(item.slot, item.jobId, label);
       }
-      notifySuccess(
-        isId
-          ? `${json.data.queued.length} sudut referensi masuk antrean AI.`
-          : `${json.data.queued.length} reference views queued for AI generation.`,
-      );
+      if (json.data.anchorFirst) {
+        notifySuccess(
+          isId
+            ? `Tampak Depan (jangkar identitas) diantrekan terlebih dahulu agar ${json.data.pendingSlots?.length ?? 0} sudut lainnya 100% konsisten. Klik Generate Kit lagi setelah selesai.`
+            : `Front View anchor queued first so the remaining ${json.data.pendingSlots?.length ?? 0} turnaround views lock to the same face. Run Reference Kit again once Front completes.`,
+        );
+      } else if (json.data.queued.length > 0) {
+        const extraPending = json.data.pendingSlots?.length ?? 0;
+        notifySuccess(
+          isId
+            ? `${json.data.queued.length} sudut referensi masuk antrean AI${extraPending > 0 ? ` (${extraPending} menunggu slot antrean berikutnya)` : ""}.`
+            : `${json.data.queued.length} reference views queued for AI generation${extraPending > 0 ? ` (${extraPending} queued for next batch)` : ""}.`,
+        );
+      }
+      if (json.data.failed.length > 0) {
+        notifyError(
+          isId
+            ? `${json.data.failed.length} sudut gagal diantrekan (${json.data.failed[0]?.code}).`
+            : `${json.data.failed.length} slots could not be queued (${json.data.failed[0]?.code}).`,
+        );
+      }
       router.refresh();
     } catch {
       notifyError(isId ? "Gagal menjadwalkan reference kit." : "Failed to queue reference kit.");

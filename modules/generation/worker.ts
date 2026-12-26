@@ -18,6 +18,7 @@ import {
   characterReferenceSlots,
   characterVersions,
   generationJobs,
+  generationModelCatalog,
   generationOutbox,
   generationQuotes,
   referenceSlots,
@@ -29,7 +30,13 @@ import { assetFiles } from "@/modules/asset/storage";
 import { settleCredits } from "@/modules/credit/ledger";
 import { recordCharacterSnapshot } from "@/modules/history/snapshots";
 import { generationModels, terminalStatuses } from "./contracts";
-import { getModelRegistryEntry, type AspectRatio } from "./model-registry";
+import { extractAndPersistVideoTailFrame } from "./frame-extractor";
+import {
+  getModelRegistryEntry,
+  resolveEffectiveDurationSeconds,
+  type AspectRatio,
+  type ModelCapabilities,
+} from "./model-registry";
 import type { ModelCode } from "./fal-provider";
 import { assertFalConfigured, falEndpoint, submitFalGeneration, waitForFalResult } from "./fal-provider";
 import { renderMockVideo, renderMockVoice } from "./mock-media";
@@ -198,10 +205,12 @@ async function probeOutput(path: string, kind: MediaKind): Promise<OutputMetadat
 type GenerationInput = {
   prompt: string;
   negativePrompt: string;
+  shotId: string | null;
   parameters: {
     prompt?: string;
     text?: string;
     language?: string;
+    voiceProfileCode?: string;
     feature?: string;
     characterVersionId?: string;
     targetSlot?: string;
@@ -209,11 +218,20 @@ type GenerationInput = {
     title?: string;
     folder?: string;
     aspectRatio?: AspectRatio;
+    durationSeconds?: number;
+    seed?: number;
+    generateAudio?: boolean;
   };
   kind: MediaKind;
   modelCode: ModelCode;
+  endpoint: string;
+  capabilities: ModelCapabilities;
+  estimatedCostMicroUsd: number;
   providerMode: "mock" | "fal";
   referenceId: string | null;
+  endReferenceId: string | null;
+  audioReferenceId: string | null;
+  durationSeconds: number | null;
   referenceIds: string[];
   referenceMime: string | null;
   imageId: string;
@@ -226,11 +244,16 @@ async function readGenerationInput(db: Database, claim: Awaited<ReturnType<typeo
   const [row] = await db.select({
     prompt: generationQuotes.prompt,
     negativePrompt: generationQuotes.negativePrompt,
+    shotId: generationQuotes.shotId,
     parameters: generationQuotes.parameters,
     kind: generationQuotes.kind,
     modelCode: generationQuotes.modelCode,
+    modelVersion: generationQuotes.modelVersion,
     providerMode: generationQuotes.providerMode,
     referenceId: generationQuotes.referenceId,
+    endReferenceId: generationQuotes.endReferenceId,
+    audioReferenceId: generationQuotes.audioReferenceId,
+    durationSeconds: generationQuotes.durationSeconds,
     referenceIds: generationQuotes.referenceIds,
     imageId: storedImages.id,
     referenceMime: referenceAsset.mime,
@@ -243,8 +266,34 @@ async function readGenerationInput(db: Database, claim: Awaited<ReturnType<typeo
   const kind = z.enum(["image", "audio", "video"]).safeParse(row.kind);
   const providerMode = z.enum(["mock", "fal"]).safeParse(row.providerMode);
   if (!entry || !kind.success || !providerMode.success || entry.kind !== kind.data) return null;
+
+  const [catalogRow] = await db
+    .select({
+      endpoint: generationModelCatalog.endpoint,
+      capabilities: generationModelCatalog.capabilities,
+      estimatedCostMicroUsd: generationModelCatalog.estimatedCostMicroUsd,
+    })
+    .from(generationModelCatalog)
+    .where(and(eq(generationModelCatalog.code, row.modelCode), eq(generationModelCatalog.version, row.modelVersion)))
+    .limit(1);
+
+  const capabilities: ModelCapabilities = {
+    ...entry.capabilities,
+    ...(catalogRow?.capabilities ?? {}),
+  };
+  const endpoint = catalogRow?.endpoint?.trim() || entry.endpoint;
+  const estimatedCostMicroUsd = catalogRow?.estimatedCostMicroUsd ?? entry.estimatedCostMicroUsd;
   const refIds = row.referenceIds?.length ? row.referenceIds : row.referenceId ? [row.referenceId] : [];
-  return { ...row, modelCode: row.modelCode, kind: kind.data, providerMode: providerMode.data, referenceIds: refIds };
+  return {
+    ...row,
+    modelCode: row.modelCode,
+    endpoint,
+    capabilities,
+    estimatedCostMicroUsd,
+    kind: kind.data,
+    providerMode: providerMode.data,
+    referenceIds: refIds,
+  };
 }
 
 async function createFalOutput(
@@ -252,12 +301,14 @@ async function createFalOutput(
   claim: NonNullable<Awaited<ReturnType<typeof claimJob>>>,
   input: GenerationInput,
   references: Array<{ path: string; mime: string }>,
+  endReference: { path: string; mime: string } | null,
+  audioReference: { path: string; mime: string } | null,
 ) {
   assertFalConfigured();
-  const endpoint = falEndpoint(input.modelCode);
+  const endpoint = input.endpoint || falEndpoint(input.modelCode);
   let requestId = claim.providerRequestId;
   if (!requestId) {
-    if (configuredModelCost(input.modelCode) === null || claim.providerBudget === null) {
+    if (configuredModelCost(input.modelCode, input.estimatedCostMicroUsd) === null || claim.providerBudget === null) {
       throw new Error("The provider model or cost has not been approved.");
     }
     if (claim.providerState !== "NOT_SUBMITTED") throw new Error("The provider submission needs reconciliation.");
@@ -275,12 +326,17 @@ async function createFalOutput(
     const submission = await submitFalGeneration({
       jobId: claim.id,
       modelCode: input.modelCode,
+      endpointOverride: endpoint,
+      capabilitiesOverride: input.capabilities,
       parameters: {
         ...input.parameters,
         prompt: input.prompt,
         negativePrompt: input.negativePrompt,
+        durationSeconds: input.durationSeconds ?? input.parameters.durationSeconds,
       },
       references,
+      endReference,
+      audioReference,
       referencePath: references[0]?.path,
       referenceMime: references[0]?.mime,
     });
@@ -290,10 +346,9 @@ async function createFalOutput(
       leaseUntil: new Date(Date.now() + leaseMs), updatedAt: new Date(),
     }).where(and(eq(generationJobs.id, claim.id), eq(generationJobs.attemptToken, claim.attemptToken))).returning({ id: generationJobs.id });
     if (!saved) throw new Error("Could not persist fal.ai request state.");
-  } else if (claim.providerEndpoint !== endpoint) {
-    throw new Error("Saved fal.ai request points to a different model endpoint.");
   }
-  const url = await waitForFalResult(endpoint, requestId);
+  const activeEndpoint = claim.providerEndpoint || endpoint;
+  const url = await waitForFalResult(activeEndpoint, requestId);
   await db.update(generationJobs).set({ providerState: "SUCCEEDED", leaseUntil: new Date(Date.now() + leaseMs), updatedAt: new Date() })
     .where(and(eq(generationJobs.id, claim.id), eq(generationJobs.attemptToken, claim.attemptToken)));
   return url;
@@ -335,9 +390,14 @@ export async function processGeneration(db: Database, id: string) {
     if (!input) throw new Error("Generation input or file reservation is missing.");
     const output = await assetFiles(claim.ownerUserId, claim.universeId, input.kind, input.imageId, true);
     temporary = `${output.temporary}.${claim.attemptToken}`;
-    const refRows = input.referenceIds.length
+    const allLookupIds = [
+      ...input.referenceIds,
+      ...(input.endReferenceId ? [input.endReferenceId] : []),
+      ...(input.audioReferenceId ? [input.audioReferenceId] : []),
+    ];
+    const refRows = allLookupIds.length
       ? await db.select({ id: storedImages.id, mime: storedImages.mime }).from(storedImages)
-          .where(inArray(storedImages.id, input.referenceIds))
+          .where(inArray(storedImages.id, allLookupIds))
       : [];
     const mimeById = new Map(refRows.map((r) => [r.id, r.mime ?? "image/png"]));
     const resolvedRefs: Array<{ path: string; mime: string }> = [];
@@ -345,9 +405,21 @@ export async function processGeneration(db: Database, id: string) {
       const files = await assetFiles(claim.ownerUserId, claim.universeId, "image", refId);
       resolvedRefs.push({ path: files.original, mime: mimeById.get(refId) ?? "image/png" });
     }
+    const endReference = input.endReferenceId
+      ? {
+          path: (await assetFiles(claim.ownerUserId, claim.universeId, "image", input.endReferenceId)).original,
+          mime: mimeById.get(input.endReferenceId) ?? "image/png",
+        }
+      : null;
+    const audioReference = input.audioReferenceId
+      ? {
+          path: (await assetFiles(claim.ownerUserId, claim.universeId, "audio", input.audioReferenceId)).original,
+          mime: mimeById.get(input.audioReferenceId) ?? "audio/mpeg",
+        }
+      : null;
     const primaryRefPath = resolvedRefs[0]?.path;
     if (input.providerMode === "fal") {
-      const outputUrl = await createFalOutput(db, claim, input, resolvedRefs);
+      const outputUrl = await createFalOutput(db, claim, input, resolvedRefs, endReference, audioReference);
       const downloaded = await downloadFalFile(outputUrl, temporary, input.limit);
       const metadata = await probeOutput(temporary, input.kind);
       await saveOutput(db, claim, input, output, temporary, downloaded.bytes, downloaded.sha256, metadata);
@@ -361,7 +433,11 @@ export async function processGeneration(db: Database, id: string) {
         if (!primaryRefPath) throw new Error("Approved reference image is required for mock video generation.");
         const model = generationModels[input.modelCode];
         if (!model || model.kind !== "video") throw new Error("Generation model does not support video output.");
-        await renderMockVideo(primaryRefPath, model.durationSeconds ?? 5, temporary);
+        const videoDuration = resolveEffectiveDurationSeconds(
+          input.capabilities,
+          input.durationSeconds ?? input.parameters.durationSeconds,
+        );
+        await renderMockVideo(primaryRefPath, videoDuration, temporary);
         metadata = await probeOutput(temporary, "video");
       } else {
         await renderMockVoice(3, temporary);
@@ -430,7 +506,7 @@ async function saveOutput(
   await db.transaction(async (tx) => {
     const current = await lockJob(tx, claim.ownerUserId, claim.id);
     if (current?.attemptToken !== claim.attemptToken) return;
-    const [project] = await tx.select({ id: universes.id }).from(universes).where(and(
+    const [project] = await tx.select({ id: universes.id, projectLanguage: universes.projectLanguage }).from(universes).where(and(
       eq(universes.id, claim.universeId), isNull(universes.deletedAt),
     )).for("update");
     const now = new Date();
@@ -453,11 +529,12 @@ async function saveOutput(
       return;
     }
     await publishOriginal(stagedFile, paths.original, bytes, hash);
+    const isIndoProject = project.projectLanguage.toLowerCase().startsWith("id");
     const defaultFolder = input.parameters.folder?.trim()
-      || (input.parameters.feature === "character" ? "Karakter AI"
-        : input.parameters.feature === "place" ? "Tempat AI"
-          : input.parameters.feature === "world" ? "Dunia AI"
-            : input.parameters.feature === "shot" || input.parameters.feature === "scene" ? "Scene AI"
+      || (input.parameters.feature === "character" ? (isIndoProject ? "Karakter AI" : "AI Characters")
+        : input.parameters.feature === "place" ? (isIndoProject ? "Tempat AI" : "AI Locations")
+          : input.parameters.feature === "world" ? (isIndoProject ? "Dunia AI" : "AI World")
+            : input.parameters.feature === "shot" || input.parameters.feature === "scene" ? (isIndoProject ? "Scene AI" : "AI Scenes")
               : "AI Studio");
     const derivedTitle = input.parameters.title?.trim()
       || input.prompt.replace(/\s+/g, " ").trim().slice(0, 72)
@@ -506,11 +583,25 @@ async function saveOutput(
       title: derivedTitle.slice(0, 120),
       folder: defaultFolder.slice(0, 80),
       originPrompt: input.prompt.slice(0, 4000),
-      originProvider: input.providerMode === "fal" ? falEndpoint(input.modelCode) : "mock",
+      originProvider: input.providerMode === "fal" ? (input.endpoint || falEndpoint(input.modelCode)) : "mock",
       assetType: input.kind, renderSource: input.providerMode, mime: metadata.mime, bytes, sha256: hash,
       width: metadata.width, height: metadata.height, durationMs: metadata.durationMs, readyAt: now,
       ...(ownedCharacterVersion && (targetSlot || customLookIndex !== null) ? { approvedAt: now } : {}),
     }).where(and(eq(storedImages.id, input.imageId), isNull(storedImages.readyAt)));
+
+    // Automatic zero-credit Last-Frame Relay extraction on completed video outputs!
+    if (input.kind === "video") {
+      await extractAndPersistVideoTailFrame(tx, {
+        ownerUserId: claim.ownerUserId,
+        universeId: claim.universeId,
+        videoAssetId: input.imageId,
+        videoPath: paths.original,
+        videoTitle: derivedTitle,
+        folder: defaultFolder,
+        shotId: input.shotId,
+        now,
+      }).catch(() => undefined);
+    }
 
     if (ownedCharacterVersion && targetSlot && input.parameters.characterVersionId) {
       await tx

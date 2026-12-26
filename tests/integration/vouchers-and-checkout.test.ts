@@ -57,16 +57,16 @@ describe("vouchers, profitability guardrail, and redemption lifecycle", () => {
       kind: "subscription",
       itemCode: "studio",
     });
-    expect(subPreview.discountCents).toBe(300); // 10% of $39 = $3.90, capped at $3.00
-    expect(subPreview.finalPriceCents).toBe(3600);
+    expect(subPreview.discountCents).toBe(300); // 10% of $79 = $7.90, capped at $3.00
+    expect(subPreview.finalPriceCents).toBe(7600);
 
     const starterPreview = await previewVoucher(setup.db, userId, {
       code: "kisalora10",
       kind: "subscription",
       itemCode: "starter",
     });
-    expect(starterPreview.discountCents).toBe(90); // 10% of $9 = $0.90
-    expect(starterPreview.finalPriceCents).toBe(810);
+    expect(starterPreview.discountCents).toBe(120); // 10% of $12 = $1.20
+    expect(starterPreview.finalPriceCents).toBe(1080);
 
     const topupPreview = await previewVoucher(setup.db, userId, {
       code: PERMANENT_VOUCHER_CODE,
@@ -299,7 +299,7 @@ describe("vouchers, profitability guardrail, and redemption lifecycle", () => {
         kind: "subscription",
         itemCode: "starter",
       });
-      expect(preview.finalPriceCents).toBe(810);
+      expect(preview.finalPriceCents).toBe(1080);
     } finally {
       vi.unstubAllEnvs();
     }

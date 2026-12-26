@@ -310,7 +310,10 @@ export function PlaceCanvas({
 
       <div
         className={css.canvasWorld}
-        style={{ transform: `translate(${viewport.panX}px, ${viewport.panY}px) scale(${viewport.zoom})` }}
+        style={{
+          transform: `translate(${viewport.panX}px, ${viewport.panY}px) scale(${viewport.zoom})`,
+          ["--canvas-zoom" as string]: String(viewport.zoom),
+        } as CSSProperties}
       >
         <svg className={css.edgeLayer} width="1" height="1" aria-hidden="true">
           {renderedEdges.map(({ edge, curve }) => {

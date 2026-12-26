@@ -25,6 +25,7 @@ export type SceneGeneratorProps = {
   enabled: boolean;
   editable: boolean;
   creativeConfig?: NormalizedCreativeConfig;
+  defaultLanguage?: string;
   stories: Array<{ value: string; label: string }>;
   locations: Array<{ value: string; label: string }>;
   characters: Array<{ value: string; label: string }>;
@@ -42,6 +43,7 @@ export function SceneGeneratorPanel({
   enabled,
   editable,
   creativeConfig,
+  defaultLanguage,
   stories,
   locations,
   characters,
@@ -67,8 +69,13 @@ export function SceneGeneratorPanel({
   const [tone, setTone] = useState<SceneTone>("cinematic");
   const [customTone, setCustomTone] = useState("");
   const [pacing, setPacing] = useState<ScenePacing>("balanced");
-  const [language, setLanguage] = useState<string>(locale === "id" ? "id" : "en");
-  const [customLanguage, setCustomLanguage] = useState("");
+  const normalizedDefaultLang = (defaultLanguage ?? locale).toLowerCase();
+  const [language, setLanguage] = useState<string>(
+    normalizedDefaultLang.startsWith("id") ? "id" : normalizedDefaultLang.startsWith("en") ? "en" : "other",
+  );
+  const [customLanguage, setCustomLanguage] = useState(
+    !normalizedDefaultLang.startsWith("id") && !normalizedDefaultLang.startsWith("en") ? (defaultLanguage ?? "") : "",
+  );
   const customToneOptions = (creativeConfig?.sceneTones ?? []).filter((item) => !builtinToneSet.has(item.slug));
   const [modelCode, setModelCode] = useState("llm-deepseek-v3");
   const [includeDialogue, setIncludeDialogue] = useState(true);

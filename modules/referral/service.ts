@@ -1,0 +1,752 @@
+import { randomBytes } from "node:crypto";
+import { and, count, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
+import type { Database, Transaction } from "@/db/connect";
+import {
+  auditLogs, billingReviews, checkoutIntents, creditGrants, creditLedger,
+  referralCodes, referralMilestones, referrals, user,
+  type BillingInterval,
+} from "@/db/schema";
+import { ApiError } from "@/lib/api-error";
+import { getPaymentProviderMode, getReferralHoldDays } from "@/lib/config";
+import { expireAndReadCredit, grantCredit, lockVerifiedOwner } from "@/modules/credit/ledger";
+import type { PlanCode } from "@/modules/plans/catalog";
+import { evaluateReferralAbuse, hashIpForReferral, maskEmailForPrivacy } from "./anti-abuse";
+import {
+  computeReferralReward,
+  IP_VELOCITY_MAX_ATTRIBUTIONS,
+  IP_VELOCITY_WINDOW_MS,
+  MAX_MONTHLY_REFERRAL_CREDITS,
+  MAX_MONTHLY_REWARDED_REFERRALS,
+  POST_SIGNUP_CLAIM_WINDOW_MS,
+  REFERRAL_CREDIT_EXPIRY_DAYS,
+  referralCodeSchema,
+  referralMilestonesCatalog,
+} from "./contracts";
+
+const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+
+function currentPaymentMode(): "mock" | "test" | "live" {
+  const mode = getPaymentProviderMode();
+  return mode === "off" ? "mock" : mode;
+}
+
+function referralHashSecret(): string {
+  return process.env.BETTER_AUTH_SECRET?.trim() || "kisalora-dev-referral-secret-fallback-32";
+}
+
+function generateRandomCode(nameHint?: string | null): string {
+  const prefixRaw = (nameHint ?? "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .slice(0, 4);
+  const prefix = prefixRaw.length >= 3 ? prefixRaw : "KISA";
+  const bytes = randomBytes(5);
+  let suffix = "";
+  for (let i = 0; i < 5; i += 1) {
+    suffix += ALPHABET[(bytes[i] ?? 0) % ALPHABET.length];
+  }
+  return `${prefix}-${suffix}`;
+}
+
+export async function ensureUserReferralCode(
+  db: Database | Transaction,
+  userId: string,
+  nameHint?: string | null,
+): Promise<string> {
+  const [existing] = await db
+    .select({ code: referralCodes.code })
+    .from(referralCodes)
+    .where(eq(referralCodes.userId, userId))
+    .limit(1);
+  if (existing) return existing.code;
+
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const candidate = generateRandomCode(attempt === 0 ? nameHint : null);
+    const [inserted] = await db
+      .insert(referralCodes)
+      .values({ userId, code: candidate })
+      .onConflictDoNothing()
+      .returning({ code: referralCodes.code });
+    if (inserted) return inserted.code;
+    const [rechecked] = await db
+      .select({ code: referralCodes.code })
+      .from(referralCodes)
+      .where(eq(referralCodes.userId, userId))
+      .limit(1);
+    if (rechecked) return rechecked.code;
+  }
+  throw new ApiError(500, "REFERRAL_CODE_GENERATION_FAILED", "errors.unavailable");
+}
+
+export async function lookupActiveReferralCode(db: Database, rawCode: string) {
+  const parsed = referralCodeSchema.safeParse(rawCode);
+  if (!parsed.success) return null;
+  const [row] = await db
+    .select({
+      code: referralCodes.code,
+      active: referralCodes.active,
+      referrerName: user.name,
+    })
+    .from(referralCodes)
+    .innerJoin(user, eq(user.id, referralCodes.userId))
+    .where(and(eq(referralCodes.code, parsed.data), eq(referralCodes.active, true)))
+    .limit(1);
+  if (!row) return null;
+  const firstWord = row.referrerName.trim().split(/\s+/)[0] || "Creator";
+  return { code: row.code, referrerFirstName: firstWord.slice(0, 28) };
+}
+
+export async function updateCustomReferralCode(db: Database, userId: string, rawCode: string) {
+  const normalized = referralCodeSchema.parse(rawCode);
+  return db.transaction(async (tx) => {
+    await lockVerifiedOwner(tx, userId);
+    const currentCode = await ensureUserReferralCode(tx, userId);
+    const [row] = await tx
+      .select()
+      .from(referralCodes)
+      .where(eq(referralCodes.userId, userId))
+      .for("update");
+    if (!row) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    if (row.customEditedAt) {
+      throw new ApiError(409, "REFERRAL_CODE_ALREADY_CUSTOMIZED", "errors.conflict");
+    }
+    if (currentCode === normalized) return { code: normalized };
+    const [taken] = await tx
+      .select({ userId: referralCodes.userId })
+      .from(referralCodes)
+      .where(eq(referralCodes.code, normalized))
+      .limit(1);
+    if (taken) {
+      throw new ApiError(409, "REFERRAL_CODE_TAKEN", "errors.conflict");
+    }
+    const now = new Date();
+    const [updated] = await tx
+      .update(referralCodes)
+      .set({ code: normalized, customEditedAt: now })
+      .where(eq(referralCodes.userId, userId))
+      .returning({ code: referralCodes.code, customEditedAt: referralCodes.customEditedAt });
+    return updated!;
+  });
+}
+
+export async function attributeReferralOnSignup(
+  db: Database,
+  input: {
+    refereeUserId: string;
+    refereeEmail: string;
+    code: string;
+    signupIp?: string | null;
+    paymentMode?: "mock" | "test" | "live";
+    now?: Date;
+  },
+): Promise<{ attributed: boolean; status?: string; reason?: string }> {
+  const parsed = referralCodeSchema.safeParse(input.code);
+  if (!parsed.success) return { attributed: false, reason: "INVALID_CODE" };
+  const now = input.now ?? new Date();
+  const mode = input.paymentMode ?? currentPaymentMode();
+  const ipHash = hashIpForReferral(input.signupIp, referralHashSecret());
+
+  return db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({ id: referrals.id })
+      .from(referrals)
+      .where(eq(referrals.refereeUserId, input.refereeUserId))
+      .limit(1);
+    if (existing) return { attributed: false, reason: "ALREADY_ATTRIBUTED" };
+
+    const [codeRow] = await tx
+      .select({
+        referrerUserId: referralCodes.userId,
+        code: referralCodes.code,
+        active: referralCodes.active,
+        referrerEmail: user.email,
+      })
+      .from(referralCodes)
+      .innerJoin(user, eq(user.id, referralCodes.userId))
+      .where(eq(referralCodes.code, parsed.data))
+      .limit(1);
+    if (!codeRow || !codeRow.active) return { attributed: false, reason: "CODE_NOT_FOUND" };
+
+    const [reverse] = await tx
+      .select({ id: referrals.id })
+      .from(referrals)
+      .where(and(
+        eq(referrals.referrerUserId, input.refereeUserId),
+        eq(referrals.refereeUserId, codeRow.referrerUserId),
+      ))
+      .limit(1);
+
+    let recentSameIpCount = 0;
+    if (ipHash) {
+      const windowStart = new Date(now.getTime() - IP_VELOCITY_WINDOW_MS);
+      const [{ ipCount }] = await tx
+        .select({ ipCount: count() })
+        .from(referrals)
+        .where(and(eq(referrals.signupIpHash, ipHash), gte(referrals.createdAt, windowStart)));
+      recentSameIpCount = Number(ipCount);
+    }
+
+    const check = evaluateReferralAbuse({
+      referrerUserId: codeRow.referrerUserId,
+      refereeUserId: input.refereeUserId,
+      referrerEmail: codeRow.referrerEmail,
+      refereeEmail: input.refereeEmail,
+      hasReverseReferral: Boolean(reverse),
+      recentSameIpCount,
+      ipVelocityLimit: IP_VELOCITY_MAX_ATTRIBUTIONS,
+    });
+    if (check.outcome === "reject") {
+      return { attributed: false, reason: check.reason };
+    }
+
+    const status = check.outcome === "hold_review" ? "HOLD_REVIEW" : "ATTRIBUTED";
+    const holdReason = check.outcome === "hold_review" ? check.reason : null;
+
+    await tx
+      .insert(referrals)
+      .values({
+        referrerUserId: codeRow.referrerUserId,
+        refereeUserId: input.refereeUserId,
+        codeUsed: codeRow.code,
+        paymentMode: mode,
+        status,
+        signupIpHash: ipHash,
+        holdReason,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoNothing({ target: referrals.refereeUserId });
+
+    return { attributed: true, status };
+  });
+}
+
+export async function claimReferralCodePostSignup(
+  db: Database,
+  refereeUserId: string,
+  rawCode: string,
+  signupIp?: string | null,
+  now = new Date(),
+) {
+  const code = referralCodeSchema.parse(rawCode);
+  const [account] = await db
+    .select({ id: user.id, email: user.email, emailVerified: user.emailVerified, createdAt: user.createdAt })
+    .from(user)
+    .where(eq(user.id, refereeUserId))
+    .limit(1);
+  if (!account || !account.emailVerified) {
+    throw new ApiError(401, "UNAUTHENTICATED", "errors.unauthenticated");
+  }
+  if (now.getTime() - account.createdAt.getTime() > POST_SIGNUP_CLAIM_WINDOW_MS) {
+    throw new ApiError(422, "REFERRAL_CLAIM_WINDOW_EXPIRED", "errors.validation");
+  }
+  const mode = currentPaymentMode();
+  const [{ paidCount }] = await db
+    .select({ paidCount: count() })
+    .from(checkoutIntents)
+    .where(and(
+      eq(checkoutIntents.ownerUserId, refereeUserId),
+      eq(checkoutIntents.paymentMode, mode),
+      inArray(checkoutIntents.status, ["PAID", "REFUNDED"]),
+    ));
+  if (Number(paidCount) > 0) {
+    throw new ApiError(409, "REFERRAL_ALREADY_PURCHASED", "errors.conflict");
+  }
+  const result = await attributeReferralOnSignup(db, {
+    refereeUserId,
+    refereeEmail: account.email,
+    code,
+    signupIp,
+    paymentMode: mode,
+    now,
+  });
+  if (!result.attributed) {
+    throw new ApiError(422, result.reason ?? "REFERRAL_REJECTED", "errors.validation");
+  }
+  return result;
+}
+
+async function grantReferralMilestones(
+  tx: Transaction,
+  referrerUserId: string,
+  mode: "mock" | "test" | "live",
+  now: Date,
+) {
+  const [{ rewardedTotal }] = await tx
+    .select({ rewardedTotal: count() })
+    .from(referrals)
+    .where(and(
+      eq(referrals.referrerUserId, referrerUserId),
+      eq(referrals.paymentMode, mode),
+      eq(referrals.status, "REWARDED"),
+    ));
+  const total = Number(rewardedTotal);
+  const expiry = new Date(now.getTime() + REFERRAL_CREDIT_EXPIRY_DAYS * 86_400_000);
+
+  for (const tier of referralMilestonesCatalog) {
+    if (total < tier.threshold) continue;
+    const [existing] = await tx
+      .select({ id: referralMilestones.id })
+      .from(referralMilestones)
+      .where(and(
+        eq(referralMilestones.referrerUserId, referrerUserId),
+        eq(referralMilestones.paymentMode, mode),
+        eq(referralMilestones.tierThreshold, tier.threshold),
+      ))
+      .limit(1);
+    if (existing) continue;
+
+    const grantId = await grantCredit(
+      tx,
+      referrerUserId,
+      "REFERRAL",
+      `referral:${mode}:milestone:${referrerUserId}:${tier.threshold}`,
+      tier.bonusCredits,
+      expiry,
+      mode,
+    );
+    if (grantId) {
+      await tx
+        .insert(referralMilestones)
+        .values({
+          referrerUserId,
+          paymentMode: mode,
+          tierThreshold: tier.threshold,
+          bonusCredits: tier.bonusCredits,
+          grantId,
+          createdAt: now,
+        })
+        .onConflictDoNothing();
+    }
+  }
+}
+
+async function releaseReferralRewardTx(
+  tx: Transaction,
+  referral: typeof referrals.$inferSelect,
+  referrerCredits: number,
+  refereeCredits: number,
+  mode: "mock" | "test" | "live",
+  now: Date,
+) {
+  const expiry = new Date(now.getTime() + REFERRAL_CREDIT_EXPIRY_DAYS * 86_400_000);
+  const referrerGrantId = referrerCredits > 0
+    ? await grantCredit(
+        tx,
+        referral.referrerUserId,
+        "REFERRAL",
+        `referral:${mode}:referrer:${referral.id}`,
+        referrerCredits,
+        expiry,
+        mode,
+      )
+    : null;
+  const refereeGrantId = refereeCredits > 0
+    ? await grantCredit(
+        tx,
+        referral.refereeUserId,
+        "REFERRAL",
+        `referral:${mode}:referee:${referral.id}`,
+        refereeCredits,
+        expiry,
+        mode,
+      )
+    : null;
+
+  await tx
+    .update(referrals)
+    .set({
+      status: "REWARDED",
+      referrerCredits,
+      refereeCredits,
+      referrerGrantId,
+      refereeGrantId,
+      rewardedAt: now,
+      updatedAt: now,
+    })
+    .where(eq(referrals.id, referral.id));
+
+  await grantReferralMilestones(tx, referral.referrerUserId, mode, now);
+}
+
+/**
+ * Invoked atomically inside billing checkout confirmation / Dodo payment.succeeded
+ * for subscription purchases. Rewards unlock ONLY on first verified paid subscription.
+ */
+export async function qualifyReferralOnPaidCheckout(
+  tx: Transaction,
+  input: {
+    refereeUserId: string;
+    planCode: PlanCode;
+    interval: BillingInterval;
+    checkoutIntentId: string;
+    providerPaymentId?: string | null;
+    paymentMode: "mock" | "test" | "live";
+    now?: Date;
+  },
+) {
+  const now = input.now ?? new Date();
+  const [referral] = await tx
+    .select()
+    .from(referrals)
+    .where(and(
+      eq(referrals.refereeUserId, input.refereeUserId),
+      eq(referrals.paymentMode, input.paymentMode),
+    ))
+    .for("update");
+  if (!referral) return null;
+  if (referral.status !== "ATTRIBUTED" && referral.status !== "HOLD_REVIEW") {
+    return null;
+  }
+
+  const reward = computeReferralReward(input.planCode, input.interval);
+  if (reward.referrerCredits <= 0) return null;
+
+  if (referral.status === "HOLD_REVIEW") {
+    await tx
+      .update(referrals)
+      .set({
+        qualifyingIntentId: input.checkoutIntentId,
+        providerPaymentId: input.providerPaymentId ?? null,
+        referrerCredits: reward.referrerCredits,
+        refereeCredits: reward.refereeCredits,
+        updatedAt: now,
+      })
+      .where(eq(referrals.id, referral.id));
+    return { status: "HOLD_REVIEW" as const };
+  }
+
+  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0));
+  const [[monthlyStats], [referrerReview]] = await Promise.all([
+    tx
+      .select({
+        rewardedCount: count(),
+        creditsTotal: sql<number>`coalesce(sum(${referrals.referrerCredits}), 0)`.mapWith(Number),
+      })
+      .from(referrals)
+      .where(and(
+        eq(referrals.referrerUserId, referral.referrerUserId),
+        eq(referrals.paymentMode, input.paymentMode),
+        eq(referrals.status, "REWARDED"),
+        gte(referrals.rewardedAt, monthStart),
+      )),
+    tx
+      .select({ id: billingReviews.id })
+      .from(billingReviews)
+      .where(and(eq(billingReviews.ownerUserId, referral.referrerUserId), isNull(billingReviews.resolvedAt)))
+      .limit(1),
+  ]);
+
+  const overMonthlyCap =
+    Number(monthlyStats?.rewardedCount ?? 0) >= MAX_MONTHLY_REWARDED_REFERRALS
+    || Number(monthlyStats?.creditsTotal ?? 0) + reward.referrerCredits > MAX_MONTHLY_REFERRAL_CREDITS;
+
+  if (overMonthlyCap || referrerReview) {
+    await tx
+      .update(referrals)
+      .set({
+        status: "HOLD_REVIEW",
+        holdReason: referrerReview ? "REFERRER_BILLING_REVIEW" : "MONTHLY_CAP_REACHED",
+        qualifyingIntentId: input.checkoutIntentId,
+        providerPaymentId: input.providerPaymentId ?? null,
+        referrerCredits: reward.referrerCredits,
+        refereeCredits: reward.refereeCredits,
+        updatedAt: now,
+      })
+      .where(eq(referrals.id, referral.id));
+    return { status: "HOLD_REVIEW" as const };
+  }
+
+  const holdDays = getReferralHoldDays();
+  if (holdDays > 0) {
+    const maturesAt = new Date(now.getTime() + holdDays * 86_400_000);
+    await tx
+      .update(referrals)
+      .set({
+        status: "PENDING_MATURATION",
+        qualifyingIntentId: input.checkoutIntentId,
+        providerPaymentId: input.providerPaymentId ?? null,
+        referrerCredits: reward.referrerCredits,
+        refereeCredits: reward.refereeCredits,
+        maturesAt,
+        updatedAt: now,
+      })
+      .where(eq(referrals.id, referral.id));
+    return { status: "PENDING_MATURATION" as const, maturesAt };
+  }
+
+  await tx
+    .update(referrals)
+    .set({
+      qualifyingIntentId: input.checkoutIntentId,
+      providerPaymentId: input.providerPaymentId ?? null,
+      updatedAt: now,
+    })
+    .where(eq(referrals.id, referral.id));
+
+  await releaseReferralRewardTx(
+    tx,
+    referral,
+    reward.referrerCredits,
+    reward.refereeCredits,
+    input.paymentMode,
+    now,
+  );
+  return { status: "REWARDED" as const, ...reward };
+}
+
+async function revokeSingleReferralGrant(
+  tx: Transaction,
+  ownerId: string,
+  grantId: string | null,
+  referralId: string,
+  tag: "referrer" | "referee",
+  paymentMode: "mock" | "test" | "live",
+  providerPaymentId: string,
+  now: Date,
+) {
+  if (!grantId) return;
+  await tx
+    .update(creditGrants)
+    .set({ revokedAt: now })
+    .where(and(eq(creditGrants.id, grantId), isNull(creditGrants.revokedAt)));
+  const { grants } = await expireAndReadCredit(tx, ownerId, now);
+  const balance = grants.find((item) => item.id === grantId);
+  if (balance && balance.available > 0) {
+    await tx
+      .insert(creditLedger)
+      .values({
+        ownerUserId: ownerId,
+        grantId,
+        eventKey: `referral-clawback:${referralId}:${tag}`,
+        type: "ADJUSTMENT",
+        availableDelta: -balance.available,
+        reservedDelta: 0,
+      })
+      .onConflictDoNothing();
+  }
+  const spent = balance ? balance.total - balance.available : 0;
+  if (spent > 0) {
+    await tx
+      .insert(billingReviews)
+      .values({
+        ownerUserId: ownerId,
+        intentId: null,
+        providerPaymentId: `ref-clawback:${providerPaymentId}:${tag}`.slice(0, 80),
+        paymentMode,
+      })
+      .onConflictDoNothing();
+  }
+}
+
+export async function clawbackReferralOnRefund(
+  tx: Transaction,
+  input: {
+    checkoutIntentId?: string | null;
+    providerPaymentId?: string | null;
+    paymentMode: "mock" | "test" | "live";
+    now?: Date;
+  },
+) {
+  const now = input.now ?? new Date();
+  const [referral] = await tx
+    .select()
+    .from(referrals)
+    .where(
+      input.checkoutIntentId
+        ? eq(referrals.qualifyingIntentId, input.checkoutIntentId)
+        : and(
+            eq(referrals.providerPaymentId, input.providerPaymentId ?? ""),
+            eq(referrals.paymentMode, input.paymentMode),
+          ),
+    )
+    .for("update");
+  if (!referral) return false;
+  if (referral.status === "CLAWED_BACK" || referral.status === "REJECTED") return false;
+
+  const refKey = input.providerPaymentId ?? input.checkoutIntentId ?? referral.id;
+  if (referral.status === "REWARDED") {
+    await revokeSingleReferralGrant(
+      tx, referral.referrerUserId, referral.referrerGrantId, referral.id, "referrer", input.paymentMode, refKey, now,
+    );
+    await revokeSingleReferralGrant(
+      tx, referral.refereeUserId, referral.refereeGrantId, referral.id, "referee", input.paymentMode, refKey, now,
+    );
+  }
+  await tx
+    .update(referrals)
+    .set({
+      status: "CLAWED_BACK",
+      clawedBackAt: now,
+      updatedAt: now,
+    })
+    .where(eq(referrals.id, referral.id));
+  return true;
+}
+
+export async function processMaturedReferrals(db: Database, now = new Date()): Promise<number> {
+  const due = await db
+    .select({ id: referrals.id })
+    .from(referrals)
+    .where(and(eq(referrals.status, "PENDING_MATURATION"), lte(referrals.maturesAt, now)))
+    .limit(50);
+
+  let released = 0;
+  for (const item of due) {
+    const ok = await db.transaction(async (tx) => {
+      const [row] = await tx.select().from(referrals).where(eq(referrals.id, item.id)).for("update");
+      if (!row || row.status !== "PENDING_MATURATION" || !row.maturesAt || row.maturesAt > now) return false;
+      const mode = row.paymentMode === "test" || row.paymentMode === "live" ? row.paymentMode : "mock";
+      await releaseReferralRewardTx(tx, row, row.referrerCredits, row.refereeCredits, mode, now);
+      return true;
+    });
+    if (ok) released += 1;
+  }
+  return released;
+}
+
+export async function readReferralDashboard(db: Database, userId: string, nameHint?: string | null) {
+  const mode = currentPaymentMode();
+  const code = await ensureUserReferralCode(db, userId, nameHint);
+  const [codeRow, invitedRows, milestoneRows, myAttribution, accountRow, paidCountRow] = await Promise.all([
+    db.select().from(referralCodes).where(eq(referralCodes.userId, userId)).limit(1),
+    db
+      .select({
+        id: referrals.id,
+        status: referrals.status,
+        referrerCredits: referrals.referrerCredits,
+        createdAt: referrals.createdAt,
+        rewardedAt: referrals.rewardedAt,
+        refereeEmail: user.email,
+        refereeName: user.name,
+      })
+      .from(referrals)
+      .innerJoin(user, eq(user.id, referrals.refereeUserId))
+      .where(and(eq(referrals.referrerUserId, userId), eq(referrals.paymentMode, mode)))
+      .orderBy(desc(referrals.createdAt))
+      .limit(50),
+    db
+      .select()
+      .from(referralMilestones)
+      .where(and(eq(referralMilestones.referrerUserId, userId), eq(referralMilestones.paymentMode, mode))),
+    db
+      .select({ codeUsed: referrals.codeUsed, status: referrals.status, refereeCredits: referrals.refereeCredits })
+      .from(referrals)
+      .where(eq(referrals.refereeUserId, userId))
+      .limit(1),
+    db.select({ createdAt: user.createdAt }).from(user).where(eq(user.id, userId)).limit(1),
+    db
+      .select({ paidCount: count() })
+      .from(checkoutIntents)
+      .where(and(
+        eq(checkoutIntents.ownerUserId, userId),
+        eq(checkoutIntents.paymentMode, mode),
+        inArray(checkoutIntents.status, ["PAID", "REFUNDED"]),
+      )),
+  ]);
+
+  const rewardedCount = invitedRows.filter((row) => row.status === "REWARDED").length;
+  const pendingCount = invitedRows.filter((row) =>
+    row.status === "ATTRIBUTED" || row.status === "PENDING_MATURATION" || row.status === "HOLD_REVIEW",
+  ).length;
+  const referralCreditsEarned = invitedRows
+    .filter((row) => row.status === "REWARDED")
+    .reduce((sum, row) => sum + row.referrerCredits, 0);
+  const milestoneCreditsEarned = milestoneRows.reduce((sum, row) => sum + row.bonusCredits, 0);
+
+  const nextMilestone = referralMilestonesCatalog.find((tier) => rewardedCount < tier.threshold) ?? null;
+  const createdAt = accountRow[0]?.createdAt ?? new Date(0);
+  const canClaimPostSignup =
+    myAttribution.length === 0
+    && Number(paidCountRow[0]?.paidCount ?? 0) === 0
+    && Date.now() - createdAt.getTime() <= POST_SIGNUP_CLAIM_WINDOW_MS;
+
+  return {
+    code,
+    canCustomizeCode: !codeRow[0]?.customEditedAt,
+    stats: {
+      totalInvited: invitedRows.length,
+      paidConversions: rewardedCount,
+      pendingCount,
+      totalCreditsEarned: referralCreditsEarned + milestoneCreditsEarned,
+      milestoneCreditsEarned,
+    },
+    milestones: referralMilestonesCatalog.map((tier) => ({
+      ...tier,
+      unlocked: milestoneRows.some((row) => row.tierThreshold === tier.threshold),
+    })),
+    nextMilestone,
+    myAttribution: myAttribution[0] ?? null,
+    canClaimPostSignup,
+    invitations: invitedRows.map((row) => ({
+      id: row.id,
+      refereeLabel: maskEmailForPrivacy(row.refereeEmail),
+      status: row.status,
+      credits: row.referrerCredits,
+      createdAt: row.createdAt.toISOString(),
+      rewardedAt: row.rewardedAt?.toISOString() ?? null,
+    })),
+  };
+}
+
+export async function listAdminFlaggedReferrals(db: Database) {
+  return db
+    .select({
+      id: referrals.id,
+      status: referrals.status,
+      holdReason: referrals.holdReason,
+      codeUsed: referrals.codeUsed,
+      paymentMode: referrals.paymentMode,
+      referrerCredits: referrals.referrerCredits,
+      refereeCredits: referrals.refereeCredits,
+      referrerUserId: referrals.referrerUserId,
+      refereeUserId: referrals.refereeUserId,
+      qualifyingIntentId: referrals.qualifyingIntentId,
+      createdAt: referrals.createdAt,
+    })
+    .from(referrals)
+    .where(inArray(referrals.status, ["HOLD_REVIEW", "PENDING_MATURATION"]))
+    .orderBy(desc(referrals.createdAt))
+    .limit(50);
+}
+
+export async function resolveAdminReferral(
+  db: Database,
+  adminId: string,
+  referralId: string,
+  action: "approve" | "reject",
+  note: string,
+  now = new Date(),
+) {
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select().from(referrals).where(eq(referrals.id, referralId)).for("update");
+    if (!row) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    if (row.status !== "HOLD_REVIEW" && row.status !== "PENDING_MATURATION") {
+      throw new ApiError(409, "INVALID_REFERRAL_STATE", "errors.conflict");
+    }
+    const mode = row.paymentMode === "test" || row.paymentMode === "live" ? row.paymentMode : "mock";
+    if (action === "approve") {
+      if (!row.qualifyingIntentId || row.referrerCredits <= 0) {
+        await tx
+          .update(referrals)
+          .set({ status: "ATTRIBUTED", holdReason: null, updatedAt: now })
+          .where(eq(referrals.id, row.id));
+      } else {
+        await releaseReferralRewardTx(tx, row, row.referrerCredits, row.refereeCredits, mode, now);
+      }
+    } else {
+      await tx
+        .update(referrals)
+        .set({ status: "REJECTED", holdReason: note.slice(0, 120), updatedAt: now })
+        .where(eq(referrals.id, row.id));
+    }
+    await tx.insert(auditLogs).values({
+      actorUserId: adminId,
+      action: action === "approve" ? "referral.approved" : "referral.rejected",
+      entityType: "referral",
+      entityId: row.id,
+      details: { action, note: note.slice(0, 200), referrerCredits: row.referrerCredits, refereeCredits: row.refereeCredits },
+    });
+    return { id: row.id, action };
+  });
+}

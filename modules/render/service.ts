@@ -4,6 +4,7 @@ import { renderJobs, storedImages, stories, universes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { reserveImageBytes } from "@/modules/asset/capacity";
 import { lockVerifiedOwner } from "@/modules/credit/ledger";
+import { resolveCurrentMonthlyWindow } from "@/modules/plans/catalog";
 import { enforceAccountCapacity, readEffectivePlan } from "@/modules/plans/entitlements";
 import type { RenderRequest } from "./contracts";
 import { matchesRequest, snapshotManifest, validateRenderAssets } from "./manifest";
@@ -80,7 +81,7 @@ export async function createRenderJob(
     if (manifest.height > limits.maxRenderHeight || manifest.durationMs > limits.maxRenderSeconds * 1000) {
       throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
     }
-    const periodStartDate = periodStart ?? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const periodStartDate = resolveCurrentMonthlyWindow(periodStart, now).start;
     const [{ used }] = await tx.select({ used: count() }).from(renderJobs).where(and(
       eq(renderJobs.ownerUserId, ownerId), gte(renderJobs.createdAt, periodStartDate), sql`${renderJobs.status} <> 'FAILED'`,
     ));

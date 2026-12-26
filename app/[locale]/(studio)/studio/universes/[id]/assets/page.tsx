@@ -110,7 +110,7 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
         <h1>{a.title}</h1>
         <span className={css.grow} />
         <div className={css.row} data-tour="assets-actions">
-          <Suspense fallback={null}>
+          <Suspense fallback={<div style={{ minHeight: 42, minWidth: 168 }} aria-hidden="true" />}>
             <AssetHeaderDialogs
               universeId={id}
               canUpload={owner}

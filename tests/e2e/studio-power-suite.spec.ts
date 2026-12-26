@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import en from "@/messages/en.json";
 import id from "@/messages/id.json";
 import { creditGrants, creditLedger, mockSubscriptions, plans } from "@/db/schema";
-import { createVerifiedUser, deleteFixtureUsers, openTestDb, projectLocale } from "./fixtures";
+import { createVerifiedUser, deleteFixtureUsers, isMobileProject, openTestDb, projectLocale } from "./fixtures";
 
 test.describe("Studio Power Suite — Tooltips, SEO, Watermark Export, CapCut + Auto Caption, Multi-Genre Customization & Universe Integration", () => {
   test("verifies SEO metadata, robots/sitemap/manifest/not-found, and portal tooltips on public pages", async ({ page, request }, info) => {
@@ -100,13 +100,15 @@ test.describe("Studio Power Suite — Tooltips, SEO, Watermark Export, CapCut + 
       await page.getByRole("button", { name: copy.auth.pages["sign-in"].submit }).click();
       await expect(page).toHaveURL(new RegExp(`/${locale}/studio$`));
 
-      // Verify portal tooltip on hub sidebar collapse button (no native title=)
-      const collapseBtn = page.locator('button[aria-controls="project-hub-sidebar"]');
-      await expect(collapseBtn).toBeVisible();
-      expect(await collapseBtn.getAttribute("title")).toBeNull();
-      await collapseBtn.hover();
-      await expect(page.locator('[role="tooltip"]').first()).toBeVisible();
-      await page.keyboard.press("Escape");
+      // Verify portal tooltip on hub sidebar collapse button on desktop (hidden on mobile viewports)
+      if (!isMobileProject(info)) {
+        const collapseBtn = page.locator('button[aria-controls="project-hub-sidebar"]');
+        await expect(collapseBtn).toBeVisible();
+        expect(await collapseBtn.getAttribute("title")).toBeNull();
+        await collapseBtn.hover();
+        await expect(page.locator('[role="tooltip"]').first()).toBeVisible();
+        await page.keyboard.press("Escape");
+      }
 
       // Create a multi-genre (Documentary) project from Theme Starter Pack
       await page.locator("[data-tour='studio-create-project']").click();
@@ -160,13 +162,23 @@ test.describe("Studio Power Suite — Tooltips, SEO, Watermark Export, CapCut + 
       await expect(page).toHaveURL(new RegExp(`/stories/[0-9a-f-]+/sequencer$`));
       await expect(page.locator("[data-tour='sequencer-toolbar']")).toBeVisible();
 
+      // On mobile compact layout, open the Media/Library drawer first so the Text tab is visible
+      const openTextTab = async () => {
+        if (isMobileProject(info)) {
+          await page.getByRole("button", { name: "Media", exact: true }).first().click();
+        }
+        await page.getByRole("button", { name: locale === "id" ? "Teks" : "Text", exact: true }).click();
+      };
+
       // Verify Explorer sees CapCut Text/Captions tab with Paid-Only AI Auto Caption upgrade prompt
-      const textTabBtn = page.getByRole("button", { name: locale === "id" ? "Teks" : "Text", exact: true });
-      await textTabBtn.click();
+      await openTextTab();
       await expect(page.getByText(/AI Auto Caption/i).first()).toBeVisible();
       await expect(
         page.getByText(locale === "id" ? /Khusus paket berbayar/i : /Paid plans only/i),
       ).toBeVisible();
+      if (isMobileProject(info)) {
+        await page.keyboard.press("Escape");
+      }
 
       // Verify Explorer can open Export modal and sees watermark notice + 720p cap (no 1080p)
       const exportBtn = page.getByRole("button", { name: locale === "id" ? /Ekspor/i : /Export/i }).first();
@@ -210,7 +222,7 @@ test.describe("Studio Power Suite — Tooltips, SEO, Watermark Export, CapCut + 
 
       await page.reload();
       await expect(page.locator("[data-tour='sequencer-toolbar']")).toBeVisible();
-      await page.getByRole("button", { name: locale === "id" ? "Teks" : "Text", exact: true }).click();
+      await openTextTab();
       await expect(
         page.getByText(locale === "id" ? /Khusus paket berbayar/i : /Paid plans only/i),
       ).toHaveCount(0);

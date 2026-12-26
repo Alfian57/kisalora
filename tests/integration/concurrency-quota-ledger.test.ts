@@ -266,7 +266,7 @@ describe("concurrency, quota, credit ledger, and billing webhook invariants", ()
     );
     expect(original).toMatchObject({
       status: "PENDING",
-      priceCents: 900,
+      priceCents: 1200,
       voucherCode: null,
     });
 
@@ -512,7 +512,7 @@ describe("concurrency, quota, credit ledger, and billing webhook invariants", ()
           metadata: { kisalora_intent_id: "not-a-checkout-intent" },
           product_cart: [{ product_id: "subscription-starter-test", quantity: 1 }],
           currency: "USD",
-          total_amount: 900,
+          total_amount: 1200,
           checkout_session_id: "renewal-session-c11",
           subscription_ids: [subId],
           service_periods: [

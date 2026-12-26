@@ -83,7 +83,7 @@ export function WorkspaceBar({ base, brandLabel, name, avatarUrl, accountLabel, 
     {toggle}
     <div className={styles.brandRail}>
       <Link href={base} className={styles.brand} data-workspace-brand="" aria-label={`Kisalora · ${brandLabel}`}>
-        <Image alt="" src={logo} width={32} height={32} unoptimized />
+        <Image alt="" src={logo} width={32} height={32} sizes="32px" />
         <span>Kisalora</span>
       </Link>
       {collapseButton}

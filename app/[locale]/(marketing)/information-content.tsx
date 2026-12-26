@@ -110,7 +110,7 @@ export function AboutContent({ copy, home }: { copy: PublicCopy["pages"]["about"
           </div>
         </div>
         <figure className={styles.featureImage}>
-          <Image alt={copy.imageAlt} loading="eager" sizes="(max-width: 48rem) 94vw, (max-width: 88rem) 48vw, 640px" src={editTable} />
+          <Image alt={copy.imageAlt} fetchPriority="high" loading="eager" priority sizes="(max-width: 48rem) 94vw, (max-width: 88rem) 48vw, 640px" src={editTable} />
           <figcaption>{copy.imageCaption}</figcaption>
         </figure>
       </header>

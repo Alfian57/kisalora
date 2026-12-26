@@ -6,7 +6,7 @@ import { Tooltip } from "@/app/studio-tooltip";
 import { homePath, routing, type Locale } from "@/i18n/routing";
 import { getAccount } from "@/lib/auth/session";
 import emblem from "@/public/brand/kisalora-emblem-transparent.png";
-import logo from "@/public/brand/kisalora-logo-approved.png";
+import logo from "@/public/brand/kisalora-wordmark-transparent.png";
 import styles from "./landing.module.css";
 
 const languages = { en: "English", id: "Bahasa Indonesia" };
@@ -84,6 +84,7 @@ export async function LandingHeader({
           <Image
             alt="Kisalora"
             className={styles.brandImage}
+            loading="eager"
             sizes={landing ? "40px" : "(max-width: 760px) 134px, 188px"}
             src={landing ? emblem : logo}
           />

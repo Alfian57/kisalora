@@ -108,7 +108,8 @@ export function ProductionRail({ copy }: ProductionProps) {
                       <SceneLoop
                         active={visible}
                         src="/marketing/landing/v02.mp4"
-                        poster={productionFrame.src}
+                        posterImage={productionFrame}
+                        posterSizes="(max-width: 48rem) 100vw, 80vw"
                       />
                     ) : (
                       <Image alt="" fill sizes="(max-width: 48rem) 100vw, 80vw" src={index === 0 ? study : edit} />

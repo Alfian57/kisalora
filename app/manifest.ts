@@ -8,8 +8,8 @@ export default function manifest(): MetadataRoute.Manifest {
       "Plan long-form videos and series in Kisalora. Generate AI clips scene by scene and reuse character and location references across episodes.",
     start_url: "/en",
     display: "standalone",
-    theme_color: "#10251F",
-    background_color: "#10251F",
+    theme_color: "#101214",
+    background_color: "#101214",
     icons: [
       {
         src: "/brand/kisalora-studio-icon.png",

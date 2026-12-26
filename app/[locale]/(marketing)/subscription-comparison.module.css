@@ -1,7 +1,9 @@
 .section {
   --crescent-width: clamp(6rem, 17vw, 17rem);
   padding-block: clamp(3.5rem, 7vw, 7rem);
-  background: linear-gradient(130deg, var(--forest-950), var(--landing-panel) 65%);
+  background:
+    radial-gradient(ellipse at 12% 20%, rgb(29 53 45 / 0.34), transparent 52%),
+    linear-gradient(135deg, #131619 0%, var(--landing-panel) 68%);
   border-block: 1px solid var(--landing-rule);
 }
 
@@ -42,10 +44,10 @@
 }
 
 .kisalora {
-  border-inline-end: 1px solid #887747;
+  border-inline-end: 1px solid #3d6b56;
   border-start-start-radius: inherit;
   border-end-start-radius: inherit;
-  background: #1a281f;
+  background: linear-gradient(160deg, #172620 0%, #16191c 74%);
 }
 
 .plan {

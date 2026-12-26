@@ -109,7 +109,7 @@ export function StudioHubSidebar({ data, account, collapsed }: {
     return segment === key;
   }
 
-  function isWorkspaceActive(key: "portfolio" | "jobs" | "mcp" | "tickets") {
+  function isWorkspaceActive(key: "portfolio" | "jobs" | "mcp" | "referrals" | "tickets") {
     if (key === "portfolio") return (inStudio && segment === "portfolio") || root === "creators";
     return inStudio && segment === key;
   }
@@ -118,6 +118,7 @@ export function StudioHubSidebar({ data, account, collapsed }: {
     { key: "portfolio" as const, href: `${base}/portfolio`, icon: "globe" as const, label: t("portfolio") },
     { key: "jobs" as const, href: `${base}/jobs`, icon: "jobs" as const, label: t("jobs") },
     { key: "mcp" as const, href: `${base}/mcp`, icon: "network" as const, label: t("mcp") },
+    { key: "referrals" as const, href: `${base}/referrals`, icon: "star" as const, label: locale === "id" ? "Referral Kredit" : "Referrals" },
     { key: "tickets" as const, href: `${base}/tickets`, icon: "ticket" as const, label: t("tickets") },
   ];
 

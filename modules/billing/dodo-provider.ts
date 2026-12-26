@@ -26,9 +26,15 @@ export function dodoClient(mode = dodoMode()) {
   });
 }
 
-export function productCode(kind: "subscription" | "topup", code: string, mode = dodoMode()) {
+export function productCode(
+  kind: "subscription" | "topup",
+  code: string,
+  mode = dodoMode(),
+  interval: "month" | "year" = "month",
+) {
   const group = kind === "subscription" ? "SUB" : "TOPUP";
-  return requiredEnv(`DODO_PRODUCT_${group}_${code.toUpperCase()}_${mode.toUpperCase()}`);
+  const intervalSuffix = kind === "subscription" && interval === "year" ? "_YEAR" : "";
+  return requiredEnv(`DODO_PRODUCT_${group}_${code.toUpperCase()}${intervalSuffix}_${mode.toUpperCase()}`);
 }
 
 export function checkoutReturnUrl(locale: "en" | "id", outcome: "complete" | "cancel") {
@@ -37,17 +43,22 @@ export function checkoutReturnUrl(locale: "en" | "id", outcome: "complete" | "ca
 }
 
 export async function validateDodoProduct(
-  client: DodoPayments, productId: string, kind: "subscription" | "topup", expectedPriceCents: number,
+  client: DodoPayments,
+  productId: string,
+  kind: "subscription" | "topup",
+  expectedPriceCents: number,
+  interval: "month" | "year" = "month",
 ) {
   const product = await client.products.retrieve(productId);
   if (product.product_id !== productId || product.is_recurring !== (kind === "subscription")) {
     throw new Error("Dodo product mapping is invalid.");
   }
   const price = product.price;
+  const expectedFrequency = interval === "year" ? "Year" : "Month";
   if (kind === "subscription") {
     if (price.type !== "recurring_price" || price.currency !== "USD" || price.price !== expectedPriceCents
-      || price.payment_frequency_interval !== "Month" || price.payment_frequency_count !== 1) {
-      throw new Error("Dodo subscription product does not match the monthly USD catalog.");
+      || price.payment_frequency_interval !== expectedFrequency || price.payment_frequency_count !== 1) {
+      throw new Error(`Dodo subscription product does not match the ${interval}ly USD catalog.`);
     }
   } else if (price.type !== "one_time_price" || price.currency !== "USD" || price.price !== expectedPriceCents) {
     throw new Error("Dodo top-up product does not match the one-time USD catalog.");
@@ -68,6 +79,7 @@ export async function createDodoSession(input: {
   mode: DodoMode;
   kind: "subscription" | "topup";
   code: string;
+  interval?: "month" | "year";
   productId?: string;
   expectedPriceCents: number;
   intentId: string;
@@ -77,8 +89,9 @@ export async function createDodoSession(input: {
   dodoDiscountCode?: string | null;
 }) {
   const client = dodoClient(input.mode);
-  const productId = input.productId ?? productCode(input.kind, input.code, input.mode);
-  const price = await validateDodoProduct(client, productId, input.kind, input.expectedPriceCents);
+  const interval = input.interval ?? "month";
+  const productId = input.productId ?? productCode(input.kind, input.code, input.mode, interval);
+  const price = await validateDodoProduct(client, productId, input.kind, input.expectedPriceCents, interval);
 
   const returnUrl = checkoutReturnUrl(input.locale, "complete");
   const request: DodoPayments.CheckoutSessions.CheckoutSessionCreateParams = {

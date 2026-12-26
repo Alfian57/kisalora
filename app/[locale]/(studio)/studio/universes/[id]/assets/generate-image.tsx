@@ -1,9 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FieldCaption } from "@/app/form-fields";
+import { Icon } from "@/app/studio-icon";
 import { continuityWarning } from "@/modules/story/production";
 import { z } from "zod";
 import styles from "@/app/workspace.module.css";
@@ -14,14 +15,43 @@ import { requestError } from "../../../studio-actions";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { ModelPicker, type SelectableAiModel } from "../ai/model-picker";
 import { ReferenceGalleryPicker } from "../ai/reference-gallery-picker";
+import { QuotePreFlightPanel } from "./quote-preflight-panel";
 
 const quoteResponse = z.object({ data: z.object({
   quoteId: z.uuid(), expiresAt: z.string(), creditAmount: z.number(),
   availableCredits: z.number(), canGenerate: z.boolean(),
   warnings: z.array(continuityWarning), prompt: z.string(), modelCode: z.string(),
+  negativePrompt: z.string().optional(),
+  durationSeconds: z.number().nullable().optional(),
+  durationPlan: z.object({
+    exceedsSingleClip: z.boolean(),
+    maxSingleSeconds: z.number(),
+    segmentsSeconds: z.array(z.number()),
+    totalSeconds: z.number(),
+  }).nullable().optional(),
+  contextSources: z.array(z.object({
+    kind: z.string(),
+    id: z.string(),
+    title: z.string(),
+    reason: z.string().optional(),
+  })).optional(),
+  recommendedReferences: z.array(z.object({
+    assetId: z.string(),
+    slot: z.string().optional(),
+    label: z.string(),
+    reason: z.string(),
+  })).optional(),
+  bridgeDiagnosis: z.object({
+    smoothnessScore: z.number(),
+    severity: z.enum(["smooth", "notice", "jump_detected"]),
+    fromSceneTitle: z.string(),
+    toSceneTitle: z.string(),
+    issues: z.array(z.object({ code: z.string(), messageEn: z.string(), messageId: z.string() })),
+  }).nullable().optional(),
 }) });
 
 type Quote = z.infer<typeof quoteResponse>["data"];
+type AspectRatio = "1:1" | "16:9" | "9:16" | "4:3" | "3:4";
 
 export type GeneratorOptions = {
   copy: typeof messages.generation;
@@ -32,10 +62,27 @@ export type GeneratorOptions = {
   premiumAvailable?: boolean;
   shotId?: string;
   initialReference?: string;
+  previousTailFrameId?: string;
+  defaultAspectRatio?: AspectRatio;
+  shotDurationMs?: number;
   line?: { text: string; spokenLanguage: string };
   initialPrompt?: string;
 };
-export function GenerateImage({ copy, images, jobsPath, provider, universeId, shotId, initialReference = "", line, initialPrompt }: GeneratorOptions) {
+export function GenerateImage({
+  copy,
+  images,
+  jobsPath,
+  provider,
+  universeId,
+  shotId,
+  initialReference = "",
+  previousTailFrameId,
+  defaultAspectRatio,
+  shotDurationMs,
+  line,
+  initialPrompt,
+}: GeneratorOptions) {
+  const isId = useLocale() === "id";
   const studio = useTranslations("production");
   const router = useRouter();
   const t = useTranslations("dialogs");
@@ -45,7 +92,13 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, sh
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [prompt, setPrompt] = useState(line?.text ?? initialPrompt ?? "");
+  const [negativePrompt, setNegativePrompt] = useState("");
+  const [aspectRatio, setAspectRatio] = useState<AspectRatio>(defaultAspectRatio ?? (shotId ? "16:9" : "1:1"));
+  const [durationSeconds, setDurationSeconds] = useState<number>(
+    shotDurationMs ? Math.max(2, Math.min(12, Math.round(shotDurationMs / 1000))) : 5,
+  );
   const [references, setReferences] = useState<string[]>(() => (initialReference ? [initialReference] : []));
+  const [endReferenceId, setEndReferenceId] = useState<string>("");
   const [availableModels, setAvailableModels] = useState<SelectableAiModel[]>([]);
   const [kind, setKind] = useState<"image" | "video" | "audio">(line ? "audio" : "image");
   const [selectedModelCode, setSelectedModelCode] = useState<string>(
@@ -56,6 +109,11 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, sh
   const [language, setLanguage] = useState<"en" | "id">(line?.spokenLanguage.toLowerCase().startsWith("id") ? "id" : "en");
   const [providerConsent, setProviderConsent] = useState(false);
   const needsAcknowledgment = quote?.warnings.some((warning) => !warning.acknowledged);
+  const durationSpec = selectedModel?.capabilities?.durationSpec;
+  const maxModelSeconds = durationSpec?.mode === "enum"
+    ? Math.max(...(durationSpec.allowedSeconds ?? [durationSpec.defaultSeconds]))
+    : (durationSpec?.maxSeconds ?? selectedModel?.durationSeconds ?? 10);
+  const supportsEndFrame = Boolean(kind === "video" && selectedModel?.capabilities?.endFrameParam);
 
   useEffect(() => {
     const dialog = quoteDialog.current;
@@ -81,8 +139,16 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, sh
           universeId, shotId,
           kind,
           ...(provider === "fal" && providerConsent ? { providerProcessingAccepted: true } : {}),
-          parameters: kind === "audio" ? { text: prompt, language } : { prompt },
+          parameters: kind === "audio"
+            ? { text: prompt, language }
+            : {
+                prompt,
+                aspectRatio,
+                ...(negativePrompt.trim() ? { negativePrompt: negativePrompt.trim() } : {}),
+                ...(kind === "video" ? { durationSeconds } : {}),
+              },
           modelCode: selectedModelCode,
+          ...(supportsEndFrame && endReferenceId ? { endReferenceId } : {}),
           referenceVersionIds: (kind === "image" || kind === "video")
             ? references.slice(0, selectedModel?.maxReferences ?? (kind === "video" ? 1 : 6))
             : [],
@@ -179,9 +245,64 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, sh
           onChange={(code, model) => {
             setSelectedModelCode(code);
             setSelectedModel(model);
+            const nextSpec = model?.capabilities?.durationSpec;
+            if (nextSpec) {
+              setDurationSeconds(nextSpec.defaultSeconds);
+            } else if (model?.durationSeconds) {
+              setDurationSeconds(model.durationSeconds);
+            }
             setQuote(null);
           }}
         />
+        {kind !== "audio" && (
+          <div style={{ display: "grid", gridTemplateColumns: kind === "video" ? "1fr 1fr" : "1fr", gap: 10 }}>
+            <label><FieldCaption>{isId ? "Rasio Aspek" : "Aspect Ratio"}</FieldCaption>
+              <select disabled={busy} value={aspectRatio} onChange={(e) => { setAspectRatio(e.target.value as AspectRatio); setQuote(null); }}>
+                <option value="16:9">16:9 (Widescreen)</option>
+                <option value="9:16">9:16 (Vertical)</option>
+                <option value="1:1">1:1 (Square)</option>
+                <option value="4:3">4:3 (Classic)</option>
+                <option value="3:4">3:4 (Portrait)</option>
+              </select>
+            </label>
+            {kind === "video" && (
+              <label><FieldCaption>{isId ? "Durasi Video (dinamis fal.ai)" : "Video Duration (dynamic fal.ai)"}</FieldCaption>
+                {durationSpec?.mode === "enum" && durationSpec.allowedSeconds?.length ? (
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", paddingTop: 4 }}>
+                    {durationSpec.allowedSeconds.map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        className={durationSeconds === sec ? styles.primary : styles.secondary}
+                        disabled={busy}
+                        onClick={() => { setDurationSeconds(sec); setQuote(null); }}
+                      >
+                        {sec}s
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <input
+                    type="number"
+                    min={durationSpec?.minSeconds ?? 3}
+                    max={maxModelSeconds}
+                    step={1}
+                    disabled={busy}
+                    value={durationSeconds}
+                    onChange={(e) => { setDurationSeconds(Number(e.target.value) || 5); setQuote(null); }}
+                  />
+                )}
+              </label>
+            )}
+          </div>
+        )}
+        {kind === "video" && shotDurationMs && shotDurationMs / 1000 > maxModelSeconds && (
+          <p className={styles.cardText} role="note">
+            {isId
+              ? `Target shot ${(shotDurationMs / 1000).toFixed(1)}d melebihi batas model (${maxModelSeconds}d). Gunakan Last-Frame Relay untuk memecahnya menjadi beberapa beat mulus.`
+              : `Shot target ${(shotDurationMs / 1000).toFixed(1)}s exceeds this model's ${maxModelSeconds}s max. Use Last-Frame Relay to split smoothly across beats.`}
+          </p>
+        )}
         {kind === "audio" && (
           <label><FieldCaption required>{copy.language}</FieldCaption>
             <select disabled={busy} required value={language} onChange={(event) => {
@@ -199,27 +320,72 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, sh
             setPrompt(event.target.value);
           }} />
         </label>
+        {kind !== "audio" && (
+          <details>
+            <summary style={{ cursor: "pointer", fontSize: 12.5, opacity: 0.85 }}>
+              {isId ? "Negative Prompt (opsional)" : "Negative Prompt (optional)"}
+            </summary>
+            <textarea
+              disabled={busy}
+              maxLength={1000}
+              placeholder={isId ? "Hal yang dihindari: wajah berubah, kostum salah, buram..." : "Things to avoid: face drift, wrong outfit, blur..."}
+              value={negativePrompt}
+              onChange={(event) => { setQuote(null); setNegativePrompt(event.target.value); }}
+              style={{ marginTop: 6 }}
+            />
+          </details>
+        )}
         {(kind === "video" || (kind === "image" && images.length > 0)) && (
-          <ReferenceGalleryPicker
-            label={copy.reference}
-            images={images}
-            selectedIds={references}
-            max={maxAllowedRefs}
-            required={needsReference}
-            disabled={busy}
-            compact
-            onChange={(nextRefs) => {
-              setQuote(null);
-              setReferences(nextRefs);
-              if (nextRefs.length > 0 && kind === "image" && (selectedModel?.maxReferences ?? 0) === 0) {
-                const refCapable = availableModels.find((m) => m.allowedByPlan !== false && (m.maxReferences ?? 0) > 0);
-                if (refCapable) {
-                  setSelectedModelCode(refCapable.code);
-                  setSelectedModel(refCapable);
+          <>
+            {previousTailFrameId && (
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className={styles.secondary}
+                  disabled={busy}
+                  onClick={() => {
+                    setQuote(null);
+                    setReferences((prev) =>
+                      prev.includes(previousTailFrameId) ? prev : [previousTailFrameId, ...prev].slice(0, maxAllowedRefs),
+                    );
+                  }}
+                >
+                  <Icon name="link" size={14} />
+                  {isId ? "Relay Frame Terakhir Shot Sebelumnya" : "Relay Previous Shot Last Frame"}
+                </button>
+              </div>
+            )}
+            <ReferenceGalleryPicker
+              label={copy.reference}
+              images={images}
+              selectedIds={references}
+              max={maxAllowedRefs}
+              required={needsReference}
+              disabled={busy}
+              compact
+              onChange={(nextRefs) => {
+                setQuote(null);
+                setReferences(nextRefs);
+                if (nextRefs.length > 0 && kind === "image" && (selectedModel?.maxReferences ?? 0) === 0) {
+                  const refCapable = availableModels.find((m) => m.allowedByPlan !== false && (m.maxReferences ?? 0) > 0);
+                  if (refCapable) {
+                    setSelectedModelCode(refCapable.code);
+                    setSelectedModel(refCapable);
+                  }
                 }
-              }
-            }}
-          />
+              }}
+            />
+            {supportsEndFrame && images.length > 0 && (
+              <label><FieldCaption>{isId ? "Frame Akhir (Start → End Morph, opsional)" : "End Frame (Start → End Morph, optional)"}</FieldCaption>
+                <select disabled={busy} value={endReferenceId} onChange={(e) => { setEndReferenceId(e.target.value); setQuote(null); }}>
+                  <option value="">{isId ? "Tanpa frame akhir (bebas)" : "None (unconstrained ending)"}</option>
+                  {images.map((img) => (
+                    <option key={img.id} value={img.id}>{img.title}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </>
         )}
         {kind === "audio" && <p className={styles.cardText}>{studio("voiceHelp")}</p>}
         {provider === "fal" && (
@@ -245,7 +411,16 @@ export function GenerateImage({ copy, images, jobsPath, provider, universeId, sh
               <div><dt>{studio("quote")}</dt><dd>{quote.modelCode}</dd></div>
               {quote.canGenerate && <div><dt>{studio("afterCost")}</dt><dd>{quote.availableCredits - quote.creditAmount}</dd></div>}
             </dl>
-            <details><summary>{studio("prompt")}</summary><p style={{ whiteSpace: "pre-wrap" }}>{quote.prompt}</p></details>
+            <QuotePreFlightPanel
+              prompt={quote.prompt}
+              negativePrompt={quote.negativePrompt}
+              contextSources={quote.contextSources}
+              recommendedReferences={quote.recommendedReferences}
+              bridgeDiagnosis={quote.bridgeDiagnosis}
+              durationSeconds={quote.durationSeconds}
+              durationPlan={quote.durationPlan}
+              promptLabel={studio("prompt")}
+            />
             {!quote.canGenerate && <p className={dialogs.error}>{copy.insufficient}</p>}
             {quote.warnings.length > 0 && <ul className={dialogs.warnings}>
               {quote.warnings.map(({ id, code, before, after }) => <li key={id}>

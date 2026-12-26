@@ -16,8 +16,10 @@ export async function lockVerifiedOwner(tx: Transaction, ownerId: string) {
   if (!account?.verified) throw new ApiError(401, "UNAUTHENTICATED", "errors.unauthenticated");
 }
 
+export type CreditGrantSource = "WELCOME" | "SUBSCRIPTION" | "TOPUP" | "ADJUSTMENT" | "REFERRAL";
+
 export async function grantCredit(
-  tx: Transaction, ownerId: string, source: "WELCOME" | "SUBSCRIPTION" | "TOPUP" | "ADJUSTMENT",
+  tx: Transaction, ownerId: string, source: CreditGrantSource,
   sourceEvent: string, totalCredits: number, expiresAt: Date | null = null,
   mode: "mock" | "test" | "live" = ledgerPaymentMode(),
   providerPaymentId?: string,

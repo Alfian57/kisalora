@@ -1,31 +1,33 @@
 # Plans, Pricing & Quotas (canonical)
 
-**Status:** proposed launch pricing from brainstorming, not validated by actual sales or final provider approval. USD initially for both locales, monthly billing only. Show local-language descriptions; do not promise local currency methods unless verified.
+**Status:** owner-approved launch baseline (Dec 2026). USD billing for both locales (with IDR display estimates on `/id`), supporting **Monthly and Annual (20% off) billing** with safe monthly credit drips on annual subscriptions.
 
-| Plan | Explorer | Starter | Creator | Studio |
+| Plan | Explorer | Starter | Creator ⭐ | Studio |
 |---|---:|---:|---:|---:|
-| Monthly USD | 0 | 9 | 19 | 39 |
+| Monthly USD | 0 | 12 | 29 | 79 |
+| Annual USD (Save 20% · effective/mo) | 0 | 115 ($9.58/mo) | 278 ($23.17/mo) | 758 ($63.17/mo) |
 | Creative universes (account total, including archived retained) | 1 | 3 | 10 | 30 |
 | Characters per universe | 3 | 10 | 30 | 100 |
 | Locations per universe | 3 | 10 | 30 | 100 |
 | Stories per universe | 1 | 5 | 15 | 50 |
 | Scenes per story | 10 | 50 | 150 | 300 |
-| Shots per scene | 5 | 15 | 30 | 50 |
-| Storage total (decimal bytes) | 250 MB | 1 GB | 5 GB | 15 GB |
+| Shots per scene | 10 | 15 | 30 | 50 |
+| Storage total (decimal bytes) | 250 MB | 2 GB | 8 GB | 25 GB |
 | Versions per logical asset (retained) | 2 | 5 | 15 | 30 |
 | AI jobs pending + active, per account | 1 | 2 | 4 | 8 |
-| AI credits | 30 one time | 400/month | 1,200/month | 3,000/month |
-| Final MP4 render successful / billing month | 3 | 10 | 30 | 60 |
-| Maximum final MP4 duration seconds | 30 | 60 | 180 | 300 |
+| AI credits | 30 one time | 450/month | 1,400/month | 4,200/month |
+| Final MP4 render successful / billing month | 3 | 15 | 40 | 100 |
+| Maximum final MP4 duration seconds | 30 | 90 | 300 | 600 |
 | Maximum final MP4 resolution | 720p | 720p | 1080p | 1080p |
-| Character reference kit | Basic | Full | Full | Full |
-| Continuity checks | Basic | Basic | Advanced | Advanced |
+| Collaborators per universe | 0 | 0 | 2 | 10 |
+| Character reference kit | Basic | Full (6-view chained) | Full (6-view chained) | Full (6-view chained) |
+| Continuity checks & Director | Basic + Jump Score | Last-Frame Relay + Auto-Weave | Full Continuity Director | Full Continuity Director |
 | Image (standard + drafts) | Yes | Yes | Yes | Yes |
-| Standard video | No* | Yes | Yes | Yes |
+| Standard video | Yes (1× 480p trial/mo) | Yes | Yes | Yes |
 | Voice | Yes | Yes | Yes | Yes |
 | AI Auto Caption (Speech-to-Text) | No | Yes | Yes | Yes |
 | Premium image/video | No | No | Yes | Yes |
-| AI individual-shot regenerate feature | No | Yes | Yes | Yes |
+| AI individual-shot regenerate feature | Yes | Yes | Yes | Yes |
 | Scene Sequencer | Yes | Yes | Yes | Yes |
 | Priority internal queue | No | No | Yes | Yes |
 | Original downloads | Yes | Yes | Yes | Yes |
@@ -71,26 +73,26 @@ Draft restrict to 1 billable MP; exact allowed resolutions verified per model; n
 ## Credit top-ups
 | Pack | Credits | USD |
 |---|---:|---:|
-| Small | 300 | 7 |
-| Medium | 800 | 17 |
-| Large | 2,000 | 39 |
+| Small | 300 | 9 |
+| Medium | 900 | 24 |
+| Large | 2,400 | 59 |
 
-No auto-charge/auto refill. Show estimated consumption examples and actual currency/fees at provider checkout. Subscription credit examples NON-additive: Starter 400 = 40 reference images OR eight 5s standard clips OR 16,000 characters voice; Creator 1,200 = 120 ref images OR 24 clips OR 48,000 chars; Studio 3,000 = 300 ref images OR 60 clips OR 120,000 chars. Starter sample: 10 ref images (100) + 5 clips (250) + 2,000 chars TTS (50) = 400; assumes no retries and 25 sec of usable video.
+No auto-charge/auto refill. Priced above Studio's effective $/credit so top-ups never cannibalize subscriptions. Show estimated consumption examples and actual currency/fees at provider checkout.
 
-## Unit economics
-Assumptions: all paid included credits used, API cost ceiling $0.005/credit, conservative payment/FX reserve 8% + $0.50/transaction, variable reserve for usage/failed AI/traffic/storage beyond fixed VPS. Not actual provider fees, projected profits or guaranteed margin.
+## Unit economics (verified Dec 2026 baseline)
+Assumptions: 100% credit burn, strict API cost ceiling `$0.0042/credit`, conservative Dodo international recurring + FX reserve `7.5% + $0.45/tx`, variable reserve (`$0.75` Starter / `$1.80` Creator / `$4.50` Studio). Studio (`$79/mo`) serves as a high-value anchor that boosts Creator (`$29/mo`) conversion while remaining genuinely valuable for teams (4,200 cr/mo, 25 GB, 10 collaborators, 100× 10-min 1080p renders, Claude Sonnet 4.5).
 
-| Per month | Starter | Creator | Studio |
+| Per month (100% burn) | Starter ($12 / $9.58 yr) | Creator ($29 / $23.17 yr) | Studio ($79 / $63.17 yr) |
 |---|---:|---:|---:|
-| Revenue | 9.00 | 19.00 | 39.00 |
-| Included AI ceiling | 2.00 | 6.00 | 15.00 |
-| Fee reserve | 1.22 | 2.02 | 3.62 |
-| Other variable reserve | 0.75 | 1.50 | 3.00 |
-| Contribution | 5.03 | 9.48 | 17.38 |
-| Contribution % | 55.9% | 49.9% | 44.6% |
+| Revenue (Monthly / Annual eff.) | $12.00 / $9.58 | $29.00 / $23.17 | $79.00 / $63.17 |
+| Included AI ceiling ($0.0042/cr) | $1.89 | $5.88 | $17.64 |
+| Dodo Fee reserve (7.5% + $0.45) | $1.35 / $0.76 | $2.63 / $1.78 | $6.38 / $4.78 |
+| Variable reserve | $0.75 | $1.80 | $4.50 |
+| Net Contribution (Monthly) | **+$8.01 (66.8%)** | **+$18.69 (64.4%)** | **+$50.48 (63.9%)** |
+| Net Contribution (Annual/mo) | **+$6.18 (64.5%)** | **+$13.71 (59.2%)** | **+$36.25 (57.4%)** |
+| Free users subsidized (~$0.18 each) | ~44 / mo | ~103 / mo | ~280 / mo |
 
-Fixed infra provisional $31–62/mo (VPS $25–45, encrypted backup $5–10, domain $1–2/mo equivalent, email $0–5, free monitoring initially); simulation $50/month. For 50 Starter, 40 Creator, 10 Studio: MRR $1,600, API ceiling $490, fee reserve $178, variable reserve $127.50, fixed $50, free signup reserve ($0.15 × 100 = $15), resulting $739.50 contribution after modeled costs. Formula: revenue minus each estimated cost. Excludes founder labor, marketing, taxes, unexpected refunds, churn, overage and possible storage scaling. Top-ups not included. 1,000 welcome grants fully consumed = up to $150 provider cost before other costs. Maintain prepaid provider balance/cash-flow reserve; do not assume merchant payouts are immediate.
-Validate willingness to pay, generation yield (retries), disk use, payment approvals, actual costs before public launch. Admin monitors provider spend vs credits + actual money collected. No marketplace/annual/regional/one-project pricing in MVP.
+Fixed infrastructure baseline: ~$55–65/mo (4 vCPU/8 GB VPS $35–45, encrypted offsite Restic SFTP backup $10–15, domain $2). Only 4 Creator or 2 Studio subscribers cover baseline fixed costs plus free Explorer acquisition. Annual subscriptions drip credits monthly (`credit_cycles_granted` 1..12) to eliminate Day-1 chargeback exposure.
 
 ## Implemented Grouped Models & Permanent Voucher Guardrail
 - **Grouped AI catalog (22 models)**: Image, Video, LLM, and Audio models (including `audio-whisper` for paid-only AI Auto Caption at `5 credits/min`) are defined with tiering (`draft`, `standard`, `premium`), estimated provider cost (`estimated_cost_micro_usd`), and a strict `$0.0042/credit` API cost ceiling. Admin configures per-plan `allowedModelCodes`, `monthlyLlmCalls`, `modelMonthlyCaps`, `renderWatermark`, and `aiAutoCaption`.

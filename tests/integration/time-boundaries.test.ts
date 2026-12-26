@@ -10,7 +10,7 @@ import { expireAndReadCredit, grantCredit } from "@/modules/credit/ledger";
 import { quoteInput } from "@/modules/generation/contracts";
 import { createQuote, submitJob } from "@/modules/generation/service";
 import { acceptInvitation, createInvitation } from "@/modules/universe/collaboration";
-import { fixture, startTestDatabase } from "./database";
+import { fixture, grantPlan, startTestDatabase } from "./database";
 
 vi.mock("server-only", () => ({}));
 
@@ -173,6 +173,7 @@ describe("time-based business logic and calendar boundaries", () => {
     vi.setSystemTime(createdAt);
 
     const owner = await fixture(setup.db);
+    await grantPlan(setup.db, owner.account.id, "creator", createdAt);
     const invitee = await fixture(setup.db);
     const invite = await createInvitation(owner.account.id, owner.project.id, {
       email: invitee.account.email,

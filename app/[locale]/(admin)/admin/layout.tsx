@@ -12,6 +12,7 @@ import { AdminShell } from "./admin-shell";
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
   title: { absolute: "Kisalora Admin" },
+  description: "Kisalora internal administration console for accounts, plans, AI models, billing reviews, and moderation.",
 };
 export const instant = false;
 

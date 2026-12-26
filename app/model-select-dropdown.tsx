@@ -127,13 +127,13 @@ export function ModelSelectDropdown({
         type="button"
         className={css.trigger}
         disabled={disabled || loading || options.length === 0}
-        aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listboxId : undefined}
         onClick={() => (open ? setOpen(false) : openMenu())}
         onKeyDown={handleKeyDown}
       >
+        {ariaLabel && <span className="sr-only">{ariaLabel}: </span>}
         <span className={css.triggerLeft}>
           {selected && !loading && (
             <ModelBrandLogo

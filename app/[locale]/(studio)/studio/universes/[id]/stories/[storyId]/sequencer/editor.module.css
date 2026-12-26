@@ -1,5 +1,5 @@
 .editor {
-  --head: 135px;
+  --head: 146px;
   --rule: var(--studio-border);
   --panel: var(--studio-panel);
   --raised: var(--studio-raised);
@@ -177,7 +177,7 @@
 .lane[data-type="T"] { --clip-bg: #3e4730; --clip-edge: #d4b06a; height: 36px; }
 .trackLabel { display: flex; align-items: center; padding-inline: 8px 2px; gap: 1px; }
 .trackLabel strong { font: 600 11px/18px var(--mono); color: var(--clip-edge); margin-right: auto; }
-.trackLabel button { min-width: 22px; min-height: 24px; padding: 2px; }
+.trackLabel button { min-width: 24px; min-height: 24px; padding: 2px; }
 .laneContent { position: relative; overflow: hidden; }
 .laneContent > span { display: inline-flex; align-items: center; margin: 6px; height: calc(100% - 12px); border: 1px dashed #48554d; border-radius: 4px; color: var(--subtle); padding: 0 18px; }
 .lane[data-locked="true"] .laneContent { background: repeating-linear-gradient(135deg,transparent 0 6px,#30353966 6px 7px); }
@@ -215,7 +215,8 @@
   .times span { display: none; }
 }
 @media (max-width: 850px) {
-  .editor { --head: 112px; }
+  .editor { --head: 126px; }
+  .left, .right, .divider, .dockRail, .dockStack { display: none; }
   .preview { width: 100%; }
   .editTools { padding-inline: 5px; }
   .editTools .episodeName { display: none; }
@@ -224,7 +225,7 @@
 @media (max-width: 600px) {
   .toolbar { overflow-x: auto; scrollbar-width: thin; padding: 3px 4px; }
   .toolbar button { flex-shrink: 0; padding-inline: 5px; }
-  .toolbar > i, .toolbar .optional, .toolbar .save > span, .toolbar button[aria-pressed] > span { display: none; }
+  .toolbar > i, .toolbar .optional, .toolbar .save > span[data-save-status], .toolbar button[aria-pressed] > span { display: none; }
   .editTools .sectionTitle, .editTools > i, .editTools input { display: none; }
   .editTools button { padding: 3px 5px; }
   .toolbar .primary { padding-inline: 7px; }
@@ -254,7 +255,7 @@
 .fadeHandle[data-side="out"] { transform: translateX(50%); }
 .loopBar { position: absolute; top: 0; height: 4px; background: var(--gold); opacity: 0.85; pointer-events: none; z-index: 2; }
 .markerPin { position: absolute; top: 0; width: 8px; height: 12px; min-height: 0; padding: 0; border: 1px solid #101414; border-radius: 0 0 3px 3px; transform: translateX(-50%); z-index: 4; cursor: pointer; }
-.soloBtn { min-width: 20px !important; min-height: 22px !important; padding: 0 4px !important; font: 700 10px/1 var(--mono) !important; color: var(--subtle); }
+.soloBtn { min-width: 24px !important; min-height: 24px !important; padding: 0 4px !important; font: 700 10px/1 var(--mono) !important; color: var(--subtle); }
 .soloBtn[aria-pressed="true"] { color: #17251c !important; background: var(--gold) !important; }
 .shuttleTag { font-style: normal; color: var(--green); font-weight: 700; }
 .guideGrid, .guideSafe, .guideSocial { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
@@ -328,7 +329,7 @@
 .kfList li[data-active="true"] { outline: 1px solid var(--gold); }
 .kfList li > button:first-child { flex: 1; justify-content: flex-start; min-height: 24px; padding: 2px 5px; font: 600 11px var(--mono); color: var(--gold); }
 .kfDiamond { position: absolute; top: 4px; z-index: 2; width: 8px; height: 8px; transform: translateX(-50%) rotate(45deg); background: var(--gold); border: 1px solid #101414; cursor: pointer; }
-.transBadge { position: absolute; top: 50%; z-index: 3; transform: translate(-50%, -50%); width: 18px; height: 18px; min-height: 0; padding: 0; border-radius: 4px; border: 1px solid var(--rule); background: #19201e; color: var(--subtle); font: 700 11px/1 var(--mono); }
+.transBadge { position: absolute; top: 50%; z-index: 3; transform: translate(-50%, -50%); width: 24px; height: 24px; min-height: 0; padding: 0; border-radius: 4px; border: 1px solid var(--rule); background: #19201e; color: var(--subtle); font: 700 11px/1 var(--mono); }
 .transBadge:hover:not(:disabled) { border-color: var(--gold); color: var(--gold); background: #24302b; }
 .transBadge[data-active="true"] { border-color: var(--gold); background: var(--gold); color: #17251c; }
 .loadingLibrary { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 260px; padding: 10px 9px; background: var(--studio-panel); }

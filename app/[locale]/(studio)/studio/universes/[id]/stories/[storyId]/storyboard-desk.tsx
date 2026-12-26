@@ -9,12 +9,14 @@ import { Tooltip } from "@/app/studio-tooltip";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import type messages from "@/messages/en.json";
 import type { EntityHistoryEntry, StoryHistorySnapshot } from "@/modules/history/entity-history";
+import type { SceneTransitionDiagnosis } from "@/modules/story/continuity-bridge";
 import type { ConnectedEntityLink } from "@/modules/universe/connections";
 import { Still, type Option } from "../../creative-ui";
 import { SceneContextStrip } from "../../entity-connections-panel";
 import { EntityHistoryPanel } from "../../entity-history-panel";
 import { HistoryPreviewBanner, StudioEmptyState } from "../../studio-cards";
 import { ResizableColumns } from "../../resizable-panels";
+import { SceneBridgeCard } from "./scene-bridge-card";
 import { AddScene, ShotForm, type Board, type Scene, type Shot, type ShotOptions } from "./shot-form";
 import { Script } from "./script";
 import { OrderControls } from "./story-actions";
@@ -38,6 +40,7 @@ export function StoryboardDesk({
   options,
   castNames,
   sceneContext,
+  bridgeDiagnosis,
   editorCopy,
   toolbarSlot,
   shotStageSlot,
@@ -63,6 +66,7 @@ export function StoryboardDesk({
     sequencerHref?: string;
     timelineClipCount?: number;
   };
+  bridgeDiagnosis?: SceneTransitionDiagnosis | null;
   editorCopy: EditorCopy;
   toolbarSlot: ReactNode;
   shotStageSlot: ReactNode;
@@ -145,7 +149,7 @@ export function StoryboardDesk({
           content: (
             <div className={css.stack} data-tour="storyboard-list">
               <div className={css.row}>
-                <span className={css.eyebrow}>{t("scenes")}</span>
+                <h2 className={css.eyebrow}>{t("scenes")}</h2>
                 {editable && (
                   <Tooltip content={c("createScene")} side="bottom">
                     <button
@@ -192,7 +196,7 @@ export function StoryboardDesk({
               {scene && (
                 <div className={`${css.separate} ${css.tight}`}>
                   <div className={css.row}>
-                    <h3>{t("shotList")}</h3>
+                    <h2 className={css.eyebrow}>{t("shotList")}</h2>
                     {editable && (
                       <Tooltip content={c("createShot")} side="bottom">
                         <button
@@ -331,6 +335,17 @@ export function StoryboardDesk({
             ) : (
               <div className={css.stack}>
                 {scene && sceneContext && <SceneContextStrip {...sceneContext} />}
+                {scene && bridgeDiagnosis && (
+                  <SceneBridgeCard
+                    key={`${bridgeDiagnosis.fromSceneId}-${bridgeDiagnosis.toSceneId}-${scene.revision}`}
+                    diagnosis={bridgeDiagnosis}
+                    editable={editable}
+                    onChanged={() => {
+                      void loadHistory();
+                      router.refresh();
+                    }}
+                  />
+                )}
                 {scene && (
                   <InlineSceneCard
                     key={`${scene.id}-${scene.revision}`}

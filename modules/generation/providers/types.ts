@@ -17,7 +17,10 @@ export type MediaSubmissionInput = {
     text?: string;
     language?: "en" | "id";
     aspectRatio?: AspectRatio;
-    durationSeconds?: 5 | 10;
+    durationSeconds?: number;
+    voiceProfileCode?: string;
+    seed?: number;
+    generateAudio?: boolean;
   };
   references: ReferenceFileInput[];
 };

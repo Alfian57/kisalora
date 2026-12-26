@@ -107,16 +107,17 @@ function MediaBinState({ project, media, add, build, receive, boardReady }: Medi
         <div className={styles.mediaGrid}>
           {items.map((item) => (
             <Tooltip key={item.id} content={item.name} wrapDisabled>
-              <button draggable={project.canEdit} aria-label={t("add", { name: item.name })}
+              <button draggable={project.canEdit}
                 disabled={!project.canEdit} onClick={() => add(item, `${item.type === "audio" ? "A" : "V"}${lane}` as TrackId)}
                 onDragStart={(event) => {
                   event.dataTransfer.setData("application/x-kisalora-asset", item.id);
                   event.dataTransfer.effectAllowed = "copy";
                 }}>
+                <span className="sr-only">{t("add", { name: "" }).trim()} </span>
                 <div className={styles.thumbnail}>
                   <Thumbnail item={item} />
-                  <i><Icon name={item.type} size={12} />{item.durationMs && timecode(item.durationMs, false).slice(3)}</i>
-                  {item.mock && <em>{t("mock")}</em>}
+                  <i aria-hidden="true"><Icon name={item.type} size={12} />{item.durationMs && timecode(item.durationMs, false).slice(3)}</i>
+                  {item.mock && <em aria-hidden="true">{t("mock")}</em>}
                 </div>
                 <span>{item.name}</span>
               </button>

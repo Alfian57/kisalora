@@ -273,10 +273,15 @@
   }
   .pane,
   .paneStack {
+    flex: 0 0 auto;
     width: 100% !important;
     max-height: none;
+    overflow: visible;
     border-inline: 0 !important;
     border-bottom: 1px solid var(--studio-border);
+  }
+  .paneBody {
+    overflow: visible;
   }
   .pane[data-side="right"],
   .paneStack[data-side="right"] {
@@ -318,6 +323,8 @@
     transform: none;
   }
   .center {
+    flex: 0 0 auto;
     min-height: 360px;
+    overflow: visible;
   }
 }

@@ -69,7 +69,7 @@ async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[f
     <main className={`${chrome.studio} ${styles.page}`} data-studio="">
       <AuthAmbientPanel copy={auth.preview}>
         <a className={`${chrome.brand} ${styles.artBrand}`} href={home}>
-          <Image alt="" src={logo} width={32} height={32} unoptimized />
+          <Image alt="" src={logo} width={32} height={32} sizes="32px" />
           <span>Kisalora Studio</span>
         </a>
       </AuthAmbientPanel>

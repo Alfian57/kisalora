@@ -121,7 +121,7 @@ export function ReferenceImageStrip({
               >
                 <span className={compact ? css.stripThumbCompact : css.selectedThumb}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={`/api/v1/assets/${id}/content`} alt={title} loading="lazy" />
+                  <img src={`/api/v1/assets/${id}/content`} alt={title} width={94} height={86} loading="lazy" />
                   {ids.length > 1 && (
                     <span className={css.selectedOrder} aria-hidden="true">{idx + 1}</span>
                   )}

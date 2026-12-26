@@ -96,7 +96,13 @@
   margin: 0;
   padding: var(--art-inset);
   overflow: hidden;
-  background: var(--studio-subtle) url("/marketing/landing/auth-elara-window.webp") var(--art-position) / cover no-repeat;
+  background: var(--studio-subtle);
+}
+
+.artPoster {
+  z-index: -3;
+  object-fit: cover;
+  object-position: var(--art-position);
 }
 
 .art::after {

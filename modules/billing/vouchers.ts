@@ -4,13 +4,14 @@ import type { Database, Transaction } from "@/db/connect";
 import { checkoutIntents, plans, voucherAppliesTo, voucherDiscountTypes, voucherRedemptions, vouchers } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { getPaymentProviderMode } from "@/lib/config";
-import { recordConfigAudit } from "@/modules/admin/audit";
+import { recordConfigAudit } from "@/modules/admin/audit-writer";
 import { MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT } from "@/modules/generation/model-registry";
+import { resolvePlanPriceCents } from "@/modules/plans/catalog";
 import { paidPlans, topUpCodes, topUps } from "./contracts";
 
 export const PERMANENT_VOUCHER_CODE = "KISALORA10";
 
-const PAYMENT_FEE_BPS = 650; // 6.5% conservative MoR + FX reserve
+const PAYMENT_FEE_BPS = 750; // 7.5% conservative Dodo MoR + international/FX reserve
 const PAYMENT_FEE_FIXED_CENTS = 45; // $0.45 / transaction
 const API_CEILING_CENTS_PER_CREDIT = MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT / 10_000; // $0.0042 = 0.42 cents
 
@@ -111,7 +112,7 @@ export type MarginCheckItem = {
 
 export function evaluateVoucherMargin(
   voucher: VoucherRule,
-  planCatalog: Array<{ code: string; priceCents: number; credits: number }>,
+  planCatalog: Array<{ code: string; priceCents: number; annualPriceCents?: number; credits: number }>,
 ): { safe: boolean; lowestContributionCents: number; lowestContributionPct: number; items: MarginCheckItem[] } {
   const items: MarginCheckItem[] = [];
   const candidates: Array<{ kind: "subscription" | "topup"; code: string; priceCents: number; credits: number; variableReserveCents: number }> = [];
@@ -122,7 +123,7 @@ export function evaluateVoucherMargin(
       if (voucher.allowedPlanCodes && voucher.allowedPlanCodes.length > 0 && !voucher.allowedPlanCodes.includes(plan.code)) {
         continue;
       }
-      const variableReserve = plan.code === "starter" ? 60 : plan.code === "creator" ? 120 : 240;
+      const variableReserve = plan.code === "starter" ? 75 : plan.code === "creator" ? 180 : 450;
       candidates.push({
         kind: "subscription",
         code: plan.code,
@@ -130,6 +131,16 @@ export function evaluateVoucherMargin(
         credits: plan.credits,
         variableReserveCents: variableReserve,
       });
+      const annualCents = resolvePlanPriceCents(plan, "year");
+      if (annualCents > 0) {
+        candidates.push({
+          kind: "subscription",
+          code: `${plan.code}:year`,
+          priceCents: annualCents,
+          credits: plan.credits * 12,
+          variableReserveCents: variableReserve * 12,
+        });
+      }
     }
   }
 
@@ -205,6 +216,7 @@ async function resolveItemPrice(
   tx: Transaction | Database,
   kind: "subscription" | "topup",
   code: string,
+  interval: "month" | "year" = "month",
 ): Promise<{ priceCents: number; credits: number }> {
   if (kind === "topup") {
     const pack = topUps[code as keyof typeof topUps];
@@ -215,12 +227,12 @@ async function resolveItemPrice(
     throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
   }
   const [plan] = await tx
-    .select({ priceCents: plans.priceCents, limits: plans.limits })
+    .select({ priceCents: plans.priceCents, annualPriceCents: plans.annualPriceCents, limits: plans.limits })
     .from(plans)
     .where(and(eq(plans.code, code as (typeof paidPlans)[number]), eq(plans.active, true)))
     .limit(1);
   if (!plan || plan.priceCents <= 0) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
-  return { priceCents: plan.priceCents, credits: plan.limits.credits };
+  return { priceCents: resolvePlanPriceCents(plan, interval), credits: plan.limits.credits };
 }
 
 function currentPaymentMode(): "mock" | "test" | "live" {
@@ -340,9 +352,9 @@ export async function validateVoucherForPurchase(
 export async function previewVoucher(
   db: Database,
   ownerId: string,
-  input: { code: string; kind: "subscription" | "topup"; itemCode: string },
+  input: { code: string; kind: "subscription" | "topup"; itemCode: string; interval?: "month" | "year" },
 ) {
-  const { priceCents } = await resolveItemPrice(db, input.kind, input.itemCode);
+  const { priceCents } = await resolveItemPrice(db, input.kind, input.itemCode, input.interval ?? "month");
   const result = await validateVoucherForPurchase(db, ownerId, {
     code: input.code,
     kind: input.kind,
@@ -540,7 +552,7 @@ export async function findActivePromoVoucherForUser(
 export async function listAdminVouchers(db: Database) {
   const [rows, activePlans, usageRows] = await Promise.all([
     db.select().from(vouchers).orderBy(desc(vouchers.createdAt)),
-    db.select({ code: plans.code, priceCents: plans.priceCents, limits: plans.limits }).from(plans).where(eq(plans.active, true)),
+    db.select({ code: plans.code, priceCents: plans.priceCents, annualPriceCents: plans.annualPriceCents, limits: plans.limits }).from(plans).where(eq(plans.active, true)),
     db
       .select({
         voucherId: voucherRedemptions.voucherId,
@@ -555,6 +567,7 @@ export async function listAdminVouchers(db: Database) {
   const planSummaries = activePlans.map((p) => ({
     code: p.code,
     priceCents: p.priceCents,
+    annualPriceCents: p.annualPriceCents,
     credits: p.limits.credits,
   }));
 
@@ -590,7 +603,7 @@ export async function listAdminVouchers(db: Database) {
 export async function createAdminVoucher(db: Database, actorId: string, raw: VoucherDraft) {
   const input = voucherInput.parse(raw);
   const activePlans = await db
-    .select({ code: plans.code, priceCents: plans.priceCents, limits: plans.limits })
+    .select({ code: plans.code, priceCents: plans.priceCents, annualPriceCents: plans.annualPriceCents, limits: plans.limits })
     .from(plans)
     .where(eq(plans.active, true));
   const margin = evaluateVoucherMargin(
@@ -603,7 +616,7 @@ export async function createAdminVoucher(db: Database, actorId: string, raw: Vou
       appliesTo: input.appliesTo,
       allowedPlanCodes: input.allowedPlanCodes ?? null,
     },
-    activePlans.map((p) => ({ code: p.code, priceCents: p.priceCents, credits: p.limits.credits })),
+    activePlans.map((p) => ({ code: p.code, priceCents: p.priceCents, annualPriceCents: p.annualPriceCents, credits: p.limits.credits })),
   );
   if (!margin.safe && !input.confirmLowMargin) {
     throw new ApiError(422, "VOUCHER_MARGIN_UNSAFE", "admin.voucherMarginUnsafe");
@@ -692,7 +705,7 @@ export async function updateAdminVoucher(db: Database, actorId: string, id: stri
       if (duplicate) throw new ApiError(409, "VOUCHER_CODE_EXISTS", "admin.voucherCodeExists");
     }
     const activePlans = await tx
-      .select({ code: plans.code, priceCents: plans.priceCents, limits: plans.limits })
+      .select({ code: plans.code, priceCents: plans.priceCents, annualPriceCents: plans.annualPriceCents, limits: plans.limits })
       .from(plans)
       .where(eq(plans.active, true));
     const margin = evaluateVoucherMargin(
@@ -705,7 +718,7 @@ export async function updateAdminVoucher(db: Database, actorId: string, id: stri
         appliesTo: merged.appliesTo,
         allowedPlanCodes: merged.allowedPlanCodes ?? null,
       },
-      activePlans.map((p) => ({ code: p.code, priceCents: p.priceCents, credits: p.limits.credits })),
+      activePlans.map((p) => ({ code: p.code, priceCents: p.priceCents, annualPriceCents: p.annualPriceCents, credits: p.limits.credits })),
     );
     const marginFieldsChanged =
       merged.discountType !== existing.discountType

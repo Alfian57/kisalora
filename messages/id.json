@@ -1015,7 +1015,8 @@
       "WELCOME": "Kredit sambutan",
       "SUBSCRIPTION": "Langganan",
       "TOPUP": "Top-up",
-      "ADJUSTMENT": "Kompensasi kredit admin"
+      "ADJUSTMENT": "Kompensasi kredit admin",
+      "REFERRAL": "Hadiah referral"
     },
     "simulateBilling": "Simulasikan tagihan",
     "mockDescription": "Tindakan ini menggunakan pembayaran dan kredit simulasi.",

@@ -13,7 +13,7 @@ import css from "./billing.module.css";
 import { BillingControls } from "./simulation-controls";
 
 const entryType = z.enum(["GRANT", "RESERVE", "COMMIT", "RELEASE", "EXPIRE", "ADJUSTMENT"]);
-const sourceType = z.enum(["WELCOME", "SUBSCRIPTION", "TOPUP", "ADJUSTMENT"]);
+const sourceType = z.enum(["WELCOME", "SUBSCRIPTION", "TOPUP", "ADJUSTMENT", "REFERRAL"]);
 
 export const instant = false;
 

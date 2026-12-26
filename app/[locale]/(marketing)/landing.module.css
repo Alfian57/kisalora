@@ -1,11 +1,13 @@
 .landingShell {
-  --landing-bg: #0c1210;
-  --landing-panel: #111914;
-  --landing-raised: #151e19;
-  --landing-rule: #2c3831;
-  --landing-text: #f3f0e7;
-  --landing-muted: #b7beb5;
-  --landing-accent: #d9b875;
+  --landing-bg: #101214;
+  --landing-panel: #16191c;
+  --landing-raised: #1e2226;
+  --landing-rule: #2c3136;
+  --landing-text: #f1efe7;
+  --landing-muted: #a9b2b4;
+  --landing-accent: #dfbe78;
+  --landing-green: #8ec4a0;
+  --landing-forest: #1d352d;
   --landing-inset: clamp(1rem, 5vw, 5rem);
   --landing-width: min(88rem, calc(100% - 2 * var(--landing-inset)));
   --landing-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -42,8 +44,8 @@
   --focus-ring: var(--gold-400);
   position: relative;
   z-index: 2;
-  border-block-end: 1px solid rgb(214 181 110 / 0.21);
-  background: #0d2720;
+  border-block-end: 1px solid rgb(142 196 160 / 0.18);
+  background: #141719;
   color: var(--ivory-100);
 }
 
@@ -159,8 +161,8 @@
   inset: 100% 0 auto;
   display: grid;
   padding: 0.5rem clamp(1rem, 5vw, 4.5rem) 0.75rem;
-  border-block-end: 1px solid var(--sage-400);
-  background: var(--forest-950);
+  border-block-end: 1px solid rgb(142 196 160 / 0.28);
+  background: #141719;
 }
 
 .landingHeader {
@@ -181,8 +183,8 @@
   inline-size: 3.125rem;
   block-size: 3.125rem;
   border-radius: 50%;
-  background: #09251f;
-  box-shadow: 0 0 0 1px rgb(243 240 231 / 0.2);
+  background: #141719;
+  box-shadow: 0 0 0 1px rgb(142 196 160 / 0.3), 0 0 20px rgb(29 53 45 / 0.45);
 }
 
 .landingHeader .brandImage {
@@ -192,8 +194,8 @@
 .landingHeader .desktopNav,
 .landingHeader .localeNav,
 .landingHeader .mobileMenu summary {
-  border: 1px solid rgb(243 240 231 / 0.19);
-  background: rgb(10 17 14 / 0.72);
+  border: 1px solid rgb(241 239 231 / 0.16);
+  background: rgb(16 18 20 / 0.78);
   backdrop-filter: blur(14px);
   border-radius: 2rem;
 }
@@ -280,13 +282,19 @@
 .heroArt {
   --hero-scene-position: center 46%;
   isolation: isolate;
-  background: #09251f url("/marketing/elara-observatory-poster.webp") var(--hero-scene-position) / cover no-repeat;
+  background: #101214;
+}
+
+.heroPoster {
+  z-index: -3;
+  object-fit: cover;
+  object-position: var(--hero-scene-position);
 }
 
 .heroArt::after {
   z-index: -1;
-  background: linear-gradient(0deg, var(--landing-bg), rgb(9 16 12 / 0.74) 17%, transparent 54%),
-    linear-gradient(180deg, rgb(8 15 14 / 0.26), transparent 21%);
+  background: linear-gradient(0deg, var(--landing-bg), rgb(16 18 20 / 0.78) 18%, transparent 54%),
+    linear-gradient(180deg, rgb(12 15 17 / 0.34), transparent 22%);
   content: "";
 }
 

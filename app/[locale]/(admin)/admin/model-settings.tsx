@@ -7,7 +7,7 @@ import { z } from "zod";
 import { FieldCaption } from "@/app/form-fields";
 import { ModelBrandLogo } from "@/app/model-select-dropdown";
 import { Icon } from "@/app/studio-icon";
-import { notifySuccess } from "@/lib/ui/toast";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type messages from "@/messages/en.json";
 import workspace from "@/app/workspace.module.css";
 import { modelKinds, MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT, type ModelKind } from "@/modules/generation/model-registry";
@@ -35,14 +35,51 @@ export function ModelSettings({
   supportChat: AdminSupportChatSummary;
   copy: Copy;
 }) {
+  const router = useRouter();
   const locale = useLocale();
   const isId = locale === "id";
+  const [syncing, setSyncing] = useState(false);
   const active = models.filter((model) => model.active);
   const llmModels = active.filter((model) => (model.kind ?? "image") === "llm");
 
+  async function syncFromFal() {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      const result = await adminRequest(
+        "/api/v1/admin/models/sync",
+        { method: "POST" },
+        z.object({
+          syncedCount: z.number(),
+          updatedCount: z.number(),
+          driftAlertCount: z.number(),
+          skippedCount: z.number(),
+        }),
+      );
+      notifySuccess(
+        isId
+          ? `Sinkronisasi fal.ai selesai: ${result.updatedCount} diperbarui, ${result.driftAlertCount} peringatan drift harga.`
+          : `fal.ai sync complete: ${result.updatedCount} updated, ${result.driftAlertCount} price drift alerts.`,
+      );
+      router.refresh();
+    } catch {
+      notifyError(isId ? "Sinkronisasi fal.ai gagal." : "fal.ai catalog sync failed.");
+    } finally {
+      setSyncing(false);
+    }
+  }
+
   return (
     <div className={styles.pageStack}>
-      <AdminHeading icon="sliders" title={copy.modelsTitle} description={copy.modelsDescription} />
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+        <AdminHeading icon="sliders" title={copy.modelsTitle} description={copy.modelsDescription} />
+        <button type="button" className={workspace.secondary} disabled={syncing} onClick={() => void syncFromFal()}>
+          <Icon name="refresh" size={15} />
+          {syncing
+            ? (isId ? "Menyinkronkan fal.ai..." : "Syncing fal.ai...")
+            : (isId ? "Sinkronisasi dari fal.ai" : "Sync from fal.ai")}
+        </button>
+      </div>
       <SupportChatModelCard copy={copy} llmModels={llmModels} summary={supportChat} />
       {active.length ? (
         modelKinds.map((kind) => {
@@ -83,6 +120,15 @@ function ModelVersion({ copy, model, isId }: { copy: Copy; model: AdminModelVers
   const numericCost = Math.max(0, Number(costMicroUsd) || 0);
   const costPerCreditMicro = Math.round(numericCost / numericCredits);
   const safeMargin = costPerCreditMicro <= MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT;
+  const durationSpec = model.capabilities?.durationSpec;
+  const durationLabel = durationSpec?.mode === "enum" && durationSpec.allowedSeconds?.length
+    ? `${durationSpec.allowedSeconds.join("/")}s`
+    : durationSpec?.mode === "range" && durationSpec.minSeconds && durationSpec.maxSeconds
+      ? `${durationSpec.minSeconds}–${durationSpec.maxSeconds}s`
+      : model.capabilities?.durationSeconds
+        ? `${model.capabilities.durationSeconds}s`
+        : null;
+  const driftTone = model.priceDriftStatus === "exceeded" ? "danger" : model.priceDriftStatus === "warning" ? "warning" : "success";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -127,10 +173,24 @@ function ModelVersion({ copy, model, isId }: { copy: Copy; model: AdminModelVers
               <span>{model.provider ?? "fal"}</span>
               <span>·</span>
               <span>{model.tier ?? "standard"}</span>
+              {durationLabel && <><span>·</span><span>{durationLabel}</span></>}
+              {model.lastSyncedAt && (
+                <>
+                  <span>·</span>
+                  <span>
+                    {isId ? "Sync" : "Synced"} {new Date(model.lastSyncedAt).toLocaleDateString(isId ? "id-ID" : "en-US")}
+                  </span>
+                </>
+              )}
             </p>
           </div>
         </div>
         <div className={styles.modelCardStatus}>
+          {model.priceDriftStatus && model.priceDriftStatus !== "ok" && (
+            <AdminStatus tone={driftTone}>
+              {isId ? `Drift: ${model.priceDriftStatus}` : `Drift: ${model.priceDriftStatus}`}
+            </AdminStatus>
+          )}
           <span className={styles.modelCostText} data-unsafe={!safeMargin || undefined}>
             ${(costPerCreditMicro / 1_000_000).toFixed(4)}/cr
           </span>

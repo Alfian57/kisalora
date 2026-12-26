@@ -25,7 +25,7 @@ function getEmblemDataUri(): Promise<string> {
     );
     const raw = await readFile(emblemPath);
     const resized = await sharp(raw)
-      .resize(96, 96, { fit: "contain", background: { r: 16, g: 37, b: 31, alpha: 0 } })
+      .resize(96, 96, { fit: "contain", background: { r: 16, g: 18, b: 20, alpha: 0 } })
       .png({ compressionLevel: 9 })
       .toBuffer();
     return `data:image/png;base64,${resized.toString("base64")}`;
@@ -65,8 +65,8 @@ export async function renderKisaloraOgImage({
           justifyContent: "space-between",
           padding: "56px 68px",
           background:
-            "linear-gradient(135deg, #0B1915 0%, #10251F 54%, #1A352C 100%)",
-          color: "#F1EDE0",
+            "linear-gradient(135deg, #0D1012 0%, #101214 58%, #162620 100%)",
+          color: "#F1EFE7",
           position: "relative",
         }}
       >

@@ -50,16 +50,44 @@ async function inspectSource(asset: SourceAsset, deadline: number): Promise<Medi
 
 type Part = { composition: Composition; durationMs: number };
 
-// Bound the number of open decoders for dense cuts. Split on a 100 ms boundary
-// (three video frames and 4800 PCM samples), then stream-copy the encoded video.
+// Bound the number of open decoders for dense cuts while NEVER bisecting an active
+// transition window (fixes dropped transitions across >16-clip render chunks).
+export function findTransitionSafeSplitMs(composition: Composition, durationMs: number): number {
+  const starts = composition.clips.map((c) => c.startMs).sort((a, b) => a - b);
+  const target = Math.floor(starts[Math.floor(starts.length / 2)] / 100) * 100;
+  const clampedTarget = Math.min(Math.max(100, target), Math.floor((durationMs - 100) / 100) * 100);
+
+  const transitionZones: Array<{ start: number; end: number }> = [];
+  for (const clip of composition.clips) {
+    if (clip.transitionIn && clip.transitionIn.kind !== "none" && clip.transitionIn.durationMs > 0) {
+      transitionZones.push({
+        start: Math.max(0, clip.startMs - clip.transitionIn.durationMs),
+        end: clip.startMs + clip.transitionIn.durationMs,
+      });
+    }
+  }
+  const insideTransition = (ms: number) =>
+    transitionZones.some((zone) => ms > zone.start && ms < zone.end);
+
+  if (!insideTransition(clampedTarget)) return clampedTarget;
+
+  // Search outward in 100ms steps for nearest clean boundary outside any transition window
+  const maxOffset = Math.floor(durationMs / 2);
+  for (let delta = 100; delta <= maxOffset; delta += 100) {
+    const right = clampedTarget + delta;
+    if (right <= durationMs - 100 && !insideTransition(right)) return right;
+    const left = clampedTarget - delta;
+    if (left >= 100 && !insideTransition(left)) return left;
+  }
+  return clampedTarget;
+}
+
 function splitParts(composition: Composition, durationMs: number): Part[] {
   if (composition.clips.length <= 16 || durationMs < 200) {
     if (composition.clips.length > 64) throw new Error("Too many simultaneous render inputs.");
     return [{ composition, durationMs }];
   }
-  const starts = composition.clips.map((c) => c.startMs).sort((a, b) => a - b);
-  const half = Math.floor(starts[Math.floor(starts.length / 2)] / 100) * 100;
-  const middle = Math.min(Math.max(100, half), Math.floor((durationMs - 100) / 100) * 100);
+  const middle = findTransitionSafeSplitMs(composition, durationMs);
   return [
     ...splitParts(sliceComposition(composition, { startMs: 0, endMs: middle }), middle),
     ...splitParts(sliceComposition(composition, { startMs: middle, endMs: durationMs }), durationMs - middle),

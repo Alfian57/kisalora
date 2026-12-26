@@ -6,7 +6,12 @@ import styles from "@/app/workspace.module.css";
 import { InvitationAcceptance } from "@/app/[locale]/(studio)/studio/universes/[id]/collaboration-controls";
 import type { Locale } from "@/i18n/routing";
 
-export const metadata = { title: "Kisalora project invitation", robots: { index: false, follow: false }, referrer: "no-referrer" as const };
+export const metadata = {
+  title: "Kisalora project invitation",
+  description: "Accept your private Kisalora Studio collaboration invitation to join this creative universe.",
+  robots: { index: false, follow: false },
+  referrer: "no-referrer" as const,
+};
 
 async function InvitationContent({ params, locale, t }: {
   params: PageProps<"/[locale]/invitations/[token]">["params"];

@@ -1,12 +1,17 @@
 import "server-only";
-import { and, count, eq, gte, isNull, max, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNull, max, or, sql } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import {
   billingReviews,
+  characters,
+  characterVersions,
   dialogueLines,
   generationJobs,
   generationModelCatalog,
   generationQuotes,
+  locationConnections,
+  locations,
+  locationVersions,
   scenes,
   shots,
   stories,
@@ -18,8 +23,9 @@ import { compilePromptWithHarness } from "@/modules/ai/prompt-harness";
 import { retrieveUniverseContext } from "@/modules/ai/rag";
 import { expireAndReadCredit, lockVerifiedOwner, readWelcomeCreditsAmount, reserveCredits, settleCredits, welcomeCredit } from "@/modules/credit/ledger";
 import { recordStorySnapshot } from "@/modules/history/snapshots";
-import { isModelAllowedForPlan } from "@/modules/plans/catalog";
+import { isModelAllowedForPlan, resolveCurrentMonthlyWindow } from "@/modules/plans/catalog";
 import { enforceAccountCapacity, enforceCount, readEffectivePlan } from "@/modules/plans/entitlements";
+import { computeInheritedSceneState } from "@/modules/story/continuity-bridge";
 import { assertApprovedReference } from "@/modules/story/references";
 import { getStory } from "@/modules/story/service";
 import { editUniverseContent } from "@/modules/universe/service";
@@ -46,6 +52,14 @@ type GroundedContext = {
     appearance: string;
     voiceStyle: string;
   }>;
+  previousScene?: {
+    position: number;
+    title: string;
+    locationName: string | null;
+    after: Record<string, string | undefined>;
+    lastShotAction: string | null;
+    locationConnectionNote: string | null;
+  } | null;
 };
 
 const pacingDurations: Record<ScenePacing, readonly number[]> = {
@@ -194,12 +208,18 @@ function buildMockBlueprint(input: SceneGeneratePreviewInput, ctx: GroundedConte
       ? (isId ? "Tunggu dulu—apa kamu baru saja melihat itu?" : "Wait a second—did you just notice that?")
       : (isId ? "Jika kita mengambil langkah ini, tidak ada jalan kembali." : "Once we cross this line, there is no turning back.");
 
+  const openingBridgePrefix = ctx.previousScene
+    ? (isId
+        ? `Melanjutkan langsung dari Scene ${ctx.previousScene.position} (${ctx.previousScene.locationName ?? ctx.previousScene.title}): ${ctx.previousScene.locationConnectionNote ? `melewati rute (${ctx.previousScene.locationConnectionNote}), ` : ""}tokoh melangkah masuk melewati ambang pintu menuju ${locName}. `
+        : `Continuing directly from Scene ${ctx.previousScene.position} (${ctx.previousScene.locationName ?? ctx.previousScene.title}): ${ctx.previousScene.locationConnectionNote ? `following the route (${ctx.previousScene.locationConnectionNote}), ` : ""}the subject crosses the threshold into ${locName}. `)
+    : "";
+
   const beats = isId
     ? [
         {
           title: "Shot Pembuka & Suasana",
           camera: isDocumentary ? "Observational Wide · Natural Handheld" : "Wide Establishing Shot · Slow Push-in",
-          action: `Kamera membuka suasana di ${locName} (${tone.lighting.id}). ${input.prompt}${locDesc ? ` Latar menampilkan ${locDesc.slice(0, 180)}.` : ""}`,
+          action: `${openingBridgePrefix}Kamera membuka suasana di ${locName} (${tone.lighting.id}). ${input.prompt}${locDesc ? ` Latar menampilkan ${locDesc.slice(0, 180)}.` : ""}`,
           line: () => openingLine,
         },
         {
@@ -235,7 +255,7 @@ function buildMockBlueprint(input: SceneGeneratePreviewInput, ctx: GroundedConte
         {
           title: "Establishing Atmosphere",
           camera: isDocumentary ? "Observational Wide · Natural Handheld" : "Wide Establishing Shot · Slow Push-in",
-          action: `The camera reveals ${locName} bathed in ${tone.lighting.en}. ${input.prompt}${locDesc ? ` Environment highlights: ${locDesc.slice(0, 180)}.` : ""}`,
+          action: `${openingBridgePrefix}The camera reveals ${locName} bathed in ${tone.lighting.en}. ${input.prompt}${locDesc ? ` Environment highlights: ${locDesc.slice(0, 180)}.` : ""}`,
           line: () => openingLine,
         },
         {
@@ -302,21 +322,31 @@ function buildMockBlueprint(input: SceneGeneratePreviewInput, ctx: GroundedConte
     });
   }
 
+  const inheritedBefore = {
+    outfit: ctx.previousScene?.after.outfit,
+    props: ctx.previousScene?.after.props,
+    time: ctx.previousScene?.after.time || (isId ? "Awal adegan" : "Scene opening"),
+    condition: ctx.previousScene?.after.condition || tone.lighting[langKey],
+  };
+
   return {
     title: cleanTitleFromPrompt(input.prompt, isId, ctx.location?.name),
     summary: `[AI Scene · ${input.tone}] ${input.prompt}`.slice(0, 980),
     locationVersionId: ctx.location?.versionId ?? null,
-    before: {
-      time: isId ? "Awal adegan" : "Scene opening",
-      condition: tone.lighting[langKey],
-    },
+    before: inheritedBefore,
     after: {
-      time: isId ? "Akhir adegan" : "Scene closing",
+      outfit: inheritedBefore.outfit,
+      props: inheritedBefore.props,
+      time: inheritedBefore.time || (isId ? "Akhir adegan" : "Scene closing"),
       condition: isId ? "Momen berlanjut menuju adegan berikutnya" : "Momentum carries into the following scene",
     },
-    transition: isId
-      ? "Potongan mulus mengikuti pergerakan terakhir kamera."
-      : "Clean cut carrying momentum from the closing camera movement.",
+    transition: ctx.previousScene
+      ? (isId
+          ? `J-Cut transisi mulus melanjutkan dari Scene ${ctx.previousScene.position} (${ctx.previousScene.locationName ?? ctx.previousScene.title}) menuju ${locName}.`
+          : `Smooth J-Cut transition bridging directly from Scene ${ctx.previousScene.position} (${ctx.previousScene.locationName ?? ctx.previousScene.title}) into ${locName}.`)
+      : (isId
+          ? "Potongan mulus mengikuti pergerakan terakhir kamera."
+          : "Clean cut carrying momentum from the closing camera movement."),
     shots: shotList,
   };
 }
@@ -363,7 +393,7 @@ export async function previewGeneratedScene(
       .where(and(eq(scenes.storyId, storyId), isNull(scenes.deletedAt)));
     enforceCount(usedScenes, limits.scenes);
 
-    const periodDate = periodStart ?? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const periodDate = resolveCurrentMonthlyWindow(periodStart, now).start;
     const [{ usedLlm }] = await tx
       .select({ usedLlm: count() })
       .from(generationQuotes)
@@ -383,6 +413,74 @@ export async function previewGeneratedScene(
     }
     for (const charVersionId of input.characterVersionIds) {
       await assertApprovedReference(tx, story.universeId, "character", charVersionId);
+    }
+
+    // Load immediately preceding scene in this episode so AI smoothly connects Scene N -> Scene N+1
+    const [prevSceneRow] = await tx
+      .select()
+      .from(scenes)
+      .where(and(eq(scenes.storyId, storyId), isNull(scenes.deletedAt)))
+      .orderBy(desc(scenes.position))
+      .limit(1);
+
+    let previousSceneContext: GroundedContext["previousScene"] = null;
+    if (prevSceneRow) {
+      const [[lastShot], [prevLoc], [nextLoc]] = await Promise.all([
+        tx
+          .select({ action: shots.action })
+          .from(shots)
+          .where(and(eq(shots.sceneId, prevSceneRow.id), isNull(shots.deletedAt)))
+          .orderBy(desc(shots.position))
+          .limit(1),
+        prevSceneRow.locationVersionId
+          ? tx
+              .select({ locationId: locations.id, name: locations.name })
+              .from(locationVersions)
+              .innerJoin(locations, eq(locations.id, locationVersions.locationId))
+              .where(eq(locationVersions.id, prevSceneRow.locationVersionId))
+              .limit(1)
+          : Promise.resolve([]),
+        input.locationVersionId
+          ? tx
+              .select({ locationId: locations.id, name: locations.name })
+              .from(locationVersions)
+              .innerJoin(locations, eq(locations.id, locationVersions.locationId))
+              .where(eq(locationVersions.id, input.locationVersionId))
+              .limit(1)
+          : Promise.resolve([]),
+      ]);
+
+      let locationConnectionNote: string | null = null;
+      if (prevLoc && nextLoc && prevLoc.locationId !== nextLoc.locationId) {
+        const [conn] = await tx
+          .select({ label: locationConnections.label, travelTime: locationConnections.travelTime, description: locationConnections.description })
+          .from(locationConnections)
+          .where(and(
+            eq(locationConnections.universeId, story.universeId),
+            or(
+              and(eq(locationConnections.sourceLocationId, prevLoc.locationId), eq(locationConnections.targetLocationId, nextLoc.locationId)),
+              and(eq(locationConnections.sourceLocationId, nextLoc.locationId), eq(locationConnections.targetLocationId, prevLoc.locationId), eq(locationConnections.direction, "mutual")),
+            ),
+          ))
+          .limit(1);
+        if (conn) {
+          locationConnectionNote = [conn.label, conn.travelTime, conn.description].filter(Boolean).join(" · ");
+        }
+      }
+
+      previousSceneContext = {
+        position: prevSceneRow.position,
+        title: prevSceneRow.title,
+        locationName: prevLoc?.name ?? null,
+        after: {
+          outfit: prevSceneRow.after?.outfit,
+          props: prevSceneRow.after?.props,
+          time: prevSceneRow.after?.time,
+          condition: prevSceneRow.after?.condition,
+        },
+        lastShotAction: lastShot?.action ?? null,
+        locationConnectionNote,
+      };
     }
 
     const [catalogModel] = await tx
@@ -470,6 +568,7 @@ export async function previewGeneratedScene(
       maxShotsPerScene: Math.min(10, Math.max(1, limits.shots)),
       rag,
       compiled,
+      previousSceneContext,
     };
   });
 
@@ -493,6 +592,7 @@ export async function previewGeneratedScene(
       appearance: ch.appearance,
       voiceStyle: typeof ch.persona.speechStyle === "string" ? ch.persona.speechStyle : "",
     })),
+    previousScene: reservation.previousSceneContext,
   };
 
   const normalizedInput = { ...input, shotCount: clampedShotCount };
@@ -510,12 +610,13 @@ export async function previewGeneratedScene(
         messages: [
           {
             role: "system",
-            content: `${reservation.compiled.systemPrompt} Return strictly valid JSON matching: { title, summary, locationVersionId, before: { time, condition }, after: { time, condition }, transition, shots: [{ title, action, camera, durationMs, characterVersionId, visualPrompt, dialogue: [{ speaker, text, spokenLanguage, startMs, endMs }] }] }. Use only the provided UUIDs or null.`,
+            content: `${reservation.compiled.systemPrompt} Return strictly valid JSON matching: { title, summary, locationVersionId, before: { outfit, props, time, condition }, after: { outfit, props, time, condition }, transition, shots: [{ title, action, camera, durationMs, characterVersionId, visualPrompt, dialogue: [{ speaker, text, spokenLanguage, startMs, endMs }] }] }. Use only the provided UUIDs or null. CRITICAL CONTINUITY RULE: If previousScene is provided, inherit unresolved outfit/props/time/condition into "before", and ensure Shot 1 explicitly bridges from previousScene's closing action/location (e.g., walking off the bridge toward the room doorway/threshold) rather than teleporting abruptly. Keep each shot durationMs between 3000 and 10000 ms (prefer 5000 ms) so AI video generators stay coherent.`,
           },
           {
             role: "user",
             content: JSON.stringify({
               request: normalizedInput,
+              previousScene: reservation.previousSceneContext,
               harnessContext: reservation.compiled.compiledPrompt,
               allowedCharacterVersionIds: context.characters.map((c) => c.versionId),
               allowedLocationVersionId: context.location?.versionId ?? null,
@@ -632,43 +733,90 @@ export async function commitGeneratedScene(
       await assertApprovedReference(tx, story.universeId, "character", charVersionId);
     }
 
+    // Inherit unresolved state from previous scene & resolve character voice profiles
+    const [[prevScene], charVoiceRows] = await Promise.all([
+      tx
+        .select({ after: scenes.after })
+        .from(scenes)
+        .where(and(eq(scenes.storyId, storyId), isNull(scenes.deletedAt)))
+        .orderBy(desc(scenes.position))
+        .limit(1),
+      uniqueCharVersions.length > 0
+        ? tx
+            .select({
+              versionId: characterVersions.id,
+              name: characters.name,
+              profile: characterVersions.profile,
+            })
+            .from(characterVersions)
+            .innerJoin(characters, eq(characters.id, characterVersions.characterId))
+            .where(inArray(characterVersions.id, uniqueCharVersions))
+        : Promise.resolve([]),
+    ]);
+    const voiceByVersionId = new Map(
+      charVoiceRows.map((r) => [
+        r.versionId,
+        {
+          code: r.profile?.voiceProfileCode?.trim() || "default",
+          version: r.profile?.voiceProfileVersion ?? 1,
+        },
+      ]),
+    );
+    const voiceBySpeakerName = new Map(
+      charVoiceRows.map((r) => [
+        r.name.trim().toLowerCase(),
+        {
+          code: r.profile?.voiceProfileCode?.trim() || "default",
+          version: r.profile?.voiceProfileVersion ?? 1,
+        },
+      ]),
+    );
+
+    const inheritedBefore = computeInheritedSceneState(prevScene?.after, blueprint.before).effectiveBefore;
+
     const [createdScene] = await tx.insert(scenes).values({
       storyId,
       position: (maxPos ?? 0) + 1,
       title: blueprint.title,
       summary: blueprint.summary,
       locationVersionId: blueprint.locationVersionId,
-      before: blueprint.before,
+      before: inheritedBefore,
       after: blueprint.after,
       transition: blueprint.transition,
+      continuitySnapshot: { cutGrammar: "continuous", audioPreLapMs: 0 },
     }).returning({ id: scenes.id, title: scenes.title });
 
     const createdShotIds: string[] = [];
     for (let i = 0; i < blueprint.shots.length; i += 1) {
       const shot = blueprint.shots[i];
+      const clampedDurationMs = Math.max(1000, Math.min(10_000, shot.durationMs));
       const [createdShot] = await tx.insert(shots).values({
         sceneId: createdScene.id,
         position: i + 1,
         title: shot.title,
         action: shot.action,
+        visualPrompt: shot.visualPrompt?.trim() ?? "",
         camera: shot.camera,
-        durationMs: shot.durationMs,
+        durationMs: clampedDurationMs,
         characterVersionId: shot.characterVersionId,
         production: { status: "draft" },
       }).returning({ id: shots.id });
       createdShotIds.push(createdShot.id);
 
       for (const line of shot.dialogue) {
+        const speakerVoice =
+          voiceBySpeakerName.get(line.speaker.trim().toLowerCase())
+          ?? (shot.characterVersionId ? voiceByVersionId.get(shot.characterVersionId) : undefined);
         await tx.insert(dialogueLines).values({
           storyId,
           shotId: createdShot.id,
           speaker: line.speaker,
           text: line.text,
           spokenLanguage: line.spokenLanguage,
-          voiceProfileCode: "default",
-          voiceProfileVersion: 1,
-          startMs: line.startMs,
-          endMs: Math.min(shot.durationMs, Math.max(line.startMs + 200, line.endMs)),
+          voiceProfileCode: speakerVoice?.code ?? "default",
+          voiceProfileVersion: speakerVoice?.version ?? 1,
+          startMs: Math.min(line.startMs, Math.max(0, clampedDurationMs - 200)),
+          endMs: Math.min(clampedDurationMs, Math.max(line.startMs + 200, line.endMs)),
         });
       }
     }

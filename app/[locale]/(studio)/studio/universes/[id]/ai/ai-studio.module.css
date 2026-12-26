@@ -67,7 +67,8 @@
   background: var(--studio-raised);
 }
 
-.tab[aria-pressed="true"] {
+.tab[aria-pressed="true"],
+.tab[aria-selected="true"] {
   background: var(--studio-active);
   color: var(--studio-green);
 }

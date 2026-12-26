@@ -1,6 +1,13 @@
 ALTER TABLE "mock_subscriptions" ADD COLUMN "payment_mode" varchar(16) DEFAULT 'mock' NOT NULL;--> statement-breakpoint
 ALTER TABLE "mock_subscriptions" ADD COLUMN "provider_subscription_id" varchar(80);--> statement-breakpoint
+ALTER TABLE "mock_subscriptions" ADD COLUMN "billing_interval" varchar(10) DEFAULT 'month' NOT NULL;--> statement-breakpoint
+ALTER TABLE "mock_subscriptions" ADD COLUMN "credit_cycles_granted" integer DEFAULT 1 NOT NULL;--> statement-breakpoint
+ALTER TABLE "mock_subscriptions" ADD COLUMN "next_credit_drip_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "mock_subscriptions" ADD CONSTRAINT "mock_subscriptions_interval_check" CHECK ("billing_interval" IN ('month', 'year'));--> statement-breakpoint
+ALTER TABLE "mock_subscriptions" ADD CONSTRAINT "mock_subscriptions_cycles_check" CHECK ("credit_cycles_granted" >= 1);--> statement-breakpoint
 ALTER TABLE "checkout_intents" ADD COLUMN "payment_mode" varchar(16) DEFAULT 'mock' NOT NULL;--> statement-breakpoint
+ALTER TABLE "checkout_intents" ADD COLUMN "billing_interval" varchar(10) DEFAULT 'month' NOT NULL;--> statement-breakpoint
+ALTER TABLE "checkout_intents" ADD CONSTRAINT "checkout_intents_interval_check" CHECK ("billing_interval" IN ('month', 'year'));--> statement-breakpoint
 ALTER TABLE "checkout_intents" ADD COLUMN "provider_session_id" varchar(80);--> statement-breakpoint
 ALTER TABLE "checkout_intents" ADD COLUMN "provider_payment_id" varchar(80);--> statement-breakpoint
 ALTER TABLE "checkout_intents" ADD COLUMN "checkout_url" text;--> statement-breakpoint
@@ -17,12 +24,14 @@ CREATE TABLE "payment_webhook_events" (
 CREATE TABLE "plan_product_mappings" (
 	"plan_id" uuid NOT NULL,
 	"payment_mode" varchar(8) NOT NULL,
+	"billing_interval" varchar(10) DEFAULT 'month' NOT NULL,
 	"product_id" varchar(80) NOT NULL,
 	"verified_price_cents" integer NOT NULL,
 	"currency" varchar(3) NOT NULL,
 	"validated_at" timestamp with time zone NOT NULL,
-	CONSTRAINT "plan_product_mappings_pk" PRIMARY KEY("plan_id", "payment_mode"),
+	CONSTRAINT "plan_product_mappings_pk" PRIMARY KEY("plan_id", "payment_mode", "billing_interval"),
 	CONSTRAINT "plan_product_mappings_mode_check" CHECK ("payment_mode" IN ('test', 'live')),
+	CONSTRAINT "plan_product_mappings_interval_check" CHECK ("billing_interval" IN ('month', 'year')),
 	CONSTRAINT "plan_product_mappings_price_check" CHECK ("verified_price_cents" > 0 AND "currency" = 'USD')
 );
 --> statement-breakpoint

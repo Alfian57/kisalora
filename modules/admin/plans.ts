@@ -31,6 +31,7 @@ const versionLimits = planLimits.strict().extend({
 export const planVersionInput = z.strictObject({
   code: z.enum(planCodes),
   priceCents: z.number().int().min(0).max(1_000_000),
+  annualPriceCents: z.number().int().min(0).max(12_000_000).optional(),
   limits: versionLimits,
 });
 
@@ -40,6 +41,7 @@ export const planFeaturesInput = z.strictObject({
 
 export const planProductInput = z.strictObject({
   paymentMode: z.enum(["test", "live"]),
+  billingInterval: z.enum(["month", "year"]).default("month"),
   productId: z.string().trim().min(1).max(80),
 });
 
@@ -84,8 +86,11 @@ export async function createPlanVersion(actorId: string, input: z.infer<typeof p
     const [latest] = await tx.select({ version: max(plans.version) }).from(plans).where(eq(plans.code, input.code));
     const version = Number(latest?.version ?? active.version) + 1;
     const limits = versionLimits.parse(input.limits);
+    const annualPriceCents = input.code === "explorer"
+      ? 0
+      : (input.annualPriceCents ?? Math.round(input.priceCents * 12 * 0.8));
     const [created] = await tx.insert(plans).values({ code: input.code, version, priceCents: input.priceCents,
-      currency: active.currency, active: false, limits }).returning();
+      annualPriceCents, currency: active.currency, active: false, limits }).returning();
     await recordConfigAudit(tx, {
       actorUserId: actorId,
       action: "plan.version.created",
@@ -137,21 +142,25 @@ export async function updatePlanFeatures(actorId: string, planId: string, input:
   });
 }
 
-export async function mapDodoPlanProduct(actorId: string, planId: string, input: z.infer<typeof planProductInput>) {
+export async function mapDodoPlanProduct(actorId: string, planId: string, input: z.input<typeof planProductInput>) {
   const currentMode = dodoMode();
   if (input.paymentMode !== currentMode) throw conflict();
+  const billingInterval = input.billingInterval ?? "month";
   const db = getDatabase();
   const [plan] = await db.select().from(plans).where(eq(plans.id, planId)).limit(1);
   if (!plan) throw unavailable();
-  if (plan.code === "explorer" || plan.priceCents <= 0) throw conflict();
+  const expectedPriceCents = billingInterval === "year" ? plan.annualPriceCents : plan.priceCents;
+  if (plan.code === "explorer" || expectedPriceCents <= 0) throw conflict();
   const [existingMapping] = await db.select().from(planProductMappings).where(and(
-    eq(planProductMappings.planId, planId), eq(planProductMappings.paymentMode, currentMode),
+    eq(planProductMappings.planId, planId),
+    eq(planProductMappings.paymentMode, currentMode),
+    eq(planProductMappings.billingInterval, billingInterval),
   )).limit(1);
   if (existingMapping) throw conflict();
   if (plan.active) {
     if (plan.version === 1) {
       try {
-        if (input.productId !== productCode("subscription", plan.code, currentMode)) throw conflict();
+        if (input.productId !== productCode("subscription", plan.code, currentMode, billingInterval)) throw conflict();
       } catch (error) {
         if (error instanceof ApiError) throw error;
         throw conflict();
@@ -163,19 +172,20 @@ export async function mapDodoPlanProduct(actorId: string, planId: string, input:
     }
   }
   try {
-    await validateDodoProduct(dodoClient(currentMode), input.productId, "subscription", plan.priceCents);
+    await validateDodoProduct(dodoClient(currentMode), input.productId, "subscription", expectedPriceCents, billingInterval);
   } catch {
     throw new ApiError(422, "PLAN_PRODUCT_INVALID", "admin.productInvalid");
   }
   try {
     return await db.transaction(async (tx) => {
       const [current] = await tx.select().from(plans).where(eq(plans.id, planId)).for("update");
-      if (!current || current.priceCents !== plan.priceCents) throw conflict();
+      const currentExpectedPrice = current ? (billingInterval === "year" ? current.annualPriceCents : current.priceCents) : -1;
+      if (!current || currentExpectedPrice !== expectedPriceCents) throw conflict();
       if (current.active) {
         if (current.version === 1) {
           let legacyProductId: string;
           try {
-            legacyProductId = productCode("subscription", current.code, currentMode);
+            legacyProductId = productCode("subscription", current.code, currentMode, billingInterval);
           } catch {
             throw conflict();
           }
@@ -187,15 +197,16 @@ export async function mapDodoPlanProduct(actorId: string, planId: string, input:
           if (subscription) throw conflict();
         }
       }
-      const [mapping] = await tx.insert(planProductMappings).values({ planId, paymentMode: currentMode, productId: input.productId,
-        verifiedPriceCents: current.priceCents, currency: current.currency, validatedAt: new Date() })
-        .onConflictDoNothing().returning({ planId: planProductMappings.planId });
+      const [mapping] = await tx.insert(planProductMappings).values({
+        planId, paymentMode: currentMode, billingInterval, productId: input.productId,
+        verifiedPriceCents: expectedPriceCents, currency: current.currency, validatedAt: new Date(),
+      }).onConflictDoNothing().returning({ planId: planProductMappings.planId });
       if (!mapping) throw conflict();
       await tx.insert(auditLogs).values({ actorUserId: actorId, action: "plan.product.verified",
         entityType: "plan", entityId: planId,
-        details: { code: current.code, version: current.version, paymentMode: currentMode,
-          productId: input.productId, verifiedPriceCents: current.priceCents, currency: current.currency } });
-      return { planId, paymentMode: currentMode, productId: input.productId, validated: true };
+        details: { code: current.code, version: current.version, paymentMode: currentMode, billingInterval,
+          productId: input.productId, verifiedPriceCents: expectedPriceCents, currency: current.currency } });
+      return { planId, paymentMode: currentMode, billingInterval, productId: input.productId, validated: true };
     });
   } catch (error) {
     if (isUniqueConflict(error)) throw new ApiError(409, "PLAN_PRODUCT_IN_USE", "admin.productInUse");
@@ -214,13 +225,15 @@ export async function activatePlanVersion(actorId: string, planId: string) {
   if (!identity.active && (mode === "test" || mode === "live") && identity.code !== "explorer") {
     const [plan] = await db.select().from(plans).where(eq(plans.id, planId)).limit(1);
     const [mapping] = await db.select().from(planProductMappings).where(and(
-      eq(planProductMappings.planId, planId), eq(planProductMappings.paymentMode, mode),
+      eq(planProductMappings.planId, planId),
+      eq(planProductMappings.paymentMode, mode),
+      eq(planProductMappings.billingInterval, "month"),
     )).limit(1);
     if (!plan || !mapping || mapping.verifiedPriceCents !== plan.priceCents || mapping.currency !== plan.currency) {
       throw new ApiError(409, "PLAN_PRODUCT_UNVERIFIED", "admin.productRequired");
     }
     try {
-      await validateDodoProduct(dodoClient(mode), mapping.productId, "subscription", plan.priceCents);
+      await validateDodoProduct(dodoClient(mode), mapping.productId, "subscription", plan.priceCents, "month");
       verifiedProductId = mapping.productId;
     } catch {
       throw new ApiError(409, "PLAN_PRODUCT_INVALID", "admin.productInvalid");
@@ -235,6 +248,7 @@ export async function activatePlanVersion(actorId: string, planId: string) {
     if (mode === "test" || mode === "live") {
       const [mapping] = await tx.select({ productId: planProductMappings.productId }).from(planProductMappings).where(and(
         eq(planProductMappings.planId, next.id), eq(planProductMappings.paymentMode, mode),
+        eq(planProductMappings.billingInterval, "month"),
         eq(planProductMappings.verifiedPriceCents, next.priceCents), eq(planProductMappings.currency, next.currency),
       )).limit(1);
       if (next.code !== "explorer" && !mapping) {

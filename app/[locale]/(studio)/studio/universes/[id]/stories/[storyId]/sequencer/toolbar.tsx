@@ -37,7 +37,7 @@ export function Toolbar({ project, layout, timeline, open, onOpenHistory, histor
         {canEdit ? <Tool name={status === "saved" ? "check" : "save"} label={t("save")} shortcut="Ctrl+S"
           disabled={status === "saved" || status === "saving" || status === "conflict" || status === "recovery"}
           className={styles.save} onClick={() => void flush()}>
-          <span aria-live="polite">{t(status === "saved" ? "saved" : status === "saving" ? "saving" : "dirty")}</span>
+          <span aria-live="polite" data-save-status="">{t(status === "saved" ? "saved" : status === "saving" ? "saving" : "dirty")}</span>
         </Tool> : <span className={styles.optional}>{t("readOnly")}</span>}
         <Tool name="download" text className={styles.primary} label={t("export")} onClick={() => open("export")}>
           {jobs.status && <small role="status">{t(jobs.status)}</small>}

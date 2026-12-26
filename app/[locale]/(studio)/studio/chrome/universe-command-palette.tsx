@@ -192,7 +192,6 @@ export function UniverseCommandPalette({
           ref={triggerRef}
           type="button"
           className={styles.trigger}
-          aria-label={t("quickJumpTitle")}
           aria-haspopup="dialog"
           onClick={openPalette}
         >
