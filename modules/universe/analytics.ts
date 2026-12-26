@@ -25,7 +25,7 @@ import { shotStatuses, type ShotProduction } from "@/modules/story/production";
 import { compositionSchema, durationMs } from "@/modules/timeline/composition";
 import { recordKinds } from "@/modules/world/contracts";
 import { hasPlaceProfileDetails, normalizePlaceProfile } from "@/modules/world/place-contracts";
-import { hasWorldProfileDetails, normalizeWorldProfile, type WorldRecordKind } from "@/modules/world/world-profile";
+import { hasWorldProfileDetails, normalizeWorldProfile } from "@/modules/world/world-profile";
 import { getUniverse } from "./service";
 
 export type ShotStatusKey = (typeof shotStatuses)[number];
@@ -82,7 +82,7 @@ export type UniverseAnalytics = {
     collaborators: number;
   };
   shotByStatus: Record<ShotStatusKey, number>;
-  worldByKind: Record<WorldRecordKind, number>;
+  worldByKind: Record<string, number>;
   media: {
     totalCount: number;
     totalBytes: number;
@@ -119,7 +119,7 @@ export async function getUniverseAnalytics(actorId: string, universeId: string):
     renderRows,
     genRows,
   ] = await Promise.all([
-    db.transaction((tx) => readEffectivePlan(tx, project.ownerUserId)),
+    db.transaction((tx) => readEffectivePlan(tx, project.ownerUserId, new Date(), universeId)),
     db.select({ id: characters.id, persona: characters.persona }).from(characters)
       .where(eq(characters.universeId, universeId)),
     db.select({ id: characterRelationships.id }).from(characterRelationships)
@@ -274,10 +274,10 @@ export async function getUniverseAnalytics(actorId: string, universeId: string):
     }
   }
 
-  const worldByKind = Object.fromEntries(recordKinds.map((k) => [k, 0])) as Record<WorldRecordKind, number>;
+  const worldByKind: Record<string, number> = Object.fromEntries(recordKinds.map((k) => [k, 0]));
   let worldRecordsWithDetails = 0;
   for (const rec of worldRows) {
-    worldByKind[rec.kind] += 1;
+    worldByKind[rec.kind] = (worldByKind[rec.kind] ?? 0) + 1;
     if (hasWorldProfileDetails(normalizeWorldProfile(rec.profile, rec.kind))) {
       worldRecordsWithDetails += 1;
     }

@@ -2,14 +2,15 @@ import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { eq } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import { vi } from "vitest";
 import { z } from "zod";
 import { connectDatabase, type Database } from "@/db/connect";
-import { plans, universes, user } from "@/db/schema";
-import { plansCatalog } from "@/modules/plans/catalog";
+import { mockSubscriptions, plans, universes, user } from "@/db/schema";
+import { plansCatalog, type PlanCode } from "@/modules/plans/catalog";
 
 const connectionString = process.env.TEST_DATABASE_URL
   ?? "postgresql://kisalora_test:kisalora-test-local@127.0.0.1:55432/kisalora_test";
@@ -71,6 +72,19 @@ export async function fixture(db: Database, verified = true) {
     name: "A private universe", projectLanguage: "en", ownerUserId: account.id,
   }).returning();
   return { account, project };
+}
+
+export async function grantPlan(db: Database, ownerUserId: string, code: Exclude<PlanCode, "explorer">, now = new Date()) {
+  const [plan] = await db.select({ id: plans.id }).from(plans).where(eq(plans.code, code)).limit(1);
+  if (!plan) throw new Error(`Missing plan ${code} in test database.`);
+  await db.insert(mockSubscriptions).values({
+    ownerUserId,
+    planId: plan.id,
+    paymentMode: "mock",
+    billingInterval: "month",
+    periodStart: new Date(now.getTime() - 60_000),
+    periodEnd: new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000),
+  });
 }
 
 async function legacyFixture(db: Database) {

@@ -21,10 +21,15 @@ export const characterProfile = z.strictObject({
     storyId: z.uuid(), knowledge: trait, emotion: trait, condition: trait, outfit: trait,
   })).max(100).refine((rows) => new Set(rows.map((row) => row.storyId)).size === rows.length).optional(),
   gallery: z.array(z.strictObject({
-    kind: z.enum(["wardrobe", "expression", "pose"]), name: z.string().trim().min(1).max(120), imageId: link,
+    kind: z.string().trim().min(1).max(48), name: z.string().trim().min(1).max(120), imageId: link,
     referenceImageIds: z.array(z.uuid()).max(6).optional(),
     notes: trait,
   })).max(48).optional(),
+  customFields: z.array(z.strictObject({
+    id: z.string().trim().min(1).max(48),
+    label: z.string().trim().min(1).max(60),
+    value: z.string().trim().max(1200).default(""),
+  })).max(20).optional(),
 });
 export type CharacterProfile = z.infer<typeof characterProfile>;
 

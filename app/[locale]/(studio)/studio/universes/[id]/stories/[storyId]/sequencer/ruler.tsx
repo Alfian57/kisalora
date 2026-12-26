@@ -1,12 +1,21 @@
 import { useEffect, type RefObject } from "react";
 import { useTranslations } from "next-intl";
+import { Tooltip } from "@/app/studio-tooltip";
+import type { TimelineMarker, TimeRange } from "@/modules/timeline/composition";
 import { timecode } from "@/modules/timeline/editing";
 import { useCursor, type Player } from "./player";
 import styles from "./editor.module.css";
 
 type Window = { offset: number; width: number; scale: number };
 
-export function Ruler({ player, offset, width, scale }: Window & { player: Player }) {
+export function Ruler({
+  player, offset, width, scale, markers = [], loopRange = null, onRemoveMarker,
+}: Window & {
+  player: Player;
+  markers?: readonly TimelineMarker[];
+  loopRange?: TimeRange | null;
+  onRemoveMarker?: (id: string) => void;
+}) {
   const t = useTranslations("editor");
   const step = [100, 250, 500, 1000, 2000, 5000, 10000, 30000, 60000, 120000, 300000, 600000, 1800000, 3600000]
     .find((step) => step * scale >= 86) ?? 3600000;
@@ -17,6 +26,7 @@ export function Ruler({ player, offset, width, scale }: Window & { player: Playe
       <div className={styles.stamp}><Stamp player={player} /></div>
       <div aria-label={t("seek")} className={styles.ticks}
         onPointerDown={(event) => {
+          if ((event.target as Element).closest("button")) return;
           event.currentTarget.setPointerCapture(event.pointerId);
           player.seek((event.clientX - event.currentTarget.getBoundingClientRect().left) / scale);
         }}
@@ -25,10 +35,43 @@ export function Ruler({ player, offset, width, scale }: Window & { player: Playe
             player.seek((event.clientX - event.currentTarget.getBoundingClientRect().left) / scale);
           }
         }}>
+        {loopRange && (
+          <div
+            className={styles.loopBar}
+            style={{
+              left: loopRange.startMs * scale,
+              width: Math.max(4, (loopRange.endMs - loopRange.startMs) * scale),
+            }}
+            aria-hidden="true"
+          />
+        )}
         {ticks.map((tick) => (
           <span key={tick} style={{ left: tick * scale, width: step * scale }}>
             {timecode(tick, step < 1000).slice(3)}
           </span>
+        ))}
+        {markers.map((marker) => (
+          <Tooltip
+            key={marker.id}
+            content={`${marker.label || t("marker")} · ${timecode(marker.timeMs)}`}
+            description={onRemoveMarker ? t("markerRemoveHint") : undefined}
+          >
+            <button
+              type="button"
+              className={styles.markerPin}
+              style={{ left: marker.timeMs * scale, backgroundColor: marker.color }}
+              aria-label={`${marker.label || t("marker")} ${timecode(marker.timeMs)}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                player.seek(marker.timeMs);
+              }}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                onRemoveMarker?.(marker.id);
+              }}
+            />
+          </Tooltip>
         ))}
       </div>
     </div>

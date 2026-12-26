@@ -1,0 +1,341 @@
+.panel {
+  display: grid;
+  gap: 14px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  color: var(--studio-text);
+}
+
+.count {
+  color: var(--studio-muted);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.aiHandoff {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid color-mix(in srgb, var(--studio-accent) 42%, var(--studio-border));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--studio-accent) 10%, transparent);
+  color: var(--studio-accent);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 0.14s, border-color 0.14s;
+}
+
+.aiHandoff:hover {
+  background: color-mix(in srgb, var(--studio-accent) 18%, transparent);
+  border-color: var(--studio-accent);
+}
+
+.empty {
+  margin: 0;
+  color: var(--studio-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.group {
+  display: grid;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--studio-border);
+}
+
+.group:first-of-type {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.groupTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--studio-muted);
+}
+
+.list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--studio-border);
+  border-radius: 8px;
+  background: var(--studio-bg);
+  transition: border-color 0.14s, background 0.14s;
+}
+
+.row:hover {
+  border-color: #3e474b;
+  background: var(--studio-raised);
+}
+
+.linkMain {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--studio-text);
+  text-decoration: none;
+}
+
+.thumb {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  overflow: hidden;
+  border-radius: 7px;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-panel);
+  color: var(--studio-muted);
+}
+
+.meta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.titleLine {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--studio-text);
+}
+
+.relation {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--studio-accent);
+}
+
+.subtitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--studio-muted);
+}
+
+.rowActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.iconBtn {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--studio-muted);
+  cursor: pointer;
+  text-decoration: none;
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
+}
+
+.iconBtn:hover {
+  border-color: var(--studio-border);
+  background: var(--studio-panel);
+  color: var(--studio-text);
+}
+
+/* Quick-Peek Dialog */
+.peekBody {
+  display: grid;
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.peekHero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.peekVisual {
+  width: 68px;
+  height: 68px;
+  flex: none;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-bg);
+}
+
+.peekMeta {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.peekKicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--studio-accent);
+}
+
+.peekTitle {
+  margin: 0;
+  font-size: 18px;
+  color: var(--studio-text);
+}
+
+.peekSub {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--studio-muted);
+}
+
+.peekProse {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--studio-border);
+  border-radius: 8px;
+  background: var(--studio-bg);
+  color: var(--studio-text);
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.peekFooter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--studio-border);
+}
+
+.peekOpenLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  background: var(--studio-accent);
+  color: #101214;
+  font-size: 13px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+/* Scene Context Strip (used in Storyboard) */
+.contextStrip {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--studio-border);
+  border-radius: 10px;
+  background: var(--studio-panel);
+}
+
+.contextStripTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.contextGrid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.contextCluster {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.contextLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--studio-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.contextEntityBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid var(--studio-border);
+  border-radius: 6px;
+  background: var(--studio-bg);
+  color: var(--studio-text);
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: border-color 0.14s, background 0.14s;
+}
+
+.contextEntityBtn:hover {
+  border-color: var(--studio-accent);
+  background: var(--studio-raised);
+}

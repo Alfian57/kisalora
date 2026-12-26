@@ -9,15 +9,28 @@ function setting(value: string | undefined) {
   return Number.isSafeInteger(number) && number > 0 && number <= 100_000_000_000 ? number : null;
 }
 
-export function configuredModelCost(code: string) {
-  const enabled = process.env.FAL_ENABLED_MODELS?.split(",").map((item) => item.trim());
-  if (!enabled?.includes(code)) return null;
-  return setting(process.env[`FAL_COST_MICRO_USD_${code.toUpperCase().replaceAll("-", "_")}`]);
+export function configuredModelCost(code: string, catalogFallbackMicroUsd?: number | null) {
+  const enabled = process.env.FAL_ENABLED_MODELS?.split(",").map((item) => item.trim()).filter(Boolean);
+  if (enabled && enabled.length > 0 && !enabled.includes(code)) return null;
+  const rawEnv = process.env[`FAL_COST_MICRO_USD_${code.toUpperCase().replaceAll("-", "_")}`];
+  if (rawEnv !== undefined && rawEnv.trim() !== "") {
+    return setting(rawEnv);
+  }
+  if (typeof catalogFallbackMicroUsd === "number" && Number.isSafeInteger(catalogFallbackMicroUsd) && catalogFallbackMicroUsd > 0) {
+    return catalogFallbackMicroUsd;
+  }
+  const registryCost = getModelRegistryEntry(code)?.estimatedCostMicroUsd;
+  return typeof registryCost === "number" && registryCost > 0 ? registryCost : null;
 }
 
-export function budgetQuote(code: string, credits: number, unitCredits?: number) {
+export function budgetQuote(
+  code: string,
+  credits: number,
+  unitCredits?: number,
+  catalogFallbackMicroUsd?: number | null,
+) {
   const baseCredits = unitCredits ?? getModelRegistryEntry(code)?.credits ?? 1;
-  const unit = configuredModelCost(code);
+  const unit = configuredModelCost(code, catalogFallbackMicroUsd);
   const maximum = setting(process.env.FAL_MAX_JOB_MICRO_USD);
   const cost = unit !== null ? Math.round(unit * (credits / baseCredits)) : null;
   if (!unit || !maximum || cost === null || !Number.isSafeInteger(cost) || cost > maximum) {

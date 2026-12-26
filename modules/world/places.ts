@@ -9,6 +9,7 @@ import type { Transaction } from "@/modules/plans/entitlements";
 import { editUniverseContent, getUniverse, universeAccessCondition } from "@/modules/universe/service";
 import {
   normalizePlaceProfile,
+  placeProfileSchema,
   type LocationConnectionInput,
   type LocationConnectionItem,
   type LocationConnectionUpdate,
@@ -228,7 +229,7 @@ export async function updatePlaceProfile(
     if (!existing) throw missing();
     if (existing.placeRevision !== input.revision) throw conflict();
 
-    const normalized = normalizePlaceProfile(input.profile);
+    const normalized = normalizePlaceProfile(placeProfileSchema.parse(input.profile));
     await assertUniverseCharacters(tx, parent.universeId, normalized.linkedCharacterIds);
     await assertUniverseStories(tx, parent.universeId, normalized.linkedStoryIds);
 

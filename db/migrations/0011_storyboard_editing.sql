@@ -6,11 +6,15 @@ ALTER TABLE stories
 ALTER TABLE scenes
   ADD COLUMN state_before jsonb NOT NULL DEFAULT '{}',
   ADD COLUMN state_after jsonb NOT NULL DEFAULT '{}',
+  ADD COLUMN continuity_snapshot jsonb NOT NULL DEFAULT '{}'::jsonb,
   ADD COLUMN transition text NOT NULL DEFAULT '',
   ADD COLUMN revision integer NOT NULL DEFAULT 1,
   ADD COLUMN deleted_at timestamptz;
 --> statement-breakpoint
 ALTER TABLE shots
+  ADD COLUMN visual_prompt text NOT NULL DEFAULT '',
+  ADD COLUMN tail_frame_asset_id uuid REFERENCES stored_images(id) ON DELETE SET NULL,
+  ADD COLUMN continuity_meta jsonb NOT NULL DEFAULT '{}'::jsonb,
   ADD COLUMN revision integer NOT NULL DEFAULT 1,
   ADD COLUMN deleted_at timestamptz;
 --> statement-breakpoint

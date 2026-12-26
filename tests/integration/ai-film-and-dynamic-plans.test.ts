@@ -169,7 +169,7 @@ describe("AI Film Studio, Scene Generator, and Dynamic Admin Plan Features", () 
         .limit(1);
       expect(asset?.readyAt).not.toBeNull();
       expect(asset?.title).toBe("Potret Elara");
-      expect(asset?.folder).toBe("Karakter AI");
+      expect(asset?.folder).toBe("AI Characters");
       expect(asset?.originPrompt).toContain("amber lantern");
       expect(asset?.originProvider).toBe("mock");
     } finally {

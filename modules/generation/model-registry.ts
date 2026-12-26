@@ -10,18 +10,41 @@ export type ModelTier = (typeof modelTiers)[number];
 export const aspectRatios = ["1:1", "16:9", "9:16", "4:3", "3:4"] as const;
 export type AspectRatio = (typeof aspectRatios)[number];
 
+export type EndFrameParamName = "tail_image_url" | "end_image_url" | "last_frame_url";
+
+export type ModelDurationSpec = {
+  mode: "enum" | "range";
+  allowedSeconds?: readonly number[];
+  minSeconds: number;
+  maxSeconds: number;
+  stepSeconds?: number;
+  defaultSeconds: number;
+  wireType: "string" | "number";
+  supportsAutoSplit: boolean;
+};
+
 export type ModelCapabilities = {
   minReferences?: number;
   maxReferences?: number;
   supportedAspectRatios?: readonly AspectRatio[];
-  durationSeconds?: 5 | 10;
+  durationSeconds?: number;
+  durationSpec?: ModelDurationSpec;
+  creditsPerSecond?: number;
+  endFrameParam?: EndFrameParamName | null;
+  requiresVideoInput?: boolean;
+  requiresAudioInput?: boolean;
+  supportsAudioInput?: boolean;
+  supportsNativeAudio?: boolean;
   supportsNegativePrompt?: boolean;
   language?: "en" | "id";
   maxInputChars?: number;
   maxOutputTokens?: number;
   estimatedBytes?: number;
   resolution?: string;
+  supportedResolutions?: readonly string[];
   avatarMode?: boolean;
+  syncSource?: "static" | "fal_openapi" | "admin_override";
+  lastSyncedAt?: string;
 };
 
 export type ModelRegistryEntry = {
@@ -61,6 +84,7 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
       maxInputChars: 2000,
       estimatedBytes: 2_500_000,
       resolution: "1MP",
+      syncSource: "static",
     },
   },
   {
@@ -82,6 +106,7 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
       maxInputChars: 2000,
       estimatedBytes: 4_000_000,
       resolution: "1K",
+      syncSource: "static",
     },
   },
   {
@@ -103,6 +128,7 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
       maxInputChars: 2500,
       estimatedBytes: 4_500_000,
       resolution: "1K",
+      syncSource: "static",
     },
   },
   {
@@ -114,16 +140,17 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
     endpoint: "fal-ai/gpt-image-1.5",
     tier: "premium",
     credits: 20,
-    estimatedCostMicroUsd: 70_000,
+    estimatedCostMicroUsd: 55_000,
     sortOrder: 40,
     capabilities: {
       minReferences: 0,
       maxReferences: 6,
-      supportedAspectRatios: ["1:1", "16:9", "9:16", "4:3", "3:4"],
+      supportedAspectRatios: ["1:1", "16:9", "9:16"],
       supportsNegativePrompt: false,
       maxInputChars: 3000,
       estimatedBytes: 12_000_000,
       resolution: "1.5K",
+      syncSource: "static",
     },
   },
   {
@@ -135,7 +162,7 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
     endpoint: "fal-ai/nano-banana-2/edit",
     tier: "premium",
     credits: 20,
-    estimatedCostMicroUsd: 80_000,
+    estimatedCostMicroUsd: 65_000,
     sortOrder: 50,
     capabilities: {
       minReferences: 1,
@@ -145,6 +172,7 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
       maxInputChars: 3000,
       estimatedBytes: 12_000_000,
       resolution: "1K",
+      syncSource: "static",
     },
   },
 
@@ -153,7 +181,7 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
     code: "video-seedance-lite-5s",
     version: 1,
     kind: "video",
-    displayName: "Seedance 1.0 Lite (5s · 480p)",
+    displayName: "Seedance 1.0 Lite (480p · Dynamic)",
     provider: "fal",
     endpoint: "fal-ai/bytedance/seedance/v1/lite/image-to-video",
     tier: "draft",
@@ -163,18 +191,32 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
     capabilities: {
       minReferences: 1,
       maxReferences: 1,
+      supportedAspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4"],
       durationSeconds: 5,
+      durationSpec: {
+        mode: "enum",
+        allowedSeconds: [5, 10],
+        minSeconds: 5,
+        maxSeconds: 10,
+        defaultSeconds: 5,
+        wireType: "string",
+        supportsAutoSplit: true,
+      },
+      creditsPerSecond: 5,
+      endFrameParam: "end_image_url",
       supportsNegativePrompt: false,
       maxInputChars: 2000,
       estimatedBytes: 60_000_000,
       resolution: "480p",
+      supportedResolutions: ["480p"],
+      syncSource: "static",
     },
   },
   {
     code: "video-5s",
     version: 2,
     kind: "video",
-    displayName: "Kling 2.5 Turbo Standard (5s)",
+    displayName: "Kling 2.5 Turbo Standard (5s / Dynamic)",
     provider: "fal",
     endpoint: "fal-ai/kling-video/v2.5-turbo/standard/image-to-video",
     tier: "standard",
@@ -184,11 +226,24 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
     capabilities: {
       minReferences: 1,
       maxReferences: 1,
+      supportedAspectRatios: ["16:9", "9:16", "1:1"],
       durationSeconds: 5,
+      durationSpec: {
+        mode: "enum",
+        allowedSeconds: [5, 10],
+        minSeconds: 5,
+        maxSeconds: 10,
+        defaultSeconds: 5,
+        wireType: "string",
+        supportsAutoSplit: true,
+      },
+      creditsPerSecond: 10,
+      endFrameParam: "tail_image_url",
       supportsNegativePrompt: true,
       maxInputChars: 2500,
       estimatedBytes: 100_000_000,
       resolution: "720p",
+      syncSource: "static",
     },
   },
   {
@@ -205,18 +260,31 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
     capabilities: {
       minReferences: 1,
       maxReferences: 1,
+      supportedAspectRatios: ["16:9", "9:16", "1:1"],
       durationSeconds: 10,
+      durationSpec: {
+        mode: "enum",
+        allowedSeconds: [5, 10],
+        minSeconds: 5,
+        maxSeconds: 10,
+        defaultSeconds: 10,
+        wireType: "string",
+        supportsAutoSplit: true,
+      },
+      creditsPerSecond: 10,
+      endFrameParam: "tail_image_url",
       supportsNegativePrompt: true,
       maxInputChars: 2500,
       estimatedBytes: 180_000_000,
       resolution: "720p",
+      syncSource: "static",
     },
   },
   {
     code: "video-seedance-pro-5s",
     version: 1,
     kind: "video",
-    displayName: "Seedance Pro (5s · 720p)",
+    displayName: "Seedance Pro (720p · Dynamic)",
     provider: "fal",
     endpoint: "fal-ai/bytedance/seedance/v1/pro/image-to-video",
     tier: "premium",
@@ -226,18 +294,32 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
     capabilities: {
       minReferences: 1,
       maxReferences: 1,
+      supportedAspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4"],
       durationSeconds: 5,
+      durationSpec: {
+        mode: "enum",
+        allowedSeconds: [5, 10],
+        minSeconds: 5,
+        maxSeconds: 10,
+        defaultSeconds: 5,
+        wireType: "string",
+        supportsAutoSplit: true,
+      },
+      creditsPerSecond: 15,
+      endFrameParam: "end_image_url",
       supportsNegativePrompt: false,
       maxInputChars: 2500,
       estimatedBytes: 120_000_000,
       resolution: "720p",
+      supportedResolutions: ["720p"],
+      syncSource: "static",
     },
   },
   {
     code: "video-omni-5s",
     version: 1,
     kind: "video",
-    displayName: "OmniHuman v2 Avatar (5s)",
+    displayName: "OmniHuman v2 Lip-Sync Avatar",
     provider: "fal",
     endpoint: "fal-ai/bytedance/omnihuman/v2",
     tier: "premium",
@@ -248,18 +330,56 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
       minReferences: 1,
       maxReferences: 1,
       durationSeconds: 5,
+      durationSpec: {
+        mode: "range",
+        minSeconds: 2,
+        maxSeconds: 15,
+        stepSeconds: 1,
+        defaultSeconds: 5,
+        wireType: "number",
+        supportsAutoSplit: false,
+      },
+      creditsPerSecond: 26,
+      supportsAudioInput: true,
       supportsNegativePrompt: false,
       maxInputChars: 2000,
       estimatedBytes: 120_000_000,
       resolution: "720p",
       avatarMode: true,
+      syncSource: "static",
+    },
+  },
+  {
+    code: "video-lipsync",
+    version: 1,
+    kind: "video",
+    displayName: "LatentSync AI Lip Sync",
+    provider: "fal",
+    endpoint: "fal-ai/latentsync",
+    tier: "standard",
+    credits: 50,
+    estimatedCostMicroUsd: 200_000,
+    sortOrder: 155,
+    capabilities: {
+      minReferences: 0,
+      maxReferences: 0,
+      requiresVideoInput: true,
+      requiresAudioInput: true,
+      supportsAudioInput: true,
+      durationSeconds: 5,
+      supportsNegativePrompt: false,
+      maxInputChars: 500,
+      estimatedBytes: 120_000_000,
+      resolution: "720p",
+      avatarMode: true,
+      syncSource: "static",
     },
   },
   {
     code: "video-premium-5s",
     version: 1,
     kind: "video",
-    displayName: "Kling 3.0 Standard (5s)",
+    displayName: "Kling 3.0 Standard (5s / Dynamic)",
     provider: "fal",
     endpoint: "fal-ai/kling-video/v3/standard/image-to-video",
     tier: "premium",
@@ -269,11 +389,60 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
     capabilities: {
       minReferences: 1,
       maxReferences: 1,
+      supportedAspectRatios: ["16:9", "9:16", "1:1"],
       durationSeconds: 5,
+      durationSpec: {
+        mode: "enum",
+        allowedSeconds: [5, 10],
+        minSeconds: 5,
+        maxSeconds: 10,
+        defaultSeconds: 5,
+        wireType: "string",
+        supportsAutoSplit: true,
+      },
+      creditsPerSecond: 20,
+      endFrameParam: "end_image_url",
+      supportsNativeAudio: true,
       supportsNegativePrompt: true,
       maxInputChars: 2500,
       estimatedBytes: 100_000_000,
       resolution: "1080p",
+      syncSource: "static",
+    },
+  },
+  {
+    code: "video-veo-fast-8s",
+    version: 1,
+    kind: "video",
+    displayName: "Veo 3.1 Fast (4s–8s)",
+    provider: "fal",
+    endpoint: "fal-ai/veo3.1/fast/image-to-video",
+    tier: "premium",
+    credits: 200,
+    estimatedCostMicroUsd: 800_000,
+    sortOrder: 165,
+    capabilities: {
+      minReferences: 1,
+      maxReferences: 1,
+      supportedAspectRatios: ["16:9", "9:16"],
+      durationSeconds: 8,
+      durationSpec: {
+        mode: "enum",
+        allowedSeconds: [4, 6, 8],
+        minSeconds: 4,
+        maxSeconds: 8,
+        defaultSeconds: 8,
+        wireType: "string",
+        supportsAutoSplit: true,
+      },
+      creditsPerSecond: 25,
+      supportsNativeAudio: true,
+      supportsNegativePrompt: false,
+      maxInputChars: 2500,
+      estimatedBytes: 180_000_000,
+      resolution: "720p",
+      supportedResolutions: ["720p", "1080p"],
+      syncSource: "static",
     },
   },
   {
@@ -290,11 +459,25 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
     capabilities: {
       minReferences: 1,
       maxReferences: 1,
+      supportedAspectRatios: ["16:9", "9:16", "1:1"],
       durationSeconds: 10,
+      durationSpec: {
+        mode: "enum",
+        allowedSeconds: [5, 10],
+        minSeconds: 5,
+        maxSeconds: 10,
+        defaultSeconds: 10,
+        wireType: "string",
+        supportsAutoSplit: true,
+      },
+      creditsPerSecond: 20,
+      endFrameParam: "end_image_url",
+      supportsNativeAudio: true,
       supportsNegativePrompt: true,
       maxInputChars: 2500,
       estimatedBytes: 180_000_000,
       resolution: "1080p",
+      syncSource: "static",
     },
   },
 
@@ -418,6 +601,19 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
     sortOrder: 320,
     capabilities: { minReferences: 0, maxReferences: 0, language: "id", maxInputChars: 4000, estimatedBytes: 20_000_000 },
   },
+  {
+    code: "audio-whisper",
+    version: 1,
+    kind: "audio",
+    displayName: "Whisper Large v3 (AI Auto Caption)",
+    provider: "fal",
+    endpoint: "fal-ai/whisper",
+    tier: "standard",
+    credits: 5,
+    estimatedCostMicroUsd: 10_000,
+    sortOrder: 330,
+    capabilities: { minReferences: 0, maxReferences: 0, maxInputChars: 0, estimatedBytes: 15_000_000 },
+  },
 ] as const;
 
 export const allModelCodes = modelRegistry.map((m) => m.code);
@@ -443,12 +639,14 @@ export const defaultPlanAllowedModels = {
     "video-seedance-lite-5s",
     "video-5s",
     "video-10s",
+    "video-lipsync",
     "llm-deepseek-v3",
     "llm-gemini-flash",
     "llm-gpt-mini",
     "llm-claude-haiku",
     "voice-en",
     "voice-id",
+    "audio-whisper",
   ],
   creator: [
     "image-draft",
@@ -461,7 +659,9 @@ export const defaultPlanAllowedModels = {
     "video-10s",
     "video-seedance-pro-5s",
     "video-omni-5s",
+    "video-lipsync",
     "video-premium-5s",
+    "video-veo-fast-8s",
     "video-premium-10s",
     "llm-deepseek-v3",
     "llm-gemini-flash",
@@ -471,9 +671,77 @@ export const defaultPlanAllowedModels = {
     "llm-gpt-flagship",
     "voice-en",
     "voice-id",
+    "audio-whisper",
   ],
   studio: [...allModelCodes],
 } as const;
+
+export function resolveEffectiveDurationSeconds(
+  capabilities: ModelCapabilities,
+  requestedSeconds?: number,
+): number {
+  const spec = capabilities.durationSpec;
+  const fallback = spec?.defaultSeconds ?? capabilities.durationSeconds ?? 5;
+  if (typeof requestedSeconds !== "number" || !Number.isFinite(requestedSeconds)) {
+    return fallback;
+  }
+  const rounded = Math.round(requestedSeconds);
+  if (!spec) {
+    return capabilities.durationSeconds ?? rounded;
+  }
+  if (spec.mode === "enum" && spec.allowedSeconds && spec.allowedSeconds.length > 0) {
+    const sorted = [...spec.allowedSeconds].sort((a, b) => a - b);
+    if (sorted.includes(rounded)) return rounded;
+    // Choose nearest allowed duration >= rounded, else clamp to max
+    const ceilMatch = sorted.find((s) => s >= rounded);
+    return ceilMatch ?? sorted[sorted.length - 1] ?? fallback;
+  }
+  const clamped = Math.max(spec.minSeconds, Math.min(spec.maxSeconds, rounded));
+  const step = spec.stepSeconds && spec.stepSeconds > 0 ? spec.stepSeconds : 1;
+  return spec.minSeconds + Math.round((clamped - spec.minSeconds) / step) * step;
+}
+
+/**
+ * Splits a target shot duration into optimal chained video beats when it exceeds
+ * the model's live max duration (e.g., 14s on a [5, 10] model -> [10, 5]).
+ */
+export function planVideoBeatSegments(
+  targetDurationMs: number,
+  capabilities: ModelCapabilities,
+): {
+  exceedsSingleClip: boolean;
+  maxSingleSeconds: number;
+  segmentsSeconds: number[];
+  totalSeconds: number;
+} {
+  const targetSec = Math.max(1, Math.ceil(targetDurationMs / 1000));
+  const spec = capabilities.durationSpec;
+  const maxSingle = spec?.maxSeconds ?? capabilities.durationSeconds ?? 5;
+  if (targetSec <= maxSingle) {
+    const single = resolveEffectiveDurationSeconds(capabilities, targetSec);
+    return {
+      exceedsSingleClip: false,
+      maxSingleSeconds: maxSingle,
+      segmentsSeconds: [single],
+      totalSeconds: single,
+    };
+  }
+  const segments: number[] = [];
+  let remaining = targetSec;
+  const maxSegments = 6; // safety cap against runaway multi-clip chains
+  while (remaining > 0 && segments.length < maxSegments) {
+    const chunkTarget = Math.min(remaining, maxSingle);
+    const chosen = resolveEffectiveDurationSeconds(capabilities, chunkTarget);
+    segments.push(chosen);
+    remaining -= chosen;
+  }
+  return {
+    exceedsSingleClip: true,
+    maxSingleSeconds: maxSingle,
+    segmentsSeconds: segments,
+    totalSeconds: segments.reduce((sum, s) => sum + s, 0),
+  };
+}
 
 export function groupModelsByKind<T extends { kind: ModelKind }>(models: readonly T[]) {
   const groups: Record<ModelKind, T[]> = { image: [], video: [], llm: [], audio: [] };

@@ -15,6 +15,8 @@ import {
   type RelationshipCategory,
   type RelationshipItem,
 } from "@/modules/story/relationship-contracts";
+import type { EntityConnections } from "@/modules/universe/connections";
+import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import type { Option } from "../creative-ui";
 import { EntityHistoryPanel } from "../entity-history-panel";
 import { ResizableColumns } from "../resizable-panels";
@@ -29,6 +31,10 @@ type WorkspaceProps = {
   universeId: string;
   path: string;
   editable: boolean;
+  creativeConfig: NormalizedCreativeConfig;
+  connectionsByCharacter: Record<string, EntityConnections>;
+  initialCharacterId?: string;
+  initialRelationshipId?: string;
   characters: GraphCharacterNode[];
   initialRelationships: RelationshipItem[];
   stories: Option[];
@@ -40,14 +46,36 @@ type Selection =
   | { kind: "edge"; id: string };
 
 export function RelationshipWorkspace({
-  universeId, path, editable, characters, initialRelationships, stories,
+  universeId, path, editable, creativeConfig, connectionsByCharacter,
+  initialCharacterId, initialRelationshipId, characters, initialRelationships, stories,
 }: WorkspaceProps) {
   const t = useTranslations("relationships");
   const pt = useTranslations("production");
   const router = useRouter();
   const [relationships, setRelationships] = useState<RelationshipItem[]>(initialRelationships);
   const [positions, setPositions] = useState<PositionMap>(() => computeInitialPositions(characters));
-  const [selection, setSelection] = useState<Selection>({ kind: "none" });
+  const [selection, setSelection] = useState<Selection>(() => {
+    if (initialRelationshipId && initialRelationships.some((r) => r.id === initialRelationshipId)) {
+      return { kind: "edge", id: initialRelationshipId };
+    }
+    if (initialCharacterId && characters.some((c) => c.id === initialCharacterId)) {
+      return { kind: "node", id: initialCharacterId };
+    }
+    return { kind: "none" };
+  });
+
+  const builtinCatSet = useMemo(() => new Set<string>(relationshipCategories), []);
+  const allCategories = useMemo(() => Array.from(new Set<string>([
+    ...relationshipCategories,
+    ...creativeConfig.relationshipCategories.map((c) => c.slug),
+    ...relationships.map((r) => r.category),
+  ])), [creativeConfig.relationshipCategories, relationships]);
+  const catLabel = useCallback((cat: string) => {
+    const custom = creativeConfig.relationshipCategories.find((item) => item.slug === cat);
+    if (custom) return custom.label;
+    if (builtinCatSet.has(cat)) return t(`categories.${cat as (typeof relationshipCategories)[number]}`);
+    return cat;
+  }, [builtinCatSet, creativeConfig.relationshipCategories, t]);
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<RelationshipCategory | "all">("all");
   const [storyFilter, setStoryFilter] = useState<string>("all");
@@ -274,8 +302,8 @@ export function RelationshipWorkspace({
             onChange={(e) => setCategoryFilter(e.target.value as RelationshipCategory | "all")}
           >
             <option value="all">{t("allCategories")}</option>
-            {relationshipCategories.map((cat) => (
-              <option key={cat} value={cat}>{t(`categories.${cat}`)}</option>
+            {allCategories.map((cat) => (
+              <option key={cat} value={cat}>{catLabel(cat)}</option>
             ))}
           </select>
 
@@ -368,6 +396,8 @@ export function RelationshipWorkspace({
                   universeId={universeId}
                   path={path}
                   editable={effectiveEditable}
+                  creativeConfig={creativeConfig}
+                  connectionsByCharacter={connectionsByCharacter}
                   characters={characters}
                   relationships={effectiveRelationships}
                   filteredRelationships={filteredRelationships}
@@ -425,6 +455,7 @@ export function RelationshipWorkspace({
         <RelationshipDialog
           key={dialogSeed.editing?.id ?? `${dialogSeed.sourceCharacterId}-${dialogSeed.targetCharacterId}`}
           universeId={universeId}
+          creativeConfig={creativeConfig}
           characters={characters}
           stories={stories}
           seed={dialogSeed}

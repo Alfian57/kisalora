@@ -1,29 +1,50 @@
 import { sql } from "drizzle-orm";
 import { connectDatabase } from "@/db/connect";
 import { systemHeartbeats } from "@/db/schema";
-import { generationAvailable, getDatabaseUrl } from "@/lib/config";
+import {
+  generationAvailable,
+  getDatabaseUrl,
+  getGenerationProviderMode,
+  getPaymentProviderMode,
+  paymentAvailable,
+} from "@/lib/config";
+import { createLogger } from "@/lib/logger";
 import { isMaintenanceEnabled } from "@/lib/maintenance";
+import { runStorageHousekeeping } from "@/modules/asset/housekeeping";
+import { reconcileDodoBilling } from "@/modules/billing/reconciliation";
+import { processAnnualCreditDrips } from "@/modules/billing/service";
+import { processNextExportJob } from "@/modules/export/jobs";
+import { syncFalModelCatalog } from "@/modules/generation/fal-sync";
 import {
   dispatchGeneration,
   recoverGeneration,
   startGenerationWorker,
 } from "@/modules/generation/worker";
+import { processMaturedReferrals } from "@/modules/referral/service";
 import { processNextRender } from "@/modules/render/worker";
 import { runWorkerRuntime } from "./runtime";
 
-if (!generationAvailable()) {
-  throw new Error(
-    "Set AI_PROVIDER_MODE to mock or fal before starting the generation worker.",
-  );
-}
+const log = createLogger("worker");
 
 const { db, pool } = connectDatabase(6);
 const stop = new AbortController();
 process.on("SIGINT", () => stop.abort());
 process.on("SIGTERM", () => stop.abort());
 
+const workerConsoleLogger = {
+  log: (message: unknown, meta?: unknown) =>
+    log.info(String(message), typeof meta === "object" && meta !== null ? (meta as Record<string, unknown>) : undefined),
+  warn: (message: unknown, meta?: unknown) =>
+    log.warn(String(message), typeof meta === "object" && meta !== null ? (meta as Record<string, unknown>) : undefined),
+  error: (message: unknown, meta?: unknown) =>
+    log.error(String(message), typeof meta === "object" && meta !== null ? (meta as Record<string, unknown>) : undefined),
+};
+
 const result = await runWorkerRuntime({
-  startBoss: (onFatalError) => startGenerationWorker(db, getDatabaseUrl(), onFatalError),
+  startBoss: async (onFatalError) => {
+    if (!generationAvailable()) return null;
+    return startGenerationWorker(db, getDatabaseUrl(), onFatalError);
+  },
   writeHeartbeat: async () => {
     const lastSeenAt = new Date();
     await db
@@ -38,13 +59,39 @@ const result = await runWorkerRuntime({
   recover: () => recoverGeneration(db),
   dispatch: (boss) => dispatchGeneration(db, boss),
   processRender: () => processNextRender(db),
+  processExport: () => processNextExportJob(db),
   pruneRateLimits: async () => {
     const cutoff = Date.now() - 24 * 3_600_000;
-    const result = await db.execute(sql`DELETE FROM rate_limits WHERE last_request < ${cutoff}`);
-    return result.rowCount ?? 0;
+    const pruned = await db.execute(sql`DELETE FROM rate_limits WHERE last_request < ${cutoff}`);
+    return pruned.rowCount ?? 0;
+  },
+  runPeriodicBillingAndSync: async () => {
+    await processAnnualCreditDrips(db);
+    await processMaturedReferrals(db);
+    const paymentMode = getPaymentProviderMode();
+    if (paymentAvailable() && (paymentMode === "test" || paymentMode === "live")) {
+      try {
+        await reconcileDodoBilling(db);
+      } catch (err) {
+        log.error("Periodic Dodo billing reconciliation failed", {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+    if (getGenerationProviderMode() === "fal") {
+      await syncFalModelCatalog(db);
+    }
+    try {
+      await runStorageHousekeeping(db);
+    } catch (err) {
+      log.error("Periodic storage housekeeping failed", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
   },
   closePool: () => pool.end(),
   stopSignal: stop.signal,
+  logger: workerConsoleLogger,
 });
 
 if (result.exitCode !== 0) {

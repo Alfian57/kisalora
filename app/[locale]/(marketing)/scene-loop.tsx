@@ -1,5 +1,6 @@
 "use client";
 
+import Image, { type StaticImageData } from "next/image";
 import { useEffect, useRef, useState } from "react";
 import styles from "./film-landing.module.css";
 
@@ -8,13 +9,15 @@ type SceneLoopProps = {
   desktopSrc?: string;
   autoplayQuery?: string;
   poster?: string;
+  posterImage?: StaticImageData;
+  posterSizes?: string;
   className?: string;
   active?: boolean;
   onAutoplayLoadingChange?: (pending: boolean) => void;
 };
 
 export function SceneLoop({
-  src, desktopSrc, poster, className, active = true, onAutoplayLoadingChange,
+  src, desktopSrc, poster, posterImage, posterSizes, className, active = true, onAutoplayLoadingChange,
   autoplayQuery = "(prefers-reduced-motion: no-preference)",
 }: SceneLoopProps) {
   const video = useRef<HTMLVideoElement>(null);
@@ -61,32 +64,44 @@ export function SceneLoop({
   }, [active, autoplayQuery, onAutoplayLoadingChange]);
 
   return (
-    <video
-      aria-hidden="true"
-      className={className ? `${styles.sceneVideo} ${className}` : styles.sceneVideo}
-      data-state={state}
-      loop
-      muted
-      onError={() => onAutoplayLoadingChange?.(false)}
-      onPause={() => {
-        setState((previous) => previous === "poster" ? previous : "paused");
-        onAutoplayLoadingChange?.(false);
-      }}
-      onPlaying={() => {
-        setState("playing");
-        onAutoplayLoadingChange?.(false);
-      }}
-      playsInline
-      poster={poster}
-      style={poster ? { backgroundImage: `url("${poster}")` } : undefined}
-      preload="none"
-      ref={video}
-      src={desktopSrc ? undefined : src}
-    >
-      {desktopSrc && <>
-        <source media="(min-width: 64rem)" src={desktopSrc} type="video/mp4" />
-        <source src={src} type="video/mp4" />
-      </>}
-    </video>
+    <>
+      {posterImage && (
+        <Image
+          alt=""
+          className={className ? `${styles.scenePoster} ${className}` : styles.scenePoster}
+          fill
+          sizes={posterSizes ?? "(max-width: 48rem) 100vw, 80vw"}
+          src={posterImage}
+        />
+      )}
+      <video
+        aria-hidden="true"
+        className={className ? `${styles.sceneVideo} ${className}` : styles.sceneVideo}
+        data-has-poster-image={posterImage ? "true" : undefined}
+        data-state={state}
+        loop
+        muted
+        onError={() => onAutoplayLoadingChange?.(false)}
+        onPause={() => {
+          setState((previous) => previous === "poster" ? previous : "paused");
+          onAutoplayLoadingChange?.(false);
+        }}
+        onPlaying={() => {
+          setState("playing");
+          onAutoplayLoadingChange?.(false);
+        }}
+        playsInline
+        poster={posterImage ? undefined : poster}
+        style={!posterImage && poster ? { backgroundImage: `url("${poster}")` } : undefined}
+        preload="none"
+        ref={video}
+        src={desktopSrc ? undefined : src}
+      >
+        {desktopSrc && <>
+          <source media="(min-width: 64rem)" src={desktopSrc} type="video/mp4" />
+          <source src={src} type="video/mp4" />
+        </>}
+      </video>
+    </>
   );
 }

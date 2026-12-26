@@ -1,10 +1,12 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lt } from "drizzle-orm";
+import { normalizeCreativeConfig } from "@/modules/universe/creative-config";
 import type { Database, Transaction } from "@/db/connect";
 import {
   characterReferenceSlots,
   characterRelationships,
   characters,
   characterVersions,
+  dialogueLines,
   locationConnections,
   locations,
   locationVersions,
@@ -15,7 +17,9 @@ import {
   worldRecords,
   worldRecordVersions,
   type ContextSourceRef,
+  type SceneState,
 } from "@/db/schema";
+import { castReferencesForShot, type CastReferenceItem } from "./reference-caster";
 
 type DbLike = Database | Transaction;
 
@@ -50,12 +54,14 @@ export type RetrievedWorldEntry = {
   description: string;
   details: Record<string, unknown>;
   profile: Record<string, unknown>;
+  referenceId?: string | null;
 };
 
 export type UniverseRagContext = {
   universeName: string;
   universeGenre: string;
   projectLanguage: string;
+  visualStyleDirective?: string;
   style?: RetrievedWorldEntry;
   characters: RetrievedCharacter[];
   locations: RetrievedLocation[];
@@ -64,11 +70,15 @@ export type UniverseRagContext = {
   storySummary?: {
     title: string;
     synopsis: string;
+    narrativeExcerpt?: string;
     style: string;
     language: string;
   };
+  continuityAnchor?: string;
+  previousTailFrameId?: string | null;
   previousBeats: string[];
   recommendedReferenceAssetIds: string[];
+  recommendedReferences?: CastReferenceItem[];
   sources: ContextSourceRef[];
 };
 
@@ -83,6 +93,7 @@ export type RetrieveContextInput = {
   locationVersionId?: string | null;
   worldRecordId?: string | null;
   maxLoreEntries?: number;
+  maxReferences?: number;
 };
 
 function tokenize(text: string): string[] {
@@ -91,18 +102,36 @@ function tokenize(text: string): string[] {
       .toLowerCase()
       .replace(/[^\p{L}\p{N}\s]+/gu, " ")
       .split(/\s+/)
-      .filter((token) => token.length >= 3),
-  )].slice(0, 40);
+      .filter((token) => token.length >= 2),
+  )].slice(0, 48);
 }
 
 function lexicalScore(queryTokens: string[], haystack: string): number {
   if (!queryTokens.length || !haystack) return 0;
   const lower = haystack.toLowerCase();
+  const words = new Set(lower.replace(/[^\p{L}\p{N}\s]+/gu, " ").split(/\s+/).filter(Boolean));
   let score = 0;
   for (const token of queryTokens) {
-    if (lower.includes(token)) score += token.length >= 6 ? 2 : 1;
+    if (token.length === 2) {
+      if (words.has(token)) score += 2;
+    } else if (lower.includes(token)) {
+      score += token.length >= 6 ? 2 : 1;
+    }
   }
   return score;
+}
+
+function formatStateSnippet(state: SceneState | undefined | null): string {
+  if (!state) return "";
+  return [
+    state.outfit && `outfit: ${state.outfit}`,
+    state.props && `props: ${state.props}`,
+    state.time && `time: ${state.time}`,
+    state.weather && `weather: ${state.weather}`,
+    state.lighting && `lighting: ${state.lighting}`,
+    state.condition && `condition: ${state.condition}`,
+    state.mood && `mood: ${state.mood}`,
+  ].filter(Boolean).join(", ");
 }
 
 export async function retrieveUniverseContext(
@@ -115,6 +144,7 @@ export async function retrieveUniverseContext(
       name: universes.name,
       genre: universes.genre,
       projectLanguage: universes.projectLanguage,
+      creativeConfig: universes.creativeConfig,
     })
     .from(universes)
     .where(and(eq(universes.id, input.universeId), isNull(universes.deletedAt)));
@@ -130,20 +160,56 @@ export async function retrieveUniverseContext(
       worldLore: [],
       previousBeats: [],
       recommendedReferenceAssetIds: [],
+      recommendedReferences: [],
       sources: [],
     };
   }
 
-  const queryTokens = tokenize(input.userPrompt ?? "");
-  const sources: ContextSourceRef[] = [];
-  const recommendedRefIds: string[] = [];
-  const pushRef = (assetId: string | null | undefined) => {
-    if (assetId && !recommendedRefIds.includes(assetId) && recommendedRefIds.length < 6) {
-      recommendedRefIds.push(assetId);
-    }
-  };
+  // Resolve storyId / sceneId / shot context accurately if only shotId or sceneId was supplied
+  let resolvedStoryId = input.storyId ?? null;
+  let resolvedSceneId = input.sceneId ?? null;
+  let resolvedShot: typeof shots.$inferSelect | null = null;
+  let resolvedScene: typeof scenes.$inferSelect | null = null;
 
-  // Fetch universe world records & versions (strictly scoped to universeId)
+  if (input.shotId) {
+    const [shotRow] = await db
+      .select({ shot: shots, scene: scenes })
+      .from(shots)
+      .innerJoin(scenes, eq(scenes.id, shots.sceneId))
+      .where(and(eq(shots.id, input.shotId), isNull(shots.deletedAt), isNull(scenes.deletedAt)))
+      .limit(1);
+    if (shotRow) {
+      resolvedShot = shotRow.shot;
+      resolvedScene = shotRow.scene;
+      resolvedSceneId = shotRow.scene.id;
+      resolvedStoryId = resolvedStoryId ?? shotRow.scene.storyId;
+    }
+  } else if (resolvedSceneId) {
+    const [sceneRow] = await db
+      .select()
+      .from(scenes)
+      .where(and(eq(scenes.id, resolvedSceneId), isNull(scenes.deletedAt)))
+      .limit(1);
+    if (sceneRow) {
+      resolvedScene = sceneRow;
+      resolvedStoryId = resolvedStoryId ?? sceneRow.storyId;
+    }
+  }
+
+  const effectiveCharIds = new Set<string>([
+    ...(input.characterVersionId ? [input.characterVersionId] : []),
+    ...(input.characterVersionIds ?? []),
+    ...(resolvedShot?.characterVersionId ? [resolvedShot.characterVersionId] : []),
+    ...(resolvedShot?.production?.castVersionIds ?? []),
+  ]);
+  const effectiveLocationVersionId = input.locationVersionId ?? resolvedScene?.locationVersionId ?? null;
+  const queryText = [input.userPrompt, resolvedShot?.action, resolvedShot?.camera, resolvedScene?.summary]
+    .filter(Boolean)
+    .join(" ");
+  const queryTokens = tokenize(queryText);
+  const sources: ContextSourceRef[] = [];
+
+  // World records & style
   const recordRows = await db
     .select({ record: worldRecords, version: worldRecordVersions })
     .from(worldRecords)
@@ -154,13 +220,12 @@ export async function retrieveUniverseContext(
   const latestByRecord = new Map<string, { record: typeof worldRecords.$inferSelect; version: typeof worldRecordVersions.$inferSelect }>();
   for (const row of recordRows) {
     const existing = latestByRecord.get(row.record.id);
-    if (!existing) {
-      latestByRecord.set(row.record.id, row);
-    } else if (row.record.activeVersion !== null && row.version.version === row.record.activeVersion) {
+    if (!existing || (row.record.activeVersion !== null && row.version.version === row.record.activeVersion)) {
       latestByRecord.set(row.record.id, row);
     }
   }
 
+  const shotPropVersionIds = new Set(resolvedShot?.production?.props?.map((p) => p.versionId) ?? []);
   let style: RetrievedWorldEntry | undefined;
   const props: RetrievedWorldEntry[] = [];
   const loreCandidates: Array<{ entry: RetrievedWorldEntry; score: number }> = [];
@@ -173,12 +238,13 @@ export async function retrieveUniverseContext(
       description: version.description,
       details: version.details as Record<string, unknown>,
       profile: record.profile as Record<string, unknown>,
+      referenceId: version.referenceId,
     };
     if (record.kind === "style" && (!style || version.approvedAt)) {
       style = entry;
       continue;
     }
-    const isRequested = input.worldRecordId === record.id;
+    const isRequested = input.worldRecordId === record.id || shotPropVersionIds.has(version.id);
     const score =
       (isRequested ? 100 : 0) +
       lexicalScore(queryTokens, `${version.title} ${version.description} ${JSON.stringify(record.profile)}`);
@@ -211,7 +277,7 @@ export async function retrieveUniverseContext(
     sources.push({ kind: "prop", id: prop.id, title: prop.title, reason: "Referenced prop" });
   }
 
-  // Fetch characters + latest/requested versions + slots + relationships
+  // Characters + activeVersionId preference + reference slots + relationships
   const charRows = await db
     .select({ character: characters, version: characterVersions })
     .from(characters)
@@ -219,19 +285,13 @@ export async function retrieveUniverseContext(
     .where(eq(characters.universeId, input.universeId))
     .orderBy(desc(characterVersions.approvedAt), desc(characterVersions.version));
 
-  const targetCharVersionIds = new Set<string>([
-    ...(input.characterVersionId ? [input.characterVersionId] : []),
-    ...(input.characterVersionIds ?? []),
-  ]);
-
   const charById = new Map<string, { character: typeof characters.$inferSelect; version: typeof characterVersions.$inferSelect }>();
   for (const row of charRows) {
     const picked = charById.get(row.character.id);
-    const rowRequested = targetCharVersionIds.has(row.version.id);
-    const pickedRequested = picked ? targetCharVersionIds.has(picked.version.id) : false;
+    const rowRequested = effectiveCharIds.has(row.version.id);
+    const pickedRequested = picked ? effectiveCharIds.has(picked.version.id) : false;
     const rowActive = row.character.activeVersionId === row.version.id;
     const pickedActive = picked ? picked.character.activeVersionId === picked.version.id : false;
-
     if (!picked || (rowRequested && !pickedRequested) || (!pickedRequested && rowActive && !pickedActive)) {
       charById.set(row.character.id, row);
     }
@@ -259,9 +319,9 @@ export async function retrieveUniverseContext(
 
   const selectedCharacters: RetrievedCharacter[] = [];
   for (const { character, version } of charById.values()) {
-    const explicit = targetCharVersionIds.has(version.id);
+    const explicit = effectiveCharIds.has(version.id);
     const mentioned = queryTokens.length > 0 && lexicalScore(queryTokens, character.name) > 0;
-    if (!explicit && !mentioned && (targetCharVersionIds.size > 0 || queryTokens.length > 0)) continue;
+    if (!explicit && !mentioned && (effectiveCharIds.size > 0 || queryTokens.length > 0)) continue;
     const rels = relRows
       .filter((r) => r.sourceCharacterId === character.id || r.targetCharacterId === character.id)
       .slice(0, 6)
@@ -276,20 +336,22 @@ export async function retrieveUniverseContext(
       assetId: s.assetId,
       notes: s.notes,
     }));
-    const frontSlot = slots.find((s) => s.slot === "front");
-    pushRef(frontSlot?.assetId ?? version.imageId);
-    for (const s of slots) {
-      if (["back", "sideLeft", "sideRight", "bodyDetail", "outfitDetail", "faceDetail"].includes(s.slot)) {
-        pushRef(s.assetId);
-      }
-    }
+    const storyState = resolvedStoryId
+      ? version.profile?.states?.find((st) => st.storyId === resolvedStoryId)
+      : undefined;
+    const enrichedProfile: Record<string, unknown> = {
+      ...(version.profile as Record<string, unknown>),
+      ...(storyState?.outfit ? { outfit: storyState.outfit } : {}),
+      ...(storyState?.emotion ? { activeEmotion: storyState.emotion } : {}),
+      ...(storyState?.condition ? { activeCondition: storyState.condition } : {}),
+    };
     selectedCharacters.push({
       id: character.id,
       versionId: version.id,
       name: character.name,
       identity: version.identity,
       appearance: version.appearance,
-      profile: version.profile as Record<string, unknown>,
+      profile: enrichedProfile,
       persona: character.persona as Record<string, unknown>,
       imageId: version.imageId,
       slots,
@@ -303,7 +365,7 @@ export async function retrieveUniverseContext(
     });
   }
 
-  // Fetch locations + connections
+  // Locations + connections
   const locRows = await db
     .select({ location: locations, version: locationVersions })
     .from(locations)
@@ -312,10 +374,12 @@ export async function retrieveUniverseContext(
     .orderBy(desc(locationVersions.approvedAt), desc(locationVersions.version));
 
   const locById = new Map<string, { location: typeof locations.$inferSelect; version: typeof locationVersions.$inferSelect }>();
+  const locByVersionId = new Map<string, { location: typeof locations.$inferSelect; version: typeof locationVersions.$inferSelect }>();
   for (const row of locRows) {
+    locByVersionId.set(row.version.id, row);
     const picked = locById.get(row.location.id);
-    if (!picked || input.locationVersionId === row.version.id) {
-      if (!picked || picked.version.id !== input.locationVersionId) {
+    if (!picked || effectiveLocationVersionId === row.version.id) {
+      if (!picked || picked.version.id !== effectiveLocationVersionId) {
         locById.set(row.location.id, row);
       }
     }
@@ -329,7 +393,7 @@ export async function retrieveUniverseContext(
 
   const selectedLocations: RetrievedLocation[] = [];
   for (const { location, version } of locById.values()) {
-    const explicit = input.locationVersionId === version.id;
+    const explicit = effectiveLocationVersionId === version.id;
     const mentioned = queryTokens.length > 0 && lexicalScore(queryTokens, location.name) > 0;
     if (!explicit && !mentioned) continue;
     const conns = connRows
@@ -337,9 +401,9 @@ export async function retrieveUniverseContext(
       .slice(0, 5)
       .map((c) => {
         const otherId = c.sourceLocationId === location.id ? c.targetLocationId : c.sourceLocationId;
-        return `${location.name} -> ${locNameById.get(otherId) ?? "Unknown"}: ${c.label}`;
+        const travel = c.travelTime ? ` (${c.travelTime})` : "";
+        return `${location.name} -> ${locNameById.get(otherId) ?? "Unknown"}: ${c.label}${travel}`;
       });
-    pushRef(version.imageId);
     selectedLocations.push({
       id: location.id,
       versionId: version.id,
@@ -358,58 +422,161 @@ export async function retrieveUniverseContext(
     });
   }
 
-  // Story & previous beats context
+  // Chronological, position-aware story/scene/shot causal chain (ZERO future leakage!)
   let storySummary: UniverseRagContext["storySummary"];
   const previousBeats: string[] = [];
-  if (input.storyId) {
+  let continuityAnchor = "";
+  let previousTailFrameId: string | null = null;
+  let previousTailFrameLabel: string | undefined;
+
+  if (resolvedStoryId) {
     const [story] = await db
       .select()
       .from(stories)
-      .where(and(eq(stories.id, input.storyId), eq(stories.universeId, input.universeId), isNull(stories.deletedAt)));
+      .where(and(eq(stories.id, resolvedStoryId), eq(stories.universeId, input.universeId), isNull(stories.deletedAt)));
     if (story) {
       storySummary = {
         title: story.title,
         synopsis: story.synopsis.slice(0, 600),
+        narrativeExcerpt: story.narrative ? story.narrative.slice(0, 600) : undefined,
         style: story.style,
         language: story.language,
       };
       sources.push({ kind: "story", id: story.id, title: story.title, reason: "Active story" });
-      const storyScenes = await db
+
+      const priorSceneCutoff = resolvedScene ? resolvedScene.position : Number.MAX_SAFE_INTEGER;
+      const priorScenes = await db
         .select()
         .from(scenes)
-        .where(and(eq(scenes.storyId, story.id), isNull(scenes.deletedAt)))
-        .orderBy(asc(scenes.position))
-        .limit(8);
-      for (const sc of storyScenes.slice(-3)) {
-        previousBeats.push(`Scene ${sc.position} (${sc.title}): ${sc.summary}`.slice(0, 240));
+        .where(and(
+          eq(scenes.storyId, story.id),
+          isNull(scenes.deletedAt),
+          resolvedScene ? lt(scenes.position, priorSceneCutoff) : undefined,
+        ))
+        .orderBy(desc(scenes.position))
+        .limit(3);
+
+      const orderedPriorScenes = [...priorScenes].reverse();
+      for (const sc of orderedPriorScenes) {
+        const locName = sc.locationVersionId ? locByVersionId.get(sc.locationVersionId)?.location.name : undefined;
+        const afterText = formatStateSnippet(sc.after);
+        previousBeats.push(
+          `Scene ${sc.position} (${sc.title}${locName ? ` @ ${locName}` : ""}): ${sc.summary}${afterText ? ` [End state: ${afterText}]` : ""}`.slice(0, 280),
+        );
       }
-      if (storyScenes.length > 0) {
-        const lastScene = storyScenes[storyScenes.length - 1];
-        const recentShots = await db
-          .select({ position: shots.position, title: shots.title, action: shots.action })
+
+      const immediatePrevScene = orderedPriorScenes[orderedPriorScenes.length - 1] ?? null;
+
+      // Prior shots in the CURRENT scene (strictly position < resolvedShot.position)
+      let immediatePriorShot: typeof shots.$inferSelect | null = null;
+      if (resolvedScene) {
+        const priorShotsInScene = await db
+          .select()
           .from(shots)
-          .where(and(eq(shots.sceneId, lastScene.id), isNull(shots.deletedAt), isNotNull(shots.title)))
-          .orderBy(asc(shots.position))
-          .limit(5);
-        for (const sh of recentShots.slice(-3)) {
-          previousBeats.push(`Shot ${sh.position} (${sh.title}): ${sh.action}`.slice(0, 220));
+          .where(and(
+            eq(shots.sceneId, resolvedScene.id),
+            isNull(shots.deletedAt),
+            resolvedShot ? lt(shots.position, resolvedShot.position) : undefined,
+          ))
+          .orderBy(desc(shots.position))
+          .limit(2);
+
+        for (const sh of [...priorShotsInScene].reverse()) {
+          previousBeats.push(`Shot ${sh.position} (${sh.title}): ${sh.action}`.slice(0, 240));
         }
+        immediatePriorShot = priorShotsInScene[0] ?? null;
+      }
+
+      // If this is the first shot of Scene N (or generating Scene N+1), grab closing shot of Scene N-1!
+      let prevSceneClosingShot: typeof shots.$inferSelect | null = null;
+      if (!immediatePriorShot && immediatePrevScene) {
+        const [lastShot] = await db
+          .select()
+          .from(shots)
+          .where(and(eq(shots.sceneId, immediatePrevScene.id), isNull(shots.deletedAt), isNotNull(shots.title)))
+          .orderBy(desc(shots.position))
+          .limit(1);
+        prevSceneClosingShot = lastShot ?? null;
+        if (prevSceneClosingShot) {
+          previousBeats.push(
+            `Closing Shot of Scene ${immediatePrevScene.position} (${prevSceneClosingShot.title}): ${prevSceneClosingShot.action}`.slice(0, 260),
+          );
+        }
+      }
+
+      const anchorShot = immediatePriorShot ?? prevSceneClosingShot;
+      if (anchorShot) {
+        previousTailFrameId = anchorShot.tailFrameAssetId ?? anchorShot.production?.pictureId ?? null;
+        previousTailFrameLabel = immediatePriorShot
+          ? `Shot ${anchorShot.position} Last Frame`
+          : `Scene ${immediatePrevScene?.position ?? "?"} Closing Frame`;
+
+        const [lastDialogue] = await db
+          .select({ speaker: dialogueLines.speaker, text: dialogueLines.text })
+          .from(dialogueLines)
+          .where(eq(dialogueLines.shotId, anchorShot.id))
+          .orderBy(desc(dialogueLines.endMs))
+          .limit(1);
+
+        const prevLoc = immediatePrevScene?.locationVersionId
+          ? locByVersionId.get(immediatePrevScene.locationVersionId)
+          : null;
+        const currLoc = resolvedScene?.locationVersionId
+          ? locByVersionId.get(resolvedScene.locationVersionId)
+          : null;
+        const spatialBridge = prevLoc && currLoc && prevLoc.location.id !== currLoc.location.id
+          ? connRows.find((c) =>
+              (c.sourceLocationId === prevLoc.location.id && c.targetLocationId === currLoc.location.id)
+              || (c.direction === "mutual" && c.sourceLocationId === currLoc.location.id && c.targetLocationId === prevLoc.location.id),
+            )
+          : null;
+
+        const prevEndState = formatStateSnippet(immediatePrevScene?.after);
+        const arrivalNote = resolvedScene?.continuitySnapshot?.bridgeArrivalNote?.trim();
+        const weave = resolvedShot?.continuityMeta?.continuityWeave?.trim();
+
+        continuityAnchor = [
+          weave || arrivalNote || "",
+          immediatePriorShot
+            ? `Directly continuing from Shot ${immediatePriorShot.position} ("${immediatePriorShot.action}")`
+            : immediatePrevScene
+              ? `Following Scene ${immediatePrevScene.position} (${immediatePrevScene.title}${prevLoc ? ` at ${prevLoc.location.name}` : ""}): closing action "${anchorShot.action}"`
+              : "",
+          spatialBridge ? `Spatial route: ${spatialBridge.label}${spatialBridge.description ? ` — ${spatialBridge.description}` : ""}` : "",
+          prevEndState ? `Carry-forward state: ${prevEndState}` : "",
+          lastDialogue ? `Preceding line (${lastDialogue.speaker}): "${lastDialogue.text.slice(0, 100)}"` : "",
+        ].filter(Boolean).join(". ");
       }
     }
   }
+
+  const normalizedConfig = normalizeCreativeConfig(universe.creativeConfig);
+  const castResult = castReferencesForShot({
+    directionText: queryText,
+    maxReferences: input.maxReferences ?? 6,
+    previousTailFrameId,
+    previousTailFrameLabel,
+    characters: selectedCharacters.slice(0, 4),
+    locations: selectedLocations.slice(0, 2),
+    props: props.slice(0, 3),
+  });
 
   return {
     universeName: universe.name,
     universeGenre: universe.genre,
     projectLanguage: universe.projectLanguage,
+    visualStyleDirective: normalizedConfig.visualStyleDirective || undefined,
     style,
     characters: selectedCharacters.slice(0, 4),
     locations: selectedLocations.slice(0, 2),
     props: props.slice(0, 3),
     worldLore,
     storySummary,
+    continuityAnchor: continuityAnchor || undefined,
+    previousTailFrameId,
     previousBeats,
-    recommendedReferenceAssetIds: recommendedRefIds,
+    recommendedReferenceAssetIds: castResult.assetIds,
+    recommendedReferences: castResult.references,
     sources,
   };
 }

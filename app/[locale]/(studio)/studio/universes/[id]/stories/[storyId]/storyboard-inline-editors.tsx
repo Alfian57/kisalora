@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { shotStatuses } from "@/modules/story/production";
 import { sceneStateFields } from "@/modules/story/schemas";
@@ -48,16 +49,17 @@ export function InlineStoryCard({
           </span>
         </div>
         {editable && (
-          <button
-            type="button"
-            className={cardCss.iconEditBtn}
-            data-active={editing || undefined}
-            aria-label={editing ? t("close") : t("edit")}
-            title={editing ? t("close") : t("edit")}
-            onClick={() => setEditing((v) => !v)}
-          >
-            <Icon name={editing ? "close" : "edit"} size={14} />
-          </button>
+          <Tooltip content={editing ? t("close") : t("edit")} side="top">
+            <button
+              type="button"
+              className={cardCss.iconEditBtn}
+              data-active={editing || undefined}
+              aria-label={editing ? t("close") : t("edit")}
+              onClick={() => setEditing((v) => !v)}
+            >
+              <Icon name={editing ? "close" : "edit"} size={14} />
+            </button>
+          </Tooltip>
         )}
       </div>
 
@@ -199,7 +201,7 @@ export function InlineSceneCard({
   }
 
   return (
-    <section className={cardCss.card}>
+    <section id="scene-editor" className={cardCss.card}>
       <div className={cardCss.cardHead}>
         <div className={cardCss.cardTitle}>
           <span className={cardCss.cardTitleLabel}>
@@ -208,16 +210,18 @@ export function InlineSceneCard({
           </span>
         </div>
         {editable && (
-          <button
-            type="button"
-            className={cardCss.iconEditBtn}
-            data-active={editing || undefined}
-            aria-label={editing ? t("close") : t("edit")}
-            title={editing ? t("close") : t("edit")}
-            onClick={() => setEditing((v) => !v)}
-          >
-            <Icon name={editing ? "close" : "edit"} size={14} />
-          </button>
+          <Tooltip content={editing ? t("close") : t("edit")} side="top">
+            <button
+              type="button"
+              data-inline-edit-toggle="true"
+              className={cardCss.iconEditBtn}
+              data-active={editing || undefined}
+              aria-label={editing ? t("close") : t("edit")}
+              onClick={() => setEditing((v) => !v)}
+            >
+              <Icon name={editing ? "close" : "edit"} size={14} />
+            </button>
+          </Tooltip>
         )}
       </div>
 
@@ -354,7 +358,7 @@ export function InlineShotCard({
   }
 
   return (
-    <section className={cardCss.card}>
+    <section id="shot-inspector" className={cardCss.card}>
       <div className={cardCss.cardHead}>
         <div className={cardCss.cardTitle}>
           <span className={cardCss.cardTitleLabel}>
@@ -363,16 +367,18 @@ export function InlineShotCard({
           </span>
         </div>
         {editable && (
-          <button
-            type="button"
-            className={cardCss.iconEditBtn}
-            data-active={editing || undefined}
-            aria-label={editing ? t("close") : t("edit")}
-            title={editing ? t("close") : t("edit")}
-            onClick={() => setEditing((v) => !v)}
-          >
-            <Icon name={editing ? "close" : "edit"} size={14} />
-          </button>
+          <Tooltip content={editing ? t("close") : t("edit")} side="top">
+            <button
+              type="button"
+              data-inline-edit-toggle="true"
+              className={cardCss.iconEditBtn}
+              data-active={editing || undefined}
+              aria-label={editing ? t("close") : t("edit")}
+              onClick={() => setEditing((v) => !v)}
+            >
+              <Icon name={editing ? "close" : "edit"} size={14} />
+            </button>
+          </Tooltip>
         )}
       </div>
 

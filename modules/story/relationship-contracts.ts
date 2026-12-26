@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { CustomTaxonomyItem } from "@/modules/universe/creative-config";
 import type { NormalizedCharacterPersona } from "./persona";
 
 export const relationshipCategories = [
@@ -12,13 +13,18 @@ export const relationshipCategories = [
   "other",
 ] as const;
 
-export type RelationshipCategory = (typeof relationshipCategories)[number];
+export type BuiltInRelationshipCategory = (typeof relationshipCategories)[number];
+export type RelationshipCategory = string;
 
 export const relationshipDirections = ["oneWay", "mutual"] as const;
 export type RelationshipDirection = (typeof relationshipDirections)[number];
 
 export const relationshipStatuses = ["active", "past", "strained", "secret"] as const;
-export type RelationshipStatus = (typeof relationshipStatuses)[number];
+export type BuiltInRelationshipStatus = (typeof relationshipStatuses)[number];
+export type RelationshipStatus = string;
+
+const categoryString = z.string().trim().min(1).max(48);
+const statusString = z.string().trim().min(1).max(32);
 
 export const relationshipStoryLinkSchema = z.strictObject({
   storyId: z.uuid(),
@@ -34,9 +40,9 @@ export const relationshipInput = z.strictObject({
   targetCharacterId: z.uuid(),
   label: z.string().trim().min(1).max(80),
   reverseLabel: z.string().trim().max(80).default(""),
-  category: z.enum(relationshipCategories).default("other"),
+  category: categoryString.default("other"),
   direction: z.enum(relationshipDirections).default("mutual"),
-  status: z.enum(relationshipStatuses).default("active"),
+  status: statusString.default("active"),
   strength: z.number().int().min(1).max(5).default(3),
   description: z.string().trim().max(6000).default(""),
   storyLinks: z.array(relationshipStoryLinkSchema).max(50).default([]),
@@ -53,9 +59,9 @@ export const relationshipUpdate = z.strictObject({
   targetCharacterId: z.uuid().optional(),
   label: z.string().trim().min(1).max(80).optional(),
   reverseLabel: z.string().trim().max(80).optional(),
-  category: z.enum(relationshipCategories).optional(),
+  category: categoryString.optional(),
   direction: z.enum(relationshipDirections).optional(),
-  status: z.enum(relationshipStatuses).optional(),
+  status: statusString.optional(),
   strength: z.number().int().min(1).max(5).optional(),
   description: z.string().trim().max(6000).optional(),
   storyLinks: z.array(relationshipStoryLinkSchema).max(50).optional(),
@@ -110,7 +116,9 @@ export type GraphCharacterNode = {
   graphY: number | null;
 };
 
-export const categoryPalette: Record<RelationshipCategory, { stroke: string; bg: string; text: string }> = {
+export type PaletteColor = { stroke: string; bg: string; text: string };
+
+export const categoryPalette: Record<string, PaletteColor> = {
   family: { stroke: "#5da97e", bg: "rgba(93, 169, 126, 0.16)", text: "#9bd7b4" },
   ally: { stroke: "#5ea7b8", bg: "rgba(94, 167, 184, 0.16)", text: "#9cd6e4" },
   romance: { stroke: "#d97a6c", bg: "rgba(217, 122, 108, 0.16)", text: "#f2aba0" },
@@ -120,3 +128,33 @@ export const categoryPalette: Record<RelationshipCategory, { stroke: string; bg:
   secret: { stroke: "#9aa59c", bg: "rgba(154, 165, 156, 0.16)", text: "#c9d2ca" },
   other: { stroke: "#7f8f88", bg: "rgba(127, 143, 136, 0.16)", text: "#bcc7c2" },
 };
+
+const FALLBACK_COLORS: readonly PaletteColor[] = [
+  { stroke: "#76b08a", bg: "rgba(118, 176, 138, 0.16)", text: "#b0dcc0" },
+  { stroke: "#d6b56e", bg: "rgba(214, 181, 110, 0.16)", text: "#edd39b" },
+  { stroke: "#5ea7b8", bg: "rgba(94, 167, 184, 0.16)", text: "#9cd6e4" },
+  { stroke: "#d9924c", bg: "rgba(217, 146, 76, 0.16)", text: "#f2be85" },
+  { stroke: "#cf7463", bg: "rgba(207, 116, 99, 0.16)", text: "#f0a99c" },
+];
+
+export function isBuiltInRelationshipCategory(value: string): value is BuiltInRelationshipCategory {
+  return (relationshipCategories as readonly string[]).includes(value);
+}
+
+export function isBuiltInRelationshipStatus(value: string): value is BuiltInRelationshipStatus {
+  return (relationshipStatuses as readonly string[]).includes(value);
+}
+
+export function getRelationshipCategoryPalette(
+  category: string,
+  customCategories?: readonly CustomTaxonomyItem[],
+): PaletteColor {
+  const custom = customCategories?.find((c) => c.slug === category);
+  if (custom?.color) {
+    return { stroke: custom.color, bg: `${custom.color}29`, text: custom.color };
+  }
+  if (categoryPalette[category]) return categoryPalette[category];
+  let hash = 0;
+  for (let i = 0; i < category.length; i += 1) hash = (hash * 31 + category.charCodeAt(i)) >>> 0;
+  return FALLBACK_COLORS[hash % FALLBACK_COLORS.length];
+}

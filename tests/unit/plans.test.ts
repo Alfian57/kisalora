@@ -108,9 +108,26 @@ describe("plans/catalog", () => {
 
     expect(requiredPlanForModel("image-draft")).toBe("explorer");
     expect(requiredPlanForModel("image-reference")).toBe("starter");
+    expect(requiredPlanForModel("audio-whisper")).toBe("starter");
     expect(requiredPlanForModel("image-premium")).toBe("creator");
     expect(requiredPlanForModel("llm-claude-sonnet")).toBe("studio");
     expect(requiredPlanForModel("nonexistent-model")).toBeNull();
+  });
+
+  it("enforces Explorer watermarked 720p/30s export and paid-only AI Auto Caption across plans", () => {
+    const byCode = Object.fromEntries(plansCatalog.map((p) => [p.code, p.limits]));
+    expect(byCode.explorer.renders).toBe(3);
+    expect(byCode.explorer.maxRenderSeconds).toBe(30);
+    expect(byCode.explorer.maxRenderHeight).toBe(720);
+    expect(byCode.explorer.renderWatermark).toBe(true);
+    expect(byCode.explorer.aiAutoCaption).toBe(false);
+    expect(isModelAllowedForPlan(byCode.explorer, "audio-whisper")).toBe(false);
+
+    for (const paid of ["starter", "creator", "studio"] as const) {
+      expect(byCode[paid].renderWatermark).toBe(false);
+      expect(byCode[paid].aiAutoCaption).toBe(true);
+      expect(isModelAllowedForPlan(byCode[paid], "audio-whisper")).toBe(true);
+    }
   });
 });
 

@@ -4,13 +4,21 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Icon, type IconName } from "@/app/studio-icon";
-import { categoryPalette, type RelationshipItem } from "@/modules/story/relationship-contracts";
+import {
+  getRelationshipCategoryPalette,
+  relationshipCategories,
+  relationshipStatuses,
+  type RelationshipItem,
+} from "@/modules/story/relationship-contracts";
+import type { EntityConnections } from "@/modules/universe/connections";
+import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import {
   ReferenceImageStrip,
   resolveReferenceImageIds,
   toGalleryOptions,
 } from "../ai/reference-gallery-picker";
 import { Still, type Option } from "../creative-ui";
+import { EntityConnectionsPanel } from "../entity-connections-panel";
 import type { Person, Usage } from "../reference-data";
 import prodCss from "../production.module.css";
 import css from "./character-tabs.module.css";
@@ -53,18 +61,24 @@ export function CharacterEmptyState({
 
 export function CharacterOverviewTab({
   person,
+  creativeConfig,
   images,
   emptyAction,
 }: {
   person: Person;
+  creativeConfig?: NormalizedCreativeConfig;
   images?: Option[];
   emptyAction?: ReactNode;
 }) {
   const t = useTranslations("production");
   const c = useTranslations("creative");
   const p = person.profile ?? {};
+  const fieldOverrides = creativeConfig?.characterFieldOverrides;
 
-  const identityItems = identityFields.filter((key) => Boolean(p[key]));
+  const identityItems = identityFields.filter((key) => {
+    if (key === "species" && fieldOverrides?.hideSpecies) return false;
+    return Boolean(p[key]);
+  });
   const visualItems = visualFields.filter((key) => Boolean(p[key]));
   const psychologyItems = psychologyFields.filter((key) => Boolean(p[key]));
   const refIds = resolveReferenceImageIds(person.imageId, p.referenceImageIds);
@@ -98,7 +112,7 @@ export function CharacterOverviewTab({
             <div className={css.metaPills}>
               {identityItems.map((key) => (
                 <div key={key} className={css.metaPill}>
-                  <small>{t(key)}</small>
+                  <small>{key === "species" && fieldOverrides?.speciesLabel ? fieldOverrides.speciesLabel : t(key)}</small>
                   <span>{p[key]}</span>
                 </div>
               ))}
@@ -203,11 +217,13 @@ export function CharacterRelationshipsTab({
   person,
   latest,
   relationships,
+  path,
   onSelectCharacter,
 }: {
   person: Person;
   latest: Person[];
   relationships: RelationshipItem[];
+  path: string;
   onSelectCharacter: (id: string) => void;
 }) {
   const t = useTranslations("production");
@@ -221,6 +237,11 @@ export function CharacterRelationshipsTab({
         icon="network"
         title={rt("noRelationships")}
         body={hasOtherCharacters ? t("relationshipsEmptyBody") : t("relationshipsNeedMoreBody")}
+        actions={hasOtherCharacters ? (
+          <Link href={`${path}/relationships?character=${encodeURIComponent(person.id)}`} className={prodCss.btn}>
+            <Icon name="network" size={14} />{rt("title")}
+          </Link>
+        ) : undefined}
       />
     );
   }
@@ -241,6 +262,9 @@ export function CharacterRelationshipsTab({
     );
   }
 
+  const builtinCats = new Set<string>(relationshipCategories);
+  const builtinStatuses = new Set<string>(relationshipStatuses);
+
   return (
     <div className={prodCss.stack}>
       <div className={`${prodCss.diagram} ${prodCss.stack}`}>
@@ -248,7 +272,13 @@ export function CharacterRelationshipsTab({
           const source = latest.find((row) => row.id === rel.sourceCharacterId);
           const target = latest.find((row) => row.id === rel.targetCharacterId);
           if (!source || !target) return null;
-          const palette = categoryPalette[rel.category];
+          const palette = getRelationshipCategoryPalette(rel.category);
+          const catLabel = builtinCats.has(rel.category)
+            ? rt(`categories.${rel.category}` as Parameters<typeof rt>[0])
+            : rel.category;
+          const statusLabel = builtinStatuses.has(rel.status)
+            ? rt(`statuses.${rel.status}` as Parameters<typeof rt>[0])
+            : rel.status;
 
           return (
             <div key={rel.id} className={prodCss.tight}>
@@ -261,7 +291,7 @@ export function CharacterRelationshipsTab({
                 {node(target)}
               </div>
               <small style={{ color: palette.text }}>
-                {rt(`categories.${rel.category}`)} · {rt(`statuses.${rel.status}`)}
+                {catLabel} · {statusLabel}
               </small>
               {rel.description && <p className={prodCss.text}>{rel.description}</p>}
             </div>
@@ -408,45 +438,53 @@ export function CharacterStatesTab({
 export function CharacterUsageTab({
   usage,
   path,
+  characterId,
+  connections,
 }: {
   usage: Usage;
   path: string;
+  characterId: string;
+  connections?: EntityConnections;
 }) {
   const t = useTranslations("production");
 
-  if (!usage.length) {
-    return (
-      <CharacterEmptyState
-        icon="link"
-        title={t("usageEmptyTitle")}
-        body={t("usageEmptyBody")}
-      />
-    );
-  }
-
   return (
-    <div className={css.usageList}>
-      {usage.map((row) => (
-        <Link
-          key={row.shotId ?? row.sceneId}
-          className={css.usageCard}
-          prefetch={false}
-          href={`${path}/stories/${row.storyId}?scene=${row.sceneId}${row.shotId ? `&shot=${row.shotId}` : ""}`}
-        >
-          <span className={css.usageBody}>
-            <span className={css.usageHead}>
-              <Icon name="storyboard" size={16} />
-              <strong className={css.usageTitle}>{row.shot ?? row.scene}</strong>
-            </span>
-            <small className={css.usageMeta}>
-              {row.story} · {row.scene}
-            </small>
-          </span>
-          <span className={css.usageArrow}>
-            <Icon name="arrowRight" size={16} />
-          </span>
-        </Link>
-      ))}
+    <div className={css.panelStack}>
+      <EntityConnectionsPanel
+        connections={connections}
+        aiStudioHref={`${path}/ai?tab=image&character=${encodeURIComponent(characterId)}`}
+      />
+      {!usage.length ? (
+        <CharacterEmptyState
+          icon="link"
+          title={t("usageEmptyTitle")}
+          body={t("usageEmptyBody")}
+        />
+      ) : (
+        <div className={css.usageList}>
+          {usage.map((row) => (
+            <Link
+              key={row.shotId ?? row.sceneId}
+              className={css.usageCard}
+              prefetch={false}
+              href={`${path}/stories/${row.storyId}?scene=${row.sceneId}${row.shotId ? `&shot=${row.shotId}` : ""}`}
+            >
+              <span className={css.usageBody}>
+                <span className={css.usageHead}>
+                  <Icon name="storyboard" size={16} />
+                  <strong className={css.usageTitle}>{row.shot ?? row.scene}</strong>
+                </span>
+                <small className={css.usageMeta}>
+                  {row.story} · {row.scene}
+                </small>
+              </span>
+              <span className={css.usageArrow}>
+                <Icon name="arrowRight" size={16} />
+              </span>
+            </Link>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { Icon } from "@/app/studio-icon";
 import { homePath } from "@/i18n/routing";
 import { paymentAvailable } from "@/lib/config";
 import { getModelRegistryEntry } from "@/modules/generation/model-registry";
+import { ANNUAL_DISCOUNT_PERCENT, effectiveMonthlyPriceCents, resolvePlanPriceCents } from "@/modules/plans/catalog";
 import type { CatalogPlan } from "@/modules/plans/service";
 import { localizedPrice } from "@/modules/plans/pricing-display";
 import closeCard from "@/public/marketing/landing/shot-s03.webp";
@@ -12,16 +13,18 @@ import wideCard from "@/public/marketing/landing/shot-s01.webp";
 import mediumCard from "@/public/marketing/landing/shot-s02.webp";
 import openingFrame from "@/public/marketing/landing/v01.webp";
 import closingFrame from "@/public/marketing/landing/v03.webp";
+import { CurrencyDisplayBar } from "@/app/[locale]/(studio)/studio/billing/currency-display-bar";
 import styles from "./film-landing.module.css";
 import landingStyles from "./landing.module.css";
+import { PricingCardsClient, type PricingCardData } from "./pricing-cards-client";
 import { SceneLoop } from "./scene-loop";
 
 const italic = Cormorant_Garamond({ style: "italic", weight: "500", subsets: ["latin"] });
 
 const comparison = [
   "aiImageGeneration", "aiCharacterStudio", "aiWorldStudio", "aiSceneGenerator",
-  "standardVideo", "aiVoiceGeneration", "individualShotRegeneration",
-  "renders", "advancedContinuity", "fullReferenceKit",
+  "standardVideo", "aiVoiceGeneration", "aiAutoCaption", "individualShotRegeneration",
+  "renders", "renderWatermark", "advancedContinuity", "fullReferenceKit",
   "locations", "stories", "scenes", "shots", "versions", "jobs",
   "maxRenderSeconds", "maxRenderHeight", "premiumGeneration",
   "sequencer", "priorityQueue",
@@ -57,7 +60,8 @@ export async function FilmOpening() {
             <div className={styles.openingScreen}>
               <SceneLoop
                 src="/marketing/landing/v01.mp4"
-                poster={openingFrame.src}
+                posterImage={openingFrame}
+                posterSizes="(max-width: 48rem) 94vw, (max-width: 96rem) 46vw, 640px"
               />
             </div>
             <figcaption>
@@ -91,15 +95,20 @@ export async function FilmOpening() {
 }
 
 export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
-  const [locale, t, format, { landing, publicInfo }] = await Promise.all([
+  const [locale, t, format, { landing, publicInfo, currencySelector }] = await Promise.all([
     getLocale(), getTranslations("pricing"), getFormatter(), getMessages(),
   ]);
   const { plans } = landing;
   const signUp = `${homePath(locale)}/sign-up`;
   const checkoutLive = paymentAvailable();
-  const cards = catalog.map(({ code, priceCents, limits }) => {
-    const { amount, prefix, numberOptions } = localizedPrice(priceCents, locale);
-    const price = format.number(amount, numberOptions);
+  const isId = locale === "id";
+  const cards: PricingCardData[] = catalog.map((plan) => {
+    const { code, priceCents, limits } = plan;
+    const annualCents = resolvePlanPriceCents(plan, "year");
+    const annualMonthlyCents = effectiveMonthlyPriceCents(plan, "year");
+    const monthlyDisplay = localizedPrice(priceCents, locale);
+    const annualMonthlyDisplay = localizedPrice(annualMonthlyCents, locale);
+    const annualTotalDisplay = localizedPrice(annualCents, locale);
     const storage = limits.storageBytes;
     const size = format.number(storage < 1e9 ? storage / 1e6 : storage / 1e9, {
       style: "unit", unit: storage < 1e9 ? "megabyte" : "gigabyte",
@@ -108,10 +117,32 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
       .map((m) => getModelRegistryEntry(m))
       .filter((e): e is NonNullable<typeof e> => Boolean(e));
     const countByKind = (kind: string) => allowedEntries.filter((e) => e.kind === kind).length;
+    const ctaHref = code === "explorer"
+      ? signUp
+      : checkoutLive
+        ? `${homePath(locale)}/sign-in?${new URLSearchParams({ callbackURL: `${homePath(locale)}/studio/billing?plan=${code}&interval=month` }).toString()}`
+        : null;
+    const ctaAnnualHref = code === "explorer"
+      ? signUp
+      : checkoutLive
+        ? `${homePath(locale)}/sign-in?${new URLSearchParams({ callbackURL: `${homePath(locale)}/studio/billing?plan=${code}&interval=year` }).toString()}`
+        : null;
     return {
       code,
-      currency: priceCents ? prefix : null,
-      price: priceCents ? price : t("free"),
+      name: t(code),
+      description: plans[code],
+      monthlyCurrency: priceCents ? monthlyDisplay.prefix : null,
+      monthlyPrice: priceCents ? format.number(monthlyDisplay.amount, monthlyDisplay.numberOptions) : t("free"),
+      annualMonthlyPrice: priceCents ? format.number(annualMonthlyDisplay.amount, annualMonthlyDisplay.numberOptions) : t("free"),
+      annualTotalLabel: format.number(annualTotalDisplay.amount, annualTotalDisplay.options),
+      perMonth: plans.perMonth,
+      billedAnnuallyLabel: isId ? "Ditagih tahunan" : "Billed annually",
+      recommendedLabel: plans.recommended,
+      anchorLabel: isId ? "Untuk Tim & Agensi" : "Pro Studio & Teams",
+      ctaHref,
+      ctaAnnualHref,
+      ctaLabel: code === "explorer" ? t("openAccount") : isId ? `Pilih ${t(code)}` : `Choose ${t(code)}`,
+      previewLabel: plans.previewLabel,
       features: [
         [plans.worlds, format.number(limits.universes)],
         [plans.characters, format.number(limits.characters)],
@@ -119,9 +150,16 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
         [plans.aiCredits, limits.creditPeriod === "once"
           ? t("creditsOnce", { total: limits.credits })
           : t("creditsMonthly", { total: limits.credits })],
-        [locale === "id" ? "Model AI" : "AI models", `${countByKind("image")} img · ${countByKind("video")} vid · ${countByKind("llm")} LLM`],
+        [isId ? "Kolaborator" : "Collaborators", limits.collaborators > 0
+          ? `${format.number(limits.collaborators)} ${isId ? "/ dunia" : "/ world"}`
+          : (isId ? "Solo" : "Solo")],
+        [isId ? "Model AI" : "AI models", `${countByKind("image")} img · ${countByKind("video")} vid · ${countByKind("llm")} LLM`],
         [plans.maxExport, limits.renders
-          ? t("exportLimit", { resolution: limits.maxRenderHeight, duration: limits.maxRenderSeconds / 60 })
+          ? (
+            limits.maxRenderSeconds < 60
+              ? `${limits.maxRenderHeight}p · ${format.number(limits.maxRenderSeconds)} ${isId ? "dtk" : "sec"}${limits.renderWatermark ? " · Watermark" : ""}`
+              : `${t("exportLimit", { resolution: limits.maxRenderHeight, duration: limits.maxRenderSeconds / 60 })}${limits.renderWatermark ? " · Watermark" : ""}`
+          )
           : publicInfo.notAvailable],
       ] as const,
     };
@@ -137,41 +175,23 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
           </div>
           <p className={styles.introCopy}>{plans.preview}</p>
         </div>
-        <div className={styles.planGrid}>
-          {cards.map(({ code, price, currency, features }) => (
-            <article className={styles.planCard} data-recommended={code === "starter" || undefined} key={code}>
-              <header>
-                <div className={styles.planName}>
-                  <h3>{t(code)}</h3>
-                  {code === "starter" && <span className={styles.planBadge}>{plans.recommended}</span>}
-                </div>
-                <p className={styles.price}>
-                  {currency && <span>{currency}</span>}
-                  {price}
-                  {currency && <span>{plans.perMonth}</span>}
-                </p>
-              </header>
-              <p className={styles.planDescription}>{plans[code]}</p>
-              <dl className={styles.planFeatures}>
-                {features.map(([label, value]) => (
-                  <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
-                ))}
-              </dl>
-              <div className={styles.planFooter}>
-                {code === "explorer" ? (
-                  <a className={styles.planAction} href={signUp}>
-                    {t("openAccount")} <span aria-hidden="true">↗</span>
-                  </a>
-                ) : checkoutLive ? (
-                  <a className={styles.planAction} href={`${homePath(locale)}/sign-in?${new URLSearchParams({ callbackURL: `${homePath(locale)}/studio/billing?plan=${code}` }).toString()}`}>
-                    {locale === "id" ? `Pilih ${t(code)}` : `Choose ${t(code)}`} <span aria-hidden="true">↗</span>
-                  </a>
-                ) : (
-                  <p>{plans.previewLabel}</p>
-                )}
-              </div>
-            </article>
-          ))}
+        <PricingCardsClient
+          annualLabel={isId ? "Tahunan" : "Annual"}
+          cards={cards}
+          monthlyLabel={isId ? "Bulanan" : "Monthly"}
+          saveBadge={isId ? `Hemat ${ANNUAL_DISCOUNT_PERCENT}%` : `Save ${ANNUAL_DISCOUNT_PERCENT}%`}
+        />
+
+        <div style={{ marginTop: "1.25rem" }}>
+          <CurrencyDisplayBar
+            copy={currencySelector}
+            locale={locale}
+            plans={catalog.map((plan) => ({
+              code: plan.code,
+              label: t(plan.code),
+              priceCents: plan.priceCents,
+            }))}
+          />
         </div>
 
         <details className={styles.comparison} suppressHydrationWarning>
@@ -192,6 +212,15 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
                       const value = limits[key];
                       if (key === "advancedContinuity") {
                         return <td key={code}>{value ? plans.advanced : plans.basic}</td>;
+                      }
+                      if (key === "renderWatermark") {
+                        return (
+                          <td key={code}>
+                            {value
+                              ? (locale === "id" ? "Dengan watermark Kisalora" : "Kisalora watermark")
+                              : (locale === "id" ? "Tanpa watermark" : "Watermark-free")}
+                          </td>
+                        );
                       }
                       if (key === "standardVideo") {
                         return <td key={code}>{value ? publicInfo.yes : plans.notIncluded}</td>;
@@ -280,7 +309,8 @@ export async function FilmOutro() {
         <SceneLoop
           className={styles.outroArt}
           src="/marketing/landing/v03.mp4"
-          poster={closingFrame.src}
+          posterImage={closingFrame}
+          posterSizes="(max-width: 48rem) 94vw, 88rem"
         />
       </div>
     </section>

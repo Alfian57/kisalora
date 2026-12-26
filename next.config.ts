@@ -30,11 +30,25 @@ const nextConfig: NextConfig = {
   output: process.env.KISALORA_STANDALONE === "1" ? "standalone" : undefined,
   experimental: {
     agentFeedback: true,
+    globalNotFound: true,
+    authInterrupts: true,
   },
   cacheComponents: true,
   partialPrefetching: true,
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    const isStaging = process.env.KISALORA_ENV?.trim().toLowerCase() === "staging";
+    return [
+      {
+        source: "/:path*",
+        headers: isStaging
+          ? [...securityHeaders, { key: "X-Robots-Tag", value: "noindex, nofollow" }]
+          : securityHeaders,
+      },
+      {
+        source: "/api/:path*",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
+    ];
   },
   turbopack: {
     rules: {

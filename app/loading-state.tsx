@@ -13,7 +13,7 @@ export function LoadingState({ label, variant = "section", className }: {
 }) {
   return (
     <div className={[chrome.palette, styles.surface, className].filter(Boolean).join(" ")} data-loading-variant={variant}>
-      {variant === "screen" && <Image src={emblem} alt="" width={48} height={48} loading="eager" />}
+      {variant === "screen" && <Image src={emblem} alt="" width={48} height={48} sizes="48px" />}
       <p className={styles.status} role="status">{label}</p>
       <progress aria-label={label} className="sr-only" />
       <div className={styles.track} aria-hidden="true" />

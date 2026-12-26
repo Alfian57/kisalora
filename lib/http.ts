@@ -4,6 +4,9 @@ import { connection } from "next/server";
 import { z } from "zod";
 
 import { ApiError } from "./api-error";
+import { createLogger } from "./logger";
+
+const apiLog = createLogger("api");
 
 export { ApiError } from "./api-error";
 
@@ -44,7 +47,7 @@ async function respond<T>(
         meta: { requestId },
       }, { status: 400, headers });
     }
-    console.error("[api] Request failed.", { requestId });
+    apiLog.error("Request failed", { requestId, errorName: error instanceof Error ? error.name : "UnknownError" });
     return Response.json({
       error: { code: "INTERNAL_ERROR", messageKey: "errors.internal" },
       meta: { requestId },

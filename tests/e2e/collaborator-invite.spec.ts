@@ -7,7 +7,7 @@ test.describe("T-11 & B-11: Collaborator invite UI, Editor AI gating, and Review
   test("owner invites editor and reviewer; editor cannot see AI Studio or AI buttons; reviewer is read-only", async ({ browser }, info) => {
     const locale = projectLocale(info);
     const copy = locale === "id" ? id : en;
-    const owner = await createVerifiedUser({ locale, skipWelcomeSample: false });
+    const owner = await createVerifiedUser({ locale, skipWelcomeSample: false, plan: "creator" });
     const editor = await createVerifiedUser({ locale, skipWelcomeSample: true });
     const reviewer = await createVerifiedUser({ locale, skipWelcomeSample: true });
 

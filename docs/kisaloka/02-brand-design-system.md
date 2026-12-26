@@ -1,26 +1,26 @@
 # Brand & Design System
 
 ## Logo and direction
-The approved logo is assets/brand/kisalora-logo-approved.png: a portal arch with open book pages at its base, small four-point star (imagination/creation), gold emblem and ivory wordmark on rich forest background. Keep the spelling **Kisalora** (uppercase K, lower-case remainder). Preserve proportions, clear space and approved symbol. The square app icon is a generated derivative. A transparent raster emblem is available for the landing header and browser favicon. For final production vector artwork, faithfully redraw or trace the approved symbol and validate it against the approved image.
+The approved logo is `public/brand/kisalora-logo-approved.png` (and transparent wordmark `public/brand/kisalora-wordmark-transparent.png`): a portal arch with open book pages at its base, small four-point star (imagination/creation), antique gold emblem and ivory wordmark on a **Dark Studio obsidian matte (`#101214`)** with a subtle forest-green inner aura (`#192923`). Keep the spelling **Kisalora** (uppercase K, lower-case remainder). Preserve proportions, clear space and approved symbol. Square icons (`kisalora-icon-512.png`, `kisalora-studio-icon.png`, `app/apple-icon.png`) share the `#101214` dark studio background so they blend seamlessly into the studio and marketing headers. A transparent raster emblem (`kisalora-emblem-transparent.png`) is used for floating headers, error pages, OG cards, watermarks, and favicons.
 
 Brand feel: modern fantasy, restrained cinematic wonder; roughly 50% modern SaaS, 30% cinematic fantasy, 20% organic/editorial. Landing page feels like stepping through a portal to a world of imagination. Studio is functional, clean and legible: consistent grid, clear navigation, space for images and timeline. No medieval clutter, role-playing-game chrome, purple, glowing neon, gratuitous badges, decorative numbering, excessive gradients or overuse of sparkles.
 
-## Core palette (canonical)
+## Core palette (canonical — Dark Studio Primary + Forest Green Accents)
 | Token | Hex | Usage |
 |---|---|---|
-| forest-950 | #10251F | Brand background, nav, dark hero |
-| forest-800 | #1D352D | Dark surface/sidebar/card |
-| gold-400 | #D6B56E | Logo, emphasis, primary call to action on dark background |
-| sage-400 | #8BAA91 | Secondary/accent, muted decorative color |
-| ivory-100 | #F1EDE0 | Main text on dark, light surfaces |
-| text-strong | #152820 | Proposed studio light primary text |
-| text-muted | #55665B | Proposed studio light secondary text |
-| surface-light | #FAF8F2 | Proposed studio workspace background |
-| border-light | #DBE1D7 | Proposed studio light divider |
-| danger | #B6493B | Destructive/error (with text) |
-| success | #276447 | Success state (with text) |
+| studio-bg / surface-primary | #101214 | Primary canvas across Studio, Marketing, Auth, Admin, Legal, and Error pages |
+| studio-panel | #16191C | Cards, headers, sidebars, policy panels, dialogs |
+| studio-raised | #1E2226 | Elevated interactive controls, form inputs, secondary buttons |
+| studio-border | #2C3136 | Subtle dividers and borders |
+| forest-950 / forest-800 | #10251F / #1D352D | Signature brand green accent: active nav pills, subtle atmospheric hero/banner glow, recommended card tint |
+| sage-400 / studio-green | #8EC4A0 | Positive states, synced continuity badges, savings tags, subtle green accents |
+| gold-400 / studio-accent | #DFBE78 | Logo emblem, emphasis, primary call to action on dark backgrounds (dark ink `#101412`) |
+| ivory-100 / studio-text | #F1EFE7 | Main high-contrast text (>15:1 on `#101214`) |
+| studio-muted | #A9B2B4 | Secondary readable text (>7:1 on `#101214`) |
+| danger | #FF9486 | Destructive/error accent on dark surfaces (with text) |
+| success | #8EC4A0 | Success state on dark surfaces (with text) |
 
-Use gold backgrounds with forest text, not gold text on ivory for small copy. For contrast, actually test WCAG AA ratios: 4.5:1 normal text, 3:1 large text/UI boundaries. Use a separate muted readable color for text, never opacity-only warnings. Studio and authentication use charcoal panels, ivory text, sage accents, and antique gold primary actions. Public pages use the marketing palette. Color tokens implemented as Tailwind CSS v4 theme/CSS variables; avoid hardcoded repetition.
+Use gold backgrounds with dark `#101412` ink; never use purple anywhere. Maintain WCAG AA ratios: ≥4.5:1 normal text, ≥3:1 large text/UI boundaries. Color tokens live in `app/globals.css` and Tailwind CSS v4 theme variables; avoid hardcoded light-ivory fallbacks.
 
 ## Typography
 - Editorial marketing headlines and logo-adjacent typography: Cormorant Garamond (regular/medium/semibold) with sensible serif fallback.

@@ -9,6 +9,7 @@ export type CatalogPlan = {
   code: PlanCode;
   version: number;
   priceCents: number;
+  annualPriceCents: number;
   currency: "USD";
   active: boolean;
   limits: ReturnType<typeof planLimits.parse>;
@@ -21,6 +22,7 @@ export async function activePlanCatalog(): Promise<CatalogPlan[]> {
     code: plan.code,
     version: plan.version,
     priceCents: plan.priceCents,
+    annualPriceCents: plan.annualPriceCents,
     currency: "USD",
     active: plan.active,
     limits: planLimits.parse(plan.limits),

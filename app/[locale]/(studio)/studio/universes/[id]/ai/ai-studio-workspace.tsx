@@ -9,10 +9,15 @@ import { Icon } from "@/app/studio-icon";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { terminalStatuses } from "@/modules/generation/contracts";
 import type { PlanLimits } from "@/modules/plans/catalog";
+import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import { ResizableColumns } from "../resizable-panels";
 import { AiPromptWorkbench } from "./ai-prompt-drawer";
 import { SceneGeneratorPanel } from "./scene-generator-panel";
-import { UniverseContextPanel, type ContextEntityItem } from "./universe-context-panel";
+import {
+  UniverseContextPanel,
+  type ContextEntityItem,
+  type ContextRelationshipItem,
+} from "./universe-context-panel";
 import css from "./ai-studio.module.css";
 
 type StudioTab = "image" | "video" | "scene" | "voice";
@@ -31,7 +36,10 @@ type Props = {
   universeId: string;
   path: string;
   editable: boolean;
+  creativeConfig: NormalizedCreativeConfig;
   initialTab?: string;
+  initialPrompt?: string;
+  initialRefs?: string[];
   status: {
     available: boolean;
     providerMode: "off" | "mock" | "fal";
@@ -42,6 +50,8 @@ type Props = {
   };
   characters: ContextEntityItem[];
   places: ContextEntityItem[];
+  worldEntries: ContextEntityItem[];
+  relationships: ContextRelationshipItem[];
   worldStyleTitle: string;
   worldStyle: string;
   stories: Array<{ value: string; label: string }>;
@@ -55,10 +65,15 @@ export function AiStudioWorkspace({
   universeId,
   path,
   editable,
+  creativeConfig,
   initialTab,
+  initialPrompt = "",
+  initialRefs = [],
   status,
   characters,
   places,
+  worldEntries,
+  relationships,
   worldStyleTitle,
   worldStyle,
   stories,
@@ -79,9 +94,11 @@ export function AiStudioWorkspace({
     if (next === tab && urlTab === next) return;
     push({ tab: next });
   }
-  const [promptDraft, setPromptDraft] = useState("");
-  const [scenePromptDraft, setScenePromptDraft] = useState("");
-  const [selectedRefs, setSelectedRefs] = useState<string[]>(() => (images[0]?.id ? [images[0].id] : []));
+  const [promptDraft, setPromptDraft] = useState(initialPrompt);
+  const [scenePromptDraft, setScenePromptDraft] = useState(initialPrompt);
+  const [selectedRefs, setSelectedRefs] = useState<string[]>(() => (
+    initialRefs.length > 0 ? initialRefs : (images[0]?.id ? [images[0].id] : [])
+  ));
   const [jobs, setJobs] = useState<JobFeedItem[]>(initialJobs);
   const [approvedIds, setApprovedIds] = useState<Set<string>>(() => new Set());
 
@@ -171,8 +188,9 @@ export function AiStudioWorkspace({
             <button
               key={entry}
               type="button"
+              role="tab"
               className={css.tab}
-              aria-pressed={tab === entry}
+              aria-selected={tab === entry}
               onClick={() => selectTab(entry)}
             >
               <Icon
@@ -207,6 +225,8 @@ export function AiStudioWorkspace({
                 worldStyle={worldStyle}
                 characters={characters}
                 places={places}
+                worldEntries={worldEntries}
+                relationships={relationships}
                 images={images}
                 selectedRefIds={activeRefsForTab}
                 maxRefs={maxRefsForTab}
@@ -245,6 +265,7 @@ export function AiStudioWorkspace({
                 planCode={status.planCode}
                 enabled={status.limits.aiSceneGenerator}
                 editable={editable}
+                creativeConfig={creativeConfig}
                 stories={stories}
                 locations={places.map((p) => ({ value: p.versionId, label: p.name }))}
                 characters={characters.map((c) => ({ value: c.versionId, label: c.name }))}
@@ -306,7 +327,8 @@ function JobCard({
     <article className={css.jobCard}>
       <div className={css.jobHead}>
         <strong>{job.modelCode}</strong>
-        <span className={`${css.pill} ${job.status === "COMPLETED" ? css.pillGreen : css.pillGold}`}>
+        <span className={job.status === "COMPLETED" ? css.statusDone : css.statusActive}>
+          <i className={css.statusDot} aria-hidden="true" />
           {t(`status.${job.status}`)}
         </span>
       </div>

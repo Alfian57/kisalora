@@ -5,6 +5,7 @@ import { useRef, type ChangeEvent } from "react";
 import { FieldCaption } from "@/app/form-fields";
 import { ModelBrandLogo } from "@/app/model-select-dropdown";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import workspace from "@/app/workspace.module.css";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { modelKinds, modelRegistry } from "@/modules/generation/model-registry";
@@ -21,9 +22,9 @@ const groups = [
   { title: "planQuotaGroup", fields: ["credits", "creditPeriod", "monthlyLlmCalls", "storageBytes", "jobs", "renders", "maxRenderSeconds", "maxRenderHeight"] },
   { title: "planAiGroup", fields: [
     "aiImageGeneration", "aiCharacterStudio", "aiWorldStudio", "aiSceneGenerator",
-    "standardVideo", "aiVoiceGeneration", "individualShotRegeneration", "premiumGeneration",
+    "standardVideo", "aiVoiceGeneration", "aiAutoCaption", "individualShotRegeneration", "premiumGeneration",
   ] },
-  { title: "planProductionGroup", fields: ["fullReferenceKit", "advancedContinuity", "sequencer", "priorityQueue"] },
+  { title: "planProductionGroup", fields: ["fullReferenceKit", "advancedContinuity", "sequencer", "renderWatermark", "priorityQueue"] },
 ] as const satisfies ReadonlyArray<{ title: keyof Copy; fields: readonly (keyof PlanLimits)[] }>;
 
 const displayUnits: Partial<Record<keyof PlanLimits, AdminUnit>> = {
@@ -175,8 +176,12 @@ export function PlanLimitsSummary({ limits, copy, plan }: { limits: PlanLimits; 
       <Icon name="list" size={14} />{locale === "id" ? "Lihat batas" : "Limits"}
     </button>
     <WorkspaceDialog ref={dialog} wide className={styles.planDialog} title={labels.title} description={plan} onClose={() => trigger.current?.focus()}
-      headerAction={<button autoFocus className={styles.drawerClose} type="button"
-        aria-label={copy.closePlanDialog} onClick={() => dialog.current?.close()}><Icon name="close" /></button>}>
+      headerAction={
+        <Tooltip content={copy.closePlanDialog} side="bottom">
+          <button autoFocus className={styles.drawerClose} type="button"
+            aria-label={copy.closePlanDialog} onClick={() => dialog.current?.close()}><Icon name="close" /></button>
+        </Tooltip>
+      }>
       <div className={`${styles.planColumns} ${styles.planSummary}`}>
         {groups.map(({ title, fields }) => <section key={title} className={styles.limitsEditor}>
           <h3>{copy[title]}</h3>

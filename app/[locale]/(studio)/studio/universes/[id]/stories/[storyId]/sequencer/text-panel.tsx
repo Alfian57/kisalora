@@ -1,10 +1,25 @@
 import { useTranslations } from "next-intl";
+import type { EditorScene, Media } from "@/modules/timeline/assembly";
+import type { Composition } from "@/modules/timeline/composition";
 import { cssFontFamily, TEXT_PRESETS, type TextPresetSpec } from "@/modules/timeline/text";
+import { CaptionTools } from "./caption-tools";
 import { Tool } from "./controls";
 import styles from "./editor.module.css";
 
-export function TextPanel({ canEdit, addTitle, addCaption }: {
+export function TextPanel({
+  storyId, storyTitle, data, media, scenes, canEdit, aiAutoCaption, owner,
+  change, flush, addTitle, addCaption,
+}: {
+  storyId: string;
+  storyTitle: string;
+  data: Composition;
+  media: Map<string, Media>;
+  scenes: readonly EditorScene[];
   canEdit: boolean;
+  aiAutoCaption: boolean;
+  owner: boolean;
+  change: (next: Composition, group?: string) => boolean;
+  flush: () => Promise<{ revision: number } | null>;
   addTitle: (preset?: TextPresetSpec) => void;
   addCaption: () => void;
 }) {
@@ -35,6 +50,18 @@ export function TextPanel({ canEdit, addTitle, addCaption }: {
           </button>
         ))}
       </div>
+      <CaptionTools
+        storyId={storyId}
+        storyTitle={storyTitle}
+        data={data}
+        media={media}
+        scenes={scenes}
+        canEdit={canEdit}
+        aiAutoCaption={aiAutoCaption}
+        owner={owner}
+        change={change}
+        flush={flush}
+      />
     </div>
   );
 }

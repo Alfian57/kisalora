@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useState, type ReactNode } from
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import type { StudioSidebarData } from "@/modules/universe/hub";
 import type { TourId, TourStatus, UserTourState } from "@/modules/universe/tours";
 import { GuidedTour } from "../tour/guided-tour";
@@ -147,17 +148,18 @@ export function StudioBar({ children, toggle, hubSidebar = false, sidebarCollaps
       project={Boolean(children)}
       sidebar={hubSidebar ? { collapsed: sidebarCollapsed } : undefined}
       collapseButton={hubSidebar && (
-        <button
-          type="button"
-          className={styles.collapseToggle}
-          title={t(collapsed ? "expand" : "collapse")}
-          aria-label={t(collapsed ? "expand" : "collapse")}
-          aria-controls="project-hub-sidebar"
-          aria-expanded={!collapsed}
-          onClick={toggleSidebar}
-        >
-          <Icon name={collapsed ? "chevronRight" : "chevronLeft"} size={16} />
-        </button>
+        <Tooltip content={t(collapsed ? "expand" : "collapse")} side="bottom">
+          <button
+            type="button"
+            className={styles.collapseToggle}
+            aria-label={t(collapsed ? "expand" : "collapse")}
+            aria-controls="project-hub-sidebar"
+            aria-expanded={!collapsed}
+            onClick={toggleSidebar}
+          >
+            <Icon name={collapsed ? "chevronRight" : "chevronLeft"} size={16} />
+          </button>
+        </Tooltip>
       )}
       toggle={toggle}
       accountLinks={entries}
@@ -165,23 +167,26 @@ export function StudioBar({ children, toggle, hubSidebar = false, sidebarCollaps
         <>
           <div className={styles.tools} id="studio-actions" />
           {showTourButton && !account.restricted && tour && (
-            <button
-              type="button"
-              className={styles.tourReplay}
-              title={tourLabel}
-              aria-label={tourLabel}
-              data-tour-replay={resolvedTour}
-              onClick={() => tour.replayTour(resolvedTour)}
-            >
-              ?
-            </button>
+            <Tooltip content={tourLabel} side="bottom">
+              <button
+                type="button"
+                className={styles.tourReplay}
+                aria-label={tourLabel}
+                data-tour-replay={resolvedTour}
+                onClick={() => tour.replayTour(resolvedTour)}
+              >
+                ?
+              </button>
+            </Tooltip>
           )}
           {!account.restricted && (
-            <Link className={styles.balance} href={`${base}/billing`} data-tour="studio-credits">
-              <Icon name="wallet" size={16} />
-              <span>{t("credits", { count: account.credits })}</span>
-              {account.mock && <small>{t("mock")}</small>}
-            </Link>
+            <Tooltip content={account.mock ? `${t("billing")} · ${t("mock")}` : t("billing")} side="bottom">
+              <Link className={styles.balance} href={`${base}/billing`} data-tour="studio-credits">
+                <Icon name="wallet" size={16} />
+                <span>{t("credits", { count: account.credits })}</span>
+                {account.mock && <small>{t("mock")}</small>}
+              </Link>
+            </Tooltip>
           )}
         </>
       )}

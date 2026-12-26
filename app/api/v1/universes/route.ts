@@ -17,5 +17,5 @@ export function GET(request: Request) {
 }
 
 export function POST(request: Request) {
-  return accountMutation(request, async (id) => createUniverse(id, universeInput.parse(await readJson(request))), 201);
+  return accountMutation(request, async (id) => createUniverse(id, universeInput.parse(await readJson(request, 65_536))), 201);
 }

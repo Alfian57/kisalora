@@ -2,15 +2,21 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
-import { hasPersonaDetails, spectrumAxes } from "@/modules/story/persona";
+import { Tooltip } from "@/app/studio-tooltip";
+import { hasPersonaDetails, resolveEffectiveSpectrum } from "@/modules/story/persona";
 import {
-  categoryPalette,
+  getRelationshipCategoryPalette,
+  relationshipCategories,
+  relationshipStatuses,
   type GraphCharacterNode,
   type RelationshipItem,
 } from "@/modules/story/relationship-contracts";
+import type { EntityConnections } from "@/modules/universe/connections";
+import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import { Still, type Option } from "../creative-ui";
+import { EntityConnectionsPanel } from "../entity-connections-panel";
 import { StudioEmptyState } from "../studio-cards";
 import { RelationshipInlineEditor } from "./relationship-inline-editor";
 import cardCss from "../studio-cards.module.css";
@@ -25,6 +31,8 @@ type PanelProps = {
   universeId: string;
   path: string;
   editable: boolean;
+  creativeConfig: NormalizedCreativeConfig;
+  connectionsByCharacter: Record<string, EntityConnections>;
   characters: GraphCharacterNode[];
   relationships: RelationshipItem[];
   filteredRelationships: RelationshipItem[];
@@ -36,14 +44,26 @@ type PanelProps = {
   onDeleteEdge: (edge: RelationshipItem) => void;
 };
 
+const builtinCatSet = new Set<string>(relationshipCategories);
+const builtinStatusSet = new Set<string>(relationshipStatuses);
+
 export function RelationshipPanel({
-  universeId, path, editable, characters, relationships, filteredRelationships, stories, selection,
+  universeId, path, editable, creativeConfig, connectionsByCharacter,
+  characters, relationships, filteredRelationships, stories, selection,
   onSelectEdge, onSelectNode, onEdgeUpdated, onDeleteEdge,
 }: PanelProps) {
   const t = useTranslations("relationships");
   const pt = useTranslations("persona");
   const prod = useTranslations("production");
+  const locale = useLocale();
   const [editingEdge, setEditingEdge] = useState(false);
+
+  const catLabel = (cat: string) => {
+    const custom = creativeConfig.relationshipCategories.find((item) => item.slug === cat);
+    if (custom) return custom.label;
+    return builtinCatSet.has(cat) ? t(`categories.${cat as (typeof relationshipCategories)[number]}`) : cat;
+  };
+  const statusLabel = (st: string) => (builtinStatusSet.has(st) ? t(`statuses.${st as (typeof relationshipStatuses)[number]}`) : st);
 
   const selectedEdgeId = selection.kind === "edge" ? selection.id : null;
   const [prevSelectedEdgeId, setPrevSelectedEdgeId] = useState<string | null>(selectedEdgeId);
@@ -60,7 +80,7 @@ export function RelationshipPanel({
     if (edge) {
       const source = charMap.get(edge.sourceCharacterId);
       const target = charMap.get(edge.targetCharacterId);
-      const palette = categoryPalette[edge.category];
+      const palette = getRelationshipCategoryPalette(edge.category);
       return (
         <aside className={css.panel}>
           <div className={css.panelHeader}>
@@ -68,30 +88,32 @@ export function RelationshipPanel({
               <h2 style={{ margin: 0 }}>{edge.label}</h2>
               {editable && (
                 <div style={{ display: "flex", gap: 6 }}>
-                  <button
-                    type="button"
-                    className={cardCss.iconEditBtn}
-                    data-active={editingEdge || undefined}
-                    aria-label={editingEdge ? prod("close") : t("edit")}
-                    title={editingEdge ? prod("close") : t("edit")}
-                    onClick={() => setEditingEdge((v) => !v)}
-                  >
-                    <Icon name={editingEdge ? "close" : "edit"} size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className={cardCss.iconEditBtn}
-                    aria-label={t("delete")}
-                    title={t("delete")}
-                    onClick={() => onDeleteEdge(edge)}
-                  >
-                    <Icon name="trash" size={14} />
-                  </button>
+                  <Tooltip content={editingEdge ? prod("close") : t("edit")}>
+                    <button
+                      type="button"
+                      className={cardCss.iconEditBtn}
+                      data-active={editingEdge || undefined}
+                      aria-label={editingEdge ? prod("close") : t("edit")}
+                      onClick={() => setEditingEdge((v) => !v)}
+                    >
+                      <Icon name={editingEdge ? "close" : "edit"} size={14} />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content={t("delete")}>
+                    <button
+                      type="button"
+                      className={cardCss.iconEditBtn}
+                      aria-label={t("delete")}
+                      onClick={() => onDeleteEdge(edge)}
+                    >
+                      <Icon name="trash" size={14} />
+                    </button>
+                  </Tooltip>
                 </div>
               )}
             </div>
             <small style={{ color: palette.text, fontWeight: 600 }}>
-              {t(`categories.${edge.category}`)} · {t(`statuses.${edge.status}`)} · {t(`directions.${edge.direction}`)}
+              {catLabel(edge.category)} · {statusLabel(edge.status)} · {t(`directions.${edge.direction}`)}
             </small>
             {edge.reverseLabel && !editingEdge && (
               <small style={{ color: "var(--studio-muted)" }}>
@@ -118,6 +140,7 @@ export function RelationshipPanel({
             <RelationshipInlineEditor
               key={`${edge.id}-${edge.revision}`}
               universeId={universeId}
+              creativeConfig={creativeConfig}
               edge={edge}
               onCancel={() => setEditingEdge(false)}
               onSaved={(updated) => {
@@ -203,14 +226,14 @@ export function RelationshipPanel({
               <div className={cardCss.traitBox}>
                 <small>{pt("spectrumSection")}</small>
                 <div className={css.miniSpectrum}>
-                  {spectrumAxes.map((axis) => (
-                    <div key={axis} className={css.miniAxis}>
+                  {resolveEffectiveSpectrum(node.persona, creativeConfig.personaSpectrumAxes, locale).map((axis) => (
+                    <div key={axis.id} className={css.miniAxis}>
                       <div className={css.miniAxisLabels}>
-                        <span>{pt(`axes.${axis}.left`)}</span>
-                        <span>{pt(`axes.${axis}.right`)}</span>
+                        <span>{axis.leftLabel}</span>
+                        <span>{axis.rightLabel}</span>
                       </div>
                       <div className={css.miniTrack}>
-                        <span className={css.miniThumb} style={{ left: `${node.persona.spectrum[axis]}%` }} />
+                        <span className={css.miniThumb} style={{ left: `${axis.value}%` }} />
                       </div>
                     </div>
                   ))}
@@ -235,6 +258,17 @@ export function RelationshipPanel({
             <p className={css.bondRowSub}>{pt("previewEmpty")}</p>
           )}
 
+          <div className={css.chipRow}>
+            <Link className={css.btn} href={`${path}/characters?character=${encodeURIComponent(node.id)}`}>
+              <Icon name="user" size={13} />{node.name}
+            </Link>
+          </div>
+
+          <EntityConnectionsPanel
+            connections={connectionsByCharacter[node.id]}
+            aiStudioHref={`${path}/ai?tab=image&character=${encodeURIComponent(node.id)}`}
+          />
+
           <div className={css.sectionBlock}>
             <span className={css.sectionLabel}>{t("characterBonds")} ({nodeEdges.length})</span>
             {nodeEdges.length > 0 ? (
@@ -242,13 +276,13 @@ export function RelationshipPanel({
                 {nodeEdges.map((edge) => {
                   const isSource = edge.sourceCharacterId === node.id;
                   const other = charMap.get(isSource ? edge.targetCharacterId : edge.sourceCharacterId);
-                  const palette = categoryPalette[edge.category];
+                  const palette = getRelationshipCategoryPalette(edge.category);
                   return (
                     <button key={edge.id} type="button" className={css.bondRow} onClick={() => onSelectEdge(edge.id)}>
                       <div className={css.bondRowTop}>
                         <strong>{isSource ? edge.label : (edge.reverseLabel || edge.label)}</strong>
                         <small style={{ color: palette.text, fontWeight: 600 }}>
-                          {t(`categories.${edge.category}`)}
+                          {catLabel(edge.category)}
                         </small>
                       </div>
                       <span className={css.bondRowSub}>
@@ -284,13 +318,13 @@ export function RelationshipPanel({
             {filteredRelationships.map((edge) => {
               const source = charMap.get(edge.sourceCharacterId);
               const target = charMap.get(edge.targetCharacterId);
-              const palette = categoryPalette[edge.category];
+              const palette = getRelationshipCategoryPalette(edge.category);
               return (
                 <button key={edge.id} type="button" className={css.bondRow} onClick={() => onSelectEdge(edge.id)}>
                   <div className={css.bondRowTop}>
                     <strong>{edge.label}</strong>
                     <small style={{ color: palette.text, fontWeight: 600 }}>
-                      {t(`categories.${edge.category}`)}
+                      {catLabel(edge.category)}
                     </small>
                   </div>
                   <span className={css.bondRowSub}>

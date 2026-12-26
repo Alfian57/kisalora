@@ -53,8 +53,10 @@ test("open and preview the auto-seeded Verdant sample on the project hub", async
 
     await page.getByRole("button", { name: editor.export, exact: true }).click();
     const exportDialog = page.getByRole("dialog");
-    await expect(exportDialog.getByText(editor.upgrade, { exact: true })).toBeVisible();
-    await expect(exportDialog.getByRole("button", { name: editor.render, exact: true })).toBeDisabled();
+    await expect(exportDialog).toBeVisible();
+    await expect(exportDialog).toContainText(/watermark/i);
+    await exportDialog.getByLabel(editor.scope).selectOption("range");
+    await expect(exportDialog.getByRole("button", { name: editor.render, exact: true })).toBeEnabled();
     await page.keyboard.press("Escape");
 
     await expect(preview.getByRole("button", { name: editor.play, exact: true })).toBeEnabled();

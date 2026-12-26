@@ -7,9 +7,12 @@ import { Icon } from "@/app/studio-icon";
 import {
   hasWorldProfileDetails,
   worldKindSectionKeys,
+  type BuiltinWorldRecordKind,
   type NormalizedWorldProfile,
   type WorldRecordKind,
+  type WorldSectionKey,
 } from "@/modules/world/world-profile";
+import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import type { Option } from "../creative-ui";
 import { StudioEmptyState } from "../studio-cards";
 import prodCss from "../production.module.css";
@@ -21,6 +24,7 @@ import css from "./world-profile.module.css";
 type StudioProps = {
   recordId: string;
   kind: WorldRecordKind;
+  creativeConfig?: NormalizedCreativeConfig;
   path: string;
   editable: boolean;
   editing: boolean;
@@ -36,15 +40,17 @@ type StudioProps = {
 };
 
 export function WorldProfileStudio({
-  recordId, kind, path, editable, editing, onEditingChange, initialProfile, initialRevision,
+  recordId, kind, creativeConfig, path, editable, editing, onEditingChange, initialProfile, initialRevision,
   people, places, stories, otherRecords, onSelectRecord, onProfileSaved,
 }: StudioProps) {
   const t = useTranslations("worldDetails");
   const [profile, setProfile] = useState(initialProfile);
   const [revision, setRevision] = useState(initialRevision);
 
-  const sectionKeys = worldKindSectionKeys[kind];
+  const sectionKeys: readonly WorldSectionKey[] =
+    kind in worldKindSectionKeys ? worldKindSectionKeys[kind as BuiltinWorldRecordKind] : [];
   const filledSections = sectionKeys.filter((k) => Boolean(profile.sections[k]));
+  const filledCustomSections = (profile.customSections ?? []).filter((s) => Boolean(s.value.trim()));
   const hasContent = hasWorldProfileDetails(profile);
   const labelFor = (list: Option[], id: string) => list.find((item) => item.value === id)?.label;
 
@@ -53,6 +59,7 @@ export function WorldProfileStudio({
       <WorldProfileEditor
         recordId={recordId}
         kind={kind}
+        creativeConfig={creativeConfig}
         initialProfile={profile}
         revision={revision}
         people={people}
@@ -117,7 +124,7 @@ export function WorldProfileStudio({
         </section>
       )}
 
-      {filledSections.length > 0 && (
+      {(filledSections.length > 0 || filledCustomSections.length > 0) && (
         <section className={cardCss.card}>
           <div className={cardCss.cardTitle}>
             <span className={cardCss.cardTitleLabel}>
@@ -130,6 +137,12 @@ export function WorldProfileStudio({
               <div key={fieldKey} className={cardCss.traitBox}>
                 <small>{t(`fields.${fieldKey}`)}</small>
                 <p>{profile.sections[fieldKey]}</p>
+              </div>
+            ))}
+            {filledCustomSections.map((sec) => (
+              <div key={sec.id} className={cardCss.traitBox}>
+                <small>{sec.title}</small>
+                <p>{sec.value}</p>
               </div>
             ))}
           </div>
@@ -194,7 +207,7 @@ export function WorldProfileStudio({
                 {profile.linkedLocationIds.map((locId) => {
                   const label = labelFor(places, locId);
                   return label ? (
-                    <Link key={locId} className={prodCss.btn} href={`${path}/places`}>
+                    <Link key={locId} className={prodCss.btn} href={`${path}/places?place=${encodeURIComponent(locId)}`}>
                       <Icon name="mapPin" size={13} />{label}
                     </Link>
                   ) : null;

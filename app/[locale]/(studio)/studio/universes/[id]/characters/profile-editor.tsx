@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { profileFields } from "@/modules/story/production";
+import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import {
   ReferenceGalleryPicker,
   resolveReferenceImageIds,
@@ -94,6 +96,7 @@ function CardField({ name, title, value, max = 400, multiline, required, number,
 export function ProfileEditor({
   id,
   person,
+  creativeConfig,
   images,
   stories,
   slots,
@@ -103,6 +106,7 @@ export function ProfileEditor({
 }: {
   id: string;
   person?: Person;
+  creativeConfig?: NormalizedCreativeConfig;
   images: Option[];
   people?: Option[];
   stories: Option[];
@@ -153,13 +157,16 @@ export function ProfileEditor({
     return centerMode ? <CardField key={spec.name} {...spec} /> : <Field key={spec.name} {...spec} />;
   }
 
+  const fieldOverrides = creativeConfig?.characterFieldOverrides;
   function fields(multiline: boolean, ...names: (typeof profileFields[number])[]) {
-    return names.map((field) => renderField({
-      name: field,
-      title: t(field),
-      value: p[field],
-      multiline: centerMode && multiline,
-    }));
+    return names
+      .filter((field) => !(field === "species" && fieldOverrides?.hideSpecies))
+      .map((field) => renderField({
+        name: field,
+        title: field === "species" && fieldOverrides?.speciesLabel ? fieldOverrides.speciesLabel : t(field),
+        value: p[field],
+        multiline: centerMode && multiline,
+      }));
   }
 
   function payload(data: FormData) {
@@ -394,18 +401,19 @@ export function ProfileEditor({
 
       {centerMode && showFab && (
         <div className={personaCss.saveFabDock}>
-          <button
-            type="button"
-            className={personaCss.saveFab}
-            data-visible="true"
-            aria-label={pt("scrollToSave")}
-            title={pt("scrollToSave")}
-            onClick={() => footerRef.current?.scrollIntoView({ behavior: "smooth", block: "end" })}
-          >
-            <Icon name="save" size={15} />
-            <span>{t("save")}</span>
-            <Icon name="chevronDown" size={14} />
-          </button>
+          <Tooltip content={pt("scrollToSave")}>
+            <button
+              type="button"
+              className={personaCss.saveFab}
+              data-visible="true"
+              aria-label={pt("scrollToSave")}
+              onClick={() => footerRef.current?.scrollIntoView({ behavior: "smooth", block: "end" })}
+            >
+              <Icon name="save" size={15} />
+              <span>{t("save")}</span>
+              <Icon name="chevronDown" size={14} />
+            </button>
+          </Tooltip>
         </div>
       )}
     </EditForm>

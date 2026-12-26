@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { studioPath } from "@/modules/universe/preferences";
 import css from "../../production.module.css";
 
@@ -74,25 +75,26 @@ export function StoryEpisodeSwitcher({
 
   return (
     <div ref={wrapRef} className={css.episodeWrap}>
-      <button
-        ref={triggerRef}
-        type="button"
-        className={css.episodeTrigger}
-        aria-expanded={open}
-        aria-haspopup="menu"
-        aria-label={`${ht("chooseEpisode")} · ${current?.title ?? ""}`}
-        title={et("switchEpisode")}
-        onClick={() => {
-          setQuery("");
-          setOpen((v) => !v);
-        }}
-      >
-        <Icon name="film" size={14} />
-        <span className={css.episodeTriggerLabel}>
-          {currentTag ? `${currentTag} · ` : ""}{current?.title}
-        </span>
-        <Icon name="chevronDown" size={13} />
-      </button>
+      <Tooltip content={et("switchEpisode")} side="bottom" disabled={open}>
+        <button
+          ref={triggerRef}
+          type="button"
+          className={css.episodeTrigger}
+          aria-expanded={open}
+          aria-haspopup="menu"
+          onClick={() => {
+            setQuery("");
+            setOpen((v) => !v);
+          }}
+        >
+          <span className="sr-only">{ht("chooseEpisode")}: </span>
+          <Icon name="film" size={14} />
+          <span className={css.episodeTriggerLabel}>
+            {currentTag ? `${currentTag} · ` : ""}{current?.title}
+          </span>
+          <Icon name="chevronDown" size={13} />
+        </button>
+      </Tooltip>
 
       {open && (
         <div className={css.episodeMenu} role="menu" aria-label={et("episodesList")}>

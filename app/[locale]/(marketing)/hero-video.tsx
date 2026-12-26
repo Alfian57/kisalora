@@ -1,7 +1,9 @@
 "use client";
 
+import Image from "next/image";
 import { useCallback, useEffect, useState } from "react";
 import { PageLoading } from "@/app/loading-state";
+import heroPoster from "@/public/marketing/elara-observatory-poster.webp";
 import styles from "./landing.module.css";
 import { SceneLoop } from "./scene-loop";
 
@@ -34,6 +36,15 @@ export function HeroVideo({ loadingLabel }: {
   return (
     <>
       <div className={styles.heroArt}>
+        <Image
+          alt=""
+          className={styles.heroPoster}
+          fetchPriority="high"
+          fill
+          priority
+          sizes="100vw"
+          src={heroPoster}
+        />
         <SceneLoop
           autoplayQuery="(aspect-ratio > 3/4) and (prefers-reduced-motion: no-preference)"
           desktopSrc="/marketing/elara-observatory-desktop.mp4"

@@ -17,6 +17,8 @@ import {
   type PlaceNodeItem,
   type PlaceType,
 } from "@/modules/world/place-contracts";
+import type { EntityConnections } from "@/modules/universe/connections";
+import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import { Still, type Option } from "../creative-ui";
 import { EntityHistoryPanel } from "../entity-history-panel";
 import { ResizableColumns } from "../resizable-panels";
@@ -36,6 +38,10 @@ type WorkspaceProps = {
   path: string;
   isOwner?: boolean;
   editable: boolean;
+  creativeConfig: NormalizedCreativeConfig;
+  connectionsByPlace: Record<string, EntityConnections>;
+  initialPlaceId?: string;
+  initialConnectionId?: string;
   initialPlaces: PlaceNodeItem[];
   initialConnections: LocationConnectionItem[];
   characters: Option[];
@@ -96,7 +102,9 @@ function autoPlacePositions(nodes: PlaceNodeItem[], edges: LocationConnectionIte
 }
 
 export function PlacesWorkspace({
-  universeId, path, isOwner = false, editable, initialPlaces, initialConnections, characters, stories, images, planCode, limits, provider,
+  universeId, path, isOwner = false, editable, creativeConfig, connectionsByPlace,
+  initialPlaceId, initialConnectionId,
+  initialPlaces, initialConnections, characters, stories, images, planCode, limits, provider,
 }: WorkspaceProps) {
   const t = useTranslations("places");
   const pt = useTranslations("production");
@@ -107,7 +115,40 @@ export function PlacesWorkspace({
   const [places, setPlaces] = useState<PlaceNodeItem[]>(initialPlaces);
   const [connections, setConnections] = useState<LocationConnectionItem[]>(initialConnections);
   const [positions, setPositions] = useState<PositionMap>(() => initialPlacePositions(initialPlaces));
-  const [selection, setSelection] = useState<Selection>({ kind: "none" });
+  const [selection, setSelection] = useState<Selection>(() => {
+    if (initialConnectionId && initialConnections.some((c) => c.id === initialConnectionId)) {
+      return { kind: "edge", id: initialConnectionId };
+    }
+    if (initialPlaceId && initialPlaces.some((p) => p.id === initialPlaceId)) {
+      return { kind: "node", id: initialPlaceId };
+    }
+    return { kind: "none" };
+  });
+
+  const builtinPlaceTypeSet = useMemo(() => new Set<string>(placeTypes), []);
+  const builtinConnCatSet = useMemo(() => new Set<string>(locationConnectionCategories), []);
+  const allPlaceTypes = useMemo(() => Array.from(new Set<string>([
+    ...placeTypes,
+    ...creativeConfig.placeTypes.map((p) => p.slug),
+    ...places.map((p) => p.placeProfile.placeType),
+  ])), [creativeConfig.placeTypes, places]);
+  const allConnCategories = useMemo(() => Array.from(new Set<string>([
+    ...locationConnectionCategories,
+    ...creativeConfig.connectionCategories.map((c) => c.slug),
+    ...connections.map((c) => c.category),
+  ])), [creativeConfig.connectionCategories, connections]);
+  const placeTypeLabel = useCallback((kind: string) => {
+    const custom = creativeConfig.placeTypes.find((p) => p.slug === kind);
+    if (custom) return custom.label;
+    if (builtinPlaceTypeSet.has(kind)) return t(`types.${kind as (typeof placeTypes)[number]}`);
+    return kind;
+  }, [builtinPlaceTypeSet, creativeConfig.placeTypes, t]);
+  const connCategoryLabel = useCallback((cat: string) => {
+    const custom = creativeConfig.connectionCategories.find((c) => c.slug === cat);
+    if (custom) return custom.label;
+    if (builtinConnCatSet.has(cat)) return t(`categories.${cat as (typeof locationConnectionCategories)[number]}`);
+    return cat;
+  }, [builtinConnCatSet, creativeConfig.connectionCategories, t]);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<PlaceType | "all">("all");
   const [categoryFilter, setCategoryFilter] = useState<LocationConnectionCategory | "all">("all");
@@ -398,13 +439,13 @@ export function PlacesWorkspace({
           <select className={relCss.filterSelect} aria-label={t("placeType")} value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value as PlaceType | "all")}>
             <option value="all">{t("allTypes")}</option>
-            {placeTypes.map((kind) => <option key={kind} value={kind}>{t(`types.${kind}`)}</option>)}
+            {allPlaceTypes.map((kind) => <option key={kind} value={kind}>{placeTypeLabel(kind)}</option>)}
           </select>
 
           <select className={relCss.filterSelect} aria-label={t("category")} value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value as LocationConnectionCategory | "all")}>
             <option value="all">{t("allCategories")}</option>
-            {locationConnectionCategories.map((cat) => <option key={cat} value={cat}>{t(`categories.${cat}`)}</option>)}
+            {allConnCategories.map((cat) => <option key={cat} value={cat}>{connCategoryLabel(cat)}</option>)}
           </select>
 
           {stories.length > 0 && (
@@ -484,6 +525,7 @@ export function PlacesWorkspace({
                   edges={filteredConnections}
                   positions={effectivePositions}
                   editable={effectiveEditable}
+                  creativeConfig={creativeConfig}
                   selectedNodeId={selection.kind === "node" ? selection.id : null}
                   selectedEdgeId={selection.kind === "edge" ? selection.id : null}
                   fitSignal={fitSignal}
@@ -513,7 +555,7 @@ export function PlacesWorkspace({
                           </div>
                           <div className={css.placeCardHead}>
                             <h3>{pl.name}</h3>
-                            <span className={relCss.badge}>{t(`types.${pl.placeProfile.placeType}`)}</span>
+                            <span className={css.placeTypeLabel}>{placeTypeLabel(pl.placeProfile.placeType)}</span>
                           </div>
                           <p className={css.placeCardDesc}>{pl.placeProfile.summary || pl.description}</p>
                         </div>
@@ -547,6 +589,8 @@ export function PlacesWorkspace({
                   <PlacePanel
                     path={path}
                     editable={effectiveEditable}
+                    creativeConfig={creativeConfig}
+                    connectionsByPlace={connectionsByPlace}
                     places={places}
                     connections={effectiveConnections}
                     filteredConnections={filteredConnections}
@@ -634,6 +678,7 @@ export function PlacesWorkspace({
         <PlaceDialog
           key={placeDialog.editing ? `${placeDialog.editing.id}-${placeDialog.editing.placeRevision}` : "new-place"}
           universeId={universeId}
+          creativeConfig={creativeConfig}
           editing={placeDialog.editing}
           characters={characters}
           stories={stories}
@@ -647,6 +692,7 @@ export function PlacesWorkspace({
         <PlaceConnectionDialog
           key={connSeed.editing?.id ?? `${connSeed.sourceLocationId}-${connSeed.targetLocationId}`}
           universeId={universeId}
+          creativeConfig={creativeConfig}
           places={places}
           stories={stories}
           seed={connSeed}

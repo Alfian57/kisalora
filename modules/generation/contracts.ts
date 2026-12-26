@@ -3,6 +3,8 @@ import {
   allModelCodes,
   aspectRatios,
   modelRegistryByCode,
+  resolveEffectiveDurationSeconds,
+  type ModelCapabilities,
 } from "./model-registry";
 
 export const modelCodes = allModelCodes as unknown as readonly [string, ...string[]];
@@ -18,7 +20,7 @@ export const generationModels: Record<
     minReferences: number;
     maxReferences: number;
     bytes: number;
-    durationSeconds?: 5 | 10;
+    durationSeconds?: number;
     language?: "en" | "id";
     displayName: string;
     tier: "draft" | "standard" | "premium";
@@ -50,12 +52,35 @@ export function generationCreditCost(
   modelCode: string,
   text = "",
   unitCredits?: number,
+  options?: {
+    durationSeconds?: number;
+    generateAudio?: boolean;
+    capabilities?: ModelCapabilities;
+  },
 ) {
   const entry = modelRegistryByCode.get(modelCode);
   const base = unitCredits ?? entry?.credits ?? 1;
-  return entry?.kind === "audio"
-    ? base * Math.max(1, Math.ceil(Array.from(text).length / 1000))
-    : base;
+  if (entry?.kind === "audio") {
+    return base * Math.max(1, Math.ceil(Array.from(text).length / 1000));
+  }
+  if (entry?.kind === "video") {
+    const caps = options?.capabilities ?? entry.capabilities;
+    const defaultDuration = caps.durationSpec?.defaultSeconds ?? caps.durationSeconds ?? 5;
+    const effectiveDuration = resolveEffectiveDurationSeconds(caps, options?.durationSeconds);
+    let credits = base;
+    if (effectiveDuration !== defaultDuration && defaultDuration > 0) {
+      if (caps.creditsPerSecond && caps.creditsPerSecond > 0) {
+        credits = Math.max(1, Math.ceil(effectiveDuration * caps.creditsPerSecond));
+      } else {
+        credits = Math.max(1, Math.ceil((base * effectiveDuration) / defaultDuration));
+      }
+    }
+    if (options?.generateAudio && caps.supportsNativeAudio) {
+      credits = Math.ceil(credits * 1.5);
+    }
+    return credits;
+  }
+  return base;
 }
 
 export const imageModels = {
@@ -77,12 +102,26 @@ export type GenerationFeature = (typeof generationFeatures)[number];
 const generationParameters = z
   .strictObject({
     prompt: z.string().trim().max(2000).optional(),
+    negativePrompt: z.string().trim().max(800).optional(),
     text: z.string().trim().min(1).max(4000).optional(),
     language: z.enum(["en", "id"]).optional(),
+    voiceProfileCode: z.string().trim().max(80).optional(),
     feature: z.enum(generationFeatures).optional(),
     title: z.string().trim().max(120).optional(),
     folder: z.string().trim().max(80).optional(),
     aspectRatio: z.enum(aspectRatios).optional(),
+    durationSeconds: z.number().int().min(1).max(60).optional(),
+    resolution: z.enum(["480p", "720p", "1080p"]).optional(),
+    endReferenceId: z.uuid().optional(),
+    audioReferenceId: z.uuid().optional(),
+    videoReferenceId: z.uuid().optional(),
+    dialogueId: z.uuid().optional(),
+    voiceProfileVersionId: z.uuid().optional(),
+    seed: z.number().int().min(0).max(2_147_483_647).optional(),
+    generateAudio: z.boolean().optional(),
+    enhanceVisualPromptEn: z.boolean().optional(),
+    relayFromShotId: z.uuid().optional(),
+    continuityWeave: z.string().trim().max(1200).optional(),
     characterVersionId: z.uuid().optional(),
     locationVersionId: z.uuid().optional(),
     worldRecordId: z.uuid().optional(),
@@ -92,9 +131,9 @@ const generationParameters = z
     customLookIndex: z.number().int().min(0).max(47).optional(),
   })
   .refine((parameters) => {
-    // Audio requires explicit text; visual/LLM may rely on entity RAG grounding + pre-prompt harness
     if (parameters.text) return true;
     if (parameters.prompt && parameters.prompt.trim().length > 0) return true;
+    if (parameters.videoReferenceId && parameters.audioReferenceId) return true;
     return Boolean(
       parameters.characterVersionId ||
         parameters.locationVersionId ||
@@ -103,7 +142,7 @@ const generationParameters = z
         parameters.sceneId ||
         parameters.targetSlot,
     );
-  }, { message: "Provide a prompt, text, or linked creative entity for context." });
+  }, { message: "Provide a prompt, text, lip-sync media pair, or linked creative entity for context." });
 
 export const quoteInput = z
   .strictObject({
@@ -123,17 +162,27 @@ export const quoteInput = z
       if (!model) return false;
       const minRefs = model.capabilities.minReferences ?? 0;
       const maxRefs = model.capabilities.maxReferences ?? 0;
+      const supportedRatios = model.capabilities.supportedAspectRatios;
+      const ratioOk =
+        !input.parameters.aspectRatio
+        || !supportedRatios
+        || supportedRatios.includes(input.parameters.aspectRatio);
+      const videoRefOk = !model.capabilities.requiresVideoInput || Boolean(input.parameters.videoReferenceId);
+      const audioRefOk = !model.capabilities.requiresAudioInput || Boolean(input.parameters.audioReferenceId);
       return (
         input.kind === model.kind &&
         input.referenceVersionIds.length >= minRefs &&
         input.referenceVersionIds.length <= maxRefs &&
+        ratioOk &&
+        videoRefOk &&
+        audioRefOk &&
         (model.kind !== "audio" || Boolean(input.parameters.text)) &&
         (model.kind === "audio" || !input.parameters.text) &&
         (!input.parameters.language ||
           (model.kind === "audio" && input.parameters.language === model.capabilities.language))
       );
     },
-    { path: ["modelCode"], message: "Model, input kind, language, or reference count is invalid." },
+    { path: ["modelCode"], message: "Model, input kind, aspect ratio, language, or reference count is invalid." },
   );
 
 export const jobInput = z.strictObject({

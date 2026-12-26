@@ -3,11 +3,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Icon, type IconName } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { useBrowseUrl } from "@/app/browse-url";
 import { BrowseSearchInput } from "@/app/browse-search-input";
 import type { CharacterHistoryEntry } from "@/modules/story/character-history";
 import type { RelationshipItem } from "@/modules/story/relationship-contracts";
 import type { PlanLimits } from "@/modules/plans/catalog";
+import type { EntityConnections } from "@/modules/universe/connections";
+import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { Still, useSave, type Option } from "../creative-ui";
 import type { Person, Usage } from "../reference-data";
@@ -48,6 +51,9 @@ const tabIcons: Record<CharacterTab, IconName> = {
 type Desk = {
   id: string; path: string; usage: Usage; isOwner?: boolean; editable: boolean; images: Option[]; stories: Option[];
   planCode: string; limits: PlanLimits; provider: "mock" | "fal";
+  creativeConfig: NormalizedCreativeConfig;
+  universeRevision: number;
+  connectionsByCharacter: Record<string, EntityConnections>;
   people: Person[]; relationships: RelationshipItem[]; browserIds: string[]; browserTotal: number; nextCursor: string | null;
   slots: Slot[]; initial: string; initialVersion: string; initialTab: string;
   initialHistory: CharacterHistoryEntry[];
@@ -55,6 +61,7 @@ type Desk = {
 
 export function CharacterDesk({
   id, path, usage, isOwner = false, editable, images, stories, planCode, limits, provider,
+  creativeConfig, universeRevision, connectionsByCharacter,
   people, relationships, browserIds, browserTotal, nextCursor, slots,
   initial, initialVersion, initialTab, initialHistory,
 }: Desk) {
@@ -347,16 +354,17 @@ export function CharacterDesk({
                   <small>{pt("subtitle")}</small>
                 </div>
                 {canEditNow && (
-                  <button
-                    type="button"
-                    className={tabCss.heroIconBtn}
-                    data-active={editingPersona || undefined}
-                    aria-label={editingPersona ? pt("cancel") : pt("edit")}
-                    title={editingPersona ? pt("cancel") : pt("edit")}
-                    onClick={() => setEditingPersona((prev) => !prev)}
-                  >
-                    <Icon name={editingPersona ? "close" : "edit"} size={15} />
-                  </button>
+                  <Tooltip content={editingPersona ? pt("cancel") : pt("edit")}>
+                    <button
+                      type="button"
+                      className={tabCss.heroIconBtn}
+                      data-active={editingPersona || undefined}
+                      aria-label={editingPersona ? pt("cancel") : pt("edit")}
+                      onClick={() => setEditingPersona((prev) => !prev)}
+                    >
+                      <Icon name={editingPersona ? "close" : "edit"} size={15} />
+                    </button>
+                  </Tooltip>
                 )}
               </div>
             )}
@@ -367,16 +375,17 @@ export function CharacterDesk({
                   <small>{t("profileSubtitle")}</small>
                 </div>
                 {canEditNow && (
-                  <button
-                    type="button"
-                    className={tabCss.heroIconBtn}
-                    data-active={editingProfile || undefined}
-                    aria-label={editingProfile ? pt("cancel") : t("profileEdit")}
-                    title={editingProfile ? pt("cancel") : t("profileEdit")}
-                    onClick={() => setEditingProfile((prev) => !prev)}
-                  >
-                    <Icon name={editingProfile ? "close" : "edit"} size={15} />
-                  </button>
+                  <Tooltip content={editingProfile ? pt("cancel") : t("profileEdit")}>
+                    <button
+                      type="button"
+                      className={tabCss.heroIconBtn}
+                      data-active={editingProfile || undefined}
+                      aria-label={editingProfile ? pt("cancel") : t("profileEdit")}
+                      onClick={() => setEditingProfile((prev) => !prev)}
+                    >
+                      <Icon name={editingProfile ? "close" : "edit"} size={15} />
+                    </button>
+                  </Tooltip>
                 )}
               </div>
             )}
@@ -407,6 +416,7 @@ export function CharacterDesk({
               <CharacterProfileTab
                 universeId={id}
                 person={displayPerson}
+                creativeConfig={creativeConfig}
                 editable={canEditNow}
                 editing={editingProfile && canEditNow}
                 images={images}
@@ -419,6 +429,10 @@ export function CharacterDesk({
             {tab === "persona" && (
               <PersonaStudio
                 key={`${displayPerson.id}-${displayPerson.personaRevision}-${activePreview?.id ?? "live"}`}
+                universeId={id}
+                universeRevision={universeRevision}
+                creativeConfig={creativeConfig}
+                isOwner={isOwner}
                 characterId={displayPerson.id}
                 path={path}
                 editable={canEditNow}
@@ -438,6 +452,7 @@ export function CharacterDesk({
                 aiAllowed={canEditNow && isOwner}
                 fullReferenceKit={limits.fullReferenceKit}
                 provider={provider}
+                customLookKinds={creativeConfig.customLookKinds}
                 slots={displayPerson.slots.map((s) => ({
                   slot: s.slot,
                   assetId: s.assetId,
@@ -453,6 +468,7 @@ export function CharacterDesk({
                 person={displayPerson}
                 latest={latest}
                 relationships={graphLinks}
+                path={path}
                 onSelectCharacter={(charId) => choose(charId)}
               />
             )}
@@ -464,7 +480,12 @@ export function CharacterDesk({
               />
             )}
             {tab === "usage" && (
-              <CharacterUsageTab usage={characterUsage} path={path} />
+              <CharacterUsageTab
+                usage={characterUsage}
+                path={path}
+                characterId={displayPerson.id}
+                connections={connectionsByCharacter[displayPerson.id]}
+              />
             )}
           </div>
         </div>}
@@ -484,6 +505,7 @@ export function CharacterDesk({
                 <ProfileEditor
                   key="new"
                   id={id}
+                  creativeConfig={creativeConfig}
                   people={options}
                   slots={slots}
                   stories={stories}

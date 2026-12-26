@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import type messages from "@/messages/en.json";
 import { useBrowseUrl } from "@/app/browse-url";
 import type { ProjectHubPageData, ProjectHubView } from "@/modules/universe/hub";
@@ -99,16 +100,16 @@ export function ProjectHub({ projects, folders, counts, total, resume, nextCurso
           </label>
           <div className={styles.toggle}>
             {(["grid", "list"] as const).map((key) => (
-              <button
-                key={key}
-                type="button"
-                aria-label={t(key)}
-                title={t(key)}
-                aria-pressed={list === (key === "list")}
-                onClick={() => push({ layout: key === "grid" ? null : key })}
-              >
-                <Icon name={key} size={16} />
-              </button>
+              <Tooltip key={key} content={t(key)} side="bottom">
+                <button
+                  type="button"
+                  aria-label={t(key)}
+                  aria-pressed={list === (key === "list")}
+                  onClick={() => push({ layout: key === "grid" ? null : key })}
+                >
+                  <Icon name={key} size={16} />
+                </button>
+              </Tooltip>
             ))}
           </div>
         </div>

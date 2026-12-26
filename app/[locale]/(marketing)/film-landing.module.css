@@ -168,6 +168,15 @@
   background: var(--landing-panel);
 }
 
+.scenePoster {
+  position: absolute;
+  z-index: -3;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
 .sceneVideo {
   position: absolute;
   z-index: -2;
@@ -177,6 +186,10 @@
   object-fit: cover;
   background-size: cover;
   background-position: center;
+}
+
+.sceneVideo[data-has-poster-image="true"][data-state="poster"] {
+  opacity: 0;
 }
 
 .openingReel figcaption {
@@ -273,7 +286,9 @@
 
 .filmSection {
   padding-block: clamp(2rem, 5vw, 4rem) clamp(3rem, 6vw, 6rem);
-  background: linear-gradient(145deg, var(--forest-950), var(--landing-panel) 50%);
+  background:
+    radial-gradient(ellipse at 14% 12%, rgb(29 53 45 / 0.36), transparent 52%),
+    linear-gradient(160deg, #131619 0%, var(--landing-panel) 55%, var(--landing-bg) 100%);
 }
 
 .filmIntro {
@@ -594,9 +609,14 @@
   object-position: 42% 18%;
 }
 
-.productionFrame video {
+.productionFrame video,
+.productionFrame .scenePoster {
   object-position: 62% 0%;
   background-position: 62% 0%;
+}
+
+.productionFrame .scenePoster {
+  z-index: -3;
 }
 
 .productionFrame button {
@@ -737,6 +757,65 @@
   opacity: 0.55;
 }
 
+.billingToggleRow {
+  display: flex;
+  justify-content: center;
+  margin-block-end: 1.5rem;
+}
+
+.billingToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border-radius: 999px;
+  border: 1px solid var(--landing-rule);
+  background: var(--landing-panel);
+}
+
+.billingToggleBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-block-size: 2.5rem;
+  padding: 0.35rem 1.05rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--landing-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+
+.billingToggleBtn[data-active="true"] {
+  border-color: rgb(142 196 160 / 0.32);
+  background: #1c382d;
+  color: var(--landing-text);
+}
+
+.billingSaveBadge {
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  background: rgb(223 190 120 / 0.16);
+  color: var(--landing-accent);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.planBadgeMuted {
+  color: var(--landing-green);
+  font-size: 0.72rem;
+  font-weight: 650;
+}
+
+.annualSubNote {
+  margin-block-start: 0.25rem;
+  color: var(--landing-green);
+  font-size: 0.78rem;
+}
+
 .planGrid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -754,8 +833,9 @@
 }
 
 .planCard[data-recommended="true"] {
-  border-color: #887747;
-  background: #1a281f;
+  border-color: #3d6b56;
+  background: linear-gradient(165deg, #16231e 0%, #16191c 62%);
+  box-shadow: inset 0 1px 0 rgb(142 196 160 / 0.14), 0 0 0 1px rgb(223 190 120 / 0.22);
 }
 
 .planName {
@@ -807,7 +887,7 @@
 .planFeatures {
   display: grid;
   align-content: start;
-  border-block-start: 1px solid #37463b;
+  border-block-start: 1px solid var(--landing-rule);
   padding-block-start: 0.625rem;
 }
 
@@ -940,7 +1020,9 @@
 .faq {
   overflow-x: clip;
   border-block-start: 1px solid var(--landing-rule);
-  background: linear-gradient(110deg, var(--forest-950), var(--landing-panel) 70%);
+  background:
+    radial-gradient(ellipse at 10% 18%, rgb(29 53 45 / 0.32), transparent 48%),
+    linear-gradient(135deg, #131619 0%, var(--landing-panel) 70%);
 }
 
 .faqLayout {

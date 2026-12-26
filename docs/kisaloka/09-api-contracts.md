@@ -31,7 +31,8 @@ Pagination cursor + limit default 20 max 100; filters validated and scoped; stab
 | PATCH,DELETE | /templates/:id | update personal template metadata (with revision) / delete personal template and its private storage |
 | GET,POST | /admin/templates | admin list global templates / create global template (from project snapshot or custom starter, audited) |
 | PATCH,DELETE | /admin/templates/:id | admin update metadata or publish state / delete global template (audited) |
-| GET,PATCH,DELETE | /universes/:id | read/update/soft-delete |
+| GET,PATCH,DELETE | /universes/:id | read/update (including `creativeConfig` creative customization JSON)/soft-delete |
+| GET | /universes/:id/search?q= | scoped quick-jump search across characters, places, world records, stories, scenes, and assets |
 | GET,POST | /universes/:id/collaborators | owner reads roster or issues an email-bound Editor/Reviewer invitation link |
 | DELETE | /universes/:id/collaborators/:memberId | owner removes project access |
 | DELETE | /universes/:id/collaborators/invitations/:invitationId | owner revokes a pending invite |
@@ -177,8 +178,10 @@ POST /generation/jobs with Idempotency-Key header (unique per operation) and bod
 - `PATCH /api/v1/universes/:id/preferences` stores that user's folder, favorite or resume position. Resume data includes a mode, an episode ID, a playhead in milliseconds and a selected clip ID. The episode must belong to the project. Folders and preferences are personal, including those for shared projects.
 - `GET /api/v1/stories/:id/timeline` returns the saved composition and checkpoints. `PUT` takes the prior revision and complete new composition. Stale writes return `409 REVISION_CONFLICT`. Track and asset validation occurs on the server.
 - `POST /api/v1/stories/:id/timeline/checkpoints` creates a named checkpoint. `POST /api/v1/stories/:id/timeline/checkpoints/:checkpointId/restore` restores it against a supplied current revision. `DELETE` at the checkpoint resource removes only that checkpoint.
-- `POST /api/v1/render/jobs` accepts `schemaVersion: 2`, `universeId`, `storyId`, `revision`, `range` with `startMs` and `endMs`, and `height` of 720 or 1080. The server snapshots the specified revision. A retry uses `{ "retryJobId": "…" }` and the failed job's input snapshot. Both requests require an `Idempotency-Key`. Legacy quick export requests still work.
-- `GET /api/v1/render/jobs?storyId=:id` filters the owner's render history to an episode. Job reads return job state and output ID without the composition.
+- `POST /api/v1/stories/:id/timeline/auto-caption/quote` — returns server-computed credit estimate (`5 × ceil(durationMs / 60000)`), audio duration, provider mode (`mock` | `fal`), and model code (`audio-whisper`). Strictly requires owner access and a paid plan with `limits.aiAutoCaption = true` (returns `403 PLAN_FEATURE_RESTRICTED` on Explorer).
+- `POST /api/v1/stories/:id/timeline/auto-caption` — transcribes timeline audio or a selected audio/video clip into word-timed caption clips on track `C1` (`captionWords` for karaoke/wordPop animations). Enforces `limits.aiAutoCaption = true`, `allowWelcome: false` credit reservation via append-only ledger (committed on success, released on failure), rate limiting, and optional mock mode in development/test.
+- `POST /api/v1/render/jobs` accepts `schemaVersion: 2`, `universeId`, `storyId`, `revision`, `range` with `startMs` and `endMs`, and `height` of 720 or 1080. The server snapshots the specified revision and stamps server-derived `watermark = Boolean(effectivePlan.limits.renderWatermark)` (never client-supplied). A retry uses `{ "retryJobId": "…" }` and re-evaluates the owner's current plan limits (including `renderWatermark`, `maxRenderSeconds`, and `maxRenderHeight`) so downgrading never bypasses watermarks. Both requests require an `Idempotency-Key`.
+- `GET /api/v1/render/jobs?storyId=:id` filters the owner's render history to an episode. Job reads return job state, output ID, and `watermark` boolean without the composition.
 
 
 ## Additional Implemented Endpoints (AI, Vouchers, Audit, Avatar, Tours, MCP, Support)
@@ -192,3 +195,17 @@ POST /generation/jobs with Idempotency-Key header (unique per operation) and bod
 - `GET/POST /api/v1/me/mcp-tokens` & `DELETE /api/v1/me/mcp-tokens/:id` — personal Bearer token CRUD (`ksl_...`, SHA-256 hashed, scopes `read | write | generate`).
 - `POST /api/v1/mcp` — Streamable HTTP JSON-RPC 2.0 MCP server (27 domain tools + 2 resources, Bearer auth, Origin DNS-rebinding guard, PG-backed 60 req/min rate limit).
 - `POST /api/v1/support/chat` — bilingual RAG customer support chatbot strictly allowlisted to public product docs, FAQs, and live public catalog facts; rejects `system`/`tool` roles, enforces PG-backed rate limits, and scrubs secrets/HTML.
+
+## Newly Implemented Platform Endpoints (Waves 2–5)
+- `GET/POST /api/v1/me/onboarding` — read/save standalone onboarding goal & locale, and optionally seed sample or create blank starter project.
+- `GET/POST /api/v1/account/export` & `POST /api/v1/account/delete` — queue privacy-safe Account Data Export ZIP; self-service account deletion with re-auth, open billing-review check, Dodo cancel scheduling, storage purge, PII anonymization, and purchased-template preservation.
+- `GET/POST /api/v1/universes/:id/voice-profiles`, `PATCH/DELETE /api/v1/voice-profiles/:id`, `POST /api/v1/voice-profiles/:id/versions`, `POST /api/v1/voice-profile-versions/:id/approve`, `GET /api/v1/voice-profiles/samples/:voiceCode` (0-credit WAV preview), and `POST /api/v1/dialogue/:id/generate-audio` (202 queued TTS with auto-link).
+- `POST /api/v1/universes/:id/exports/jobs`, `GET /api/v1/exports`, `GET /api/v1/exports/:id`, `GET /api/v1/exports/:id/download` — persistent async ZIP export queue & authorized streaming/redirect downloads across `local` or `s3`.
+- `POST /api/v1/universes/import-portable` — full portable project ZIP import (zip-slip/zip-bomb guards, Sharp + `ffprobe` validation, disk/storage quota checks, full entity & timeline ID remapping).
+- `GET /api/v1/universes/:id/assets/:assetId/provenance` — upstream/downstream `asset_dependencies` lineage.
+- `POST /api/v1/admin/generation-jobs/:id/resolve` — admin audited `release` or `recover` action for `RECONCILIATION` AI jobs.
+- `POST /api/webhooks/fal` — Fal ED25519 JWKS-verified webhook receiver (gated by `FAL_WEBHOOK_ENABLED=true`, 5-min replay window, incremental 1 MB cap, IP rate limit).
+- `GET /api/v1/marketplace` (public), `GET/POST /api/v1/marketplace/listings`, `PATCH/DELETE /api/v1/marketplace/listings/:id`, `POST /api/v1/marketplace/listings/:id/purchase`, `GET /api/v1/admin/marketplace`, `PATCH /api/v1/admin/marketplace/:id` — Creator Marketplace browse, publish, moderation, and idempotent 80/20 purchase.
+- `GET/POST /api/v1/billing/project-pass` — list active One-Project Passes or create a `$14 USD` / 30-day single-universe checkout intent (`mock` or Dodo).
+- `POST /api/v1/shots/:id/visual-consistency` — deterministic Sharp visual consistency scoring + optional consent/role/plan-gated OpenRouter vision augmentation.
+- `GET/POST /api/v1/teams`, `GET/PATCH/DELETE /api/v1/teams/:id`, `POST /api/v1/teams/:id/invitations`, `POST /api/v1/teams/invitations/accept`, `DELETE /api/v1/teams/:id/members/:memberId`, `PATCH /api/v1/universes/:id/team` — Organization / Team Workspaces CRUD, hashed invitations, seat-cap enforcement, and project linking.

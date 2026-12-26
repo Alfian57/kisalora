@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import type messages from "@/messages/en.json";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { requestError } from "../../../studio-actions";
 import { CardField } from "../studio-cards";
@@ -74,26 +75,28 @@ export function AssetMetadata({ asset, copy, parents, editable = true, onMutated
         </div>
         {editable && (
           <div style={{ display: "flex", gap: 6 }}>
-            <button
-              type="button"
-              className={cardCss.iconEditBtn}
-              disabled={busy}
-              aria-label={asset.archived ? copy.restoreAsset : copy.archiveAsset}
-              title={asset.archived ? copy.restoreAsset : copy.archiveAsset}
-              onClick={() => void update({ archived: !asset.archived })}
-            >
-              <Icon name={asset.archived ? "history" : "archive"} size={14} />
-            </button>
-            <button
-              type="button"
-              className={cardCss.iconEditBtn}
-              data-active={editing || undefined}
-              aria-label={editing ? t("close") : t("edit")}
-              title={editing ? t("close") : t("edit")}
-              onClick={() => setEditing((v) => !v)}
-            >
-              <Icon name={editing ? "close" : "edit"} size={14} />
-            </button>
+            <Tooltip content={asset.archived ? copy.restoreAsset : copy.archiveAsset} side="top">
+              <button
+                type="button"
+                className={cardCss.iconEditBtn}
+                disabled={busy}
+                aria-label={asset.archived ? copy.restoreAsset : copy.archiveAsset}
+                onClick={() => void update({ archived: !asset.archived })}
+              >
+                <Icon name={asset.archived ? "history" : "archive"} size={14} />
+              </button>
+            </Tooltip>
+            <Tooltip content={editing ? t("close") : t("edit")} side="top">
+              <button
+                type="button"
+                className={cardCss.iconEditBtn}
+                data-active={editing || undefined}
+                aria-label={editing ? t("close") : t("edit")}
+                onClick={() => setEditing((v) => !v)}
+              >
+                <Icon name={editing ? "close" : "edit"} size={14} />
+              </button>
+            </Tooltip>
           </div>
         )}
       </div>

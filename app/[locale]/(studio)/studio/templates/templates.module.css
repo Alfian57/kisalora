@@ -38,12 +38,9 @@
   gap: 0.5rem;
 }
 
-.countBadge {
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 12px;
-  background: var(--studio-raised);
-  border: 1px solid var(--studio-border);
+.countMuted {
+  font-size: 13px;
+  font-weight: 500;
   color: var(--studio-muted);
 }
 
@@ -80,23 +77,17 @@
   font-size: 15px;
 }
 
-.badge {
+.categoryTag {
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 4px;
+  border-left: 2px solid var(--studio-green);
   font-size: 11px;
   font-weight: 600;
-  background: var(--studio-active);
+  background: rgb(255 255 255 / 4%);
   color: var(--studio-green);
-  border: 1px solid #355845;
   white-space: nowrap;
-}
-
-.badgeDraft {
-  background: #2b2720;
-  color: var(--studio-accent);
-  border-color: #55472c;
 }
 
 .desc {
@@ -106,19 +97,11 @@
   line-height: 1.5;
 }
 
-.stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.statPill {
-  padding: 2px 8px;
-  border-radius: 6px;
-  font-size: 11.5px;
-  background: var(--studio-bg);
-  border: 1px solid var(--studio-border);
+.statsLine {
+  margin: 0;
+  font-size: 12px;
   color: var(--studio-muted);
+  line-height: 1.45;
 }
 
 .cardActions {

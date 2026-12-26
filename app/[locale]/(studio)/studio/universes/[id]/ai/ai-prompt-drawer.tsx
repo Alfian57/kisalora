@@ -72,6 +72,7 @@ export type AiPromptWorkbenchProps = {
   worldRecordId?: string;
   storyId?: string;
   sceneId?: string;
+  defaultLanguage?: string;
   targetSlot?: string;
   autoPromptText?: string;
   compact?: boolean;
@@ -104,6 +105,7 @@ export function AiPromptWorkbench({
   worldRecordId,
   storyId,
   sceneId,
+  defaultLanguage,
   targetSlot,
   autoPromptText,
   compact = false,
@@ -160,8 +162,10 @@ export function AiPromptWorkbench({
       }
     }
   }
-  const [aspectRatio, setAspectRatio] = useState<"1:1" | "16:9" | "9:16" | "4:3" | "3:4">("1:1");
-  const [language, setLanguage] = useState<"en" | "id">(locale === "id" ? "id" : "en");
+  const initialCreativeLang: "en" | "id" = (defaultLanguage ?? locale).toLowerCase().startsWith("id") ? "id" : "en";
+  const [aspectRatio, setAspectRatio] = useState<"1:1" | "16:9" | "9:16" | "4:3" | "3:4">("16:9");
+  const [durationSeconds, setDurationSeconds] = useState<number>(5);
+  const [language, setLanguage] = useState<"en" | "id">(initialCreativeLang);
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -252,6 +256,7 @@ export function AiPromptWorkbench({
             ...(prompt.trim() ? { prompt: prompt.trim() } : {}),
             feature,
             aspectRatio,
+            ...(activeKind === "video" ? { durationSeconds } : {}),
             ...(title.trim() ? { title: title.trim() } : {}),
             ...(characterVersionId ? { characterVersionId } : {}),
             ...(locationVersionId ? { locationVersionId } : {}),
@@ -424,6 +429,12 @@ export function AiPromptWorkbench({
           onChange={(code, model) => {
             setSelectedModelCode(code);
             setSelectedModel(model);
+            const nextSpec = model?.capabilities?.durationSpec;
+            if (nextSpec) {
+              setDurationSeconds(nextSpec.defaultSeconds);
+            } else if (model?.durationSeconds) {
+              setDurationSeconds(model.durationSeconds);
+            }
             setQuote(null);
             if (model && (model.maxReferences ?? 0) > 0 && references.length > (model.maxReferences ?? 0)) {
               setReferences(references.slice(0, model.maxReferences));
@@ -467,16 +478,38 @@ export function AiPromptWorkbench({
             </label>
           )}
 
-          {activeKind === "image" && (
+          {(activeKind === "image" || activeKind === "video") && (
             <label className={css.field}>
               <FieldCaption>{isId ? "Rasio Aspek" : "Aspect Ratio"}</FieldCaption>
               <select value={aspectRatio} disabled={busy} onChange={(e) => { setAspectRatio(e.target.value as typeof aspectRatio); setQuote(null); }}>
-                <option value="1:1">1:1</option>
                 <option value="16:9">16:9</option>
                 <option value="9:16">9:16</option>
+                <option value="1:1">1:1</option>
                 <option value="4:3">4:3</option>
                 <option value="3:4">3:4</option>
               </select>
+            </label>
+          )}
+
+          {activeKind === "video" && (
+            <label className={css.field}>
+              <FieldCaption>{isId ? "Durasi (dtk)" : "Duration (s)"}</FieldCaption>
+              {selectedModel?.capabilities?.durationSpec?.mode === "enum" && selectedModel.capabilities.durationSpec.allowedSeconds?.length ? (
+                <select value={durationSeconds} disabled={busy} onChange={(e) => { setDurationSeconds(Number(e.target.value)); setQuote(null); }}>
+                  {selectedModel.capabilities.durationSpec.allowedSeconds.map((s) => (
+                    <option key={s} value={s}>{s}s</option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="number"
+                  min={selectedModel?.capabilities?.durationSpec?.minSeconds ?? 3}
+                  max={selectedModel?.capabilities?.durationSpec?.maxSeconds ?? selectedModel?.durationSeconds ?? 10}
+                  value={durationSeconds}
+                  disabled={busy}
+                  onChange={(e) => { setDurationSeconds(Number(e.target.value) || 5); setQuote(null); }}
+                />
+              )}
             </label>
           )}
 

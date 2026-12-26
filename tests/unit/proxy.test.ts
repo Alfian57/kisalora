@@ -7,15 +7,15 @@ describe("proxy locale routing and cookie handling", () => {
     expect(config.matcher).toEqual(["/", "/en/:path*", "/id/:path*"]);
   });
 
-  it("redirects / to the default English locale with private no-store cache headers", () => {
-    const response = proxy(new NextRequest("http://localhost:3107/"));
+  it("redirects / to the default English locale with private no-store cache headers", async () => {
+    const response = await proxy(new NextRequest("http://localhost:3107/"));
     expect(response.status).toBe(307);
     expect(new URL(response.headers.get("location")!).pathname).toBe("/en");
     expect(response.headers.get("cache-control")).toBe("private, no-store");
   });
 
-  it("redirects / to the preferred locale from NEXT_LOCALE cookie when valid", () => {
-    const response = proxy(
+  it("redirects / to the preferred locale from NEXT_LOCALE cookie when valid", async () => {
+    const response = await proxy(
       new NextRequest("http://localhost:3107/", {
         headers: { cookie: "NEXT_LOCALE=id" },
       }),
@@ -24,8 +24,8 @@ describe("proxy locale routing and cookie handling", () => {
     expect(new URL(response.headers.get("location")!).pathname).toBe("/id");
   });
 
-  it("falls back to the default locale when NEXT_LOCALE cookie is invalid", () => {
-    const response = proxy(
+  it("falls back to the default locale when NEXT_LOCALE cookie is invalid", async () => {
+    const response = await proxy(
       new NextRequest("http://localhost:3107/", {
         headers: { cookie: "NEXT_LOCALE=fr" },
       }),
@@ -34,8 +34,8 @@ describe("proxy locale routing and cookie handling", () => {
     expect(new URL(response.headers.get("location")!).pathname).toBe("/en");
   });
 
-  it("preserves query parameters when redirecting from /", () => {
-    const response = proxy(
+  it("preserves query parameters when redirecting from /", async () => {
+    const response = await proxy(
       new NextRequest("http://localhost:3107/?utm_source=test", {
         headers: { cookie: "NEXT_LOCALE=id" },
       }),
@@ -45,8 +45,8 @@ describe("proxy locale routing and cookie handling", () => {
     expect(location.search).toBe("?utm_source=test");
   });
 
-  it("sets NEXT_LOCALE cookie when entering /en or /id with a missing or different cookie", () => {
-    const enRes = proxy(new NextRequest("http://127.0.0.1:3107/en/studio"));
+  it("sets NEXT_LOCALE cookie when entering /en or /id with a missing or different cookie", async () => {
+    const enRes = await proxy(new NextRequest("http://127.0.0.1:3107/en/studio"));
     expect(enRes.status).toBe(200);
     expect(enRes.cookies.get("NEXT_LOCALE")).toMatchObject({
       name: "NEXT_LOCALE",
@@ -58,7 +58,7 @@ describe("proxy locale routing and cookie handling", () => {
       maxAge: 60 * 60 * 24 * 365,
     });
 
-    const idRes = proxy(
+    const idRes = await proxy(
       new NextRequest("https://kisalora.example/id/pricing", {
         headers: { cookie: "NEXT_LOCALE=en" },
       }),
@@ -74,8 +74,8 @@ describe("proxy locale routing and cookie handling", () => {
     });
   });
 
-  it("does not rewrite NEXT_LOCALE cookie when it already matches the URL locale", () => {
-    const response = proxy(
+  it("does not rewrite NEXT_LOCALE cookie when it already matches the URL locale", async () => {
+    const response = await proxy(
       new NextRequest("http://127.0.0.1:3107/id/studio", {
         headers: { cookie: "NEXT_LOCALE=id" },
       }),
@@ -84,8 +84,8 @@ describe("proxy locale routing and cookie handling", () => {
     expect(response.cookies.get("NEXT_LOCALE")).toBeUndefined();
   });
 
-  it("does not set NEXT_LOCALE cookie for invalid locale path segments", () => {
-    const response = proxy(new NextRequest("http://127.0.0.1:3107/fr/studio"));
+  it("does not set NEXT_LOCALE cookie for invalid locale path segments", async () => {
+    const response = await proxy(new NextRequest("http://127.0.0.1:3107/fr/studio"));
     expect(response.status).toBe(200);
     expect(response.cookies.get("NEXT_LOCALE")).toBeUndefined();
   });

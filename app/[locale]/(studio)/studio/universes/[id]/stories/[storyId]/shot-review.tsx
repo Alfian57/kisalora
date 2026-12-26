@@ -21,12 +21,26 @@ export function Review({ shotId, warnings, editable }: { shotId: string; warning
       missingLocation: "location", staleLocation: "location", locationChanged: "transition",
       condition: "before-condition", props: "before-props", time: "before-time", outfit: "before-outfit",
     };
-    const editor = document.getElementById(shotFields[code] ? "shot-inspector" : "scene-editor");
+    const targetId = shotFields[code] ? "shot-inspector" : "scene-editor";
+    const editor = document.getElementById(targetId);
     if (!editor) return;
     if (editor instanceof HTMLDetailsElement) editor.open = true;
-    const field = editor.querySelector<HTMLElement>(shotFields[code] ?? `[name="${sceneFields[code]}"]`);
-    (field ?? editor).scrollIntoView({ block: "center" });
-    field?.focus();
+    const selector = shotFields[code] ?? `[name="${sceneFields[code]}"]`;
+    const existingField = editor.querySelector<HTMLElement>(selector);
+    if (existingField) {
+      existingField.scrollIntoView({ block: "center" });
+      existingField.focus();
+      return;
+    }
+    // Inline card is collapsed in view mode — open its edit toggle first, then focus the field
+    const editBtn = editor.querySelector<HTMLButtonElement>('[data-inline-edit-toggle="true"]');
+    editBtn?.click();
+    editor.scrollIntoView({ block: "center" });
+    window.setTimeout(() => {
+      const revealed = editor.querySelector<HTMLElement>(selector);
+      (revealed ?? editor).scrollIntoView({ block: "center" });
+      revealed?.focus();
+    }, 60);
   }
   return <section className={css.panel+" "+css.tight}>
     <h3 className={css.row}><span className={pending.length ? css.accent : css.good}><Icon name={pending.length ? "warning" : "check"} /></span>

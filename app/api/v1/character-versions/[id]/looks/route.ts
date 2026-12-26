@@ -6,7 +6,7 @@ import { universeId } from "@/modules/universe/schemas";
 
 const looksPayload = z.strictObject({
   looks: z.array(z.strictObject({
-    kind: z.enum(["wardrobe", "expression", "pose"]),
+    kind: z.string().trim().min(1).max(48),
     name: z.string().trim().min(1).max(120),
     imageId: z.uuid().nullable().optional(),
     referenceImageIds: z.array(z.uuid()).max(6).optional(),

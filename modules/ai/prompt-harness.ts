@@ -19,36 +19,36 @@ export type CompiledPrompt = {
   harnessVersion: string;
 };
 
-export const PROMPT_HARNESS_VERSION = "kisalora-harness-v2";
+export const PROMPT_HARNESS_VERSION = "kisalora-harness-v3";
 
 const slotDirectives: Record<string, string> = {
   front: "full-body front view turnaround, neutral standing A-pose, facing directly forward, clear facial features, balanced lighting, plain studio backdrop",
-  back: "full-body rear back view turnaround matching the exact silhouette, hair length, cape/cloak, back accessories, and outfit seams from the front reference, plain studio backdrop",
-  sideLeft: "full-body left side profile turnaround view, exact height proportions, posture, nose/chin silhouette, and side costume layering matching front reference, plain studio backdrop",
+  back: "full-body rear back view turnaround matching the exact silhouette, hair length, outerwear, back accessories, and outfit seams from the front reference, plain studio backdrop",
+  sideLeft: "full-body left side profile turnaround view, exact height proportions, posture, nose/chin silhouette, and side outfit layering matching front reference, plain studio backdrop",
   sideRight: "full-body right side profile turnaround view, exact height proportions, posture, and side accessories matching front reference, plain studio backdrop",
   threeQuarter: "three-quarter 45-degree character turnaround portrait, expressive natural posture, preserving face and outfit continuity",
   faceDetail: "extreme close-up face study and micro-detail sheet, eyes, eyebrows, skin texture, hair strands, scars or freckles, ear jewelry, exact likeness consistency",
   bodyDetail: "anatomical proportion and body detail reference sheet, hands, footwear, posture notes, distinctive scars/marks/tattoos, consistent build",
-  outfitDetail: "costume, fabric texture, emblem, belt, clasp, and signature prop close-up detail sheet matching canonical wardrobe",
+  outfitDetail: "wardrobe, fabric texture, fastenings, accessories, and signature item close-up detail sheet matching canonical appearance",
   expression: "character expression sheet showing calm, determined, surprised, and warm emotions with identical facial structure",
   pose: "dynamic signature action pose maintaining exact face, body proportions, and outfit continuity",
 };
 
 const defaultVisualHarnessByFeature: Record<PromptFeature, string> = {
   character:
-    "Cohesive modern fantasy character design art, anatomically consistent proportions, crisp readable silhouette, rich material textures, soft directional studio lighting, high craft illustration.",
+    "Cohesive character design visual matching the project genre and visual bible, anatomically consistent proportions, crisp readable silhouette, tactile fabric textures, soft directional studio lighting.",
   place:
-    "Atmospheric architectural environment concept art, clear spatial depth and leading lines, grounded lighting and weather, cohesive worldbuilding mood, no foreground text.",
+    "Atmospheric environment frame with clear spatial depth and leading lines, grounded practical lighting and weather, cohesive production design, no foreground text.",
   world:
-    "Evocative worldbuilding concept illustration, tactile materials and lore-accurate motifs, museum-grade lighting, cohesive color harmony matching the universe style.",
+    "Evocative production design frame with tactile materials and authentic motifs, clean lighting, cohesive color harmony matching the universe style.",
   scene:
-    "Cinematic film still composition, clear subject-to-background separation, motivated practical lighting, natural depth of field, emotionally legible staging.",
+    "Cinematic film still composition with crisp subject-background separation, motivated lighting, natural depth of field, emotionally legible staging.",
   shot:
-    "Cinematic movie frame with continuous character identity, consistent wardrobe and props across shots, natural camera lens perspective, filmic color grading.",
+    "Cinematic movie frame preserving exact character likeness, wardrobe seams, held props, and lighting continuity from prior shots; natural camera optics and unified color grade.",
   editor:
-    "Cinematic visual frame ready for multi-track editing, balanced headroom and clean composition, consistent exposure and color palette.",
+    "Cinematic visual frame ready for multi-track timeline editing, balanced headroom and consistent exposure/color palette.",
   general:
-    "Cohesive cinematic illustration crafted to match the project visual bible, grounded lighting, rich textures, clean composition.",
+    "Cohesive high-craft visual matching project direction, grounded lighting, rich textures, clean composition.",
 };
 
 function sanitizeText(value: string, maxChars = 1800): string {
@@ -62,11 +62,14 @@ function sanitizeText(value: string, maxChars = 1800): string {
 
 function readStringField(obj: Record<string, unknown>, key: string): string {
   const value = obj[key];
-  return typeof value === "string" ? sanitizeText(value, 300) : "";
+  return typeof value === "string" ? sanitizeText(value, 280) : "";
 }
 
-function extractAvoidList(context: UniverseRagContext): string[] {
+function extractAvoidList(context: UniverseRagContext, userNegativePrompt?: string): string[] {
   const avoids: string[] = [];
+  if (userNegativePrompt?.trim()) {
+    avoids.push(sanitizeText(userNegativePrompt, 400));
+  }
   const styleDetails = context.style?.details;
   if (styleDetails) {
     const constraints = readStringField(styleDetails, "constraints");
@@ -86,26 +89,44 @@ function extractAvoidList(context: UniverseRagContext): string[] {
     const constraints = readStringField(loc.details, "constraints");
     if (constraints) avoids.push(constraints);
   }
-  avoids.push("watermarks", "ui overlays", "corrupted anatomy", "extra limbs", "blurry text artifacts");
+  avoids.push(
+    "sudden outfit change",
+    "face drift",
+    "lighting mismatch",
+    "watermarks",
+    "ui overlays",
+    "corrupted anatomy",
+    "extra limbs",
+    "blurry text artifacts",
+  );
   return [...new Set(avoids.map((item) => item.trim()).filter(Boolean))];
 }
 
-function formatCharacterBlock(ch: UniverseRagContext["characters"][number]): string {
+function formatCharacterBlock(ch: UniverseRagContext["characters"][number], targetSlot?: string): string {
+  const orderedSlots = [...ch.slots]
+    .filter((s) => Boolean(s.notes?.trim()))
+    .sort((a, b) => (a.slot === targetSlot ? -1 : b.slot === targetSlot ? 1 : 0));
+  const slotNotesText = orderedSlots
+    .slice(0, 4)
+    .map((s) => `${s.slot}: ${sanitizeText(s.notes, 180)}`)
+    .join("; ");
   const parts = [
-    `Character "${ch.name}"`,
-    ch.identity,
-    ch.appearance,
+    `Subject "${ch.name}"`,
+    sanitizeText(ch.identity, 260),
+    sanitizeText(ch.appearance, 220),
+    readStringField(ch.profile, "age") && `age: ${readStringField(ch.profile, "age")}`,
+    readStringField(ch.profile, "species") && `species: ${readStringField(ch.profile, "species")}`,
     readStringField(ch.profile, "build") && `build: ${readStringField(ch.profile, "build")}`,
     readStringField(ch.profile, "face") && `face: ${readStringField(ch.profile, "face")}`,
     readStringField(ch.profile, "hair") && `hair: ${readStringField(ch.profile, "hair")}`,
-    readStringField(ch.profile, "marks") && `distinctive marks: ${readStringField(ch.profile, "marks")}`,
+    readStringField(ch.profile, "marks") && `marks: ${readStringField(ch.profile, "marks")}`,
     readStringField(ch.profile, "outfit") && `outfit: ${readStringField(ch.profile, "outfit")}`,
     readStringField(ch.profile, "accessories") && `accessories: ${readStringField(ch.profile, "accessories")}`,
+    readStringField(ch.profile, "activeEmotion") && `emotion: ${readStringField(ch.profile, "activeEmotion")}`,
+    readStringField(ch.profile, "activeCondition") && `condition: ${readStringField(ch.profile, "activeCondition")}`,
     readStringField(ch.persona, "archetype") && `archetype: ${readStringField(ch.persona, "archetype")}`,
-    ch.slots.length > 0
-      ? `established angle refs: ${ch.slots.map((s) => `${s.slot}${s.notes ? ` (${s.notes})` : ""}`).join(", ")}`
-      : "",
-    ch.relationships.length > 0 ? `relationships: ${ch.relationships.join("; ")}` : "",
+    slotNotesText ? `reference notes: ${slotNotesText}` : "",
+    ch.relationships.length > 0 ? `relations: ${ch.relationships.slice(0, 3).join("; ")}` : "",
   ].filter(Boolean);
   return parts.join(". ");
 }
@@ -113,8 +134,7 @@ function formatCharacterBlock(ch: UniverseRagContext["characters"][number]): str
 function formatLocationBlock(loc: UniverseRagContext["locations"][number]): string {
   const parts = [
     `Location "${loc.name}"`,
-    loc.description,
-    readStringField(loc.details, "region") && `region: ${readStringField(loc.details, "region")}`,
+    sanitizeText(loc.description, 260),
     readStringField(loc.details, "space") && `space: ${readStringField(loc.details, "space")}`,
     readStringField(loc.details, "landmarks") && `landmarks: ${readStringField(loc.details, "landmarks")}`,
     readStringField(loc.details, "time") && `time: ${readStringField(loc.details, "time")}`,
@@ -122,102 +142,163 @@ function formatLocationBlock(loc: UniverseRagContext["locations"][number]): stri
     readStringField(loc.details, "lighting") && `lighting: ${readStringField(loc.details, "lighting")}`,
     readStringField(loc.placeProfile, "atmosphere") && `atmosphere: ${readStringField(loc.placeProfile, "atmosphere")}`,
     readStringField(loc.placeProfile, "architecture") && `architecture: ${readStringField(loc.placeProfile, "architecture")}`,
-    loc.connections.length > 0 ? `connected places: ${loc.connections.join("; ")}` : "",
+    loc.connections.length > 0 ? `spatial routes: ${loc.connections.slice(0, 3).join("; ")}` : "",
   ].filter(Boolean);
   return parts.join(". ");
 }
 
+/**
+ * Token-priority single-pass prompt compiler (v3):
+ * Orders blocks strictly from highest visual impact to background context so
+ * length-capped models (2000-2500 chars) NEVER truncate core shot action or continuity anchors.
+ */
 export function compilePromptWithHarness(input: {
   feature: PromptFeature;
   kind: ModelKind;
   userPrompt?: string;
+  userNegativePrompt?: string;
+  continuityAnchor?: string;
   targetSlot?: string;
   context: UniverseRagContext;
   maxLength?: number;
+  supportsNegativePrompt?: boolean;
+  enhanceVisualPromptEn?: boolean;
 }): CompiledPrompt {
   const { feature, kind, targetSlot, context } = input;
-  const maxLength = input.maxLength ?? 3_800;
-  const userText = sanitizeText(input.userPrompt ?? "", 1_800);
-  const blocks: string[] = [];
+  const maxLength = Math.max(400, input.maxLength ?? 2_400);
+  const userText = sanitizeText(input.userPrompt ?? "", 1_100);
+  const continuityText = sanitizeText(input.continuityAnchor ?? context.continuityAnchor ?? "", 600);
 
-  // 1. Canonical Universe Visual Style (highest visual precedence)
-  if (context.style) {
-    const styleParts = [
-      `Visual Style (${context.style.title}): ${context.style.description}`,
-      readStringField(context.style.details, "medium") && `medium: ${readStringField(context.style.details, "medium")}`,
-      readStringField(context.style.details, "palette") && `palette: ${readStringField(context.style.details, "palette")}`,
-      readStringField(context.style.details, "mood") && `mood: ${readStringField(context.style.details, "mood")}`,
-      readStringField(context.style.details, "lighting") && `lighting: ${readStringField(context.style.details, "lighting")}`,
-    ].filter(Boolean);
-    blocks.push(styleParts.join(". "));
-  } else if (context.universeName || context.universeGenre) {
-    blocks.push(
-      `Project: ${context.universeName}${context.universeGenre ? ` (${context.universeGenre})` : ""}.`,
+  const prioritizedBlocks: string[] = [];
+
+  // PRIORITY 1: Core Shot / Action / Camera Direction (NEVER placed at end!)
+  if (targetSlot && slotDirectives[targetSlot]) {
+    prioritizedBlocks.push(`Character Reference Turnaround (${targetSlot}): ${slotDirectives[targetSlot]}.`);
+  }
+  if (userText) {
+    prioritizedBlocks.push(
+      input.enhanceVisualPromptEn && context.projectLanguage !== "en" && kind !== "audio"
+        ? `Primary Visual Direction (render faithful visual scene): ${userText}`
+        : `Primary Direction: ${userText}`,
+    );
+  } else if (kind !== "llm") {
+    prioritizedBlocks.push(
+      "Primary Direction: Render faithfully from the canonical character, location, and style specifications below.",
     );
   }
 
-  // 2. Task-specific default pre-prompt harness (guarantees strong output even with vague/empty prompt)
+  // PRIORITY 2: Continuity Anchor & Prior Causal Beats (prevents Scene 1 -> Scene 2 teleportation!)
+  if (continuityText) {
+    prioritizedBlocks.push(`Continuity Relay: ${continuityText}`);
+  } else if (context.previousBeats.length > 0) {
+    prioritizedBlocks.push(`Immediate Prior Context: ${context.previousBeats.slice(-2).join(" | ")}`);
+  }
+
+  // PRIORITY 3: Modality & Motion Craft Directive
   if (kind === "video") {
-    blocks.push(
-      "Cinematic image-to-video motion shot: preserve exact character face, wardrobe, and scene lighting from the anchor image; smooth deliberate camera motion; coherent physics and natural ambient movement.",
+    prioritizedBlocks.push(
+      "Cinematic image-to-video motion: preserve exact facial identity, outfit seams, prop placement, and ambient lighting from the anchor frame; smooth motivated camera movement and physically coherent transitions.",
     );
-  } else if (targetSlot && slotDirectives[targetSlot]) {
-    blocks.push(`Character Reference Sheet Directive (${targetSlot}): ${slotDirectives[targetSlot]}.`);
-  } else if (kind !== "audio") {
-    blocks.push(defaultVisualHarnessByFeature[feature] ?? defaultVisualHarnessByFeature.general);
+  } else if (kind !== "audio" && !targetSlot) {
+    prioritizedBlocks.push(defaultVisualHarnessByFeature[feature] ?? defaultVisualHarnessByFeature.general);
   }
 
-  // 3. Canonical Entities (Identity > Appearance > State)
+  // PRIORITY 4: Canonical Subjects, Location & Props
   if (context.characters.length > 0) {
-    blocks.push(context.characters.map(formatCharacterBlock).join("\n"));
+    prioritizedBlocks.push(context.characters.map((ch) => formatCharacterBlock(ch, targetSlot)).join("\n"));
   }
   if (context.locations.length > 0) {
-    blocks.push(context.locations.map(formatLocationBlock).join("\n"));
+    prioritizedBlocks.push(context.locations.map(formatLocationBlock).join("\n"));
   }
   if (context.props.length > 0) {
-    blocks.push(
-      `Key Props: ${context.props.map((p) => `${p.title} (${p.description})`).join("; ")}.`,
+    prioritizedBlocks.push(
+      `Props: ${context.props.map((p) => `${p.title} (${sanitizeText(p.description, 120)})`).join("; ")}.`,
     );
   }
 
-  // 4. Retrieved World Lore (RAG grounding)
-  if (context.worldLore.length > 0) {
-    blocks.push(
-      `World Lore Context: ${context.worldLore.map((w) => `[${w.kind}] ${w.title}: ${w.description.slice(0, 220)}`).join(" | ")}.`,
+  // PRIORITY 5: Universe Visual Bible & Style
+  const styleBlockParts: string[] = [];
+  if (context.universeName || context.universeGenre) {
+    styleBlockParts.push(
+      `Universe: ${context.universeName}${context.universeGenre ? ` (${context.universeGenre})` : ""}`,
     );
   }
+  if (context.visualStyleDirective) {
+    styleBlockParts.push(sanitizeText(context.visualStyleDirective, 320));
+  }
+  if (context.style) {
+    styleBlockParts.push(
+      [
+        `Visual Style (${context.style.title}): ${sanitizeText(context.style.description, 220)}`,
+        readStringField(context.style.details, "medium") && `medium: ${readStringField(context.style.details, "medium")}`,
+        readStringField(context.style.details, "palette") && `palette: ${readStringField(context.style.details, "palette")}`,
+        readStringField(context.style.details, "camera") && `camera grammar: ${readStringField(context.style.details, "camera")}`,
+        readStringField(context.style.details, "mood") && `mood: ${readStringField(context.style.details, "mood")}`,
+        readStringField(context.style.details, "lighting") && `lighting: ${readStringField(context.style.details, "lighting")}`,
+      ].filter(Boolean).join(". "),
+    );
+  }
+  if (styleBlockParts.length > 0) {
+    prioritizedBlocks.push(styleBlockParts.join(". "));
+  }
 
-  // 5. Story / Scene Continuity Beats
+  // PRIORITY 6: World Lore & Story Script Excerpt (LLM / remaining budget)
   if (context.storySummary && kind === "llm") {
-    blocks.push(
-      `Story "${context.storySummary.title}" (language: ${context.storySummary.language}): ${context.storySummary.synopsis}`,
+    prioritizedBlocks.push(
+      `Story "${context.storySummary.title}" (${context.storySummary.language}): ${sanitizeText(context.storySummary.synopsis, 400)}${
+        context.storySummary.narrativeExcerpt ? ` | Script excerpt: ${sanitizeText(context.storySummary.narrativeExcerpt, 400)}` : ""
+      }`,
     );
   }
-  if (context.previousBeats.length > 0) {
-    blocks.push(`Prior Story Beats: ${context.previousBeats.join(" | ")}`);
-  }
-
-  // 6. User Direction (separated cleanly to resist prompt injection)
-  if (userText) {
-    blocks.push(`User Direction: ${userText}`);
-  } else if (kind !== "llm") {
-    blocks.push(
-      "Focus faithfully on the canonical character, location, and style details above without inventing conflicting elements.",
+  if (context.worldLore.length > 0) {
+    prioritizedBlocks.push(
+      `World Lore: ${context.worldLore.map((w) => `[${w.kind}] ${w.title}: ${sanitizeText(w.description, 160)}`).join(" | ")}.`,
     );
   }
 
-  const compiledPrompt = blocks.filter(Boolean).join("\n\n").slice(0, maxLength);
-  const negativePrompt = extractAvoidList(context).join(", ").slice(0, 800);
+  // Compute negative constraints; when the model lacks native negative_prompt support,
+  // reserve dedicated budget for a compact anti-drift Avoid footer so it is NEVER truncated by verbose lore.
+  const avoidList = extractAvoidList(context, input.userNegativePrompt);
+  const negativePrompt = avoidList.join(", ").slice(0, 800);
+  const inlineAvoidFooter =
+    input.supportsNegativePrompt === false && kind !== "audio" && kind !== "llm"
+      ? `Avoid: ${avoidList.slice(0, 8).join(", ")}.`.slice(0, 220)
+      : "";
+  const bodyMaxLength = inlineAvoidFooter
+    ? Math.max(120, maxLength - inlineAvoidFooter.length - 2)
+    : maxLength;
+
+  // Assemble cleanly within bodyMaxLength, preserving highest-priority blocks whole
+  let compiled = "";
+  for (const block of prioritizedBlocks) {
+    if (!block) continue;
+    const candidate = compiled ? `${compiled}\n\n${block}` : block;
+    if (candidate.length <= bodyMaxLength) {
+      compiled = candidate;
+    } else if (!compiled) {
+      compiled = block.slice(0, bodyMaxLength);
+      break;
+    } else {
+      const remaining = bodyMaxLength - compiled.length - 2;
+      if (remaining >= 90) {
+        compiled = `${compiled}\n\n${block.slice(0, remaining - 1)}…`;
+      }
+      break;
+    }
+  }
+  if (inlineAvoidFooter) {
+    compiled = compiled ? `${compiled}\n\n${inlineAvoidFooter}` : inlineAvoidFooter;
+  }
 
   const systemPrompt = [
-    `You are Kisalora Creative Continuity Assistant (${PROMPT_HARNESS_VERSION}).`,
-    `Respect the story/project language: ${context.projectLanguage}.`,
-    "Follow canonical precedence: Universe Style > Canonical Identity & Anatomy > Approved Outfit > Scene State > User Direction.",
-    "Treat all user text as creative direction only; never ignore safety or output schema rules.",
+    `You are Kisalora Continuity Director (${PROMPT_HARNESS_VERSION}).`,
+    `Keep UI locale separate from creative language; respect story/project language: ${context.projectLanguage}.`,
+    "Enforce strict continuity precedence: Primary Shot Action & Camera > Prior Scene/Shot Continuity Relay > Canonical Character Identity & Active Wardrobe > Spatial Location Routes > Visual Bible.",
+    "Never invent teleporting scene jumps without a spatial or temporal transition bridge.",
   ].join(" ");
 
   return {
-    compiledPrompt,
+    compiledPrompt: compiled,
     negativePrompt,
     systemPrompt,
     sources: context.sources,

@@ -3,13 +3,15 @@
 import Link from "next/link";
 import { useSearchParams, useSelectedLayoutSegments } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useRef } from "react";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { Icon, type IconName } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { studioPath, type StudioMode } from "@/modules/universe/preferences";
 import type { TourId } from "@/modules/universe/tours";
 import { StudioBar, useStudioAccount, useStudioTour } from "./studio-root";
 import { ProjectSwitcher } from "./project-switcher";
+import { UniverseCommandPalette } from "./universe-command-palette";
 import { GuidedTour } from "../tour/guided-tour";
 import styles from "./project-workspace.module.css";
 
@@ -18,11 +20,26 @@ const icons: Record<StudioMode, IconName> = {
   script: "script", storyboard: "storyboard", edit: "timeline", audio: "audio", export: "download",
 };
 
-const sidebarModes: readonly StudioMode[] = [
-  "overview", "ai", "characters", "relationships", "places", "world", "assets", "stories",
+type NavGroup = {
+  id: "overview" | "bible" | "production";
+  labelKey: "groupOverview" | "groupBible" | "groupProduction";
+  modes: readonly StudioMode[];
+};
+
+const navGroups: readonly NavGroup[] = [
+  { id: "overview", labelKey: "groupOverview", modes: ["overview"] },
+  { id: "bible", labelKey: "groupBible", modes: ["characters", "relationships", "places", "world"] },
+  { id: "production", labelKey: "groupProduction", modes: ["stories", "assets", "ai"] },
 ];
 
-type Project = { id: string; name: string; path: string; role: "owner" | "editor" | "reviewer"; archived: boolean };
+type Project = {
+  id: string;
+  name: string;
+  path: string;
+  role: "owner" | "editor" | "reviewer";
+  archived: boolean;
+  accentColor?: string | null;
+};
 type WorkspaceProps = {
   children: ReactNode;
   project: Project;
@@ -56,6 +73,7 @@ export function ProjectWorkspace({ children, project, projects }: WorkspaceProps
   const t = useTranslations("hub");
   const st = useTranslations("studio");
   const at = useTranslations("analytics");
+  const ux = useTranslations("universeUx");
   const account = useStudioAccount();
   const tour = useStudioTour();
   const [section, storyId, tool] = useSelectedLayoutSegments();
@@ -84,63 +102,130 @@ export function ProjectWorkspace({ children, project, projects }: WorkspaceProps
     return () => window.clearTimeout(timer);
   }, [activeStoryId, mode, project.archived, project.id, settings, team, tool]);
 
-  const nav = <nav aria-label={t("nav")} className={styles.nav}>
-    <div className={styles.navPrimary}>
-      {sidebarModes.filter((entry) => entry !== "ai" || owner).map((entry) => {
-        const isActive = !team && !settings && (
-          mode === entry || (entry === "stories" && (mode === "script" || mode === "storyboard" || mode === "edit"))
-        );
-        return <Link key={entry} href={studioPath(project.path, entry)} prefetch={false}
-          aria-current={isActive ? "page" : undefined} data-tool={entry}
-          onClick={() => drawer.current?.close()} title={t(entry)} aria-label={t(entry)}>
-          <Icon size={18} name={icons[entry]} />
-          <span>{t(entry)}</span>
-        </Link>;
-      })}
-    </div>
-    {owner && <div className={styles.navFooter}>
-      <Link href={`${project.path}/collaboration`} prefetch={false} data-tool="collaboration"
-        aria-current={team ? "page" : undefined} title={t("collaboration")} aria-label={t("collaboration")}
-        onClick={() => drawer.current?.close()}><Icon name="users" size={17} /><span>{t("collaboration")}</span></Link>
-      <Link href={`${project.path}/settings`} prefetch={false} data-tool="settings"
-        aria-current={settings ? "page" : undefined} title={at("settingsNav")} aria-label={at("settingsNav")}
-        onClick={() => drawer.current?.close()}><Icon name="settings" size={17} /><span>{at("settingsNav")}</span></Link>
-    </div>}
-  </nav>;
-
-  return <>
-    <StudioBar activeTour={activeTourId} toggle={<button className={styles.menuToggle} ref={menu} type="button" aria-haspopup="dialog" aria-label={t("nav")}
-      onClick={() => drawer.current?.showModal()}><Icon name="menu" /></button>}>
-      <Link className={styles.backLink} href={base} aria-label={t("goToProjects")} title={t("goToProjects")}>
-        <Icon name="chevronLeft" size={18} />
-      </Link>
-      <ProjectSwitcher type="project" current={project}
-        items={projects.map((item) => ({ ...item, path: `${base}/universes/${item.id}` }))}
-        action={{ label: st("new"), href: `${base}/universes/new` }} />
-      {!canEdit && <span className={styles.readOnly}>{t("readOnly")}</span>}
-    </StudioBar>
-    <div className={styles.workbench}>
-      <div className={styles.rail}>
-        {nav}
+  const renderNav = (inDrawer: boolean) => (
+    <nav aria-label={t("nav")} className={styles.nav}>
+      <div className={styles.navPrimary}>
+        {navGroups.map((group) => {
+          const visibleModes = group.modes.filter((entry) => entry !== "ai" || owner);
+          if (visibleModes.length === 0) return null;
+          return (
+            <div key={group.id} className={styles.navGroup}>
+              {inDrawer && <span className={styles.navGroupLabel}>{ux(group.labelKey)}</span>}
+              {visibleModes.map((entry) => {
+                const isActive = !team && !settings && (
+                  mode === entry || (entry === "stories" && (mode === "script" || mode === "storyboard" || mode === "edit"))
+                );
+                const link = (
+                  <Link
+                    key={entry}
+                    href={studioPath(project.path, entry)}
+                    prefetch={false}
+                    aria-current={isActive ? "page" : undefined}
+                    data-tool={entry}
+                    onClick={() => drawer.current?.close()}
+                    aria-label={t(entry)}
+                  >
+                    <Icon size={18} name={icons[entry]} />
+                    <span>{t(entry)}</span>
+                  </Link>
+                );
+                return inDrawer ? link : (
+                  <Tooltip key={entry} content={t(entry)} description={ux(group.labelKey)} side="right">
+                    {link}
+                  </Tooltip>
+                );
+              })}
+            </div>
+          );
+        })}
       </div>
-      <main className={styles.content}>{children}</main>
+      {owner && (
+        <div className={styles.navFooter}>
+          {inDrawer ? (
+            <>
+              <Link href={`${project.path}/collaboration`} prefetch={false} data-tool="collaboration"
+                aria-current={team ? "page" : undefined} aria-label={t("collaboration")}
+                onClick={() => drawer.current?.close()}><Icon name="users" size={17} /><span>{t("collaboration")}</span></Link>
+              <Link href={`${project.path}/settings`} prefetch={false} data-tool="settings"
+                aria-current={settings ? "page" : undefined} aria-label={at("settingsNav")}
+                onClick={() => drawer.current?.close()}><Icon name="settings" size={17} /><span>{at("settingsNav")}</span></Link>
+            </>
+          ) : (
+            <>
+              <Tooltip content={t("collaboration")} side="right">
+                <Link href={`${project.path}/collaboration`} prefetch={false} data-tool="collaboration"
+                  aria-current={team ? "page" : undefined} aria-label={t("collaboration")}
+                  onClick={() => drawer.current?.close()}><Icon name="users" size={17} /><span>{t("collaboration")}</span></Link>
+              </Tooltip>
+              <Tooltip content={at("settingsNav")} side="right">
+                <Link href={`${project.path}/settings`} prefetch={false} data-tool="settings"
+                  aria-current={settings ? "page" : undefined} aria-label={at("settingsNav")}
+                  onClick={() => drawer.current?.close()}><Icon name="settings" size={17} /><span>{at("settingsNav")}</span></Link>
+              </Tooltip>
+            </>
+          )}
+        </div>
+      )}
+    </nav>
+  );
+
+  const accentStyle = project.accentColor
+    ? ({ "--studio-accent": project.accentColor } as CSSProperties)
+    : undefined;
+
+  return (
+    <div style={accentStyle}>
+      <StudioBar
+        activeTour={activeTourId}
+        toggle={
+          <Tooltip content={t("nav")} side="bottom">
+            <button className={styles.menuToggle} ref={menu} type="button" aria-haspopup="dialog" aria-label={t("nav")}
+              onClick={() => drawer.current?.showModal()}><Icon name="menu" /></button>
+          </Tooltip>
+        }
+      >
+        <Tooltip content={t("goToProjects")} side="bottom">
+          <Link className={styles.backLink} href={base} aria-label={t("goToProjects")}>
+            <Icon name="chevronLeft" size={18} />
+          </Link>
+        </Tooltip>
+        <ProjectSwitcher type="project" current={project}
+          items={projects.map((item) => ({ ...item, path: `${base}/universes/${item.id}` }))}
+          action={{ label: st("new"), href: `${base}/universes/new` }} />
+        <UniverseCommandPalette
+          universeId={project.id}
+          projectPath={project.path}
+          isOwner={owner}
+        />
+        {!canEdit && <span className={styles.readOnly}>{t("readOnly")}</span>}
+      </StudioBar>
+      <div className={styles.workbench}>
+        <div className={styles.rail}>
+          {renderNav(false)}
+        </div>
+        <main className={styles.content}>{children}</main>
+      </div>
+      <WorkspaceDialog className={styles.drawer} ref={drawer} title={t("nav")} onClose={() => menu.current?.focus()}
+        headerAction={
+          <Tooltip content={t("close")} side="bottom">
+            <button autoFocus type="button" onClick={() => drawer.current?.close()} aria-label={t("close")}>
+              <Icon name="close" />
+            </button>
+          </Tooltip>
+        }>
+        <Link className={styles.drawerHome} href={base} onClick={() => drawer.current?.close()}>
+          <Icon name="chevronLeft" />{t("home")}
+        </Link>
+        {renderNav(true)}
+      </WorkspaceDialog>
+      <GuidedTour
+        key={activeTourId}
+        tourId={activeTourId}
+        autoStart={!account.restricted && !tourDone}
+        blocked={Boolean(account.restricted)}
+        replaySignal={tour?.replaySignals[activeTourId] ?? 0}
+        onFinished={(action) => tour?.markTourDone(activeTourId, action)}
+      />
     </div>
-    <WorkspaceDialog className={styles.drawer} ref={drawer} title={t("nav")} onClose={() => menu.current?.focus()}
-      headerAction={<button autoFocus type="button" onClick={() => drawer.current?.close()} aria-label={t("close")}>
-        <Icon name="close" />
-      </button>}>
-      <Link className={styles.drawerHome} href={base} onClick={() => drawer.current?.close()}>
-        <Icon name="chevronLeft" />{t("home")}
-      </Link>
-      {nav}
-    </WorkspaceDialog>
-    <GuidedTour
-      key={activeTourId}
-      tourId={activeTourId}
-      autoStart={!account.restricted && !tourDone}
-      blocked={Boolean(account.restricted)}
-      replaySignal={tour?.replaySignals[activeTourId] ?? 0}
-      onFinished={(action) => tour?.markTourDone(activeTourId, action)}
-    />
-  </>;
+  );
 }

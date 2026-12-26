@@ -7,7 +7,12 @@ import { Tool } from "./controls";
 import { Player, useCursor } from "./player";
 import styles from "./editor.module.css";
 
-export function RangePreview({ data, media, range }: { data: Composition; media: Map<string, Media>; range: TimeRange }) {
+export function RangePreview({ data, media, range, watermark = false }: {
+  data: Composition;
+  media: Map<string, Media>;
+  range: TimeRange;
+  watermark?: boolean;
+}) {
   const t = useTranslations("editor");
   const { startMs, endMs } = range;
   const cut = useMemo(() => sliceComposition(data, { startMs, endMs }), [data, startMs, endMs]);
@@ -18,7 +23,10 @@ export function RangePreview({ data, media, range }: { data: Composition; media:
   const [w, h] = data.aspectRatio.split(":").map(Number);
   const length = endMs - startMs;
   useEffect(() => player.attach(canvas.current!), [player, retry]);
-  useEffect(() => player.configure(cut, media, length), [player, cut, media, length, retry]);
+  useEffect(() => {
+    player.setWatermark(watermark);
+    player.configure(cut, media, length);
+  }, [player, cut, media, length, watermark, retry]);
   return (
     <section className={styles.exportPreview} aria-label={t("rangePreview")}>
       <canvas ref={canvas} width={Math.round(360 * w / h)} height={360} aria-label={t("rangePreview")} />

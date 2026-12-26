@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { FieldCaption } from "@/app/form-fields";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import dialogStyles from "@/app/dialog.module.css";
@@ -17,6 +18,7 @@ import {
   type RelationshipStatus,
   type RelationshipStoryLink,
 } from "@/modules/story/relationship-contracts";
+import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import { requestError } from "../../../studio-actions";
 import type { Option } from "../creative-ui";
 import css from "./relationships.module.css";
@@ -29,6 +31,7 @@ export type RelationshipDraftSeed = {
 
 type DialogProps = {
   universeId: string;
+  creativeConfig?: NormalizedCreativeConfig;
   characters: GraphCharacterNode[];
   stories: Option[];
   seed: RelationshipDraftSeed | null;
@@ -36,16 +39,27 @@ type DialogProps = {
   onSaved: (item: RelationshipItem, isNew: boolean) => void;
 };
 
-export function RelationshipDialog({ universeId, characters, stories, seed, onClose, onSaved }: DialogProps) {
+const builtinCatSet = new Set<string>(relationshipCategories);
+
+export function RelationshipDialog({ universeId, creativeConfig, characters, stories, seed, onClose, onSaved }: DialogProps) {
   const t = useTranslations("relationships");
   const dialogRef = useRef<HTMLDialogElement>(null);
   const editing = seed?.editing;
+  const catOptions = [
+    ...relationshipCategories.map((cat) => ({ value: cat, label: t(`categories.${cat}`) })),
+    ...(creativeConfig?.relationshipCategories ?? [])
+      .filter((item) => !builtinCatSet.has(item.slug))
+      .map((item) => ({ value: item.slug, label: item.label })),
+  ];
+  const initialCat = editing?.category ?? "family";
+  const isKnownCat = catOptions.some((o) => o.value === initialCat);
 
   const [sourceId, setSourceId] = useState(seed?.sourceCharacterId ?? "");
   const [targetId, setTargetId] = useState(seed?.targetCharacterId ?? "");
   const [label, setLabel] = useState(editing?.label ?? "");
   const [reverseLabel, setReverseLabel] = useState(editing?.reverseLabel ?? "");
-  const [category, setCategory] = useState<RelationshipCategory>(editing?.category ?? "family");
+  const [category, setCategory] = useState<RelationshipCategory>(isKnownCat ? initialCat : "__custom__");
+  const [customCategory, setCustomCategory] = useState(isKnownCat ? "" : initialCat);
   const [direction, setDirection] = useState<RelationshipDirection>(editing?.direction ?? "mutual");
   const [status, setStatus] = useState<RelationshipStatus>(editing?.status ?? "active");
   const [strength, setStrength] = useState(editing?.strength ?? 3);
@@ -96,32 +110,20 @@ export function RelationshipDialog({ universeId, characters, stories, seed, onCl
       const endpoint = editing
         ? `/api/v1/universes/${universeId}/relationships/${editing.id}`
         : `/api/v1/universes/${universeId}/relationships`;
-      const payload = editing
-        ? {
-            revision: editing.revision,
-            sourceCharacterId: sourceId,
-            targetCharacterId: targetId,
-            label: label.trim(),
-            reverseLabel: reverseLabel.trim(),
-            category,
-            direction,
-            status,
-            strength,
-            description: description.trim(),
-            storyLinks: cleanedLinks,
-          }
-        : {
-            sourceCharacterId: sourceId,
-            targetCharacterId: targetId,
-            label: label.trim(),
-            reverseLabel: reverseLabel.trim(),
-            category,
-            direction,
-            status,
-            strength,
-            description: description.trim(),
-            storyLinks: cleanedLinks,
-          };
+      const resolvedCat = category === "__custom__" ? (customCategory.trim() || "other") : category;
+      const baseFields = {
+        sourceCharacterId: sourceId,
+        targetCharacterId: targetId,
+        label: label.trim(),
+        reverseLabel: reverseLabel.trim(),
+        category: resolvedCat,
+        direction,
+        status,
+        strength,
+        description: description.trim(),
+        storyLinks: cleanedLinks,
+      };
+      const payload = editing ? { revision: editing.revision, ...baseFields } : baseFields;
 
       const response = await fetch(endpoint, {
         method: editing ? "PATCH" : "POST",
@@ -158,10 +160,12 @@ export function RelationshipDialog({ universeId, characters, stories, seed, onCl
         <div className={css.pairPicker}>
           <div className={css.pairPickerHead}>
             <FieldCaption required>{t("sourceCharacter")} → {t("targetCharacter")}</FieldCaption>
-            <button type="button" className={`${css.btn} ${css.pairSwapBtn}`} onClick={swap} disabled={busy}
-              title={t("swapCharacters")} aria-label={t("swapCharacters")}>
-              <Icon name="swap" size={13} />{t("swapCharacters")}
-            </button>
+            <Tooltip content={t("swapCharacters")} wrapDisabled>
+              <button type="button" className={`${css.btn} ${css.pairSwapBtn}`} onClick={swap} disabled={busy}
+                aria-label={t("swapCharacters")}>
+                <Icon name="swap" size={13} />{t("swapCharacters")}
+              </button>
+            </Tooltip>
           </div>
           <select required aria-label={t("sourceCharacter")} value={sourceId} onChange={(e) => setSourceId(e.target.value)} disabled={busy}>
             {characters.map((ch) => <option key={ch.id} value={ch.id}>{ch.name}</option>)}
@@ -187,11 +191,23 @@ export function RelationshipDialog({ universeId, characters, stories, seed, onCl
         <div className={css.twoCol}>
           <label className={css.field}>
             <FieldCaption required>{t("category")}</FieldCaption>
-            <select value={category} onChange={(e) => setCategory(e.target.value as RelationshipCategory)} disabled={busy}>
-              {relationshipCategories.map((cat) => (
-                <option key={cat} value={cat}>{t(`categories.${cat}`)}</option>
+            <select value={category} onChange={(e) => setCategory(e.target.value)} disabled={busy}>
+              {catOptions.map((cat) => (
+                <option key={cat.value} value={cat.value}>{cat.label}</option>
               ))}
+              <option value="__custom__">+ {t("customCategoryOption")}</option>
             </select>
+            {category === "__custom__" && (
+              <input
+                value={customCategory}
+                maxLength={48}
+                required
+                disabled={busy}
+                placeholder={t("customCategoryPlaceholder")}
+                aria-label={t("customCategoryOption")}
+                onChange={(e) => setCustomCategory(e.target.value)}
+              />
+            )}
           </label>
           <label className={css.field}>
             <FieldCaption required>{t("direction")}</FieldCaption>
@@ -277,15 +293,17 @@ export function RelationshipDialog({ universeId, characters, stories, seed, onCl
                   setStoryLinks(next);
                 }}
               />
-              <button
-                type="button"
-                className={css.iconBtn}
-                disabled={busy}
-                aria-label={t("delete")}
-                onClick={() => setStoryLinks(storyLinks.filter((_, i) => i !== index))}
-              >
-                <Icon name="close" size={14} />
-              </button>
+              <Tooltip content={t("delete")} wrapDisabled>
+                <button
+                  type="button"
+                  className={css.iconBtn}
+                  disabled={busy}
+                  aria-label={t("delete")}
+                  onClick={() => setStoryLinks(storyLinks.filter((_, i) => i !== index))}
+                >
+                  <Icon name="close" size={14} />
+                </button>
+              </Tooltip>
             </div>
           ))}
         </div>

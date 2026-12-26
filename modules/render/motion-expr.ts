@@ -1,14 +1,12 @@
-import { FPS, type Clip } from "@/modules/timeline/composition";
-import { evaluateClipMotion, type ClipTransitions } from "@/modules/timeline/motion";
+import { envelope, FPS, type Clip } from "@/modules/timeline/composition";
+import { evaluateShakeOffset } from "@/modules/timeline/effects";
+import { evaluateClipGain, evaluateClipMotion, type ClipTransitions } from "@/modules/timeline/motion";
+import { hasActiveSpeedCurve, sourceOffsetFromSpeedCurve } from "@/modules/timeline/speed";
 
 export type SamplePoint = { tSec: number; value: number };
 
 const STEP_MS = 100;
 
-/**
- * Collapses redundant colinear/constant interior samples so static segments stay tiny,
- * while keeping smooth piecewise-linear segments across keyframes, animations, and transitions.
- */
 function simplifySamples(points: readonly SamplePoint[], tolerance: number): SamplePoint[] {
   if (points.length <= 2) return [...points];
   const kept: SamplePoint[] = [points[0]];
@@ -24,10 +22,6 @@ function simplifySamples(points: readonly SamplePoint[], tolerance: number): Sam
   return kept;
 }
 
-/**
- * Compiles piecewise-linear samples into a balanced binary tree FFmpeg expression
- * of depth O(log N), safe against expression recursion limits.
- */
 export function compilePiecewiseExpr(
   rawPoints: readonly SamplePoint[],
   timeVar: string,
@@ -77,6 +71,10 @@ export type CompiledMotion = {
   alphaAtFrame: (localMs: number) => number;
 };
 
+export function hasCameraShake(clip: Clip): boolean {
+  return Boolean(clip.effects?.some((fx) => fx.enabled && fx.kind === "cameraShake" && fx.intensity > 0));
+}
+
 export function compileClipMotion(
   clip: Clip,
   frameWidth: number,
@@ -90,9 +88,9 @@ export function compileClipMotion(
   const visEndMs = clip.startMs + clip.durationMs + padAfterMs;
   const visDurationMs = visEndMs - visStartMs;
 
-  // Build deterministic sample grid including exact transition/animation/keyframe boundaries.
+  const step = hasCameraShake(clip) ? 50 : STEP_MS;
   const times = new Set<number>([0, visDurationMs]);
-  for (let ms = 0; ms <= visDurationMs; ms += STEP_MS) times.add(ms);
+  for (let ms = 0; ms <= visDurationMs; ms += step) times.add(ms);
   times.add(actualPadBefore);
   times.add(actualPadBefore + clip.durationMs);
   if (clip.animation.in.kind !== "none") times.add(Math.min(visDurationMs, actualPadBefore + clip.animation.in.durationMs));
@@ -112,12 +110,13 @@ export function compileClipMotion(
   for (const localMs of sortedMs) {
     const elapsedMs = localMs - actualPadBefore;
     const pose = evaluateClipMotion(clip, elapsedMs, transitions);
+    const shake = evaluateShakeOffset(clip.effects, Math.max(0, elapsedMs));
     const tSec = localMs / 1000;
     scalePts.push({ tSec, value: pose.scale });
-    const rad = pose.rotation * Math.PI / 180;
+    const rad = (pose.rotation + shake.rotation) * Math.PI / 180;
     rotPts.push({ tSec, value: rad });
-    cxPts.push({ tSec, value: frameWidth * (0.5 + pose.x) });
-    cyPts.push({ tSec, value: frameHeight * (0.5 + pose.y) });
+    cxPts.push({ tSec, value: frameWidth * (0.5 + pose.x + shake.dx) });
+    cyPts.push({ tSec, value: frameHeight * (0.5 + pose.y + shake.dy) });
     if (pose.scale > maxScale) maxScale = pose.scale;
     if (Math.abs(rad) > 0.0005) rotationActive = true;
   }
@@ -144,6 +143,43 @@ export function compileClipMotion(
   };
 }
 
-export function frameStepCount(durationMs: number): number {
-  return Math.max(1, Math.ceil(durationMs * FPS / 1000));
+/**
+ * Compiles piecewise audio gain expression (combining track gain, gain keyframes, and fade curves).
+ */
+export function compileGainExpr(clip: Clip, trackGain: number): string {
+  const times = new Set<number>([0, clip.durationMs]);
+  for (let ms = 0; ms <= clip.durationMs; ms += STEP_MS) times.add(ms);
+  if (clip.fadeInMs > 0) times.add(clip.fadeInMs);
+  if (clip.fadeOutMs > 0) times.add(Math.max(0, clip.durationMs - clip.fadeOutMs));
+  for (const kf of clip.keyframes) {
+    if (kf.gain !== undefined) times.add(Math.max(0, Math.min(clip.durationMs, kf.timeMs)));
+  }
+  const pts: SamplePoint[] = [...times]
+    .sort((a, b) => a - b)
+    .map((ms) => ({
+      tSec: ms / 1000,
+      value: Math.max(0, trackGain * evaluateClipGain(clip, ms) * envelope(clip, ms)),
+    }));
+  return compilePiecewiseExpr(pts, "t", 0.002);
+}
+
+/**
+ * Compiles a piecewise FFmpeg `setpts` expression mapping source PTS (in seconds)
+ * to output presentation timestamp (in seconds) for active speed curves.
+ */
+export function compileSpeedCurvePtsExpr(clip: Clip): string | null {
+  if (!hasActiveSpeedCurve(clip.speedCurve)) return null;
+  const samples = 24;
+  const pts: SamplePoint[] = [];
+  for (let i = 0; i <= samples; i += 1) {
+    const outMs = (clip.durationMs * i) / samples;
+    const srcMs = sourceOffsetFromSpeedCurve(outMs, clip.durationMs, clip.speedCurve, clip.speed);
+    pts.push({ tSec: srcMs / 1000, value: outMs / 1000 });
+  }
+  const expr = compilePiecewiseExpr(pts, "((PTS-STARTPTS)*TB)", 0.002);
+  return `(${expr})/TB`;
+}
+
+export function frameStepCount(durationMs: number, fps = FPS): number {
+  return Math.max(1, Math.ceil(durationMs * fps / 1000));
 }

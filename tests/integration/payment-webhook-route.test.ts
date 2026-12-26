@@ -119,6 +119,14 @@ describe("POST /api/webhooks/payment HTTP route", () => {
       duplex: "half",
     } as RequestInit));
     expect(oversizedStreamRes.status).toBe(413);
+
+    const negativeHeaderRes = await POST(new Request("http://127.0.0.1:3107/api/webhooks/payment", {
+      method: "POST",
+      headers: { "content-length": "-5", "content-type": "application/json" },
+      body: "{}",
+    }));
+    expect(negativeHeaderRes.status).toBe(400);
+    expect(await negativeHeaderRes.json()).toMatchObject({ error: { code: "INVALID_WEBHOOK" } });
   });
 
   it("returns 400 when request body is missing or signature is invalid", async () => {

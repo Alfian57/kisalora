@@ -1,14 +1,17 @@
 import "server-only";
-import { link, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { and, count, desc, eq, ilike, inArray, isNotNull, isNull, lt, notExists, or, sql } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
-import { renderJobs, storedImages, stories, storyTimelines, timelineCheckpoints, universes } from "@/db/schema";
+import { assetDependencies, renderJobs, storedImages, stories, storyTimelines, timelineCheckpoints, universes } from "@/db/schema";
 import type { AssetMetadata, AssetQuery, BulkAssetCommand } from "./library";
 import { ApiError } from "@/lib/http";
+import { getStorageBackend } from "@/lib/config";
 import { editUniverseContent, getUniverse, requireUniverseOwner, universeAccessCondition } from "@/modules/universe/service";
 import { ensureAssetBaseline, recordAssetSnapshot } from "@/modules/history/graph-asset-history";
 import { imageReservationSize, receiveImage } from "./receive-image";
-import { assetFiles, imageFiles, internalAssetKey, openDevelopmentAsset } from "./storage";
+import {
+  assetFiles, commitStagedAsset, deleteAssetObject, imageFiles, internalAssetKey, openDevelopmentAsset,
+} from "./storage";
 import { reserveImageBytes } from "./capacity";
 import { enforceAccountCapacity } from "@/modules/plans/entitlements";
 import { mediaReservationSize, receiveMedia } from "./receive-media";
@@ -68,6 +71,39 @@ export async function assetDetails(actorId: string, universeId: string, id: stri
     .where(and(eq(storedImages.id, id), eq(universes.id, universeId), universeAccessCondition(actorId),
       isNull(universes.deletedAt), isNotNull(storedImages.readyAt)));
   return row;
+}
+
+export async function getAssetProvenance(actorId: string, universeId: string, assetId: string) {
+  const asset = await assetDetails(actorId, universeId, assetId);
+  if (!asset) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+  const db = getDatabase();
+  const [upstream, downstream] = await Promise.all([
+    db
+      .select({
+        id: assetDependencies.id,
+        relation: assetDependencies.relation,
+        assetId: storedImages.id,
+        title: storedImages.title,
+        assetType: storedImages.assetType,
+        createdAt: assetDependencies.createdAt,
+      })
+      .from(assetDependencies)
+      .innerJoin(storedImages, eq(storedImages.id, assetDependencies.sourceAssetId))
+      .where(and(eq(assetDependencies.universeId, universeId), eq(assetDependencies.targetAssetId, assetId))),
+    db
+      .select({
+        id: assetDependencies.id,
+        relation: assetDependencies.relation,
+        assetId: storedImages.id,
+        title: storedImages.title,
+        assetType: storedImages.assetType,
+        createdAt: assetDependencies.createdAt,
+      })
+      .from(assetDependencies)
+      .innerJoin(storedImages, eq(storedImages.id, assetDependencies.targetAssetId))
+      .where(and(eq(assetDependencies.universeId, universeId), eq(assetDependencies.sourceAssetId, assetId))),
+  ]);
+  return { assetId, upstream, downstream };
 }
 
 export async function exportMediaMetadata(actorId: string, universeId: string) {
@@ -280,7 +316,10 @@ async function cleanupOverdueUploads(tx: DbTransaction, ownerId: string) {
   )).for("update").limit(10);
   for (const entry of overdue) {
     const paths = await assetFiles(ownerId, entry.universeId, entry.type, entry.id, true);
-    await Promise.all([rm(paths.temporary, { force: true }), rm(paths.original, { force: true })]);
+    await Promise.all([
+      rm(paths.temporary, { force: true }),
+      deleteAssetObject(ownerId, entry.universeId, entry.type, entry.id).catch(() => undefined),
+    ]);
     await tx.delete(storedImages).where(eq(storedImages.id, entry.id));
   }
 }
@@ -303,7 +342,7 @@ export async function uploadImage(ownerId: string, universeId: string, request: 
   try {
     paths = await imageFiles(ownerId, universeId, id, true);
     const image = await receiveImage(request, paths.temporary, reserved);
-    await link(paths.temporary, paths.original);
+    await commitStagedAsset(ownerId, universeId, "image", id, paths.temporary, image.bytes, image.sha256, image.mime);
     const result = await editUniverseContent(ownerId, universeId, async (tx) => {
       const [file] = await tx.update(storedImages).set({ ...image, readyAt: new Date() })
         .where(and(eq(storedImages.id, id), isNull(storedImages.readyAt))).returning(safeFields);
@@ -323,7 +362,7 @@ export async function uploadImage(ownerId: string, universeId: string, request: 
       try {
         const [released] = await getDatabase().delete(storedImages)
           .where(and(eq(storedImages.id, id), isNull(storedImages.readyAt))).returning({ id: storedImages.id });
-        if (released && paths) await rm(paths.original, { force: true });
+        if (released) await deleteAssetObject(ownerId, universeId, "image", id).catch(() => undefined);
       } catch {
         console.error("[storage] Image reservation requires recovery.");
       }
@@ -347,7 +386,7 @@ export async function uploadMedia(ownerId: string, universeId: string, request: 
   try {
     paths = await assetFiles(ownerId, universeId, type, id, true);
     const media = await receiveMedia(request, paths.temporary, reserved, type);
-    await link(paths.temporary, paths.original);
+    await commitStagedAsset(ownerId, universeId, type, id, paths.temporary, media.bytes, media.sha256, media.mime);
     const saved = await editUniverseContent(ownerId, universeId, async (tx) => {
       const [file] = await tx.update(storedImages).set({ ...media, readyAt: new Date() })
         .where(and(eq(storedImages.id, id), isNull(storedImages.readyAt))).returning(safeFields);
@@ -367,7 +406,7 @@ export async function uploadMedia(ownerId: string, universeId: string, request: 
       try {
         const [released] = await getDatabase().delete(storedImages)
           .where(and(eq(storedImages.id, id), isNull(storedImages.readyAt))).returning({ id: storedImages.id });
-        if (released && paths) await rm(paths.original, { force: true });
+        if (released) await deleteAssetObject(ownerId, universeId, type, id).catch(() => undefined);
       } catch {
         console.error("[storage] Media reservation requires recovery.");
       }
@@ -431,7 +470,7 @@ export async function serveAsset(
     "Content-Disposition": `${download ? "attachment" : "inline"}; filename*=UTF-8''${name}`,
     "X-Content-Type-Options": "nosniff",
   });
-  if (process.env.NODE_ENV === "production" && process.env.KISALORA_ENV !== "test") {
+  if (getStorageBackend() === "local" && process.env.NODE_ENV === "production" && process.env.KISALORA_ENV !== "test") {
     headers.set("X-Accel-Redirect", `/_private_media/${internalAssetKey(file.storageOwnerId, file.universeId, file.assetType, file.id)}`);
     return new Response(null, { headers });
   }

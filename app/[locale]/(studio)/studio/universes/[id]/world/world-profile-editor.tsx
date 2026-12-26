@@ -1,19 +1,24 @@
 "use client";
 
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useCallback, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { notifySuccess } from "@/lib/ui/toast";
 import {
   worldKindSectionKeys,
+  type BuiltinWorldRecordKind,
   type NormalizedWorldProfile,
   type WorldRecordKind,
   type WorldRelationItem,
+  type WorldSectionKey,
 } from "@/modules/world/world-profile";
+import { sanitizeSlug, type NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import { requestError } from "../../../studio-actions";
 import type { Option } from "../creative-ui";
 import { CardField, ScrollToSaveFab } from "../studio-cards";
+import { useEditorSaveShortcut } from "../use-editor-save-shortcut";
 import prodCss from "../production.module.css";
 import cardCss from "../studio-cards.module.css";
 import personaCss from "../characters/persona.module.css";
@@ -22,6 +27,7 @@ import css from "./world-profile.module.css";
 type EditorProps = {
   recordId: string;
   kind: WorldRecordKind;
+  creativeConfig?: NormalizedCreativeConfig;
   initialProfile: NormalizedWorldProfile;
   revision: number;
   people: Option[];
@@ -33,17 +39,42 @@ type EditorProps = {
 };
 
 export function WorldProfileEditor({
-  recordId, kind, initialProfile, revision, people, places, stories, otherRecords, onSaved, onCancel,
+  recordId, kind, creativeConfig, initialProfile, revision, people, places, stories, otherRecords, onSaved, onCancel,
 }: EditorProps) {
   const t = useTranslations("worldDetails");
   const router = useRouter();
-  const [draft, setDraft] = useState<NormalizedWorldProfile>(initialProfile);
+  const [draft, setDraft] = useState<NormalizedWorldProfile>(() => {
+    const categoryDef = creativeConfig?.worldCategories.find((c) => c.slug === kind);
+    const existing = [...(initialProfile.customSections ?? [])];
+    for (const sec of categoryDef?.sections ?? []) {
+      if (!existing.some((item) => item.id === sec.key)) {
+        existing.push({ id: sec.key, title: sec.label, value: "" });
+      }
+    }
+    return { ...initialProfile, customSections: existing };
+  });
   const [tagInput, setTagInput] = useState("");
+  const [newSectionLabel, setNewSectionLabel] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const footerRef = useRef<HTMLDivElement | null>(null);
 
-  const sectionKeys = worldKindSectionKeys[kind];
+  const sectionKeys = useMemo<readonly WorldSectionKey[]>(
+    () => (kind in worldKindSectionKeys ? worldKindSectionKeys[kind as BuiltinWorldRecordKind] : []),
+    [kind],
+  );
+
+  function addCustomSection() {
+    const title = newSectionLabel.trim();
+    if (!title || draft.customSections.length >= 16) return;
+    const id = sanitizeSlug(title);
+    if (draft.customSections.some((s) => s.id === id)) return;
+    setDraft((prev) => ({
+      ...prev,
+      customSections: [...prev.customSections, { id, title, value: "" }],
+    }));
+    setNewSectionLabel("");
+  }
 
   function setSection(key: string, value: string) {
     setDraft((prev) => ({
@@ -92,8 +123,7 @@ export function WorldProfileEditor({
     }));
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const saveDraft = useCallback(async () => {
     if (busy) return;
     setBusy(true);
     setError("");
@@ -103,6 +133,9 @@ export function WorldProfileEditor({
         const val = (draft.sections[key] ?? "").trim();
         if (val) cleanedSections[key] = val;
       }
+      const cleanedCustomSections = draft.customSections
+        .map((s) => ({ id: s.id, title: s.title.trim(), value: s.value.trim() }))
+        .filter((s) => s.title);
       const cleanedRelations = draft.relations
         .map((rel) => ({ recordId: rel.recordId, label: rel.label.trim(), notes: rel.notes.trim() }))
         .filter((rel) => rel.recordId && rel.label);
@@ -115,6 +148,7 @@ export function WorldProfileEditor({
           profile: {
             ...draft,
             sections: cleanedSections,
+            customSections: cleanedCustomSections,
             relations: cleanedRelations,
           },
         }),
@@ -135,7 +169,18 @@ export function WorldProfileEditor({
     } finally {
       setBusy(false);
     }
+  }, [busy, draft, onSaved, recordId, revision, router, sectionKeys, t]);
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void saveDraft();
   }
+
+  useEditorSaveShortcut({
+    enabled: !busy,
+    dirty: true,
+    onSave: () => { void saveDraft(); },
+  });
 
   return (
     <form className={cardCss.panelStack} onSubmit={handleSubmit}>
@@ -189,16 +234,17 @@ export function WorldProfileEditor({
               onChange={(e) => setTagInput(e.target.value)}
               onKeyDown={onTagKeyDown}
             />
-            <button
-              type="button"
-              className={personaCss.traitAddBtn}
-              disabled={busy || !tagInput.trim()}
-              aria-label={t("addTag")}
-              title={t("addTag")}
-              onClick={commitTag}
-            >
-              <Icon name="plus" size={14} />
-            </button>
+            <Tooltip content={t("addTag")} wrapDisabled>
+              <button
+                type="button"
+                className={personaCss.traitAddBtn}
+                disabled={busy || !tagInput.trim()}
+                aria-label={t("addTag")}
+                onClick={commitTag}
+              >
+                <Icon name="plus" size={14} />
+              </button>
+            </Tooltip>
           </div>
         </div>
       </section>
@@ -224,6 +270,52 @@ export function WorldProfileEditor({
               disabled={busy}
             />
           ))}
+          {draft.customSections.map((sec, idx) => (
+            <div key={sec.id} className={cardCss.traitBox}>
+              <div className={personaCss.traitBoxHead}>
+                <small>{sec.title}</small>
+                <Tooltip content={t("removeSection")}>
+                  <button
+                    type="button"
+                    className={personaCss.traitRemoveBtn}
+                    disabled={busy}
+                    aria-label={t("removeSection")}
+                    onClick={() => setDraft((prev) => ({
+                      ...prev,
+                      customSections: prev.customSections.filter((_, i) => i !== idx),
+                    }))}
+                  >
+                    <Icon name="close" size={12} />
+                  </button>
+                </Tooltip>
+              </div>
+              <textarea
+                rows={2}
+                maxLength={2400}
+                value={sec.value}
+                disabled={busy}
+                aria-label={sec.title}
+                onChange={(e) => setDraft((prev) => ({
+                  ...prev,
+                  customSections: prev.customSections.map((item, i) => (i === idx ? { ...item, value: e.target.value } : item)),
+                }))}
+              />
+            </div>
+          ))}
+        </div>
+        <div className={personaCss.inlineAdderRow}>
+          <input
+            value={newSectionLabel}
+            maxLength={80}
+            disabled={busy || draft.customSections.length >= 16}
+            placeholder={t("newSectionPlaceholder")}
+            aria-label={t("newSectionPlaceholder")}
+            onChange={(e) => setNewSectionLabel(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addCustomSection(); } }}
+          />
+          <button type="button" className={prodCss.btn} disabled={busy || !newSectionLabel.trim()} onClick={addCustomSection}>
+            <Icon name="plus" size={14} />{t("addSection")}
+          </button>
         </div>
       </section>
 
@@ -335,10 +427,13 @@ export function WorldProfileEditor({
                   onChange={(e) => updateRelation(idx, { label: e.target.value })} />
                 <input maxLength={400} value={rel.notes} placeholder={t("relationNotes")} disabled={busy}
                   onChange={(e) => updateRelation(idx, { notes: e.target.value })} />
-                <button type="button" className={prodCss.tab} disabled={busy}
-                  onClick={() => setDraft((prev) => ({ ...prev, relations: prev.relations.filter((_, i) => i !== idx) }))}>
-                  <Icon name="close" size={14} />
-                </button>
+                <Tooltip content={t("removeRelation")} wrapDisabled>
+                  <button type="button" className={prodCss.tab} disabled={busy}
+                    aria-label={t("removeRelation")}
+                    onClick={() => setDraft((prev) => ({ ...prev, relations: prev.relations.filter((_, i) => i !== idx) }))}>
+                    <Icon name="close" size={14} />
+                  </button>
+                </Tooltip>
               </div>
             ))}
           </div>

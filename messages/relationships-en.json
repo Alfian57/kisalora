@@ -60,6 +60,8 @@
   "validationError": "Fill in all required fields.",
   "conflictError": "This relationship was updated elsewhere. Reload to get the latest version.",
   "saveFailed": "Could not save changes. Please try again.",
+  "customCategoryOption": "+ Custom category…",
+  "customCategoryPlaceholder": "e.g. Coworker, Bandmate, Suspect",
   "categories": {
     "family": "Family",
     "ally": "Ally",

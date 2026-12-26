@@ -15,6 +15,13 @@ const PRESET_SWATCHES: Record<FilterPreset, string> = {
   vintage: "linear-gradient(135deg, #5a4632, #c8b08a)",
   cinematic: "linear-gradient(135deg, #183033, #b58d52)",
   vivid: "linear-gradient(135deg, #267855, #e2a43b)",
+  noir: "linear-gradient(135deg, #0d0f0f, #8e9491)",
+  cyberpunk: "linear-gradient(135deg, #10323a, #d9822b)",
+  anime: "linear-gradient(135deg, #2c6f8a, #f0c26c)",
+  goldenHour: "linear-gradient(135deg, #9a5221, #f3ce7b)",
+  tealOrange: "linear-gradient(135deg, #144d53, #d97e38)",
+  pastel: "linear-gradient(135deg, #8ea89c, #e6d7b9)",
+  documentary: "linear-gradient(135deg, #2c3533, #a6a392)",
 };
 
 export function ColorInspector({ clip, patch }: {
@@ -48,8 +55,15 @@ export function ColorInspector({ clip, patch }: {
       </details>
       <details open>
         <summary>{t("colorAdjust")}</summary>
-        {(["brightness", "contrast", "saturation", "temperature"] as const).map((field) => (
+        {(["brightness", "contrast", "saturation", "temperature", "exposure", "highlights", "shadows"] as const).map((field) => (
           <NumberField key={field} label={t(field)} min={-100} max={100} step={1} slider suffix="%"
+            value={color[field] * 100}
+            change={(value) => setColor({ [field]: Number((value / 100).toFixed(2)) }, field)} />
+        ))}
+        <NumberField label={t("hue")} min={-180} max={180} step={1} slider suffix="°"
+          value={color.hue} change={(value) => setColor({ hue: Math.round(value) }, "hue")} />
+        {(["vignette", "sharpen", "fade"] as const).map((field) => (
+          <NumberField key={field} label={t(field)} min={0} max={100} step={1} slider suffix="%"
             value={color[field] * 100}
             change={(value) => setColor({ [field]: Number((value / 100).toFixed(2)) }, field)} />
         ))}

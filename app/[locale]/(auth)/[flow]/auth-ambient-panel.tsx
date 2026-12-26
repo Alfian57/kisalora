@@ -1,12 +1,13 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import previewPoster from "@/public/marketing/landing/auth-elara-window.webp";
 import styles from "./auth.module.css";
 
 const desktopQuery = "(min-width: 54rem)";
 const motionQuery = "(prefers-reduced-motion: no-preference)";
 const previewVideo = "/marketing/landing/auth-elara-window.mp4";
-const previewPoster = "/marketing/landing/auth-elara-window.webp";
 
 export function AuthAmbientPanel({ children, copy }: {
   children: ReactNode;
@@ -44,6 +45,15 @@ export function AuthAmbientPanel({ children, copy }: {
 
   return (
     <figure className={styles.art}>
+      <Image
+        alt=""
+        className={styles.artPoster}
+        fetchPriority="high"
+        fill
+        priority
+        sizes="(max-width: 54rem) 100vw, 50vw"
+        src={previewPoster}
+      />
       <figcaption className={styles.artCaption}>
         {children}
         <p className={styles.artHeadline}>{copy.title}</p>
@@ -57,7 +67,6 @@ export function AuthAmbientPanel({ children, copy }: {
         muted
         onError={() => setUnavailable(true)}
         playsInline
-        poster={previewPoster}
         preload="none"
         ref={video}
         src={previewVideo}

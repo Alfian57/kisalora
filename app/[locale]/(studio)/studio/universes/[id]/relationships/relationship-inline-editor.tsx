@@ -12,26 +12,39 @@ import {
   type RelationshipItem,
   type RelationshipStatus,
 } from "@/modules/story/relationship-contracts";
+import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import { requestError } from "../../../studio-actions";
 import { CardField } from "../studio-cards";
 import prodCss from "../production.module.css";
 import cardCss from "../studio-cards.module.css";
 
+const builtinCatSet = new Set<string>(relationshipCategories);
+
 export function RelationshipInlineEditor({
   universeId,
+  creativeConfig,
   edge,
   onCancel,
   onSaved,
 }: {
   universeId: string;
+  creativeConfig?: NormalizedCreativeConfig;
   edge: RelationshipItem;
   onCancel: () => void;
   onSaved: (updated: RelationshipItem) => void;
 }) {
   const t = useTranslations("relationships");
+  const catOptions = [
+    ...relationshipCategories.map((value) => ({ value, label: t(`categories.${value}`) })),
+    ...(creativeConfig?.relationshipCategories ?? [])
+      .filter((item) => !builtinCatSet.has(item.slug))
+      .map((item) => ({ value: item.slug, label: item.label })),
+  ];
+  const isKnownCat = catOptions.some((o) => o.value === edge.category);
   const [label, setLabel] = useState(edge.label);
   const [reverseLabel, setReverseLabel] = useState(edge.reverseLabel);
-  const [category, setCategory] = useState<RelationshipCategory>(edge.category);
+  const [category, setCategory] = useState<RelationshipCategory>(isKnownCat ? edge.category : "__custom__");
+  const [customCategory, setCustomCategory] = useState(isKnownCat ? "" : edge.category);
   const [direction, setDirection] = useState<RelationshipDirection>(edge.direction);
   const [status, setStatus] = useState<RelationshipStatus>(edge.status);
   const [strength, setStrength] = useState<number>(edge.strength);
@@ -59,7 +72,7 @@ export function RelationshipInlineEditor({
           targetCharacterId: edge.targetCharacterId,
           label: cleanLabel,
           reverseLabel: reverseLabel.trim(),
-          category,
+          category: category === "__custom__" ? (customCategory.trim() || "other") : category,
           direction,
           status,
           strength,
@@ -106,11 +119,23 @@ export function RelationshipInlineEditor({
         title={t("category")}
         value={category}
         controlled
-        onChange={(next) => setCategory(relationshipCategories.find((item) => item === next) ?? "other")}
-        options={relationshipCategories.map((value) => ({ value, label: t(`categories.${value}`) }))}
+        onChange={(next) => setCategory(next || "other")}
+        options={[...catOptions, { value: "__custom__", label: `+ ${t("customCategoryOption")}` }]}
         required
         disabled={busy}
       />
+      {category === "__custom__" && (
+        <CardField
+          title={t("customCategoryOption")}
+          value={customCategory}
+          controlled
+          onChange={setCustomCategory}
+          max={48}
+          required
+          disabled={busy}
+          placeholder={t("customCategoryPlaceholder")}
+        />
+      )}
 
       <div className={cardCss.metaGrid}>
         <CardField

@@ -221,14 +221,14 @@ describe("API v1 table-driven authorization matrix (owner, editor, reviewer, str
     roles.admin = { ...createdUsers[4]!, locale: "en" };
     roles.restrictedAdmin = { ...createdUsers[5]!, locale: "en" };
 
-    // Upgrade owner to Starter so paid features (render, generation, exports) pass entitlement checks
-    const starterCheckout = await createCheckout(
+    // Upgrade owner to Studio so paid features (render, generation, exports, collaboration) pass entitlement checks
+    const studioCheckout = await createCheckout(
       setup.db,
       roles.owner.id,
-      { kind: "subscription", code: "starter" },
-      `matrix-starter-${randomUUID()}`,
+      { kind: "subscription", code: "studio" },
+      `matrix-studio-${randomUUID()}`,
     );
-    await simulateCheckout(setup.db, roles.owner.id, starterCheckout.id, "confirm");
+    await simulateCheckout(setup.db, roles.owner.id, studioCheckout.id, "confirm");
 
     const universe = await createUniverse(roles.owner.id, {
       name: "Shared Matrix Universe",
@@ -418,8 +418,8 @@ describe("API v1 table-driven authorization matrix (owner, editor, reviewer, str
       .returning({ id: renderJobs.id });
     ids.renderJobId = rndJob!.id;
 
-    // Reuse confirmed starter checkout intent owned by owner
-    ids.checkoutId = starterCheckout.id;
+    // Reuse confirmed studio checkout intent owned by owner
+    ids.checkoutId = studioCheckout.id;
 
     // Ticket owned by owner
     const ticket = await createUserTicket(

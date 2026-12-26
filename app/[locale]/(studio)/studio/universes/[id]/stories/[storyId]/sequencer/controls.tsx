@@ -1,18 +1,23 @@
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Icon, type IconName } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { FieldCaption } from "@/app/form-fields";
 import styles from "./editor.module.css";
 
-export function Tool({ name, label, active, text, children, size = 16, ...props }: {
-  name: IconName; label: string; active?: boolean; text?: boolean; size?: number;
+export function Tool({ name, label, shortcut, description, active, text, children, size = 16, ...props }: {
+  name: IconName; label: string; shortcut?: string; description?: string; active?: boolean; text?: boolean; size?: number;
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
+  const hasVisibleText = Boolean(text || children);
   return (
-    <button type="button" title={label} aria-label={label} aria-pressed={active} {...props}>
-      <Icon name={name} size={size} />
-      {text && <span>{label}</span>}{children}
-    </button>
+    <Tooltip content={label} shortcut={shortcut} description={description} wrapDisabled>
+      <button type="button" aria-label={hasVisibleText ? undefined : label} aria-pressed={active} {...props}>
+        {children && !text && <span className="sr-only">{label}: </span>}
+        <Icon name={name} size={size} />
+        {text && <span>{label}</span>}{children}
+      </button>
+    </Tooltip>
   );
 }
 

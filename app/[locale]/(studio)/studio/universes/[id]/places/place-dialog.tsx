@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { useTranslations } from "next-intl";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import dialogStyles from "@/app/dialog.module.css";
 import {
@@ -13,6 +14,7 @@ import {
   type PlaceNodeItem,
   type PlaceType,
 } from "@/modules/world/place-contracts";
+import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import { requestError } from "../../../studio-actions";
 import {
   ReferenceGalleryPicker,
@@ -25,6 +27,7 @@ import css from "./places.module.css";
 
 type PlaceDialogProps = {
   universeId: string;
+  creativeConfig?: NormalizedCreativeConfig;
   editing: PlaceNodeItem | null;
   characters: Option[];
   stories: Option[];
@@ -33,16 +36,25 @@ type PlaceDialogProps = {
   onSaved: (place: PlaceNodeItem, isNew: boolean) => void;
 };
 
-export function PlaceDialog({ universeId, editing, characters, stories, images, onClose, onSaved }: PlaceDialogProps) {
+const builtinTypeSet = new Set<string>(placeTypes);
+
+export function PlaceDialog({ universeId, creativeConfig, editing, characters, stories, images, onClose, onSaved }: PlaceDialogProps) {
   const t = useTranslations("places");
   const dialogRef = useRef<HTMLDialogElement>(null);
   const initialProfile = editing?.placeProfile ?? defaultPlaceProfile();
+  const customTypes = creativeConfig?.placeTypes ?? [];
+  const typeOptions = [
+    ...placeTypes.map((value) => ({ value, label: t(`types.${value}`) })),
+    ...customTypes.filter((item) => !builtinTypeSet.has(item.slug)).map((item) => ({ value: item.slug, label: item.label })),
+  ];
+  const isKnownType = typeOptions.some((o) => o.value === initialProfile.placeType);
 
   const initialRefIds = resolveReferenceImageIds(editing?.imageId, editing?.referenceImageIds);
   const [name, setName] = useState(editing?.name ?? "");
   const [shortDesc, setShortDesc] = useState(editing?.description ?? "");
   const [referenceIds, setReferenceIds] = useState<string[]>(initialRefIds);
-  const [placeType, setPlaceType] = useState<PlaceType>(initialProfile.placeType);
+  const [placeType, setPlaceType] = useState<PlaceType>(isKnownType ? initialProfile.placeType : "__custom__");
+  const [customPlaceType, setCustomPlaceType] = useState<string>(isKnownType ? "" : initialProfile.placeType);
   const [summary, setSummary] = useState(initialProfile.summary);
   const [atmosphere, setAtmosphere] = useState(initialProfile.atmosphere);
   const [architecture, setArchitecture] = useState(initialProfile.architecture);
@@ -90,14 +102,16 @@ export function PlaceDialog({ universeId, editing, characters, stories, images, 
       return;
     }
 
+    const resolvedType = placeType === "__custom__" ? (customPlaceType.trim() || "other") : placeType;
     const profilePayload: NormalizedPlaceProfile = {
-      placeType,
+      placeType: resolvedType,
       summary: summary.trim(),
       atmosphere: atmosphere.trim(),
       architecture: architecture.trim(),
       history: history.trim(),
       secrets: secrets.trim(),
       tags,
+      customFields: initialProfile.customFields ?? [],
       linkedCharacterIds,
       linkedStoryIds,
     };
@@ -236,9 +250,21 @@ export function PlaceDialog({ universeId, editing, characters, stories, images, 
           </label>
           <label className={relCss.field}>
             <FieldCaption required>{t("placeType")}</FieldCaption>
-            <select value={placeType} onChange={(e) => setPlaceType(e.target.value as PlaceType)} disabled={busy}>
-              {placeTypes.map((kind) => <option key={kind} value={kind}>{t(`types.${kind}`)}</option>)}
+            <select value={placeType} onChange={(e) => setPlaceType(e.target.value)} disabled={busy}>
+              {typeOptions.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+              <option value="__custom__">+ {t("customTypeOption")}</option>
             </select>
+            {placeType === "__custom__" && (
+              <input
+                value={customPlaceType}
+                maxLength={48}
+                required
+                disabled={busy}
+                placeholder={t("customTypePlaceholder")}
+                aria-label={t("customTypeOption")}
+                onChange={(e) => setCustomPlaceType(e.target.value)}
+              />
+            )}
           </label>
         </div>
 
@@ -291,10 +317,13 @@ export function PlaceDialog({ universeId, editing, characters, stories, images, 
                 {tags.map((item) => (
                   <span key={item} className={css.tagChip}>
                     {item}
-                    <button type="button" style={{ border: 0, background: "transparent", color: "inherit", padding: 0 }}
-                      disabled={busy} onClick={() => setTags(tags.filter((v) => v !== item))}>
-                      <Icon name="close" size={11} />
-                    </button>
+                    <Tooltip content={t("removeTag", { tag: item })} wrapDisabled>
+                      <button type="button" aria-label={t("removeTag", { tag: item })}
+                        style={{ border: 0, background: "transparent", color: "inherit", padding: 0 }}
+                        disabled={busy} onClick={() => setTags(tags.filter((v) => v !== item))}>
+                        <Icon name="close" size={11} />
+                      </button>
+                    </Tooltip>
                   </span>
                 ))}
               </div>

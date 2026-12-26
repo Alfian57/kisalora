@@ -10,6 +10,7 @@ const previewSchema = z.discriminatedUnion("kind", [
     code: z.string().trim().min(3).max(32),
     kind: z.literal("subscription"),
     itemCode: z.enum(paidPlans),
+    interval: z.enum(["month", "year"]).optional(),
   }),
   z.strictObject({
     code: z.string().trim().min(3).max(32),

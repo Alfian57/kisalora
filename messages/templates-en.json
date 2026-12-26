@@ -79,6 +79,11 @@
     "shortFilm": "Short film",
     "worldbuilding": "Worldbuilding",
     "characterPack": "Character pack",
-    "animation": "Animation"
+    "animation": "Animation",
+    "documentary": "Documentary",
+    "musicVideo": "Music video",
+    "visualNovel": "Visual novel",
+    "commercial": "Commercial / Brand",
+    "custom": "Custom"
   }
 }

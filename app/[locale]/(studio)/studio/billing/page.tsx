@@ -1,19 +1,25 @@
+import { and, eq, isNull } from "drizzle-orm";
 import { getFormatter, getLocale, getMessages, getTranslations } from "next-intl/server";
 import { z } from "zod";
 import { Icon, type IconName } from "@/app/studio-icon";
 import styles from "@/app/workspace.module.css";
 import { getDatabase } from "@/db/client";
+import { universes } from "@/db/schema";
 import { requireAccount } from "@/lib/auth/session";
 import { readLedger, readUsage } from "@/modules/credit/usage";
 import { pageInput } from "@/modules/generation/contracts";
 import { getPaymentProviderMode, paymentAvailable } from "@/lib/config";
+import { listActiveProjectPasses } from "@/modules/billing/project-pass";
 import { findActivePromoVoucherForUser } from "@/modules/billing/vouchers";
 import { activePlanCatalog } from "@/modules/plans/service";
 import css from "./billing.module.css";
+import { CheckoutReturnBanner } from "./checkout-return-banner";
+import { CurrencyDisplayBar } from "./currency-display-bar";
+import { ProjectPassPanel } from "./project-pass-panel";
 import { BillingControls } from "./simulation-controls";
 
 const entryType = z.enum(["GRANT", "RESERVE", "COMMIT", "RELEASE", "EXPIRE", "ADJUSTMENT"]);
-const sourceType = z.enum(["WELCOME", "SUBSCRIPTION", "TOPUP", "ADJUSTMENT"]);
+const sourceType = z.enum(["WELCOME", "SUBSCRIPTION", "TOPUP", "ADJUSTMENT", "REFERRAL", "MARKETPLACE", "PROJECT_PASS"]);
 
 export const instant = false;
 
@@ -27,7 +33,7 @@ type MetricItem = {
 };
 
 export default async function BillingPage({ searchParams }: PageProps<"/[locale]/studio/billing">) {
-  const [locale, t, pricing, generation, { publicInfo }, format, query] = await Promise.all([
+  const [locale, t, pricing, generation, { billing: billingCopy, publicInfo, projectPass, currencySelector }, format, query] = await Promise.all([
     getLocale(),
     getTranslations("billing"),
     getTranslations("pricing"),
@@ -40,16 +46,25 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
   const account = await requireAccount(locale);
   const db = getDatabase();
   const page = pageInput.safeParse(query);
-  const [usage, catalog, history] = await Promise.all([
+  const [usage, catalog, history, activePasses, ownedUniverses] = await Promise.all([
     readUsage(db, account.id),
     activePlanCatalog(),
     readLedger(db, account.id, page.success ? page.data : { limit: 20 }),
+    listActiveProjectPasses(db, account.id),
+    db
+      .select({ id: universes.id, name: universes.name })
+      .from(universes)
+      .where(and(eq(universes.ownerUserId, account.id), isNull(universes.deletedAt))),
   ]);
   const paymentMode = getPaymentProviderMode();
   const promo = paymentAvailable() && paymentMode !== "off"
     ? await findActivePromoVoucherForUser(db, account.id, paymentMode)
     : null;
   const selectedPlan = typeof query.plan === "string" ? query.plan : null;
+  const checkoutOutcome = query.checkout === "complete" || query.checkout === "cancel" ? query.checkout : null;
+  const checkoutIntentParsed = typeof query.intent === "string" ? z.uuid().safeParse(query.intent) : null;
+  const checkoutIntentId = checkoutIntentParsed?.success ? checkoutIntentParsed.data : null;
+  const isDodoActive = paymentAvailable() && (paymentMode === "test" || paymentMode === "live");
   const activePlan = catalog.find((item) => item.code === usage.plan);
   const limits = activePlan?.limits;
 
@@ -67,10 +82,14 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
 
   const modelCount = limits?.allowedModelCodes?.length ?? 0;
   const exportLabel = limits && limits.renders > 0
-    ? pricing("exportLimit", {
-        resolution: limits.maxRenderHeight,
-        duration: Math.max(1, Math.round(limits.maxRenderSeconds / 60)),
-      })
+    ? (
+      limits.maxRenderSeconds < 60
+        ? `${limits.maxRenderHeight}p · ${format.number(limits.maxRenderSeconds)} ${isId ? "dtk" : "sec"}${limits.renderWatermark ? (isId ? " (watermark)" : " (watermarked)") : ""}`
+        : `${pricing("exportLimit", {
+            resolution: limits.maxRenderHeight,
+            duration: Math.round(limits.maxRenderSeconds / 60),
+          })}${limits.renderWatermark ? (isId ? " (watermark)" : " (watermarked)") : ""}`
+    )
     : publicInfo.notAvailable;
 
   // 10 balanced metrics -> 5 per row x 2 rows on desktop
@@ -142,15 +161,24 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
     <div className={css.page}>
       <header className={css.pageHeader}>
         <div className={css.pageHeaderMeta}>
-          {usage.mock && (
+          {(usage.mock || paymentMode === "test") && (
             <p className={css.pageEyebrow}>
               <span className={css.statusDot} style={{ background: "var(--gold-400)" }} aria-hidden="true" />
-              <span>{t("mock")}</span>
+              <span>{paymentMode === "test" ? t("dodoTestBadge") : t("mock")}</span>
             </p>
           )}
           <h1>{t("title")}</h1>
         </div>
       </header>
+
+      {checkoutOutcome && isDodoActive && (
+        <CheckoutReturnBanner
+          copy={billingCopy}
+          intentId={checkoutIntentId}
+          locale={locale}
+          outcome={checkoutOutcome}
+        />
+      )}
 
       {usage.underReview && (
         <p className={css.reviewBanner} role="status">
@@ -188,14 +216,34 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
       </dl>
 
       {paymentAvailable() && paymentMode !== "off" && (
-        <BillingControls
-          ownerId={account.id}
-          currentPlan={usage.plan}
-          underReview={usage.underReview}
-          mode={paymentMode}
-          promo={promo}
-          selectedPlan={selectedPlan}
-        />
+        <>
+          <CurrencyDisplayBar
+            copy={currencySelector}
+            locale={locale}
+            plans={catalog
+              .filter((p) => p.priceCents > 0)
+              .map((p) => ({ code: p.code, label: pricing(p.code), priceCents: p.priceCents }))}
+          />
+          <BillingControls
+            ownerId={account.id}
+            currentPlan={usage.plan}
+            underReview={usage.underReview}
+            mode={paymentMode}
+            promo={promo}
+            selectedPlan={selectedPlan}
+          />
+          <ProjectPassPanel
+            copy={projectPass}
+            locale={locale === "id" ? "id" : "en"}
+            universes={ownedUniverses}
+            activePasses={activePasses.map((p) => ({
+              id: p.id,
+              universeId: p.universeId,
+              universeName: p.universeName,
+              expiresAt: p.expiresAt.toISOString(),
+            }))}
+          />
+        </>
       )}
 
       <section className={css.sectionBlock} aria-labelledby="ledger-title">

@@ -5,16 +5,19 @@ import {
   storedImages, stories, storyTimelines, type LayeredRenderManifest, type RenderManifest,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
-import { compositionSchema, durationMs, sliceComposition, validateSources } from "@/modules/timeline/composition";
+import {
+  compositionSchema, durationMs, FPS, sliceComposition, validateSources,
+  type TimelineAspectRatio,
+} from "@/modules/timeline/composition";
 import type { RenderRequest, TimelineRenderRequest } from "./contracts";
 
 function invalid(): never {
   throw new ApiError(422, "INVALID_TIMELINE", "errors.validation");
 }
 
-function dimensions(aspectRatio: "16:9" | "9:16" | "1:1", height: number) {
+export function dimensions(aspectRatio: TimelineAspectRatio, height: number) {
   const [widthUnits, heightUnits] = aspectRatio.split(":").map(Number);
-  // H.264 4:2:0 frames need an even width, including in portrait.
+  // H.264 4:2:0 frames need an even width, including in portrait & ultrawide.
   return { width: 2 * Math.round(height * widthUnits / heightUnits / 2), height };
 }
 
@@ -42,10 +45,23 @@ export async function snapshotManifest(tx: Transaction, input: TimelineRenderReq
   const visual = new Set(composition.tracks
     .filter((track) => (track.id.startsWith("V") || track.id.startsWith("T")) && !track.hidden)
     .map(({ id }) => id));
-  if (!composition.clips.some((clip) => visual.has(clip.trackId) && clip.opacity > 0)) invalid();
+  const hasVisibleContent = composition.clips.some(
+    (clip) =>
+      !clip.disabled
+      && !clip.isAdjustmentLayer
+      && visual.has(clip.trackId)
+      && (clip.opacity > 0 || clip.keyframes.length > 0),
+  );
+  if (!hasVisibleContent) invalid();
   return {
-    schemaVersion: 2, storyId: input.storyId, revision: input.revision, composition, range,
-    durationMs: range.endMs - range.startMs, ...dimensions(composition.aspectRatio, input.height),
+    schemaVersion: 2,
+    storyId: input.storyId,
+    revision: input.revision,
+    fps: composition.fps ?? FPS,
+    composition,
+    range,
+    durationMs: range.endMs - range.startMs,
+    ...dimensions(composition.aspectRatio, input.height),
   };
 }
 
@@ -56,6 +72,10 @@ export function renderSourceIds(manifest: RenderManifest) {
 
 export async function validateRenderAssets(tx: Transaction, ownerId: string, universeId: string, manifest: RenderManifest) {
   const ids = renderSourceIds(manifest);
+  if (!ids.length) {
+    if (!validateSources(manifest.composition, [])) invalid();
+    return;
+  }
   const assets = await tx.select({
     id: storedImages.id, type: storedImages.assetType, durationMs: storedImages.durationMs,
   }).from(storedImages).where(and(

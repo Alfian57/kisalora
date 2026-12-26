@@ -3,6 +3,7 @@
 import { useCallback, useId, useRef, type ReactNode, type Ref } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import styles from "@/app/dialog.module.css";
 
 export type DialogSize = "default" | "wide" | "xl";
@@ -56,16 +57,17 @@ export function WorkspaceDialog({
     ? headerAction
     : !required
       ? (
-          <button
-            type="button"
-            className={styles.closeBtn}
-            disabled={busy}
-            aria-label={t("close")}
-            title={t("close")}
-            onClick={() => internalRef.current?.close()}
-          >
-            <Icon name="close" size={16} />
-          </button>
+          <Tooltip content={t("close")} side="bottom">
+            <button
+              type="button"
+              className={styles.closeBtn}
+              disabled={busy}
+              aria-label={t("close")}
+              onClick={() => internalRef.current?.close()}
+            >
+              <Icon name="close" size={16} />
+            </button>
+          </Tooltip>
         )
       : null;
 

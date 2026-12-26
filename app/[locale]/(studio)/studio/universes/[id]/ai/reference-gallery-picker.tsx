@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocale } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import css from "./reference-gallery-picker.module.css";
 
 export { ReferenceImageStrip, resolveReferenceImageIds, toGalleryOptions } from "./reference-image-strip";
@@ -131,14 +132,16 @@ export function ReferenceGalleryPicker({
                     : "Pick 1 image from your Media library."}
               </span>
             </div>
-            <button
-              type="button"
-              className={css.closeBtn}
-              aria-label={isId ? "Tutup" : "Close"}
-              onClick={closePicker}
-            >
-              <Icon name="close" size={16} />
-            </button>
+            <Tooltip content={isId ? "Tutup" : "Close"} side="bottom">
+              <button
+                type="button"
+                className={css.closeBtn}
+                aria-label={isId ? "Tutup" : "Close"}
+                onClick={closePicker}
+              >
+                <Icon name="close" size={16} />
+              </button>
+            </Tooltip>
           </div>
 
           <div className={css.modalToolbar}>
@@ -178,27 +181,27 @@ export function ReferenceGalleryPicker({
                   const capped = atLimit && !isSelected;
 
                   return (
-                    <button
-                      key={img.id}
-                      type="button"
-                      className={css.tile}
-                      disabled={capped}
-                      aria-pressed={isSelected}
-                      data-capped={capped || undefined}
-                      title={img.title}
-                      onClick={() => toggleDraft(img.id)}
-                    >
-                      <span className={css.thumb}>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={`/api/v1/assets/${img.id}/content`} alt={img.title} loading="lazy" />
-                        {isSelected && (
-                          <span className={css.orderBadge} aria-hidden="true">
-                            {effectiveMax > 1 ? idx + 1 : "✓"}
-                          </span>
-                        )}
-                      </span>
-                      <span className={css.caption}>{img.title}</span>
-                    </button>
+                    <Tooltip key={img.id} content={img.title} side="top">
+                      <button
+                        type="button"
+                        className={css.tile}
+                        disabled={capped}
+                        aria-pressed={isSelected}
+                        data-capped={capped || undefined}
+                        onClick={() => toggleDraft(img.id)}
+                      >
+                        <span className={css.thumb}>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={`/api/v1/assets/${img.id}/content`} alt={img.title} loading="lazy" />
+                          {isSelected && (
+                            <span className={css.orderBadge} aria-hidden="true">
+                              {effectiveMax > 1 ? idx + 1 : "✓"}
+                            </span>
+                          )}
+                        </span>
+                        <span className={css.caption}>{img.title}</span>
+                      </button>
+                    </Tooltip>
                   );
                 })}
               </div>
@@ -273,22 +276,26 @@ export function ReferenceGalleryPicker({
             <div key={img.id} className={css.selectedCard}>
               <div className={css.selectedThumb}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={`/api/v1/assets/${img.id}/content`} alt={img.title} />
+                <img src={`/api/v1/assets/${img.id}/content`} alt={img.title} width={94} height={86} />
                 {effectiveMax > 1 && (
                   <span className={css.selectedOrder} aria-hidden="true">{idx + 1}</span>
                 )}
                 {!disabled && (
-                  <button
-                    type="button"
-                    className={css.removeThumbBtn}
-                    aria-label={isId ? `Hapus ${img.title}` : `Remove ${img.title}`}
-                    onClick={() => removeSelected(img.id)}
-                  >
-                    <Icon name="close" size={11} />
-                  </button>
+                  <Tooltip content={isId ? `Hapus ${img.title}` : `Remove ${img.title}`} side="top">
+                    <button
+                      type="button"
+                      className={css.removeThumbBtn}
+                      aria-label={isId ? `Hapus ${img.title}` : `Remove ${img.title}`}
+                      onClick={() => removeSelected(img.id)}
+                    >
+                      <Icon name="close" size={11} />
+                    </button>
+                  </Tooltip>
                 )}
               </div>
-              <span className={css.selectedCaption} title={img.title}>{img.title}</span>
+              <Tooltip content={img.title} side="bottom">
+                <span className={css.selectedCaption}>{img.title}</span>
+              </Tooltip>
             </div>
           ))}
           {!disabled && (

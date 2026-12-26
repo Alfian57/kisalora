@@ -15,6 +15,8 @@ import { adminTicketFilterSchema } from "@/modules/support/ticket-contracts";
 import { getAdminTicketDetail, getAdminTicketMetrics, listAdminTickets } from "@/modules/support/tickets";
 import { listAdminVouchers } from "@/modules/billing/vouchers";
 import { getDatabase } from "@/db/client";
+import { getPaymentProviderMode, paymentAvailable } from "@/lib/config";
+import { listPendingMarketplaceModeration } from "@/modules/marketplace/service";
 import { portfolioModerationQueue } from "@/modules/portfolio/service";
 import { listAdminSourceUniverses, listAdminTemplates } from "@/modules/universe/templates";
 import { AccountLookup } from "../account-lookup";
@@ -25,6 +27,7 @@ import { PlanCatalogControls } from "../catalog-controls";
 import { ModelSettings } from "../model-settings";
 import { AdminHeading } from "../admin-ui";
 import styles from "../admin.module.css";
+import { MarketplaceModeration } from "../marketplace-moderation";
 import { PortfolioModeration } from "../portfolio-moderation";
 import { SupportChatMonitor } from "../support-chat-monitor";
 import { AdminTicketsConsole } from "../tickets-console";
@@ -37,7 +40,7 @@ export default async function AdminSectionPage({ params, searchParams }: {
   params: Promise<{ section: string }>;
   searchParams: Promise<{ account?: string | string[] }>;
 }) {
-  const [{ section }, locale, { admin, portfolio }] = await Promise.all([params, getLocale(), getMessages()]);
+  const [{ section }, locale, { admin, portfolio, marketplace }] = await Promise.all([params, getLocale(), getMessages()]);
   const account = await requireAdminAccount(locale);
   if (account.mustChangePassword) redirect(`/${locale}/admin`);
 
@@ -126,10 +129,23 @@ export default async function AdminSectionPage({ params, searchParams }: {
         />
       );
     }
-    case "billing-reviews":
-      return <BillingReviews copy={admin} locale={locale} reviews={await listOpenBillingReviews(account.role)} />;
+    case "billing-reviews": {
+      const paymentMode = getPaymentProviderMode();
+      const canReconcile = paymentAvailable() && (paymentMode === "test" || paymentMode === "live");
+      return (
+        <BillingReviews
+          canReconcile={canReconcile}
+          copy={admin}
+          locale={locale}
+          reviews={await listOpenBillingReviews(account.role)}
+        />
+      );
+    }
     case "moderation": {
-      const { comments, reports } = await portfolioModerationQueue(account.role);
+      const [{ comments, reports }, marketplaceQueue] = await Promise.all([
+        portfolioModerationQueue(account.role),
+        listPendingMarketplaceModeration(),
+      ]);
       return <div className={styles.pageStack}>
         <AdminHeading icon="script" title={portfolio.moderationTitle} description={admin.moderationDescription} />
         <Suspense fallback={<ContentSkeleton className={styles.moderationLoading} label={admin.loading}>
@@ -150,6 +166,7 @@ export default async function AdminSectionPage({ params, searchParams }: {
             reports={reports.map((item) => ({ ...item, createdAt: item.createdAt.toISOString() }))}
             copy={portfolio} />
         </Suspense>
+        <MarketplaceModeration copy={marketplace} items={marketplaceQueue} />
       </div>;
     }
     default:

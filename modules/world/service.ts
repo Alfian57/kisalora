@@ -9,7 +9,7 @@ import { ApiError } from "@/lib/api-error";
 import { editUniverseContent, getUniverse, universeAccessCondition } from "@/modules/universe/service";
 import type { Transaction } from "@/db/connect";
 import type { recordCommand, recordInput } from "./contracts";
-import { normalizeWorldProfile, type WorldProfileUpdateInput } from "./world-profile";
+import { normalizeWorldProfile, worldProfileSchema, type WorldProfileUpdateInput } from "./world-profile";
 
 const missing = () => new ApiError(404, "NOT_FOUND", "errors.notFound");
 
@@ -243,7 +243,7 @@ export async function updateWorldRecordProfile(
       throw new ApiError(409, "REVISION_CONFLICT", "errors.revisionConflict");
     }
 
-    const normalized = normalizeWorldProfile(input.profile, existing.kind);
+    const normalized = normalizeWorldProfile(worldProfileSchema.parse(input.profile), existing.kind);
     if (normalized.relations.some((rel) => rel.recordId === recordId)) {
       throw invalidReference();
     }

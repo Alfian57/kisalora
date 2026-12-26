@@ -142,7 +142,7 @@ export const mcpTools: readonly McpToolDefinition[] = [
   ),
   makeSchema(
     "list_world_records",
-    "List world codex records (style, lore, props, power, organizations) in a universe.",
+    "List world codex records (built-in or custom universe categories) in a universe.",
     "read",
     z.strictObject({ universeId: uuid }),
     {
@@ -238,7 +238,7 @@ export const mcpTools: readonly McpToolDefinition[] = [
   // WRITE (12)
   makeSchema(
     "create_universe",
-    "Create a new universe (project). Supports language 'en', 'id', or BCP-47 code.",
+    "Create a new universe (project). Supports language 'en', 'id', or BCP-47 code and optional multi-genre themePreset or creativeConfig.",
     "write",
     universeInput,
     {
@@ -249,13 +249,15 @@ export const mcpTools: readonly McpToolDefinition[] = [
         genre: { type: "string" },
         description: { type: "string" },
         projectLanguage: { type: "string", description: "BCP-47 language code, e.g. 'en' or 'id'" },
+        themePreset: { type: "string", description: "Optional multi-genre starter preset ID" },
+        creativeConfig: { type: "object", description: "Optional custom universe configuration" },
       },
     },
     (ctx, args) => createUniverse(ctx.userId, args),
   ),
   makeSchema(
     "update_universe",
-    "Update name, genre, description, projectLanguage, or cover asset of an existing universe.",
+    "Update name, genre, description, projectLanguage, creativeConfig, or cover asset of an existing universe.",
     "write",
     universeUpdate.extend({ universeId: uuid }),
     {
@@ -270,6 +272,7 @@ export const mcpTools: readonly McpToolDefinition[] = [
         genre: { type: "string", maxLength: 80 },
         projectLanguage: { type: "string", description: "BCP-47 language code, e.g. 'en' or 'id'" },
         coverAssetId: { type: ["string", "null"], format: "uuid" },
+        creativeConfig: { type: "object", description: "Custom multi-genre universe configuration" },
       },
     },
     (ctx, { universeId, ...fields }) => updateUniverse(ctx.userId, universeId, fields),
@@ -325,7 +328,7 @@ export const mcpTools: readonly McpToolDefinition[] = [
   ),
   makeSchema(
     "create_world_record",
-    "Create a world codex entry (style, lore, prop, power, rule, organization).",
+    "Create a world codex entry (any built-in or custom universe category slug).",
     "write",
     z.strictObject({ universeId: uuid, record: recordInput }),
     {

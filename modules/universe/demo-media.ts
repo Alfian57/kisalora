@@ -1,12 +1,11 @@
-import { createHash } from "node:crypto";
-import { access, readFile, writeFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import sharp from "sharp";
 import type { Transaction } from "@/db/connect";
 import { storedImages } from "@/db/schema";
 import { reserveImageBytes } from "@/modules/asset/capacity";
-import { assetFiles } from "@/modules/asset/storage";
+import { commitAssetBuffer } from "@/modules/asset/storage";
 import type { PlanLimits } from "@/modules/plans/catalog";
 
 type MediaFileSpec = {
@@ -326,15 +325,6 @@ async function copyAsset(
 
   const bytes = await readFile(sourcePath);
   const id = await reserveImageBytes(tx, ownerId, projectId, bytes.length, limits, undefined, spec.kind, "upload");
-  const { original } = await assetFiles(ownerId, projectId, spec.kind, id, true);
-
-  try {
-    await writeFile(original, bytes, { flag: "wx", mode: 0o640 });
-    written.push(original);
-  } catch (error) {
-    if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) written.push(original);
-    throw error;
-  }
 
   let width = spec.width ?? null;
   let height = spec.height ?? null;
@@ -347,6 +337,9 @@ async function copyAsset(
     mime = meta.format === "png" ? "image/png" : meta.format === "jpeg" ? "image/jpeg" : "image/webp";
   }
 
+  const { objectKey, sha256 } = await commitAssetBuffer(ownerId, projectId, spec.kind, id, bytes, mime);
+  written.push(objectKey);
+
   const now = new Date();
   await tx.update(storedImages).set({
     mime,
@@ -354,7 +347,7 @@ async function copyAsset(
     width,
     height,
     durationMs: spec.durationMs ?? null,
-    sha256: createHash("sha256").update(bytes).digest("hex"),
+    sha256,
     originalName: sourcePath.split("/").at(-1) ?? spec.key,
     title: spec.title[indonesian ? 1 : 0],
     folder: spec.folder[indonesian ? 1 : 0],

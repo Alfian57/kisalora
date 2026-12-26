@@ -1,0 +1,285 @@
+"use client";
+
+import { useState } from "react";
+import type messages from "@/messages/en.json";
+import type { VisualConsistencyReport } from "@/modules/story/visual-consistency";
+import styles from "@/app/workspace.module.css";
+
+type ShotToolsCopy = {
+  visualConsistency: typeof messages.visualConsistency;
+  lipSync: typeof messages.lipSync;
+  voiceProfiles: typeof messages.voiceProfiles;
+};
+
+type LipSyncQuote = {
+  quoteId: string;
+  creditAmount: number;
+  availableCredits: number;
+  canGenerate: boolean;
+  warnings: Array<{ id: string }>;
+};
+
+export function ShotAiTools({
+  universeId,
+  shotId,
+  dialogueLines,
+  videoClips,
+  audioClips,
+  canGenerate,
+  providerMode,
+  copy,
+}: {
+  universeId: string;
+  shotId: string;
+  dialogueLines: Array<{ id: string; speaker: string; text: string; audioId: string | null }>;
+  videoClips: Array<{ value: string; label: string }>;
+  audioClips: Array<{ value: string; label: string }>;
+  canGenerate: boolean;
+  providerMode: "mock" | "fal";
+  copy: ShotToolsCopy;
+}) {
+  const [vcBusy, setVcBusy] = useState(false);
+  const [vcReport, setVcReport] = useState<VisualConsistencyReport | null>(null);
+  const [vcError, setVcError] = useState<string | null>(null);
+
+  const [videoRefId, setVideoRefId] = useState(videoClips[0]?.value ?? "");
+  const [audioRefId, setAudioRefId] = useState(audioClips[0]?.value ?? "");
+  const [falConsent, setFalConsent] = useState(false);
+  const [lipQuote, setLipQuote] = useState<LipSyncQuote | null>(null);
+  const [lipBusy, setLipBusy] = useState(false);
+  const [lipNotice, setLipNotice] = useState<string | null>(null);
+
+  const [ttsBusyId, setTtsBusyId] = useState<string | null>(null);
+  const [ttsNotice, setTtsNotice] = useState<string | null>(null);
+
+  const consentSatisfied = providerMode !== "fal" || falConsent;
+
+  async function runVisualCheck() {
+    setVcBusy(true);
+    setVcError(null);
+    try {
+      const response = await fetch(`/api/v1/shots/${shotId}/visual-consistency`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      if (!response.ok) {
+        setVcError(copy.visualConsistency.errorGeneric);
+        return;
+      }
+      const body = (await response.json()) as { data?: VisualConsistencyReport };
+      if (body.data) setVcReport(body.data);
+    } catch {
+      setVcError(copy.visualConsistency.errorGeneric);
+    } finally {
+      setVcBusy(false);
+    }
+  }
+
+  async function runDialogueTts(dialogueId: string) {
+    if (!consentSatisfied) {
+      setTtsNotice(copy.lipSync.falConsentLabel);
+      return;
+    }
+    setTtsBusyId(dialogueId);
+    setTtsNotice(null);
+    try {
+      const response = await fetch(`/api/v1/dialogue/${dialogueId}/generate-audio`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "idempotency-key": `dlg-tts-${dialogueId}-${crypto.randomUUID()}`,
+        },
+        body: JSON.stringify(providerMode === "fal" ? { providerProcessingAccepted: true } : {}),
+      });
+      setTtsNotice(response.ok ? copy.voiceProfiles.dialogueQueued : copy.voiceProfiles.errorGeneric);
+    } catch {
+      setTtsNotice(copy.voiceProfiles.errorGeneric);
+    } finally {
+      setTtsBusyId(null);
+    }
+  }
+
+  async function requestLipSyncQuote() {
+    if (!videoRefId || !audioRefId) return;
+    if (!consentSatisfied) {
+      setLipNotice(copy.lipSync.falConsentLabel);
+      return;
+    }
+    setLipBusy(true);
+    setLipNotice(null);
+    setLipQuote(null);
+    try {
+      const quoteRes = await fetch("/api/v1/generation/quote", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          universeId,
+          shotId,
+          modelCode: "video-lipsync",
+          kind: "video",
+          ...(providerMode === "fal" ? { providerProcessingAccepted: true } : {}),
+          parameters: {
+            videoReferenceId: videoRefId,
+            audioReferenceId: audioRefId,
+            title: "AI Lip Sync",
+          },
+          referenceVersionIds: [],
+        }),
+      });
+      if (!quoteRes.ok) {
+        setLipNotice(copy.lipSync.errorGeneric);
+        return;
+      }
+      const body = (await quoteRes.json()) as { data?: LipSyncQuote };
+      if (body.data) setLipQuote(body.data);
+    } catch {
+      setLipNotice(copy.lipSync.errorGeneric);
+    } finally {
+      setLipBusy(false);
+    }
+  }
+
+  async function submitLipSyncQuote() {
+    if (!lipQuote) return;
+    setLipBusy(true);
+    setLipNotice(null);
+    try {
+      const submitRes = await fetch("/api/v1/generation/jobs", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "idempotency-key": `lipsync-${shotId}-${crypto.randomUUID()}`,
+        },
+        body: JSON.stringify({
+          quoteId: lipQuote.quoteId,
+          acknowledgedWarningIds: (lipQuote.warnings ?? []).map((w) => w.id),
+        }),
+      });
+      if (submitRes.ok) {
+        setLipQuote(null);
+        setLipNotice(copy.lipSync.queuedNotice);
+      } else {
+        setLipNotice(copy.lipSync.errorGeneric);
+      }
+    } catch {
+      setLipNotice(copy.lipSync.errorGeneric);
+    } finally {
+      setLipBusy(false);
+    }
+  }
+
+  return (
+    <section className={styles.panel} style={{ marginTop: "1rem", display: "grid", gap: "0.85rem" }}>
+      <div style={{ display: "flex", gap: "0.65rem", flexWrap: "wrap", alignItems: "center" }}>
+        <button type="button" className={styles.secondary} disabled={vcBusy} onClick={() => void runVisualCheck()}>
+          {vcBusy ? copy.visualConsistency.running : copy.visualConsistency.buttonLabel}
+        </button>
+      </div>
+
+      {vcError ? <p role="alert" style={{ margin: 0, fontSize: "0.85rem", color: "#e06c75" }}>{vcError}</p> : null}
+      {vcReport ? (
+        <div style={{ display: "grid", gap: "0.35rem", fontSize: "0.86rem" }}>
+          <div>
+            <strong>{copy.visualConsistency.overallScore}:</strong> {vcReport.overallScore}/100 ·{" "}
+            <strong>{copy.visualConsistency.paletteScore}:</strong> {vcReport.paletteScore} ·{" "}
+            <strong>{copy.visualConsistency.lightingScore}:</strong> {vcReport.lightingScore} ({copy.visualConsistency.modeLabel}: {vcReport.mode})
+          </div>
+          <ul style={{ margin: 0, paddingLeft: "1.1rem" }}>
+            {vcReport.recommendations.map((rec, i) => <li key={i}>{rec}</li>)}
+          </ul>
+        </div>
+      ) : null}
+
+      {canGenerate && providerMode === "fal" && (dialogueLines.length > 0 || (videoClips.length > 0 && audioClips.length > 0)) && (
+        <label style={{ display: "flex", gap: "0.45rem", alignItems: "center", fontSize: "0.84rem" }}>
+          <input
+            type="checkbox"
+            checked={falConsent}
+            onChange={(event) => setFalConsent(event.target.checked)}
+          />
+          <span>{copy.lipSync.falConsentLabel}</span>
+        </label>
+      )}
+
+      {canGenerate && dialogueLines.length > 0 && (
+        <div style={{ display: "grid", gap: "0.4rem" }}>
+          {dialogueLines.map((line) => (
+            <div key={line.id} style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap", fontSize: "0.85rem" }}>
+              <span><strong>{line.speaker}:</strong> {line.text.slice(0, 60)}</span>
+              <button
+                type="button"
+                className={styles.secondary}
+                disabled={ttsBusyId === line.id || !consentSatisfied}
+                onClick={() => void runDialogueTts(line.id)}
+              >
+                {copy.voiceProfiles.generateDialogueAudio}
+              </button>
+            </div>
+          ))}
+          {ttsNotice ? <p role="status" style={{ margin: 0, fontSize: "0.84rem" }}>{ttsNotice}</p> : null}
+        </div>
+      )}
+
+      {canGenerate && videoClips.length > 0 && audioClips.length > 0 && (
+        <div style={{ display: "grid", gap: "0.5rem" }}>
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "flex-end" }}>
+            <label style={{ display: "grid", gap: "0.2rem", fontSize: "0.82rem" }}>
+              <span>{copy.lipSync.videoLabel}</span>
+              <select
+                className={styles.input}
+                value={videoRefId}
+                onChange={(e) => {
+                  setVideoRefId(e.target.value);
+                  setLipQuote(null);
+                }}
+              >
+                {videoClips.map((clip) => <option key={clip.value} value={clip.value}>{clip.label}</option>)}
+              </select>
+            </label>
+            <label style={{ display: "grid", gap: "0.2rem", fontSize: "0.82rem" }}>
+              <span>{copy.lipSync.audioLabel}</span>
+              <select
+                className={styles.input}
+                value={audioRefId}
+                onChange={(e) => {
+                  setAudioRefId(e.target.value);
+                  setLipQuote(null);
+                }}
+              >
+                {audioClips.map((clip) => <option key={clip.value} value={clip.value}>{clip.label}</option>)}
+              </select>
+            </label>
+            <button
+              type="button"
+              className={styles.secondary}
+              disabled={lipBusy || !consentSatisfied}
+              onClick={() => void requestLipSyncQuote()}
+            >
+              {copy.lipSync.quoteButton}
+            </button>
+          </div>
+
+          {lipQuote && (
+            <div style={{ display: "flex", gap: "0.65rem", alignItems: "center", flexWrap: "wrap", fontSize: "0.84rem" }}>
+              <span>
+                {copy.lipSync.quoteSummary
+                  .replace("{credits}", String(lipQuote.creditAmount))
+                  .replace("{available}", String(lipQuote.availableCredits))}
+              </span>
+              <button
+                type="button"
+                className={styles.primary}
+                disabled={lipBusy || !lipQuote.canGenerate}
+                onClick={() => void submitLipSyncQuote()}
+              >
+                {copy.lipSync.submitButton}
+              </button>
+            </div>
+          )}
+          {lipNotice ? <p role="status" style={{ margin: 0, fontSize: "0.84rem" }}>{lipNotice}</p> : null}
+        </div>
+      )}
+    </section>
+  );
+}

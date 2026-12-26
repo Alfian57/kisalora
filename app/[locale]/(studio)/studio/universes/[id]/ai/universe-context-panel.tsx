@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Icon, type IconName } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { Still } from "../creative-ui";
 import css from "./ai-studio.module.css";
 
@@ -13,6 +14,12 @@ export type ContextEntityItem = {
   name: string;
   subtitle?: string;
   imageId: string | null;
+  summary: string;
+};
+
+export type ContextRelationshipItem = {
+  id: string;
+  label: string;
   summary: string;
 };
 
@@ -29,6 +36,8 @@ export function UniverseContextPanel({
   worldStyle,
   characters,
   places,
+  worldEntries = [],
+  relationships = [],
   images,
   selectedRefIds,
   maxRefs,
@@ -43,6 +52,8 @@ export function UniverseContextPanel({
   worldStyle: string;
   characters: ContextEntityItem[];
   places: ContextEntityItem[];
+  worldEntries?: ContextEntityItem[];
+  relationships?: ContextRelationshipItem[];
   images: ContextImageItem[];
   selectedRefIds: string[];
   maxRefs: number;
@@ -85,13 +96,33 @@ export function UniverseContextPanel({
         )
   ), [places, cleanQuery]);
 
+  const filteredWorld = useMemo(() => (
+    !cleanQuery
+      ? worldEntries
+      : worldEntries.filter((w) =>
+          w.name.toLowerCase().includes(cleanQuery)
+          || w.summary.toLowerCase().includes(cleanQuery)
+          || (w.subtitle ?? "").toLowerCase().includes(cleanQuery),
+        )
+  ), [worldEntries, cleanQuery]);
+
+  const filteredRelationships = useMemo(() => (
+    !cleanQuery
+      ? relationships
+      : relationships.filter((r) =>
+          r.label.toLowerCase().includes(cleanQuery)
+          || r.summary.toLowerCase().includes(cleanQuery),
+        )
+  ), [relationships, cleanQuery]);
+
   const filteredImages = useMemo(() => (
     !cleanQuery
       ? images
       : images.filter((img) => img.title.toLowerCase().includes(cleanQuery))
   ), [images, cleanQuery]);
 
-  const hasAnyMatch = matchesStyle || filteredChars.length > 0 || filteredPlaces.length > 0 || filteredImages.length > 0;
+  const hasAnyMatch = matchesStyle || filteredChars.length > 0 || filteredPlaces.length > 0
+    || filteredWorld.length > 0 || filteredRelationships.length > 0 || filteredImages.length > 0;
   const normalizedPrompt = promptDraft.trim();
 
   function isSnippetActive(snippet: string) {
@@ -227,32 +258,34 @@ export function UniverseContextPanel({
                             </span>
                             <div className={css.ctxCardText}>
                               <strong className={css.ctxEntityName}>{ch.name}</strong>
-                              {ch.subtitle && <span className={css.ctxSubtitle} title={ch.subtitle}>{ch.subtitle}</span>}
+                              {ch.subtitle && <span className={css.ctxSubtitle}>{ch.subtitle}</span>}
                             </div>
                           </div>
                           {ch.summary && <p className={css.ctxSummary}>{ch.summary}</p>}
                           <div className={css.ctxActionRow}>
-                            <button
-                              type="button"
-                              className={inserted ? css.ctxActionBtnActive : css.ctxActionBtn}
-                              aria-pressed={inserted}
-                              title={inserted ? t("contextRemovePrompt") : t("insertContext")}
-                              onClick={() => onTogglePromptSnippet(snippet)}
-                            >
-                              <Icon name={inserted ? "check" : "plus"} size={12} />
-                              <span>{inserted ? t("contextAdded") : t("contextAddPrompt")}</span>
-                            </button>
-                            {supportsRefs && hasRef && ch.imageId && (
+                            <Tooltip content={inserted ? t("contextRemovePrompt") : t("insertContext")} side="top">
                               <button
                                 type="button"
-                                className={refActive ? css.ctxRefBtnActive : css.ctxActionBtn}
-                                aria-pressed={refActive}
-                                title={t("useAsReference")}
-                                onClick={() => onToggleReference(ch.imageId!)}
+                                className={inserted ? css.ctxActionBtnActive : css.ctxActionBtn}
+                                aria-pressed={inserted}
+                                onClick={() => onTogglePromptSnippet(snippet)}
                               >
-                                <Icon name={refActive ? "check" : "image"} size={12} />
-                                <span>{refActive ? t("contextRefActive") : t("contextAddRef")}</span>
+                                <Icon name={inserted ? "check" : "plus"} size={12} />
+                                <span>{inserted ? t("contextAdded") : t("contextAddPrompt")}</span>
                               </button>
+                            </Tooltip>
+                            {supportsRefs && hasRef && ch.imageId && (
+                              <Tooltip content={t("useAsReference")} side="top">
+                                <button
+                                  type="button"
+                                  className={refActive ? css.ctxRefBtnActive : css.ctxActionBtn}
+                                  aria-pressed={refActive}
+                                  onClick={() => onToggleReference(ch.imageId!)}
+                                >
+                                  <Icon name={refActive ? "check" : "image"} size={12} />
+                                  <span>{refActive ? t("contextRefActive") : t("contextAddRef")}</span>
+                                </button>
+                              </Tooltip>
                             )}
                           </div>
                         </article>
@@ -292,32 +325,34 @@ export function UniverseContextPanel({
                             </span>
                             <div className={css.ctxCardText}>
                               <strong className={css.ctxEntityName}>{pl.name}</strong>
-                              {pl.subtitle && <span className={css.ctxSubtitle} title={pl.subtitle}>{pl.subtitle}</span>}
+                              {pl.subtitle && <span className={css.ctxSubtitle}>{pl.subtitle}</span>}
                             </div>
                           </div>
                           {pl.summary && <p className={css.ctxSummary}>{pl.summary}</p>}
                           <div className={css.ctxActionRow}>
-                            <button
-                              type="button"
-                              className={inserted ? css.ctxActionBtnActive : css.ctxActionBtn}
-                              aria-pressed={inserted}
-                              title={inserted ? t("contextRemovePrompt") : t("insertContext")}
-                              onClick={() => onTogglePromptSnippet(snippet)}
-                            >
-                              <Icon name={inserted ? "check" : "plus"} size={12} />
-                              <span>{inserted ? t("contextAdded") : t("contextAddPrompt")}</span>
-                            </button>
-                            {supportsRefs && hasRef && pl.imageId && (
+                            <Tooltip content={inserted ? t("contextRemovePrompt") : t("insertContext")} side="top">
                               <button
                                 type="button"
-                                className={refActive ? css.ctxRefBtnActive : css.ctxActionBtn}
-                                aria-pressed={refActive}
-                                title={t("useAsReference")}
-                                onClick={() => onToggleReference(pl.imageId!)}
+                                className={inserted ? css.ctxActionBtnActive : css.ctxActionBtn}
+                                aria-pressed={inserted}
+                                onClick={() => onTogglePromptSnippet(snippet)}
                               >
-                                <Icon name={refActive ? "check" : "image"} size={12} />
-                                <span>{refActive ? t("contextRefActive") : t("contextAddRef")}</span>
+                                <Icon name={inserted ? "check" : "plus"} size={12} />
+                                <span>{inserted ? t("contextAdded") : t("contextAddPrompt")}</span>
                               </button>
+                            </Tooltip>
+                            {supportsRefs && hasRef && pl.imageId && (
+                              <Tooltip content={t("useAsReference")} side="top">
+                                <button
+                                  type="button"
+                                  className={refActive ? css.ctxRefBtnActive : css.ctxActionBtn}
+                                  aria-pressed={refActive}
+                                  onClick={() => onToggleReference(pl.imageId!)}
+                                >
+                                  <Icon name={refActive ? "check" : "image"} size={12} />
+                                  <span>{refActive ? t("contextRefActive") : t("contextAddRef")}</span>
+                                </button>
+                              </Tooltip>
                             )}
                           </div>
                         </article>
@@ -325,6 +360,97 @@ export function UniverseContextPanel({
                     })}
                   </div>
                 )
+              )}
+            </section>
+          )}
+
+          {(!cleanQuery || filteredWorld.length > 0) && worldEntries.length > 0 && (
+            <section className={css.ctxSection}>
+              {sectionHeader("world", "book", t("worldHeading"), filteredWorld.length)}
+              {!collapsed.world && (
+                <div className={css.ctxList}>
+                  {filteredWorld.map((entry) => {
+                    const snippet = entry.summary ? `${entry.name}: ${entry.summary}` : entry.name;
+                    const inserted = isSnippetActive(snippet);
+                    const hasRef = Boolean(entry.imageId && approvedImageSet.has(entry.imageId));
+                    const refActive = Boolean(entry.imageId && selectedRefSet.has(entry.imageId));
+                    return (
+                      <article
+                        key={entry.id}
+                        className={css.ctxCard}
+                        data-inserted={inserted || refActive || undefined}
+                      >
+                        <div className={css.ctxCardBody}>
+                          <span className={css.ctxAvatar}>
+                            <Still id={entry.imageId} alt={entry.name} icon="book" />
+                          </span>
+                          <div className={css.ctxCardText}>
+                            <strong className={css.ctxEntityName}>{entry.name}</strong>
+                            {entry.subtitle && <span className={css.ctxSubtitle}>{entry.subtitle}</span>}
+                          </div>
+                        </div>
+                        {entry.summary && <p className={css.ctxSummary}>{entry.summary}</p>}
+                        <div className={css.ctxActionRow}>
+                          <Tooltip content={inserted ? t("contextRemovePrompt") : t("insertContext")}>
+                            <button
+                              type="button"
+                              className={inserted ? css.ctxActionBtnActive : css.ctxActionBtn}
+                              aria-pressed={inserted}
+                              onClick={() => onTogglePromptSnippet(snippet)}
+                            >
+                              <Icon name={inserted ? "check" : "plus"} size={12} />
+                              <span>{inserted ? t("contextAdded") : t("contextAddPrompt")}</span>
+                            </button>
+                          </Tooltip>
+                          {supportsRefs && hasRef && entry.imageId && (
+                            <Tooltip content={t("useAsReference")}>
+                              <button
+                                type="button"
+                                className={refActive ? css.ctxRefBtnActive : css.ctxActionBtn}
+                                aria-pressed={refActive}
+                                onClick={() => onToggleReference(entry.imageId!)}
+                              >
+                                <Icon name={refActive ? "check" : "image"} size={12} />
+                                <span>{refActive ? t("contextRefActive") : t("contextAddRef")}</span>
+                              </button>
+                            </Tooltip>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+
+          {(!cleanQuery || filteredRelationships.length > 0) && relationships.length > 0 && (
+            <section className={css.ctxSection}>
+              {sectionHeader("relationships", "network", t("relationshipsHeading"), filteredRelationships.length)}
+              {!collapsed.relationships && (
+                <div className={css.ctxList}>
+                  {filteredRelationships.map((rel) => {
+                    const snippet = `Relationship (${rel.label}): ${rel.summary}`;
+                    const inserted = isSnippetActive(snippet);
+                    return (
+                      <article key={rel.id} className={css.ctxCard} data-inserted={inserted || undefined}>
+                        <strong className={css.ctxEntityName}>{rel.label}</strong>
+                        {rel.summary && <p className={css.ctxSummary}>{rel.summary}</p>}
+                        <div className={css.ctxActionRow}>
+                          <button
+                            type="button"
+                            className={inserted ? css.ctxActionBtnActive : css.ctxActionBtn}
+                            aria-pressed={inserted}
+                            onClick={() => onTogglePromptSnippet(snippet)}
+                          >
+                            <Icon name={inserted ? "check" : "plus"} size={12} />
+                            <span>{inserted ? t("contextAdded") : t("contextAddPrompt")}</span>
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
               )}
             </section>
           )}
@@ -345,27 +471,27 @@ export function UniverseContextPanel({
                         const isSelected = orderIdx >= 0;
                         const capped = !isSelected && maxRefs > 1 && selectedRefIds.length >= maxRefs;
                         return (
-                          <button
-                            key={img.id}
-                            type="button"
-                            className={css.refTile}
-                            disabled={capped}
-                            aria-pressed={isSelected}
-                            data-selected={isSelected || undefined}
-                            data-capped={capped || undefined}
-                            title={img.title}
-                            onClick={() => onToggleReference(img.id)}
-                          >
-                            <span className={css.refThumb}>
-                              <Still id={img.id} alt={img.title} />
-                              {isSelected && (
-                                <span className={css.refOrderBadge} aria-hidden="true">
-                                  {maxRefs > 1 ? orderIdx + 1 : "✓"}
-                                </span>
-                              )}
-                            </span>
-                            <span className={css.refCaption}>{img.title}</span>
-                          </button>
+                          <Tooltip key={img.id} content={img.title} side="top">
+                            <button
+                              type="button"
+                              className={css.refTile}
+                              disabled={capped}
+                              aria-pressed={isSelected}
+                              data-selected={isSelected || undefined}
+                              data-capped={capped || undefined}
+                              onClick={() => onToggleReference(img.id)}
+                            >
+                              <span className={css.refThumb}>
+                                <Still id={img.id} alt={img.title} />
+                                {isSelected && (
+                                  <span className={css.refOrderBadge} aria-hidden="true">
+                                    {maxRefs > 1 ? orderIdx + 1 : "✓"}
+                                  </span>
+                                )}
+                              </span>
+                              <span className={css.refCaption}>{img.title}</span>
+                            </button>
+                          </Tooltip>
                         );
                       })}
                     </div>

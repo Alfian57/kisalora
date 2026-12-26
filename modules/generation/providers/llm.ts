@@ -288,9 +288,10 @@ export async function generateLlmCompletion(
     });
     return { text: result.text, provider: "anthropic", model: rawModel };
   }
-  if (target === "google" && process.env.GEMINI_API_KEY?.trim()) {
+  const geminiKey = process.env.GOOGLE_AI_API_KEY?.trim() || process.env.GEMINI_API_KEY?.trim();
+  if (target === "google" && geminiKey) {
     const result = await callGeminiDirect({
-      apiKey: process.env.GEMINI_API_KEY.trim(),
+      apiKey: geminiKey,
       model: rawModel,
       messages: request.messages,
       maxOutputTokens,

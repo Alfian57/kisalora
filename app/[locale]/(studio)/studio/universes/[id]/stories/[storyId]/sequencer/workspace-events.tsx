@@ -71,11 +71,23 @@ export function useWorkspaceEvents(timeline: TimelineState, player: Player, comm
     else if (mod && key === "x") command("cut");
     else if (mod && key === "v") command("paste");
     else if (mod && key === "a") command("selectAll");
+    else if (mod && key === "g") command(event.shiftKey ? "ungroup" : "group");
     else if (mod && (key === "=" || key === "+")) command("zoomIn");
     else if (mod && key === "-") command("zoomOut");
     else if (mod) return;
     else if (event.shiftKey && key === "z") command("fit");
     else if (key === " " && !(event.target instanceof Element && event.target.closest("button, a"))) player.toggle();
+    else if (key === "j") command("shuttleBack");
+    else if (key === "k") command("shuttleStop");
+    else if (key === "l") command("shuttleForward");
+    else if (key === "v") command("selectMode");
+    else if (key === "b") command("razorMode");
+    else if (key === "m") command("addMarker");
+    else if (key === "[") command("prevMarker");
+    else if (key === "]") command("nextMarker");
+    else if (key === "i") command("setLoopIn");
+    else if (key === "o") command("setLoopOut");
+    else if (key === "d") command("toggleDisable");
     else if (key === "arrowleft") player.step(-1);
     else if (key === "arrowright") player.step(1);
     else if (key === "home") player.seek(0);
@@ -105,8 +117,13 @@ export function useWorkspaceEvents(timeline: TimelineState, player: Player, comm
 export function Shortcuts({ close }: { close: () => void }) {
   const t = useTranslations("editor");
   const bindings = [
-    ["play", "␣"], ["previous", "←"], ["next", "→"], ["first", "Home"], ["last", "End"],
+    ["play", "␣"], ["shuttleKeys", "J / K / L"],
+    ["previous", "←"], ["next", "→"], ["first", "Home"], ["last", "End"],
+    ["selectTool", "V"], ["razorTool", "B"],
     ["split", "S"], ["trimLeft", "Q"], ["trimRight", "W"],
+    ["addMarker", "M"], ["jumpMarkers", "[ / ]"],
+    ["loopRangeKeys", "I / O"], ["disableClip", "D"],
+    ["groupClips", "Ctrl / ⌘ G"], ["ungroupClips", "Ctrl / ⌘ Shift G"],
     ["copy", "Ctrl / ⌘ C"], ["cut", "Ctrl / ⌘ X"], ["paste", "Ctrl / ⌘ V"],
     ["duplicate", "Ctrl / ⌘ D"], ["selectAll", "Ctrl / ⌘ A"],
     ["delete", "Del"], ["ripple", "Shift Del"],

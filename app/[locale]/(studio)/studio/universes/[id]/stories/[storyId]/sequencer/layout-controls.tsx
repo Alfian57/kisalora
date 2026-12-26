@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { clamp } from "@/modules/timeline/editing";
 import { Modal } from "./controls";
 import styles from "./editor.module.css";
@@ -231,33 +232,35 @@ export function Workspace({ layout, library, preview, inspector, history, timeli
                     <Icon name="folder" size={13} />
                     <span>{t("media")}</span>
                   </span>
-                  <button
-                    type="button"
-                    className={styles.panelMinBtn}
-                    title={t("minimizePanel", { panel: t("media") })}
-                    aria-label={t("minimizePanel", { panel: t("media") })}
-                    onClick={() => layout.hide("media")}
-                  >
-                    <Icon name="chevronLeft" size={14} />
-                  </button>
+                  <Tooltip content={t("minimizePanel", { panel: t("media") })}>
+                    <button
+                      type="button"
+                      className={styles.panelMinBtn}
+                      aria-label={t("minimizePanel", { panel: t("media") })}
+                      onClick={() => layout.hide("media")}
+                    >
+                      <Icon name="chevronLeft" size={14} />
+                    </button>
+                  </Tooltip>
                 </div>
                 <div className={styles.panelBody}>{library}</div>
               </aside>
               <Divider panel="media" layout={layout} />
             </>
           ) : (
-            <button
-              type="button"
-              className={styles.dockRail}
-              data-side="left"
-              title={t("expandPanel", { panel: t("media") })}
-              aria-label={t("expandPanel", { panel: t("media") })}
-              onClick={() => layout.open("media")}
-            >
-              <Icon name="chevronRight" size={14} />
-              <Icon name="folder" size={13} />
-              <span className={styles.dockLabel}>{t("media")}</span>
-            </button>
+            <Tooltip content={t("expandPanel", { panel: t("media") })} side="right">
+              <button
+                type="button"
+                className={styles.dockRail}
+                data-side="left"
+                aria-label={t("expandPanel", { panel: t("media") })}
+                onClick={() => layout.open("media")}
+              >
+                <Icon name="chevronRight" size={14} />
+                <Icon name="folder" size={13} />
+                <span className={styles.dockLabel}>{t("media")}</span>
+              </button>
+            </Tooltip>
           )
         )}
 
@@ -278,15 +281,16 @@ export function Workspace({ layout, library, preview, inspector, history, timeli
                       <Icon name="sliders" size={13} />
                       <span>{t("inspector")}</span>
                     </span>
-                    <button
-                      type="button"
-                      className={styles.panelMinBtn}
-                      title={t("minimizePanel", { panel: t("inspector") })}
-                      aria-label={t("minimizePanel", { panel: t("inspector") })}
-                      onClick={() => layout.hide("inspector")}
-                    >
-                      <Icon name="chevronRight" size={14} />
-                    </button>
+                    <Tooltip content={t("minimizePanel", { panel: t("inspector") })}>
+                      <button
+                        type="button"
+                        className={styles.panelMinBtn}
+                        aria-label={t("minimizePanel", { panel: t("inspector") })}
+                        onClick={() => layout.hide("inspector")}
+                      >
+                        <Icon name="chevronRight" size={14} />
+                      </button>
+                    </Tooltip>
                   </div>
                   <div className={styles.panelBody}>{inspector}</div>
                 </aside>
@@ -328,15 +332,16 @@ export function Workspace({ layout, library, preview, inspector, history, timeli
                       <Icon name="history" size={13} />
                       <span>{pt("historyPanel")}</span>
                     </span>
-                    <button
-                      type="button"
-                      className={styles.panelMinBtn}
-                      title={t("minimizePanel", { panel: pt("historyPanel") })}
-                      aria-label={t("minimizePanel", { panel: pt("historyPanel") })}
-                      onClick={() => layout.hide("history")}
-                    >
-                      <Icon name="chevronRight" size={14} />
-                    </button>
+                    <Tooltip content={t("minimizePanel", { panel: pt("historyPanel") })}>
+                      <button
+                        type="button"
+                        className={styles.panelMinBtn}
+                        aria-label={t("minimizePanel", { panel: pt("historyPanel") })}
+                        onClick={() => layout.hide("history")}
+                      >
+                        <Icon name="chevronRight" size={14} />
+                      </button>
+                    </Tooltip>
                   </div>
                   <div className={styles.panelBody} style={{ padding: 10 }}>{history}</div>
                 </aside>
@@ -347,33 +352,34 @@ export function Workspace({ layout, library, preview, inspector, history, timeli
 
         {!layout.compact && closedRightItems.length > 0 && (
           closedRightItems.length === 1 ? (
-            <button
-              type="button"
-              className={styles.dockRail}
-              data-side="right"
-              title={t("expandPanel", { panel: closedRightItems[0].title })}
-              aria-label={t("expandPanel", { panel: closedRightItems[0].title })}
-              onClick={() => layout.open(closedRightItems[0].id)}
-            >
-              <Icon name="chevronLeft" size={14} />
-              <Icon name={closedRightItems[0].icon} size={13} />
-              <span className={styles.dockLabel}>{closedRightItems[0].title}</span>
-            </button>
+            <Tooltip content={t("expandPanel", { panel: closedRightItems[0].title })} side="left">
+              <button
+                type="button"
+                className={styles.dockRail}
+                data-side="right"
+                aria-label={t("expandPanel", { panel: closedRightItems[0].title })}
+                onClick={() => layout.open(closedRightItems[0].id)}
+              >
+                <Icon name="chevronLeft" size={14} />
+                <Icon name={closedRightItems[0].icon} size={13} />
+                <span className={styles.dockLabel}>{closedRightItems[0].title}</span>
+              </button>
+            </Tooltip>
           ) : (
             <div className={styles.dockStack} data-side="right">
               {closedRightItems.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={styles.dockStackBtn}
-                  title={t("expandPanel", { panel: item.title })}
-                  aria-label={t("expandPanel", { panel: item.title })}
-                  onClick={() => layout.open(item.id)}
-                >
-                  <Icon name="chevronLeft" size={14} />
-                  <Icon name={item.icon} size={13} />
-                  <span className={styles.dockLabel}>{item.title}</span>
-                </button>
+                <Tooltip key={item.id} content={t("expandPanel", { panel: item.title })} side="left">
+                  <button
+                    type="button"
+                    className={styles.dockStackBtn}
+                    aria-label={t("expandPanel", { panel: item.title })}
+                    onClick={() => layout.open(item.id)}
+                  >
+                    <Icon name="chevronLeft" size={14} />
+                    <Icon name={item.icon} size={13} />
+                    <span className={styles.dockLabel}>{item.title}</span>
+                  </button>
+                </Tooltip>
               ))}
             </div>
           )
@@ -389,31 +395,33 @@ export function Workspace({ layout, library, preview, inspector, history, timeli
                 <Icon name="timeline" size={13} />
                 <span>{t("timeline")}</span>
               </span>
-              <button
-                type="button"
-                className={styles.panelMinBtn}
-                title={t("minimizePanel", { panel: t("timeline") })}
-                aria-label={t("minimizePanel", { panel: t("timeline") })}
-                onClick={() => layout.hide("timeline")}
-              >
-                <Icon name="chevronDown" size={14} />
-              </button>
+              <Tooltip content={t("minimizePanel", { panel: t("timeline") })}>
+                <button
+                  type="button"
+                  className={styles.panelMinBtn}
+                  aria-label={t("minimizePanel", { panel: t("timeline") })}
+                  onClick={() => layout.hide("timeline")}
+                >
+                  <Icon name="chevronDown" size={14} />
+                </button>
+              </Tooltip>
             </div>
             <div className={styles.timelinePaneBody}>{timeline}</div>
           </div>
         </>
       ) : (
-        <button
-          type="button"
-          className={styles.timelineDockBar}
-          title={t("expandPanel", { panel: t("timeline") })}
-          aria-label={t("expandPanel", { panel: t("timeline") })}
-          onClick={() => layout.open("timeline")}
-        >
-          <Icon name="chevronUp" size={14} />
-          <Icon name="timeline" size={14} />
-          <span>{t("timeline")}</span>
-        </button>
+        <Tooltip content={t("expandPanel", { panel: t("timeline") })}>
+          <button
+            type="button"
+            className={styles.timelineDockBar}
+            aria-label={t("expandPanel", { panel: t("timeline") })}
+            onClick={() => layout.open("timeline")}
+          >
+            <Icon name="chevronUp" size={14} />
+            <Icon name="timeline" size={14} />
+            <span>{t("timeline")}</span>
+          </button>
+        </Tooltip>
       )}
 
       {layout.compact && layout.drawer && (

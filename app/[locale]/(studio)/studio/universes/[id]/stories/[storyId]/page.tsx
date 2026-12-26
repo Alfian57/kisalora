@@ -1,19 +1,26 @@
+import { eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getMessages, getTranslations } from "next-intl/server";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { getDatabase } from "@/db/client";
+import { locationConnections } from "@/db/schema";
 import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
 import { ApiError } from "@/lib/http";
 import { mediaIndex } from "@/modules/asset/service";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
+import { analyzeSceneTransition, type SceneTransitionDiagnosis } from "@/modules/story/continuity-bridge";
 import { castIds } from "@/modules/story/production";
 import { listReferences } from "@/modules/story/references";
 import { listStories, readStoryboard } from "@/modules/story/service";
+import { getUniverseConnections } from "@/modules/universe/connections";
+import { normalizeCreativeConfig } from "@/modules/universe/creative-config";
 import { studioPath } from "@/modules/universe/preferences";
 import { universeId } from "@/modules/universe/schemas";
 import { listWorldRecords } from "@/modules/world/service";
 import { ownedUniverse } from "../../owned-universe";
+import { ShotAiTools } from "./shot-ai-tools";
 import { ShotStage } from "./shot-stage";
 import { StoryboardDesk } from "./storyboard-desk";
 import { StoryEpisodeSwitcher } from "./story-episode-switcher";
@@ -29,16 +36,18 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
   const { ownerId, role, universe, path } = await ownedUniverse(id);
   const editable = role !== "reviewer" && !universe.archivedAt;
   const owner = editable && role === "owner";
-  const [board, allStories, refs, plan, assets, world] = await Promise.all([
+  const [board, allStories, refs, plan, assets, world, connectionsIndex, locConnections] = await Promise.all([
     readStoryboard(ownerId, storyId).catch((error: unknown) => {
       if (error instanceof ApiError && error.status === 404) notFound();
       throw error;
     }),
     listStories(ownerId, id),
     listReferences(ownerId, id),
-    getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId)),
+    getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId, new Date(), id)),
     mediaIndex(ownerId, id),
     listWorldRecords(ownerId, id),
+    getUniverseConnections(ownerId, id, path),
+    getDatabase().select().from(locationConnections).where(eq(locationConnections.universeId, id)),
   ]);
   if (board.universeId !== id) notFound();
   const { scenes, ...story } = board;
@@ -78,6 +87,92 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
     ?? refs.characters.find((row) => row.versionId === shot?.characterVersionId)?.imageId
     ?? refs.locations.find((row) => row.versionId === scene?.locationVersionId)?.imageId;
 
+  const sceneIdx = scene ? scenes.findIndex((row) => row.id === scene.id) : -1;
+  const prevScene = sceneIdx > 0 ? scenes[sceneIdx - 1] : undefined;
+  const shotIdx = scene && shot ? scene.shots.findIndex((row) => row.id === shot.id) : -1;
+  const priorShot = shotIdx > 0
+    ? scene?.shots[shotIdx - 1]
+    : prevScene?.shots.at(-1);
+  const candidateTailFrameId = priorShot?.tailFrameAssetId ?? priorShot?.production.pictureId ?? undefined;
+  const previousTailFrameId = candidateTailFrameId && images.some((row) => row.value === candidateTailFrameId)
+    ? candidateTailFrameId
+    : undefined;
+
+  let bridgeDiagnosis: SceneTransitionDiagnosis | null = null;
+  if (prevScene && scene) {
+    const prevLocRef = refs.locations.find((l) => l.versionId === prevScene.locationVersionId);
+    const nextLocRef = refs.locations.find((l) => l.versionId === scene.locationVersionId);
+    const locConn = prevLocRef && nextLocRef && prevLocRef.id !== nextLocRef.id
+      ? locConnections.find(
+          (c) =>
+            (c.sourceLocationId === prevLocRef.id && c.targetLocationId === nextLocRef.id)
+            || (c.sourceLocationId === nextLocRef.id && c.targetLocationId === prevLocRef.id && c.direction === "mutual"),
+        )
+      : undefined;
+    const prevLast = prevScene.shots.at(-1);
+    const nextFirst = scene.shots[0];
+    bridgeDiagnosis = analyzeSceneTransition(
+      {
+        id: prevScene.id,
+        position: prevScene.position,
+        title: prevScene.title,
+        summary: prevScene.summary,
+        transition: prevScene.transition,
+        locationVersionId: prevScene.locationVersionId,
+        locationId: prevLocRef?.id ?? null,
+        locationName: prevLocRef?.name ?? null,
+        locationDescription: prevLocRef?.description ?? null,
+        before: prevScene.before,
+        after: prevScene.after,
+        continuitySnapshot: prevScene.continuitySnapshot ?? {},
+        lastShot: prevLast
+          ? {
+              id: prevLast.id,
+              title: prevLast.title,
+              action: prevLast.action,
+              camera: prevLast.camera,
+              characterVersionId: prevLast.characterVersionId,
+              pictureId: prevLast.production.pictureId ?? null,
+              videoId: prevLast.production.videoId ?? null,
+              tailFrameAssetId: prevLast.tailFrameAssetId ?? null,
+              screenDirection: prevLast.continuityMeta?.screenDirection,
+            }
+          : null,
+      },
+      {
+        id: scene.id,
+        position: scene.position,
+        title: scene.title,
+        summary: scene.summary,
+        transition: scene.transition,
+        locationVersionId: scene.locationVersionId,
+        locationId: nextLocRef?.id ?? null,
+        locationName: nextLocRef?.name ?? null,
+        locationDescription: nextLocRef?.description ?? null,
+        before: scene.before,
+        after: scene.after,
+        continuitySnapshot: scene.continuitySnapshot ?? {},
+        firstShot: nextFirst
+          ? {
+              id: nextFirst.id,
+              title: nextFirst.title,
+              action: nextFirst.action,
+              camera: nextFirst.camera,
+              characterVersionId: nextFirst.characterVersionId,
+              pictureId: nextFirst.production.pictureId ?? null,
+              videoId: nextFirst.production.videoId ?? null,
+              screenDirection: nextFirst.continuityMeta?.screenDirection,
+            }
+          : null,
+      },
+      {
+        locationConnectionNote: locConn
+          ? [locConn.label, locConn.travelTime, locConn.description].filter(Boolean).join(" · ")
+          : null,
+      },
+    );
+  }
+
   const generation = owner && limits.individualShotRegeneration && generationAvailable() && shot ? {
     provider: getGenerationProviderMode() === "fal" ? "fal" as const : "mock" as const,
     premiumAvailable: limits.premiumGeneration,
@@ -85,16 +180,37 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
     shotId: shot.id,
     jobsPath: `/${locale}/studio/jobs`,
     initialReference: images.find((row) => row.value === referenceId)?.value,
-    initialPrompt: shot.action,
+    previousTailFrameId,
+    defaultAspectRatio: "16:9" as const,
+    shotDurationMs: shot.durationMs,
+    initialPrompt: shot.visualPrompt || shot.action,
     images: images.map(({ value, label }) => ({ id: value, title: label })),
     copy: copy.generation,
   } : undefined;
 
+  const creativeConfig = normalizeCreativeConfig(universe.creativeConfig);
+  const sceneConn = scene ? connectionsIndex.byScene[scene.id] : undefined;
+  const storyConn = connectionsIndex.byStory[story.id];
+  const aiParams = new URLSearchParams({ tab: "image" });
+  if (sceneConn?.cast[0]) aiParams.set("character", sceneConn.cast[0].id);
+  if (sceneConn?.location) aiParams.set("place", sceneConn.location.id);
+  const sceneContext = scene ? {
+    location: sceneConn?.location ?? null,
+    cast: sceneConn?.cast ?? [],
+    props: sceneConn?.props ?? [],
+    worldRecords: sceneConn?.worldRecords ?? [],
+    aiHandoffHref: `${path}/ai?${aiParams.toString()}`,
+    sequencerHref: studioPath(path, "edit", story.id),
+    timelineClipCount: storyConn?.timelineClipCount ?? 0,
+  } : undefined;
+
   const toolbarSlot = (
     <header className={css.tools} data-tour="storyboard-toolbar">
-      <Link className={css.tab} href={studioPath(path, "stories")} aria-label={c.stories}>
-        <Icon name="chevronLeft" />
-      </Link>
+      <Tooltip content={c.stories} side="bottom">
+        <Link className={css.tab} href={studioPath(path, "stories")} aria-label={c.stories}>
+          <Icon name="chevronLeft" />
+        </Link>
+      </Tooltip>
       <h1 className={css.srOnly}>{story.title}</h1>
       <StoryEpisodeSwitcher
         path={path}
@@ -121,6 +237,8 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
           planCode={plan.code}
           enabled={limits.aiSceneGenerator}
           editable={editable}
+          creativeConfig={creativeConfig}
+          defaultLanguage={story.language || universe.projectLanguage}
           stories={[{ value: story.id, label: story.title }]}
           locations={locations}
           characters={options.cast}
@@ -134,19 +252,35 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
   );
 
   const shotStageSlot = shot ? (
-    <ShotStage
-      actorId={ownerId}
-      path={path}
-      editable={editable}
-      shot={shot}
-      story={board}
-      people={refs.characters}
-      media={assets}
-      generator={generation}
-      shotAiLocked={owner && generationAvailable() && !limits.individualShotRegeneration}
-      planCode={plan.code}
-      voiceMode={voice}
-    />
+    <>
+      <ShotStage
+        actorId={ownerId}
+        path={path}
+        editable={editable}
+        shot={shot}
+        story={board}
+        people={refs.characters}
+        media={assets}
+        generator={generation}
+        shotAiLocked={owner && generationAvailable() && !limits.individualShotRegeneration}
+        planCode={plan.code}
+        voiceMode={voice}
+      />
+      <ShotAiTools
+        universeId={id}
+        shotId={shot.id}
+        dialogueLines={shot.dialogue.map((d) => ({ id: d.id, speaker: d.speaker, text: d.text, audioId: d.audioId }))}
+        videoClips={active.filter((r) => r.assetType === "video").map((r) => ({ value: r.id, label: r.title || r.originalName || r.id }))}
+        audioClips={active.filter((r) => r.assetType === "audio").map((r) => ({ value: r.id, label: r.title || r.originalName || r.id }))}
+        canGenerate={owner && generationAvailable()}
+        providerMode={getGenerationProviderMode() === "fal" ? "fal" : "mock"}
+        copy={{
+          visualConsistency: copy.visualConsistency,
+          lipSync: copy.lipSync,
+          voiceProfiles: copy.voiceProfiles,
+        }}
+      />
+    </>
   ) : null;
 
   return (
@@ -163,6 +297,8 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
       locations={locations}
       options={options}
       castNames={castNames}
+      sceneContext={sceneContext}
+      bridgeDiagnosis={bridgeDiagnosis}
       editorCopy={editor}
       toolbarSlot={toolbarSlot}
       shotStageSlot={shotStageSlot}

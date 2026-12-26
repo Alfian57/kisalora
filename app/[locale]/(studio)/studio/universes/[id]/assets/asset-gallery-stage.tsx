@@ -8,6 +8,7 @@ import { useBrowseUrl } from "@/app/browse-url";
 import { ContentSkeleton, SkeletonBlock } from "@/app/content-skeleton";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import dialogStyles from "@/app/dialog.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
@@ -422,19 +423,20 @@ export function AssetGalleryStage({
                 </button>
               ))}
 
-              <button
-                type="button"
-                className={css.bulkBtn}
-                disabled={Boolean(busyAction)}
-                aria-label={copy.clearSelection}
-                title={copy.clearSelection}
-                onClick={() => {
-                  setSelectedIds([]);
-                  setLastSelectedId(null);
-                }}
-              >
-                <Icon name="close" size={14} />
-              </button>
+              <Tooltip content={copy.clearSelection} side="top">
+                <button
+                  type="button"
+                  className={css.bulkBtn}
+                  disabled={Boolean(busyAction)}
+                  aria-label={copy.clearSelection}
+                  onClick={() => {
+                    setSelectedIds([]);
+                    setLastSelectedId(null);
+                  }}
+                >
+                  <Icon name="close" size={14} />
+                </button>
+              </Tooltip>
             </div>
           </div>
         )}
@@ -448,30 +450,32 @@ export function AssetGalleryStage({
                 className={css.cardShell}
                 data-selected={isSelected || undefined}
               >
-                <button
-                  type="button"
-                  className={css.selectToggle}
-                  aria-pressed={isSelected}
-                  aria-label={tAssets("selectAsset", { name: row.name })}
-                  title={tAssets("selectAsset", { name: row.name })}
-                  onClick={(e) => handleSelectClick(e, row.id)}
-                >
-                  {isSelected && <Icon name="check" size={14} />}
-                </button>
+                <Tooltip content={tAssets("selectAsset", { name: row.name })} side="top">
+                  <button
+                    type="button"
+                    className={css.selectToggle}
+                    aria-pressed={isSelected}
+                    aria-label={tAssets("selectAsset", { name: row.name })}
+                    onClick={(e) => handleSelectClick(e, row.id)}
+                  >
+                    {isSelected && <Icon name="check" size={14} />}
+                  </button>
+                </Tooltip>
 
-                <button
-                  type="button"
-                  className={css.previewTrigger}
-                  aria-label={copy.preview}
-                  title={copy.previewLarge}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onPreviewIdChange(row.id);
-                  }}
-                >
-                  <Icon name="expand" size={13} />
-                </button>
+                <Tooltip content={copy.previewLarge} side="top">
+                  <button
+                    type="button"
+                    className={css.previewTrigger}
+                    aria-label={copy.preview}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onPreviewIdChange(row.id);
+                    }}
+                  >
+                    <Icon name="expand" size={13} />
+                  </button>
+                </Tooltip>
 
                 <Link
                   className={prodCss.tile}
@@ -517,16 +521,17 @@ export function AssetGalleryStage({
 
             {pagination.totalPages > 1 && (
               <div className={css.paginationControls}>
-                <button
-                  type="button"
-                  className={css.pageBtn}
-                  disabled={pagination.page <= 1}
-                  aria-label={copy.previous}
-                  title={copy.previous}
-                  onClick={() => goToPage(pagination.page - 1)}
-                >
-                  <Icon name="chevronLeft" size={14} />
-                </button>
+                <Tooltip content={copy.previous} side="top">
+                  <button
+                    type="button"
+                    className={css.pageBtn}
+                    disabled={pagination.page <= 1}
+                    aria-label={copy.previous}
+                    onClick={() => goToPage(pagination.page - 1)}
+                  >
+                    <Icon name="chevronLeft" size={14} />
+                  </button>
+                </Tooltip>
 
                 <div className={css.pageNumbers}>
                   {buildPageRange(pagination.page, pagination.totalPages).map((entry, idx) => (
@@ -546,16 +551,17 @@ export function AssetGalleryStage({
                   ))}
                 </div>
 
-                <button
-                  type="button"
-                  className={css.pageBtn}
-                  disabled={pagination.page >= pagination.totalPages}
-                  aria-label={copy.next}
-                  title={copy.next}
-                  onClick={() => goToPage(pagination.page + 1)}
-                >
-                  <Icon name="chevronRight" size={14} />
-                </button>
+                <Tooltip content={copy.next} side="top">
+                  <button
+                    type="button"
+                    className={css.pageBtn}
+                    disabled={pagination.page >= pagination.totalPages}
+                    aria-label={copy.next}
+                    onClick={() => goToPage(pagination.page + 1)}
+                  >
+                    <Icon name="chevronRight" size={14} />
+                  </button>
+                </Tooltip>
 
                 <form className={css.pageJumpForm} onSubmit={handleJumpSubmit}>
                   <span className={css.pageJumpLabel}>{copy.jumpToPage}</span>

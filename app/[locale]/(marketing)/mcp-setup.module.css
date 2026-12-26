@@ -4,9 +4,9 @@
   padding-block: clamp(4.25rem, 9.5dvh, 7.5rem);
   border-block-start: 1px solid var(--landing-rule);
   background:
-    radial-gradient(ellipse at 78% 22%, rgb(217 184 117 / 0.085), transparent 60%),
-    radial-gradient(ellipse at 18% 82%, rgb(41 82 65 / 0.16), transparent 58%),
-    linear-gradient(180deg, #0c1210 0%, #101915 50%, #0c1210 100%);
+    radial-gradient(ellipse at 78% 22%, rgb(223 190 120 / 0.08), transparent 60%),
+    radial-gradient(ellipse at 18% 82%, rgb(29 53 45 / 0.34), transparent 58%),
+    linear-gradient(180deg, #101214 0%, #14171a 50%, #101214 100%);
 }
 
 .mcpSection::before {
@@ -79,14 +79,14 @@
   gap: 0.55rem;
   padding: 0.95rem 1.05rem;
   border-radius: 0.9rem;
-  border: 1px solid rgb(243 240 231 / 0.08);
-  background: rgb(17 25 20 / 0.72);
+  border: 1px solid rgb(241 239 231 / 0.08);
+  background: rgb(22 25 28 / 0.84);
   transition: border-color 180ms var(--landing-ease), background 180ms var(--landing-ease);
 }
 
 .capabilityItem:hover {
-  border-color: rgb(217 184 117 / 0.28);
-  background: rgb(21 31 25 / 0.88);
+  border-color: rgb(142 196 160 / 0.34);
+  background: rgb(26 32 30 / 0.94);
 }
 
 .capabilityHeader {
@@ -126,10 +126,10 @@
   gap: 1.125rem;
   padding: clamp(1.15rem, 2.4vw, 1.5rem);
   border-radius: 1.25rem;
-  border: 1px solid rgb(217 184 117 / 0.22);
-  background: linear-gradient(160deg, rgb(20 31 25 / 0.94) 0%, rgb(13 20 17 / 0.96) 100%);
+  border: 1px solid rgb(142 196 160 / 0.22);
+  background: linear-gradient(160deg, rgb(22 27 28 / 0.96) 0%, rgb(16 18 20 / 0.98) 100%);
   box-shadow:
-    inset 0 1px 0 rgb(243 240 231 / 0.08),
+    inset 0 1px 0 rgb(241 239 231 / 0.08),
     0 24px 56px rgb(0 0 0 / 0.45);
 }
 

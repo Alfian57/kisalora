@@ -34,11 +34,12 @@ CREATE TABLE "plans" (
 	"code" "plan_code" NOT NULL,
 	"version" integer NOT NULL,
 	"price_cents" integer NOT NULL,
+	"annual_price_cents" integer DEFAULT 0 NOT NULL,
 	"currency" varchar(3) NOT NULL,
 	"active" boolean DEFAULT true NOT NULL,
 	"limits" jsonb NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "plans_price_check" CHECK ("plans"."price_cents" >= 0 AND "plans"."version" > 0)
+	CONSTRAINT "plans_price_check" CHECK ("plans"."price_cents" >= 0 AND "plans"."annual_price_cents" >= 0 AND "plans"."version" > 0)
 );
 --> statement-breakpoint
 CREATE TABLE "rate_limits" (

@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { ConfirmationDialog } from "@/app/confirmation-button";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { UserAvatar } from "@/app/user-avatar";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import dialogStyles from "@/app/dialog.module.css";
@@ -92,33 +93,36 @@ export function PortfolioProfileForm({ profile, copy, locale, onSaved }: {
 
         <div className={layout.profileActions}>
           {profile?.isPublic && (
-            <Link
-              aria-label={copy.openPublic}
-              className={layout.iconBtn}
-              href={`/${locale}/creators/${profile.slug}`}
-              title={copy.openPublic}
-            >
-              <Icon name="link" size={16} />
-            </Link>
+            <Tooltip content={copy.openPublic} side="top">
+              <Link
+                aria-label={copy.openPublic}
+                className={layout.iconBtn}
+                href={`/${locale}/creators/${profile.slug}`}
+              >
+                <Icon name="link" size={16} />
+              </Link>
+            </Tooltip>
           )}
-          <Link
-            aria-label={copy.editAvatar}
-            className={layout.iconBtn}
-            href={`/${locale}/studio/settings`}
-            title={copy.editAvatar}
-          >
-            <Icon name="user" size={16} />
-          </Link>
-          <button
-            aria-haspopup="dialog"
-            aria-label={profile ? copy.editProfile : copy.createProfile}
-            className={profile ? layout.iconBtn : `${layout.iconBtn} ${layout.iconBtnPrimary}`}
-            title={profile ? copy.editProfile : copy.createProfile}
-            type="button"
-            onClick={open}
-          >
-            <Icon name={profile ? "edit" : "plus"} size={16} />
-          </button>
+          <Tooltip content={copy.editAvatar} side="top">
+            <Link
+              aria-label={copy.editAvatar}
+              className={layout.iconBtn}
+              href={`/${locale}/studio/settings`}
+            >
+              <Icon name="user" size={16} />
+            </Link>
+          </Tooltip>
+          <Tooltip content={profile ? copy.editProfile : copy.createProfile} side="top">
+            <button
+              aria-haspopup="dialog"
+              aria-label={profile ? copy.editProfile : copy.createProfile}
+              className={profile ? layout.iconBtn : `${layout.iconBtn} ${layout.iconBtnPrimary}`}
+              type="button"
+              onClick={open}
+            >
+              <Icon name={profile ? "edit" : "plus"} size={16} />
+            </button>
+          </Tooltip>
         </div>
       </div>
 

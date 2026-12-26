@@ -12,10 +12,19 @@ export type AdminPlanVersion = {
   code: string;
   version: number;
   priceCents: number;
+  annualPriceCents?: number;
   currency: string;
   active: boolean;
   limits: PlanLimits;
-  products: Array<{ planId: string; paymentMode: string; productId: string; verifiedPriceCents: number; currency: string; validatedAt: string | Date }>;
+  products: Array<{
+    planId: string;
+    paymentMode: string;
+    billingInterval?: string;
+    productId: string;
+    verifiedPriceCents: number;
+    currency: string;
+    validatedAt: string | Date;
+  }>;
 };
 
 export type AdminModelVersion = {
@@ -31,8 +40,22 @@ export type AdminModelVersion = {
   endpoint?: string;
   tier?: "draft" | "standard" | "premium";
   estimatedCostMicroUsd?: number;
+  syncedUnitPriceMicroUsd?: number | null;
+  priceDriftStatus?: string;
+  lastSyncedAt?: string | Date | null;
   costPerCreditMicroUsd?: number;
   withinCostCeiling?: boolean;
+  capabilities?: {
+    durationSeconds?: number;
+    durationSpec?: {
+      mode: "enum" | "range";
+      allowedSeconds?: readonly number[];
+      minSeconds?: number;
+      maxSeconds?: number;
+      defaultSeconds: number;
+    };
+    endFrameParam?: string | null;
+  };
 };
 
 export type AdminAccount = {

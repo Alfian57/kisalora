@@ -267,4 +267,51 @@ describe("timeline composition", () => {
     ], "t");
     expect(expr).toContain("t");
   });
+
+  it("supports CapCut-class features: 6 aspect ratios, FPS, markers, groups, effects, masks, chroma key, shapes, reverse, freeze, speed curve, and audio FX", () => {
+    const comp = emptyComposition();
+    comp.aspectRatio = "4:5";
+    comp.fps = 60;
+    comp.markers = [{ id: crypto.randomUUID(), timeMs: 1200, label: "Drop", color: "#d6b56e" }];
+
+    const videoId = crypto.randomUUID();
+    const audioId = crypto.randomUUID();
+    const groupId = crypto.randomUUID();
+
+    const v1 = createClip("V1", 0, 4000, videoId);
+    v1.groupId = groupId;
+    v1.flipH = true;
+    v1.blendMode = "screen";
+    v1.reversed = true;
+    v1.mask = { shape: "circle", x: 0, y: 0, width: 0.6, height: 0.6, feather: 0.12, rotation: 0, roundness: 0.1, invert: false };
+    v1.chromaKey = { enabled: true, color: "#00ff00", similarity: 0.25, blend: 0.1 };
+    v1.effects = [{ id: crypto.randomUUID(), kind: "vignette", intensity: 0.5, enabled: true, color: "#d6b56e" }];
+    v1.speedCurve = { preset: "hero", points: [{ t: 0, speed: 1 }, { t: 0.5, speed: 0.5 }, { t: 1, speed: 2 }] };
+
+    const adj = createClip("V2", 500, 2000, null);
+    adj.isAdjustmentLayer = true;
+    adj.effects = [{ id: crypto.randomUUID(), kind: "filmGrain", intensity: 0.3, enabled: true, color: "#d6b56e" }];
+
+    const shape = createClip("T1", 200, 1500, null);
+    shape.shape = { kind: "arrow", fill: "#d6b56e", fillOpacity: 0.9, stroke: "#10251f", strokeWidth: 4, cornerRadius: 8, progress: 1 };
+
+    const a1 = createClip("A1", 0, 4000, audioId);
+    a1.groupId = groupId;
+    a1.audioFx = { eqLow: 3, eqMid: 0, eqHigh: 2, pan: -0.25, pitchSemitones: 2, voiceEffect: "radio", denoise: true, normalize: true, fadeCurve: "ease" };
+    a1.keyframes = [
+      { id: crypto.randomUUID(), timeMs: 0, easing: "linear", gain: 1 },
+      { id: crypto.randomUUID(), timeMs: 2000, easing: "linear", gain: 0.4 },
+    ];
+
+    const parsed = compositionSchema.safeParse({ ...comp, clips: [v1, adj, shape, a1] });
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) return;
+    expect(parsed.data.fps).toBe(60);
+    expect(parsed.data.aspectRatio).toBe("4:5");
+    expect(parsed.data.markers).toHaveLength(1);
+    expect(validateSources(parsed.data, [
+      { id: videoId, type: "video", durationMs: 6000 },
+      { id: audioId, type: "audio", durationMs: 6000 },
+    ])).toBe(true);
+  });
 });

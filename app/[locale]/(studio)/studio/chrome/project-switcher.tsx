@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import styles from "./project-workspace.module.css";
 
 type Destination = { id: string; name: string; path: string; caption?: string };
@@ -55,15 +56,19 @@ export function ProjectSwitcher({ type, current, items, action }: {
   }, [open, project]);
 
   if (project) return <div className={styles.projectMenuAnchor} ref={anchor} data-tour="project-switcher">
-    <button ref={trigger} type="button" title={current.name} aria-label={`${title} · ${current.name}`} aria-haspopup="dialog"
-      aria-expanded={open} aria-controls={open ? "project-switch-menu" : undefined} className={styles.switcher} data-type={type}
-      onClick={() => { setFilter(""); setOpen((value) => !value); }}>
-      <Icon name="folder" size={16} /><span>{current.name}</span>
-      <Icon name="chevronDown" size={14} />
-    </button>
+    <Tooltip content={`${title} · ${current.name}`} side="bottom" disabled={open}>
+      <button ref={trigger} type="button" aria-label={`${title} · ${current.name}`} aria-haspopup="dialog"
+        aria-expanded={open} aria-controls={open ? "project-switch-menu" : undefined} className={styles.switcher} data-type={type}
+        onClick={() => { setFilter(""); setOpen((value) => !value); }}>
+        <Icon name="folder" size={16} /><span>{current.name}</span>
+        <Icon name="chevronDown" size={14} />
+      </button>
+    </Tooltip>
     {open && <div id="project-switch-menu" className={styles.projectDropdown} role="dialog" aria-label={title}>
       <header><h2>{title}</h2>
-        <button type="button" onClick={() => { setOpen(false); trigger.current?.focus(); }} aria-label={t("close")}><Icon name="close" /></button>
+        <Tooltip content={t("close")} side="bottom">
+          <button type="button" onClick={() => { setOpen(false); trigger.current?.focus(); }} aria-label={t("close")}><Icon name="close" /></button>
+        </Tooltip>
       </header>
       <label className={styles.projectSearch}><Icon name="search" />
         <input ref={searchInput} aria-label={search} placeholder={search} value={filter} onChange={(event) => setFilter(event.target.value)} />
@@ -84,13 +89,15 @@ export function ProjectSwitcher({ type, current, items, action }: {
   </div>;
 
   return <>
-    <button type="button" title={current.name} aria-label={`${title} · ${current.name}`} aria-haspopup="dialog"
-      ref={trigger} className={styles.switcher} data-type={type} onClick={() => { setFilter(""); dialog.current?.showModal(); }}>
-      <Icon name="film" size={16} /><span>{current.name}</span>
-      <Icon name="chevronDown" size={14} />
-    </button>
+    <Tooltip content={`${title} · ${current.name}`} side="bottom">
+      <button type="button" aria-label={`${title} · ${current.name}`} aria-haspopup="dialog"
+        ref={trigger} className={styles.switcher} data-type={type} onClick={() => { setFilter(""); dialog.current?.showModal(); }}>
+        <Icon name="film" size={16} /><span>{current.name}</span>
+        <Icon name="chevronDown" size={14} />
+      </button>
+    </Tooltip>
     <WorkspaceDialog ref={dialog} className={styles.switchDialog} title={title} onClose={() => trigger.current?.focus()}
-      headerAction={<button type="button" onClick={() => dialog.current?.close()} aria-label={t("close")}><Icon name="close" /></button>}>
+      headerAction={<Tooltip content={t("close")} side="bottom"><button type="button" onClick={() => dialog.current?.close()} aria-label={t("close")}><Icon name="close" /></button></Tooltip>}>
       <label><Icon name="search" />
         <input autoFocus aria-label={search} placeholder={search} value={filter} onChange={(event) => setFilter(event.target.value)} />
       </label>

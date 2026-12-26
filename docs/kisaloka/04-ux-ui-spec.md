@@ -6,18 +6,21 @@ Use the approved PNG logo first, palette and live text from 02, actual hero illu
 ## Information architecture (localized /en or /id prefix)
 | Path after locale | Page |
 |---|---|
-| / | Public landing |
-| /#pricing | Plan cards, expandable limits comparison, and nearby FAQ. Old `/pricing` links redirect here. |
+| / | Public landing (includes Regional Display Currency selector in `/#pricing`) |
+| /#pricing | Plan cards, Regional Display Currency bar (`USD/IDR/EUR/GBP/SGD/MYR`), expandable limits comparison, and nearby FAQ. Old `/pricing` links redirect here. |
+| /marketplace | Public Creator Marketplace catalog of approved community starter templates |
 | /about | Product introduction, example scene and Explorer sign-up |
 | /support | Self-service help for accounts, projects, billing and portfolio reporting |
 | /privacy, /terms, /acceptable-use | Draft policies with section links (review before publication) |
 | /sign-in, /sign-up, /verify-email, /forgot-password, /reset-password | Auth |
-| /onboarding | New user + universe choice |
+| /onboarding | Standalone onboarding wizard outside `(studio)` chrome (goal cards with generated Forest/Gold/Ivory WebP artwork, language, starter choice) |
 | /studio | Project hub |
-| /studio/templates | Personal and official project templates library |
-| /studio/universes/new | Create project from built-in, official, or personal template |
-| /studio/universes/[id] | Project analytics dashboard (KPIs, quota meters, shot/media/episode/worldbuilding charts, and direct project actions) |
-| /studio/universes/[id]/settings | Dedicated project settings page (name, cover, genre, story language, description; owner-only) |
+| /studio/marketplace | Creator Marketplace browse, unlock/purchase, and personal template publishing |
+| /studio/teams | Organization / Team Workspaces (create teams, invite/accept tokens, link/unlink projects) |
+| /studio/templates | Personal and official project templates library + Portable Project Pack ZIP import |
+| /studio/universes/new | Create project from built-in, official, personal, or purchased Marketplace template + Portable Project Pack ZIP import |
+| /studio/universes/[id] | Project analytics dashboard (4-stage Production Workflow Pipeline, KPIs, quota meters, shot/media/episode/worldbuilding charts, and direct project actions) |
+| /studio/universes/[id]/settings | Dedicated project settings, Creative Theme Customization, and One-Project Pass panel (owner-only) |
 | /studio/universes/[id]/characters | Character library, detailed persona studio and references |
 | /studio/universes/[id]/relationships | Interactive drag-and-drop character relationship graph and bond stories |
 | /studio/universes/[id]/places | Dedicated places library, detailed place profiles, and interactive drag-and-drop place connection map |
@@ -27,17 +30,17 @@ Use the approved PNG logo first, palette and live text from 02, actual hero illu
 | /studio/universes/[id]/stories/[storyId] | Storyboard, shot generation and dialogue |
 | /studio/universes/[id]/stories/[storyId]?mode=script | Script and scene outline |
 | /studio/universes/[id]/stories/[storyId]/sequencer | Timeline, mixer and MP4 export |
-| /studio/jobs | Generation jobs and private MP4 export history |
+| /studio/jobs | Generation jobs, private MP4 export history, and async ZIP Export queue (`?view=exports`) |
 | /studio/portfolio | Manage the public creator profile and separate text previews |
-| /studio/settings | Profile/language/security/export |
-| /studio/billing | Plans, credits, usage history, invoices |
-| /admin | Operational overview, protected by server-side role |
+| /studio/settings | Profile, language, security, self-service Account Data Export & Account Deletion |
+| /studio/billing | Plans, Regional Display Currency bar, One-Project Pass, credits, usage history, invoices |
+| /admin | Operational overview (includes disk/backup/storage health alerts and `RECONCILIATION` job release/recover controls) |
 | /admin/accounts | Account lookup and credit operations |
 | /admin/plans | Plan versions, product mapping, and activation |
 | /admin/templates | Manage official global project templates (draft/publish/snapshot/custom starter) |
 | /admin/models | Versioned generation model settings |
 | /admin/billing-reviews | Payment reconciliation and compensation |
-| /admin/moderation | Portfolio comment and report moderation |
+| /admin/moderation | Portfolio comment/report moderation and Creator Marketplace listing moderation |
 
 Actual feature availability follows roadmap; unavailable routes should not pretend functionality. Routes may use nested template segments, preserve stable navigation.
 
@@ -83,9 +86,14 @@ Required password rotation uses a non-dismissible dialog over the role-appropria
 
 The home view shows actual project covers, approved shot counts, last edits, and a link to continue the last visited production view. Creators can switch between grid and list views, search, sort, and organize accessible projects using personal folders and favorites. The Archive view provides recovery and permanent deletion actions for owners; active projects can also be deleted permanently with confirmation (no Trash/Recycle Bin view). Folder deletion leaves its projects accessible. Project categories have dedicated routes: `/studio` for all projects and `/studio/favorites`, `/studio/shared`, and `/studio/archived` for the other sidebar categories. Search, sort, grid/list layout, cursor pagination, and folder selection remain URL query state; changing category preserves search, sort, and layout, and resets cursor and folder.
 
-The toolbar switches projects and episodes, opens account and job views, and shows the balance. The account menu's sign-out action includes an icon and opens a localized confirmation dialog; cancel leaves the session active, while confirming signs out. The production rail links overview, characters, world, media, episodes, script, storyboard, and editor (audio mixer and MP4 export are accessed inside the editor). On narrow screens the rail becomes a drawer.
+The toolbar switches projects and episodes, offers `Ctrl+K` / `⌘+K` Universe Quick-Jump search, opens account and job views, and shows the balance. The account menu's sign-out action includes an icon and opens a localized confirmation dialog; cancel leaves the session active, while confirming signs out. The grouped project rail organizes workspace sections clearly under Overview, Worldbuilding (`Characters`, `Relationships`, `Places`, `World`), Production (`Media`, `Episodes`, `AI Studio`), and Project (`Team`, `Settings`). On narrow screens the rail becomes a drawer.
 
-Each film or episode has an independent timeline. On desktop, resizable panels hold the media/text library, interactive composition preview (with direct transform handles, snap guides, aspect ratio, and canvas background selector), and tabbed inspector (Basic, Color, Motion, and Audio Mixer) above the timeline. On narrow screens the preview and timeline stay visible, and the library and inspector open in dialogs. Timeline controls support multi-select, marquee selection, context menus, keyframe diamonds, clickable cut-boundary transition badges, cursor-centered wheel zoom, and keyboard shortcuts. The export dialog previews the chosen range and lists previous renders.
+### Unified Tooltips, Badge-Free UI, and SEO
+- **Unified Accessible Tooltips (`app/studio-tooltip.tsx`)**: All icon-only buttons, compact controls, collapsed sidebar items, and contextual indicators across Marketing, Auth, Studio, Sequencer, Support Chat, and Admin use a single portal-rendered, `<dialog>` top-layer-safe, keyboard-accessible `<Tooltip>` (`role="tooltip"`, `aria-describedby`, `Escape` dismiss, warm hover group, optional shortcut keycap) instead of native `title=` attributes or ad-hoc CSS pseudo-elements.
+- **Badge-Free Visual Language**: New and updated Studio views avoid rounded pill badges (`border-radius: 999px`) in favor of clean typographic `·`-separated metadata, subtle colored status dots + text, left-accented rectangular tags, and structured sections within the approved forest/gold/ivory palette (no purple).
+- **SEO & Discoverability (`lib/seo.ts`)**: Public localized routes under `/en` and `/id` (landing, `/about`, `/support`, legal pages, and opt-in public `/creators/[slug]` portfolios) emit canonical URLs, `hreflang` alternates (`en`, `id`, `x-default` -> `/en`), dynamic PNG Open Graph & Twitter cards (`/og` + `opengraph-image.tsx` + `twitter-image.tsx`), JSON-LD structured data (`Organization`, `WebSite`, `SoftwareApplication`, `FAQPage`, `ProfilePage`), dynamic `robots.ts`, `sitemap.ts`, `manifest.ts`, root icons, and a localized `not-found.tsx`. Private `/studio`, `/admin`, and auth routes declare `noindex, nofollow`.
+
+Each film or episode has an independent timeline. On desktop, resizable panels hold the Media/Text/Effects/Stickers/AI library, interactive composition preview (with direct transform handles, safe-zone/social guides, zoom, aspect ratio, FPS selector, and canvas background selector), and tabbed inspector (Basic, Mask & Key, Color, Speed, Effects, Motion, Audio FX, and Audio Mixer) above the timeline. On narrow screens the preview and timeline stay visible, and the library and inspector open in dialogs. Timeline controls support Select & Razor split tools, In/Out loop playback, J/K/L shuttle, markers & beat detection, clip grouping & color labels, multi-select, marquee selection, context menus, keyframe diamonds, draggable fade handles, clickable cut-boundary transition markers, cursor-centered wheel zoom, and keyboard shortcuts. The export dialog previews the chosen range, displays the Explorer top-right watermark policy when applicable, and lists previous renders.
 
 ## Admin, Jobs, and creator portfolio
 

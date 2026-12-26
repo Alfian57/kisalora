@@ -3,10 +3,13 @@ import { eq } from "drizzle-orm";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { betterAuth } from "better-auth";
 import { emailOTP } from "better-auth/plugins/email-otp";
+import { cookies, headers } from "next/headers";
 import { after } from "next/server";
 import { getDatabase } from "@/db/client";
 import { account, rateLimit, session, user as authUser, verification } from "@/db/schema";
 import { getAuthConfig } from "@/lib/config";
+import { decodeReferralCookie, REFERRAL_COOKIE_NAME } from "@/modules/referral/cookie";
+import { attributeReferralOnSignup } from "@/modules/referral/service";
 import { sendAuthMail } from "./mail";
 
 function createAuth() {
@@ -83,6 +86,30 @@ function createAuth() {
     socialProviders: settings.googleClientId && settings.googleClientSecret
       ? { google: { clientId: settings.googleClientId, clientSecret: settings.googleClientSecret } }
       : {},
+    databaseHooks: {
+      user: {
+        create: {
+          after: async (createdUser) => {
+            try {
+              const [cookieStore, headerStore] = await Promise.all([cookies(), headers()]);
+              const headerRef = headerStore.get("x-kisalora-ref")?.trim();
+              const cookieRef = decodeReferralCookie(cookieStore.get(REFERRAL_COOKIE_NAME)?.value);
+              const referralCode = headerRef || cookieRef;
+              if (!referralCode) return;
+              const ip = headerStore.get("x-real-ip") ?? headerStore.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+              await attributeReferralOnSignup(getDatabase(), {
+                refereeUserId: createdUser.id,
+                refereeEmail: createdUser.email,
+                code: referralCode,
+                signupIp: ip,
+              });
+            } catch {
+              // Referral attribution is best-effort and must never block account creation.
+            }
+          },
+        },
+      },
+    },
     rateLimit: {
       enabled: settings.production,
       storage: "database",

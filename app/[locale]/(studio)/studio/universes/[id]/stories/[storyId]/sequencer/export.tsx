@@ -15,9 +15,15 @@ import styles from "./editor.module.css";
 
 const endpoint = "/api/v1/render/jobs";
 const jobInfo = z.object({
-  id: z.uuid(), outputAssetId: z.uuid(), status: z.enum(["QUEUED", "PROCESSING", "COMPLETED", "FAILED"]),
-  createdAt: z.iso.datetime(), revision: z.number(), height: z.number(),
-  range: z.object({ startMs: z.number(), endMs: z.number() }), retryJobId: z.uuid().nullable(),
+  id: z.uuid(),
+  outputAssetId: z.uuid(),
+  status: z.enum(["QUEUED", "PROCESSING", "COMPLETED", "FAILED"]),
+  createdAt: z.iso.datetime(),
+  revision: z.number(),
+  height: z.number(),
+  range: z.object({ startMs: z.number(), endMs: z.number() }),
+  retryJobId: z.uuid().nullable(),
+  watermark: z.boolean().default(false),
 });
 const labels = { QUEUED: "queued", PROCESSING: "processing", COMPLETED: "completed", FAILED: "failed" } as const;
 type Job = z.output<typeof jobInfo>;
@@ -78,8 +84,8 @@ export function ExportDialog({ project, timeline, history, close, media }: {
     : scope === "section" ? scenes.find((scene) => scene.id === sceneId)?.range ?? custom : custom;
   const length = range.endMs - range.startMs;
   const visible = data.tracks.filter((track) => (track.id.startsWith("V") || track.id.startsWith("T")) && !track.hidden);
-  const invalid = length < 34 || range.endMs > duration || !data.clips.some((clip) => clip.opacity > 0
-    && range.startMs < endMs(clip) && range.endMs > clip.startMs && visible.some(({ id }) => id === clip.trackId));
+  const invalid = length < 34 || range.endMs > duration || !data.clips.some((clip) => !clip.disabled && !clip.isAdjustmentLayer
+    && clip.opacity > 0 && range.startMs < endMs(clip) && range.endMs > clip.startMs && visible.some(({ id }) => id === clip.trackId));
   const canRender = limits.sequencer && limits.renders > 0;
   const warning = !owner ? t("ownerOnly") : !canRender ? t("upgrade") : project.archived ? t("readOnly")
     : invalid ? t("invalidRange") : length > max * 1000 ? t("overLimit", { max }) : "";
@@ -93,10 +99,9 @@ export function ExportDialog({ project, timeline, history, close, media }: {
     try {
       const saved = retryJobId ? undefined : await flush();
       if (!retryJobId && !saved) { setError(t("saveError")); return; }
-      // A retry after a dropped response, reload, or double click always uses
-      // the same key for the immutable saved edit and output settings.
+      const wmTag = limits.renderWatermark ? "wm" : "clean";
       const key = retryJobId ? `retry:${retryJobId}`
-        : `v2:${storyId}:${saved?.revision}:${range.startMs}:${range.endMs}:${height}`;
+        : `v2:${storyId}:${saved?.revision}:${range.startMs}:${range.endMs}:${height}:${wmTag}`;
       const body = retryJobId ? { retryJobId } : {
         schemaVersion: 2, storyId, universeId: projectId, revision: saved?.revision, height, range,
       };
@@ -113,6 +118,14 @@ export function ExportDialog({ project, timeline, history, close, media }: {
   return (
     <Modal title={t("export")} busy={busy} close={close} wide>
       {owner && canRender && <fieldset disabled={busy}>
+        {limits.renderWatermark && (
+          <div className={styles.watermarkNotice}>
+            <p>{t("watermarkFreeNotice")}</p>
+            <a href={`/${locale}/studio/billing`} className={styles.upgradeLink}>
+              {t("upgradeForCleanExport")}
+            </a>
+          </div>
+        )}
         <div className={styles.row}>
           <label><FieldCaption required>{t("scope")}</FieldCaption>
             <select required value={scope} onChange={(event) => setScope(event.target.value)}>
@@ -140,9 +153,17 @@ export function ExportDialog({ project, timeline, history, close, media }: {
             change={(n) => setCustom({ ...range, endMs: Math.round(n * 1000) })} />
         </>}
         <p>{t("limit", { max, count: limits.renders })}</p>
-        <strong>{width} × {height} · {timecode(range.startMs)} – {timecode(range.endMs)}</strong>
+        <strong>{width} × {height} · {data.fps ?? 30} fps · {timecode(range.startMs)} – {timecode(range.endMs)}</strong>
       </fieldset>}
-      {owner && !invalid && <RangePreview key={`${range.startMs}-${range.endMs}`} data={data} media={media} range={range} />}
+      {owner && !invalid && (
+        <RangePreview
+          key={`${range.startMs}-${range.endMs}`}
+          data={data}
+          media={media}
+          range={range}
+          watermark={limits.renderWatermark}
+        />
+      )}
       {warning && <p className={styles.warning}>{warning}</p>}
       {error && <p role="alert" className={styles.warning}>{error}</p>}
       <div className={styles.modalActions}>
@@ -159,7 +180,10 @@ export function ExportDialog({ project, timeline, history, close, media }: {
           {history.jobs.map((job) => (
             <li key={job.id}>
               <div>
-                <strong>{t(labels[job.status])} · {job.height}p · v{job.revision}</strong>
+                <strong>
+                  {t(labels[job.status])} · {job.height}p · v{job.revision}
+                  {job.watermark ? ` · ${t("watermarked")}` : ""}
+                </strong>
                 <span>{new Date(job.createdAt).toLocaleString(locale)} · {timecode(job.range.endMs - job.range.startMs)}</span>
               </div>
               {job.status === "COMPLETED" && <a href={contentUrl(job.outputAssetId) + "?download"}>

@@ -1,22 +1,34 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
-import { notifySuccess } from "@/lib/ui/toast";
+import { Tooltip } from "@/app/studio-tooltip";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import {
+  resolveEffectiveSpectrum,
   spectrumAxes,
   type CharacterArc,
   type NormalizedCharacterPersona,
-  type SpectrumAxis,
+  type PersonaCustomAxis,
 } from "@/modules/story/persona";
+import {
+  sanitizeSlug,
+  THEME_STARTER_PACKS,
+  type NormalizedCreativeConfig,
+} from "@/modules/universe/creative-config";
 import { requestError } from "../../../studio-actions";
 import type { Option } from "../creative-ui";
+import { useEditorSaveShortcut } from "../use-editor-save-shortcut";
 import prodCss from "../production.module.css";
 import css from "./persona.module.css";
 
 type EditorProps = {
+  universeId: string;
+  universeRevision: number;
+  creativeConfig: NormalizedCreativeConfig;
+  isOwner: boolean;
   characterId: string;
   initialPersona: NormalizedCharacterPersona;
   revision: number;
@@ -31,21 +43,20 @@ type TraitListFieldProps = {
   tone: "green" | "gold" | "amber" | "neutral";
   disabled: boolean;
   onChange: (next: string[]) => void;
+  onRemoveGroup?: () => void;
 };
 
 function findScrollParent(el: HTMLElement | null): HTMLElement | null {
   let node = el?.parentElement ?? null;
   while (node && node !== document.body && node !== document.documentElement) {
     const style = window.getComputedStyle(node);
-    if (/(auto|scroll)/.test(style.overflowY)) {
-      return node;
-    }
+    if (/(auto|scroll)/.test(style.overflowY)) return node;
     node = node.parentElement;
   }
   return null;
 }
 
-function TraitListEditor({ label, items, tone, disabled, onChange }: TraitListFieldProps) {
+function TraitListEditor({ label, items, tone, disabled, onChange, onRemoveGroup }: TraitListFieldProps) {
   const t = useTranslations("persona");
   const [draft, setDraft] = useState("");
 
@@ -69,23 +80,39 @@ function TraitListEditor({ label, items, tone, disabled, onChange }: TraitListFi
 
   return (
     <div className={css.traitBox}>
-      <small>{label}</small>
+      <div className={css.traitBoxHead}>
+        <small>{label}</small>
+        {onRemoveGroup && (
+          <Tooltip content={t("removeGroup")}>
+            <button
+              type="button"
+              className={css.traitRemoveBtn}
+              disabled={disabled}
+              aria-label={t("removeGroup")}
+              onClick={onRemoveGroup}
+            >
+              <Icon name="trash" size={12} />
+            </button>
+          </Tooltip>
+        )}
+      </div>
       {items.length > 0 && (
         <ul className={css.traitList}>
           {items.map((item) => (
             <li key={item} className={`${css.traitListItem} ${css.traitEditItem}`} data-tone={tone}>
               <span className={css.traitDot} aria-hidden="true" />
               <span className={css.traitItemText}>{item}</span>
-              <button
-                type="button"
-                className={css.traitRemoveBtn}
-                disabled={disabled}
-                aria-label={t("removeTag", { tag: item })}
-                title={t("removeTag", { tag: item })}
-                onClick={() => onChange(items.filter((entry) => entry !== item))}
-              >
-                <Icon name="close" size={12} />
-              </button>
+              <Tooltip content={t("removeTag", { tag: item })}>
+                <button
+                  type="button"
+                  className={css.traitRemoveBtn}
+                  disabled={disabled}
+                  aria-label={t("removeTag", { tag: item })}
+                  onClick={() => onChange(items.filter((entry) => entry !== item))}
+                >
+                  <Icon name="close" size={12} />
+                </button>
+              </Tooltip>
             </li>
           ))}
         </ul>
@@ -100,29 +127,63 @@ function TraitListEditor({ label, items, tone, disabled, onChange }: TraitListFi
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={handleKeyDown}
         />
-        <button
-          type="button"
-          className={css.traitAddBtn}
-          disabled={disabled || !draft.trim()}
-          aria-label={t("addTag")}
-          title={t("addTag")}
-          onClick={commitItem}
-        >
-          <Icon name="plus" size={14} />
-        </button>
+        <Tooltip content={t("addTag")} wrapDisabled>
+          <button
+            type="button"
+            className={css.traitAddBtn}
+            disabled={disabled || !draft.trim()}
+            aria-label={t("addTag")}
+            onClick={commitItem}
+          >
+            <Icon name="plus" size={14} />
+          </button>
+        </Tooltip>
       </div>
     </div>
   );
 }
 
-export function PersonaEditor({ characterId, initialPersona, revision, stories, onSaved, onCancel }: EditorProps) {
+export function PersonaEditor({
+  universeId,
+  universeRevision,
+  creativeConfig,
+  isOwner,
+  characterId,
+  initialPersona,
+  revision,
+  stories,
+  onSaved,
+  onCancel,
+}: EditorProps) {
   const t = useTranslations("persona");
+  const locale = useLocale();
   const router = useRouter();
-  const [draft, setDraft] = useState<NormalizedCharacterPersona>(initialPersona);
+  const [draft, setDraft] = useState<NormalizedCharacterPersona>(() => {
+    const seededAxes = resolveEffectiveSpectrum(initialPersona, creativeConfig.personaSpectrumAxes, locale);
+    const universeCustomFields = creativeConfig.characterFieldOverrides.customFields;
+    const mergedFields = [...initialPersona.customFields];
+    for (const def of universeCustomFields) {
+      if (!mergedFields.some((f) => f.id === def.id)) {
+        mergedFields.push({ id: def.id, label: def.label, value: "" });
+      }
+    }
+    return {
+      ...initialPersona,
+      customSpectrum: seededAxes,
+      customFields: mergedFields,
+    };
+  });
   const [busy, setBusy] = useState(false);
+  const [savingDefault, setSavingDefault] = useState(false);
+  const [uRev, setURev] = useState(universeRevision);
   const [error, setError] = useState("");
   const [footerVisible, setFooterVisible] = useState(true);
+  const [newLeft, setNewLeft] = useState("");
+  const [newRight, setNewRight] = useState("");
+  const [newFieldLabel, setNewFieldLabel] = useState("");
+  const [newGroupLabel, setNewGroupLabel] = useState("");
   const footerRef = useRef<HTMLDivElement | null>(null);
+  const formRef = useRef<HTMLFormElement | null>(null);
 
   useEffect(() => {
     const footerEl = footerRef.current;
@@ -143,8 +204,103 @@ export function PersonaEditor({ characterId, initialPersona, revision, stories, 
     setDraft((prev) => ({ ...prev, [key]: value }));
   }
 
-  function setAxis(axis: SpectrumAxis, value: number) {
-    setDraft((prev) => ({ ...prev, spectrum: { ...prev.spectrum, [axis]: value } }));
+  function updateCustomAxis(index: number, patch: Partial<PersonaCustomAxis>) {
+    setDraft((prev) => {
+      const nextAxes = prev.customSpectrum.map((axis, idx) => (idx === index ? { ...axis, ...patch } : axis));
+      const updated = nextAxes[index];
+      const nextSpectrum = { ...prev.spectrum };
+      if (updated && (spectrumAxes as readonly string[]).includes(updated.id) && patch.value !== undefined) {
+        nextSpectrum[updated.id as (typeof spectrumAxes)[number]] = patch.value;
+      }
+      return { ...prev, customSpectrum: nextAxes, spectrum: nextSpectrum };
+    });
+  }
+
+  function addCustomAxis() {
+    const left = newLeft.trim();
+    const right = newRight.trim();
+    if (!left || !right || draft.customSpectrum.length >= 16) return;
+    const id = sanitizeSlug(`${left}-${right}`);
+    if (draft.customSpectrum.some((a) => a.id === id)) return;
+    setField("customSpectrum", [...draft.customSpectrum, { id, leftLabel: left, rightLabel: right, value: 50 }]);
+    setNewLeft("");
+    setNewRight("");
+  }
+
+  function moveAxis(index: number, delta: -1 | 1) {
+    const target = index + delta;
+    if (target < 0 || target >= draft.customSpectrum.length) return;
+    const next = [...draft.customSpectrum];
+    const [item] = next.splice(index, 1);
+    next.splice(target, 0, item);
+    setField("customSpectrum", next);
+  }
+
+  function applyPackAxes(presetId: string) {
+    const pack = THEME_STARTER_PACKS.find((p) => p.id === presetId);
+    if (!pack) return;
+    const localized = locale === "id" ? pack.idCopy : pack.en;
+    const nextAxes: PersonaCustomAxis[] = localized.personaSpectrumAxes.map((axis) => {
+      const prev = draft.customSpectrum.find((a) => a.id === axis.id);
+      return {
+        id: axis.id,
+        leftLabel: axis.leftLabel,
+        rightLabel: axis.rightLabel,
+        value: prev?.value ?? axis.defaultValue,
+      };
+    });
+    setField("customSpectrum", nextAxes);
+  }
+
+  async function saveAxesAsProjectDefault() {
+    if (!isOwner || savingDefault || !draft.customSpectrum.length) return;
+    setSavingDefault(true);
+    try {
+      const nextAxes = draft.customSpectrum.map((axis) => ({
+        id: axis.id,
+        leftLabel: axis.leftLabel,
+        rightLabel: axis.rightLabel,
+        defaultValue: 50,
+      }));
+      const res = await fetch(`/api/v1/universes/${encodeURIComponent(universeId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          revision: uRev,
+          creativeConfig: { ...creativeConfig, personaSpectrumAxes: nextAxes },
+        }),
+      });
+      if (!res.ok) {
+        notifyError(t("saveFailed"));
+        return;
+      }
+      const json = (await res.json()) as { data?: { revision?: number } };
+      if (typeof json.data?.revision === "number") setURev(json.data.revision);
+      notifySuccess(t("savedAxesAsDefault"));
+      router.refresh();
+    } catch {
+      notifyError(t("saveFailed"));
+    } finally {
+      setSavingDefault(false);
+    }
+  }
+
+  function addCustomField() {
+    const label = newFieldLabel.trim();
+    if (!label || draft.customFields.length >= 20) return;
+    const id = sanitizeSlug(label);
+    if (draft.customFields.some((f) => f.id === id)) return;
+    setField("customFields", [...draft.customFields, { id, label, value: "" }]);
+    setNewFieldLabel("");
+  }
+
+  function addTraitGroup() {
+    const label = newGroupLabel.trim();
+    if (!label || draft.customTraitGroups.length >= 12) return;
+    const id = sanitizeSlug(label);
+    if (draft.customTraitGroups.some((g) => g.id === id)) return;
+    setField("customTraitGroups", [...draft.customTraitGroups, { id, label, items: [] }]);
+    setNewGroupLabel("");
   }
 
   function addArc() {
@@ -158,20 +314,21 @@ export function PersonaEditor({ characterId, initialPersona, revision, stories, 
     setField("arcs", draft.arcs.map((arc, idx) => (idx === index ? { ...arc, ...patch } : arc)));
   }
 
-  function scrollToSave() {
-    footerRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const submitDraft = useCallback(async () => {
     if (busy) return;
     setBusy(true);
     setError("");
     try {
+      const cleanedDraft: NormalizedCharacterPersona = {
+        ...draft,
+        customSpectrum: draft.customSpectrum.filter((a) => a.leftLabel.trim() && a.rightLabel.trim()),
+        customFields: draft.customFields.filter((f) => f.label.trim()),
+        customTraitGroups: draft.customTraitGroups.filter((g) => g.label.trim()),
+      };
       const response = await fetch(`/api/v1/characters/${characterId}/persona`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ revision, persona: draft }),
+        body: JSON.stringify({ revision, persona: cleanedDraft }),
       });
       if (!response.ok) {
         const code = await requestError(response);
@@ -189,12 +346,23 @@ export function PersonaEditor({ characterId, initialPersona, revision, stories, 
     } finally {
       setBusy(false);
     }
+  }, [busy, characterId, draft, onSaved, revision, router, t]);
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void submitDraft();
   }
+
+  useEditorSaveShortcut({
+    enabled: !busy,
+    dirty: true,
+    onSave: () => { void submitDraft(); },
+  });
 
   const unusedStories = stories.filter((st) => !draft.arcs.some((arc) => arc.storyId === st.value));
 
   return (
-    <form className={css.studio} onSubmit={handleSubmit}>
+    <form ref={formRef} className={css.studio} onSubmit={handleSubmit}>
       <section className={css.card}>
         <div className={css.identityHead}>
           <span className={css.cardTitle}>
@@ -247,6 +415,38 @@ export function PersonaEditor({ characterId, initialPersona, revision, stories, 
             onChange={(next) => setField("flaws", next)} />
           <TraitListEditor label={t("quirks")} items={draft.quirks} tone="neutral" disabled={busy}
             onChange={(next) => setField("quirks", next)} />
+          {draft.customTraitGroups.map((group, idx) => (
+            <TraitListEditor
+              key={group.id}
+              label={group.label}
+              items={group.items}
+              tone="green"
+              disabled={busy}
+              onChange={(items) => setField(
+                "customTraitGroups",
+                draft.customTraitGroups.map((g, i) => (i === idx ? { ...g, items } : g)),
+              )}
+              onRemoveGroup={() => setField(
+                "customTraitGroups",
+                draft.customTraitGroups.filter((_, i) => i !== idx),
+              )}
+            />
+          ))}
+        </div>
+
+        <div className={css.inlineAdderRow}>
+          <input
+            value={newGroupLabel}
+            maxLength={60}
+            disabled={busy || draft.customTraitGroups.length >= 12}
+            placeholder={t("newTraitGroupPlaceholder")}
+            aria-label={t("newTraitGroupPlaceholder")}
+            onChange={(e) => setNewGroupLabel(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addTraitGroup(); } }}
+          />
+          <button type="button" className={prodCss.btn} disabled={busy || !newGroupLabel.trim()} onClick={addTraitGroup}>
+            <Icon name="plus" size={14} />{t("addTraitGroup")}
+          </button>
         </div>
       </section>
 
@@ -256,14 +456,79 @@ export function PersonaEditor({ characterId, initialPersona, revision, stories, 
             <Icon name="sliders" size={14} />
             {t("spectrumSection")}
           </span>
+          <div className={css.spectrumToolbar}>
+            <select
+              aria-label={t("spectrumQuickPack")}
+              defaultValue=""
+              disabled={busy}
+              onChange={(e) => {
+                if (e.target.value) applyPackAxes(e.target.value);
+                e.target.value = "";
+              }}
+            >
+              <option value="" disabled>{t("spectrumQuickPack")}</option>
+              {THEME_STARTER_PACKS.map((pack) => (
+                <option key={pack.id} value={pack.id}>
+                  {locale === "id" ? pack.idCopy.name : pack.en.name}
+                </option>
+              ))}
+            </select>
+            {isOwner && (
+              <Tooltip content={t("saveAxesAsDefaultHint")} wrapDisabled>
+                <button
+                  type="button"
+                  className={prodCss.btn}
+                  disabled={busy || savingDefault || !draft.customSpectrum.length}
+                  onClick={() => void saveAxesAsProjectDefault()}
+                >
+                  <Icon name="tune" size={13} />
+                  {t("saveAxesAsDefault")}
+                </button>
+              </Tooltip>
+            )}
+          </div>
         </div>
+        <p className={css.spectrumHint}>{t("customSpectrumHint")}</p>
         <div className={css.spectrumGrid}>
-          {spectrumAxes.map((axis) => (
-            <div key={axis} className={css.axisRow}>
-              <div className={css.axisHead}>
-                <span>{t(`axes.${axis}.left`)}</span>
-                <span className={css.axisScore}>{draft.spectrum[axis]}%</span>
-                <span>{t(`axes.${axis}.right`)}</span>
+          {draft.customSpectrum.map((axis, idx) => (
+            <div key={axis.id} className={css.axisEditCard}>
+              <div className={css.axisEditHead}>
+                <input
+                  value={axis.leftLabel}
+                  maxLength={48}
+                  disabled={busy}
+                  aria-label={t("axisLeftPlaceholder")}
+                  onChange={(e) => updateCustomAxis(idx, { leftLabel: e.target.value })}
+                />
+                <span className={css.axisScore}>{axis.value}%</span>
+                <input
+                  value={axis.rightLabel}
+                  maxLength={48}
+                  disabled={busy}
+                  aria-label={t("axisRightPlaceholder")}
+                  onChange={(e) => updateCustomAxis(idx, { rightLabel: e.target.value })}
+                />
+                <div className={css.axisEditActions}>
+                  <Tooltip content={t("moveUp")} wrapDisabled>
+                    <button type="button" className={css.traitRemoveBtn} disabled={busy || idx === 0}
+                      aria-label={t("moveUp")} onClick={() => moveAxis(idx, -1)}>
+                      <Icon name="chevronUp" size={12} />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content={t("moveDown")} wrapDisabled>
+                    <button type="button" className={css.traitRemoveBtn} disabled={busy || idx === draft.customSpectrum.length - 1}
+                      aria-label={t("moveDown")} onClick={() => moveAxis(idx, 1)}>
+                      <Icon name="chevronDown" size={12} />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content={t("removeAxis")} wrapDisabled>
+                    <button type="button" className={css.traitRemoveBtn} disabled={busy || draft.customSpectrum.length <= 1}
+                      aria-label={t("removeAxis")}
+                      onClick={() => setField("customSpectrum", draft.customSpectrum.filter((_, i) => i !== idx))}>
+                      <Icon name="trash" size={12} />
+                    </button>
+                  </Tooltip>
+                </div>
               </div>
               <input
                 type="range"
@@ -272,12 +537,91 @@ export function PersonaEditor({ characterId, initialPersona, revision, stories, 
                 step={5}
                 disabled={busy}
                 className={css.rangeInput}
-                aria-label={`${t(`axes.${axis}.left`)} - ${t(`axes.${axis}.right`)}`}
-                value={draft.spectrum[axis]}
-                onChange={(e) => setAxis(axis, Number(e.target.value))}
+                aria-label={`${axis.leftLabel} - ${axis.rightLabel}`}
+                value={axis.value}
+                onChange={(e) => updateCustomAxis(idx, { value: Number(e.target.value) })}
               />
             </div>
           ))}
+        </div>
+        <div className={css.axisAddRow}>
+          <input
+            value={newLeft}
+            maxLength={48}
+            disabled={busy || draft.customSpectrum.length >= 16}
+            placeholder={t("axisLeftPlaceholder")}
+            aria-label={t("axisLeftPlaceholder")}
+            onChange={(e) => setNewLeft(e.target.value)}
+          />
+          <input
+            value={newRight}
+            maxLength={48}
+            disabled={busy || draft.customSpectrum.length >= 16}
+            placeholder={t("axisRightPlaceholder")}
+            aria-label={t("axisRightPlaceholder")}
+            onChange={(e) => setNewRight(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addCustomAxis(); } }}
+          />
+          <button
+            type="button"
+            className={prodCss.btn}
+            disabled={busy || !newLeft.trim() || !newRight.trim() || draft.customSpectrum.length >= 16}
+            onClick={addCustomAxis}
+          >
+            <Icon name="plus" size={14} />{t("addAxis")}
+          </button>
+        </div>
+      </section>
+
+      <section className={css.card}>
+        <div className={css.cardTitle}>
+          <span className={css.cardTitleLabel}>
+            <Icon name="tune" size={14} />
+            {t("customFieldsSection")}
+          </span>
+        </div>
+        {draft.customFields.length > 0 && (
+          <div className={css.gridTwo}>
+            {draft.customFields.map((field, idx) => (
+              <div key={field.id} className={css.traitBox}>
+                <div className={css.traitBoxHead}>
+                  <small>{field.label}</small>
+                  <Tooltip content={t("removeField")}>
+                    <button type="button" className={css.traitRemoveBtn} disabled={busy}
+                      aria-label={t("removeField")}
+                      onClick={() => setField("customFields", draft.customFields.filter((_, i) => i !== idx))}>
+                      <Icon name="close" size={12} />
+                    </button>
+                  </Tooltip>
+                </div>
+                <textarea
+                  rows={2}
+                  maxLength={1200}
+                  value={field.value}
+                  disabled={busy}
+                  aria-label={field.label}
+                  onChange={(e) => setField(
+                    "customFields",
+                    draft.customFields.map((f, i) => (i === idx ? { ...f, value: e.target.value } : f)),
+                  )}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+        <div className={css.inlineAdderRow}>
+          <input
+            value={newFieldLabel}
+            maxLength={60}
+            disabled={busy || draft.customFields.length >= 20}
+            placeholder={t("newCustomFieldPlaceholder")}
+            aria-label={t("newCustomFieldPlaceholder")}
+            onChange={(e) => setNewFieldLabel(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addCustomField(); } }}
+          />
+          <button type="button" className={prodCss.btn} disabled={busy || !newFieldLabel.trim()} onClick={addCustomField}>
+            <Icon name="plus" size={14} />{t("addCustomField")}
+          </button>
         </div>
       </section>
 
@@ -374,16 +718,17 @@ export function PersonaEditor({ characterId, initialPersona, revision, stories, 
                   .filter((st) => st.value === arc.storyId || !draft.arcs.some((other) => other.storyId === st.value))
                   .map((st) => <option key={st.value} value={st.value}>{st.label}</option>)}
               </select>
-              <button
-                type="button"
-                className={css.traitRemoveBtn}
-                disabled={busy}
-                aria-label={t("removeArc")}
-                title={t("removeArc")}
-                onClick={() => setField("arcs", draft.arcs.filter((_, i) => i !== index))}
-              >
-                <Icon name="close" size={14} />
-              </button>
+              <Tooltip content={t("removeArc")}>
+                <button
+                  type="button"
+                  className={css.traitRemoveBtn}
+                  disabled={busy}
+                  aria-label={t("removeArc")}
+                  onClick={() => setField("arcs", draft.arcs.filter((_, i) => i !== index))}
+                >
+                  <Icon name="close" size={14} />
+                </button>
+              </Tooltip>
             </div>
             <div className={css.arcSteps}>
               <div className={css.arcStep}>
@@ -413,26 +758,29 @@ export function PersonaEditor({ characterId, initialPersona, revision, stories, 
 
       {!footerVisible && !busy && (
         <div className={css.saveFabDock}>
-          <button
-            type="button"
-            className={css.saveFab}
-            data-visible="true"
-            aria-label={t("scrollToSave")}
-            title={t("scrollToSave")}
-            onClick={scrollToSave}
-          >
-            <Icon name="save" size={15} />
-            <span>{t("save")}</span>
-            <Icon name="chevronDown" size={14} />
-          </button>
+          <Tooltip content={t("scrollToSave")} shortcut="Ctrl+S">
+            <button
+              type="button"
+              className={css.saveFab}
+              data-visible="true"
+              aria-label={t("scrollToSave")}
+              onClick={() => footerRef.current?.scrollIntoView({ behavior: "smooth", block: "end" })}
+            >
+              <Icon name="save" size={15} />
+              <span>{t("save")}</span>
+              <Icon name="chevronDown" size={14} />
+            </button>
+          </Tooltip>
         </div>
       )}
 
       <div ref={footerRef} className={css.footerActions}>
         <button type="button" className={prodCss.btn} onClick={onCancel} disabled={busy}>{t("cancel")}</button>
-        <button type="submit" className={prodCss.primary} disabled={busy}>
-          <Icon name="save" size={15} />{t("save")}
-        </button>
+        <Tooltip content={t("save")} shortcut="Ctrl+S" wrapDisabled>
+          <button type="submit" className={prodCss.primary} disabled={busy}>
+            <Icon name="save" size={15} />{t("save")}
+          </button>
+        </Tooltip>
       </div>
     </form>
   );

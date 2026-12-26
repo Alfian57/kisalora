@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import type messages from "@/messages/en.json";
 import css from "./assets.module.css";
 
@@ -131,30 +132,32 @@ export function AssetPreviewDialog({
               <span>{zoomed ? copy.zoomFit : copy.zoomIn}</span>
             </button>
           )}
-          <button
-            type="button"
-            className={css.previewCloseBtn}
-            aria-label={dCopy("close")}
-            title={dCopy("close")}
-            onClick={onClose}
-          >
-            <Icon name="close" size={16} />
-          </button>
+          <Tooltip content={dCopy("close")} side="bottom">
+            <button
+              type="button"
+              className={css.previewCloseBtn}
+              aria-label={dCopy("close")}
+              onClick={onClose}
+            >
+              <Icon name="close" size={16} />
+            </button>
+          </Tooltip>
         </div>
       </header>
 
       <div className={css.previewStageFrame}>
         {items.length > 1 && (
-          <button
-            type="button"
-            className={`${css.previewNavBtn} ${css.previewNavPrev}`}
-            disabled={!hasPrev}
-            aria-label={copy.previous}
-            title={copy.previous}
-            onClick={() => hasPrev && onNavigate(items[index - 1].id)}
-          >
-            <Icon name="chevronLeft" size={18} />
-          </button>
+          <Tooltip content={copy.previous} side="right">
+            <button
+              type="button"
+              className={`${css.previewNavBtn} ${css.previewNavPrev}`}
+              disabled={!hasPrev}
+              aria-label={copy.previous}
+              onClick={() => hasPrev && onNavigate(items[index - 1].id)}
+            >
+              <Icon name="chevronLeft" size={18} />
+            </button>
+          </Tooltip>
         )}
 
         <div className={isAudio ? css.previewAudioStage : zoomed ? css.previewStageScrollZoomed : css.previewStageScroll}>
@@ -190,16 +193,17 @@ export function AssetPreviewDialog({
         </div>
 
         {items.length > 1 && (
-          <button
-            type="button"
-            className={`${css.previewNavBtn} ${css.previewNavNext}`}
-            disabled={!hasNext}
-            aria-label={copy.next}
-            title={copy.next}
-            onClick={() => hasNext && onNavigate(items[index + 1].id)}
-          >
-            <Icon name="chevronRight" size={18} />
-          </button>
+          <Tooltip content={copy.next} side="left">
+            <button
+              type="button"
+              className={`${css.previewNavBtn} ${css.previewNavNext}`}
+              disabled={!hasNext}
+              aria-label={copy.next}
+              onClick={() => hasNext && onNavigate(items[index + 1].id)}
+            >
+              <Icon name="chevronRight" size={18} />
+            </button>
+          </Tooltip>
         )}
       </div>
 

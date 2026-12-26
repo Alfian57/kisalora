@@ -6,7 +6,9 @@ import { mediaIndex } from "@/modules/asset/service";
 import { getGenerationWorkspaceStatus } from "@/modules/generation/service";
 import { listUniverseGenerationJobs } from "@/modules/generation/scene-generator";
 import { listReferences } from "@/modules/story/references";
+import { listCharacterRelationships } from "@/modules/story/relationships";
 import { listStories } from "@/modules/story/service";
+import { normalizeCreativeConfig } from "@/modules/universe/creative-config";
 import { listWorldRecords } from "@/modules/world/service";
 import { ownedUniverse } from "../owned-universe";
 import { CreativeWorkspaceSkeleton } from "../workspace-skeleton";
@@ -23,14 +25,16 @@ export default async function AiStudioPage({
   if (role !== "owner") notFound();
   const editable = !universe.archivedAt;
 
-  const [status, refs, world, stories, assets, jobs] = await Promise.all([
+  const [status, refs, world, relationships, stories, assets, jobs] = await Promise.all([
     getGenerationWorkspaceStatus(getDatabase(), ownerId, id),
     listReferences(ownerId, id),
     listWorldRecords(ownerId, id),
+    listCharacterRelationships(ownerId, id),
     listStories(ownerId, id),
     mediaIndex(ownerId, id),
     listUniverseGenerationJobs(ownerId, id, 20),
   ]);
+  const creativeConfig = normalizeCreativeConfig(universe.creativeConfig);
 
   const approvedChars = Array.from(
     new Map(refs.characters.filter((c) => c.approvedAt).map((c) => [c.id, c])).values(),
@@ -56,11 +60,64 @@ export default async function AiStudioPage({
 
   const styleRecord = world.find((row) => row.kind === "style" && !row.archivedAt);
   const worldStyleTitle = styleRecord?.versions[0]?.title ?? "";
-  const worldStyle = styleRecord?.versions[0]?.description ?? "";
+  const worldStyle = styleRecord?.versions[0]?.description || creativeConfig.visualStyleDirective || "";
+
+  const worldEntries = world
+    .filter((row) => !row.archivedAt && row.kind !== "style")
+    .map((row) => {
+      const latestVer = row.versions[0];
+      return {
+        id: row.id,
+        versionId: latestVer?.id ?? row.id,
+        name: latestVer?.title ?? row.kind,
+        subtitle: row.kind,
+        imageId: latestVer?.referenceId ?? null,
+        summary: [latestVer?.description, row.profile.overview].filter(Boolean).join(" · ").slice(0, 240),
+      };
+    });
+
+  const charNameMap = new Map(refs.characters.map((c) => [c.id, c.name]));
+  const relationshipSnippets = relationships.map((rel) => ({
+    id: rel.id,
+    label: `${charNameMap.get(rel.sourceCharacterId) ?? "?"} ${rel.direction === "mutual" ? "↔" : "→"} ${charNameMap.get(rel.targetCharacterId) ?? "?"}`,
+    summary: [rel.label, rel.description].filter(Boolean).join(" · ").slice(0, 220),
+  }));
 
   const images = assets
     .filter((asset) => asset.approvedAt && !asset.archivedAt && asset.assetType === "image")
     .map((asset) => ({ id: asset.id, title: asset.title || asset.originalName || asset.id }));
+  const approvedImageSet = new Set(images.map((i) => i.id));
+
+  // Preload entity context when deep-linked via ?character=&place=&record=
+  const preloadedSnippets: string[] = [];
+  const preloadedRefs: string[] = [];
+  const addPreloadedRef = (imgId?: string | null) => {
+    if (imgId && approvedImageSet.has(imgId) && !preloadedRefs.includes(imgId)) preloadedRefs.push(imgId);
+  };
+  if (typeof search.character === "string") {
+    const ch = approvedChars.find((c) => c.id === search.character);
+    if (ch) {
+      preloadedSnippets.push(ch.summary ? `${ch.name}: ${ch.summary}` : ch.name);
+      addPreloadedRef(ch.imageId);
+    }
+  }
+  if (typeof search.place === "string") {
+    const pl = approvedPlaces.find((p) => p.id === search.place);
+    if (pl) {
+      preloadedSnippets.push(pl.summary ? `${pl.name}: ${pl.summary}` : pl.name);
+      addPreloadedRef(pl.imageId);
+    }
+  }
+  if (typeof search.record === "string") {
+    const rec = worldEntries.find((w) => w.id === search.record);
+    if (rec) {
+      preloadedSnippets.push(rec.summary ? `${rec.name}: ${rec.summary}` : rec.name);
+      addPreloadedRef(rec.imageId);
+    }
+  }
+  if (typeof search.prompt === "string" && search.prompt.trim()) {
+    preloadedSnippets.push(search.prompt.trim().slice(0, 1000));
+  }
 
   const storyOptions = stories.map((story) => ({
     value: story.id,
@@ -83,10 +140,15 @@ export default async function AiStudioPage({
         universeId={id}
         path={path}
         editable={editable}
+        creativeConfig={creativeConfig}
         initialTab={typeof search.tab === "string" ? search.tab : undefined}
+        initialPrompt={preloadedSnippets.join("\n")}
+        initialRefs={preloadedRefs}
         status={status}
         characters={approvedChars}
         places={approvedPlaces}
+        worldEntries={worldEntries}
+        relationships={relationshipSnippets}
         worldStyleTitle={worldStyleTitle}
         worldStyle={worldStyle}
         stories={storyOptions}

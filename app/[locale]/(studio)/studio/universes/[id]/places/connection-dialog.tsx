@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import dialogStyles from "@/app/dialog.module.css";
 import {
@@ -17,6 +18,7 @@ import {
   type PlaceNodeItem,
   type PlaceStoryLink,
 } from "@/modules/world/place-contracts";
+import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import { requestError } from "../../../studio-actions";
 import type { Option } from "../creative-ui";
 import css from "../relationships/relationships.module.css";
@@ -29,6 +31,7 @@ export type ConnectionDraftSeed = {
 
 type DialogProps = {
   universeId: string;
+  creativeConfig?: NormalizedCreativeConfig;
   places: PlaceNodeItem[];
   stories: Option[];
   seed: ConnectionDraftSeed;
@@ -36,16 +39,27 @@ type DialogProps = {
   onSaved: (item: LocationConnectionItem, isNew: boolean) => void;
 };
 
-export function PlaceConnectionDialog({ universeId, places, stories, seed, onClose, onSaved }: DialogProps) {
+const builtinCatSet = new Set<string>(locationConnectionCategories);
+
+export function PlaceConnectionDialog({ universeId, creativeConfig, places, stories, seed, onClose, onSaved }: DialogProps) {
   const t = useTranslations("places");
   const dialogRef = useRef<HTMLDialogElement>(null);
   const editing = seed.editing;
+  const catOptions = [
+    ...locationConnectionCategories.map((cat) => ({ value: cat, label: t(`categories.${cat}`) })),
+    ...(creativeConfig?.connectionCategories ?? [])
+      .filter((item) => !builtinCatSet.has(item.slug))
+      .map((item) => ({ value: item.slug, label: item.label })),
+  ];
+  const initialCat = editing?.category ?? "route";
+  const isKnownCat = catOptions.some((o) => o.value === initialCat);
 
   const [sourceId, setSourceId] = useState(seed.sourceLocationId);
   const [targetId, setTargetId] = useState(seed.targetLocationId);
   const [label, setLabel] = useState(editing?.label ?? "");
   const [reverseLabel, setReverseLabel] = useState(editing?.reverseLabel ?? "");
-  const [category, setCategory] = useState<LocationConnectionCategory>(editing?.category ?? "route");
+  const [category, setCategory] = useState<LocationConnectionCategory>(isKnownCat ? initialCat : "__custom__");
+  const [customCategory, setCustomCategory] = useState(isKnownCat ? "" : initialCat);
   const [direction, setDirection] = useState<LocationConnectionDirection>(editing?.direction ?? "mutual");
   const [status, setStatus] = useState<LocationConnectionStatus>(editing?.status ?? "open");
   const [travelTime, setTravelTime] = useState(editing?.travelTime ?? "");
@@ -91,12 +105,13 @@ export function PlaceConnectionDialog({ universeId, places, stories, seed, onClo
       const endpoint = editing
         ? `/api/v1/universes/${universeId}/place-connections/${editing.id}`
         : `/api/v1/universes/${universeId}/place-connections`;
+      const resolvedCategory = category === "__custom__" ? (customCategory.trim() || "route") : category;
       const baseBody = {
         sourceLocationId: sourceId,
         targetLocationId: targetId,
         label: label.trim(),
         reverseLabel: reverseLabel.trim(),
-        category,
+        category: resolvedCategory,
         direction,
         status,
         travelTime: travelTime.trim(),
@@ -134,10 +149,12 @@ export function PlaceConnectionDialog({ universeId, places, stories, seed, onClo
         <div className={css.pairPicker}>
           <div className={css.pairPickerHead}>
             <FieldCaption required>{t("sourcePlace")} → {t("targetPlace")}</FieldCaption>
-            <button type="button" className={`${css.btn} ${css.pairSwapBtn}`} onClick={swap} disabled={busy}
-              title={t("swapPlaces")} aria-label={t("swapPlaces")}>
-              <Icon name="swap" size={13} />{t("swapPlaces")}
-            </button>
+            <Tooltip content={t("swapPlaces")} wrapDisabled>
+              <button type="button" className={`${css.btn} ${css.pairSwapBtn}`} onClick={swap} disabled={busy}
+                aria-label={t("swapPlaces")}>
+                <Icon name="swap" size={13} />{t("swapPlaces")}
+              </button>
+            </Tooltip>
           </div>
           <select required aria-label={t("sourcePlace")} value={sourceId} onChange={(e) => setSourceId(e.target.value)} disabled={busy}>
             {places.map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}
@@ -163,11 +180,23 @@ export function PlaceConnectionDialog({ universeId, places, stories, seed, onClo
         <div className={css.twoCol}>
           <label className={css.field}>
             <FieldCaption required>{t("category")}</FieldCaption>
-            <select value={category} onChange={(e) => setCategory(e.target.value as LocationConnectionCategory)} disabled={busy}>
-              {locationConnectionCategories.map((cat) => (
-                <option key={cat} value={cat}>{t(`categories.${cat}`)}</option>
+            <select value={category} onChange={(e) => setCategory(e.target.value)} disabled={busy}>
+              {catOptions.map((cat) => (
+                <option key={cat.value} value={cat.value}>{cat.label}</option>
               ))}
+              <option value="__custom__">+ {t("customCategoryOption")}</option>
             </select>
+            {category === "__custom__" && (
+              <input
+                value={customCategory}
+                maxLength={48}
+                required
+                disabled={busy}
+                placeholder={t("customCategoryPlaceholder")}
+                aria-label={t("customCategoryOption")}
+                onChange={(e) => setCustomCategory(e.target.value)}
+              />
+            )}
           </label>
           <label className={css.field}>
             <FieldCaption required>{t("direction")}</FieldCaption>
@@ -232,10 +261,13 @@ export function PlaceConnectionDialog({ universeId, places, stories, seed, onClo
                 disabled={busy}
                 onChange={(e) => setStoryLinks(storyLinks.map((row, i) => i === index ? { ...row, moment: e.target.value } : row))}
               />
-              <button type="button" className={css.iconBtn} disabled={busy}
-                onClick={() => setStoryLinks(storyLinks.filter((_, i) => i !== index))}>
-                <Icon name="close" size={14} />
-              </button>
+              <Tooltip content={t("removeStoryLink")} wrapDisabled>
+                <button type="button" className={css.iconBtn} disabled={busy}
+                  aria-label={t("removeStoryLink")}
+                  onClick={() => setStoryLinks(storyLinks.filter((_, i) => i !== index))}>
+                  <Icon name="close" size={14} />
+                </button>
+              </Tooltip>
             </div>
           ))}
         </div>

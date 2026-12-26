@@ -43,7 +43,7 @@ describe("simulated billing with PostgreSQL", () => {
     await expect(createCheckout(db, account.id, small, randomUUID())).rejects.toMatchObject({ code: "SUBSCRIPTION_REQUIRED" });
     const key = randomUUID();
     const order = await createCheckout(db, account.id, starter, key);
-    expect(order).toMatchObject({ status: "PENDING", priceCents: 900, credits: 400, currency: "USD" });
+    expect(order).toMatchObject({ status: "PENDING", priceCents: 1200, credits: 450, currency: "USD" });
     expect(await createCheckout(db, account.id, starter, key)).toMatchObject({ id: order.id });
     await expect(createCheckout(db, account.id, { kind: "subscription", code: "studio" }, key))
       .rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
@@ -56,14 +56,14 @@ describe("simulated billing with PostgreSQL", () => {
       simulateCheckout(db, account.id, order.id, "confirm"),
     ]);
     expect(payment.map((entry) => entry.status)).toEqual(["PAID", "PAID"]);
-    expect(await readUsage(db, account.id)).toMatchObject({ plan: "starter", available: 430, projectLimit: 3 });
+    expect(await readUsage(db, account.id)).toMatchObject({ plan: "starter", available: 480, projectLimit: 3 });
     const [events] = await db.select({ total: count() }).from(mockPaymentEvents).where(eq(mockPaymentEvents.intentId, order.id));
     expect(events.total).toBe(1);
     const topUp = await buy(account.id, small);
-    expect(topUp).toMatchObject({ status: "PAID", priceCents: 700, credits: 300 });
+    expect(topUp).toMatchObject({ status: "PAID", priceCents: 900, credits: 300 });
     const job = await draft(account.id, project.id);
     await processGeneration(db, job.jobId);
-    expect(await readUsage(db, account.id)).toMatchObject({ available: 728, reserved: 0 });
+    expect(await readUsage(db, account.id)).toMatchObject({ available: 778, reserved: 0 });
     const commits = await db.select({ source: creditGrants.source, delta: creditLedger.reservedDelta })
       .from(creditLedger).innerJoin(creditGrants, eq(creditLedger.grantId, creditGrants.id))
       .where(and(eq(creditLedger.jobId, job.jobId), eq(creditLedger.type, "COMMIT")));
@@ -89,7 +89,7 @@ describe("simulated billing with PostgreSQL", () => {
     ]);
     expect(duplicate.id).toBe(renewed.id);
     const usage = await readUsage(db, account.id, periodEnd);
-    expect(usage).toMatchObject({ plan: "creator", available: 1530, projectLimit: 10 });
+    expect(usage).toMatchObject({ plan: "creator", available: 1730, projectLimit: 10 });
     const cutover = new Date("2026-05-30T12:00:00Z");
     await scheduleSubscription(db, account.id, null, periodEnd);
     expect(await readUsage(db, account.id, periodEnd)).toMatchObject({ cancelAtPeriodEnd: true, plan: "creator" });
@@ -105,7 +105,7 @@ describe("simulated billing with PostgreSQL", () => {
     const subscription = await buy(account.id, starter);
     const unused = await buy(account.id, small);
     expect(await simulateCheckout(db, account.id, unused.id, "refund")).toMatchObject({ status: "REFUNDED" });
-    expect(await readUsage(db, account.id)).toMatchObject({ available: 430, underReview: false });
+    expect(await readUsage(db, account.id)).toMatchObject({ available: 480, underReview: false });
     const job = await draft(account.id, project.id);
     expect(await simulateCheckout(db, account.id, subscription.id, "refund")).toMatchObject({ status: "REFUNDED" });
     expect(await simulateCheckout(db, account.id, subscription.id, "refund")).toMatchObject({ status: "REFUNDED" });
@@ -117,7 +117,7 @@ describe("simulated billing with PostgreSQL", () => {
     if (!intent.grantId) throw new Error("Missing subscription grant.");
     const adjustments = await db.select().from(creditLedger)
       .where(and(eq(creditLedger.grantId, intent.grantId), eq(creditLedger.type, "ADJUSTMENT")));
-    expect(adjustments).toMatchObject([{ availableDelta: -398 }]);
+    expect(adjustments).toMatchObject([{ availableDelta: -448 }]);
   });
 
   it("keeps cancelled or expired checkouts unpaid and disables simulation in production", async () => {

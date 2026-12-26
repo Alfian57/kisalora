@@ -30,10 +30,10 @@ Similar capabilities exist in other creative AI products. Do not claim that no c
 3. Show costs before generation. Retain previous approved assets when regenerating. Transparent statuses and errors.
 4. Do not market a generic image generator. Show the journey from character to completed story.
 5. Preserve creator ownership/access to exports; avoid unconsented likeness/voice cloning, copyrighted assets without permission, unsafe content or deception.
-6. Keep MVP single-user; no enterprise teams, marketplace, social network, monetization analytics, auto posting, full editor or custom model training.
+6. Keep policies safe and single-VPS operable: avoid unconsented custom voice cloning, GPU model training clusters, and third-party social auto-posting OAuth in this release.
 
 ## Business model
-B2C freemium + paid subscription with recurring workspace entitlements and included credits + optional top-up. Marketplace (commission on original templates/assets), one-project pass, regional/annual pricing and teams are later validation ideas, not launch promises. Pricing and limits are canonical in 05-plans-pricing-credits.md.
+B2C freemium + paid subscription with recurring workspace entitlements and included credits + optional top-up, supplemented by implemented Phase 4 monetization and collaboration capabilities: **One-Project Pass** (`$14 USD` / 30-day single-universe Creator boost), **Creator Marketplace** (80% creator credit payout / 20% platform fee on moderated personal templates using non-welcome credits), **Regional Display Currencies** (`USD/IDR/EUR/GBP/SGD/MYR`, settled in USD), and **Organization / Team Workspaces** (Creator/Studio plans). Pricing and limits are canonical in 05-plans-pricing-credits.md.
 
 Customer upgrades when producing more: more universes, assets, versions, story/shot capacity, advanced continuity, video access, more credits, premium generation and export limits. Keep real value available on free tier through manual work and a small verified one-time AI trial.
 

@@ -10,7 +10,7 @@ import {
   recordRelationshipMapSnapshot,
 } from "@/modules/history/graph-asset-history";
 import { recordCharacterSnapshot } from "./character-history";
-import { normalizeCharacterPersona, type PersonaUpdateInput } from "./persona";
+import { characterPersonaSchema, normalizeCharacterPersona, type PersonaUpdateInput } from "./persona";
 import type {
   GraphLayoutInput,
   RelationshipInput,
@@ -219,7 +219,7 @@ export async function updateCharacterPersona(
     if (!existing) throw missing();
     if (existing.personaRevision !== input.revision) throw conflict();
 
-    const normalized = normalizeCharacterPersona(input.persona);
+    const normalized = normalizeCharacterPersona(characterPersonaSchema.parse(input.persona));
     await assertUniverseStories(tx, parent.universeId, normalized.arcs.map((arc) => arc.storyId));
 
     const [updated] = await tx.update(characters)

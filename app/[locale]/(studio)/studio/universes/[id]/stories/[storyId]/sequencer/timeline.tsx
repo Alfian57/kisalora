@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type RefObject } from "react";
 import { useTranslations } from "next-intl";
+import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { notifyError } from "@/lib/ui/toast";
 import { durationMs, isTextTrack, trackIds, type Clip, type Track, type TrackId } from "@/modules/timeline/composition";
-import { clamp, endMs, fits, locked, moveClips, onTrack, snapTime, trim } from "@/modules/timeline/editing";
+import { clamp, endMs, fits, locked, moveClips, onTrack, removeMarker, snapTime, trim } from "@/modules/timeline/editing";
 import type { Media } from "@/modules/timeline/assembly";
-import { Icon } from "@/app/studio-icon";
 import { Tool } from "./controls";
 import { ClipStrip } from "./clip-strip";
 import { ContextMenu, type ContextMenuItem } from "./context-menu";
-import { TrackMute } from "./inspector";
+import { TrackMute, TrackSolo } from "./inspector";
 import { marqueeSelection, type SelectionState } from "./selection";
 import { buildClipMenu, buildTrackMenu } from "./timeline-menu";
 import type { Command, EditorData } from "./editor-types";
@@ -27,18 +28,28 @@ export type ZoomApi = { zoomIn: () => void; zoomOut: () => void; fit: () => void
 const compact = new Set<TrackId>(["T1", "C1", "V1", "V2", "A1", "A2"]);
 
 export function Timeline({
-  storyTitle, data, canEdit, patchTrack, media, player, active, selection, selectClip, setSelection,
+  storyTitle, data, canEdit, change, patch, patchTrack, media, player, active, selection, selectClip, setSelection,
   openTransition, commitMove, command, add, addTitle, caption, magnet, toggleMagnet, hasClipboard, zoomRef,
+  toolMode, onSliceClipAt,
 }: EditorData & {
-  storyTitle: string; player: Player; active?: Clip; selection: SelectionState;
+  storyTitle: string;
+  player: Player;
+  active?: Clip;
+  selection: SelectionState;
   selectClip: (clip: Clip, mode?: "single" | "toggle" | "range") => void;
   setSelection: (next: SelectionState) => void;
   openTransition: (clip: Clip) => void;
   commitMove: (clips: Clip[]) => void;
   command: (command: Command) => void;
-  add: (item: Media, trackId: TrackId, at: number) => void; addTitle: () => void; caption: () => void;
-  magnet: boolean; toggleMagnet: () => void; hasClipboard: boolean;
+  add: (item: Media, trackId: TrackId, at: number) => void;
+  addTitle: () => void;
+  caption: () => void;
+  magnet: boolean;
+  toggleMagnet: () => void;
+  hasClipboard: boolean;
   zoomRef: RefObject<ZoomApi | null>;
+  toolMode: "select" | "razor";
+  onSliceClipAt: (clip: Clip, ms: number) => void;
 }) {
   const t = useTranslations("editor");
   const container = useRef<HTMLDivElement>(null);
@@ -60,6 +71,7 @@ export function Timeline({
   const readOnly = !canEdit || !selectedUnlocked;
   const singleReadOnly = !canEdit || !active || locked(data, active.trackId) || selection.ids.size > 1;
   const fitScale = Math.min(0.4, (width - 12) / Math.max(1000, duration));
+  const hasGroupedSelection = [...selection.ids].some((id) => Boolean(data.clips.find((c) => c.id === id)?.groupId));
 
   const zoom = useCallback((factor: number, anchorX?: number) => {
     const next = clamp(factor, 0.000005, 0.4);
@@ -118,6 +130,15 @@ export function Timeline({
     if (event.button !== 0) return;
     event.stopPropagation();
     setMenu(null);
+    if (toolMode === "razor" && canEdit && !locked(data, clip.trackId)) {
+      const laneEl = event.currentTarget.parentElement;
+      if (laneEl) {
+        const rawMs = Math.round((event.clientX - laneEl.getBoundingClientRect().left) / scale);
+        const atMs = snap && !event.altKey ? snapTime(data, rawMs, 7 / scale, player.snapshot().time, clip.id, 0) : rawMs;
+        onSliceClipAt(clip, atMs);
+      }
+      return;
+    }
     if (event.metaKey || event.ctrlKey) { selectClip(clip, "toggle"); return; }
     if (event.shiftKey) { selectClip(clip, "range"); return; }
     const alreadyInMulti = selection.ids.has(clip.id) && selection.ids.size > 1;
@@ -125,7 +146,9 @@ export function Timeline({
     if (!alreadyInMulti || side) selectClip(clip, "single");
     const group = alreadyInMulti && !side
       ? data.clips.filter((entry) => selection.ids.has(entry.id) && !locked(data, entry.trackId))
-      : [clip];
+      : clip.groupId && !side
+        ? data.clips.filter((entry) => entry.groupId === clip.groupId && !locked(data, entry.trackId))
+        : [clip];
     const area = container.current!;
     player.pause();
     area.setPointerCapture(event.pointerId);
@@ -257,36 +280,54 @@ export function Timeline({
   }
 
   return (
-    <section className={styles.timeline} aria-label={t("timeline")}>
+    <section className={styles.timeline} aria-label={t("timeline")} data-tool={toolMode}>
       <div className={styles.editTools}>
         <h2 className={styles.sectionTitle}><Icon name="timeline" size={16} />{t("timeline")} <span className={styles.episodeName}>{storyTitle}</span></h2>
         <i />
-        <Tool name="scissors" label={t("split")} disabled={!canEdit || (!!active && locked(data, active.trackId))} onClick={() => command("split")} />
-        <Tool name="trimLeft" label={t("trimLeft")} disabled={singleReadOnly && !canEdit} onClick={() => command("trimLeft")} />
-        <Tool name="trimRight" label={t("trimRight")} disabled={singleReadOnly && !canEdit} onClick={() => command("trimRight")} />
-        <Tool name="copy" label={t("duplicate")} disabled={readOnly} onClick={() => command("duplicate")} />
-        <Tool name="trash" label={t("delete")} disabled={readOnly} onClick={() => command("delete")} />
-        <Tool name="ripple" label={t("ripple")} disabled={readOnly} onClick={() => command("ripple")} />
+        <Tool name="pointer" label={t("selectTool")} shortcut="V" active={toolMode === "select"} onClick={() => command("selectMode")} />
+        <Tool name="blade" label={t("razorTool")} shortcut="B" active={toolMode === "razor"} disabled={!canEdit} onClick={() => command("razorMode")} />
+        <i />
+        <Tool name="scissors" label={t("split")} shortcut="S" disabled={!canEdit || (!!active && locked(data, active.trackId))} onClick={() => command("split")} />
+        <Tool name="trimLeft" label={t("trimLeft")} shortcut="Q" disabled={singleReadOnly && !canEdit} onClick={() => command("trimLeft")} />
+        <Tool name="trimRight" label={t("trimRight")} shortcut="W" disabled={singleReadOnly && !canEdit} onClick={() => command("trimRight")} />
+        <Tool name="freeze" label={t("freezeFrame")} disabled={singleReadOnly || !active?.trackId.startsWith("V")} onClick={() => command("freezeFrame")} />
+        <Tool name="reverse" label={t("reverseClip")} active={Boolean(active?.reversed)} disabled={singleReadOnly || !active?.assetId} onClick={() => command("reverse")} />
+        <Tool name="copy" label={t("duplicate")} shortcut="Ctrl+D" disabled={readOnly} onClick={() => command("duplicate")} />
+        <Tool name="trash" label={t("delete")} shortcut="Del" disabled={readOnly} onClick={() => command("delete")} />
+        <Tool name="ripple" label={t("ripple")} shortcut="Shift+Del" disabled={readOnly} onClick={() => command("ripple")} />
+        <i />
+        <Tool name="group" label={t("groupClips")} shortcut="Ctrl+G" disabled={!canEdit || selection.ids.size < 2} onClick={() => command("group")} />
+        <Tool name="ungroup" label={t("ungroupClips")} shortcut="Ctrl+Shift+G" disabled={!canEdit || !hasGroupedSelection} onClick={() => command("ungroup")} />
+        <Tool name="marker" label={t("addMarker")} shortcut="M" disabled={!canEdit} onClick={() => command("addMarker")} />
+        <Tool name="loop" label={t("setLoopIn")} shortcut="I" disabled={!canEdit} onClick={() => command("setLoopIn")} />
         <Tool name="text" label={t("addTitle")} disabled={!canEdit} onClick={addTitle} />
         <Tool name="captions" label={t("addCaption")} disabled={!canEdit} onClick={caption} />
         <i />
         <Tool name="snap" label={t("snap")} active={snap} onClick={() => setSnap(!snap)} />
         <Tool name="magnetTrack" label={t("magnet")} active={magnet} disabled={!canEdit} onClick={toggleMagnet} />
         <Tool name="layers" label={t("allTracks")} active={expanded} onClick={() => setExpanded(!expanded)} />
-        {selection.ids.size > 1 && <span className={styles.selectionBadge}>{t("selectedCount", { count: selection.ids.size })}</span>}
+        {selection.ids.size > 1 && <span className={styles.selectionCount}>{t("selectedCount", { count: selection.ids.size })}</span>}
         <span className={styles.spacer} />
-        <Tool name="fit" label={t("fit")} onClick={() => zoom(fitScale)} />
-        <Tool name="zoomOut" label={t("zoomOut")} onClick={() => zoom(scale / 1.5)} />
+        <Tool name="fit" label={t("fit")} shortcut="Shift+Z" onClick={() => zoom(fitScale)} />
+        <Tool name="zoomOut" label={t("zoomOut")} shortcut="-" onClick={() => zoom(scale / 1.5)} />
         <input type="range" min={-12.2} max={-0.916} step={0.01} value={Math.log(scale)} aria-label={t("zoom")}
           onChange={(event) => zoom(Math.exp(event.target.valueAsNumber))} />
-        <Tool name="zoomIn" label={t("zoomIn")} onClick={() => zoom(scale * 1.5)} />
+        <Tool name="zoomIn" label={t("zoomIn")} shortcut="+" onClick={() => zoom(scale * 1.5)} />
       </div>
       <div className={styles.scroller} ref={container} onScroll={(event) => setOffset(event.currentTarget.scrollLeft)}
         onPointerMove={move} onPointerUp={endDrag}
         onPointerCancel={() => { gesture.current = null; setDrag(undefined); setMarquee(undefined); }}>
         <div className={styles.lanes} ref={lanesRef}
           style={{ width: `calc(var(--head) + ${Math.max(width, (duration + 3000) * scale)}px)` }}>
-          <Ruler player={player} scale={scale} offset={offset} width={width} />
+          <Ruler
+            player={player}
+            scale={scale}
+            offset={offset}
+            width={width}
+            markers={data.markers}
+            loopRange={data.loopRange}
+            onRemoveMarker={canEdit ? (id) => change(removeMarker(data, id)) : undefined}
+          />
           {lanes.map((id) => {
             const track = data.tracks.find((entry) => entry.id === id)!;
             const laneClips = onTrack(data, id);
@@ -304,7 +345,12 @@ export function Timeline({
                   {!id.startsWith("A") && <Tool name={track.hidden ? "eyeOff" : "eye"} active={track.hidden}
                     size={14} label={t(track.hidden ? "show" : "hide", { track: id })} disabled={!canEdit}
                     onClick={() => patchTrack(track, { hidden: !track.hidden })} />}
-                  {!isTextTrack(id) && <TrackMute track={track} patchTrack={patchTrack} disabled={!canEdit} />}
+                  {!isTextTrack(id) && (
+                    <>
+                      <TrackMute track={track} patchTrack={patchTrack} disabled={!canEdit} />
+                      <TrackSolo track={track} patchTrack={patchTrack} disabled={!canEdit} />
+                    </>
+                  )}
                 </div>
                 <div className={styles.laneContent} onPointerDown={startLanePointer}
                   onContextMenu={(event) => openTrackMenu(event, track)}
@@ -321,21 +367,28 @@ export function Timeline({
                       item={media.get(clip.assetId ?? "")} scale={scale} draggable={!track.locked && canEdit}
                       select={() => selectClip(clip, "single")} seekTo={(ms) => player.seek(ms)}
                       startDrag={(event) => startClipDrag(event, clip)}
-                      onContextMenu={(event) => openClipMenu(event, clip)} />
+                      onContextMenu={(event) => openClipMenu(event, clip)}
+                      onFadeChange={canEdit && !track.locked ? (side, ms) => {
+                        patch(clip, side === "in"
+                          ? { fadeInMs: ms, startLevel: 0, peakLevel: 1 }
+                          : { fadeOutMs: ms, endLevel: 0, peakLevel: 1 }, `${clip.id}:fade:${side}`);
+                      } : undefined} />
                   ))}
                   {junctions.map((clip) => {
                     const hasTrans = clip.transitionIn.kind !== "none" && clip.transitionIn.durationMs > 0;
+                    const tip = hasTrans ? `${t(`trans_${clip.transitionIn.kind}`)} · ${(clip.transitionIn.durationMs / 1000).toFixed(1)}s` : t("addTransition");
                     return (
-                      <button key={`tr-${clip.id}`} type="button" className={styles.transBadge}
-                        data-active={hasTrans || undefined}
-                        style={{ left: clip.startMs * scale }}
-                        aria-label={t("transition")}
-                        title={hasTrans ? `${t(`trans_${clip.transitionIn.kind}`)} · ${(clip.transitionIn.durationMs / 1000).toFixed(1)}s` : t("addTransition")}
-                        disabled={!canEdit || track.locked}
-                        onPointerDown={(event) => event.stopPropagation()}
-                        onClick={(event) => { event.stopPropagation(); openTransition(clip); }}>
-                        {hasTrans ? "✦" : "+"}
-                      </button>
+                      <Tooltip key={`tr-${clip.id}`} content={tip} wrapDisabled>
+                        <button type="button" className={styles.transBadge}
+                          data-active={hasTrans || undefined}
+                          style={{ left: clip.startMs * scale }}
+                          aria-label={t("transition")}
+                          disabled={!canEdit || track.locked}
+                          onPointerDown={(event) => event.stopPropagation()}
+                          onClick={(event) => { event.stopPropagation(); openTransition(clip); }}>
+                          {hasTrans ? "✦" : "+"}
+                        </button>
+                      </Tooltip>
                     );
                   })}
                   {ghosts.map((ghost) => (

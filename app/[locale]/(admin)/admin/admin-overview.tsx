@@ -6,6 +6,7 @@ import { Icon, type IconName } from "@/app/studio-icon";
 import workspace from "@/app/workspace.module.css";
 import { formatAdminQuantity, formatAdminStorage } from "./admin-format";
 import { AdminEmpty, AdminHeading, AdminStatus } from "./admin-ui";
+import { ReconciliationJobActions } from "./reconciliation-job-actions";
 import styles from "./admin.module.css";
 
 type Copy = typeof messages.admin;
@@ -86,6 +87,34 @@ export function AdminOverview({ copy, locale, overview, statuses }: {
             id: job.id, title: jobStatus(job.status), detail: `${job.id.slice(0, 8)} · ${job.errorCode ?? copy.notAvailable}`, at: job.updatedAt,
           }))} />
       </div>
+      {overview.queue.reconciliationJobs.length > 0 && (
+        <section className={styles.activity} aria-label={copy.reconciliationQueueTitle} style={{ marginTop: "1rem" }}>
+          <header className={styles.activityHeading}>
+            <h3>{copy.reconciliationQueueTitle}</h3>
+            <span>{quantity("jobs", overview.queue.reconciliationJobs.length)}</span>
+          </header>
+          <ul className={styles.activityItems}>
+            {overview.queue.reconciliationJobs.map((job) => (
+              <li key={job.id} style={{ flexDirection: "column", alignItems: "stretch" }}>
+                <div>
+                  <strong>{job.modelCode} ({job.providerMode})</strong>
+                  <p>{job.id.slice(0, 8)} · {job.errorCode ?? copy.notAvailable}</p>
+                </div>
+                <ReconciliationJobActions
+                  job={job}
+                  copy={{
+                    releaseJob: copy.releaseJob,
+                    recoverJob: copy.recoverJob,
+                    reconciliationNotePlaceholder: copy.reconciliationNotePlaceholder,
+                    requestFailed: copy.requestFailed,
+                    reconciliationResolved: copy.reconciliationResolved,
+                  }}
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </OverviewPanel>
 
     <div className={styles.healthGrid}>
@@ -97,16 +126,37 @@ export function AdminOverview({ copy, locale, overview, statuses }: {
           { label: copy.costThisMonthLabel, value: money(overview.provider.estimatedSpendMonthMicroUsd) },
           { label: copy.monthlyBudget, value: budget(overview.provider.monthlyBudgetMicroUsd) },
         ]} />
-      <OverviewPanel icon="drive" title={copy.mediaAndRecovery} id="admin-storage" paired facts={[
+      <OverviewPanel icon="drive" title={copy.mediaAndRecovery} id="admin-storage" paired
+        metadata={<dl className={styles.sectionMetadata}><dt>{copy.storageBackendLabel}</dt><dd>{overview.storage.backend.toUpperCase()}</dd></dl>}
+        facts={[
         { label: copy.images, value: quantity("images", overview.images), note: bytes(overview.imageBytes) },
         { label: copy.storageDisk, value: overview.storage.disk
-          ? <dl className={styles.diskUsage}>
-              <div><dt>{copy.diskUsed}</dt><dd>{bytes(overview.storage.disk.usedBytes)}</dd></div>
-              <div><dt>{copy.diskFree}</dt><dd>{bytes(overview.storage.disk.freeBytes)}</dd></div>
-            </dl>
+          ? <>
+              <dl className={styles.diskUsage}>
+                <div><dt>{copy.diskUsed}</dt><dd>{bytes(overview.storage.disk.usedBytes)} ({overview.storage.disk.usedPercent}%)</dd></div>
+                <div><dt>{copy.diskFree}</dt><dd>{bytes(overview.storage.disk.freeBytes)}</dd></div>
+              </dl>
+              {overview.storage.disk.alertLevel !== "ok" && (
+                <AdminStatus tone={overview.storage.disk.alertLevel === "critical" ? "danger" : "warning"}>
+                  {overview.storage.disk.alertLevel === "critical" ? copy.diskCriticalAlert : copy.diskWarningAlert}
+                </AdminStatus>
+              )}
+            </>
           : copy.notAvailable },
-        { label: copy.lastBackup, value: operation(overview.storage.backups) },
+        { label: copy.lastBackup, value: <>
+          {operation(overview.storage.backups)}
+          {overview.storage.backupStale && <AdminStatus tone="warning">{copy.backupStaleAlert}</AdminStatus>}
+        </> },
         { label: copy.restoreDrill, value: operation(overview.storage.restore) },
+        { label: copy.housekeepingLabel, value: overview.storage.housekeeping
+          ? <time dateTime={overview.storage.housekeeping.lastRunAt}>
+              {dateTime.format(new Date(overview.storage.housekeeping.lastRunAt))} UTC
+            </time>
+          : copy.notAvailable,
+          note: overview.storage.housekeeping && copy.housekeepingBrief
+            .replace("{checked}", String(overview.storage.housekeeping.checkedAssets))
+            .replace("{missing}", String(overview.storage.housekeeping.missingAssets))
+            .replace("{orphans}", String(overview.storage.housekeeping.orphanKeysDetected)) },
       ]} />
     </div>
 
@@ -119,6 +169,25 @@ export function AdminOverview({ copy, locale, overview, statuses }: {
           <span>{latestWebhook.paymentMode}</span>
           <time dateTime={latestWebhook.receivedAt.toISOString()}>{dateTime.format(latestWebhook.receivedAt)} UTC</time>
         </span> },
+      {
+        label: copy.lastReconciliation,
+        value: overview.billing.reconciliation
+          ? <time dateTime={overview.billing.reconciliation.lastRunAt}>
+              {dateTime.format(new Date(overview.billing.reconciliation.lastRunAt))} UTC
+            </time>
+          : copy.notAvailable,
+        note: overview.billing.reconciliation && (
+          <span className={styles.itemMetadata}>
+            <span>{overview.billing.reconciliation.mode}</span>
+            <span>
+              {copy.reconcileBrief
+                .replace("{fulfilled}", String(overview.billing.reconciliation.fulfilledIntents))
+                .replace("{renewals}", String(overview.billing.reconciliation.syncedRenewals))
+                .replace("{errors}", String(overview.billing.reconciliation.errors))}
+            </span>
+          </span>
+        ),
+      },
     ]}>
       <div className={styles.activityGrid}>
         <ActivityGroup title={copy.recentWebhooks} empty={copy.emptyActivity} format={dateTime} count={(total) => quantity("events", total)}

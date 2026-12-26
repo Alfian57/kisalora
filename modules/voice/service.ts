@@ -1,0 +1,425 @@
+import "server-only";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
+import { getDatabase } from "@/db/client";
+import {
+  characters,
+  dialogueLines,
+  stories,
+  universes,
+  voiceProfilePaces,
+  voiceProfilePitches,
+  voiceProfiles,
+  voiceProfileVersions,
+} from "@/db/schema";
+import { ApiError } from "@/lib/api-error";
+import { createQuote, submitJob } from "@/modules/generation/service";
+import { editUniverseContent, getUniverse } from "@/modules/universe/service";
+import { curatedVoiceCatalog, findCuratedVoice } from "./catalog";
+
+export const createVoiceProfileInput = z.strictObject({
+  name: z.string().trim().min(1).max(100),
+  code: z
+    .string()
+    .trim()
+    .min(2)
+    .max(80)
+    .regex(/^[a-z0-9][a-z0-9_-]*$/i, "Use letters, numbers, dashes, or underscores."),
+  providerVoiceId: z.string().trim().min(1).max(80).default("Rachel"),
+  language: z.enum(["en", "id"]).default("en"),
+  style: z.string().trim().min(1).max(80).default("neutral"),
+  pace: z.enum(voiceProfilePaces).default("normal"),
+  pitch: z.enum(voiceProfilePitches).default("normal"),
+  notes: z.string().trim().max(1000).default(""),
+  characterId: z.uuid().optional(),
+});
+
+export const updateVoiceProfileInput = z.strictObject({
+  name: z.string().trim().min(1).max(100).optional(),
+  characterId: z.uuid().nullable().optional(),
+});
+
+export const createVoiceProfileVersionInput = z.strictObject({
+  providerVoiceId: z.string().trim().min(1).max(80),
+  language: z.enum(["en", "id"]).default("en"),
+  style: z.string().trim().min(1).max(80).default("neutral"),
+  pace: z.enum(voiceProfilePaces).default("normal"),
+  pitch: z.enum(voiceProfilePitches).default("normal"),
+  notes: z.string().trim().max(1000).default(""),
+  approveImmediately: z.boolean().default(false),
+});
+
+export const generateDialogueAudioInput = z.strictObject({
+  providerProcessingAccepted: z.literal(true).optional(),
+  voiceProfileId: z.uuid().optional(),
+});
+
+function resolveCuratedProviderVoice(raw: string): string {
+  const match = findCuratedVoice(raw);
+  if (!match) {
+    throw new ApiError(400, "UNSUPPORTED_VOICE", "errors.validation");
+  }
+  return match.providerVoiceId;
+}
+
+export async function listVoiceProfiles(actorId: string, universeId: string) {
+  await getUniverse(actorId, universeId);
+  const db = getDatabase();
+  const profiles = await db
+    .select()
+    .from(voiceProfiles)
+    .where(eq(voiceProfiles.universeId, universeId))
+    .orderBy(desc(voiceProfiles.createdAt));
+
+  if (!profiles.length) {
+    return { items: [], catalog: curatedVoiceCatalog };
+  }
+
+  const profileIds = profiles.map((p) => p.id);
+  const [versions, linkedChars] = await Promise.all([
+    db
+      .select()
+      .from(voiceProfileVersions)
+      .where(inArray(voiceProfileVersions.profileId, profileIds))
+      .orderBy(desc(voiceProfileVersions.version)),
+    db
+      .select({ id: characters.id, name: characters.name, voiceProfileId: characters.voiceProfileId })
+      .from(characters)
+      .where(and(eq(characters.universeId, universeId), inArray(characters.voiceProfileId, profileIds))),
+  ]);
+
+  const versionsByProfile = Map.groupBy(versions, (v) => v.profileId);
+  const charsByProfile = Map.groupBy(linkedChars, (c) => c.voiceProfileId ?? "");
+
+  return {
+    items: profiles.map((profile) => ({
+      ...profile,
+      versions: versionsByProfile.get(profile.id) ?? [],
+      characters: (charsByProfile.get(profile.id) ?? []).map(({ id, name }) => ({ id, name })),
+    })),
+    catalog: curatedVoiceCatalog,
+  };
+}
+
+export async function createVoiceProfile(
+  actorId: string,
+  universeId: string,
+  input: z.infer<typeof createVoiceProfileInput>,
+) {
+  const providerVoiceId = resolveCuratedProviderVoice(input.providerVoiceId);
+  const normalizedCode = input.code.toLowerCase();
+  const now = new Date();
+
+  return editUniverseContent(actorId, universeId, async (tx) => {
+    const [existing] = await tx
+      .select({ id: voiceProfiles.id })
+      .from(voiceProfiles)
+      .where(and(eq(voiceProfiles.universeId, universeId), eq(voiceProfiles.code, normalizedCode)))
+      .limit(1);
+    if (existing) {
+      throw new ApiError(409, "VOICE_PROFILE_EXISTS", "errors.validation");
+    }
+
+    const [profile] = await tx
+      .insert(voiceProfiles)
+      .values({
+        universeId,
+        name: input.name,
+        code: normalizedCode,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning();
+
+    const [v1] = await tx
+      .insert(voiceProfileVersions)
+      .values({
+        profileId: profile!.id,
+        version: 1,
+        providerVoiceId,
+        language: input.language,
+        style: input.style,
+        pace: input.pace,
+        pitch: input.pitch,
+        notes: input.notes,
+        approvedAt: now,
+        createdAt: now,
+      })
+      .returning();
+
+    await tx
+      .update(voiceProfiles)
+      .set({ activeVersionId: v1!.id, updatedAt: now })
+      .where(eq(voiceProfiles.id, profile!.id));
+
+    if (input.characterId) {
+      const [charRow] = await tx
+        .select({ id: characters.id })
+        .from(characters)
+        .where(and(eq(characters.id, input.characterId), eq(characters.universeId, universeId)))
+        .limit(1);
+      if (!charRow) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+      await tx
+        .update(characters)
+        .set({ voiceProfileId: profile!.id })
+        .where(eq(characters.id, charRow.id));
+    }
+
+    return { ...profile!, activeVersionId: v1!.id, versions: [v1!] };
+  });
+}
+
+export async function updateVoiceProfile(
+  actorId: string,
+  profileId: string,
+  input: z.infer<typeof updateVoiceProfileInput>,
+) {
+  const db = getDatabase();
+  const [profile] = await db
+    .select()
+    .from(voiceProfiles)
+    .where(eq(voiceProfiles.id, profileId))
+    .limit(1);
+  if (!profile) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+
+  return editUniverseContent(actorId, profile.universeId, async (tx) => {
+    const now = new Date();
+    let updated = profile;
+    if (input.name !== undefined) {
+      const [row] = await tx
+        .update(voiceProfiles)
+        .set({ name: input.name, updatedAt: now })
+        .where(eq(voiceProfiles.id, profileId))
+        .returning();
+      if (row) updated = row;
+    }
+    if (input.characterId !== undefined) {
+      if (input.characterId === null) {
+        await tx
+          .update(characters)
+          .set({ voiceProfileId: null })
+          .where(and(eq(characters.universeId, profile.universeId), eq(characters.voiceProfileId, profileId)));
+      } else {
+        const [charRow] = await tx
+          .select({ id: characters.id })
+          .from(characters)
+          .where(and(eq(characters.id, input.characterId), eq(characters.universeId, profile.universeId)))
+          .limit(1);
+        if (!charRow) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+        await tx
+          .update(characters)
+          .set({ voiceProfileId: profileId })
+          .where(eq(characters.id, charRow.id));
+      }
+    }
+    return updated;
+  });
+}
+
+export async function deleteVoiceProfile(actorId: string, profileId: string) {
+  const db = getDatabase();
+  const [profile] = await db
+    .select()
+    .from(voiceProfiles)
+    .where(eq(voiceProfiles.id, profileId))
+    .limit(1);
+  if (!profile) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+
+  return editUniverseContent(actorId, profile.universeId, async (tx) => {
+    await tx.delete(voiceProfiles).where(eq(voiceProfiles.id, profileId));
+    return { id: profileId, deleted: true };
+  });
+}
+
+export async function createVoiceProfileVersion(
+  actorId: string,
+  profileId: string,
+  input: z.infer<typeof createVoiceProfileVersionInput>,
+) {
+  const providerVoiceId = resolveCuratedProviderVoice(input.providerVoiceId);
+  const db = getDatabase();
+  const [profile] = await db
+    .select()
+    .from(voiceProfiles)
+    .where(eq(voiceProfiles.id, profileId))
+    .limit(1);
+  if (!profile) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+
+  return editUniverseContent(actorId, profile.universeId, async (tx) => {
+    const now = new Date();
+    const [{ nextVersion }] = await tx
+      .select({ nextVersion: sql<number>`coalesce(max(${voiceProfileVersions.version}), 0) + 1`.mapWith(Number) })
+      .from(voiceProfileVersions)
+      .where(eq(voiceProfileVersions.profileId, profileId));
+
+    const [created] = await tx
+      .insert(voiceProfileVersions)
+      .values({
+        profileId,
+        version: nextVersion,
+        providerVoiceId,
+        language: input.language,
+        style: input.style,
+        pace: input.pace,
+        pitch: input.pitch,
+        notes: input.notes,
+        approvedAt: input.approveImmediately ? now : null,
+        createdAt: now,
+      })
+      .returning();
+
+    if (input.approveImmediately) {
+      await tx
+        .update(voiceProfiles)
+        .set({ activeVersionId: created!.id, updatedAt: now })
+        .where(eq(voiceProfiles.id, profileId));
+    }
+
+    return created!;
+  });
+}
+
+export async function approveVoiceProfileVersion(actorId: string, versionId: string) {
+  const db = getDatabase();
+  const [row] = await db
+    .select({
+      version: voiceProfileVersions,
+      universeId: voiceProfiles.universeId,
+    })
+    .from(voiceProfileVersions)
+    .innerJoin(voiceProfiles, eq(voiceProfiles.id, voiceProfileVersions.profileId))
+    .where(eq(voiceProfileVersions.id, versionId))
+    .limit(1);
+  if (!row) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+
+  return editUniverseContent(actorId, row.universeId, async (tx) => {
+    const now = new Date();
+    const [approved] = await tx
+      .update(voiceProfileVersions)
+      .set({ approvedAt: now })
+      .where(eq(voiceProfileVersions.id, versionId))
+      .returning();
+    await tx
+      .update(voiceProfiles)
+      .set({ activeVersionId: versionId, updatedAt: now })
+      .where(eq(voiceProfiles.id, row.version.profileId));
+    return approved!;
+  });
+}
+
+export async function generateDialogueAudio(
+  ownerId: string,
+  dialogueId: string,
+  idempotencyKey: string,
+  input: z.infer<typeof generateDialogueAudioInput>,
+) {
+  const db = getDatabase();
+  const [lineRow] = await db
+    .select({
+      line: dialogueLines,
+      universeId: stories.universeId,
+      universeOwnerId: universes.ownerUserId,
+    })
+    .from(dialogueLines)
+    .innerJoin(stories, eq(stories.id, dialogueLines.storyId))
+    .innerJoin(universes, eq(universes.id, stories.universeId))
+    .where(
+      and(
+        eq(dialogueLines.id, dialogueId),
+        eq(universes.ownerUserId, ownerId),
+        isNull(stories.deletedAt),
+        isNull(universes.deletedAt),
+        isNull(universes.archivedAt),
+      ),
+    )
+    .limit(1);
+
+  if (!lineRow) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+  const { line, universeId } = lineRow;
+
+  // Resolve voice profile version if linked or explicitly selected
+  let resolvedProviderVoice = line.voiceProfileCode;
+  let resolvedLanguage: "en" | "id" = line.spokenLanguage.toLowerCase().startsWith("id") ? "id" : "en";
+  let resolvedVersionId = line.voiceProfileVersionId ?? undefined;
+
+  if (input.voiceProfileId) {
+    const [vp] = await db
+      .select()
+      .from(voiceProfiles)
+      .where(and(eq(voiceProfiles.id, input.voiceProfileId), eq(voiceProfiles.universeId, universeId)))
+      .limit(1);
+    if (!vp) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    if (vp.activeVersionId) {
+      const [ver] = await db
+        .select()
+        .from(voiceProfileVersions)
+        .where(eq(voiceProfileVersions.id, vp.activeVersionId))
+        .limit(1);
+      if (ver) {
+        resolvedProviderVoice = ver.providerVoiceId;
+        resolvedLanguage = ver.language.toLowerCase().startsWith("id") ? "id" : "en";
+        resolvedVersionId = ver.id;
+      }
+    }
+  } else if (line.voiceProfileVersionId) {
+    const [ver] = await db
+      .select()
+      .from(voiceProfileVersions)
+      .where(eq(voiceProfileVersions.id, line.voiceProfileVersionId))
+      .limit(1);
+    if (ver) {
+      resolvedProviderVoice = ver.providerVoiceId;
+      resolvedLanguage = ver.language.toLowerCase().startsWith("id") ? "id" : "en";
+    }
+  } else {
+    const [vp] = await db
+      .select()
+      .from(voiceProfiles)
+      .where(and(eq(voiceProfiles.universeId, universeId), eq(voiceProfiles.code, line.voiceProfileCode.toLowerCase())))
+      .limit(1);
+    if (vp?.activeVersionId) {
+      const [ver] = await db
+        .select()
+        .from(voiceProfileVersions)
+        .where(eq(voiceProfileVersions.id, vp.activeVersionId))
+        .limit(1);
+      if (ver) {
+        resolvedProviderVoice = ver.providerVoiceId;
+        resolvedVersionId = ver.id;
+      }
+    }
+  }
+
+  const modelCode = resolvedLanguage === "id" ? "voice-id" : "voice-en";
+  const quote = await createQuote(db, ownerId, {
+    universeId,
+    shotId: line.shotId,
+    modelCode,
+    kind: "audio",
+    providerProcessingAccepted: input.providerProcessingAccepted,
+    parameters: {
+      text: line.text,
+      language: resolvedLanguage,
+      voiceProfileCode: resolvedProviderVoice,
+      dialogueId: line.id,
+      ...(resolvedVersionId ? { voiceProfileVersionId: resolvedVersionId } : {}),
+      title: `${line.speaker}: ${line.text.slice(0, 48)}`,
+      folder: "Dialogue TTS",
+    },
+    referenceVersionIds: [],
+  });
+
+  const accepted = await submitJob(
+    db,
+    ownerId,
+    { quoteId: quote.quoteId, acknowledgedWarningIds: [] },
+    idempotencyKey,
+  );
+
+  return {
+    ...accepted,
+    dialogueId: line.id,
+    modelCode,
+    voiceProfileCode: resolvedProviderVoice,
+  };
+}

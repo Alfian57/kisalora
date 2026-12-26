@@ -6,22 +6,36 @@ export const sceneTones = [
   "action",
   "mystery",
   "fantasy",
+  "scifi",
+  "cyberpunk",
+  "horror",
+  "thriller",
+  "noir",
+  "sliceOfLife",
+  "comedy",
+  "romance",
+  "documentary",
+  "historical",
+  "anime",
   "emotional",
   "lighthearted",
 ] as const;
 
 export const scenePacings = ["slow", "balanced", "fast"] as const;
 
-export type SceneTone = (typeof sceneTones)[number];
+export type BuiltInSceneTone = (typeof sceneTones)[number];
+export type SceneTone = string;
 export type ScenePacing = (typeof scenePacings)[number];
+
+const bcp47Tag = z.string().trim().min(2).max(35).default("en");
 
 export const sceneGeneratePreviewInput = z.strictObject({
   prompt: z.string().trim().min(5).max(2000),
   modelCode: z.string().trim().min(1).max(40).default("llm-deepseek-v3"),
   shotCount: z.number().int().min(2).max(10).default(4),
-  tone: z.enum(sceneTones).default("cinematic"),
+  tone: z.string().trim().min(1).max(80).default("cinematic"),
   pacing: z.enum(scenePacings).default("balanced"),
-  language: z.enum(["id", "en"]).default("id"),
+  language: bcp47Tag.default("id"),
   locationVersionId: z.uuid().nullable().default(null),
   characterVersionIds: z.array(z.uuid()).max(6).default([]),
   includeDialogue: z.boolean().default(true),
@@ -32,7 +46,7 @@ export type SceneGeneratePreviewInput = z.infer<typeof sceneGeneratePreviewInput
 export const generatedDialogueLineSchema = z.strictObject({
   speaker: z.string().trim().min(1).max(120),
   text: z.string().trim().min(1).max(2000),
-  spokenLanguage: z.enum(["id", "en"]).default("id"),
+  spokenLanguage: bcp47Tag.default("id"),
   startMs: z.number().int().nonnegative().max(60_000),
   endMs: z.number().int().positive().max(60_000),
 }).refine((line) => line.endMs > line.startMs, { path: ["endMs"], message: "End time must be after start time." });

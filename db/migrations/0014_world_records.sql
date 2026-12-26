@@ -1,7 +1,7 @@
 CREATE TABLE world_records (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   universe_id uuid NOT NULL REFERENCES universes(id),
-  kind varchar(16) NOT NULL CHECK (kind IN ('style', 'prop', 'lore', 'region', 'organization', 'culture', 'history', 'rule', 'power')),
+  kind varchar(48) NOT NULL CHECK (length(trim(kind)) > 0),
   active_version integer,
   archived_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP

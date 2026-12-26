@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import ui from "@/app/workspace.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { requestError } from "../../../studio-actions";
@@ -206,7 +207,9 @@ export function ProjectThumbnailCard({
                     <Image src={mediaPath(item.id)} alt={item.label} fill unoptimized sizes="180px" />
                   </div>
                   <div className={css.galleryMeta}>
-                    <span className={css.galleryName} title={item.label}>{item.label}</span>
+                    <Tooltip content={item.label} side="top">
+                      <span className={css.galleryName}>{item.label}</span>
+                    </Tooltip>
                     <div className={css.galleryBtns}>
                       {isCurrent ? (
                         <button type="button" className={css.galleryBtnActive} disabled>

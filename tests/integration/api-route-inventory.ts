@@ -12,6 +12,7 @@ export const MUTATION_METHODS = new Set<string>(["POST", "PUT", "PATCH", "DELETE
  */
 export const PUBLIC_OR_ALTERNATE_AUTH_ROUTES: Record<string, string> = {
   "GET app/api/v1/plans/route.ts": "public plan catalog",
+  "GET app/api/v1/marketplace/route.ts": "public approved marketplace catalog",
   "POST app/api/v1/auth/email-verification/resend/route.ts": "continuation cookie auth (pre-verification)",
   "POST app/api/v1/auth/email-verification/verify/route.ts": "continuation cookie auth (pre-verification)",
   "POST app/api/v1/mcp/route.ts": "bearer MCP token auth",

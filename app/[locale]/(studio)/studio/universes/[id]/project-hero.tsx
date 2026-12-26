@@ -35,14 +35,22 @@ export function ProjectHero({
         <div className={styles.heroInfo}>
           <h1>{name}</h1>
           {description && <p className={styles.heroDesc}>{description}</p>}
-          <div className={styles.metaPills}>
-            {genre && <span className={styles.pill}><Icon name="tag" size={12} />{genre}</span>}
-            <span className={styles.pill}><Icon name="globe" size={12} />{projectLanguage.toUpperCase()}</span>
-            <span className={styles.pill}><Icon name="users" size={12} />{collaboratorsLabel}</span>
-            <span className={`${styles.pill} ${styles.pillGold}`}>
-              <Icon name="timeline" size={12} />{durationLabel}
+          <div className={styles.metaRow}>
+            {genre && (
+              <>
+                <span className={styles.metaItem}><Icon name="tag" size={13} />{genre}</span>
+                <span className={styles.metaSep} aria-hidden="true">·</span>
+              </>
+            )}
+            <span className={styles.metaItem}><Icon name="globe" size={13} />{projectLanguage.toUpperCase()}</span>
+            <span className={styles.metaSep} aria-hidden="true">·</span>
+            <span className={styles.metaItem}><Icon name="users" size={13} />{collaboratorsLabel}</span>
+            <span className={styles.metaSep} aria-hidden="true">·</span>
+            <span className={`${styles.metaItem} ${styles.metaAccent}`}>
+              <Icon name="timeline" size={13} />{durationLabel}
             </span>
-            <span className={styles.pill}><Icon name="clock" size={12} />{updatedLabel}</span>
+            <span className={styles.metaSep} aria-hidden="true">·</span>
+            <span className={styles.metaItem}><Icon name="clock" size={13} />{updatedLabel}</span>
           </div>
         </div>
       </div>

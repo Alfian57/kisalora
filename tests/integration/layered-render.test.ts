@@ -11,6 +11,7 @@ import { renderInput } from "@/modules/render/contracts";
 import { createRenderJob, readRenderJob } from "@/modules/render/service";
 import { processNextRender } from "@/modules/render/worker";
 import { createClip, emptyComposition } from "@/modules/timeline/composition";
+import { defaultTextStyle } from "@/modules/timeline/text";
 import { fixture, startTestDatabase } from "./database";
 
 const execFile = promisify(execFileCallback);
@@ -156,6 +157,7 @@ describe("layered MP4 rendering", () => {
     composition.background = { mode: "color", color: "#101414", blur: 24 };
     const title = createClip("T1", 0, 1000, null, "CHAPTER ONE");
     title.textStyle = {
+      ...defaultTextStyle(),
       font: "serif", bold: true, size: 0.1, color: "#17251c", strokeColor: "#000000",
       strokeWidth: 0, bgColor: "#d4b06a", bgOpacity: 1, align: "center", preset: "badge",
     };
@@ -316,5 +318,157 @@ describe("layered MP4 rendering", () => {
     expect(await readRenderJob(db, account.id, job.id)).toMatchObject({ status: "FAILED", errorCode: "RENDER_FAILED" });
     const [outputRow] = await db.select({ bytes: storedImages.bytes }).from(storedImages).where(eq(storedImages.id, job.outputAssetId));
     expect(outputRow?.bytes).toBe(1);
+  });
+
+  it("renders Explorer free plan 720p <=30s MP4 with top-right Kisalora watermark and enforces 30s/720p/quota/downgrade-retry guards", async () => {
+    const { db } = setup;
+    const { account, project } = await fixture(db);
+    // Account stays on Explorer (no subscription)
+    const [story] = await db.insert(stories).values({ universeId: project.id, title: "Explorer Watermark", language: "en" }).returning();
+
+    const imgId = randomUUID();
+    const imgPath = await assetFiles(account.id, project.id, "image", imgId, true);
+    const blueBuf = await sharp({ create: { width: 1280, height: 720, channels: 4, background: { r: 10, g: 24, b: 190, alpha: 1 } } }).webp().toBuffer();
+    await writeFile(imgPath.original, blueBuf);
+    await db.insert(storedImages).values({ id: imgId, ownerUserId: account.id, universeId: project.id,
+      assetType: "image", renderSource: "mock", originalName: "blue.webp", mime: "image/webp", bytes: blueBuf.length,
+      sha256: createHash("sha256").update(blueBuf).digest("hex"), width: 1280, height: 720, readyAt: new Date() });
+
+    const composition = emptyComposition();
+    composition.clips = [createClip("V1", 0, 35_000, imgId)];
+    await db.insert(storyTimelines).values({ storyId: story.id, revision: 1, composition, updatedBy: account.id });
+
+    // Explorer rejects >30s duration
+    await expect(createRenderJob(db, account.id, renderInput.parse({
+      schemaVersion: 2, universeId: project.id, storyId: story.id, revision: 1,
+      range: { startMs: 0, endMs: 31_000 }, height: 720,
+    }), randomUUID())).rejects.toMatchObject({ status: 403, code: "PLAN_LIMIT_REACHED" });
+
+    // Explorer rejects 1080p resolution
+    await expect(createRenderJob(db, account.id, renderInput.parse({
+      schemaVersion: 2, universeId: project.id, storyId: story.id, revision: 1,
+      range: { startMs: 0, endMs: 1000 }, height: 1080,
+    }), randomUUID())).rejects.toMatchObject({ status: 403, code: "PLAN_LIMIT_REACHED" });
+
+    // Explorer allows 720p <= 30s and stamps server-side watermark=true
+    const wmJob = await createRenderJob(db, account.id, renderInput.parse({
+      schemaVersion: 2, universeId: project.id, storyId: story.id, revision: 1,
+      range: { startMs: 0, endMs: 1000 }, height: 720,
+    }), randomUUID());
+    expect(wmJob.watermark).toBe(true);
+    expect(await processNextRender(db)).toBe(true);
+    expect(await readRenderJob(db, account.id, wmJob.id)).toMatchObject({ status: "COMPLETED", watermark: true });
+
+    // Compare Explorer watermarked top-right region vs Starter clean export on the exact same solid blue frame
+    const wmOutput = await assetFiles(account.id, project.id, "video", wmJob.outputAssetId);
+    const { stdout: wmCorner } = await execFile("ffmpeg", ["-v", "error", "-ss", "0.5", "-i", wmOutput.original,
+      "-frames:v", "1", "-vf", "crop=240:64:1020:16,format=rgb24", "-f", "rawvideo", "-"], { encoding: "buffer" });
+
+    // Create & process 2 more Explorer jobs (total 3/month allowed, 1 concurrent) then verify 4th is rejected
+    for (let k = 0; k < 2; k += 1) {
+      const extra = await createRenderJob(db, account.id, renderInput.parse({
+        schemaVersion: 2, universeId: project.id, storyId: story.id, revision: 1,
+        range: { startMs: 0, endMs: 1000 }, height: 720,
+      }), randomUUID());
+      expect(extra.watermark).toBe(true);
+      expect(await processNextRender(db)).toBe(true);
+    }
+    await expect(createRenderJob(db, account.id, renderInput.parse({
+      schemaVersion: 2, universeId: project.id, storyId: story.id, revision: 1,
+      range: { startMs: 0, endMs: 1000 }, height: 720,
+    }), randomUUID())).rejects.toMatchObject({ status: 403, code: "RENDER_LIMIT_REACHED" });
+
+    // Upgrade to Starter -> clean watermark=false export, and verify downgrade-retry re-applies watermark=true
+    const [starter] = await db.select().from(plans).where(eq(plans.code, "starter"));
+    await db.insert(mockSubscriptions).values({
+      ownerUserId: account.id, planId: starter.id,
+      periodStart: new Date(Date.now() - 60_000), periodEnd: new Date(Date.now() + 60_000),
+    });
+    const cleanJob = await createRenderJob(db, account.id, renderInput.parse({
+      schemaVersion: 2, universeId: project.id, storyId: story.id, revision: 1,
+      range: { startMs: 0, endMs: 1000 }, height: 720,
+    }), randomUUID());
+    expect(cleanJob.watermark).toBe(false);
+    expect(await processNextRender(db)).toBe(true);
+    expect(await readRenderJob(db, account.id, cleanJob.id)).toMatchObject({ status: "COMPLETED", watermark: false });
+
+    const cleanOutput = await assetFiles(account.id, project.id, "video", cleanJob.outputAssetId);
+    const { stdout: cleanCorner } = await execFile("ffmpeg", ["-v", "error", "-ss", "0.5", "-i", cleanOutput.original,
+      "-frames:v", "1", "-vf", "crop=240:64:1020:16,format=rgb24", "-f", "rawvideo", "-"], { encoding: "buffer" });
+
+    // Top-right corner must have significantly higher bright/warm watermark luminance on Explorer than on Starter!
+    let diffPixels = 0;
+    for (let i = 0; i < Math.min(wmCorner.length, cleanCorner.length); i += 3) {
+      const dr = Math.abs(wmCorner[i] - cleanCorner[i]);
+      const dg = Math.abs(wmCorner[i + 1] - cleanCorner[i + 1]);
+      if (dr + dg > 35) diffPixels += 1;
+    }
+    expect(diffPixels).toBeGreaterThan(150);
+
+    // Simulate Starter job failure + downgrade back to Explorer -> retry MUST enforce watermark=true
+    const { renderJobs } = await import("@/db/schema");
+    await db.update(renderJobs).set({ status: "FAILED", errorCode: "RENDER_FAILED" }).where(eq(renderJobs.id, cleanJob.id));
+    await db.delete(mockSubscriptions).where(eq(mockSubscriptions.ownerUserId, account.id));
+    // Clear earlier Explorer render records so retry fits within Explorer monthly quota
+    await db.delete(renderJobs).where(eq(renderJobs.id, wmJob.id));
+    const retried = await createRenderJob(db, account.id, renderInput.parse({ retryJobId: cleanJob.id }), randomUUID());
+    expect(retried.watermark).toBe(true);
+    // Drain the retried job so queue is clean for subsequent tests
+    expect(await processNextRender(db)).toBe(true);
+  });
+
+  it("renders CapCut-class 4:5 clip with feathered circle mask, flipH, vignette effect, vector shape overlay, and audio voice FX", async () => {
+    const { db } = setup;
+    const { account, project } = await fixture(db);
+    const [starter] = await db.select().from(plans).where(eq(plans.code, "starter"));
+    await db.insert(mockSubscriptions).values({
+      ownerUserId: account.id, planId: starter.id,
+      periodStart: new Date(Date.now() - 60_000), periodEnd: new Date(Date.now() + 60_000),
+    });
+    const [story] = await db.insert(stories).values({ universeId: project.id, title: "CapCut FX Render", language: "en" }).returning();
+
+    const imgId = randomUUID();
+    const imgPath = await assetFiles(account.id, project.id, "image", imgId, true);
+    const imgBuf = await sharp({ create: { width: 320, height: 320, channels: 4, background: { r: 220, g: 170, b: 60, alpha: 1 } } }).webp().toBuffer();
+    await writeFile(imgPath.original, imgBuf);
+    await db.insert(storedImages).values({ id: imgId, ownerUserId: account.id, universeId: project.id,
+      assetType: "image", renderSource: "mock", originalName: "gold.webp", mime: "image/webp", bytes: imgBuf.length,
+      sha256: createHash("sha256").update(imgBuf).digest("hex"), width: 320, height: 320, readyAt: new Date() });
+
+    const audioId = randomUUID();
+    const audioPath = await assetFiles(account.id, project.id, "audio", audioId, true);
+    await execFile("ffmpeg", ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=2", "-c:a", "libmp3lame", "-f", "mp3", audioPath.original]);
+    const audioBuf = await readFile(audioPath.original);
+    await db.insert(storedImages).values({ id: audioId, ownerUserId: account.id, universeId: project.id,
+      assetType: "audio", renderSource: "mock", originalName: "voice.mp3", mime: "audio/mpeg", bytes: audioBuf.length,
+      sha256: createHash("sha256").update(audioBuf).digest("hex"), durationMs: 2000, readyAt: new Date() });
+
+    const composition = emptyComposition();
+    composition.aspectRatio = "4:5";
+    composition.fps = 30;
+    const v1 = createClip("V1", 0, 1200, imgId);
+    v1.flipH = true;
+    v1.mask = { shape: "circle", x: 0, y: 0, width: 0.65, height: 0.65, feather: 0.08, rotation: 0, roundness: 0.1, invert: false };
+    v1.effects = [{ id: randomUUID(), kind: "vignette", intensity: 0.45, enabled: true }];
+    const sticker = createClip("T1", 0, 1200, null);
+    sticker.shape = { kind: "arrow", fill: "#d6b56e", fillOpacity: 0.95, stroke: "#10251f", strokeWidth: 4, cornerRadius: 6, progress: 1 };
+    const a1 = createClip("A1", 0, 1200, audioId);
+    a1.audioFx = { eqLow: 2, eqMid: 0, eqHigh: 2, pan: 0, pitchSemitones: 0, voiceEffect: "radio", denoise: false, normalize: false, fadeCurve: "ease" };
+    composition.clips = [v1, sticker, a1];
+
+    await db.insert(storyTimelines).values({ storyId: story.id, revision: 1, composition, updatedBy: account.id });
+    const job = await createRenderJob(db, account.id, renderInput.parse({
+      schemaVersion: 2, universeId: project.id, storyId: story.id, revision: 1,
+      range: { startMs: 0, endMs: 1200 }, height: 720,
+    }), randomUUID());
+    expect(await processNextRender(db)).toBe(true);
+    expect(await readRenderJob(db, account.id, job.id)).toMatchObject({ status: "COMPLETED", watermark: false });
+
+    const output = await assetFiles(account.id, project.id, "video", job.outputAssetId);
+    const { stdout } = await execFile("ffprobe", ["-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height", "-of", "json", output.original]);
+    const probe = JSON.parse(stdout) as { format: { duration: string }; streams: Array<{ codec_type: string; width?: number; height?: number }> };
+    expect(Number(probe.format.duration)).toBeGreaterThan(1.0);
+    expect(probe.streams.find(({ codec_type }) => codec_type === "video")).toMatchObject({ width: 576, height: 720 });
+    expect(probe.streams.some(({ codec_type }) => codec_type === "audio")).toBe(true);
   });
 });

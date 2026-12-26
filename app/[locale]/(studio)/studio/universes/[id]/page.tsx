@@ -3,6 +3,7 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import { Icon } from "@/app/studio-icon";
 import { timecode } from "@/modules/timeline/editing";
 import { getUniverseAnalytics, type ShotStatusKey } from "@/modules/universe/analytics";
+import { normalizeCreativeConfig } from "@/modules/universe/creative-config";
 import { studioPath } from "@/modules/universe/preferences";
 import { recordKinds } from "@/modules/world/contracts";
 import { ChartEmptyState, DonutChart, HorizontalMeterList, KpiCard, type DonutSlice } from "./analytics-charts";
@@ -86,17 +87,63 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
   const storageLimitFormatted = formatBytesParts(locale, limits.storageBytes);
   const storagePct = limits.storageBytes > 0 ? Math.round((media.totalBytes / limits.storageBytes) * 100) : 0;
   const maxEpisodeMs = Math.max(1000, ...episodes.flatMap((ep) => [ep.storyboardMs, ep.timelineMs]));
+  const creativeConfig = normalizeCreativeConfig(universe.creativeConfig);
+  const builtinRecordKindSet = new Set<string>(recordKinds);
+  const customCategoryLabels = new Map(
+    creativeConfig.worldCategories.map((cat) => [cat.slug, cat.label]),
+  );
   const maxWorldKind = Math.max(1, ...Object.values(data.worldByKind));
-  const worldKindRows = recordKinds
-    .map((kind) => ({
+  const worldKindRows = Object.entries(data.worldByKind)
+    .filter(([, count]) => count > 0)
+    .map(([kind, count]) => ({
       key: kind,
-      label: pt(kind),
-      value: data.worldByKind[kind],
+      label: customCategoryLabels.get(kind)
+        ?? (builtinRecordKindSet.has(kind) ? pt(kind as (typeof recordKinds)[number]) : kind),
+      value: count,
       max: maxWorldKind,
-      caption: at("countEntries", { count: data.worldByKind[kind] }),
+      caption: at("countEntries", { count }),
       color: kind === "style" || kind === "power" ? "#e0bf7a" : "#5da97e",
-    }))
-    .filter((row) => row.value > 0);
+    }));
+
+  const firstEpisodeHref = episodes[0] ? studioPath(path, "edit", episodes[0].id) : `${path}/stories`;
+  const pipelineSteps = [
+    {
+      key: "theme",
+      step: 1,
+      done: Boolean(universe.genre || totals.worldRecords > 0),
+      title: at("pipelineThemeTitle"),
+      status: totals.worldRecords > 0
+        ? at("countEntries", { count: totals.worldRecords })
+        : at("pipelineThemeAction"),
+      href: totals.worldRecords > 0 ? `${path}/world` : `${path}/settings`,
+    },
+    {
+      key: "cast",
+      step: 2,
+      done: totals.characters > 0 && totals.places > 0,
+      title: at("pipelineCastTitle"),
+      status: at("pipelineCastStatus", { characters: totals.characters, places: totals.places }),
+      href: totals.characters === 0 ? `${path}/characters` : `${path}/places`,
+    },
+    {
+      key: "story",
+      step: 3,
+      done: totals.stories > 0 && totals.shots > 0,
+      title: at("pipelineStoryTitle"),
+      status: at("pipelineStoryStatus", { episodes: totals.stories, shots: totals.shots }),
+      href: episodes[0] ? studioPath(path, "storyboard", episodes[0].id) : `${path}/stories`,
+    },
+    {
+      key: "edit",
+      step: 4,
+      done: totals.timelineClips > 0 || jobs.renders.completed > 0,
+      title: at("pipelineEditTitle"),
+      status: jobs.renders.completed > 0
+        ? at("jobsCompleted", { count: jobs.renders.completed })
+        : at("countClips", { count: totals.timelineClips }),
+      href: firstEpisodeHref,
+    },
+  ];
 
   const completenessRows = [
     {
@@ -157,6 +204,34 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
         durationLabel={at("durationPill", { duration: totalDurationText })}
         updatedLabel={at("updatedAt", { date: formattedUpdated })}
       />
+
+      <section className={styles.pipelineStrip} aria-label={at("pipelineHeading")}>
+        <div className={styles.pipelineHead}>
+          <h2><Icon name="compass" size={16} />{at("pipelineHeading")}</h2>
+          <Link href={`${path}/settings`} className={styles.footerLink}>
+            <Icon name="sliders" size={14} />{at("pipelineCustomizeLink")}
+          </Link>
+        </div>
+        <ol className={styles.pipelineSteps}>
+          {pipelineSteps.map((item) => (
+            <li key={item.key}>
+              <Link
+                href={item.href}
+                className={`${styles.pipelineStep}${item.done ? ` ${styles.pipelineStepDone}` : ""}`}
+              >
+                <span className={styles.pipelineStepNum} aria-hidden="true">
+                  {item.done ? <Icon name="check" size={13} /> : item.step}
+                </span>
+                <span className={styles.pipelineStepText}>
+                  <strong>{item.title}</strong>
+                  <small>{item.status}</small>
+                </span>
+                <Icon name="arrowRight" size={13} className={styles.pipelineArrow} />
+              </Link>
+            </li>
+          ))}
+        </ol>
+      </section>
 
       <section className={styles.kpiGrid} aria-label={at("overviewTitle")} data-tour="project-kpis">
         <KpiCard
@@ -286,7 +361,7 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
                           <strong>{prefix}{ep.title}</strong>
                         </Link>
                         <div className={styles.episodeBadges}>
-                          <span className={styles.pill}>
+                          <span className={styles.inlineMetric}>
                             {at("ratioShots", { approved: ep.approvedShots, total: ep.shots })}
                           </span>
                         </div>
@@ -367,12 +442,21 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
               <strong>{at("countJobs", { count: jobs.renders.total })}</strong>
             </div>
             {jobs.renders.total > 0 ? (
-              <div className={styles.metaPills}>
-                <span className={`${styles.pill}${jobs.renders.completed > 0 ? ` ${styles.pillActive}` : ""}`}>
+              <div className={styles.statusRow}>
+                <span className={styles.statusItem}>
+                  <span className={`${styles.statusDot} ${jobs.renders.completed > 0 ? styles.statusDotOk : ""}`} aria-hidden="true" />
                   {at("jobsCompleted", { count: jobs.renders.completed })}
                 </span>
-                <span className={styles.pill}>{at("jobsActive", { count: jobs.renders.active })}</span>
-                <span className={styles.pill}>{at("jobsFailed", { count: jobs.renders.failed })}</span>
+                <span className={styles.metaSep} aria-hidden="true">·</span>
+                <span className={styles.statusItem}>
+                  <span className={`${styles.statusDot} ${styles.statusDotActive}`} aria-hidden="true" />
+                  {at("jobsActive", { count: jobs.renders.active })}
+                </span>
+                <span className={styles.metaSep} aria-hidden="true">·</span>
+                <span className={styles.statusItem}>
+                  <span className={`${styles.statusDot} ${jobs.renders.failed > 0 ? styles.statusDotErr : ""}`} aria-hidden="true" />
+                  {at("jobsFailed", { count: jobs.renders.failed })}
+                </span>
               </div>
             ) : (
               <div className={styles.activityBoxEmpty}>
@@ -392,12 +476,21 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
               <strong>{at("countJobs", { count: jobs.generations.total })}</strong>
             </div>
             {jobs.generations.total > 0 ? (
-              <div className={styles.metaPills}>
-                <span className={`${styles.pill}${jobs.generations.completed > 0 ? ` ${styles.pillActive}` : ""}`}>
+              <div className={styles.statusRow}>
+                <span className={styles.statusItem}>
+                  <span className={`${styles.statusDot} ${jobs.generations.completed > 0 ? styles.statusDotOk : ""}`} aria-hidden="true" />
                   {at("jobsCompleted", { count: jobs.generations.completed })}
                 </span>
-                <span className={styles.pill}>{at("jobsActive", { count: jobs.generations.active })}</span>
-                <span className={styles.pill}>{at("jobsFailed", { count: jobs.generations.failed })}</span>
+                <span className={styles.metaSep} aria-hidden="true">·</span>
+                <span className={styles.statusItem}>
+                  <span className={`${styles.statusDot} ${styles.statusDotActive}`} aria-hidden="true" />
+                  {at("jobsActive", { count: jobs.generations.active })}
+                </span>
+                <span className={styles.metaSep} aria-hidden="true">·</span>
+                <span className={styles.statusItem}>
+                  <span className={`${styles.statusDot} ${jobs.generations.failed > 0 ? styles.statusDotErr : ""}`} aria-hidden="true" />
+                  {at("jobsFailed", { count: jobs.generations.failed })}
+                </span>
               </div>
             ) : (
               <div className={styles.activityBoxEmpty}>
@@ -419,10 +512,20 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
             <ul className={styles.activityList}>
               {jobs.recent.map((item) => (
                 <li key={`${item.kind}-${item.id}`}>
-                  <span>
+                  <span className={styles.statusItem}>
+                    <span
+                      className={`${styles.statusDot} ${
+                        item.status === "completed" || item.status === "succeeded"
+                          ? styles.statusDotOk
+                          : item.status === "failed"
+                            ? styles.statusDotErr
+                            : styles.statusDotActive
+                      }`}
+                      aria-hidden="true"
+                    />
                     <strong>{item.kind === "render" ? at("jobKindRender") : at("jobKindGeneration")}</strong>
-                    {" · "}
-                    <span className={styles.pill}>{item.status}</span>
+                    <span className={styles.metaSep} aria-hidden="true">·</span>
+                    <span className={styles.inlineMetric}>{item.status}</span>
                   </span>
                   <small className={styles.kpiSub}>
                     {format.dateTime(new Date(item.createdAt), { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })}

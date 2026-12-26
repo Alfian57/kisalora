@@ -4,6 +4,7 @@ import { renderJobs, storedImages, stories, universes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { reserveImageBytes } from "@/modules/asset/capacity";
 import { lockVerifiedOwner } from "@/modules/credit/ledger";
+import { resolveCurrentMonthlyWindow } from "@/modules/plans/catalog";
 import { enforceAccountCapacity, readEffectivePlan } from "@/modules/plans/entitlements";
 import type { RenderRequest } from "./contracts";
 import { matchesRequest, snapshotManifest, validateRenderAssets } from "./manifest";
@@ -22,6 +23,7 @@ const publicFields = {
   storyId: sql<string | null>`${renderJobs.manifest}->>'storyId'`.as("story_id"),
   revision: sql<number | null>`(${renderJobs.manifest}->>'revision')::integer`.as("revision"),
   height: sql<number>`(${renderJobs.manifest}->>'height')::integer`.as("height"),
+  watermark: sql<boolean>`coalesce((${renderJobs.manifest}->>'watermark')::boolean, false)`.as("watermark"),
   range: sql<{ startMs: number; endMs: number } | null>`${renderJobs.manifest}->'range'`.as("range"),
   retryJobId: sql<string | null>`${renderJobs.manifest}->>'retryJobId'`.as("retry_job_id"),
 };
@@ -69,15 +71,17 @@ export async function createRenderJob(
       ));
       if (existing) return existing;
     }
-    const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now);
+    const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now, universeId);
     if (!limits.sequencer || !limits.renders) throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
-    const manifest = "retryJobId" in input
+    const watermark = Boolean(limits.renderWatermark);
+    const baseManifest = "retryJobId" in input
       ? { ...retry!.manifest, retryJobId: input.retryJobId }
       : await snapshotManifest(tx, input);
+    const manifest = { ...baseManifest, watermark };
     if (manifest.height > limits.maxRenderHeight || manifest.durationMs > limits.maxRenderSeconds * 1000) {
       throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
     }
-    const periodStartDate = periodStart ?? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const periodStartDate = resolveCurrentMonthlyWindow(periodStart, now).start;
     const [{ used }] = await tx.select({ used: count() }).from(renderJobs).where(and(
       eq(renderJobs.ownerUserId, ownerId), gte(renderJobs.createdAt, periodStartDate), sql`${renderJobs.status} <> 'FAILED'`,
     ));

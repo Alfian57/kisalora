@@ -1,9 +1,14 @@
-import { randomUUID } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { createHash, randomUUID } from "node:crypto";
+import { and, count, desc, eq, gte, isNotNull, sql } from "drizzle-orm";
 import type { Transaction } from "@/db/connect";
-import { checkoutIntents, creditAllocations, creditGrants, creditLedger, creditReservations, plans, user } from "@/db/schema";
+import {
+  checkoutIntents, creditAllocations, creditGrants, creditLedger, creditReservations, plans, rateLimit, session, user,
+} from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
-import { getPaymentProviderMode } from "@/lib/config";
+import { getPaymentProviderMode, getWelcomeDailyGrantCap } from "@/lib/config";
+import { createLogger } from "@/lib/logger";
+
+const log = createLogger("credit-ledger");
 
 function ledgerPaymentMode(): "mock" | "test" | "live" {
   const mode = getPaymentProviderMode();
@@ -16,8 +21,17 @@ export async function lockVerifiedOwner(tx: Transaction, ownerId: string) {
   if (!account?.verified) throw new ApiError(401, "UNAUTHENTICATED", "errors.unauthenticated");
 }
 
+export type CreditGrantSource =
+  | "WELCOME"
+  | "SUBSCRIPTION"
+  | "TOPUP"
+  | "ADJUSTMENT"
+  | "REFERRAL"
+  | "MARKETPLACE"
+  | "PROJECT_PASS";
+
 export async function grantCredit(
-  tx: Transaction, ownerId: string, source: "WELCOME" | "SUBSCRIPTION" | "TOPUP" | "ADJUSTMENT",
+  tx: Transaction, ownerId: string, source: CreditGrantSource,
   sourceEvent: string, totalCredits: number, expiresAt: Date | null = null,
   mode: "mock" | "test" | "live" = ledgerPaymentMode(),
   providerPaymentId?: string,
@@ -42,9 +56,84 @@ export async function readWelcomeCreditsAmount(tx: Transaction): Promise<number>
   return explorer?.limits.credits ?? 30;
 }
 
-export async function welcomeCredit(tx: Transaction, ownerId: string, credits: number) {
+const WELCOME_IP_WINDOW_MS = 24 * 3_600_000;
+const WELCOME_IP_MAX_GRANTS = 3;
+
+export async function welcomeCredit(
+  tx: Transaction,
+  ownerId: string,
+  credits: number,
+  options?: { clientIpHash?: string; now?: Date },
+) {
   const mode = ledgerPaymentMode();
-  await grantCredit(tx, ownerId, "WELCOME", `kisalora:${mode}:welcome:${ownerId}`, credits, null, mode);
+  const sourceEvent = `kisalora:${mode}:welcome:${ownerId}`;
+  const [alreadyGranted] = await tx
+    .select({ id: creditGrants.id })
+    .from(creditGrants)
+    .where(eq(creditGrants.sourceEvent, sourceEvent))
+    .limit(1);
+  if (alreadyGranted) return;
+
+  const now = options?.now ?? new Date();
+  const dailyCap = getWelcomeDailyGrantCap();
+  const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const [{ totalToday }] = await tx
+    .select({ totalToday: count() })
+    .from(creditGrants)
+    .where(and(
+      eq(creditGrants.source, "WELCOME"),
+      eq(creditGrants.mode, mode),
+      gte(creditGrants.createdAt, dayStart),
+    ));
+  if (totalToday >= dailyCap) {
+    log.warn("Global daily welcome credit cap reached; skipping welcome grant", {
+      ownerId,
+      mode,
+      totalToday,
+      dailyCap,
+    });
+    return;
+  }
+
+  let resolvedIpHash = options?.clientIpHash;
+  if (!resolvedIpHash) {
+    const [latestSession] = await tx
+      .select({ ipAddress: session.ipAddress })
+      .from(session)
+      .where(and(eq(session.userId, ownerId), isNotNull(session.ipAddress)))
+      .orderBy(desc(session.createdAt))
+      .limit(1);
+    const rawIp = latestSession?.ipAddress?.trim();
+    if (rawIp) {
+      resolvedIpHash = createHash("sha256").update(`kisalora-welcome-ip:${rawIp}`).digest("hex").slice(0, 32);
+    }
+  }
+
+  if (resolvedIpHash) {
+    const ipKey = `welcome-ip:${mode}:${resolvedIpHash}`;
+    const [existingIp] = await tx
+      .select({ count: rateLimit.count, lastRequest: rateLimit.lastRequest })
+      .from(rateLimit)
+      .where(eq(rateLimit.key, ipKey))
+      .for("update");
+    const nowMs = now.getTime();
+    if (existingIp && nowMs - existingIp.lastRequest < WELCOME_IP_WINDOW_MS && existingIp.count >= WELCOME_IP_MAX_GRANTS) {
+      log.warn("Hashed IP velocity cap reached; skipping welcome grant", { ownerId, mode });
+      return;
+    }
+    const nextCount = existingIp && nowMs - existingIp.lastRequest < WELCOME_IP_WINDOW_MS
+      ? existingIp.count + 1
+      : 1;
+    await tx
+      .insert(rateLimit)
+      .values({ key: ipKey, count: nextCount, lastRequest: nowMs })
+      .onConflictDoUpdate({
+        target: rateLimit.key,
+        set: { count: nextCount, lastRequest: nowMs },
+      });
+  }
+
+  await grantCredit(tx, ownerId, "WELCOME", sourceEvent, credits, null, mode);
 }
 
 export function grantBalances(tx: Transaction, ownerId: string) {
@@ -113,10 +202,15 @@ function grantOrder(a: GrantBalance, b: GrantBalance) {
 }
 
 export async function reserveCredits(
-  tx: Transaction, ownerId: string, jobId: string, amount: number, now: Date, onlyPurchased = false,
+  tx: Transaction, ownerId: string, jobId: string, amount: number, now: Date,
+  onlyPurchased = false, excludeWelcome = false,
 ) {
   const balances = await expireAndReadCredit(tx, ownerId, now);
-  const grants = onlyPurchased ? balances.grants.filter((grant) => grant.source === "TOPUP") : balances.grants;
+  const grants = balances.grants.filter((grant) => {
+    if (onlyPurchased && grant.source !== "TOPUP") return false;
+    if (excludeWelcome && grant.source === "WELCOME") return false;
+    return true;
+  });
   const available = grants.reduce((total, grant) => total + grant.available, 0);
   if (available < amount) throw new ApiError(403, "INSUFFICIENT_CREDITS", "errors.insufficientCredits");
   await tx.insert(creditReservations).values({ jobId, ownerUserId: ownerId, total: amount });

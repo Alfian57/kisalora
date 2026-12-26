@@ -4,11 +4,43 @@ import { and, count, desc, eq, gte, inArray, isNotNull, isNull, sql } from "driz
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import {
-  billingReviews, checkoutIntents, generationJobs, generationOutbox, generationQuotes,
+  appSettings, billingReviews, checkoutIntents, generationJobs, generationOutbox, generationQuotes,
   paymentWebhookEvents, paymentWebhookFailures, renderJobs, storedImages, systemHeartbeats, universes, user,
 } from "@/db/schema";
-import { getGenerationProviderMode, getPaymentProviderMode, getStorageRoot } from "@/lib/config";
+import {
+  getGenerationProviderMode,
+  getPaymentProviderMode,
+  getScratchDir,
+  getStorageBackend,
+  getStorageRoot,
+} from "@/lib/config";
 import { ApiError } from "@/lib/http";
+import { STORAGE_HEALTH_SETTING_KEY } from "@/modules/asset/housekeeping";
+import { DODO_RECONCILIATION_SETTING_KEY } from "@/modules/billing/reconciliation";
+
+const storageHealthSchema = z.object({
+  lastRunAt: z.iso.datetime(),
+  backend: z.enum(["local", "s3"]),
+  cleanedTempEntries: z.number().int().nonnegative(),
+  expiredExports: z.number().int().nonnegative(),
+  deletedOrphanExports: z.number().int().nonnegative(),
+  checkedAssets: z.number().int().nonnegative(),
+  missingAssets: z.number().int().nonnegative(),
+  orphanKeysDetected: z.number().int().nonnegative(),
+});
+
+const reconciliationStatusSchema = z.object({
+  lastRunAt: z.iso.datetime(),
+  mode: z.enum(["test", "live"]),
+  checkedIntents: z.number().int().nonnegative(),
+  fulfilledIntents: z.number().int().nonnegative(),
+  cancelledIntents: z.number().int().nonnegative(),
+  checkedSubscriptions: z.number().int().nonnegative(),
+  syncedRenewals: z.number().int().nonnegative(),
+  syncedRefunds: z.number().int().nonnegative(),
+  syncedSubscriptions: z.number().int().nonnegative(),
+  errors: z.number().int().nonnegative(),
+});
 
 const operationalStatus = z.strictObject({
   status: z.enum(["running", "succeeded", "failed"]),
@@ -32,10 +64,15 @@ async function readOperationalStatus(name: "backup.status" | "restore.status") {
 
 async function diskCapacity() {
   try {
-    const disk = await statfs(getStorageRoot(), { bigint: true });
+    const targetPath = getStorageBackend() === "local" ? getStorageRoot() : getScratchDir();
+    const disk = await statfs(targetPath, { bigint: true });
     const totalBytes = Number(disk.blocks * disk.bsize);
     const freeBytes = Number(disk.bavail * disk.bsize);
-    return { totalBytes, freeBytes, usedBytes: Math.max(0, totalBytes - freeBytes) };
+    const usedBytes = Math.max(0, totalBytes - freeBytes);
+    const usedPercent = totalBytes > 0 ? Math.round((usedBytes / totalBytes) * 100) : 0;
+    const alertLevel: "ok" | "warning" | "critical" =
+      usedPercent >= 80 ? "critical" : usedPercent >= 70 ? "warning" : "ok";
+    return { totalBytes, freeBytes, usedBytes, usedPercent, alertLevel };
   } catch {
     return null;
   }
@@ -47,6 +84,7 @@ export async function listOpenBillingReviews(role: string) {
   return db.select({
     id: billingReviews.id, ownerUserId: billingReviews.ownerUserId, email: user.email,
     intentId: checkoutIntents.id, providerPaymentId: billingReviews.providerPaymentId,
+    reasonCode: billingReviews.reasonCode,
     kind: checkoutIntents.kind, code: checkoutIntents.code,
     priceCents: checkoutIntents.priceCents, currency: checkoutIntents.currency, providerMode: billingReviews.paymentMode,
     createdAt: billingReviews.createdAt,
@@ -64,8 +102,8 @@ export async function adminOperations(role: string) {
   const [
     [{ total: accounts }], [{ total: projects }], [images], [storage], queue, renderQueue,
     [{ pending: pendingOutbox }], [spend], heartbeat, [webhookCount], [{ total: webhookFailureCount }],
-    latestWebhook, generationFailures, renderFailures, recentJobs, recentRenders, recentWebhooks,
-    failedWebhooks, backups, restore, disk,
+    latestWebhook, generationFailures, reconciliationJobs, renderFailures, recentJobs, recentRenders, recentWebhooks,
+    failedWebhooks, reconciliationSetting, storageHealthSetting, backups, restore, disk,
   ] = await Promise.all([
     db.select({ total: count() }).from(user),
     db.select({ total: count() }).from(universes).where(isNull(universes.deletedAt)),
@@ -90,6 +128,12 @@ export async function adminOperations(role: string) {
       .from(generationJobs).innerJoin(generationQuotes, eq(generationQuotes.id, generationJobs.quoteId))
       .where(inArray(generationJobs.status, ["FAILED", "RECONCILIATION"]))
       .orderBy(desc(generationJobs.updatedAt)).limit(15),
+    db.select({ id: generationJobs.id, modelCode: generationQuotes.modelCode,
+      providerMode: generationQuotes.providerMode, providerRequestId: generationJobs.providerRequestId,
+      errorCode: generationJobs.errorCode, createdAt: generationJobs.createdAt, updatedAt: generationJobs.updatedAt })
+      .from(generationJobs).innerJoin(generationQuotes, eq(generationQuotes.id, generationJobs.quoteId))
+      .where(eq(generationJobs.status, "RECONCILIATION"))
+      .orderBy(desc(generationJobs.updatedAt)).limit(20),
     db.select({ id: renderJobs.id, status: renderJobs.status, errorCode: renderJobs.errorCode,
       createdAt: renderJobs.createdAt }).from(renderJobs).where(eq(renderJobs.status, "FAILED"))
       .orderBy(desc(renderJobs.updatedAt)).limit(10),
@@ -107,8 +151,18 @@ export async function adminOperations(role: string) {
       failureCode: paymentWebhookFailures.failureCode, attempts: paymentWebhookFailures.attempts,
       lastSeenAt: paymentWebhookFailures.lastSeenAt }).from(paymentWebhookFailures)
       .orderBy(desc(paymentWebhookFailures.lastSeenAt)).limit(20),
+    db.select({ value: appSettings.value }).from(appSettings)
+      .where(eq(appSettings.key, DODO_RECONCILIATION_SETTING_KEY)).limit(1),
+    db.select({ value: appSettings.value }).from(appSettings)
+      .where(eq(appSettings.key, STORAGE_HEALTH_SETTING_KEY)).limit(1),
     readOperationalStatus("backup.status"), readOperationalStatus("restore.status"), diskCapacity(),
   ]);
+  const parsedReconciliation = reconciliationStatusSchema.safeParse(reconciliationSetting[0]?.value);
+  const parsedStorageHealth = storageHealthSchema.safeParse(storageHealthSetting[0]?.value);
+  const backupTimestamp = backups?.completedAtUtc ?? backups?.startedAtUtc ?? null;
+  const backupStale = !backupTimestamp
+    || (now.getTime() - new Date(backupTimestamp).getTime()) > 24 * 3_600_000
+    || backups?.status === "failed";
   const [todaySpend] = await db.select({ today: sql<number>`coalesce(sum(${generationJobs.providerBudget}), 0)`.mapWith(Number) })
     .from(generationJobs).where(and(gte(generationJobs.createdAt, dayStart), isNotNull(generationJobs.providerBudget)));
   const configuredBudget = (key: string) => {
@@ -119,15 +173,23 @@ export async function adminOperations(role: string) {
   return {
     accounts, universes: projects, images: images.images, imageBytes: images.bytes,
     media: { files: storage.files, bytes: storage.bytes },
-    queue: { generation: queue, renders: renderQueue, pendingOutbox, generationFailures, renderFailures, recentJobs, recentRenders },
+    queue: { generation: queue, renders: renderQueue, pendingOutbox, generationFailures, reconciliationJobs, renderFailures, recentJobs, recentRenders },
     provider: { generationMode: getGenerationProviderMode(), paymentMode: getPaymentProviderMode(),
       estimatedSpendTodayMicroUsd: todaySpend?.today ?? 0, estimatedSpendMonthMicroUsd: spend.month,
       dailyBudgetMicroUsd: configuredBudget("FAL_DAILY_BUDGET_MICRO_USD"),
       monthlyBudgetMicroUsd: configuredBudget("FAL_MONTHLY_BUDGET_MICRO_USD") },
     worker: { lastSeenAt: heartbeat[0]?.lastSeenAt ?? null },
     billing: { webhookCount: webhookCount.total, webhookFailureCount,
-      latestWebhook: latestWebhook[0] ?? null, recentWebhooks, failedWebhooks },
-    storage: { disk, backups, restore },
+      latestWebhook: latestWebhook[0] ?? null, recentWebhooks, failedWebhooks,
+      reconciliation: parsedReconciliation.success ? parsedReconciliation.data : null },
+    storage: {
+      backend: getStorageBackend(),
+      disk,
+      backups,
+      backupStale,
+      restore,
+      housekeeping: parsedStorageHealth.success ? parsedStorageHealth.data : null,
+    },
   };
 }
 

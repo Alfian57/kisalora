@@ -1,12 +1,32 @@
 "use client";
 
-import { useTranslations } from "next-intl";
-import styles from "./chrome/studio.module.css";
+import { useLocale } from "next-intl";
+import { ErrorScreen } from "@/app/_components/error-screen";
+import type { Locale } from "@/i18n/routing";
+import { extractErrorDigest } from "@/lib/error-copy";
 
-export default function StudioError({ reset }: { reset: () => void }) {
-  const t = useTranslations("hub");
-  return <div className={styles.loading}>
-    <p role="alert">{t("workspaceError")}</p>
-    <button type="button" className={styles.primary} onClick={reset}>{t("reload")}</button>
-  </div>;
+export default function StudioError({
+  error,
+  reset,
+  retry,
+}: {
+  error: unknown;
+  reset: () => void;
+  retry?: () => void;
+}) {
+  const rawLocale = useLocale();
+  const locale: Locale = rawLocale === "id" ? "id" : "en";
+  const digest = extractErrorDigest(error);
+  const handleRetry = retry ?? reset;
+
+  return (
+    <ErrorScreen
+      code="500"
+      compact
+      digest={digest}
+      locale={locale}
+      onRetry={handleRetry}
+      secondaryHref={`/${locale}/studio`}
+    />
+  );
 }

@@ -180,13 +180,15 @@
 
 .edgePill {
   position: absolute;
-  transform: translate(-50%, -50%);
+  --inv-zoom: max(1, calc(1 / var(--canvas-zoom, 1)));
+  transform: translate(-50%, -50%) scale(var(--inv-zoom));
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-height: 24px;
   max-width: 210px;
-  padding: 3px 9px;
-  border-radius: 999px;
+  padding: 3px 8px;
+  border-radius: 5px;
   border: 1px solid var(--edge-color, var(--studio-border));
   background: #14181aeb;
   color: var(--studio-text);
@@ -208,7 +210,7 @@
 
 .edgePill:hover,
 .edgePill[data-selected="true"] {
-  transform: translate(-50%, -50%) scale(1.06);
+  transform: translate(-50%, -50%) scale(calc(var(--inv-zoom) * 1.06));
   background: #1d2422;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--edge-color, var(--studio-accent)) 55%, transparent), 0 6px 16px rgb(0 0 0 / 0.45);
   z-index: 8;
@@ -315,11 +317,12 @@
 
 .connectHandle {
   position: absolute;
-  inset-inline-end: -12px;
+  inset-inline-end: -14px;
   top: 50%;
-  transform: translateY(-50%);
-  width: 24px;
-  height: 24px;
+  --inv-zoom: max(1, calc(1 / var(--canvas-zoom, 1)));
+  transform: translateY(-50%) scale(var(--inv-zoom));
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   border: 1.5px solid var(--studio-accent);
   background: #1d2520;
@@ -333,7 +336,7 @@
 }
 
 .connectHandle:hover {
-  transform: translateY(-50%) scale(1.14);
+  transform: translateY(-50%) scale(calc(var(--inv-zoom) * 1.12));
   background: var(--studio-accent);
   color: #182019;
 }

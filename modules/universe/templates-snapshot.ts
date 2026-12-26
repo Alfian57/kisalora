@@ -24,6 +24,7 @@ import { normalizeCharacterPersona } from "@/modules/story/persona";
 import { normalizePlaceProfile } from "@/modules/world/place-contracts";
 import { normalizeWorldProfile } from "@/modules/world/world-profile";
 import { compositionSchema, type Composition } from "@/modules/timeline/composition";
+import { normalizeCreativeConfig } from "./creative-config";
 import {
   emptyTemplateSnapshot,
   type AdminCreateTemplateInput,
@@ -311,6 +312,7 @@ export async function captureUniverseSnapshot(
   const snapshot: ProjectTemplateSnapshot = {
     schemaVersion: 1,
     coverAssetId: keepAsset(project.coverAssetId),
+    creativeConfig: normalizeCreativeConfig(project.creativeConfig),
     assets,
     characters: snapshotCharacters,
     characterRelationships: relationshipRows.map((rel) => ({

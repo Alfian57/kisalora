@@ -14,6 +14,7 @@ import {
   type ScenePacing,
   type SceneTone,
 } from "@/modules/generation/scene-contracts";
+import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import { studioPath } from "@/modules/universe/preferences";
 import { ModelPicker } from "./model-picker";
 import css from "./ai-studio.module.css";
@@ -23,6 +24,8 @@ export type SceneGeneratorProps = {
   planCode: string;
   enabled: boolean;
   editable: boolean;
+  creativeConfig?: NormalizedCreativeConfig;
+  defaultLanguage?: string;
   stories: Array<{ value: string; label: string }>;
   locations: Array<{ value: string; label: string }>;
   characters: Array<{ value: string; label: string }>;
@@ -32,11 +35,15 @@ export type SceneGeneratorProps = {
   onCommitted?: (result: { sceneId: string; storyId: string; title: string; shotCount: number }) => void;
 };
 
+const builtinToneSet = new Set<string>(sceneTones);
+
 export function SceneGeneratorPanel({
   path,
   planCode,
   enabled,
   editable,
+  creativeConfig,
+  defaultLanguage,
   stories,
   locations,
   characters,
@@ -60,8 +67,16 @@ export function SceneGeneratorPanel({
   const [selectedChars, setSelectedChars] = useState<string[]>([]);
   const [shotCount, setShotCount] = useState(4);
   const [tone, setTone] = useState<SceneTone>("cinematic");
+  const [customTone, setCustomTone] = useState("");
   const [pacing, setPacing] = useState<ScenePacing>("balanced");
-  const [language, setLanguage] = useState<"id" | "en">(locale === "id" ? "id" : "en");
+  const normalizedDefaultLang = (defaultLanguage ?? locale).toLowerCase();
+  const [language, setLanguage] = useState<string>(
+    normalizedDefaultLang.startsWith("id") ? "id" : normalizedDefaultLang.startsWith("en") ? "en" : "other",
+  );
+  const [customLanguage, setCustomLanguage] = useState(
+    !normalizedDefaultLang.startsWith("id") && !normalizedDefaultLang.startsWith("en") ? (defaultLanguage ?? "") : "",
+  );
+  const customToneOptions = (creativeConfig?.sceneTones ?? []).filter((item) => !builtinToneSet.has(item.slug));
   const [modelCode, setModelCode] = useState("llm-deepseek-v3");
   const [includeDialogue, setIncludeDialogue] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -123,9 +138,9 @@ export function SceneGeneratorPanel({
           prompt: prompt.trim(),
           modelCode,
           shotCount,
-          tone,
+          tone: tone === "__custom__" ? (customTone.trim() || "cinematic") : tone,
           pacing,
-          language,
+          language: language === "other" ? (customLanguage.trim() || "en") : language,
           locationVersionId: locationVersionId || null,
           characterVersionIds: selectedChars,
           includeDialogue,
@@ -223,10 +238,22 @@ export function SceneGeneratorPanel({
           </label>
           <label className={css.field}>
             <FieldCaption required>{t("scene.languageLabel")}</FieldCaption>
-            <select value={language} disabled={busy} onChange={(e) => setLanguage(e.target.value as "id" | "en")}>
+            <select value={language} disabled={busy} onChange={(e) => setLanguage(e.target.value)}>
               <option value="id">{t("indonesian")}</option>
               <option value="en">{t("english")}</option>
+              <option value="other">{t("scene.otherLanguage")}</option>
             </select>
+            {language === "other" && (
+              <input
+                value={customLanguage}
+                maxLength={35}
+                required
+                disabled={busy}
+                placeholder="ja, ko, es, fr..."
+                aria-label={t("scene.otherLanguage")}
+                onChange={(e) => setCustomLanguage(e.target.value)}
+              />
+            )}
           </label>
         </div>
 
@@ -280,11 +307,26 @@ export function SceneGeneratorPanel({
           </label>
           <label className={css.field}>
             <FieldCaption required>{t("scene.toneLabel")}</FieldCaption>
-            <select value={tone} disabled={busy} onChange={(e) => setTone(e.target.value as SceneTone)}>
+            <select value={tone} disabled={busy} onChange={(e) => setTone(e.target.value)}>
               {sceneTones.map((item) => (
                 <option key={item} value={item}>{t(`scene.tones.${item}`)}</option>
               ))}
+              {customToneOptions.map((item) => (
+                <option key={item.slug} value={item.slug}>{item.label}</option>
+              ))}
+              <option value="__custom__">+ {t("scene.customToneOption")}</option>
             </select>
+            {tone === "__custom__" && (
+              <input
+                value={customTone}
+                maxLength={48}
+                required
+                disabled={busy}
+                placeholder={t("scene.customTonePlaceholder")}
+                aria-label={t("scene.customToneOption")}
+                onChange={(e) => setCustomTone(e.target.value)}
+              />
+            )}
           </label>
           <label className={css.field}>
             <FieldCaption required>{t("scene.pacingLabel")}</FieldCaption>
@@ -337,7 +379,8 @@ export function SceneGeneratorPanel({
         <section className={css.card}>
           <div className={css.cardHead}>
             <h3><Icon name="storyboard" size={16} />{t("scene.previewHeading")}</h3>
-            <span className={`${css.pill} ${provider === "llm" ? css.pillGreen : css.pillGold}`}>
+            <span className={provider === "llm" ? css.statusDone : css.statusActive}>
+              <i className={css.statusDot} aria-hidden="true" />
               {provider === "llm" ? t("scene.llmBadge") : t("scene.mockBadge")}
             </span>
           </div>

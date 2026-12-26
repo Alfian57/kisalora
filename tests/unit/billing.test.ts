@@ -12,7 +12,7 @@ describe("billing/contracts", () => {
   it("accepts valid subscription and top-up checkouts and trims voucher codes", () => {
     expect(
       checkoutInput.parse({ kind: "subscription", code: "creator", voucherCode: "  SAVE10  " }),
-    ).toEqual({ kind: "subscription", code: "creator", voucherCode: "SAVE10" });
+    ).toEqual({ kind: "subscription", code: "creator", interval: "month", voucherCode: "SAVE10" });
 
     expect(checkoutInput.parse({ kind: "topup", code: "large" })).toEqual({
       kind: "topup",

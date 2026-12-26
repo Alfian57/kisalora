@@ -1,0 +1,170 @@
+"use client";
+
+import { useState } from "react";
+import { useTranslations } from "next-intl";
+import styles from "@/app/workspace.module.css";
+
+type MediaOption = { id: string; name: string };
+
+type LipSyncQuote = {
+  quoteId: string;
+  creditAmount: number;
+  availableCredits: number;
+  canGenerate: boolean;
+  warnings: Array<{ id: string }>;
+};
+
+export function SequencerLipSyncPanel({
+  universeId,
+  videos,
+  audios,
+  providerMode,
+}: {
+  universeId: string;
+  videos: MediaOption[];
+  audios: MediaOption[];
+  providerMode: "mock" | "fal";
+}) {
+  const t = useTranslations("lipSync");
+  const [videoRefId, setVideoRefId] = useState(videos[0]?.id ?? "");
+  const [audioRefId, setAudioRefId] = useState(audios[0]?.id ?? "");
+  const [falConsent, setFalConsent] = useState(false);
+  const [quote, setQuote] = useState<LipSyncQuote | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  if (videos.length === 0 || audios.length === 0) return null;
+
+  const effectiveVideoId = videos.some((v) => v.id === videoRefId) ? videoRefId : videos[0]!.id;
+  const effectiveAudioId = audios.some((a) => a.id === audioRefId) ? audioRefId : audios[0]!.id;
+  const consentSatisfied = providerMode !== "fal" || falConsent;
+
+  async function requestQuote() {
+    if (!consentSatisfied) {
+      setNotice(t("falConsentLabel"));
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    setQuote(null);
+    try {
+      const res = await fetch("/api/v1/generation/quote", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          universeId,
+          modelCode: "video-lipsync",
+          kind: "video",
+          ...(providerMode === "fal" ? { providerProcessingAccepted: true } : {}),
+          parameters: {
+            videoReferenceId: effectiveVideoId,
+            audioReferenceId: effectiveAudioId,
+            title: "AI Lip Sync",
+          },
+          referenceVersionIds: [],
+        }),
+      });
+      if (!res.ok) {
+        setNotice(t("errorGeneric"));
+        return;
+      }
+      const body = (await res.json()) as { data?: LipSyncQuote };
+      if (body.data) setQuote(body.data);
+    } catch {
+      setNotice(t("errorGeneric"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitQuote() {
+    if (!quote) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/v1/generation/jobs", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "idempotency-key": `seq-lipsync-${crypto.randomUUID()}`,
+        },
+        body: JSON.stringify({
+          quoteId: quote.quoteId,
+          acknowledgedWarningIds: (quote.warnings ?? []).map((w) => w.id),
+        }),
+      });
+      if (res.ok) {
+        setQuote(null);
+        setNotice(t("queuedNotice"));
+      } else {
+        setNotice(t("errorGeneric"));
+      }
+    } catch {
+      setNotice(t("errorGeneric"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <details className={styles.panel} style={{ marginTop: "0.75rem" }}>
+      <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: "0.86rem" }}>{t("buttonLabel")}</summary>
+      <div style={{ display: "grid", gap: "0.5rem", marginTop: "0.6rem" }}>
+        <label style={{ display: "grid", gap: "0.2rem", fontSize: "0.8rem" }}>
+          <span>{t("videoLabel")}</span>
+          <select
+            className={styles.input}
+            value={effectiveVideoId}
+            onChange={(e) => {
+              setVideoRefId(e.target.value);
+              setQuote(null);
+            }}
+          >
+            {videos.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+          </select>
+        </label>
+        <label style={{ display: "grid", gap: "0.2rem", fontSize: "0.8rem" }}>
+          <span>{t("audioLabel")}</span>
+          <select
+            className={styles.input}
+            value={effectiveAudioId}
+            onChange={(e) => {
+              setAudioRefId(e.target.value);
+              setQuote(null);
+            }}
+          >
+            {audios.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        </label>
+        {providerMode === "fal" && (
+          <label style={{ display: "flex", gap: "0.4rem", alignItems: "center", fontSize: "0.78rem" }}>
+            <input type="checkbox" checked={falConsent} onChange={(e) => setFalConsent(e.target.checked)} />
+            <span>{t("falConsentLabel")}</span>
+          </label>
+        )}
+        <button
+          type="button"
+          className={styles.secondary}
+          disabled={busy || !consentSatisfied}
+          onClick={() => void requestQuote()}
+        >
+          {t("quoteButton")}
+        </button>
+        {quote && (
+          <div style={{ display: "grid", gap: "0.4rem", fontSize: "0.8rem" }}>
+            <span>{t("quoteSummary", { credits: quote.creditAmount, available: quote.availableCredits })}</span>
+            <button
+              type="button"
+              className={styles.primary}
+              disabled={busy || !quote.canGenerate}
+              onClick={() => void submitQuote()}
+            >
+              {t("submitButton")}
+            </button>
+          </div>
+        )}
+        {notice ? <p role="status" style={{ margin: 0, fontSize: "0.78rem" }}>{notice}</p> : null}
+      </div>
+    </details>
+  );
+}

@@ -61,7 +61,7 @@ export default async function CheckoutPage({ params }: PageProps<"/[locale]/stud
 
   const hasActions =
     (intent.provider === "mock" && (state === "PENDING" || state === "PAID"))
-    || (intent.provider === "dodo" && state === "PENDING" && !expired && Boolean(dodoCheckoutUrl));
+    || (intent.provider === "dodo" && state === "PENDING");
 
   return (
     <div className={css.checkoutWrap}>
@@ -147,6 +147,23 @@ export default async function CheckoutPage({ params }: PageProps<"/[locale]/stud
               <a className={styles.primary} href={dodoCheckoutUrl} rel="noreferrer" target="_blank">
                 {copy.continueToDodo}
               </a>
+            )}
+            {intent.provider === "dodo" && state === "PENDING" && (
+              <BillingAction
+                copy={copy}
+                path={`/api/v1/billing/checkout/${intent.id}/sync`}
+                label={copy.checkPaymentStatus}
+                variant="secondary"
+              />
+            )}
+            {intent.provider === "dodo" && state === "PENDING" && (
+              <BillingAction
+                copy={copy}
+                path={`/api/v1/billing/checkout/${intent.id}/cancel`}
+                label={copy.cancelPendingOrder}
+                variant="danger"
+                confirmation={{ message: copy.cancelPendingOrderConfirm, subject: name, destructive: true }}
+              />
             )}
             {intent.provider === "mock" && state === "PAID" && (
               <BillingAction

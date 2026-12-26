@@ -92,4 +92,28 @@ describe("prompt harness", () => {
     expect(compiled.negativePrompt).toContain("purple neon");
     expect(compiled.negativePrompt).toContain("modern cars");
   });
+
+  it("respects custom multi-genre visualStyleDirective without injecting hardcoded fantasy text", () => {
+    const compiled = compilePromptWithHarness({
+      feature: "general",
+      kind: "image",
+      userPrompt: "Interview subject seated near sunlit office window",
+      context: {
+        universeName: "Urban Pulse Documentary",
+        universeGenre: "Documentary",
+        projectLanguage: "en",
+        visualStyleDirective: "Naturalistic handheld 35mm documentary photography, authentic daylight",
+        characters: [],
+        locations: [],
+        props: [],
+        worldLore: [],
+        previousBeats: [],
+        recommendedReferenceAssetIds: [],
+        sources: [],
+      },
+    });
+
+    expect(compiled.compiledPrompt).toContain("Naturalistic handheld 35mm documentary photography");
+    expect(compiled.compiledPrompt.toLowerCase()).not.toContain("modern fantasy");
+  });
 });

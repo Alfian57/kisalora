@@ -1,7 +1,7 @@
-import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
-import { characterReferenceSlots, characters, characterVersions, referenceSlots, storedImages, universes } from "@/db/schema";
+import { characterReferenceSlots, characters, characterVersions, generationJobs, referenceSlots, storedImages, universes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { accountMutation } from "@/lib/auth/api";
 import { readJson } from "@/lib/http";
@@ -59,7 +59,7 @@ export async function POST(
     if (!entry) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
     const [{ limits }, enabledModels, existingSlots] = await Promise.all([
-      db.transaction((tx) => readEffectivePlan(tx, ownerId)),
+      db.transaction((tx) => readEffectivePlan(tx, ownerId, new Date(), entry.universeId)),
       listModels(db),
       db
         .select({ slot: characterReferenceSlots.slot, assetId: characterReferenceSlots.assetId })
@@ -92,8 +92,24 @@ export async function POST(
     const existingSet = new Set(existingSlots.map((s) => s.slot));
     const targetSlots = uniqueSlots.filter((slot) => !existingSet.has(slot));
     if (targetSlots.length === 0) {
-      return { queued: [], skipped: uniqueSlots, message: "All requested slots already populated." };
+      return { queued: [], failed: [], pendingSlots: [], anchorFirst: false, message: "All requested slots already populated." };
     }
+
+    // Anchor-first consistency guard: if there is no approved front/anchor reference yet and "front" is requested,
+    // generate "front" alone first so all subsequent turnaround views lock to the exact same character identity.
+    const anchorFirst = !anchorAssetId && targetSlots.includes("front") && targetSlots.length > 1;
+    const [{ activeJobCount }] = await db
+      .select({ activeJobCount: count() })
+      .from(generationJobs)
+      .where(and(
+        eq(generationJobs.ownerUserId, ownerId),
+        inArray(generationJobs.status, ["QUEUED", "PROCESSING", "SAVING", "RECONCILIATION"]),
+      ));
+    const concurrencyBudget = Math.max(0, limits.jobs - Number(activeJobCount));
+    const slotsToQueue = anchorFirst
+      ? ["front" as const]
+      : targetSlots.slice(0, Math.max(1, concurrencyBudget));
+    const pendingSlots = targetSlots.filter((slot) => !slotsToQueue.includes(slot));
 
     const chosen = selectCharacterImageModel(
       enabledModels,
@@ -107,7 +123,7 @@ export async function POST(
     const queued: Array<{ slot: string; jobId: string; status: string; creditsReserved: number }> = [];
     const failed: Array<{ slot: string; code: string }> = [];
 
-    for (const slot of targetSlots) {
+    for (const slot of slotsToQueue) {
       try {
         const fullKey = buildScopedIdempotencyKey("refkit", [versionId, slot, key]);
         const existingJob = await findExistingIdempotentJob(db, ownerId, fullKey);
@@ -130,6 +146,7 @@ export async function POST(
             feature: "character",
             characterVersionId: versionId,
             targetSlot: slot,
+            aspectRatio: "3:4",
             title: `${entry.characterName} — ${slot}`,
             folder,
           },
@@ -150,6 +167,6 @@ export async function POST(
       }
     }
 
-    return { versionId, modelCode: useModel, queued, failed };
+    return { versionId, modelCode: useModel, queued, failed, pendingSlots, anchorFirst };
   }, 202);
 }

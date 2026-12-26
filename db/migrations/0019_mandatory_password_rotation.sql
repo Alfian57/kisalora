@@ -52,7 +52,8 @@ INSERT INTO "generation_model_catalog" ("code", "version", "credits", "kind", "d
 	('llm-gpt-flagship', 1, 8, 'llm', 'GPT-4o / GPT-5', 'openrouter', 'openai/gpt-4o', 'premium', 30000, 260, '{"maxInputChars":48000,"maxOutputTokens":3500}'::jsonb),
 	('llm-claude-sonnet', 1, 11, 'llm', 'Claude Sonnet 4.5', 'openrouter', 'anthropic/claude-sonnet-4.5', 'premium', 42000, 270, '{"maxInputChars":48000,"maxOutputTokens":4000}'::jsonb),
 	('voice-en', 2, 25, 'audio', 'ElevenLabs Multilingual v2 (EN)', 'fal', 'fal-ai/elevenlabs/tts/multilingual-v2', 'standard', 100000, 310, '{"minReferences":0,"maxReferences":0,"language":"en","maxInputChars":4000,"estimatedBytes":20000000}'::jsonb),
-	('voice-id', 2, 25, 'audio', 'ElevenLabs Multilingual v2 (ID)', 'fal', 'fal-ai/elevenlabs/tts/multilingual-v2', 'standard', 100000, 320, '{"minReferences":0,"maxReferences":0,"language":"id","maxInputChars":4000,"estimatedBytes":20000000}'::jsonb);
+	('voice-id', 2, 25, 'audio', 'ElevenLabs Multilingual v2 (ID)', 'fal', 'fal-ai/elevenlabs/tts/multilingual-v2', 'standard', 100000, 320, '{"minReferences":0,"maxReferences":0,"language":"id","maxInputChars":4000,"estimatedBytes":20000000}'::jsonb),
+	('audio-whisper', 1, 5, 'audio', 'Whisper Large v3 (AI Auto Caption)', 'fal', 'fal-ai/whisper', 'standard', 10000, 330, '{"minReferences":0,"maxReferences":0,"maxInputChars":0,"estimatedBytes":15000000}'::jsonb);
 --> statement-breakpoint
 CREATE TABLE "payment_webhook_failures" (
 	"event_id" varchar(128) PRIMARY KEY NOT NULL,
@@ -65,6 +66,8 @@ CREATE TABLE "payment_webhook_failures" (
 );
 --> statement-breakpoint
 CREATE INDEX "payment_webhook_failures_last_seen_idx" ON "payment_webhook_failures" USING btree ("last_seen_at");
+--> statement-breakpoint
+ALTER TABLE "universes" ADD COLUMN "creative_config" jsonb DEFAULT '{}'::jsonb NOT NULL;
 --> statement-breakpoint
 ALTER TABLE "characters" ADD COLUMN "persona" jsonb DEFAULT '{}'::jsonb NOT NULL;
 --> statement-breakpoint
@@ -83,9 +86,9 @@ CREATE TABLE "character_relationships" (
 	"target_character_id" uuid NOT NULL,
 	"label" varchar(80) NOT NULL,
 	"reverse_label" varchar(80) DEFAULT '' NOT NULL,
-	"category" varchar(24) DEFAULT 'other' NOT NULL,
+	"category" varchar(48) DEFAULT 'other' NOT NULL,
 	"direction" varchar(16) DEFAULT 'mutual' NOT NULL,
-	"status" varchar(16) DEFAULT 'active' NOT NULL,
+	"status" varchar(32) DEFAULT 'active' NOT NULL,
 	"strength" integer DEFAULT 3 NOT NULL,
 	"description" text DEFAULT '' NOT NULL,
 	"story_links" jsonb DEFAULT '[]'::jsonb NOT NULL,
@@ -94,9 +97,9 @@ CREATE TABLE "character_relationships" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "character_relationships_distinct_check" CHECK ("source_character_id" <> "target_character_id"),
 	CONSTRAINT "character_relationships_label_check" CHECK (length(trim("label")) > 0),
-	CONSTRAINT "character_relationships_category_check" CHECK ("category" IN ('family', 'ally', 'romance', 'mentor', 'rival', 'enemy', 'secret', 'other')),
+	CONSTRAINT "character_relationships_category_check" CHECK (length(trim("category")) > 0),
 	CONSTRAINT "character_relationships_direction_check" CHECK ("direction" IN ('oneWay', 'mutual')),
-	CONSTRAINT "character_relationships_status_check" CHECK ("status" IN ('active', 'past', 'strained', 'secret')),
+	CONSTRAINT "character_relationships_status_check" CHECK (length(trim("status")) > 0),
 	CONSTRAINT "character_relationships_strength_check" CHECK ("strength" BETWEEN 1 AND 5),
 	CONSTRAINT "character_relationships_revision_check" CHECK ("revision" > 0)
 );
@@ -130,7 +133,7 @@ CREATE TABLE "project_templates" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "project_templates_scope_owner_check" CHECK (("scope" = 'global' AND "owner_user_id" IS NULL) OR ("scope" = 'personal' AND "owner_user_id" IS NOT NULL)),
 	CONSTRAINT "project_templates_name_check" CHECK (length(trim("name")) > 0),
-	CONSTRAINT "project_templates_category_check" CHECK ("category" IN ('general', 'series', 'shortFilm', 'worldbuilding', 'characterPack', 'animation')),
+	CONSTRAINT "project_templates_category_check" CHECK (length(trim("category")) > 0),
 	CONSTRAINT "project_templates_revision_check" CHECK ("revision" > 0)
 );
 --> statement-breakpoint
@@ -157,9 +160,9 @@ CREATE TABLE "location_connections" (
 	"target_location_id" uuid NOT NULL,
 	"label" varchar(80) NOT NULL,
 	"reverse_label" varchar(80) DEFAULT '' NOT NULL,
-	"category" varchar(24) DEFAULT 'route' NOT NULL,
+	"category" varchar(48) DEFAULT 'route' NOT NULL,
 	"direction" varchar(16) DEFAULT 'mutual' NOT NULL,
-	"status" varchar(16) DEFAULT 'open' NOT NULL,
+	"status" varchar(32) DEFAULT 'open' NOT NULL,
 	"travel_time" varchar(120) DEFAULT '' NOT NULL,
 	"description" text DEFAULT '' NOT NULL,
 	"story_links" jsonb DEFAULT '[]'::jsonb NOT NULL,
@@ -168,9 +171,9 @@ CREATE TABLE "location_connections" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "location_connections_distinct_check" CHECK ("source_location_id" <> "target_location_id"),
 	CONSTRAINT "location_connections_label_check" CHECK (length(trim("label")) > 0),
-	CONSTRAINT "location_connections_category_check" CHECK ("category" IN ('route', 'contains', 'adjacent', 'secret', 'portal', 'waterway', 'trade', 'other')),
+	CONSTRAINT "location_connections_category_check" CHECK (length(trim("category")) > 0),
 	CONSTRAINT "location_connections_direction_check" CHECK ("direction" IN ('oneWay', 'mutual')),
-	CONSTRAINT "location_connections_status_check" CHECK ("status" IN ('open', 'restricted', 'blocked', 'hidden')),
+	CONSTRAINT "location_connections_status_check" CHECK (length(trim("status")) > 0),
 	CONSTRAINT "location_connections_revision_check" CHECK ("revision" > 0)
 );
 --> statement-breakpoint

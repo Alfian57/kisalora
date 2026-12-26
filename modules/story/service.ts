@@ -207,7 +207,14 @@ export async function exportUniverse(ownerId: string, universeId: string) {
           shots: scene.shots.map((shot) => {
             const cast = castIds(shot).flatMap((id) => charactersByVersion.get(id) ?? []);
             const props = (shot.production.props ?? []).flatMap(({ versionId }) => versions.get(versionId) ?? []);
-            return { ...shot, prompt: buildPrompt(shot, scene, story, cast, location, props, activeStyle) };
+            return {
+              ...shot,
+              prompt: buildPrompt(shot, scene, story, cast, location, props, activeStyle, {
+                name: universe.name,
+                genre: universe.genre,
+                visualStyleDirective: universe.creativeConfig?.visualStyleDirective,
+              }),
+            };
           }),
         };
       }),

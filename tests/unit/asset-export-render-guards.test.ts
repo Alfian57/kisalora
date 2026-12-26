@@ -367,7 +367,7 @@ describe("render filter builders", () => {
   });
 
   it("builds audioFilter with multiplied gain, optional atempo, fade envelope, and adelay", () => {
-    const track = { id: "A1" as const, locked: false, muted: false, hidden: false, gain: 0.5 };
+    const track = { id: "A1" as const, locked: false, muted: false, hidden: false, solo: false, gain: 0.5 };
     const clip = {
       ...createClip("A1", 1250, 4000, UUID_ASSET),
       gain: 0.8,

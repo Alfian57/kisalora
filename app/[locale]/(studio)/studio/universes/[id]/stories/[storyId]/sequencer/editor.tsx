@@ -8,16 +8,25 @@ import { assembleStoryboard, shotMedia, type Media } from "@/modules/timeline/as
 import { AiPromptWorkbench } from "../../../ai/ai-prompt-drawer";
 import { EntityHistoryPanel } from "../../../entity-history-panel";
 import { HistoryPreviewBanner } from "../../../studio-cards";
-import { createClip, isTitleTrack, type Clip, type Composition, type TrackId } from "@/modules/timeline/composition";
 import {
-  appendAt, applyClips, clipAtPlayhead, duplicateMany, extractAudioClip, fits, insert, locked,
-  packTrack, pasteClips, removeMany, reorder, replaceClip, setClipSpeed, split, trimToPlayhead,
+  createClip, durationMs, isTitleTrack, type Clip, type Composition, type TrackId,
+} from "@/modules/timeline/composition";
+import {
+  addMarker, appendAt, applyCaptionStyleToAll, applyClips, clipAtPlayhead, duplicateMany,
+  expandGroupedSelection, extractAudioClip, fits, freezeFrameAtPlayhead, groupClips, insert,
+  locked, packTrack, pasteClips, removeMany, reorder, replaceClip, setClipSpeed, setLoopRange,
+  split, toggleClipDisabled, trimToPlayhead, ungroupClips,
 } from "@/modules/timeline/editing";
-import { TEXT_PRESETS, type TextPresetSpec } from "@/modules/timeline/text";
+import { VIDEO_EFFECT_CATALOG, type VideoEffectKind } from "@/modules/timeline/effects";
+import { defaultShapeStyle, type ShapeKind } from "@/modules/timeline/shapes";
+import { TEXT_PRESETS, type TextPresetSpec, type TextStyle } from "@/modules/timeline/text";
+import { Checkpoints } from "./checkpoints";
 import { Modal, Tool } from "./controls";
+import { EffectsPanel } from "./effects-panel";
 import { ExportDialog, useJobs } from "./export";
 import { Inspector, type InspectorPanelMode, type InspectorTab } from "./inspector";
 import { useLayout, Workspace } from "./layout-controls";
+import { SequencerLipSyncPanel } from "./lip-sync-panel";
 import { MediaBin } from "./media-bin";
 import { MediaBinSkeleton } from "./media-bin-skeleton";
 import { Player } from "./player";
@@ -26,6 +35,7 @@ import {
   allUnlockedSelection, pruneSelection, rangeSelection, singleSelection, toggleSelection,
   type SelectionState,
 } from "./selection";
+import { ShapesPanel } from "./shapes-panel";
 import { TextPanel } from "./text-panel";
 import { Timeline, type ZoomApi } from "./timeline";
 import { Toolbar } from "./toolbar";
@@ -47,7 +57,8 @@ export function Editor(project: EditorProps) {
   const [rawSelection, setSelection] = useState<SelectionState>(() => singleSelection(project.resume.selectedClipId));
   const [clipboard, setClipboard] = useState<Clip[]>([]);
   const [magnet, setMagnet] = useState(false);
-  const [leftTab, setLeftTab] = useState<"media" | "text" | "ai">("media");
+  const [toolMode, setToolMode] = useState<"select" | "razor">("select");
+  const [leftTab, setLeftTab] = useState<"media" | "text" | "effects" | "shapes" | "ai">("media");
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("basic");
   const zoomRef = useRef<ZoomApi | null>(null);
   const { media, receive } = useMedia(project.storyId, project.items, data);
@@ -90,8 +101,6 @@ export function Editor(project: EditorProps) {
   const active = effectiveData.clips.find(({ id }) => id === selection.primary);
   const boardReady = project.scenes.some((scene) => scene.shots.some((shot) => !!shotMedia(shot, media)));
 
-  // Switching studio modes is an in-place navigation and must preserve undo,
-  // queued saves, the current frame and all pending local changes.
   if (mode !== project.mode) {
     setMode(project.mode);
     setDialog(project.mode === "export" ? "export" : null);
@@ -117,9 +126,11 @@ export function Editor(project: EditorProps) {
   const close = () => open(null);
 
   function selectClip(clip: Clip, kind: "single" | "toggle" | "range" = "single") {
-    const next = kind === "toggle" ? toggleSelection(selection, clip)
+    const base = kind === "toggle" ? toggleSelection(selection, clip)
       : kind === "range" ? rangeSelection(data, selection, clip)
       : singleSelection(clip.id);
+    const expandedIds = kind === "single" && clip.groupId ? expandGroupedSelection(data, base.ids) : base.ids;
+    const next: SelectionState = { ids: expandedIds, primary: base.primary };
     setSelection(next);
     setPanelMode("selected");
     if (!layout.compact && next.primary) layout.open("inspector");
@@ -183,6 +194,67 @@ export function Editor(project: EditorProps) {
     layout.open("inspector");
   }
 
+  function addShape(kind: ShapeKind) {
+    const targetTrack: TrackId = !locked(data, "T1") ? "T1" : "T2";
+    if (locked(data, targetTrack)) return notifyError(t("locked"));
+    const base = createClip(targetTrack, player.snapshot().time, 3000, null, "");
+    const next: Clip = { ...base, text: "", shape: defaultShapeStyle(kind) };
+    const update = insert(data, next);
+    place(update.clips.at(-1)!, update);
+    setInspectorTab("basic");
+    layout.open("inspector");
+  }
+
+  function addAdjustmentLayer(initialEffect?: VideoEffectKind) {
+    const targetTrack: TrackId | undefined = (["V4", "V3", "V2", "V1"] as const).find((id) => !locked(data, id));
+    if (!targetTrack) return notifyError(t("locked"));
+    const base = createClip(targetTrack, player.snapshot().time, 4000, null, "");
+    const spec = initialEffect ? VIDEO_EFFECT_CATALOG.find((item) => item.kind === initialEffect) : undefined;
+    const next: Clip = {
+      ...base,
+      assetId: null,
+      text: "",
+      isAdjustmentLayer: true,
+      effects: spec ? [{
+        id: crypto.randomUUID().slice(0, 12),
+        kind: spec.kind,
+        intensity: spec.defaultIntensity,
+        ...(spec.defaultColor ? { color: spec.defaultColor } : {}),
+        enabled: true,
+      }] : [],
+    };
+    const update = insert(data, next);
+    place(update.clips.at(-1)!, update);
+    setInspectorTab(initialEffect ? "fx" : "color");
+    layout.open("inspector");
+  }
+
+  function applyEffectFromLibrary(kind: VideoEffectKind) {
+    if (active && active.trackId.startsWith("V") && !locked(data, active.trackId)) {
+      const spec = VIDEO_EFFECT_CATALOG.find((item) => item.kind === kind);
+      const nextFx = {
+        id: crypto.randomUUID().slice(0, 12),
+        kind,
+        intensity: spec?.defaultIntensity ?? 0.5,
+        ...(spec?.defaultColor ? { color: spec.defaultColor } : {}),
+        enabled: true,
+      };
+      shared.patch(active, { effects: [...active.effects, nextFx] });
+      setInspectorTab("fx");
+      layout.open("inspector");
+      return;
+    }
+    addAdjustmentLayer(kind);
+  }
+
+  function sliceClipAt(clip: Clip, atMs: number) {
+    if (!effectiveCanEdit || locked(data, clip.trackId)) return;
+    player.pause();
+    const next = split(data, clip, atMs);
+    if (next === data) return notifyError(t("splitHint"));
+    place(next.clips.at(-1)!, next, false);
+  }
+
   function toggleMagnet() {
     const next = !magnet;
     setMagnet(next);
@@ -214,8 +286,57 @@ export function Editor(project: EditorProps) {
     if (action === "fit") { zoomRef.current?.fit(); return; }
     if (action === "selectAll") { setSelection(allUnlockedSelection(data)); return; }
     if (action === "clearSelection") { setSelection(singleSelection(null)); return; }
-    if (!project.canEdit) return;
+    if (action === "selectMode") { setToolMode("select"); return; }
+    if (action === "razorMode") { setToolMode((prev) => (prev === "razor" ? "select" : "razor")); return; }
+    if (action === "shuttleBack") { player.shuttle(-1); return; }
+    if (action === "shuttleStop") { player.shuttle(0); return; }
+    if (action === "shuttleForward") { player.shuttle(1); return; }
+    if (action === "prevMarker" || action === "nextMarker") {
+      const markers = data.markers ?? [];
+      if (!markers.length) return;
+      const now = player.snapshot().time;
+      const target = action === "prevMarker"
+        ? [...markers].reverse().find((m) => m.timeMs < now - 40)
+        : markers.find((m) => m.timeMs > now + 40);
+      if (target) player.seek(target.timeMs);
+      return;
+    }
+    if (!effectiveCanEdit) return;
     const { time } = player.snapshot();
+    if (action === "addMarker") {
+      const next = addMarker(data, time, `${t("marker")} ${(data.markers?.length ?? 0) + 1}`);
+      if (next !== data) change(next);
+      return;
+    }
+    if (action === "setLoopIn") {
+      const end = data.loopRange && data.loopRange.endMs > time + 100 ? data.loopRange.endMs : Math.max(time + 1000, durationMs(data));
+      change(setLoopRange(data, { startMs: time, endMs: end }));
+      return;
+    }
+    if (action === "setLoopOut") {
+      const start = data.loopRange && data.loopRange.startMs < time - 100 ? data.loopRange.startMs : 0;
+      if (time > start + 100) change(setLoopRange(data, { startMs: start, endMs: time }));
+      return;
+    }
+    if (action === "clearLoop") {
+      change(setLoopRange(data, null));
+      return;
+    }
+    if (action === "group") {
+      if (selection.ids.size < 2) return;
+      change(groupClips(data, selection.ids));
+      return;
+    }
+    if (action === "ungroup") {
+      if (!selection.ids.size) return;
+      change(ungroupClips(data, selection.ids));
+      return;
+    }
+    if (action === "toggleDisable") {
+      if (!selection.ids.size) return;
+      change(toggleClipDisabled(data, selection.ids));
+      return;
+    }
     if (action === "paste") {
       if (!clipboard.length) return;
       player.pause();
@@ -259,6 +380,12 @@ export function Editor(project: EditorProps) {
       const next = split(data, target, time);
       if (next === data) return notifyError(t("splitHint"));
       place(next.clips.at(-1)!, next);
+    } else if (action === "freezeFrame") {
+      const frozen = freezeFrameAtPlayhead(data, target, time);
+      if (!frozen) return notifyError(t("freezeHint"));
+      place(frozen.created, frozen.data);
+    } else if (action === "reverse") {
+      shared.patch(target, { reversed: !target.reversed });
     } else if (action === "trimLeft" || action === "trimRight") {
       const side = action === "trimLeft" ? "left" : "right";
       const next = trimToPlayhead(data, target, side, time, media.get(target.assetId ?? ""), magnet && target.trackId === "V1");
@@ -267,7 +394,7 @@ export function Editor(project: EditorProps) {
       place(trimmed, next, false);
     } else if (action === "resetTransform") {
       if (!target.trackId.startsWith("V") && !isTitleTrack(target.trackId)) return;
-      shared.patch(target, { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 });
+      shared.patch(target, { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1, flipH: false, flipV: false });
     } else if (action === "extractAudio") {
       const extracted = extractAudioClip(data, target, media.get(target.assetId ?? ""));
       if (!extracted) return notifyError(t("extractAudioFull"));
@@ -282,6 +409,14 @@ export function Editor(project: EditorProps) {
     const updated = setClipSpeed(data, clip, nextSpeed, media.get(clip.assetId ?? ""), magnet);
     if (!updated) return notifyError(t("overlap"));
     change(updated, `${clip.id}:speed`);
+  }
+
+  function handleApplyCaptionStyleToAll(style: TextStyle) {
+    const updated = applyCaptionStyleToAll(data, style);
+    if (updated !== data) {
+      change(updated);
+      notifySuccess(t("appliedStyleToAllCaptions"));
+    }
   }
 
   function build() {
@@ -319,6 +454,18 @@ export function Editor(project: EditorProps) {
     () => Array.from(media.values())
       .filter((item) => item.type === "image")
       .map((item) => ({ id: item.id, title: item.name })),
+    [media],
+  );
+  const videoMedia = useMemo(
+    () => Array.from(media.values())
+      .filter((item) => item.type === "video")
+      .map((item) => ({ id: item.id, name: item.name })),
+    [media],
+  );
+  const audioMedia = useMemo(
+    () => Array.from(media.values())
+      .filter((item) => item.type === "audio")
+      .map((item) => ({ id: item.id, name: item.name })),
     [media],
   );
 
@@ -364,27 +511,63 @@ export function Editor(project: EditorProps) {
         library={
           <div className={styles.library}>
             <div className={styles.leftTabs}>
-              <Tool name="folder" text label={t("media")} active={leftTab === "media"} onClick={() => setLeftTab("media")} />
-              <Tool name="text" text label={t("textTab")} active={leftTab === "text"} onClick={() => setLeftTab("text")} />
-              <Tool name="sparkles" text label={ai("editorTab.title")} active={leftTab === "ai"} onClick={() => setLeftTab("ai")} />
+              <Tool name="folder" label={t("media")} active={leftTab === "media"} onClick={() => setLeftTab("media")} />
+              <Tool name="text" label={t("textTab")} active={leftTab === "text"} onClick={() => setLeftTab("text")} />
+              <Tool name="fx" label={t("effectsTab")} active={leftTab === "effects"} onClick={() => setLeftTab("effects")} />
+              <Tool name="sticker" label={t("shapesTab")} active={leftTab === "shapes"} onClick={() => setLeftTab("shapes")} />
+              <Tool name="sparkles" label={ai("editorTab.title")} active={leftTab === "ai"} onClick={() => setLeftTab("ai")} />
             </div>
             {leftTab === "media"
               ? <Suspense fallback={<MediaBinSkeleton />}><MediaBin project={project} media={media} add={add} boardReady={boardReady} build={build} receive={receive} /></Suspense>
               : leftTab === "text"
-                ? <TextPanel canEdit={effectiveCanEdit} addTitle={addTitle} addCaption={caption} />
-                : <AiPromptWorkbench
-                    compact
-                    universeId={project.projectId}
-                    path={project.path}
-                    planCode={project.planCode}
-                    limits={project.aiLimits}
-                    provider={project.aiProvider}
-                    editable={effectiveCanEdit && project.owner}
-                    images={approvedImages}
-                    feature="editor"
-                    applyLabel={ai("insertToTimeline")}
-                    onAssetApproved={addGeneratedToTimeline}
-                  />}
+                ? <TextPanel
+                    storyId={project.storyId}
+                    storyTitle={project.storyTitle}
+                    data={effectiveData}
+                    media={media}
+                    scenes={project.scenes}
+                    canEdit={effectiveCanEdit}
+                    aiAutoCaption={project.limits.aiAutoCaption}
+                    owner={project.owner}
+                    change={change}
+                    flush={timeline.flush}
+                    addTitle={addTitle}
+                    addCaption={caption}
+                  />
+                : leftTab === "effects"
+                  ? <EffectsPanel
+                      canEdit={effectiveCanEdit}
+                      activeClip={active}
+                      onApplyEffect={applyEffectFromLibrary}
+                      onAddAdjustment={() => addAdjustmentLayer()}
+                    />
+                  : leftTab === "shapes"
+                    ? <ShapesPanel canEdit={effectiveCanEdit} onAddShape={addShape} />
+                    : <div style={{ display: "grid", gap: "0.5rem" }}>
+                        <AiPromptWorkbench
+                          compact
+                          universeId={project.projectId}
+                          storyId={project.storyId}
+                          defaultLanguage={project.storyLanguage}
+                          path={project.path}
+                          planCode={project.planCode}
+                          limits={project.aiLimits}
+                          provider={project.aiProvider}
+                          editable={effectiveCanEdit && project.owner}
+                          images={approvedImages}
+                          feature="editor"
+                          applyLabel={ai("insertToTimeline")}
+                          onAssetApproved={addGeneratedToTimeline}
+                        />
+                        {effectiveCanEdit && project.owner && (
+                          <SequencerLipSyncPanel
+                            universeId={project.projectId}
+                            videos={videoMedia}
+                            audios={audioMedia}
+                            providerMode={project.aiProvider}
+                          />
+                        )}
+                      </div>}
           </div>
         }
         preview={
@@ -407,10 +590,12 @@ export function Editor(project: EditorProps) {
         inspector={
           <Inspector
             {...shared}
+            storyPath={`${project.path}/stories/${project.storyId}`}
             clip={active}
             player={player}
             command={command}
             changeSpeed={changeSpeed}
+            onApplyCaptionStyleToAll={handleApplyCaptionStyleToAll}
             panelMode={panelMode}
             setPanelMode={setPanelMode}
             tab={inspectorTab}
@@ -443,8 +628,9 @@ export function Editor(project: EditorProps) {
         timeline={<Timeline storyTitle={project.storyTitle} {...shared} active={active} selection={selection}
           selectClip={selectClip} setSelection={setSelection} openTransition={openTransition} commitMove={commitMove} player={player}
           command={command} add={add} addTitle={() => addTitle()} caption={caption} magnet={magnet} toggleMagnet={toggleMagnet}
-          hasClipboard={clipboard.length > 0} zoomRef={zoomRef} />} />
+          hasClipboard={clipboard.length > 0} zoomRef={zoomRef} toolMode={toolMode} onSliceClipAt={sliceClipAt} />} />
       {dialog === "export" && <ExportDialog media={media} project={project} timeline={timeline} history={jobs} close={close} />}
+      {dialog === "checkpoints" && <Checkpoints timeline={timeline} max={project.limits.versions} close={close} />}
       {dialog === "shortcuts" && <Shortcuts close={close} />}
       {dialog === "build" && assembly && <Modal title={t("build")} close={close}>
         {!!data.clips.length && <p>{t("buildWarning")}</p>}

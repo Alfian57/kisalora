@@ -23,6 +23,7 @@ const renderView = z.object({
   outputAssetId: z.uuid(),
   updatedAt: z.iso.datetime(),
   outputReadyAt: z.iso.datetime().nullable(),
+  watermark: z.boolean().default(false),
 });
 const renderResponse = z.object({ data: renderView });
 const startedRender = z.object({ data: z.object({ id: z.uuid() }) });
@@ -58,7 +59,10 @@ function JobCard({ title, project, status, active, updatedAt, locale, ui, error,
         <h2 className={styles.cardTitle}>{title}</h2>
         <p className={styles.cardText}>{project?.name ?? ui.unavailableProject}</p>
       </div>
-      <span className={jobsStyles.status} data-active={active} role="status">{status}</span>
+      <span className={jobsStyles.status} data-active={active} role="status">
+        <span className={jobsStyles.statusDot} aria-hidden="true" />
+        <span>{status}</span>
+      </span>
     </header>
     <p className={jobsStyles.updated}>{ui.updated} · <time dateTime={updatedAt}>{time.format(new Date(updatedAt))} UTC</time></p>
     {children}
@@ -166,7 +170,11 @@ export function RenderJobCard({ initial, universeId, storyId, height, hasRetry, 
     }
   }
 
-  return <JobCard title={`MP4 · ${height}p`} project={project} status={copy.status[job.status]} active={renderActive(job)}
+  const title = job.watermark
+    ? `MP4 · ${height}p · ${copy.watermarked}`
+    : `MP4 · ${height}p`;
+
+  return <JobCard title={title} project={project} status={copy.status[job.status]} active={renderActive(job)}
     locale={locale} updatedAt={job.updatedAt} ui={ui} error={error}
     actions={project && <>
       {storyId && <Link className={styles.secondary} href={studioPath(base, "export", storyId)}>{ui.openTimeline}</Link>}

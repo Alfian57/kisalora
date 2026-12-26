@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import dialogStyles from "@/app/dialog.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
@@ -84,23 +85,24 @@ export function EpisodeSwitcher({ project, timeline }: {
 
   return (
     <div ref={wrapRef} className={styles.episodeWrap}>
-      <button
-        type="button"
-        className={styles.episodeTrigger}
-        aria-expanded={open}
-        aria-haspopup="menu"
-        title={t("switchEpisode")}
-        disabled={Boolean(switchingTo)}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <Icon name="film" size={14} />
-        <span className={styles.episodeTriggerLabel}>
-          {switchingTo
-            ? t("savingBeforeSwitch")
-            : `${currentTag ? `${currentTag} · ` : ""}${project.storyTitle}`}
-        </span>
-        <Icon name="chevronDown" size={13} />
-      </button>
+      <Tooltip content={t("switchEpisode")} wrapDisabled>
+        <button
+          type="button"
+          className={styles.episodeTrigger}
+          aria-expanded={open}
+          aria-haspopup="menu"
+          disabled={Boolean(switchingTo)}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <Icon name="film" size={14} />
+          <span className={styles.episodeTriggerLabel}>
+            {switchingTo
+              ? t("savingBeforeSwitch")
+              : `${currentTag ? `${currentTag} · ` : ""}${project.storyTitle}`}
+          </span>
+          <Icon name="chevronDown" size={13} />
+        </button>
+      </Tooltip>
 
       {open && (
         <div className={styles.episodeMenu} role="menu" aria-label={t("episodesList")}>

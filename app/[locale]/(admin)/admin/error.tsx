@@ -1,18 +1,32 @@
 "use client";
 
-import { useTranslations } from "next-intl";
-import { Icon } from "@/app/studio-icon";
-import workspace from "@/app/workspace.module.css";
-import styles from "./admin.module.css";
+import { useLocale } from "next-intl";
+import { ErrorScreen } from "@/app/_components/error-screen";
+import type { Locale } from "@/i18n/routing";
+import { extractErrorDigest } from "@/lib/error-copy";
 
-export default function AdminError({ reset }: { reset: () => void }) {
-  const t = useTranslations("admin");
-  return <div className={styles.sectionStack}>
-    <p className={styles.notice} role="alert">{t("requestFailed")}</p>
-    <div className={styles.formActions}>
-      <button type="button" className={workspace.secondary} onClick={reset}>
-        <Icon name="refresh" size={16} />{t("loadRetry")}
-      </button>
-    </div>
-  </div>;
+export default function AdminError({
+  error,
+  reset,
+  retry,
+}: {
+  error: unknown;
+  reset: () => void;
+  retry?: () => void;
+}) {
+  const rawLocale = useLocale();
+  const locale: Locale = rawLocale === "id" ? "id" : "en";
+  const digest = extractErrorDigest(error);
+  const handleRetry = retry ?? reset;
+
+  return (
+    <ErrorScreen
+      code="500"
+      compact
+      digest={digest}
+      locale={locale}
+      onRetry={handleRetry}
+      secondaryHref={`/${locale}/admin`}
+    />
+  );
 }

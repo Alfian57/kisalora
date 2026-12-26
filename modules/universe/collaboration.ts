@@ -6,6 +6,7 @@ import { getDatabase } from "@/db/client";
 import { universeInvitations, universeMembers, universes, user } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { userAvatarUrl } from "@/modules/asset/avatar";
+import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { getUniverse } from "./service";
 
 const inviteInput = z.strictObject({
@@ -72,10 +73,27 @@ export async function createInvitation(ownerId: string, universeId: string, valu
       const [projectState] = await tx.select({ ownerUserId: universes.ownerUserId, archivedAt: universes.archivedAt,
         deletedAt: universes.deletedAt }).from(universes).where(eq(universes.id, universeId)).for("update");
       if (!projectState || projectState.ownerUserId !== ownerId || projectState.archivedAt || projectState.deletedAt) throw notFound();
+      const effectivePlan = await readEffectivePlan(tx, ownerId, now, universeId);
+      const maxCollaborators = effectivePlan.limits.collaborators ?? 0;
+      if (maxCollaborators <= 0) {
+        throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+      }
       const [{ recent }] = await tx.select({ recent: count() }).from(universeInvitations).where(and(
         eq(universeInvitations.invitedBy, ownerId), gt(universeInvitations.createdAt, new Date(now.getTime() - 60 * 60_000)),
       ));
       if (recent >= 10) throw new ApiError(429, "RATE_LIMITED", "errors.rateLimited", 3600);
+      const [[{ memberCount }], [{ pendingInviteCount }]] = await Promise.all([
+        tx.select({ memberCount: count() }).from(universeMembers).where(eq(universeMembers.universeId, universeId)),
+        tx.select({ pendingInviteCount: count() }).from(universeInvitations).where(and(
+          eq(universeInvitations.universeId, universeId),
+          isNull(universeInvitations.acceptedAt),
+          isNull(universeInvitations.revokedAt),
+          gt(universeInvitations.expiresAt, now),
+        )),
+      ]);
+      if (Number(memberCount) + Number(pendingInviteCount) >= maxCollaborators) {
+        throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+      }
       const [invitee] = await tx.select({ id: user.id }).from(user).where(eq(user.email, input.email)).limit(1);
       if (invitee) {
         const [member] = await tx.select({ userId: universeMembers.userId }).from(universeMembers).where(and(

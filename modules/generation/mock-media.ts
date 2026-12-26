@@ -22,3 +22,17 @@ export async function renderMockVoice(durationSeconds: number, outputPath: strin
     "-af", "volume=0.08", "-codec:a", "libmp3lame", "-b:a", "96k", "-f", "mp3", outputPath,
   ], { timeout: 30_000, maxBuffer: 1_000_000 });
 }
+
+export async function renderMockLipSyncVideo(videoPath: string, audioPath: string, outputPath: string) {
+  await execFile("ffmpeg", [
+    "-hide_banner", "-nostdin", "-y", "-threads", "2",
+    "-i", videoPath,
+    "-i", audioPath,
+    "-map", "0:v:0",
+    "-map", "1:a:0",
+    "-c:v", "libx264", "-preset", "veryfast", "-crf", "27", "-pix_fmt", "yuv420p",
+    "-c:a", "aac", "-b:a", "96k",
+    "-shortest",
+    "-movflags", "+faststart", "-f", "mp4", outputPath,
+  ], { timeout: 120_000, maxBuffer: 2_000_000 });
+}
