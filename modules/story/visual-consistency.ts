@@ -1,9 +1,15 @@
 import "server-only";
-import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import sharp from "sharp";
 import { getDatabase } from "@/db/client";
 import {
   characterVersions,
+  characters,
+  locations,
+  generationQuotes,
+  generationJobs,
   locationVersions,
   scenes,
   shots,
@@ -13,6 +19,8 @@ import {
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { getAssetStorage, userMediaObjectKey } from "@/modules/asset/storage-adapter";
+import { lockVerifiedOwner } from "@/modules/credit/ledger";
+import { llmBudgetQuote, reserveProviderBudget } from "@/modules/generation/budget";
 import { getLlmProviderMode } from "@/modules/generation/providers/llm";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { getUniverseRole, universeAccessCondition } from "@/modules/universe/service";
@@ -30,9 +38,10 @@ export type VisualConsistencyReport = {
   shotId: string;
   shotAssetId: string;
   mode: "mock" | "sharp_heuristic" | "vision_llm";
-  overallScore: number;
-  paletteScore: number;
-  lightingScore: number;
+  overallScore: number | null;
+  paletteScore: number | null;
+  lightingScore: number | null;
+  identityEvaluated: boolean;
   comparisons: VisualConsistencyMetric[];
   recommendations: string[];
 };
@@ -150,34 +159,18 @@ export async function analyzeShotVisualConsistency(
 
   if (!row) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
-  // Locate shot's primary visual image (ShotProduction.pictureId, tail frame, or latest ready image in universe)
   const prod = row.shot.production;
-  const candidateShotAssetIds = [prod?.pictureId, row.shot.tailFrameAssetId].filter(
-    (id): id is string => typeof id === "string" && id.length > 0,
-  );
-
-  let shotAssetId = candidateShotAssetIds[0] ?? null;
-  if (!shotAssetId) {
-    const [latestImage] = await db
-      .select({ id: storedImages.id })
-      .from(storedImages)
-      .where(
-        and(
-          eq(storedImages.universeId, row.universeId),
-          eq(storedImages.assetType, "image"),
-          isNotNull(storedImages.readyAt),
-          isNull(storedImages.archivedAt),
-        ),
-      )
-      .orderBy(desc(storedImages.createdAt))
-      .limit(1);
-    shotAssetId = latestImage?.id ?? null;
-  }
-
+  const shotAssetId = prod?.videoId ? row.shot.tailFrameAssetId ?? prod.pictureId : prod?.pictureId;
   if (!shotAssetId) {
     throw new ApiError(409, "NO_SHOT_IMAGE", "errors.validation");
   }
 
+  const [shotAsset] = await db.select({ id: storedImages.id, parent: storedImages.parentAssetId }).from(storedImages)
+    .where(and(eq(storedImages.id, shotAssetId), eq(storedImages.universeId, row.universeId),
+      eq(storedImages.assetType, "image"), isNotNull(storedImages.readyAt), isNull(storedImages.archivedAt)));
+  if (!shotAsset || (prod.videoId && shotAssetId === row.shot.tailFrameAssetId && shotAsset.parent !== prod.videoId)) {
+    throw new ApiError(409, "NO_SHOT_IMAGE", "errors.validation");
+  }
   const shotBuf = await readAssetBuffer(row.ownerUserId, row.universeId, shotAssetId);
   if (!shotBuf) {
     throw new ApiError(404, "NOT_FOUND", "errors.notFound");
@@ -186,54 +179,34 @@ export async function analyzeShotVisualConsistency(
 
   // Collect linked character & location reference images
   const refTargets: Array<{ assetId: string; role: "character" | "location"; label: string }> = [];
-  if (row.shot.characterVersionId) {
-    const [charVer] = await db
-      .select({ imageId: characterVersions.imageId, label: characterVersions.label })
-      .from(characterVersions)
-      .where(eq(characterVersions.id, row.shot.characterVersionId))
-      .limit(1);
-    if (charVer?.imageId && charVer.imageId !== shotAssetId) {
-      refTargets.push({ assetId: charVer.imageId, role: "character", label: charVer.label || "Character Reference" });
+  const castIds = [...new Set([row.shot.characterVersionId, ...(row.shot.production.castVersionIds ?? [])].filter((id): id is string => Boolean(id)))];
+  if (castIds.length) {
+    const cast = await db.select({ imageId: characterVersions.imageId, label: characters.name })
+      .from(characterVersions).innerJoin(characters, eq(characterVersions.characterId, characters.id))
+      .where(and(inArray(characterVersions.id, castIds), eq(characters.universeId, row.universeId), isNotNull(characterVersions.approvedAt)));
+    for (const character of cast) if (character.imageId && character.imageId !== shotAssetId) {
+      refTargets.push({ assetId: character.imageId, role: "character", label: character.label });
     }
   }
   if (row.scene.locationVersionId) {
     const [locVer] = await db
       .select({ imageId: locationVersions.imageId, description: locationVersions.description })
-      .from(locationVersions)
-      .where(eq(locationVersions.id, row.scene.locationVersionId))
+      .from(locationVersions).innerJoin(locations, eq(locationVersions.locationId, locations.id))
+      .where(and(eq(locationVersions.id, row.scene.locationVersionId), eq(locations.universeId, row.universeId), isNotNull(locationVersions.approvedAt)))
       .limit(1);
     if (locVer?.imageId && locVer.imageId !== shotAssetId) {
       refTargets.push({ assetId: locVer.imageId, role: "location", label: "Location Reference" });
     }
   }
 
-  // If no explicit linked refs had images, compare against up to 2 approved images in universe
-  if (refTargets.length === 0) {
-    const approvedRefs = await db
-      .select({ id: storedImages.id, title: storedImages.title })
-      .from(storedImages)
-      .where(
-        and(
-          eq(storedImages.universeId, row.universeId),
-          eq(storedImages.assetType, "image"),
-          isNotNull(storedImages.readyAt),
-          isNotNull(storedImages.approvedAt),
-          isNull(storedImages.archivedAt),
-          inArray(storedImages.renderSource, ["upload", "mock", "fal"]),
-        ),
-      )
-      .orderBy(desc(storedImages.approvedAt))
-      .limit(3);
-    for (const ref of approvedRefs) {
-      if (ref.id !== shotAssetId) {
-        refTargets.push({ assetId: ref.id, role: "character", label: ref.title || "Approved Reference" });
-      }
-      if (refTargets.length >= 2) break;
-    }
-  }
-
+  const approved = refTargets.length ? await db.select({ id: storedImages.id }).from(storedImages)
+    .where(and(inArray(storedImages.id, refTargets.map((target) => target.assetId)),
+      eq(storedImages.universeId, row.universeId), isNotNull(storedImages.approvedAt),
+      isNotNull(storedImages.readyAt), isNull(storedImages.archivedAt))) : [];
+  const approvedIds = new Set(approved.map(({ id }) => id));
   const comparisons: VisualConsistencyMetric[] = [];
   for (const target of refTargets) {
+    if (!approvedIds.has(target.assetId)) continue;
     const refBuf = await readAssetBuffer(row.ownerUserId, row.universeId, target.assetId);
     if (!refBuf) continue;
     const refStats = await extractImageVisualStats(refBuf);
@@ -248,32 +221,32 @@ export async function analyzeShotVisualConsistency(
 
   const paletteScore = comparisons.length
     ? Math.round(comparisons.reduce((sum, c) => sum + c.paletteScore, 0) / comparisons.length)
-    : 85;
+    : null;
   const lightingScore = comparisons.length
     ? Math.round(comparisons.reduce((sum, c) => sum + c.lightingScore, 0) / comparisons.length)
-    : 85;
-  const overallScore = Math.round(paletteScore * 0.55 + lightingScore * 0.45);
+    : null;
+
 
   const recommendations: string[] = [];
   if (comparisons.length === 0) {
     recommendations.push("Attach an approved character or location reference image to benchmark visual drift.");
   }
-  if (paletteScore < 70) {
+  if (paletteScore !== null && paletteScore < 70) {
     recommendations.push("Color palette diverges noticeably from approved references; reinforce palette tags in your visual prompt.");
   }
-  if (lightingScore < 70) {
+  if (lightingScore !== null && lightingScore < 70) {
     recommendations.push("Lighting luminance/contrast shifted across shots; lock scene lighting and time-of-day cues.");
   }
   if (comparisons.some((c) => !c.aspectAligned)) {
     recommendations.push("Aspect ratio differs from reference framing; keep consistent framing ratio across shots.");
   }
   if (recommendations.length === 0) {
-    recommendations.push("Palette and lighting are strongly aligned with approved creative references.");
+    recommendations.push("Palette and lighting are aligned. Character identity still requires visual review.");
   }
 
   const llmMode = getLlmProviderMode();
   let mode: VisualConsistencyReport["mode"] = llmMode === "mock" ? "mock" : "sharp_heuristic";
-  let finalOverall = overallScore;
+  let finalOverall: number | null = null;
   let finalPalette = paletteScore;
   let finalLighting = lightingScore;
   let finalRecs = recommendations;
@@ -296,66 +269,63 @@ export async function analyzeShotVisualConsistency(
     allowLiveVision = (role === "owner" || role === "editor") && Boolean(effective.limits.advancedContinuity);
   }
   if (allowLiveVision && openRouterKey) {
+    let budgetJobId: string | null = null;
+    let succeeded = false;
     try {
-      const thumbShot = (await sharp(shotBuf).resize(384, 384, { fit: "inside" }).jpeg({ quality: 75 }).toBuffer()).toString("base64");
-      const firstRefBuf = await readAssetBuffer(row.ownerUserId, row.universeId, comparisons[0]!.referenceAssetId);
-      if (firstRefBuf) {
-        const thumbRef = (await sharp(firstRefBuf).resize(384, 384, { fit: "inside" }).jpeg({ quality: 75 }).toBuffer()).toString("base64");
-        const visionModel = process.env.OPENROUTER_VISION_MODEL?.trim() || "google/gemini-2.5-flash";
-        const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${openRouterKey}`,
-            "content-type": "application/json",
-          },
-          body: JSON.stringify({
-            model: visionModel,
-            response_format: { type: "json_object" },
-            max_tokens: 350,
-            messages: [
-              {
-                role: "user",
-                content: [
-                  {
-                    type: "text",
-                    text: 'Compare visual consistency between image 1 (shot) and image 2 (approved reference). Return strict JSON: {"overallScore":0-100,"paletteScore":0-100,"lightingScore":0-100,"recommendations":["short tip"]}.',
-                  },
-                  { type: "image_url", image_url: { url: `data:image/jpeg;base64,${thumbShot}` } },
-                  { type: "image_url", image_url: { url: `data:image/jpeg;base64,${thumbRef}` } },
-                ],
-              },
-            ],
-          }),
-          signal: AbortSignal.timeout(20_000),
-        });
-        if (response.ok) {
-          const body = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
-          const text = body.choices?.[0]?.message?.content;
-          if (text) {
-            const parsed = JSON.parse(text) as {
-              overallScore?: number;
-              paletteScore?: number;
-              lightingScore?: number;
-              recommendations?: string[];
-            };
-            if (
-              typeof parsed.overallScore === "number"
-              && typeof parsed.paletteScore === "number"
-              && typeof parsed.lightingScore === "number"
-            ) {
-              finalOverall = Math.max(0, Math.min(100, Math.round(parsed.overallScore)));
-              finalPalette = Math.max(0, Math.min(100, Math.round(parsed.paletteScore)));
-              finalLighting = Math.max(0, Math.min(100, Math.round(parsed.lightingScore)));
-              if (Array.isArray(parsed.recommendations) && parsed.recommendations.length > 0) {
-                finalRecs = parsed.recommendations.filter((r): r is string => typeof r === "string").slice(0, 5);
-              }
-              mode = "vision_llm";
-            }
-          }
-        }
+      const visionModel = process.env.OPENROUTER_VISION_MODEL?.trim() || "google/gemini-2.5-flash";
+      const cost = llmBudgetQuote(Number(process.env.AI_VISION_COST_MICRO_USD), 1);
+      budgetJobId = await db.transaction(async (tx) => {
+        await lockVerifiedOwner(tx, row.ownerUserId);
+        const now = new Date();
+        await reserveProviderBudget(tx, cost, now, true);
+        const [quote] = await tx.insert(generationQuotes).values({
+          ownerUserId: row.ownerUserId, universeId: row.universeId, shotId,
+          modelCode: "llm-gemini-flash", modelVersion: 1, kind: "llm", providerMode: "openrouter",
+          providerConsentVersion: "vision-processing-v1", parameters: { feature: "visual-consistency" },
+          prompt: "Visual consistency assessment", credits: 1, estimatedStorageBytes: 1,
+          estimatedProviderCost: cost, expiresAt: now,
+        }).returning({ id: generationQuotes.id });
+        const [job] = await tx.insert(generationJobs).values({
+          ownerUserId: row.ownerUserId, universeId: row.universeId, quoteId: quote.id,
+          idempotencyKey: randomUUID(), status: "PROCESSING", providerBudget: cost,
+          leaseUntil: new Date(now.getTime() + 60000),
+        }).returning({ id: generationJobs.id });
+        return job.id;
+      });
+      const image = async (buffer: Buffer) => ({
+        type: "image_url" as const, image_url: {
+          url: `data:image/jpeg;base64,${(await sharp(buffer).resize(384, 384, { fit: "inside" }).jpeg({ quality: 75 }).toBuffer()).toString("base64")}`,
+        },
+      });
+      const parts = [{ type: "text" as const, text: "Compare the shot with each labeled approved reference: character identity, wardrobe, relevant props, location, palette and lighting. Report uncertain identity instead of guessing. Return JSON {overallScore,paletteScore,lightingScore,identityEvaluated,recommendations}." }, await image(shotBuf)];
+      for (const comparison of comparisons.slice(0, 6)) {
+        const buffer = await readAssetBuffer(row.ownerUserId, row.universeId, comparison.referenceAssetId);
+        if (buffer) parts.push({ type: "text", text: `${comparison.referenceRole}: ${comparison.referenceLabel}` }, await image(buffer));
+      }
+      const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST", headers: { authorization: `Bearer ${openRouterKey}`, "content-type": "application/json" },
+        body: JSON.stringify({ model: visionModel, response_format: { type: "json_object" }, max_tokens: 350,
+          messages: [{ role: "user", content: parts }] }),
+        signal: AbortSignal.timeout(20000),
+      });
+      if (response.ok) {
+        const body = z.object({ choices: z.array(z.object({ message: z.object({ content: z.string() }) })) }).parse(await response.json());
+        const parsed = z.object({ overallScore: z.number().min(0).max(100), paletteScore: z.number().min(0).max(100),
+          lightingScore: z.number().min(0).max(100), identityEvaluated: z.boolean(), recommendations: z.array(z.string().max(500)).max(5),
+        }).parse(JSON.parse(body.choices[0]?.message.content ?? ""));
+        finalOverall = parsed.identityEvaluated ? Math.round(parsed.overallScore) : null;
+        finalPalette = Math.round(parsed.paletteScore);
+        finalLighting = Math.round(parsed.lightingScore);
+        finalRecs = parsed.recommendations;
+        mode = "vision_llm";
+        succeeded = true;
       }
     } catch {
-      // Fallback cleanly to deterministic sharp_heuristic metrics.
+      finalRecs = [...recommendations, "Vision review unavailable; review character identity manually."];
+    } finally {
+      if (budgetJobId) await db.update(generationJobs).set({ status: succeeded ? "COMPLETED" : "FAILED",
+        providerState: succeeded ? "SUCCEEDED" : "UNKNOWN", leaseUntil: null,
+        updatedAt: new Date() }).where(eq(generationJobs.id, budgetJobId));
     }
   }
 
@@ -368,5 +338,6 @@ export async function analyzeShotVisualConsistency(
     lightingScore: finalLighting,
     comparisons,
     recommendations: finalRecs,
+    identityEvaluated: mode === "vision_llm" && finalOverall !== null,
   };
 }

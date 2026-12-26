@@ -434,39 +434,32 @@ export type WhisperWordChunk = {
 };
 
 export async function transcribeFalWhisper(input: {
-  audioPath: string;
+  audioPath?: string;
   mime: string;
   language?: string;
   endpointOverride?: string;
+  requestId?: string | null;
+  onSubmitted?: (requestId: string, endpoint: string) => Promise<void>;
 }): Promise<{ text: string; words: WhisperWordChunk[] }> {
   assertFalConfigured();
   const client = getFalClient();
   const endpoint = input.endpointOverride || falEndpoint("audio-whisper");
-  const audioUrl = await uploadReference(client, { path: input.audioPath, mime: input.mime });
-  const payload: Record<string, unknown> = {
-    audio_url: audioUrl,
-    task: "transcribe",
-    chunk_level: "word",
-    version: "3",
-  };
-  if (input.language && input.language !== "auto") {
-    payload.language = input.language;
-  }
-
-  const submitted = await client.queue.submit(endpoint, {
-    input: payload,
-    storageSettings: { expiresIn: "1d" },
-  });
-  if (!submitted.request_id) {
-    throw new Error("fal.ai did not return a queue request identifier for transcription.");
+  let requestId = input.requestId;
+  if (!requestId) {
+    if (!input.audioPath) throw new Error("Missing transcription audio.");
+    const audioUrl = await uploadReference(client, { path: input.audioPath, mime: input.mime });
+    const payload: Record<string, unknown> = { audio_url: audioUrl, task: "transcribe", chunk_level: "word", version: "3" };
+    if (input.language && input.language !== "auto") payload.language = input.language;
+    const submitted = await client.queue.submit(endpoint, { input: payload, storageSettings: { expiresIn: "1d" } });
+    if (!submitted.request_id) throw new Error("fal.ai did not return a queue request identifier for transcription.");
+    requestId = submitted.request_id;
+    await input.onSubmitted?.(requestId, endpoint);
   }
   await client.queue.subscribeToStatus(endpoint, {
-    requestId: submitted.request_id,
-    mode: "polling",
-    timeout: 10 * 60_000,
+    requestId, mode: "polling", timeout: 10 * 60_000,
     pollBackoff: { initial: 1000, maximum: 5_000, multiplier: 1.4, jitter: 0.2 },
   });
-  const result = await client.queue.result(endpoint, { requestId: submitted.request_id });
+  const result = await client.queue.result(endpoint, { requestId });
   const data = result.data as Record<string, unknown> | null;
   if (!data || typeof data !== "object") {
     throw new Error("fal.ai returned an invalid transcription result.");

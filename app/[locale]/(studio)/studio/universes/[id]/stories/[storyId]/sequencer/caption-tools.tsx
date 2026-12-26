@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { z } from "zod";
+import { captionResultSchema } from "@/modules/generation/caption-contracts";
+import { timelineInput, type Snapshot } from "@/modules/timeline/contracts";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { syncCaptionsFromDialogue, type EditorScene, type Media } from "@/modules/timeline/assembly";
-import { type Clip, type Composition } from "@/modules/timeline/composition";
+import { type Composition } from "@/modules/timeline/composition";
 import { replaceCaptionsInRange } from "@/modules/timeline/editing";
 import { captionClipsToSrt, cuesToCaptionClips, parseSubtitles } from "@/modules/timeline/srt";
 import type { TextPreset } from "@/modules/timeline/text";
@@ -15,26 +17,21 @@ import { Tool } from "./controls";
 import styles from "./editor.module.css";
 
 const quoteResponseSchema = z.object({
+  quoteId: z.uuid().nullable(),
+  allowed: z.boolean(),
   credits: z.number(),
   durationMs: z.number(),
   provider: z.enum(["mock", "fal"]),
   modelCode: z.string(),
 });
 
-const generateResponseSchema = z.object({
-  provider: z.enum(["mock", "fal"]),
-  mock: z.boolean().optional(),
-  modelCode: z.string(),
-  creditsCharged: z.number(),
-  captions: z.array(z.unknown()),
-  durationMs: z.number(),
-});
-
+const generationAccepted = z.object({ jobId: z.uuid() });
+const captionJob = z.object({ status: z.string(), result: captionResultSchema.nullable() });
 const CAPTION_PRESETS: readonly TextPreset[] = ["karaoke", "subtitle", "lowerThird", "badge"];
 const CAPTION_LANGUAGES = ["auto", "en", "id", "ja", "ko", "es", "fr"] as const;
 
 export function CaptionTools({
-  storyId, storyTitle, data, media, scenes, canEdit, aiAutoCaption, owner, change, flush,
+  storyId, storyTitle, data, media, scenes, canEdit, aiAutoCaption, owner, change, flush, restore,
 }: {
   storyId: string;
   storyTitle: string;
@@ -46,6 +43,7 @@ export function CaptionTools({
   owner: boolean;
   change: (next: Composition, group?: string) => boolean;
   flush: () => Promise<{ revision: number } | null>;
+  restore: (snapshot: Snapshot) => void;
 }) {
   const t = useTranslations("editor");
   const locale = useLocale();
@@ -57,7 +55,11 @@ export function CaptionTools({
   const [stylePreset, setStylePreset] = useState<TextPreset>("karaoke");
   const [maxWordsPerCue, setMaxWordsPerCue] = useState(6);
   const [replaceExisting, setReplaceExisting] = useState(true);
-  const [quote, setQuote] = useState<{ credits: number; durationMs: number; provider: "mock" | "fal" } | null>(null);
+  const [quote, setQuote] = useState<z.infer<typeof quoteResponseSchema> | null>(null);
+  const [consent, setConsent] = useState(false);
+  const [pendingSubmission, setPendingSubmission] = useState<{ quoteId: string; key: string } | null>(null);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [result, setResult] = useState<z.infer<typeof captionResultSchema> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -87,61 +89,81 @@ export function CaptionTools({
 
   const activeQuote = aiAutoCaption && owner && audioClips.length > 0 ? quote : null;
 
-  const runAutoCaption = useCallback(async () => {
+  useEffect(() => {
+    if (!owner || !aiAutoCaption) return;
+    let active = true;
+    void fetch(`/api/v1/generation/jobs?storyId=${storyId}`).then((response) => response.json()).then(({ data }) => {
+      const latest = Array.isArray(data) ? data.find((item) => item.feature === "auto-caption" && ["QUEUED", "PROCESSING", "SAVING", "COMPLETED"].includes(item.status)) : null;
+      if (active && latest) setJobId(latest.id);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [storyId, owner, aiAutoCaption]);
+
+  useEffect(() => {
+    if (!jobId) return;
+    let active = true;
+    async function poll() {
+      try {
+        const job = await requestData(`/api/v1/generation/jobs/${jobId}`, captionJob);
+        if (!active) return;
+        if (job.status === "COMPLETED" && job.result) {
+          setResult(job.result);
+          setBusy(false);
+          window.clearInterval(timer);
+        } else if (["FAILED", "CANCELLED", "RECONCILIATION"].includes(job.status)) {
+          setError(t("autoCaptionFailed")); setBusy(false); window.clearInterval(timer);
+        } else setBusy(true);
+      } catch { /* Retry status lookup. */ }
+    }
+    const timer = window.setInterval(() => void poll(), 1500);
+    void poll();
+    return () => { active = false; window.clearInterval(timer); };
+  }, [jobId, t]);
+
+  async function runAutoCaption() {
     if (busy || !canEdit || !aiAutoCaption || !owner) return;
-    setBusy(true);
-    setError("");
+    setBusy(true); setError("");
     try {
       const saved = await flush();
-      if (!saved) {
-        setError(t("saveError"));
-        return;
-      }
-      const key = `ac:${storyId}:${saved.revision}:${scope}:${activeClipId}:${language}:${stylePreset}:${maxWordsPerCue}:${Date.now()}`;
-      const body = {
-        scope: scope === "clip" && activeClipId ? "selection" : "timeline",
+      if (!saved) throw new Error("Save required");
+      const body = { scope: scope === "clip" && activeClipId ? "selection" : "timeline",
         ...(scope === "clip" && activeClipId ? { clipIds: [activeClipId] } : {}),
-        language,
-        stylePreset,
-        maxWordsPerCue,
-        replaceExisting,
-      };
-      const result = await requestData(
-        `/api/v1/stories/${encodeURIComponent(storyId)}/timeline/auto-caption`,
-        generateResponseSchema,
-        "POST",
-        body,
-        key,
-      );
-      const generated = result.captions as Clip[];
-      if (!generated.length) {
-        notifyError(t("autoCaptionEmpty"));
-        return;
+        language, stylePreset, maxWordsPerCue, replaceExisting, ...(consent ? { providerProcessingAccepted: true } : {}) };
+      let submission = pendingSubmission;
+      if (!submission) {
+        const nextQuote = await requestData(`/api/v1/stories/${storyId}/timeline/auto-caption/quote`, quoteResponseSchema, "POST", body);
+        if (!nextQuote.allowed || !nextQuote.quoteId) throw new Error("Quote unavailable");
+        if (!quote || nextQuote.credits !== quote.credits || nextQuote.durationMs !== quote.durationMs) {
+          setQuote(nextQuote); setBusy(false); return;
+        }
+        submission = { quoteId: nextQuote.quoteId, key: crypto.randomUUID() };
+        setPendingSubmission(submission);
       }
-      const targetClip = scope === "clip" ? audioClips.find((c) => c.id === activeClipId) : undefined;
-      const range = targetClip ? { startMs: targetClip.startMs, endMs: targetClip.startMs + targetClip.durationMs } : null;
-      const updated = replaceCaptionsInRange(data, generated, range, replaceExisting);
-      change(updated);
-      notifySuccess(
-        result.provider === "mock"
-          ? t("autoCaptionDoneMock", { count: generated.length })
-          : t("autoCaptionDone", { count: generated.length, credits: result.creditsCharged }),
-      );
+      const accepted = await requestData(`/api/v1/stories/${storyId}/timeline/auto-caption`, generationAccepted,
+        "POST", { quoteId: submission.quoteId }, submission.key);
+      setPendingSubmission(null);
+      setResult(null); setJobId(accepted.jobId);
     } catch (err) {
-      if (err instanceof RequestError && (err.code === "INSUFFICIENT_CREDITS" || err.status === 402)) {
-        setError(t("autoCaptionNoCredits"));
-      } else if (err instanceof RequestError && err.status === 403) {
-        setError(t("autoCaptionUpgradeRequired"));
-      } else {
-        setError(t("autoCaptionFailed"));
-      }
-    } finally {
+      if (err instanceof RequestError) setPendingSubmission(null);
+      setError(err instanceof RequestError && err.code === "INSUFFICIENT_CREDITS" ? t("autoCaptionNoCredits") : t("autoCaptionFailed"));
       setBusy(false);
     }
-  }, [
-    activeClipId, aiAutoCaption, audioClips, busy, canEdit, change, data, flush,
-    language, maxWordsPerCue, owner, replaceExisting, scope, storyId, stylePreset, t,
-  ]);
+  }
+
+  async function applyResult() {
+    if (!result || !jobId || busy || result.appliedRevision !== undefined) return;
+    setBusy(true); setError("");
+    try {
+      const saved = await flush();
+      if (!saved) throw new Error("Save required");
+      const applied = await requestData(`/api/v1/stories/${storyId}/timeline/auto-caption/apply`, timelineInput,
+        "POST", { jobId, revision: saved.revision });
+      restore(applied);
+      setResult({ ...result, appliedRevision: applied.revision });
+      notifySuccess(t("autoCaptionDone", { count: result.captions.length, credits: result.creditsCharged }));
+    } catch { setError(t("saveError")); }
+    finally { setBusy(false); }
+  }
 
   function handleSyncDialogue() {
     const synced = syncCaptionsFromDialogue(data, scenes);
@@ -209,6 +231,12 @@ export function CaptionTools({
           {t("autoCaptionTitle")}
         </strong>
 
+        {result && result.appliedRevision === undefined && <button type="button" className={styles.primary} disabled={busy || !canEdit}
+          onClick={() => void applyResult()}>{locale === "id" ? "Terapkan caption" : "Apply captions"} ({result.captions.length})</button>}
+        {activeQuote?.provider === "fal" && <label className={styles.row}>
+          <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
+          {locale === "id" ? "Izinkan pemrosesan audio oleh provider AI" : "Allow audio processing by AI provider"}
+        </label>}
         {!aiAutoCaption ? (
           <div className={styles.upgradeCallout}>
             <p>{t("autoCaptionPaidOnly")}</p>

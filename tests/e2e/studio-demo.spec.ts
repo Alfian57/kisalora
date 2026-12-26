@@ -10,23 +10,24 @@ import creativeEn from "@/messages/creative-en.json";
 import creativeId from "@/messages/creative-id.json";
 import { createVerifiedUser, deleteFixtureUsers, isMobileProject, projectLocale } from "./fixtures";
 
-test("open and preview the auto-seeded Verdant sample on the project hub", async ({ page }, info) => {
+test("choose and preview the Verdant sample on the project hub", async ({ page }, info) => {
   const locale = projectLocale(info);
   const copy = locale === "en" ? en : id;
   const hub = locale === "en" ? hubEn : hubId;
   const editor = locale === "en" ? editorEn : editorId;
   const creative = locale === "en" ? creativeEn : creativeId;
   const folder = `Short films ${randomUUID().slice(0, 6)}`;
-  const owner = await createVerifiedUser({ locale });
+  const owner = await createVerifiedUser({ locale, freshOnboarding: true });
 
   try {
     await page.goto(`/${locale}/sign-in`);
     await page.getByLabel(copy.auth.email).fill(owner.email);
     await page.getByLabel(copy.auth.password).and(page.locator("input")).fill(owner.password);
     await page.getByRole("button", { name: copy.auth.pages["sign-in"].submit }).click();
-    await expect(page).toHaveURL(new RegExp(`/${locale}/studio$`));
-
-    // Auto-onboarding seeds The Verdant Archive automatically on first Studio visit
+    await expect(page).toHaveURL(new RegExp(`/${locale}/onboarding$`));
+    await page.getByRole("button", { name: copy.onboardingPage.continueButton }).click();
+    await expect(page).toHaveURL(/\/studio\/universes\//);
+    await page.goto(`/${locale}/studio`);
     const projectLink = page.locator("main a[href*='/studio/universes/']").first();
     await expect(projectLink).toBeVisible();
     const projectPath = new URL((await projectLink.getAttribute("href")) ?? "", page.url()).pathname;

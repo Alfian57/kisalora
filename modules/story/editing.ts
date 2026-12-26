@@ -1,8 +1,8 @@
 import "server-only";
-import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { getDatabase } from "@/db/client";
-import { dialogueLines, scenes, shots, stories, universes } from "@/db/schema";
+import { dialogueLines, scenes, shots, stories, storedImages, universes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { recordStorySnapshot } from "@/modules/history/entity-history";
 import { editUniverseContent, universeAccessCondition } from "@/modules/universe/service";
@@ -85,17 +85,24 @@ export async function editShot(ownerId: string, id: string, input: z.infer<typeo
     const [parent] = await tx.select({ id: scenes.id, storyId: scenes.storyId }).from(scenes).innerJoin(stories, eq(stories.id, scenes.storyId))
       .where(and(eq(scenes.id, sceneId), isNull(scenes.deletedAt), isNull(stories.deletedAt)));
     if (!parent) throw missing();
+    let tailFrameAssetId: string | null | undefined;
     if ("characterVersionId" in input) {
       const [current] = await tx.select({ production: shots.production }).from(shots)
         .where(and(eq(shots.id, id), eq(shots.revision, revision), isNull(shots.deletedAt)));
       if (!current) throw conflict();
-      await checkProduction(tx, universeId, { ...input, production: input.production ?? current.production });
+      const production = input.production ?? current.production;
+      await checkProduction(tx, universeId, { ...input, production });
+      const [tail] = production.videoId ? await tx.select({ id: storedImages.id }).from(storedImages).where(and(
+        eq(storedImages.parentAssetId, production.videoId), eq(storedImages.universeId, universeId),
+        eq(storedImages.renderSource, "extract"), isNotNull(storedImages.readyAt), isNotNull(storedImages.approvedAt),
+        isNull(storedImages.archivedAt))).orderBy(desc(storedImages.createdAt)).limit(1) : [];
+      tailFrameAssetId = tail?.id ?? null;
       const [outside] = await tx.select({ id: dialogueLines.id }).from(dialogueLines)
         .where(and(eq(dialogueLines.shotId, id), gt(dialogueLines.endMs, input.durationMs))).limit(1);
       if (outside) throw new ApiError(422, "DIALOGUE_OUT_OF_RANGE", "errors.validation");
     }
     const [result] = await tx.update(shots).set({
-      ...fields, ...("title" in input ? {} : { deletedAt: new Date() }), revision: revision + 1,
+      ...fields, tailFrameAssetId, ...("title" in input ? {} : { deletedAt: new Date() }), revision: revision + 1,
     }).where(and(eq(shots.id, id), eq(shots.revision, revision), isNull(shots.deletedAt))).returning({ id: shots.id, title: shots.title });
     if (!result) throw conflict();
     await tx.update(scenes).set({ revision: sql`${scenes.revision} + 1` }).where(eq(scenes.id, parent.id));

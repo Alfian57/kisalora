@@ -142,6 +142,16 @@ describe("grouped AI models, RAG grounding, and multi-angle character refs", () 
     expect(savedQuote?.compiledPrompt).toContain("Forest gate at dawn");
   });
 
+  it("rejects context identifiers from another universe even with a valid own story", async () => {
+    const { stories, scenes, shots } = await import("@/db/schema");
+    const [own] = await setup.db.insert(stories).values({ universeId: studioUniverseId, title: "Own", language: "en" }).returning();
+    const [foreign] = await setup.db.insert(stories).values({ universeId: explorerUniverseId, title: "Private foreign", language: "en" }).returning();
+    const [scene] = await setup.db.insert(scenes).values({ storyId: foreign.id, title: "Hidden", position: 1 }).returning();
+    const [shot] = await setup.db.insert(shots).values({ sceneId: scene.id, title: "Hidden shot", action: "Private action", position: 1, durationMs: 3000 }).returning();
+    await expect(retrieveUniverseContext(setup.db, { universeId: studioUniverseId, storyId: own.id, sceneId: scene.id })).rejects.toMatchObject({ status: 404 });
+    await expect(retrieveUniverseContext(setup.db, { universeId: studioUniverseId, shotId: shot.id })).rejects.toMatchObject({ status: 404 });
+  });
+
   it("retrieves multi-angle character reference notes into RAG context and harness", async () => {
     const [asset] = await setup.db
       .insert(storedImages)

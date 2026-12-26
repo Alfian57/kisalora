@@ -3,7 +3,7 @@ import { and, count, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { z } from "zod";
 import { getDatabase } from "@/db/client";
 import type { Transaction } from "@/db/connect";
-import { scenes, shots, storedImages, stories, storyTimelines, timelineCheckpoints, universes } from "@/db/schema";
+import { generationJobs, scenes, shots, storedImages, stories, storyTimelines, timelineCheckpoints, universes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { recordTimelineSnapshot } from "@/modules/history/entity-history";
 import { enforceCount } from "@/modules/plans/entitlements";
@@ -11,6 +11,8 @@ import type { PlanLimits } from "@/modules/plans/catalog";
 import { getStory } from "@/modules/story/service";
 import { editUniverseContent, universeAccessCondition } from "@/modules/universe/service";
 import { compositionSchema, emptyComposition, validateSources, type Composition } from "./composition";
+import { captionResultSchema } from "@/modules/generation/caption-contracts";
+import { replaceCaptionsInRange } from "./editing";
 import type { checkpointInput, Snapshot } from "./contracts";
 
 const fields = { revision: storyTimelines.revision, composition: storyTimelines.composition };
@@ -123,5 +125,24 @@ export function deleteCheckpoint(actorId: string, storyId: string, id: string) {
       .returning({ id: timelineCheckpoints.id });
     if (!deleted) throw missing();
     return deleted;
+  });
+}
+
+export function applyGeneratedCaptions(actorId: string, storyId: string, jobId: string, revision: number) {
+  return edit(actorId, storyId, null, async (context) => {
+    const [job] = await context.tx.select({ result: generationJobs.result }).from(generationJobs)
+      .where(and(eq(generationJobs.id, jobId), eq(generationJobs.ownerUserId, actorId),
+        eq(generationJobs.universeId, context.universeId), eq(generationJobs.status, "COMPLETED"))).for("update");
+    const parsed = captionResultSchema.safeParse(job?.result);
+    if (!parsed.success || parsed.data.storyId !== storyId) throw missing();
+    const result = parsed.data;
+    if (result.appliedRevision !== undefined) return context.current;
+    if (result.revision !== context.current.revision || revision !== context.current.revision) throw new ApiError(409, "REVISION_CONFLICT", "errors.revisionConflict");
+    const composition = replaceCaptionsInRange(context.current.composition, result.captions, result.range, result.replaceExisting);
+    if (composition === context.current.composition) throw new ApiError(409, "TRACK_LOCKED", "errors.conflict");
+    const saved = await persist(context, storyId, actorId, composition);
+    await context.tx.update(generationJobs).set({ result: { ...result, appliedRevision: saved.revision } })
+      .where(eq(generationJobs.id, jobId));
+    return saved;
   });
 }

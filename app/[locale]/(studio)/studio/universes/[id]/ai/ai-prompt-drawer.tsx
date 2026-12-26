@@ -32,6 +32,7 @@ const quoteSchema = z.object({
     prompt: z.string(),
     negativePrompt: z.string().optional(),
     contextSources: z.array(contextSourceSchema).optional(),
+    recommendedReferences: z.array(z.object({ assetId: z.string(), label: z.string() })).optional(),
     modelCode: z.string(),
     displayName: z.string().optional(),
   }),
@@ -280,6 +281,7 @@ export function AiPromptWorkbench({
           modelCode,
           ...(provider === "fal" && consent ? { providerProcessingAccepted: true } : {}),
           parameters,
+          ...(hasEntityContext && !effectiveRefs.length && activeKind !== "audio" ? { referenceSelection: "auto" } : {}),
           referenceVersionIds: effectiveRefs,
         }),
       });
@@ -420,7 +422,7 @@ export function AiPromptWorkbench({
           </div>
         )}
 
-        <ModelPicker
+        <ModelPicker universeId={universeId}
           kind={activeKind}
           value={selectedModelCode}
           languageFilter={activeKind === "audio" ? language : undefined}
@@ -568,7 +570,7 @@ export function AiPromptWorkbench({
           <button
             type="submit"
             className={css.primaryBtn}
-            disabled={busy || (!prompt.trim() && !hasEntityContext) || (needsReference && references.length === 0)}
+            disabled={busy || (!prompt.trim() && !hasEntityContext) || (needsReference && references.length === 0 && !hasEntityContext)}
           >
             <Icon name="sparkles" size={15} />
             {t("estimateAndGenerate")}
@@ -585,6 +587,7 @@ export function AiPromptWorkbench({
                 <div><dt>{t("afterLabel")}</dt><dd>{quote.availableCredits - quote.creditAmount}</dd></div>
               )}
             </dl>
+            {quote.recommendedReferences?.length ? <p>{isId ? "Referensi yang digunakan" : "References used"} · {quote.recommendedReferences.map((ref) => ref.label).join(" · ")}</p> : null}
             {quote.contextSources && quote.contextSources.length > 0 && (
               <div className={css.presetRow} aria-label="RAG Context">
                 {quote.contextSources.map((src) => (

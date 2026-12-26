@@ -17,7 +17,7 @@ import {
 } from "@/db/schema";
 import { planFeaturesInput, updatePlanFeatures } from "@/modules/admin/plans";
 import { createQuote, getGenerationWorkspaceStatus, submitJob } from "@/modules/generation/service";
-import { commitGeneratedScene, previewGeneratedScene } from "@/modules/generation/scene-generator";
+import { commitGeneratedScene, enqueueScene, previewGeneratedScene, quoteGeneratedScene } from "@/modules/generation/scene-generator";
 import { processGeneration, recoverGeneration } from "@/modules/generation/worker";
 import { expireAndReadCredit } from "@/modules/credit/ledger";
 import { approveCharacter, approveLocation, createCharacter, createLocation } from "@/modules/story/references";
@@ -205,7 +205,7 @@ describe("AI Film Studio, Scene Generator, and Dynamic Admin Plan Features", () 
       episode: 1,
     });
 
-    const preview = await previewGeneratedScene(owner.id, story.id, {
+    const quote = await quoteGeneratedScene(owner.id, story.id, {
       prompt: "Elara menyusup ke Menara Kaca saat hujan badai untuk mengambil Kunci Lentera.",
       modelCode: "llm-deepseek-v3",
       shotCount: 4,
@@ -217,6 +217,13 @@ describe("AI Film Studio, Scene Generator, and Dynamic Admin Plan Features", () 
       includeDialogue: true,
     });
 
+    const accepted = await enqueueScene(owner.id, story.id, quote.quoteId, "scene-flow-regression");
+    expect((await enqueueScene(owner.id, story.id, quote.quoteId, "scene-flow-regression")).jobId).toBe(accepted.jobId);
+    const { processGeneration } = await import("@/modules/generation/worker");
+    await processGeneration(setup.db, accepted.jobId);
+    const { getJob } = await import("@/modules/generation/service");
+    const { sceneResultSchema } = await import("@/modules/generation/scene-contracts");
+    const preview = sceneResultSchema.parse((await getJob(setup.db, owner.id, accepted.jobId)).result);
     expect(preview.provider).toBe("mock");
     expect(preview.blueprint.shots).toHaveLength(4);
     expect(preview.blueprint.locationVersionId).toBe(loc.versionId);
@@ -228,7 +235,8 @@ describe("AI Film Studio, Scene Generator, and Dynamic Admin Plan Features", () 
       ...preview.blueprint,
       title: "Penyusupan Menara Kaca",
     };
-    const committed = await commitGeneratedScene(owner.id, story.id, { blueprint: edited });
+    const committed = await commitGeneratedScene(owner.id, story.id, { blueprint: edited, jobId: accepted.jobId });
+    expect(await commitGeneratedScene(owner.id, story.id, { blueprint: edited, jobId: accepted.jobId })).toEqual(committed);
     expect(committed.title).toBe("Penyusupan Menara Kaca");
     expect(committed.shotIds).toHaveLength(4);
 

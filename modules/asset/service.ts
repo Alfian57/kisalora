@@ -2,11 +2,12 @@ import "server-only";
 import { rm } from "node:fs/promises";
 import { and, count, desc, eq, ilike, inArray, isNotNull, isNull, lt, notExists, or, sql } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
-import { assetDependencies, renderJobs, storedImages, stories, storyTimelines, timelineCheckpoints, universes } from "@/db/schema";
+import { assetDependencies, characters, characterVersions, characterReferenceSlots, generationJobs, generationQuotes, referenceSlots, renderJobs, storedImages, stories, storyTimelines, timelineCheckpoints, universes } from "@/db/schema";
 import type { AssetMetadata, AssetQuery, BulkAssetCommand } from "./library";
 import { ApiError } from "@/lib/http";
 import { getStorageBackend } from "@/lib/config";
 import { editUniverseContent, getUniverse, requireUniverseOwner, universeAccessCondition } from "@/modules/universe/service";
+import { recordCharacterSnapshot } from "@/modules/history/snapshots";
 import { ensureAssetBaseline, recordAssetSnapshot } from "@/modules/history/graph-asset-history";
 import { imageReservationSize, receiveImage } from "./receive-image";
 import {
@@ -434,6 +435,40 @@ export async function approveImage(ownerId: string, id: string) {
     const updated = await tx.update(storedImages).set({ approvedAt: new Date() }).where(and(
       eq(storedImages.id, id), isNull(storedImages.approvedAt),
     )).returning({ id: storedImages.id });
+    if (file.archivedAt) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    if (file.assetType === "video") {
+      await tx.update(storedImages).set({ approvedAt: new Date() }).where(and(
+        eq(storedImages.parentAssetId, id), eq(storedImages.universeId, file.universeId),
+        eq(storedImages.renderSource, "extract"), isNotNull(storedImages.readyAt), isNull(storedImages.archivedAt)));
+    }
+    if (file.generationJobId && file.assetType === "image" && updated.length > 0) {
+      const [job] = await tx.select({ parameters: generationQuotes.parameters }).from(generationJobs)
+        .innerJoin(generationQuotes, eq(generationJobs.quoteId, generationQuotes.id))
+        .where(and(eq(generationJobs.id, file.generationJobId), eq(generationJobs.universeId, file.universeId), eq(generationJobs.status, "COMPLETED")));
+      const params = job?.parameters;
+      if (params?.characterVersionId) {
+        const [version] = await tx.select({ id: characterVersions.id, characterId: characterVersions.characterId,
+          profile: characterVersions.profile, revision: characterVersions.revision }).from(characterVersions)
+          .innerJoin(characters, eq(characterVersions.characterId, characters.id))
+          .where(and(eq(characterVersions.id, params.characterVersionId), eq(characters.universeId, file.universeId)));
+        const slot = referenceSlots.find((value) => value === params.targetSlot);
+        if (version && slot) {
+          await tx.insert(characterReferenceSlots).values({ versionId: version.id, slot, assetId: id, notes: "" })
+            .onConflictDoUpdate({ target: [characterReferenceSlots.versionId, characterReferenceSlots.slot], set: { assetId: id } });
+          await recordCharacterSnapshot(tx, { characterId: version.characterId, actorUserId: ownerId,
+            changeType: "gallery_updated", summary: slot, versionId: version.id });
+        } else if (version && typeof params.customLookIndex === "number" && params.characterRevision === version.revision) {
+          const gallery = version.profile?.gallery ?? [];
+          if (gallery[params.customLookIndex]) {
+            const next = gallery.map((item, index) => index === params.customLookIndex ? { ...item, imageId: id } : item);
+            await tx.update(characterVersions).set({ profile: { ...version.profile, gallery: next }, revision: version.revision + 1 })
+              .where(eq(characterVersions.id, version.id));
+            await recordCharacterSnapshot(tx, { characterId: version.characterId, actorUserId: ownerId,
+              changeType: "gallery_updated", summary: gallery[params.customLookIndex].name, versionId: version.id });
+          }
+        }
+      }
+    }
     if (updated.length > 0) {
       await recordAssetSnapshot(tx, {
         assetId: id,

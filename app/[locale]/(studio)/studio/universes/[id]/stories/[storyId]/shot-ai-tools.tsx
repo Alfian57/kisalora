@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useLocale } from "next-intl";
 import type messages from "@/messages/en.json";
 import type { VisualConsistencyReport } from "@/modules/story/visual-consistency";
 import styles from "@/app/workspace.module.css";
@@ -38,7 +39,9 @@ export function ShotAiTools({
   providerMode: "mock" | "fal";
   copy: ShotToolsCopy;
 }) {
+  const locale = useLocale();
   const [vcBusy, setVcBusy] = useState(false);
+  const [visionConsent, setVisionConsent] = useState(false);
   const [vcReport, setVcReport] = useState<VisualConsistencyReport | null>(null);
   const [vcError, setVcError] = useState<string | null>(null);
 
@@ -61,7 +64,7 @@ export function ShotAiTools({
       const response = await fetch(`/api/v1/shots/${shotId}/visual-consistency`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify(visionConsent ? { providerProcessingAccepted: true } : {}),
       });
       if (!response.ok) {
         setVcError(copy.visualConsistency.errorGeneric);
@@ -172,6 +175,9 @@ export function ShotAiTools({
   return (
     <section className={styles.panel} style={{ marginTop: "1rem", display: "grid", gap: "0.85rem" }}>
       <div style={{ display: "flex", gap: "0.65rem", flexWrap: "wrap", alignItems: "center" }}>
+        <label><input type="checkbox" checked={visionConsent} disabled={vcBusy} onChange={(event) => setVisionConsent(event.target.checked)} />
+          {locale === "id" ? "Izinkan analisis visual AI eksternal" : "Allow external AI visual analysis"}
+        </label>
         <button type="button" className={styles.secondary} disabled={vcBusy} onClick={() => void runVisualCheck()}>
           {vcBusy ? copy.visualConsistency.running : copy.visualConsistency.buttonLabel}
         </button>
@@ -181,10 +187,12 @@ export function ShotAiTools({
       {vcReport ? (
         <div style={{ display: "grid", gap: "0.35rem", fontSize: "0.86rem" }}>
           <div>
-            <strong>{copy.visualConsistency.overallScore}:</strong> {vcReport.overallScore}/100 ·{" "}
-            <strong>{copy.visualConsistency.paletteScore}:</strong> {vcReport.paletteScore} ·{" "}
-            <strong>{copy.visualConsistency.lightingScore}:</strong> {vcReport.lightingScore} ({copy.visualConsistency.modeLabel}: {vcReport.mode})
+            <strong>{copy.visualConsistency.overallScore}:</strong> {vcReport.overallScore === null ? "—" : `${vcReport.overallScore}/100`} ·{" "}
+            <strong>{copy.visualConsistency.paletteScore}:</strong> {vcReport.paletteScore ?? "—"} ·{" "}
+            <strong>{copy.visualConsistency.lightingScore}:</strong> {vcReport.lightingScore ?? "—"} ({copy.visualConsistency.modeLabel}: {vcReport.mode})
           </div>
+          {!vcReport.identityEvaluated && <p style={{ margin: 0 }}>{locale === "id"
+            ? "Identitas karakter memerlukan tinjauan visual." : "Character identity requires visual review."}</p>}
           <ul style={{ margin: 0, paddingLeft: "1.1rem" }}>
             {vcReport.recommendations.map((rec, i) => <li key={i}>{rec}</li>)}
           </ul>

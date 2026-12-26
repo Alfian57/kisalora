@@ -124,11 +124,14 @@ jobs:
           STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run db:migrate
           STORAGE_ROOT="$PWD/.local/test-storage" bun run db:seed:test
           STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run build
+          bun run worker:build
       - name: Run Playwright E2E tests (${{ matrix.project }})
         run: |
+          STORAGE_ROOT="$PWD/.local/test-storage" node --env-file=env/.env.test build/worker/index.mjs > .local/e2e-worker.log 2>&1 &
+          WORKER_PID=$!
           STORAGE_ROOT="$PWD/.local/test-storage" bun run test:web:prod > .local/e2e-web.log 2>&1 &
           WEB_PID=$!
-          trap 'kill $WEB_PID 2>/dev/null || true' EXIT
+          trap 'kill $WEB_PID $WORKER_PID 2>/dev/null || true' EXIT
           for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:3107/readyz >/dev/null 2>&1; then
               break
@@ -136,6 +139,7 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:3107/readyz
+          kill -0 "$WORKER_PID"
           curl -fsS http://127.0.0.1:3107/en/sign-in >/dev/null 2>&1 || true
           bun --env-file=env/.env.test run playwright test --project=${{ matrix.project }}
       - uses: actions/upload-artifact@v4
@@ -146,6 +150,7 @@ jobs:
             playwright-report/
             test-results/
             .local/e2e-web.log
+            .local/e2e-worker.log
           retention-days: 7
 
   e2e-cross-browser:

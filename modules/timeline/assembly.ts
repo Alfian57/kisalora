@@ -128,12 +128,15 @@ export function assembleStoryboard(scenes: EditorScene[], media: Map<string, Med
 
       // Fixed Frame-0 reverse-snap bug: hold tailFrameAssetId (video's LAST frame) instead of Frame 0!
       const remaining = shot.durationMs - length;
-      const holdStill = media.get(shot.tailFrameAssetId ?? "") ?? media.get(shot.pictureId ?? "");
+      const holdStill = media.get(shot.tailFrameAssetId ?? "") ?? (picture.type === "image" ? picture : undefined);
       if (remaining > 0 && holdStill) {
         result.clips.push({
           ...createClip("V1", cursor + length, remaining, holdStill.id),
           shotId: shot.id,
         });
+      } else if (remaining > 0 && picture.type === "video" && picture.durationMs) {
+        result.clips.push({ ...createClip("V1", cursor + length, remaining, picture.id),
+          shotId: shot.id, freezeAtSourceMs: Math.max(0, picture.durationMs - 50), muted: true });
       } else {
         missingMs += Math.max(0, remaining);
       }

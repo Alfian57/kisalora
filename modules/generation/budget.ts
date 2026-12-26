@@ -1,5 +1,5 @@
-import { sql, and, gte, isNotNull } from "drizzle-orm";
-import { generationJobs } from "@/db/schema";
+import { sql, and, eq, ne, gte, isNotNull } from "drizzle-orm";
+import { generationJobs, generationQuotes } from "@/db/schema";
 import type { Transaction } from "@/db/connect";
 import { ApiError } from "@/lib/api-error";
 import { getModelRegistryEntry } from "./model-registry";
@@ -39,9 +39,18 @@ export function budgetQuote(
   return cost;
 }
 
-export async function reserveProviderBudget(tx: Transaction, cost: number, now: Date) {
-  const daily = setting(process.env.FAL_DAILY_BUDGET_MICRO_USD);
-  const monthly = setting(process.env.FAL_MONTHLY_BUDGET_MICRO_USD);
+export function llmBudgetQuote(costPerCall: number, calls: number) {
+  const max = setting(process.env.AI_LLM_MAX_JOB_MICRO_USD);
+  const cost = costPerCall * calls;
+  if (!max || !Number.isSafeInteger(cost) || cost <= 0 || cost > max) {
+    throw new ApiError(503, "PROVIDER_BUDGET_UNAVAILABLE", "errors.unavailable");
+  }
+  return cost;
+}
+
+export async function reserveProviderBudget(tx: Transaction, cost: number, now: Date, llm = false) {
+  const daily = setting(llm ? process.env.AI_LLM_DAILY_BUDGET_MICRO_USD : process.env.FAL_DAILY_BUDGET_MICRO_USD);
+  const monthly = setting(llm ? process.env.AI_LLM_MONTHLY_BUDGET_MICRO_USD : process.env.FAL_MONTHLY_BUDGET_MICRO_USD);
   if (!daily || !monthly) throw new ApiError(503, "PROVIDER_BUDGET_UNAVAILABLE", "errors.unavailable");
   const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
@@ -49,7 +58,9 @@ export async function reserveProviderBudget(tx: Transaction, cost: number, now: 
   const [{ today, month }] = await tx.select({
     today: sql<number>`coalesce(sum(${generationJobs.providerBudget}::bigint) FILTER (WHERE ${generationJobs.createdAt} >= ${dayStart.toISOString()}::timestamptz),0)`.mapWith(Number),
     month: sql<number>`coalesce(sum(${generationJobs.providerBudget}::bigint),0)`.mapWith(Number),
-  }).from(generationJobs).where(and(gte(generationJobs.createdAt, monthStart), isNotNull(generationJobs.providerBudget)));
+  }).from(generationJobs).innerJoin(generationQuotes, eq(generationJobs.quoteId, generationQuotes.id))
+    .where(and(gte(generationJobs.createdAt, monthStart), isNotNull(generationJobs.providerBudget),
+      llm ? eq(generationQuotes.kind, "llm") : ne(generationQuotes.kind, "llm")));
   if (today + cost > daily || month + cost > monthly) {
     throw new ApiError(503, "PROVIDER_BUDGET_EXCEEDED", "errors.unavailable");
   }

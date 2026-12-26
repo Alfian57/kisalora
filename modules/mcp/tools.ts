@@ -6,8 +6,8 @@ import { assertWritesEnabled } from "@/lib/maintenance";
 import { browseAssets } from "@/modules/asset/service";
 import { readUsage } from "@/modules/credit/usage";
 import { quoteInput, jobInput } from "@/modules/generation/contracts";
-import { sceneGeneratePreviewInput } from "@/modules/generation/scene-contracts";
-import { previewGeneratedScene } from "@/modules/generation/scene-generator";
+import { sceneGenerateCommitInput, sceneGeneratePreviewInput } from "@/modules/generation/scene-contracts";
+import { commitGeneratedScene, enqueueScene, quoteGeneratedScene } from "@/modules/generation/scene-generator";
 import { createQuote, getJob, listModelsForAccount, submitJob } from "@/modules/generation/service";
 import { updateDialogueLine } from "@/modules/story/dialogue";
 import { editShot } from "@/modules/story/editing";
@@ -210,9 +210,9 @@ export const mcpTools: readonly McpToolDefinition[] = [
     "list_ai_models",
     "List grouped AI models (image, video, llm, audio) available on the user's current plan.",
     "read",
-    z.strictObject({}),
-    { type: "object", properties: {} },
-    (ctx) => listModelsForAccount(getDatabase(), ctx.userId),
+    z.strictObject({ universeId: uuid.optional() }),
+    { type: "object", properties: { universeId: { type: "string", format: "uuid" } } },
+    (ctx, args) => listModelsForAccount(getDatabase(), ctx.userId, args.universeId),
   ),
   makeSchema(
     "get_generation_job",
@@ -461,8 +461,8 @@ export const mcpTools: readonly McpToolDefinition[] = [
 
   // GENERATE (3)
   makeSchema(
-    "generate_scene_blueprint",
-    "Generate a grounded storyboard scene blueprint preview using a selected LLM model.",
+    "quote_scene_blueprint",
+    "Quote a grounded storyboard scene blueprint using a selected LLM model.",
     "generate",
     sceneGeneratePreviewInput.extend({ storyId: uuid }),
     {
@@ -472,13 +472,34 @@ export const mcpTools: readonly McpToolDefinition[] = [
         storyId: { type: "string", format: "uuid" },
         prompt: { type: "string" },
         modelCode: { type: "string" },
+        shotCount: { type: "integer", minimum: 2, maximum: 10 },
+        tone: { type: "string" }, pacing: { type: "string", enum: ["slow", "balanced", "fast"] },
+        language: { type: "string" }, locationVersionId: { type: ["string", "null"], format: "uuid" },
+        characterVersionIds: { type: "array", items: { type: "string", format: "uuid" }, maxItems: 6 },
+        includeDialogue: { type: "boolean" }, providerProcessingAccepted: { type: "boolean", const: true },
       },
     },
-    (ctx, { storyId, ...fields }) => previewGeneratedScene(ctx.userId, storyId, fields),
+    (ctx, { storyId, ...fields }) => quoteGeneratedScene(ctx.userId, storyId, fields),
+  ),
+  makeSchema(
+    "generate_scene_blueprint", "Queue a quoted scene blueprint. Poll get_generation_job for the result.",
+    "generate", z.strictObject({ storyId: uuid, quoteId: uuid, idempotencyKey: z.string().min(8).max(128) }),
+    { type: "object", required: ["storyId", "quoteId", "idempotencyKey"], properties: {
+      storyId: { type: "string", format: "uuid" }, quoteId: { type: "string", format: "uuid" }, idempotencyKey: { type: "string" },
+    } },
+    (ctx, args) => enqueueScene(ctx.userId, args.storyId, args.quoteId, args.idempotencyKey),
+  ),
+  makeSchema(
+    "commit_scene_blueprint", "Commit a reviewed, completed scene blueprint to its original story.",
+    "write", sceneGenerateCommitInput.extend({ storyId: uuid, jobId: uuid }),
+    { type: "object", required: ["storyId", "jobId", "blueprint"], properties: {
+      storyId: { type: "string", format: "uuid" }, jobId: { type: "string", format: "uuid" }, blueprint: { type: "object" },
+    } },
+    (ctx, { storyId, ...input }) => commitGeneratedScene(ctx.userId, storyId, input),
   ),
   makeSchema(
     "create_generation_quote",
-    "Create a server-verified credit quote for an image, video, audio, or llm generation job.",
+    "Create a server-verified credit quote for an image, video, or voice generation job. Use quote_scene_blueprint for LLM scenes.",
     "generate",
     quoteInput,
     {
@@ -488,9 +509,10 @@ export const mcpTools: readonly McpToolDefinition[] = [
       properties: {
         universeId: { type: "string", format: "uuid" },
         shotId: { type: "string", format: "uuid" },
-        kind: { type: "string", enum: ["image", "video", "audio", "llm"] },
+        kind: { type: "string", enum: ["image", "video", "audio"] },
         modelCode: { type: "string", minLength: 1, maxLength: 40 },
         providerProcessingAccepted: { type: "boolean", const: true },
+        referenceSelection: { type: "string", enum: ["manual", "auto"] },
         referenceVersionIds: {
           type: "array",
           items: { type: "string", format: "uuid" },
@@ -534,6 +556,7 @@ export const mcpTools: readonly McpToolDefinition[] = [
       properties: {
         quoteId: { type: "string", format: "uuid" },
         idempotencyKey: { type: "string" },
+        acknowledgedWarningIds: { type: "array", items: { type: "string" } },
       },
     },
     (ctx, { idempotencyKey, ...args }) => submitJob(getDatabase(), ctx.userId, args, idempotencyKey),

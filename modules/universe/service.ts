@@ -293,7 +293,8 @@ export async function deleteUniverse(ownerId: string, id: string) {
     await tx.delete(universeInvitations).where(eq(universeInvitations.universeId, id));
     await tx.delete(portfolioEntries).where(eq(portfolioEntries.universeId, id));
 
-    await tx.update(generationQuotes).set({ shotId: null }).where(eq(generationQuotes.universeId, id));
+    await tx.update(generationJobs).set({ result: null }).where(eq(generationJobs.universeId, id));
+    await tx.update(generationQuotes).set({ shotId: null, taskInput: null }).where(eq(generationQuotes.universeId, id));
 
     const storyRows = await tx.select({ id: stories.id }).from(stories).where(eq(stories.universeId, id));
     const storyIds = storyRows.map((row) => row.id);

@@ -236,3 +236,6 @@ ALTER TABLE "generation_quotes" ADD CONSTRAINT "generation_quotes_video_referenc
 ALTER TABLE "universes" ADD CONSTRAINT "universes_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "universes_organization_idx" ON "universes" USING btree ("organization_id");--> statement-breakpoint
 ALTER TABLE "users" ADD CONSTRAINT "users_onboarding_goal_check" CHECK ("users"."onboarding_goal" IS NULL OR "users"."onboarding_goal" IN ('story', 'short_video', 'characters'));
+--> statement-breakpoint
+ALTER TABLE "generation_jobs" ADD COLUMN "result" jsonb;--> statement-breakpoint
+ALTER TABLE "generation_quotes" ADD COLUMN "task_input" jsonb;

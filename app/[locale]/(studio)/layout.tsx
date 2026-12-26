@@ -11,7 +11,6 @@ import { accountCanChangePassword, requireAuthenticatedAccount } from "@/lib/aut
 import { readUsage } from "@/modules/credit/usage";
 import { userAvatarUrl } from "@/modules/asset/avatar";
 import { getStudioSidebarData, type StudioSidebarData } from "@/modules/universe/hub";
-import { ensureWelcomeSampleProject } from "@/modules/universe/onboarding";
 import { ForcedPasswordChangeDialog } from "@/app/password-change/forced-password-change-dialog";
 import { StudioRoot, type StudioAccount } from "./studio/chrome/studio-root";
 import styles from "./studio/chrome/studio.module.css";
@@ -44,7 +43,6 @@ async function AccountWorkspace({ children }: { children: ReactNode }) {
       {children}
     </StudioRoot>;
   }
-  await ensureWelcomeSampleProject(account.id, locale);
   const [usage, canChangePassword, sidebar, userRow] = await Promise.all([
     readUsage(getDatabase(), account.id),
     accountCanChangePassword(account.id),

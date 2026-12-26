@@ -193,7 +193,7 @@ POST /generation/jobs with Idempotency-Key header (unique per operation) and bod
 - `POST/DELETE /api/v1/me/avatar` & `GET /api/v1/users/:id/avatar` — private avatar upload (512px WebP under `STORAGE_ROOT/users/<userId>/avatars/`) and authorized streaming (`X-Accel-Redirect`).
 - `PATCH /api/v1/me/tours` — persist guided tour state (`completed`, `skipped`, `reset`) for `studio` and `project` tours.
 - `GET/POST /api/v1/me/mcp-tokens` & `DELETE /api/v1/me/mcp-tokens/:id` — personal Bearer token CRUD (`ksl_...`, SHA-256 hashed, scopes `read | write | generate`).
-- `POST /api/v1/mcp` — Streamable HTTP JSON-RPC 2.0 MCP server (27 domain tools + 2 resources, Bearer auth, Origin DNS-rebinding guard, PG-backed 60 req/min rate limit).
+- `POST /api/v1/mcp` — Streamable HTTP JSON-RPC 2.0 MCP server (29 domain tools + 2 resources, Bearer auth, Origin DNS-rebinding guard, PG-backed 60 req/min rate limit).
 - `POST /api/v1/support/chat` — bilingual RAG customer support chatbot strictly allowlisted to public product docs, FAQs, and live public catalog facts; rejects `system`/`tool` roles, enforces PG-backed rate limits, and scrubs secrets/HTML.
 
 ## Newly Implemented Platform Endpoints (Waves 2–5)
@@ -209,3 +209,11 @@ POST /generation/jobs with Idempotency-Key header (unique per operation) and bod
 - `GET/POST /api/v1/billing/project-pass` — list active One-Project Passes or create a `$14 USD` / 30-day single-universe checkout intent (`mock` or Dodo).
 - `POST /api/v1/shots/:id/visual-consistency` — deterministic Sharp visual consistency scoring + optional consent/role/plan-gated OpenRouter vision augmentation.
 - `GET/POST /api/v1/teams`, `GET/PATCH/DELETE /api/v1/teams/:id`, `POST /api/v1/teams/:id/invitations`, `POST /api/v1/teams/invitations/accept`, `DELETE /api/v1/teams/:id/members/:memberId`, `PATCH /api/v1/universes/:id/team` — Organization / Team Workspaces CRUD, hashed invitations, seat-cap enforcement, and project linking.
+
+### Structured generation jobs
+- `POST /api/v1/stories/:id/generate-scene/quote` accepts the scene request and returns the quote ID, price, balance and effective shot count.
+- `POST /api/v1/stories/:id/generate-scene/preview` and `POST /api/v1/stories/:id/timeline/auto-caption` accept `{ quoteId }` and an `Idempotency-Key`; both return HTTP 202 with a job ID.
+- `GET /api/v1/generation/jobs?storyId=...` lists matching jobs; `GET /api/v1/generation/jobs/:id` includes the completed structured result.
+- `POST /api/v1/stories/:id/generate-scene/commit` requires `{ jobId, blueprint }`. The originating story and storyboard revision are verified.
+- `POST /api/v1/stories/:id/timeline/auto-caption/apply` accepts `{ jobId, revision }`. The timeline service validates the saved revision and applies the persisted caption result.
+- Generation quotes accept optional `referenceSelection: "auto" | "manual"`; the quotation returns the actual reference IDs. `GET /api/v1/ai/models?universeId=...` reports the owner's project-specific entitlements.

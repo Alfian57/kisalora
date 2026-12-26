@@ -1,7 +1,6 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { OnboardingGoal } from "@/db/schema";
@@ -53,8 +52,8 @@ export function OnboardingWizard({
     },
   ];
 
-  async function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
+  async function finish(action: typeof starterAction) {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -64,8 +63,8 @@ export function OnboardingWizard({
         body: JSON.stringify({
           goal,
           locale,
-          starterAction,
-          ...(starterAction === "blank" && projectName.trim() ? { projectName: projectName.trim() } : {}),
+          starterAction: action,
+          ...(action === "blank" && projectName.trim() ? { projectName: projectName.trim() } : {}),
           projectLanguage: locale,
         }),
       });
@@ -89,15 +88,15 @@ export function OnboardingWizard({
   }
 
   return (
-    <form onSubmit={handleSubmit} style={{ display: "grid", gap: "1.5rem", maxWidth: "64rem", margin: "0 auto" }}>
+    <form onSubmit={(event) => { event.preventDefault(); void finish(starterAction); }} style={{ display: "grid", gap: "1.5rem", maxWidth: "64rem", margin: "0 auto" }}>
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem", flexWrap: "wrap" }}>
         <div>
           <h1 className={styles.title}>{copy.title}</h1>
           <p className={styles.intro}>{copy.subtitle}</p>
         </div>
-        <Link className={styles.secondary} href={`/${initialLocale}/studio`}>
+        <button type="button" className={styles.secondary} disabled={busy} onClick={() => void finish("skip")}>
           {copy.skipLink}
-        </Link>
+        </button>
       </header>
 
       <section className={styles.panel} aria-labelledby="onboarding-goal-heading">

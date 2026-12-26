@@ -5,7 +5,8 @@ import { promisify } from "node:util";
 import { eq } from "drizzle-orm";
 import sharp from "sharp";
 import type { Transaction } from "@/db/connect";
-import { assetDependencies, shots, storedImages } from "@/db/schema";
+import { assetDependencies, storedImages } from "@/db/schema";
+import { enforceAccountCapacity, readEffectivePlan } from "@/modules/plans/entitlements";
 import { commitStagedAsset, createScratchFilePath, deleteAssetObject } from "@/modules/asset/storage";
 
 const execFile = promisify(execFileCallback);
@@ -47,8 +48,7 @@ export async function extractAndPersistVideoTailFrame(
   const tempPath = await createScratchFilePath(`tail-${tailId}-${randomUUID()}.png`);
 
   try {
-    try {
-      await execFile(
+    await execFile(
         "ffmpeg",
         [
           "-nostdin",
@@ -57,34 +57,16 @@ export async function extractAndPersistVideoTailFrame(
           "error",
           "-y",
           "-sseof",
-          "-0.15",
+          "-0.5",
           "-i",
           input.videoPath,
+          "-vf", "reverse",
           "-frames:v",
           "1",
           tempPath,
         ],
         { timeout: 25_000, maxBuffer: 256_000 },
       );
-    } catch {
-      // Fallback for ultra-short clips where -sseof -0.15 seeks before start
-      await execFile(
-        "ffmpeg",
-        [
-          "-nostdin",
-          "-hide_banner",
-          "-loglevel",
-          "error",
-          "-y",
-          "-i",
-          input.videoPath,
-          "-frames:v",
-          "1",
-          tempPath,
-        ],
-        { timeout: 25_000, maxBuffer: 256_000 },
-      );
-    }
 
     const [fileInfo, meta, rawBytes] = await Promise.all([
       stat(tempPath),
@@ -116,16 +98,11 @@ export async function extractAndPersistVideoTailFrame(
         width: meta.width,
         height: meta.height,
         readyAt: input.now,
-        approvedAt: input.now,
       })
       .where(eq(storedImages.id, tailId));
 
-    if (input.shotId) {
-      await tx
-        .update(shots)
-        .set({ tailFrameAssetId: tailId })
-        .where(eq(shots.id, input.shotId));
-    }
+    const { limits } = await readEffectivePlan(tx, input.ownerUserId, input.now, input.universeId);
+    await enforceAccountCapacity(tx, input.ownerUserId, limits);
     await tx
       .insert(assetDependencies)
       .values({

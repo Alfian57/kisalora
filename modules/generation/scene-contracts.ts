@@ -27,7 +27,10 @@ export type BuiltInSceneTone = (typeof sceneTones)[number];
 export type SceneTone = string;
 export type ScenePacing = (typeof scenePacings)[number];
 
-const bcp47Tag = z.string().trim().min(2).max(35).default("en");
+const bcp47Tag = z.string().trim().min(2).max(35).transform((value, ctx) => {
+  try { return Intl.getCanonicalLocales(value)[0]!; }
+  catch { ctx.addIssue({ code: "custom", message: "Invalid language tag." }); return z.NEVER; }
+});
 
 export const sceneGeneratePreviewInput = z.strictObject({
   prompt: z.string().trim().min(5).max(2000),
@@ -39,6 +42,7 @@ export const sceneGeneratePreviewInput = z.strictObject({
   locationVersionId: z.uuid().nullable().default(null),
   characterVersionIds: z.array(z.uuid()).max(6).default([]),
   includeDialogue: z.boolean().default(true),
+  providerProcessingAccepted: z.literal(true).optional(),
 });
 
 export type SceneGeneratePreviewInput = z.infer<typeof sceneGeneratePreviewInput>;
@@ -55,8 +59,9 @@ export const generatedShotSchema = z.strictObject({
   title: z.string().trim().min(1).max(120),
   action: z.string().trim().min(1).max(2000),
   camera: z.string().trim().max(160).default(""),
-  durationMs: z.number().int().min(1000).max(60_000),
+  durationMs: z.number().int().min(1000).max(10_000),
   characterVersionId: z.uuid().nullable().default(null),
+  castVersionIds: z.array(z.uuid()).max(6).optional(),
   visualPrompt: z.string().trim().max(2000).default(""),
   dialogue: z.array(generatedDialogueLineSchema).max(4).default([]),
 }).refine(
@@ -86,6 +91,18 @@ export type GeneratedShot = z.infer<typeof generatedShotSchema>;
 
 export const sceneGenerateCommitInput = z.strictObject({
   blueprint: sceneBlueprintSchema,
+  jobId: z.uuid().optional(),
+  acceptContextChange: z.literal(true).optional(),
 });
 
 export type SceneGenerateCommitInput = z.infer<typeof sceneGenerateCommitInput>;
+
+export const sceneResultSchema = z.object({
+  kind: z.literal("scene"), storyId: z.uuid(), storyStamp: z.string(),
+  provider: z.enum(["mock", "llm"]), modelCode: z.string(), modelDisplayName: z.string(),
+  creditsCharged: z.number(), blueprint: sceneBlueprintSchema,
+  qualityWarnings: z.array(z.enum(["requestGrounding", "repeatedBeat", "stateChange"])).optional(),
+  remainingSceneSlots: z.number(), maxShotsPerScene: z.number(),
+  applied: z.object({ sceneId: z.uuid(), title: z.string(), shotIds: z.array(z.uuid()) }).optional(),
+});
+export type SceneResult = z.infer<typeof sceneResultSchema>;

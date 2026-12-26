@@ -107,6 +107,7 @@ export function GenerateImage({
   );
   const [selectedModel, setSelectedModel] = useState<SelectableAiModel | undefined>(undefined);
   const [language, setLanguage] = useState<"en" | "id">(line?.spokenLanguage.toLowerCase().startsWith("id") ? "id" : "en");
+  const [autoReferences, setAutoReferences] = useState(Boolean(shotId));
   const [providerConsent, setProviderConsent] = useState(false);
   const needsAcknowledgment = quote?.warnings.some((warning) => !warning.acknowledged);
   const durationSpec = selectedModel?.capabilities?.durationSpec;
@@ -145,10 +146,10 @@ export function GenerateImage({
                 prompt,
                 aspectRatio,
                 ...(negativePrompt.trim() ? { negativePrompt: negativePrompt.trim() } : {}),
-                ...(kind === "video" ? { durationSeconds } : {}),
+                ...(kind === "video" ? { durationSeconds, ...(supportsEndFrame && endReferenceId ? { endReferenceId } : {}) } : {}),
               },
           modelCode: selectedModelCode,
-          ...(supportsEndFrame && endReferenceId ? { endReferenceId } : {}),
+          ...(autoReferences && kind !== "audio" ? { referenceSelection: "auto" } : {}),
           referenceVersionIds: (kind === "image" || kind === "video")
             ? references.slice(0, selectedModel?.maxReferences ?? (kind === "video" ? 1 : 6))
             : [],
@@ -236,7 +237,7 @@ export function GenerateImage({
             <option value="audio">{copy.voice}</option>
           </select>
         </label>
-        <ModelPicker
+        <ModelPicker universeId={universeId}
           kind={kind}
           value={selectedModelCode}
           languageFilter={kind === "audio" ? language : undefined}
@@ -345,6 +346,7 @@ export function GenerateImage({
                   disabled={busy}
                   onClick={() => {
                     setQuote(null);
+                    setAutoReferences(false);
                     setReferences((prev) =>
                       prev.includes(previousTailFrameId) ? prev : [previousTailFrameId, ...prev].slice(0, maxAllowedRefs),
                     );
@@ -360,11 +362,12 @@ export function GenerateImage({
               images={images}
               selectedIds={references}
               max={maxAllowedRefs}
-              required={needsReference}
+              required={needsReference && !autoReferences}
               disabled={busy}
               compact
               onChange={(nextRefs) => {
                 setQuote(null);
+                setAutoReferences(false);
                 setReferences(nextRefs);
                 if (nextRefs.length > 0 && kind === "image" && (selectedModel?.maxReferences ?? 0) === 0) {
                   const refCapable = availableModels.find((m) => m.allowedByPlan !== false && (m.maxReferences ?? 0) > 0);
@@ -387,6 +390,9 @@ export function GenerateImage({
             )}
           </>
         )}
+        {kind !== "audio" && shotId && <label className={styles.checkRow}><input type="checkbox" checked={autoReferences} onChange={(event) => { setAutoReferences(event.target.checked); resetQuote(); }} />
+          {isId ? "Pilih referensi otomatis dari shot dan karakter" : "Automatically select shot and character references"}
+        </label>}
         {kind === "audio" && <p className={styles.cardText}>{studio("voiceHelp")}</p>}
         {provider === "fal" && (
           <label className={styles.checkRow}>
@@ -398,7 +404,7 @@ export function GenerateImage({
           </label>
         )}
         <div className={styles.actions}>
-          <button className={styles.secondary} disabled={busy || (needsReference && references.length === 0)} type="submit">{copy.estimate}</button>
+          <button className={styles.secondary} disabled={busy || (needsReference && references.length === 0 && !autoReferences)} type="submit">{copy.estimate}</button>
         </div>
         {busy && !quote && <p role="status">{copy.working}</p>}
       </form>

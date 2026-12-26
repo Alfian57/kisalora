@@ -14,15 +14,11 @@ import { z } from "zod";
 import type { Database, Transaction } from "@/db/connect";
 import {
   assetDependencies,
-  characters,
-  characterReferenceSlots,
-  characterVersions,
   dialogueLines,
   generationJobs,
   generationModelCatalog,
   generationOutbox,
   generationQuotes,
-  referenceSlots,
   stories,
   storedImages,
   universes,
@@ -31,7 +27,6 @@ import {
 import { assertSafePublicHttpsUrl } from "@/lib/net/ssrf";
 import { assetFiles, commitStagedAsset, deleteAssetObject, materializeAsset } from "@/modules/asset/storage";
 import { settleCredits } from "@/modules/credit/ledger";
-import { recordCharacterSnapshot } from "@/modules/history/snapshots";
 import { generationModels, terminalStatuses } from "./contracts";
 import { extractAndPersistVideoTailFrame } from "./frame-extractor";
 import {
@@ -369,9 +364,80 @@ function isMissingSchemaError(error: unknown): boolean {
   return /pgboss/i.test(message) && /does not exist/i.test(message);
 }
 
+async function processStructuredTask(
+  db: Database,
+  claim: NonNullable<Awaited<ReturnType<typeof claimJob>>>,
+  quote: typeof generationQuotes.$inferSelect,
+) {
+  try {
+    if (!quote.parameters.storyId) throw new Error("The target story is unavailable.");
+    const [activeStory] = await db.select({ id: stories.id }).from(stories)
+      .innerJoin(universes, eq(stories.universeId, universes.id))
+      .where(and(eq(stories.id, quote.parameters.storyId), eq(stories.universeId, quote.universeId),
+        isNull(stories.deletedAt), isNull(universes.deletedAt), isNull(universes.archivedAt)));
+    if (!activeStory) throw new Error("The target story is unavailable.");
+    if (quote.providerMode !== "mock" && !claim.providerRequestId) {
+      const [started] = await db.update(generationJobs).set({ providerState: "SUBMITTING", updatedAt: new Date() })
+        .where(and(eq(generationJobs.id, claim.id), eq(generationJobs.attemptToken, claim.attemptToken), isNull(generationJobs.cancelRequestedAt)))
+        .returning({ id: generationJobs.id });
+      if (!started || !claim.providerBudget) throw new Error("Provider processing is unavailable.");
+    }
+    const result = quote.kind === "llm"
+      ? await (await import("./scene-task")).executeSceneTask(quote)
+      : await (await import("./caption-task")).executeCaptionTask(db, quote, {
+        requestId: claim.providerRequestId, endpoint: claim.providerEndpoint,
+        onSubmitted: async (requestId, endpoint) => {
+          const [saved] = await db.update(generationJobs).set({ providerRequestId: requestId, providerEndpoint: endpoint,
+            providerState: "SUBMITTED", updatedAt: new Date() })
+            .where(and(eq(generationJobs.id, claim.id), eq(generationJobs.attemptToken, claim.attemptToken)))
+            .returning({ id: generationJobs.id });
+          if (!saved) throw new Error("Could not persist transcription request.");
+        },
+      });
+    await db.transaction(async (tx) => {
+      const current = await lockJob(tx, claim.ownerUserId, claim.id);
+      if (current?.attemptToken !== claim.attemptToken || current.status !== "PROCESSING") return;
+      const [target] = await tx.select({ id: stories.id }).from(stories)
+        .where(and(eq(stories.id, activeStory.id), isNull(stories.deletedAt)));
+      if (current.cancelRequestedAt || !target) {
+        await releaseGeneration(tx, claim.ownerUserId, claim.id, "CANCELLED", new Date(), null);
+        return;
+      }
+      if (!await settleCredits(tx, claim.ownerUserId, claim.id, "COMMIT", new Date())) throw new Error("Reservation already settled.");
+      await tx.update(generationJobs).set({ result, status: "COMPLETED", providerState: "SUCCEEDED",
+        leaseUntil: null, attemptToken: null, updatedAt: new Date() }).where(eq(generationJobs.id, claim.id));
+    });
+  } catch (error) {
+    await db.transaction(async (tx) => {
+      const current = await lockJob(tx, claim.ownerUserId, claim.id);
+      if (current?.attemptToken !== claim.attemptToken || current.status !== "PROCESSING") return;
+      const now = new Date();
+      const code = safeWorkerError(error).code ?? "GENERATION_FAILED";
+      if (quote.providerMode === "fal" && current.providerRequestId && !current.cancelRequestedAt && code !== "NO_TRANSCRIPTION") {
+        if (current.attempts < maxAttempts) {
+          await tx.update(generationJobs).set({ leaseUntil: now, updatedAt: now }).where(eq(generationJobs.id, claim.id));
+          await tx.update(generationOutbox).set({ publishedAt: null, notBefore: new Date(now.getTime() + 2000) }).where(eq(generationOutbox.jobId, claim.id));
+        } else {
+          await tx.update(generationJobs).set({ status: "RECONCILIATION", providerState: "UNKNOWN",
+            errorCode: "PROVIDER_RESULT_REQUIRES_RECONCILIATION", leaseUntil: null, attemptToken: null, updatedAt: now })
+            .where(eq(generationJobs.id, claim.id));
+        }
+        return;
+      }
+      await releaseGeneration(tx, claim.ownerUserId, claim.id, current.cancelRequestedAt ? "CANCELLED" : "FAILED",
+        now, current.cancelRequestedAt ? null : code);
+    });
+  }
+}
+
 export async function processGeneration(db: Database, id: string) {
   const claim = await claimJob(db, id, new Date());
   if (!claim) return;
+  const [quote] = await db.select().from(generationQuotes).where(eq(generationQuotes.id, claim.quoteId));
+  if (quote?.taskInput && (quote.kind === "llm" || quote.parameters.feature === "auto-caption")) {
+    await processStructuredTask(db, claim, quote);
+    return;
+  }
   let temporary: string | undefined;
   const materializedCleanups: Array<() => Promise<void>> = [];
   try {
@@ -549,45 +615,6 @@ async function saveOutput(
     const derivedTitle = input.parameters.title?.trim()
       || input.prompt.replace(/\s+/g, " ").trim().slice(0, 72)
       || `AI ${input.kind}`;
-    const targetSlot =
-      input.kind === "image"
-      && input.parameters.characterVersionId
-      && input.parameters.targetSlot
-      && (referenceSlots as readonly string[]).includes(input.parameters.targetSlot)
-        ? (input.parameters.targetSlot as (typeof referenceSlots)[number])
-        : null;
-    const customLookIndex =
-      input.kind === "image"
-      && input.parameters.characterVersionId
-      && typeof input.parameters.customLookIndex === "number"
-      && Number.isInteger(input.parameters.customLookIndex)
-      && input.parameters.customLookIndex >= 0
-        ? input.parameters.customLookIndex
-        : null;
-
-    const ownedCharacterVersion =
-      (targetSlot || customLookIndex !== null) && input.parameters.characterVersionId
-        ? (
-            await tx
-              .select({
-                characterId: characterVersions.characterId,
-                profile: characterVersions.profile,
-                revision: characterVersions.revision,
-              })
-              .from(characterVersions)
-              .innerJoin(characters, eq(characters.id, characterVersions.characterId))
-              .innerJoin(universes, eq(universes.id, characters.universeId))
-              .where(
-                and(
-                  eq(characterVersions.id, input.parameters.characterVersionId),
-                  eq(characters.universeId, claim.universeId),
-                  eq(universes.ownerUserId, claim.ownerUserId),
-                ),
-              )
-              .limit(1)
-          )[0] ?? null
-        : null;
-
     await tx.update(storedImages).set({
       originalName: `kisalora-${input.providerMode}-${claim.id}.${extension(input.kind)}`,
       title: derivedTitle.slice(0, 120),
@@ -596,7 +623,6 @@ async function saveOutput(
       originProvider: input.providerMode === "fal" ? (input.endpoint || falEndpoint(input.modelCode)) : "mock",
       assetType: input.kind, renderSource: input.providerMode, mime: metadata.mime, bytes, sha256: hash,
       width: metadata.width, height: metadata.height, durationMs: metadata.durationMs, readyAt: now,
-      ...(ownedCharacterVersion && (targetSlot || customLookIndex !== null) ? { approvedAt: now } : {}),
     }).where(and(eq(storedImages.id, input.imageId), isNull(storedImages.readyAt)));
 
     // Record asset provenance edges (asset_dependencies)
@@ -647,12 +673,12 @@ async function saveOutput(
     // Auto-link completed dialogue TTS audio back onto its dialogue line (universe-scoped!)
     if (input.kind === "audio" && input.parameters.dialogueId) {
       const [line] = await tx
-        .select({ id: dialogueLines.id })
+        .select({ id: dialogueLines.id, text: dialogueLines.text })
         .from(dialogueLines)
         .innerJoin(stories, eq(stories.id, dialogueLines.storyId))
         .where(and(eq(dialogueLines.id, input.parameters.dialogueId), eq(stories.universeId, claim.universeId)))
         .limit(1);
-      if (line) {
+      if (line && line.text === input.parameters.text) {
         await tx
           .update(dialogueLines)
           .set({ audioId: input.imageId, updatedAt: now })
@@ -669,53 +695,10 @@ async function saveOutput(
         videoPath: stagedFile,
         videoTitle: derivedTitle,
         folder: defaultFolder,
-        shotId: input.shotId,
         now,
       }).catch(() => undefined);
     }
 
-    if (ownedCharacterVersion && targetSlot && input.parameters.characterVersionId) {
-      await tx
-        .insert(characterReferenceSlots)
-        .values({
-          versionId: input.parameters.characterVersionId,
-          slot: targetSlot,
-          assetId: input.imageId,
-          notes: "",
-        })
-        .onConflictDoUpdate({
-          target: [characterReferenceSlots.versionId, characterReferenceSlots.slot],
-          set: { assetId: input.imageId },
-        });
-      await recordCharacterSnapshot(tx, {
-        characterId: ownedCharacterVersion.characterId,
-        actorUserId: claim.ownerUserId,
-        changeType: "gallery_updated",
-        summary: targetSlot,
-        versionId: input.parameters.characterVersionId,
-      });
-    } else if (ownedCharacterVersion && customLookIndex !== null && input.parameters.characterVersionId) {
-      const gallery = ownedCharacterVersion.profile?.gallery ?? [];
-      if (gallery[customLookIndex]) {
-        const nextGallery = gallery.map((item, idx) =>
-          idx === customLookIndex ? { ...item, imageId: input.imageId } : item,
-        );
-        await tx
-          .update(characterVersions)
-          .set({
-            profile: { ...(ownedCharacterVersion.profile ?? {}), gallery: nextGallery },
-            revision: ownedCharacterVersion.revision + 1,
-          })
-          .where(eq(characterVersions.id, input.parameters.characterVersionId));
-        await recordCharacterSnapshot(tx, {
-          characterId: ownedCharacterVersion.characterId,
-          actorUserId: claim.ownerUserId,
-          changeType: "gallery_updated",
-          summary: gallery[customLookIndex].name,
-          versionId: input.parameters.characterVersionId,
-        });
-      }
-    }
     if (!await settleCredits(tx, claim.ownerUserId, claim.id, "COMMIT", now)) {
       throw new Error("Credit reservation already settled.");
     }
@@ -745,6 +728,7 @@ export async function recoverGeneration(db: Database, now = new Date()) {
     .innerJoin(generationQuotes, eq(generationQuotes.id, generationJobs.quoteId))
     .where(and(
       eq(generationQuotes.kind, "llm"),
+      isNull(generationQuotes.taskInput),
       eq(generationJobs.status, "PROCESSING"),
       lte(generationJobs.leaseUntil, now),
     ))
