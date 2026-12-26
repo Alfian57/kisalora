@@ -883,11 +883,13 @@ export const generationQuotes = pgTable("generation_quotes", {
     prompt?: string;
     text?: string;
     language?: string;
-    feature?: "general" | "character" | "world" | "place" | "scene" | "shot" | "editor" | "auto-caption";
+    feature?: "general" | "character" | "world" | "place" | "scene" | "shot" | "editor" | "auto-caption" | "visual-consistency";
     title?: string;
     folder?: string;
     aspectRatio?: "1:1" | "16:9" | "9:16" | "4:3" | "3:4";
     characterVersionId?: string;
+    customLookIndex?: number;
+    characterRevision?: number;
     locationVersionId?: string;
     worldRecordId?: string;
     storyId?: string;
@@ -910,6 +912,7 @@ export const generationQuotes = pgTable("generation_quotes", {
     relayFromShotId?: string;
     continuityWeave?: string;
   }>().notNull().default({}),
+  taskInput: jsonb("task_input").$type<unknown>(),
   prompt: text("prompt").notNull(),
   compiledPrompt: text("compiled_prompt").notNull().default(""),
   negativePrompt: text("negative_prompt").notNull().default(""),
@@ -947,6 +950,7 @@ export const generationJobs = pgTable("generation_jobs", {
   providerEndpoint: varchar("provider_endpoint", { length: 120 }),
   providerRequestId: varchar("provider_request_id", { length: 120 }),
   errorCode: varchar("error_code", { length: 48 }),
+  result: jsonb("result").$type<unknown>(),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (table) => [

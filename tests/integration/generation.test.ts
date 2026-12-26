@@ -184,11 +184,11 @@ const execFile = promisify(execFileCallback);
       periodStart: new Date(Date.now() - 60_000), periodEnd: new Date(Date.now() + 60_000),
     });
     await db.insert(creditGrants).values({
-      ownerUserId: account.id, source: "TOPUP", mode: "mock", sourceEvent: `manual:${account.id}`, totalCredits: 20,
+      ownerUserId: account.id, source: "TOPUP", mode: "mock", sourceEvent: `manual:${account.id}`, totalCredits: 50,
     }).returning().then(async ([grant]) => {
       await db.insert(creditLedger).values({
         ownerUserId: account.id, grantId: grant.id, eventKey: `grant:${grant.id}`,
-        type: "GRANT", availableDelta: 20, reservedDelta: 0,
+        type: "GRANT", availableDelta: 50, reservedDelta: 0,
       });
     });
     const referenceId = await reference(account.id, project.id);
@@ -209,7 +209,7 @@ const execFile = promisify(execFileCallback);
     const { stdout } = await execFile("ffprobe", ["-v", "error", "-show_entries", "format=format_name,duration", "-of", "json", paths.original]);
     expect(stdout).toContain("mp4");
     expect(Number(JSON.parse(stdout).format.duration)).toBeGreaterThan(4.8);
-    expect(await readUsage(db, account.id)).toMatchObject({ available: 0, reserved: 0, reservedStorageBytes: 0 });
+    expect(await readUsage(db, account.id)).toMatchObject({ available: 30, reserved: 0, reservedStorageBytes: 0 });
   });
 
   it("generates a labeled mock audio preview for both supported voice locales", async () => {

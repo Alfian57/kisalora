@@ -51,6 +51,7 @@ export async function createVerifiedUser({
   locale = "en",
   mustChangePassword = false,
   skipWelcomeSample = false,
+  freshOnboarding = false,
   tourState = COMPLETED_TOURS,
   grantCredits = 0,
   plan,
@@ -63,6 +64,7 @@ export async function createVerifiedUser({
   locale?: "en" | "id";
   mustChangePassword?: boolean;
   skipWelcomeSample?: boolean;
+  freshOnboarding?: boolean;
   tourState?: UserTourState;
   grantCredits?: number;
   plan?: "starter" | "creator" | "studio";
@@ -134,6 +136,10 @@ export async function createVerifiedUser({
       });
     }
 
+    if (!freshOnboarding && !skipWelcomeSample && role === "user" && !mustChangePassword) {
+      const { seedWelcomeSampleProject } = await import("@/modules/universe/sample-seed");
+      await seedWelcomeSampleProject(db, created.id, locale);
+    }
     return { id: created!.id, email, password, name, role, locale };
   } finally {
     await pool.end();
@@ -323,26 +329,21 @@ export async function deleteFixtureUsers(ids: string[]) {
           // Lock target users so concurrent onboarding/requests serialize cleanly
           await tx.select({ id: user.id }).from(user).where(inArray(user.id, valid)).for("update");
 
-          const userJobRows = await tx
-            .select({ id: generationJobs.id })
-            .from(generationJobs)
-            .where(inArray(generationJobs.ownerUserId, valid));
-          const jobIds = userJobRows.map((r) => r.id);
-
+          const ledgerUsers = new Set(
+            (await tx.select({ ownerUserId: creditLedger.ownerUserId }).from(creditLedger)
+              .where(inArray(creditLedger.ownerUserId, valid))).map((row) => row.ownerUserId),
+          );
+          const deletableIds = valid.filter((id) => !ledgerUsers.has(id));
+          const userJobRows = deletableIds.length ? await tx.select({ id: generationJobs.id }).from(generationJobs)
+            .where(inArray(generationJobs.ownerUserId, deletableIds)) : [];
+          const jobIds = userJobRows.map((row) => row.id);
           if (jobIds.length) {
+            await tx.update(storedImages).set({ generationJobId: null }).where(inArray(storedImages.generationJobId, jobIds));
             await tx.delete(creditAllocations).where(inArray(creditAllocations.jobId, jobIds));
             await tx.delete(creditReservations).where(inArray(creditReservations.jobId, jobIds));
             await tx.delete(generationOutbox).where(inArray(generationOutbox.jobId, jobIds));
             await tx.delete(generationJobs).where(inArray(generationJobs.id, jobIds));
           }
-          await tx.delete(creditReservations).where(inArray(creditReservations.ownerUserId, valid));
-          const ledgerUsers = new Set(
-            (await tx
-              .select({ ownerUserId: creditLedger.ownerUserId })
-              .from(creditLedger)
-              .where(inArray(creditLedger.ownerUserId, valid))).map((r) => r.ownerUserId),
-          );
-          const deletableIds = valid.filter((id) => !ledgerUsers.has(id));
           if (deletableIds.length) {
             const ownedUniverseRows = await tx
               .select({ id: universes.id })

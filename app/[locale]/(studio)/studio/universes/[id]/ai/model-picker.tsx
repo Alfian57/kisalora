@@ -64,6 +64,7 @@ export type SelectableAiModel = z.infer<typeof modelSchema>;
 
 export function ModelPicker({
   kind,
+  universeId,
   value,
   onChange,
   onModelsLoaded,
@@ -72,6 +73,7 @@ export function ModelPicker({
   label,
 }: {
   kind: ModelKind;
+  universeId?: string;
   value: string;
   onChange: (modelCode: string, model: SelectableAiModel | undefined) => void;
   onModelsLoaded?: (models: SelectableAiModel[]) => void;
@@ -86,7 +88,7 @@ export function ModelPicker({
 
   useEffect(() => {
     let active = true;
-    fetch("/api/v1/ai/models", { cache: "no-store" })
+    fetch(`/api/v1/ai/models${universeId ? `?universeId=${encodeURIComponent(universeId)}` : ""}`, { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((json: unknown) => {
         if (!active || !json) return;
@@ -103,10 +105,10 @@ export function ModelPicker({
     return () => {
       active = false;
     };
-  }, [kind, onModelsLoaded]);
+  }, [kind, onModelsLoaded, universeId]);
 
   const filtered = useMemo(
-    () => (languageFilter ? models.filter((m) => !m.language || m.language === languageFilter) : models),
+    () => models.filter((m) => m.code !== "audio-whisper" && (!languageFilter || !m.language || m.language === languageFilter)),
     [models, languageFilter],
   );
 

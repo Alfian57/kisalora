@@ -166,8 +166,8 @@ export function compilePromptWithHarness(input: {
 }): CompiledPrompt {
   const { feature, kind, targetSlot, context } = input;
   const maxLength = Math.max(400, input.maxLength ?? 2_400);
-  const userText = sanitizeText(input.userPrompt ?? "", 1_100);
-  const continuityText = sanitizeText(input.continuityAnchor ?? context.continuityAnchor ?? "", 600);
+  const userText = sanitizeText(input.userPrompt ?? "", 4_000);
+  const continuityText = sanitizeText(input.continuityAnchor ?? context.continuityAnchor ?? "", 1_200);
 
   const prioritizedBlocks: string[] = [];
 
@@ -194,26 +194,11 @@ export function compilePromptWithHarness(input: {
     prioritizedBlocks.push(`Immediate Prior Context: ${context.previousBeats.slice(-2).join(" | ")}`);
   }
 
-  // PRIORITY 3: Modality & Motion Craft Directive
-  if (kind === "video") {
-    prioritizedBlocks.push(
-      "Cinematic image-to-video motion: preserve exact facial identity, outfit seams, prop placement, and ambient lighting from the anchor frame; smooth motivated camera movement and physically coherent transitions.",
-    );
-  } else if (kind !== "audio" && !targetSlot) {
-    prioritizedBlocks.push(defaultVisualHarnessByFeature[feature] ?? defaultVisualHarnessByFeature.general);
-  }
-
-  // PRIORITY 4: Canonical Subjects, Location & Props
-  if (context.characters.length > 0) {
-    prioritizedBlocks.push(context.characters.map((ch) => formatCharacterBlock(ch, targetSlot)).join("\n"));
-  }
-  if (context.locations.length > 0) {
-    prioritizedBlocks.push(context.locations.map(formatLocationBlock).join("\n"));
-  }
-  if (context.props.length > 0) {
-    prioritizedBlocks.push(
-      `Props: ${context.props.map((p) => `${p.title} (${sanitizeText(p.description, 120)})`).join("; ")}.`,
-    );
+  // Give every linked subject a share of the prompt before adding optional craft cues.
+  prioritizedBlocks.push(...context.characters.map((ch) => formatCharacterBlock(ch, targetSlot)));
+  prioritizedBlocks.push(...context.locations.map(formatLocationBlock));
+  if (context.props.length) {
+    prioritizedBlocks.push(`Props: ${context.props.map((p) => `${p.title} (${sanitizeText(p.description, 120)})`).join("; ")}.`);
   }
 
   // PRIORITY 5: Universe Visual Bible & Style
@@ -242,6 +227,13 @@ export function compilePromptWithHarness(input: {
     prioritizedBlocks.push(styleBlockParts.join(". "));
   }
 
+  const essentialCount = prioritizedBlocks.length;
+  if (kind === "video") {
+    prioritizedBlocks.push("Preserve identity, wardrobe, held props and lighting. Use motivated camera movement and physically coherent motion.");
+  } else if (kind !== "audio" && !targetSlot) {
+    prioritizedBlocks.push(defaultVisualHarnessByFeature[feature] ?? defaultVisualHarnessByFeature.general);
+  }
+
   // PRIORITY 6: World Lore & Story Script Excerpt (LLM / remaining budget)
   if (context.storySummary && kind === "llm") {
     prioritizedBlocks.push(
@@ -268,23 +260,35 @@ export function compilePromptWithHarness(input: {
     ? Math.max(120, maxLength - inlineAvoidFooter.length - 2)
     : maxLength;
 
-  // Assemble cleanly within bodyMaxLength, preserving highest-priority blocks whole
-  let compiled = "";
-  for (const block of prioritizedBlocks) {
-    if (!block) continue;
-    const candidate = compiled ? `${compiled}\n\n${block}` : block;
-    if (candidate.length <= bodyMaxLength) {
-      compiled = candidate;
-    } else if (!compiled) {
-      compiled = block.slice(0, bodyMaxLength);
-      break;
-    } else {
-      const remaining = bodyMaxLength - compiled.length - 2;
-      if (remaining >= 90) {
-        compiled = `${compiled}\n\n${block.slice(0, remaining - 1)}…`;
-      }
-      break;
+  const essential = prioritizedBlocks.slice(0, essentialCount);
+  const separatorLength = Math.max(0, essential.length - 1) * 2;
+  const available = Math.max(0, bodyMaxLength - separatorLength);
+  const compact = (block: string, budget: number) => {
+    if (block.length <= budget) return block;
+    if (budget < 2) return block.slice(0, budget);
+    const candidate = block.slice(0, budget - 1);
+    const boundary = candidate.lastIndexOf(" ");
+    return (boundary > budget * 0.7 ? candidate.slice(0, boundary) : candidate) + "…";
+  };
+  // Water-fill the budget so a long action or character description cannot eliminate later canon.
+  let remaining = available;
+  const allocations = essential.map(() => 0);
+  const pending = new Set(essential.map((_, index) => index));
+  while (pending.size && remaining > 0) {
+    const share = Math.max(1, Math.floor(remaining / pending.size));
+    for (const index of pending) {
+      const amount = Math.min(share, essential[index].length - allocations[index], remaining);
+      allocations[index] += amount;
+      remaining -= amount;
+      if (allocations[index] >= essential[index].length) pending.delete(index);
+      if (!remaining) break;
     }
+  }
+  let compiled = essential.map((block, index) => compact(block, allocations[index])).filter(Boolean).join("\n\n");
+  for (const block of prioritizedBlocks.slice(essentialCount)) {
+    const budget = bodyMaxLength - compiled.length - (compiled ? 2 : 0);
+    if (budget < 90) break;
+    compiled += (compiled ? "\n\n" : "") + compact(block, budget);
   }
   if (inlineAvoidFooter) {
     compiled = compiled ? `${compiled}\n\n${inlineAvoidFooter}` : inlineAvoidFooter;

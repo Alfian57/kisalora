@@ -53,6 +53,8 @@ const MUTATION_METHODS = ["POST", "PUT", "PATCH"] as const;
  * state-action routes keyed solely by route params, or alternate protocols).
  */
 const NON_JSON_OR_PARAM_ONLY_MUTATIONS = new Set([
+  "POST app/api/v1/account/export/route.ts",
+  "POST app/api/v1/admin/billing-reviews/reconcile/route.ts",
   "POST app/api/v1/auth/email-verification/resend/route.ts",
   "POST app/api/v1/mcp/route.ts",
   "POST app/api/v1/me/avatar/route.ts",
@@ -66,13 +68,19 @@ const NON_JSON_OR_PARAM_ONLY_MUTATIONS = new Set([
   "POST app/api/v1/assets/[id]/history/[historyId]/restore/route.ts",
   "POST app/api/v1/asset-versions/[id]/approve/route.ts",
   "POST app/api/v1/billing/cancel/route.ts",
+  "POST app/api/v1/billing/cancel-change/route.ts",
+  "POST app/api/v1/billing/checkout/[id]/cancel/route.ts",
+  "POST app/api/v1/billing/checkout/[id]/sync/route.ts",
   "POST app/api/v1/billing/portal/route.ts",
+  "POST app/api/v1/billing/reactivate/route.ts",
   "POST app/api/v1/characters/[id]/history/[historyId]/restore/route.ts",
   "POST app/api/v1/generation/jobs/[id]/cancel/route.ts",
   "POST app/api/v1/locations/[id]/history/[historyId]/restore/route.ts",
+  "POST app/api/v1/marketplace/listings/[id]/purchase/route.ts",
   "POST app/api/v1/stories/[id]/history/[historyId]/restore/route.ts",
   "POST app/api/v1/stories/[id]/timeline/history/[historyId]/restore/route.ts",
   "POST app/api/v1/stories/[id]/timeline/checkpoints/[checkpointId]/restore/route.ts",
+  "POST app/api/v1/voice-profile-versions/[id]/approve/route.ts",
   "POST app/api/v1/world-records/[id]/history/[historyId]/restore/route.ts",
 ]);
 

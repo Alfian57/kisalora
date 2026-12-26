@@ -97,7 +97,10 @@ export async function POST(
 
     // Anchor-first consistency guard: if there is no approved front/anchor reference yet and "front" is requested,
     // generate "front" alone first so all subsequent turnaround views lock to the exact same character identity.
-    const anchorFirst = !anchorAssetId && targetSlots.includes("front") && targetSlots.length > 1;
+    if (!anchorAssetId && !targetSlots.includes("front")) {
+      throw new ApiError(422, "INVALID_REFERENCE", "errors.invalidReference");
+    }
+    const anchorFirst = !anchorAssetId && targetSlots.includes("front");
     const [{ activeJobCount }] = await db
       .select({ activeJobCount: count() })
       .from(generationJobs)
@@ -106,9 +109,9 @@ export async function POST(
         inArray(generationJobs.status, ["QUEUED", "PROCESSING", "SAVING", "RECONCILIATION"]),
       ));
     const concurrencyBudget = Math.max(0, limits.jobs - Number(activeJobCount));
-    const slotsToQueue = anchorFirst
+    const slotsToQueue = concurrencyBudget === 0 ? [] : anchorFirst
       ? ["front" as const]
-      : targetSlots.slice(0, Math.max(1, concurrencyBudget));
+      : targetSlots.slice(0, concurrencyBudget);
     const pendingSlots = targetSlots.filter((slot) => !slotsToQueue.includes(slot));
 
     const chosen = selectCharacterImageModel(

@@ -109,6 +109,30 @@ export function CharacterReferenceSheet({
     };
   }, []);
 
+  const [candidates, setCandidates] = useState<Array<{ id: string; assetId: string; targetSlot: string | null }>>([]);
+  useEffect(() => {
+    if (!editable) return;
+    let active = true;
+    async function refresh() {
+      const response = await fetch(`/api/v1/generation/jobs?characterVersionId=${versionId}`);
+      if (!response.ok || !active) return;
+      const { data } = await response.json() as { data: Array<{ id: string; assetId: string | null; targetSlot: string | null; status: string; approvedAt: string | null }> };
+      if (active) setCandidates(data.filter((item) => item.status === "COMPLETED" && item.assetId && !item.approvedAt)
+        .map((item) => ({ ...item, assetId: item.assetId! })));
+    }
+    void refresh().catch(() => undefined);
+    const timer = window.setInterval(() => void refresh().catch(() => undefined), 3000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [versionId, editable]);
+
+  async function approveCandidate(id: string) {
+    const response = await fetch(`/api/v1/asset-versions/${id}/approve`, { method: "POST" });
+    if (!response.ok) { notifyError(isId ? "Gagal menyetujui referensi." : "Could not approve reference."); return; }
+    setCandidates((items) => items.filter((item) => item.assetId !== id));
+    onMutated?.();
+    router.refresh();
+  }
+
   const bySlot = new Map(slots.map((s) => [s.slot, s]));
   const filledCount = referenceSlots.filter((slot) => Boolean(bySlot.get(slot)?.assetId)).length;
   const missingCoreCount = coreKitSlots.filter((slot) => !bySlot.get(slot)?.assetId).length;
@@ -140,8 +164,8 @@ export function CharacterReferenceSheet({
           });
           notifySuccess(
             isId
-              ? `${label} berhasil digenerate dan disimpan.`
-              : `${label} generated and saved to gallery.`,
+              ? `${label} siap ditinjau.`
+              : `${label} ready for review.`,
           );
           onMutated?.();
           router.refresh();
@@ -277,8 +301,8 @@ export function CharacterReferenceSheet({
       if (json.data.anchorFirst) {
         notifySuccess(
           isId
-            ? `Tampak Depan (jangkar identitas) diantrekan terlebih dahulu agar ${json.data.pendingSlots?.length ?? 0} sudut lainnya 100% konsisten. Klik Generate Kit lagi setelah selesai.`
-            : `Front View anchor queued first so the remaining ${json.data.pendingSlots?.length ?? 0} turnaround views lock to the same face. Run Reference Kit again once Front completes.`,
+            ? `Tampak Depan (jangkar identitas) diantrekan terlebih dahulu untuk tinjauan. Setujui hasilnya sebelum membuat sudut lainnya.`
+            : `Front View anchor queued first for review. Approve it before generating remaining angles.`,
         );
       } else if (json.data.queued.length > 0) {
         const extraPending = json.data.pendingSlots?.length ?? 0;
@@ -443,6 +467,18 @@ export function CharacterReferenceSheet({
         })}
       </div>
 
+      {candidates.length > 0 && <section>
+        <h3>{isId ? "Referensi menunggu persetujuan" : "References awaiting approval"}</h3>
+        <div className={css.slotGrid}>{candidates.map((candidate) => <article key={candidate.id} className={css.slotCard}>
+          <div className={css.slotFrame}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`/api/v1/assets/${candidate.assetId}/content`} alt={candidate.targetSlot ?? (isId ? "Kandidat penampilan" : "Look candidate")} />
+          </div>
+          <button type="button" className={prodCss.btn} onClick={() => void approveCandidate(candidate.assetId)}>
+            {isId ? "Setujui referensi" : "Approve reference"}
+          </button>
+        </article>)}</div>
+      </section>}
       <CharacterCustomLooks
         universeId={universeId}
         versionId={versionId}

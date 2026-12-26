@@ -531,6 +531,7 @@ export function Editor(project: EditorProps) {
                     owner={project.owner}
                     change={change}
                     flush={timeline.flush}
+                    restore={timeline.restore}
                     addTitle={addTitle}
                     addCaption={caption}
                   />

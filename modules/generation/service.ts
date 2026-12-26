@@ -13,6 +13,9 @@ import {
   plans,
   storedImages,
   systemHeartbeats,
+  stories,
+  storyTimelines,
+  scenes,
   universes,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
@@ -37,6 +40,7 @@ import {
 } from "@/modules/plans/catalog";
 import { enforceAccountCapacity, readEffectivePlan } from "@/modules/plans/entitlements";
 import { acknowledgeShotQuote, shotContinuity } from "@/modules/story/continuity";
+import { captionTaskSchema } from "./caption-task";
 import { budgetQuote, configuredModelCost, reserveProviderBudget } from "./budget";
 import { cancelFalGeneration } from "./fal-provider";
 import { getLlmProviderMode } from "./providers/llm";
@@ -95,7 +99,7 @@ function enforceGenerationFeature(
   limits: PlanLimits,
   kind: ModelKind,
   modelCode: string,
-  feature?: GenerationFeature | "auto-caption",
+  feature?: GenerationFeature | "auto-caption" | "visual-consistency",
   shotId?: string | null,
 ) {
   if (!isModelAllowedForPlan(limits, modelCode)) {
@@ -270,11 +274,16 @@ export async function listModels(db: Database): Promise<PublicModelEntry[]> {
   });
 }
 
-export async function listModelsForAccount(db: Database, ownerId: string) {
+export async function listModelsForAccount(db: Database, ownerId: string, universeId?: string) {
+  if (universeId) {
+    const [project] = await db.select({ id: universes.id }).from(universes).where(and(
+      eq(universes.id, universeId), eq(universes.ownerUserId, ownerId), isNull(universes.deletedAt)));
+    if (!project) throw missing();
+  }
   const [models, catalogPlans, effective] = await Promise.all([
     listModels(db),
     readActivePlanList(db),
-    db.transaction((tx) => readEffectivePlan(tx, ownerId)),
+    db.transaction((tx) => readEffectivePlan(tx, ownerId, new Date(), universeId)),
   ]);
   const enriched: PublicModelEntry[] = models.map((model) => ({
     ...model,
@@ -382,8 +391,7 @@ export async function createQuote(
   ensureGeneration();
   return db.transaction(async (tx) => {
     await lockVerifiedOwner(tx, ownerId);
-    const uniqueRefIds = [...new Set(input.referenceVersionIds)];
-    const referenceId = uniqueRefIds[0] ?? null;
+    let uniqueRefIds = [...new Set(input.referenceVersionIds)];
     const endReferenceId = input.parameters.endReferenceId ?? null;
     const audioReferenceId = input.parameters.audioReferenceId ?? null;
     const videoReferenceId = input.parameters.videoReferenceId ?? null;
@@ -397,9 +405,10 @@ export async function createQuote(
       videoReferenceId,
       input.modelCode !== "video-lipsync",
     );
+    let characterRevision: number | undefined;
     if (input.parameters.characterVersionId) {
       const [ownedCharVersion] = await tx
-        .select({ id: characterVersions.id })
+        .select({ id: characterVersions.id, revision: characterVersions.revision })
         .from(characterVersions)
         .innerJoin(characters, eq(characters.id, characterVersions.characterId))
         .innerJoin(universes, eq(universes.id, characters.universeId))
@@ -412,6 +421,7 @@ export async function createQuote(
         )
         .limit(1);
       if (!ownedCharVersion) throw missing();
+      characterRevision = ownedCharVersion.revision;
     }
     const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now, input.universeId);
     await enforceAccountCapacity(tx, ownerId, limits);
@@ -489,7 +499,7 @@ export async function createQuote(
         characterVersionId: input.parameters.characterVersionId,
         locationVersionId: input.parameters.locationVersionId,
         worldRecordId: input.parameters.worldRecordId,
-        maxReferences: Math.max(1, mergedCapabilities.maxReferences ?? 6),
+        maxReferences: mergedCapabilities.maxReferences ?? 0,
       });
       const feature: GenerationFeature = input.parameters.feature ?? (input.shotId ? "shot" : "general");
       const combinedContinuityAnchor = [
@@ -514,8 +524,25 @@ export async function createQuote(
       negativePrompt = harnessed.negativePrompt;
       contextSources = harnessed.sources;
       recommendedReferences = rag.recommendedReferences ?? [];
+      if (input.referenceSelection === "auto") {
+        uniqueRefIds = rag.recommendedReferenceAssetIds.slice(0, mergedCapabilities.maxReferences ?? 0);
+      }
     }
 
+    if (uniqueRefIds.length < (mergedCapabilities.minReferences ?? 0)
+        || uniqueRefIds.length > (mergedCapabilities.maxReferences ?? 0)
+        || (endReferenceId && (!mergedCapabilities.endFrameParam || input.kind !== "video" || !uniqueRefIds.length))) {
+      throw new ApiError(422, "INVALID_REFERENCE", "errors.invalidReference");
+    }
+    if (input.referenceSelection === "auto") {
+      await requireGenerationProject(tx, ownerId, input.universeId, [...uniqueRefIds, ...(endReferenceId ? [endReferenceId] : [])]);
+    }
+    const referenceId = uniqueRefIds[0] ?? null;
+    const namedReferences = uniqueRefIds.length ? await tx.select({ id: storedImages.id, title: storedImages.title, name: storedImages.originalName })
+      .from(storedImages).where(inArray(storedImages.id, uniqueRefIds)) : [];
+    recommendedReferences = uniqueRefIds.map((id) => recommendedReferences.find((ref) => ref.assetId === id)
+      ?? { assetId: id, role: "manual", label: namedReferences.find((ref) => ref.id === id)?.title
+        || namedReferences.find((ref) => ref.id === id)?.name || id, reason: "Selected reference" });
     if (!compiledPrompt) throw new ApiError(422, "VALIDATION_ERROR", "errors.validation");
 
     const effectiveDurationSeconds = input.kind === "video"
@@ -565,6 +592,7 @@ export async function createQuote(
         providerConsentVersion: quoteProviderMode === "fal" ? "fal-processing-v1" : null,
         parameters: {
           ...input.parameters,
+          characterRevision,
           ...(resolvedAspectRatio ? { aspectRatio: resolvedAspectRatio } : {}),
           ...(effectiveDurationSeconds ? { durationSeconds: effectiveDurationSeconds } : {}),
           ...(input.kind === "audio" ? {} : { prompt: compiledPrompt }),
@@ -601,6 +629,7 @@ export async function createQuote(
       negativePrompt,
       contextSources,
       recommendedReferences,
+      referenceVersionIds: uniqueRefIds,
       previousTailFrameId: context?.previousTailFrameId ?? null,
       bridgeDiagnosis: context?.bridgeDiagnosis ?? null,
       durationSeconds: effectiveDurationSeconds ?? null,
@@ -669,11 +698,11 @@ export async function submitJob(
     if (
       !registry ||
       !catalogModel ||
-      generationCreditCost(quote.modelCode, quote.parameters.text, catalogModel.credits, {
+      (quote.parameters.feature === "auto-caption" ? Math.max(1, Math.ceil((quote.parameters.durationMs ?? 0) / 60000)) * catalogModel.credits : generationCreditCost(quote.modelCode, quote.parameters.text, catalogModel.credits, {
         durationSeconds: quote.durationSeconds ?? quote.parameters.durationSeconds,
         generateAudio: quote.parameters.generateAudio,
         capabilities: submitCaps,
-      }) !== quote.credits ||
+      })) !== quote.credits ||
       registry.kind !== quote.kind ||
       quote.providerMode !== (quote.kind === "llm" ? getLlmProviderMode() : getGenerationProviderMode())
     ) {
@@ -704,6 +733,29 @@ export async function submitJob(
     await enforceAccountCapacity(tx, ownerId, limits);
     enforceGenerationFeature(limits, registry.kind, quote.modelCode, quote.parameters.feature, quote.shotId);
 
+    if (quote.taskInput && quote.parameters.storyId) {
+      const [story] = await tx.select({ id: stories.id }).from(stories).where(and(
+        eq(stories.id, quote.parameters.storyId), eq(stories.universeId, quote.universeId), isNull(stories.deletedAt)));
+      if (!story) throw missing();
+      if (quote.providerMode !== "mock" && !quote.providerConsentVersion) {
+        throw new ApiError(422, "PROVIDER_CONSENT_REQUIRED", "errors.providerConsentRequired");
+      }
+      if (quote.parameters.feature === "auto-caption") {
+        const task = captionTaskSchema.parse(quote.taskInput);
+        const [timeline] = await tx.select({ revision: storyTimelines.revision }).from(storyTimelines).where(eq(storyTimelines.storyId, story.id));
+        if (timeline?.revision !== task.revision) throw new ApiError(409, "REVISION_CONFLICT", "errors.revisionConflict");
+      }
+      if (quote.kind === "llm") {
+        const [{ used }] = await tx.select({ used: count() }).from(scenes)
+          .where(and(eq(scenes.storyId, story.id), isNull(scenes.deletedAt)));
+        if (used >= limits.scenes) throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+        const [{ calls }] = await tx.select({ calls: count() }).from(generationJobs)
+          .innerJoin(generationQuotes, eq(generationJobs.quoteId, generationQuotes.id))
+          .where(and(eq(generationJobs.ownerUserId, ownerId), eq(generationQuotes.kind, "llm"),
+            gte(generationJobs.createdAt, resolveCurrentMonthlyWindow(periodStart, now).start)));
+        if (calls >= limits.monthlyLlmCalls) throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+      }
+    }
     const modelCap = limits.modelMonthlyCaps?.[quote.modelCode];
     if (typeof modelCap === "number") {
       const start = resolveCurrentMonthlyWindow(periodStart, now).start;
@@ -719,14 +771,15 @@ export async function submitJob(
       .where(and(eq(generationJobs.ownerUserId, ownerId), inArray(generationJobs.status, activeStatuses)));
     if (active >= limits.jobs) throw new ApiError(429, "JOB_LIMIT_REACHED", "errors.jobLimit", 2);
     await acknowledgeShotQuote(tx, quote, input.acknowledgedWarningIds, limits.advancedContinuity);
-    if (quote.kind !== "image" && quote.kind !== "audio" && quote.kind !== "video") {
+    const structuredTask = quote.taskInput !== null && (quote.kind === "llm" || quote.parameters.feature === "auto-caption");
+    if (!structuredTask && quote.kind !== "image" && quote.kind !== "audio" && quote.kind !== "video") {
       throw new ApiError(400, "UNSUPPORTED_KIND", "errors.validation");
     }
-    const providerBudget = quote.providerMode === "fal" ? quote.estimatedProviderCost : null;
-    if (quote.providerMode === "fal" && (!providerBudget || providerBudget <= 0)) {
+    const providerBudget = quote.providerMode !== "mock" ? quote.estimatedProviderCost : null;
+    if (quote.providerMode !== "mock" && (!providerBudget || providerBudget <= 0)) {
       throw new ApiError(409, "QUOTE_EXPIRED", "errors.quoteExpired");
     }
-    if (providerBudget !== null) await reserveProviderBudget(tx, providerBudget, now);
+    if (providerBudget !== null) await reserveProviderBudget(tx, providerBudget, now, quote.kind === "llm");
     const [job] = await tx
       .insert(generationJobs)
       .values({
@@ -740,7 +793,7 @@ export async function submitJob(
         updatedAt: now,
       })
       .returning({ id: generationJobs.id, status: generationJobs.status });
-    const excludeWelcome = quote.kind === "video" && quote.modelCode !== "video-seedance-lite-5s";
+    const excludeWelcome = quote.parameters.feature === "auto-caption" || (quote.kind === "video" && quote.modelCode !== "video-seedance-lite-5s");
     await reserveCredits(
       tx,
       ownerId,
@@ -750,14 +803,14 @@ export async function submitJob(
       quote.kind === "video" && !limits.standardVideo,
       excludeWelcome,
     );
-    await reserveImageBytes(
+    if (!structuredTask) await reserveImageBytes(
       tx,
       ownerId,
       quote.universeId,
       quote.estimatedStorageBytes,
       limits,
       job.id,
-      quote.kind,
+      registry.kind === "llm" ? "image" : registry.kind,
       quote.providerMode,
     );
     await tx.insert(generationOutbox).values({ jobId: job.id });
@@ -770,13 +823,18 @@ const jobFields = {
   universeId: generationJobs.universeId,
   status: generationJobs.status,
   modelCode: generationQuotes.modelCode,
+  storyId: sql<string | null>`${generationQuotes.parameters}->>'storyId'`,
+  characterVersionId: sql<string | null>`${generationQuotes.parameters}->>'characterVersionId'`,
+  targetSlot: sql<string | null>`${generationQuotes.parameters}->>'targetSlot'`,
+  feature: sql<string | null>`${generationQuotes.parameters}->>'feature'`,
   providerMode: generationQuotes.providerMode,
-  creditAmount: generationQuotes.credits,
+  creditAmount: sql<number>`case when ${generationQuotes.parameters}->>'feature' = 'visual-consistency' then 0 else ${generationQuotes.credits} end`.mapWith(Number),
   cancelRequestedAt: generationJobs.cancelRequestedAt,
   errorCode: generationJobs.errorCode,
   createdAt: generationJobs.createdAt,
   updatedAt: generationJobs.updatedAt,
   assetId: storedImages.id,
+  approvedAt: storedImages.approvedAt,
   reservationState: creditReservations.state,
 };
 
@@ -808,7 +866,9 @@ export async function getJob(db: Database, ownerId: string, id: string) {
     .where(and(eq(generationJobs.ownerUserId, ownerId), eq(generationJobs.id, id)))
     .limit(1);
   if (!job) throw missing();
-  return publicJob(job);
+  const [record] = await db.select({ result: generationJobs.result }).from(generationJobs)
+    .where(and(eq(generationJobs.ownerUserId, ownerId), eq(generationJobs.id, id)));
+  return { ...publicJob(job), result: record?.result ?? null };
 }
 
 export async function listJobs(db: Database, ownerId: string, page: z.infer<typeof pageInput>) {
@@ -816,6 +876,8 @@ export async function listJobs(db: Database, ownerId: string, page: z.infer<type
     .where(
       and(
         eq(generationJobs.ownerUserId, ownerId),
+        page.characterVersionId ? sql`${generationQuotes.parameters}->>'characterVersionId' = ${page.characterVersionId}` : undefined,
+        page.storyId ? sql`${generationQuotes.parameters}->>'storyId' = ${page.storyId}` : undefined,
         page.cursor
           ? sql`(${generationJobs.createdAt}, ${generationJobs.id}) < (
               SELECT created_at, id FROM generation_jobs WHERE owner_user_id = ${ownerId} AND id = ${page.cursor}

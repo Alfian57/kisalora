@@ -155,11 +155,12 @@ export const quoteInput = z
     providerProcessingAccepted: z.literal(true).optional(),
     parameters: generationParameters,
     referenceVersionIds: z.array(z.uuid()).max(6).default([]),
+    referenceSelection: z.enum(["manual", "auto"]).optional(),
   })
   .refine(
     (input) => {
       const model = modelRegistryByCode.get(input.modelCode);
-      if (!model) return false;
+      if (!model || model.kind === "llm" || model.code === "audio-whisper") return false;
       const minRefs = model.capabilities.minReferences ?? 0;
       const maxRefs = model.capabilities.maxReferences ?? 0;
       const supportedRatios = model.capabilities.supportedAspectRatios;
@@ -171,7 +172,7 @@ export const quoteInput = z
       const audioRefOk = !model.capabilities.requiresAudioInput || Boolean(input.parameters.audioReferenceId);
       return (
         input.kind === model.kind &&
-        input.referenceVersionIds.length >= minRefs &&
+        (input.referenceSelection === "auto" || input.referenceVersionIds.length >= minRefs) &&
         input.referenceVersionIds.length <= maxRefs &&
         ratioOk &&
         videoRefOk &&
@@ -193,6 +194,8 @@ export const jobInput = z.strictObject({
 export const idempotencyKey = z.string().regex(/^[A-Za-z0-9.:_-]{1,128}$/);
 export const pageInput = z.object({
   cursor: z.uuid().optional(),
+  storyId: z.uuid().optional(),
+  characterVersionId: z.uuid().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
 

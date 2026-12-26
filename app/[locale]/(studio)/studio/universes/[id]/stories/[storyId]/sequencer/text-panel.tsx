@@ -1,5 +1,6 @@
 import { useTranslations } from "next-intl";
 import type { EditorScene, Media } from "@/modules/timeline/assembly";
+import type { Snapshot } from "@/modules/timeline/contracts";
 import type { Composition } from "@/modules/timeline/composition";
 import { cssFontFamily, TEXT_PRESETS, type TextPresetSpec } from "@/modules/timeline/text";
 import { CaptionTools } from "./caption-tools";
@@ -8,7 +9,7 @@ import styles from "./editor.module.css";
 
 export function TextPanel({
   storyId, storyTitle, data, media, scenes, canEdit, aiAutoCaption, owner,
-  change, flush, addTitle, addCaption,
+  change, flush, restore, addTitle, addCaption,
 }: {
   storyId: string;
   storyTitle: string;
@@ -20,6 +21,7 @@ export function TextPanel({
   owner: boolean;
   change: (next: Composition, group?: string) => boolean;
   flush: () => Promise<{ revision: number } | null>;
+  restore: (snapshot: Snapshot) => void;
   addTitle: (preset?: TextPresetSpec) => void;
   addCaption: () => void;
 }) {
@@ -61,6 +63,7 @@ export function TextPanel({
         owner={owner}
         change={change}
         flush={flush}
+        restore={restore}
       />
     </div>
   );

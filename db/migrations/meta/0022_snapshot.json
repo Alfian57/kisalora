@@ -3001,6 +3001,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "result": {
+          "name": "result",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -3498,6 +3504,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::jsonb"
+        },
+        "task_input": {
+          "name": "task_input",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "prompt": {
           "name": "prompt",

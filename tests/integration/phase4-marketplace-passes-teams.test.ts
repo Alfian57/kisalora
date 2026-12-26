@@ -294,13 +294,14 @@ describe("Phase 4 Integration: Marketplace, One-Project Pass, Visual Consistency
         action: "Lyra looks up",
         durationMs: 3000,
         characterVersionId: charVer!.id,
-        tailFrameAssetId: shotAssetId,
+        production: { pictureId: shotAssetId, status: "approved" },
       })
       .returning();
 
     const report = await analyzeShotVisualConsistency(account.id, shot!.id);
     expect(report.mode).toBe("mock");
-    expect(report.overallScore).toBe(100);
+    expect(report.paletteScore).toBe(100);
+    expect(report.identityEvaluated).toBe(false);
     expect(report.comparisons).toHaveLength(1);
   });
 

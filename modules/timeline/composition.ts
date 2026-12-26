@@ -109,7 +109,7 @@ function normalizeLegacyTracks(value: unknown): unknown {
   ];
 }
 
-const clipSchema = z.strictObject({
+export const clipSchema = z.strictObject({
   id: z.uuid(),
   trackId: z.enum(trackIds),
   assetId: z.uuid().nullable(),

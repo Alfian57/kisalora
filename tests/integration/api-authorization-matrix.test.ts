@@ -124,7 +124,7 @@ import * as billingLedgerRoute from "@/app/api/v1/billing/ledger/route";
 import * as billingCheckoutDetailRoute from "@/app/api/v1/billing/checkout/[id]/route";
 import * as billingCheckoutRoute from "@/app/api/v1/billing/checkout/route";
 import * as billingCancelRoute from "@/app/api/v1/billing/cancel/route";
-import * as scenePreviewRoute from "@/app/api/v1/stories/[id]/generate-scene/preview/route";
+import * as sceneQuoteRoute from "@/app/api/v1/stories/[id]/generate-scene/quote/route";
 import * as refGenerateRoute from "@/app/api/v1/character-versions/[id]/references/generate/route";
 import * as userAvatarRoute from "@/app/api/v1/users/[id]/avatar/route";
 import * as adminCreditsRoute from "@/app/api/v1/admin/accounts/[id]/credits/route";
@@ -746,10 +746,10 @@ describe("API v1 table-driven authorization matrix (owner, editor, reviewer, str
       expected: { unauth: [401], stranger: [404], reviewer: [404], editor: [404], owner: [201, 409], admin: [403] },
     },
     {
-      label: "POST /api/v1/stories/[id]/generate-scene/preview (valid payload)",
+      label: "POST /api/v1/stories/[id]/generate-scene/quote (valid payload)",
       call: () =>
-        scenePreviewRoute.POST(
-          jsonRequest(`/api/v1/stories/${ids.storyId}/generate-scene/preview`, {
+        sceneQuoteRoute.POST(
+          jsonRequest(`/api/v1/stories/${ids.storyId}/generate-scene/quote`, {
             body: {
               prompt: "Auth matrix scene test",
               modelCode: "llm-deepseek-v3",
@@ -1031,6 +1031,7 @@ describe("API v1 table-driven authorization matrix (owner, editor, reviewer, str
       for (const [role, allowed] of Object.entries(item.expected) as Array<[RoleKey, number[]]>) {
         state.account = roles[role];
         const res = await item.call();
+        await res.body?.cancel();
         if (!allowed.includes(res.status)) {
           failures.push(`${item.label} as ${role}: expected ${allowed.join("/")}, got ${res.status}`);
         }
@@ -1045,6 +1046,7 @@ describe("API v1 table-driven authorization matrix (owner, editor, reviewer, str
       for (const [role, allowed] of Object.entries(item.expected) as Array<[RoleKey, number[]]>) {
         state.account = roles[role];
         const res = await item.call();
+        await res.body?.cancel();
         if (!allowed.includes(res.status)) {
           failures.push(`${item.label} as ${role}: expected ${allowed.join("/")}, got ${res.status}`);
         }
@@ -1179,7 +1181,9 @@ describe("API v1 table-driven authorization matrix (owner, editor, reviewer, str
         body: isMutation ? {} : undefined,
         headers: isMutation ? { "Idempotency-Key": `matrix-${randomUUID()}` } : {},
       });
-      return handler(req, { params: Promise.resolve(params) });
+      const response = await handler(req, { params: Promise.resolve(params) });
+      await response.body?.cancel();
+      return response;
     };
 
     // 1. Unauthenticated -> 401
@@ -1238,7 +1242,8 @@ describe("API v1 table-driven authorization matrix (owner, editor, reviewer, str
         || rel.startsWith("app/api/v1/world-records/[id]/")
       )
       && rel !== "app/api/v1/universes/[id]/preferences/route.ts"
-      && rel !== "app/api/v1/universes/[id]/exports/route.ts";
+      && rel !== "app/api/v1/universes/[id]/exports/route.ts"
+      && rel !== "app/api/v1/shots/[id]/visual-consistency/route.ts";
     if (isUniverseContentMutation) {
       const revRes = await callAs("reviewer");
       expect([400, 403, 404, 422]).toContain(revRes.status);
