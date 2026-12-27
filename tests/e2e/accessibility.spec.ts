@@ -7,6 +7,16 @@ import { createVerifiedAdmin, createVerifiedUser, deleteFixtureUsers } from "./f
 const SERIOUS_IMPACTS = new Set(["serious", "critical"]);
 
 async function assertNoSeriousA11yViolations(page: Page, routeLabel: string) {
+  await page.evaluate(async () => {
+    const running = document.getAnimations().filter((a) => {
+      const timing = a.effect?.getComputedTiming();
+      return timing?.iterations !== Infinity;
+    });
+    await Promise.race([
+      Promise.allSettled(running.map((a) => a.finished)),
+      new Promise((resolve) => setTimeout(resolve, 1500)),
+    ]);
+  });
   const results = await new AxeBuilder({ page }).analyze();
   const severe = results.violations.filter((v) => v.impact && SERIOUS_IMPACTS.has(v.impact));
   if (severe.length > 0) {
