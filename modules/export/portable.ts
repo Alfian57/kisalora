@@ -4,6 +4,8 @@ import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { ZipFile } from "yazl";
 import { getDatabase } from "@/db/client";
 import { storedImages } from "@/db/schema";
+import { getImportPortableMaxBytes } from "@/lib/config";
+import { PORTABLE_MAX_ENTRIES } from "./zip-reader";
 import { ApiError } from "@/lib/api-error";
 import { getAssetStorage, userMediaObjectKey } from "@/modules/asset/storage-adapter";
 import { exportUniverse } from "@/modules/story/service";
@@ -23,7 +25,7 @@ export async function portableProject(ownerId: string, universeId: string, asset
     isNotNull(storedImages.readyAt), inArray(storedImages.id, assetIds),
   )) : [];
   if (assets.length !== assetIds.length) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
-  if (assets.reduce((total, asset) => total + asset.bytes, 0) > 1_000_000_000) {
+  if (assets.reduce((total, asset) => total + asset.bytes, 0) > getImportPortableMaxBytes()) {
     throw new ApiError(413, "PAYLOAD_TOO_LARGE", "errors.validation");
   }
 
@@ -34,25 +36,34 @@ export async function portableProject(ownerId: string, universeId: string, asset
     return { asset, objectKey, archivePath: `media/${asset.id}.${extensions[asset.mime ?? ""] ?? "bin"}` };
   }));
 
-  const zip = new ZipFile();
-  const output = new PassThrough();
-  zip.on("error", (error: unknown) => output.destroy(error instanceof Error ? error : new Error("ZIP generation failed.")));
-  zip.outputStream.on("error", (error: Error) => output.destroy(error));
-  zip.outputStream.pipe(output);
-  zip.addBuffer(Buffer.from(JSON.stringify({
+  const manifest = Buffer.from(JSON.stringify({
     schemaVersion: 1, project, assets: files.map(({ asset, archivePath }) => ({
       id: asset.id, name: asset.originalName, type: asset.assetType, mime: asset.mime, bytes: asset.bytes,
       sha256: asset.sha256, path: archivePath,
     })),
-  }, null, 2)), "manifest.json");
-  for (const story of project.stories) {
+  }, null, 2));
+  const prompts = project.stories.map((story) => {
     const content = [story.title, ...story.scenes.flatMap((scene) =>
       [scene.title, ...scene.shots.flatMap((shot) => [
         `${shot.title}\n${shot.prompt}`,
         ...shot.dialogue.map((line) => `[${line.startMs}-${line.endMs}ms] ${line.speaker} (${line.spokenLanguage}): ${line.text}`),
       ])])].join("\n\n");
-    zip.addBuffer(Buffer.from(content), `prompts/${story.id}.txt`);
+    return { data: Buffer.from(content), path: `prompts/${story.id}.txt` };
+  });
+  const overhead = (path: string) => 256 + 2 * Buffer.byteLength(path);
+  const bytes = 64 + manifest.length + overhead("manifest.json")
+    + prompts.reduce((sum, prompt) => sum + prompt.data.length + overhead(prompt.path), 0)
+    + files.reduce((sum, file) => sum + file.asset.bytes + overhead(file.archivePath), 0);
+  if (bytes > getImportPortableMaxBytes() || files.length + prompts.length + 1 > PORTABLE_MAX_ENTRIES) {
+    throw new ApiError(413, "PAYLOAD_TOO_LARGE", "errors.validation");
   }
+  const zip = new ZipFile();
+  const output = new PassThrough();
+  zip.on("error", (error: unknown) => output.destroy(error instanceof Error ? error : new Error("ZIP generation failed.")));
+  zip.outputStream.on("error", (error: Error) => output.destroy(error));
+  zip.outputStream.pipe(output);
+  zip.addBuffer(manifest, "manifest.json", { compress: false });
+  for (const prompt of prompts) zip.addBuffer(prompt.data, prompt.path, { compress: false });
   let active: Readable | undefined;
   output.once("close", () => { active?.destroy(); zip.outputStream.unpipe(output); });
   for (const { asset, objectKey, archivePath } of files) {

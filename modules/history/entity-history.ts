@@ -18,6 +18,8 @@ import {
   user,
   worldRecords,
   worldRecordVersions,
+  voiceProfiles,
+  voiceProfileVersions,
   type EntityHistoryChangeType,
   type EntityHistoryType,
   type WorldDetails,
@@ -413,6 +415,10 @@ export async function restoreStoryHistory(actorId: string, storyId: string, hist
 
     const snap = target.snapshot as unknown as StoryHistorySnapshot;
     const now = new Date();
+    const [dialogueRevision] = await tx.select({
+      maximum: sql<number>`coalesce(max(${dialogueLines.revision}), 0)`.mapWith(Number),
+    }).from(dialogueLines).where(eq(dialogueLines.storyId, storyId));
+    const restoredRevision = Math.max(story.revision, dialogueRevision?.maximum ?? 0) + 1;
 
     let nextSeason = snap.season ?? null;
     let nextEpisode = snap.episode ?? null;
@@ -444,7 +450,7 @@ export async function restoreStoryHistory(actorId: string, storyId: string, hist
         narrative: snap.narrative ?? "",
         style: snap.style ?? "",
         language: snap.language || story.language,
-        revision: sql`${stories.revision} + 1`,
+        revision: restoredRevision,
         updatedAt: now,
       })
       .where(eq(stories.id, storyId));
@@ -504,6 +510,12 @@ export async function restoreStoryHistory(actorId: string, storyId: string, hist
     ).filter((v): v is string => Boolean(v));
     const validAudioIds = await validUniverseImageIds(tx, universeId, ownerId, candidateAudioIds, "audio");
 
+    const requestedVoiceIds = snapScenes.flatMap((scene) => scene.shots.flatMap((shot) =>
+      shot.dialogue.flatMap((line) => line.voiceProfileVersionId ?? [])));
+    const validVoiceIds = new Set(requestedVoiceIds.length ? (await tx.select({ id: voiceProfileVersions.id })
+      .from(voiceProfileVersions).innerJoin(voiceProfiles, eq(voiceProfiles.id, voiceProfileVersions.profileId))
+      .where(and(eq(voiceProfiles.universeId, universeId), inArray(voiceProfileVersions.id, requestedVoiceIds))))
+      .map((row) => row.id) : []);
     // Delete all dialogue lines for the story upfront so lines moved between shots never collide on PK
     await tx.delete(dialogueLines).where(eq(dialogueLines.storyId, storyId));
 
@@ -589,6 +601,11 @@ export async function restoreStoryHistory(actorId: string, storyId: string, hist
           ...(Array.isArray(rawProd.props) ? { props: rawProd.props.filter((p) => validPropVerIds.has(p.versionId)) } : {}),
           status: rawProd.status === "approved" && !sanitizedPictureId && !sanitizedVideoId ? "draft" : rawProd.status,
         };
+        const [tail] = sanitizedVideoId ? await tx.select({ id: storedImages.id }).from(storedImages).where(and(
+          eq(storedImages.parentAssetId, sanitizedVideoId), eq(storedImages.universeId, universeId),
+          eq(storedImages.renderSource, "extract"), isNotNull(storedImages.readyAt),
+          isNotNull(storedImages.approvedAt), isNull(storedImages.archivedAt),
+        )).orderBy(desc(storedImages.createdAt)).limit(1) : [];
         if (existingShotSet.has(sh.id)) {
           await tx.update(shots).set({
             position: shotPos,
@@ -598,6 +615,7 @@ export async function restoreStoryHistory(actorId: string, storyId: string, hist
             durationMs,
             characterVersionId: charVerId,
             production: sanitizedProd,
+            tailFrameAssetId: tail?.id ?? null,
             deletedAt: null,
             revision: sql`${shots.revision} + 1`,
           }).where(eq(shots.id, sh.id));
@@ -612,6 +630,7 @@ export async function restoreStoryHistory(actorId: string, storyId: string, hist
             durationMs,
             characterVersionId: charVerId,
             production: sanitizedProd,
+            tailFrameAssetId: tail?.id ?? null,
           });
         }
 
@@ -627,9 +646,11 @@ export async function restoreStoryHistory(actorId: string, storyId: string, hist
               spokenLanguage: line.spokenLanguage || story.language,
               voiceProfileCode: line.voiceProfileCode || "default",
               voiceProfileVersion: Math.max(1, Number(line.voiceProfileVersion) || 1),
+              voiceProfileVersionId: line.voiceProfileVersionId && validVoiceIds.has(line.voiceProfileVersionId) ? line.voiceProfileVersionId : null,
               audioId: line.audioId && validAudioIds.has(line.audioId) ? line.audioId : null,
-              startMs: Math.max(0, Number(line.startMs) || 0),
-              endMs: Math.max(Math.max(0, Number(line.startMs) || 0) + 100, Number(line.endMs) || 1000),
+              revision: restoredRevision,
+              startMs: Math.min(durationMs - 1, Math.max(0, Number(line.startMs) || 0)),
+              endMs: Math.min(durationMs, Math.max(Math.min(durationMs - 1, Math.max(0, Number(line.startMs) || 0)) + 1, Number(line.endMs) || 1000)),
             })),
           );
         }

@@ -47,20 +47,20 @@ export function Ruler({
         )}
         {ticks.map((tick) => (
           <span key={tick} style={{ left: tick * scale, width: step * scale }}>
-            {timecode(tick, step < 1000).slice(3)}
+            {timecode(tick, step < 1000, player.frameRate).slice(3)}
           </span>
         ))}
         {markers.map((marker) => (
           <Tooltip
             key={marker.id}
-            content={`${marker.label || t("marker")} · ${timecode(marker.timeMs)}`}
+            content={`${marker.label || t("marker")} · ${timecode(marker.timeMs, true, player.frameRate)}`}
             description={onRemoveMarker ? t("markerRemoveHint") : undefined}
           >
             <button
               type="button"
               className={styles.markerPin}
               style={{ left: marker.timeMs * scale, backgroundColor: marker.color }}
-              aria-label={`${marker.label || t("marker")} ${timecode(marker.timeMs)}`}
+              aria-label={`${marker.label || t("marker")} ${timecode(marker.timeMs, true, player.frameRate)}`}
               onClick={(event) => {
                 event.stopPropagation();
                 player.seek(marker.timeMs);
@@ -80,7 +80,7 @@ export function Ruler({
 
 function Stamp({ player }: { player: Player }) {
   const { time } = useCursor(player);
-  return timecode(time);
+  return timecode(time, true, player.frameRate);
 }
 
 export function Playhead({ player, scale, container }: {

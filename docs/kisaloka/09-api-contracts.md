@@ -210,6 +210,10 @@ POST /generation/jobs with Idempotency-Key header (unique per operation) and bod
 - `POST /api/v1/shots/:id/visual-consistency` — deterministic Sharp visual consistency scoring + optional consent/role/plan-gated OpenRouter vision augmentation.
 - `GET/POST /api/v1/teams`, `GET/PATCH/DELETE /api/v1/teams/:id`, `POST /api/v1/teams/:id/invitations`, `POST /api/v1/teams/invitations/accept`, `DELETE /api/v1/teams/:id/members/:memberId`, `PATCH /api/v1/universes/:id/team` — Organization / Team Workspaces CRUD, hashed invitations, seat-cap enforcement, and project linking.
 
+### Audit portability and job filtering
+
+Portable project export jobs expose a preflight on `GET /api/v1/universes/{id}/exports/jobs?preview=portable_pack`, returning included media count, omitted media/references, and a confirmation key. A partial export POST supplies that key as `partialKey`; the worker checks the omissions again before writing its archive. Version 2 manifest imports use the same 95 MB/200-entry limits. The multipart import endpoint accepts `preview=true` and, for a partial or legacy archive, an `acknowledgedArchiveKey` from the preview response. Generation job lists accept an optional `universeId` filter applied before pagination. A private project restore uses `POST /api/v1/universes/{id}/restore?private=true` to unpublish its portfolio preview in the restore transaction.
+
 ### Structured generation jobs
 - `POST /api/v1/stories/:id/generate-scene/quote` accepts the scene request and returns the quote ID, price, balance and effective shot count.
 - `POST /api/v1/stories/:id/generate-scene/preview` and `POST /api/v1/stories/:id/timeline/auto-caption` accept `{ quoteId }` and an `Idempotency-Key`; both return HTTP 202 with a job ID.
@@ -217,3 +221,9 @@ POST /generation/jobs with Idempotency-Key header (unique per operation) and bod
 - `POST /api/v1/stories/:id/generate-scene/commit` requires `{ jobId, blueprint }`. The originating story and storyboard revision are verified.
 - `POST /api/v1/stories/:id/timeline/auto-caption/apply` accepts `{ jobId, revision }`. The timeline service validates the saved revision and applies the persisted caption result.
 - Generation quotes accept optional `referenceSelection: "auto" | "manual"`; the quotation returns the actual reference IDs. `GET /api/v1/ai/models?universeId=...` reports the owner's project-specific entitlements.
+
+### Video and dialogue preflight
+
+Generation quotes return continuity and media-specific warnings in the existing `warnings` array. The job submission requires all pending warning IDs from that quote in `acknowledgedWarningIds`. A quote for a saved dialogue also expires when its dialogue revision changes. `POST /api/v1/dialogue/:id/generate-audio` accepts optional `quoteOnly: true` to preview the resolved voice, timing warnings and credit cost; the returned quote can be submitted through the existing generation jobs endpoint. The existing direct generation operation remains available for lines without pending warnings.
+
+Shot production accepts optional `screenDirection` using the existing five screen-direction values. The scene state accepts optional weather and lighting fields, and generated shot blueprints may include screen direction. Timeline compositions accept optional `plannedEndMs` to preserve an uncovered storyboard ending. Story continuity audits also return `shotTransitions` with advisory issue codes for adjacent shots. Visual consistency reports may include `videoQuality` with sampling status and advisory issue codes.

@@ -64,7 +64,10 @@ export async function editScene(ownerId: string, id: string, input: z.infer<type
       await assertApprovedReference(tx, universeId, "location", input.locationVersionId);
     }
     const [result] = await tx.update(scenes).set({
-      ...fields, ...("title" in input ? {} : { deletedAt: new Date() }), revision: revision + 1,
+      ...fields, ...("title" in input ? {
+        before: sql`${scenes.before} || ${JSON.stringify(input.before)}::jsonb`,
+        after: sql`${scenes.after} || ${JSON.stringify(input.after)}::jsonb`,
+      } : { deletedAt: new Date() }), revision: revision + 1,
     }).where(and(eq(scenes.id, id), eq(scenes.revision, revision), isNull(scenes.deletedAt))).returning({ id: scenes.id, title: scenes.title });
     if (!result) throw conflict();
     await tx.update(stories).set({ revision: sql`${stories.revision} + 1`, updatedAt: new Date() }).where(eq(stories.id, parent.id));
@@ -86,11 +89,13 @@ export async function editShot(ownerId: string, id: string, input: z.infer<typeo
       .where(and(eq(scenes.id, sceneId), isNull(scenes.deletedAt), isNull(stories.deletedAt)));
     if (!parent) throw missing();
     let tailFrameAssetId: string | null | undefined;
+    let updatedProduction: typeof shots.$inferSelect.production | undefined;
     if ("characterVersionId" in input) {
       const [current] = await tx.select({ production: shots.production }).from(shots)
         .where(and(eq(shots.id, id), eq(shots.revision, revision), isNull(shots.deletedAt)));
       if (!current) throw conflict();
-      const production = input.production ?? current.production;
+      const production = input.production ? { ...input.production, screenDirection: input.production.screenDirection ?? current.production.screenDirection } : current.production;
+      updatedProduction = production;
       await checkProduction(tx, universeId, { ...input, production });
       const [tail] = production.videoId ? await tx.select({ id: storedImages.id }).from(storedImages).where(and(
         eq(storedImages.parentAssetId, production.videoId), eq(storedImages.universeId, universeId),
@@ -102,7 +107,7 @@ export async function editShot(ownerId: string, id: string, input: z.infer<typeo
       if (outside) throw new ApiError(422, "DIALOGUE_OUT_OF_RANGE", "errors.validation");
     }
     const [result] = await tx.update(shots).set({
-      ...fields, tailFrameAssetId, ...("title" in input ? {} : { deletedAt: new Date() }), revision: revision + 1,
+      ...fields, production: updatedProduction, tailFrameAssetId, ...("title" in input ? {} : { deletedAt: new Date() }), revision: revision + 1,
     }).where(and(eq(shots.id, id), eq(shots.revision, revision), isNull(shots.deletedAt))).returning({ id: shots.id, title: shots.title });
     if (!result) throw conflict();
     await tx.update(scenes).set({ revision: sql`${scenes.revision} + 1` }).where(eq(scenes.id, parent.id));

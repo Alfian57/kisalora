@@ -1,19 +1,20 @@
+import { extendSpeedCurve, hasActiveSpeedCurve, speedAtNormalized } from "./speed";
 import {
-  createClip, FPS, MAX_DURATION_MS, sliceClip, sourceSpanMs,
+  clipSourceTime, createClip, FPS, MAX_DURATION_MS, sliceClip, sourceSpanMs,
   type Clip, type Composition, type Source, type TrackId,
 } from "./composition";
 
-export const frameAt = (ms: number) => Math.round(ms * FPS / 1000);
-export const frameTime = (index: number) => Math.round(index * 1000 / FPS);
+export const frameAt = (ms: number, fps: number = FPS) => Math.round(ms * fps / 1000);
+export const frameTime = (index: number, fps: number = FPS) => Math.round(index * 1000 / fps);
 export const endMs = (clip: Clip) => clip.startMs + clip.durationMs;
 export const clamp = (number: number, min: number, max: number) =>
   Number.isFinite(number) ? Math.min(max, Math.max(min, number)) : min;
 
-export function timecode(ms: number, frames = true) {
-  const index = frameAt(ms);
-  const seconds = Math.floor(index / FPS);
+export function timecode(ms: number, frames = true, fps: number = FPS) {
+  const index = frameAt(ms, fps);
+  const seconds = Math.floor(index / fps);
   const parts = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
-  if (frames) parts.push(index % FPS);
+  if (frames) parts.push(index % fps);
   return parts.map((part) => String(part).padStart(2, "0")).join(":");
 }
 
@@ -45,22 +46,8 @@ export function replaceClip(data: Composition, clip: Clip): Composition {
 export function split(data: Composition, clip: Clip, at: number) {
   if (locked(data, clip.trackId) || at <= clip.startMs || at >= endMs(clip)) return data;
   const offset = at - clip.startMs;
-  const origEndSource = clip.sourceMs + sourceSpanMs(clip);
-  const rawRight = sliceClip(clip, offset, clip.durationMs);
-  let rightDuration = Math.min(
-    rawRight.durationMs,
-    Math.max(0, Math.floor((origEndSource - rawRight.sourceMs) / clip.speed)),
-  );
-  while (rightDuration > 0 && rawRight.sourceMs + sourceSpanMs({ durationMs: rightDuration, speed: clip.speed }) > origEndSource) {
-    rightDuration -= 1;
-  }
   const left = sliceClip(clip, 0, offset);
-  if (rightDuration <= 0) {
-    return replaceClip(data, left);
-  }
-  const fadeInMs = Math.min(rawRight.fadeInMs, rightDuration);
-  const fadeOutMs = Math.min(rawRight.fadeOutMs, Math.max(0, rightDuration - fadeInMs));
-  const right = { ...rawRight, id: crypto.randomUUID(), durationMs: rightDuration, fadeInMs, fadeOutMs };
+  const right = { ...sliceClip(clip, offset, clip.durationMs), id: crypto.randomUUID() };
   return { ...data, clips: [...replaceClip(data, left).clips, right] };
 }
 
@@ -126,18 +113,24 @@ export function snapTime(data: Composition, at: number, threshold: number, curso
 
 export function trim(clip: Clip, side: "left" | "right", at: number, source?: Source): Clip {
   const minLength = Math.min(clip.durationMs, frameTime(1));
+  const curved = hasActiveSpeedCurve(clip.speedCurve);
+  const sourceEnd = clip.sourceMs + sourceSpanMs(clip);
+  const sourceLimit = source?.durationMs ?? MAX_DURATION_MS;
   if (side === "left") {
-    const min = source?.durationMs ? Math.max(0, clip.startMs - Math.floor(clip.sourceMs / clip.speed)) : 0;
-    const startMs = clamp(at, min, endMs(clip) - minLength);
+    const startSpeed = curved ? speedAtNormalized(clip.speedCurve, 0) : clip.speed;
+    const extra = Math.floor((clip.reversed ? sourceLimit - sourceEnd : clip.sourceMs) / startSpeed);
+    const startMs = clamp(at, Math.max(0, clip.startMs - extra), endMs(clip) - minLength);
     const delta = startMs - clip.startMs;
     if (delta > 0) return sliceClip(clip, delta, clip.durationMs);
-    const sourceMs = Math.max(0, Math.round(clip.sourceMs + delta * clip.speed));
-    return { ...clip, startMs, sourceMs, durationMs: clip.durationMs - delta };
+    const sourceMs = clip.reversed ? clip.sourceMs : Math.max(0, Math.round(clip.sourceMs + delta * startSpeed));
+    return { ...clip, startMs, sourceMs, durationMs: clip.durationMs - delta, speedCurve: extendSpeedCurve(clip.speedCurve, clip.durationMs, -delta, 0) };
   }
-  const availableSource = (source?.durationMs ?? MAX_DURATION_MS) - clip.sourceMs;
-  const max = Math.max(minLength, Math.floor(availableSource / clip.speed));
-  const durationMs = clamp(at - clip.startMs, minLength, max);
-  return durationMs < clip.durationMs ? sliceClip(clip, 0, durationMs) : { ...clip, durationMs };
+  const endSpeed = curved ? speedAtNormalized(clip.speedCurve, 1) : clip.speed;
+  const extra = Math.floor((clip.reversed ? clip.sourceMs : sourceLimit - sourceEnd) / endSpeed);
+  const durationMs = clamp(at - clip.startMs, minLength, Math.max(minLength, clip.durationMs + extra));
+  if (durationMs < clip.durationMs) return sliceClip(clip, 0, durationMs);
+  const sourceMs = clip.reversed ? Math.max(0, Math.round(clip.sourceMs - (durationMs - clip.durationMs) * endSpeed)) : clip.sourceMs;
+  return { ...clip, durationMs, sourceMs, speedCurve: extendSpeedCurve(clip.speedCurve, clip.durationMs, 0, durationMs - clip.durationMs) };
 }
 
 export function packTrack(data: Composition, trackId: TrackId): Composition {
@@ -368,9 +361,7 @@ export function freezeFrameAtPlayhead(
   }
   if (atMs < clip.startMs || atMs > endMs(clip)) return null;
   const elapsed = Math.max(0, atMs - clip.startMs);
-  const frozenSourceMs = clip.freezeAtSourceMs !== null && clip.freezeAtSourceMs !== undefined
-    ? clip.freezeAtSourceMs
-    : clip.sourceMs + Math.round(elapsed * clip.speed);
+  const frozenSourceMs = Math.round(clipSourceTime(clip, elapsed));
 
   const safeHold = Math.max(300, Math.min(30_000, Math.round(holdDurationMs)));
   const freezeClip: Clip = {

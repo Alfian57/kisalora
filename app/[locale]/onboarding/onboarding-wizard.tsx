@@ -21,6 +21,7 @@ export function OnboardingWizard({
   const router = useRouter();
   const [goal, setGoal] = useState<OnboardingGoal>(initialGoal ?? "story");
   const [locale, setLocale] = useState<"en" | "id">(initialLocale);
+  const [storyLanguage, setStoryLanguage] = useState<"en" | "id" | null>(null);
   const [starterAction, setStarterAction] = useState<"sample" | "blank" | "skip">("sample");
   const [projectName, setProjectName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -54,6 +55,7 @@ export function OnboardingWizard({
 
   async function finish(action: typeof starterAction) {
     if (busy) return;
+    if (action === "blank" && projectName.trim().length > 120) { setError(copy.projectNameTooLong); return; }
     setBusy(true);
     setError(null);
     try {
@@ -65,7 +67,7 @@ export function OnboardingWizard({
           locale,
           starterAction: action,
           ...(action === "blank" && projectName.trim() ? { projectName: projectName.trim() } : {}),
-          projectLanguage: locale,
+          projectLanguage: storyLanguage ?? locale,
         }),
       });
       if (!response.ok) {
@@ -173,15 +175,23 @@ export function OnboardingWizard({
             <span>{copy.starterBlank}</span>
           </label>
           {starterAction === "blank" && (
+            <>
             <input
               type="text"
               className={styles.input}
               style={{ maxWidth: "24rem", marginLeft: "1.5rem" }}
+              maxLength={120}
               value={projectName}
               onChange={(event) => setProjectName(event.target.value)}
               placeholder={copy.projectNamePlaceholder}
               aria-label={copy.projectNamePlaceholder}
             />
+            <label>{copy.storyLanguageLabel}
+              <select className={styles.input} value={storyLanguage ?? locale} onChange={(event) => setStoryLanguage(event.target.value === "id" ? "id" : "en")}>
+                <option value="en">{copy.langEn}</option><option value="id">{copy.langId}</option>
+              </select>
+            </label>
+            </>
           )}
           <label style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
             <input

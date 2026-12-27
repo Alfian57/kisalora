@@ -183,6 +183,42 @@ describe("layered MP4 rendering", () => {
     expect(goldPixels).toBeGreaterThan(200);
   });
 
+  it("renders a held video frame with animated typewriter title and a continuing video clip", async () => {
+    const { db } = setup;
+    const { account, project } = await fixture(db);
+    const [starter] = await db.select().from(plans).where(eq(plans.code, "starter"));
+    await db.insert(mockSubscriptions).values({ ownerUserId: account.id, planId: starter.id,
+      periodStart: new Date(Date.now() - 60_000), periodEnd: new Date(Date.now() + 60_000) });
+    const [story] = await db.insert(stories).values({ universeId: project.id, title: "Freeze", language: "en" }).returning();
+    const videoId = randomUUID();
+    const paths = await assetFiles(account.id, project.id, "video", videoId, true);
+    await execFile("ffmpeg", ["-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+      "-f", "lavfi", "-i", "color=c=blue:s=320x180:r=30:d=2",
+      "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=2",
+      "-shortest", "-c:v", "libx264", "-c:a", "aac", "-pix_fmt", "yuv420p", "-f", "mp4", paths.original]);
+    const bytes = await readFile(paths.original);
+    await db.insert(storedImages).values({ id: videoId, ownerUserId: account.id, universeId: project.id,
+      assetType: "video", originalName: "source.mp4", mime: "video/mp4", bytes: bytes.length,
+      sha256: createHash("sha256").update(bytes).digest("hex"), width: 320, height: 180, durationMs: 2000,
+      readyAt: new Date() });
+    const frozen = { ...createClip("V1", 0, 1000, videoId), freezeAtSourceMs: 500, muted: true };
+    const continuation = { ...createClip("V1", 1000, 1000, videoId), sourceMs: 500 };
+    continuation.speedCurve = { preset: "custom", points: [{ t: 0, speed: 0.5 }, { t: 1, speed: 1.5 }] };
+    const title = createClip("T1", 0, 1000, null, "CHAPTER ONE");
+    title.textStyle = { ...defaultTextStyle(), textAnim: "typewriter" };
+    const composition = { ...emptyComposition(), clips: [frozen, continuation, title] };
+    await db.insert(storyTimelines).values({ storyId: story.id, revision: 1, composition, updatedBy: account.id });
+    const job = await createRenderJob(db, account.id, renderInput.parse({
+      schemaVersion: 2, universeId: project.id, storyId: story.id, revision: 1,
+      range: { startMs: 0, endMs: 2000 }, height: 720,
+    }), randomUUID());
+    await processNextRender(db);
+    expect(await readRenderJob(db, account.id, job.id)).toMatchObject({ status: "COMPLETED" });
+    const output = await assetFiles(account.id, project.id, "video", job.outputAssetId);
+    const { stdout } = await execFile("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", output.original]);
+    expect(Number(stdout)).toBeCloseTo(2, 1);
+  });
+
   it("renders B&W color preset on a colorful image while preserving RGBA alpha", async () => {
     const { db } = setup;
     const { account, project } = await fixture(db);

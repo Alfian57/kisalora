@@ -420,10 +420,10 @@ export function Editor(project: EditorProps) {
   }
 
   function build() {
-    const draft = assembleStoryboard(project.scenes, media);
+    const draft = assembleStoryboard(project.scenes, media, (title) => t("missingFootage", { title }));
     if (!draft.result.clips.length) return notifyError(t("noShots"));
     draft.result.aspectRatio = data.aspectRatio;
-    if (data.clips.length || draft.missingMs || draft.skippedShots || draft.skippedAudio) {
+    if (data.clips.length || draft.missingMs || draft.skippedShots || draft.skippedAudio || draft.lipSyncMismatches) {
       setAssembly(draft);
       open("build");
     } else place(draft.result.clips[0], draft.result);
@@ -583,6 +583,12 @@ export function Editor(project: EditorProps) {
                 />
               </div>
             )}
+            {effectiveData.plannedEndMs && effectiveData.plannedEndMs > effectiveData.clips.reduce((end, clip) => Math.max(end, clip.startMs + clip.durationMs), 0) && (
+              <div className={styles.warning}>
+                {t("plannedEndGap")}
+                {effectiveCanEdit && <button type="button" onClick={() => change({ ...data, plannedEndMs: undefined })}>{t("removePlannedEnd")}</button>}
+              </div>
+            )}
             <Preview {...shared} active={active} select={(clip) => selectClip(clip, "single")}
               emptyHelp={project.limits.sequencer ? t("emptyReadOnly") : t("upgrade")} player={player}
               openMedia={() => layout.open("media")} boardReady={boardReady} build={build} />
@@ -636,6 +642,7 @@ export function Editor(project: EditorProps) {
       {dialog === "build" && assembly && <Modal title={t("build")} close={close}>
         {!!data.clips.length && <p>{t("buildWarning")}</p>}
         <p>{t("buildInfo", { shots: assembly.skippedShots, audio: assembly.skippedAudio, seconds: assembly.missingMs / 1000 })}</p>
+        {assembly.lipSyncMismatches > 0 && <p role="status">{t("buildLipSyncMismatch", { shots: assembly.lipSyncMismatches })}</p>}
         <div className={styles.modalActions}>
           <button onClick={close}>{t("cancel")}</button>
           <button className={styles.primary} onClick={() => {

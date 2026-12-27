@@ -417,6 +417,12 @@ describe("entity history recording, listing, and restore across studio features"
     const board = await readStoryboard(owner.id, story.id);
     const restoredShot1 = board.scenes[0]!.shots[0]!;
     expect(restoredShot1.dialogue.map((d) => d.id)).toContain(line.id);
+    expect(restoredShot1.dialogue[0]!.revision).toBeGreaterThan(line.revision + 1);
+    await expect(updateDialogueLine(owner.id, line.id, {
+      revision: line.revision, shotId: shot1.id, speaker: line.speaker, text: "Outdated tab",
+      spokenLanguage: line.spokenLanguage, voiceProfileCode: line.voiceProfileCode,
+      voiceProfileVersion: line.voiceProfileVersion, audioId: null, startMs: 200, endMs: 1800,
+    })).rejects.toMatchObject({ code: "REVISION_CONFLICT" });
     expect(restoredShot1.production.pictureId).toBeNull();
     expect(restoredShot1.production.status).toBe("draft");
 

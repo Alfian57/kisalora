@@ -1,7 +1,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { getLocale, getMessages } from "next-intl/server";
 import { getDatabase } from "@/db/client";
-import { universes } from "@/db/schema";
+import { organizations, universes } from "@/db/schema";
 import { requireAccount } from "@/lib/auth/session";
 import { listUserTeams } from "@/modules/teams/service";
 import styles from "@/app/workspace.module.css";
@@ -15,8 +15,9 @@ export default async function TeamsPage() {
   const [teams, ownedUniverses] = await Promise.all([
     listUserTeams(account.id),
     getDatabase()
-      .select({ id: universes.id, name: universes.name, organizationId: universes.organizationId })
+      .select({ id: universes.id, name: universes.name, organizationId: universes.organizationId, organizationName: organizations.name })
       .from(universes)
+      .leftJoin(organizations, eq(organizations.id, universes.organizationId))
       .where(and(eq(universes.ownerUserId, account.id), isNull(universes.deletedAt))),
   ]);
 

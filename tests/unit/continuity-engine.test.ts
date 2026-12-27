@@ -185,7 +185,7 @@ describe("Scene-to-Scene Continuity Engine & Sequencer Bridge", () => {
     const media = new Map<string, Media>([
       ["vid-1", { id: "vid-1", type: "video", durationMs: 5000, name: "Bridge walk", mock: false }],
       ["pic-1", { id: "pic-1", type: "image", durationMs: null, name: "Bridge frame 0", mock: false }],
-      ["tail-1", { id: "tail-1", type: "image", durationMs: null, name: "Bridge LAST frame", mock: false }],
+      ["tail-1", { id: "tail-1", type: "image", durationMs: null, name: "Bridge LAST frame", mock: false, parentAssetId: "vid-1" }],
       ["pic-2", { id: "pic-2", type: "image", durationMs: null, name: "Room doorway", mock: false }],
       ["aud-2", { id: "aud-2", type: "audio", durationMs: 2000, name: "Room dialogue", mock: false }],
     ]);
@@ -219,19 +219,21 @@ describe("Scene-to-Scene Continuity Engine & Sequencer Bridge", () => {
             durationMs: 5000,
             approved: true,
             pictureId: "pic-2",
-            dialogue: [{ text: "Finally made it inside.", audioId: "aud-2", startMs: 0, endMs: 2000 }],
+            dialogue: [{ text: "Finally made it inside.", speaker: "Narrator", audioId: "aud-2", startMs: 0, endMs: 2000 }],
           },
         ],
       },
     ];
 
-    const { result } = assembleStoryboard(scenes, media);
-    expect(result.markers.length).toBe(2);
+    const { result, missingMs } = assembleStoryboard(scenes, media);
+    expect(result.markers.length).toBe(3);
+    expect(missingMs).toBe(1500);
 
     const v1Clips = result.clips.filter((c) => c.trackId === "V1");
-    // Shot 1 video (0..5000) + tailFrame hold (5000..7000) + Shot 2 (7000..12000)
+    // Shot 1 ends at 5000, with a 500ms hold and a 1500ms gap before Shot 2.
     expect(v1Clips).toHaveLength(3);
     expect(v1Clips[1]!.assetId).toBe("tail-1");
+    expect(v1Clips[1]!.durationMs).toBe(500);
     expect(v1Clips[2]!.transitionIn?.kind).toBe("dissolve");
 
     const audioClip = result.clips.find((c) => c.trackId === "A1");

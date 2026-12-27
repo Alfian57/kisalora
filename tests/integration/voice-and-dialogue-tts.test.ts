@@ -25,6 +25,7 @@ import {
   createVoiceProfileVersion,
   generateDialogueAudio,
   listVoiceProfiles,
+  quoteDialogueAudio,
 } from "@/modules/voice/service";
 import { fixture, grantPlan, startTestDatabase } from "./database";
 import { readFile, rm } from "node:fs/promises";
@@ -137,9 +138,33 @@ describe("Voice Profiles, Direct Dialogue TTS Auto-Link, and AI Lip Sync Integra
         voiceProfileVersion: 2,
         voiceProfileVersionId: v2.id,
         startMs: 0,
-        endMs: 3500,
+        endMs: 4500,
       })
       .returning();
+
+    const pinnedQuote = await quoteDialogueAudio(account.id, line.id, {});
+    expect(pinnedQuote.voiceProfileCode).toBe("Charlotte");
+    expect(pinnedQuote.warnings).toEqual([]);
+    await expect(createQuote(setup.db, account.id, {
+      universeId: project.id, shotId: shot.id, kind: "audio", modelCode: "voice-en",
+      referenceVersionIds: [],
+      parameters: { text: line.text, language: "en", dialogueId: line.id, dialogueRevision: line.revision, voiceProfileCode: "Rachel" },
+    })).rejects.toMatchObject({ code: "VOICE_VERSION_UNAVAILABLE" });
+
+    const [overlong] = await setup.db.insert(dialogueLines).values({
+      storyId: story.id, shotId: shot.id, speaker: "Elara", text: line.text,
+      spokenLanguage: "en", voiceProfileCode: "elara-warm", voiceProfileVersion: 2, voiceProfileVersionId: v2.id,
+      startMs: 0, endMs: 500,
+    }).returning();
+    const timingQuote = await quoteDialogueAudio(account.id, overlong.id, {});
+    expect(timingQuote.warnings.map((warning) => warning.code)).toContain("dialogueTiming");
+    await expect(submitJob(setup.db, account.id, {
+      quoteId: timingQuote.quoteId, acknowledgedWarningIds: [],
+    }, randomUUID())).rejects.toMatchObject({ code: "CONTINUITY_WARNING" });
+    await setup.db.update(dialogueLines).set({ revision: overlong.revision + 1 }).where(eq(dialogueLines.id, overlong.id));
+    await expect(submitJob(setup.db, account.id, {
+      quoteId: timingQuote.quoteId, acknowledgedWarningIds: timingQuote.warnings.map((warning) => warning.id),
+    }, randomUUID())).rejects.toMatchObject({ code: "QUOTE_EXPIRED" });
 
     const ttsAccepted = await generateDialogueAudio(account.id, line!.id, `tts-${randomUUID()}`, {});
     expect(ttsAccepted.status).toBe("QUEUED");
@@ -147,6 +172,17 @@ describe("Voice Profiles, Direct Dialogue TTS Auto-Link, and AI Lip Sync Integra
 
     const [updatedLine] = await setup.db.select().from(dialogueLines).where(eq(dialogueLines.id, line!.id));
     expect(updatedLine?.audioId).toBeTruthy();
+    expect(updatedLine?.revision).toBe(line!.revision + 1);
+
+    // Select v1 while v2 is active, then change the line while the old job waits.
+    await setup.db.update(dialogueLines).set({ voiceProfileVersion: 1, voiceProfileVersionId: null,
+      revision: updatedLine!.revision + 1 }).where(eq(dialogueLines.id, line!.id));
+    const stale = await generateDialogueAudio(account.id, line!.id, `tts-stale-${randomUUID()}`, {});
+    expect(stale.voiceProfileCode).toBe("Rachel");
+    await setup.db.update(dialogueLines).set({ revision: updatedLine!.revision + 2 }).where(eq(dialogueLines.id, line!.id));
+    await processGeneration(setup.db, stale.jobId);
+    const [preserved] = await setup.db.select().from(dialogueLines).where(eq(dialogueLines.id, line!.id));
+    expect(preserved?.audioId).toBe(updatedLine?.audioId);
 
     // 3. AI Lip Sync (video-lipsync) using a mock video + generated dialogue audio!
     const tmpImg = join(tmpdir(), `lipsync-src-${randomUUID()}.png`);
@@ -158,7 +194,7 @@ describe("Voice Profiles, Direct Dialogue TTS Auto-Link, and AI Lip Sync Integra
       })
         .png()
         .toFile(tmpImg);
-      await renderMockVideo(tmpImg, 2, tmpVid);
+      await renderMockVideo(tmpImg, 4, tmpVid);
       await renderMockVoice(2, tmpAud);
       const vidBuf = await readFile(tmpVid);
 
@@ -174,7 +210,7 @@ describe("Voice Profiles, Direct Dialogue TTS Auto-Link, and AI Lip Sync Integra
         sha256: "d".repeat(64),
         width: 1280,
         height: 720,
-        durationMs: 2000,
+        durationMs: 4000,
         readyAt: new Date(),
         approvedAt: new Date(),
       });

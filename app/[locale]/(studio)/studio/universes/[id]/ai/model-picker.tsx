@@ -26,6 +26,9 @@ const modelCapabilitiesSchema = z.object({
   creditsPerSecond: z.number().optional(),
   supportsNativeAudio: z.boolean().optional(),
   supportsAudioInput: z.boolean().optional(),
+  requiresVideoInput: z.boolean().optional(),
+  requiresAudioInput: z.boolean().optional(),
+  supportedAspectRatios: z.array(z.enum(["1:1", "16:9", "9:16", "4:3", "3:4"])).optional(),
   supportsNegativePrompt: z.boolean().optional(),
   language: z.enum(["en", "id"]).optional(),
 }).passthrough();
@@ -70,6 +73,7 @@ export function ModelPicker({
   onModelsLoaded,
   languageFilter,
   disabled = false,
+  allowAudioInput = false,
   label,
 }: {
   kind: ModelKind;
@@ -79,6 +83,7 @@ export function ModelPicker({
   onModelsLoaded?: (models: SelectableAiModel[]) => void;
   languageFilter?: "en" | "id";
   disabled?: boolean;
+  allowAudioInput?: boolean;
   label?: string;
 }) {
   const locale = useLocale();
@@ -94,7 +99,8 @@ export function ModelPicker({
         if (!active || !json) return;
         const parsed = modelsResponseSchema.safeParse(json);
         if (!parsed.success) return;
-        const list = parsed.data.data.groups[kind] ?? [];
+        const list = (parsed.data.data.groups[kind] ?? []).filter((model) =>
+          model.code !== "video-lipsync" && !model.capabilities?.requiresVideoInput && (allowAudioInput || !model.capabilities?.requiresAudioInput));
         setModels(list);
         onModelsLoaded?.(list);
       })
@@ -105,7 +111,7 @@ export function ModelPicker({
     return () => {
       active = false;
     };
-  }, [kind, onModelsLoaded, universeId]);
+  }, [kind, onModelsLoaded, universeId, allowAudioInput]);
 
   const filtered = useMemo(
     () => models.filter((m) => m.code !== "audio-whisper" && (!languageFilter || !m.language || m.language === languageFilter)),

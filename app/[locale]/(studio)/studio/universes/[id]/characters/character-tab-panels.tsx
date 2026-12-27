@@ -439,11 +439,13 @@ export function CharacterUsageTab({
   usage,
   path,
   characterId,
+  versionId,
   connections,
 }: {
   usage: Usage;
   path: string;
   characterId: string;
+  versionId: string;
   connections?: EntityConnections;
 }) {
   const t = useTranslations("production");
@@ -452,7 +454,7 @@ export function CharacterUsageTab({
     <div className={css.panelStack}>
       <EntityConnectionsPanel
         connections={connections}
-        aiStudioHref={`${path}/ai?tab=image&character=${encodeURIComponent(characterId)}`}
+        aiStudioHref={`${path}/ai?tab=image&character=${encodeURIComponent(characterId)}&characterVersion=${encodeURIComponent(versionId)}`}
       />
       {!usage.length ? (
         <CharacterEmptyState

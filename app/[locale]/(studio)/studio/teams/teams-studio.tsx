@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { ConfirmationDialog } from "@/app/confirmation-button";
 import { useState } from "react";
 import type messages from "@/messages/en.json";
 import styles from "@/app/workspace.module.css";
@@ -25,13 +26,14 @@ export function TeamsStudio({
   copy: TeamsCopy;
   currentUserId: string;
   teams: TeamItem[];
-  ownedUniverses: Array<{ id: string; name: string; organizationId: string | null }>;
+  ownedUniverses: Array<{ id: string; name: string; organizationId: string | null; organizationName: string | null }>;
 }) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [inviteEmailByTeam, setInviteEmailByTeam] = useState<Record<string, string>>({});
   const [inviteRoleByTeam, setInviteRoleByTeam] = useState<Record<string, "admin" | "editor" | "reviewer">>({});
+  const [move, setMove] = useState<{ universeId: string; teamId: string; subject: string } | null>(null);
   const [assignUniverseByTeam, setAssignUniverseByTeam] = useState<Record<string, string>>({});
   const [acceptToken, setAcceptToken] = useState("");
   const [generatedToken, setGeneratedToken] = useState<string | null>(null);
@@ -143,11 +145,13 @@ export function TeamsStudio({
       });
       if (!response.ok) {
         setNotice(copy.errorGeneric);
-        return;
+        return copy.errorGeneric;
       }
+      setAssignUniverseByTeam((previous) => ({ ...previous, ...(organizationId ? { [organizationId]: "" } : {}) }));
       router.refresh();
     } catch {
       setNotice(copy.errorGeneric);
+      return copy.errorGeneric;
     } finally {
       setBusy(false);
     }
@@ -195,13 +199,16 @@ export function TeamsStudio({
         </section>
       </div>
 
+      {move && <ConfirmationDialog title={copy.moveTitle} label={copy.assignProjectButton}
+        message={copy.moveDescription} subject={move.subject}
+        onConfirm={() => handleAssignUniverse(move.universeId, move.teamId)} onClose={() => setMove(null)} />}
       {teams.length === 0 ? (
         <section className={styles.panel}><p style={{ margin: 0, opacity: 0.8 }}>{copy.empty}</p></section>
       ) : (
         teams.map((team) => {
           const canManage = team.myRole === "owner" || team.myRole === "admin";
           const assignable = ownedUniverses.filter((u) => u.organizationId !== team.id);
-          const selectedAssign = assignUniverseByTeam[team.id] ?? assignable[0]?.id ?? "";
+          const selectedAssign = assignable.some((item) => item.id === assignUniverseByTeam[team.id]) ? assignUniverseByTeam[team.id] : assignable[0]?.id ?? "";
           return (
             <article key={team.id} className={styles.panel} style={{ display: "grid", gap: "0.85rem" }}>
               <div>
@@ -222,7 +229,7 @@ export function TeamsStudio({
                           disabled={busy}
                           onClick={() => void handleRemoveMember(team.id, member.userId)}
                         >
-                          {copy.removeMember}
+                          {member.userId === currentUserId ? copy.leaveTeam : copy.removeMember}
                         </button>
                       )}
                     </li>
@@ -267,7 +274,14 @@ export function TeamsStudio({
                       type="button"
                       className={styles.secondary}
                       disabled={busy || !selectedAssign}
-                      onClick={() => void handleAssignUniverse(selectedAssign, team.id)}
+                      onClick={() => {
+                        const project = assignable.find((item) => item.id === selectedAssign);
+                        if (!project) return;
+                        if (project.organizationId) {
+                          const origin = project.organizationName ?? copy.otherTeam;
+                          setMove({ universeId: project.id, teamId: team.id, subject: `${project.name} · ${origin} → ${team.name}` });
+                        } else void handleAssignUniverse(project.id, team.id);
+                      }}
                     >
                       {copy.assignProjectButton}
                     </button>

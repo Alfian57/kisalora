@@ -1376,3 +1376,8 @@
   gap: 14px;
   padding: 16px 18px;
 }
+
+.slotFrame[data-full-body] img {
+  object-fit: contain;
+  object-position: center;
+}

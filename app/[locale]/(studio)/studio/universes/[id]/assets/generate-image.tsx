@@ -22,6 +22,7 @@ const quoteResponse = z.object({ data: z.object({
   availableCredits: z.number(), canGenerate: z.boolean(),
   warnings: z.array(continuityWarning), prompt: z.string(), modelCode: z.string(),
   negativePrompt: z.string().optional(),
+  voiceProfileCode: z.string().optional(),
   durationSeconds: z.number().nullable().optional(),
   durationPlan: z.object({
     exceedsSingleClip: z.boolean(),
@@ -56,6 +57,7 @@ type AspectRatio = "1:1" | "16:9" | "9:16" | "4:3" | "3:4";
 export type GeneratorOptions = {
   copy: typeof messages.generation;
   images: { id: string; title: string }[];
+  audioReferences?: { id: string; title: string; durationMs: number }[];
   jobsPath: string;
   provider: "mock" | "fal";
   universeId: string;
@@ -65,12 +67,13 @@ export type GeneratorOptions = {
   previousTailFrameId?: string;
   defaultAspectRatio?: AspectRatio;
   shotDurationMs?: number;
-  line?: { text: string; spokenLanguage: string };
+  line?: { id: string; text: string; spokenLanguage: string; voiceProfileCode: string; voiceProfileVersion: number };
   initialPrompt?: string;
 };
 export function GenerateImage({
   copy,
   images,
+  audioReferences = [],
   jobsPath,
   provider,
   universeId,
@@ -93,12 +96,14 @@ export function GenerateImage({
   const [busy, setBusy] = useState(false);
   const [prompt, setPrompt] = useState(line?.text ?? initialPrompt ?? "");
   const [negativePrompt, setNegativePrompt] = useState("");
+  const [nativeAudio, setNativeAudio] = useState(false);
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>(defaultAspectRatio ?? (shotId ? "16:9" : "1:1"));
   const [durationSeconds, setDurationSeconds] = useState<number>(
     shotDurationMs ? Math.max(2, Math.min(12, Math.round(shotDurationMs / 1000))) : 5,
   );
   const [references, setReferences] = useState<string[]>(() => (initialReference ? [initialReference] : []));
   const [endReferenceId, setEndReferenceId] = useState<string>("");
+  const [audioReferenceId, setAudioReferenceId] = useState("");
   const [availableModels, setAvailableModels] = useState<SelectableAiModel[]>([]);
   const [kind, setKind] = useState<"image" | "video" | "audio">(line ? "audio" : "image");
   const [selectedModelCode, setSelectedModelCode] = useState<string>(
@@ -114,7 +119,8 @@ export function GenerateImage({
   const maxModelSeconds = durationSpec?.mode === "enum"
     ? Math.max(...(durationSpec.allowedSeconds ?? [durationSpec.defaultSeconds]))
     : (durationSpec?.maxSeconds ?? selectedModel?.durationSeconds ?? 10);
-  const supportsEndFrame = Boolean(kind === "video" && selectedModel?.capabilities?.endFrameParam);
+  const needsAudioReference = kind === "video" && Boolean(selectedModel?.capabilities?.requiresAudioInput);
+  const supportsEndFrame = Boolean(kind === "video" && selectedModel?.capabilities?.endFrameParam && !needsAudioReference);
 
   useEffect(() => {
     const dialog = quoteDialog.current;
@@ -133,10 +139,10 @@ export function GenerateImage({
     setBusy(true);
     resetQuote();
     try {
-      const response = await fetch("/api/v1/generation/quote", {
+      const response = await fetch(line ? `/api/v1/dialogue/${line.id}/generate-audio` : "/api/v1/generation/quote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+        body: JSON.stringify(line ? { quoteOnly: true, ...(provider === "fal" && providerConsent ? { providerProcessingAccepted: true } : {}) } : {
           universeId, shotId,
           kind,
           ...(provider === "fal" && providerConsent ? { providerProcessingAccepted: true } : {}),
@@ -146,7 +152,7 @@ export function GenerateImage({
                 prompt,
                 aspectRatio,
                 ...(negativePrompt.trim() ? { negativePrompt: negativePrompt.trim() } : {}),
-                ...(kind === "video" ? { durationSeconds, ...(supportsEndFrame && endReferenceId ? { endReferenceId } : {}) } : {}),
+                ...(kind === "video" ? { durationSeconds, generateAudio: nativeAudio && Boolean(selectedModel?.capabilities?.supportsNativeAudio), ...(supportsEndFrame && endReferenceId ? { endReferenceId } : {}), ...(needsAudioReference && audioReferenceId ? { audioReferenceId } : {}) } : {}),
               },
           modelCode: selectedModelCode,
           ...(autoReferences && kind !== "audio" ? { referenceSelection: "auto" } : {}),
@@ -156,7 +162,9 @@ export function GenerateImage({
         }),
       });
       if (!response.ok) {
-        notifyError(copy.failed);
+        const code = await requestError(response);
+        notifyError(code === "DIALOGUE_OUT_OF_RANGE" ? copy.warnings.dialogueTiming
+          : code === "VOICE_VERSION_UNAVAILABLE" || code === "UNSUPPORTED_VOICE_LANGUAGE" ? copy.voiceUnavailable : copy.failed);
         return;
       }
       const { data } = quoteResponse.parse(await response.json());
@@ -241,7 +249,8 @@ export function GenerateImage({
           kind={kind}
           value={selectedModelCode}
           languageFilter={kind === "audio" ? language : undefined}
-          disabled={busy}
+          disabled={busy || !!line}
+          allowAudioInput={audioReferences.length > 0}
           onModelsLoaded={setAvailableModels}
           onChange={(code, model) => {
             setSelectedModelCode(code);
@@ -266,7 +275,7 @@ export function GenerateImage({
                 <option value="3:4">3:4 (Portrait)</option>
               </select>
             </label>
-            {kind === "video" && (
+            {kind === "video" && !needsAudioReference && (
               <label><FieldCaption>{isId ? "Durasi Video (dinamis fal.ai)" : "Video Duration (dynamic fal.ai)"}</FieldCaption>
                 {durationSpec?.mode === "enum" && durationSpec.allowedSeconds?.length ? (
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap", paddingTop: 4 }}>
@@ -297,16 +306,27 @@ export function GenerateImage({
             )}
           </div>
         )}
-        {kind === "video" && shotDurationMs && shotDurationMs / 1000 > maxModelSeconds && (
+        {needsAudioReference && <label>
+          <FieldCaption required>{copy.sourceAudio}</FieldCaption>
+          <select required value={audioReferenceId} disabled={busy} onChange={(event) => { setAudioReferenceId(event.target.value); resetQuote(); }}>
+            <option value="">{copy.chooseAudio}</option>
+            {audioReferences.map((audio) => <option key={audio.id} value={audio.id}>{audio.title} · {(audio.durationMs / 1000).toFixed(1)}s</option>)}
+          </select>
+        </label>}
+        {kind === "video" && !needsAudioReference && shotDurationMs && shotDurationMs / 1000 > maxModelSeconds && (
           <p className={styles.cardText} role="note">
             {isId
-              ? `Target shot ${(shotDurationMs / 1000).toFixed(1)}d melebihi batas model (${maxModelSeconds}d). Gunakan Last-Frame Relay untuk memecahnya menjadi beberapa beat mulus.`
-              : `Shot target ${(shotDurationMs / 1000).toFixed(1)}s exceeds this model's ${maxModelSeconds}s max. Use Last-Frame Relay to split smoothly across beats.`}
+              ? `Target shot ${(shotDurationMs / 1000).toFixed(1)}d melebihi batas model (${maxModelSeconds}d). Pecah menjadi beberapa beat dan gunakan keyframe baru saat komposisi berubah.`
+              : `Shot target ${(shotDurationMs / 1000).toFixed(1)}s exceeds this model's ${maxModelSeconds}s max. Split into beats and refresh the keyframe when the composition changes.`}
           </p>
         )}
+        {kind === "video" && selectedModel?.capabilities?.supportsNativeAudio && <label className={styles.checkRow}>
+          <input type="checkbox" checked={nativeAudio} disabled={busy} onChange={(event) => { setNativeAudio(event.target.checked); resetQuote(); }} />
+          {copy.nativeAudio}
+        </label>}
         {kind === "audio" && (
           <label><FieldCaption required>{copy.language}</FieldCaption>
-            <select disabled={busy} required value={language} onChange={(event) => {
+            <select disabled={busy || !!line} required value={language} onChange={(event) => {
               setQuote(null);
               setLanguage(event.target.value as "en" | "id");
             }}>
@@ -316,7 +336,7 @@ export function GenerateImage({
           </label>
         )}
         <label><FieldCaption required>{kind === "audio" ? copy.voiceText : copy.prompt}</FieldCaption>
-          <textarea disabled={busy} placeholder={kind === "audio" ? copy.voiceTextPlaceholder : copy.promptPlaceholder} required maxLength={kind === "audio" ? 4000 : 2000} value={prompt} onChange={(event) => {
+          <textarea disabled={busy || !!line} placeholder={kind === "audio" ? copy.voiceTextPlaceholder : copy.promptPlaceholder} required maxLength={kind === "audio" ? 4000 : 2000} value={prompt} onChange={(event) => {
             setQuote(null);
             setPrompt(event.target.value);
           }} />
@@ -328,7 +348,7 @@ export function GenerateImage({
             </summary>
             <textarea
               disabled={busy}
-              maxLength={1000}
+              maxLength={800}
               placeholder={isId ? "Hal yang dihindari: wajah berubah, kostum salah, buram..." : "Things to avoid: face drift, wrong outfit, blur..."}
               value={negativePrompt}
               onChange={(event) => { setQuote(null); setNegativePrompt(event.target.value); }}
@@ -379,7 +399,7 @@ export function GenerateImage({
               }}
             />
             {supportsEndFrame && images.length > 0 && (
-              <label><FieldCaption>{isId ? "Frame Akhir (Start → End Morph, opsional)" : "End Frame (Start → End Morph, optional)"}</FieldCaption>
+              <label><FieldCaption>{isId ? "Frame Akhir (opsional, komposisi kompatibel)" : "End Frame (optional, compatible composition)"}</FieldCaption>
                 <select disabled={busy} value={endReferenceId} onChange={(e) => { setEndReferenceId(e.target.value); setQuote(null); }}>
                   <option value="">{isId ? "Tanpa frame akhir (bebas)" : "None (unconstrained ending)"}</option>
                   {images.map((img) => (
@@ -393,7 +413,7 @@ export function GenerateImage({
         {kind !== "audio" && shotId && <label className={styles.checkRow}><input type="checkbox" checked={autoReferences} onChange={(event) => { setAutoReferences(event.target.checked); resetQuote(); }} />
           {isId ? "Pilih referensi otomatis dari shot dan karakter" : "Automatically select shot and character references"}
         </label>}
-        {kind === "audio" && <p className={styles.cardText}>{studio("voiceHelp")}</p>}
+        {kind === "audio" && <p className={styles.cardText}>{line ? `${line.voiceProfileCode} · v${line.voiceProfileVersion}` : studio("voiceHelp")}</p>}
         {provider === "fal" && (
           <label className={styles.checkRow}>
             <input checked={providerConsent} disabled={busy} required type="checkbox" onChange={(event) => {
@@ -404,7 +424,7 @@ export function GenerateImage({
           </label>
         )}
         <div className={styles.actions}>
-          <button className={styles.secondary} disabled={busy || (needsReference && references.length === 0 && !autoReferences)} type="submit">{copy.estimate}</button>
+          <button className={styles.secondary} disabled={busy || (needsAudioReference && !audioReferenceId) || (needsReference && references.length === 0 && !autoReferences)} type="submit">{copy.estimate}</button>
         </div>
         {busy && !quote && <p role="status">{copy.working}</p>}
       </form>
@@ -415,6 +435,7 @@ export function GenerateImage({
               <div><dt>{copy.cost}</dt><dd>{quote.creditAmount}</dd></div>
               <div><dt>{copy.available}</dt><dd>{quote.availableCredits}</dd></div>
               <div><dt>{studio("quote")}</dt><dd>{quote.modelCode}</dd></div>
+              {line && quote.voiceProfileCode && <div><dt>{studio("useVoice")}</dt><dd>{quote.voiceProfileCode}</dd></div>}
               {quote.canGenerate && <div><dt>{studio("afterCost")}</dt><dd>{quote.availableCredits - quote.creditAmount}</dd></div>}
             </dl>
             <QuotePreFlightPanel

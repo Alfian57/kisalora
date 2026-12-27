@@ -14,13 +14,16 @@ type SceneLoopProps = {
   className?: string;
   active?: boolean;
   onAutoplayLoadingChange?: (pending: boolean) => void;
+  playbackControl?: boolean;
+  locale?: string;
 };
 
 export function SceneLoop({
-  src, desktopSrc, poster, posterImage, posterSizes, className, active = true, onAutoplayLoadingChange,
+  src, desktopSrc, poster, posterImage, posterSizes, className, active = true, onAutoplayLoadingChange, playbackControl = false, locale = "en",
   autoplayQuery = "(prefers-reduced-motion: no-preference)",
 }: SceneLoopProps) {
   const video = useRef<HTMLVideoElement>(null);
+  const manual = useRef<"play" | "pause" | null>(null);
   const [state, setState] = useState<"poster" | "playing" | "paused">("poster");
 
   useEffect(() => {
@@ -35,7 +38,7 @@ export function SceneLoop({
     const motion = window.matchMedia(autoplayQuery);
     let visible = false;
     const syncPlayback = () => {
-      if (visible && !document.hidden && motion.matches) {
+      if (visible && !document.hidden && (manual.current === "play" || (manual.current !== "pause" && motion.matches))) {
         if (clip.paused && clip.readyState < clip.HAVE_CURRENT_DATA) {
           onAutoplayLoadingChange?.(true);
         }
@@ -102,6 +105,13 @@ export function SceneLoop({
           <source src={src} type="video/mp4" />
         </>}
       </video>
+      {playbackControl && <button type="button" className={styles.playbackControl}
+        onClick={() => {
+          const clip = video.current;
+          if (!clip) return;
+          if (clip.paused) { manual.current = "play"; void clip.play().catch(() => setState("poster")); }
+          else { manual.current = "pause"; clip.pause(); }
+        }}>{state === "playing" ? (locale === "id" ? "Jeda" : "Pause") : (locale === "id" ? "Putar" : "Play")}</button>}
     </>
   );
 }

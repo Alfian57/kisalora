@@ -106,12 +106,13 @@ export function TemplatesHub({ initial, studioCopy }: {
                   </p>
                 </div>
                 <div className={css.cardActions}>
-                  <button type="button" className={css.iconBtn} onClick={() => setEditing(item)}>
+                  {item.canEdit !== false && <><button type="button" className={css.iconBtn} onClick={() => setEditing(item)}>
                     <Icon name="edit" size={14} />{t("edit")}
                   </button>
                   <button type="button" className={`${css.iconBtn} ${css.dangerBtn}`} onClick={() => { setError(""); setDeleting(item); }}>
                     <Icon name="trash" size={14} />{t("delete")}
                   </button>
+                  </>}
                   <button type="button" className={ui.primary} onClick={() => setCreatePick({ kind: "custom", template: item })}>
                     <Icon name="plus" size={15} />{t("useTemplate")}
                   </button>

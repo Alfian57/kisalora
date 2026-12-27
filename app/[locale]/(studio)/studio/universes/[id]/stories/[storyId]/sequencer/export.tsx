@@ -4,9 +4,10 @@ import { z } from "zod";
 import { Icon } from "@/app/studio-icon";
 import { FieldCaption } from "@/app/form-fields";
 import { RangePreview } from "./range-preview";
+import { formatExportDuration } from "@/modules/plans/pricing-display";
 import { sceneRange, type Media } from "@/modules/timeline/assembly";
-import { durationMs, type TimeRange } from "@/modules/timeline/composition";
-import { endMs, timecode } from "@/modules/timeline/editing";
+import { durationMs, hasVisibleRange, type TimeRange } from "@/modules/timeline/composition";
+import { timecode } from "@/modules/timeline/editing";
 import { contentUrl, type EditorProps } from "./editor-types";
 import { Modal, NumberField, Tool } from "./controls";
 import { RequestError, requestData } from "./requests";
@@ -83,9 +84,7 @@ export function ExportDialog({ project, timeline, history, close, media }: {
   const range = scope === "whole" ? { startMs: 0, endMs: duration }
     : scope === "section" ? scenes.find((scene) => scene.id === sceneId)?.range ?? custom : custom;
   const length = range.endMs - range.startMs;
-  const visible = data.tracks.filter((track) => (track.id.startsWith("V") || track.id.startsWith("T")) && !track.hidden);
-  const invalid = length < 34 || range.endMs > duration || !data.clips.some((clip) => !clip.disabled && !clip.isAdjustmentLayer
-    && clip.opacity > 0 && range.startMs < endMs(clip) && range.endMs > clip.startMs && visible.some(({ id }) => id === clip.trackId));
+  const invalid = length < 34 || range.endMs > duration || !hasVisibleRange(data, range);
   const canRender = limits.sequencer && limits.renders > 0;
   const warning = !owner ? t("ownerOnly") : !canRender ? t("upgrade") : project.archived ? t("readOnly")
     : invalid ? t("invalidRange") : length > max * 1000 ? t("overLimit", { max }) : "";
@@ -152,8 +151,10 @@ export function ExportDialog({ project, timeline, history, close, media }: {
           <NumberField label={t("end")} max={duration / 1000} value={range.endMs / 1000}
             change={(n) => setCustom({ ...range, endMs: Math.round(n * 1000) })} />
         </>}
-        <p>{t("limit", { max, count: limits.renders })}</p>
-        <strong>{width} × {height} · {data.fps ?? 30} fps · {timecode(range.startMs)} – {timecode(range.endMs)}</strong>
+        {max === 30 && duration > 30_000 && <button type="button" className={styles.secondary}
+          onClick={() => { setCustom({ startMs: 0, endMs: 30_000 }); setScope("range"); }}>{t("firstThirtySeconds")}</button>}
+        <p>{t("limit", { max: formatExportDuration(max, locale), count: limits.renders })}</p>
+        <strong>{width} × {height} · {data.fps ?? 30} fps · {timecode(range.startMs, true, data.fps)} – {timecode(range.endMs, true, data.fps)}</strong>
       </fieldset>}
       {owner && !invalid && (
         <RangePreview
@@ -164,6 +165,8 @@ export function ExportDialog({ project, timeline, history, close, media }: {
           watermark={limits.renderWatermark}
         />
       )}
+      {data.markers.some((marker) => marker.color === "#d86c52" && marker.timeMs >= range.startMs && marker.timeMs < range.endMs)
+        && <p className={styles.warning}>{t("exportFootageReview")}</p>}
       {warning && <p className={styles.warning}>{warning}</p>}
       {error && <p role="alert" className={styles.warning}>{error}</p>}
       <div className={styles.modalActions}>

@@ -410,7 +410,7 @@ export function CharacterReferenceSheet({
 
           return (
             <article key={slot} className={css.slotCard} data-filled={filled || undefined}>
-              <div className={css.slotFrame}>
+              <div className={css.slotFrame} data-full-body={["front", "back", "sideLeft", "sideRight", "threeQuarter", "pose", "bodyDetail"].includes(slot) || undefined}>
                 {entry?.assetId ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={`/api/v1/assets/${entry.assetId}/content`} alt={label} />
@@ -434,6 +434,7 @@ export function CharacterReferenceSheet({
                 <div className={css.slotHead}>
                   <strong className={css.slotTitle}>{label}</strong>
                   <small className={css.slotHint}>{hint}</small>
+                  {entry?.assetId && <a href={`/api/v1/assets/${entry.assetId}/content`} target="_blank" rel="noopener noreferrer">{isId ? "Lihat ukuran penuh" : "View full size"}</a>}
                 </div>
 
                 {anyNotes && (

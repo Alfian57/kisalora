@@ -90,8 +90,8 @@ export function QuotePreFlightPanel({
         >
           <strong>{isId ? "Saran Multi-Beat Video" : "Multi-Beat Split Advisory"}:</strong>{" "}
           {isId
-            ? `Durasi melebihi batas ${durationPlan.maxSingleSeconds}d/klip — pecah menjadi ${durationPlan.segmentsSeconds.map((s) => `${s}d`).join(" + ")} (${durationPlan.totalSeconds}d total) menggunakan Last-Frame Relay.`
-            : `Duration exceeds ${durationPlan.maxSingleSeconds}s/clip — split into ${durationPlan.segmentsSeconds.map((s) => `${s}s`).join(" + ")} (${durationPlan.totalSeconds}s total) via Last-Frame Relay.`}
+            ? `Durasi melebihi batas ${durationPlan.maxSingleSeconds}d/klip — pecah menjadi ${durationPlan.segmentsSeconds.map((s) => `${s}d`).join(" + ")} (${durationPlan.totalSeconds}d total) dengan keyframe baru jika komposisi berubah.`
+            : `Duration exceeds ${durationPlan.maxSingleSeconds}s/clip — split into ${durationPlan.segmentsSeconds.map((s) => `${s}s`).join(" + ")} (${durationPlan.totalSeconds}s total) with a fresh keyframe when composition changes.`}
         </div>
       )}
 

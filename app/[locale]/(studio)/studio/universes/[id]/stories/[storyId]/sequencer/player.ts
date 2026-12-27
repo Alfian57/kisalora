@@ -22,6 +22,8 @@ export class Player {
   private internalTime = 0;
   private loopRange: TimeRange | null = null;
   private fps = FPS;
+
+  get frameRate() { return this.fps; }
   private watermark = false;
   private state: PlayerSnapshot;
   duration: number;
@@ -177,12 +179,7 @@ export class Player {
   };
 
   step = (offset: number) => {
-    const stepMs = Math.round(1000 / Math.max(1, this.fps));
-    if (this.fps === FPS) {
-      this.seek(frameTime(frameAt(this.state.time) + offset));
-    } else {
-      this.seek(this.state.time + offset * stepMs);
-    }
+    this.seek(frameTime(frameAt(this.state.time, this.fps) + offset, this.fps));
   };
 }
 

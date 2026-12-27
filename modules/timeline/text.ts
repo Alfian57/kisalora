@@ -294,6 +294,14 @@ export function needsRichTextRaster(style: TextStyle): boolean {
   );
 }
 
+export function textAnimationState(text: string, style: TextStyle, elapsed: number, duration: number) {
+  const progress = Math.max(0, Math.min(1, elapsed / Math.max(1, duration * 0.85)));
+  const visibleChars = style.textAnim === "typewriter" ? Math.max(1, Math.ceil(text.length * progress)) : text.length;
+  const alpha = style.textAnim === "fadeWords" ? Math.max(0.15, Math.min(1, elapsed / Math.max(1, Math.min(450, duration * 0.4)))) : 1;
+  const bounce = style.textAnim === "bounce" ? Math.sin(Math.max(0, Math.min(1, elapsed / Math.max(1, Math.min(450, duration)))) * Math.PI) * -0.25 : 0;
+  return { visibleChars, alpha, bounce };
+}
+
 /**
  * Generates an RGBA SVG overlay for styled titles/captions with rounded boxes, shadows,
  * letter-spacing, and optional active karaoke word highlighting.
@@ -304,7 +312,7 @@ export function renderStyledTextSvg(
   width: number,
   height: number,
   mode: "caption" | "title",
-  options?: { activeWordIndex?: number; visibleChars?: number },
+  options?: { activeWordIndex?: number; visibleChars?: number; alpha?: number; bounce?: number },
 ): string {
   const displayText = options?.visibleChars !== undefined
     ? text.slice(0, Math.max(1, options.visibleChars))
@@ -334,7 +342,7 @@ export function renderStyledTextSvg(
 
   let wordCursor = 0;
   const linesMarkup = layout.lines.map((line, lineIdx) => {
-    const y = layout.firstBaseline + lineIdx * layout.lineHeight;
+    const y = layout.firstBaseline + lineIdx * layout.lineHeight + (options?.bounce ?? 0) * layout.fontSize;
     const words = line.split(" ");
     const content = options?.activeWordIndex !== undefined
       ? words.map((word, wIdx) => {
@@ -356,8 +364,10 @@ export function renderStyledTextSvg(
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
     defs.length ? `<defs>${defs.join("")}</defs>` : "",
+    `<g opacity="${options?.alpha ?? 1}">`,
     bgRect,
     linesMarkup,
+    "</g>",
     "</svg>",
   ].join("");
 }

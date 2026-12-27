@@ -1,12 +1,14 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import type { Transaction } from "@/db/connect";
-import { and, count, desc, eq, gt, gte, inArray, isNull, max, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, gte, inArray, isNotNull, isNull, max, or, sql } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import {
   billingReviews,
   characters,
   characterVersions,
+  voiceProfiles,
+  voiceProfileVersions,
   dialogueLines,
   generationJobs,
   generationModelCatalog,
@@ -346,31 +348,17 @@ export async function commitGeneratedScene(
               versionId: characterVersions.id,
               name: characters.name,
               profile: characterVersions.profile,
+              linkedCode: voiceProfiles.code,
+              linkedVersion: voiceProfileVersions.version,
+              linkedVersionId: voiceProfileVersions.id,
             })
             .from(characterVersions)
             .innerJoin(characters, eq(characters.id, characterVersions.characterId))
+            .leftJoin(voiceProfiles, eq(voiceProfiles.id, characters.voiceProfileId))
+            .leftJoin(voiceProfileVersions, and(eq(voiceProfileVersions.id, voiceProfiles.activeVersionId), isNotNull(voiceProfileVersions.approvedAt)))
             .where(inArray(characterVersions.id, uniqueCharVersions))
         : Promise.resolve([]),
     ]);
-    const voiceByVersionId = new Map(
-      charVoiceRows.map((r) => [
-        r.versionId,
-        {
-          code: r.profile?.voiceProfileCode?.trim() || "default",
-          version: r.profile?.voiceProfileVersion ?? 1,
-        },
-      ]),
-    );
-    const voiceBySpeakerName = new Map(
-      charVoiceRows.map((r) => [
-        r.name.trim().toLowerCase(),
-        {
-          code: r.profile?.voiceProfileCode?.trim() || "default",
-          version: r.profile?.voiceProfileVersion ?? 1,
-        },
-      ]),
-    );
-
     const inheritedBefore = computeInheritedSceneState(prevScene?.after, blueprint.before).effectiveBefore;
 
     const [createdScene] = await tx.insert(scenes).values({
@@ -398,14 +386,20 @@ export async function commitGeneratedScene(
         camera: shot.camera,
         durationMs: clampedDurationMs,
         characterVersionId: shot.characterVersionId,
-        production: { status: "draft", castVersionIds: [...new Set((shot.castVersionIds ?? []).filter((id) => id !== shot.characterVersionId))] },
+        production: { status: "draft", screenDirection: shot.screenDirection, castVersionIds: [...new Set((shot.castVersionIds ?? []).filter((id) => id !== shot.characterVersionId))] },
       }).returning({ id: shots.id });
       createdShotIds.push(createdShot.id);
 
       for (const line of shot.dialogue) {
-        const speakerVoice =
-          voiceBySpeakerName.get(line.speaker.trim().toLowerCase())
-          ?? (shot.characterVersionId ? voiceByVersionId.get(shot.characterVersionId) : undefined);
+        const shotCast = [shot.characterVersionId, ...(shot.castVersionIds ?? [])];
+        const matches = charVoiceRows.filter((row) => shotCast.includes(row.versionId)
+          && row.name.trim().toLowerCase() === line.speaker.trim().toLowerCase());
+        const match = matches.length === 1 ? matches[0] : undefined;
+        const speakerVoice = match ? {
+          code: match.linkedVersionId && match.linkedCode ? match.linkedCode : match.profile?.voiceProfileCode?.trim() || "default",
+          version: match.linkedVersion ?? match.profile?.voiceProfileVersion ?? 1,
+          versionId: match.linkedVersionId,
+        } : undefined;
         await tx.insert(dialogueLines).values({
           storyId,
           shotId: createdShot.id,
@@ -414,8 +408,9 @@ export async function commitGeneratedScene(
           spokenLanguage: line.spokenLanguage,
           voiceProfileCode: speakerVoice?.code ?? "default",
           voiceProfileVersion: speakerVoice?.version ?? 1,
-          startMs: Math.min(line.startMs, Math.max(0, clampedDurationMs - 200)),
-          endMs: Math.min(clampedDurationMs, Math.max(line.startMs + 200, line.endMs)),
+          voiceProfileVersionId: speakerVoice?.versionId ?? null,
+          startMs: line.startMs,
+          endMs: line.endMs,
         });
       }
     }
@@ -441,6 +436,6 @@ export async function commitGeneratedScene(
 export async function listUniverseGenerationJobs(ownerId: string, universeId: string, limit = 20) {
   const db = getDatabase();
   const { listJobs } = await import("./service");
-  const page = await listJobs(db, ownerId, { limit: Math.min(100, Math.max(limit * 2, 30)) });
-  return page.items.filter((job) => job.universeId === universeId).slice(0, limit);
+  const page = await listJobs(db, ownerId, { universeId, limit: Math.min(100, limit) });
+  return page.items;
 }

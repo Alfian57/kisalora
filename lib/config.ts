@@ -117,15 +117,8 @@ export function getStorageDiskThresholds(): {
 }
 
 export function getImportPortableMaxBytes(): number {
-  const raw = readEnv("IMPORT_PORTABLE_MAX_BYTES");
-  if (raw) {
-    const parsed = Number.parseInt(raw, 10);
-    if (Number.isSafeInteger(parsed) && parsed >= 1_000_000 && parsed <= 250_000_000) {
-      return parsed;
-    }
-  }
-  // Cloudflare Free/Pro proxy caps HTTP request bodies at 100 MB; default to 95 MB in production.
-  return deploymentName() === "production" ? 95_000_000 : 250_000_000;
+  // Keep portable projects importable through the production Cloudflare upload ceiling.
+  return 95_000_000;
 }
 
 export function getMetricsScrapeToken(): string | undefined {

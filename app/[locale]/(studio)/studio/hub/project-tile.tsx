@@ -29,11 +29,12 @@ export function resumeDestination(base: string, project: ProjectSummary) {
   return studioPath(path, project.lastMode ?? "overview", project.lastStoryId);
 }
 
-export function ProjectTile({ project, move, onSaveTemplate, portfolioEntry, onPublishPortfolio, folder }: {
+export function ProjectTile({ project, move, onSaveTemplate, portfolioEntry, portfolioPublic = false, onPublishPortfolio, folder }: {
   project: ProjectSummary;
   move: (value: FolderAction) => void;
   onSaveTemplate?: (target: SaveTemplateTarget) => void;
   portfolioEntry?: Entry;
+  portfolioPublic?: boolean;
   onPublishPortfolio?: (target: PortfolioPublishTarget) => void;
   folder?: string;
 }) {
@@ -63,7 +64,8 @@ export function ProjectTile({ project, move, onSaveTemplate, portfolioEntry, onP
       event.dataTransfer.setData("application/x-kisalora-project", project.id);
       event.dataTransfer.effectAllowed = "move";
     }}>
-    <Link prefetch={false} href={path} className={styles.thumbnail} draggable={false} aria-label={`${t("open")} · ${name}`}>{cover}</Link>
+    <Link prefetch={false} href={path} className={styles.thumbnail} draggable={false}
+      aria-label={shots.total > 0 ? `${t("open")} · ${name} · ${shots.approved} / ${shots.total}` : `${t("open")} · ${name}`}>{cover}</Link>
     <div className={styles.cardText}>
       <div className={styles.cardHeading}>
         <h3><Link prefetch={false} href={path}>{name}</Link></h3>
@@ -98,7 +100,10 @@ export function ProjectTile({ project, move, onSaveTemplate, portfolioEntry, onP
         date: format.dateTime(updatedAt, { dateStyle: "medium", timeZone: "UTC" }),
       })}</time>
       {!active && owned && <div className={styles.cardActions}>
+        {portfolioPublic && portfolioEntry?.published && <p>{pt("restorePublicWarning")}</p>}
         <UniverseStateButton action="restore" destination={base} failed={studio("unavailable")} id={id} label={studio("restore")} />
+        {portfolioEntry?.published && <UniverseStateButton action="restore" restorePrivate destination={base}
+          failed={studio("unavailable")} id={id} label={pt("restorePrivate")} />}
         <UniverseStateButton action="delete" confirmation={{ message: studio("confirmTrash"), subject: name }}
           destination={base} failed={studio("unavailable")} id={id} label={studio("trash")} />
       </div>}

@@ -5,7 +5,7 @@ import {
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { planCodes, type PlanLimits } from "@/modules/plans/catalog";
-import type { CharacterProfile, LocationDetails, ShotProduction } from "@/modules/story/production";
+import type { CharacterProfile, ContinuityWarning, LocationDetails, ShotProduction } from "@/modules/story/production";
 import type { CharacterPersona } from "@/modules/story/persona";
 import {
   relationshipDirections,
@@ -902,6 +902,8 @@ export const generationQuotes = pgTable("generation_quotes", {
     audioReferenceId?: string;
     videoReferenceId?: string;
     dialogueId?: string;
+    dialogueRevision?: number;
+    voiceSpeed?: number;
     voiceProfileVersionId?: string;
     negativePrompt?: string;
     voiceProfileCode?: string;
@@ -911,6 +913,7 @@ export const generationQuotes = pgTable("generation_quotes", {
     enhanceVisualPromptEn?: boolean;
     relayFromShotId?: string;
     continuityWeave?: string;
+    preflightWarnings?: ContinuityWarning[];
   }>().notNull().default({}),
   taskInput: jsonb("task_input").$type<unknown>(),
   prompt: text("prompt").notNull(),

@@ -8,13 +8,17 @@ import {
   createUniverseExportJobInput,
   enqueueExportJob,
   listExportJobs,
+  previewPortableExport,
 } from "@/modules/export/jobs";
 import { idempotencyKey } from "@/modules/generation/contracts";
 
-export function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+export function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   return apiResponse(async () => {
     const { id: ownerId } = await requireApiAccount();
     const universeId = z.uuid().parse((await params).id);
+    if (new URL(request.url).searchParams.get("preview") === "portable_pack") {
+      return previewPortableExport(getDatabase(), ownerId, universeId);
+    }
     const items = await listExportJobs(getDatabase(), ownerId, universeId);
     return { items };
   });
@@ -32,6 +36,7 @@ export function POST(request: Request, { params }: { params: Promise<{ id: strin
         kind: input.kind,
         universeId,
         assetIds: input.assetIds,
+        partialKey: input.partialKey,
         idempotencyKey: key,
       });
     },

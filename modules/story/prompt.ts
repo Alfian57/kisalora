@@ -1,3 +1,4 @@
+import { shotScreenDirection } from "@/modules/story/video-guardrails";
 import type { SceneState, WorldDetails, scenes, shots, stories } from "@/db/schema";
 import { compilePromptWithHarness } from "@/modules/ai/prompt-harness";
 import type { CharacterProfile, LocationDetails } from "./production";
@@ -39,8 +40,8 @@ export function buildShotDirectionSummary(
     camera.lens && `lens: ${camera.lens}`,
     camera.movement && `camera motion: ${camera.movement}`,
     camera.lighting && `lighting: ${camera.lighting}`,
-    shot.continuityMeta?.screenDirection && shot.continuityMeta.screenDirection !== "neutral"
-      ? `screen direction: ${shot.continuityMeta.screenDirection}`
+    shotScreenDirection(shot) && shotScreenDirection(shot) !== "neutral"
+      ? `screen direction: ${shotScreenDirection(shot)}`
       : "",
   ].filter(Boolean).join(", ");
 

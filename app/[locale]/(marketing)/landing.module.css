@@ -286,6 +286,10 @@
 }
 
 .heroPoster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   z-index: -3;
   object-fit: cover;
   object-position: var(--hero-scene-position);
@@ -585,3 +589,7 @@
 }
 .accountLoading { display: inline-flex; align-items: center; min-height: 2rem; padding-inline: .25rem; }
 .accountLoadingText { width: 5.5rem; height: .8rem; }
+
+@media (max-aspect-ratio: 3/4) {
+  .heroPoster { object-position: center 55%; }
+}

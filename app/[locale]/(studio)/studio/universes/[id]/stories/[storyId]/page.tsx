@@ -1,3 +1,4 @@
+import { shotScreenDirection } from "@/modules/story/video-guardrails";
 import { eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -66,12 +67,18 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
   const active = assets.filter((row) => !row.archivedAt);
   const media = (kind: "image" | "video") => active.filter((row) => row.assetType === kind && row.approvedAt)
     .map((row) => ({ value: row.id, label: row.title || row.originalName || row.id }));
-  const locations = refs.locations.filter((row) => row.approvedAt).map((row) => ({ value: row.versionId, label: row.name }));
+  const activeLocationVersion = new Map<string, number>();
+  for (const row of refs.locations.filter((item) => item.approvedAt)) {
+    activeLocationVersion.set(row.id, Math.max(activeLocationVersion.get(row.id) ?? 0, row.version));
+  }
+  const locations = refs.locations.filter((row) => row.approvedAt).map((row) => ({
+    value: row.versionId, label: `${row.name} · v${row.version}${activeLocationVersion.get(row.id) === row.version ? ` · ${locale === "id" ? "aktif" : "active"}` : ""}`,
+  }));
   const images = media("image");
   const options = {
     images,
     clips: media("video"),
-    cast: refs.characters.filter((row) => row.approvedAt).map((row) => ({ value: row.versionId, label: row.name })),
+    cast: refs.characters.filter((row) => row.approvedAt).map((row) => ({ value: row.versionId, label: `${row.name} · v${row.version}${row.activeVersionId === row.versionId ? ` · ${locale === "id" ? "aktif" : "active"}` : ""}` })),
     people: Array.from(new Map(refs.characters.map((row) => [row.id, row.name])), ([value, label]) => ({ value, label })),
     props: world.filter((row) => row.kind === "prop" && !row.archivedAt).flatMap((row) =>
       row.versions.filter((v) => v.approvedAt).map((v) => ({ value: v.id, label: v.title }))),
@@ -89,15 +96,6 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
 
   const sceneIdx = scene ? scenes.findIndex((row) => row.id === scene.id) : -1;
   const prevScene = sceneIdx > 0 ? scenes[sceneIdx - 1] : undefined;
-  const shotIdx = scene && shot ? scene.shots.findIndex((row) => row.id === shot.id) : -1;
-  const priorShot = shotIdx > 0
-    ? scene?.shots[shotIdx - 1]
-    : prevScene?.shots.at(-1);
-  const candidateTailFrameId = priorShot?.tailFrameAssetId ?? priorShot?.production.pictureId ?? undefined;
-  const previousTailFrameId = candidateTailFrameId && images.some((row) => row.value === candidateTailFrameId)
-    ? candidateTailFrameId
-    : undefined;
-
   let bridgeDiagnosis: SceneTransitionDiagnosis | null = null;
   if (prevScene && scene) {
     const prevLocRef = refs.locations.find((l) => l.versionId === prevScene.locationVersionId);
@@ -135,7 +133,7 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
               pictureId: prevLast.production.pictureId ?? null,
               videoId: prevLast.production.videoId ?? null,
               tailFrameAssetId: prevLast.tailFrameAssetId ?? null,
-              screenDirection: prevLast.continuityMeta?.screenDirection,
+              screenDirection: shotScreenDirection(prevLast),
             }
           : null,
       },
@@ -161,7 +159,7 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
               characterVersionId: nextFirst.characterVersionId,
               pictureId: nextFirst.production.pictureId ?? null,
               videoId: nextFirst.production.videoId ?? null,
-              screenDirection: nextFirst.continuityMeta?.screenDirection,
+              screenDirection: shotScreenDirection(nextFirst),
             }
           : null,
       },
@@ -180,11 +178,14 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
     shotId: shot.id,
     jobsPath: `/${locale}/studio/jobs`,
     initialReference: images.find((row) => row.value === referenceId)?.value,
-    previousTailFrameId,
     defaultAspectRatio: "16:9" as const,
     shotDurationMs: shot.durationMs,
     initialPrompt: shot.visualPrompt || shot.action,
     images: images.map(({ value, label }) => ({ id: value, title: label })),
+    audioReferences: active.flatMap((asset) => asset.assetType === "audio" && asset.approvedAt && asset.durationMs
+      && asset.durationMs >= 4000 && asset.durationMs <= 15000
+      && asset.mime && ["audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav"].includes(asset.mime) && asset.bytes <= 15_000_000
+      ? [{ id: asset.id, title: asset.title || asset.originalName || asset.id, durationMs: asset.durationMs }] : []),
     copy: copy.generation,
   } : undefined;
 

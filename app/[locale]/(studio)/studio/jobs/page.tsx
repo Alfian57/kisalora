@@ -1,7 +1,9 @@
 import Link from "next/link";
-import { getLocale, getMessages } from "next-intl/server";
+import { getLocale, getMessages, getFormatter } from "next-intl/server";
 import { getDatabase } from "@/db/client";
 import { requireAccount } from "@/lib/auth/session";
+import { portableOmission } from "@/modules/export/portable-coverage";
+import { z } from "zod";
 import { listExportJobs } from "@/modules/export/jobs";
 import { jobView, pageInput } from "@/modules/generation/contracts";
 import { listJobs } from "@/modules/generation/service";
@@ -15,7 +17,7 @@ import jobsStyles from "./jobs.module.css";
 export const instant = false;
 
 export default async function JobsPage({ searchParams }: PageProps<"/[locale]/studio/jobs">) {
-  const [locale, copy, query] = await Promise.all([getLocale(), getMessages(), searchParams]);
+  const [locale, copy, query, format] = await Promise.all([getLocale(), getMessages(), searchParams, getFormatter()]);
   const account = await requireAccount(locale);
   const parsed = pageInput.safeParse(query);
   const page = parsed.success ? parsed.data : { limit: 20 };
@@ -61,6 +63,9 @@ export default async function JobsPage({ searchParams }: PageProps<"/[locale]/st
       exportList && exportList.length > 0 ? (
         <div className={jobsStyles.list}>
           {exportList.map((job) => {
+            const expired = job.status === "EXPIRED" || Boolean(job.expiresAt && job.expiresAt <= new Date());
+            const omissions = z.array(portableOmission).safeParse(job.spec.omissions);
+            const partial = omissions.success && omissions.data.length > 0;
             const kindLabel = job.kind === "portable_pack"
               ? copyExports.kindPortable
               : job.kind === "assets_zip"
@@ -71,11 +76,16 @@ export default async function JobsPage({ searchParams }: PageProps<"/[locale]/st
                 <div>
                   <strong>{kindLabel}</strong>
                   <p style={{ margin: "0.25rem 0 0", fontSize: "0.86rem", opacity: 0.8 }}>
-                    {job.fileName ?? job.id.slice(0, 8)} · {job.status}
+                    {job.fileName ?? job.id.slice(0, 8)} · {expired ? "EXPIRED" : job.status}{partial ? ` · ${copyExports.partialTitle}` : ""}
+                    {job.errorCode ? ` · ${job.errorCode}` : ""}
                     {job.bytes ? ` · ${Math.max(1, Math.round(job.bytes / 1024))} KB` : ""}
                   </p>
+                  {job.expiresAt && <p>{copyExports.expiresLabel} {format.dateTime(job.expiresAt, { dateStyle: "medium", timeStyle: "short" })}</p>}
+                  {partial && <ul>{omissions.data.map((item) => <li key={item.assetId}>{item.title} · {copyExports.omissionReasons[item.reason]}</li>)}</ul>}
+                  {(expired || job.status === "FAILED") && <Link href={job.universeId
+                    ? `/${locale}/studio/universes/${job.universeId}/assets` : `/${locale}/studio/settings`}>{copyExports.recreate}</Link>}
                 </div>
-                {job.status === "COMPLETED" && (
+                {job.status === "COMPLETED" && !expired && (
                   <a className={styles.primary} href={`/api/v1/exports/${job.id}/download`}>
                     {copyExports.downloadAction}
                   </a>

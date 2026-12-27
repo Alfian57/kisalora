@@ -1,12 +1,13 @@
 import { execFile as execFileCallback } from "node:child_process";
-import { mkdir, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, rm, stat, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import type { LayeredRenderManifest } from "@/db/schema";
 import {
   compositionSchema, FPS, isTitleTrack, sliceComposition, sourceSpanMs,
-  type Composition,
+  type Clip, type Composition,
 } from "@/modules/timeline/composition";
+import { textAnimationState } from "@/modules/timeline/text";
 import { computeTransitionMap } from "@/modules/timeline/motion";
 import { hasActiveMask } from "@/modules/timeline/shapes";
 import {
@@ -28,7 +29,7 @@ function remaining(deadline: number) {
   return ms;
 }
 
-type Media = { path: string; audio: boolean; size: Frame; still: boolean };
+type Media = { path: string; audio: boolean; size: Frame; still: boolean; durationMs: number | null };
 
 async function inspectSource(asset: SourceAsset, deadline: number, workDir: string): Promise<Media> {
   const path = await mediaPath(asset, workDir);
@@ -45,7 +46,37 @@ async function inspectSource(asset: SourceAsset, deadline: number, workDir: stri
     const video = info.streams.find((s) => s.codec_type === "video");
     if (video?.side_data_list?.some(({ rotation }) => Math.abs(rotation ?? 0) % 180 === 90)) [width, height] = [height, width];
   }
-  return { path, audio, size: { width, height }, still: asset.assetType === "image" };
+  return { path, audio, size: { width, height }, still: asset.assetType === "image", durationMs: asset.durationMs ?? null };
+}
+
+async function textInput(folder: string, tag: string, clip: Clip, frame: Frame, mode: "caption" | "title", fps: number, deadline: number) {
+  const animation = clip.textStyle.textAnim;
+  if (animation !== "typewriter" && animation !== "bounce" && animation !== "fadeWords") {
+    const path = await writeRichTextPng(folder, tag, clip, frame.width, frame.height, mode);
+    return { args: ["-i", path], animated: false };
+  }
+  const frames = Math.max(1, Math.ceil(clip.durationMs * fps / 1000));
+  const animationMs = animation === "typewriter" ? clip.durationMs * 0.85 : Math.min(450, clip.durationMs);
+  const animatedFrames = Math.min(frames, Math.ceil(animationMs * fps / 1000) + 1);
+  const runs: { path: string; frames: number; key: string }[] = [];
+  for (let index = 0; index < animatedFrames; index += 1) {
+    remaining(deadline);
+    const state = textAnimationState(clip.text, clip.textStyle, index * 1000 / fps, clip.durationMs);
+    const key = JSON.stringify(state);
+    const previous = runs.at(-1);
+    if (previous?.key === key) previous.frames += 1;
+    else {
+      const path = await writeRichTextPng(folder, `${tag}-${index}`, clip, frame.width, frame.height, mode, state);
+      runs.push({ path, frames: 1, key });
+    }
+  }
+  runs[runs.length - 1].frames += frames - animatedFrames;
+  const concatPath = join(folder, `${tag}-animation.txt`);
+  const content = ["ffconcat version 1.0", ...runs.flatMap((run) => [
+    `file ${basename(run.path)}`, `option framerate ${fps}`, `duration ${(run.frames / fps).toFixed(9)}`,
+  ]), `file ${basename(runs[runs.length - 1].path)}`, `option framerate ${fps}`].join("\n");
+  await writeFile(concatPath, content, { mode: 0o600 });
+  return { args: ["-f", "concat", "-safe", "0", "-i", concatPath], animated: true };
 }
 
 type Part = { composition: Composition; durationMs: number };
@@ -173,14 +204,24 @@ async function renderPart(
 
     const index = inputCount++;
     args.push("-protocol_whitelist", "file,pipe", "-threads", "1");
-    if (source.still) {
+    let inputPath = source.path;
+    if (source.still || isFrozen) {
+      if (isFrozen && !source.still) {
+        inputPath = join(folder, `freeze-${index}.png`);
+        const extract = (seekMs: number) => execFile("ffmpeg", [...common, "-protocol_whitelist", "file,pipe",
+          "-ss", seconds(seekMs), "-i", source.path,
+          "-map", "0:v:0", "-frames:v", "1", "-threads", "1", inputPath],
+        { timeout: remaining(deadline), maxBuffer: 1_000_000 });
+        await extract(clip.freezeAtSourceMs!);
+        if (!(await stat(inputPath).catch(() => null)) && source.durationMs) {
+          await extract(Math.max(0, Math.min(clip.freezeAtSourceMs!, source.durationMs - 100)));
+        }
+      }
       args.push("-framerate", String(fps));
-    } else if (isFrozen) {
-      args.push("-ss", seconds(clip.freezeAtSourceMs!), "-frames:v", "1");
     } else {
       args.push("-ss", seconds(clip.sourceMs), "-t", seconds(sourceSpanMs(clip)));
     }
-    args.push("-i", source.path);
+    args.push("-i", inputPath);
 
     let maskInputIndex: number | undefined;
     if (visible && hasActiveMask(clip.mask)) {
@@ -231,10 +272,10 @@ async function renderPart(
         base = out;
       }
     } else {
-      const pngPath = await writeRichTextPng(folder, `c${index}`, clip, frame.width, frame.height, "caption");
+      const input = await textInput(folder, `c${index}`, clip, frame, "caption", fps, deadline);
       const imgIdx = inputCount++;
-      args.push("-protocol_whitelist", "file,pipe", "-threads", "1", "-i", pngPath);
-      const overlay = await graphicOverlayFilters(folder, frame, clip, index, base, imgIdx, fps);
+      args.push("-protocol_whitelist", "file,pipe", "-threads", "1", ...input.args);
+      const overlay = await graphicOverlayFilters(folder, frame, clip, index, base, imgIdx, fps, input.animated);
       filters.push(overlay.source, overlay.overlay);
       base = overlay.out;
     }
@@ -251,10 +292,10 @@ async function renderPart(
       continue;
     }
     if (needsRichTextRaster(clip.textStyle)) {
-      const textPath = await writeRichTextPng(folder, `t${index}`, clip, frame.width, frame.height, "title");
+      const input = await textInput(folder, `t${index}`, clip, frame, "title", fps, deadline);
       const textIdx = inputCount++;
-      args.push("-protocol_whitelist", "file,pipe", "-threads", "1", "-i", textPath);
-      const gfx = await graphicOverlayFilters(folder, frame, clip, index, base, textIdx, fps);
+      args.push("-protocol_whitelist", "file,pipe", "-threads", "1", ...input.args);
+      const gfx = await graphicOverlayFilters(folder, frame, clip, index, base, textIdx, fps, input.animated);
       filters.push(gfx.source, gfx.overlay);
       base = gfx.out;
       continue;

@@ -59,7 +59,7 @@ test.describe("New Platform Features E2E: Onboarding, Settings Privacy, Exports,
 
       // 6. Team Workspaces: create team & verify it appears
       await page.goto(`/${locale}/studio/teams`);
-      await expect(page.getByRole("heading", { name: copy.teams.title })).toBeVisible();
+      await expect(page.getByRole("heading", { name: copy.teams.title, exact: true })).toBeVisible();
       await page.getByLabel(copy.teams.nameLabel).fill("E2E Studio Crew");
       await page.getByRole("button", { name: copy.teams.createButton }).click();
       await expect(page.getByRole("heading", { name: "E2E Studio Crew" })).toBeVisible();

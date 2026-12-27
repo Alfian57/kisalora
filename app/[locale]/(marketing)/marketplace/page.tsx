@@ -6,10 +6,13 @@ import styles from "@/app/workspace.module.css";
 
 export const instant = false;
 
-export default async function PublicMarketplacePage() {
+export default async function PublicMarketplacePage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const [locale, { marketplace: copy }] = await Promise.all([getLocale(), getMessages()]);
   const account = await getAccount().catch(() => null);
-  const listings = await listMarketplaceListings({}, account?.id ?? null);
+  const query = await searchParams;
+  const page = Math.max(1, Math.min(10000, Number.parseInt(query.page ?? "1", 10) || 1));
+  const rows = await listMarketplaceListings({ page }, account?.id ?? null);
+  const listings = rows.slice(0, 60);
 
   return (
     <main style={{ maxWidth: "72rem", margin: "0 auto", padding: "3rem 1.5rem", display: "grid", gap: "1.5rem" }}>
@@ -42,7 +45,7 @@ export default async function PublicMarketplacePage() {
                 {item.sellerName} · {item.category}
               </small>
               <div style={{ marginTop: "0.25rem" }}>
-                <Link className={styles.secondary} href={`/${locale}/studio/marketplace`}>
+                <Link className={styles.secondary} href={`/${locale}/studio/marketplace?listing=${item.id}#listing-${item.id}`}>
                   {item.owned ? copy.useTemplateButton : copy.purchaseButton}
                 </Link>
               </div>
@@ -50,6 +53,10 @@ export default async function PublicMarketplacePage() {
           ))}
         </div>
       )}
+      <nav className={styles.actions}>
+        {page > 1 && <Link href={`/${locale}/marketplace?page=${page - 1}`}>{copy.previousPage}</Link>}
+        {rows.length > 60 && <Link href={`/${locale}/marketplace?page=${page + 1}`}>{copy.nextPage}</Link>}
+      </nav>
     </main>
   );
 }

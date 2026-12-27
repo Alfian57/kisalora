@@ -608,7 +608,7 @@ export async function processMaturedReferrals(db: Database, now = new Date()): P
 export async function readReferralDashboard(db: Database, userId: string, nameHint?: string | null) {
   const mode = currentPaymentMode();
   const code = await ensureUserReferralCode(db, userId, nameHint);
-  const [codeRow, invitedRows, milestoneRows, myAttribution, accountRow, paidCountRow] = await Promise.all([
+  const [codeRow, invitedRows, milestoneRows, myAttribution, accountRow, paidCountRow, statsRow] = await Promise.all([
     db.select().from(referralCodes).where(eq(referralCodes.userId, userId)).limit(1),
     db
       .select({
@@ -643,15 +643,17 @@ export async function readReferralDashboard(db: Database, userId: string, nameHi
         eq(checkoutIntents.paymentMode, mode),
         inArray(checkoutIntents.status, ["PAID", "REFUNDED"]),
       )),
+    db.select({
+      total: count(),
+      rewarded: sql<number>`count(*) filter (where ${referrals.status} = 'REWARDED')`.mapWith(Number),
+      pending: sql<number>`count(*) filter (where ${referrals.status} in ('ATTRIBUTED', 'PENDING_MATURATION', 'HOLD_REVIEW'))`.mapWith(Number),
+      credits: sql<number>`coalesce(sum(${referrals.referrerCredits}) filter (where ${referrals.status} = 'REWARDED'), 0)`.mapWith(Number),
+    }).from(referrals).where(and(eq(referrals.referrerUserId, userId), eq(referrals.paymentMode, mode))),
   ]);
 
-  const rewardedCount = invitedRows.filter((row) => row.status === "REWARDED").length;
-  const pendingCount = invitedRows.filter((row) =>
-    row.status === "ATTRIBUTED" || row.status === "PENDING_MATURATION" || row.status === "HOLD_REVIEW",
-  ).length;
-  const referralCreditsEarned = invitedRows
-    .filter((row) => row.status === "REWARDED")
-    .reduce((sum, row) => sum + row.referrerCredits, 0);
+  const rewardedCount = statsRow[0]?.rewarded ?? 0;
+  const pendingCount = statsRow[0]?.pending ?? 0;
+  const referralCreditsEarned = statsRow[0]?.credits ?? 0;
   const milestoneCreditsEarned = milestoneRows.reduce((sum, row) => sum + row.bonusCredits, 0);
 
   const nextMilestone = referralMilestonesCatalog.find((tier) => rewardedCount < tier.threshold) ?? null;
@@ -665,7 +667,7 @@ export async function readReferralDashboard(db: Database, userId: string, nameHi
     code,
     canCustomizeCode: !codeRow[0]?.customEditedAt,
     stats: {
-      totalInvited: invitedRows.length,
+      totalInvited: statsRow[0]?.total ?? 0,
       paidConversions: rewardedCount,
       pendingCount,
       totalCreditsEarned: referralCreditsEarned + milestoneCreditsEarned,

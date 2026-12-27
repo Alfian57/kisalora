@@ -7,8 +7,9 @@ import { notifyError } from "@/lib/ui/toast";
 import styles from "@/app/workspace.module.css";
 import { ConfirmationButton } from "@/app/confirmation-button";
 
-export function UniverseStateButton({ action, confirmation, destination, failed, id, label }: {
+export function UniverseStateButton({ action, confirmation, destination, failed, id, label, restorePrivate = false }: {
   action: "archive" | "restore" | "delete";
+  restorePrivate?: boolean;
   confirmation?: { message: string; subject: string };
   destination: string;
   failed: string;
@@ -23,7 +24,7 @@ export function UniverseStateButton({ action, confirmation, destination, failed,
       const path = `/api/v1/universes/${id}`;
       const result = await (action === "delete"
         ? fetch(path, { method: "DELETE" })
-        : fetch(`${path}/${action}`, { method: "POST" }));
+        : fetch(`${path}/${action}${restorePrivate ? "?private=true" : ""}`, { method: "POST" }));
       if (!result.ok) return failed;
       router.push(destination);
       router.refresh();

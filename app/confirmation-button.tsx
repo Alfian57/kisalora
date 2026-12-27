@@ -11,13 +11,14 @@ type ConfirmationProps = {
   label: string;
   message: string;
   subject?: string;
+  details?: ReactNode;
   onConfirm: () => Promise<string | void>;
   onClose: () => void;
   cancelLabel?: string;
   destructive?: boolean;
 };
 
-export function ConfirmationDialog({ label, title, message, subject, onConfirm, onClose, cancelLabel, destructive }: ConfirmationProps) {
+export function ConfirmationDialog({ label, title, message, subject, details, onConfirm, onClose, cancelLabel, destructive }: ConfirmationProps) {
   const t = useTranslations("dialogs");
   const dialog = useRef<HTMLDialogElement>(null);
   const submitting = useRef(false);
@@ -48,6 +49,7 @@ export function ConfirmationDialog({ label, title, message, subject, onConfirm, 
 
   return <WorkspaceDialog busy={busy} ref={dialog} title={title} onClose={onClose}
     description={<>{message}{subject && <strong className={styles.subject}>{subject}</strong>}</>}>
+    {details}
     {error && <p className={styles.error} role="alert">{error}</p>}
     <div className={styles.actions}>
       <button autoFocus className={workspace.secondary} disabled={busy} onClick={() => dialog.current?.close()} type="button">

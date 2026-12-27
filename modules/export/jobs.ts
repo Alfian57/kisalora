@@ -1,22 +1,25 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { rm, stat } from "node:fs/promises";
+import { readFile, rm, stat } from "node:fs/promises";
 import { PassThrough } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { ZipFile } from "yazl";
 import { z } from "zod";
-import type { Database } from "@/db/connect";
+import type { Database, Transaction } from "@/db/connect";
 import {
   auditLogs,
   characters,
   characterVersions,
+  characterReferenceSlots,
+  characterRelationships,
   creditGrants,
   creditLedger,
   dialogueLines,
   exportJobs,
   locations,
   locationVersions,
+  locationConnections,
   mcpTokens,
   mockSubscriptions,
   plans,
@@ -36,7 +39,7 @@ import {
   type ExportJobKind,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
-import { getStorageBackend } from "@/lib/config";
+import { getImportPortableMaxBytes, getStorageBackend } from "@/lib/config";
 import { createLogger } from "@/lib/logger";
 import { createScratchFilePath } from "@/modules/asset/storage";
 import {
@@ -44,6 +47,11 @@ import {
   getAssetStorage,
   userMediaObjectKey,
 } from "@/modules/asset/storage-adapter";
+
+import { portableManifestSchema } from "./portable-manifest";
+import { PORTABLE_MAX_ENTRIES, readZipArchive } from "./zip-reader";
+import { portableAssetReferences, type PortableOmission } from "./portable-coverage";
+import { universeAccessCondition } from "@/modules/universe/access";
 
 const log = createLogger("export-jobs");
 
@@ -69,6 +77,7 @@ const EXTENSIONS: Record<string, string> = {
 export const createUniverseExportJobInput = z.strictObject({
   kind: z.enum(["portable_pack", "assets_zip"]),
   assetIds: z.array(z.uuid()).max(200).optional(),
+  partialKey: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 });
 
 function safeFileName(raw: string, fallback: string): string {
@@ -89,6 +98,7 @@ export async function enqueueExportJob(
     kind: ExportJobKind;
     universeId?: string | null;
     assetIds?: string[];
+    partialKey?: string;
     idempotencyKey: string;
   },
   now = new Date(),
@@ -97,6 +107,7 @@ export async function enqueueExportJob(
   const spec = {
     universeId: input.universeId ?? null,
     assetIds: normalizedAssetIds,
+    partialKey: input.partialKey ?? null,
   };
 
   return db.transaction(async (tx) => {
@@ -106,7 +117,9 @@ export async function enqueueExportJob(
       .where(and(eq(exportJobs.ownerUserId, ownerId), eq(exportJobs.idempotencyKey, input.idempotencyKey)))
       .limit(1);
     if (existing) {
-      if (existing.kind !== input.kind || existing.universeId !== (input.universeId ?? null)) {
+      if (existing.kind !== input.kind || existing.universeId !== (input.universeId ?? null)
+        || JSON.stringify(existing.spec.assetIds ?? []) !== JSON.stringify(normalizedAssetIds)
+        || (existing.spec.partialKey ?? null) !== spec.partialKey) {
         throw new ApiError(409, "IDEMPOTENCY_CONFLICT", "errors.idempotencyConflict");
       }
       return existing;
@@ -130,6 +143,12 @@ export async function enqueueExportJob(
         )
         .limit(1);
       if (!project) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+      if (input.kind === "portable_pack") {
+        const prepared = await prepareUniverseExport(tx, { universeId: project.id, kind: input.kind, spec });
+        if (prepared.omissions.length > 0 && input.partialKey !== prepared.partialKey) {
+          throw new ApiError(409, "PORTABLE_PARTIAL_REQUIRED", "errors.validation");
+        }
+      }
     }
 
     const [{ activeCount }] = await tx
@@ -343,10 +362,9 @@ async function buildAccountExportArchive(db: Database, ownerId: string, scratchP
   return { bytes, sha256, fileName: `kisalora-account-export-${ownerId.slice(0, 8)}.zip` };
 }
 
-async function buildUniverseExportArchive(
-  db: Database,
-  job: typeof exportJobs.$inferSelect,
-  scratchPath: string,
+async function prepareUniverseExport(
+  db: Database | Transaction,
+  job: Pick<typeof exportJobs.$inferSelect, "universeId" | "kind" | "spec">,
 ) {
   if (!job.universeId) throw new Error("Export job is missing universeId.");
   const [universe] = await db
@@ -368,23 +386,34 @@ async function buildUniverseExportArchive(
         eq(storedImages.ownerUserId, universe.ownerUserId),
         eq(storedImages.universeId, universe.id),
         isNotNull(storedImages.readyAt),
-        specAssetIds.length > 0 ? inArray(storedImages.id, specAssetIds) : isNull(storedImages.archivedAt),
+        job.kind === "portable_pack" ? undefined : specAssetIds.length > 0 ? inArray(storedImages.id, specAssetIds) : isNull(storedImages.archivedAt),
       ),
     )
-    .orderBy(asc(storedImages.createdAt))
-    .limit(200);
+    .orderBy(asc(storedImages.createdAt), asc(storedImages.id));
 
   const totalAssetBytes = assetRows.reduce((sum, row) => sum + row.bytes, 0);
-  if (totalAssetBytes > MAX_EXPORT_TOTAL_BYTES) {
+  if (job.kind !== "portable_pack" && totalAssetBytes > MAX_EXPORT_TOTAL_BYTES) {
     throw new Error("Export bundle exceeds maximum 1 GB archive size.");
   }
 
   const storage = getAssetStorage();
   const stagedAssets: Array<{ asset: typeof storedImages.$inferSelect; objectKey: string; archivePath: string }> = [];
   const usedPaths = new Set<string>();
+  const omissions: PortableOmission[] = [];
+  function omit(asset: typeof storedImages.$inferSelect, reason: PortableOmission["reason"]) {
+    omissions.push({ assetId: asset.id, title: asset.title || asset.originalName || asset.id, reason, references: [] });
+  }
   for (const asset of assetRows) {
     const objectKey = userMediaObjectKey(universe.ownerUserId, universe.id, asset.assetType, asset.id);
-    if (!(await storage.exists(objectKey))) continue;
+    if (job.kind === "portable_pack" && specAssetIds.length && !specAssetIds.includes(asset.id)) {
+      omit(asset, "selection");
+      continue;
+    }
+    if (!(await storage.exists(objectKey))) {
+      if (job.kind !== "portable_pack") throw new Error("Export media is missing.");
+      omit(asset, "missing");
+      continue;
+    }
     const ext = EXTENSIONS[asset.mime ?? ""] ?? "bin";
     let archivePath: string;
     if (job.kind === "portable_pack") {
@@ -464,16 +493,18 @@ async function buildUniverseExportArchive(
       promptFiles.push({ path: `prompts/${story.id}.txt`, content: Buffer.from(text, "utf8") });
       return {
         ...story,
-        timeline: timelinesByStory.get(story.id) ?? null,
+        timeline: timelinesByStory.has(story.id) ? { composition: timelinesByStory.get(story.id)!.composition } : null,
         scenes: storyScenes,
       };
     });
 
-    const manifest = {
-      schemaVersion: 1,
-      exportedAt: new Date().toISOString(),
-      project: {
-        schemaVersion: 1,
+    const [relationships, connections, slots] = await Promise.all([
+      db.select().from(characterRelationships).where(eq(characterRelationships.universeId, universe.id)),
+      db.select().from(locationConnections).where(eq(locationConnections.universeId, universe.id)),
+      charVers.length ? db.select().from(characterReferenceSlots).where(inArray(characterReferenceSlots.versionId, charVers.map((version) => version.id))) : [],
+    ]);
+    const project = {
+        schemaVersion: 2,
         universe: {
           id: universe.id,
           name: universe.name,
@@ -500,7 +531,30 @@ async function buildUniverseExportArchive(
           versions: voiceVers.filter((v) => v.profileId === vp.id),
         })),
         stories: structuredStories,
-      },
+        relationships, connections, slots,
+    };
+    const references = portableAssetReferences(project);
+    const availableIds = new Set(assetRows.map((asset) => asset.id));
+    for (const asset of assetRows) {
+      if (asset.parentAssetId) {
+        const paths = references.get(asset.parentAssetId) ?? [];
+        paths.push(`media (${asset.title || asset.id}).parentAssetId`);
+        references.set(asset.parentAssetId, paths);
+      }
+    }
+    for (const [assetId, paths] of references) {
+      if (!availableIds.has(assetId)) omissions.push({ assetId, title: assetId, reason: "missing", references: paths });
+    }
+    // Reserve ZIP structural overhead conservatively; entries are stored without compression.
+    const maxBytes = getImportPortableMaxBytes();
+    const zipOverhead = (path: string) => 256 + 2 * Buffer.byteLength(path);
+    const fixedBytes = promptFiles.reduce((sum, file) => sum + file.content.length + zipOverhead(file.path), 64 + zipOverhead("manifest.json"));
+    const manifestForSelection = () => ({
+      schemaVersion: 2,
+      exportedAt: new Date().toISOString(),
+      complete: omissions.length === 0,
+      omissions: omissions.map((item) => ({ ...item, references: references.get(item.assetId) ?? item.references })),
+      project,
       assets: stagedAssets.map(({ asset, archivePath }) => ({
         id: asset.id,
         name: asset.originalName,
@@ -515,18 +569,65 @@ async function buildUniverseExportArchive(
         durationMs: asset.durationMs,
         sha256: asset.sha256,
         approved: Boolean(asset.approvedAt),
+        archived: Boolean(asset.archivedAt),
+        renderSource: asset.renderSource,
+        parentAssetId: asset.parentAssetId,
+        originPrompt: asset.originPrompt,
+        originProvider: asset.originProvider,
         path: archivePath,
       })),
-    };
-    manifestBuffer = Buffer.from(JSON.stringify(manifest, null, 2), "utf8");
+    });
+    while (stagedAssets.length && stagedAssets.length + promptFiles.length + 1 > PORTABLE_MAX_ENTRIES) {
+      omit(stagedAssets.pop()!.asset, "limit");
+    }
+    let mediaBytes = stagedAssets.reduce((sum, item) => sum + item.asset.bytes + zipOverhead(item.archivePath), 0);
+    while (true) {
+      manifestBuffer = Buffer.from(JSON.stringify(manifestForSelection()), "utf8");
+      if (stagedAssets.length + promptFiles.length + 1 <= PORTABLE_MAX_ENTRIES
+        && fixedBytes + mediaBytes + manifestBuffer.length <= maxBytes) break;
+      const removed = stagedAssets.pop();
+      if (!removed) throw new ApiError(413, "PORTABLE_METADATA_TOO_LARGE", "errors.validation");
+      mediaBytes -= removed.asset.bytes + zipOverhead(removed.archivePath);
+      omit(removed.asset, "limit");
+    }
+    for (const item of omissions) item.references = references.get(item.assetId) ?? item.references;
+    const checkedManifest = portableManifestSchema.safeParse(JSON.parse(manifestBuffer.toString("utf8")) as unknown);
+    if (!checkedManifest.success) {
+      throw new ApiError(400, "INVALID_MANIFEST", "errors.validation");
+    }
+  } else if (specAssetIds.length && stagedAssets.length !== specAssetIds.length) {
+    throw new ApiError(404, "NOT_FOUND", "errors.notFound");
   }
+  const partialKey = createHash("sha256").update(JSON.stringify({
+    files: stagedAssets.map(({ asset }) => [asset.id, asset.sha256, asset.bytes]),
+    omissions: omissions.slice().sort((a, b) => a.assetId.localeCompare(b.assetId)).map((item) => ({ ...item, references: item.references.slice().sort() })),
+  })).digest("hex");
+  return { universe, stagedAssets, manifestBuffer, promptFiles, omissions, partialKey };
+}
 
+export async function previewPortableExport(db: Database, ownerId: string, universeId: string) {
+  const [universe] = await db.select({ id: universes.id }).from(universes).where(and(
+    eq(universes.id, universeId), isNull(universes.deletedAt), universeAccessCondition(ownerId),
+  ));
+  if (!universe) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+  const { omissions, partialKey, stagedAssets } = await prepareUniverseExport(db, {
+    universeId, kind: "portable_pack", spec: {},
+  });
+  return { omissions, partialKey, includedAssets: stagedAssets.length };
+}
+
+async function buildUniverseExportArchive(db: Database, job: typeof exportJobs.$inferSelect, scratchPath: string) {
+  const { universe, stagedAssets, manifestBuffer, promptFiles, omissions, partialKey } = await prepareUniverseExport(db, job);
+  if (omissions.length && job.spec.partialKey !== partialKey) {
+    throw new ApiError(409, "PORTABLE_PARTIAL_REQUIRED", "errors.validation");
+  }
+  const storage = getAssetStorage();
   const { bytes, sha256 } = await writeZipToScratch((zip) => {
     if (manifestBuffer) {
-      zip.addBuffer(manifestBuffer, "manifest.json");
+      zip.addBuffer(manifestBuffer, "manifest.json", { compress: false });
     }
     for (const file of promptFiles) {
-      zip.addBuffer(file.content, file.path);
+      zip.addBuffer(file.content, file.path, { compress: false });
     }
     for (const item of stagedAssets) {
       zip.addReadStreamLazy(item.archivePath, { compress: false, size: item.asset.bytes }, (callback) => {
@@ -540,9 +641,19 @@ async function buildUniverseExportArchive(
     }
   }, scratchPath);
 
+  if (job.kind === "portable_pack") {
+    if (bytes > getImportPortableMaxBytes()) throw new ApiError(413, "PAYLOAD_TOO_LARGE", "errors.validation");
+    const entries = readZipArchive(await readFile(scratchPath));
+    for (const item of stagedAssets) {
+      const entry = entries.get(item.archivePath);
+      if (!entry || createHash("sha256").update(entry.data).digest("hex") !== item.asset.sha256) {
+        throw new Error("Export media checksum mismatch.");
+      }
+    }
+  }
   const slug = safeFileName(universe.name, "project");
-  const fileName = job.kind === "portable_pack" ? `${slug}-portable.zip` : `${slug}-assets.zip`;
-  return { bytes, sha256, fileName };
+  const fileName = job.kind === "portable_pack" ? `${slug}-portable${omissions.length ? "-partial" : ""}.zip` : `${slug}-assets.zip`;
+  return { bytes, sha256, fileName, omissions };
 }
 
 export async function processNextExportJob(db: Database, now = new Date()): Promise<boolean> {
@@ -599,6 +710,7 @@ export async function processNextExportJob(db: Database, now = new Date()): Prom
       .set({
         status: "COMPLETED",
         storageKey,
+        spec: { ...claim.spec, omissions: "omissions" in built ? built.omissions : [] },
         fileName: built.fileName,
         bytes: built.bytes,
         sha256: built.sha256,
@@ -618,12 +730,12 @@ export async function processNextExportJob(db: Database, now = new Date()): Prom
     });
   } catch (error) {
     const failedAt = new Date();
-    const retryable = claim.attempts < MAX_ATTEMPTS;
+    const retryable = !(error instanceof ApiError) && claim.attempts < MAX_ATTEMPTS;
     await db
       .update(exportJobs)
       .set({
         status: retryable ? "QUEUED" : "FAILED",
-        errorCode: retryable ? null : "EXPORT_FAILED",
+        errorCode: retryable ? null : error instanceof ApiError ? error.code : "EXPORT_FAILED",
         attemptToken: null,
         updatedAt: failedAt,
       })

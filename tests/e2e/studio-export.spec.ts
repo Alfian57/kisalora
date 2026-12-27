@@ -47,11 +47,12 @@ test("edit, autosave, and render a custom range for download", async ({ page }, 
     await expect(clip).toBeVisible();
     await clip.click();
     await page.getByRole("button", { name: editor.duplicate, exact: true }).click();
-    const saveButton = page.getByRole("button", { name: editor.save, exact: true });
-    await expect(saveButton).toHaveText(editor.saved, { timeout: 15_000 });
+    const saveButton = page.getByRole("button", { name: new RegExp(`^${editor.save}:`) });
+    await expect(saveButton.locator("[data-save-status]")).toHaveText(editor.saved, { timeout: 15_000 });
     await expect(saveButton).toBeDisabled();
     await page.reload();
-    await expect(page.getByRole("button", { name: editor.save, exact: true })).toHaveText(editor.saved);
+    const reloadedSaveButton = page.getByRole("button", { name: new RegExp(`^${editor.save}:`) });
+    await expect(reloadedSaveButton.locator("[data-save-status]")).toHaveText(editor.saved);
 
     await page.getByRole("button", { name: editor.export, exact: true }).click();
     const dialog = page.getByRole("dialog");

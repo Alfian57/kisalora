@@ -1,3 +1,4 @@
+import { formatExportDuration } from "@/modules/plans/pricing-display";
 import { Cormorant_Garamond } from "next/font/google";
 import Image from "next/image";
 import { getFormatter, getLocale, getMessages, getTranslations } from "next-intl/server";
@@ -155,11 +156,7 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
           : (isId ? "Solo" : "Solo")],
         [isId ? "Model AI" : "AI models", `${countByKind("image")} img · ${countByKind("video")} vid · ${countByKind("llm")} LLM`],
         [plans.maxExport, limits.renders
-          ? (
-            limits.maxRenderSeconds < 60
-              ? `${limits.maxRenderHeight}p · ${format.number(limits.maxRenderSeconds)} ${isId ? "dtk" : "sec"}${limits.renderWatermark ? " · Watermark" : ""}`
-              : `${t("exportLimit", { resolution: limits.maxRenderHeight, duration: limits.maxRenderSeconds / 60 })}${limits.renderWatermark ? " · Watermark" : ""}`
-          )
+          ? `${limits.maxRenderHeight}p · ${formatExportDuration(limits.maxRenderSeconds, locale)}${limits.renderWatermark ? " · Watermark" : ""}`
           : publicInfo.notAvailable],
       ] as const,
     };

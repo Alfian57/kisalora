@@ -83,7 +83,7 @@ export async function listAvailableTemplates(userId: string) {
   const seen = new Set(personalRows.map((r) => r.id));
   const combinedPersonal = [...personalRows, ...purchasedRows.filter((r) => !seen.has(r.id))];
   return {
-    personal: combinedPersonal.map(toSummary),
+    personal: combinedPersonal.map((row) => ({ ...toSummary(row), canEdit: seen.has(row.id) })),
     global: globalRows.map(toSummary),
   };
 }

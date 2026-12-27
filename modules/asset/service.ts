@@ -60,6 +60,7 @@ export async function mediaIndex(actorId: string, universeId: string) {
     id: storedImages.id, title: storedImages.title, originalName: storedImages.originalName,
     assetType: storedImages.assetType, approvedAt: storedImages.approvedAt, folder: storedImages.folder,
     parentAssetId: storedImages.parentAssetId, durationMs: storedImages.durationMs, renderSource: storedImages.renderSource,
+    mime: storedImages.mime, bytes: storedImages.bytes,
     createdAt: storedImages.createdAt, archivedAt: storedImages.archivedAt,
   }).from(storedImages).where(and(eq(storedImages.ownerUserId, project.ownerUserId),
     eq(storedImages.universeId, universeId), isNotNull(storedImages.readyAt)))

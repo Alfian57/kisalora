@@ -15,7 +15,7 @@ export type ZipReadLimits = {
   maxCompressionRatio?: number;
 };
 
-const DEFAULT_MAX_ENTRIES = 200;
+export const PORTABLE_MAX_ENTRIES = 200;
 const DEFAULT_MAX_TOTAL_BYTES = 500_000_000; // 500 MB
 const DEFAULT_MAX_ENTRY_BYTES = 150_000_000; // 150 MB
 const DEFAULT_MAX_RATIO = 100;
@@ -64,7 +64,7 @@ export function readZipArchive(buffer: Buffer, limits?: ZipReadLimits): Map<stri
   if (buffer.length < 22) {
     throw new Error("Invalid ZIP archive: file is too small.");
   }
-  const maxEntries = limits?.maxEntries ?? DEFAULT_MAX_ENTRIES;
+  const maxEntries = limits?.maxEntries ?? PORTABLE_MAX_ENTRIES;
   const maxTotalBytes = limits?.maxTotalUncompressedBytes ?? DEFAULT_MAX_TOTAL_BYTES;
   const maxEntryBytes = limits?.maxEntryBytes ?? DEFAULT_MAX_ENTRY_BYTES;
   const maxRatio = limits?.maxCompressionRatio ?? DEFAULT_MAX_RATIO;

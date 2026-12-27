@@ -15,11 +15,11 @@ export function Review({ shotId, warnings, editable }: { shotId: string; warning
   const pending = warnings.filter((item) => !item.acknowledged);
   function focusEditor(code: ContinuityWarning["code"]) {
     const shotFields: Partial<Record<ContinuityWarning["code"], string>> = {
-      missingCharacter: '[name="lead"]', staleCharacter: '[name="lead"]', archivedMedia: '[name="picture"]', staleProp: '[name$="versionId"]',
+      missingCharacter: '[name="lead"]', staleCharacter: '[name="lead"]', archivedMedia: '[name="picture"]', staleProp: '[name$="versionId"]', screenDirection: '[name="screenDirection"]', castTransition: '[name="lead"]', propDiscontinuity: '[name$="versionId"]', lighting: '[name="lighting"]',
     };
     const sceneFields: Partial<Record<ContinuityWarning["code"], string>> = {
       missingLocation: "location", staleLocation: "location", locationChanged: "transition",
-      condition: "before-condition", props: "before-props", time: "before-time", outfit: "before-outfit",
+      weather: "before-weather", condition: "before-condition", props: "before-props", time: "before-time", outfit: "before-outfit",
     };
     const targetId = shotFields[code] ? "shot-inspector" : "scene-editor";
     const editor = document.getElementById(targetId);
@@ -50,8 +50,8 @@ export function Review({ shotId, warnings, editable }: { shotId: string; warning
       <p>{code === "staleProp" || code === "archivedMedia" ? t(code) : g("warnings."+code as `warnings.${typeof code}`)}
         {acknowledged && <span className={css.good}> · {t("acknowledged")}</span>}</p>
       {before && after && <small>{before} → {after}</small>}
-      {editable && !acknowledged && <button type="button" className={css.tab} onClick={() => focusEditor(code)}>
-        {["missingCharacter","staleCharacter","archivedMedia","staleProp"].includes(code) ? t("resolveShot") : t("resolve")}
+      {editable && !acknowledged && code !== "dialogueTiming" && <button type="button" className={css.tab} onClick={() => focusEditor(code)}>
+        {["missingCharacter","staleCharacter","archivedMedia","staleProp","screenDirection","propDiscontinuity","lighting","castTransition"].includes(code) ? t("resolveShot") : t("resolve")}
       </button>}
     </div>)}
     {editable && pending.length > 0 && <div className={css.row}>

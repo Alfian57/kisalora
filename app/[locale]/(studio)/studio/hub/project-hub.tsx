@@ -123,6 +123,7 @@ export function ProjectHub({ projects, folders, counts, total, resume, nextCurso
               move={setAction}
               onSaveTemplate={setSaveTemplate}
               portfolioEntry={portfolio.entries[project.id]}
+              portfolioPublic={Boolean(portfolio.profile?.isPublic)}
               onPublishPortfolio={setPublishTarget}
               folder={folders.find((folder) => folder.id === project.folderId)?.name}
             />

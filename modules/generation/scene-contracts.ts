@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { screenDirections } from "@/modules/story/production";
 
 export const sceneTones = [
   "cinematic",
@@ -59,6 +60,7 @@ export const generatedShotSchema = z.strictObject({
   title: z.string().trim().min(1).max(120),
   action: z.string().trim().min(1).max(2000),
   camera: z.string().trim().max(160).default(""),
+  screenDirection: z.enum(screenDirections).optional(),
   durationMs: z.number().int().min(1000).max(10_000),
   characterVersionId: z.uuid().nullable().default(null),
   castVersionIds: z.array(z.uuid()).max(6).optional(),
@@ -74,6 +76,8 @@ const sceneStateSchema = z.strictObject({
   props: z.string().trim().max(240).optional(),
   time: z.string().trim().max(240).optional(),
   condition: z.string().trim().max(240).optional(),
+  lighting: z.string().trim().max(240).optional(),
+  weather: z.string().trim().max(240).optional(),
 });
 
 export const sceneBlueprintSchema = z.strictObject({
@@ -101,7 +105,7 @@ export const sceneResultSchema = z.object({
   kind: z.literal("scene"), storyId: z.uuid(), storyStamp: z.string(),
   provider: z.enum(["mock", "llm"]), modelCode: z.string(), modelDisplayName: z.string(),
   creditsCharged: z.number(), blueprint: sceneBlueprintSchema,
-  qualityWarnings: z.array(z.enum(["requestGrounding", "repeatedBeat", "stateChange"])).optional(),
+  qualityWarnings: z.array(z.enum(["requestGrounding", "repeatedBeat", "stateChange", "dialogueTiming", "dialogueRepeat"])).optional(),
   remainingSceneSlots: z.number(), maxShotsPerScene: z.number(),
   applied: z.object({ sceneId: z.uuid(), title: z.string(), shotIds: z.array(z.uuid()) }).optional(),
 });

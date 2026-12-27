@@ -4,6 +4,7 @@ import { hasLocale } from "next-intl";
 import { authFlows } from "@/app/[locale]/(auth)/[flow]/flows";
 import { getDatabase } from "@/db/client";
 import { creatorProfiles } from "@/db/schema";
+import { getErrorCopy } from "@/lib/error-copy";
 import { homePath, routing } from "@/i18n/routing";
 import {
   encodeReferralCookie,
@@ -62,6 +63,12 @@ export async function proxy(request: NextRequest) {
 
   const segments = request.nextUrl.pathname.split("/").filter(Boolean);
   const locale = segments[0];
+  if (hasLocale(routing.locales, locale) && segments.length === 2 && segments[1] === "pricing") {
+    const destination = request.nextUrl.clone();
+    destination.pathname = homePath(locale);
+    destination.hash = "pricing";
+    return NextResponse.redirect(destination);
+  }
   const isUnknownSingleSegment =
     hasLocale(routing.locales, locale) &&
     segments.length === 2 &&
@@ -90,13 +97,29 @@ export async function proxy(request: NextRequest) {
   }
 
   let response: NextResponse;
-  if (isUnknownSingleSegment || isHiddenCreatorProfile) {
+  if (isHiddenCreatorProfile && hasLocale(routing.locales, locale)) {
+    const copy = getErrorCopy(locale, "404");
+    response = new NextResponse(`<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${copy.statusLabel} · Kisalora</title><style>
+      body{font:1rem system-ui,sans-serif;margin:0;background:#101714;color:#f5eedb;display:grid;min-height:100vh;place-items:center;padding:1rem;box-sizing:border-box}
+      main{max-width:36rem;background:#18241e;border:1px solid #6e6848;border-radius:1rem;padding:clamp(1.5rem,5vw,3rem)} img{width:36px;height:36px;vertical-align:middle} a{color:#e9c571} h1{font-size:2rem} p{line-height:1.6}
+      nav{display:flex;gap:1.5rem;flex-wrap:wrap}
+      </style></head><body><main><img src="/brand/kisalora-emblem-transparent.png" alt=""> Kisalora <p>${copy.kicker}</p><h1>${copy.title}</h1><p>${copy.description}</p><nav><a href="/${locale}">${copy.primaryAction}</a><a href="/${locale}/support">${copy.secondaryAction}</a></nav></main></body></html>`, {
+      status: 404, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store" },
+    });
+  } else if (isUnknownSingleSegment) {
     const rewriteUrl = request.nextUrl.clone();
     rewriteUrl.pathname = `/${locale}/not-found-page`;
     rewriteUrl.search = "";
-    response = NextResponse.rewrite(rewriteUrl);
+    response = NextResponse.rewrite(rewriteUrl, { status: 404 });
+    response.headers.set("Cache-Control", "private, no-store");
   } else {
-    response = NextResponse.next();
+    const requestHeaders = new Headers(request.headers);
+    requestHeaders.delete("x-kisalora-studio-destination");
+    if (hasLocale(routing.locales, locale) && segments[1] === "studio") {
+      requestHeaders.set("x-kisalora-studio-destination", request.nextUrl.pathname + request.nextUrl.search);
+    }
+    response = segments[1] === "studio" || request.headers.has("x-kisalora-studio-destination")
+      ? NextResponse.next({ request: { headers: requestHeaders } }) : NextResponse.next();
   }
 
   attachReferralCookie(request, response);

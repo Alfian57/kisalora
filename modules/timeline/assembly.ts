@@ -1,8 +1,9 @@
 import type { SceneContinuitySnapshot } from "@/db/schema";
 import { createClip, emptyComposition, type Clip, type Composition, type Source, type TimeRange, type TrackId } from "./composition";
+import { isNarrator, MAX_AUTO_FREEZE_MS } from "@/modules/story/video-guardrails";
 import type { TransitionKind } from "./motion";
 
-export type Media = Source & { name: string; mock: boolean; width?: number | null; height?: number | null };
+export type Media = Source & { name: string; mock: boolean; width?: number | null; height?: number | null; embeddedAudioIds?: string[]; parentAssetId?: string | null };
 export type EditorScene = {
   id: string;
   title: string;
@@ -16,7 +17,7 @@ export type EditorScene = {
     videoId?: string | null;
     pictureId?: string | null;
     tailFrameAssetId?: string | null;
-    dialogue: { text: string; audioId: string | null; startMs: number; endMs: number }[];
+    dialogue: { text: string; speaker?: string; audioId: string | null; startMs: number; endMs: number }[];
   }[];
 };
 
@@ -59,11 +60,12 @@ export function shotMedia(shot: EditorScene["shots"][number], media: Map<string,
 }
 
 function captions(shot: EditorScene["shots"][number], offset: number) {
-  const boundaries = [...new Set(shot.dialogue.flatMap((line) => [line.startMs, line.endMs]))].sort((a, b) => a - b);
+  const validLines = shot.dialogue.filter((line) => line.startMs >= 0 && line.endMs > line.startMs && line.endMs <= shot.durationMs);
+  const boundaries = [...new Set(validLines.flatMap((line) => [line.startMs, line.endMs]))].sort((a, b) => a - b);
   const clips: Clip[] = [];
   for (let i = 0; i < boundaries.length - 1; ++i) {
     const time = boundaries[i];
-    const text = shot.dialogue
+    const text = validLines
       .filter(({ startMs, endMs }) => time >= startMs && time < endMs)
       .map((line) => line.text.trim())
       .join("\n")
@@ -76,11 +78,12 @@ function captions(shot: EditorScene["shots"][number], offset: number) {
   return clips;
 }
 
-export function assembleStoryboard(scenes: EditorScene[], media: Map<string, Media>) {
+export function assembleStoryboard(scenes: EditorScene[], media: Map<string, Media>, missingLabel = (title: string) => `Missing footage: ${title}`) {
   const result = emptyComposition();
   let cursor = 0;
   let skippedShots = 0;
   let skippedAudio = 0;
+  let lipSyncMismatches = 0;
   let missingMs = 0;
   const audioEnds = [0, 0, 0, 0];
 
@@ -89,9 +92,9 @@ export function assembleStoryboard(scenes: EditorScene[], media: Map<string, Med
     const sceneTrans = sceneIndex > 0 ? resolveSceneTransitionIn(scene) : { kind: "none" as TransitionKind, durationMs: 0, audioPreLapMs: 0 };
     let placedFirstShotInScene = false;
 
-    if (scene.shots.length > 0) {
+    if (scene.shots.length > 0 && result.markers.length < 200) {
       result.markers.push({
-        id: `scene-${scene.id}`,
+        id: crypto.randomUUID(),
         timeMs: cursor,
         label: scene.title.slice(0, 60),
         color: sceneIndex % 2 === 0 ? "#8ec4a0" : "#dfbe78",
@@ -118,46 +121,68 @@ export function assembleStoryboard(scenes: EditorScene[], media: Map<string, Med
       const applyTransition = !placedFirstShotInScene && sceneTrans.kind !== "none" && sceneTrans.durationMs > 0;
       const clampedTransMs = applyTransition ? Math.min(sceneTrans.durationMs, Math.floor(length / 2)) : 0;
 
+      const embedded = new Set(picture.embeddedAudioIds ?? []);
+      const hasSeparateDialogue = shot.dialogue.some((line) => line.audioId && !embedded.has(line.audioId));
+      const mismatchedLipSync = embedded.size > 0 && shot.dialogue.length > 0
+        && ([...embedded].some((id) => !shot.dialogue.some((line) => line.audioId === id && line.startMs <= 100))
+          || hasSeparateDialogue);
+      if (mismatchedLipSync) lipSyncMismatches += 1;
+      const fade = Math.min(80, Math.floor(length / 3));
+      const audioKeyframes = picture.type === "video" && fade > 0 ? [
+        { id: crypto.randomUUID(), timeMs: 0, gain: 0, easing: "linear" as const },
+        { id: crypto.randomUUID(), timeMs: fade, gain: 1, easing: "linear" as const },
+        { id: crypto.randomUUID(), timeMs: length - fade, gain: 1, easing: "linear" as const },
+        { id: crypto.randomUUID(), timeMs: length, gain: 0, easing: "linear" as const },
+      ] : visual.keyframes;
       result.clips.push({
         ...visual,
+        muted: picture.type === "video" && (mismatchedLipSync || (hasSeparateDialogue && embedded.size === 0)),
+        keyframes: audioKeyframes,
         shotId: shot.id,
         transitionIn: applyTransition && clampedTransMs > 0
           ? { kind: sceneTrans.kind, durationMs: clampedTransMs }
           : visual.transitionIn,
       });
 
-      // Fixed Frame-0 reverse-snap bug: hold tailFrameAssetId (video's LAST frame) instead of Frame 0!
       const remaining = shot.durationMs - length;
-      const holdStill = media.get(shot.tailFrameAssetId ?? "") ?? (picture.type === "image" ? picture : undefined);
-      if (remaining > 0 && holdStill) {
-        result.clips.push({
-          ...createClip("V1", cursor + length, remaining, holdStill.id),
-          shotId: shot.id,
-        });
-      } else if (remaining > 0 && picture.type === "video" && picture.durationMs) {
-        result.clips.push({ ...createClip("V1", cursor + length, remaining, picture.id),
+      const holdStill = media.get(shot.tailFrameAssetId ?? "");
+      const holdMs = Math.min(remaining, MAX_AUTO_FREEZE_MS);
+      if (holdMs > 0 && holdStill?.type === "image" && holdStill.parentAssetId === picture.id) {
+        result.clips.push({ ...createClip("V1", cursor + length, holdMs, holdStill.id), shotId: shot.id });
+      } else if (holdMs > 0 && picture.type === "video" && picture.durationMs) {
+        result.clips.push({ ...createClip("V1", cursor + length, holdMs, picture.id),
           shotId: shot.id, freezeAtSourceMs: Math.max(0, picture.durationMs - 50), muted: true });
-      } else {
-        missingMs += Math.max(0, remaining);
+      }
+      if (remaining > holdMs) {
+        missingMs += remaining - holdMs;
+        if (result.markers.length < 200) result.markers.push({
+          id: crypto.randomUUID(), timeMs: cursor + length + holdMs,
+          label: missingLabel(shot.title).slice(0, 80), color: "#d86c52",
+        });
       }
 
       // Dialogue audio with J-Cut pre-lap support, smooth 80ms fades, and no abrupt mid-word clipping
       const preLapMs = !placedFirstShotInScene ? sceneTrans.audioPreLapMs : 0;
-      for (let lineIdx = 0; lineIdx < shot.dialogue.length; lineIdx += 1) {
-        const line = shot.dialogue[lineIdx]!;
+      const orderedDialogue = [...shot.dialogue].sort((a, b) => a.startMs - b.startMs);
+      for (let lineIdx = 0; lineIdx < orderedDialogue.length; lineIdx += 1) {
+        const line = orderedDialogue[lineIdx]!;
         if (!line.audioId) continue;
+        if (mismatchedLipSync) { skippedAudio += 1; continue; }
+        if (embedded.has(line.audioId)) continue;
         const source = media.get(line.audioId);
-        const shift = lineIdx === 0 && preLapMs > 0 ? Math.min(preLapMs, cursor) : 0;
+        const shift = lineIdx === 0 && preLapMs > 0 && isNarrator(line.speaker ?? "") ? Math.min(preLapMs, cursor) : 0;
         const start = Math.max(0, cursor + line.startMs - shift);
         const index = audioEnds.findIndex((end) => end <= start);
         if (index < 0 || !source?.durationMs || source.durationMs <= 0) {
           skippedAudio += 1;
           continue;
         }
-        const scheduledSlot = Math.max(100, line.endMs - line.startMs);
-        // Allow full spoken clip up to natural source duration (capped gently to avoid runaway overlap)
-        const duration = Math.min(Math.max(scheduledSlot, source.durationMs), source.durationMs);
-        if (duration <= 0) {
+        const scheduledSlot = line.endMs - line.startMs;
+        const duration = source.durationMs;
+        const nextNonOverlapping = orderedDialogue.slice(lineIdx + 1).find((next) => next.startMs >= line.endMs);
+        if (source.type !== "audio" || scheduledSlot <= 0 || duration > scheduledSlot + 100
+          || start + duration > cursor + shot.durationMs || line.startMs < 0
+          || (nextNonOverlapping && start + duration > cursor + nextNonOverlapping.startMs)) {
           skippedAudio += 1;
           continue;
         }
@@ -177,7 +202,8 @@ export function assembleStoryboard(scenes: EditorScene[], media: Map<string, Med
       cursor += shot.durationMs;
     }
   }
-  return { result, skippedShots, skippedAudio, missingMs };
+  if (missingMs > 0 && result.clips.every((clip) => clip.startMs + clip.durationMs < cursor)) result.plannedEndMs = cursor;
+  return { result, skippedShots, skippedAudio, missingMs, lipSyncMismatches };
 }
 
 /**

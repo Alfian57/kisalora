@@ -57,6 +57,7 @@ export type StoryDialogueSnapshot = {
   spokenLanguage: string;
   voiceProfileCode: string;
   voiceProfileVersion: number;
+  voiceProfileVersionId?: string | null;
   audioId: string | null;
   startMs: number;
   endMs: number;
@@ -479,6 +480,7 @@ export async function recordStorySnapshot(
           spokenLanguage: line.spokenLanguage,
           voiceProfileCode: line.voiceProfileCode,
           voiceProfileVersion: line.voiceProfileVersion,
+          voiceProfileVersionId: line.voiceProfileVersionId,
           audioId: line.audioId ?? null,
           startMs: line.startMs,
           endMs: line.endMs,

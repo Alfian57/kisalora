@@ -2,19 +2,24 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import type { Database } from "@/db/connect";
 import {
+  assetDependencies,
   characterReferenceSlots,
   characters,
   characterVersions,
   generationModelCatalog,
   generationQuotes,
   plans,
+  scenes,
+  shots,
   storedImages,
+  stories,
   universes,
   user,
 } from "@/db/schema";
 import { retrieveUniverseContext } from "@/modules/ai/rag";
 import { compilePromptWithHarness } from "@/modules/ai/prompt-harness";
 import { modelRegistry } from "@/modules/generation/model-registry";
+import { relayDepth } from "@/modules/generation/relay-lineage";
 import { createQuote, listModelsForAccount } from "@/modules/generation/service";
 import { grantCredit } from "@/modules/credit/ledger";
 import { mockSubscriptions } from "@/db/schema";
@@ -211,4 +216,80 @@ describe("grouped AI models, RAG grounding, and multi-angle character refs", () 
     expect(compiled.compiledPrompt).toContain("Crescent scar on left wrist");
     expect(compiled.compiledPrompt).toContain("rear back view turnaround");
   });
+
+  it("prefers the approved shot keyframe and stops automatic relay at three recorded video generations", async () => {
+    const db = setup.db;
+    async function asset(kind: "image" | "video", title: string, parentAssetId?: string) {
+      const [row] = await db.insert(storedImages).values({
+        ownerUserId: studioId, universeId: studioUniverseId, assetType: kind, title,
+        originalName: kind === "image" ? "frame.png" : "take.mp4",
+        mime: kind === "image" ? "image/png" : "video/mp4", bytes: 1024, sha256: "a".repeat(64),
+        width: 512, height: 512, durationMs: kind === "video" ? 5000 : null,
+        parentAssetId, readyAt: new Date(), approvedAt: new Date(),
+      }).returning({ id: storedImages.id });
+      return row.id;
+    }
+
+    async function extend(sourceId: string) {
+      const videoId = await asset("video", "Generated take");
+      const tailId = await asset("image", "Tail frame", videoId);
+      await db.insert(assetDependencies).values([
+        { universeId: studioUniverseId, sourceAssetId: sourceId, targetAssetId: videoId, relation: "reference_to_output" },
+        { universeId: studioUniverseId, sourceAssetId: videoId, targetAssetId: tailId, relation: "video_to_tail_frame" },
+      ]);
+      return { videoId, tailId };
+    }
+
+    const portrait = await asset("image", "Canonical portrait");
+    const currentPicture = await asset("image", "Current shot picture");
+    const first = await extend(portrait);
+    const second = await extend(first.tailId);
+    const third = await extend(second.tailId);
+    expect(await relayDepth(db, studioUniverseId, first.tailId)).toBe(1);
+    expect(await relayDepth(db, studioUniverseId, third.tailId)).toBe(3);
+
+    const [character] = await db.insert(characters).values({
+      universeId: studioUniverseId, name: "Relay test character",
+    }).returning();
+    const [version] = await db.insert(characterVersions).values({
+      characterId: character.id, version: 1, identity: "Traveler", appearance: "Green coat",
+      approvedAt: new Date(), imageId: portrait,
+    }).returning();
+    const [story] = await db.insert(stories).values({
+      universeId: studioUniverseId, title: "Relay regression", language: "en",
+    }).returning();
+    const [scene] = await db.insert(scenes).values({
+      storyId: story.id, position: 1, title: "Forest walk",
+    }).returning();
+    const [prior, current] = await db.insert(shots).values([
+      {
+        sceneId: scene.id, position: 1, title: "Approach", camera: "medium", action: "Walk toward the gate",
+        characterVersionId: version.id, durationMs: 5000, production: { status: "approved", videoId: first.videoId },
+        tailFrameAssetId: first.tailId,
+      },
+      {
+        sceneId: scene.id, position: 2, title: "Continue", camera: "medium", action: "Walk past the gate",
+        characterVersionId: version.id, durationMs: 5000, production: { status: "draft", pictureId: currentPicture },
+      },
+    ]).returning();
+
+    const autoQuote = () => createQuote(db, studioId, {
+      universeId: studioUniverseId, kind: "video", modelCode: "video-5s", shotId: current.id,
+      referenceSelection: "auto", referenceVersionIds: [], parameters: { prompt: "Walk past the gate" },
+    });
+
+    expect((await autoQuote()).referenceVersionIds).toEqual([currentPicture]);
+    await db.update(shots).set({ production: { status: "draft" } }).where(eq(shots.id, current.id));
+    expect((await autoQuote()).referenceVersionIds).toEqual([first.tailId]);
+
+    await db.update(shots).set({ production: { status: "approved", videoId: third.videoId }, tailFrameAssetId: third.tailId })
+      .where(eq(shots.id, prior.id));
+    expect((await autoQuote()).referenceVersionIds).toEqual([portrait]);
+    const explicit = await createQuote(db, studioId, {
+      universeId: studioUniverseId, kind: "video", modelCode: "video-5s", shotId: current.id,
+      referenceVersionIds: [third.tailId], parameters: { prompt: "Walk past the gate" },
+    });
+    expect(explicit.warnings.map((warning) => warning.code)).toContain("relayDepth");
+  });
+
 });

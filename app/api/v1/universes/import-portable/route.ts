@@ -2,20 +2,21 @@ import { ApiError } from "@/lib/api-error";
 import { accountMutation } from "@/lib/auth/api";
 import { getImportPortableMaxBytes } from "@/lib/config";
 import { enforceDbRateLimit } from "@/lib/rate-limit";
-import { importPortableProjectZip } from "@/modules/export/import-portable";
+import { importPortableProjectZip, previewPortableImport } from "@/modules/export/import-portable";
 
 export function POST(request: Request) {
   return accountMutation(
     request,
     async (ownerId) => {
+      const previewRequested = new URL(request.url).searchParams.get("preview") === "true";
       await enforceDbRateLimit({
-        key: `import-portable:${ownerId}`,
-        max: 5,
+        key: `import-portable${previewRequested ? "-preview" : ""}:${ownerId}`,
+        max: previewRequested ? 10 : 5,
         windowSeconds: 900,
       });
 
       const maxZipBytes = getImportPortableMaxBytes();
-      const maxUploadHeaderBytes = Math.min(255_000_000, maxZipBytes + 2_000_000);
+      const maxUploadHeaderBytes = maxZipBytes + 2_000_000;
       const contentLength = Number(request.headers.get("content-length"));
       if (Number.isFinite(contentLength) && contentLength > maxUploadHeaderBytes) {
         throw new ApiError(413, "PAYLOAD_TOO_LARGE", "errors.validation");
@@ -24,11 +25,16 @@ export function POST(request: Request) {
       const contentType = request.headers.get("content-type") ?? "";
       let zipBuffer: Buffer;
       let nameOverride: string | undefined;
+      let preview = previewRequested;
+      let acknowledgedArchiveKey: string | undefined;
 
       if (contentType.includes("multipart/form-data")) {
         const form = await request.formData();
         const file = form.get("file");
         const rawName = form.get("name");
+        preview = previewRequested || form.get("preview") === "true";
+        const rawKey = form.get("acknowledgedArchiveKey");
+        if (typeof rawKey === "string") acknowledgedArchiveKey = rawKey;
         if (!(file instanceof File)) {
           throw new ApiError(400, "MISSING_FILE", "errors.validation");
         }
@@ -43,7 +49,8 @@ export function POST(request: Request) {
         zipBuffer = Buffer.from(await request.arrayBuffer());
       }
 
-      return importPortableProjectZip(ownerId, zipBuffer, { nameOverride });
+      if (preview) return previewPortableImport(zipBuffer);
+      return importPortableProjectZip(ownerId, zipBuffer, { nameOverride, acknowledgedArchiveKey });
     },
     201,
   );

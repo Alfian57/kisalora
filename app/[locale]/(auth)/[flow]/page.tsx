@@ -67,7 +67,7 @@ async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[f
 
   return (
     <main className={`${chrome.studio} ${styles.page}`} data-studio="">
-      <AuthAmbientPanel copy={auth.preview}>
+      <AuthAmbientPanel copy={auth.preview} locale={locale}>
         <a className={`${chrome.brand} ${styles.artBrand}`} href={home}>
           <Image alt="" src={logo} width={32} height={32} sizes="32px" />
           <span>Kisalora Studio</span>
@@ -130,8 +130,7 @@ async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[f
 }
 
 export default async function AuthPage(props: PageProps<"/[locale]/[flow]">) {
-  const [{ flow }, t] = await Promise.all([props.params, getTranslations("auth")]);
-  if (!isAuthFlow(flow)) notFound();
+  const t = await getTranslations("auth");
   return <Suspense fallback={<PageLoading label={t("loading")} />}>
     <AuthPageContent {...props} />
   </Suspense>;

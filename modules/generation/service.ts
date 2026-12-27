@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database, Transaction } from "@/db/connect";
@@ -5,6 +6,10 @@ import {
   billingReviews,
   characters,
   characterVersions,
+  dialogueLines,
+  shots,
+  voiceProfiles,
+  voiceProfileVersions,
   creditReservations,
   generationJobs,
   generationModelCatalog,
@@ -39,7 +44,10 @@ import {
   type PlanLimits,
 } from "@/modules/plans/catalog";
 import { enforceAccountCapacity, readEffectivePlan } from "@/modules/plans/entitlements";
+import { estimateSpeechMs, isNarrator } from "@/modules/story/video-guardrails";
+import { castIds, type ContinuityWarning } from "@/modules/story/production";
 import { acknowledgeShotQuote, shotContinuity } from "@/modules/story/continuity";
+import { videoPreflight } from "./video-preflight";
 import { captionTaskSchema } from "./caption-task";
 import { budgetQuote, configuredModelCost, reserveProviderBudget } from "./budget";
 import { cancelFalGeneration } from "./fal-provider";
@@ -405,6 +413,48 @@ export async function createQuote(
       videoReferenceId,
       input.modelCode !== "video-lipsync",
     );
+    const dialogueWarnings: ContinuityWarning[] = [];
+    if (input.parameters.dialogueId) {
+      const [line] = await tx.select({
+        id: dialogueLines.id, revision: dialogueLines.revision, text: dialogueLines.text,
+        spokenLanguage: dialogueLines.spokenLanguage, startMs: dialogueLines.startMs, endMs: dialogueLines.endMs,
+        voiceProfileCode: dialogueLines.voiceProfileCode, voiceProfileVersionId: dialogueLines.voiceProfileVersionId, speaker: dialogueLines.speaker,
+      }).from(dialogueLines)
+        .innerJoin(shots, eq(shots.id, dialogueLines.shotId)).innerJoin(scenes, eq(scenes.id, shots.sceneId))
+        .innerJoin(stories, eq(stories.id, dialogueLines.storyId))
+        .where(and(eq(dialogueLines.id, input.parameters.dialogueId), eq(dialogueLines.revision, input.parameters.dialogueRevision ?? -1),
+          eq(dialogueLines.text, input.parameters.text ?? ""), eq(stories.universeId, input.universeId),
+          eq(dialogueLines.shotId, input.shotId ?? "00000000-0000-0000-0000-000000000000"),
+          isNull(shots.deletedAt), isNull(scenes.deletedAt), isNull(stories.deletedAt)));
+      if (!line || input.kind !== "audio") throw missing();
+      if (line.spokenLanguage.toLowerCase().split("-")[0] !== input.parameters.language) {
+        throw new ApiError(422, "UNSUPPORTED_VOICE_LANGUAGE", "errors.validation");
+      }
+      if (!input.parameters.voiceProfileVersionId) {
+        const [profile] = await tx.select({ id: voiceProfiles.id }).from(voiceProfiles)
+          .where(and(eq(voiceProfiles.universeId, input.universeId), eq(voiceProfiles.code, line.voiceProfileCode.toLowerCase())));
+        if (line.voiceProfileVersionId || profile || input.parameters.voiceProfileCode?.toLowerCase() !== line.voiceProfileCode.toLowerCase()) {
+          throw new ApiError(422, "VOICE_VERSION_UNAVAILABLE", "errors.validation");
+        }
+      }
+      const warn = (code: ContinuityWarning["code"]) => {
+        const id = createHash("sha256").update(JSON.stringify(["dialogue", line.id, line.revision,
+          input.parameters.voiceProfileVersionId, input.parameters.voiceSpeed, code])).digest("hex");
+        dialogueWarnings.push({ id, code, acknowledged: false });
+      };
+      if (estimateSpeechMs(line.text, line.spokenLanguage, input.parameters.voiceSpeed) > line.endMs - line.startMs) warn("dialogueTiming");
+      if (!input.parameters.voiceProfileVersionId && line.voiceProfileCode === "default" && !isNarrator(line.speaker)) warn("voiceProfileMissing");
+    }
+    if (input.parameters.voiceProfileVersionId) {
+      const [voice] = await tx.select({ id: voiceProfileVersions.id, pace: voiceProfileVersions.pace }).from(voiceProfileVersions)
+        .innerJoin(voiceProfiles, eq(voiceProfiles.id, voiceProfileVersions.profileId))
+        .where(and(eq(voiceProfileVersions.id, input.parameters.voiceProfileVersionId), eq(voiceProfiles.universeId, input.universeId),
+          eq(voiceProfileVersions.providerVoiceId, input.parameters.voiceProfileCode ?? ""), isNotNull(voiceProfileVersions.approvedAt)));
+      if (!voice || input.kind !== "audio") throw missing();
+      if (input.parameters.dialogueId && input.parameters.voiceSpeed !== { slow: 0.85, normal: 1, fast: 1.15 }[voice.pace]) {
+        throw new ApiError(422, "VOICE_VERSION_UNAVAILABLE", "errors.validation");
+      }
+    }
     let characterRevision: number | undefined;
     if (input.parameters.characterVersionId) {
       const [ownedCharVersion] = await tx
@@ -475,7 +525,30 @@ export async function createQuote(
     const context = input.shotId && input.kind !== "audio"
       ? await shotContinuity(tx, ownerId, input.universeId, input.shotId, limits.advancedContinuity)
       : null;
+    if (context && ((input.parameters.locationVersionId && input.parameters.locationVersionId !== context.scene.locationVersionId)
+      || (input.parameters.characterVersionId && !castIds(context.shot).includes(input.parameters.characterVersionId)))) {
+      throw new ApiError(422, "INVALID_REFERENCE", "errors.invalidReference");
+    }
 
+    let requestedDurationSeconds = input.parameters.durationSeconds;
+    if (input.modelCode === "video-omni-5s" && audioReferenceId) {
+      const [audio] = await tx.select({ durationMs: storedImages.durationMs, mime: storedImages.mime, bytes: storedImages.bytes }).from(storedImages)
+        .where(and(eq(storedImages.id, audioReferenceId), eq(storedImages.universeId, input.universeId), eq(storedImages.ownerUserId, ownerId)));
+      if (!audio?.durationMs || audio.durationMs < 4000 || audio.durationMs > (mergedCapabilities.durationSpec?.maxSeconds ?? 15) * 1000) {
+        throw new ApiError(422, "DIALOGUE_OUT_OF_RANGE", "errors.validation");
+      }
+      if (!audio.mime || !["audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav"].includes(audio.mime) || audio.bytes > 15_000_000) {
+        throw new ApiError(422, "INVALID_REFERENCE", "errors.invalidReference");
+      }
+      requestedDurationSeconds = Math.ceil(audio.durationMs / 1000);
+    }
+    const effectiveDurationSeconds = input.kind === "video" && input.modelCode !== "video-lipsync"
+      ? resolveEffectiveDurationSeconds(mergedCapabilities, requestedDurationSeconds)
+      : undefined;
+    if (input.parameters.generateAudio && (input.kind !== "video" || !mergedCapabilities.supportsNativeAudio)) {
+      throw new ApiError(422, "VALIDATION_ERROR", "errors.validation");
+    }
+    let userDirection = "";
     let compiledPrompt = "";
     let negativePrompt = "";
     let contextSources: Array<{ kind: "style" | "character" | "location" | "world" | "story" | "scene" | "shot" | "prop" | "reference"; id: string; title: string; reason?: string }> = [];
@@ -487,11 +560,13 @@ export async function createQuote(
       compiledPrompt = input.parameters.prompt?.trim() || "Lip sync source video to dialogue audio";
     } else {
       // Single-pass prompt compilation (eliminates double-harness bug and respects model maxInputChars!)
-      const userDirection = [input.parameters.prompt?.trim(), context?.shotDirection]
+      userDirection = [input.parameters.prompt?.trim(), context?.shotDirection]
         .filter((part, idx, arr) => Boolean(part) && arr.indexOf(part) === idx)
         .join(". ");
       const rag = await retrieveUniverseContext(tx, {
         universeId: input.universeId,
+        kind: input.kind,
+        relayAssetId: context?.previousTailFrameId,
         userPrompt: userDirection,
         storyId: input.parameters.storyId,
         sceneId: input.parameters.sceneId,
@@ -508,6 +583,18 @@ export async function createQuote(
         rag.continuityAnchor,
       ].filter((part, idx, arr) => Boolean(part) && arr.indexOf(part) === idx).join(" ");
 
+      if (input.referenceSelection === "auto") {
+        uniqueRefIds = rag.recommendedReferenceAssetIds.slice(0, mergedCapabilities.maxReferences ?? 0);
+      }
+      const videoDirection = input.kind === "video" ? [
+        `Single continuous shot over ${effectiveDurationSeconds} seconds. Begin the action immediately, maintain natural motion until the end.`,
+        input.parameters.generateAudio && context?.dialogue.length
+          ? context.dialogue.map((line) => `${line.speaker} (${line.spokenLanguage}, ${line.startMs / 1000}s–${line.endMs / 1000}s): "${line.text}"`).join(" | ") : "",
+        input.parameters.generateAudio ? context?.shot.production.sound : "",
+      ].filter(Boolean).join(" ") : undefined;
+      if (input.parameters.generateAudio && videoDirection && videoDirection.length > (mergedCapabilities.maxInputChars ?? 2400) - 700) {
+        throw new ApiError(422, "DIALOGUE_OUT_OF_RANGE", "errors.validation");
+      }
       const harnessed = compilePromptWithHarness({
         feature,
         kind: input.kind,
@@ -519,19 +606,24 @@ export async function createQuote(
         maxLength: mergedCapabilities.maxInputChars ?? 2_400,
         supportsNegativePrompt: mergedCapabilities.supportsNegativePrompt,
         enhanceVisualPromptEn: input.parameters.enhanceVisualPromptEn,
+        videoDirection,
+        nativeAudio: input.parameters.generateAudio === true,
+        audioDriven: Boolean(audioReferenceId),
+        hasSceneFrame: Boolean(uniqueRefIds[0]),
       });
       compiledPrompt = harnessed.compiledPrompt;
       negativePrompt = harnessed.negativePrompt;
       contextSources = harnessed.sources;
       recommendedReferences = rag.recommendedReferences ?? [];
-      if (input.referenceSelection === "auto") {
-        uniqueRefIds = rag.recommendedReferenceAssetIds.slice(0, mergedCapabilities.maxReferences ?? 0);
-      }
     }
 
     if (uniqueRefIds.length < (mergedCapabilities.minReferences ?? 0)
         || uniqueRefIds.length > (mergedCapabilities.maxReferences ?? 0)
-        || (endReferenceId && (!mergedCapabilities.endFrameParam || input.kind !== "video" || !uniqueRefIds.length))) {
+        || (input.kind === "video" && uniqueRefIds.length > 1)
+        || (endReferenceId && (!mergedCapabilities.endFrameParam || input.kind !== "video" || !uniqueRefIds.length || input.modelCode === "video-omni-5s" || input.modelCode === "video-lipsync"))
+        || (audioReferenceId && !mergedCapabilities.supportsAudioInput)
+        || (mergedCapabilities.requiresAudioInput && !audioReferenceId)
+        || (videoReferenceId && !mergedCapabilities.requiresVideoInput)) {
       throw new ApiError(422, "INVALID_REFERENCE", "errors.invalidReference");
     }
     if (input.referenceSelection === "auto") {
@@ -545,11 +637,14 @@ export async function createQuote(
         || namedReferences.find((ref) => ref.id === id)?.name || id, reason: "Selected reference" });
     if (!compiledPrompt) throw new ApiError(422, "VALIDATION_ERROR", "errors.validation");
 
-    const effectiveDurationSeconds = input.kind === "video"
-      ? resolveEffectiveDurationSeconds(mergedCapabilities, input.parameters.durationSeconds)
-      : undefined;
-    const durationPlan = input.kind === "video" && input.parameters.durationSeconds
-      ? planVideoBeatSegments(input.parameters.durationSeconds * 1000, mergedCapabilities)
+    const preflightWarnings = [...dialogueWarnings, ...await videoPreflight(tx, {
+      ownerId, universeId: input.universeId, kind: input.kind, modelCode: input.modelCode,
+      refs: uniqueRefIds, endId: endReferenceId, audioId: audioReferenceId, videoId: videoReferenceId,
+      durationSeconds: effectiveDurationSeconds, nativeAudio: input.parameters.generateAudio,
+      direction: userDirection, context,
+    })];
+    const durationPlan = input.kind === "video" && input.modelCode !== "video-lipsync" && requestedDurationSeconds
+      ? planVideoBeatSegments(requestedDurationSeconds * 1000, mergedCapabilities)
       : null;
 
     const welcomeAmount = await readWelcomeCreditsAmount(tx);
@@ -593,6 +688,7 @@ export async function createQuote(
         parameters: {
           ...input.parameters,
           characterRevision,
+          ...(preflightWarnings.length ? { preflightWarnings } : {}),
           ...(resolvedAspectRatio ? { aspectRatio: resolvedAspectRatio } : {}),
           ...(effectiveDurationSeconds ? { durationSeconds: effectiveDurationSeconds } : {}),
           ...(input.kind === "audio" ? {} : { prompt: compiledPrompt }),
@@ -634,7 +730,7 @@ export async function createQuote(
       bridgeDiagnosis: context?.bridgeDiagnosis ?? null,
       durationSeconds: effectiveDurationSeconds ?? null,
       durationPlan,
-      warnings: context?.warnings ?? [],
+      warnings: [...(context?.warnings ?? []), ...preflightWarnings],
       provider: quoteProviderMode,
     };
   });
@@ -770,7 +866,16 @@ export async function submitJob(
       .from(generationJobs)
       .where(and(eq(generationJobs.ownerUserId, ownerId), inArray(generationJobs.status, activeStatuses)));
     if (active >= limits.jobs) throw new ApiError(429, "JOB_LIMIT_REACHED", "errors.jobLimit", 2);
+    if (quote.parameters.dialogueId) {
+      const [line] = await tx.select({ revision: dialogueLines.revision }).from(dialogueLines)
+        .innerJoin(stories, eq(stories.id, dialogueLines.storyId))
+        .where(and(eq(dialogueLines.id, quote.parameters.dialogueId), eq(stories.universeId, quote.universeId), isNull(stories.deletedAt)));
+      if (!line || line.revision !== quote.parameters.dialogueRevision) throw new ApiError(409, "QUOTE_EXPIRED", "errors.quoteExpired");
+    }
     await acknowledgeShotQuote(tx, quote, input.acknowledgedWarningIds, limits.advancedContinuity);
+    if (quote.parameters.preflightWarnings?.some((warning) => !input.acknowledgedWarningIds.includes(warning.id))) {
+      throw new ApiError(422, "CONTINUITY_WARNING", "errors.validation");
+    }
     const structuredTask = quote.taskInput !== null && (quote.kind === "llm" || quote.parameters.feature === "auto-caption");
     if (!structuredTask && quote.kind !== "image" && quote.kind !== "audio" && quote.kind !== "video") {
       throw new ApiError(400, "UNSUPPORTED_KIND", "errors.validation");
@@ -876,6 +981,7 @@ export async function listJobs(db: Database, ownerId: string, page: z.infer<type
     .where(
       and(
         eq(generationJobs.ownerUserId, ownerId),
+        page.universeId ? eq(generationJobs.universeId, page.universeId) : undefined,
         page.characterVersionId ? sql`${generationQuotes.parameters}->>'characterVersionId' = ${page.characterVersionId}` : undefined,
         page.storyId ? sql`${generationQuotes.parameters}->>'storyId' = ${page.storyId}` : undefined,
         page.cursor

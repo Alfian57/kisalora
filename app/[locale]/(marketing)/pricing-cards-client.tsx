@@ -39,7 +39,7 @@ export function PricingCardsClient({
   return (
     <>
       <div className={styles.billingToggleRow}>
-        <div aria-label="Billing interval" className={styles.billingToggle} role="group">
+        <div aria-label={monthlyLabel + " / " + annualLabel} className={styles.billingToggle} role="group">
           <button
             aria-pressed={interval === "month"}
             className={styles.billingToggleBtn}

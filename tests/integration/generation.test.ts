@@ -194,6 +194,13 @@ const execFile = promisify(execFileCallback);
     const referenceId = await reference(account.id, project.id);
     const referencePaths = await imageFiles(account.id, project.id, referenceId, true);
     await writeFile(referencePaths.original, await renderMockImage("Ancient archive reference"));
+    const frameQuote = await createQuote(db, account.id, quoteInput.parse({
+      universeId: project.id, kind: "video", modelCode: "video-5s",
+      parameters: { prompt: "Slowly reveal the hidden library", endReferenceId: referenceId }, referenceVersionIds: [referenceId],
+    }));
+    expect(frameQuote.warnings.some((warning) => warning.code === "framePair")).toBe(true);
+    await expect(submitJob(db, account.id, { quoteId: frameQuote.quoteId, acknowledgedWarningIds: [] }, randomUUID()))
+      .rejects.toMatchObject({ code: "CONTINUITY_WARNING" });
     const quote = await createQuote(db, account.id, quoteInput.parse({
       universeId: project.id, kind: "video", modelCode: "video-5s",
       parameters: { prompt: "Slowly reveal the hidden library" }, referenceVersionIds: [referenceId],
@@ -206,8 +213,9 @@ const execFile = promisify(execFileCallback);
     const [asset] = await db.select().from(storedImages).where(eq(storedImages.id, result.assetId));
     const paths = await assetFiles(account.id, project.id, "video", asset.id);
     expect(asset).toMatchObject({ assetType: "video", renderSource: "mock", mime: "video/mp4", width: 1280, height: 720 });
-    const { stdout } = await execFile("ffprobe", ["-v", "error", "-show_entries", "format=format_name,duration", "-of", "json", paths.original]);
+    const { stdout } = await execFile("ffprobe", ["-v", "error", "-show_entries", "format=format_name,duration:stream=codec_type", "-of", "json", paths.original]);
     expect(stdout).toContain("mp4");
+    expect(JSON.parse(stdout).streams.some((stream: { codec_type: string }) => stream.codec_type === "audio")).toBe(false);
     expect(Number(JSON.parse(stdout).format.duration)).toBeGreaterThan(4.8);
     expect(await readUsage(db, account.id)).toMatchObject({ available: 30, reserved: 0, reservedStorageBytes: 0 });
   });

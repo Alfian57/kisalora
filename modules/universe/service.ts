@@ -17,6 +17,9 @@ import type { universeInput, universeListQuery, universeUpdate } from "./schemas
 import { instantiateTemplate } from "./templates-apply";
 import { seedVerdant } from "./verdant";
 import { lockVerifiedOwner } from "@/modules/credit/ledger";
+import { universeAccessCondition } from "./access";
+
+export { universeAccessCondition } from "./access";
 
 const fields = {
   id: universes.id,
@@ -34,14 +37,6 @@ const fields = {
   createdAt: universes.createdAt,
   updatedAt: universes.updatedAt,
 };
-
-export function universeAccessCondition(userId: string) {
-  return or(
-    eq(universes.ownerUserId, userId),
-    sql`EXISTS (SELECT 1 FROM universe_members members WHERE members.universe_id = ${universes.id} AND members.user_id = ${userId})`,
-    sql`(${universes.organizationId} IS NOT NULL AND EXISTS (SELECT 1 FROM organization_members om WHERE om.organization_id = ${universes.organizationId} AND om.user_id = ${userId}))`,
-  );
-}
 
 function owned(ownerId: string, id: string) {
   return and(eq(universes.ownerUserId, ownerId), eq(universes.id, id));
@@ -248,21 +243,22 @@ export async function updateUniverse(ownerId: string, id: string, input: z.infer
   });
 }
 
-export async function setUniverseState(ownerId: string, id: string, state: "archive" | "restore") {
+export async function setUniverseState(ownerId: string, id: string, state: "archive" | "restore", restorePrivate = false) {
   const now = new Date();
   const changes = {
     archive: { archivedAt: sql`coalesce(${universes.archivedAt}, ${now.toISOString()}::timestamptz)` },
     restore: { archivedAt: null },
   };
-  const [entry] = await getDatabase().update(universes).set({
-    ...changes[state], updatedAt: now, revision: sql`${universes.revision} + 1`,
-  })
-    .where(and(owned(ownerId, id), isNull(universes.deletedAt)))
-    .returning(fields);
-  if (!entry) {
-    throw missing();
-  }
-  return entry;
+  return getDatabase().transaction(async (tx) => {
+    const [entry] = await tx.update(universes).set({
+      ...changes[state], updatedAt: now, revision: sql`${universes.revision} + 1`,
+    }).where(and(owned(ownerId, id), isNull(universes.deletedAt))).returning(fields);
+    if (!entry) throw missing();
+    if (state === "restore" && restorePrivate) {
+      await tx.update(portfolioEntries).set({ published: false, updatedAt: now }).where(eq(portfolioEntries.universeId, id));
+    }
+    return entry;
+  });
 }
 
 export async function deleteUniverse(ownerId: string, id: string) {

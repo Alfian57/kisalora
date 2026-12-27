@@ -72,3 +72,11 @@ export function localizedPrice(priceCents: number, locale: string) {
     },
   };
 }
+
+export function formatExportDuration(seconds: number, locale: string) {
+  const minutes = Math.floor(seconds / 60);
+  const remaining = seconds % 60;
+  const format = (value: number, unit: "minute" | "second") =>
+    new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" }).format(value);
+  return [minutes ? format(minutes, "minute") : "", remaining || !minutes ? format(remaining, "second") : ""].filter(Boolean).join(" ");
+}

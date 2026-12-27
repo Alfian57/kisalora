@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
   headers: vi.fn(async () => new Headers()),
+  redirect: vi.fn((url: string): never => {
+    throw new Error(`NEXT_REDIRECT:${url}`);
+  }),
   credentialRow: null as { id: string } | null,
   requireSameOrigin: vi.fn(),
   assertWritesEnabled: vi.fn(async () => undefined),
@@ -14,6 +17,7 @@ vi.mock("react", async () => {
   return { ...actual, cache: <T extends (...args: never[]) => unknown>(fn: T) => fn };
 });
 vi.mock("next/headers", () => ({ headers: mocks.headers }));
+vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("next/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("next/server")>();
   return { ...actual, connection: async () => undefined };
@@ -45,6 +49,8 @@ import { accountMutation, adminMutation } from "@/lib/auth/api";
 import {
   accountCanChangePassword,
   getAccount,
+  requireAccount,
+  requireAdminAccount,
   requireApiAccount,
   requireApiAdminAccount,
   requireAuthenticatedAccount,
@@ -53,6 +59,8 @@ import {
 describe("auth session gate (B-10, T-4)", () => {
   beforeEach(() => {
     mocks.getSession.mockReset();
+    mocks.headers.mockReset().mockResolvedValue(new Headers());
+    mocks.redirect.mockClear();
     mocks.credentialRow = null;
   });
 
@@ -102,6 +110,52 @@ describe("auth session gate (B-10, T-4)", () => {
       user: { id: "a2", name: "Admin", email: "a2@example.test", emailVerified: true, locale: "en", role: "admin", mustChangePassword: false },
     });
     await expect(requireApiAccount()).rejects.toMatchObject({ status: 403, code: "FORBIDDEN" });
+  });
+
+  it("validates callbackURL destinations when redirecting unauthenticated users", async () => {
+    const cases: Array<[string | null, string]> = [
+      [null, "/en/sign-in"],
+      ["/en/studio", "/en/sign-in?callbackURL=%2Fen%2Fstudio"],
+      ["/en/studio/universes/new", "/en/sign-in?callbackURL=%2Fen%2Fstudio%2Funiverses%2Fnew"],
+      ["/en/studio?view=archived", "/en/sign-in?callbackURL=%2Fen%2Fstudio%3Fview%3Darchived"],
+      ["/id/studio", "/en/sign-in"],
+      ["/en/studio\\evil", "/en/sign-in"],
+      ["https://evil.example/en/studio", "/en/sign-in"],
+    ];
+    for (const [destination, expected] of cases) {
+      mocks.getSession.mockResolvedValueOnce(null);
+      mocks.headers.mockResolvedValue(
+        destination ? new Headers({ "x-kisalora-studio-destination": destination }) : new Headers(),
+      );
+      await expect(requireAuthenticatedAccount("en")).rejects.toThrow(`NEXT_REDIRECT:${expected}`);
+    }
+  });
+
+  it("enforces role and password-change redirects on requireAccount and requireAdminAccount", async () => {
+    const regularUser = {
+      id: "u-ok", name: "User", email: "u@example.test", emailVerified: true,
+      locale: "en", role: "user", mustChangePassword: false,
+    };
+    const restrictedUser = { ...regularUser, mustChangePassword: true };
+    const adminUser = { ...regularUser, id: "a-ok", role: "admin" };
+
+    mocks.getSession.mockResolvedValueOnce({ user: adminUser });
+    await expect(requireAccount("en")).rejects.toThrow("NEXT_REDIRECT:/en/admin");
+
+    mocks.getSession.mockResolvedValueOnce({ user: restrictedUser });
+    await expect(requireAccount("en")).rejects.toThrow("NEXT_REDIRECT:/en/studio");
+
+    mocks.getSession.mockResolvedValueOnce({ user: regularUser });
+    await expect(requireAccount("en")).resolves.toMatchObject({ id: "u-ok" });
+
+    mocks.getSession.mockResolvedValueOnce({ user: regularUser });
+    await expect(requireAdminAccount("en")).rejects.toThrow("NEXT_REDIRECT:/en/studio");
+
+    mocks.getSession.mockResolvedValueOnce({ user: adminUser });
+    await expect(requireAdminAccount("en")).resolves.toMatchObject({ id: "a-ok" });
+
+    mocks.getSession.mockResolvedValueOnce(null);
+    await expect(requireApiAdminAccount()).rejects.toMatchObject({ status: 401, code: "UNAUTHENTICATED" });
   });
 
   it("checks credential password availability via accountCanChangePassword", async () => {

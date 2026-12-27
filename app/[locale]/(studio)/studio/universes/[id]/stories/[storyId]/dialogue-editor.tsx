@@ -23,7 +23,7 @@ function DialogueLineForm({ audio, cast, line, storyId, shotId, shotDurationMs, 
 } & Extras) {
   const t = useTranslations("production");
   const router = useRouter();
-  const [profile, setProfile] = useState("");
+  const [profile, setProfile] = useState(() => !line && cast.length === 1 ? cast[0].name : "");
   const voice = cast.find((row) => row.name === profile);
   const [busy, setBusy] = useState(false);
 

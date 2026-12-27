@@ -16,7 +16,7 @@
     "test:coverage:unit": "vitest run --config vitest.unit.config.mts --coverage",
     "test:integration": "bun --env-file=env/.env.test run vitest run",
     "test:coverage:integration": "bun --env-file=env/.env.test run vitest run --coverage",
-    "test:e2e": "bun --env-file=env/.env.test run playwright test",
+    "test:e2e": "mkdir -p .local/test-storage && STORAGE_ROOT=\"$PWD/.local/test-storage\" bun --env-file=env/.env.test run playwright test",
     "test:mutate": "stryker run",
     "test:mutate:integration": "stryker run stryker.integration.config.json",
     "db:generate": "drizzle-kit generate",

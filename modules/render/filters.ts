@@ -6,6 +6,7 @@ import {
   envelope, FPS, geometry,
   type Background, type BlendMode, type Clip, type Track,
 } from "@/modules/timeline/composition";
+import { hasActiveSpeedCurve, speedCurveSamples } from "@/modules/timeline/speed";
 import type { VideoEffect } from "@/modules/timeline/effects";
 import { hasDynamicMotion, type ClipTransitions } from "@/modules/timeline/motion";
 import { renderMaskSvg, renderVectorShapeSvg } from "@/modules/timeline/shapes";
@@ -60,7 +61,7 @@ export async function writeRichTextPng(
   width: number,
   height: number,
   mode: "caption" | "title",
-  options?: { activeWordIndex?: number; visibleChars?: number },
+  options?: { activeWordIndex?: number; visibleChars?: number; alpha?: number; bounce?: number },
 ): Promise<string> {
   const file = join(directory, `rtxt-${tag}.png`);
   const svg = renderStyledTextSvg(clip.text, clip.textStyle, width, height, mode, options);
@@ -181,7 +182,33 @@ export function audioFxFilters(clip: Clip): string[] {
 }
 
 export function audioFilter(clip: Clip, track: Track, index: number) {
-  const tempo = atempoChain(clip.speed);
+  const activeCurve = hasActiveSpeedCurve(clip.speedCurve);
+  let inputLabel = `[${index}:a:0]`;
+  const prefix: string[] = [];
+  if (activeCurve) {
+    const samples = speedCurveSamples(clip.durationMs, clip.speedCurve, clip.speed);
+    const count = samples.length - 1;
+    const normalized = `[normalized${index}]`;
+    prefix.push(`${inputLabel}aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo${clip.reversed ? ",areverse" : ""}${normalized}`);
+    const inputs = samples.slice(1).map((_, i) => `[speed${index}_${i}]`);
+    if (count > 1) prefix.push(`${normalized}asplit=${count}${inputs.join("")}`);
+    const outputs = samples.slice(1).map((end, i) => {
+      const start = samples[i];
+      const duration = end.outputMs - start.outputMs;
+      const tempo = (end.sourceMs - start.sourceMs) / duration;
+      const output = `[tempo${index}_${i}]`;
+      const source = count === 1 ? normalized : inputs[i];
+      prefix.push([
+        `${source}atrim=start=${seconds(start.sourceMs)}:end=${seconds(end.sourceMs)}`,
+        "asetpts=PTS-STARTPTS", ...atempoChain(tempo), "apad",
+        `atrim=duration=${seconds(duration)}`, `asetpts=PTS-STARTPTS${output}`,
+      ].join(","));
+      return output;
+    });
+    inputLabel = count > 1 ? `[retimed${index}]` : outputs[0];
+    if (count > 1) prefix.push(`${outputs.join("")}concat=n=${count}:v=0:a=1${inputLabel}`);
+  }
+  const tempo = activeCurve ? [] : atempoChain(clip.speed);
   const fx = audioFxFilters(clip);
   const hasGainKf = clip.keyframes.some((kf) => kf.gain !== undefined);
   const hasCustomCurve = clip.audioFx?.fadeCurve && clip.audioFx.fadeCurve !== "linear";
@@ -203,9 +230,9 @@ export function audioFilter(clip: Clip, track: Track, index: number) {
       })();
 
   const chain = [
-    `[${index}:a:0]aresample=48000`,
+    `${inputLabel}aresample=48000`,
     "aformat=sample_fmts=fltp:channel_layouts=stereo",
-    ...(clip.reversed ? ["areverse"] : []),
+    ...(!activeCurve && clip.reversed ? ["areverse"] : []),
     ...tempo,
     `atrim=duration=${seconds(clip.durationMs)}`,
     "asetpts=PTS-STARTPTS",
@@ -213,7 +240,7 @@ export function audioFilter(clip: Clip, track: Track, index: number) {
     `volume='${volumeExpr}':eval=frame`,
     `adelay=${clip.startMs}:all=1[sound${index}]`,
   ];
-  return chain.join(",");
+  return [...prefix, chain.join(",")].join(";");
 }
 
 export type Frame = { width: number; height: number };
@@ -288,6 +315,7 @@ export async function graphicOverlayFilters(
   base: string,
   inputIndex: number,
   fps = FPS,
+  animated = false,
 ) {
   const duration = seconds(clip.durationMs);
   const out = `gfx${index}`;
@@ -303,7 +331,7 @@ export async function graphicOverlayFilters(
     const rotBox = Math.max(2, Math.ceil(Math.hypot(frame.width * m.maxScale, frame.height * m.maxScale) / 2) * 2);
     const chain = [
       `[${inputIndex}:v:0]format=rgba`,
-      "loop=loop=-1:size=1:start=0",
+      ...(animated ? [`fps=${fps}`, `tpad=stop_mode=clone:stop_duration=${duration}`] : ["loop=loop=-1:size=1:start=0"]),
       `setpts=N/(${fps}*TB)`,
       `trim=duration=${duration}`,
       ...(scaleFilter ? [scaleFilter] : []),
@@ -326,7 +354,7 @@ export async function graphicOverlayFilters(
     `[${inputIndex}:v:0]format=rgba`,
     ...(Math.abs(clip.scale - 1) > 0.001 ? [`scale=${scaledW}:${scaledH}:flags=bicubic`] : []),
     ...(clip.rotation ? [`rotate=${rotation}:ow=ceil(rotw(${rotation})):oh=ceil(roth(${rotation})):c=none`] : []),
-    "loop=loop=-1:size=1:start=0",
+    ...(animated ? [`fps=${fps}`, `tpad=stop_mode=clone:stop_duration=${duration}`] : ["loop=loop=-1:size=1:start=0"]),
     `setpts=N/(${fps}*TB)`,
     `trim=duration=${duration}`,
     await frameOpacityFilter(directory, `g${index}`, clip.durationMs, (ms) => clip.opacity * envelope(clip, ms), !!(clip.fadeInMs || clip.fadeOutMs), fps),

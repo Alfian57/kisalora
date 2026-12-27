@@ -166,3 +166,36 @@ export function sourceOffsetFromSpeedCurve(
   }
   return integral * durationMs;
 }
+
+/** Restrict an output-time speed curve to a subrange, preserving its local velocity. */
+export function sliceSpeedCurve(curve: SpeedCurve, duration: number, from: number, to: number): SpeedCurve {
+  if (!hasActiveSpeedCurve(curve) || (from === 0 && to === duration)) return curve;
+  const start = from / duration;
+  const end = to / duration;
+  const points = normalizedPoints(curve).filter((point) => point.t > start && point.t < end)
+    .map((point) => ({ ...point, t: (point.t - start) / (end - start) }));
+  const first = { t: 0, speed: speedAtNormalized(curve, start) };
+  const last = { t: 1, speed: speedAtNormalized(curve, end) };
+  // A curve can extrapolate constant endpoint speeds when the original omits endpoints.
+  if (points.length < 11 || points[0]?.speed !== first.speed) points.unshift(first);
+  if (points.length < 12 || points.at(-1)?.speed !== last.speed) points.push(last);
+  return { preset: "custom", points };
+}
+
+export function speedCurveSamples(duration: number, curve: SpeedCurve, baseSpeed: number) {
+  const sampleCount = Math.min(24, Math.max(1, Math.ceil(duration / 150)));
+  return Array.from({ length: sampleCount + 1 }, (_, index) => {
+    const outputMs = duration * index / sampleCount;
+    return { outputMs, sourceMs: sourceOffsetFromSpeedCurve(outputMs, duration, curve, baseSpeed) };
+  });
+}
+
+/** Extend a curve by holding its original endpoint velocity outside the previous range. */
+export function extendSpeedCurve(curve: SpeedCurve, duration: number, beforeMs: number, afterMs: number): SpeedCurve {
+  if (!hasActiveSpeedCurve(curve) || (!beforeMs && !afterMs)) return curve;
+  const total = beforeMs + duration + afterMs;
+  return {
+    preset: "custom",
+    points: curve.points.map((point) => ({ ...point, t: (beforeMs + point.t * duration) / total })),
+  };
+}

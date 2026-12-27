@@ -59,7 +59,7 @@ describe("proxy locale routing and cookie handling", () => {
     });
 
     const idRes = await proxy(
-      new NextRequest("https://kisalora.example/id/pricing", {
+      new NextRequest("https://kisalora.example/id/support", {
         headers: { cookie: "NEXT_LOCALE=en" },
       }),
     );
@@ -72,6 +72,12 @@ describe("proxy locale routing and cookie handling", () => {
       path: "/",
       secure: true,
     });
+  });
+
+  it("redirects legacy pricing URLs to the localized landing pricing section", async () => {
+    const response = await proxy(new NextRequest("https://kisalora.example/id/pricing"));
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe("https://kisalora.example/id#pricing");
   });
 
   it("does not rewrite NEXT_LOCALE cookie when it already matches the URL locale", async () => {
