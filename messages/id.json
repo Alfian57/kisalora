@@ -894,6 +894,9 @@
     "validationFailed": "Lengkapi semua kolom wajib sebelum menyimpan."
   },
   "generation": {
+    "chooseAudio": "Pilih audio yang disetujui",
+    "voiceUnavailable": "Gunakan versi suara yang disetujui dan bahasa ucapan yang didukung (Inggris atau Indonesia).",
+    "sourceAudio": "Audio sumber yang disetujui (4–15 detik)",
     "title": "Buat media untuk duniamu",
     "simulation": "Keluaran mock dibuat secara lokal dan diberi label. Saat fal.ai diaktifkan, teks dan gambar referensi terpilih dikirim ke fal.ai untuk diproses.",
     "mock": "Simulasi",
@@ -947,7 +950,23 @@
     "premium": "Model premium",
     "chooseReference": "Pilih gambar yang disetujui",
     "acknowledge": "Saya sudah meninjau peringatan kontinuitas ini.",
+    "nativeAudio": "Buat audio bawaan model (opsional)",
     "warnings": {
+      "castTransition": "Cast atau versi karakter berubah antar-shot. Tinjau masuk/keluarnya karakter, kostum, atau keyframe baru.",
+      "voiceProfileMissing": "Pembicara belum memiliki profil suara terkunci. Pilih suara yang disetujui agar konsisten.",
+      "screenDirection": "Arah gerak layar berbalik. Tetapkan poros kamera baru sebelum melanjutkan.",
+      "propDiscontinuity": "Properti muncul atau menghilang antar-shot. Pastikan perpindahan atau pelepasannya.",
+      "lighting": "Pencahayaan berubah antar-shot. Pastikan transisi memang diinginkan.",
+      "weather": "Cuaca berubah antar-adegan.",
+      "relayRisk": "Frame sebelumnya mungkin berbeda cast, lokasi, properti, atau kamera. Gunakan keyframe shot baru.",
+      "relayDepth": "Frame ini telah melewati tiga generasi turunan video. Perbarui dari referensi kanonis yang disetujui.",
+      "framePair": "Pastikan kedua frame memiliki ruang, kamera, cast, dan pose yang kompatibel. Pisahkan menjadi shot jika berbeda.",
+      "cameraMotion": "Rotasi kamera atau perubahan framing ekstrem dapat mendistorsi subjek. Pisahkan menjadi beberapa shot.",
+      "pacing": "Aksi atau durasi mungkin memerlukan klip lebih pendek atau beberapa beat terpisah.",
+      "dialogueTiming": "Dialog mungkin melebihi slot waktunya. Persingkat dialog atau perpanjang shot sebelum sinkronisasi.",
+      "speakerRisk": "Periksa pembicara, video sumber, dan waktu audio. Utamakan satu pembicara terlihat untuk lip-sync.",
+      "nativeAudio": "Audio bawaan model dapat mengubah suara atau mengarang dialog. Gunakan versi TTS terkunci dan lip-sync.",
+      "referenceComposition": "Periksa komposisi referensi. Gunakan satu keyframe shot yang disetujui dan hindari penggambaran berulang karakter yang sama.",
       "missingLocation": "Belum ada lokasi yang disetujui.",
       "missingCharacter": "Belum ada karakter yang disetujui.",
       "staleCharacter": "Ada versi karakter terbaru yang sudah disetujui.",
@@ -1124,6 +1143,8 @@
     "planChangeAlreadyScheduled": "Perubahan paket lain sudah dijadwalkan"
   },
   "storyEditor": {
+    "weather": "Cuaca",
+    "lighting": "Pencahayaan",
     "reorder": "Ubah urutan",
     "up": "Geser lebih awal",
     "down": "Geser lebih akhir",
@@ -1750,6 +1771,7 @@
     "errorGeneric": "Impor gagal. Pastikan file merupakan ZIP proyek Kisalora yang valid dan sesuai kuota paketmu."
   },
   "voiceProfiles": {
+    "dialogueReviewQuote": "Tinjau peringatan suara dan waktu pada panel Buat suara di baris dialog.",
     "unlinkButton": "Lepas tautan",
     "pitchUnsupported": "Tinggi nada belum didukung model suara saat ini.",
     "cancelVersion": "Batal",
@@ -1857,6 +1879,9 @@
     "errorGeneric": "Tindakan tim gagal."
   },
   "visualConsistency": {
+    "videoStatus": {"sampled": "Video disampel secara lokal. Tinjau perubahan yang terindikasi.", "mock": "Video mock: kualitas gerakan sebenarnya belum dievaluasi.", "unavailable": "Sampel video tidak tersedia."},
+    "videoIssues": {"frozenEnding": "Kemungkinan frame akhir membeku (minimal 0,5 detik).", "endFrameSnap": "Kemungkinan perubahan mendadak pada frame akhir.", "lightingShift": "Kemungkinan pencahayaan berubah selama klip."},
+    "manualReview": "Tinjau jumlah karakter, kemunculan karakter, anatomi, kontak properti, wajah dan kostum, kontinuitas kamera, dan lip-sync secara manual.",
     "buttonLabel": "Cek Konsistensi Visual",
     "running": "Menganalisis konsistensi shot...",
     "overallScore": "Skor Keseluruhan",
@@ -1867,6 +1892,7 @@
     "errorGeneric": "Gagal menjalankan analisis konsistensi visual."
   },
   "lipSync": {
+    "audioTooLong": "Audio dialog lebih panjang dari video. Pilih klip lebih panjang atau persingkat audio.",
     "buttonLabel": "AI Lip Sync dengan Audio (50 cr)",
     "videoLabel": "Klip video sumber",
     "audioLabel": "Audio dialog atau suara",

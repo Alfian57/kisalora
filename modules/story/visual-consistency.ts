@@ -18,6 +18,8 @@ import {
   universes,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { materializeAsset } from "@/modules/asset/storage";
+import { sampleVideoQuality, type VideoQualityIssue } from "./video-quality";
 import { getAssetStorage, userMediaObjectKey } from "@/modules/asset/storage-adapter";
 import { lockVerifiedOwner } from "@/modules/credit/ledger";
 import { llmBudgetQuote, reserveProviderBudget } from "@/modules/generation/budget";
@@ -44,6 +46,7 @@ export type VisualConsistencyReport = {
   identityEvaluated: boolean;
   comparisons: VisualConsistencyMetric[];
   recommendations: string[];
+  videoQuality?: { status: "sampled" | "mock" | "unavailable"; issues: VideoQualityIssue[] };
 };
 
 type ImageStats = {
@@ -160,22 +163,40 @@ export async function analyzeShotVisualConsistency(
   if (!row) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
   const prod = row.shot.production;
-  const shotAssetId = prod?.videoId ? row.shot.tailFrameAssetId ?? prod.pictureId : prod?.pictureId;
-  if (!shotAssetId) {
-    throw new ApiError(409, "NO_SHOT_IMAGE", "errors.validation");
+  let shotAssetId = prod?.videoId ? row.shot.tailFrameAssetId ?? prod.pictureId : prod?.pictureId;
+  let videoQuality: VisualConsistencyReport["videoQuality"];
+  let sampledFrame: Buffer | null = null;
+  let sampledAspectRatio: number | null = null;
+  if (prod.videoId) {
+    const [video] = await db.select({ id: storedImages.id, durationMs: storedImages.durationMs, renderSource: storedImages.renderSource, width: storedImages.width, height: storedImages.height })
+      .from(storedImages).where(and(eq(storedImages.id, prod.videoId), eq(storedImages.ownerUserId, row.ownerUserId),
+        eq(storedImages.universeId, row.universeId), eq(storedImages.assetType, "video"),
+        isNotNull(storedImages.readyAt), isNull(storedImages.archivedAt)));
+    videoQuality = { status: video?.renderSource === "mock" ? "mock" : "unavailable", issues: [] };
+    if (video?.durationMs && video.durationMs <= 60000 && video.renderSource !== "mock") {
+      try {
+        const materialized = await materializeAsset(row.ownerUserId, row.universeId, "video", video.id);
+        try {
+          const sampled = await sampleVideoQuality(materialized.path, video.durationMs);
+          sampledFrame = sampled.lastFrame;
+          sampledAspectRatio = video.width && video.height ? video.width / video.height : null;
+          videoQuality = { status: "sampled", issues: sampled.issues };
+        } finally { await materialized.cleanup(); }
+      } catch { /* keep explicit unavailable status; the still-image review remains available */ }
+    }
   }
-
-  const [shotAsset] = await db.select({ id: storedImages.id, parent: storedImages.parentAssetId }).from(storedImages)
-    .where(and(eq(storedImages.id, shotAssetId), eq(storedImages.universeId, row.universeId),
-      eq(storedImages.assetType, "image"), isNotNull(storedImages.readyAt), isNull(storedImages.archivedAt)));
-  if (!shotAsset || (prod.videoId && shotAssetId === row.shot.tailFrameAssetId && shotAsset.parent !== prod.videoId)) {
-    throw new ApiError(409, "NO_SHOT_IMAGE", "errors.validation");
+  const [shotAsset] = shotAssetId ? await db.select({ id: storedImages.id, parent: storedImages.parentAssetId }).from(storedImages)
+    .where(and(eq(storedImages.id, shotAssetId), eq(storedImages.ownerUserId, row.ownerUserId), eq(storedImages.universeId, row.universeId),
+      eq(storedImages.assetType, "image"), isNotNull(storedImages.readyAt), isNull(storedImages.archivedAt))) : [];
+  let shotBuf = shotAsset && (!prod.videoId || shotAssetId !== row.shot.tailFrameAssetId || shotAsset.parent === prod.videoId)
+    ? await readAssetBuffer(row.ownerUserId, row.universeId, shotAsset.id) : null;
+  if (!shotBuf && sampledFrame && prod.videoId) {
+    shotBuf = sampledFrame;
+    shotAssetId = prod.videoId;
   }
-  const shotBuf = await readAssetBuffer(row.ownerUserId, row.universeId, shotAssetId);
-  if (!shotBuf) {
-    throw new ApiError(404, "NOT_FOUND", "errors.notFound");
-  }
+  if (!shotBuf || !shotAssetId) throw new ApiError(409, "NO_SHOT_IMAGE", "errors.validation");
   const shotStats = await extractImageVisualStats(shotBuf);
+  if (shotBuf === sampledFrame && sampledAspectRatio) shotStats.aspectRatio = sampledAspectRatio;
 
   // Collect linked character & location reference images
   const refTargets: Array<{ assetId: string; role: "character" | "location"; label: string }> = [];
@@ -256,7 +277,7 @@ export async function analyzeShotVisualConsistency(
   // (2) actor has owner/editor role (never read-only reviewer), and
   // (3) the universe's effective plan includes advancedContinuity (Creator/Studio or active One-Project Pass).
   const openRouterKey = process.env.OPENROUTER_API_KEY?.trim();
-  const canInvokeLiveVision = llmMode === "openrouter"
+  const canInvokeLiveVision = shotBuf !== sampledFrame && llmMode === "openrouter"
     && Boolean(openRouterKey)
     && comparisons.length > 0
     && options?.providerProcessingAccepted === true;
@@ -338,6 +359,7 @@ export async function analyzeShotVisualConsistency(
     lightingScore: finalLighting,
     comparisons,
     recommendations: finalRecs,
+    videoQuality,
     identityEvaluated: mode === "vision_llm" && finalOverall !== null,
   };
 }

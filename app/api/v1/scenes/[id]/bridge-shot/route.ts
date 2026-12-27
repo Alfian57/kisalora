@@ -1,3 +1,4 @@
+import { shotScreenDirection } from "@/modules/story/video-guardrails";
 import { and, count, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
@@ -180,7 +181,7 @@ export async function POST(
                     pictureId: prevLast.production.pictureId ?? null,
                     videoId: prevLast.production.videoId ?? null,
                     tailFrameAssetId: prevLast.tailFrameAssetId ?? null,
-                    screenDirection: prevLast.continuityMeta?.screenDirection,
+                    screenDirection: shotScreenDirection(prevLast),
                   }
                 : null,
             },
@@ -206,7 +207,7 @@ export async function POST(
                     characterVersionId: nextFirst.characterVersionId,
                     pictureId: nextFirst.production.pictureId ?? null,
                     videoId: nextFirst.production.videoId ?? null,
-                    screenDirection: nextFirst.continuityMeta?.screenDirection,
+                    screenDirection: shotScreenDirection(nextFirst),
                   }
                 : null,
             },

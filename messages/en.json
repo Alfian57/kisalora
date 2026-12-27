@@ -894,6 +894,9 @@
     "validationFailed": "Complete the required fields before saving."
   },
   "generation": {
+    "chooseAudio": "Choose approved audio",
+    "voiceUnavailable": "Use an approved voice version and a supported speech language (English or Indonesian).",
+    "sourceAudio": "Approved source audio (4–15 seconds)",
     "title": "Create media for your universe",
     "simulation": "Mock outputs are generated locally and labeled. When fal.ai is enabled, the text and selected reference image are sent to fal.ai for processing.",
     "mock": "Mock",
@@ -947,7 +950,23 @@
     "premium": "Premium model",
     "chooseReference": "Choose an approved image",
     "acknowledge": "I reviewed these continuity warnings.",
+    "nativeAudio": "Generate native audio (optional)",
     "warnings": {
+      "castTransition": "Cast or character version changes across shots. Review the entrance, exit, outfit or new keyframe.",
+      "voiceProfileMissing": "This speaker has no pinned voice profile. Assign an approved voice for consistent speech.",
+      "screenDirection": "Screen direction reverses. Establish the new camera axis before continuing.",
+      "propDiscontinuity": "A prop appears or disappears between adjacent shots. Confirm its handoff or removal.",
+      "lighting": "Lighting changes between adjacent shots. Confirm the intended transition.",
+      "weather": "Weather changes between scenes.",
+      "relayRisk": "The previous frame may have incompatible cast, location, props, or camera. Use a new shot keyframe.",
+      "relayDepth": "This frame has reached three video-derived generations. Refresh from approved canonical references.",
+      "framePair": "Verify that both frames show the same space and compatible camera, cast and pose. Split into shots if they differ.",
+      "cameraMotion": "Extreme camera rotation or framing change may distort the subject. Split into separate shots.",
+      "pacing": "The action or requested duration may require a shorter clip or multiple distinct beats.",
+      "dialogueTiming": "Dialogue may exceed its time slot. Shorten the line or extend the shot before syncing.",
+      "speakerRisk": "Verify the intended speaker, source video and audio timing. Prefer one visible speaker for lip sync.",
+      "nativeAudio": "Native audio may change voices or invent dialogue. Use pinned TTS and lip sync for consistent speech.",
+      "referenceComposition": "Check reference composition. Use one approved shot keyframe for video and avoid repeated depictions of the same character.",
       "missingLocation": "No approved location selected.",
       "missingCharacter": "No approved character selected.",
       "staleCharacter": "A newer approved version of this character exists.",
@@ -1124,6 +1143,8 @@
     "planChangeAlreadyScheduled": "Another plan change is already scheduled"
   },
   "storyEditor": {
+    "weather": "Weather",
+    "lighting": "Lighting",
     "reorder": "Change order",
     "up": "Move earlier",
     "down": "Move later",
@@ -1750,6 +1771,7 @@
     "errorGeneric": "Import failed. Ensure this is a valid Kisalora portable project ZIP within your plan limits."
   },
   "voiceProfiles": {
+    "dialogueReviewQuote": "Review the voice and timing warnings in the dialogue line’s Generate voice panel.",
     "unlinkButton": "Unlink",
     "pitchUnsupported": "Pitch is not supported by the current speech model.",
     "cancelVersion": "Cancel",
@@ -1857,6 +1879,9 @@
     "errorGeneric": "Team action failed."
   },
   "visualConsistency": {
+    "videoStatus": {"sampled": "Video sampled locally. Review any indicated changes.", "mock": "Mock video: real motion quality has not been evaluated.", "unavailable": "Video sampling unavailable."},
+    "videoIssues": {"frozenEnding": "Possible frozen ending (at least 0.5 seconds).", "endFrameSnap": "Possible abrupt final-frame change.", "lightingShift": "Possible lighting shift across the clip."},
+    "manualReview": "Review character count, entrances, anatomy, prop contact, face and costume, camera continuity and lip sync manually.",
     "buttonLabel": "Check Visual Consistency",
     "running": "Analyzing shot consistency...",
     "overallScore": "Overall Score",
@@ -1867,6 +1892,7 @@
     "errorGeneric": "Could not run visual consistency analysis."
   },
   "lipSync": {
+    "audioTooLong": "The dialogue audio is longer than the video. Select a longer clip or shorten the audio.",
     "buttonLabel": "Lip Sync with Audio (50 cr)",
     "videoLabel": "Source video clip",
     "audioLabel": "Dialogue or voice audio",

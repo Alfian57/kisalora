@@ -21,6 +21,8 @@ import {
   type SceneState,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { relayCompatible, MAX_RELAY_GENERATIONS } from "@/modules/story/video-guardrails";
+import { relayDepth } from "@/modules/generation/relay-lineage";
 import { castReferencesForShot, type CastReferenceItem } from "./reference-caster";
 
 type DbLike = Database | Transaction;
@@ -94,6 +96,8 @@ export type RetrieveContextInput = {
   characterVersionIds?: string[];
   locationVersionId?: string | null;
   worldRecordId?: string | null;
+  kind?: "image" | "video" | "llm" | "audio";
+  relayAssetId?: string | null;
   maxLoreEntries?: number;
   maxReferences?: number;
 };
@@ -229,11 +233,15 @@ export async function retrieveUniverseContext(
   }
 
   const shotPropVersionIds = new Set(resolvedShot?.production?.props?.map((p) => p.versionId) ?? []);
+  const selectedStyleRecordId = [...latestByRecord.values()]
+    .filter(({ record, version }) => record.kind === "style" && version.approvedAt)
+    .sort((a, b) => b.record.createdAt.getTime() - a.record.createdAt.getTime() || b.record.id.localeCompare(a.record.id))[0]?.record.id;
   let style: RetrievedWorldEntry | undefined;
   const props: RetrievedWorldEntry[] = [];
   const loreCandidates: Array<{ entry: RetrievedWorldEntry; score: number }> = [];
 
-  for (const { record, version } of latestByRecord.values()) {
+  for (const { record, version } of [...latestByRecord.values()].map((row) =>
+    recordRows.find((candidate) => candidate.record.id === row.record.id && shotPropVersionIds.has(candidate.version.id) && candidate.version.approvedAt) ?? row)) {
     const entry: RetrievedWorldEntry = {
       id: record.id,
       kind: record.kind,
@@ -243,15 +251,15 @@ export async function retrieveUniverseContext(
       profile: record.profile as Record<string, unknown>,
       referenceId: version.referenceId,
     };
-    if (record.kind === "style" && (!style || version.approvedAt)) {
-      style = entry;
+    if (record.kind === "style") {
+      if (version.approvedAt && (!style || record.id === selectedStyleRecordId)) style = entry;
       continue;
     }
     const isRequested = input.worldRecordId === record.id || shotPropVersionIds.has(version.id);
     const score =
       (isRequested ? 100 : 0) +
       lexicalScore(queryTokens, `${version.title} ${version.description} ${JSON.stringify(record.profile)}`);
-    if (record.kind === "prop" && (isRequested || score > 0)) {
+    if (record.kind === "prop" && (resolvedShot ? isRequested : isRequested || score > 0)) {
       props.push(entry);
     } else if (isRequested || score > 0 || queryTokens.length === 0) {
       loreCandidates.push({ entry, score: isRequested ? 100 : score });
@@ -302,6 +310,14 @@ export async function retrieveUniverseContext(
     }
   }
 
+  for (const prop of props) {
+    const version = recordRows.find((row) => row.record.id === prop.id && shotPropVersionIds.has(row.version.id));
+    const state = resolvedShot?.production.props?.find((item) => item.versionId === version?.version.id);
+    if (!state) continue;
+    const holder = charRows.find((row) => row.character.id === state.ownerId)?.character.name;
+    prop.description = [holder && `held by ${holder}`, state.condition && `condition: ${state.condition}`, prop.description].filter(Boolean).join(". ");
+  }
+
   const allSlots = charRows.length
     ? await db
         .select()
@@ -326,6 +342,7 @@ export async function retrieveUniverseContext(
   for (const { character, version } of charById.values()) {
     const explicit = effectiveCharIds.has(version.id);
     const mentioned = queryTokens.length > 0 && lexicalScore(queryTokens, character.name) > 0;
+    if (resolvedShot && !explicit) continue;
     if (!explicit && !mentioned && (effectiveCharIds.size > 0 || queryTokens.length > 0)) continue;
     const rels = relRows
       .filter((r) => r.sourceCharacterId === character.id || r.targetCharacterId === character.id)
@@ -402,7 +419,7 @@ export async function retrieveUniverseContext(
   for (const { location, version } of locById.values()) {
     const explicit = effectiveLocationVersionId === version.id;
     const mentioned = queryTokens.length > 0 && lexicalScore(queryTokens, location.name) > 0;
-    if (!explicit && !mentioned) continue;
+    if (resolvedShot ? !explicit : !explicit && !mentioned) continue;
     const conns = connRows
       .filter((c) => c.sourceLocationId === location.id || c.targetLocationId === location.id)
       .slice(0, 5)
@@ -513,17 +530,18 @@ export async function retrieveUniverseContext(
 
       const anchorShot = immediatePriorShot ?? prevSceneClosingShot;
       if (anchorShot) {
-        const differentCharacter = resolvedShot?.characterVersionId && anchorShot.characterVersionId
-          && resolvedShot.characterVersionId !== anchorShot.characterVersionId;
-        const deliberateCut = !immediatePriorShot && resolvedScene?.continuitySnapshot?.cutGrammar
-          && resolvedScene.continuitySnapshot.cutGrammar !== "continuous";
-        previousTailFrameId = differentCharacter || deliberateCut || anchorShot.production?.status !== "approved" ? null
-          : anchorShot.tailFrameAssetId ?? anchorShot.production?.pictureId ?? null;
+        const anchorScene = immediatePriorShot ? resolvedScene : immediatePrevScene;
+        previousTailFrameId = resolvedShot && resolvedScene && anchorScene
+          && relayCompatible(anchorShot, resolvedShot, anchorScene, resolvedScene)
+          ? (anchorShot.production.videoId ? anchorShot.tailFrameAssetId : anchorShot.production.pictureId ?? null) : null;
+        if (input.relayAssetId === undefined && previousTailFrameId && await relayDepth(db, input.universeId, previousTailFrameId) >= MAX_RELAY_GENERATIONS) {
+          previousTailFrameId = null;
+        }
         previousTailFrameLabel = immediatePriorShot
           ? `Shot ${anchorShot.position} Last Frame`
           : `Scene ${immediatePrevScene?.position ?? "?"} Closing Frame`;
 
-        const [lastDialogue] = await db
+        const [lastDialogue] = input.kind === "video" || input.kind === "image" ? [] : await db
           .select({ speaker: dialogueLines.speaker, text: dialogueLines.text })
           .from(dialogueLines)
           .where(eq(dialogueLines.shotId, anchorShot.id))
@@ -550,18 +568,19 @@ export async function retrieveUniverseContext(
         continuityAnchor = [
           weave || arrivalNote || "",
           immediatePriorShot
-            ? `Directly continuing from Shot ${immediatePriorShot.position} ("${immediatePriorShot.action}")`
+            ? `Prior shot context (already completed): Shot ${immediatePriorShot.position} ("${immediatePriorShot.action}")`
             : immediatePrevScene
               ? `Following Scene ${immediatePrevScene.position} (${immediatePrevScene.title}${prevLoc ? ` at ${prevLoc.location.name}` : ""}): closing action "${anchorShot.action}"`
               : "",
           spatialBridge ? `Spatial route: ${spatialBridge.label}${spatialBridge.description ? ` — ${spatialBridge.description}` : ""}` : "",
           prevEndState ? `Carry-forward state: ${prevEndState}` : "",
-          lastDialogue ? `Preceding line (${lastDialogue.speaker}): "${lastDialogue.text.slice(0, 100)}"` : "",
+          lastDialogue && input.kind !== "video" && input.kind !== "image" ? `Preceding line (${lastDialogue.speaker}): "${lastDialogue.text.slice(0, 100)}"` : "",
         ].filter(Boolean).join(". ");
       }
     }
   }
 
+  if (input.relayAssetId !== undefined) previousTailFrameId = input.relayAssetId;
   const requestedOrder = [...effectiveCharIds];
   selectedCharacters.sort((a, b) => {
     const rank = (id: string) => requestedOrder.includes(id) ? requestedOrder.indexOf(id) : requestedOrder.length;
@@ -570,7 +589,7 @@ export async function retrieveUniverseContext(
   selectedLocations.sort((a, b) => Number(b.versionId === effectiveLocationVersionId) - Number(a.versionId === effectiveLocationVersionId)
     || a.versionId.localeCompare(b.versionId));
   const referenceIds = [...new Set([
-    previousTailFrameId, ...selectedCharacters.flatMap((ch) => [ch.imageId, ...ch.slots.map((slot) => slot.assetId)]),
+    previousTailFrameId, resolvedShot?.production.pictureId, ...selectedCharacters.flatMap((ch) => [ch.imageId, ...ch.slots.map((slot) => slot.assetId)]),
     ...selectedLocations.map((loc) => loc.imageId), ...props.map((prop) => prop.referenceId),
   ].filter((id): id is string => Boolean(id)))];
   const valid = referenceIds.length ? await db.select({ id: storedImages.id }).from(storedImages).where(and(
@@ -586,11 +605,20 @@ export async function retrieveUniverseContext(
   for (const prop of props) if (prop.referenceId && !approved.has(prop.referenceId)) prop.referenceId = null;
   if (previousTailFrameId && !approved.has(previousTailFrameId)) previousTailFrameId = null;
   const normalizedConfig = normalizeCreativeConfig(universe.creativeConfig);
-  const castResult = castReferencesForShot({
+  const currentPicture = input.kind === "video" && resolvedShot?.production.pictureId
+    && approved.has(resolvedShot.production.pictureId)
+    && await relayDepth(db, input.universeId, resolvedShot.production.pictureId) < MAX_RELAY_GENERATIONS
+    ? resolvedShot.production.pictureId : null;
+  const castResult = currentPicture ? {
+    references: [{ assetId: currentPicture, role: "keyframe" as const, label: resolvedShot?.title ?? "Shot keyframe", reason: "Approved current shot composition" }],
+    assetIds: [currentPicture],
+  } : castReferencesForShot({
     directionText: queryText,
     maxReferences: input.maxReferences ?? 6,
     previousTailFrameId,
     previousTailFrameLabel,
+    relayOnly: Boolean(resolvedShot),
+    sceneComposition: Boolean(resolvedShot || resolvedScene),
     characters: selectedCharacters.slice(0, Math.max(4, effectiveCharIds.size)),
     locations: selectedLocations.slice(0, 2),
     props: props.slice(0, 3),
@@ -599,7 +627,7 @@ export async function retrieveUniverseContext(
   return {
     universeName: universe.name,
     universeGenre: universe.genre,
-    projectLanguage: universe.projectLanguage,
+    projectLanguage: storySummary?.language ?? universe.projectLanguage,
     visualStyleDirective: normalizedConfig.visualStyleDirective || undefined,
     style,
     characters: selectedCharacters.slice(0, Math.max(4, effectiveCharIds.size)),

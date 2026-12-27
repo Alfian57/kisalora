@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { access, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -263,7 +263,7 @@ describe("Dual Local vs S3 Storage Strict Mutual Exclusivity Integration", () =>
       originalName: "local.png",
       mime: "image/png",
       bytes: samplePng.length,
-      sha256: "a".repeat(64),
+      sha256: createHash("sha256").update(samplePng).digest("hex"),
       width: 32,
       height: 32,
       readyAt: new Date(),
@@ -323,7 +323,7 @@ describe("Dual Local vs S3 Storage Strict Mutual Exclusivity Integration", () =>
         originalName: "s3.png",
         mime: "image/png",
         bytes: samplePng.length,
-        sha256: "b".repeat(64),
+        sha256: createHash("sha256").update(samplePng).digest("hex"),
         width: 32,
         height: 32,
         readyAt: new Date(),

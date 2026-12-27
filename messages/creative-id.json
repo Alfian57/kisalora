@@ -1,4 +1,6 @@
 {
+  "screenDirection": "Arah gerak layar",
+  "screenDirections": {"neutral": "Netral / belum ditentukan", "left-to-right": "Kiri ke kanan", "right-to-left": "Kanan ke kiri", "toward-camera": "Menuju kamera", "away-from-camera": "Menjauhi kamera"},
   "browser": "Jelajahi",
   "inspector": "Panel detail",
   "save": "Simpan perubahan",

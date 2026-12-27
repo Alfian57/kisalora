@@ -518,6 +518,8 @@ export function SceneGeneratorPanel({
           {warnings.length > 0 && <ul role="status">{warnings.map((warning) => <li key={warning}>{
             warning === "requestGrounding" ? (locale === "id" ? "Periksa kesesuaian aksi dengan instruksi." : "Review action alignment with the request.")
               : warning === "repeatedBeat" ? (locale === "id" ? "Periksa aksi shot yang mirip." : "Review similar consecutive shot actions.")
+                : warning === "dialogueRepeat" ? (locale === "id" ? "Tinjau dialog yang terulang antar-shot." : "Review dialogue repeated across shots.")
+                : warning === "dialogueTiming" ? (locale === "id" ? "Dialog mungkin terlalu panjang untuk slot waktu." : "Dialogue may be too long for its time slot.")
                 : (locale === "id" ? "Periksa perubahan state antar adegan." : "Review state changes from the preceding scene.")
           }</li>)}</ul>}
           <label className={css.field}>
@@ -530,7 +532,7 @@ export function SceneGeneratorPanel({
           <details>
             <summary>{locale === "id" ? "Keadaan dan kontinuitas adegan" : "Scene state and continuity"}</summary>
             {(["before", "after"] as const).map((phase) => <div key={phase} className={css.fieldRow}>
-              {(["outfit", "props", "time", "condition"] as const).map((field) => <label key={field} className={css.field}>
+              {(["outfit", "props", "time", "condition", "weather", "lighting"] as const).map((field) => <label key={field} className={css.field}>
                 <FieldCaption>{locale === "id" ? (phase === "before" ? "Sebelum" : "Sesudah") : phase} · {field}</FieldCaption>
                 <input maxLength={240} value={blueprint[phase][field] ?? ""} onChange={(event) => setBlueprint({
                   ...blueprint, [phase]: { ...blueprint[phase], [field]: event.target.value },

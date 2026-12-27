@@ -183,6 +183,7 @@ export const compositionSchema = z.strictObject({
   fps: z.union([z.literal(24), z.literal(30), z.literal(60)]).default(30),
   background: backgroundSchema.default(defaultBackground),
   markers: z.array(markerSchema).max(200).default([]),
+  plannedEndMs: time.optional(),
   loopRange: loopRangeSchema.nullable().default(null),
   tracks: z.preprocess(normalizeLegacyTracks, z.array(trackSchema).length(trackIds.length)),
   clips: z.array(clipSchema).max(MAX_CLIPS),
@@ -269,7 +270,7 @@ export function createClip(
 }
 
 export function durationMs(composition: Composition) {
-  return composition.clips.reduce((end, clip) => Math.max(end, clip.startMs + clip.durationMs), 0);
+  return composition.clips.reduce((end, clip) => Math.max(end, clip.startMs + clip.durationMs), composition.plannedEndMs ?? 0);
 }
 
 export function validateSources(composition: Composition, assets: readonly Source[]) {
@@ -374,7 +375,7 @@ export function sliceComposition(composition: Composition, range: TimeRange): Co
     const sliced = sliceClip(clip, from, to);
     return [{ ...sliced, startMs: sliced.startMs - startMs }];
   });
-  return { ...composition, clips };
+  return { ...composition, clips, plannedEndMs: composition.plannedEndMs === undefined ? undefined : Math.max(0, Math.min(endMs, composition.plannedEndMs) - startMs) };
 }
 
 export function geometry(clip: Clip, sourceWidth: number, sourceHeight: number, width: number, height: number) {

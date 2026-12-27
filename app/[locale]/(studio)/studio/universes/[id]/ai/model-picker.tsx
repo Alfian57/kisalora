@@ -73,6 +73,7 @@ export function ModelPicker({
   onModelsLoaded,
   languageFilter,
   disabled = false,
+  allowAudioInput = false,
   label,
 }: {
   kind: ModelKind;
@@ -82,6 +83,7 @@ export function ModelPicker({
   onModelsLoaded?: (models: SelectableAiModel[]) => void;
   languageFilter?: "en" | "id";
   disabled?: boolean;
+  allowAudioInput?: boolean;
   label?: string;
 }) {
   const locale = useLocale();
@@ -98,7 +100,7 @@ export function ModelPicker({
         const parsed = modelsResponseSchema.safeParse(json);
         if (!parsed.success) return;
         const list = (parsed.data.data.groups[kind] ?? []).filter((model) =>
-          model.code !== "video-lipsync" && !model.capabilities?.requiresVideoInput && !model.capabilities?.requiresAudioInput);
+          model.code !== "video-lipsync" && !model.capabilities?.requiresVideoInput && (allowAudioInput || !model.capabilities?.requiresAudioInput));
         setModels(list);
         onModelsLoaded?.(list);
       })
@@ -109,7 +111,7 @@ export function ModelPicker({
     return () => {
       active = false;
     };
-  }, [kind, onModelsLoaded, universeId]);
+  }, [kind, onModelsLoaded, universeId, allowAudioInput]);
 
   const filtered = useMemo(
     () => models.filter((m) => m.code !== "audio-whisper" && (!languageFilter || !m.language || m.language === languageFilter)),

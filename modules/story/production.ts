@@ -43,7 +43,9 @@ export type LocationDetails = z.infer<typeof locationDetails>;
 
 export const shotStatuses = ["draft", "planned", "inProgress", "review", "approved"] as const;
 const versionIds = z.array(z.uuid()).max(16).refine((ids) => new Set(ids).size === ids.length).optional();
+export const screenDirections = ["neutral", "left-to-right", "right-to-left", "toward-camera", "away-from-camera"] as const;
 export const shotProduction = z.strictObject({
+  screenDirection: z.enum(screenDirections).optional(),
   castVersionIds: versionIds,
   props: z.array(z.strictObject({
     versionId: z.uuid(), ownerId: link, condition: trait,
@@ -60,7 +62,8 @@ export function castIds(shot: { characterVersionId: string | null; production?: 
 }
 
 export const continuityCode = z.enum(["missingLocation", "missingCharacter", "staleCharacter", "staleLocation",
-  "locationChanged", "outfit", "props", "time", "condition", "staleProp", "archivedMedia"]);
+  "locationChanged", "outfit", "props", "time", "condition", "staleProp", "archivedMedia", "screenDirection", "propDiscontinuity", "lighting", "weather", "relayRisk",
+  "relayDepth", "framePair", "cameraMotion", "pacing", "dialogueTiming", "speakerRisk", "nativeAudio", "referenceComposition", "voiceProfileMissing", "castTransition"]);
 export const continuityWarning = z.object({
   id: z.string(), code: continuityCode, before: z.string().optional(), after: z.string().optional(), acknowledged: z.boolean(),
 });

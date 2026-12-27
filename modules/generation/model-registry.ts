@@ -332,7 +332,7 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
       durationSeconds: 5,
       durationSpec: {
         mode: "range",
-        minSeconds: 2,
+        minSeconds: 4,
         maxSeconds: 15,
         stepSeconds: 1,
         defaultSeconds: 5,
@@ -341,6 +341,7 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
       },
       creditsPerSecond: 26,
       supportsAudioInput: true,
+      requiresAudioInput: true,
       supportsNegativePrompt: false,
       maxInputChars: 2000,
       estimatedBytes: 120_000_000,
@@ -716,7 +717,8 @@ export function planVideoBeatSegments(
 } {
   const targetSec = Math.max(1, Math.ceil(targetDurationMs / 1000));
   const spec = capabilities.durationSpec;
-  const maxSingle = spec?.maxSeconds ?? capabilities.durationSeconds ?? 5;
+  const maxSingle = spec?.mode === "enum" && spec.allowedSeconds?.length
+    ? Math.max(...spec.allowedSeconds) : spec?.maxSeconds ?? capabilities.durationSeconds ?? 5;
   if (targetSec <= maxSingle) {
     const single = resolveEffectiveDurationSeconds(capabilities, targetSec);
     return {
@@ -728,7 +730,7 @@ export function planVideoBeatSegments(
   }
   const segments: number[] = [];
   let remaining = targetSec;
-  const maxSegments = 6; // safety cap against runaway multi-clip chains
+  const maxSegments = 60; // maximum accepted target duration is 60 seconds
   while (remaining > 0 && segments.length < maxSegments) {
     const chunkTarget = Math.min(remaining, maxSingle);
     const chosen = resolveEffectiveDurationSeconds(capabilities, chunkTarget);

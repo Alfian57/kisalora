@@ -165,6 +165,8 @@ export function ExportDialog({ project, timeline, history, close, media }: {
           watermark={limits.renderWatermark}
         />
       )}
+      {data.markers.some((marker) => marker.color === "#d86c52" && marker.timeMs >= range.startMs && marker.timeMs < range.endMs)
+        && <p className={styles.warning}>{t("exportFootageReview")}</p>}
       {warning && <p className={styles.warning}>{warning}</p>}
       {error && <p role="alert" className={styles.warning}>{error}</p>}
       <div className={styles.modalActions}>

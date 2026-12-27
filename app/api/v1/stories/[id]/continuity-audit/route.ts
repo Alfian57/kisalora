@@ -1,3 +1,4 @@
+import { propChanges, screenDirectionReversed, shotCastChanged, shotScreenDirection } from "@/modules/story/video-guardrails";
 import { eq } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import { locationConnections, locations, locationVersions } from "@/db/schema";
@@ -83,7 +84,7 @@ export async function GET(
               characterVersionId: first.characterVersionId,
               pictureId: first.production.pictureId ?? null,
               videoId: first.production.videoId ?? null,
-              screenDirection: first.continuityMeta?.screenDirection,
+              screenDirection: shotScreenDirection(first),
             }
           : null,
         lastShot: last
@@ -96,7 +97,7 @@ export async function GET(
               pictureId: last.production.pictureId ?? null,
               videoId: last.production.videoId ?? null,
               tailFrameAssetId: last.tailFrameAssetId ?? null,
-              screenDirection: last.continuityMeta?.screenDirection,
+              screenDirection: shotScreenDirection(last),
             }
           : null,
       };
@@ -118,12 +119,25 @@ export async function GET(
       : 100;
     const jumpCount = transitions.filter((t) => t.severity === "jump_detected").length;
 
+    const orderedShots = board.scenes.flatMap((scene) => scene.shots);
+    const shotTransitions = orderedShots.slice(1).flatMap((shot, index) => {
+      const prior = orderedShots[index];
+      const issues = [
+        shotCastChanged(prior, shot) ? "castTransition" : null,
+        screenDirectionReversed(shotScreenDirection(prior), shotScreenDirection(shot)) ? "screenDirection" : null,
+        propChanges(prior, shot).length ? "propDiscontinuity" : null,
+        prior.production.lighting && shot.production.lighting
+          && prior.production.lighting.trim().toLowerCase() !== shot.production.lighting.trim().toLowerCase() ? "lighting" : null,
+      ].filter((issue) => issue !== null);
+      return issues.length ? [{ fromShotId: prior.id, toShotId: shot.id, issues }] : [];
+    });
     return {
       storyId: board.id,
       sceneCount: board.scenes.length,
       overallScore,
       jumpCount,
       transitions,
+      shotTransitions,
     };
   });
 }

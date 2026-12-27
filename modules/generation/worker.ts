@@ -15,6 +15,8 @@ import type { Database, Transaction } from "@/db/connect";
 import {
   assetDependencies,
   dialogueLines,
+  voiceProfiles,
+  voiceProfileVersions,
   generationJobs,
   generationModelCatalog,
   generationOutbox,
@@ -199,6 +201,7 @@ type GenerationInput = {
     resolution?: string;
     dialogueId?: string;
     dialogueRevision?: number;
+    voiceProfileVersionId?: string;
     voiceSpeed?: number;
     seed?: number;
     generateAudio?: boolean;
@@ -510,17 +513,19 @@ export async function processGeneration(db: Database, id: string) {
             input.capabilities,
             input.durationSeconds ?? input.parameters.durationSeconds,
           );
-          await renderMockVideo(primaryRefPath, videoDuration, temporary);
+          await renderMockVideo(primaryRefPath, videoDuration, temporary, input.parameters.generateAudio === true,
+            input.modelCode === "video-omni-5s" ? audioReference?.path : undefined);
         }
         metadata = await probeOutput(temporary, "video");
       } else {
         await renderMockVoice(3, temporary);
         metadata = await probeOutput(temporary, "audio");
       }
-      const file = await stat(temporary);
+      // Scratch media exists only at runtime and must not enter the web build trace.
+      const file = await stat(/* turbopackIgnore: true */ temporary);
       if (!file.size || file.size > input.limit) throw new Error("Generated media exceeds the storage reservation.");
       const hash = createHash("sha256");
-      for await (const chunk of createReadStream(temporary)) hash.update(chunk);
+      for await (const chunk of createReadStream(/* turbopackIgnore: true */ temporary)) hash.update(chunk);
       await saveOutput(db, claim, input, output, temporary, file.size, hash.digest("hex"), metadata);
     }
   } catch (error) {
@@ -665,7 +670,7 @@ async function saveOutput(
         universeId: claim.universeId,
         sourceAssetId: input.audioReferenceId,
         targetAssetId: input.imageId,
-        relation: input.modelCode === "video-lipsync" ? "audio_to_lipsync" : "reference_to_output",
+        relation: (input.modelCode === "video-lipsync" || input.modelCode === "video-omni-5s") ? "audio_to_lipsync" : "reference_to_output",
       });
     }
     if (depEdges.length > 0) {
@@ -680,8 +685,13 @@ async function saveOutput(
           isNull(stories.deletedAt)));
       if (line) {
         await tx.select({ id: stories.id }).from(stories).where(eq(stories.id, line.storyId)).for("update");
+        const [pinned] = input.parameters.voiceProfileVersionId ? await tx.select({
+          id: voiceProfileVersions.id, code: voiceProfiles.code, version: voiceProfileVersions.version,
+        }).from(voiceProfileVersions).innerJoin(voiceProfiles, eq(voiceProfiles.id, voiceProfileVersions.profileId))
+          .where(and(eq(voiceProfileVersions.id, input.parameters.voiceProfileVersionId),
+            eq(voiceProfiles.universeId, claim.universeId))) : [];
         const [updated] = await tx.update(dialogueLines)
-          .set({ audioId: input.imageId, revision: sql`${dialogueLines.revision} + 1`, updatedAt: now })
+          .set({ audioId: input.imageId, ...(pinned ? { voiceProfileCode: pinned.code, voiceProfileVersion: pinned.version, voiceProfileVersionId: pinned.id } : {}), revision: sql`${dialogueLines.revision} + 1`, updatedAt: now })
           .where(and(eq(dialogueLines.id, line.id), eq(dialogueLines.revision, input.parameters.dialogueRevision),
             eq(dialogueLines.text, input.parameters.text ?? "")))
           .returning({ id: dialogueLines.id });

@@ -205,6 +205,15 @@ export function analyzeSceneTransition(
     });
   }
 
+  for (const field of ["weather", "lighting"] as const) {
+    const before = prev.after[field] ?? prev.before[field];
+    const after = next.before[field];
+    if (normalize(before) && normalize(after) && normalize(before) !== normalize(after) && !hasDeliberateCut) {
+      issues.push({ axis: "temporal", code: `STATE_${field.toUpperCase()}_MISMATCH`, penalty: 16, before, after,
+        messageEn: `${field} changes across the scene boundary.`, messageId: `${field === "weather" ? "Cuaca" : "Pencahayaan"} berubah antar-adegan.` });
+    }
+  }
+
   // Axis 3: Wardrobe & Held Props continuity
   for (const field of ["outfit", "props", "condition"] as const) {
     const prevVal = prev.after[field]?.trim();

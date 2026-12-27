@@ -4,6 +4,9 @@ import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import {
   characters,
+  characterVersions,
+  shots,
+  scenes,
   dialogueLines,
   stories,
   universes,
@@ -13,8 +16,11 @@ import {
   voiceProfileVersions,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { isKnownElevenLabsVoice } from "@/modules/generation/providers/fal";
 import { createQuote, submitJob } from "@/modules/generation/service";
 import { editUniverseContent, getUniverse } from "@/modules/universe/service";
+import { castIds } from "@/modules/story/production";
+import { isNarrator } from "@/modules/story/video-guardrails";
 import { curatedVoiceCatalog, findCuratedVoice } from "./catalog";
 
 export const createVoiceProfileInput = z.strictObject({
@@ -53,6 +59,7 @@ export const createVoiceProfileVersionInput = z.strictObject({
 export const generateDialogueAudioInput = z.strictObject({
   providerProcessingAccepted: z.literal(true).optional(),
   voiceProfileId: z.uuid().optional(),
+  quoteOnly: z.literal(true).optional(),
 });
 
 function resolveCuratedProviderVoice(raw: string): string {
@@ -314,25 +321,28 @@ export async function approveVoiceProfileVersion(actorId: string, versionId: str
   });
 }
 
-export async function generateDialogueAudio(
+export async function quoteDialogueAudio(
   ownerId: string,
   dialogueId: string,
-  idempotencyKey: string,
   input: z.infer<typeof generateDialogueAudioInput>,
 ) {
   const db = getDatabase();
   const [lineRow] = await db
     .select({
       line: dialogueLines,
+      shot: shots,
       universeId: stories.universeId,
       universeOwnerId: universes.ownerUserId,
     })
     .from(dialogueLines)
+    .innerJoin(shots, eq(shots.id, dialogueLines.shotId))
+    .innerJoin(scenes, eq(scenes.id, shots.sceneId))
     .innerJoin(stories, eq(stories.id, dialogueLines.storyId))
     .innerJoin(universes, eq(universes.id, stories.universeId))
     .where(
       and(
         eq(dialogueLines.id, dialogueId),
+        isNull(shots.deletedAt), isNull(scenes.deletedAt),
         eq(universes.ownerUserId, ownerId),
         isNull(stories.deletedAt),
         isNull(universes.deletedAt),
@@ -342,32 +352,43 @@ export async function generateDialogueAudio(
     .limit(1);
 
   if (!lineRow) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
-  const { line, universeId } = lineRow;
+  const { line, universeId, shot } = lineRow;
 
   // An explicitly selected profile uses its approved active version; a saved dialogue uses its exact version.
   let resolvedProviderVoice = line.voiceProfileCode;
-  let resolvedLanguage: "en" | "id" = line.spokenLanguage.toLowerCase().startsWith("id") ? "id" : "en";
+  const language = line.spokenLanguage.toLowerCase().split("-")[0];
+  if (language !== "en" && language !== "id") throw new ApiError(422, "UNSUPPORTED_VOICE_LANGUAGE", "errors.validation");
+  const resolvedLanguage = language;
   let resolvedVersionId: string | undefined;
   let voiceSpeed: number | undefined;
+  const cast = castIds(shot);
+  const linkedCharacters = !input.voiceProfileId && !line.voiceProfileVersionId
+    && line.voiceProfileCode === "default" && !isNarrator(line.speaker) && cast.length
+    ? await db.select({ name: characters.name, voiceProfileId: characters.voiceProfileId })
+      .from(characters).innerJoin(characterVersions, eq(characterVersions.characterId, characters.id))
+      .where(and(eq(characters.universeId, universeId), inArray(characterVersions.id, cast))) : [];
+  const matching = linkedCharacters.filter((person) => person.name.trim().toLowerCase() === line.speaker.trim().toLowerCase());
+  const linkedProfileId = matching.length === 1 ? matching[0].voiceProfileId : null;
+  const requestedProfileId = input.voiceProfileId ?? linkedProfileId;
   const [profile] = await db.select().from(voiceProfiles).where(and(
     eq(voiceProfiles.universeId, universeId),
-    input.voiceProfileId ? eq(voiceProfiles.id, input.voiceProfileId) : eq(voiceProfiles.code, line.voiceProfileCode.toLowerCase()),
+    requestedProfileId ? eq(voiceProfiles.id, requestedProfileId) : eq(voiceProfiles.code, line.voiceProfileCode.toLowerCase()),
   )).limit(1);
-  if (input.voiceProfileId && !profile) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+
+  if (requestedProfileId && !profile) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
   if (profile) {
     const [version] = await db.select().from(voiceProfileVersions).where(and(
       eq(voiceProfileVersions.profileId, profile.id),
-      input.voiceProfileId
+      requestedProfileId
         ? eq(voiceProfileVersions.id, profile.activeVersionId ?? "00000000-0000-0000-0000-000000000000")
-        : eq(voiceProfileVersions.version, line.voiceProfileVersion),
+        : line.voiceProfileVersionId ? eq(voiceProfileVersions.id, line.voiceProfileVersionId) : eq(voiceProfileVersions.version, line.voiceProfileVersion),
       isNotNull(voiceProfileVersions.approvedAt),
     )).limit(1);
     if (!version) throw new ApiError(409, "VOICE_VERSION_UNAVAILABLE", "errors.validation");
     resolvedProviderVoice = version.providerVoiceId;
-    resolvedLanguage = version.language.toLowerCase().startsWith("id") ? "id" : "en";
     resolvedVersionId = version.id;
     voiceSpeed = { slow: 0.85, normal: 1, fast: 1.15 }[version.pace];
-  } else if (line.voiceProfileVersionId) {
+  } else if (line.voiceProfileVersionId || !isKnownElevenLabsVoice(line.voiceProfileCode)) {
     throw new ApiError(409, "VOICE_VERSION_UNAVAILABLE", "errors.validation");
   }
 
@@ -392,17 +413,16 @@ export async function generateDialogueAudio(
     referenceVersionIds: [],
   });
 
-  const accepted = await submitJob(
-    db,
-    ownerId,
-    { quoteId: quote.quoteId, acknowledgedWarningIds: [] },
-    idempotencyKey,
-  );
+  return { ...quote, dialogueId: line.id, modelCode, voiceProfileCode: resolvedProviderVoice };
+}
 
-  return {
-    ...accepted,
-    dialogueId: line.id,
-    modelCode,
-    voiceProfileCode: resolvedProviderVoice,
-  };
+export async function generateDialogueAudio(
+  ownerId: string,
+  dialogueId: string,
+  idempotencyKey: string,
+  input: z.infer<typeof generateDialogueAudioInput>,
+) {
+  const quote = await quoteDialogueAudio(ownerId, dialogueId, input);
+  const accepted = await submitJob(getDatabase(), ownerId, { quoteId: quote.quoteId, acknowledgedWarningIds: [] }, idempotencyKey);
+  return { ...accepted, dialogueId, modelCode: quote.modelCode, voiceProfileCode: quote.voiceProfileCode };
 }

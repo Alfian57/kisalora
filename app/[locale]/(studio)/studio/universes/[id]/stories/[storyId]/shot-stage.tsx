@@ -59,7 +59,7 @@ export async function ShotStage({ actorId, path, editable, story, shot, people, 
         {line.audioId && <audio controls preload="none" aria-label={line.speaker} src={`/api/v1/assets/${line.audioId}/content`} />}</section>)}
     <Review shotId={shot.id} warnings={check.warnings} editable={editable} />
     <details><summary>{t("context")}</summary><p className={css.text}>{check.prompt}</p></details>
-    {generator && <GenerateImage {...generator} key={`generator-${shot.id}`} />}
+    {generator && <GenerateImage {...generator} previousTailFrameId={check.previousTailFrameId ?? undefined} key={`generator-${shot.id}`} />}
     {!generator && shotAiLocked && (
       <section className={css.panel}>
         <h3 className={css.row}><Icon name="lock" size={16} />{ai("lockedTitle")}</h3>

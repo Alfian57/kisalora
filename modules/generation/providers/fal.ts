@@ -31,6 +31,10 @@ const CURATED_TTS_VOICES: Record<string, string> = {
   calm_female: "Charlotte",
 };
 
+export function isKnownElevenLabsVoice(code: string) {
+  return Object.hasOwn(CURATED_TTS_VOICES, code.trim().toLowerCase().replace(/[\s-]+/g, "_"));
+}
+
 export function resolveElevenLabsVoice(voiceProfileCode?: string | null): string {
   const cleaned = voiceProfileCode?.trim().toLowerCase().replace(/[\s-]+/g, "_");
   if (cleaned && CURATED_TTS_VOICES[cleaned]) {
@@ -193,6 +197,11 @@ export async function submitFalGeneration(input: {
       ? [{ path: input.referencePath, mime: input.referenceMime }]
       : [];
 
+  if (entry?.kind === "video" && refs.length > 1) throw new Error("Video accepts only one starting image.");
+  if (input.endReference && (!caps.endFrameParam || entry?.kind !== "video" || input.modelCode === "video-lipsync" || input.modelCode === "video-omni-5s" || !refs.length)) {
+    throw new Error("This model does not accept an ending frame.");
+  }
+  if (input.parameters.generateAudio && !caps.supportsNativeAudio) throw new Error("This model does not support native audio.");
   const uploadAll = () => Promise.all(refs.map((ref) => uploadReference(client, ref)));
   const prompt = (input.parameters.prompt ?? "").slice(0, caps.maxInputChars ?? 3000);
   const negativePrompt = input.parameters.negativePrompt?.trim();
@@ -280,6 +289,7 @@ export async function submitFalGeneration(input: {
           resolution: caps.resolution ?? (input.modelCode === "video-seedance-pro-5s" ? "720p" : "480p"),
           ...(input.parameters.aspectRatio ? { aspect_ratio: input.parameters.aspectRatio } : {}),
           ...endFrameField,
+          ...(caps.supportsNativeAudio ? { generate_audio: Boolean(input.parameters.generateAudio) } : {}),
           ...seedField,
         },
         ...queueMeta,
@@ -289,13 +299,12 @@ export async function submitFalGeneration(input: {
     case "video-omni-5s": {
       if (refs.length === 0) throw new Error("Approved image reference is required.");
       const [firstUrl] = await uploadAll();
-      const audioUrl = input.audioReference
-        ? await uploadReference(client, input.audioReference)
-        : undefined;
+      if (!input.audioReference) throw new Error("Avatar generation requires an audio reference.");
+      const audioUrl = await uploadReference(client, input.audioReference);
       response = await client.queue.submit(endpoint, {
         input: {
           image_url: firstUrl,
-          ...(audioUrl ? { audio_url: audioUrl } : {}),
+          audio_url: audioUrl,
           prompt,
         },
         ...queueMeta,
@@ -314,6 +323,7 @@ export async function submitFalGeneration(input: {
           ...(input.parameters.aspectRatio ? { aspect_ratio: input.parameters.aspectRatio } : {}),
           ...(negativePrompt ? { negative_prompt: negativePrompt } : {}),
           ...endFrameField,
+          ...(caps.supportsNativeAudio ? { generate_audio: Boolean(input.parameters.generateAudio) } : {}),
           enable_safety_checker: true,
         },
         ...queueMeta,
@@ -351,6 +361,7 @@ export async function submitFalGeneration(input: {
           duration: `${effectiveDuration}s`,
           aspect_ratio: veoAspect,
           resolution: veoRes,
+          ...endFrameField,
           generate_audio: Boolean(input.parameters.generateAudio && caps.supportsNativeAudio),
         },
         ...queueMeta,

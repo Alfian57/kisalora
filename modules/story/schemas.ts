@@ -71,9 +71,9 @@ export const shotInput = z.strictObject({
   production: shotProduction.optional(),
 });
 
-export const sceneStateFields = ["outfit", "props", "time", "condition"] as const;
+export const sceneStateFields = ["outfit", "props", "time", "condition", "weather", "lighting"] as const;
 const stateValue = z.string().trim().max(240).optional();
-const sceneState = z.strictObject({ outfit: stateValue, props: stateValue, time: stateValue, condition: stateValue });
+const sceneState = z.strictObject({ outfit: stateValue, props: stateValue, time: stateValue, condition: stateValue, weather: stateValue, lighting: stateValue });
 export const revisionInput = z.strictObject({ revision: z.number().int().positive() });
 
 const language = z.string().trim().min(2).max(35).transform((value, context) => {

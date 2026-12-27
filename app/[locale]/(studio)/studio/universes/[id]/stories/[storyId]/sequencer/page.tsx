@@ -48,9 +48,9 @@ export default async function SequencerPage({ params, searchParams }:
       if (pictureId) ids.add(pictureId);
       if (videoId) ids.add(videoId);
       if (shot.tailFrameAssetId) ids.add(shot.tailFrameAssetId);
-      const dialogue = shot.dialogue.map(({ text, audioId, startMs, endMs }) => {
+      const dialogue = shot.dialogue.map(({ text, speaker, audioId, startMs, endMs }) => {
         if (audioId) ids.add(audioId);
-        return { text, audioId, startMs, endMs };
+        return { text, speaker, audioId, startMs, endMs };
       });
       return {
         id: shot.id,

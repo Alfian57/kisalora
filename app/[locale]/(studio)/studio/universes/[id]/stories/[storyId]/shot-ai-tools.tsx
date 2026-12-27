@@ -104,7 +104,9 @@ export function ShotAiTools({
         },
         body: JSON.stringify(providerMode === "fal" ? { providerProcessingAccepted: true } : {}),
       });
-      setTtsNotice(response.ok ? copy.voiceProfiles.dialogueQueued : copy.voiceProfiles.errorGeneric);
+      const failure = response.ok ? null : await response.json().catch(() => null) as { error?: { code?: string } } | null;
+      setTtsNotice(response.ok ? copy.voiceProfiles.dialogueQueued
+        : failure?.error?.code === "CONTINUITY_WARNING" ? copy.voiceProfiles.dialogueReviewQuote : copy.voiceProfiles.errorGeneric);
     } catch {
       setTtsNotice(copy.voiceProfiles.errorGeneric);
     } finally {
@@ -140,7 +142,8 @@ export function ShotAiTools({
         }),
       });
       if (!quoteRes.ok) {
-        setLipNotice(copy.lipSync.errorGeneric);
+        const failure = await quoteRes.json().catch(() => null) as { error?: { code?: string } } | null;
+        setLipNotice(failure?.error?.code === "DIALOGUE_OUT_OF_RANGE" ? copy.lipSync.audioTooLong : copy.lipSync.errorGeneric);
         return;
       }
       const body = (await quoteRes.json()) as { data?: LipSyncQuote };
@@ -202,6 +205,11 @@ export function ShotAiTools({
           </div>
           {!vcReport.identityEvaluated && <p style={{ margin: 0 }}>{locale === "id"
             ? "Identitas karakter memerlukan tinjauan visual." : "Character identity requires visual review."}</p>}
+          {vcReport.videoQuality && <div>
+            <p>{copy.visualConsistency.videoStatus[vcReport.videoQuality.status]}</p>
+            <ul>{vcReport.videoQuality.issues.map((issue) => <li key={issue}>{copy.visualConsistency.videoIssues[issue]}</li>)}</ul>
+            <p>{copy.visualConsistency.manualReview}</p>
+          </div>}
           <ul style={{ margin: 0, paddingLeft: "1.1rem" }}>
             {vcReport.recommendations.map((rec, i) => <li key={i}>{rec}</li>)}
           </ul>

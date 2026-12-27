@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
 import type { Transaction } from "@/db/connect";
 import {
   characters,
+  dialogueLines,
   characterVersions,
   generationQuotes,
   locationConnections,
@@ -25,6 +26,8 @@ import {
 } from "./continuity-bridge";
 import { castIds, type ContinuityWarning } from "./production";
 import { buildPrompt, buildShotDirectionSummary } from "./prompt";
+import { estimateSpeechMs, MAX_RELAY_GENERATIONS, propChanges, relayCompatible, screenDirectionReversed, shotCamera, shotCastChanged, shotScreenDirection } from "./video-guardrails";
+import { relayDepth } from "@/modules/generation/relay-lineage";
 import { sceneStateFields } from "./schemas";
 
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -180,12 +183,13 @@ export async function shotContinuity(
     : [];
 
   const propIds = shot.production.props?.map((item) => item.versionId) ?? [];
-  const props = propIds.length
+  const comparisonPropIds = [...new Set([...propIds, ...(prior?.production.props ?? []).map((item) => item.versionId)])];
+  const props = comparisonPropIds.length
     ? await tx
         .select({ version: worldRecordVersions, active: worldRecords.activeVersion, archivedAt: worldRecords.archivedAt })
         .from(worldRecordVersions)
         .innerJoin(worldRecords, eq(worldRecords.id, worldRecordVersions.recordId))
-        .where(and(eq(worldRecords.universeId, universeId), inArray(worldRecordVersions.id, propIds), isNotNull(worldRecordVersions.approvedAt)))
+        .where(and(eq(worldRecords.universeId, universeId), inArray(worldRecordVersions.id, comparisonPropIds), isNotNull(worldRecordVersions.approvedAt)))
         .orderBy(worldRecordVersions.id)
     : [];
   const holders = [...(prior?.production.props ?? []), ...(shot.production.props ?? [])]
@@ -231,14 +235,16 @@ export async function shotContinuity(
       worldRecordVersions,
       and(eq(worldRecordVersions.recordId, worldRecords.id), eq(worldRecordVersions.version, worldRecords.activeVersion)),
     )
-    .where(and(eq(worldRecords.universeId, universeId), eq(worldRecords.kind, "style"), isNull(worldRecords.archivedAt)))
+    .where(and(eq(worldRecords.universeId, universeId), eq(worldRecords.kind, "style"), isNotNull(worldRecordVersions.approvedAt), isNull(worldRecords.archivedAt)))
     .orderBy(desc(worldRecords.createdAt), desc(worldRecords.id))
     .limit(1);
 
+  const dialogue = await tx.select().from(dialogueLines)
+    .where(eq(dialogueLines.shotId, shot.id)).orderBy(dialogueLines.startMs, dialogueLines.id);
   const inheritedState = computeInheritedSceneState(previous?.after, scene.before);
 
   let bridgeDiagnosis: SceneTransitionDiagnosis | null = null;
-  if (previous) {
+  if (previous && !previousShot) {
     bridgeDiagnosis = analyzeSceneTransition(
       {
         id: previous.id,
@@ -263,7 +269,7 @@ export async function shotContinuity(
               pictureId: previousEnd.production?.pictureId ?? null,
               videoId: previousEnd.production?.videoId ?? null,
               tailFrameAssetId: previousEnd.tailFrameAssetId ?? null,
-              screenDirection: previousEnd.continuityMeta?.screenDirection,
+              screenDirection: shotScreenDirection(previousEnd),
             }
           : null,
       },
@@ -288,7 +294,7 @@ export async function shotContinuity(
           characterVersionId: shot.characterVersionId,
           pictureId: shot.production?.pictureId ?? null,
           videoId: shot.production?.videoId ?? null,
-          screenDirection: shot.continuityMeta?.screenDirection,
+          screenDirection: shotScreenDirection(shot),
         },
       },
       { locationConnectionNote },
@@ -296,7 +302,9 @@ export async function shotContinuity(
   }
 
   const stamp = hash([
-    3,
+    4,
+    dialogue.map((line) => [line.id, line.revision]),
+    cast.map((person) => [person.id, person.revision]),
     prior?.id,
     prior?.revision,
     archived,
@@ -322,6 +330,11 @@ export async function shotContinuity(
     warnings.push({ id, code, before, after, acknowledged: acknowledged.has(id) });
   }
 
+  for (const line of dialogue) {
+    if (estimateSpeechMs(line.text, line.spokenLanguage) > line.endMs - line.startMs) {
+      warn("dialogueTiming", line.speaker, `${line.endMs - line.startMs} ms`, line.id);
+    }
+  }
   if (!location) warn("missingLocation");
   if (!cast.length) warn("missingCharacter");
   if (latestLocation && latestLocation.id !== location?.id) warn("staleLocation");
@@ -333,7 +346,7 @@ export async function shotContinuity(
     }
   }
   for (const { version, active, archivedAt } of props) {
-    if (archivedAt || (advanced && active !== version.version)) {
+    if (propIds.includes(version.id) && (archivedAt || (advanced && active !== version.version))) {
       warn("staleProp", `${version.title} v${version.version}`, archivedAt ? "—" : `v${active}`, version.id);
     }
     const prevProp = prior?.production.props?.find((item) => item.versionId === version.id);
@@ -343,6 +356,25 @@ export async function shotContinuity(
       .filter(Boolean).join(" · ");
     if (prevProp.ownerId !== nextProp.ownerId || prevProp.condition !== nextProp.condition) {
       warn("props", describe(prevProp), describe(nextProp), version.id);
+    }
+  }
+
+  if (prior) {
+    if (shotCastChanged(prior, shot)) warn("castTransition", prior.title, shot.title);
+    if (screenDirectionReversed(shotScreenDirection(prior), shotScreenDirection(shot))) {
+      warn("screenDirection", shotScreenDirection(prior), shotScreenDirection(shot));
+    }
+    for (const id of propChanges(prior, shot)) {
+      const before = prior.production.props?.some((p) => p.versionId === id);
+      const after = shot.production.props?.some((p) => p.versionId === id);
+      if (before !== after) {
+        const title = props.find((p) => p.version.id === id)?.version.title ?? id;
+        warn("propDiscontinuity", before ? title : "—", after ? title : "—", id);
+      }
+    }
+    if (prior.production.lighting && shot.production.lighting
+      && prior.production.lighting.trim().toLowerCase() !== shot.production.lighting.trim().toLowerCase()) {
+      warn("lighting", prior.production.lighting, shot.production.lighting);
     }
   }
 
@@ -367,12 +399,12 @@ export async function shotContinuity(
   const continuityAnchor = [
     shot.continuityMeta?.continuityWeave?.trim() || scene.continuitySnapshot?.bridgeArrivalNote?.trim() || "",
     previousShot
-      ? `Continuing directly from Shot ${previousShot.position} ("${previousShot.action}")`
+      ? `Prior shot context (completed): Shot ${previousShot.position} ("${previousShot.action}")`
       : previous
         ? `Following Scene ${previous.position} (${prevLocation?.name ?? previous.title}): "${previousEnd?.action ?? previous.summary}"`
         : "",
-    locationConnectionNote ? `Spatial connection: ${locationConnectionNote}` : "",
-    bridgeDiagnosis && bridgeDiagnosis.severity === "jump_detected" && !shot.continuityMeta?.continuityWeave
+    !previousShot && locationConnectionNote ? `Spatial connection: ${locationConnectionNote}` : "",
+    bridgeDiagnosis && bridgeDiagnosis.severity === "jump_detected" && shot.continuityMeta?.isBridgeShot && !shot.continuityMeta?.continuityWeave
       ? bridgeDiagnosis.suggestedArrivalWeave
       : "",
   ].filter(Boolean).join(". ");
@@ -388,7 +420,7 @@ export async function shotContinuity(
     story,
     cast,
     location,
-    props.map(({ version }) => version).sort((a, b) => propIds.indexOf(a.id) - propIds.indexOf(b.id)),
+    props.filter(({ version }) => propIds.includes(version.id)).map(({ version }) => version).sort((a, b) => propIds.indexOf(a.id) - propIds.indexOf(b.id)),
     style,
     {
       name: universe.name,
@@ -400,7 +432,16 @@ export async function shotContinuity(
     },
   );
 
-  const previousTailFrameId = prior?.tailFrameAssetId ?? prior?.production?.pictureId ?? null;
+  const priorScene = previousShot ? scene : previous;
+  const candidateTail = prior?.production.videoId ? prior.tailFrameAssetId : prior?.production.pictureId ?? null;
+  let previousTailFrameId: string | null = null;
+  if (candidateTail && prior && priorScene && relayCompatible(prior, shot, priorScene, scene)) {
+    const [asset] = await tx.select({ id: storedImages.id, parent: storedImages.parentAssetId }).from(storedImages)
+      .where(and(eq(storedImages.id, candidateTail), eq(storedImages.ownerUserId, ownerId), eq(storedImages.universeId, universeId),
+        eq(storedImages.assetType, "image"), isNotNull(storedImages.readyAt), isNotNull(storedImages.approvedAt), isNull(storedImages.archivedAt)));
+    if (asset && (!prior.tailFrameAssetId || asset.parent === prior.production.videoId)
+      && await relayDepth(tx, universeId, asset.id) < MAX_RELAY_GENERATIONS) previousTailFrameId = asset.id;
+  }
   const rawAspect = style?.details?.aspectRatio;
   const defaultAspectRatio = rawAspect && ["1:1", "16:9", "9:16", "4:3", "3:4"].includes(rawAspect)
     ? (rawAspect as "1:1" | "16:9" | "9:16" | "4:3" | "3:4")
@@ -409,6 +450,13 @@ export async function shotContinuity(
   return {
     stamp,
     warnings,
+    shot,
+    scene,
+    prior,
+    candidateTail,
+    dialogue,
+    castNames: cast.map((person) => person.name),
+    camera: shotCamera(shot),
     prompt,
     shotDirection,
     continuityAnchor,

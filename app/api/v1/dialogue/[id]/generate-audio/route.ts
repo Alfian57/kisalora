@@ -6,6 +6,7 @@ import { idempotencyKey } from "@/modules/generation/contracts";
 import {
   generateDialogueAudio,
   generateDialogueAudioInput,
+  quoteDialogueAudio,
 } from "@/modules/voice/service";
 
 export function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -17,7 +18,7 @@ export function POST(request: Request, { params }: { params: Promise<{ id: strin
       const key = idempotencyKey.parse(rawKey);
       const rawBody = await readJson(request).catch(() => ({}));
       const input = generateDialogueAudioInput.parse(rawBody ?? {});
-      return generateDialogueAudio(ownerId, dialogueId, key, input);
+      return input.quoteOnly ? quoteDialogueAudio(ownerId, dialogueId, input) : generateDialogueAudio(ownerId, dialogueId, key, input);
     },
     202,
   );

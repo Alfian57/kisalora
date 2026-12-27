@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import dialogStyles from "@/app/dialog.module.css";
 import { FieldCaption } from "@/app/form-fields";
 import type { readStoryboard } from "@/modules/story/service";
-import { shotStatuses } from "@/modules/story/production";
+import { screenDirections, shotStatuses } from "@/modules/story/production";
 import { ReferenceGalleryPicker, toGalleryOptions } from "../../ai/reference-gallery-picker";
 import { EditForm, Field, Rows, read, values, type Option } from "../../creative-ui";
 import { Numbering, storyFields } from "../story-fields";
@@ -69,7 +69,7 @@ export function ShotForm({ sceneId, shot, options, href, onCancel }: { sceneId: 
       ...(shot ? { revision: shot.revision } : {}), title: data.get("title"), action: data.get("action"), camera: data.get("camera"),
       characterVersionId: data.get("lead") || null, durationMs: Math.round(Number(data.get("duration")) * 1000),
       production: {
-        status: data.get("status"), pictureId: pictureIds[0] ?? null, videoId: data.get("clip") || null,
+        status: data.get("status"), screenDirection: data.get("screenDirection") || "neutral", pictureId: pictureIds[0] ?? null, videoId: data.get("clip") || null,
         ...Object.fromEntries(directions.map((key) => [key, read(data, key)])), notes: data.get("notes"),
         castVersionIds: data.getAll("castId"), props: values(data, "prop", ["versionId", "ownerId", "condition"]),
         takeIds: data.getAll("takeId"),
@@ -94,6 +94,7 @@ export function ShotForm({ sceneId, shot, options, href, onCancel }: { sceneId: 
       </div>
       <div className={css.tight}>
         <Field title={c("camera")} name="camera" value={shot?.camera} max={160} />
+        <Field title={t("screenDirection")} name="screenDirection" value={p?.screenDirection ?? shot?.continuityMeta.screenDirection ?? "neutral"} options={screenDirections.map((value) => ({ value, label: t(`screenDirections.${value}`) }))} />
         <Field title={t("lead")} name="lead" value={shot?.characterVersionId} options={cast} />
       </div>
     </div>

@@ -20,7 +20,8 @@ export async function readContinuity(actorId: string, shotId: string) {
   const project = await projectForShot(actorId, shotId);
   return getDatabase().transaction(async (tx) => {
     const { limits } = await readEffectivePlan(tx, project.owner, new Date(), project.id);
-    return shotContinuity(tx, project.owner, project.id, shotId, limits.advancedContinuity);
+    const { stamp, warnings, prompt, shotDirection, continuityAnchor, previousTailFrameId, inheritedState, bridgeDiagnosis, defaultAspectRatio } = await shotContinuity(tx, project.owner, project.id, shotId, limits.advancedContinuity);
+    return { stamp, warnings, prompt, shotDirection, continuityAnchor, previousTailFrameId, inheritedState, bridgeDiagnosis, defaultAspectRatio };
   });
 }
 

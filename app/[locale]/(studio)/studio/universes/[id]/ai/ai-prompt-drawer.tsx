@@ -10,6 +10,8 @@ import { Icon } from "@/app/studio-icon";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { useInputQuote } from "@/lib/ui/use-input-quote";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import { LipSyncWarnings } from "@/app/lip-sync-warnings";
+import { continuityWarning } from "@/modules/story/production";
 import { terminalStatuses, type GenerationFeature } from "@/modules/generation/contracts";
 import type { PlanLimits } from "@/modules/plans/catalog";
 import { ModelPicker, type SelectableAiModel } from "./model-picker";
@@ -30,6 +32,7 @@ const quoteSchema = z.object({
     creditAmount: z.number(),
     availableCredits: z.number(),
     canGenerate: z.boolean(),
+    warnings: z.array(continuityWarning).default([]),
     prompt: z.string(),
     negativePrompt: z.string().optional(),
     contextSources: z.array(contextSourceSchema).optional(),
@@ -123,6 +126,7 @@ export function AiPromptWorkbench({
   const locale = useLocale();
   const isId = locale === "id";
   const t = useTranslations("aiStudio");
+  const generation = useTranslations("generation");
   const router = useRouter();
   const [kind, setKind] = useState<MediaKind>(fixedKind ?? initialKind);
   const [prompt, setPrompt] = useState(externalPrompt ?? initialPrompt);
@@ -168,6 +172,8 @@ export function AiPromptWorkbench({
   const initialCreativeLang: "en" | "id" = (defaultLanguage ?? locale).toLowerCase().startsWith("id") ? "id" : "en";
   const [aspectRatio, setAspectRatio] = useState<"1:1" | "16:9" | "9:16" | "4:3" | "3:4">("16:9");
   const [durationSeconds, setDurationSeconds] = useState<number>(5);
+  const [nativeAudio, setNativeAudio] = useState(false);
+  const [acknowledgedQuoteId, setAcknowledgedQuoteId] = useState<string | null>(null);
   const [language, setLanguage] = useState<"en" | "id">(initialCreativeLang);
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -182,11 +188,13 @@ export function AiPromptWorkbench({
   const allowedRatios = selectedModel?.capabilities?.supportedAspectRatios ?? ["16:9", "9:16", "1:1", "4:3", "3:4"];
   useEffect(() => { onReferenceLimitChange?.(referenceLimit); }, [onReferenceLimitChange, referenceLimit]);
   const [quote, setQuote] = useInputQuote<z.infer<typeof quoteSchema>["data"] & { key: string }>(JSON.stringify({
-    universeId, activeKind, selectedModelCode, prompt, title, references, aspectRatio, durationSeconds,
+    universeId, activeKind, selectedModelCode, prompt, title, references, aspectRatio, durationSeconds, nativeAudio,
     language, provider, consent, feature, characterVersionId, locationVersionId, worldRecordId, storyId,
     sceneId, targetSlot, modelReferenceLimit: selectedModel?.maxReferences, supportedRatios: allowedRatios, editable,
   }));
   const consentSatisfied = provider !== "fal" || consent;
+  const pendingWarnings = quote?.warnings.filter((warning) => !warning.acknowledged) ?? [];
+  const warningsAccepted = pendingWarnings.length === 0 || acknowledgedQuoteId === quote?.quoteId;
 
   const featureAllowed = (() => {
     if (activeKind === "image") {
@@ -267,7 +275,7 @@ export function AiPromptWorkbench({
             ...(prompt.trim() ? { prompt: prompt.trim() } : {}),
             feature,
             aspectRatio: allowedRatios.includes(aspectRatio) ? aspectRatio : allowedRatios[0],
-            ...(activeKind === "video" ? { durationSeconds } : {}),
+            ...(activeKind === "video" ? { durationSeconds, generateAudio: nativeAudio && Boolean(selectedModel?.capabilities?.supportsNativeAudio) } : {}),
             ...(title.trim() ? { title: title.trim() } : {}),
             ...(characterVersionId ? { characterVersionId } : {}),
             ...(locationVersionId ? { locationVersionId } : {}),
@@ -315,14 +323,14 @@ export function AiPromptWorkbench({
   }
 
   async function confirmGeneration() {
-    if (!quote || !quote.canGenerate || busy || !editable || !consentSatisfied) return;
+    if (!quote || !quote.canGenerate || busy || !editable || !consentSatisfied || !warningsAccepted) return;
     setBusy(true);
     setError("");
     try {
       const response = await fetch("/api/v1/generation/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Idempotency-Key": quote.key },
-        body: JSON.stringify({ quoteId: quote.quoteId, acknowledgedWarningIds: [] }),
+        body: JSON.stringify({ quoteId: quote.quoteId, acknowledgedWarningIds: pendingWarnings.map((warning) => warning.id) }),
       });
       if (!response.ok) {
         const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
@@ -516,6 +524,9 @@ export function AiPromptWorkbench({
             </label>
           )}
 
+          {activeKind === "video" && selectedModel?.capabilities?.supportsNativeAudio && <label className={css.field}>
+            <span><input type="checkbox" checked={nativeAudio} disabled={busy} onChange={(event) => { setNativeAudio(event.target.checked); setQuote(null); }} /> {generation("nativeAudio")}</span>
+          </label>}
           {activeKind === "audio" && (
             <label className={css.field}>
               <FieldCaption required>{t("languageLabel")}</FieldCaption>
@@ -600,6 +611,7 @@ export function AiPromptWorkbench({
                 ))}
               </div>
             )}
+            <LipSyncWarnings warnings={quote.warnings} checked={warningsAccepted} onChange={(checked) => setAcknowledgedQuoteId(checked ? quote.quoteId : null)} />
             {!quote.canGenerate && <p className={css.errorText}>{t("insufficientCredits")}</p>}
             <div className={css.actions}>
               <button type="button" className={css.btn} disabled={busy} onClick={() => setQuote(null)}>
@@ -608,7 +620,7 @@ export function AiPromptWorkbench({
               <button
                 type="button"
                 className={css.primaryBtn}
-                disabled={busy || !quote.canGenerate || !consentSatisfied || !editable}
+                disabled={busy || !quote.canGenerate || !consentSatisfied || !editable || !warningsAccepted}
                 onClick={confirmGeneration}
               >
                 <Icon name="sparkles" size={14} />{t("confirmGenerate")}

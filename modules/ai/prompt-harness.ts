@@ -19,7 +19,7 @@ export type CompiledPrompt = {
   harnessVersion: string;
 };
 
-export const PROMPT_HARNESS_VERSION = "kisalora-harness-v3";
+export const PROMPT_HARNESS_VERSION = "kisalora-harness-v4";
 
 const slotDirectives: Record<string, string> = {
   front: "full-body front view turnaround, neutral standing A-pose, facing directly forward, clear facial features, balanced lighting, plain studio backdrop",
@@ -163,9 +163,13 @@ export function compilePromptWithHarness(input: {
   maxLength?: number;
   supportsNegativePrompt?: boolean;
   enhanceVisualPromptEn?: boolean;
+  videoDirection?: string;
+  nativeAudio?: boolean;
+  audioDriven?: boolean;
+  hasSceneFrame?: boolean;
 }): CompiledPrompt {
   const { feature, kind, targetSlot, context } = input;
-  const maxLength = Math.max(400, input.maxLength ?? 2_400);
+  const maxLength = Math.max(1, input.maxLength ?? 2_400);
   const userText = sanitizeText(input.userPrompt ?? "", 4_000);
   const continuityText = sanitizeText(input.continuityAnchor ?? context.continuityAnchor ?? "", 1_200);
 
@@ -227,10 +231,10 @@ export function compilePromptWithHarness(input: {
     prioritizedBlocks.push(styleBlockParts.join(". "));
   }
 
+
+  if (context.storySummary?.style && kind !== "audio") prioritizedBlocks.push(`Story style: ${sanitizeText(context.storySummary.style, 160)}`);
   const essentialCount = prioritizedBlocks.length;
-  if (kind === "video") {
-    prioritizedBlocks.push("Preserve identity, wardrobe, held props and lighting. Use motivated camera movement and physically coherent motion.");
-  } else if (kind !== "audio" && !targetSlot) {
+  if (kind !== "video" && kind !== "audio" && !targetSlot) {
     prioritizedBlocks.push(defaultVisualHarnessByFeature[feature] ?? defaultVisualHarnessByFeature.general);
   }
 
@@ -250,15 +254,25 @@ export function compilePromptWithHarness(input: {
 
   // Compute negative constraints; when the model lacks native negative_prompt support,
   // reserve dedicated budget for a compact anti-drift Avoid footer so it is NEVER truncated by verbose lore.
-  const avoidList = extractAvoidList(context, input.userNegativePrompt);
+  const videoAvoids = kind === "video" ? [
+    "duplicate subjects", "sudden character appearance", "environment morphing", "prop disappearance",
+    "face or costume drift", "frozen ending", "end-frame snap", "hand or object warping", "extreme camera rotation", "lighting shifts",
+  ] : [];
+  const avoidList = [...new Set([...videoAvoids, ...extractAvoidList(context, input.userNegativePrompt)])];
   const negativePrompt = avoidList.join(", ").slice(0, 800);
   const inlineAvoidFooter =
     input.supportsNegativePrompt === false && kind !== "audio" && kind !== "llm"
       ? `Avoid: ${avoidList.slice(0, 8).join(", ")}.`.slice(0, 220)
       : "";
-  const bodyMaxLength = inlineAvoidFooter
-    ? Math.max(120, maxLength - inlineAvoidFooter.length - 2)
-    : maxLength;
+  const videoGuard = kind === "video" ? [
+    input.hasSceneFrame ? "Animate the existing composition; each visible character remains a single person." : "Each named character appears once.",
+    "New characters enter via a visible doorway or frame edge. Keep space, identity, outfit, props and lighting stable. Maintain hand-object contact and grounded steps. One motivated camera move; reach the end pose gradually.",
+    input.audioDriven ? "Follow the supplied audio, preserving its speech and timing; sync only the intended speaker." : input.nativeAudio ? "Speak each specified line once, only its named speaker mouths it; no invented or repeated dialogue." : "Silent visual action; no invented speech or soundtrack. If lip sync is planned, leave mouth motion natural.",
+  ].join(" ") : kind === "image" && feature === "shot" ? "Compose a single coherent shot. References are identity, wardrobe and environment anchors; depict each specified character once." : "";
+  const videoDirection = kind === "video" ? sanitizeText(input.videoDirection ?? "", Math.max(0, maxLength - videoGuard.length - 100)) : "";
+  const reservedAvoid = videoGuard ? inlineAvoidFooter.slice(0, Math.max(0, maxLength - videoGuard.length - videoDirection.length - 100)) : inlineAvoidFooter;
+  const fixedBlocks = [videoGuard, videoDirection, reservedAvoid].filter(Boolean).join("\n\n").slice(0, Math.max(0, maxLength - 2));
+  const bodyMaxLength = Math.max(0, maxLength - fixedBlocks.length - (fixedBlocks ? 2 : 0));
 
   const essential = prioritizedBlocks.slice(0, essentialCount);
   const separatorLength = Math.max(0, essential.length - 1) * 2;
@@ -290,8 +304,8 @@ export function compilePromptWithHarness(input: {
     if (budget < 90) break;
     compiled += (compiled ? "\n\n" : "") + compact(block, budget);
   }
-  if (inlineAvoidFooter) {
-    compiled = compiled ? `${compiled}\n\n${inlineAvoidFooter}` : inlineAvoidFooter;
+  if (fixedBlocks) {
+    compiled = compiled ? `${fixedBlocks}\n\n${compiled}` : fixedBlocks;
   }
 
   const systemPrompt = [

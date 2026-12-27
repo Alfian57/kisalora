@@ -88,6 +88,7 @@ test("AI estimate expires when the visible asset title changes", async ({ page }
         quoteId: randomUUID(), expiresAt: new Date(Date.now() + 60_000).toISOString(),
         creditAmount: 1, availableCredits: 100, canGenerate: true, prompt: "A test prompt",
         modelCode: "image-draft",
+        warnings: [{ id: "a".repeat(64), code: "referenceComposition", acknowledged: false }],
       } } });
     });
     await page.goto(`/${locale}/studio/universes/${universeId}/ai?tab=image`);
@@ -97,7 +98,12 @@ test("AI estimate expires when the visible asset title changes", async ({ page }
     const title = page.getByLabel(ai.outputTitleLabel);
     await title.fill("Original title");
     await page.getByRole("button", { name: ai.estimateAndGenerate }).click();
-    await expect(page.getByRole("button", { name: ai.confirmGenerate })).toBeVisible();
+    const confirm = page.getByRole("button", { name: ai.confirmGenerate });
+    await expect(confirm).toBeVisible();
+    await expect(page.getByText(copy.generation.warnings.referenceComposition)).toBeVisible();
+    await expect(confirm).toBeDisabled();
+    await page.getByRole("checkbox", { name: copy.generation.acknowledge }).check();
+    await expect(confirm).toBeEnabled();
     await title.fill("Updated title");
     await expect(page.getByRole("button", { name: ai.confirmGenerate })).toHaveCount(0);
   } finally {

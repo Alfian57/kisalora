@@ -271,7 +271,7 @@ describe("creative production data with PostgreSQL", () => {
       title: "An empty frame", action: "A shadow crosses the floor.", camera: "wide", durationMs: 3000, characterVersionId: null,
     });
     const state = await readContinuity(account.id, incomplete.id);
-    expect(state.warnings.map(({ code }) => code)).toEqual(["missingLocation", "missingCharacter"]);
+    expect(state.warnings.map(({ code }) => code)).toEqual(["missingLocation", "missingCharacter", "castTransition", "propDiscontinuity"]);
     await acknowledgeContinuity(account.id, incomplete.id, state.warnings.map(({ id }) => id));
     expect((await readContinuity(account.id, incomplete.id)).warnings.every(({ acknowledged }) => acknowledged)).toBe(true);
     await editShot(account.id, incomplete.id, {

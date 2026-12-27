@@ -80,8 +80,13 @@ export async function updateDialogueLine(ownerId: string, lineId: string, input:
     .where(and(eq(dialogueLines.id, lineId), universeAccessCondition(ownerId), isNull(stories.deletedAt), isNull(universes.deletedAt)));
   if (!existing) throw missing();
   const { revision, ...changes } = input;
+  const old = existing.line;
+  if ((changes.audioId === undefined || changes.audioId === old.audioId) && (changes.text !== old.text || changes.spokenLanguage !== old.spokenLanguage
+    || changes.voiceProfileCode !== old.voiceProfileCode || changes.voiceProfileVersion !== old.voiceProfileVersion)) {
+    changes.audioId = null;
+  }
   return editUniverseContent(ownerId, existing.universeId, async (tx) => {
-    const voiceProfileVersionId = await checkLine(tx, ownerId, existing.line.storyId, input);
+    const voiceProfileVersionId = await checkLine(tx, ownerId, existing.line.storyId, changes);
     const [line] = await tx.update(dialogueLines).set({ ...changes, voiceProfileVersionId, revision: sql`${dialogueLines.revision} + 1`, updatedAt: new Date() })
       .where(and(eq(dialogueLines.id, lineId), eq(dialogueLines.revision, revision), eq(dialogueLines.storyId, existing.line.storyId)))
       .returning(resultFields);

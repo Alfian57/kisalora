@@ -97,7 +97,8 @@ describe("timeline assembly, text, and editing regressions", () => {
     const { result, skippedShots, skippedAudio, missingMs } = assembleStoryboard(scenes, media);
     expect(skippedShots).toBe(1);
     expect(skippedAudio).toBe(0);
-    expect(missingMs).toBe(0);
+    expect(missingMs).toBe(1500);
+    expect(result.plannedEndMs).toBe(4000);
     expect(result.clips.filter((c) => c.trackId === "V1")).toHaveLength(2);
     expect(result.clips.filter((c) => c.trackId.startsWith("A")).map((c) => c.trackId)).toEqual(["A1", "A2"]);
     expect(result.clips.filter((c) => c.trackId === "C1").map((c) => c.text)).toEqual([

@@ -72,7 +72,8 @@ export function SequencerLipSyncPanel({
         }),
       });
       if (!res.ok) {
-        setNotice(t("errorGeneric"));
+        const failure = await res.json().catch(() => null) as { error?: { code?: string } } | null;
+        setNotice(failure?.error?.code === "DIALOGUE_OUT_OF_RANGE" ? t("audioTooLong") : t("errorGeneric"));
         return;
       }
       const body = (await res.json()) as { data?: LipSyncQuote };

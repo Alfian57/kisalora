@@ -221,3 +221,9 @@ Portable project export jobs expose a preflight on `GET /api/v1/universes/{id}/e
 - `POST /api/v1/stories/:id/generate-scene/commit` requires `{ jobId, blueprint }`. The originating story and storyboard revision are verified.
 - `POST /api/v1/stories/:id/timeline/auto-caption/apply` accepts `{ jobId, revision }`. The timeline service validates the saved revision and applies the persisted caption result.
 - Generation quotes accept optional `referenceSelection: "auto" | "manual"`; the quotation returns the actual reference IDs. `GET /api/v1/ai/models?universeId=...` reports the owner's project-specific entitlements.
+
+### Video and dialogue preflight
+
+Generation quotes return continuity and media-specific warnings in the existing `warnings` array. The job submission requires all pending warning IDs from that quote in `acknowledgedWarningIds`. A quote for a saved dialogue also expires when its dialogue revision changes. `POST /api/v1/dialogue/:id/generate-audio` accepts optional `quoteOnly: true` to preview the resolved voice, timing warnings and credit cost; the returned quote can be submitted through the existing generation jobs endpoint. The existing direct generation operation remains available for lines without pending warnings.
+
+Shot production accepts optional `screenDirection` using the existing five screen-direction values. The scene state accepts optional weather and lighting fields, and generated shot blueprints may include screen direction. Timeline compositions accept optional `plannedEndMs` to preserve an uncovered storyboard ending. Story continuity audits also return `shotTransitions` with advisory issue codes for adjacent shots. Visual consistency reports may include `videoQuality` with sampling status and advisory issue codes.

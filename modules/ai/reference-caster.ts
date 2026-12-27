@@ -1,6 +1,7 @@
 import type { RetrievedCharacter, RetrievedLocation, RetrievedWorldEntry } from "./rag";
 
 export type CastReferenceRole =
+  | "keyframe"
   | "tail_frame"
   | "character_angle"
   | "character_portrait"
@@ -89,6 +90,8 @@ export function castReferencesForShot(input: {
   maxReferences: number;
   previousTailFrameId?: string | null;
   previousTailFrameLabel?: string;
+  relayOnly?: boolean;
+  sceneComposition?: boolean;
   characters: RetrievedCharacter[];
   locations: RetrievedLocation[];
   props: Array<RetrievedWorldEntry & { referenceId?: string | null }>;
@@ -114,6 +117,8 @@ export function castReferencesForShot(input: {
     });
   }
 
+  if (input.relayOnly && picked.length) return { references: picked, assetIds: picked.map((ref) => ref.assetId) };
+
   const { slots: slotOrder, reason: angleReason } = selectAngleSlotOrder(input.directionText);
 
   // 2. Lead character angle-matched slots (up to 2 complementary angles when multi-ref supported)
@@ -121,7 +126,7 @@ export function castReferencesForShot(input: {
   if (lead) {
     const slotMap = new Map(lead.slots.map((s) => [s.slot, s.assetId]));
     let addedForLead = 0;
-    const leadMax = limit >= 4 ? 2 : 1;
+    const leadMax = limit >= 4 && !input.sceneComposition ? 2 : 1;
     for (const slot of slotOrder) {
       const assetId = slotMap.get(slot);
       if (assetId) {

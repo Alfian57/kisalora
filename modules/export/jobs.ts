@@ -48,10 +48,10 @@ import {
   userMediaObjectKey,
 } from "@/modules/asset/storage-adapter";
 
-import { portableManifestSchema } from "./import-portable";
+import { portableManifestSchema } from "./portable-manifest";
 import { PORTABLE_MAX_ENTRIES, readZipArchive } from "./zip-reader";
 import { portableAssetReferences, type PortableOmission } from "./portable-coverage";
-import { universeAccessCondition } from "@/modules/universe/service";
+import { universeAccessCondition } from "@/modules/universe/access";
 
 const log = createLogger("export-jobs");
 

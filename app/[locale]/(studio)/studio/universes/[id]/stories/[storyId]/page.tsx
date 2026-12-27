@@ -1,3 +1,4 @@
+import { shotScreenDirection } from "@/modules/story/video-guardrails";
 import { eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -95,15 +96,6 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
 
   const sceneIdx = scene ? scenes.findIndex((row) => row.id === scene.id) : -1;
   const prevScene = sceneIdx > 0 ? scenes[sceneIdx - 1] : undefined;
-  const shotIdx = scene && shot ? scene.shots.findIndex((row) => row.id === shot.id) : -1;
-  const priorShot = shotIdx > 0
-    ? scene?.shots[shotIdx - 1]
-    : prevScene?.shots.at(-1);
-  const candidateTailFrameId = priorShot?.tailFrameAssetId ?? priorShot?.production.pictureId ?? undefined;
-  const previousTailFrameId = candidateTailFrameId && images.some((row) => row.value === candidateTailFrameId)
-    ? candidateTailFrameId
-    : undefined;
-
   let bridgeDiagnosis: SceneTransitionDiagnosis | null = null;
   if (prevScene && scene) {
     const prevLocRef = refs.locations.find((l) => l.versionId === prevScene.locationVersionId);
@@ -141,7 +133,7 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
               pictureId: prevLast.production.pictureId ?? null,
               videoId: prevLast.production.videoId ?? null,
               tailFrameAssetId: prevLast.tailFrameAssetId ?? null,
-              screenDirection: prevLast.continuityMeta?.screenDirection,
+              screenDirection: shotScreenDirection(prevLast),
             }
           : null,
       },
@@ -167,7 +159,7 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
               characterVersionId: nextFirst.characterVersionId,
               pictureId: nextFirst.production.pictureId ?? null,
               videoId: nextFirst.production.videoId ?? null,
-              screenDirection: nextFirst.continuityMeta?.screenDirection,
+              screenDirection: shotScreenDirection(nextFirst),
             }
           : null,
       },
@@ -186,11 +178,14 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
     shotId: shot.id,
     jobsPath: `/${locale}/studio/jobs`,
     initialReference: images.find((row) => row.value === referenceId)?.value,
-    previousTailFrameId,
     defaultAspectRatio: "16:9" as const,
     shotDurationMs: shot.durationMs,
     initialPrompt: shot.visualPrompt || shot.action,
     images: images.map(({ value, label }) => ({ id: value, title: label })),
+    audioReferences: active.flatMap((asset) => asset.assetType === "audio" && asset.approvedAt && asset.durationMs
+      && asset.durationMs >= 4000 && asset.durationMs <= 15000
+      && asset.mime && ["audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav"].includes(asset.mime) && asset.bytes <= 15_000_000
+      ? [{ id: asset.id, title: asset.title || asset.originalName || asset.id, durationMs: asset.durationMs }] : []),
     copy: copy.generation,
   } : undefined;
 

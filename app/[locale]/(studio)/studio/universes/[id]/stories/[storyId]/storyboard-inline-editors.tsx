@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
-import { shotStatuses } from "@/modules/story/production";
+import { screenDirections, shotStatuses } from "@/modules/story/production";
 import { sceneStateFields } from "@/modules/story/schemas";
 import type messages from "@/messages/en.json";
 import { ReferenceGalleryPicker, toGalleryOptions } from "../../ai/reference-gallery-picker";
@@ -345,7 +345,7 @@ export function InlineShotCard({
       characterVersionId: data.get("lead") || null,
       durationMs: Math.round(Number(data.get("duration")) * 1000),
       production: {
-        status: data.get("status"),
+        status: data.get("status"), screenDirection: data.get("screenDirection") || "neutral",
         pictureId: pictureIds[0] ?? null,
         videoId: data.get("clip") || null,
         ...Object.fromEntries(directions.map((key) => [key, read(data, key)])),
@@ -412,6 +412,7 @@ export function InlineShotCard({
                 options={shotStatuses.map((value) => ({ value, label: t(value) }))}
               />
               <CardField name="camera" title={c("camera")} value={shot.camera} max={160} />
+              <CardField name="screenDirection" title={t("screenDirection")} value={p.screenDirection ?? shot.continuityMeta.screenDirection ?? "neutral"} options={screenDirections.map((value) => ({ value, label: t(`screenDirections.${value}`) }))} />
             </div>
 
             <CardField name="action" title={c("action")} value={shot.action} max={2000} multiline rows={3} required />

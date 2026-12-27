@@ -1,4 +1,6 @@
 {
+  "screenDirection": "Screen direction",
+  "screenDirections": {"neutral": "Neutral / unspecified", "left-to-right": "Left to right", "right-to-left": "Right to left", "toward-camera": "Toward camera", "away-from-camera": "Away from camera"},
   "browser": "Browse",
   "inspector": "Inspector",
   "save": "Save changes",
