@@ -141,7 +141,7 @@ jobs:
           curl -fsS http://127.0.0.1:3107/readyz
           kill -0 "$WORKER_PID"
           curl -fsS http://127.0.0.1:3107/en/sign-in >/dev/null 2>&1 || true
-          bun --env-file=env/.env.test run playwright test --project=${{ matrix.project }}
+          STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run playwright test --project=${{ matrix.project }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -214,7 +214,7 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:3107/readyz
-          bun --env-file=env/.env.test run playwright test --project=webkit-mobile-safari --project=firefox-smoke
+          STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run playwright test --project=webkit-mobile-safari --project=firefox-smoke
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -290,7 +290,7 @@ jobs:
           done
           test "${HB:-0}" -ge 1
           kill -0 "$WORKER_PID"
-          bun --env-file=env/.env.test run playwright test tests/e2e/studio-export.spec.ts --project=en-desktop
+          STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run playwright test tests/e2e/studio-export.spec.ts --project=en-desktop
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

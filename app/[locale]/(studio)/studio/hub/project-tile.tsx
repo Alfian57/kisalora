@@ -64,7 +64,8 @@ export function ProjectTile({ project, move, onSaveTemplate, portfolioEntry, por
       event.dataTransfer.setData("application/x-kisalora-project", project.id);
       event.dataTransfer.effectAllowed = "move";
     }}>
-    <Link prefetch={false} href={path} className={styles.thumbnail} draggable={false} aria-label={`${t("open")} · ${name}`}>{cover}</Link>
+    <Link prefetch={false} href={path} className={styles.thumbnail} draggable={false}
+      aria-label={shots.total > 0 ? `${t("open")} · ${name} · ${shots.approved} / ${shots.total}` : `${t("open")} · ${name}`}>{cover}</Link>
     <div className={styles.cardText}>
       <div className={styles.cardHeading}>
         <h3><Link prefetch={false} href={path}>{name}</Link></h3>

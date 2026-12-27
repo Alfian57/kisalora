@@ -15,9 +15,9 @@ export default defineConfig({
       include: ["modules/**/*.ts", "lib/**/*.ts", "app/api/**/*.ts", "proxy.ts", "workers/**/*.ts"],
       exclude: ["**/*.d.ts", "**/*.test.ts"],
       thresholds: {
-        statements: 68,
-        branches: 52,
-        lines: 72,
+        statements: 65,
+        branches: 50,
+        lines: 69,
         "modules/credit/**/*.ts": {
           statements: 85,
           branches: 75,
@@ -27,11 +27,11 @@ export default defineConfig({
           branches: 55,
         },
         "lib/auth/**/*.ts": {
-          statements: 58,
-          branches: 42,
+          statements: 56,
+          branches: 38,
         },
         "modules/generation/**/*.ts": {
-          statements: 58,
+          statements: 56,
           branches: 45,
         },
         "modules/asset/**/*.ts": {

@@ -1,16 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "@/lib/api-error";
 import {
+  effectiveMonthlyPriceCents,
+  evaluatePlanUnitEconomics,
   isModelAllowedForPlan,
   planLimits,
   plansCatalog,
   requiredPlanForModel,
+  resolveCurrentMonthlyWindow,
+  resolvePlanPriceCents,
 } from "@/modules/plans/catalog";
 import { enforceCount } from "@/modules/plans/entitlements";
 import {
   displayCurrencyForLocale,
+  formatExportDuration,
+  formatRegionalPrice,
   localizedPrice,
   USD_TO_IDR_RATE,
+  type DisplayCurrency,
 } from "@/modules/plans/pricing-display";
 
 describe("plans/pricing-display", () => {
@@ -41,9 +48,114 @@ describe("plans/pricing-display", () => {
     expect(usd.prefix).toBe("USD");
     expect(usd.options.minimumFractionDigits).toBe(0);
     expect(usd.options.maximumFractionDigits).toBe(2);
+    expect(usd.options.currencyDisplay).toBe("code");
+    expect(usd.options.style).toBe("currency");
+    expect(usd.options.currency).toBe("USD");
+    expect(usd.numberOptions).toEqual({ maximumFractionDigits: 2 });
 
     expect(localizedPrice(0, "id").amount).toBe(0);
     expect(localizedPrice(0, "en").amount).toBe(0);
+  });
+
+  it("formats regional prices with expected rounding, currencyDisplay, and fraction digits", () => {
+    const usdWhole = formatRegionalPrice(1000, "USD", "en");
+    expect(usdWhole.amount).toBe(10);
+    expect(usdWhole.currency).toBe("USD");
+    expect(usdWhole.formatted).toContain("USD");
+    expect(usdWhole.formatted).not.toContain(".00");
+
+    const usdFrac = formatRegionalPrice(1950, "USD", "en");
+    expect(usdFrac.amount).toBe(19.5);
+    expect(usdFrac.formatted).toContain("19.50");
+
+    const idr = formatRegionalPrice(1000, "IDR", "id");
+    expect(idr.amount).toBe(Math.round(10 * USD_TO_IDR_RATE));
+    expect(idr.currency).toBe("IDR");
+    expect(idr.formatted).toContain("Rp");
+
+    const eur = formatRegionalPrice(1000, "EUR", "en");
+    expect(eur.amount).toBe(9.2);
+    expect(eur.formatted).toContain("€");
+
+    const fallback = formatRegionalPrice(1000, "ZZZ" as DisplayCurrency, "en");
+    expect(fallback.amount).toBe(10);
+  });
+
+  it("formats export durations cleanly for zero, seconds, minutes, and mixed values", () => {
+    expect(formatExportDuration(0, "en")).toBe("0 seconds");
+    expect(formatExportDuration(45, "en")).toBe("45 seconds");
+    expect(formatExportDuration(60, "en")).toBe("1 minute");
+    expect(formatExportDuration(90, "en")).toBe("1 minute 30 seconds");
+    expect(formatExportDuration(125, "id")).toBe("2 menit 5 detik");
+  });
+});
+
+describe("plans/catalog pricing and windows", () => {
+  it("resolves monthly, explicit annual, and discounted fallback annual prices", () => {
+    const plan = { priceCents: 1000, annualPriceCents: 9000 };
+    expect(resolvePlanPriceCents(plan, "month")).toBe(1000);
+    expect(resolvePlanPriceCents(plan, "year")).toBe(9000);
+    expect(effectiveMonthlyPriceCents(plan, "month")).toBe(1000);
+    expect(effectiveMonthlyPriceCents(plan, "year")).toBe(750);
+
+    expect(resolvePlanPriceCents({ priceCents: 1000, annualPriceCents: 0 }, "year")).toBe(9600);
+    expect(resolvePlanPriceCents({ priceCents: 1000, annualPriceCents: null }, "year")).toBe(9600);
+  });
+
+  it("resolves monthly quota windows across null, future, month-end, and multi-month spans", () => {
+    const now = new Date("2026-03-15T12:00:00.000Z");
+    expect(resolveCurrentMonthlyWindow(null, now)).toEqual({
+      start: new Date("2026-03-01T00:00:00.000Z"),
+      end: new Date("2026-04-01T00:00:00.000Z"),
+    });
+    expect(resolveCurrentMonthlyWindow(new Date("2026-04-01T00:00:00.000Z"), now)).toEqual({
+      start: new Date("2026-03-01T00:00:00.000Z"),
+      end: new Date("2026-04-01T00:00:00.000Z"),
+    });
+
+    const anchored = resolveCurrentMonthlyWindow(new Date("2026-01-31T08:00:00.000Z"), new Date("2026-03-01T07:59:59.000Z"));
+    expect(anchored.start.toISOString()).toBe("2026-02-28T08:00:00.000Z");
+    expect(anchored.end.toISOString()).toBe("2026-03-31T08:00:00.000Z");
+
+    const advanced = resolveCurrentMonthlyWindow(new Date("2025-12-10T00:00:00.000Z"), new Date("2026-03-20T00:00:00.000Z"));
+    expect(advanced.start.toISOString()).toBe("2026-03-10T00:00:00.000Z");
+    expect(advanced.end.toISOString()).toBe("2026-04-10T00:00:00.000Z");
+
+    const sameMonthBeforeAnchor = resolveCurrentMonthlyWindow(new Date("2026-01-25T00:00:00.000Z"), new Date("2026-03-10T00:00:00.000Z"));
+    expect(sameMonthBeforeAnchor.start.toISOString()).toBe("2026-02-25T00:00:00.000Z");
+    expect(sameMonthBeforeAnchor.end.toISOString()).toBe("2026-03-25T00:00:00.000Z");
+  });
+
+  it("evaluates unit economics accurately for explorer and paid plans across intervals", () => {
+    const byCode = Object.fromEntries(plansCatalog.map((p) => [p.code, p]));
+    const exp = evaluatePlanUnitEconomics(byCode.explorer, "month");
+    expect(exp.monthlyRevenueCents).toBe(0);
+    expect(exp.paymentFeeCents).toBe(0);
+    expect(exp.variableReserveCents).toBe(5);
+    expect(exp.contributionCents).toBe(-(exp.apiCeilingCents + 5));
+    expect(exp.contributionPct).toBe(0);
+    expect(exp.freeUsersSubsidized).toBe(0);
+
+    const starterMonth = evaluatePlanUnitEconomics(byCode.starter, "month");
+    expect(starterMonth.monthlyRevenueCents).toBe(byCode.starter.priceCents);
+    expect(starterMonth.variableReserveCents).toBe(75);
+    expect(starterMonth.contributionCents).toBe(
+      starterMonth.monthlyRevenueCents - starterMonth.apiCeilingCents - starterMonth.paymentFeeCents - 75,
+    );
+    expect(starterMonth.freeUsersSubsidized).toBe(Math.max(0, Math.floor(starterMonth.contributionCents / 18)));
+
+    const creatorYear = evaluatePlanUnitEconomics(byCode.creator, "year", { paymentFeeBps: 500, paymentFeeFixedCents: 30 });
+    expect(creatorYear.variableReserveCents).toBe(180);
+    expect(creatorYear.monthlyRevenueCents).toBe(Math.round(byCode.creator.annualPriceCents / 12));
+    expect(creatorYear.paymentFeeCents).toBe(Math.round((Math.round((byCode.creator.annualPriceCents * 500) / 10_000) + 30) / 12));
+
+    const studioMonth = evaluatePlanUnitEconomics(byCode.studio, "month");
+    expect(studioMonth.variableReserveCents).toBe(450);
+    expect(studioMonth.contributionPct).toBe(Number(((studioMonth.contributionCents / studioMonth.monthlyRevenueCents) * 100).toFixed(1)));
+
+    const zeroPlan = evaluatePlanUnitEconomics({ ...byCode.starter, priceCents: 0, annualPriceCents: 0 }, "month");
+    expect(zeroPlan.monthlyRevenueCents).toBe(0);
+    expect(zeroPlan.contributionPct).toBe(0);
   });
 });
 

@@ -27,8 +27,7 @@ test("resumes email verification after login and returns to the intended page", 
     const code = await verificationCode(email);
 
     await page.goto(where);
-    await expect(page).toHaveURL("/" + locale + "/sign-in");
-    await page.goto("/" + locale + "/sign-in?callbackURL=" + encodeURIComponent(where));
+    await expect(page).toHaveURL("/" + locale + "/sign-in?callbackURL=" + encodeURIComponent(where));
     await page.getByLabel(copy.email).fill(email);
     await page.getByLabel(copy.password).and(page.locator("input")).fill(password + "-wrong");
     await page.getByRole("button", { name: copy.pages["sign-in"].submit }).click();
