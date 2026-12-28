@@ -37,6 +37,19 @@ export type VisualConsistencyMetric = {
   aspectAligned: boolean;
 };
 
+export type SlopTierVerdict = {
+  passed: boolean;
+  issues: string[];
+};
+
+export type ThreeTierSlopAudit = {
+  tier1Integrity: SlopTierVerdict;
+  tier2Logic: SlopTierVerdict;
+  tier3Cinema: SlopTierVerdict;
+  priorityFixTier: 1 | 2 | 3 | null;
+  fixFirstSummary: string;
+};
+
 export type VisualConsistencyReport = {
   shotId: string;
   shotAssetId: string;
@@ -48,7 +61,76 @@ export type VisualConsistencyReport = {
   comparisons: VisualConsistencyMetric[];
   recommendations: string[];
   videoQuality?: { status: "sampled" | "mock" | "unavailable"; issues: VideoQualityIssue[] };
+  slopAudit?: ThreeTierSlopAudit;
 };
+
+/**
+ * Bottom-Up 3-Tier AI Slop QA Evaluator:
+ * Tier 1 (Integrity: physics/morph/freeze/snap) -> Tier 2 (Logic: continuity/cast/props) -> Tier 3 (Cinema: lighting/palette/framing).
+ * Enforces fixing the lowest failing tier FIRST before spending credits on aesthetics.
+ */
+export function evaluateThreeTierSlopAudit(input: {
+  videoIssues?: VideoQualityIssue[];
+  continuityIssueMessages?: string[];
+  paletteScore: number | null;
+  lightingScore: number | null;
+  aspectMisaligned?: boolean;
+  overallIdentityScore?: number | null;
+}): ThreeTierSlopAudit {
+  const tier1Issues: string[] = [];
+  for (const issue of input.videoIssues ?? []) {
+    if (issue === "frozenEnding") tier1Issues.push("Frozen ending detected: motion stalled before clip end.");
+    else if (issue === "endFrameSnap") tier1Issues.push("Abrupt end-frame snap/morph detected at clip boundary.");
+  }
+  if (typeof input.overallIdentityScore === "number" && input.overallIdentityScore < 55) {
+    tier1Issues.push(`Severe visual/identity drift detected (${input.overallIdentityScore}/100).`);
+  }
+
+  const tier2Issues = [...(input.continuityIssueMessages ?? [])];
+
+  const tier3Issues: string[] = [];
+  if ((input.videoIssues ?? []).includes("lightingShift")) {
+    tier3Issues.push("Unmotivated lighting shift inside clip.");
+  }
+  if (typeof input.lightingScore === "number" && input.lightingScore < 65) {
+    tier3Issues.push(`Lighting/contrast mismatch against reference (${input.lightingScore}/100).`);
+  }
+  if (typeof input.paletteScore === "number" && input.paletteScore < 65) {
+    tier3Issues.push(`Color palette drift against scene reference (${input.paletteScore}/100); run 0-cr Color Match.`);
+  }
+  if (input.aspectMisaligned) {
+    tier3Issues.push("Aspect ratio framing mismatch against approved reference.");
+  }
+
+  const tier1Integrity: SlopTierVerdict = { passed: tier1Issues.length === 0, issues: tier1Issues };
+  const tier2Logic: SlopTierVerdict = { passed: tier2Issues.length === 0, issues: tier2Issues };
+  const tier3Cinema: SlopTierVerdict = { passed: tier3Issues.length === 0, issues: tier3Issues };
+
+  const priorityFixTier: 1 | 2 | 3 | null = !tier1Integrity.passed
+    ? 1
+    : !tier2Logic.passed
+      ? 2
+      : !tier3Cinema.passed
+        ? 3
+        : null;
+
+  const fixFirstSummary =
+    priorityFixTier === 1
+      ? `Fix Tier 1 (Integrity) first: ${tier1Issues[0]}`
+      : priorityFixTier === 2
+        ? `Fix Tier 2 (Story Logic) before aesthetics: ${tier2Issues[0]}`
+        : priorityFixTier === 3
+          ? `Tier 1 & 2 clean — refine Tier 3 (Cinema): ${tier3Issues[0]}`
+          : "Passes 3-Tier QA (Integrity, Logic & Cinema aligned).";
+
+  return {
+    tier1Integrity,
+    tier2Logic,
+    tier3Cinema,
+    priorityFixTier,
+    fixFirstSummary,
+  };
+}
 
 type ImageStats = {
   meanR: number;
@@ -397,6 +479,17 @@ export async function analyzeShotVisualConsistency(
     }
   }
 
+  const slopAudit = evaluateThreeTierSlopAudit({
+    videoIssues: videoQuality?.issues ?? [],
+    continuityIssueMessages: comparisons.length === 0
+      ? ["No linked approved character or location reference on this shot."]
+      : [],
+    paletteScore: finalPalette,
+    lightingScore: finalLighting,
+    aspectMisaligned: comparisons.some((c) => !c.aspectAligned),
+    overallIdentityScore: finalOverall,
+  });
+
   return {
     shotId,
     shotAssetId,
@@ -407,6 +500,7 @@ export async function analyzeShotVisualConsistency(
     comparisons,
     recommendations: finalRecs,
     videoQuality,
+    slopAudit,
     identityEvaluated: mode === "vision_llm" && finalOverall !== null,
   };
 }

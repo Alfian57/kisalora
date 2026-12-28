@@ -107,7 +107,16 @@ describe("Cheap Scene Preview, Consolidated Sheets & 10-Point Token Efficiency E
       context: emptyCtx,
     });
     expect(master.harnessVersion).toBe("kisalora-harness-v5");
-    expect(master.compiledPrompt).toContain("All-in-one professional character design turnaround sheet");
+    expect(master.compiledPrompt).toContain("3-Panel Headless-Body Character Reference Sheet");
+    // Classic full turnaround option remains available
+    const classic = compilePromptWithHarness({
+      feature: "character",
+      kind: "image",
+      targetSlot: "masterSheetClassic",
+      userPrompt: "Turnaround sheet",
+      context: emptyCtx,
+    });
+    expect(classic.compiledPrompt).toContain("All-in-one professional character design turnaround sheet");
     // Deduplication collapses repeated "Young forest cartographer with silver braid"
     expect(master.compiledPrompt.match(/Young forest cartographer with silver braid/g)?.length).toBe(1);
     // Non-visual persona field stripped on image jobs

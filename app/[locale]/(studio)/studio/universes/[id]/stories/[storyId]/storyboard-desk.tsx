@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
@@ -16,10 +16,14 @@ import { SceneContextStrip } from "../../entity-connections-panel";
 import { EntityHistoryPanel } from "../../entity-history-panel";
 import { HistoryPreviewBanner, StudioEmptyState } from "../../studio-cards";
 import { ResizableColumns } from "../../resizable-panels";
+import { GrayboxPrevisStudio } from "./graybox-previs-studio";
 import { SceneAnimaticPlayer } from "./scene-animatic-player";
 import { SceneBridgeCard } from "./scene-bridge-card";
+import { ScriptSupervisorBoard } from "./script-supervisor-board";
 import { AddScene, ShotForm, type Board, type Scene, type Shot, type ShotOptions } from "./shot-form";
 import { Script } from "./script";
+import { SketchToShotsDialog } from "./sketch-to-shots-dialog";
+import { SpatialMapDrawer } from "./spatial-map-drawer";
 import { OrderControls } from "./story-actions";
 import { InlineSceneCard, InlineShotCard, InlineStoryCard } from "./storyboard-inline-editors";
 import css from "../../production.module.css";
@@ -77,11 +81,15 @@ export function StoryboardDesk({
   providerMode?: "mock" | "elevenlabs";
 }) {
   const router = useRouter();
+  const isId = useLocale() === "id";
   const t = useTranslations("production");
   const c = useTranslations("creative");
 
   const [createSceneOpen, setCreateSceneOpen] = useState(false);
   const [createShotOpen, setCreateShotOpen] = useState(false);
+  const [spatialMapOpen, setSpatialMapOpen] = useState(false);
+  const [previsOpen, setPrevisOpen] = useState(false);
+  const [sketchOpen, setSketchOpen] = useState(false);
   const sceneDialogRef = useRef<HTMLDialogElement>(null);
   const shotDialogRef = useRef<HTMLDialogElement>(null);
   const [historyEntries, setHistoryEntries] = useState<EntityHistoryEntry<StoryHistorySnapshot>[]>([]);
@@ -339,6 +347,23 @@ export function StoryboardDesk({
               </div>
             ) : (
               <div className={css.stack}>
+                <ScriptSupervisorBoard storyId={story.id} />
+                {editable && (
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    <button type="button" className={css.tab} onClick={() => setSpatialMapOpen(true)}>
+                      <Icon name="mapPin" size={14} />
+                      {isId ? "Denah Spasial 2D" : "2D Spatial Map"}
+                    </button>
+                    <button type="button" className={css.tab} onClick={() => setPrevisOpen(true)}>
+                      <Icon name="film" size={14} />
+                      {isId ? "Previs 3D Gray-Box" : "3D Gray-Box Previs"}
+                    </button>
+                    <button type="button" className={css.tab} onClick={() => setSketchOpen(true)}>
+                      <Icon name="sparkles" size={14} />
+                      {isId ? "Sketsa → Shot LLM" : "Sketch → LLM Shots"}
+                    </button>
+                  </div>
+                )}
                 {scene && sceneContext && <SceneContextStrip {...sceneContext} />}
                 {scene && bridgeDiagnosis && (
                   <SceneBridgeCard
@@ -498,6 +523,25 @@ export function StoryboardDesk({
           />
         )}
       </WorkspaceDialog>
+
+      <SpatialMapDrawer
+        open={spatialMapOpen}
+        universeId={story.universeId}
+        onClose={() => setSpatialMapOpen(false)}
+      />
+
+      <GrayboxPrevisStudio
+        open={previsOpen}
+        universeId={story.universeId}
+        onClose={() => setPrevisOpen(false)}
+      />
+
+      <SketchToShotsDialog
+        open={sketchOpen}
+        storyId={story.id}
+        sceneId={scene?.id}
+        onClose={() => setSketchOpen(false)}
+      />
     </section>
   );
 }

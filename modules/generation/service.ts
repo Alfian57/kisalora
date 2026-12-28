@@ -27,6 +27,7 @@ import { ApiError } from "@/lib/api-error";
 import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
 import { compilePromptWithHarness, estimatePromptTokens } from "@/modules/ai/prompt-harness";
 import { retrieveUniverseContext } from "@/modules/ai/rag";
+import { normalizeCreativeConfig } from "@/modules/universe/creative-config";
 import { reserveImageBytes } from "@/modules/asset/capacity";
 import {
   expireAndReadCredit,
@@ -402,7 +403,16 @@ export async function createQuote(
     const endReferenceId = input.parameters.endReferenceId ?? null;
     const audioReferenceId = input.parameters.audioReferenceId ?? null;
     const videoReferenceId = input.parameters.videoReferenceId ?? null;
-    const allImageRefIds = endReferenceId ? [...new Set([...uniqueRefIds, endReferenceId])] : uniqueRefIds;
+    const extraVideoRefIds = [...new Set(input.parameters.videoReferenceIds ?? [])];
+    const extraAudioRefIds = [...new Set(input.parameters.audioReferenceIds ?? [])];
+    const inpaintMaskAssetId = input.parameters.inpaintMaskAssetId ?? null;
+    const allImageRefIds = [
+      ...new Set([
+        ...uniqueRefIds,
+        ...(endReferenceId ? [endReferenceId] : []),
+        ...(inpaintMaskAssetId ? [inpaintMaskAssetId] : []),
+      ]),
+    ];
     await requireGenerationProject(
       tx,
       ownerId,
@@ -412,6 +422,38 @@ export async function createQuote(
       videoReferenceId,
       input.modelCode !== "video-lipsync" && input.kind !== "audio",
     );
+    if (extraVideoRefIds.length > 0) {
+      const foundVideos = await tx
+        .select({ id: storedImages.id })
+        .from(storedImages)
+        .where(
+          and(
+            inArray(storedImages.id, extraVideoRefIds),
+            eq(storedImages.ownerUserId, ownerId),
+            eq(storedImages.universeId, input.universeId),
+            eq(storedImages.assetType, "video"),
+            isNotNull(storedImages.readyAt),
+            isNull(storedImages.archivedAt),
+          ),
+        );
+      if (foundVideos.length !== extraVideoRefIds.length) throw missing();
+    }
+    if (extraAudioRefIds.length > 0) {
+      const foundAudios = await tx
+        .select({ id: storedImages.id })
+        .from(storedImages)
+        .where(
+          and(
+            inArray(storedImages.id, extraAudioRefIds),
+            eq(storedImages.ownerUserId, ownerId),
+            eq(storedImages.universeId, input.universeId),
+            eq(storedImages.assetType, "audio"),
+            isNotNull(storedImages.readyAt),
+            isNull(storedImages.archivedAt),
+          ),
+        );
+      if (foundAudios.length !== extraAudioRefIds.length) throw missing();
+    }
     const dialogueWarnings: ContinuityWarning[] = [];
     if (input.parameters.dialogueId) {
       const [line] = await tx.select({
@@ -596,6 +638,43 @@ export async function createQuote(
       if (input.referenceSelection === "auto") {
         uniqueRefIds = rag.recommendedReferenceAssetIds.slice(0, mergedCapabilities.maxReferences ?? 0);
       }
+
+      // Master Style-Anchor Propagation: for place/character/world image generations with remaining ref slots,
+      // inherit the universe's Master Style Anchor so art texture & palette propagate automatically!
+      const [universeMeta] = await tx
+        .select({ creativeConfig: universes.creativeConfig })
+        .from(universes)
+        .where(eq(universes.id, input.universeId))
+        .limit(1);
+      const creativeCfg = normalizeCreativeConfig(universeMeta?.creativeConfig);
+      if (
+        input.kind === "image"
+        && (feature === "place" || feature === "character" || feature === "world")
+        && creativeCfg.masterStyleAssetId
+        && !uniqueRefIds.includes(creativeCfg.masterStyleAssetId)
+        && uniqueRefIds.length < (mergedCapabilities.maxReferences ?? 0)
+        && (input.referenceSelection === "auto" || uniqueRefIds.length === 0)
+      ) {
+        const [validStyleAnchor] = await tx
+          .select({ id: storedImages.id })
+          .from(storedImages)
+          .where(
+            and(
+              eq(storedImages.id, creativeCfg.masterStyleAssetId),
+              eq(storedImages.universeId, input.universeId),
+              eq(storedImages.ownerUserId, ownerId),
+              eq(storedImages.assetType, "image"),
+              isNotNull(storedImages.readyAt),
+              isNotNull(storedImages.approvedAt),
+              isNull(storedImages.archivedAt),
+            ),
+          )
+          .limit(1);
+        if (validStyleAnchor) {
+          uniqueRefIds = [...uniqueRefIds, validStyleAnchor.id];
+        }
+      }
+
       const videoDirection = input.kind === "video" ? [
         `Single continuous shot over ${effectiveDurationSeconds} seconds. Begin the action immediately, maintain natural motion until the end.`,
         input.parameters.generateAudio && context?.dialogue.length
@@ -607,10 +686,15 @@ export async function createQuote(
       }
       const effectiveTargetSlot = input.parameters.locationMultiAngle
         ? "locationMultiAngle"
-        : input.parameters.targetSlot;
+        : input.parameters.grayClayStep === "clay"
+          ? "grayClayLayout"
+          : input.parameters.grayClayStep === "textured"
+            ? "locationTexturedFromClay"
+            : input.parameters.targetSlot;
       const harnessed = compilePromptWithHarness({
         feature,
         kind: input.kind,
+        modelCode: input.modelCode,
         userPrompt: userDirection,
         userNegativePrompt: input.parameters.negativePrompt,
         continuityAnchor: combinedContinuityAnchor || undefined,
@@ -621,8 +705,15 @@ export async function createQuote(
         enhanceVisualPromptEn: input.parameters.enhanceVisualPromptEn,
         videoDirection,
         nativeAudio: input.parameters.generateAudio === true,
-        audioDriven: Boolean(audioReferenceId),
+        audioDriven: Boolean(audioReferenceId || extraAudioRefIds.length),
         hasSceneFrame: Boolean(uniqueRefIds[0]),
+        hasVideoReference: Boolean(videoReferenceId || extraVideoRefIds.length),
+        organicRealism: input.parameters.organicRealism ?? creativeCfg.filmmakingDefaults.organicRealismDefault,
+        blocking: context?.shot.production.blocking,
+        microBeats: context?.shot.production.microBeats,
+        flashbackCue: context?.shot.production.flashbackCue,
+        contactShotLead: input.parameters.contactShotLead ?? context?.shot.production.contactShotLead,
+        durationSeconds: effectiveDurationSeconds,
       });
       compiledPrompt = harnessed.compiledPrompt;
       negativePrompt = harnessed.negativePrompt;
@@ -632,11 +723,13 @@ export async function createQuote(
 
     if (uniqueRefIds.length < (mergedCapabilities.minReferences ?? 0)
         || uniqueRefIds.length > (mergedCapabilities.maxReferences ?? 0)
-        || (input.kind === "video" && uniqueRefIds.length > 1)
         || (endReferenceId && (!mergedCapabilities.endFrameParam || input.kind !== "video" || !uniqueRefIds.length || input.modelCode === "video-avatar-5s" || input.modelCode === "video-lipsync"))
         || (audioReferenceId && !mergedCapabilities.supportsAudioInput)
+        || (extraAudioRefIds.length > 0 && !mergedCapabilities.supportsAudioInput)
         || (mergedCapabilities.requiresAudioInput && !audioReferenceId)
-        || (videoReferenceId && !mergedCapabilities.requiresVideoInput)) {
+        || (videoReferenceId && !mergedCapabilities.requiresVideoInput && !mergedCapabilities.supportsVideoReference)
+        || (extraVideoRefIds.length > 0 && !mergedCapabilities.supportsVideoReference)
+        || (inpaintMaskAssetId && !mergedCapabilities.supportsMaskInpaint)) {
       throw new ApiError(422, "INVALID_REFERENCE", "errors.invalidReference");
     }
     if (input.referenceSelection === "auto") {
@@ -650,7 +743,38 @@ export async function createQuote(
         || namedReferences.find((ref) => ref.id === id)?.name || id, reason: "Selected reference" });
     if (!compiledPrompt) throw new ApiError(422, "VALIDATION_ERROR", "errors.validation");
 
-    const preflightWarnings = [...dialogueWarnings, ...await videoPreflight(tx, {
+    // One-Pass Base-Layer Edit Guard: warn if referencing an image edited >= 2 passes deep
+    const editDepthWarnings: ContinuityWarning[] = [];
+    if (input.kind === "image" && uniqueRefIds.length > 0) {
+      for (const refId of uniqueRefIds.slice(0, 2)) {
+        let cur: string | null = refId;
+        let depth = 0;
+        const seen = new Set<string>([refId]);
+        for (let hop = 0; hop < 6 && cur; hop += 1) {
+          const [r] = await tx
+            .select({ parentAssetId: storedImages.parentAssetId, renderSource: storedImages.renderSource })
+            .from(storedImages)
+            .where(eq(storedImages.id, cur))
+            .limit(1);
+          if (!r?.parentAssetId || seen.has(r.parentAssetId)) break;
+          if (r.renderSource !== "extract") depth += 1;
+          seen.add(r.parentAssetId);
+          cur = r.parentAssetId;
+        }
+        if (depth >= 2) {
+          editDepthWarnings.push({
+            id: createHash("sha256").update(`multipass:${refId}:${depth}`).digest("hex"),
+            code: "multiPassDegradation",
+            before: `edit pass #${depth}`,
+            after: "base layer (pass 0)",
+            acknowledged: false,
+          });
+          break;
+        }
+      }
+    }
+
+    const preflightWarnings = [...dialogueWarnings, ...editDepthWarnings, ...await videoPreflight(tx, {
       ownerId, universeId: input.universeId, kind: input.kind, modelCode: input.modelCode,
       refs: uniqueRefIds, endId: endReferenceId, audioId: audioReferenceId, videoId: videoReferenceId,
       durationSeconds: effectiveDurationSeconds, nativeAudio: input.parameters.generateAudio,

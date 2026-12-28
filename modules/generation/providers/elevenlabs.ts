@@ -235,6 +235,9 @@ export type ElevenLabsGenerationInput = {
   endReference: { path: string; mime: string } | null;
   audioReference: { path: string; mime: string } | null;
   videoReference: { path: string; mime: string } | null;
+  maskReference?: { path: string; mime: string } | null;
+  extraVideoReferences?: Array<{ path: string; mime: string }>;
+  extraAudioReferences?: Array<{ path: string; mime: string }>;
 };
 
 export type ElevenLabsExecutionOutcome =
@@ -290,10 +293,14 @@ export async function submitOrExecuteElevenLabs(
           .slice(0, caps.maxReferences ?? 4)
           .map((ref) => buildImageReference(apiKey, ref, { isSheet })),
       );
+      const mask = input.maskReference && providerModelId.startsWith("gpt-image")
+        ? await buildImageReference(apiKey, input.maskReference, { isSheet: true })
+        : undefined;
       const body: Record<string, unknown> = {
         model_id: providerModelId || "gemini-3.1-flash-lite-image",
         prompt: input.parameters.prompt ?? "",
         ...(images.length > 0 ? { images } : {}),
+        ...(mask ? { mask } : {}),
         ...(input.parameters.aspectRatio ? { aspect_ratio: input.parameters.aspectRatio } : {}),
         ...(input.parameters.seed !== undefined && providerModelId.startsWith("bytedance-") ? { seed: input.parameters.seed } : {}),
         ...(resolveWebhookPayload() ? { webhook: resolveWebhookPayload() } : {}),
@@ -361,6 +368,33 @@ export async function submitOrExecuteElevenLabs(
         }
         if (input.references.length > 1) {
           body.images = await Promise.all(input.references.slice(1, 4).map((ref) => buildImageReference(apiKey, ref)));
+        }
+        // Native Seedance v2/v2.5 `videos` & `audios` references (Character Video ID, Prop Mechanics, Gray-Box 3D Previs)
+        if (modelId.startsWith("bytedance-seedance-v2")) {
+          const allVideoRefs = [
+            ...(input.videoReference ? [input.videoReference] : []),
+            ...(input.extraVideoReferences ?? []),
+          ].slice(0, 3);
+          if (allVideoRefs.length > 0) {
+            const uploadedVideoIds = await Promise.all(
+              allVideoRefs.map((v, idx) =>
+                uploadElevenLabsAsset(apiKey, v.path, v.mime, `ref-video-${idx + 1}.mp4`, 60_000_000),
+              ),
+            );
+            body.videos = uploadedVideoIds.map((assetId) => ({ type: "asset", asset_id: assetId }));
+          }
+          const allAudioRefs = [
+            ...(input.audioReference ? [input.audioReference] : []),
+            ...(input.extraAudioReferences ?? []),
+          ].slice(0, 3);
+          if (allAudioRefs.length > 0) {
+            const uploadedAudioIds = await Promise.all(
+              allAudioRefs.map((a, idx) =>
+                uploadElevenLabsAsset(apiKey, a.path, a.mime, `ref-audio-${idx + 1}.mp3`, 20_000_000),
+              ),
+            );
+            body.audios = uploadedAudioIds.map((assetId) => ({ type: "asset", asset_id: assetId }));
+          }
         }
       }
 

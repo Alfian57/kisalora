@@ -970,6 +970,8 @@
       "weather": "Cuaca berubah antar-adegan.",
       "relayRisk": "Frame sebelumnya mungkin berbeda cast, lokasi, properti, atau kamera. Gunakan keyframe shot baru.",
       "relayDepth": "Frame ini telah melewati tiga generasi turunan video. Perbarui dari referensi kanonis yang disetujui.",
+      "multiPassDegradation": "Terdeteksi edit bertumpuk multi-pass. Selalu edit variasi kostum/state dalam 1 pass langsung dari Base Layer asli agar tekstur & wajah tidak rusak.",
+      "ruleOfTwoProp": "Properti muncul di 2+ shot tanpa lembar properti multi-sudut yang disetujui. Buat prop sheet khusus agar objek tidak melebur/berubah bentuk.",
       "framePair": "Pastikan kedua frame memiliki ruang, kamera, cast, dan pose yang kompatibel. Pisahkan menjadi shot jika berbeda.",
       "cameraMotion": "Rotasi kamera atau perubahan framing ekstrem dapat mendistorsi subjek. Pisahkan menjadi beberapa shot.",
       "pacing": "Aksi atau durasi mungkin memerlukan klip lebih pendek atau beberapa beat terpisah.",

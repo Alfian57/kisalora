@@ -21,6 +21,7 @@ export const characterProfile = z.strictObject({
   habits: trait, charisma: trait, speech: trait, outfit: trait, accessories: trait, voiceDirection: trait,
   biography: z.string().trim().max(4000).optional(),
   accessoryItems: z.array(z.string().trim().min(1).max(120)).max(12).optional(),
+  videoIdAssetId: link,
   referenceImageIds: z.array(z.uuid()).max(6).optional(),
   voiceProfileCode: voiceCode.optional(),
   voiceProfileVersion: z.number().int().positive().max(9999).optional(),
@@ -43,6 +44,10 @@ export type CharacterProfile = z.infer<typeof characterProfile>;
 export const locationDetails = z.strictObject({
   region: trait, space: z.enum(["interior", "exterior", "both"]).optional(), landmarks: trait,
   time: trait, weather: trait, lighting: trait, sound: trait, constraints: trait,
+  spatialAnchor: trait,
+  motivatedLightSource: trait,
+  perspectiveMode: z.enum(["three_quarter", "front_back", "wide"]).optional(),
+  environmentState: z.enum(["base", "damaged", "night", "weather_shift", "custom"]).optional(),
   parentLocationId: link, regionId: link,
   referenceImageIds: z.array(z.uuid()).max(6).optional(),
 });
@@ -68,6 +73,16 @@ export const shotProduction = z.strictObject({
   status: z.enum(shotStatuses).optional(),
   notes: z.string().trim().max(1000).optional(),
   framing: trait, movement: trait, lens: trait, lighting: trait, sound: trait,
+  blocking: trait,
+  microBeats: z.strictObject({
+    contact: trait,
+    draw: trait,
+    release: trait,
+  }).optional(),
+  flashbackCue: z.enum(["none", "background_strip", "charcoal_shift", "monochrome_memory"]).optional(),
+  contactShotLead: z.boolean().optional(),
+  adaptiveFps: z.enum(["normal", "on_twos"]).optional(),
+  videoReferenceIds: versionIds,
 });
 export type ShotProduction = z.infer<typeof shotProduction>;
 
@@ -77,7 +92,8 @@ export function castIds(shot: { characterVersionId: string | null; production?: 
 
 export const continuityCode = z.enum(["missingLocation", "missingCharacter", "staleCharacter", "staleLocation",
   "locationChanged", "outfit", "props", "time", "condition", "staleProp", "archivedMedia", "screenDirection", "propDiscontinuity", "lighting", "weather", "relayRisk",
-  "relayDepth", "framePair", "cameraMotion", "pacing", "dialogueTiming", "speakerRisk", "nativeAudio", "referenceComposition", "voiceProfileMissing", "castTransition"]);
+  "relayDepth", "framePair", "cameraMotion", "pacing", "dialogueTiming", "speakerRisk", "nativeAudio", "referenceComposition", "voiceProfileMissing", "castTransition",
+  "multiPassDegradation", "ruleOfTwoProp"]);
 export const continuityWarning = z.object({
   id: z.string(), code: continuityCode, before: z.string().optional(), after: z.string().optional(), acknowledged: z.boolean(),
 });

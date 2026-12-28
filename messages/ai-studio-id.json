@@ -246,5 +246,29 @@
     "propsSheetButton": "1 Foto Semua Prop",
     "reusableAssetAlert": "Aset identik sudah ada — pakai ulang 0 kredit!",
     "tokenEngineBadge": "Mesin Hemat Token v5"
+  },
+  "filmmaking": {
+    "headlessSheetDefault": "3-Panel Headless (Default Anti-Drift)",
+    "classicTurnaround": "Classic Full Turnaround",
+    "organicRealism": "Realisme Organik",
+    "masterStyleAnchor": "Master Style Anchor",
+    "castingFunnel": "4-Face Casting Funnel (5 cr)",
+    "supportingLineup": "Supporting Cast Lineup (8 cr)",
+    "personaVoiceDesign": "Desain Suara Persona",
+    "characterVideoId": "Character Video ID",
+    "goldenRulesTitle": "3 Aturan Emas Lokasi",
+    "grayClayWorkflow": "Alur Gray-Clay → Tekstur Material",
+    "consistencyTest": "Uji Konsistensi Pre-Prod (480p · 44 cr)",
+    "scriptSupervisor": "Visual Script Supervisor Board",
+    "spatialMap2d": "Denah Spasial 2D Top-Down",
+    "grayboxPrevis3d": "Previs 3D Gray-Box",
+    "sketchToShots": "Sketsa → Shot List LLM",
+    "multiTake": "Multi-Take 2× (Intercut)",
+    "autoChunk": "Auto-Chunk Shot Panjang",
+    "maskInpaint": "Mask Inpaint Lokal",
+    "colorMatch": "Color Match Frame Referensi (0 cr)",
+    "globalLut": "Global LUT Seragam (0 cr)",
+    "autoRoughCut": "Auto Rough-Cut (0 cr)",
+    "threeTierSlopQa": "Audit 3-Tier AI Slop (Bawah ke Atas)"
   }
 }

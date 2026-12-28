@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { EntityHistoryEntry, LocationHistorySnapshot } from "@/modules/history/entity-history";
 import {
   getPlaceCategoryPalette,
@@ -36,6 +37,8 @@ type Selection =
   | { kind: "edge"; id: string };
 
 type PanelProps = {
+  universeId?: string;
+  provider?: "mock" | "elevenlabs";
   path: string;
   editable: boolean;
   creativeConfig: NormalizedCreativeConfig;
@@ -61,6 +64,7 @@ const builtinCatSet = new Set<string>(locationConnectionCategories);
 const builtinStatusSet = new Set<string>(locationConnectionStatuses);
 
 export function PlacePanel({
+  universeId, provider = "mock",
   path, editable, creativeConfig, connectionsByPlace, places, connections, filteredConnections,
   characters, stories, images, selection,
   locationPreview, onExitLocationPreview,
@@ -68,7 +72,44 @@ export function PlacePanel({
 }: PanelProps) {
   const t = useTranslations("places");
   const pt = useTranslations("production");
+  const isId = useLocale() === "id";
   const [editingNode, setEditingNode] = useState(false);
+  const [smokeBusy, setSmokeBusy] = useState(false);
+  const [smokeConsent, setSmokeConsent] = useState(false);
+
+  async function runConsistencySmokeTest(locationVersionId: string) {
+    if (!universeId || smokeBusy) return;
+    if (provider === "elevenlabs" && !smokeConsent) {
+      notifyError(isId ? "Centang persetujuan pemrosesan AI terlebih dahulu." : "Check AI provider processing consent first.");
+      return;
+    }
+    setSmokeBusy(true);
+    try {
+      const res = await fetch(`/api/v1/universes/${encodeURIComponent(universeId)}/consistency-test`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        body: JSON.stringify({
+          locationVersionId,
+          durationSeconds: 4,
+          ...(provider === "elevenlabs" ? { providerProcessingAccepted: true } : {}),
+        }),
+      });
+      if (!res.ok) {
+        notifyError(isId ? "Gagal menjalankan Uji Konsistensi Pre-Prod." : "Failed to run Pre-Prod Consistency Smoke Test.");
+        return;
+      }
+      notifySuccess(
+        isId
+          ? "Uji Konsistensi Pre-Prod (480p · 44 cr) masuk antrean!"
+          : "Pre-Prod Consistency Smoke Test (480p · 44 cr) queued!",
+      );
+    } finally {
+      setSmokeBusy(false);
+    }
+  }
 
   const typeLabel = (kind: string) => {
     const custom = creativeConfig.placeTypes.find((item) => item.slug === kind);
@@ -334,6 +375,54 @@ export function PlacePanel({
                 />
               </div>
             )}
+
+            <div className={cardCss.traitBox} style={{ borderColor: "rgba(223, 190, 120, 0.3)", display: "grid", gap: 6 }}>
+              <small style={{ color: "#DFBE78" }}>
+                {isId ? "3 Aturan Emas Lokasi & Smoke Test" : "Location Golden 3 Rules & Smoke Test"}
+              </small>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: 11.5 }}>
+                <span style={{ padding: "2px 8px", borderRadius: 999, background: selectedNode.details?.motivatedLightSource ? "rgba(16, 37, 31, 0.7)" : "rgba(255,255,255,0.06)", color: selectedNode.details?.motivatedLightSource ? "#8EC4A0" : "#9CA3AF" }}>
+                  {selectedNode.details?.motivatedLightSource
+                    ? (isId ? "✓ Cahaya Logis" : "✓ Motivated Light")
+                    : (isId ? "• Cahaya Belum Diisi" : "• Light Unset")}
+                </span>
+                <span style={{ padding: "2px 8px", borderRadius: 999, background: selectedNode.details?.spatialAnchor ? "rgba(16, 37, 31, 0.7)" : "rgba(255,255,255,0.06)", color: selectedNode.details?.spatialAnchor ? "#8EC4A0" : "#9CA3AF" }}>
+                  {selectedNode.details?.spatialAnchor
+                    ? (isId ? "✓ Jangkar Spasial" : "✓ Spatial Anchor")
+                    : (isId ? "• Jangkar Belum Diisi" : "• Anchor Unset")}
+                </span>
+                <span style={{ padding: "2px 8px", borderRadius: 999, background: "rgba(16, 37, 31, 0.55)", color: "#DFBE78" }}>
+                  {`${selectedNode.details?.perspectiveMode ?? "three_quarter"} · ${selectedNode.details?.environmentState ?? "base"}`}
+                </span>
+              </div>
+              {selectedNode.details?.spatialAnchor && (
+                <p style={{ margin: 0, fontSize: 12 }}>{`${isId ? "Jangkar:" : "Anchor:"} ${selectedNode.details.spatialAnchor}`}</p>
+              )}
+              {selectedNode.details?.motivatedLightSource && (
+                <p style={{ margin: 0, fontSize: 12 }}>{`${isId ? "Cahaya:" : "Light:"} ${selectedNode.details.motivatedLightSource}`}</p>
+              )}
+              {canEdit && universeId && (
+                <div style={{ display: "grid", gap: 6, marginTop: 4 }}>
+                  {provider === "elevenlabs" && (
+                    <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5 }}>
+                      <input type="checkbox" checked={smokeConsent} onChange={(e) => setSmokeConsent(e.target.checked)} />
+                      <span>{isId ? "Setuju pemrosesan AI ElevenLabs" : "Accept ElevenLabs AI processing"}</span>
+                    </label>
+                  )}
+                  <button
+                    type="button"
+                    className={css.btn}
+                    disabled={smokeBusy}
+                    onClick={() => void runConsistencySmokeTest(selectedNode.versionId)}
+                  >
+                    <Icon name="film" size={13} />
+                    {smokeBusy
+                      ? (isId ? "Menjalankan Uji..." : "Queueing Smoke Test...")
+                      : (isId ? "Uji Konsistensi Pre-Prod (480p · 44 cr)" : "Pre-Prod Consistency Test (480p · 44 cr)")}
+                  </button>
+                </div>
+              )}
+            </div>
 
             <EntityConnectionsPanel
               connections={connectionsByPlace[selectedNode.id]}

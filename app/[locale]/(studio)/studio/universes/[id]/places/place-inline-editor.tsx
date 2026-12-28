@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent, type KeyboardEvent } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import {
@@ -45,6 +45,7 @@ export function PlaceInlineEditor({
 }) {
   const t = useTranslations("places");
   const c = useTranslations("creative");
+  const isId = useLocale() === "id";
   const initial = place.placeProfile;
   const initialRefIds = resolveReferenceImageIds(place.imageId, place.referenceImageIds);
   const typeOptions = [
@@ -68,6 +69,14 @@ export function PlaceInlineEditor({
   const [linkedCharacterIds, setLinkedCharacterIds] = useState<string[]>(initial.linkedCharacterIds);
   const [linkedStoryIds, setLinkedStoryIds] = useState<string[]>(initial.linkedStoryIds);
   const [referenceIds, setReferenceIds] = useState<string[]>(initialRefIds);
+  const [spatialAnchor, setSpatialAnchor] = useState<string>(place.details?.spatialAnchor ?? "");
+  const [motivatedLightSource, setMotivatedLightSource] = useState<string>(place.details?.motivatedLightSource ?? "");
+  const [perspectiveMode, setPerspectiveMode] = useState<"three_quarter" | "front_back" | "wide">(
+    place.details?.perspectiveMode ?? "three_quarter",
+  );
+  const [environmentState, setEnvironmentState] = useState<"base" | "damaged" | "night" | "weather_shift" | "custom">(
+    place.details?.environmentState ?? "base",
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -139,10 +148,19 @@ export function PlaceInlineEditor({
       let nextReferenceIds = place.referenceImageIds;
       let nextVersionRevision = place.versionRevision;
       let nextDetails = place.details;
-      if (referenceIds.join(",") !== initialRefIds.join(",")) {
+      const goldenChanged =
+        spatialAnchor.trim() !== (place.details?.spatialAnchor ?? "")
+        || motivatedLightSource.trim() !== (place.details?.motivatedLightSource ?? "")
+        || perspectiveMode !== (place.details?.perspectiveMode ?? "three_quarter")
+        || environmentState !== (place.details?.environmentState ?? "base");
+      if (referenceIds.join(",") !== initialRefIds.join(",") || goldenChanged) {
         const updatedDetails = {
           ...place.details,
           referenceImageIds: referenceIds,
+          spatialAnchor: spatialAnchor.trim() || undefined,
+          motivatedLightSource: motivatedLightSource.trim() || undefined,
+          perspectiveMode,
+          environmentState,
         };
         const verRes = await fetch(`/api/v1/location-versions/${place.versionId}`, {
           method: "PATCH",
@@ -162,7 +180,7 @@ export function PlaceInlineEditor({
         nextImageId = referenceIds[0] ?? null;
         nextReferenceIds = referenceIds;
         nextVersionRevision = verJson.data?.revision ?? place.versionRevision + 1;
-        nextDetails = referenceIds.length > 0 ? updatedDetails : { ...place.details, referenceImageIds: undefined };
+        nextDetails = referenceIds.length > 0 ? updatedDetails : { ...updatedDetails, referenceImageIds: undefined };
       }
 
       onSaved({
@@ -353,6 +371,59 @@ export function PlaceInlineEditor({
           </div>
         </div>
       )}
+
+      <div
+        className={cardCss.traitBox}
+        style={{ borderColor: "rgba(223, 190, 120, 0.35)", display: "grid", gap: 8 }}
+      >
+        <small style={{ color: "#DFBE78" }}>
+          {isId ? "3 Aturan Emas Lokasi & State Lingkungan" : "Location Golden 3 Rules & Environment State"}
+        </small>
+        <CardField
+          title={isId ? "Jangkar Spasial (Objek Patokan Besar)" : "Spatial Anchor (Prominent Landmark Object)"}
+          value={spatialAnchor}
+          controlled
+          onChange={setSpatialAnchor}
+          max={200}
+          disabled={busy}
+          placeholder={isId ? "mis. Meja altar batu di tengah ruangan" : "e.g. Carved stone table anchoring center room"}
+        />
+        <CardField
+          title={isId ? "Sumber Cahaya Logis (Motivated Light)" : "Motivated Light Source"}
+          value={motivatedLightSource}
+          controlled
+          onChange={setMotivatedLightSource}
+          max={200}
+          disabled={busy}
+          placeholder={isId ? "mis. Sinar jendela tinggi dari kiri + lentera meja" : "e.g. High arched window from camera-left + brass lantern"}
+        />
+        <CardField
+          title={isId ? "Sudut Perspektif Referensi" : "Reference Perspective Mode"}
+          value={perspectiveMode}
+          controlled
+          onChange={(v) => setPerspectiveMode(v as "three_quarter" | "front_back" | "wide")}
+          options={[
+            { value: "three_quarter", label: isId ? "Sudut 3/4 (Kedalaman 3D · Disarankan)" : "3/4 Angle (3D Depth · Recommended)" },
+            { value: "front_back", label: isId ? "Tampak Depan & Belakang" : "Front & Back Views" },
+            { value: "wide", label: isId ? "Wide Establishing" : "Wide Establishing" },
+          ]}
+          disabled={busy}
+        />
+        <CardField
+          title={isId ? "Kondisi Lingkungan (Multi-State)" : "Environment State (Before/After)"}
+          value={environmentState}
+          controlled
+          onChange={(v) => setEnvironmentState(v as "base" | "damaged" | "night" | "weather_shift" | "custom")}
+          options={[
+            { value: "base", label: isId ? "Normal / Awal (Base)" : "Base / Intact" },
+            { value: "damaged", label: isId ? "Rusak / Pasca Pertempuran" : "Damaged / Post-Battle" },
+            { value: "night", label: isId ? "Malam / Pencahayaan Gelap" : "Night / Low-Key" },
+            { value: "weather_shift", label: isId ? "Perubahan Cuaca / Badai" : "Weather Shift / Storm" },
+            { value: "custom", label: isId ? "Kustom" : "Custom" },
+          ]}
+          disabled={busy}
+        />
+      </div>
 
       <ReferenceGalleryPicker
         label={t("referenceImage")}

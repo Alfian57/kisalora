@@ -195,6 +195,8 @@ export async function sliceAndLinkSheetOutputs(
       shotIds?: string[];
       lookIndices?: number[];
       propIds?: string[];
+      panelCount?: number;
+      panelLabels?: string[];
     };
     now: Date;
   },
@@ -202,7 +204,9 @@ export async function sliceAndLinkSheetOutputs(
   const shotIds = input.sheetLayout.shotIds ?? [];
   const lookIndices = input.sheetLayout.lookIndices ?? [];
   const propIds = input.sheetLayout.propIds ?? [];
-  const targetCount = shotIds.length || lookIndices.length || propIds.length;
+  const panelCount = input.sheetLayout.panelCount ?? 0;
+  const panelLabels = input.sheetLayout.panelLabels ?? [];
+  const targetCount = shotIds.length || lookIndices.length || propIds.length || panelCount;
   if (targetCount <= 0) return [];
 
   const panels = await sliceGridImageToBuffers(
@@ -231,7 +235,7 @@ export async function sliceAndLinkSheetOutputs(
 
   try {
     for (const panel of panels) {
-      const panelLabel = `Panel ${panel.index + 1}`;
+      const panelLabel = panelLabels[panel.index] || `Panel ${panel.index + 1}`;
       const [inserted] = await tx
         .insert(storedImages)
         .values({
@@ -240,12 +244,14 @@ export async function sliceAndLinkSheetOutputs(
           assetType: "image",
           renderSource: "extract",
           originalName: `sheet-panel-${input.sheetAssetId}-${panel.index + 1}.webp`,
-          title: `${input.sheetTitle.slice(0, 92)} (${panelLabel})`,
+          title: `${input.sheetTitle.slice(0, 82)} (${panelLabel})`.slice(0, 120),
           tags: shotIds.length
             ? ["animatic-panel", "sheet-slice"]
             : lookIndices.length
               ? ["lookbook-panel", "sheet-slice"]
-              : ["prop-panel", "sheet-slice"],
+              : propIds.length
+                ? ["prop-panel", "sheet-slice"]
+                : ["casting-funnel", "sheet-slice"],
           folder: input.folder.slice(0, 80),
           parentAssetId: input.sheetAssetId,
           mime: panel.mime,

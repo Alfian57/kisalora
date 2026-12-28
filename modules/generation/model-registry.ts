@@ -62,7 +62,9 @@ export type ModelCapabilities = {
   endFrameParam?: EndFrameParamName | null;
   requiresVideoInput?: boolean;
   requiresAudioInput?: boolean;
+  supportsVideoReference?: boolean;
   supportsAudioInput?: boolean;
+  supportsMaskInpaint?: boolean;
   supportsNativeAudio?: boolean;
   supportsNegativePrompt?: boolean;
   supportsLoop?: boolean;
@@ -238,6 +240,7 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
       providerModelId: "gpt-image-2",
       minReferences: 0,
       maxReferences: 5,
+      supportsMaskInpaint: true,
       supportedAspectRatios: ["1:1", "16:9", "9:16", "4:3", "3:4"],
       supportsNegativePrompt: false,
       maxInputChars: 3500,
@@ -278,6 +281,8 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
       },
       creditsPerSecond: 11,
       endFrameParam: "end_frame",
+      supportsVideoReference: true,
+      supportsAudioInput: true,
       supportsNativeAudio: false,
       supportsNegativePrompt: false,
       maxInputChars: 2000,
@@ -316,6 +321,8 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
       },
       creditsPerSecond: 11,
       endFrameParam: "end_frame",
+      supportsVideoReference: true,
+      supportsAudioInput: true,
       supportsNativeAudio: true,
       supportsNegativePrompt: false,
       maxInputChars: 2500,
@@ -354,6 +361,8 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
       },
       creditsPerSecond: 13,
       endFrameParam: "end_frame",
+      supportsVideoReference: true,
+      supportsAudioInput: true,
       supportsNativeAudio: true,
       supportsNegativePrompt: false,
       maxInputChars: 2500,
@@ -392,6 +401,8 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
       },
       creditsPerSecond: 13,
       endFrameParam: "end_frame",
+      supportsVideoReference: true,
+      supportsAudioInput: true,
       supportsNativeAudio: true,
       supportsNegativePrompt: false,
       maxInputChars: 2500,
@@ -430,6 +441,8 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
       },
       creditsPerSecond: 20,
       endFrameParam: "end_frame",
+      supportsVideoReference: true,
+      supportsAudioInput: true,
       supportsNativeAudio: true,
       supportsNegativePrompt: false,
       maxInputChars: 2500,
@@ -468,6 +481,8 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
       },
       creditsPerSecond: 25,
       endFrameParam: "end_frame",
+      supportsVideoReference: true,
+      supportsAudioInput: true,
       supportsNativeAudio: true,
       supportsNegativePrompt: false,
       maxInputChars: 3000,
@@ -572,6 +587,8 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
       },
       creditsPerSecond: 25,
       endFrameParam: "end_frame",
+      supportsVideoReference: true,
+      supportsAudioInput: true,
       supportsNativeAudio: true,
       supportsNegativePrompt: true,
       maxInputChars: 2500,

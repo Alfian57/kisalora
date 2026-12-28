@@ -246,5 +246,29 @@
     "propsSheetButton": "1-Photo All Props Sheet",
     "reusableAssetAlert": "Identical approved asset already exists — reuse for 0 credits!",
     "tokenEngineBadge": "Compact Token Engine v5"
+  },
+  "filmmaking": {
+    "headlessSheetDefault": "3-Panel Headless (Default Anti-Drift)",
+    "classicTurnaround": "Classic Full Turnaround",
+    "organicRealism": "Organic Realism",
+    "masterStyleAnchor": "Master Style Anchor",
+    "castingFunnel": "4-Face Casting Funnel (5 cr)",
+    "supportingLineup": "Supporting Cast Lineup (8 cr)",
+    "personaVoiceDesign": "Persona Voice Design",
+    "characterVideoId": "Character Video ID",
+    "goldenRulesTitle": "Location Golden 3 Rules",
+    "grayClayWorkflow": "Gray-Clay → Material Swatch Workflow",
+    "consistencyTest": "Pre-Prod Consistency Test (480p · 44 cr)",
+    "scriptSupervisor": "Visual Script Supervisor Board",
+    "spatialMap2d": "2D Top-Down Spatial Map",
+    "grayboxPrevis3d": "3D Gray-Box Previs",
+    "sketchToShots": "Sketch → LLM Shot List",
+    "multiTake": "Multi-Take 2× (Intercut)",
+    "autoChunk": "Auto-Chunk Long Shot",
+    "maskInpaint": "Localized Mask Inpaint",
+    "colorMatch": "Reference-Frame Color Match (0 cr)",
+    "globalLut": "Uniform Global LUT (0 cr)",
+    "autoRoughCut": "Automated Rough-Cut (0 cr)",
+    "threeTierSlopQa": "Bottom-Up 3-Tier AI Slop Audit"
   }
 }

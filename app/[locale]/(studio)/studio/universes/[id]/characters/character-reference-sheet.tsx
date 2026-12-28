@@ -6,8 +6,9 @@ import { useLocale, useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
-import type { CustomTaxonomyItem } from "@/modules/universe/creative-config";
+import type { CustomTaxonomyItem, NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import { CharacterCustomLooks, type CustomLookItem } from "./character-custom-looks";
+import { CharacterDirectorTools } from "./character-director-tools";
 import { useCharacterQuotePreview } from "./use-character-quote-preview";
 import prodCss from "../production.module.css";
 import css from "./character-tabs.module.css";
@@ -45,6 +46,11 @@ function parseInitialAccessories(items?: string[], text?: string): string[] {
 
 export function CharacterReferenceSheet({
   universeId,
+  universeRevision,
+  creativeConfig,
+  characterId,
+  characterName,
+  videoIdAssetId,
   versionId,
   editable,
   aiAllowed = false,
@@ -58,6 +64,11 @@ export function CharacterReferenceSheet({
   onMutated,
 }: {
   universeId: string;
+  universeRevision?: number;
+  creativeConfig?: NormalizedCreativeConfig;
+  characterId?: string;
+  characterName?: string;
+  videoIdAssetId?: string | null;
   versionId: string;
   editable: boolean;
   aiAllowed?: boolean;
@@ -77,6 +88,13 @@ export function CharacterReferenceSheet({
   const isId = locale === "id";
 
   const [generatingSlots, setGeneratingSlots] = useState<Record<string, string>>({});
+  const [sheetMode, setSheetMode] = useState<"headless_3panel" | "classic_turnaround">(
+    creativeConfig?.filmmakingDefaults?.headlessSheetDefault === false ? "classic_turnaround" : "headless_3panel",
+  );
+  const [organicRealism, setOrganicRealism] = useState<boolean>(
+    creativeConfig?.filmmakingDefaults?.organicRealismDefault ?? true,
+  );
+  const [inspectMode, setInspectMode] = useState<"color" | "grayscale" | "silhouette">("color");
   const [accessoryItems, setAccessoryItems] = useState<string[]>(() =>
     parseInitialAccessories(initialAccessoryItems, initialAccessoriesText),
   );
@@ -238,6 +256,7 @@ export function CharacterReferenceSheet({
         headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
         body: JSON.stringify({
           slot,
+          ...(slot === "masterSheet" ? { sheetMode, organicRealism } : { organicRealism }),
           ...(slot === "accessoriesSheet" && accessoryItems.length > 0 ? { accessoryItems } : {}),
           ...(provider === "elevenlabs" && accepted ? { providerProcessingAccepted: true as const } : {}),
         }),
@@ -337,7 +356,20 @@ export function CharacterReferenceSheet({
               <img
                 src={`/api/v1/assets/${masterEntry.assetId}/content`}
                 alt={isId ? "Master Character Sheet" : "Master Character Sheet"}
-                style={{ width: "100%", height: "100%", objectFit: "contain" }}
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "contain",
+                  background: inspectMode === "silhouette" ? "#808080" : undefined,
+                  filter:
+                    inspectMode === "grayscale"
+                      ? "grayscale(1) contrast(1.12)"
+                      : inspectMode === "silhouette"
+                        ? "grayscale(1) contrast(1.45)"
+                        : undefined,
+                  transform: inspectMode === "silhouette" ? "scale(0.28)" : undefined,
+                  transition: "transform 160ms ease, filter 160ms ease",
+                }}
               />
             ) : (
               <div className={css.slotEmptyPlaceholder}>
@@ -355,21 +387,67 @@ export function CharacterReferenceSheet({
           <div className={css.slotBody}>
             <div className={css.slotHead}>
               <strong className={css.slotTitle}>
-                {isId ? "1. Master Character Sheet (All-in-One)" : "1. Master Character Sheet (All-in-One)"}
+                {sheetMode === "headless_3panel"
+                  ? (isId ? "1. Master Sheet (3-Panel Headless Anti-Drift)" : "1. Master Sheet (3-Panel Headless Anti-Drift)")
+                  : (isId ? "1. Master Character Sheet (Classic Turnaround)" : "1. Master Character Sheet (Classic Turnaround)")}
               </strong>
               <small className={css.slotHint}>
-                {isId
-                  ? "Depan · Belakang · Samping Kiri/Kanan · 3/4 · Close-Up Wajah & Ekspresi · Kostum Utama dalam 1 gambar."
-                  : "Front · Back · Left/Right Sides · 3/4 · Face Close-Up & Expressions · Core Outfit in ONE image."}
+                {sheetMode === "headless_3panel"
+                  ? (isId
+                      ? "Latar abu-abu #808080: Close-Up Wajah 4K + Tubuh Depan Tanpa Kepala + Tubuh Belakang Tanpa Kepala agar model video selalu mengambil wajah HD."
+                      : "Neutral #808080 backdrop: Hi-Res Face Close-Up + Headless Front Body + Headless Back Body to prevent face drift in wide shots.")
+                  : (isId
+                      ? "Depan · Belakang · Samping Kiri/Kanan · 3/4 · Close-Up Wajah & Ekspresi · Kostum Utama dalam 1 gambar."
+                      : "Front · Back · Left/Right Sides · 3/4 · Face Close-Up & Expressions · Core Outfit in ONE image.")}
               </small>
               {masterEntry?.assetId && (
-                <a href={`/api/v1/assets/${masterEntry.assetId}/content`} target="_blank" rel="noopener noreferrer">
-                  {isId ? "Lihat ukuran penuh" : "View full size"}
-                </a>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                  {(["color", "grayscale", "silhouette"] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      className={inspectMode === mode ? prodCss.primary : prodCss.btn}
+                      style={{ padding: "2px 8px", fontSize: 11 }}
+                      onClick={() => setInspectMode(mode)}
+                    >
+                      {mode === "color"
+                        ? (isId ? "Warna" : "Color")
+                        : mode === "grayscale"
+                          ? (isId ? "Grayscale" : "Grayscale")
+                          : (isId ? "Siluet 25%" : "25% Silhouette")}
+                    </button>
+                  ))}
+                  <a href={`/api/v1/assets/${masterEntry.assetId}/content`} target="_blank" rel="noopener noreferrer">
+                    {isId ? "Lihat ukuran penuh" : "View full size"}
+                  </a>
+                </div>
               )}
             </div>
             {editable && (
               <div style={{ display: "grid", gap: 8 }}>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                  <select
+                    aria-label={isId ? "Mode Master Sheet" : "Master Sheet Mode"}
+                    value={sheetMode}
+                    onChange={(e) => setSheetMode(e.target.value as "headless_3panel" | "classic_turnaround")}
+                    style={{ flex: 1, minWidth: 180 }}
+                  >
+                    <option value="headless_3panel">
+                      {isId ? "3-Panel Headless (Default Anti-Drift)" : "3-Panel Headless (Default Anti-Drift)"}
+                    </option>
+                    <option value="classic_turnaround">
+                      {isId ? "Classic Full Turnaround" : "Classic Full Turnaround"}
+                    </option>
+                  </select>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11.5 }}>
+                    <input
+                      type="checkbox"
+                      checked={organicRealism}
+                      onChange={(e) => setOrganicRealism(e.target.checked)}
+                    />
+                    <span>{isId ? "Realisme Organik" : "Organic Realism"}</span>
+                  </label>
+                </div>
                 <select
                   aria-label={isId ? "Pilih gambar untuk Master Sheet" : "Pick image for Master Sheet"}
                   value={masterEntry?.assetId ?? ""}
@@ -585,6 +663,21 @@ export function CharacterReferenceSheet({
           </div>
         </section>
       )}
+
+      <CharacterDirectorTools
+        universeId={universeId}
+        universeRevision={universeRevision}
+        creativeConfig={creativeConfig}
+        characterId={characterId}
+        characterName={characterName}
+        versionId={versionId}
+        masterAssetId={masterEntry?.assetId ?? null}
+        videoIdAssetId={videoIdAssetId}
+        editable={editable}
+        aiAllowed={aiAllowed}
+        provider={provider}
+        onMutated={onMutated}
+      />
 
       <CharacterCustomLooks
         universeId={universeId}

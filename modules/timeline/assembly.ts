@@ -17,6 +17,8 @@ export type EditorScene = {
     videoId?: string | null;
     pictureId?: string | null;
     tailFrameAssetId?: string | null;
+    contactShotLead?: boolean;
+    adaptiveFps?: "normal" | "on_twos";
     dialogue: { text: string; speaker?: string; audioId: string | null; startMs: number; endMs: number }[];
   }[];
 };
@@ -111,13 +113,17 @@ export function assembleStoryboard(scenes: EditorScene[], media: Map<string, Med
         skippedShots += 1;
         continue;
       }
-      const length = Math.min(shot.durationMs, picture.durationMs ?? shot.durationMs);
+      const contactTrimMs = shot.contactShotLead && picture.type === "video" && (picture.durationMs ?? 0) > 2500 ? 2000 : 0;
+      const availableDuration = picture.durationMs ? Math.max(0, picture.durationMs - contactTrimMs) : shot.durationMs;
+      const length = Math.min(shot.durationMs, availableDuration);
       if (length <= 0) {
         skippedShots += 1;
         continue;
       }
 
       const visual = createClip("V1", cursor, length, picture.id);
+      if (contactTrimMs > 0) visual.sourceMs = contactTrimMs;
+      if (shot.adaptiveFps === "on_twos") visual.fpsEffect = "on_twos";
       const applyTransition = !placedFirstShotInScene && sceneTrans.kind !== "none" && sceneTrans.durationMs > 0;
       const clampedTransMs = applyTransition ? Math.min(sceneTrans.durationMs, Math.floor(length / 2)) : 0;
 

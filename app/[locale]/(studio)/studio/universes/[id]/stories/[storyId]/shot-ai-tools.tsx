@@ -213,6 +213,35 @@ export function ShotAiTools({
           <ul style={{ margin: 0, paddingLeft: "1.1rem" }}>
             {vcReport.recommendations.map((rec, i) => <li key={i}>{rec}</li>)}
           </ul>
+          {vcReport.slopAudit && (
+            <div
+              style={{
+                marginTop: 6,
+                padding: "8px 10px",
+                borderRadius: 8,
+                border: "1px solid rgba(223, 190, 120, 0.35)",
+                background: "rgba(16, 18, 20, 0.72)",
+                display: "grid",
+                gap: 4,
+              }}
+            >
+              <strong style={{ color: "#DFBE78" }}>
+                {locale === "id" ? "Audit 3-Tier AI Slop (Perbaiki dari Bawah ke Atas)" : "Bottom-Up 3-Tier AI Slop Audit"}
+              </strong>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: 12 }}>
+                <span style={{ color: vcReport.slopAudit.tier1Integrity.passed ? "#8EC4A0" : "#e06c75" }}>
+                  {`${vcReport.slopAudit.tier1Integrity.passed ? "✓" : "✕"} ${locale === "id" ? "Tier 1 Integritas" : "Tier 1 Integrity"}`}
+                </span>
+                <span style={{ color: vcReport.slopAudit.tier2Logic.passed ? "#8EC4A0" : "#DFBE78" }}>
+                  {`${vcReport.slopAudit.tier2Logic.passed ? "✓" : "✕"} ${locale === "id" ? "Tier 2 Logika" : "Tier 2 Logic"}`}
+                </span>
+                <span style={{ color: vcReport.slopAudit.tier3Cinema.passed ? "#8EC4A0" : "#DFBE78" }}>
+                  {`${vcReport.slopAudit.tier3Cinema.passed ? "✓" : "✕"} ${locale === "id" ? "Tier 3 Sinema" : "Tier 3 Cinema"}`}
+                </span>
+              </div>
+              <small style={{ color: "#F1EFE7" }}>{vcReport.slopAudit.fixFirstSummary}</small>
+            </div>
+          )}
         </div>
       ) : null}
 

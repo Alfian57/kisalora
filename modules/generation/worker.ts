@@ -281,6 +281,11 @@ async function createElevenLabsOutput(
   audioReference: { path: string; mime: string } | null,
   videoReference: { path: string; mime: string } | null,
   temporaryPath: string,
+  extra?: {
+    maskReference?: { path: string; mime: string } | null;
+    extraVideoReferences?: Array<{ path: string; mime: string }>;
+    extraAudioReferences?: Array<{ path: string; mime: string }>;
+  },
 ): Promise<{ kind: "url"; url: string } | { kind: "direct_file"; bytes: number; sha256: string }> {
   if (!(await hasConfiguredElevenLabsKey(db))) {
     throw new Error("No ElevenLabs API keys configured.");
@@ -324,6 +329,9 @@ async function createElevenLabsOutput(
         endReference,
         audioReference,
         videoReference,
+        maskReference: extra?.maskReference ?? null,
+        extraVideoReferences: extra?.extraVideoReferences,
+        extraAudioReferences: extra?.extraAudioReferences,
       },
       temporaryPath,
     );
@@ -498,6 +506,9 @@ export async function processGeneration(db: Database, id: string) {
       ...(input.endReferenceId ? [input.endReferenceId] : []),
       ...(input.audioReferenceId ? [input.audioReferenceId] : []),
       ...(input.videoReferenceId ? [input.videoReferenceId] : []),
+      ...(input.parameters.inpaintMaskAssetId ? [input.parameters.inpaintMaskAssetId] : []),
+      ...(input.parameters.videoReferenceIds ?? []),
+      ...(input.parameters.audioReferenceIds ?? []),
     ];
     const refRows = allLookupIds.length
       ? await db.select({ id: storedImages.id, mime: storedImages.mime }).from(storedImages)
@@ -528,10 +539,29 @@ export async function processGeneration(db: Database, id: string) {
       materializedCleanups.push(mat.cleanup);
       videoReference = { path: mat.path, mime: mimeById.get(input.videoReferenceId) ?? "video/mp4" };
     }
+    let maskReference: { path: string; mime: string } | null = null;
+    if (input.parameters.inpaintMaskAssetId) {
+      const mat = await materializeAsset(claim.ownerUserId, claim.universeId, "image", input.parameters.inpaintMaskAssetId);
+      materializedCleanups.push(mat.cleanup);
+      maskReference = { path: mat.path, mime: mimeById.get(input.parameters.inpaintMaskAssetId) ?? "image/png" };
+    }
+    const extraVideoReferences: Array<{ path: string; mime: string }> = [];
+    for (const vId of input.parameters.videoReferenceIds ?? []) {
+      const mat = await materializeAsset(claim.ownerUserId, claim.universeId, "video", vId);
+      materializedCleanups.push(mat.cleanup);
+      extraVideoReferences.push({ path: mat.path, mime: mimeById.get(vId) ?? "video/mp4" });
+    }
+    const extraAudioReferences: Array<{ path: string; mime: string }> = [];
+    for (const aId of input.parameters.audioReferenceIds ?? []) {
+      const mat = await materializeAsset(claim.ownerUserId, claim.universeId, "audio", aId);
+      materializedCleanups.push(mat.cleanup);
+      extraAudioReferences.push({ path: mat.path, mime: mimeById.get(aId) ?? "audio/mpeg" });
+    }
     const primaryRefPath = resolvedRefs[0]?.path;
     if (input.providerMode === "elevenlabs") {
       const outcome = await createElevenLabsOutput(
         db, claim, input, resolvedRefs, endReference, audioReference, videoReference, temporary,
+        { maskReference, extraVideoReferences, extraAudioReferences },
       );
       const fileData = outcome.kind === "url"
         ? await downloadElevenLabsFile(outcome.url, temporary, input.limit)
@@ -819,9 +849,35 @@ async function saveOutput(
       }
     }
 
+    // Auto-append Multi-Take / Auto-Chunk completed video takes onto shot.production.takeIds
+    if (input.kind === "video" && input.shotId && (input.parameters.multiTakeBatchId || input.parameters.autoChunkPlan)) {
+      const [shotRow] = await tx
+        .select({ id: shots.id, storyId: scenes.storyId, production: shots.production })
+        .from(shots)
+        .innerJoin(scenes, eq(scenes.id, shots.sceneId))
+        .innerJoin(stories, eq(stories.id, scenes.storyId))
+        .where(and(eq(shots.id, input.shotId), eq(stories.universeId, claim.universeId), isNull(shots.deletedAt)))
+        .limit(1);
+      if (shotRow) {
+        const existingTakes = shotRow.production?.takeIds ?? [];
+        const nextTakes = existingTakes.includes(input.imageId)
+          ? existingTakes
+          : [...existingTakes, input.imageId].slice(0, 16);
+        await tx
+          .update(shots)
+          .set({ production: { ...(shotRow.production ?? {}), takeIds: nextTakes } })
+          .where(eq(shots.id, shotRow.id));
+        await tx
+          .update(stories)
+          .set({ revision: sql`${stories.revision} + 1`, updatedAt: now })
+          .where(eq(stories.id, shotRow.storyId));
+      }
+    }
+
     // Automatic zero-credit Last-Frame Relay extraction on completed video outputs!
+    let extractedTailFrameId: string | null = null;
     if (input.kind === "video") {
-      await extractAndPersistVideoTailFrame(tx, {
+      extractedTailFrameId = await extractAndPersistVideoTailFrame(tx, {
         ownerUserId: claim.ownerUserId,
         universeId: claim.universeId,
         videoAssetId: input.imageId,
@@ -829,7 +885,13 @@ async function saveOutput(
         videoTitle: derivedTitle,
         folder: defaultFolder,
         now,
-      }).catch(() => undefined);
+      }).catch(() => null);
+      if (extractedTailFrameId && input.parameters.autoChunkPlan) {
+        await tx
+          .update(storedImages)
+          .set({ approvedAt: now })
+          .where(eq(storedImages.id, extractedTailFrameId));
+      }
     }
 
     if (!await settleCredits(tx, claim.ownerUserId, claim.id, "COMMIT", now)) {
@@ -838,7 +900,59 @@ async function saveOutput(
     await tx.update(generationJobs).set({
       status: "COMPLETED", providerState: "SUCCEEDED", attemptToken: null, leaseUntil: null, updatedAt: now,
     }).where(eq(generationJobs.id, claim.id));
+    return extractedTailFrameId;
   });
+
+  // Auto-Chunk Relay: automatically queue Beat k+1 from Beat k's 0-cr extracted Last Frame!
+  const chunkPlan = input.parameters.autoChunkPlan;
+  if (input.kind === "video" && chunkPlan && chunkPlan.currentIndex + 1 < chunkPlan.segmentsSeconds.length) {
+    const nextIdx = chunkPlan.currentIndex + 1;
+    const nextDur = chunkPlan.segmentsSeconds[nextIdx]!;
+    const [tail] = await db
+      .select({ id: storedImages.id })
+      .from(storedImages)
+      .where(and(eq(storedImages.parentAssetId, input.imageId), eq(storedImages.renderSource, "extract")))
+      .limit(1);
+    if (tail?.id) {
+      const { createQuote, submitJob } = await import("./service");
+      try {
+        const nextQuote = await createQuote(db, claim.ownerUserId, {
+          universeId: claim.universeId,
+          shotId: chunkPlan.shotId,
+          modelCode: input.modelCode,
+          kind: "video",
+          referenceSelection: "manual",
+          referenceVersionIds: [tail.id],
+          providerProcessingAccepted: input.providerMode === "elevenlabs" ? true : undefined,
+          parameters: {
+            feature: "shot",
+            storyId: input.parameters.storyId,
+            sceneId: input.parameters.sceneId,
+            aspectRatio: input.parameters.aspectRatio ?? "16:9",
+            durationSeconds: nextDur,
+            generateAudio: input.parameters.generateAudio,
+            contactShotLead: false,
+            ...(input.parameters.videoReferenceIds?.length ? { videoReferenceIds: input.parameters.videoReferenceIds } : {}),
+            autoChunkPlan: {
+              ...chunkPlan,
+              currentIndex: nextIdx,
+            },
+            prompt: input.prompt.replace(/\[Beat \d+\/\d+[^\]]*\]/i, `[Beat ${nextIdx + 1}/${chunkPlan.segmentsSeconds.length}, ${nextDur}s]`).slice(0, 2000),
+            title: `${(input.parameters.title?.trim() || "Auto-Chunk Shot").replace(/ · Beat \d+\/\d+$/, "")} · Beat ${nextIdx + 1}/${chunkPlan.segmentsSeconds.length}`.slice(0, 120),
+            folder: input.parameters.folder ?? "AI Scenes",
+          },
+        });
+        await submitJob(
+          db,
+          claim.ownerUserId,
+          { quoteId: nextQuote.quoteId, acknowledgedWarningIds: nextQuote.warnings.map((w) => w.id) },
+          `autochunk-relay:${claim.id}:${nextIdx}`,
+        );
+      } catch (err) {
+        console.error("[generation] Auto-chunk relay skipped.", { jobId: claim.id, nextIdx, ...safeWorkerError(err) });
+      }
+    }
+  }
 }
 
 export async function recoverGeneration(db: Database, now = new Date()) {

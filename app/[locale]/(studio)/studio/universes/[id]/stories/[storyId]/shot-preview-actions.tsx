@@ -31,8 +31,46 @@ export function ShotPreviewActions({
 }) {
   const isId = useLocale() === "id";
   const router = useRouter();
-  const [busy, setBusy] = useState<"" | "draft" | "promotePic" | "promoteVid">("");
+  const [busy, setBusy] = useState<"" | "draft" | "promotePic" | "promoteVid" | "multiTake" | "autoChunk">("");
   const [consent, setConsent] = useState(false);
+
+  async function runTakesBatch(mode: "multi_take" | "auto_chunk") {
+    if (busy) return;
+    if (provider === "elevenlabs" && !consent) {
+      notifyError(isId ? "Centang persetujuan pemrosesan AI terlebih dahulu." : "Check provider processing consent first.");
+      return;
+    }
+    setBusy(mode === "multi_take" ? "multiTake" : "autoChunk");
+    try {
+      const res = await fetch(`/api/v1/shots/${encodeURIComponent(shotId)}/takes-batch`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        body: JSON.stringify({
+          mode,
+          ...(mode === "multi_take" ? { takeCount: 2, durationSeconds: 5 } : {}),
+          ...(provider === "elevenlabs" ? { providerProcessingAccepted: true } : {}),
+        }),
+      });
+      if (!res.ok) {
+        const code = await requestError(res);
+        notifyError(code || (isId ? "Gagal mengantrekan batch video." : "Failed to queue video batch."));
+        return;
+      }
+      notifySuccess(
+        mode === "multi_take"
+          ? (isId ? "Multi-Take 2× (seed berbeda) masuk antrean untuk intercutting!" : "2× Multi-Take batch queued for intercutting!")
+          : (isId ? "Auto-Chunk durasi panjang dimulai — beat berikutnya tersambung otomatis!" : "Long-shot Auto-Chunk started — next beats relay automatically!"),
+      );
+      router.refresh();
+    } catch {
+      notifyError(isId ? "Gagal menghubungi server." : "Network error.");
+    } finally {
+      setBusy("");
+    }
+  }
 
   const hasDraftPic = Boolean(previewPictureId && previewPictureId !== pictureId);
   const hasDraftVid = Boolean(previewVideoId && previewVideoId !== videoId);
@@ -200,15 +238,39 @@ export function ShotPreviewActions({
           </button>
         )}
         {canGenerate && (
-          <button
-            type="button"
-            className={css.primary}
-            disabled={Boolean(busy)}
-            onClick={upgradeToProduction}
-          >
-            <Icon name="sparkles" size={14} />
-            {isId ? "Upgrade ke Generate Asli (Produksi)" : "Upgrade to Production Generate"}
-          </button>
+          <>
+            <button
+              type="button"
+              className={css.tab}
+              disabled={Boolean(busy)}
+              onClick={() => void runTakesBatch("multi_take")}
+            >
+              <Icon name="layers" size={14} />
+              {busy === "multiTake"
+                ? (isId ? "Mengantrekan 2× Take..." : "Queueing 2× Takes...")
+                : (isId ? "Multi-Take 2× (Intercut)" : "Multi-Take 2× (Intercut)")}
+            </button>
+            <button
+              type="button"
+              className={css.tab}
+              disabled={Boolean(busy)}
+              onClick={() => void runTakesBatch("auto_chunk")}
+            >
+              <Icon name="film" size={14} />
+              {busy === "autoChunk"
+                ? (isId ? "Memulai Auto-Chunk..." : "Starting Auto-Chunk...")
+                : (isId ? "Auto-Chunk Shot Panjang" : "Auto-Chunk Long Shot")}
+            </button>
+            <button
+              type="button"
+              className={css.primary}
+              disabled={Boolean(busy)}
+              onClick={upgradeToProduction}
+            >
+              <Icon name="sparkles" size={14} />
+              {isId ? "Upgrade ke Generate Asli (Produksi)" : "Upgrade to Production Generate"}
+            </button>
+          </>
         )}
       </div>
     </div>

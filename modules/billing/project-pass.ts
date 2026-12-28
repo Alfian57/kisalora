@@ -12,7 +12,7 @@ import {
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { getPaymentProviderMode, paymentAvailable, simulationEnabled } from "@/lib/config";
-import { enforceDbRateLimit } from "@/lib/rate-limit";
+import { enforceDbRateLimitOn } from "@/lib/rate-limit-core";
 import { grantCredit, lockVerifiedOwner } from "@/modules/credit/ledger";
 import { createDodoSession, mapDodoUpstreamError } from "./dodo-provider";
 
@@ -135,7 +135,7 @@ export async function createProjectPassCheckout(
   if (mode === "off") {
     throw new ApiError(503, "PAYMENTS_DISABLED", "errors.unavailable");
   }
-  await enforceDbRateLimit({ key: `project-pass-checkout:${ownerId}`, max: 10, windowSeconds: 60 });
+  await enforceDbRateLimitOn(db, { key: `project-pass-checkout:${ownerId}`, max: 10, windowSeconds: 60 });
 
   let liveProductId: string | null = null;
   if (!simulationEnabled("payment")) {

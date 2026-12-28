@@ -447,6 +447,11 @@ export function CharacterDesk({
             {tab === "gallery" && (
               <CharacterReferenceSheet
                 universeId={id}
+                universeRevision={universeRevision}
+                creativeConfig={creativeConfig}
+                characterId={displayPerson.id}
+                characterName={displayPerson.name}
+                videoIdAssetId={p.videoIdAssetId ?? null}
                 versionId={displayPerson.versionId}
                 editable={canEditNow}
                 aiAllowed={canEditNow && isOwner}

@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import type messages from "@/messages/en.json";
+import { InpaintMaskDialog } from "./inpaint-mask-dialog";
 import css from "./assets.module.css";
 
 export type PreviewAssetItem = {
@@ -45,14 +46,17 @@ export function AssetPreviewDialog({
   onNavigate: (nextId: string) => void;
   onToggleSelect: (id: string) => void;
 }) {
+  const isId = useLocale() === "id";
   const dCopy = useTranslations("dialogs");
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [zoomed, setZoomed] = useState(false);
+  const [inpaintOpen, setInpaintOpen] = useState(false);
   const [prevActiveId, setPrevActiveId] = useState(activeId);
 
   if (activeId !== prevActiveId) {
     setPrevActiveId(activeId);
     setZoomed(false);
+    setInpaintOpen(false);
   }
 
   const index = activeId ? items.findIndex((item) => item.id === activeId) : -1;
@@ -233,6 +237,16 @@ export function AssetPreviewDialog({
         </div>
 
         <div className={css.previewFootGroup}>
+          {item.assetType === "image" && !item.archived && (
+            <button
+              type="button"
+              className={css.bulkBtn}
+              onClick={() => setInpaintOpen(true)}
+            >
+              <Icon name="sparkles" size={14} />
+              <span>{isId ? "Mask Inpaint" : "Mask Inpaint"}</span>
+            </button>
+          )}
           <a
             href={`${src}?download`}
             className={css.bulkBtn}
@@ -243,6 +257,14 @@ export function AssetPreviewDialog({
           </a>
         </div>
       </footer>
+      {inpaintOpen && item.assetType === "image" && (
+        <InpaintMaskDialog
+          open={inpaintOpen}
+          assetId={item.id}
+          assetName={item.name}
+          onClose={() => setInpaintOpen(false)}
+        />
+      )}
     </dialog>,
     document.body,
   );

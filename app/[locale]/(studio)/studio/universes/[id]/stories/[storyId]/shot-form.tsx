@@ -108,6 +108,15 @@ export function ShotForm({ sceneId, shot, options, href, onCancel }: { sceneId: 
     const manualAngle = angleMode === "manual" ? (read(data, "cameraAngle") || "medium_shot") : undefined;
     const movementPreset = read(data, "cameraMovement") || "auto";
     const lensPreset = read(data, "cameraLens") || "auto";
+    const blocking = read(data, "blocking");
+    const beatContact = read(data, "beatContact");
+    const beatDraw = read(data, "beatDraw");
+    const beatRelease = read(data, "beatRelease");
+    const hasMicroBeats = Boolean(beatContact || beatDraw || beatRelease);
+    const flashbackCue = (read(data, "flashbackCue") || "none") as "none" | "background_strip" | "charcoal_shift" | "monochrome_memory";
+    const contactShotLead = data.get("contactShotLead") === "on";
+    const adaptiveFps = (read(data, "adaptiveFps") || "normal") as "normal" | "on_twos";
+    const videoRef = read(data, "videoReferenceId");
     return {
       ...(shot ? { revision: shot.revision } : {}),
       title: data.get("title"),
@@ -123,6 +132,12 @@ export function ShotForm({ sceneId, shot, options, href, onCancel }: { sceneId: 
         ...(manualAngle ? { cameraAngle: manualAngle } : {}),
         cameraMovement: movementPreset,
         cameraLens: lensPreset,
+        ...(blocking ? { blocking } : {}),
+        ...(hasMicroBeats ? { microBeats: { contact: beatContact, draw: beatDraw, release: beatRelease } } : {}),
+        flashbackCue,
+        contactShotLead,
+        adaptiveFps,
+        ...(videoRef ? { videoReferenceIds: [videoRef] } : {}),
         pictureId: pictureIds[0] ?? null,
         videoId: data.get("clip") || null,
         ...Object.fromEntries(directions.map((key) => [key, read(data, key)])),
@@ -199,6 +214,56 @@ export function ShotForm({ sceneId, shot, options, href, onCancel }: { sceneId: 
         <div className={dialogStyles.spanAll}>
           <Field title={t("promptNotes")} name="notes" value={p?.notes} max={1000} multiline />
         </div>
+      </div>
+    </details>
+    <details>
+      <summary>{isId ? "Kontrol Sutradara: Blocking, Micro-Beats, 2s Contact Shot & FPS" : "Director Controls: Blocking, Micro-Beats, 2s Contact Shot & FPS"}</summary>
+      <div className={dialogStyles.cols3} style={{ marginTop: 8 }}>
+        <div className={dialogStyles.spanAll}>
+          <Field
+            title={isId ? "Blocking Spasial (Posisi relatif ke Spatial Anchor)" : "Spatial Blocking (Relative to Spatial Anchor)"}
+            name="blocking"
+            value={p?.blocking}
+            max={400}
+          />
+        </div>
+        <Field title={isId ? "Micro-Beat 1: Contact (Awal)" : "Micro-Beat 1: Contact"} name="beatContact" value={p?.microBeats?.contact} max={200} />
+        <Field title={isId ? "Micro-Beat 2: Draw (Antisipasi)" : "Micro-Beat 2: Draw"} name="beatDraw" value={p?.microBeats?.draw} max={200} />
+        <Field title={isId ? "Micro-Beat 3: Release (Dampak)" : "Micro-Beat 3: Release"} name="beatRelease" value={p?.microBeats?.release} max={200} />
+        <Field
+          title={isId ? "Cue Flashback" : "Flashback Visual Cue"}
+          name="flashbackCue"
+          value={p?.flashbackCue ?? "none"}
+          options={[
+            { value: "none", label: isId ? "Normal (Masa Kini)" : "None (Present)" },
+            { value: "background_strip", label: isId ? "Latar Minimalis (Background Strip)" : "Background Stripping" },
+            { value: "charcoal_shift", label: isId ? "Transisi Goresan Charcoal" : "Charcoal Style Shift" },
+            { value: "monochrome_memory", label: isId ? "Monokrom Kontras" : "High-Contrast Monochrome" },
+          ]}
+        />
+        <Field
+          title={isId ? "Adaptive FPS (Sequencer)" : "Adaptive FPS (Sequencer)"}
+          name="adaptiveFps"
+          value={p?.adaptiveFps ?? "normal"}
+          options={[
+            { value: "normal", label: isId ? "On Ones (Aksi Cepat / Normal)" : "On Ones (Action / Normal)" },
+            { value: "on_twos", label: isId ? "On Twos (12fps · Dialog / Anime)" : "On Twos (12fps · Quiet / Anime)" },
+          ]}
+        />
+        <Field
+          title={isId ? "Video Ref (Previs 3D / Video ID)" : "Video Ref (3D Previs / Video ID)"}
+          name="videoReferenceId"
+          value={p?.videoReferenceIds?.[0] ?? ""}
+          options={clips}
+        />
+        <label className={dialogStyles.spanAll} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5 }}>
+          <input type="checkbox" name="contactShotLead" defaultChecked={Boolean(p?.contactShotLead)} />
+          <span>
+            {isId
+              ? "2-Second Contact Shot Opener (Kunci ruang 2d di awal lalu otomatis di-trim di Sequencer)"
+              : "2-Second Contact Shot Opener (Locks 3D room layout for 2s, auto-trimmed in Sequencer)"}
+          </span>
+        </label>
       </div>
     </details>
     {(cast.length > 0 || props.length > 0) && (

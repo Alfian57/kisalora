@@ -1,0 +1,437 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useLocale } from "next-intl";
+import { useState } from "react";
+import { Icon } from "@/app/studio-icon";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
+import prodCss from "../production.module.css";
+
+type Props = {
+  universeId: string;
+  universeRevision?: number;
+  creativeConfig?: NormalizedCreativeConfig;
+  characterId?: string;
+  characterName?: string;
+  versionId: string;
+  masterAssetId?: string | null;
+  videoIdAssetId?: string | null;
+  editable: boolean;
+  aiAllowed: boolean;
+  provider: "mock" | "elevenlabs";
+  onMutated?: () => void;
+};
+
+export function CharacterDirectorTools({
+  universeId,
+  universeRevision = 1,
+  creativeConfig,
+  characterId,
+  characterName = "Character",
+  versionId,
+  masterAssetId,
+  videoIdAssetId,
+  editable,
+  aiAllowed,
+  provider,
+  onMutated,
+}: Props) {
+  const isId = useLocale() === "id";
+  const router = useRouter();
+  const [openTool, setOpenTool] = useState<"" | "casting" | "lineup" | "voice" | "videoId">("");
+  const [busy, setBusy] = useState("");
+  const [consent, setConsent] = useState(false);
+
+  // Casting funnel state
+  const [archetypeNotes, setArchetypeNotes] = useState("");
+  const [wardrobeHint, setWardrobeHint] = useState("");
+
+  // Supporting lineup state
+  const [groupName, setGroupName] = useState("");
+  const [membersText, setMembersText] = useState("");
+
+  // Persona voice design state (No voice cloning per owner decision A3)
+  const [vibePrompt, setVibePrompt] = useState("");
+  const [designedJobSummary, setDesignedJobSummary] = useState("");
+  const [providerVoiceIdInput, setProviderVoiceIdInput] = useState("");
+
+  const isMasterAnchor = Boolean(
+    masterAssetId && creativeConfig?.masterStyleAssetId === masterAssetId,
+  );
+
+  async function setAsMasterStyleAnchor() {
+    if (!editable || !masterAssetId || !creativeConfig || busy) return;
+    setBusy("anchor");
+    try {
+      const res = await fetch(`/api/v1/universes/${encodeURIComponent(universeId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          revision: universeRevision,
+          creativeConfig: { ...creativeConfig, masterStyleAssetId: masterAssetId },
+        }),
+      });
+      if (!res.ok) {
+        notifyError(isId ? "Gagal menetapkan Master Style Anchor." : "Failed to set Master Style Anchor.");
+        return;
+      }
+      notifySuccess(
+        isId
+          ? "Master Style Anchor ditetapkan! Semua karakter & lokasi baru mewarisi gaya ini."
+          : "Master Style Anchor locked! New characters & locations will inherit this style.",
+      );
+      onMutated?.();
+      router.refresh();
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function runCastingFunnel() {
+    if (!aiAllowed || !archetypeNotes.trim() || busy) return;
+    if (provider === "elevenlabs" && !consent) {
+      notifyError(isId ? "Setujui pemrosesan AI terlebih dahulu." : "Accept AI provider consent first.");
+      return;
+    }
+    setBusy("casting");
+    try {
+      const res = await fetch(`/api/v1/universes/${encodeURIComponent(universeId)}/casting-funnel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({
+          mode: "face_funnel",
+          characterName,
+          archetypeNotes: archetypeNotes.trim(),
+          ...(wardrobeHint.trim() ? { wardrobeHint: wardrobeHint.trim() } : {}),
+          organicRealism: true,
+          ...(provider === "elevenlabs" ? { providerProcessingAccepted: true } : {}),
+        }),
+      });
+      if (!res.ok) {
+        notifyError(isId ? "Gagal membuat 4-Face Casting Funnel." : "Failed to queue 4-Face Casting Funnel.");
+        return;
+      }
+      notifySuccess(
+        isId
+          ? "4-Face Casting Funnel (5 cr) masuk antrean — 4 wajah akan di-slice otomatis (0 cr)."
+          : "4-Face Casting Funnel (5 cr) queued — 4 faces will auto-slice (0 cr).",
+      );
+      setOpenTool("");
+      router.refresh();
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function runSupportingLineup() {
+    if (!aiAllowed || !groupName.trim() || busy) return;
+    const members = membersText
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .slice(0, 6)
+      .map((line, i) => {
+        const [namePart, rolePart] = line.split(/[:\-—]/);
+        return {
+          name: (namePart?.trim() || `Extra ${i + 1}`).slice(0, 60),
+          role: (rolePart?.trim() || "Supporting cast member").slice(0, 160),
+        };
+      });
+    if (members.length < 2) {
+      notifyError(isId ? "Masukkan minimal 2 karakter (1 per baris)." : "Enter at least 2 members (1 per line).");
+      return;
+    }
+    if (provider === "elevenlabs" && !consent) {
+      notifyError(isId ? "Setujui pemrosesan AI terlebih dahulu." : "Accept AI provider consent first.");
+      return;
+    }
+    setBusy("lineup");
+    try {
+      const res = await fetch(`/api/v1/universes/${encodeURIComponent(universeId)}/casting-funnel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({
+          mode: "supporting_lineup",
+          groupName: groupName.trim(),
+          members,
+          ...(masterAssetId ? { leaderReferenceAssetId: masterAssetId } : {}),
+          organicRealism: true,
+          ...(provider === "elevenlabs" ? { providerProcessingAccepted: true } : {}),
+        }),
+      });
+      if (!res.ok) {
+        notifyError(isId ? "Gagal membuat Supporting Cast Lineup." : "Failed to queue Supporting Cast Lineup.");
+        return;
+      }
+      notifySuccess(
+        isId ? "Supporting Cast Lineup (8 cr) masuk antrean!" : "Supporting Cast Lineup (8 cr) queued!",
+      );
+      setOpenTool("");
+      router.refresh();
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function designPersonaVoice() {
+    if (!aiAllowed || !characterId || busy) return;
+    if (provider === "elevenlabs" && !consent) {
+      notifyError(isId ? "Setujui pemrosesan AI terlebih dahulu." : "Accept AI provider consent first.");
+      return;
+    }
+    setBusy("voice");
+    try {
+      const res = await fetch(`/api/v1/characters/${encodeURIComponent(characterId)}/design-voice`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        body: JSON.stringify({
+          action: "design",
+          ...(vibePrompt.trim() ? { customVibe: vibePrompt.trim() } : {}),
+          ...(provider === "elevenlabs" ? { providerProcessingAccepted: true } : {}),
+        }),
+      });
+      if (!res.ok) {
+        notifyError(isId ? "Gagal merancang suara berbasis persona." : "Failed to design persona voice.");
+        return;
+      }
+      const json = (await res.json()) as {
+        data?: { jobId?: string; voiceDescription?: string; creditsReserved?: number };
+      };
+      setDesignedJobSummary(
+        json.data?.voiceDescription
+          ? `${isId ? "Antrean Desain Suara" : "Voice Design Queued"} (${json.data.creditsReserved ?? 0} cr): ${json.data.voiceDescription}`
+          : (isId ? "Antrean Desain Suara dimulai!" : "Voice Design job queued!"),
+      );
+      notifySuccess(
+        isId ? "Desain suara berbasis persona masuk antrean!" : "Persona voice design queued!",
+      );
+      router.refresh();
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function bindVoice(generatedVoiceId: string) {
+    if (!characterId || busy) return;
+    setBusy(`bind:${generatedVoiceId}`);
+    try {
+      const res = await fetch(`/api/v1/characters/${encodeURIComponent(characterId)}/design-voice`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "bind",
+          providerVoiceId: generatedVoiceId,
+          vibeNotes: vibePrompt.trim() || `${characterName} persona voice`,
+        }),
+      });
+      if (!res.ok) {
+        notifyError(isId ? "Gagal mengikat profil suara." : "Failed to bind voice profile.");
+        return;
+      }
+      notifySuccess(isId ? "Suara persona dikunci ke karakter!" : "Persona voice locked onto character!");
+      setOpenTool("");
+      onMutated?.();
+      router.refresh();
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function generateVideoId() {
+    if (!aiAllowed || busy) return;
+    if (provider === "elevenlabs" && !consent) {
+      notifyError(isId ? "Setujui pemrosesan AI terlebih dahulu." : "Accept AI provider consent first.");
+      return;
+    }
+    setBusy("videoId");
+    try {
+      const res = await fetch(`/api/v1/character-versions/${encodeURIComponent(versionId)}/video-id`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({
+          durationSeconds: 5,
+          ...(provider === "elevenlabs" ? { providerProcessingAccepted: true } : {}),
+        }),
+      });
+      if (!res.ok) {
+        notifyError(isId ? "Gagal membuat Character Video ID." : "Failed to queue Character Video ID.");
+        return;
+      }
+      notifySuccess(
+        isId
+          ? "Character Video ID 2-Panel masuk antrean! Dipakai sebagai referensi video Seedance."
+          : "2-Panel Character Video ID queued! Ready as a Seedance video reference.",
+      );
+      setOpenTool("");
+      router.refresh();
+    } finally {
+      setBusy("");
+    }
+  }
+
+  if (!editable) return null;
+
+  return (
+    <section
+      style={{
+        display: "grid",
+        gap: 10,
+        padding: "12px 14px",
+        borderRadius: 10,
+        border: "1px solid rgba(223, 190, 120, 0.25)",
+        background: "rgba(22, 25, 28, 0.85)",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+        <strong style={{ fontSize: 13, color: "#DFBE78" }}>
+          {isId ? "Director Pro Tools (Kontinuitas Film Panjang)" : "Director Pro Tools (Long-Form Continuity)"}
+        </strong>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {masterAssetId && (
+            <button
+              type="button"
+              className={isMasterAnchor ? prodCss.primary : prodCss.btn}
+              disabled={Boolean(busy) || isMasterAnchor}
+              onClick={() => void setAsMasterStyleAnchor()}
+            >
+              <Icon name="sparkles" size={13} />
+              {isMasterAnchor
+                ? (isId ? "Master Style Anchor Aktif" : "Active Master Style Anchor")
+                : (isId ? "Jadikan Master Style Anchor" : "Set as Master Style Anchor")}
+            </button>
+          )}
+          {aiAllowed && (
+            <>
+              <button type="button" className={prodCss.btn} onClick={() => setOpenTool(openTool === "casting" ? "" : "casting")}>
+                {isId ? "4-Face Casting (5 cr)" : "4-Face Casting (5 cr)"}
+              </button>
+              <button type="button" className={prodCss.btn} onClick={() => setOpenTool(openTool === "lineup" ? "" : "lineup")}>
+                {isId ? "Supporting Lineup (8 cr)" : "Supporting Lineup (8 cr)"}
+              </button>
+              {characterId && (
+                <button type="button" className={prodCss.btn} onClick={() => setOpenTool(openTool === "voice" ? "" : "voice")}>
+                  {isId ? "Persona Voice Design" : "Persona Voice Design"}
+                </button>
+              )}
+              <button type="button" className={prodCss.btn} onClick={() => setOpenTool(openTool === "videoId" ? "" : "videoId")}>
+                {videoIdAssetId
+                  ? (isId ? "Regenerasi Video ID" : "Regenerate Video ID")
+                  : (isId ? "Character Video ID" : "Character Video ID")}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {openTool && provider === "elevenlabs" && (
+        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+          <span>{isId ? "Setuju pemrosesan AI eksternal ElevenLabs." : "Accept ElevenLabs external AI processing."}</span>
+        </label>
+      )}
+
+      {openTool === "casting" && (
+        <div style={{ display: "grid", gap: 8 }}>
+          <small style={{ color: "#8EC4A0" }}>
+            {isId
+              ? "Hasilkan 4 variasi wajah pada latar abu-abu #808080 (5 kredit) — otomatis dipotong menjadi 4 kandidat di Media Library (0 kredit)."
+              : "Generate 4 distinct face candidates on neutral #808080 gray (5 credits) — auto-sliced into 4 portraits in Media Library (0 credits)."}
+          </small>
+          <input
+            value={archetypeNotes}
+            onChange={(e) => setArchetypeNotes(e.target.value)}
+            placeholder={isId ? "Deskripsi arketipe wajah (usia, rahang, rambut, ciri khas)..." : "Face archetype notes (age, jawline, hair, distinct flaws)..."}
+          />
+          <input
+            value={wardrobeHint}
+            onChange={(e) => setWardrobeHint(e.target.value)}
+            placeholder={isId ? "Petunjuk kerah/kostum opsional..." : "Optional collar/wardrobe cue..."}
+          />
+          <div>
+            <button type="button" className={prodCss.primary} disabled={Boolean(busy) || !archetypeNotes.trim()} onClick={() => void runCastingFunnel()}>
+              {busy === "casting" ? (isId ? "Mengantrekan..." : "Queueing...") : (isId ? "Generate 4-Face Grid (5 cr)" : "Generate 4-Face Grid (5 cr)")}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {openTool === "lineup" && (
+        <div style={{ display: "grid", gap: 8 }}>
+          <input
+            value={groupName}
+            onChange={(e) => setGroupName(e.target.value)}
+            placeholder={isId ? "Nama grup/faksi (mis. Penjaga Gerbang Utara)" : "Group/faction name (e.g. North Gate Guards)"}
+          />
+          <textarea
+            rows={3}
+            value={membersText}
+            onChange={(e) => setMembersText(e.target.value)}
+            placeholder={isId ? "1 karakter per baris, format Nama: Peran (min 2)" : "1 character per line, format Name: Role (min 2)"}
+          />
+          <div>
+            <button type="button" className={prodCss.primary} disabled={Boolean(busy) || !groupName.trim()} onClick={() => void runSupportingLineup()}>
+              {busy === "lineup" ? (isId ? "Mengantrekan..." : "Queueing...") : (isId ? "Generate Lineup 1 Gambar (8 cr)" : "Generate 1-Image Lineup (8 cr)")}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {openTool === "voice" && (
+        <div style={{ display: "grid", gap: 8 }}>
+          <small style={{ color: "#8EC4A0" }}>
+            {isId
+              ? "Rancang suara dari kepribadian & vibe karakter (tanpa slider kaku) lalu kunci ke profil suara."
+              : "Design voice from character personality & vibe (instead of robotic pitch sliders) and bind directly."}
+          </small>
+          <textarea
+            rows={2}
+            value={vibePrompt}
+            onChange={(e) => setVibePrompt(e.target.value)}
+            placeholder={isId ? "Opsional: tambahkan nuansa (mis. tenang, sinis, serak berpengalaman)..." : "Optional vibe override (e.g. calm, cynical, weathered baritone)..."}
+          />
+          <div>
+            <button type="button" className={prodCss.primary} disabled={Boolean(busy)} onClick={() => void designPersonaVoice()}>
+              {busy === "voice" ? (isId ? "Merancang Suara..." : "Designing Voice...") : (isId ? "Generate Pratinjau Suara Persona" : "Generate Persona Voice Preview")}
+            </button>
+          </div>
+          {designedJobSummary && <small style={{ color: "#DFBE78" }}>{designedJobSummary}</small>}
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            <input
+              value={providerVoiceIdInput}
+              onChange={(e) => setProviderVoiceIdInput(e.target.value)}
+              placeholder={isId ? "Tempel ElevenLabs generated_voice_id untuk dikunci..." : "Paste ElevenLabs generated_voice_id to bind..."}
+              style={{ flex: 1, minWidth: 200 }}
+            />
+            <button
+              type="button"
+              className={prodCss.btn}
+              disabled={Boolean(busy) || !providerVoiceIdInput.trim()}
+              onClick={() => void bindVoice(providerVoiceIdInput.trim())}
+            >
+              {isId ? "Kunci Voice ID ke Karakter" : "Bind Voice ID to Character"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {openTool === "videoId" && (
+        <div style={{ display: "grid", gap: 8 }}>
+          <small style={{ color: "#8EC4A0" }}>
+            {isId
+              ? "Buat klip referensi 2-panel (kiri: close-up berbicara, kanan: full-body turnaround) untuk mengunci wajah, gestur & suara di Seedance."
+              : "Generate a 2-panel Video ID clip (left: speaking close-up, right: full-body turnaround) to lock identity & gestures in Seedance."}
+          </small>
+          <div>
+            <button type="button" className={prodCss.primary} disabled={Boolean(busy)} onClick={() => void generateVideoId()}>
+              {busy === "videoId" ? (isId ? "Mengantrekan..." : "Queueing...") : (isId ? "Generate Character Video ID (5d)" : "Generate Character Video ID (5s)")}
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

@@ -877,3 +877,185 @@ export async function quoteAndQueueWorldPropsSheet(
     propIds,
   };
 }
+
+/**
+ * Pre-Production Consistency Smoke Test (480p · 4-6s · 44-66 cr):
+ * Verifies Character Master Sheet + Location 3D depth/lighting lock across a 2-shot micro-clip
+ * (Close-Up expression -> Medium/Wide movement near Spatial Anchor) BEFORE full episode spend!
+ */
+export async function runPreProductionConsistencyTest(
+  db: Database,
+  ownerId: string,
+  universeId: string,
+  input: {
+    characterVersionId?: string;
+    locationVersionId?: string;
+    durationSeconds?: number;
+    quoteOnly?: boolean;
+    providerProcessingAccepted?: true;
+  },
+  idempotencyKey?: string,
+) {
+  const [project] = await db
+    .select({ id: universes.id, name: universes.name, projectLanguage: universes.projectLanguage })
+    .from(universes)
+    .where(
+      and(
+        eq(universes.id, universeId),
+        eq(universes.ownerUserId, ownerId),
+        isNull(universes.deletedAt),
+        isNull(universes.archivedAt),
+      ),
+    )
+    .limit(1);
+  if (!project) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+
+  const refCandidates: string[] = [];
+  let charName = "";
+  let locName = "";
+  let spatialAnchor = "";
+  let motivatedLight = "";
+
+  if (input.characterVersionId) {
+    const [ch] = await db
+      .select({
+        name: characters.name,
+        anchorImageId: characterVersions.imageId,
+      })
+      .from(characterVersions)
+      .innerJoin(characters, eq(characters.id, characterVersions.characterId))
+      .where(
+        and(
+          eq(characterVersions.id, input.characterVersionId),
+          eq(characters.universeId, universeId),
+        ),
+      )
+      .limit(1);
+    if (!ch) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    charName = ch.name;
+    const slots = await db
+      .select({ slot: characterReferenceSlots.slot, assetId: characterReferenceSlots.assetId })
+      .from(characterReferenceSlots)
+      .where(eq(characterReferenceSlots.versionId, input.characterVersionId));
+    const bestCharRef =
+      slots.find((s) => s.slot === "masterSheet")?.assetId
+      ?? slots.find((s) => s.slot === "front")?.assetId
+      ?? ch.anchorImageId;
+    if (bestCharRef) refCandidates.push(bestCharRef);
+  }
+
+  if (input.locationVersionId) {
+    const [loc] = await db
+      .select({
+        name: locations.name,
+        imageId: locationVersions.imageId,
+        details: locationVersions.details,
+      })
+      .from(locationVersions)
+      .innerJoin(locations, eq(locations.id, locationVersions.locationId))
+      .where(
+        and(
+          eq(locationVersions.id, input.locationVersionId),
+          eq(locations.universeId, universeId),
+        ),
+      )
+      .limit(1);
+    if (!loc) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    locName = loc.name;
+    spatialAnchor = loc.details?.spatialAnchor?.trim() ?? "";
+    motivatedLight = loc.details?.motivatedLightSource?.trim() ?? "";
+    if (loc.imageId && !refCandidates.includes(loc.imageId)) {
+      refCandidates.push(loc.imageId);
+    }
+  }
+
+  let approvedRefs: string[] = [];
+  if (refCandidates.length > 0) {
+    const valid = await db
+      .select({ id: storedImages.id })
+      .from(storedImages)
+      .where(
+        and(
+          inArray(storedImages.id, refCandidates),
+          eq(storedImages.universeId, universeId),
+          eq(storedImages.ownerUserId, ownerId),
+          eq(storedImages.assetType, "image"),
+          isNotNull(storedImages.readyAt),
+          isNotNull(storedImages.approvedAt),
+          isNull(storedImages.archivedAt),
+        ),
+      );
+    const validSet = new Set(valid.map((v) => v.id));
+    approvedRefs = refCandidates.filter((id) => validSet.has(id)).slice(0, 2);
+  }
+
+  const durationSeconds = Math.min(6, Math.max(4, Math.round(input.durationSeconds ?? 4)));
+  const subject = charName || "the lead character";
+  const setting = locName || "the primary location";
+  const prompt = [
+    `Pre-production consistency smoke test (${durationSeconds}s, 2 shots):`,
+    `[0s-2s] Close-up of ${subject} in ${setting} looking naturally off-camera with subtle authentic facial micro-expression.`,
+    `[2s-${durationSeconds}s] Cut to medium-wide 3/4 shot of ${subject} taking two grounded steps past ${spatialAnchor || "the central landmark"} inside ${setting}.`,
+    motivatedLight ? `Maintain motivated light: ${motivatedLight}.` : "",
+    "Verify strict identity, wardrobe, and 3D room consistency with natural optical grain.",
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .slice(0, 1600);
+
+  const folder = project.projectLanguage === "id" ? "Uji Konsistensi" : "Consistency Tests";
+  const quote = await createQuote(db, ownerId, {
+    universeId,
+    modelCode: "video-preview-4s",
+    kind: "video",
+    referenceSelection: "manual",
+    referenceVersionIds: approvedRefs,
+    providerProcessingAccepted: input.providerProcessingAccepted,
+    parameters: {
+      feature: "general",
+      ...(input.characterVersionId ? { characterVersionId: input.characterVersionId } : {}),
+      ...(input.locationVersionId ? { locationVersionId: input.locationVersionId } : {}),
+      durationSeconds,
+      aspectRatio: "16:9",
+      generateAudio: false,
+      previewMode: "draft_motion",
+      prompt,
+      title: `Consistency Test · ${[charName, locName].filter(Boolean).join(" @ ") || project.name}`.slice(0, 120),
+      folder,
+    },
+  });
+
+  if (input.quoteOnly) {
+    return { quote, modelCode: "video-preview-4s", referenceIds: approvedRefs };
+  }
+
+  const fullKey = buildScopedIdempotencyKey("constest", [
+    universeId,
+    input.characterVersionId ?? "none",
+    input.locationVersionId ?? "none",
+    idempotencyKey ?? quote.quoteId,
+  ]);
+  const existing = await findExistingIdempotentJob(db, ownerId, fullKey);
+  if (existing) {
+    return {
+      jobId: existing.jobId,
+      status: existing.status,
+      creditsReserved: existing.creditsReserved,
+      modelCode: existing.modelCode,
+      referenceCount: approvedRefs.length,
+    };
+  }
+  const job = await submitJob(
+    db,
+    ownerId,
+    { quoteId: quote.quoteId, acknowledgedWarningIds: quote.warnings.map((w) => w.id) },
+    fullKey,
+  );
+  return {
+    jobId: job.jobId,
+    status: job.status,
+    creditsReserved: job.creditsReserved,
+    modelCode: "video-preview-4s",
+    referenceCount: approvedRefs.length,
+  };
+}

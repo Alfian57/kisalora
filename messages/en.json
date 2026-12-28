@@ -970,6 +970,8 @@
       "weather": "Weather changes between scenes.",
       "relayRisk": "The previous frame may have incompatible cast, location, props, or camera. Use a new shot keyframe.",
       "relayDepth": "This frame has reached three video-derived generations. Refresh from approved canonical references.",
+      "multiPassDegradation": "Stacked multi-pass edit depth detected. Always branch new state/costume edits in 1 pass from the original Base Layer to prevent texture degradation.",
+      "ruleOfTwoProp": "Recurring prop appears in 2+ shots without an approved multi-angle prop sheet. Generate a dedicated prop sheet to prevent morphing.",
       "framePair": "Verify that both frames show the same space and compatible camera, cast and pose. Split into shots if they differ.",
       "cameraMotion": "Extreme camera rotation or framing change may distort the subject. Split into separate shots.",
       "pacing": "The action or requested duration may require a shorter clip or multiple distinct beats.",

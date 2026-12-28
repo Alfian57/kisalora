@@ -452,7 +452,9 @@ export async function approveImage(ownerId: string, id: string) {
           imageId: characterVersions.imageId, profile: characterVersions.profile, revision: characterVersions.revision }).from(characterVersions)
           .innerJoin(characters, eq(characterVersions.characterId, characters.id))
           .where(and(eq(characterVersions.id, params.characterVersionId), eq(characters.universeId, file.universeId)));
-        const slot = referenceSlots.find((value) => value === params.targetSlot);
+        const normalizedTargetSlot =
+          params.targetSlot === "masterSheetClassic" ? "masterSheet" : params.targetSlot;
+        const slot = referenceSlots.find((value) => value === normalizedTargetSlot);
         if (version && slot) {
           await tx.insert(characterReferenceSlots).values({ versionId: version.id, slot, assetId: id, notes: "" })
             .onConflictDoUpdate({ target: [characterReferenceSlots.versionId, characterReferenceSlots.slot], set: { assetId: id } });

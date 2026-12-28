@@ -185,9 +185,25 @@ const generationParameters = z
       shotIds: z.array(z.uuid()).max(8).optional(),
       lookIndices: z.array(z.number().int().min(0).max(47)).max(6).optional(),
       propIds: z.array(z.uuid()).max(8).optional(),
+      panelCount: z.number().int().min(1).max(8).optional(),
+      panelLabels: z.array(z.string().trim().min(1).max(60)).max(8).optional(),
     }).optional(),
     accessoryItems: z.array(z.string().trim().min(1).max(120)).max(12).optional(),
     locationMultiAngle: z.boolean().optional(),
+    sheetMode: z.enum(["headless_3panel", "classic_turnaround"]).optional(),
+    organicRealism: z.boolean().optional(),
+    videoReferenceIds: z.array(z.uuid()).max(3).optional(),
+    audioReferenceIds: z.array(z.uuid()).max(3).optional(),
+    inpaintMaskAssetId: z.uuid().optional(),
+    collageMode: z.boolean().optional(),
+    contactShotLead: z.boolean().optional(),
+    multiTakeBatchId: z.string().trim().max(64).optional(),
+    autoChunkPlan: z.strictObject({
+      segmentsSeconds: z.array(z.number().int().min(2).max(15)).min(1).max(8),
+      currentIndex: z.number().int().min(0).max(7),
+      shotId: z.uuid(),
+    }).optional(),
+    grayClayStep: z.enum(["clay", "textured"]).optional(),
   })
   .refine((parameters) => {
     if (parameters.text) return true;

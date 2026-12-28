@@ -689,6 +689,7 @@ export type WorldDetails = {
   condition?: string; ownerId?: string | null; locationId?: string | null;
   relatedRecordId?: string | null; storyId?: string | null;
   referenceImageIds?: string[];
+  mechanicsVideoId?: string | null;
   history?: { storyId: string; ownerId?: string | null; locationId?: string | null; condition: string }[];
 };
 export const worldRecords = pgTable("world_records", {
@@ -954,9 +955,25 @@ export const generationQuotes = pgTable("generation_quotes", {
       shotIds?: string[];
       lookIndices?: number[];
       propIds?: string[];
+      panelCount?: number;
+      panelLabels?: string[];
     };
     accessoryItems?: string[];
     locationMultiAngle?: boolean;
+    sheetMode?: "headless_3panel" | "classic_turnaround";
+    organicRealism?: boolean;
+    videoReferenceIds?: string[];
+    audioReferenceIds?: string[];
+    inpaintMaskAssetId?: string;
+    collageMode?: boolean;
+    contactShotLead?: boolean;
+    multiTakeBatchId?: string;
+    autoChunkPlan?: {
+      segmentsSeconds: number[];
+      currentIndex: number;
+      shotId: string;
+    };
+    grayClayStep?: "clay" | "textured";
   }>().notNull().default({}),
   taskInput: jsonb("task_input").$type<unknown>(),
   prompt: text("prompt").notNull(),

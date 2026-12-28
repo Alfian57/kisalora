@@ -10,7 +10,7 @@ import {
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { createLogger } from "@/lib/logger";
-import { sendBonusCreditResetMail } from "@/lib/auth/mail";
+import { sendBonusCreditResetMail } from "@/lib/mail/transport";
 import { jakartaParts, makeJakartaDate, parseJakartaDateTime } from "@/lib/time/jakarta";
 import { recordConfigAudit } from "@/modules/admin/audit-writer";
 import { planCodes, type PlanCode } from "@/modules/plans/catalog";

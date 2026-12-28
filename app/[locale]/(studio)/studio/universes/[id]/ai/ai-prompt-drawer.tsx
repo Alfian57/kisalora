@@ -182,6 +182,8 @@ export function AiPromptWorkbench({
   const initialCreativeLang: "en" | "id" = (defaultLanguage ?? locale).toLowerCase().startsWith("id") ? "id" : "en";
   const [aspectRatio, setAspectRatio] = useState<"1:1" | "16:9" | "9:16" | "4:3" | "3:4">("16:9");
   const [locationMultiAngle, setLocationMultiAngle] = useState(false);
+  const [grayClayStep, setGrayClayStep] = useState<"" | "clay" | "textured">("");
+  const [expandingPrompt, setExpandingPrompt] = useState(false);
   const [durationSeconds, setDurationSeconds] = useState<number>(5);
   const [nativeAudio, setNativeAudio] = useState(false);
   const [acknowledgedQuoteId, setAcknowledgedQuoteId] = useState<string | null>(null);
@@ -199,12 +201,42 @@ export function AiPromptWorkbench({
   const allowedRatios = selectedModel?.capabilities?.supportedAspectRatios ?? ["16:9", "9:16", "1:1", "4:3", "3:4"];
   useEffect(() => { onReferenceLimitChange?.(referenceLimit); }, [onReferenceLimitChange, referenceLimit]);
   const [quote, setQuote] = useInputQuote<z.infer<typeof quoteSchema>["data"] & { key: string }>(JSON.stringify({
-    universeId, activeKind, selectedModelCode, prompt, title, references, aspectRatio, locationMultiAngle, durationSeconds, nativeAudio,
+    universeId, activeKind, selectedModelCode, prompt, title, references, aspectRatio, locationMultiAngle, grayClayStep, durationSeconds, nativeAudio,
     language, provider, consent, feature, characterVersionId, locationVersionId, worldRecordId, storyId,
     sceneId, targetSlot, modelReferenceLimit: selectedModel?.maxReferences, supportedRatios: allowedRatios, editable,
   }));
   const consentSatisfied = provider !== "elevenlabs" || consent;
   const [autoBusy, setAutoBusy] = useState(false);
+
+  async function expandPromptForModel() {
+    if (expandingPrompt || busy || !prompt.trim() || !selectedModelCode) return;
+    setExpandingPrompt(true);
+    try {
+      const res = await fetch("/api/v1/generation/expand-prompt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          modelCode: selectedModelCode,
+          brief: prompt.trim(),
+        }),
+      });
+      if (!res.ok) {
+        notifyError(isId ? "Gagal mengoptimalkan prompt untuk model ini." : "Failed to expand prompt for this model.");
+        return;
+      }
+      const json = (await res.json()) as { data?: { expandedPrompt?: string; family?: string } };
+      if (json.data?.expandedPrompt) {
+        updatePrompt(json.data.expandedPrompt);
+        notifySuccess(
+          isId
+            ? `Prompt dioptimalkan untuk grammar ${json.data.family ?? selectedModelCode}!`
+            : `Prompt adapted for ${json.data.family ?? selectedModelCode} grammar!`,
+        );
+      }
+    } finally {
+      setExpandingPrompt(false);
+    }
+  }
 
   async function applySmartAuto() {
     if (autoBusy || busy) return;
@@ -322,6 +354,7 @@ export function AiPromptWorkbench({
             feature,
             aspectRatio: locationMultiAngle ? "16:9" : (allowedRatios.includes(aspectRatio) ? aspectRatio : allowedRatios[0]),
             ...(locationMultiAngle && feature === "place" && activeKind === "image" ? { locationMultiAngle: true } : {}),
+            ...(grayClayStep && feature === "place" && activeKind === "image" ? { grayClayStep } : {}),
             ...(activeKind === "video" ? { durationSeconds, generateAudio: nativeAudio && Boolean(selectedModel?.capabilities?.supportsNativeAudio) } : {}),
             ...(title.trim() ? { title: title.trim() } : {}),
             ...(characterVersionId ? { characterVersionId } : {}),
@@ -519,6 +552,19 @@ export function AiPromptWorkbench({
               <Icon name="sparkles" size={13} />{t("autoPrompt")}
             </button>
           )}
+          {activeKind !== "audio" && (
+            <button
+              type="button"
+              className={css.chip}
+              disabled={busy || expandingPrompt || !prompt.trim()}
+              onClick={() => void expandPromptForModel()}
+            >
+              <Icon name="sparkles" size={13} />
+              {expandingPrompt
+                ? (isId ? "Mengadaptasi..." : "Adapting...")
+                : (isId ? "Adaptasi Grammar Model" : "Expand for Model Skill")}
+            </button>
+          )}
         </div>
 
         <label className={css.field}>
@@ -584,24 +630,41 @@ export function AiPromptWorkbench({
             <span><input type="checkbox" checked={nativeAudio} disabled={busy} onChange={(event) => { setNativeAudio(event.target.checked); setQuote(null); }} /> {generation("nativeAudio")}</span>
           </label>}
           {activeKind === "image" && feature === "place" && (
-            <label className={css.checkRow} style={{ gridColumn: "1 / -1" }}>
-              <input
-                type="checkbox"
-                checked={locationMultiAngle}
-                disabled={busy}
-                onChange={(event) => {
-                  const checked = event.target.checked;
-                  setLocationMultiAngle(checked);
-                  if (checked) setAspectRatio("16:9");
-                  setQuote(null);
-                }}
-              />
-              <span>
-                {isId
-                  ? "Multi-Angle Location Sheet (1 Gambar 16:9: Wide + Interior + Pencahayaan)"
-                  : "Multi-Angle Location Sheet (1 Image 16:9: Wide + Interior + Lighting)"}
-              </span>
-            </label>
+            <>
+              <label className={css.checkRow} style={{ gridColumn: "1 / -1" }}>
+                <input
+                  type="checkbox"
+                  checked={locationMultiAngle}
+                  disabled={busy}
+                  onChange={(event) => {
+                    const checked = event.target.checked;
+                    setLocationMultiAngle(checked);
+                    if (checked) setAspectRatio("16:9");
+                    setQuote(null);
+                  }}
+                />
+                <span>
+                  {isId
+                    ? "Multi-Angle Location Sheet (1 Gambar 16:9: Wide + Interior + Pencahayaan)"
+                    : "Multi-Angle Location Sheet (1 Image 16:9: Wide + Interior + Lighting)"}
+                </span>
+              </label>
+              <label className={css.field} style={{ gridColumn: "1 / -1" }}>
+                <FieldCaption>{isId ? "Alur Gray-Clay → Tekstur (Anti-Plastik)" : "Gray-Clay → Swatch Workflow (Anti-Plastic)"}</FieldCaption>
+                <select
+                  value={grayClayStep}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setGrayClayStep(e.target.value as "" | "clay" | "textured");
+                    setQuote(null);
+                  }}
+                >
+                  <option value="">{isId ? "Langsung Render Penuh" : "Direct Full Render"}</option>
+                  <option value="clay">{isId ? "Tahap 1: Layout Gray-Clay 3/4 Polos (Kunci Ruang 3D)" : "Step 1: Pure Gray-Clay 3/4 Layout (Lock 3D Space)"}</option>
+                  <option value="textured">{isId ? "Tahap 2: Terapkan Tekstur Material dari Referensi Clay" : "Step 2: Apply Material Swatches over Gray-Clay Ref"}</option>
+                </select>
+              </label>
+            </>
           )}
           {activeKind === "audio" && (
             <label className={css.field}>

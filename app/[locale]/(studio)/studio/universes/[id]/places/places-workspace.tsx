@@ -587,6 +587,8 @@ export function PlacesWorkspace({
               content: (
                 <div data-tour="places-inspector" style={{ height: "100%" }}>
                   <PlacePanel
+                    universeId={universeId}
+                    provider={provider}
                     path={path}
                     editable={effectiveEditable}
                     creativeConfig={creativeConfig}

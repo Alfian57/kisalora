@@ -1,5 +1,10 @@
 import type { ContextSourceRef } from "@/db/schema";
 import type { ModelKind } from "@/modules/generation/model-registry";
+import {
+  applyModelPromptSkill,
+  type FlashbackCue,
+  type MicroBeatsInput,
+} from "./model-prompt-skills";
 import type { UniverseRagContext } from "./rag";
 
 export type PromptFeature =
@@ -31,6 +36,8 @@ export function estimatePromptTokens(text: string): number {
 
 const slotDirectives: Record<string, string> = {
   masterSheet:
+    "3-Panel Headless-Body Character Reference Sheet on a clean neutral #808080 matte gray studio backdrop in a single 16:9 image: Panel 1 (left third) High-Resolution Face Close-Up portrait with natural skin pores, subtle human asymmetry, and 2 micro-expression callouts; Panel 2 (center third) Full-Body Front View cropped cleanly BELOW THE NECK (HEADLESS, no face/head shown) displaying exact outfit tailoring, posture, and silhouette; Panel 3 (right third) Full-Body Back View cropped cleanly BELOW THE NECK (HEADLESS, no head shown) displaying back outfit seams and silhouette; forces video models to pull facial detail strictly from Panel 1; even studio lighting, zero text labels or watermarks",
+  masterSheetClassic:
     "All-in-one professional character design turnaround sheet in a single 16:9 image on a clean neutral studio backdrop: left/center showing aligned full-body Front, Back, Left Side Profile, and Three-Quarter views in neutral A-pose with identical proportions, hair, and outfit seams; right panel showing crisp Face Close-up plus 3 key facial expressions (calm, determined, surprised) and core wardrobe texture callouts; even studio lighting, no text labels or watermarks",
   accessoriesSheet:
     "Single consolidated character accessories and signature gear callout sheet on a clean neutral studio backdrop: arrange ALL listed items neatly separated in an organized flat-lay/grid layout with matching art style, material textures, metal/fabric finishes, and scale consistency; crisp studio lighting, no text labels or watermarks",
@@ -39,7 +46,19 @@ const slotDirectives: Record<string, string> = {
   propsSheet:
     "Single consolidated 16:9 studio prop reference sheet arranging ALL listed universe props neatly in equal grid panels on a neutral studio backdrop, crisp materials, silhouette clarity, consistent art style, no text labels or watermarks",
   locationMultiAngle:
-    "Single 16:9 multi-angle environment concept sheet on clean borders showing 3 cohesive views of the exact same location: large Wide Establishing shot, Mid-level Interior/Walkway angle, and Close-up Architectural/Lighting Material detail callout, unified weather and palette, no text labels or watermarks",
+    "Single 16:9 multi-angle environment concept sheet on clean borders showing 3 cohesive views of the exact same location: large 3/4-angle Wide Establishing shot with clear Spatial Anchor and Motivated Lighting, Mid-level Interior/Walkway angle, and Reverse/Back view for 3D room continuity, unified weather and palette, no text labels or watermarks",
+  castingFunnel4:
+    "2x2 grid character face casting sheet on a clean neutral #808080 gray studio backdrop showing 4 distinct realistic facial identity variations (subtle natural asymmetry, authentic skin texture, distinct eyebrows/jawline/hair silhouettes), crisp close-up portraits, zero text labels or watermarks",
+  supportingLineup:
+    "Single 16:9 studio supporting-cast group lineup sheet on a clean neutral #808080 gray backdrop showing all listed secondary characters standing side by side at relative heights wearing cohesive world-matched costumes and inheriting the exact Master Style Anchor texture and lighting, zero text labels",
+  grayClayLayout:
+    "Pure untextured matte #808080 gray clay 3D architectural maquette render of the location from a 3/4 perspective (NOT flat dead-on): establish clear spatial depth, dominant Spatial Anchor landmark geometry, and directional key-light shadows with zero color, zero textures, and zero clutter",
+  locationTexturedFromClay:
+    "Transform the exact 3D geometry, 3/4 camera angle, and Spatial Anchor proportions of the gray-clay reference into a photorealistic/cinematic finished environment with rich tactile materials, motivated natural lighting, realistic depth of field, and zero CGI plastic sheen",
+  characterVideoId:
+    "2-panel split-screen Character Video ID reference on a clean neutral #808080 gray backdrop: Left panel shows close-up of the character speaking naturally with authentic facial micro-expressions and lip movement; Right panel shows full-body character silently turning 180 degrees with signature posture and natural cloth sway; stable studio lighting",
+  propMechanicsVideo:
+    "Clean neutral studio macro demonstration clip showing the prop's exact physical mechanism in smooth slow-to-normal motion (Contact -> Draw -> Release), stable rigid geometry, zero morphing or hand fusion",
   front: "full-body front view turnaround, neutral standing A-pose, facing directly forward, clear facial features, balanced lighting, plain studio backdrop",
   back: "full-body rear back view turnaround matching the exact silhouette, hair length, outerwear, back accessories, and outfit seams from the front reference, plain studio backdrop",
   sideLeft: "full-body left side profile turnaround view, exact height proportions, posture, nose/chin silhouette, and side outfit layering matching front reference, plain studio backdrop",
@@ -198,6 +217,10 @@ function formatLocationBlock(loc: UniverseRagContext["locations"][number]): stri
   const parts = [
     `Location "${loc.name}"`,
     sanitizeText(loc.description, 260),
+    readStringField(loc.details, "spatialAnchor") && `spatial anchor: ${readStringField(loc.details, "spatialAnchor")}`,
+    readStringField(loc.details, "motivatedLightSource") && `motivated light: ${readStringField(loc.details, "motivatedLightSource")}`,
+    readStringField(loc.details, "perspectiveMode") && `perspective: ${readStringField(loc.details, "perspectiveMode")}`,
+    readStringField(loc.details, "environmentState") && `env state: ${readStringField(loc.details, "environmentState")}`,
     readStringField(loc.details, "space") && `space: ${readStringField(loc.details, "space")}`,
     readStringField(loc.details, "landmarks") && `landmarks: ${readStringField(loc.details, "landmarks")}`,
     readStringField(loc.details, "time") && `time: ${readStringField(loc.details, "time")}`,
@@ -211,13 +234,14 @@ function formatLocationBlock(loc: UniverseRagContext["locations"][number]): stri
 }
 
 /**
- * Token-priority single-pass prompt compiler (v3):
+ * Token-priority single-pass prompt compiler (v5):
  * Orders blocks strictly from highest visual impact to background context so
  * length-capped models (2000-2500 chars) NEVER truncate core shot action or continuity anchors.
  */
 export function compilePromptWithHarness(input: {
   feature: PromptFeature;
   kind: ModelKind;
+  modelCode?: string;
   userPrompt?: string;
   userNegativePrompt?: string;
   continuityAnchor?: string;
@@ -230,11 +254,37 @@ export function compilePromptWithHarness(input: {
   nativeAudio?: boolean;
   audioDriven?: boolean;
   hasSceneFrame?: boolean;
+  hasVideoReference?: boolean;
+  organicRealism?: boolean;
+  blocking?: string;
+  microBeats?: MicroBeatsInput;
+  flashbackCue?: FlashbackCue;
+  contactShotLead?: boolean;
+  durationSeconds?: number;
 }): CompiledPrompt {
   const { feature, kind, targetSlot, context } = input;
   const maxLength = Math.max(1, input.maxLength ?? 2_400);
   const userText = sanitizeText(input.userPrompt ?? "", 4_000);
   const continuityText = sanitizeText(input.continuityAnchor ?? context.continuityAnchor ?? "", 1_200);
+  const primaryLoc = context.locations[0];
+  const spatialAnchor = primaryLoc ? readStringField(primaryLoc.details, "spatialAnchor") : "";
+  const motivatedLightSource = primaryLoc ? readStringField(primaryLoc.details, "motivatedLightSource") : "";
+
+  const modelSkill = kind === "image" || kind === "video"
+    ? applyModelPromptSkill({
+        modelCode: input.modelCode,
+        kind,
+        blocking: input.blocking,
+        spatialAnchor: spatialAnchor || undefined,
+        motivatedLightSource: motivatedLightSource || undefined,
+        microBeats: input.microBeats,
+        flashbackCue: input.flashbackCue,
+        contactShotLead: input.contactShotLead,
+        organicRealism: input.organicRealism,
+        durationSeconds: input.durationSeconds,
+        hasVideoReference: input.hasVideoReference,
+      })
+    : null;
 
   const prioritizedBlocks: string[] = [];
 
@@ -250,6 +300,9 @@ export function compilePromptWithHarness(input: {
     );
   } else if (kind !== "llm") {
     prioritizedBlocks.push("Render faithfully from canonical specs below.");
+  }
+  if (modelSkill?.prefixDirective && (!targetSlot || input.contactShotLead)) {
+    prioritizedBlocks.push(modelSkill.prefixDirective);
   }
 
   // PRIORITY 2: Continuity Anchor & Prior Causal Beats (prevents Scene 1 -> Scene 2 teleportation!)
@@ -322,7 +375,13 @@ export function compilePromptWithHarness(input: {
     "duplicate subjects", "sudden character appearance", "environment morphing", "prop disappearance",
     "face or costume drift", "frozen ending", "end-frame snap", "hand or object warping", "extreme camera rotation", "lighting shifts",
   ] : [];
-  const avoidList = [...new Set([...videoAvoids, ...extractAvoidList(context, input.userNegativePrompt)])];
+  const avoidList = [
+    ...new Set([
+      ...videoAvoids,
+      ...(modelSkill?.extraNegativeTokens ?? []),
+      ...extractAvoidList(context, input.userNegativePrompt),
+    ]),
+  ];
   const negativePrompt = avoidList.join(", ").slice(0, 800);
   const inlineAvoidFooter =
     input.supportsNegativePrompt === false && kind !== "audio" && kind !== "llm"
