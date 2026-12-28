@@ -1,7 +1,9 @@
 import { z } from "zod";
+import { cameraAngleModes, cameraAnglePresets } from "@/modules/story/camera-angles";
 import {
   allModelCodes,
   aspectRatios,
+  audioAssetCategories,
   modelRegistryByCode,
   resolveEffectiveDurationSeconds,
   type ModelCapabilities,
@@ -56,26 +58,47 @@ export function generationCreditCost(
     durationSeconds?: number;
     generateAudio?: boolean;
     capabilities?: ModelCapabilities;
+    dialogueInputs?: ReadonlyArray<{ text: string }>;
   },
 ) {
   const entry = modelRegistryByCode.get(modelCode);
   const base = unitCredits ?? entry?.credits ?? 1;
+  const caps = options?.capabilities ?? entry?.capabilities;
   if (entry?.kind === "audio") {
-    return base * Math.max(1, Math.ceil(Array.from(text).length / 1000));
+    const op = caps?.operation ?? "tts";
+    if (op === "tts") {
+      return base * Math.max(1, Math.ceil(Array.from(text).length / 1000));
+    }
+    if (op === "dialogue") {
+      const combined = options?.dialogueInputs?.length
+        ? options.dialogueInputs.map((l) => l.text).join(" ")
+        : text;
+      return base * Math.max(1, Math.ceil(Array.from(combined).length / 1000));
+    }
+    if (op === "music") {
+      const blockSec = caps?.creditsPerBlockSeconds ?? 30;
+      const dur = resolveEffectiveDurationSeconds(caps ?? {}, options?.durationSeconds);
+      return base * Math.max(1, Math.ceil(dur / blockSec));
+    }
+    if (op === "audio_isolation" || op === "voice_changer" || op === "dubbing" || op === "stt") {
+      const durSec = options?.durationSeconds ?? 60;
+      return base * Math.max(1, Math.ceil(durSec / 60));
+    }
+    // sfx, video_to_music, stem_separation, voice_design
+    return base;
   }
   if (entry?.kind === "video") {
-    const caps = options?.capabilities ?? entry.capabilities;
-    const defaultDuration = caps.durationSpec?.defaultSeconds ?? caps.durationSeconds ?? 5;
-    const effectiveDuration = resolveEffectiveDurationSeconds(caps, options?.durationSeconds);
+    const defaultDuration = caps?.durationSpec?.defaultSeconds ?? caps?.durationSeconds ?? 5;
+    const effectiveDuration = resolveEffectiveDurationSeconds(caps ?? {}, options?.durationSeconds);
     let credits = base;
     if (effectiveDuration !== defaultDuration && defaultDuration > 0) {
-      if (caps.creditsPerSecond && caps.creditsPerSecond > 0) {
+      if (caps?.creditsPerSecond && caps.creditsPerSecond > 0) {
         credits = Math.max(1, Math.ceil(effectiveDuration * caps.creditsPerSecond));
       } else {
         credits = Math.max(1, Math.ceil((base * effectiveDuration) / defaultDuration));
       }
     }
-    if (options?.generateAudio && caps.supportsNativeAudio) {
+    if (options?.generateAudio && caps?.supportsNativeAudio) {
       credits = Math.ceil(credits * 1.5);
     }
     return credits;
@@ -96,21 +119,23 @@ export const generationFeatures = [
   "scene",
   "shot",
   "editor",
+  "audio-lab",
+  "trailer",
 ] as const;
 export type GenerationFeature = (typeof generationFeatures)[number];
 
 const generationParameters = z
   .strictObject({
-    prompt: z.string().trim().max(2000).optional(),
+    prompt: z.string().trim().max(2500).optional(),
     negativePrompt: z.string().trim().max(800).optional(),
-    text: z.string().trim().min(1).max(4000).optional(),
+    text: z.string().trim().min(1).max(5000).optional(),
     language: z.enum(["en", "id"]).optional(),
     voiceProfileCode: z.string().trim().max(80).optional(),
     feature: z.enum(generationFeatures).optional(),
     title: z.string().trim().max(120).optional(),
     folder: z.string().trim().max(80).optional(),
     aspectRatio: z.enum(aspectRatios).optional(),
-    durationSeconds: z.number().int().min(1).max(60).optional(),
+    durationSeconds: z.number().int().min(1).max(180).optional(),
     resolution: z.enum(["480p", "720p", "1080p"]).optional(),
     endReferenceId: z.uuid().optional(),
     audioReferenceId: z.uuid().optional(),
@@ -118,6 +143,10 @@ const generationParameters = z
     dialogueId: z.uuid().optional(),
     dialogueRevision: z.number().int().positive().optional(),
     voiceSpeed: z.number().min(0.7).max(1.2).optional(),
+    voiceStability: z.number().min(0).max(1).optional(),
+    voiceSimilarityBoost: z.number().min(0).max(1).optional(),
+    voiceStyle: z.number().min(0).max(1).optional(),
+    voiceSpeakerBoost: z.boolean().optional(),
     voiceProfileVersionId: z.uuid().optional(),
     seed: z.number().int().min(0).max(2_147_483_647).optional(),
     generateAudio: z.boolean().optional(),
@@ -131,11 +160,42 @@ const generationParameters = z
     sceneId: z.uuid().optional(),
     targetSlot: z.string().trim().max(24).optional(),
     customLookIndex: z.number().int().min(0).max(47).optional(),
+    audioCategory: z.enum(audioAssetCategories).optional(),
+    loop: z.boolean().optional(),
+    promptInfluence: z.number().min(0).max(1).optional(),
+    forceInstrumental: z.boolean().optional(),
+    lyricsText: z.string().trim().max(3000).optional(),
+    dialogueInputs: z.array(z.strictObject({
+      text: z.string().trim().min(1).max(1000),
+      voiceId: z.string().trim().min(1).max(80),
+      speaker: z.string().trim().max(80).optional(),
+    })).min(1).max(20).optional(),
+    targetLanguage: z.string().trim().min(2).max(16).optional(),
+    sourceLanguage: z.string().trim().min(2).max(16).optional(),
+    voiceDescription: z.string().trim().min(10).max(1000).optional(),
+    sampleText: z.string().trim().min(10).max(500).optional(),
+    removeBackgroundNoise: z.boolean().optional(),
+    autoMode: z.boolean().optional(),
+    cameraAngleMode: z.enum(cameraAngleModes).optional(),
+    cameraAngle: z.enum(cameraAnglePresets).nullable().optional(),
+    previewMode: z.enum(["animatic_sheet", "draft_motion"]).optional(),
+    sheetLayout: z.strictObject({
+      cols: z.number().int().min(1).max(4),
+      rows: z.number().int().min(1).max(3),
+      shotIds: z.array(z.uuid()).max(8).optional(),
+      lookIndices: z.array(z.number().int().min(0).max(47)).max(6).optional(),
+      propIds: z.array(z.uuid()).max(8).optional(),
+    }).optional(),
+    accessoryItems: z.array(z.string().trim().min(1).max(120)).max(12).optional(),
+    locationMultiAngle: z.boolean().optional(),
   })
   .refine((parameters) => {
     if (parameters.text) return true;
     if (parameters.prompt && parameters.prompt.trim().length > 0) return true;
+    if (parameters.voiceDescription) return true;
+    if (parameters.dialogueInputs?.length) return true;
     if (parameters.videoReferenceId && parameters.audioReferenceId) return true;
+    if (parameters.audioReferenceId || parameters.videoReferenceId) return true;
     return Boolean(
       parameters.characterVersionId ||
         parameters.locationVersionId ||
@@ -144,7 +204,7 @@ const generationParameters = z
         parameters.sceneId ||
         parameters.targetSlot,
     );
-  }, { message: "Provide a prompt, text, lip-sync media pair, or linked creative entity for context." });
+  }, { message: "Provide a prompt, text, audio/video source, or linked creative entity for context." });
 
 export const quoteInput = z
   .strictObject({
@@ -162,7 +222,7 @@ export const quoteInput = z
   .refine(
     (input) => {
       const model = modelRegistryByCode.get(input.modelCode);
-      if (!model || model.kind === "llm" || model.code === "audio-whisper") return false;
+      if (!model || model.kind === "llm" || model.code === "audio-scribe") return false;
       const minRefs = model.capabilities.minReferences ?? 0;
       const maxRefs = model.capabilities.maxReferences ?? 0;
       const supportedRatios = model.capabilities.supportedAspectRatios;
@@ -172,6 +232,13 @@ export const quoteInput = z
         || supportedRatios.includes(input.parameters.aspectRatio);
       const videoRefOk = !model.capabilities.requiresVideoInput || Boolean(input.parameters.videoReferenceId);
       const audioRefOk = !model.capabilities.requiresAudioInput || Boolean(input.parameters.audioReferenceId);
+      const op = model.capabilities.operation;
+      const audioTextRequired = model.kind === "audio" && (op === "tts" || op === "sfx" || op === "music");
+      const audioTextOk = !audioTextRequired || Boolean(input.parameters.text || input.parameters.prompt);
+      const dialogueOk = op !== "dialogue" || Boolean(input.parameters.dialogueInputs?.length || input.parameters.text);
+      const voiceDesignOk = op !== "voice_design" || Boolean(input.parameters.voiceDescription || input.parameters.prompt || input.parameters.text);
+      const langOk = !input.parameters.language
+        || (model.kind === "audio" && (!model.capabilities.language || input.parameters.language === model.capabilities.language));
       return (
         input.kind === model.kind &&
         (input.referenceSelection === "auto" || input.referenceVersionIds.length >= minRefs) &&
@@ -179,10 +246,11 @@ export const quoteInput = z
         ratioOk &&
         videoRefOk &&
         audioRefOk &&
-        (model.kind !== "audio" || Boolean(input.parameters.text)) &&
+        audioTextOk &&
+        dialogueOk &&
+        voiceDesignOk &&
         (model.kind === "audio" || !input.parameters.text) &&
-        (!input.parameters.language ||
-          (model.kind === "audio" && input.parameters.language === model.capabilities.language))
+        langOk
       );
     },
     { path: ["modelCode"], message: "Model, input kind, aspect ratio, language, or reference count is invalid." },
@@ -225,5 +293,5 @@ export const jobView = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   assetId: z.uuid().nullable(),
-  provider: z.enum(["mock", "fal", "openrouter", "direct"]),
+  provider: z.enum(["mock", "elevenlabs", "openrouter", "direct"]),
 });

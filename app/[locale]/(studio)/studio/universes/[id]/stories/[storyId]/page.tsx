@@ -172,7 +172,7 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
   }
 
   const generation = owner && limits.individualShotRegeneration && generationAvailable() && shot ? {
-    provider: getGenerationProviderMode() === "fal" ? "fal" as const : "mock" as const,
+    provider: getGenerationProviderMode() === "elevenlabs" ? "elevenlabs" as const : "mock" as const,
     premiumAvailable: limits.premiumGeneration,
     universeId: id,
     shotId: shot.id,
@@ -274,7 +274,7 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
         videoClips={active.filter((r) => r.assetType === "video").map((r) => ({ value: r.id, label: r.title || r.originalName || r.id }))}
         audioClips={active.filter((r) => r.assetType === "audio").map((r) => ({ value: r.id, label: r.title || r.originalName || r.id }))}
         canGenerate={owner && generationAvailable()}
-        providerMode={getGenerationProviderMode() === "fal" ? "fal" : "mock"}
+        providerMode={getGenerationProviderMode() === "elevenlabs" ? "elevenlabs" : "mock"}
         copy={{
           visualConsistency: copy.visualConsistency,
           lipSync: copy.lipSync,
@@ -303,6 +303,8 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
       editorCopy={editor}
       toolbarSlot={toolbarSlot}
       shotStageSlot={shotStageSlot}
+      animaticCanGenerate={owner && generationAvailable() && limits.aiImageGeneration}
+      providerMode={getGenerationProviderMode() === "elevenlabs" ? "elevenlabs" : "mock"}
     />
   );
 }

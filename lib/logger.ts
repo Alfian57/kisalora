@@ -11,13 +11,16 @@ const levelWeight: Record<LogLevel, number> = {
 };
 
 const SENSITIVE_KEY_PATTERN =
-  /(pass(word|phrase)?|secret|token|authorization|cookie|api[-_]?key|webhook[-_]?key|signature|credit[-_]?card|cvv|prompt|script|text|email)/i;
+  /(pass(word|phrase)?|secret|token|authorization|cookie|api[-_]?key|xi[-_]?api[-_]?key|webhook[-_]?key|signature|credit[-_]?card|cvv|prompt|script|text|email)/i;
 
 const SECRET_VALUE_PATTERNS: ReadonlyArray<RegExp> = [
   /whsec_[A-Za-z0-9+/=_-]{8,}/g,
   /ksl_[A-Za-z0-9_-]{8,}/g,
+  /sk-or-v1-[A-Za-z0-9_-]{12,}/gi,
+  /sk-ant-[A-Za-z0-9_-]{12,}/gi,
+  /sk_[A-Za-z0-9]{16,}/g,
   /Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi,
-  /(sk|pk|dodo|fal)_(live|test)_[A-Za-z0-9_-]{8,}/gi,
+  /(sk|pk|dodo)_(live|test)_[A-Za-z0-9_-]{8,}/gi,
   /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,
 ];
 

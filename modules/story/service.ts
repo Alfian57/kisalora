@@ -96,7 +96,14 @@ export async function createStory(ownerId: string, universeId: string, input: z.
   }, true);
 }
 
-export async function createScene(ownerId: string, storyId: string, input: z.infer<typeof sceneInput>) {
+export async function createScene(ownerId: string, storyId: string, rawInput: z.input<typeof sceneInput>) {
+  const input = {
+    ...rawInput,
+    summary: rawInput.summary ?? "",
+    locationVersionId: rawInput.locationVersionId ?? null,
+    cameraAngleMode: rawInput.cameraAngleMode ?? "auto",
+    cameraAngle: rawInput.cameraAngle ?? null,
+  };
   const { universeId } = await getStory(ownerId, storyId);
   return editUniverseContent(ownerId, universeId, async (tx, limits) => {
     const [parent] = await tx.select({ id: stories.id }).from(stories)

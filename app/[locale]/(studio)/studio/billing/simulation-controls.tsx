@@ -8,8 +8,9 @@ import { effectiveMonthlyPriceCents, resolvePlanPriceCents } from "@/modules/pla
 import { formatExportDuration, localizedPrice } from "@/modules/plans/pricing-display";
 import { getModelRegistryEntry } from "@/modules/generation/model-registry";
 import { billingActivity } from "@/modules/billing/service";
+import { listTopUpPacks } from "@/modules/billing/topups";
 import type { ActivePromoOffer } from "@/modules/billing/vouchers";
-import { checkoutStates, paidPlans, topUpCodes, topUps } from "@/modules/billing/contracts";
+import { checkoutStates, paidPlans } from "@/modules/billing/contracts";
 import css from "./billing.module.css";
 import { checkoutName } from "./checkout-name";
 import { BillingAction, CheckoutButton } from "./billing-actions";
@@ -25,7 +26,7 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode,
   selectedPlan?: string | null;
   selectedInterval?: "month" | "year" | null;
 }) {
-  const [locale, { billing: copy, publicInfo, landing, projectPass }, t, pricing, format, activity, catalog] = await Promise.all([
+  const [locale, { billing: copy, publicInfo, landing, projectPass }, t, pricing, format, activity, catalog, activeTopUpPacks] = await Promise.all([
     getLocale(),
     getMessages(),
     getTranslations("billing"),
@@ -33,6 +34,7 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode,
     getFormatter(),
     billingActivity(getDatabase(), ownerId),
     activePlanCatalog(),
+    listTopUpPacks(getDatabase()),
   ]);
   const isId = locale === "id";
   const { purchases, subscription, scheduledPlan, scheduledBillingInterval } = activity;
@@ -53,7 +55,7 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode,
     const { amount, options } = localizedPrice(priceCents, locale);
     return format.number(amount, options);
   };
-  const usdDollar = (priceCents: number) => `$${Math.round(priceCents / 100)}`;
+  const usdDollar = (priceCents: number) => `$${(priceCents / 100).toFixed(2)}`;
   const money = (priceCents: number, currency = "USD") =>
     format.number(priceCents / 100, { style: "currency", currency, currencyDisplay: "code" });
   const formatStorage = (bytes: number) =>
@@ -182,8 +184,8 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode,
                   { label: isId ? "Model AI" : "AI models", value: `${imgCount} img · ${vidCount} vid · ${llmCount} LLM` },
                   {
                     label: landing.plans.maxExport,
-                    value: plan.limits.renders > 0
-                      ? `${plan.limits.maxRenderHeight}p · ${formatExportDuration(plan.limits.maxRenderSeconds, locale)} (${plan.limits.renders}/${isId ? "bln" : "mo"})`
+                    value: plan.limits.renders !== 0
+                      ? `${plan.limits.maxRenderHeight}p · ${formatExportDuration(plan.limits.maxRenderSeconds, locale)} (${plan.limits.renders === null ? (isId ? "Tanpa batas" : "Unlimited") : `${plan.limits.renders}/${isId ? "bln" : "mo"}`})`
                       : publicInfo.notAvailable,
                   },
                   {
@@ -193,7 +195,7 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode,
                 ];
 
                 const perks: string[] = [];
-                if (!plan.limits.renderWatermark && plan.limits.renders > 0) {
+                if (!plan.limits.renderWatermark && plan.limits.renders !== 0) {
                   perks.push(isId ? "Ekspor MP4 tanpa watermark" : "Watermark-free MP4 exports");
                 }
                 if (plan.limits.aiAutoCaption) {
@@ -245,26 +247,26 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode,
             simulation={simulation}
           />
 
-          {paid && (
+          {activeTopUpPacks.length > 0 && (
             <>
               <h3 className={css.subSectionTitle}>
-                {isId ? "Top-up kredit tambahan" : "Extra credit top-ups"}
+                {isId ? "Top-up kredit tambahan (Tersedia untuk semua paket)" : "Extra credit top-ups (Available on all plans)"}
               </h3>
               <div className={css.packGrid}>
-                {topUpCodes.map((code) => (
-                  <article className={css.packCard} key={code}>
+                {activeTopUpPacks.map((pack) => (
+                  <article className={css.packCard} key={pack.code}>
                     <header className={css.planHeader}>
-                      <h3>{t(`packs.${code}`)}</h3>
+                      <h3>{t(`packs.${pack.code}`)}</h3>
                       <div className={css.planPriceBlock}>
                         <div className={css.planPriceLine}>
-                          <span className={css.planPrice}>{catalogMoney(topUps[code].priceCents)}</span>
+                          <span className={css.planPrice}>{catalogMoney(pack.priceCents)}</span>
                         </div>
                         <div className={css.planSubLine}>
-                          <span>{t("creditsCount", { count: topUps[code].credits })}</span>
+                          <span>{t("creditsCount", { count: pack.credits })}</span>
                           {isId && (
                             <>
                               <span className={css.planSubDot} aria-hidden="true">·</span>
-                              <span className={css.planUsdQuiet}>{usdDollar(topUps[code].priceCents)} USD</span>
+                              <span className={css.planUsdQuiet}>{usdDollar(pack.priceCents)} USD</span>
                             </>
                           )}
                         </div>
@@ -274,7 +276,7 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode,
                       <CheckoutButton
                         copy={copy}
                         locale={locale}
-                        input={{ kind: "topup", code }}
+                        input={{ kind: "topup", code: pack.code }}
                         label={simulation ? copy.startCheckout : copy.providerCheckout}
                       />
                     </div>

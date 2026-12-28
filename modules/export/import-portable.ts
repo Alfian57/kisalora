@@ -1,9 +1,7 @@
 import "server-only";
-import { execFile as execFileCallback } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, statfs, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { and, count, eq, isNull, sql } from "drizzle-orm";
 import sharp from "sharp";
 import { z } from "zod";
@@ -31,6 +29,7 @@ import {
 import { ApiError } from "@/lib/api-error";
 import { getImportPortableMaxBytes, getScratchDir, getStorageBackend, getStorageDiskThresholds, getStorageRoot } from "@/lib/config";
 import { commitAssetBuffer, deleteStoredObject } from "@/modules/asset/storage";
+import { probeMedia } from "@/modules/asset/receive-media";
 import { userMediaObjectKey } from "@/modules/asset/storage-adapter";
 import { lockVerifiedOwner } from "@/modules/credit/ledger";
 import { enforceAccountCapacity, enforceCount, readEffectivePlan } from "@/modules/plans/entitlements";
@@ -53,27 +52,11 @@ import { worldProfileSchema } from "@/modules/world/world-profile";
 
 export { portableManifestSchema } from "./portable-manifest";
 
-
-const execFile = promisify(execFileCallback);
-
 const MAX_MEDIA_DURATION_MS = 3_600_000; // 60 min ceiling
-
-const ffprobeOutputSchema = z.object({
-  format: z.object({
-    format_name: z.string().optional(),
-    duration: z.string().optional(),
-  }).optional(),
-  streams: z.array(z.object({
-    codec_type: z.string().optional(),
-    width: z.number().int().positive().optional(),
-    height: z.number().int().positive().optional(),
-  })).default([]),
-});
 
 async function probeMediaBuffer(
   type: "audio" | "video",
   data: Buffer,
-  declaredMime: string,
 ): Promise<{ mime: string; width: number | null; height: number | null; durationMs: number }> {
   const scratchBase = getScratchDir();
   await mkdir(scratchBase, { recursive: true, mode: 0o750 });
@@ -81,47 +64,13 @@ async function probeMediaBuffer(
   const tempFile = join(tempDir, "media.bin");
   try {
     await writeFile(tempFile, data, { mode: 0o600 });
-    const { stdout } = await execFile(
-      "ffprobe",
-      [
-        "-v", "error",
-        "-protocol_whitelist", "file,pipe",
-        "-show_entries", "format=format_name,duration:stream=codec_type,width,height",
-        "-of", "json",
-        tempFile,
-      ],
-      { timeout: 15_000, maxBuffer: 512_000 },
-    );
-    const parsed = ffprobeOutputSchema.parse(JSON.parse(stdout) as unknown);
-    const formatNames = (parsed.format?.format_name ?? "").toLowerCase().split(",");
-    const durationSec = Number(parsed.format?.duration);
-    if (!Number.isFinite(durationSec) || durationSec <= 0) {
-      throw new ApiError(400, "INVALID_MEDIA", "errors.validation");
-    }
-    const durationMs = Math.min(MAX_MEDIA_DURATION_MS, Math.max(100, Math.round(durationSec * 1000)));
-
-    if (type === "audio") {
-      const hasAudio = parsed.streams.some((s) => s.codec_type === "audio");
-      if (!hasAudio) throw new ApiError(400, "INVALID_MEDIA", "errors.validation");
-      let mime = "audio/mpeg";
-      if (formatNames.includes("wav")) mime = "audio/wav";
-      else if (formatNames.some((f) => f === "mov" || f === "mp4" || f === "m4a")) mime = "audio/mp4";
-      else if (formatNames.includes("aac")) mime = "audio/aac";
-      else if (formatNames.includes("mp3")) mime = "audio/mpeg";
-      else if (ALLOWED_MIMES.audio.includes(declaredMime)) mime = declaredMime;
-      else throw new ApiError(400, "INVALID_MEDIA", "errors.validation");
-      return { mime, width: null, height: null, durationMs };
-    }
-
-    const videoStream = parsed.streams.find((s) => s.codec_type === "video" && s.width && s.height);
-    if (!videoStream || !videoStream.width || !videoStream.height) {
-      throw new ApiError(400, "INVALID_MEDIA", "errors.validation");
-    }
-    let mime = "video/mp4";
-    if (formatNames.some((f) => f === "webm" || f === "matroska")) mime = "video/webm";
-    else if (formatNames.some((f) => f === "mp4" || f === "mov" || f === "isom")) mime = "video/mp4";
-    else throw new ApiError(400, "INVALID_MEDIA", "errors.validation");
-    return { mime, width: videoStream.width, height: videoStream.height, durationMs };
+    const probed = await probeMedia(tempFile, type);
+    return {
+      mime: probed.mime,
+      width: probed.width,
+      height: probed.height,
+      durationMs: Math.min(MAX_MEDIA_DURATION_MS, probed.durationMs),
+    };
   } catch (error) {
     if (error instanceof ApiError) throw error;
     throw new ApiError(400, "INVALID_MEDIA", "errors.validation");
@@ -129,12 +78,6 @@ async function probeMediaBuffer(
     await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
   }
 }
-
-const ALLOWED_MIMES: Record<"image" | "audio" | "video", readonly string[]> = {
-  image: ["image/png", "image/jpeg", "image/webp"],
-  audio: ["audio/mpeg", "audio/wav", "audio/mp4", "audio/aac"],
-  video: ["video/mp4", "video/webm"],
-};
 
 function inspectPortableArchive(zipBuffer: Buffer) {
   if (!zipBuffer.length) {
@@ -257,7 +200,7 @@ export async function importPortableProjectZip(
       height = info.height;
       durationMs = null;
     } else if (assetMeta.type === "audio" || assetMeta.type === "video") {
-      const probed = await probeMediaBuffer(assetMeta.type, fileEntry.data, mime);
+      const probed = await probeMediaBuffer(assetMeta.type, fileEntry.data);
       mime = probed.mime;
       width = probed.width;
       height = probed.height;

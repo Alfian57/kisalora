@@ -39,6 +39,7 @@ export type WorkerRuntimeDeps<TBoss extends WorkerBossHandle> = {
   processRender: () => Promise<boolean>;
   processExport?: () => Promise<boolean>;
   pruneRateLimits?: () => Promise<number>;
+  runCreditResetSchedules?: () => Promise<number>;
   runPeriodicBillingAndSync?: () => Promise<void>;
   closePool: () => Promise<void>;
   stopSignal: AbortSignal;
@@ -76,6 +77,7 @@ export async function runWorkerRuntime<TBoss extends WorkerBossHandle>(
   let totalRestarts = 0;
   let exitCode = 0;
   let lastPruneAt = 0;
+  let lastCreditResetCheckAt = 0;
   let lastPeriodicSyncAt = 0;
 
   function markFatalBossError(error: unknown) {
@@ -194,10 +196,16 @@ export async function runWorkerRuntime<TBoss extends WorkerBossHandle>(
             logger.warn("[worker] Rate limit pruning failed.", extractErrorInfo(err));
           });
         }
+        if (deps.runCreditResetSchedules && Date.now() - lastCreditResetCheckAt >= 60_000) {
+          lastCreditResetCheckAt = Date.now();
+          await deps.runCreditResetSchedules().catch((err) => {
+            logger.warn("[worker] Scheduled credit reset check failed.", extractErrorInfo(err));
+          });
+        }
         if (deps.runPeriodicBillingAndSync && Date.now() - lastPeriodicSyncAt >= 60 * 60_000) {
           lastPeriodicSyncAt = Date.now();
           await deps.runPeriodicBillingAndSync().catch((err) => {
-            logger.warn("[worker] Periodic billing/referral/fal/housekeeping sync failed.", extractErrorInfo(err));
+            logger.warn("[worker] Periodic billing/referral/elevenlabs/housekeeping sync failed.", extractErrorInfo(err));
           });
         }
         bossRestarts = 0;

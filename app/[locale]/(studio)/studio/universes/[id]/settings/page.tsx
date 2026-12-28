@@ -4,6 +4,7 @@ import { Icon } from "@/app/studio-icon";
 import { getDatabase } from "@/db/client";
 import { paymentAvailable } from "@/lib/config";
 import { listActiveProjectPasses } from "@/modules/billing/project-pass";
+import { readUniversePortfolioEditor } from "@/modules/portfolio/service";
 import { coverOptions } from "@/modules/universe/overview";
 import { ProjectPassPanel } from "../../../billing/project-pass-panel";
 import { SaveTemplateButton } from "../../../save-template-dialog";
@@ -13,6 +14,7 @@ import { CreativeAction } from "../creative-controls";
 import { ownedUniverse } from "../owned-universe";
 import styles from "../overview.module.css";
 import { CreativeConfigEditor } from "./creative-config-editor";
+import { PortfolioPublisher } from "./portfolio-publisher";
 import { ProjectThumbnailCard } from "./project-thumbnail-card";
 
 export const instant = false;
@@ -25,9 +27,10 @@ export default async function UniverseSettingsPage({ params }: PageProps<"/[loca
   if (role !== "owner") redirect(path);
 
   const studio = `/${locale}/studio`;
-  const [covers, activePasses] = await Promise.all([
+  const [covers, activePasses, portfolioEditor] = await Promise.all([
     !universe.archivedAt ? coverOptions(ownerId, id) : Promise.resolve([]),
     paymentAvailable() ? listActiveProjectPasses(getDatabase(), ownerId) : Promise.resolve([]),
+    !universe.archivedAt ? readUniversePortfolioEditor(ownerId, id).catch(() => null) : Promise.resolve(null),
   ]);
   const universePasses = activePasses
     .filter((pass) => pass.universeId === id)
@@ -89,6 +92,17 @@ export default async function UniverseSettingsPage({ params }: PageProps<"/[loca
           locale={locale === "id" ? "id" : "en"}
           universes={[{ id, name: universe.name }]}
           activePasses={universePasses}
+        />
+      )}
+
+      {!universe.archivedAt && portfolioEditor && (
+        <PortfolioPublisher
+          universeId={id}
+          universeName={universe.name}
+          universeDescription={universe.description}
+          profile={portfolioEditor.profile}
+          entry={portfolioEditor.entry}
+          media={portfolioEditor.availableMedia}
         />
       )}
 

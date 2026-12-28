@@ -85,13 +85,14 @@ export function ProjectWorkspace({ children, project, projects }: WorkspaceProps
   const activeStoryId = section === "stories" && storyId ? storyId : undefined;
   const team = section === "collaboration";
   const settings = section === "settings";
+  const trailer = section === "trailer";
   const owner = project.role === "owner";
   const canEdit = project.role !== "reviewer" && !project.archived;
   const activeTourId = activeProjectTour(section, storyId, tool);
   const tourDone = Boolean(tour?.tourState[activeTourId] ?? account.tourState?.[activeTourId]);
 
   useEffect(() => {
-    if (project.archived || team || settings || tool === "sequencer" || mode === "overview") return;
+    if (project.archived || team || settings || trailer || tool === "sequencer" || mode === "overview") return;
     // Only a mounted, visited page changes the personal resume target. Next may prefetch links.
     const timer = window.setTimeout(() => {
       void fetch(`/api/v1/universes/${project.id}/preferences`, {
@@ -100,7 +101,7 @@ export function ProjectWorkspace({ children, project, projects }: WorkspaceProps
       }).catch(() => undefined);
     }, 200);
     return () => window.clearTimeout(timer);
-  }, [activeStoryId, mode, project.archived, project.id, settings, team, tool]);
+  }, [activeStoryId, mode, project.archived, project.id, settings, team, tool, trailer]);
 
   const renderNav = (inDrawer: boolean) => (
     <nav aria-label={t("nav")} className={styles.nav}>
@@ -112,7 +113,7 @@ export function ProjectWorkspace({ children, project, projects }: WorkspaceProps
             <div key={group.id} className={styles.navGroup}>
               {inDrawer && <span className={styles.navGroupLabel}>{ux(group.labelKey)}</span>}
               {visibleModes.map((entry) => {
-                const isActive = !team && !settings && (
+                const isActive = !team && !settings && !trailer && (
                   mode === entry || (entry === "stories" && (mode === "script" || mode === "storyboard" || mode === "edit"))
                 );
                 const link = (
@@ -135,6 +136,26 @@ export function ProjectWorkspace({ children, project, projects }: WorkspaceProps
                   </Tooltip>
                 );
               })}
+              {group.id === "production" && (() => {
+                const trailerLink = (
+                  <Link
+                    href={`${project.path}/trailer`}
+                    prefetch={false}
+                    aria-current={trailer ? "page" : undefined}
+                    data-tool="trailer"
+                    onClick={() => drawer.current?.close()}
+                    aria-label={t("trailer")}
+                  >
+                    <Icon size={18} name="timeline" />
+                    <span>{t("trailer")}</span>
+                  </Link>
+                );
+                return inDrawer ? trailerLink : (
+                  <Tooltip content={t("trailer")} description={ux(group.labelKey)} side="right">
+                    {trailerLink}
+                  </Tooltip>
+                );
+              })()}
             </div>
           );
         })}

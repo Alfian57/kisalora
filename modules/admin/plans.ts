@@ -20,13 +20,13 @@ const versionLimits = planLimits.strict().extend({
   versions: z.number().int().min(0).max(1_000_000),
   jobs: z.number().int().min(0).max(1_000),
   credits: z.number().int().min(1).max(1_000_000),
-  renders: z.number().int().min(0).max(1_000_000),
-  maxRenderSeconds: z.number().int().min(0).max(3_600),
+  renders: z.number().int().min(0).max(1_000_000).nullable(),
+  maxRenderSeconds: z.number().int().min(0).max(14_400).nullable(),
   maxRenderHeight: z.union([z.literal(0), z.literal(720), z.literal(1080)]),
   monthlyLlmCalls: z.number().int().min(0).max(1_000_000),
   allowedModelCodes: z.array(z.string().min(1).max(40)).max(100),
   modelMonthlyCaps: z.record(z.string().min(1).max(40), z.number().int().min(0).max(1_000_000)),
-}).refine((limits) => limits.renders === 0 || limits.sequencer && limits.maxRenderSeconds > 0 && limits.maxRenderHeight > 0);
+}).refine((limits) => limits.renders === 0 || (limits.sequencer && (limits.maxRenderSeconds === null || limits.maxRenderSeconds > 0) && limits.maxRenderHeight > 0));
 
 export const planVersionInput = z.strictObject({
   code: z.enum(planCodes),

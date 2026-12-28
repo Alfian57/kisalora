@@ -1,6 +1,12 @@
 {
   "screenDirection": "Screen direction",
-  "screenDirections": {"neutral": "Neutral / unspecified", "left-to-right": "Left to right", "right-to-left": "Right to left", "toward-camera": "Toward camera", "away-from-camera": "Away from camera"},
+  "screenDirections": {
+    "neutral": "Neutral / unspecified",
+    "left-to-right": "Left to right",
+    "right-to-left": "Right to left",
+    "toward-camera": "Toward camera",
+    "away-from-camera": "Away from camera"
+  },
   "browser": "Browse",
   "inspector": "Inspector",
   "save": "Save changes",
@@ -331,5 +337,14 @@
   "resizePanelHeight": "Resize {panel} height",
   "placesMapHistoryLabel": "Places Map & Connections",
   "relationshipsMapHistoryLabel": "Character Relationship Map",
-  "historyPreviewMapHint": "Read-only preview. Restore to roll the map back to this snapshot."
+  "historyPreviewMapHint": "Read-only preview. Restore to roll the map back to this snapshot.",
+  "cameraAngleMode": "Camera Angle Mode",
+  "cameraAnglePreset": "Camera Angle",
+  "cameraMovementPreset": "Camera Movement",
+  "cameraLensPreset": "Lens Preset",
+  "visualPrompt": "Visual Prompt (optional)",
+  "cameraModes": {
+    "auto": "Automatic (Smart Director)",
+    "manual": "Manual Preset"
+  }
 }

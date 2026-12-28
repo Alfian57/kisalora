@@ -127,5 +127,6 @@
   "searchEpisode": "Search films and episodes",
   "done": "Done",
   "newProject": "Create project",
-  "continueAt": "Resume at {time}"
+  "continueAt": "Resume at {time}",
+  "trailer": "Trailer & Ads"
 }

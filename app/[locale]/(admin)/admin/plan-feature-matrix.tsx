@@ -38,7 +38,7 @@ export function PlanFeatureMatrix({ plans, copy }: { plans: AdminPlanVersion[]; 
     setDrafts((prev) => {
       const current = prev[plan.id] ?? plan.limits;
       const next: PlanLimits = { ...current, [key]: checked };
-      if (key === "sequencer" && !checked && next.renders > 0) {
+      if (key === "sequencer" && !checked && next.renders !== 0) {
         next.renders = 0;
         next.maxRenderSeconds = 0;
         next.maxRenderHeight = 0;

@@ -3,10 +3,17 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import {
+  CAMERA_ANGLE_CATALOG,
+  CAMERA_ANGLE_MAP,
+  cameraAngleModes,
+  type CameraAngleMode,
+  type CameraAnglePreset,
+} from "@/modules/story/camera-angles";
 import { screenDirections, shotStatuses } from "@/modules/story/production";
 import { sceneStateFields } from "@/modules/story/schemas";
 import type messages from "@/messages/en.json";
@@ -156,13 +163,17 @@ export function InlineSceneCard({
   onChanged: () => void;
 }) {
   const router = useRouter();
+  const locale = useLocale();
+  const isId = locale === "id";
   const t = useTranslations("production");
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [angleMode, setAngleMode] = useState<CameraAngleMode>(scene.cameraAngleMode ?? "auto");
 
   const locationLabel = locations.find((item) => item.value === scene.locationVersionId)?.label;
   const filledBefore = sceneStateFields.filter((f) => Boolean(scene.before?.[f]));
   const filledAfter = sceneStateFields.filter((f) => Boolean(scene.after?.[f]));
+  const angleMeta = scene.cameraAngle ? CAMERA_ANGLE_MAP.get(scene.cameraAngle as CameraAnglePreset) : undefined;
 
   async function saveScene(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -180,6 +191,8 @@ export function InlineSceneCard({
           title: read(data, "title"),
           summary: read(data, "summary"),
           locationVersionId: data.get("location") || null,
+          cameraAngleMode: angleMode,
+          cameraAngle: angleMode === "manual" ? (data.get("cameraAngle") || "medium_shot") : null,
           before: readPhase("before"),
           after: readPhase("after"),
           transition: read(data, "transition"),
@@ -230,6 +243,27 @@ export function InlineSceneCard({
           <div className={cardCss.traitGrid}>
             <CardField name="title" title={copy.title} value={scene.title} max={120} required disabled={busy} />
             <CardField name="location" title={copy.location} value={scene.locationVersionId} options={locations} disabled={busy} />
+            <CardField
+              name="cameraAngleMode"
+              title={t("cameraAngleMode")}
+              value={angleMode}
+              controlled
+              onChange={(val) => setAngleMode((val as CameraAngleMode) || "auto")}
+              options={cameraAngleModes.map((mode) => ({ value: mode, label: t(`cameraModes.${mode}`) }))}
+              disabled={busy}
+            />
+            {angleMode === "manual" && (
+              <CardField
+                name="cameraAngle"
+                title={t("cameraAnglePreset")}
+                value={scene.cameraAngle ?? "establishing"}
+                options={CAMERA_ANGLE_CATALOG.map((item) => ({
+                  value: item.code,
+                  label: isId ? item.labelId : item.labelEn,
+                }))}
+                disabled={busy}
+              />
+            )}
           </div>
           <CardField name="summary" title={copy.synopsis} value={scene.summary} max={1000} multiline rows={2} disabled={busy} />
           <CardField name="transition" title={copy.transition} value={scene.transition} max={500} disabled={busy} />
@@ -271,6 +305,13 @@ export function InlineSceneCard({
           </div>
           {(locationLabel || scene.transition || filledBefore.length > 0 || filledAfter.length > 0) && (
             <div className={cardCss.traitGrid}>
+              <div className={cardCss.traitBox}>
+                <small>{t("cameraAngleMode")}</small>
+                <p>
+                  {t(`cameraModes.${scene.cameraAngleMode ?? "auto"}`)}
+                  {angleMeta ? ` · ${isId ? angleMeta.labelId : angleMeta.labelEn}` : ""}
+                </p>
+              </div>
               {locationLabel && (
                 <div className={cardCss.traitBox}>
                   <small>{copy.location}</small>

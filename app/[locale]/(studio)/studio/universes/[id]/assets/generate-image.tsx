@@ -49,6 +49,16 @@ const quoteResponse = z.object({ data: z.object({
     toSceneTitle: z.string(),
     issues: z.array(z.object({ code: z.string(), messageEn: z.string(), messageId: z.string() })),
   }).nullable().optional(),
+  reusableAsset: z.object({
+    id: z.string(),
+    title: z.string(),
+    assetType: z.string(),
+  }).nullable().optional(),
+  tokenMetrics: z.object({
+    estimatedPromptTokens: z.number(),
+    referenceCount: z.number(),
+    compactMode: z.boolean(),
+  }).optional(),
 }) });
 
 type Quote = z.infer<typeof quoteResponse>["data"];
@@ -59,7 +69,7 @@ export type GeneratorOptions = {
   images: { id: string; title: string }[];
   audioReferences?: { id: string; title: string; durationMs: number }[];
   jobsPath: string;
-  provider: "mock" | "fal";
+  provider: "mock" | "elevenlabs";
   universeId: string;
   premiumAvailable?: boolean;
   shotId?: string;
@@ -90,6 +100,7 @@ export function GenerateImage({
   const router = useRouter();
   const t = useTranslations("dialogs");
   const quoteDialog = useRef<HTMLDialogElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
   const [quote, setQuote] = useState<(Quote & { key: string }) | null>(null);
   const [quoteError, setQuoteError] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
@@ -123,6 +134,30 @@ export function GenerateImage({
   const supportsEndFrame = Boolean(kind === "video" && selectedModel?.capabilities?.endFrameParam && !needsAudioReference);
 
   useEffect(() => {
+    if (!shotId) return;
+    const onUpgrade = (event: Event) => {
+      const detail = (event as CustomEvent<{ shotId?: string; prompt?: string; startFrameId?: string }>).detail;
+      if (!detail || detail.shotId !== shotId) return;
+      setKind("video");
+      setQuote(null);
+      if (detail.prompt) setPrompt(detail.prompt);
+      if (detail.startFrameId && images.some((img) => img.id === detail.startFrameId)) {
+        setAutoReferences(false);
+        setReferences([detail.startFrameId]);
+      }
+      const prodModel =
+        availableModels.find((m) => m.kind === "video" && m.code === "video-seedance-pro-5s" && m.allowedByPlan !== false)
+        ?? availableModels.find((m) => m.kind === "video" && m.code === "video-seedance-lite-5s" && m.allowedByPlan !== false)
+        ?? availableModels.find((m) => m.kind === "video" && m.code !== "video-preview-4s" && m.allowedByPlan !== false);
+      setSelectedModelCode(prodModel?.code ?? "video-seedance-lite-5s");
+      if (prodModel) setSelectedModel(prodModel);
+      sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    };
+    window.addEventListener("kisalora:upgrade-shot-production", onUpgrade);
+    return () => window.removeEventListener("kisalora:upgrade-shot-production", onUpgrade);
+  }, [shotId, availableModels, images]);
+
+  useEffect(() => {
     const dialog = quoteDialog.current;
     if (quote && dialog && !dialog.open) dialog.showModal();
   }, [quote]);
@@ -142,10 +177,10 @@ export function GenerateImage({
       const response = await fetch(line ? `/api/v1/dialogue/${line.id}/generate-audio` : "/api/v1/generation/quote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(line ? { quoteOnly: true, ...(provider === "fal" && providerConsent ? { providerProcessingAccepted: true } : {}) } : {
+        body: JSON.stringify(line ? { quoteOnly: true, ...(provider === "elevenlabs" && providerConsent ? { providerProcessingAccepted: true } : {}) } : {
           universeId, shotId,
           kind,
-          ...(provider === "fal" && providerConsent ? { providerProcessingAccepted: true } : {}),
+          ...(provider === "elevenlabs" && providerConsent ? { providerProcessingAccepted: true } : {}),
           parameters: kind === "audio"
             ? { text: prompt, language }
             : {
@@ -224,7 +259,7 @@ export function GenerateImage({
           6,
         );
   return (
-    <section className={`${styles.panel} ${styles.section}`}>
+    <section ref={sectionRef} className={`${styles.panel} ${styles.section}`}>
       <h2 className={styles.cardTitle}>{line ? studio("voiceGenerate") : shotId ? studio("production") : copy.title}</h2>
       <p className={styles.cardText}>{copy.simulation}</p>
       <form className={styles.form} onSubmit={estimate}>
@@ -276,7 +311,7 @@ export function GenerateImage({
               </select>
             </label>
             {kind === "video" && !needsAudioReference && (
-              <label><FieldCaption>{isId ? "Durasi Video (dinamis fal.ai)" : "Video Duration (dynamic fal.ai)"}</FieldCaption>
+              <label><FieldCaption>{isId ? "Durasi Video (ElevenLabs)" : "Video Duration (ElevenLabs)"}</FieldCaption>
                 {durationSpec?.mode === "enum" && durationSpec.allowedSeconds?.length ? (
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap", paddingTop: 4 }}>
                     {durationSpec.allowedSeconds.map((sec) => (
@@ -414,7 +449,7 @@ export function GenerateImage({
           {isId ? "Pilih referensi otomatis dari shot dan karakter" : "Automatically select shot and character references"}
         </label>}
         {kind === "audio" && <p className={styles.cardText}>{line ? `${line.voiceProfileCode} · v${line.voiceProfileVersion}` : studio("voiceHelp")}</p>}
-        {provider === "fal" && (
+        {provider === "elevenlabs" && (
           <label className={styles.checkRow}>
             <input checked={providerConsent} disabled={busy} required type="checkbox" onChange={(event) => {
               setQuote(null);
@@ -446,6 +481,8 @@ export function GenerateImage({
               bridgeDiagnosis={quote.bridgeDiagnosis}
               durationSeconds={quote.durationSeconds}
               durationPlan={quote.durationPlan}
+              reusableAsset={quote.reusableAsset}
+              tokenMetrics={quote.tokenMetrics}
               promptLabel={studio("prompt")}
             />
             {!quote.canGenerate && <p className={dialogs.error}>{copy.insufficient}</p>}

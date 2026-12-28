@@ -24,7 +24,8 @@ import {
   type ProjectTemplateSnapshot, type TemplateStats,
 } from "@/modules/universe/template-contracts";
 
-import type { ModelCapabilities, ModelKind, ModelProvider, ModelTier } from "@/modules/generation/model-registry";
+import type { AudioAssetCategory, ModelCapabilities, ModelKind, ModelProvider, ModelTier } from "@/modules/generation/model-registry";
+import type { CameraAngleMode, CameraAnglePreset } from "@/modules/story/camera-angles";
 import type { UserTourState } from "@/modules/universe/tours";
 import type { McpScope } from "@/modules/mcp/types";
 
@@ -44,7 +45,7 @@ export const locales = pgEnum("interface_locale", ["en", "id"]);
 export const planCode = pgEnum("plan_code", planCodes);
 export const assetType = pgEnum("asset_type", ["image", "audio", "video"]);
 
-export const onboardingGoals = ["story", "short_video", "characters"] as const;
+export const onboardingGoals = ["story", "short_video", "characters", "ads_trailer", "music_audio"] as const;
 export type OnboardingGoal = (typeof onboardingGoals)[number];
 
 export const user = pgTable("users", {
@@ -64,7 +65,7 @@ export const user = pgTable("users", {
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (table) => [
-  check("users_onboarding_goal_check", sql`${table.onboardingGoal} IS NULL OR ${table.onboardingGoal} IN ('story', 'short_video', 'characters')`),
+  check("users_onboarding_goal_check", sql`${table.onboardingGoal} IS NULL OR ${table.onboardingGoal} IN ('story', 'short_video', 'characters', 'ads_trailer', 'music_audio')`),
 ]);
 
 export const session = pgTable("sessions", {
@@ -236,12 +237,20 @@ export const portfolioEntries = pgTable("portfolio_entries", {
   slug: varchar("slug", { length: 64 }).notNull(),
   title: varchar("title", { length: 100 }).notNull(),
   preview: varchar("preview", { length: 2400 }).notNull(),
+  coverAssetId: uuid("cover_asset_id").references((): AnyPgColumn => storedImages.id, { onDelete: "set null" }),
+  showcaseVideoAssetId: uuid("showcase_video_asset_id").references((): AnyPgColumn => storedImages.id, { onDelete: "set null" }),
+  galleryAssetIds: jsonb("gallery_asset_ids").$type<string[]>().notNull().default([]),
+  category: varchar("category", { length: 48 }).notNull().default("story"),
+  tags: jsonb("tags").$type<string[]>().notNull().default([]),
+  featured: boolean("featured").notNull().default(false),
+  viewCount: integer("view_count").notNull().default(0),
   published: boolean("published").notNull().default(false),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (table) => [
   uniqueIndex("portfolio_entries_profile_slug").on(table.profileId, table.slug),
   index("portfolio_entries_public_idx").on(table.profileId, table.published, table.createdAt),
+  check("portfolio_entries_view_count_check", sql`${table.viewCount} >= 0`),
 ]);
 
 export const portfolioComments = pgTable("portfolio_comments", {
@@ -549,6 +558,8 @@ export const scenes = pgTable("scenes", {
   title: varchar("title", { length: 120 }).notNull(),
   summary: text("summary").notNull().default(""),
   locationVersionId: uuid("location_version_id").references(() => locationVersions.id),
+  cameraAngleMode: varchar("camera_angle_mode", { length: 12 }).$type<CameraAngleMode>().notNull().default("auto"),
+  cameraAngle: varchar("camera_angle", { length: 32 }).$type<CameraAnglePreset>(),
   before: jsonb("state_before").$type<SceneState>().notNull().default({}),
   after: jsonb("state_after").$type<SceneState>().notNull().default({}),
   continuitySnapshot: jsonb("continuity_snapshot").$type<SceneContinuitySnapshot>().notNull().default({}),
@@ -616,6 +627,7 @@ export const storedImages = pgTable("stored_images", {
   universeId: uuid("universe_id").notNull().references(() => universes.id),
   generationJobId: uuid("generation_job_id").unique().references((): AnyPgColumn => generationJobs.id),
   assetType: assetType("asset_type").notNull().default("image"),
+  audioCategory: varchar("audio_category", { length: 24 }).$type<AudioAssetCategory>(),
   renderSource: varchar("render_source", { length: 16 }).notNull().default("upload"),
   originalName: varchar("original_name", { length: 180 }),
   title: varchar("title", { length: 120 }).notNull().default(""),
@@ -623,7 +635,7 @@ export const storedImages = pgTable("stored_images", {
   folder: varchar("folder", { length: 80 }).notNull().default(""),
   parentAssetId: uuid("parent_asset_id").references((): AnyPgColumn => storedImages.id),
   originPrompt: text("origin_prompt").notNull().default(""),
-  originProvider: varchar("origin_provider", { length: 120 }).notNull().default(""),
+  originProvider: varchar("origin_provider", { length: 160 }).notNull().default(""),
   archivedAt: time("archived_at"),
   mime: varchar("mime", { length: 40 }),
   bytes: bigint("bytes", { mode: "number" }).notNull(),
@@ -649,6 +661,8 @@ export const storedImages = pgTable("stored_images", {
 ]);
 
 export const referenceSlots = [
+  "masterSheet",
+  "accessoriesSheet",
   "front",
   "back",
   "sideLeft",
@@ -803,6 +817,7 @@ export type LayeredRenderManifest = {
   revision: number;
   width: number;
   height: number;
+  qualityHeight?: 720 | 1080;
   durationMs: number;
   fps?: number;
   watermark?: boolean;
@@ -838,7 +853,7 @@ export const generationModelCatalog = pgTable("generation_model_catalog", {
   credits: integer("credits").notNull(),
   kind: varchar("kind", { length: 16 }).$type<ModelKind>().notNull().default("image"),
   displayName: varchar("display_name", { length: 80 }).notNull().default(""),
-  provider: varchar("provider", { length: 24 }).$type<ModelProvider>().notNull().default("fal"),
+  provider: varchar("provider", { length: 24 }).$type<ModelProvider>().notNull().default("elevenlabs"),
   endpoint: varchar("endpoint", { length: 160 }).notNull().default(""),
   tier: varchar("tier", { length: 16 }).$type<ModelTier>().notNull().default("standard"),
   estimatedCostMicroUsd: bigint("estimated_cost_micro_usd", { mode: "number" }).notNull().default(0),
@@ -883,7 +898,7 @@ export const generationQuotes = pgTable("generation_quotes", {
     prompt?: string;
     text?: string;
     language?: string;
-    feature?: "general" | "character" | "world" | "place" | "scene" | "shot" | "editor" | "auto-caption" | "visual-consistency";
+    feature?: "general" | "character" | "world" | "place" | "scene" | "shot" | "editor" | "auto-caption" | "visual-consistency" | "audio-lab" | "trailer";
     title?: string;
     folder?: string;
     aspectRatio?: "1:1" | "16:9" | "9:16" | "4:3" | "3:4";
@@ -904,6 +919,10 @@ export const generationQuotes = pgTable("generation_quotes", {
     dialogueId?: string;
     dialogueRevision?: number;
     voiceSpeed?: number;
+    voiceStability?: number;
+    voiceSimilarityBoost?: number;
+    voiceStyle?: number;
+    voiceSpeakerBoost?: boolean;
     voiceProfileVersionId?: string;
     negativePrompt?: string;
     voiceProfileCode?: string;
@@ -914,6 +933,30 @@ export const generationQuotes = pgTable("generation_quotes", {
     relayFromShotId?: string;
     continuityWeave?: string;
     preflightWarnings?: ContinuityWarning[];
+    audioCategory?: AudioAssetCategory;
+    loop?: boolean;
+    promptInfluence?: number;
+    forceInstrumental?: boolean;
+    lyricsText?: string;
+    dialogueInputs?: Array<{ text: string; voiceId: string; speaker?: string }>;
+    targetLanguage?: string;
+    sourceLanguage?: string;
+    voiceDescription?: string;
+    sampleText?: string;
+    removeBackgroundNoise?: boolean;
+    autoMode?: boolean;
+    cameraAngleMode?: CameraAngleMode;
+    cameraAngle?: CameraAnglePreset | null;
+    previewMode?: "animatic_sheet" | "draft_motion";
+    sheetLayout?: {
+      cols: number;
+      rows: number;
+      shotIds?: string[];
+      lookIndices?: number[];
+      propIds?: string[];
+    };
+    accessoryItems?: string[];
+    locationMultiAngle?: boolean;
   }>().notNull().default({}),
   taskInput: jsonb("task_input").$type<unknown>(),
   prompt: text("prompt").notNull(),
@@ -950,8 +993,9 @@ export const generationJobs = pgTable("generation_jobs", {
   providerState: varchar("provider_state", { length: 24 }).notNull().default("NOT_SUBMITTED"),
   priority: integer("priority").notNull().default(0),
   providerBudget: bigint("provider_budget_micro_usd", { mode: "number" }),
-  providerEndpoint: varchar("provider_endpoint", { length: 120 }),
-  providerRequestId: varchar("provider_request_id", { length: 120 }),
+  providerEndpoint: varchar("provider_endpoint", { length: 160 }),
+  providerRequestId: varchar("provider_request_id", { length: 160 }),
+  providerKeyId: uuid("provider_key_id").references((): AnyPgColumn => elevenlabsApiKeys.id, { onDelete: "set null" }),
   errorCode: varchar("error_code", { length: 48 }),
   result: jsonb("result").$type<unknown>(),
   createdAt: createdAt(),
@@ -1038,7 +1082,7 @@ export const mockSubscriptions = pgTable("mock_subscriptions", {
 
 export const voucherDiscountTypes = ["percentage", "fixed", "percentage_capped"] as const;
 export const voucherAppliesTo = ["all", "subscription", "topup"] as const;
-export const voucherRedemptionStatuses = ["RESERVED", "REDEEMED", "RELEASED"] as const;
+export const voucherRedemptionStatuses = ["RESERVED", "REDEEMED", "RELEASED", "REFUNDED"] as const;
 
 export const vouchers = pgTable("vouchers", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -1058,9 +1102,12 @@ export const vouchers = pgTable("vouchers", {
   maxUsesPerUser: integer("max_uses_per_user"),
   recurringCycles: integer("recurring_cycles"),
   firstPurchaseOnly: boolean("first_purchase_only").notNull().default(false),
+  isFreePlanVoucher: boolean("is_free_plan_voucher").notNull().default(false),
+  isPublicPromo: boolean("is_public_promo").notNull().default(false),
   active: boolean("active").notNull().default(true),
   dodoDiscountCode: varchar("dodo_discount_code", { length: 32 }),
   dodoDiscountId: varchar("dodo_discount_id", { length: 80 }),
+  dodoSyncedAt: time("dodo_synced_at"),
   createdBy: uuid("created_by").references(() => user.id, { onDelete: "set null" }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -1111,7 +1158,7 @@ export const checkoutIntents = pgTable("checkout_intents", {
   uniqueIndex("checkout_intents_provider_payment_idx").on(table.providerPaymentId).where(sql`${table.providerPaymentId} IS NOT NULL`),
   check("checkout_intents_status", sql`${table.status} IN ('PENDING', 'PAID', 'CANCELLED', 'REFUNDED')`),
   check("checkout_intents_interval_check", sql`${table.billingInterval} IN ('month', 'year')`),
-  check("checkout_intents_amounts", sql`${table.priceCents} > 0 AND ${table.credits} > 0 AND ${table.discountCents} >= 0`),
+  check("checkout_intents_amounts", sql`${table.priceCents} >= 0 AND ${table.credits} > 0 AND ${table.discountCents} >= 0`),
 ]);
 
 export const referralStatuses = [
@@ -1180,16 +1227,25 @@ export const voucherRedemptions = pgTable("voucher_redemptions", {
   ownerUserId: uuid("owner_user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
   checkoutIntentId: uuid("checkout_intent_id").notNull().unique().references(() => checkoutIntents.id, { onDelete: "cascade" }),
   paymentMode: varchar("payment_mode", { length: 16 }).notNull(),
+  userEmailSnapshot: varchar("user_email_snapshot", { length: 320 }),
+  itemKind: varchar("item_kind", { length: 24 }),
+  itemCode: varchar("item_code", { length: 32 }),
+  billingInterval: varchar("billing_interval", { length: 10 }).$type<BillingInterval>(),
+  providerPaymentId: varchar("provider_payment_id", { length: 80 }),
+  providerSubscriptionId: varchar("provider_subscription_id", { length: 80 }),
+  clientIpHash: varchar("client_ip_hash", { length: 64 }),
   originalPriceCents: integer("original_price_cents").notNull(),
   discountCents: integer("discount_cents").notNull(),
   finalPriceCents: integer("final_price_cents").notNull(),
   status: varchar("status", { length: 16, enum: voucherRedemptionStatuses }).notNull().default("RESERVED"),
+  settledAt: time("settled_at"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (table) => [
   index("voucher_redemptions_voucher_status_idx").on(table.voucherId, table.status),
   index("voucher_redemptions_owner_voucher_idx").on(table.ownerUserId, table.voucherId, table.status),
-  check("voucher_redemptions_status_check", sql`${table.status} IN ('RESERVED', 'REDEEMED', 'RELEASED')`),
+  index("voucher_redemptions_created_idx").on(table.createdAt),
+  check("voucher_redemptions_status_check", sql`${table.status} IN ('RESERVED', 'REDEEMED', 'RELEASED', 'REFUNDED')`),
 ]);
 
 export const mcpTokens = pgTable("mcp_tokens", {
@@ -1589,4 +1645,206 @@ export const organizationInvitations = pgTable("organization_invitations", {
   index("organization_invitations_org_idx").on(table.organizationId, table.createdAt),
   check("organization_invitations_role_check", sql`${table.role} IN ('admin', 'editor', 'reviewer')`),
   check("organization_invitations_expiry_check", sql`${table.expiresAt} > ${table.createdAt}`),
+]);
+
+// ── ElevenLabs Dynamic Multi-Key Failover Pool ──
+
+export const elevenlabsApiKeys = pgTable("elevenlabs_api_keys", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  label: varchar("label", { length: 80 }).notNull(),
+  keyPrefix: varchar("key_prefix", { length: 24 }).notNull(),
+  encryptedKey: text("encrypted_key").notNull(),
+  priority: integer("priority").notNull().default(10),
+  enabled: boolean("enabled").notNull().default(true),
+  isActivePointer: boolean("is_active_pointer").notNull().default(false),
+  lastErrorCode: varchar("last_error_code", { length: 48 }),
+  lastErrorMessage: text("last_error_message"),
+  lastErrorAt: time("last_error_at"),
+  consecutiveErrors: integer("consecutive_errors").notNull().default(0),
+  lastUsedAt: time("last_used_at"),
+  cachedRemainingCredits: bigint("cached_remaining_credits", { mode: "number" }),
+  cachedCreditLimit: bigint("cached_credit_limit", { mode: "number" }),
+  cachedCharacterCount: bigint("cached_character_count", { mode: "number" }),
+  cachedTier: varchar("cached_tier", { length: 48 }),
+  cachedNextResetAt: time("cached_next_reset_at"),
+  creditsCheckedAt: time("credits_checked_at"),
+  createdBy: uuid("created_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  index("elevenlabs_api_keys_priority_idx").on(table.enabled, table.priority, table.createdAt),
+  uniqueIndex("elevenlabs_api_keys_single_active_idx").on(table.isActivePointer).where(sql`${table.isActivePointer} = true`),
+  check("elevenlabs_api_keys_priority_check", sql`${table.priority} >= 0`),
+  check("elevenlabs_api_keys_errors_check", sql`${table.consecutiveErrors} >= 0`),
+]);
+
+// ── Dynamic Credit Top-Up Packs ──
+
+export const creditTopupPacks = pgTable("credit_topup_packs", {
+  code: varchar("code", { length: 24 }).primaryKey(),
+  name: varchar("name", { length: 80 }).notNull(),
+  credits: integer("credits").notNull(),
+  priceCents: integer("price_cents").notNull(),
+  currency: varchar("currency", { length: 3 }).notNull().default("USD"),
+  active: boolean("active").notNull().default(true),
+  sortOrder: integer("sort_order").notNull().default(10),
+  dodoProductIdTest: varchar("dodo_product_id_test", { length: 80 }),
+  dodoProductIdLive: varchar("dodo_product_id_live", { length: 80 }),
+  updatedBy: uuid("updated_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  check("credit_topup_packs_positive_check", sql`${table.credits} > 0 AND ${table.priceCents} > 0`),
+]);
+
+// ── Admin Scheduled Bonus Credit Resets (Replenish to 100% Plan Quota) ──
+
+export const creditResetScheduleTypes = ["once", "recurring_weekly", "recurring_monthly"] as const;
+export type CreditResetScheduleType = (typeof creditResetScheduleTypes)[number];
+
+export const creditResetSchedules = pgTable("credit_reset_schedules", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: varchar("name", { length: 120 }).notNull(),
+  description: text("description").notNull().default(""),
+  scheduleType: varchar("schedule_type", { length: 24 }).$type<CreditResetScheduleType>().notNull().default("once"),
+  nextRunAt: time("next_run_at"),
+  dayOfMonth: integer("day_of_month"),
+  dayOfWeek: integer("day_of_week"),
+  hourJakarta: integer("hour_jakarta").notNull().default(0),
+  minuteJakarta: integer("minute_jakarta").notNull().default(0),
+  targetPlanCodes: jsonb("target_plan_codes").$type<string[] | null>(),
+  expiryDays: integer("expiry_days").notNull().default(30),
+  sendEmailNotice: boolean("send_email_notice").notNull().default(false),
+  active: boolean("active").notNull().default(true),
+  lastRunAt: time("last_run_at"),
+  createdBy: uuid("created_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  index("credit_reset_schedules_due_idx").on(table.active, table.nextRunAt),
+  check("credit_reset_schedules_type_check", sql`${table.scheduleType} IN ('once', 'recurring_weekly', 'recurring_monthly')`),
+  check("credit_reset_schedules_time_check", sql`${table.hourJakarta} BETWEEN 0 AND 23 AND ${table.minuteJakarta} BETWEEN 0 AND 59 AND ${table.expiryDays} BETWEEN 1 AND 365`),
+]);
+
+export const creditResetRuns = pgTable("credit_reset_runs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  scheduleId: uuid("schedule_id").notNull().references(() => creditResetSchedules.id, { onDelete: "cascade" }),
+  runKey: varchar("run_key", { length: 128 }).notNull().unique(),
+  triggeredBy: uuid("triggered_by").references(() => user.id, { onDelete: "set null" }),
+  status: varchar("status", { length: 20 }).notNull().default("RUNNING"),
+  eligibleUsers: integer("eligible_users").notNull().default(0),
+  replenishedUsers: integer("replenished_users").notNull().default(0),
+  totalCreditsGranted: integer("total_credits_granted").notNull().default(0),
+  breakdownByPlan: jsonb("breakdown_by_plan").$type<Record<string, { users: number; credits: number }>>().notNull().default({}),
+  errorMessage: text("error_message"),
+  startedAt: time("started_at").notNull().defaultNow(),
+  completedAt: time("completed_at"),
+}, (table) => [
+  index("credit_reset_runs_schedule_idx").on(table.scheduleId, table.startedAt),
+  check("credit_reset_runs_status_check", sql`${table.status} IN ('RUNNING', 'COMPLETED', 'FAILED')`),
+]);
+
+// ── Enhanced Onboarding Survey Responses (Marketing & Attribution) ──
+
+export const onboardingDiscoverySources = [
+  "youtube",
+  "tiktok",
+  "instagram",
+  "twitter_x",
+  "google_search",
+  "friend_referral",
+  "ai_community",
+  "blog_article",
+  "product_hunt",
+  "other",
+] as const;
+export type OnboardingDiscoverySource = (typeof onboardingDiscoverySources)[number];
+
+export const onboardingCreatorRoles = [
+  "solo_creator",
+  "filmmaker",
+  "marketer_ads",
+  "writer_novelist",
+  "game_dev",
+  "agency_studio",
+  "educator_student",
+  "hobbyist",
+] as const;
+export type OnboardingCreatorRole = (typeof onboardingCreatorRoles)[number];
+
+export const onboardingExperienceLevels = ["beginner", "intermediate", "pro"] as const;
+export type OnboardingExperienceLevel = (typeof onboardingExperienceLevels)[number];
+
+export const onboardingPrimaryFormats = [
+  "vertical_shorts",
+  "youtube_landscape",
+  "social_ads",
+  "comic_storyboard",
+  "podcast_audio",
+] as const;
+export type OnboardingPrimaryFormat = (typeof onboardingPrimaryFormats)[number];
+
+export const onboardingTeamSizes = ["solo", "small_2_5", "team_6_plus"] as const;
+export type OnboardingTeamSize = (typeof onboardingTeamSizes)[number];
+
+export const userOnboardingResponses = pgTable("user_onboarding_responses", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().unique().references(() => user.id, { onDelete: "cascade" }),
+  discoverySource: varchar("discovery_source", { length: 32 }).$type<OnboardingDiscoverySource>().notNull(),
+  discoveryDetail: varchar("discovery_detail", { length: 240 }).notNull().default(""),
+  creatorRole: varchar("creator_role", { length: 32 }).$type<OnboardingCreatorRole>().notNull(),
+  experienceLevel: varchar("experience_level", { length: 24 }).$type<OnboardingExperienceLevel>().notNull().default("beginner"),
+  primaryGoal: varchar("primary_goal", { length: 32 }).$type<OnboardingGoal>().notNull(),
+  primaryFormat: varchar("primary_format", { length: 32 }).$type<OnboardingPrimaryFormat>().notNull().default("vertical_shorts"),
+  teamSize: varchar("team_size", { length: 24 }).$type<OnboardingTeamSize>().notNull().default("solo"),
+  uiLocale: varchar("ui_locale", { length: 8 }).notNull().default("en"),
+  storyLanguage: varchar("story_language", { length: 35 }).notNull().default("en"),
+  starterAction: varchar("starter_action", { length: 24 }).notNull().default("sample"),
+  completedAt: time("completed_at").notNull().defaultNow(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  index("user_onboarding_responses_source_idx").on(table.discoverySource, table.completedAt),
+  index("user_onboarding_responses_role_idx").on(table.creatorRole, table.completedAt),
+]);
+
+// ── Higgsfield-Style Fast-Paced Trailer / Commercial Ad Generations ──
+
+export const trailerPresets = [
+  "higgsfield_hype",
+  "viral_social_reel",
+  "cinematic_teaser",
+  "product_promo_ad",
+] as const;
+export type TrailerPreset = (typeof trailerPresets)[number];
+
+export const trailerModes = ["remix_existing", "generate_fresh"] as const;
+export type TrailerMode = (typeof trailerModes)[number];
+
+export const trailerGenerations = pgTable("trailer_generations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  universeId: uuid("universe_id").notNull().references(() => universes.id, { onDelete: "cascade" }),
+  storyId: uuid("story_id").references(() => stories.id, { onDelete: "set null" }),
+  ownerUserId: uuid("owner_user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  title: varchar("title", { length: 120 }).notNull(),
+  preset: varchar("preset", { length: 32 }).$type<TrailerPreset>().notNull(),
+  mode: varchar("mode", { length: 24 }).$type<TrailerMode>().notNull().default("remix_existing"),
+  aspectRatio: varchar("aspect_ratio", { length: 12 }).notNull().default("9:16"),
+  targetDurationSec: integer("target_duration_sec").notNull().default(15),
+  hookHeadline: varchar("hook_headline", { length: 160 }).notNull().default(""),
+  ctaText: varchar("cta_text", { length: 160 }).notNull().default(""),
+  beatSheet: jsonb("beat_sheet").$type<Array<{
+    index: number;
+    durationMs: number;
+    headline: string;
+    visualPrompt: string;
+    cameraAngle: string;
+    motion: string;
+    sfxCue: string;
+    assetId?: string | null;
+  }>>().notNull().default([]),
+  createdAt: createdAt(),
+}, (table) => [
+  index("trailer_generations_universe_idx").on(table.universeId, table.createdAt),
+  check("trailer_generations_duration_check", sql`${table.targetDurationSec} BETWEEN 10 AND 60`),
 ]);

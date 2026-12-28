@@ -5,6 +5,7 @@ import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import sharp from "sharp";
 import { getDatabase } from "@/db/client";
 import {
+  characterReferenceSlots,
   characterVersions,
   characters,
   locations,
@@ -131,6 +132,17 @@ async function readAssetBuffer(ownerUserId: string, universeId: string, assetId:
   return Buffer.concat(chunks);
 }
 
+type CachedVisionEntry = {
+  expiresAt: number;
+  overallScore: number | null;
+  paletteScore: number;
+  lightingScore: number;
+  recommendations: string[];
+};
+const visionResultCache = new Map<string, CachedVisionEntry>();
+const VISION_CACHE_TTL_MS = 15 * 60_000;
+const MAX_VISION_REFS = 3;
+
 export async function analyzeShotVisualConsistency(
   actorId: string,
   shotId: string,
@@ -202,11 +214,20 @@ export async function analyzeShotVisualConsistency(
   const refTargets: Array<{ assetId: string; role: "character" | "location"; label: string }> = [];
   const castIds = [...new Set([row.shot.characterVersionId, ...(row.shot.production.castVersionIds ?? [])].filter((id): id is string => Boolean(id)))];
   if (castIds.length) {
-    const cast = await db.select({ imageId: characterVersions.imageId, label: characters.name })
-      .from(characterVersions).innerJoin(characters, eq(characterVersions.characterId, characters.id))
-      .where(and(inArray(characterVersions.id, castIds), eq(characters.universeId, row.universeId), isNotNull(characterVersions.approvedAt)));
-    for (const character of cast) if (character.imageId && character.imageId !== shotAssetId) {
-      refTargets.push({ assetId: character.imageId, role: "character", label: character.label });
+    const [cast, masterSheets] = await Promise.all([
+      db.select({ versionId: characterVersions.id, imageId: characterVersions.imageId, label: characters.name })
+        .from(characterVersions).innerJoin(characters, eq(characterVersions.characterId, characters.id))
+        .where(and(inArray(characterVersions.id, castIds), eq(characters.universeId, row.universeId), isNotNull(characterVersions.approvedAt))),
+      db.select({ versionId: characterReferenceSlots.versionId, assetId: characterReferenceSlots.assetId })
+        .from(characterReferenceSlots)
+        .where(and(inArray(characterReferenceSlots.versionId, castIds), eq(characterReferenceSlots.slot, "masterSheet"))),
+    ]);
+    const masterByVersion = new Map(masterSheets.map((m) => [m.versionId, m.assetId]));
+    for (const character of cast) {
+      const preferredId = masterByVersion.get(character.versionId) ?? character.imageId;
+      if (preferredId && preferredId !== shotAssetId) {
+        refTargets.push({ assetId: preferredId, role: "character", label: character.label });
+      }
     }
   }
   if (row.scene.locationVersionId) {
@@ -290,6 +311,16 @@ export async function analyzeShotVisualConsistency(
     allowLiveVision = (role === "owner" || role === "editor") && Boolean(effective.limits.advancedContinuity);
   }
   if (allowLiveVision && openRouterKey) {
+    const selectedVisionRefs = comparisons.slice(0, MAX_VISION_REFS);
+    const cacheKey = `${shotAssetId}:${selectedVisionRefs.map((c) => c.referenceAssetId).sort().join(",")}`;
+    const cached = visionResultCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      finalOverall = cached.overallScore;
+      finalPalette = cached.paletteScore;
+      finalLighting = cached.lightingScore;
+      finalRecs = cached.recommendations;
+      mode = "vision_llm";
+    } else {
     let budgetJobId: string | null = null;
     let succeeded = false;
     try {
@@ -319,13 +350,20 @@ export async function analyzeShotVisualConsistency(
         },
       });
       const parts = [{ type: "text" as const, text: "Compare the shot with each labeled approved reference: character identity, wardrobe, relevant props, location, palette and lighting. Report uncertain identity instead of guessing. Return JSON {overallScore,paletteScore,lightingScore,identityEvaluated,recommendations}." }, await image(shotBuf)];
-      for (const comparison of comparisons.slice(0, 6)) {
+      for (const comparison of selectedVisionRefs) {
         const buffer = await readAssetBuffer(row.ownerUserId, row.universeId, comparison.referenceAssetId);
         if (buffer) parts.push({ type: "text", text: `${comparison.referenceRole}: ${comparison.referenceLabel}` }, await image(buffer));
       }
-      const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST", headers: { authorization: `Bearer ${openRouterKey}`, "content-type": "application/json" },
-        body: JSON.stringify({ model: visionModel, response_format: { type: "json_object" }, max_tokens: 350,
+      const openRouterBase = process.env.OPENROUTER_BASE_URL?.trim() || "https://openrouter.ai/api/v1/chat/completions";
+      const response = await fetch(openRouterBase, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${openRouterKey}`,
+          "content-type": "application/json",
+          "HTTP-Referer": process.env.APP_URL?.trim() || "https://kisalora.app",
+          "X-Title": "Kisalora Studio",
+        },
+        body: JSON.stringify({ model: visionModel, response_format: { type: "json_object" }, max_tokens: 300,
           messages: [{ role: "user", content: parts }] }),
         signal: AbortSignal.timeout(20000),
       });
@@ -340,6 +378,14 @@ export async function analyzeShotVisualConsistency(
         finalRecs = parsed.recommendations;
         mode = "vision_llm";
         succeeded = true;
+        if (visionResultCache.size > 200) visionResultCache.clear();
+        visionResultCache.set(cacheKey, {
+          expiresAt: Date.now() + VISION_CACHE_TTL_MS,
+          overallScore: finalOverall,
+          paletteScore: finalPalette,
+          lightingScore: finalLighting,
+          recommendations: finalRecs,
+        });
       }
     } catch {
       finalRecs = [...recommendations, "Vision review unavailable; review character identity manually."];
@@ -347,6 +393,7 @@ export async function analyzeShotVisualConsistency(
       if (budgetJobId) await db.update(generationJobs).set({ status: succeeded ? "COMPLETED" : "FAILED",
         providerState: succeeded ? "SUCCEEDED" : "UNKNOWN", leaseUntil: null,
         updatedAt: new Date() }).where(eq(generationJobs.id, budgetJobId));
+    }
     }
   }
 

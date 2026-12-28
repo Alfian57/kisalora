@@ -3,14 +3,21 @@ import { eq } from "drizzle-orm";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { betterAuth } from "better-auth";
 import { emailOTP } from "better-auth/plugins/email-otp";
+import { hasLocale } from "next-intl";
 import { cookies, headers } from "next/headers";
 import { after } from "next/server";
 import { getDatabase } from "@/db/client";
 import { account, rateLimit, session, user as authUser, verification } from "@/db/schema";
+import { routing } from "@/i18n/routing";
 import { getAuthConfig } from "@/lib/config";
+import { createLogger } from "@/lib/logger";
+import { resolveClientIp } from "@/lib/net/client-ip";
+import { importExternalUserAvatar } from "@/modules/asset/avatar";
 import { decodeReferralCookie, REFERRAL_COOKIE_NAME } from "@/modules/referral/cookie";
 import { attributeReferralOnSignup } from "@/modules/referral/service";
 import { sendAuthMail } from "./mail";
+
+const log = createLogger("auth");
 
 function createAuth() {
   const settings = getAuthConfig();
@@ -19,8 +26,10 @@ function createAuth() {
     after(async () => {
       try {
         await sendAuthMail(settings, "reset", email, url, request);
-      } catch {
-        console.error("[auth] Transactional email delivery failed.");
+      } catch (err) {
+        log.error("Transactional password reset email delivery failed", {
+          error: err instanceof Error ? err.message.slice(0, 160) : String(err).slice(0, 160),
+        });
       }
     });
     return Promise.resolve();
@@ -39,8 +48,14 @@ function createAuth() {
       useSecureCookies: settings.production,
       database: { generateId: "uuid" },
       ipAddress: {
-        ipAddressHeaders: ["x-real-ip"],
+        ipAddressHeaders: ["cf-connecting-ip", "x-real-ip"],
         disableIpTracking: !settings.production,
+      },
+    },
+    account: {
+      accountLinking: {
+        enabled: true,
+        trustedProviders: ["google"],
       },
     },
     trustedOrigins: [settings.url],
@@ -84,19 +99,51 @@ function createAuth() {
       },
     },
     socialProviders: settings.googleClientId && settings.googleClientSecret
-      ? { google: { clientId: settings.googleClientId, clientSecret: settings.googleClientSecret } }
+      ? {
+          google: {
+            clientId: settings.googleClientId,
+            clientSecret: settings.googleClientSecret,
+            prompt: "select_account",
+          },
+        }
       : {},
     databaseHooks: {
       user: {
         create: {
+          before: async (draftUser) => {
+            try {
+              const [cookieStore, headerStore] = await Promise.all([cookies(), headers()]);
+              const candidate = headerStore.get("x-kisalora-locale") ?? cookieStore.get("NEXT_LOCALE")?.value;
+              const locale = hasLocale(routing.locales, candidate) ? candidate : routing.defaultLocale;
+              return { data: { ...draftUser, locale } };
+            } catch {
+              return { data: draftUser };
+            }
+          },
           after: async (createdUser) => {
+            // 1. Best-effort safe import of Google OAuth avatar into private WebP storage
+            if (typeof createdUser.image === "string" && createdUser.image.startsWith("https://")) {
+              after(async () => {
+                const imported = await importExternalUserAvatar(getDatabase(), createdUser.id, createdUser.image!).catch(() => null);
+                if (!imported) {
+                  // Clear raw external URL so Kisalora never hotlinks third-party avatar URLs
+                  await getDatabase()
+                    .update(authUser)
+                    .set({ image: null, updatedAt: new Date() })
+                    .where(eq(authUser.id, createdUser.id))
+                    .catch(() => undefined);
+                }
+              });
+            }
+
+            // 2. Referral attribution from header or signed cookie (works across both Email & Google OAuth!)
             try {
               const [cookieStore, headerStore] = await Promise.all([cookies(), headers()]);
               const headerRef = headerStore.get("x-kisalora-ref")?.trim();
               const cookieRef = decodeReferralCookie(cookieStore.get(REFERRAL_COOKIE_NAME)?.value);
               const referralCode = headerRef || cookieRef;
               if (!referralCode) return;
-              const ip = headerStore.get("x-real-ip") ?? headerStore.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+              const ip = resolveClientIp(headerStore);
               await attributeReferralOnSignup(getDatabase(), {
                 refereeUserId: createdUser.id,
                 refereeEmail: createdUser.email,

@@ -162,6 +162,13 @@
       "when": 1798203307619,
       "tag": "0022_generation_quotes_llm_provider_modes",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798425368966,
+      "tag": "0023_elevenlabs_v2_platform",
+      "breakpoints": true
     }
   ]
 }

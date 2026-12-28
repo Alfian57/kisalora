@@ -8,6 +8,7 @@ import { FieldCaption } from "@/app/form-fields";
 import { ModelBrandLogo } from "@/app/model-select-dropdown";
 import { Icon } from "@/app/studio-icon";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import { formatAppDate } from "@/lib/time/jakarta";
 import type messages from "@/messages/en.json";
 import workspace from "@/app/workspace.module.css";
 import { modelKinds, MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT, type ModelKind } from "@/modules/generation/model-registry";
@@ -42,7 +43,7 @@ export function ModelSettings({
   const active = models.filter((model) => model.active);
   const llmModels = active.filter((model) => (model.kind ?? "image") === "llm");
 
-  async function syncFromFal() {
+  async function syncCatalog() {
     if (syncing) return;
     setSyncing(true);
     try {
@@ -58,12 +59,12 @@ export function ModelSettings({
       );
       notifySuccess(
         isId
-          ? `Sinkronisasi fal.ai selesai: ${result.updatedCount} diperbarui, ${result.driftAlertCount} peringatan drift harga.`
-          : `fal.ai sync complete: ${result.updatedCount} updated, ${result.driftAlertCount} price drift alerts.`,
+          ? `Sinkronisasi ElevenLabs selesai: ${result.updatedCount} diperbarui, ${result.driftAlertCount} peringatan drift harga.`
+          : `ElevenLabs catalog sync complete: ${result.updatedCount} updated, ${result.driftAlertCount} price drift alerts.`,
       );
       router.refresh();
     } catch {
-      notifyError(isId ? "Sinkronisasi fal.ai gagal." : "fal.ai catalog sync failed.");
+      notifyError(isId ? "Sinkronisasi katalog ElevenLabs gagal." : "ElevenLabs catalog sync failed.");
     } finally {
       setSyncing(false);
     }
@@ -73,11 +74,11 @@ export function ModelSettings({
     <div className={styles.pageStack}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
         <AdminHeading icon="sliders" title={copy.modelsTitle} description={copy.modelsDescription} />
-        <button type="button" className={workspace.secondary} disabled={syncing} onClick={() => void syncFromFal()}>
+        <button type="button" className={workspace.secondary} disabled={syncing} onClick={() => void syncCatalog()}>
           <Icon name="refresh" size={15} />
           {syncing
-            ? (isId ? "Menyinkronkan fal.ai..." : "Syncing fal.ai...")
-            : (isId ? "Sinkronisasi dari fal.ai" : "Sync from fal.ai")}
+            ? (isId ? "Menyinkronkan ElevenLabs..." : "Syncing ElevenLabs...")
+            : (isId ? "Sinkronisasi Katalog ElevenLabs" : "Sync ElevenLabs Catalog")}
         </button>
       </div>
       <SupportChatModelCard copy={copy} llmModels={llmModels} summary={supportChat} />
@@ -170,7 +171,7 @@ function ModelVersion({ copy, model, isId }: { copy: Copy; model: AdminModelVers
               <span>·</span>
               <span>{copy.version} {model.version}</span>
               <span>·</span>
-              <span>{model.provider ?? "fal"}</span>
+              <span>{model.provider ?? "elevenlabs"}</span>
               <span>·</span>
               <span>{model.tier ?? "standard"}</span>
               {durationLabel && <><span>·</span><span>{durationLabel}</span></>}
@@ -178,7 +179,7 @@ function ModelVersion({ copy, model, isId }: { copy: Copy; model: AdminModelVers
                 <>
                   <span>·</span>
                   <span>
-                    {isId ? "Sync" : "Synced"} {new Date(model.lastSyncedAt).toLocaleDateString(isId ? "id-ID" : "en-US")}
+                    {isId ? "Sync" : "Synced"} {formatAppDate(model.lastSyncedAt, isId ? "id" : "en")}
                   </span>
                 </>
               )}

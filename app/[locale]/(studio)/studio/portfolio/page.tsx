@@ -15,7 +15,7 @@ async function PortfolioSettingsContent({ searchParams }: { searchParams: Search
   const account = await requireAccount(locale);
   const parsedPage = pageSchema.safeParse(Array.isArray(search.page) ? search.page[0] : search.page);
   const requestedPage = parsedPage.success ? parsedPage.data : 1;
-  const [{ profile }, community] = await Promise.all([
+  const [{ profile, entries }, community] = await Promise.all([
     readPortfolioWorkspace(account.id),
     listPublishedPortfolios({ viewerId: account.id, page: requestedPage, pageSize: 12, excludeOwn: true }),
   ]);
@@ -25,6 +25,10 @@ async function PortfolioSettingsContent({ searchParams }: { searchParams: Search
       copy={portfolio}
       locale={locale}
       profile={profile}
+      myEntries={entries.map((e) => ({
+        ...e,
+        updatedAt: e.updatedAt.toISOString(),
+      }))}
       community={{
         ...community,
         items: community.items.map((item) => ({

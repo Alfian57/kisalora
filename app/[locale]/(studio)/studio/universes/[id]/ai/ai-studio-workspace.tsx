@@ -12,6 +12,7 @@ import type { PlanLimits } from "@/modules/plans/catalog";
 import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import { ResizableColumns } from "../resizable-panels";
 import { AiPromptWorkbench } from "./ai-prompt-drawer";
+import { AudioLabPanel } from "./audio-lab-panel";
 import { SceneGeneratorPanel } from "./scene-generator-panel";
 import {
   UniverseContextPanel,
@@ -20,7 +21,7 @@ import {
 } from "./universe-context-panel";
 import css from "./ai-studio.module.css";
 
-type StudioTab = "image" | "video" | "scene" | "voice";
+type StudioTab = "image" | "video" | "scene" | "voice" | "audioLab";
 
 export type JobFeedItem = {
   id: string;
@@ -28,7 +29,7 @@ export type JobFeedItem = {
   modelCode: string;
   creditAmount: number;
   assetId: string | null;
-  provider: "mock" | "fal" | "openrouter" | "direct";
+  provider: "mock" | "elevenlabs" | "openrouter" | "direct";
   createdAt: string;
   approvedAt: string | null;
   cancelRequestedAt: string | null;
@@ -44,7 +45,7 @@ type Props = {
   initialRefs?: string[];
   status: {
     available: boolean;
-    providerMode: "off" | "mock" | "fal";
+    providerMode: "off" | "mock" | "elevenlabs";
     workerOnline: boolean;
     availableCredits: number;
     planCode: string;
@@ -58,10 +59,12 @@ type Props = {
   worldStyle: string;
   stories: Array<{ value: string; label: string }>;
   images: Array<{ id: string; title: string }>;
+  videos?: Array<{ id: string; title: string }>;
+  audios?: Array<{ id: string; title: string }>;
   initialJobs: JobFeedItem[];
 };
 
-const validTabs: readonly StudioTab[] = ["image", "video", "scene", "voice"];
+const validTabs: readonly StudioTab[] = ["image", "video", "scene", "voice", "audioLab"];
 
 export function AiStudioWorkspace({
   universeId,
@@ -80,6 +83,8 @@ export function AiStudioWorkspace({
   worldStyle,
   stories,
   images,
+  videos = [],
+  audios = [],
   initialJobs,
 }: Props) {
   const t = useTranslations("aiStudio");
@@ -175,7 +180,7 @@ export function AiStudioWorkspace({
     await refreshQueue();
   }
 
-  const provider = status.providerMode === "fal" ? "fal" as const : "mock" as const;
+  const provider = status.providerMode === "elevenlabs" ? "elevenlabs" as const : "mock" as const;
 
   return (
     <section className={css.workspace}>
@@ -186,7 +191,7 @@ export function AiStudioWorkspace({
         </div>
 
         <div className={css.tabs} role="tablist" aria-label={t("title")} data-tour="ai-tabs">
-          {(["image", "video", "scene", "voice"] as const).map((entry) => (
+          {(["image", "video", "scene", "voice", "audioLab"] as const).map((entry) => (
             <button
               key={entry}
               type="button"
@@ -199,7 +204,8 @@ export function AiStudioWorkspace({
                 name={
                   entry === "image" ? "image"
                     : entry === "video" ? "film"
-                      : entry === "scene" ? "storyboard" : "mic"
+                      : entry === "scene" ? "storyboard"
+                        : entry === "audioLab" ? "sliders" : "mic"
                 }
                 size={14}
               />
@@ -221,7 +227,7 @@ export function AiStudioWorkspace({
             <div data-tour="ai-context">
               <UniverseContextPanel
                 path={path}
-                activeTab={tab}
+                activeTab={tab === "audioLab" ? "voice" : tab}
                 promptDraft={activePromptDraft}
                 worldStyleTitle={worldStyleTitle}
                 worldStyle={worldStyle}
@@ -259,6 +265,20 @@ export function AiStudioWorkspace({
                 onReferenceLimitChange={setReferenceLimit}
                 onJobCreated={() => { void refreshQueue(); }}
                 onSwitchToImage={() => selectTab("image")}
+              />
+            )}
+
+            {tab === "audioLab" && (
+              <AudioLabPanel
+                universeId={universeId}
+                path={path}
+                planCode={status.planCode}
+                limits={status.limits}
+                provider={provider}
+                editable={editable}
+                videos={videos}
+                audios={audios}
+                onJobCreated={() => { void refreshQueue(); }}
               />
             )}
 
@@ -323,7 +343,7 @@ function JobCard({
 }) {
   const t = useTranslations("aiStudio");
   const isVideo = job.modelCode.startsWith("video");
-  const isAudio = job.modelCode.startsWith("voice");
+  const isAudio = job.modelCode.startsWith("voice") || job.modelCode.startsWith("audio");
   const mediaSrc = job.assetId ? `/api/v1/assets/${job.assetId}/content` : null;
 
   return (
@@ -336,7 +356,7 @@ function JobCard({
         </span>
       </div>
       <small className={css.muted}>
-        {job.provider === "mock" ? t("providerMock") : job.provider === "fal" ? t("providerFal") : job.provider === "openrouter" ? "OpenRouter" : "LLM"} · {job.creditAmount} cr
+        {job.provider === "mock" ? t("providerMock") : job.provider === "elevenlabs" ? t("providerElevenLabs") : job.provider === "openrouter" ? "OpenRouter" : "LLM"} · {job.creditAmount} cr
       </small>
       {mediaSrc && job.status === "COMPLETED" && (
         <div className={css.jobMedia}>

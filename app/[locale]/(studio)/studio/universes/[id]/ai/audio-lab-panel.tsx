@@ -1,0 +1,440 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { z } from "zod";
+import { FieldCaption } from "@/app/form-fields";
+import { Icon } from "@/app/studio-icon";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import type { PlanLimits } from "@/modules/plans/catalog";
+import css from "./ai-studio.module.css";
+
+type AudioToolId =
+  | "tts"
+  | "dialogue"
+  | "sfx"
+  | "music"
+  | "video_to_music"
+  | "stem_separation"
+  | "audio_isolation"
+  | "voice_changer"
+  | "voice_design"
+  | "dubbing";
+
+type MediaOption = { id: string; title: string };
+
+const TOOL_MODEL_MAP: Record<AudioToolId, string> = {
+  tts: "voice-v3",
+  dialogue: "audio-dialogue",
+  sfx: "audio-sfx",
+  music: "audio-music",
+  video_to_music: "audio-video-to-music",
+  stem_separation: "audio-stem-separation",
+  audio_isolation: "audio-isolation",
+  voice_changer: "audio-voice-changer",
+  voice_design: "audio-voice-design",
+  dubbing: "audio-dubbing",
+};
+
+const quoteSchema = z.object({
+  data: z.object({
+    quoteId: z.uuid(),
+    creditAmount: z.number(),
+    availableCredits: z.number(),
+    canGenerate: z.boolean(),
+    modelCode: z.string(),
+    displayName: z.string().optional(),
+  }),
+});
+
+export function AudioLabPanel({
+  universeId,
+  path,
+  planCode,
+  limits,
+  provider,
+  editable,
+  videos,
+  audios,
+  onJobCreated,
+}: {
+  universeId: string;
+  path: string;
+  planCode: string;
+  limits: PlanLimits;
+  provider: "mock" | "elevenlabs";
+  editable: boolean;
+  videos: MediaOption[];
+  audios: MediaOption[];
+  onJobCreated?: (jobId: string) => void;
+}) {
+  const locale = useLocale();
+  const isId = locale === "id";
+  const t = useTranslations("aiStudio");
+  const router = useRouter();
+
+  const [tool, setTool] = useState<AudioToolId>("sfx");
+  const [prompt, setPrompt] = useState("");
+  const [title, setTitle] = useState("");
+  const [language, setLanguage] = useState<"en" | "id">(isId ? "id" : "en");
+  const [targetLang, setTargetLang] = useState("en");
+  const [durationSec, setDurationSec] = useState(8);
+  const [instrumental, setInstrumental] = useState(true);
+  const [loopSfx, setLoopSfx] = useState(false);
+  const [videoRefId, setVideoRefId] = useState(videos[0]?.id ?? "");
+  const [audioRefId, setAudioRefId] = useState(audios[0]?.id ?? "");
+  const [dialogueScript, setDialogueScript] = useState(
+    isId
+      ? "Kael: Kita tidak punya banyak waktu lagi.\nLyra: Kalau begitu kita mulai sekarang juga!"
+      : "Kael: We are running out of time.\nLyra: Then let's move right now!",
+  );
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [autoBusy, setAutoBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [quote, setQuote] = useState<(z.infer<typeof quoteSchema>["data"] & { key: string }) | null>(null);
+
+  if (!editable) return <p className={css.muted}>{t("readOnlyNotice")}</p>;
+  if (!limits.aiVoiceGeneration) {
+    return (
+      <div className={css.lockedBox}>
+        <h3><Icon name="lock" size={16} />{t("lockedTitle")}</h3>
+        <p className={css.muted}>{t("lockedBody", { plan: planCode })}</p>
+        <Link className={css.btn} href={`/${locale}/studio/billing`}>{t("openBilling")}</Link>
+      </div>
+    );
+  }
+
+  const modelCode = TOOL_MODEL_MAP[tool];
+  const needsVideo = tool === "video_to_music" || tool === "dubbing";
+  const needsAudio = tool === "stem_separation" || tool === "audio_isolation" || tool === "voice_changer";
+  const consentSatisfied = provider !== "elevenlabs" || consent;
+
+  async function applyAuto() {
+    if (autoBusy || busy) return;
+    setAutoBusy(true);
+    try {
+      const surface = tool === "music" || tool === "video_to_music"
+        ? "audio_music"
+        : tool === "dialogue"
+          ? "audio_dialogue"
+          : tool === "tts" || tool === "voice_design"
+            ? "audio_tts"
+            : "audio_sfx";
+      const res = await fetch(`/api/v1/universes/${encodeURIComponent(universeId)}/smart-auto`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ surface, intentText: prompt.trim(), locale: isId ? "id" : "en" }),
+      });
+      if (!res.ok) return;
+      const json = (await res.json()) as { data?: { suggestedPrompt?: string; durationSec?: number; rationale?: string } };
+      if (json.data?.suggestedPrompt) setPrompt(json.data.suggestedPrompt);
+      if (json.data?.durationSec) setDurationSec(json.data.durationSec);
+      if (json.data?.rationale) notifySuccess(json.data.rationale);
+    } finally {
+      setAutoBusy(false);
+    }
+  }
+
+  function buildParameters(): Record<string, unknown> {
+    const base: Record<string, unknown> = {
+      feature: "audio-lab",
+      ...(title.trim() ? { title: title.trim() } : {}),
+    };
+    if (tool === "tts") {
+      return { ...base, text: prompt.trim(), language };
+    }
+    if (tool === "dialogue") {
+      const turns = dialogueScript
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .slice(0, 12)
+        .map((line) => {
+          const idx = line.indexOf(":");
+          const speaker = idx > 0 ? line.slice(0, idx).trim() : "Narrator";
+          const text = idx > 0 ? line.slice(idx + 1).trim() : line;
+          return { speaker: speaker.slice(0, 80), text: text.slice(0, 600) };
+        })
+        .filter((turn) => turn.text.length > 0);
+      return { ...base, text: dialogueScript.trim(), language, dialogueInputs: turns };
+    }
+    if (tool === "sfx") {
+      return { ...base, prompt: prompt.trim(), durationSeconds: Math.max(1, Math.min(22, durationSec)), loop: loopSfx };
+    }
+    if (tool === "music") {
+      return { ...base, prompt: prompt.trim(), durationSeconds: Math.max(10, Math.min(180, durationSec)), forceInstrumental: instrumental };
+    }
+    if (tool === "video_to_music") {
+      return { ...base, prompt: prompt.trim() || "Match video emotion", videoReferenceId: videoRefId };
+    }
+    if (tool === "stem_separation" || tool === "audio_isolation" || tool === "voice_changer") {
+      return { ...base, audioReferenceId: audioRefId, ...(prompt.trim() ? { prompt: prompt.trim() } : {}) };
+    }
+    if (tool === "voice_design") {
+      return { ...base, prompt: prompt.trim(), text: prompt.trim(), language };
+    }
+    // dubbing
+    return { ...base, videoReferenceId: videoRefId, targetLanguage: targetLang, language };
+  }
+
+  async function requestQuote(event: FormEvent) {
+    event.preventDefault();
+    if (busy || !consentSatisfied) return;
+    setBusy(true);
+    setError("");
+    setQuote(null);
+    try {
+      const res = await fetch("/api/v1/generation/quote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          universeId,
+          kind: "audio",
+          modelCode,
+          ...(provider === "elevenlabs" && consent ? { providerProcessingAccepted: true } : {}),
+          parameters: buildParameters(),
+          referenceVersionIds: [],
+        }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+        setError(body?.error?.code === "PLAN_LIMIT_REACHED" ? t("lockedBody", { plan: planCode }) : (body?.error?.message || t("requestFailed")));
+        return;
+      }
+      const parsed = quoteSchema.parse(await res.json());
+      setQuote({ ...parsed.data, key: crypto.randomUUID() });
+    } catch {
+      setError(t("requestFailed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmJob() {
+    if (!quote?.canGenerate || busy || !consentSatisfied) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/api/v1/generation/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": quote.key },
+        body: JSON.stringify({ quoteId: quote.quoteId, acknowledgedWarningIds: [] }),
+      });
+      if (!res.ok) {
+        setError(t("requestFailed"));
+        return;
+      }
+      const json = (await res.json()) as { data: { jobId: string } };
+      setQuote(null);
+      notifySuccess(t("jobSubmitted"));
+      onJobCreated?.(json.data.jobId);
+      router.refresh();
+    } catch {
+      notifyError(t("requestFailed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const toolButtons = [
+    { id: "sfx", labelKey: "audioLab.tools.sfx" },
+    { id: "music", labelKey: "audioLab.tools.music" },
+    { id: "dialogue", labelKey: "audioLab.tools.dialogue" },
+    { id: "tts", labelKey: "audioLab.tools.tts" },
+    { id: "video_to_music", labelKey: "audioLab.tools.videoToMusic" },
+    { id: "stem_separation", labelKey: "audioLab.tools.stemSeparation" },
+    { id: "audio_isolation", labelKey: "audioLab.tools.audioIsolation" },
+    { id: "voice_changer", labelKey: "audioLab.tools.voiceChanger" },
+    { id: "voice_design", labelKey: "audioLab.tools.voiceDesign" },
+    { id: "dubbing", labelKey: "audioLab.tools.dubbing" },
+  ] as const;
+
+  return (
+    <form className={css.card} onSubmit={requestQuote}>
+      <div className={css.cardHead}>
+        <h2><Icon name="mic" size={16} />{t("audioLab.heading")}</h2>
+        <button type="button" className={css.chip} disabled={busy || autoBusy} onClick={() => void applyAuto()}>
+          <Icon name="sparkles" size={13} />
+          {autoBusy ? t("smartAutoLoading") : t("smartAutoButton")}
+        </button>
+      </div>
+      <p className={css.muted}>{t("audioLab.description")}</p>
+
+      <div className={css.presetRow} role="tablist" aria-label={t("audioLab.heading")}>
+        {toolButtons.map((btn) => (
+          <button
+            key={btn.id}
+            type="button"
+            role="tab"
+            className={css.chip}
+            aria-selected={tool === btn.id}
+            onClick={() => {
+              setTool(btn.id);
+              setQuote(null);
+              setError("");
+              if (btn.id === "music") setDurationSec(30);
+              if (btn.id === "sfx") setDurationSec(6);
+            }}
+          >
+            {t(btn.labelKey)}
+          </button>
+        ))}
+      </div>
+
+      {tool === "dialogue" ? (
+        <label className={css.field}>
+          <FieldCaption required>{t("audioLab.dialogueLabel")}</FieldCaption>
+          <textarea
+            required
+            rows={5}
+            maxLength={3500}
+            value={dialogueScript}
+            disabled={busy}
+            onChange={(e) => { setDialogueScript(e.target.value); setQuote(null); }}
+          />
+        </label>
+      ) : (
+        <label className={css.field}>
+          <FieldCaption required={!needsAudio && !needsVideo}>{t("audioLab.promptLabel")}</FieldCaption>
+          <textarea
+            required={!needsAudio && !needsVideo}
+            rows={3}
+            maxLength={2500}
+            value={prompt}
+            disabled={busy}
+            placeholder={t("audioLab.promptPlaceholder")}
+            onChange={(e) => { setPrompt(e.target.value); setQuote(null); }}
+          />
+        </label>
+      )}
+
+      <div className={css.fieldRow}>
+        <label className={css.field}>
+          <FieldCaption>{t("outputTitleLabel")}</FieldCaption>
+          <input maxLength={120} value={title} disabled={busy} onChange={(e) => setTitle(e.target.value)} />
+        </label>
+
+        {(tool === "sfx" || tool === "music") && (
+          <label className={css.field}>
+            <FieldCaption>{t("audioLab.durationLabel")}</FieldCaption>
+            <input
+              type="number"
+              min={tool === "sfx" ? 1 : 10}
+              max={tool === "sfx" ? 22 : 180}
+              value={durationSec}
+              disabled={busy}
+              onChange={(e) => { setDurationSec(Number(e.target.value) || 8); setQuote(null); }}
+            />
+          </label>
+        )}
+
+        {(tool === "tts" || tool === "dialogue" || tool === "voice_design") && (
+          <label className={css.field}>
+            <FieldCaption>{t("languageLabel")}</FieldCaption>
+            <select value={language} disabled={busy} onChange={(e) => setLanguage(e.target.value as "en" | "id")}>
+              <option value="en">{t("english")}</option>
+              <option value="id">{t("indonesian")}</option>
+            </select>
+          </label>
+        )}
+
+        {tool === "dubbing" && (
+          <label className={css.field}>
+            <FieldCaption>{t("audioLab.targetLanguage")}</FieldCaption>
+            <select value={targetLang} disabled={busy} onChange={(e) => setTargetLang(e.target.value)}>
+              <option value="en">English (en)</option>
+              <option value="id">Indonesian (id)</option>
+              <option value="ja">Japanese (ja)</option>
+              <option value="ko">Korean (ko)</option>
+              <option value="es">Spanish (es)</option>
+              <option value="fr">French (fr)</option>
+            </select>
+          </label>
+        )}
+      </div>
+
+      {tool === "music" && (
+        <label className={css.checkRow}>
+          <input type="checkbox" checked={instrumental} disabled={busy} onChange={(e) => setInstrumental(e.target.checked)} />
+          <span>{t("audioLab.instrumentalOnly")}</span>
+        </label>
+      )}
+      {tool === "sfx" && (
+        <label className={css.checkRow}>
+          <input type="checkbox" checked={loopSfx} disabled={busy} onChange={(e) => setLoopSfx(e.target.checked)} />
+          <span>{t("audioLab.loopSfx")}</span>
+        </label>
+      )}
+
+      {needsVideo && (
+        <label className={css.field}>
+          <FieldCaption required>{t("audioLab.sourceVideo")}</FieldCaption>
+          {videos.length === 0 ? (
+            <p className={css.muted}>
+              {t("audioLab.noVideoHint")} <Link href={`${path}/assets`}>{t("openInMedia")}</Link>
+            </p>
+          ) : (
+            <select required value={videoRefId} disabled={busy} onChange={(e) => { setVideoRefId(e.target.value); setQuote(null); }}>
+              {videos.map((v) => <option key={v.id} value={v.id}>{v.title}</option>)}
+            </select>
+          )}
+        </label>
+      )}
+
+      {needsAudio && (
+        <label className={css.field}>
+          <FieldCaption required>{t("audioLab.sourceAudio")}</FieldCaption>
+          {audios.length === 0 ? (
+            <p className={css.muted}>
+              {t("audioLab.noAudioHint")} <Link href={`${path}/assets`}>{t("openInMedia")}</Link>
+            </p>
+          ) : (
+            <select required value={audioRefId} disabled={busy} onChange={(e) => { setAudioRefId(e.target.value); setQuote(null); }}>
+              {audios.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
+            </select>
+          )}
+        </label>
+      )}
+
+      {provider === "elevenlabs" && (
+        <label className={css.checkRow}>
+          <input type="checkbox" checked={consent} disabled={busy} required onChange={(e) => setConsent(e.target.checked)} />
+          <span>{t("providerConsent")}</span>
+        </label>
+      )}
+
+      {error && <p className={css.errorText} role="alert">{error}</p>}
+
+      <div className={css.actions}>
+        <button
+          type="submit"
+          className={css.primaryBtn}
+          disabled={busy || !consentSatisfied || (needsVideo && !videoRefId) || (needsAudio && !audioRefId)}
+        >
+          <Icon name="sparkles" size={15} />
+          {t("estimateAndGenerate")}
+        </button>
+      </div>
+
+      {quote && (
+        <div className={css.quoteBox}>
+          <dl className={css.quoteStats}>
+            <div><dt>{t("costLabel")}</dt><dd>{quote.creditAmount}</dd></div>
+            <div><dt>{t("availableLabel")}</dt><dd>{quote.availableCredits}</dd></div>
+            <div><dt>{t("modelLabel")}</dt><dd>{quote.displayName ?? quote.modelCode}</dd></div>
+          </dl>
+          {!quote.canGenerate && <p className={css.errorText}>{t("insufficientCredits")}</p>}
+          <div className={css.actions}>
+            <button type="button" className={css.btn} disabled={busy} onClick={() => setQuote(null)}>{t("cancel")}</button>
+            <button type="button" className={css.primaryBtn} disabled={busy || !quote.canGenerate} onClick={() => void confirmJob()}>
+              <Icon name="check" size={14} />{t("confirmGenerate")}
+            </button>
+          </div>
+        </div>
+      )}
+    </form>
+  );
+}

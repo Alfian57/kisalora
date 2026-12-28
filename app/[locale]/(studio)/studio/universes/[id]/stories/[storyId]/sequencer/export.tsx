@@ -3,6 +3,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { z } from "zod";
 import { Icon } from "@/app/studio-icon";
 import { FieldCaption } from "@/app/form-fields";
+import { formatAppDateTime } from "@/lib/time/jakarta";
 import { RangePreview } from "./range-preview";
 import { formatExportDuration } from "@/modules/plans/pricing-display";
 import { sceneRange, type Media } from "@/modules/timeline/assembly";
@@ -77,7 +78,7 @@ export function ExportDialog({ project, timeline, history, close, media }: {
   });
   const [scope, setScope] = useState("whole");
   const [sceneId, setSceneId] = useState(scenes[0]?.id);
-  const [custom, setCustom] = useState<TimeRange>({ startMs: 0, endMs: Math.min(duration, max * 1000) });
+  const [custom, setCustom] = useState<TimeRange>({ startMs: 0, endMs: max === null ? duration : Math.min(duration, max * 1000) });
   const [height, setHeight] = useState(limits.maxRenderHeight || 720);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -85,11 +86,13 @@ export function ExportDialog({ project, timeline, history, close, media }: {
     : scope === "section" ? scenes.find((scene) => scene.id === sceneId)?.range ?? custom : custom;
   const length = range.endMs - range.startMs;
   const invalid = length < 34 || range.endMs > duration || !hasVisibleRange(data, range);
-  const canRender = limits.sequencer && limits.renders > 0;
+  const canRender = limits.sequencer && limits.renders !== 0;
+  const overDuration = max !== null && length > max * 1000;
   const warning = !owner ? t("ownerOnly") : !canRender ? t("upgrade") : project.archived ? t("readOnly")
-    : invalid ? t("invalidRange") : length > max * 1000 ? t("overLimit", { max }) : "";
+    : invalid ? t("invalidRange") : overDuration ? t("overLimit", { max }) : "";
   const [w, h] = data.aspectRatio.split(":").map(Number);
-  const width = 2 * Math.round(height * w / h / 2);
+  const outWidth = w < h ? height : 2 * Math.round(height * w / h / 2);
+  const outHeight = w < h ? 2 * Math.round(height * h / w / 2) : height;
 
   async function submit(retryJobId?: string) {
     if (busy) return;
@@ -153,8 +156,12 @@ export function ExportDialog({ project, timeline, history, close, media }: {
         </>}
         {max === 30 && duration > 30_000 && <button type="button" className={styles.secondary}
           onClick={() => { setCustom({ startMs: 0, endMs: 30_000 }); setScope("range"); }}>{t("firstThirtySeconds")}</button>}
-        <p>{t("limit", { max: formatExportDuration(max, locale), count: limits.renders })}</p>
-        <strong>{width} × {height} · {data.fps ?? 30} fps · {timecode(range.startMs, true, data.fps)} – {timecode(range.endMs, true, data.fps)}</strong>
+        <p>
+          {limits.renders === null
+            ? `${formatExportDuration(max, locale)} · ${locale === "id" ? "Ekspor tanpa batas" : "Unlimited exports"}`
+            : t("limit", { max: formatExportDuration(max, locale), count: limits.renders })}
+        </p>
+        <strong>{outWidth} × {outHeight} · {data.fps ?? 30} fps · {timecode(range.startMs, true, data.fps)} – {timecode(range.endMs, true, data.fps)}</strong>
       </fieldset>}
       {owner && !invalid && (
         <RangePreview
@@ -187,7 +194,7 @@ export function ExportDialog({ project, timeline, history, close, media }: {
                   {t(labels[job.status])} · {job.height}p · v{job.revision}
                   {job.watermark ? ` · ${t("watermarked")}` : ""}
                 </strong>
-                <span>{new Date(job.createdAt).toLocaleString(locale)} · {timecode(job.range.endMs - job.range.startMs)}</span>
+                <span>{formatAppDateTime(job.createdAt, locale === "id" ? "id" : "en")} · {timecode(job.range.endMs - job.range.startMs)}</span>
               </div>
               {job.status === "COMPLETED" && <a href={contentUrl(job.outputAssetId) + "?download"}>
                 <Icon name="download" />{t("download")}

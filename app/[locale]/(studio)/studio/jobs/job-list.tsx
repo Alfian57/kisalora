@@ -8,6 +8,7 @@ import { ConfirmationButton } from "@/app/confirmation-button";
 import { Icon } from "@/app/studio-icon";
 import styles from "@/app/workspace.module.css";
 import type { Locale } from "@/i18n/routing";
+import { formatAppDateTime } from "@/lib/time/jakarta";
 import type messages from "@/messages/en.json";
 import { jobView, terminalStatuses } from "@/modules/generation/contracts";
 import { getModelRegistryEntry } from "@/modules/generation/model-registry";
@@ -52,7 +53,6 @@ function JobCard({ title, project, status, active, updatedAt, locale, ui, error,
   children?: ReactNode;
   actions?: ReactNode;
 }) {
-  const time = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
   return <article className={`${styles.panel} ${jobsStyles.card}`}>
     <header className={jobsStyles.head}>
       <div>
@@ -64,7 +64,7 @@ function JobCard({ title, project, status, active, updatedAt, locale, ui, error,
         <span>{status}</span>
       </span>
     </header>
-    <p className={jobsStyles.updated}>{ui.updated} · <time dateTime={updatedAt}>{time.format(new Date(updatedAt))} UTC</time></p>
+    <p className={jobsStyles.updated}>{ui.updated} · <time dateTime={updatedAt}>{formatAppDateTime(updatedAt, locale)}</time></p>
     {children}
     {error && <p className={styles.error} role="alert">{error}</p>}
     {actions && <div className={jobsStyles.actions}>{actions}</div>}
@@ -120,7 +120,7 @@ export function GenerationJobCard({ initial, project, copy, ui, locale }: {
         {copy.openAssets}
       </Link>}
     </>}>
-    <p className={styles.cardText}>{ui.provider} · {job.provider === "mock" ? copy.mock : job.provider === "fal" ? copy.providerFal : job.provider === "openrouter" ? "OpenRouter" : "LLM"}</p>
+    <p className={styles.cardText}>{ui.provider} · {job.provider === "mock" ? copy.mock : job.provider === "elevenlabs" ? copy.providerElevenLabs : job.provider === "openrouter" ? "OpenRouter" : "LLM"}</p>
     {job.creditsReserved > 0 && <p>{copy.reserved} · {new Intl.NumberFormat(locale).format(job.creditsReserved)}</p>}
     {job.status === "FAILED" && <p>{copy.released}</p>}
     {job.status === "CANCELLED" && <p>{ui.cancelled}</p>}

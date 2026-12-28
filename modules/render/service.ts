@@ -11,9 +11,16 @@ import { matchesRequest, snapshotManifest, validateRenderAssets } from "./manife
 
 const notFound = () => new ApiError(404, "NOT_FOUND", "errors.notFound");
 
-function estimateBytes(durationMs: number, height: number) {
-  const bitsPerSecond = height === 720 ? 3_500_000 : 8_000_000;
+function estimateBytes(durationMs: number, qualityHeight: number) {
+  const bitsPerSecond = qualityHeight <= 720 ? 3_500_000 : 8_000_000;
   return Math.ceil(Math.max(1, durationMs / 1000) * bitsPerSecond / 8 * 1.25);
+}
+
+function concurrentRenderLimit(planCode: string): number {
+  if (planCode === "studio") return 5;
+  if (planCode === "creator") return 3;
+  if (planCode === "starter") return 2;
+  return 1;
 }
 
 // Don't return the rendered script, project media references or edit history in job listings.
@@ -71,24 +78,45 @@ export async function createRenderJob(
       ));
       if (existing) return existing;
     }
-    const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now, universeId);
-    if (!limits.sequencer || !limits.renders) throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+    const { code: planCode, limits, periodStart } = await readEffectivePlan(tx, ownerId, now, universeId);
+    if (!limits.sequencer || limits.renders === 0) throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
     const watermark = Boolean(limits.renderWatermark);
     const baseManifest = "retryJobId" in input
       ? { ...retry!.manifest, retryJobId: input.retryJobId }
       : await snapshotManifest(tx, input);
     const manifest = { ...baseManifest, watermark };
-    if (manifest.height > limits.maxRenderHeight || manifest.durationMs > limits.maxRenderSeconds * 1000) {
+    const qualityHeight = manifest.qualityHeight ?? Math.min(manifest.width, manifest.height);
+    if (qualityHeight > limits.maxRenderHeight) {
       throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
     }
-    const periodStartDate = resolveCurrentMonthlyWindow(periodStart, now).start;
-    const [{ used }] = await tx.select({ used: count() }).from(renderJobs).where(and(
-      eq(renderJobs.ownerUserId, ownerId), gte(renderJobs.createdAt, periodStartDate), sql`${renderJobs.status} <> 'FAILED'`,
+    if (limits.maxRenderSeconds !== null && manifest.durationMs > limits.maxRenderSeconds * 1000) {
+      throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+    }
+    if (limits.renders !== null) {
+      const periodStartDate = resolveCurrentMonthlyWindow(periodStart, now).start;
+      const [{ used }] = await tx.select({ used: count() }).from(renderJobs).where(and(
+        eq(renderJobs.ownerUserId, ownerId), gte(renderJobs.createdAt, periodStartDate), sql`${renderJobs.status} <> 'FAILED'`,
+      ));
+      if (used >= limits.renders) throw new ApiError(403, "RENDER_LIMIT_REACHED", "errors.planLimit");
+    }
+    // Fair-use concurrency & burst rate guard so unlimited duration/monthly exports never starve the render queue
+    const [{ activeRenders }] = await tx.select({ activeRenders: count() }).from(renderJobs).where(and(
+      eq(renderJobs.ownerUserId, ownerId),
+      sql`${renderJobs.status} IN ('QUEUED', 'PROCESSING')`,
     ));
-    if (used >= limits.renders) throw new ApiError(403, "RENDER_LIMIT_REACHED", "errors.planLimit");
+    if (activeRenders >= concurrentRenderLimit(planCode)) {
+      throw new ApiError(429, "TOO_MANY_ACTIVE_RENDERS", "errors.rateLimited", 30);
+    }
+    const [{ hourlyRenders }] = await tx.select({ hourlyRenders: count() }).from(renderJobs).where(and(
+      eq(renderJobs.ownerUserId, ownerId),
+      gte(renderJobs.createdAt, new Date(now.getTime() - 3_600_000)),
+    ));
+    if (hourlyRenders >= 20) {
+      throw new ApiError(429, "RATE_LIMITED", "errors.rateLimited", 120);
+    }
     await validateRenderAssets(tx, ownerId, universeId, manifest);
     await enforceAccountCapacity(tx, ownerId, limits);
-    const outputBytes = estimateBytes(manifest.durationMs, manifest.height);
+    const outputBytes = estimateBytes(manifest.durationMs, qualityHeight);
     const outputAssetId = await reserveImageBytes(tx, ownerId, universeId, outputBytes, limits, undefined, "video", "render");
     const [job] = await tx.insert(renderJobs).values({
       ownerUserId: ownerId, universeId, outputAssetId, idempotencyKey,

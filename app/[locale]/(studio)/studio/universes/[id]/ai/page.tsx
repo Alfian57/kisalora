@@ -93,6 +93,12 @@ export default async function AiStudioPage({
   const images = assets
     .filter((asset) => asset.approvedAt && !asset.archivedAt && asset.assetType === "image")
     .map((asset) => ({ id: asset.id, title: asset.title || asset.originalName || asset.id }));
+  const videos = assets
+    .filter((asset) => !asset.archivedAt && asset.assetType === "video")
+    .map((asset) => ({ id: asset.id, title: asset.title || asset.originalName || asset.id }));
+  const audios = assets
+    .filter((asset) => !asset.archivedAt && asset.assetType === "audio")
+    .map((asset) => ({ id: asset.id, title: asset.title || asset.originalName || asset.id }));
   const approvedImageSet = new Set(images.map((i) => i.id));
 
   // Preload entity context when deep-linked via ?character=&place=&record=
@@ -162,6 +168,8 @@ export default async function AiStudioPage({
         worldStyle={worldStyle}
         stories={storyOptions}
         images={images}
+        videos={videos}
+        audios={audios}
         initialJobs={initialJobs}
       />
     </Suspense>

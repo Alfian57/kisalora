@@ -11,9 +11,9 @@ export type EditorProps = {
   canEdit: boolean; owner: boolean; archived: boolean;
   limits: {
     sequencer: boolean;
-    maxRenderSeconds: number;
+    maxRenderSeconds: number | null;
     maxRenderHeight: number;
-    renders: number;
+    renders: number | null;
     versions: number;
     stories: number;
     renderWatermark: boolean;
@@ -21,7 +21,7 @@ export type EditorProps = {
   };
   planCode: string;
   aiLimits: PlanLimits;
-  aiProvider: "mock" | "fal";
+  aiProvider: "mock" | "elevenlabs";
   resume: { playheadMs: number; selectedClipId: string | null };
   mode: "edit" | "export" | "audio";
 };

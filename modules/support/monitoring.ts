@@ -51,8 +51,9 @@ export function readCookieFromRequest(request: Request, name: string): string | 
 }
 
 export function buildSupportSessionCookieHeader(token: string, maxAgeSeconds = 604_800): string {
-  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  return `${SUPPORT_CHAT_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure}`;
+  const appUrl = process.env.APP_URL?.trim() ?? "";
+  const secure = appUrl.startsWith("https:") || (process.env.NODE_ENV === "production" && !appUrl.startsWith("http://"));
+  return `${SUPPORT_CHAT_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure ? "; Secure" : ""}`;
 }
 
 export async function getActiveSupportSessionHistory({

@@ -27,7 +27,7 @@ export async function listModelVersions() {
       ...row,
       displayName: row.displayName || registry?.displayName || row.code,
       kind: row.kind || registry?.kind || "image",
-      provider: row.provider || registry?.provider || "fal",
+      provider: row.provider || registry?.provider || "elevenlabs",
       endpoint: row.endpoint || registry?.endpoint || "",
       tier: row.tier || registry?.tier || "standard",
       estimatedCostMicroUsd: costMicroUsd,
@@ -82,7 +82,7 @@ export async function updateModel(actorId: string, code: string, input: z.infer<
         endpoint: current.endpoint || registry.endpoint,
         tier: current.tier || registry.tier,
         estimatedCostMicroUsd: nextCost,
-        capabilities: current.capabilities ?? registry.capabilities,
+        capabilities: { ...(current.capabilities ?? registry.capabilities), syncSource: "admin_override" },
         sortOrder: current.sortOrder ?? registry.sortOrder,
         updatedBy: actorId,
       })

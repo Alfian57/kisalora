@@ -24,8 +24,8 @@ export type { AutoCaptionInput } from "./caption-task";
 export async function quoteAutoCaption(ownerId: string, storyId: string, input: AutoCaptionInput) {
   if (!generationAvailable()) throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
   const db = getDatabase();
-  const provider = getGenerationProviderMode() === "fal" ? "fal" as const : "mock" as const;
-  const registry = getModelRegistryEntry("audio-whisper");
+  const provider = getGenerationProviderMode() === "elevenlabs" ? "elevenlabs" as const : "mock" as const;
+  const registry = getModelRegistryEntry("audio-scribe");
   const now = new Date();
   return db.transaction(async (tx) => {
     await lockVerifiedOwner(tx, ownerId);
@@ -39,7 +39,7 @@ export async function quoteAutoCaption(ownerId: string, storyId: string, input: 
     if (story.ownerId !== ownerId || story.archivedAt) throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
     const { code: planCode, limits } = await readEffectivePlan(tx, ownerId, now, story.universeId);
     const [model] = await tx.select().from(generationModelCatalog).where(and(
-      eq(generationModelCatalog.code, "audio-whisper"), eq(generationModelCatalog.active, true), eq(generationModelCatalog.enabled, true)));
+      eq(generationModelCatalog.code, "audio-scribe"), eq(generationModelCatalog.active, true), eq(generationModelCatalog.enabled, true)));
     if (!model) throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
     const [timeline] = await tx.select().from(storyTimelines).where(eq(storyTimelines.storyId, storyId));
     const parsed = compositionSchema.safeParse(timeline?.composition);
@@ -63,7 +63,7 @@ export async function quoteAutoCaption(ownerId: string, storyId: string, input: 
     const balance = await expireAndReadCredit(tx, ownerId, now);
     const available = balance.grants.filter((grant) => grant.source !== "WELCOME").reduce((sum, grant) => sum + grant.available, 0);
     let reason: "ok" | "plan_locked" | "no_audio" | "duration_exceeded" | "insufficient_credits" = "ok";
-    if (!limits.aiAutoCaption || !isModelAllowedForPlan(limits, "audio-whisper")) reason = "plan_locked";
+    if (!limits.aiAutoCaption || !isModelAllowedForPlan(limits, "audio-scribe")) reason = "plan_locked";
     else if (!selection.clips.length || !selection.durationMs) reason = "no_audio";
     else if (selection.durationMs > AUTO_CAPTION_MAX_DURATION_MS) reason = "duration_exceeded";
     else if (available < credits) reason = "insufficient_credits";
@@ -76,17 +76,17 @@ export async function quoteAutoCaption(ownerId: string, storyId: string, input: 
       const [quote] = await tx.insert(generationQuotes).values({
         ownerUserId: ownerId, universeId: story.universeId, modelCode: model.code, modelVersion: model.version,
         kind: "audio", providerMode: provider,
-        providerConsentVersion: provider === "fal" && input.providerProcessingAccepted ? "fal-processing-v1" : null,
+        providerConsentVersion: provider === "elevenlabs" && input.providerProcessingAccepted ? "elevenlabs-processing-v1" : null,
         parameters: { feature: "auto-caption", storyId, scope: input.scope, language: input.language, durationMs: selection.durationMs },
         taskInput: { kind: "auto-caption", input, revision: timeline.revision, composition, endpoint: model.endpoint || registry?.endpoint },
         prompt: "AI Auto Caption", credits, estimatedStorageBytes: 1024,
-        estimatedProviderCost: provider === "fal" ? budgetQuote(model.code, credits, model.credits, model.estimatedCostMicroUsd) : null,
+        estimatedProviderCost: provider === "elevenlabs" ? budgetQuote(model.code, credits, model.credits, model.estimatedCostMicroUsd) : null,
         expiresAt: new Date(now.getTime() + 300000), createdAt: now,
       }).returning({ id: generationQuotes.id });
       quoteId = quote.id;
     }
     return { quoteId, allowed: reason === "ok", reason, planCode, provider, mock: provider === "mock",
-      modelCode: "audio-whisper" as const, modelDisplayName: model.displayName, credits, available,
+      modelCode: "audio-scribe" as const, modelDisplayName: model.displayName, credits, available,
       remaining: Math.max(0, available - credits), durationMs: selection.durationMs, clipCount: selection.clips.length,
       range: selection.durationMs > 0 ? { startMs: selection.rangeStartMs, endMs: selection.rangeEndMs } : null };
   });

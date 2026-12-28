@@ -1,14 +1,15 @@
-import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, ilike, inArray, lte, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database, Transaction } from "@/db/connect";
-import { checkoutIntents, plans, voucherAppliesTo, voucherDiscountTypes, voucherRedemptions, vouchers } from "@/db/schema";
+import { checkoutIntents, plans, user, voucherAppliesTo, voucherDiscountTypes, voucherRedemptions, vouchers } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { getPaymentProviderMode, paymentAvailable } from "@/lib/config";
 import { recordConfigAudit } from "@/modules/admin/audit-writer";
 import { MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT } from "@/modules/generation/model-registry";
 import { resolvePlanPriceCents } from "@/modules/plans/catalog";
-import { paidPlans, topUpCodes, topUps } from "./contracts";
-import { dodoClient, validateDodoDiscount } from "./dodo-provider";
+import { paidPlans, topUpCodes, topUps, type TopUpCode } from "./contracts";
+import { dodoClient, syncVoucherToDodoDiscount, validateDodoDiscount } from "./dodo-provider";
+import { resolveTopUpPack } from "./topups";
 
 export const PERMANENT_VOUCHER_CODE = "KISALORA10";
 
@@ -44,13 +45,17 @@ export const voucherInput = z
     maxUsesPerUser: z.number().int().min(1).max(100_000).nullable().optional(),
     recurringCycles: z.number().int().min(1).max(120).nullable().optional(),
     firstPurchaseOnly: z.boolean().default(false),
+    isFreePlanVoucher: z.boolean().default(false),
+    isPublicPromo: z.boolean().default(false),
     active: z.boolean().default(true),
+    autoSyncDodo: z.boolean().default(true),
     dodoDiscountCode: z.string().trim().max(32).transform((v) => v || null).nullable().optional(),
     dodoDiscountId: z.string().trim().max(80).transform((v) => v || null).nullable().optional(),
     confirmLowMargin: z.boolean().optional(),
   })
   .refine(
     (v) => {
+      if (v.isFreePlanVoucher) return v.discountType === "percentage" && v.percentBps === 10_000;
       if (v.discountType === "fixed") return Boolean(v.fixedAmountCents && v.fixedAmountCents > 0);
       if (v.discountType === "percentage") return Boolean(v.percentBps && v.percentBps > 0);
       return Boolean(v.percentBps && v.percentBps > 0 && v.maxDiscountCents && v.maxDiscountCents > 0);
@@ -72,14 +77,17 @@ export type VoucherRule = {
   minPurchaseCents: number;
   appliesTo: (typeof voucherAppliesTo)[number];
   allowedPlanCodes: string[] | null;
+  isFreePlanVoucher?: boolean;
 };
 
 export function calculateVoucherDiscount(priceCents: number, voucher: VoucherRule): {
   originalPriceCents: number;
   discountCents: number;
   finalPriceCents: number;
+  estimatedTaxCents: number;
 } {
   const safePrice = Math.max(0, Math.round(priceCents));
+  const allowsZeroTotal = Boolean(voucher.isFreePlanVoucher) || (voucher.discountType === "percentage" && voucher.percentBps === 10_000);
   let rawDiscount = 0;
   if (voucher.discountType === "fixed") {
     rawDiscount = voucher.fixedAmountCents ?? 0;
@@ -89,11 +97,20 @@ export function calculateVoucherDiscount(priceCents: number, voucher: VoucherRul
     const pct = Math.round((safePrice * (voucher.percentBps ?? 0)) / 10_000);
     rawDiscount = voucher.maxDiscountCents !== null ? Math.min(pct, voucher.maxDiscountCents) : pct;
   }
+  if (allowsZeroTotal && rawDiscount >= safePrice) {
+    return {
+      originalPriceCents: safePrice,
+      discountCents: safePrice,
+      finalPriceCents: 0,
+      estimatedTaxCents: 0,
+    };
+  }
   const discountCents = Math.max(0, Math.min(rawDiscount, Math.max(0, safePrice - 1)));
   return {
     originalPriceCents: safePrice,
     discountCents,
     finalPriceCents: Math.max(1, safePrice - discountCents),
+    estimatedTaxCents: 0,
   };
 }
 
@@ -220,8 +237,7 @@ async function resolveItemPrice(
   interval: "month" | "year" = "month",
 ): Promise<{ priceCents: number; credits: number }> {
   if (kind === "topup") {
-    const pack = topUps[code as keyof typeof topUps];
-    if (!pack) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    const pack = await resolveTopUpPack(tx, code as TopUpCode);
     return { priceCents: pack.priceCents, credits: pack.credits };
   }
   if (!(paidPlans as readonly string[]).includes(code)) {
@@ -281,6 +297,9 @@ export async function validateVoucherForPurchase(
   if (input.originalPriceCents < voucher.minPurchaseCents) {
     throw new ApiError(422, "VOUCHER_MIN_AMOUNT", "billing.voucherMinAmount");
   }
+  if (voucher.isFreePlanVoucher && input.kind !== "subscription") {
+    throw new ApiError(422, "VOUCHER_NOT_APPLICABLE", "billing.voucherNotApplicable");
+  }
   if (voucher.firstPurchaseOnly) {
     const [{ paidCount }] = await tx
       .select({ paidCount: count() })
@@ -288,7 +307,10 @@ export async function validateVoucherForPurchase(
       .where(and(
         eq(checkoutIntents.ownerUserId, ownerId),
         eq(checkoutIntents.paymentMode, paymentMode),
-        inArray(checkoutIntents.status, ["PAID", "REFUNDED"]),
+        sql`(
+          ${checkoutIntents.status} IN ('PAID', 'REFUNDED')
+          OR (${checkoutIntents.status} = 'PENDING' AND ${checkoutIntents.expiresAt} > ${now.toISOString()}::timestamptz AND ${checkoutIntents.voucherId} = ${voucher.id})
+        )`,
       ));
     if (Number(paidCount) > 0) {
       throw new ApiError(422, "VOUCHER_NOT_APPLICABLE", "billing.voucherFirstPurchaseOnly");
@@ -342,11 +364,13 @@ export async function validateVoucherForPurchase(
     minPurchaseCents: voucher.minPurchaseCents,
     appliesTo: voucher.appliesTo,
     allowedPlanCodes: voucher.allowedPlanCodes,
+    isFreePlanVoucher: voucher.isFreePlanVoucher,
   });
 
   return {
     voucher,
     ...calculation,
+    requiresPaymentMethod: voucher.isFreePlanVoucher || calculation.finalPriceCents === 0,
   };
 }
 
@@ -370,6 +394,9 @@ export async function previewVoucher(
     originalPriceCents: result.originalPriceCents,
     discountCents: result.discountCents,
     finalPriceCents: result.finalPriceCents,
+    estimatedTaxCents: result.estimatedTaxCents,
+    isFreePlanVoucher: result.voucher.isFreePlanVoucher,
+    requiresPaymentMethod: result.requiresPaymentMethod,
     recurringCycles: result.voucher.recurringCycles,
     expiresAt: result.voucher.expiresAt?.toISOString() ?? null,
   };
@@ -385,13 +412,35 @@ export async function reserveVoucherForCheckout(
     originalPriceCents: number;
     discountCents: number;
     finalPriceCents: number;
+    userEmailSnapshot?: string | null;
+    itemKind?: string | null;
+    itemCode?: string | null;
+    billingInterval?: "month" | "year" | null;
+    clientIpHash?: string | null;
+    now?: Date;
   },
 ) {
+  const now = input.now ?? new Date();
   const [voucher] = await tx
-    .select({ maxTotalUses: vouchers.maxTotalUses, maxUsesPerUser: vouchers.maxUsesPerUser })
+    .select({
+      active: vouchers.active,
+      startsAt: vouchers.startsAt,
+      expiresAt: vouchers.expiresAt,
+      maxTotalUses: vouchers.maxTotalUses,
+      maxUsesPerUser: vouchers.maxUsesPerUser,
+    })
     .from(vouchers)
     .where(eq(vouchers.id, input.voucherId))
     .for("update");
+  if (!voucher || !voucher.active) {
+    throw new ApiError(409, "VOUCHER_INACTIVE", "billing.voucherInactive");
+  }
+  if (voucher.startsAt && voucher.startsAt > now) {
+    throw new ApiError(409, "VOUCHER_NOT_STARTED", "billing.voucherNotStarted");
+  }
+  if (voucher.expiresAt && voucher.expiresAt <= now) {
+    throw new ApiError(409, "VOUCHER_EXPIRED", "billing.voucherExpired");
+  }
   // Lazily release expired pending reservations for this voucher in the same payment mode
   await tx.execute(sql`
     UPDATE voucher_redemptions vr
@@ -403,7 +452,7 @@ export async function reserveVoucherForCheckout(
       AND vr.status = 'RESERVED'
       AND (ci.status <> 'PENDING' OR ci.expires_at <= NOW())
   `);
-  if (voucher && voucher.maxTotalUses !== null) {
+  if (voucher.maxTotalUses !== null) {
     const [{ totalUsed }] = await tx
       .select({ totalUsed: count() })
       .from(voucherRedemptions)
@@ -418,7 +467,7 @@ export async function reserveVoucherForCheckout(
       throw new ApiError(409, "VOUCHER_USAGE_EXCEEDED", "billing.voucherUsageExceeded");
     }
   }
-  if (voucher && voucher.maxUsesPerUser !== null) {
+  if (voucher.maxUsesPerUser !== null) {
     const [{ userUsed }] = await tx
       .select({ userUsed: count() })
       .from(voucherRedemptions)
@@ -434,11 +483,21 @@ export async function reserveVoucherForCheckout(
       throw new ApiError(409, "VOUCHER_USER_LIMIT_EXCEEDED", "billing.voucherUserLimitExceeded");
     }
   }
+  let emailSnapshot = input.userEmailSnapshot ?? null;
+  if (!emailSnapshot) {
+    const [acct] = await tx.select({ email: user.email }).from(user).where(eq(user.id, ownerId)).limit(1);
+    emailSnapshot = acct?.email ?? null;
+  }
   await tx.insert(voucherRedemptions).values({
     voucherId: input.voucherId,
     ownerUserId: ownerId,
     checkoutIntentId: input.checkoutIntentId,
     paymentMode: input.paymentMode,
+    userEmailSnapshot: emailSnapshot,
+    itemKind: input.itemKind ?? null,
+    itemCode: input.itemCode ?? null,
+    billingInterval: input.billingInterval ?? null,
+    clientIpHash: input.clientIpHash ?? null,
     originalPriceCents: input.originalPriceCents,
     discountCents: input.discountCents,
     finalPriceCents: input.finalPriceCents,
@@ -449,15 +508,25 @@ export async function reserveVoucherForCheckout(
 export async function settleVoucherRedemption(
   tx: Transaction,
   checkoutIntentId: string,
-  status: "REDEEMED" | "RELEASED",
+  status: "REDEEMED" | "RELEASED" | "REFUNDED",
+  meta?: { providerPaymentId?: string | null; providerSubscriptionId?: string | null; now?: Date },
 ) {
+  const now = meta?.now ?? new Date();
   const allowedStatuses =
     status === "REDEEMED"
       ? inArray(voucherRedemptions.status, ["RESERVED", "RELEASED"])
-      : eq(voucherRedemptions.status, "RESERVED");
+      : status === "REFUNDED"
+        ? eq(voucherRedemptions.status, "REDEEMED")
+        : eq(voucherRedemptions.status, "RESERVED");
   await tx
     .update(voucherRedemptions)
-    .set({ status, updatedAt: new Date() })
+    .set({
+      status,
+      ...(status === "REDEEMED" ? { settledAt: now } : {}),
+      ...(meta?.providerPaymentId ? { providerPaymentId: meta.providerPaymentId } : {}),
+      ...(meta?.providerSubscriptionId ? { providerSubscriptionId: meta.providerSubscriptionId } : {}),
+      updatedAt: now,
+    })
     .where(and(eq(voucherRedemptions.checkoutIntentId, checkoutIntentId), allowedStatuses));
 }
 
@@ -481,7 +550,7 @@ export async function findActivePromoVoucherForUser(
   const candidates = await db
     .select()
     .from(vouchers)
-    .where(eq(vouchers.active, true))
+    .where(and(eq(vouchers.active, true), eq(vouchers.isPublicPromo, true)))
     .orderBy(desc(vouchers.updatedAt), desc(vouchers.createdAt));
 
   for (const voucher of candidates) {
@@ -602,7 +671,19 @@ export async function listAdminVouchers(db: Database) {
 }
 
 export async function createAdminVoucher(db: Database, actorId: string, raw: VoucherDraft) {
-  const input = voucherInput.parse(raw);
+  const input = voucherInput.parse({
+    ...raw,
+    ...(raw.isFreePlanVoucher
+      ? {
+          discountType: "percentage",
+          percentBps: 10_000,
+          fixedAmountCents: null,
+          maxDiscountCents: null,
+          appliesTo: "subscription",
+          recurringCycles: raw.recurringCycles ?? 1,
+        }
+      : {}),
+  });
   const activePlans = await db
     .select({ code: plans.code, priceCents: plans.priceCents, annualPriceCents: plans.annualPriceCents, limits: plans.limits })
     .from(plans)
@@ -616,30 +697,54 @@ export async function createAdminVoucher(db: Database, actorId: string, raw: Vou
       minPurchaseCents: input.minPurchaseCents,
       appliesTo: input.appliesTo,
       allowedPlanCodes: input.allowedPlanCodes ?? null,
+      isFreePlanVoucher: input.isFreePlanVoucher,
     },
     activePlans.map((p) => ({ code: p.code, priceCents: p.priceCents, annualPriceCents: p.annualPriceCents, credits: p.limits.credits })),
   );
-  if (!margin.safe && !input.confirmLowMargin) {
+  if (!margin.safe && !input.confirmLowMargin && !input.isFreePlanVoucher) {
     throw new ApiError(422, "VOUCHER_MARGIN_UNSAFE", "admin.voucherMarginUnsafe");
   }
 
   let verifiedDodoCode = input.dodoDiscountCode ?? null;
   let verifiedDodoId = input.dodoDiscountId ?? null;
+  let dodoSyncedAt: Date | null = null;
   const activeMode = getPaymentProviderMode();
-  if (verifiedDodoCode && paymentAvailable() && (activeMode === "test" || activeMode === "live")) {
+  if (paymentAvailable() && (activeMode === "test" || activeMode === "live")) {
     try {
-      const remote = await validateDodoDiscount(dodoClient(activeMode), verifiedDodoCode, {
-        discountType: input.discountType,
-        percentBps: input.discountType === "fixed" ? null : input.percentBps ?? null,
-        fixedAmountCents: input.discountType === "fixed" ? input.fixedAmountCents ?? null : null,
-        maxDiscountCents: input.discountType === "percentage_capped" ? input.maxDiscountCents ?? null : null,
-        minPurchaseCents: input.minPurchaseCents,
-        recurringCycles: input.recurringCycles ?? null,
-        startsAt: input.startsAt ? new Date(input.startsAt) : null,
-        firstPurchaseOnly: input.firstPurchaseOnly,
-      });
-      verifiedDodoCode = remote.code;
-      verifiedDodoId = remote.discountId;
+      if (input.autoSyncDodo && !verifiedDodoCode) {
+        const synced = await syncVoucherToDodoDiscount(dodoClient(activeMode), {
+          code: input.code,
+          name: input.name,
+          discountType: input.discountType,
+          percentBps: input.discountType === "fixed" ? null : input.percentBps ?? null,
+          fixedAmountCents: input.discountType === "fixed" ? input.fixedAmountCents ?? null : null,
+          maxDiscountCents: input.discountType === "percentage_capped" ? input.maxDiscountCents ?? null : null,
+          minPurchaseCents: input.minPurchaseCents,
+          maxTotalUses: input.maxTotalUses ?? null,
+          maxUsesPerUser: input.maxUsesPerUser ?? null,
+          recurringCycles: input.recurringCycles ?? null,
+          firstPurchaseOnly: input.firstPurchaseOnly,
+          startsAt: input.startsAt ? new Date(input.startsAt) : null,
+          expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
+        });
+        verifiedDodoCode = synced.code;
+        verifiedDodoId = synced.discountId;
+        dodoSyncedAt = new Date();
+      } else if (verifiedDodoCode) {
+        const remote = await validateDodoDiscount(dodoClient(activeMode), verifiedDodoCode, {
+          discountType: input.discountType,
+          percentBps: input.discountType === "fixed" ? null : input.percentBps ?? null,
+          fixedAmountCents: input.discountType === "fixed" ? input.fixedAmountCents ?? null : null,
+          maxDiscountCents: input.discountType === "percentage_capped" ? input.maxDiscountCents ?? null : null,
+          minPurchaseCents: input.minPurchaseCents,
+          recurringCycles: input.recurringCycles ?? null,
+          startsAt: input.startsAt ? new Date(input.startsAt) : null,
+          firstPurchaseOnly: input.firstPurchaseOnly,
+        });
+        verifiedDodoCode = remote.code;
+        verifiedDodoId = remote.discountId;
+        dodoSyncedAt = new Date();
+      }
     } catch (error) {
       if (error instanceof ApiError) throw error;
       throw new ApiError(422, "VOUCHER_DODO_MISMATCH", "billing.voucherUnavailableForProvider");
@@ -670,9 +775,12 @@ export async function createAdminVoucher(db: Database, actorId: string, raw: Vou
         maxUsesPerUser: input.maxUsesPerUser ?? null,
         recurringCycles: input.recurringCycles ?? null,
         firstPurchaseOnly: input.firstPurchaseOnly,
+        isFreePlanVoucher: input.isFreePlanVoucher,
+        isPublicPromo: input.isPublicPromo,
         active: input.active,
         dodoDiscountCode: verifiedDodoCode,
         dodoDiscountId: verifiedDodoId,
+        dodoSyncedAt,
         createdBy: actorId,
       })
       .returning();
@@ -718,7 +826,10 @@ export async function updateAdminVoucher(db: Database, actorId: string, id: stri
     maxUsesPerUser: raw.maxUsesPerUser !== undefined ? raw.maxUsesPerUser : preExisting.maxUsesPerUser,
     recurringCycles: raw.recurringCycles !== undefined ? raw.recurringCycles : preExisting.recurringCycles,
     firstPurchaseOnly: raw.firstPurchaseOnly ?? preExisting.firstPurchaseOnly,
+    isFreePlanVoucher: raw.isFreePlanVoucher ?? preExisting.isFreePlanVoucher,
+    isPublicPromo: raw.isPublicPromo ?? preExisting.isPublicPromo,
     active: raw.active ?? preExisting.active,
+    autoSyncDodo: raw.autoSyncDodo ?? true,
     dodoDiscountCode: raw.dodoDiscountCode !== undefined ? raw.dodoDiscountCode : preExisting.dodoDiscountCode,
     dodoDiscountId: raw.dodoDiscountId !== undefined ? raw.dodoDiscountId : preExisting.dodoDiscountId,
     confirmLowMargin: raw.confirmLowMargin,
@@ -726,6 +837,7 @@ export async function updateAdminVoucher(db: Database, actorId: string, id: stri
 
   let verifiedDodoCode = preMerged.dodoDiscountCode ?? null;
   let verifiedDodoId = preMerged.dodoDiscountId ?? null;
+  let dodoSyncedAt: Date | null = preExisting.dodoSyncedAt ?? null;
   const activeMode = getPaymentProviderMode();
   const dodoRelevantChanged =
     raw.dodoDiscountCode !== undefined
@@ -734,25 +846,51 @@ export async function updateAdminVoucher(db: Database, actorId: string, id: stri
     || raw.fixedAmountCents !== undefined
     || raw.maxDiscountCents !== undefined
     || raw.minPurchaseCents !== undefined
+    || raw.maxTotalUses !== undefined
+    || raw.maxUsesPerUser !== undefined
     || raw.recurringCycles !== undefined
     || raw.firstPurchaseOnly !== undefined
+    || raw.isFreePlanVoucher !== undefined
     || raw.startsAt !== undefined
     || raw.expiresAt !== undefined
     || raw.active === true;
-  if (verifiedDodoCode && dodoRelevantChanged && paymentAvailable() && (activeMode === "test" || activeMode === "live")) {
+  if (dodoRelevantChanged && paymentAvailable() && (activeMode === "test" || activeMode === "live")) {
     try {
-      const remote = await validateDodoDiscount(dodoClient(activeMode), verifiedDodoCode, {
-        discountType: preMerged.discountType,
-        percentBps: preMerged.discountType === "fixed" ? null : preMerged.percentBps ?? null,
-        fixedAmountCents: preMerged.discountType === "fixed" ? preMerged.fixedAmountCents ?? null : null,
-        maxDiscountCents: preMerged.discountType === "percentage_capped" ? preMerged.maxDiscountCents ?? null : null,
-        minPurchaseCents: preMerged.minPurchaseCents,
-        recurringCycles: preMerged.recurringCycles ?? null,
-        startsAt: preMerged.startsAt ? new Date(preMerged.startsAt) : null,
-        firstPurchaseOnly: preMerged.firstPurchaseOnly,
-      });
-      verifiedDodoCode = remote.code;
-      verifiedDodoId = remote.discountId;
+      if (preMerged.autoSyncDodo) {
+        const synced = await syncVoucherToDodoDiscount(dodoClient(activeMode), {
+          existingDiscountId: verifiedDodoId,
+          code: verifiedDodoCode ?? preMerged.code,
+          name: preMerged.name,
+          discountType: preMerged.discountType,
+          percentBps: preMerged.discountType === "fixed" ? null : preMerged.percentBps ?? null,
+          fixedAmountCents: preMerged.discountType === "fixed" ? preMerged.fixedAmountCents ?? null : null,
+          maxDiscountCents: preMerged.discountType === "percentage_capped" ? preMerged.maxDiscountCents ?? null : null,
+          minPurchaseCents: preMerged.minPurchaseCents,
+          maxTotalUses: preMerged.maxTotalUses ?? null,
+          maxUsesPerUser: preMerged.maxUsesPerUser ?? null,
+          recurringCycles: preMerged.recurringCycles ?? null,
+          firstPurchaseOnly: preMerged.firstPurchaseOnly,
+          startsAt: preMerged.startsAt ? new Date(preMerged.startsAt) : null,
+          expiresAt: preMerged.expiresAt ? new Date(preMerged.expiresAt) : null,
+        });
+        verifiedDodoCode = synced.code;
+        verifiedDodoId = synced.discountId;
+        dodoSyncedAt = new Date();
+      } else if (verifiedDodoCode) {
+        const remote = await validateDodoDiscount(dodoClient(activeMode), verifiedDodoCode, {
+          discountType: preMerged.discountType,
+          percentBps: preMerged.discountType === "fixed" ? null : preMerged.percentBps ?? null,
+          fixedAmountCents: preMerged.discountType === "fixed" ? preMerged.fixedAmountCents ?? null : null,
+          maxDiscountCents: preMerged.discountType === "percentage_capped" ? preMerged.maxDiscountCents ?? null : null,
+          minPurchaseCents: preMerged.minPurchaseCents,
+          recurringCycles: preMerged.recurringCycles ?? null,
+          startsAt: preMerged.startsAt ? new Date(preMerged.startsAt) : null,
+          firstPurchaseOnly: preMerged.firstPurchaseOnly,
+        });
+        verifiedDodoCode = remote.code;
+        verifiedDodoId = remote.discountId;
+        dodoSyncedAt = new Date();
+      }
     } catch (error) {
       if (error instanceof ApiError) throw error;
       throw new ApiError(422, "VOUCHER_DODO_MISMATCH", "billing.voucherUnavailableForProvider");
@@ -781,7 +919,10 @@ export async function updateAdminVoucher(db: Database, actorId: string, id: stri
       maxUsesPerUser: raw.maxUsesPerUser !== undefined ? raw.maxUsesPerUser : existing.maxUsesPerUser,
       recurringCycles: raw.recurringCycles !== undefined ? raw.recurringCycles : existing.recurringCycles,
       firstPurchaseOnly: raw.firstPurchaseOnly ?? existing.firstPurchaseOnly,
+      isFreePlanVoucher: raw.isFreePlanVoucher ?? existing.isFreePlanVoucher,
+      isPublicPromo: raw.isPublicPromo ?? existing.isPublicPromo,
       active: raw.active ?? existing.active,
+      autoSyncDodo: raw.autoSyncDodo ?? true,
       dodoDiscountCode: verifiedDodoCode,
       dodoDiscountId: verifiedDodoId,
       confirmLowMargin: raw.confirmLowMargin,
@@ -819,7 +960,7 @@ export async function updateAdminVoucher(db: Database, actorId: string, id: stri
       || merged.appliesTo !== existing.appliesTo
       || JSON.stringify(merged.allowedPlanCodes ?? null) !== JSON.stringify(existing.allowedPlanCodes ?? null);
     const activating = !existing.active && merged.active;
-    if (merged.active && (activating || marginFieldsChanged) && !margin.safe && !merged.confirmLowMargin) {
+    if (merged.active && (activating || marginFieldsChanged) && !margin.safe && !merged.confirmLowMargin && !merged.isFreePlanVoucher) {
       throw new ApiError(422, "VOUCHER_MARGIN_UNSAFE", "admin.voucherMarginUnsafe");
     }
 
@@ -842,9 +983,12 @@ export async function updateAdminVoucher(db: Database, actorId: string, id: stri
         maxUsesPerUser: merged.maxUsesPerUser ?? null,
         recurringCycles: merged.recurringCycles ?? null,
         firstPurchaseOnly: merged.firstPurchaseOnly,
+        isFreePlanVoucher: merged.isFreePlanVoucher,
+        isPublicPromo: merged.isPublicPromo,
         active: merged.active,
         dodoDiscountCode: verifiedDodoCode,
         dodoDiscountId: verifiedDodoId,
+        dodoSyncedAt,
         updatedAt: new Date(),
       })
       .where(eq(vouchers.id, id))
@@ -910,4 +1054,85 @@ export async function deleteAdminVoucher(db: Database, actorId: string, id: stri
     });
     return { id, deleted: true };
   });
+}
+
+export async function listVoucherRedemptionLogs(
+  db: Database,
+  filters?: {
+    voucherCode?: string;
+    query?: string;
+    status?: "RESERVED" | "REDEEMED" | "RELEASED" | "REFUNDED";
+    paymentMode?: string;
+    from?: Date;
+    to?: Date;
+    limit?: number;
+  },
+) {
+  const conditions = [];
+  if (filters?.voucherCode) {
+    conditions.push(eq(vouchers.code, filters.voucherCode.trim().toUpperCase()));
+  }
+  if (filters?.status) {
+    conditions.push(eq(voucherRedemptions.status, filters.status));
+  }
+  if (filters?.paymentMode) {
+    conditions.push(eq(voucherRedemptions.paymentMode, filters.paymentMode));
+  }
+  if (filters?.from) {
+    conditions.push(gte(voucherRedemptions.createdAt, filters.from));
+  }
+  if (filters?.to) {
+    conditions.push(lte(voucherRedemptions.createdAt, filters.to));
+  }
+  if (filters?.query?.trim()) {
+    const escaped = `%${filters.query.trim().replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_")}%`;
+    conditions.push(or(
+      ilike(vouchers.code, escaped),
+      ilike(user.email, escaped),
+      ilike(user.name, escaped),
+      ilike(voucherRedemptions.userEmailSnapshot, escaped),
+    ));
+  }
+
+  const limit = Math.min(500, Math.max(1, filters?.limit ?? 100));
+  const rows = await db
+    .select({
+      id: voucherRedemptions.id,
+      voucherId: voucherRedemptions.voucherId,
+      voucherCode: vouchers.code,
+      voucherName: vouchers.name,
+      isFreePlanVoucher: vouchers.isFreePlanVoucher,
+      ownerUserId: voucherRedemptions.ownerUserId,
+      userName: user.name,
+      userEmail: user.email,
+      userEmailSnapshot: voucherRedemptions.userEmailSnapshot,
+      checkoutIntentId: voucherRedemptions.checkoutIntentId,
+      paymentMode: voucherRedemptions.paymentMode,
+      itemKind: voucherRedemptions.itemKind,
+      itemCode: voucherRedemptions.itemCode,
+      billingInterval: voucherRedemptions.billingInterval,
+      providerPaymentId: voucherRedemptions.providerPaymentId,
+      providerSubscriptionId: voucherRedemptions.providerSubscriptionId,
+      originalPriceCents: voucherRedemptions.originalPriceCents,
+      discountCents: voucherRedemptions.discountCents,
+      finalPriceCents: voucherRedemptions.finalPriceCents,
+      status: voucherRedemptions.status,
+      settledAt: voucherRedemptions.settledAt,
+      createdAt: voucherRedemptions.createdAt,
+      updatedAt: voucherRedemptions.updatedAt,
+    })
+    .from(voucherRedemptions)
+    .innerJoin(vouchers, eq(vouchers.id, voucherRedemptions.voucherId))
+    .leftJoin(user, eq(user.id, voucherRedemptions.ownerUserId))
+    .where(conditions.length ? and(...conditions) : undefined)
+    .orderBy(desc(voucherRedemptions.createdAt))
+    .limit(limit);
+
+  return rows.map((r) => ({
+    ...r,
+    userEmail: r.userEmail ?? r.userEmailSnapshot ?? "—",
+    settledAt: r.settledAt?.toISOString() ?? null,
+    createdAt: r.createdAt.toISOString(),
+    updatedAt: r.updatedAt.toISOString(),
+  }));
 }

@@ -32,6 +32,18 @@ export type PreFlightDurationPlan = {
   totalSeconds: number;
 };
 
+export type PreFlightReusableAsset = {
+  id: string;
+  title: string;
+  assetType: string;
+};
+
+export type PreFlightTokenMetrics = {
+  estimatedPromptTokens: number;
+  referenceCount: number;
+  compactMode: boolean;
+};
+
 export function QuotePreFlightPanel({
   prompt,
   negativePrompt,
@@ -40,6 +52,8 @@ export function QuotePreFlightPanel({
   bridgeDiagnosis,
   durationSeconds,
   durationPlan,
+  reusableAsset,
+  tokenMetrics,
   promptLabel,
 }: {
   prompt: string;
@@ -49,12 +63,54 @@ export function QuotePreFlightPanel({
   bridgeDiagnosis?: PreFlightBridge | null;
   durationSeconds?: number | null;
   durationPlan?: PreFlightDurationPlan | null;
+  reusableAsset?: PreFlightReusableAsset | null;
+  tokenMetrics?: PreFlightTokenMetrics | null;
   promptLabel: string;
 }) {
   const isId = useLocale() === "id";
 
   return (
     <div style={{ display: "grid", gap: 10, marginTop: 8 }}>
+      {reusableAsset && (
+        <div
+          role="status"
+          style={{
+            padding: "8px 10px",
+            borderRadius: 8,
+            border: "1px solid rgba(142, 196, 160, 0.55)",
+            background: "rgba(16, 37, 31, 0.55)",
+            fontSize: 12.5,
+          }}
+        >
+          <strong>
+            {isId
+              ? "Aset identik sudah ada — pakai ulang 0 kredit!"
+              : "Identical approved asset already exists — reuse for 0 credits!"}
+          </strong>
+          <p style={{ margin: "4px 0 0", opacity: 0.9 }}>
+            {`${reusableAsset.title} (${reusableAsset.assetType})`}
+          </p>
+        </div>
+      )}
+
+      {tokenMetrics && (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: 11.5, opacity: 0.85 }}>
+          <span
+            style={{
+              padding: "2px 8px",
+              borderRadius: 999,
+              border: "1px solid rgba(223, 190, 120, 0.35)",
+              background: "rgba(22, 25, 28, 0.7)",
+              color: "#DFBE78",
+            }}
+          >
+            {isId
+              ? `Hemat Token v5 · ~${tokenMetrics.estimatedPromptTokens} token · ${tokenMetrics.referenceCount} ref`
+              : `Compact Token Engine v5 · ~${tokenMetrics.estimatedPromptTokens} tokens · ${tokenMetrics.referenceCount} ref`}
+          </span>
+        </div>
+      )}
+
       {bridgeDiagnosis && bridgeDiagnosis.severity === "jump_detected" && (
         <div
           role="note"

@@ -50,7 +50,7 @@ const tabIcons: Record<CharacterTab, IconName> = {
 
 type Desk = {
   id: string; path: string; usage: Usage; isOwner?: boolean; editable: boolean; images: Option[]; stories: Option[];
-  planCode: string; limits: PlanLimits; provider: "mock" | "fal";
+  planCode: string; limits: PlanLimits; provider: "mock" | "elevenlabs";
   creativeConfig: NormalizedCreativeConfig;
   universeRevision: number;
   connectionsByCharacter: Record<string, EntityConnections>;
@@ -459,6 +459,8 @@ export function CharacterDesk({
                   notes: "notes" in s && typeof s.notes === "string" ? s.notes : "",
                 }))}
                 looks={p.gallery ?? []}
+                initialAccessoryItems={p.accessoryItems ?? []}
+                initialAccessoriesText={p.accessories ?? ""}
                 images={images}
                 onMutated={() => void refreshHistory(displayPerson.id)}
               />

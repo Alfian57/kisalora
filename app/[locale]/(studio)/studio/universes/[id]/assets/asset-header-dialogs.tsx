@@ -136,7 +136,7 @@ export function AssetHeaderDialogs({
                 <option value="">{copy.all}</option>
                 <option value="upload">{copy.upload}</option>
                 <option value="mock">{generationMockLabel}</option>
-                <option value="fal">fal.ai</option>
+                <option value="elevenlabs">ElevenLabs</option>
                 <option value="render">MP4</option>
               </select>
             </label>

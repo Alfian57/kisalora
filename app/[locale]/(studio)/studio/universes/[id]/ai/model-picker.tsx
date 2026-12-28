@@ -114,7 +114,7 @@ export function ModelPicker({
   }, [kind, onModelsLoaded, universeId, allowAudioInput]);
 
   const filtered = useMemo(
-    () => models.filter((m) => m.code !== "audio-whisper" && (!languageFilter || !m.language || m.language === languageFilter)),
+    () => models.filter((m) => m.code !== "audio-scribe" && (!languageFilter || !m.language || m.language === languageFilter)),
     [models, languageFilter],
   );
 

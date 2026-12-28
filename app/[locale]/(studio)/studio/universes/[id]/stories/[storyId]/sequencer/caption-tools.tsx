@@ -23,7 +23,7 @@ const quoteResponseSchema = z.object({
   reason: z.enum(["ok", "plan_locked", "no_audio", "duration_exceeded", "insufficient_credits"]),
   credits: z.number(),
   durationMs: z.number(),
-  provider: z.enum(["mock", "fal"]),
+  provider: z.enum(["mock", "elevenlabs"]),
   modelCode: z.string(),
 });
 
@@ -143,7 +143,7 @@ export function CaptionTools({
   }, [jobId, t]);
 
   async function runAutoCaption() {
-    if (busy || !canEdit || !aiAutoCaption || !owner || captionsLocked || !quote?.allowed || (quote.provider === "fal" && !consent)) return;
+    if (busy || !canEdit || !aiAutoCaption || !owner || captionsLocked || !quote?.allowed || (quote.provider === "elevenlabs" && !consent)) return;
     setBusy(true); setError("");
     try {
       const saved = await flush();
@@ -273,7 +273,7 @@ export function CaptionTools({
 
         {result && result.appliedRevision === undefined && <button type="button" className={styles.primary} disabled={busy || !canEdit}
           onClick={() => void applyResult()}>{locale === "id" ? "Terapkan caption" : "Apply captions"} ({result.captions.length})</button>}
-        {activeQuote?.provider === "fal" && <label className={styles.row}>
+        {activeQuote?.provider === "elevenlabs" && <label className={styles.row}>
           <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
           {locale === "id" ? "Izinkan pemrosesan audio oleh provider AI" : "Allow audio processing by AI provider"}
         </label>}
@@ -359,7 +359,7 @@ export function CaptionTools({
             <button
               type="button"
               className={styles.primary}
-              disabled={busy || !canEdit || !owner || captionsLocked || !activeQuote?.allowed || (activeQuote.provider === "fal" && !consent)}
+              disabled={busy || !canEdit || !owner || captionsLocked || !activeQuote?.allowed || (activeQuote.provider === "elevenlabs" && !consent)}
               onClick={() => void runAutoCaption()}
             >
               <Icon name="sparkles" size={14} />

@@ -150,12 +150,13 @@ export async function processNextRender(db: Database) {
     ));
     if (sourceRows.length !== ids.length) throw new Error("Render sources changed before processing.");
     const assets = new Map(sourceRows.map((asset) => [asset.id, asset]));
-    await renderComposition(manifest, assets, paths.temporary, renderTimeoutMs);
+    const jobTimeoutMs = Math.max(renderTimeoutMs, Math.min(2 * 60 * 60_000, manifest.durationMs * 4));
+    await renderComposition(manifest, assets, paths.temporary, jobTimeoutMs);
     const metadata = await probe(paths.temporary);
     if (metadata.width !== manifest.width || metadata.height !== manifest.height
       || Math.abs(metadata.durationMs - manifest.durationMs) > 1500) throw new Error("Rendered output does not match its timeline.");
     const fileStats = await stat(paths.temporary);
-    if (!fileStats.size || fileStats.size > 500_000_000) throw new Error("Rendered output exceeds the file limit.");
+    if (!fileStats.size || fileStats.size > 4_000_000_000) throw new Error("Rendered output exceeds the file limit.");
     const reservation = await db.select({ bytes: storedImages.bytes }).from(storedImages)
       .where(eq(storedImages.id, claim.outputAssetId)).limit(1);
     if (!reservation[0] || fileStats.size > reservation[0].bytes) throw new Error("Rendered output exceeded its reserved storage.");

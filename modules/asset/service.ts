@@ -437,7 +437,7 @@ export async function approveImage(ownerId: string, id: string) {
       eq(storedImages.id, id), isNull(storedImages.approvedAt),
     )).returning({ id: storedImages.id });
     if (file.archivedAt) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
-    if (file.assetType === "video") {
+    if (file.assetType === "video" || file.assetType === "image") {
       await tx.update(storedImages).set({ approvedAt: new Date() }).where(and(
         eq(storedImages.parentAssetId, id), eq(storedImages.universeId, file.universeId),
         eq(storedImages.renderSource, "extract"), isNotNull(storedImages.readyAt), isNull(storedImages.archivedAt)));
@@ -449,13 +449,16 @@ export async function approveImage(ownerId: string, id: string) {
       const params = job?.parameters;
       if (params?.characterVersionId) {
         const [version] = await tx.select({ id: characterVersions.id, characterId: characterVersions.characterId,
-          profile: characterVersions.profile, revision: characterVersions.revision }).from(characterVersions)
+          imageId: characterVersions.imageId, profile: characterVersions.profile, revision: characterVersions.revision }).from(characterVersions)
           .innerJoin(characters, eq(characterVersions.characterId, characters.id))
           .where(and(eq(characterVersions.id, params.characterVersionId), eq(characters.universeId, file.universeId)));
         const slot = referenceSlots.find((value) => value === params.targetSlot);
         if (version && slot) {
           await tx.insert(characterReferenceSlots).values({ versionId: version.id, slot, assetId: id, notes: "" })
             .onConflictDoUpdate({ target: [characterReferenceSlots.versionId, characterReferenceSlots.slot], set: { assetId: id } });
+          if (!version.imageId && (slot === "masterSheet" || slot === "front")) {
+            await tx.update(characterVersions).set({ imageId: id }).where(eq(characterVersions.id, version.id));
+          }
           await recordCharacterSnapshot(tx, { characterId: version.characterId, actorUserId: ownerId,
             changeType: "gallery_updated", summary: slot, versionId: version.id });
         } else if (version && typeof params.customLookIndex === "number" && params.characterRevision === version.revision) {

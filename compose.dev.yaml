@@ -17,6 +17,8 @@ services:
   postgres:
     image: postgres:17
     environment:
+      TZ: Asia/Jakarta
+      PGTZ: Asia/Jakarta
       POSTGRES_DB: kisalora_dev
       POSTGRES_USER: kisalora
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kisalora-local}

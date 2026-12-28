@@ -133,7 +133,7 @@ function ReviewCard({ copy, review, locale }: { copy: Copy; review: Review; loca
   }
 
   const date = new Date(review.createdAt);
-  const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+  const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
   const price = (review.priceCents === null ? copy.notAvailable :
     new Intl.NumberFormat(locale, { style: "currency", currency: review.currency ?? "USD", currencyDisplay: "code" })
       .format(review.priceCents / 100));
@@ -145,7 +145,7 @@ function ReviewCard({ copy, review, locale }: { copy: Copy; review: Review; loca
       <div className={styles.identification}>
         <span className={styles.itemIcon}><Icon name="wallet" size={18} /></span>
         <div><h2 className={workspace.cardTitle}>{review.email}</h2>
-          <p className={styles.muted}><time dateTime={date.toISOString()}>{dateTime.format(date)} UTC</time></p>
+          <p className={styles.muted}><time dateTime={date.toISOString()}>{dateTime.format(date)} (UTC+7)</time></p>
         </div>
       </div>
       <AdminStatus tone="warning">{copy.billingOpen}</AdminStatus>

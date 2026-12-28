@@ -316,7 +316,9 @@
       "wait": "Tunggu sebelum meminta kode baru.",
       "deliveryFailed": "Kode baru gagal dikirim. Coba lagi dalam beberapa menit.",
       "requestFailed": "Permintaan gagal. Coba lagi."
-    }
+    },
+    "orContinueWith": "atau lanjutkan dengan",
+    "googleSignUp": "Daftar dengan Google"
   },
   "passwordChange": {
     "change": "Ganti kata sandi",
@@ -891,17 +893,25 @@
     "housekeepingBrief": "{checked} diperiksa · {missing} hilang · {orphans} yatim",
     "moderationConflict": "Admin lain sudah membuat keputusan moderasi yang berbeda.",
     "requestFailed": "Permintaan gagal diselesaikan. Muat ulang lalu coba lagi.",
-    "validationFailed": "Lengkapi semua kolom wajib sebelum menyimpan."
+    "validationFailed": "Lengkapi semua kolom wajib sebelum menyimpan.",
+    "navAnalytics": "Analitik",
+    "analyticsTitle": "Analitik Marketing & Bisnis",
+    "analyticsDescription": "Pendapatan, sumber akuisisi onboarding, performa voucher, top-up, dan ekonomi AI (Asia/Jakarta UTC+7).",
+    "navElevenLabsKeys": "API Key ElevenLabs",
+    "elevenLabsKeysTitle": "Pool API Key ElevenLabs",
+    "elevenLabsKeysDescription": "Kelola banyak API Key ElevenLabs terenkripsi dengan failover sticky-until-error dan cek kredit manual per kunci.",
+    "navCreditResets": "Reset Kredit",
+    "creditResetsTitle": "Jadwal Reset Bonus Kredit",
+    "creditResetsDescription": "Jadwalkan pemulihan bonus kredit per paket dalam waktu Asia/Jakarta (UTC+7) tanpa mengurangi kredit Top-Up."
   },
   "generation": {
     "chooseAudio": "Pilih audio yang disetujui",
     "voiceUnavailable": "Gunakan versi suara yang disetujui dan bahasa ucapan yang didukung (Inggris atau Indonesia).",
     "sourceAudio": "Audio sumber yang disetujui (4–15 detik)",
     "title": "Buat media untuk duniamu",
-    "simulation": "Keluaran mock dibuat secara lokal dan diberi label. Saat fal.ai diaktifkan, teks dan gambar referensi terpilih dikirim ke fal.ai untuk diproses.",
+    "simulation": "Keluaran mock dibuat secara lokal dan diberi label. Saat ElevenLabs diaktifkan, teks dan media referensi terpilih dikirim ke ElevenLabs untuk diproses.",
     "mock": "Simulasi",
-    "providerFal": "fal.ai",
-    "providerConsent": "Saya setuju mengirim prompt dan gambar terpilih yang sudah disetujui ke fal.ai untuk diproses. Mode mock tidak pernah mengirim file ini.",
+    "providerConsent": "Saya setuju mengirim prompt dan media terpilih yang sudah disetujui ke ElevenLabs untuk diproses. Mode mock tidak pernah mengirim file ini.",
     "jobs": "Pekerjaan",
     "output": "Jenis media",
     "image": "Gambar",
@@ -976,7 +986,8 @@
       "props": "Properti atau pemegangnya berubah.",
       "time": "Waktu berubah antaradegan.",
       "condition": "Kondisi karakter atau dunia berubah."
-    }
+    },
+    "providerElevenLabs": "ElevenLabs"
   },
   "renderExport": {
     "title": "Penyusun adegan",
@@ -1059,7 +1070,8 @@
       "ADJUSTMENT": "Kompensasi kredit admin",
       "REFERRAL": "Hadiah referral",
       "MARKETPLACE": "Pendapatan kreator marketplace",
-      "PROJECT_PASS": "Bonus One-Project Pass"
+      "PROJECT_PASS": "Bonus One-Project Pass",
+      "BONUS_RESET": "Bonus reset kredit"
     },
     "simulateBilling": "Simulasikan tagihan",
     "mockDescription": "Tindakan ini menggunakan pembayaran dan kredit simulasi.",
@@ -1100,7 +1112,8 @@
     "packs": {
       "small": "Top-up kecil",
       "medium": "Top-up sedang",
-      "large": "Top-up besar"
+      "large": "Top-up besar",
+      "mega": "Paket Mega"
     },
     "status": {
       "PENDING": "Menunggu",
@@ -1392,6 +1405,8 @@
   "characterKit": {
     "title": "Sudut referensi",
     "description": "Lampirkan gambar yang disetujui ke draf karakter. Persetujuan menyimpan pilihan ini pada versi tersebut.",
+    "masterSheet": "Master turnaround sheet",
+    "accessoriesSheet": "Lembar aksesoris gabungan",
     "front": "Tampak depan",
     "back": "Tampak belakang",
     "sideLeft": "Samping kiri",
@@ -1453,7 +1468,7 @@
     "openPublic": "Buka profil publik",
     "projectsTitle": "Pratinjau proyek",
     "projectsDescription": "Tulis ringkasan publik terpisah untuk tiap proyek. Profil harus publik sebelum proyek diterbitkan.",
-    "entryTitle": "Judul proyek publik",
+    "entryTitle": "Judul Proyek Publik",
     "entryTitlePlaceholder": "mis. The Verdant Archive",
     "preview": "Teks pratinjau publik",
     "previewPlaceholder": "Perkenalkan proyek tanpa membagikan file privat",
@@ -1511,7 +1526,38 @@
     "markReviewed": "Tandai ditinjau",
     "dismiss": "Abaikan laporan",
     "moderationFailed": "Keputusan moderasi gagal disimpan. Coba lagi.",
-    "moderationConflict": "Admin lain sudah membuat keputusan moderasi yang berbeda."
+    "moderationConflict": "Admin lain sudah membuat keputusan moderasi yang berbeda.",
+    "copyShareLink": "Salin Tautan Publik",
+    "shareLinkCopied": "Tautan portofolio publik berhasil disalin",
+    "shareProject": "Bagikan",
+    "openShowcase": "Lihat Showcase",
+    "videoIncluded": "Video Showcase",
+    "viewsCount": "{count} tayangan",
+    "galleryTitle": "Galeri Showcase",
+    "myPublishedProjects": "Proyek Publik Saya",
+    "publishedBadge": "Dipublikasikan",
+    "draftBadge": "Draf",
+    "publishShowcaseTitle": "Showcase Portofolio Publik",
+    "publishShowcaseSubtitle": "Bagikan proyek ini secara publik dengan sampul, video/trailer showcase, dan hingga 6 gambar galeri opsional. Aset privat tetap aman.",
+    "setupProfileAction": "Atur Profil Publik",
+    "entryPreview": "Deskripsi / Pitch Publik",
+    "categoryLabel": "Kategori",
+    "coverMediaLabel": "Gambar Sampul (opsional)",
+    "showcaseVideoLabel": "Video / Trailer Showcase (opsional)",
+    "noMediaOption": "Tidak ada",
+    "tagsLabel": "Tag (pisahkan dengan koma)",
+    "galleryPickerLabel": "Gambar Galeri",
+    "publishToggle": "Publikasikan proyek ini di halaman portofolio publik saya",
+    "saveShowcase": "Simpan Showcase",
+    "projectSaved": "Showcase portofolio berhasil disimpan.",
+    "categories": {
+      "general": "Umum",
+      "short_film": "Film Pendek",
+      "animation": "Animasi",
+      "trailer_ad": "Trailer / Iklan",
+      "worldbuilding": "Worldbuilding",
+      "music_video": "Video Musik"
+    }
   },
   "collaboration": {
     "removeConfirm": "Anggota ini akan kehilangan akses ke proyek.",
@@ -1718,7 +1764,52 @@
     "continueButton": "Lanjut ke Studio",
     "saving": "Menyiapkan workspace...",
     "skipLink": "Lewati pengenalan",
-    "errorGeneric": "Gagal menyimpan preferensi pengenalan. Coba lagi."
+    "errorGeneric": "Gagal menyimpan preferensi pengenalan. Coba lagi.",
+    "discoveryHeading": "Dari mana Anda mengetahui Kisalora?",
+    "discoveryDetailPlaceholder": "Opsional: nama kreator, kampanye, atau komunitas...",
+    "discoveryOptions": {
+      "youtube": "YouTube",
+      "tiktok": "TikTok",
+      "instagram": "Instagram",
+      "twitter_x": "X / Twitter",
+      "google_search": "Pencarian Google",
+      "friend_referral": "Teman / Referral",
+      "ai_community": "Komunitas AI / Discord",
+      "blog_article": "Blog / Artikel",
+      "product_hunt": "Product Hunt",
+      "other": "Lainnya"
+    },
+    "roleLabel": "Peran Anda",
+    "roleOptions": {
+      "solo_creator": "Konten Kreator Solo",
+      "filmmaker": "Filmmaker / Sutradara",
+      "marketer_ads": "Marketer / Kreator Iklan",
+      "writer_novelist": "Penulis / Novelis",
+      "game_dev": "Developer Game",
+      "agency_studio": "Agensi / Studio",
+      "educator_student": "Pengajar / Pelajar",
+      "hobbyist": "Hobi / Eksplorasi"
+    },
+    "experienceLabel": "Pengalaman AI / Video",
+    "experienceOptions": {
+      "beginner": "Pemula",
+      "intermediate": "Menengah",
+      "pro": "Profesional"
+    },
+    "formatLabel": "Format Konten Utama",
+    "formatOptions": {
+      "vertical_shorts": "Video Vertikal (Reels / TikTok / Shorts)",
+      "youtube_landscape": "YouTube Lanskap & Serial",
+      "social_ads": "Trailer & Iklan Komersial",
+      "comic_storyboard": "Komik & Storyboard",
+      "podcast_audio": "Drama Audio & Podcast"
+    },
+    "teamSizeLabel": "Ukuran Tim",
+    "teamSizeOptions": {
+      "solo": "Sendiri (Solo)",
+      "small_2_5": "Tim Kecil (2–5)",
+      "team_6_plus": "Studio / Tim (6+)"
+    }
   },
   "accountPrivacy": {
     "exportTitle": "Ekspor Data Akun",
@@ -1741,7 +1832,11 @@
     "partialTitle": "Paket proyek parsial",
     "partialAction": "Ekspor paket parsial",
     "partialDescription": "Media atau referensi berikut akan tertinggal dari arsip. Tinjau daftar sebelum melanjutkan.",
-    "omissionReasons": { "missing": "File tidak tersedia", "limit": "Batas arsip", "selection": "Tidak dipilih" },
+    "omissionReasons": {
+      "missing": "File tidak tersedia",
+      "limit": "Batas arsip",
+      "selection": "Tidak dipilih"
+    },
     "recreate": "Buat arsip baru",
     "metadataTooLarge": "Metadata proyek melebihi batas ZIP portabel 95 MB atau 200 entri.",
     "tabLabel": "Ekspor",
@@ -1879,8 +1974,16 @@
     "errorGeneric": "Tindakan tim gagal."
   },
   "visualConsistency": {
-    "videoStatus": {"sampled": "Video disampel secara lokal. Tinjau perubahan yang terindikasi.", "mock": "Video mock: kualitas gerakan sebenarnya belum dievaluasi.", "unavailable": "Sampel video tidak tersedia."},
-    "videoIssues": {"frozenEnding": "Kemungkinan frame akhir membeku (minimal 0,5 detik).", "endFrameSnap": "Kemungkinan perubahan mendadak pada frame akhir.", "lightingShift": "Kemungkinan pencahayaan berubah selama klip."},
+    "videoStatus": {
+      "sampled": "Video disampel secara lokal. Tinjau perubahan yang terindikasi.",
+      "mock": "Video mock: kualitas gerakan sebenarnya belum dievaluasi.",
+      "unavailable": "Sampel video tidak tersedia."
+    },
+    "videoIssues": {
+      "frozenEnding": "Kemungkinan frame akhir membeku (minimal 0,5 detik).",
+      "endFrameSnap": "Kemungkinan perubahan mendadak pada frame akhir.",
+      "lightingShift": "Kemungkinan pencahayaan berubah selama klip."
+    },
     "manualReview": "Tinjau jumlah karakter, kemunculan karakter, anatomi, kontak properti, wajah dan kostum, kontinuitas kamera, dan lip-sync secara manual.",
     "buttonLabel": "Cek Konsistensi Visual",
     "running": "Menganalisis konsistensi shot...",
@@ -1898,18 +2001,47 @@
     "audioLabel": "Audio dialog atau suara",
     "quoteButton": "Pratinjau Kuota Lip Sync",
     "quoteSummary": "Estimasi biaya: {credits} kredit (Tersedia: {available})",
-    "falConsentLabel": "Saya setuju mengirim teks/media terpilih ke fal.ai untuk diproses.",
     "submitButton": "Konfirmasi & Antrekan AI Lip Sync",
     "provenanceTitle": "Riwayat Asal-Usul Aset",
     "provenanceUpstream": "Dibuat dari",
     "provenanceDownstream": "Dipakai untuk membuat",
     "provenanceEmpty": "Belum ada tautan riwayat generasi AI atau render.",
     "queuedNotice": "Pekerjaan Lip Sync masuk antrean! Pantau di halaman Pekerjaan.",
-    "errorGeneric": "Gagal memulai pekerjaan Lip Sync."
+    "errorGeneric": "Gagal memulai pekerjaan Lip Sync.",
+    "providerConsentLabel": "Saya setuju mengirim teks/media terpilih ke ElevenLabs untuk diproses."
   },
   "currencySelector": {
     "regularMonthly": "Harga bulanan reguler",
     "label": "Mata uang tampilan",
     "disclosure": "Konversi tampilan estimasi. Seluruh pembayaran diverifikasi secara otoritatif dalam USD."
+  },
+  "trailer": {
+    "title": "Generator Trailer & Iklan",
+    "subtitle": "Buat trailer cepat dan iklan komersial ala Higgsfield untuk {name} dengan whip-cut kilat dan tipografi kinetik.",
+    "mediaReady": "{visuals} visual · {audio} audio siap diremix",
+    "presetLabel": "Preset Gaya Trailer / Iklan",
+    "modeLabel": "Mode Pembuatan",
+    "modes": {
+      "remix_existing": "Remix Media Proyek yang Ada (Instan)",
+      "generate_fresh": "Buat Storyboard Potongan Cepat Baru"
+    },
+    "aspectLabel": "Rasio Aspek",
+    "durationLabel": "Target Durasi (detik)",
+    "taglineLabel": "Hook Pembuka / Tagline (opsional)",
+    "taglinePlaceholder": "cth. DUNIA BERUBAH MALAM INI",
+    "ctaLabel": "CTA Akhir (opsional)",
+    "ctaPlaceholder": "cth. TONTON SEKARANG · KISALORA",
+    "sourceStoryLabel": "Episode Sumber (opsional)",
+    "allProjectMedia": "Gunakan media terbaik dari seluruh proyek",
+    "autoModeToggle": "Mode Otomatis (tempo, rasio & durasi optimal)",
+    "kineticTitlesToggle": "Tambahkan judul kinetik & kartu CTA",
+    "generateAction": "Buat Trailer / Iklan",
+    "generating": "Menyusun trailer...",
+    "generateSuccess": "Trailer potongan cepat berhasil dibuat dengan {beats} beat!",
+    "generateFailed": "Gagal membuat trailer. Periksa batas proyek lalu coba lagi.",
+    "openInSequencer": "Buka di Sequencer",
+    "openStoryboard": "Buka Storyboard",
+    "historyTitle": "Riwayat Trailer & Iklan",
+    "historyEmpty": "Belum ada trailer yang dibuat untuk proyek ini."
   }
 }

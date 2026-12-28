@@ -194,6 +194,27 @@ export function removeMany(data: Composition, ids: ReadonlySet<string>, ripple =
   return { ...data, clips };
 }
 
+function cloneClipForDuplication(clip: Clip, startMs: number, groupIdMap: Map<string, string>): Clip {
+  const cloned = structuredClone(clip);
+  let nextGroupId: string | null = null;
+  if (cloned.groupId) {
+    let mapped = groupIdMap.get(cloned.groupId);
+    if (!mapped) {
+      mapped = crypto.randomUUID();
+      groupIdMap.set(cloned.groupId, mapped);
+    }
+    nextGroupId = mapped;
+  }
+  return {
+    ...cloned,
+    id: crypto.randomUUID(),
+    startMs,
+    groupId: nextGroupId,
+    keyframes: cloned.keyframes.map((kf) => ({ ...kf, id: crypto.randomUUID() })),
+    effects: cloned.effects.map((fx) => ({ ...fx, id: crypto.randomUUID() })),
+  };
+}
+
 export function duplicateMany(data: Composition, ids: ReadonlySet<string>): { data: Composition; created: Clip[] } {
   const selected = data.clips
     .filter((clip) => ids.has(clip.id) && !locked(data, clip.trackId))
@@ -202,12 +223,13 @@ export function duplicateMany(data: Composition, ids: ReadonlySet<string>): { da
   const minStart = Math.min(...selected.map((clip) => clip.startMs));
   const maxEnd = Math.max(...selected.map((clip) => endMs(clip)));
   const offset = maxEnd - minStart;
+  const groupIdMap = new Map<string, string>();
   let next = data;
   const created: Clip[] = [];
   for (const clip of selected) {
     const startMs = clip.startMs + offset;
     if (startMs + clip.durationMs > MAX_DURATION_MS) continue;
-    const copy: Clip = { ...clip, id: crypto.randomUUID(), startMs };
+    const copy = cloneClipForDuplication(clip, startMs, groupIdMap);
     next = insert(next, copy);
     const placed = next.clips.find((item) => item.id === copy.id);
     if (placed) created.push(placed);
@@ -221,12 +243,13 @@ export function pasteClips(data: Composition, clipboard: readonly Clip[], atMs: 
   if (!unlocked.length) return { data, created: [] };
   const baseStart = Math.min(...unlocked.map((clip) => clip.startMs));
   const origin = Math.max(0, Math.round(atMs));
+  const groupIdMap = new Map<string, string>();
   let next = data;
   const created: Clip[] = [];
   for (const clip of unlocked) {
     const startMs = origin + (clip.startMs - baseStart);
     if (startMs + clip.durationMs > MAX_DURATION_MS) continue;
-    const copy: Clip = { ...clip, id: crypto.randomUUID(), startMs };
+    const copy = cloneClipForDuplication(clip, startMs, groupIdMap);
     next = insert(next, copy);
     const placed = next.clips.find((item) => item.id === copy.id);
     if (placed) created.push(placed);

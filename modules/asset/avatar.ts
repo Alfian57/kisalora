@@ -8,6 +8,7 @@ import type { Database } from "@/db/connect";
 import { creatorProfiles, organizationMembers, universeMembers, universes, user } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { getStorageBackend } from "@/lib/config";
+import { assertSafePublicHttpsUrl } from "@/lib/net/ssrf";
 import { getAssetStorage, userAvatarObjectKey } from "./storage-adapter";
 
 const MAX_AVATAR_UPLOAD_BYTES = 5_000_000;
@@ -31,6 +32,10 @@ async function readMultipartImage(request: Request): Promise<Buffer> {
   const contentType = request.headers.get("content-type") ?? "";
   if (!contentType.toLowerCase().includes("multipart/form-data")) {
     throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "errors.validation");
+  }
+  const declared = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > MAX_AVATAR_UPLOAD_BYTES + 65_536) {
+    throw new ApiError(413, "PAYLOAD_TOO_LARGE", "errors.payloadTooLarge");
   }
   if (!request.body) {
     throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
@@ -112,9 +117,8 @@ async function readMultipartImage(request: Request): Promise<Buffer> {
   });
 }
 
-export async function uploadUserAvatar(db: Database, userId: string, request: Request) {
+async function storeNormalizedAvatarBuffer(db: Database, userId: string, raw: Buffer) {
   const normalizedUserId = userId.toLowerCase();
-  const raw = await readMultipartImage(request);
   let output: Buffer;
   try {
     const meta = await sharp(raw, { limitInputPixels: 24_000_000, failOn: "warning" }).metadata();
@@ -136,19 +140,26 @@ export async function uploadUserAvatar(db: Database, userId: string, request: Re
   const objectKey = userAvatarObjectKey(normalizedUserId, avatarId);
   await storage.putBuffer(objectKey, output, "image/webp");
 
-  let previous: { image: string | null } | undefined;
+  let previousImage: string | null = null;
   try {
-    [previous] = await db.select({ image: user.image }).from(user).where(eq(user.id, normalizedUserId)).limit(1);
-    await db
-      .update(user)
-      .set({ image: `${AVATAR_PREFIX}${avatarId}`, updatedAt: new Date() })
-      .where(eq(user.id, normalizedUserId));
+    await db.transaction(async (tx) => {
+      const [previous] = await tx
+        .select({ image: user.image })
+        .from(user)
+        .where(eq(user.id, normalizedUserId))
+        .for("update");
+      previousImage = previous?.image ?? null;
+      await tx
+        .update(user)
+        .set({ image: `${AVATAR_PREFIX}${avatarId}`, updatedAt: new Date() })
+        .where(eq(user.id, normalizedUserId));
+    });
   } catch (error) {
     await storage.delete(objectKey).catch(() => undefined);
     throw error;
   }
 
-  const oldId = parseAvatarId(previous?.image);
+  const oldId = parseAvatarId(previousImage);
   if (oldId && oldId !== avatarId) {
     await storage.delete(userAvatarObjectKey(normalizedUserId, oldId)).catch(() => undefined);
   }
@@ -158,6 +169,34 @@ export async function uploadUserAvatar(db: Database, userId: string, request: Re
     avatarUrl: `/api/v1/users/${encodeURIComponent(normalizedUserId)}/avatar?v=${encodeURIComponent(avatarId)}`,
     bytes: output.length,
   };
+}
+
+export async function uploadUserAvatar(db: Database, userId: string, request: Request) {
+  const raw = await readMultipartImage(request);
+  return storeNormalizedAvatarBuffer(db, userId, raw);
+}
+
+/**
+ * Safely imports a Google OAuth profile photo into private WebP storage.
+ * Enforces HTTPS + DNS SSRF validation against googleusercontent.com and byte cap.
+ */
+export async function importExternalUserAvatar(db: Database, userId: string, imageUrl: string) {
+  const parsed = await assertSafePublicHttpsUrl(imageUrl, ["googleusercontent.com"]);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(parsed.toString(), { signal: controller.signal, redirect: "error" });
+    if (!res.ok) return null;
+    const len = Number(res.headers.get("content-length"));
+    if (Number.isFinite(len) && len > MAX_AVATAR_UPLOAD_BYTES) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length === 0 || buf.length > MAX_AVATAR_UPLOAD_BYTES) return null;
+    return await storeNormalizedAvatarBuffer(db, userId, buf);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function deleteUserAvatar(db: Database, userId: string) {

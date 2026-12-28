@@ -21,11 +21,14 @@ import {
   generationModelCatalog,
   generationOutbox,
   generationQuotes,
+  scenes,
+  shots,
   stories,
   storedImages,
   universes,
   user,
 } from "@/db/schema";
+import { getElevenLabsMediaHostSuffixes } from "@/lib/config";
 import { assertSafePublicHttpsUrl } from "@/lib/net/ssrf";
 import { assetFiles, commitStagedAsset, deleteAssetObject, materializeAsset } from "@/modules/asset/storage";
 import { settleCredits } from "@/modules/credit/ledger";
@@ -34,13 +37,20 @@ import { extractAndPersistVideoTailFrame } from "./frame-extractor";
 import {
   getModelRegistryEntry,
   resolveEffectiveDurationSeconds,
-  type AspectRatio,
   type ModelCapabilities,
 } from "./model-registry";
-import type { ModelCode } from "./fal-provider";
-import { assertFalConfigured, falEndpoint, submitFalGeneration, waitForFalResult } from "./fal-provider";
-import { renderMockLipSyncVideo, renderMockVideo, renderMockVoice } from "./mock-media";
+import type { ModelCode } from "./providers/elevenlabs";
+import {
+  elevenLabsEndpoint,
+  isAsyncElevenLabsOperation,
+  resolveOperation,
+  submitOrExecuteElevenLabs,
+  waitForElevenLabsAsyncResult,
+} from "./providers/elevenlabs";
+import { hasConfiguredElevenLabsKey } from "./providers/elevenlabs-key-pool";
+import { renderMockAdvancedAudio, renderMockLipSyncVideo, renderMockVideo } from "./mock-media";
 import { renderMockImage } from "./mock-image";
+import { sliceAndLinkSheetOutputs } from "./sheet-slicer";
 import { releaseGeneration } from "./service";
 
 export const generationQueue = "generation-media";
@@ -88,14 +98,14 @@ async function claimJob(db: Database, id: string, now: Date) {
       }).where(eq(generationJobs.id, id));
       return null;
     }
-    if (entry.providerMode === "fal" && job.attempts >= maxAttempts && job.providerRequestId) {
+    if (entry.providerMode === "elevenlabs" && job.attempts >= maxAttempts && job.providerRequestId) {
       await tx.update(generationJobs).set({
         status: "RECONCILIATION", providerState: "UNKNOWN", errorCode: "PROVIDER_RESULT_REQUIRES_RECONCILIATION",
         leaseUntil: null, attemptToken: null, updatedAt: now,
       }).where(eq(generationJobs.id, id));
       return null;
     }
-    if ((job.cancelRequestedAt && !(entry.providerMode === "fal" && job.providerRequestId)) || job.attempts >= maxAttempts) {
+    if ((job.cancelRequestedAt && !(entry.providerMode === "elevenlabs" && job.providerRequestId)) || job.attempts >= maxAttempts) {
       await cleanupOutput(tx, job.ownerUserId, job.universeId, id, job.attemptToken);
       await releaseGeneration(tx, entry.ownerId, id,
         job.cancelRequestedAt ? "CANCELLED" : "FAILED", now,
@@ -127,25 +137,25 @@ async function cleanupOutput(
   }
 }
 
-async function downloadFalFile(url: string, outputPath: string, maximumBytes: number) {
-  const parsed = await assertSafePublicHttpsUrl(url, ["fal.media"]);
+async function downloadElevenLabsFile(url: string, outputPath: string, maximumBytes: number) {
+  const parsed = await assertSafePublicHttpsUrl(url, getElevenLabsMediaHostSuffixes());
   const response = await fetch(parsed, { redirect: "error", signal: AbortSignal.timeout(120_000) });
-  if (!response.ok || !response.body) throw new Error("fal.ai output download failed.");
+  if (!response.ok || !response.body) throw new Error("ElevenLabs output download failed.");
   const headerLength = Number(response.headers.get("content-length"));
-  if (Number.isFinite(headerLength) && headerLength > maximumBytes) throw new Error("fal.ai output exceeds its storage reservation.");
+  if (Number.isFinite(headerLength) && headerLength > maximumBytes) throw new Error("ElevenLabs output exceeds its storage reservation.");
   const hash = createHash("sha256");
   let bytes = 0;
   const meter = new Transform({
     transform(chunk: Buffer, _encoding, callback) {
       bytes += chunk.length;
-      if (bytes > maximumBytes) return callback(new Error("fal.ai output exceeds its storage reservation."));
+      if (bytes > maximumBytes) return callback(new Error("ElevenLabs output exceeds its storage reservation."));
       hash.update(chunk);
       callback(null, chunk);
     },
   });
   await pipeline(Readable.from(response.body as unknown as AsyncIterable<Uint8Array>), meter,
     createWriteStream(outputPath, { flags: "wx", mode: 0o640 }));
-  if (!bytes) throw new Error("fal.ai returned an empty output file.");
+  if (!bytes) throw new Error("ElevenLabs returned an empty output file.");
   return { bytes, sha256: hash.digest("hex") };
 }
 
@@ -185,33 +195,13 @@ type GenerationInput = {
   prompt: string;
   negativePrompt: string;
   shotId: string | null;
-  parameters: {
-    prompt?: string;
-    text?: string;
-    language?: string;
-    voiceProfileCode?: string;
-    feature?: string;
-    characterVersionId?: string;
-    targetSlot?: string;
-    customLookIndex?: number;
-    title?: string;
-    folder?: string;
-    aspectRatio?: AspectRatio;
-    durationSeconds?: number;
-    resolution?: string;
-    dialogueId?: string;
-    dialogueRevision?: number;
-    voiceProfileVersionId?: string;
-    voiceSpeed?: number;
-    seed?: number;
-    generateAudio?: boolean;
-  };
+  parameters: typeof generationQuotes.$inferSelect.parameters;
   kind: MediaKind;
   modelCode: ModelCode;
   endpoint: string;
   capabilities: ModelCapabilities;
   estimatedCostMicroUsd: number;
-  providerMode: "mock" | "fal";
+  providerMode: "mock" | "elevenlabs";
   referenceId: string | null;
   endReferenceId: string | null;
   audioReferenceId: string | null;
@@ -250,7 +240,7 @@ async function readGenerationInput(db: Database, claim: Awaited<ReturnType<typeo
   if (!row) return null;
   const entry = getModelRegistryEntry(row.modelCode);
   const kind = z.enum(["image", "audio", "video"]).safeParse(row.kind);
-  const providerMode = z.enum(["mock", "fal"]).safeParse(row.providerMode);
+  const providerMode = z.enum(["mock", "elevenlabs"]).safeParse(row.providerMode);
   if (!entry || !kind.success || !providerMode.success || entry.kind !== kind.data) return null;
 
   const [catalogRow] = await db
@@ -282,7 +272,7 @@ async function readGenerationInput(db: Database, claim: Awaited<ReturnType<typeo
   };
 }
 
-async function createFalOutput(
+async function createElevenLabsOutput(
   db: Database,
   claim: NonNullable<Awaited<ReturnType<typeof claimJob>>>,
   input: GenerationInput,
@@ -290,10 +280,16 @@ async function createFalOutput(
   endReference: { path: string; mime: string } | null,
   audioReference: { path: string; mime: string } | null,
   videoReference: { path: string; mime: string } | null,
-) {
-  assertFalConfigured();
-  const endpoint = input.endpoint || falEndpoint(input.modelCode);
+  temporaryPath: string,
+): Promise<{ kind: "url"; url: string } | { kind: "direct_file"; bytes: number; sha256: string }> {
+  if (!(await hasConfiguredElevenLabsKey(db))) {
+    throw new Error("No ElevenLabs API keys configured.");
+  }
+  const endpoint = input.endpoint || elevenLabsEndpoint(input.modelCode);
+  const operation = resolveOperation(input.modelCode, input.capabilities);
   let requestId = claim.providerRequestId;
+  let activeKeyId = claim.providerKeyId ?? null;
+
   if (!requestId) {
     if (configuredModelCost(input.modelCode, input.estimatedCostMicroUsd) === null || claim.providerBudget === null) {
       throw new Error("The provider model or cost has not been approved.");
@@ -310,36 +306,83 @@ async function createFalOutput(
     if (!submitting) {
       throw new Error("Generation job was cancelled or already submitted before provider dispatch.");
     }
-    const submission = await submitFalGeneration({
-      jobId: claim.id,
-      modelCode: input.modelCode,
-      endpointOverride: endpoint,
-      capabilitiesOverride: input.capabilities,
-      parameters: {
-        ...input.parameters,
-        prompt: input.prompt,
-        negativePrompt: input.negativePrompt,
-        durationSeconds: input.durationSeconds ?? input.parameters.durationSeconds,
+
+    const outcome = await submitOrExecuteElevenLabs(
+      db,
+      {
+        jobId: claim.id,
+        modelCode: input.modelCode,
+        endpointOverride: endpoint,
+        capabilitiesOverride: input.capabilities,
+        parameters: {
+          ...input.parameters,
+          prompt: input.prompt,
+          negativePrompt: input.negativePrompt,
+          durationSeconds: input.durationSeconds ?? input.parameters.durationSeconds,
+        },
+        references,
+        endReference,
+        audioReference,
+        videoReference,
       },
-      references,
-      endReference,
-      audioReference,
-      videoReference,
-      referencePath: references[0]?.path,
-      referenceMime: references[0]?.mime,
-    });
-    requestId = submission.requestId;
+      temporaryPath,
+    );
+
+    activeKeyId = outcome.keyId;
+
+    if (outcome.kind === "direct_file") {
+      const fileStat = await stat(/* turbopackIgnore: true */ temporaryPath);
+      if (!fileStat.size || fileStat.size > input.limit) {
+        throw new Error("ElevenLabs audio output exceeds its storage reservation.");
+      }
+      const hash = createHash("sha256");
+      for await (const chunk of createReadStream(/* turbopackIgnore: true */ temporaryPath)) hash.update(chunk);
+      await db.update(generationJobs).set({
+        providerState: "SUCCEEDED",
+        providerEndpoint: outcome.endpoint,
+        providerKeyId: outcome.keyId,
+        ...(outcome.extraMeta ? { result: outcome.extraMeta } : {}),
+        leaseUntil: new Date(Date.now() + leaseMs),
+        updatedAt: new Date(),
+      }).where(and(eq(generationJobs.id, claim.id), eq(generationJobs.attemptToken, claim.attemptToken)));
+      return { kind: "direct_file", bytes: fileStat.size, sha256: hash.digest("hex") };
+    }
+
+    requestId = outcome.requestId;
     const [saved] = await db.update(generationJobs).set({
-      providerState: "SUBMITTED", providerEndpoint: submission.endpoint, providerRequestId: requestId,
-      leaseUntil: new Date(Date.now() + leaseMs), updatedAt: new Date(),
+      providerState: "SUBMITTED",
+      providerEndpoint: outcome.endpoint,
+      providerRequestId: requestId,
+      providerKeyId: outcome.keyId,
+      leaseUntil: new Date(Date.now() + leaseMs),
+      updatedAt: new Date(),
     }).where(and(eq(generationJobs.id, claim.id), eq(generationJobs.attemptToken, claim.attemptToken))).returning({ id: generationJobs.id });
-    if (!saved) throw new Error("Could not persist fal.ai request state.");
+    if (!saved) throw new Error("Could not persist ElevenLabs request state.");
   }
-  const activeEndpoint = claim.providerEndpoint || endpoint;
-  const url = await waitForFalResult(activeEndpoint, requestId);
+
+  if (!isAsyncElevenLabsOperation(operation)) {
+    throw new Error("Unexpected async wait for synchronous ElevenLabs operation.");
+  }
+
+  const asyncResult = await waitForElevenLabsAsyncResult(db, operation, requestId, {
+    keyId: activeKeyId,
+    targetLanguage: input.parameters.targetLanguage ?? input.parameters.language,
+    directOutputPath: temporaryPath,
+  });
+
   await db.update(generationJobs).set({ providerState: "SUCCEEDED", leaseUntil: new Date(Date.now() + leaseMs), updatedAt: new Date() })
     .where(and(eq(generationJobs.id, claim.id), eq(generationJobs.attemptToken, claim.attemptToken)));
-  return url;
+
+  if (asyncResult.kind === "direct_file") {
+    const fileStat = await stat(/* turbopackIgnore: true */ temporaryPath);
+    if (!fileStat.size || fileStat.size > input.limit) {
+      throw new Error("ElevenLabs output exceeds its storage reservation.");
+    }
+    const hash = createHash("sha256");
+    for await (const chunk of createReadStream(/* turbopackIgnore: true */ temporaryPath)) hash.update(chunk);
+    return { kind: "direct_file", bytes: fileStat.size, sha256: hash.digest("hex") };
+  }
+  return { kind: "url", url: asyncResult.url };
 }
 
 function extension(kind: MediaKind) {
@@ -418,7 +461,7 @@ async function processStructuredTask(
       if (current?.attemptToken !== claim.attemptToken || current.status !== "PROCESSING") return;
       const now = new Date();
       const code = safeWorkerError(error).code ?? "GENERATION_FAILED";
-      if (quote.providerMode === "fal" && current.providerRequestId && !current.cancelRequestedAt && code !== "NO_TRANSCRIPTION") {
+      if (quote.providerMode === "elevenlabs" && current.providerRequestId && !current.cancelRequestedAt && code !== "NO_TRANSCRIPTION") {
         if (current.attempts < maxAttempts) {
           await tx.update(generationJobs).set({ leaseUntil: now, updatedAt: now }).where(eq(generationJobs.id, claim.id));
           await tx.update(generationOutbox).set({ publishedAt: null, notBefore: new Date(now.getTime() + 2000) }).where(eq(generationOutbox.jobId, claim.id));
@@ -486,17 +529,19 @@ export async function processGeneration(db: Database, id: string) {
       videoReference = { path: mat.path, mime: mimeById.get(input.videoReferenceId) ?? "video/mp4" };
     }
     const primaryRefPath = resolvedRefs[0]?.path;
-    if (input.providerMode === "fal") {
-      const outputUrl = await createFalOutput(
-        db, claim, input, resolvedRefs, endReference, audioReference, videoReference,
+    if (input.providerMode === "elevenlabs") {
+      const outcome = await createElevenLabsOutput(
+        db, claim, input, resolvedRefs, endReference, audioReference, videoReference, temporary,
       );
-      const downloaded = await downloadFalFile(outputUrl, temporary, input.limit);
+      const fileData = outcome.kind === "url"
+        ? await downloadElevenLabsFile(outcome.url, temporary, input.limit)
+        : { bytes: outcome.bytes, sha256: outcome.sha256 };
       const metadata = await probeOutput(temporary, input.kind);
-      await saveOutput(db, claim, input, output, temporary, downloaded.bytes, downloaded.sha256, metadata);
+      await saveOutput(db, claim, input, output, temporary, fileData.bytes, fileData.sha256, metadata);
     } else {
       let metadata: OutputMetadata;
       if (input.kind === "image") {
-        const bytes = await renderMockImage(input.prompt, primaryRefPath);
+        const bytes = await renderMockImage(input.prompt, primaryRefPath, input.parameters.sheetLayout);
         await writeFile(temporary, bytes, { flag: "wx", mode: 0o640 });
         metadata = await probeOutput(temporary, "image");
       } else if (input.kind === "video") {
@@ -506,19 +551,34 @@ export async function processGeneration(db: Database, id: string) {
           }
           await renderMockLipSyncVideo(videoReference.path, audioReference.path, temporary);
         } else {
-          if (!primaryRefPath) throw new Error("Approved reference image is required for mock video generation.");
+          if (!primaryRefPath && input.capabilities.minReferences && input.capabilities.minReferences > 0) {
+            throw new Error("Approved reference image is required for mock video generation.");
+          }
           const model = generationModels[input.modelCode];
           if (!model || model.kind !== "video") throw new Error("Generation model does not support video output.");
           const videoDuration = resolveEffectiveDurationSeconds(
             input.capabilities,
             input.durationSeconds ?? input.parameters.durationSeconds,
           );
-          await renderMockVideo(primaryRefPath, videoDuration, temporary, input.parameters.generateAudio === true,
-            input.modelCode === "video-omni-5s" ? audioReference?.path : undefined);
+          let refForMock = primaryRefPath;
+          let syntheticRefPath: string | null = null;
+          if (!refForMock) {
+            syntheticRefPath = `${temporary}.ref.png`;
+            await writeFile(syntheticRefPath, await renderMockImage(input.prompt));
+            refForMock = syntheticRefPath;
+          }
+          try {
+            await renderMockVideo(refForMock, videoDuration, temporary, input.parameters.generateAudio === true,
+              input.modelCode === "video-avatar-5s" ? audioReference?.path : undefined);
+          } finally {
+            if (syntheticRefPath) await rm(syntheticRefPath, { force: true }).catch(() => undefined);
+          }
         }
         metadata = await probeOutput(temporary, "video");
       } else {
-        await renderMockVoice(3, temporary);
+        const op = resolveOperation(input.modelCode, input.capabilities);
+        const mockDur = input.durationSeconds ?? input.parameters.durationSeconds ?? (op === "music" ? 8 : 3);
+        await renderMockAdvancedAudio(op, mockDur, temporary);
         metadata = await probeOutput(temporary, "audio");
       }
       // Scratch media exists only at runtime and must not enter the web build trace.
@@ -627,8 +687,10 @@ async function saveOutput(
       title: derivedTitle.slice(0, 120),
       folder: defaultFolder.slice(0, 80),
       originPrompt: input.prompt.slice(0, 4000),
-      originProvider: input.providerMode === "fal" ? (input.endpoint || falEndpoint(input.modelCode)) : "mock",
-      assetType: input.kind, renderSource: input.providerMode, mime: metadata.mime, bytes, sha256: hash,
+      originProvider: input.providerMode === "elevenlabs" ? (input.endpoint || elevenLabsEndpoint(input.modelCode)) : "mock",
+      assetType: input.kind,
+      audioCategory: input.kind === "audio" ? (input.parameters.audioCategory ?? input.capabilities.audioCategory ?? "voice") : null,
+      renderSource: input.providerMode, mime: metadata.mime, bytes, sha256: hash,
       width: metadata.width, height: metadata.height, durationMs: metadata.durationMs, readyAt: now,
     }).where(and(eq(storedImages.id, input.imageId), isNull(storedImages.readyAt)));
 
@@ -670,7 +732,7 @@ async function saveOutput(
         universeId: claim.universeId,
         sourceAssetId: input.audioReferenceId,
         targetAssetId: input.imageId,
-        relation: (input.modelCode === "video-lipsync" || input.modelCode === "video-omni-5s") ? "audio_to_lipsync" : "reference_to_output",
+        relation: (input.modelCode === "video-lipsync" || input.modelCode === "video-avatar-5s") ? "audio_to_lipsync" : "reference_to_output",
       });
     }
     if (depEdges.length > 0) {
@@ -698,6 +760,62 @@ async function saveOutput(
         if (updated) await tx.update(stories).set({
           revision: sql`${stories.revision} + 1`, updatedAt: now,
         }).where(eq(stories.id, line.storyId));
+      }
+    }
+
+    // Zero-credit Sharp panel slicing for multi-panel Storyboard / Lookbook / Props sheets
+    if (input.kind === "image" && input.parameters.sheetLayout) {
+      await sliceAndLinkSheetOutputs(tx, {
+        ownerUserId: claim.ownerUserId,
+        universeId: claim.universeId,
+        sheetAssetId: input.imageId,
+        sheetFilePath: stagedFile,
+        sheetTitle: derivedTitle,
+        folder: defaultFolder,
+        characterVersionId: input.parameters.characterVersionId,
+        sheetLayout: input.parameters.sheetLayout,
+        now,
+      }).catch((err) => {
+        console.error("[generation] Sheet panel slicing skipped.", { jobId: claim.id, ...safeWorkerError(err) });
+      });
+    }
+
+    // Auto-attach low-cost 480p Draft Motion preview video onto shot.production.previewVideoId
+    if (input.kind === "video" && input.parameters.previewMode === "draft_motion" && input.shotId) {
+      const [shotRow] = await tx
+        .select({
+          id: shots.id,
+          storyId: scenes.storyId,
+          production: shots.production,
+        })
+        .from(shots)
+        .innerJoin(scenes, eq(scenes.id, shots.sceneId))
+        .innerJoin(stories, eq(stories.id, scenes.storyId))
+        .where(
+          and(
+            eq(shots.id, input.shotId),
+            eq(stories.universeId, claim.universeId),
+            isNull(shots.deletedAt),
+            isNull(scenes.deletedAt),
+            isNull(stories.deletedAt),
+          ),
+        )
+        .limit(1);
+      if (shotRow) {
+        await tx
+          .update(shots)
+          .set({
+            production: {
+              ...(shotRow.production ?? {}),
+              previewVideoId: input.imageId,
+              previewSource: "draft_video",
+            },
+          })
+          .where(eq(shots.id, shotRow.id));
+        await tx
+          .update(stories)
+          .set({ revision: sql`${stories.revision} + 1`, updatedAt: now })
+          .where(eq(stories.id, shotRow.storyId));
       }
     }
 

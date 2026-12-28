@@ -16,7 +16,7 @@ import {
   voiceProfileVersions,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
-import { isKnownElevenLabsVoice } from "@/modules/generation/providers/fal";
+import { isKnownElevenLabsVoice } from "@/modules/generation/providers/elevenlabs";
 import { createQuote, submitJob } from "@/modules/generation/service";
 import { editUniverseContent, getUniverse } from "@/modules/universe/service";
 import { castIds } from "@/modules/story/production";

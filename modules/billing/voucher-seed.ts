@@ -17,5 +17,7 @@ export const permanentVoucherSeed = {
   maxUsesPerUser: null,
   recurringCycles: null,
   firstPurchaseOnly: false,
+  isFreePlanVoucher: false,
+  isPublicPromo: true,
   active: true,
 };

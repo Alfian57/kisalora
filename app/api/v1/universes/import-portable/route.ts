@@ -46,7 +46,27 @@ export function POST(request: Request) {
         }
         zipBuffer = Buffer.from(await file.arrayBuffer());
       } else {
-        zipBuffer = Buffer.from(await request.arrayBuffer());
+        if (!request.body) {
+          throw new ApiError(400, "MISSING_FILE", "errors.validation");
+        }
+        const reader = request.body.getReader();
+        const chunks: Uint8Array[] = [];
+        let received = 0;
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            received += value.byteLength;
+            if (received > maxZipBytes) {
+              await reader.cancel().catch(() => undefined);
+              throw new ApiError(413, "PAYLOAD_TOO_LARGE", "errors.validation");
+            }
+            chunks.push(value);
+          }
+        } finally {
+          reader.releaseLock();
+        }
+        zipBuffer = Buffer.concat(chunks.map((c) => Buffer.from(c)));
       }
 
       if (preview) return previewPortableImport(zipBuffer);

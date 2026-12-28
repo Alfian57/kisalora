@@ -1,10 +1,10 @@
-import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { POST as falWebhookPost } from "@/app/api/webhooks/fal/route";
+import { POST as elevenLabsWebhookPost } from "@/app/api/webhooks/elevenlabs/route";
 import type { Database } from "@/db/connect";
 import { getStorageRoot } from "@/lib/config";
 import {
@@ -23,7 +23,7 @@ import { runStorageHousekeeping, STORAGE_HEALTH_SETTING_KEY } from "@/modules/as
 import { commitAssetBuffer } from "@/modules/asset/storage";
 import { getAssetStorage, userAvatarObjectKey } from "@/modules/asset/storage-adapter";
 import { expireAndReadCredit, grantCredit, welcomeCredit } from "@/modules/credit/ledger";
-import { processFalWebhook } from "@/modules/generation/fal-webhook";
+import { processElevenLabsWebhook } from "@/modules/generation/elevenlabs-webhook";
 import { modelRegistry } from "@/modules/generation/model-registry";
 import { createQuote, submitJob } from "@/modules/generation/service";
 import { fixture, grantPlan, startTestDatabase } from "./database";
@@ -95,14 +95,14 @@ describe("Admin Reconciliation, Fal ED25519 Webhook, Housekeeping, Welcome Cap &
     );
 
     // Move job into RECONCILIATION state with a providerRequestId
-    const reqId = `fal-req-${randomUUID()}`;
+    const reqId = `el-req-${randomUUID()}`;
     await setup.db
       .update(generationJobs)
       .set({
         status: "RECONCILIATION",
         providerState: "UNKNOWN",
         providerRequestId: reqId,
-        providerEndpoint: "fal-ai/flux/schnell",
+        providerEndpoint: "elevenlabs/flows/image/gemini-3.1-flash-lite-image",
         errorCode: "PROVIDER_RESULT_REQUIRES_RECONCILIATION",
       })
       .where(eq(generationJobs.id, accepted.jobId));
@@ -110,7 +110,7 @@ describe("Admin Reconciliation, Fal ED25519 Webhook, Housekeeping, Welcome Cap &
     // 1. Recover action re-queues job & resets outbox
     const recovered = await resolveReconciliationJob(admin!.id, accepted.jobId, {
       action: "recover",
-      note: "Verified Fal status is completed; retrying retrieval.",
+      note: "Verified ElevenLabs status is completed; retrying retrieval.",
     });
     expect(recovered?.status).toBe("QUEUED");
     const [outboxRow] = await setup.db
@@ -119,33 +119,19 @@ describe("Admin Reconciliation, Fal ED25519 Webhook, Housekeeping, Welcome Cap &
       .where(eq(generationOutbox.jobId, accepted.jobId));
     expect(outboxRow?.publishedAt).toBeNull();
 
-    // 2. Signed Fal ED25519 webhook accelerates outbox pickup for fal jobs
+    // 2. Signed ElevenLabs webhook accelerates outbox pickup for elevenlabs jobs
     await setup.db
       .update(generationQuotes)
-      .set({ providerMode: "fal" })
+      .set({ providerMode: "elevenlabs" })
       .where(eq(generationQuotes.id, quote.quoteId));
     await setup.db
       .update(generationOutbox)
       .set({ publishedAt: new Date() })
       .where(eq(generationOutbox.jobId, accepted.jobId));
 
-    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
-    const payload = Buffer.from(JSON.stringify({ request_id: reqId, status: "OK" }), "utf8");
-    const ts = String(Math.floor(Date.now() / 1000));
-    const canonical = Buffer.from(
-      [reqId, "fal-user-1", ts, createHash("sha256").update(payload).digest("hex")].join("\n"),
-      "utf8",
-    );
-    const sigHex = sign(null, canonical, privateKey).toString("hex");
-
-    const webhookRes = await processFalWebhook(
-      setup.db,
-      payload,
-      { requestId: reqId, userId: "fal-user-1", timestamp: ts, signatureHex: sigHex },
-      { loadKeys: async () => [publicKey] },
-    );
-    expect(webhookRes.status).toBe(200);
-    expect(webhookRes.body.matched).toBe(true);
+    const payload = Buffer.from(JSON.stringify({ id: reqId, status: "completed" }), "utf8");
+    const webhookRes = await processElevenLabsWebhook(setup.db, payload);
+    expect(webhookRes.accelerated).toBe(true);
 
     // 3. Release action transitions RECONCILIATION job -> FAILED (ADMIN_RELEASED) & releases credit reservation
     await setup.db
@@ -261,11 +247,11 @@ describe("Admin Reconciliation, Fal ED25519 Webhook, Housekeeping, Welcome Cap &
     const twoDaysAgo = new Date(Date.now() - 48 * 3_600_000);
     await utimes(join(getStorageRoot(), avatarKey), twoDaysAgo, twoDaysAgo).catch(() => {});
 
-    // Fal webhook route rejects requests when FAL_WEBHOOK_ENABLED is not enabled
-    const disabledWebhookRes = await falWebhookPost(
-      new Request("http://localhost:3000/api/webhooks/fal", { method: "POST" }),
+    // ElevenLabs webhook route rejects requests when ELEVENLABS_WEBHOOK_ENABLED is not enabled
+    const disabledWebhookRes = await elevenLabsWebhookPost(
+      new Request("http://localhost:3000/api/webhooks/elevenlabs", { method: "POST" }),
     );
-    expect(disabledWebhookRes.status).toBe(503);
+    expect(disabledWebhookRes.status).toBe(404);
 
     // Storage housekeeping expires overdue export jobs and records storage_health_status
     const pastDate = new Date(Date.now() - 3_600_000);

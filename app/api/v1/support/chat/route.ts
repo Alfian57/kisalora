@@ -1,7 +1,7 @@
-import { isIP } from "node:net";
 import { getAccount } from "@/lib/auth/session";
 import { apiResponse, readJson, requireSameOrigin } from "@/lib/http";
 import { assertWritesEnabled } from "@/lib/maintenance";
+import { resolveClientIp } from "@/lib/net/client-ip";
 import {
   handleSupportChat,
   supportChatInputSchema,
@@ -35,8 +35,7 @@ export async function POST(request: Request) {
     const body = await readJson(request, 8_192);
     const input = supportChatInputSchema.parse(body);
     const account = await getAccount();
-    const rawRealIp = request.headers.get("x-real-ip")?.trim() ?? "";
-    const clientIp = isIP(rawRealIp) ? rawRealIp : "loopback";
+    const clientIp = resolveClientIp(request.headers) ?? "loopback";
     const rawSessionToken = readCookieFromRequest(request, SUPPORT_CHAT_COOKIE_NAME);
     const latestUser = [...input.messages].reverse().find((m) => m.role === "user");
 

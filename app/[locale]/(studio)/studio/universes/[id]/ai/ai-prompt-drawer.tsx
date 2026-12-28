@@ -39,6 +39,16 @@ const quoteSchema = z.object({
     recommendedReferences: z.array(z.object({ assetId: z.string(), label: z.string() })).optional(),
     modelCode: z.string(),
     displayName: z.string().optional(),
+    reusableAsset: z.object({
+      id: z.string(),
+      title: z.string(),
+      assetType: z.string(),
+    }).nullable().optional(),
+    tokenMetrics: z.object({
+      estimatedPromptTokens: z.number(),
+      referenceCount: z.number(),
+      compactMode: z.boolean(),
+    }).optional(),
   }),
 });
 
@@ -49,7 +59,7 @@ const jobSchema = z.object({
     modelCode: z.string(),
     assetId: z.uuid().nullable(),
     errorCode: z.string().nullable(),
-    provider: z.enum(["mock", "fal"]),
+    provider: z.enum(["mock", "elevenlabs"]),
   }),
 });
 
@@ -61,7 +71,7 @@ export type AiPromptWorkbenchProps = {
   path: string;
   planCode: string;
   limits: PlanLimits;
-  provider: "mock" | "fal";
+  provider: "mock" | "elevenlabs";
   editable: boolean;
   images: Array<{ id: string; title: string }>;
   feature?: GenerationFeature;
@@ -171,6 +181,7 @@ export function AiPromptWorkbench({
   }
   const initialCreativeLang: "en" | "id" = (defaultLanguage ?? locale).toLowerCase().startsWith("id") ? "id" : "en";
   const [aspectRatio, setAspectRatio] = useState<"1:1" | "16:9" | "9:16" | "4:3" | "3:4">("16:9");
+  const [locationMultiAngle, setLocationMultiAngle] = useState(false);
   const [durationSeconds, setDurationSeconds] = useState<number>(5);
   const [nativeAudio, setNativeAudio] = useState(false);
   const [acknowledgedQuoteId, setAcknowledgedQuoteId] = useState<string | null>(null);
@@ -188,11 +199,46 @@ export function AiPromptWorkbench({
   const allowedRatios = selectedModel?.capabilities?.supportedAspectRatios ?? ["16:9", "9:16", "1:1", "4:3", "3:4"];
   useEffect(() => { onReferenceLimitChange?.(referenceLimit); }, [onReferenceLimitChange, referenceLimit]);
   const [quote, setQuote] = useInputQuote<z.infer<typeof quoteSchema>["data"] & { key: string }>(JSON.stringify({
-    universeId, activeKind, selectedModelCode, prompt, title, references, aspectRatio, durationSeconds, nativeAudio,
+    universeId, activeKind, selectedModelCode, prompt, title, references, aspectRatio, locationMultiAngle, durationSeconds, nativeAudio,
     language, provider, consent, feature, characterVersionId, locationVersionId, worldRecordId, storyId,
     sceneId, targetSlot, modelReferenceLimit: selectedModel?.maxReferences, supportedRatios: allowedRatios, editable,
   }));
-  const consentSatisfied = provider !== "fal" || consent;
+  const consentSatisfied = provider !== "elevenlabs" || consent;
+  const [autoBusy, setAutoBusy] = useState(false);
+
+  async function applySmartAuto() {
+    if (autoBusy || busy) return;
+    setAutoBusy(true);
+    try {
+      const surface = activeKind === "video" ? "video" : activeKind === "audio" ? "audio_tts" : "image";
+      const res = await fetch(`/api/v1/universes/${encodeURIComponent(universeId)}/smart-auto`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ surface, intentText: prompt.trim(), locale: isId ? "id" : "en" }),
+      });
+      if (!res.ok) return;
+      const json = (await res.json()) as {
+        data?: {
+          modelCode?: string | null;
+          aspectRatio?: string;
+          durationSec?: number;
+          suggestedPrompt?: string;
+          rationale?: string;
+        };
+      };
+      const rec = json.data;
+      if (!rec) return;
+      if (rec.modelCode) setSelectedModelCode(rec.modelCode);
+      if (rec.aspectRatio && allowedRatios.includes(rec.aspectRatio as typeof aspectRatio)) {
+        setAspectRatio(rec.aspectRatio as typeof aspectRatio);
+      }
+      if (rec.durationSec && activeKind === "video") setDurationSeconds(rec.durationSec);
+      if (rec.suggestedPrompt && !prompt.trim()) updatePrompt(rec.suggestedPrompt);
+      if (rec.rationale) notifySuccess(rec.rationale);
+    } finally {
+      setAutoBusy(false);
+    }
+  }
   const pendingWarnings = quote?.warnings.filter((warning) => !warning.acknowledged) ?? [];
   const warningsAccepted = pendingWarnings.length === 0 || acknowledgedQuoteId === quote?.quoteId;
 
@@ -274,7 +320,8 @@ export function AiPromptWorkbench({
         : {
             ...(prompt.trim() ? { prompt: prompt.trim() } : {}),
             feature,
-            aspectRatio: allowedRatios.includes(aspectRatio) ? aspectRatio : allowedRatios[0],
+            aspectRatio: locationMultiAngle ? "16:9" : (allowedRatios.includes(aspectRatio) ? aspectRatio : allowedRatios[0]),
+            ...(locationMultiAngle && feature === "place" && activeKind === "image" ? { locationMultiAngle: true } : {}),
             ...(activeKind === "video" ? { durationSeconds, generateAudio: nativeAudio && Boolean(selectedModel?.capabilities?.supportsNativeAudio) } : {}),
             ...(title.trim() ? { title: title.trim() } : {}),
             ...(characterVersionId ? { characterVersionId } : {}),
@@ -297,7 +344,7 @@ export function AiPromptWorkbench({
           universeId,
           kind: activeKind,
           modelCode,
-          ...(provider === "fal" && consent ? { providerProcessingAccepted: true } : {}),
+          ...(provider === "elevenlabs" && consent ? { providerProcessingAccepted: true } : {}),
           parameters,
           ...(hasEntityContext && !effectiveRefs.length && activeKind !== "audio" ? { referenceSelection: "auto" } : {}),
           referenceVersionIds: effectiveRefs,
@@ -457,13 +504,22 @@ export function AiPromptWorkbench({
           }}
         />
 
-        {autoPromptText && (
-          <div className={`${css.actions} ${css.actionsStart}`}>
+        <div className={`${css.actions} ${css.actionsStart}`}>
+          <button
+            type="button"
+            className={css.chip}
+            disabled={busy || autoBusy}
+            onClick={() => void applySmartAuto()}
+          >
+            <Icon name="sparkles" size={13} />
+            {autoBusy ? t("smartAutoLoading") : t("smartAutoButton")}
+          </button>
+          {autoPromptText && (
             <button type="button" className={css.chip} onClick={() => updatePrompt(autoPromptText)}>
               <Icon name="sparkles" size={13} />{t("autoPrompt")}
             </button>
-          </div>
-        )}
+          )}
+        </div>
 
         <label className={css.field}>
           <FieldCaption required={activeKind === "audio" || !hasEntityContext}>
@@ -527,6 +583,26 @@ export function AiPromptWorkbench({
           {activeKind === "video" && selectedModel?.capabilities?.supportsNativeAudio && <label className={css.field}>
             <span><input type="checkbox" checked={nativeAudio} disabled={busy} onChange={(event) => { setNativeAudio(event.target.checked); setQuote(null); }} /> {generation("nativeAudio")}</span>
           </label>}
+          {activeKind === "image" && feature === "place" && (
+            <label className={css.checkRow} style={{ gridColumn: "1 / -1" }}>
+              <input
+                type="checkbox"
+                checked={locationMultiAngle}
+                disabled={busy}
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  setLocationMultiAngle(checked);
+                  if (checked) setAspectRatio("16:9");
+                  setQuote(null);
+                }}
+              />
+              <span>
+                {isId
+                  ? "Multi-Angle Location Sheet (1 Gambar 16:9: Wide + Interior + Pencahayaan)"
+                  : "Multi-Angle Location Sheet (1 Image 16:9: Wide + Interior + Lighting)"}
+              </span>
+            </label>
+          )}
           {activeKind === "audio" && (
             <label className={css.field}>
               <FieldCaption required>{t("languageLabel")}</FieldCaption>
@@ -569,7 +645,7 @@ export function AiPromptWorkbench({
           </div>
         )}
 
-        {provider === "fal" && (
+        {provider === "elevenlabs" && (
           <label className={css.checkRow}>
             <input type="checkbox" checked={consent} disabled={busy} required onChange={(e) => setConsent(e.target.checked)} />
             <span>{t("providerConsent")}</span>
@@ -593,6 +669,29 @@ export function AiPromptWorkbench({
 
         {quote && (
           <div className={css.quoteBox}>
+            {quote.reusableAsset && (
+              <div
+                role="status"
+                style={{
+                  padding: "8px 10px",
+                  borderRadius: 8,
+                  border: "1px solid rgba(142, 196, 160, 0.5)",
+                  background: "rgba(16, 37, 31, 0.55)",
+                  fontSize: 12.5,
+                  marginBottom: 8,
+                }}
+              >
+                <strong>
+                  {isId
+                    ? "Aset identik sudah ada — pakai ulang 0 kredit!"
+                    : "Identical approved asset already exists — reuse for 0 credits!"}
+                </strong>
+                {" · "}
+                <Link href={`${path}/assets?asset=${quote.reusableAsset.id}`}>
+                  {quote.reusableAsset.title}
+                </Link>
+              </div>
+            )}
             <dl className={css.quoteStats}>
               <div><dt>{t("costLabel")}</dt><dd>{quote.creditAmount}</dd></div>
               <div><dt>{t("availableLabel")}</dt><dd>{quote.availableCredits}</dd></div>
@@ -601,6 +700,13 @@ export function AiPromptWorkbench({
                 <div><dt>{t("afterLabel")}</dt><dd>{quote.availableCredits - quote.creditAmount}</dd></div>
               )}
             </dl>
+            {quote.tokenMetrics && (
+              <p style={{ margin: "4px 0", fontSize: 11.5, color: "#DFBE78" }}>
+                {isId
+                  ? `Hemat Token v5 · ~${quote.tokenMetrics.estimatedPromptTokens} token · ${quote.tokenMetrics.referenceCount} ref`
+                  : `Compact Token Engine v5 · ~${quote.tokenMetrics.estimatedPromptTokens} tokens · ${quote.tokenMetrics.referenceCount} ref`}
+              </p>
+            )}
             {quote.recommendedReferences?.length ? <p>{isId ? "Referensi yang digunakan" : "References used"} · {quote.recommendedReferences.map((ref) => ref.label).join(" · ")}</p> : null}
             {quote.contextSources && quote.contextSources.length > 0 && (
               <div className={css.presetRow} aria-label="RAG Context">

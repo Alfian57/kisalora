@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  cameraAngleModes,
+  cameraAnglePresets,
+  cameraLensPresets,
+  cameraMovementPresets,
+} from "@/modules/story/camera-angles";
 import { screenDirections } from "@/modules/story/production";
 
 export const sceneTones = [
@@ -42,11 +48,14 @@ export const sceneGeneratePreviewInput = z.strictObject({
   language: bcp47Tag.default("id"),
   locationVersionId: z.uuid().nullable().default(null),
   characterVersionIds: z.array(z.uuid()).max(6).default([]),
+  cameraAngleMode: z.enum(cameraAngleModes).default("auto"),
+  cameraAngle: z.enum(cameraAnglePresets).nullable().default(null),
   includeDialogue: z.boolean().default(true),
   providerProcessingAccepted: z.literal(true).optional(),
 });
 
 export type SceneGeneratePreviewInput = z.infer<typeof sceneGeneratePreviewInput>;
+export type SceneGeneratePreviewRawInput = z.input<typeof sceneGeneratePreviewInput>;
 
 export const generatedDialogueLineSchema = z.strictObject({
   speaker: z.string().trim().min(1).max(120),
@@ -60,6 +69,9 @@ export const generatedShotSchema = z.strictObject({
   title: z.string().trim().min(1).max(120),
   action: z.string().trim().min(1).max(2000),
   camera: z.string().trim().max(160).default(""),
+  cameraAngle: z.enum(cameraAnglePresets).optional(),
+  cameraMovement: z.enum(cameraMovementPresets).optional(),
+  cameraLens: z.enum(cameraLensPresets).optional(),
   screenDirection: z.enum(screenDirections).optional(),
   durationMs: z.number().int().min(1000).max(10_000),
   characterVersionId: z.uuid().nullable().default(null),
@@ -84,6 +96,8 @@ export const sceneBlueprintSchema = z.strictObject({
   title: z.string().trim().min(1).max(120),
   summary: z.string().trim().max(1000).default(""),
   locationVersionId: z.uuid().nullable().default(null),
+  cameraAngleMode: z.enum(cameraAngleModes).default("auto"),
+  cameraAngle: z.enum(cameraAnglePresets).nullable().default(null),
   before: sceneStateSchema.default({}),
   after: sceneStateSchema.default({}),
   transition: z.string().trim().max(500).default(""),

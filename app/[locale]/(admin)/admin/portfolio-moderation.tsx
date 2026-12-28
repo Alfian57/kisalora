@@ -122,7 +122,7 @@ function ModerationCard({ item, copy, admin, locale }: {
         <div><h2 className={workspace.cardTitle}>{item.displayName || item.slug}</h2>
           <p className={`${styles.muted} ${styles.itemMetadata}`}>
             {item.displayName && <span>{item.slug}</span>}<time dateTime={item.createdAt}>
-            {new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(new Date(item.createdAt))} UTC
+            {new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(item.createdAt))} (UTC+7)
           </time></p>
         </div>
       </div>

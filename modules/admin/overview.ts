@@ -15,6 +15,7 @@ import {
   getStorageRoot,
 } from "@/lib/config";
 import { ApiError } from "@/lib/http";
+import { jakartaStartOfDay, jakartaStartOfMonth } from "@/lib/time/jakarta";
 import { STORAGE_HEALTH_SETTING_KEY } from "@/modules/asset/housekeeping";
 import { DODO_RECONCILIATION_SETTING_KEY } from "@/modules/billing/reconciliation";
 
@@ -97,15 +98,15 @@ export async function adminOperations(role: string) {
   if (role !== "admin") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
   const db = getDatabase();
   const now = new Date();
-  const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const dayStart = jakartaStartOfDay(now);
+  const monthStart = jakartaStartOfMonth(now);
   const [
     [{ total: accounts }], [{ total: projects }], [images], [storage], queue, renderQueue,
     [{ pending: pendingOutbox }], [spend], heartbeat, [webhookCount], [{ total: webhookFailureCount }],
     latestWebhook, generationFailures, reconciliationJobs, renderFailures, recentJobs, recentRenders, recentWebhooks,
     failedWebhooks, reconciliationSetting, storageHealthSetting, backups, restore, disk,
   ] = await Promise.all([
-    db.select({ total: count() }).from(user),
+    db.select({ total: count() }).from(user).where(isNull(user.deletedAt)),
     db.select({ total: count() }).from(universes).where(isNull(universes.deletedAt)),
     db.select({ images: count(), bytes: sql<number>`coalesce(sum(${storedImages.bytes}), 0)`.mapWith(Number) })
       .from(storedImages).where(and(isNotNull(storedImages.readyAt), eq(storedImages.assetType, "image"))),
@@ -176,8 +177,8 @@ export async function adminOperations(role: string) {
     queue: { generation: queue, renders: renderQueue, pendingOutbox, generationFailures, reconciliationJobs, renderFailures, recentJobs, recentRenders },
     provider: { generationMode: getGenerationProviderMode(), paymentMode: getPaymentProviderMode(),
       estimatedSpendTodayMicroUsd: todaySpend?.today ?? 0, estimatedSpendMonthMicroUsd: spend.month,
-      dailyBudgetMicroUsd: configuredBudget("FAL_DAILY_BUDGET_MICRO_USD"),
-      monthlyBudgetMicroUsd: configuredBudget("FAL_MONTHLY_BUDGET_MICRO_USD") },
+      dailyBudgetMicroUsd: configuredBudget("ELEVENLABS_DAILY_BUDGET_MICRO_USD"),
+      monthlyBudgetMicroUsd: configuredBudget("ELEVENLABS_MONTHLY_BUDGET_MICRO_USD") },
     worker: { lastSeenAt: heartbeat[0]?.lastSeenAt ?? null },
     billing: { webhookCount: webhookCount.total, webhookFailureCount,
       latestWebhook: latestWebhook[0] ?? null, recentWebhooks, failedWebhooks,

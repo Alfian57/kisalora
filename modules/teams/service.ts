@@ -99,7 +99,10 @@ export async function listUserTeams(userId: string) {
   return memberships.map(({ organization, myRole }) => ({
     ...organization,
     myRole,
-    members: membersByOrg.get(organization.id) ?? [],
+    members: (membersByOrg.get(organization.id) ?? []).map((m) => ({
+      ...m,
+      email: myRole === "reviewer" && m.userId !== userId ? "" : m.email,
+    })),
     universes: universesByOrg.get(organization.id) ?? [],
   }));
 }

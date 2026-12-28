@@ -65,8 +65,8 @@ describe("jobs history pagination, isolation, and cancellation", () => {
         credits: 4,
         kind: "image",
         displayName: "Draft Image",
-        provider: "fal",
-        endpoint: "fal-ai/flux/schnell",
+        provider: "elevenlabs",
+        endpoint: "elevenlabs/flows/image/gemini-3.1-flash-lite-image",
         tier: "draft",
         estimatedCostMicroUsd: 3_000,
       })

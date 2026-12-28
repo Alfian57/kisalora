@@ -81,6 +81,11 @@ Pagination cursor + limit default 20 max 100; filters validated and scoped; stab
 | GET,POST | /universes/:id/voice-profiles | licensed voice selection |
 | GET,POST | /scenes/:id/dialogues | dialogue list/create |
 | PATCH,DELETE | /dialogues/:id | edit/reorder line |
+| POST | /character-versions/:id/looks/sheet | generate 1-image 2K Character Lookbook Sheet (2–4 alternate looks) + 0-cr Sharp slice |
+| POST | /scenes/:id/preview-sheet | generate 1-image 2K Storyboard Contact Sheet (up to 6 shots) + 0-cr Sharp slice into `previewPictureId` |
+| POST | /scenes/:id/dialogue-batch | batch all spoken lines of a scene into 1 ElevenLabs `audio-dialogue` job |
+| POST | /shots/:id/draft-preview | generate 480p 4s Draft Motion Preview (`video-preview-4s`, 44 cr) or promote preview to final (0 cr) |
+| POST | /universes/:id/props-sheet | generate 1-image 2K World Props Consolidated Sheet (2–8 props) + 0-cr Sharp slice |
 | GET | /ai/models | enabled allowed models & capability/credit rules, no keys |
 | POST | /generation/quote | exact server quote + warnings |
 | POST | /generation/jobs | reserve, enqueue, 202 |
@@ -204,7 +209,7 @@ POST /generation/jobs with Idempotency-Key header (unique per operation) and bod
 - `POST /api/v1/universes/import-portable` — full portable project ZIP import (zip-slip/zip-bomb guards, Sharp + `ffprobe` validation, disk/storage quota checks, full entity & timeline ID remapping).
 - `GET /api/v1/universes/:id/assets/:assetId/provenance` — upstream/downstream `asset_dependencies` lineage.
 - `POST /api/v1/admin/generation-jobs/:id/resolve` — admin audited `release` or `recover` action for `RECONCILIATION` AI jobs.
-- `POST /api/webhooks/fal` — Fal ED25519 JWKS-verified webhook receiver (gated by `FAL_WEBHOOK_ENABLED=true`, 5-min replay window, incremental 1 MB cap, IP rate limit).
+- `POST /api/webhooks/elevenlabs` — ElevenLabs HMAC-SHA256 verified webhook receiver (`elevenlabs-signature`, gated by `ELEVENLABS_WEBHOOK_ENABLED=true`, 5-min replay window, incremental 1 MB cap, DB IP rate limit).
 - `GET /api/v1/marketplace` (public), `GET/POST /api/v1/marketplace/listings`, `PATCH/DELETE /api/v1/marketplace/listings/:id`, `POST /api/v1/marketplace/listings/:id/purchase`, `GET /api/v1/admin/marketplace`, `PATCH /api/v1/admin/marketplace/:id` — Creator Marketplace browse, publish, moderation, and idempotent 80/20 purchase.
 - `GET/POST /api/v1/billing/project-pass` — list active One-Project Passes or create a `$14 USD` / 30-day single-universe checkout intent (`mock` or Dodo).
 - `POST /api/v1/shots/:id/visual-consistency` — deterministic Sharp visual consistency scoring + optional consent/role/plan-gated OpenRouter vision augmentation.
@@ -226,4 +231,12 @@ Portable project export jobs expose a preflight on `GET /api/v1/universes/{id}/e
 
 Generation quotes return continuity and media-specific warnings in the existing `warnings` array. The job submission requires all pending warning IDs from that quote in `acknowledgedWarningIds`. A quote for a saved dialogue also expires when its dialogue revision changes. `POST /api/v1/dialogue/:id/generate-audio` accepts optional `quoteOnly: true` to preview the resolved voice, timing warnings and credit cost; the returned quote can be submitted through the existing generation jobs endpoint. The existing direct generation operation remains available for lines without pending warnings.
 
-Shot production accepts optional `screenDirection` using the existing five screen-direction values. The scene state accepts optional weather and lighting fields, and generated shot blueprints may include screen direction. Timeline compositions accept optional `plannedEndMs` to preserve an uncovered storyboard ending. Story continuity audits also return `shotTransitions` with advisory issue codes for adjacent shots. Visual consistency reports may include `videoQuality` with sampling status and advisory issue codes.
+Shot production accepts optional `screenDirection` using the existing five screen-direction values, plus optional `cameraAngleMode` (`auto` | `manual`), `cameraAngle`, `cameraMovement`, and `cameraLens`. Scenes likewise accept `cameraAngleMode` and `cameraAngle`. The scene state accepts optional weather and lighting fields, and generated shot blueprints may include screen direction and camera direction. Timeline compositions accept optional `plannedEndMs` to preserve an uncovered storyboard ending. Story continuity audits also return `shotTransitions` with advisory issue codes for adjacent shots. Visual consistency reports may include `videoQuality` with sampling status and advisory issue codes.
+
+## Newly Implemented ElevenLabs v2, Growth & Admin Endpoints
+- **ElevenLabs Multi-Key Management**: `GET/POST /api/v1/admin/elevenlabs-keys`, `PATCH/DELETE /api/v1/admin/elevenlabs-keys/:id`, `POST /api/v1/admin/elevenlabs-keys/:id/check-credits` (manual on-demand per-key credit balance lookup via `GET /v1/user/subscription`).
+- **Vouchers, Free Plan Vouchers & Claim Logs**: `GET /api/v1/admin/vouchers/logs` (filterable by `voucherId`, `code`, `status`, `search`, plus `format=csv` export); `POST /api/v1/admin/vouchers` & `PATCH /api/v1/admin/vouchers/:id` support `isFreePlanVoucher` and automatic Dodo Discounts API sync.
+- **Credit Top-Ups & Bonus Credit Resets**: `GET/POST /api/v1/billing/topups` (all plans including Explorer), `GET/PATCH /api/v1/admin/topups`, `GET/POST /api/v1/admin/credit-resets`, `PATCH/DELETE /api/v1/admin/credit-resets/:id`, `POST /api/v1/admin/credit-resets/:id/run-now`.
+- **Admin Analytics & Onboarding Monitoring**: `GET /api/v1/admin/analytics?range=7d|30d|90d|365d|all`, `GET /api/v1/admin/analytics/export?dataset=onboarding|revenue&range=...`, `GET/POST /api/v1/me/onboarding` (persists marketing discovery survey in `user_onboarding_responses`).
+- **Smart Auto & Trailer Studio**: `POST /api/v1/universes/:id/smart-auto`, `GET/POST /api/v1/universes/:id/trailer` (Higgsfield-style fast-cut trailer/ad composer).
+- **Public Portfolio Opt-In Media & Google OAuth Referrals**: `GET/POST/DELETE /api/v1/universes/:id/portfolio`, `GET/HEAD /api/v1/public/portfolio/:slug/:entrySlug/media/:assetId` (authorized public streaming only for assets explicitly published in a public portfolio entry, `X-Accel-Redirect` in production), `POST /api/v1/referrals/stash` (HMAC-signed cookie preserving referral codes across Google OAuth redirects).

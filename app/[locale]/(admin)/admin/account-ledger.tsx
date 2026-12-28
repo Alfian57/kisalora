@@ -27,7 +27,7 @@ export function AccountLedger({ accountId, copy, locale, revision }: {
   const key = `${accountId}:${revision}:${attempt}`;
   const current = load?.key === key ? load : null;
   const quantity = formatAdminQuantity(locale, copy.quantity);
-  const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short", timeZone: "UTC" });
+  const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Jakarta" });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -58,7 +58,7 @@ export function AccountLedger({ accountId, copy, locale, revision }: {
             <th scope="col">{copy.ledgerType}</th><th className={styles.tableAmount} scope="col">{copy.availableCredits}</th>
             <th className={styles.tableAmount} scope="col">{copy.reservedCredits}</th></tr></thead>
           <tbody>{current.entries.map((entry) => <tr key={entry.id}>
-            <td style={{ whiteSpace: "nowrap" }}><time dateTime={entry.createdAt}>{dateTime.format(new Date(entry.createdAt))} UTC</time></td>
+            <td style={{ whiteSpace: "nowrap" }}><time dateTime={entry.createdAt}>{dateTime.format(new Date(entry.createdAt))} (UTC+7)</time></td>
             <td>{entry.source}</td><td>{entry.type}</td>
             <td className={`${styles.tableAmount} ${entry.availableDelta > 0 ? styles.deltaPositive : entry.availableDelta < 0 ? styles.deltaNegative : ""}`}>
               {quantity("credits", entry.availableDelta, true)}

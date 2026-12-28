@@ -3,11 +3,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { hasLocale } from "next-intl";
-import { getFormatter, getLocale, getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Icon } from "@/app/studio-icon";
 import { UserAvatar } from "@/app/user-avatar";
 import { routing } from "@/i18n/routing";
 import { getAccount } from "@/lib/auth/session";
+import { formatAppDateTime } from "@/lib/time/jakarta";
 import {
   JsonLd,
   SEO_COPY,
@@ -21,6 +22,7 @@ import chrome from "../../../(studio)/studio/chrome/studio.module.css";
 import { LandingHeader } from "../../landing-header";
 import { PublicFooter } from "../../site-information";
 import { PortfolioFeedback } from "./portfolio-feedback";
+import { ShareToolkit } from "./share-toolkit";
 import css from "./creator-portfolio.module.css";
 
 export const instant = false;
@@ -74,12 +76,11 @@ export async function generateMetadata({
 export default async function CreatorPortfolioPage({
   params,
 }: PageProps<"/[locale]/creators/[slug]">) {
-  const [{ slug }, t, navT, locale, format, account] = await Promise.all([
+  const [{ slug }, t, navT, locale, account] = await Promise.all([
     params,
     getTranslations("portfolio"),
     getTranslations("navigation"),
     getLocale(),
-    getFormatter(),
     getAccount(),
   ]);
   const data = await loadPublicPortfolio(slug, account?.id);
@@ -194,12 +195,21 @@ export default async function CreatorPortfolioPage({
                 {data.profile.bio && <p className={css.bio}>{data.profile.bio}</p>}
               </div>
             </div>
-            {data.isOwner && (
-              <Link className={css.editBtn} href={`/${locale}/studio/portfolio`}>
-                <Icon name="edit" size={14} />
-                {t("editProfile")}
-              </Link>
-            )}
+            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+              <ShareToolkit
+                url={profileUrl}
+                title={`${data.profile.displayName} · Kisalora`}
+                copyLabel={t("copyShareLink")}
+                copiedLabel={t("shareLinkCopied")}
+                shareLabel={t("shareProject")}
+              />
+              {data.isOwner && (
+                <Link className={css.editBtn} href={`/${locale}/studio/portfolio`}>
+                  <Icon name="edit" size={14} />
+                  {t("editProfile")}
+                </Link>
+              )}
+            </div>
           </header>
 
           {data.isOwner && (
@@ -224,8 +234,29 @@ export default async function CreatorPortfolioPage({
                     id={`project-${entry.slug}`}
                     key={entry.slug}
                   >
-                    <h3 className={css.projectTitle}>{entry.title}</h3>
+                    {entry.coverUrl && (
+                      <Link href={`/${locale}/creators/${data.profile.slug}/${entry.slug}`} style={{ display: "block", marginBottom: "0.65rem" }}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={entry.coverUrl}
+                          alt={entry.title}
+                          style={{ width: "100%", aspectRatio: "16 / 9", objectFit: "cover", borderRadius: "10px" }}
+                        />
+                      </Link>
+                    )}
+                    <h3 className={css.projectTitle}>
+                      <Link href={`/${locale}/creators/${data.profile.slug}/${entry.slug}`} style={{ color: "inherit", textDecoration: "none" }}>
+                        {entry.title}
+                      </Link>
+                    </h3>
                     <p className={css.projectPreview}>{entry.preview}</p>
+                    <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap", marginTop: "0.5rem", fontSize: "0.78rem", opacity: 0.85 }}>
+                      {entry.showcaseVideoUrl && <span><Icon name="film" size={12} /> {t("videoIncluded")}</span>}
+                      <span>{t("viewsCount", { count: entry.viewCount })}</span>
+                      <Link href={`/${locale}/creators/${data.profile.slug}/${entry.slug}`} style={{ marginLeft: "auto", color: "#DFBE78", fontWeight: 600 }}>
+                        {t("openShowcase")} →
+                      </Link>
+                    </div>
                   </article>
                 ))}
               </div>
@@ -273,11 +304,7 @@ export default async function CreatorPortfolioPage({
                       className={css.commentTime}
                       dateTime={comment.createdAt.toISOString()}
                     >
-                      {format.dateTime(comment.createdAt, {
-                        dateStyle: "medium",
-                        timeStyle: "short",
-                        timeZone: "UTC",
-                      })}
+                      {formatAppDateTime(comment.createdAt, locale === "id" ? "id" : "en")}
                     </time>
                   </article>
                 ))}

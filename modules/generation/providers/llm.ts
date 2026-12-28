@@ -79,6 +79,37 @@ function directModelId(endpoint: string): string {
   return slash >= 0 ? endpoint.slice(slash + 1) : endpoint;
 }
 
+const PROMPT_CACHE_SUPPORTED_PREFIXES = ["anthropic/", "google/", "openai/"] as const;
+
+export function supportsOpenRouterPromptCache(endpoint: string): boolean {
+  return PROMPT_CACHE_SUPPORTED_PREFIXES.some((prefix) => endpoint.startsWith(prefix));
+}
+
+export function buildOpenRouterMessages(
+  messages: LlmRequest["messages"],
+  endpoint: string,
+): Array<
+  | { role: LlmRequest["messages"][number]["role"]; content: string }
+  | {
+      role: LlmRequest["messages"][number]["role"];
+      content: Array<{ type: "text"; text: string; cache_control?: { type: "ephemeral" } }>;
+    }
+> {
+  const canCache = supportsOpenRouterPromptCache(endpoint);
+  if (!canCache) return messages;
+  let marked = false;
+  return messages.map((msg) => {
+    if (!marked && msg.role === "system" && msg.content.length >= 1024) {
+      marked = true;
+      return {
+        role: msg.role,
+        content: [{ type: "text", text: msg.content, cache_control: { type: "ephemeral" } }],
+      };
+    }
+    return msg;
+  });
+}
+
 async function callOpenAiCompatible(input: {
   url: string;
   apiKey: string;
@@ -87,8 +118,12 @@ async function callOpenAiCompatible(input: {
   maxOutputTokens: number;
   temperature: number;
   jsonMode: boolean;
+  enableOpenRouterCache?: boolean;
   extraHeaders?: Record<string, string>;
 }): Promise<{ text: string; inputTokens?: number; outputTokens?: number }> {
+  const wireMessages = input.enableOpenRouterCache
+    ? buildOpenRouterMessages(input.messages, input.model)
+    : input.messages;
   const response = await fetch(input.url, {
     method: "POST",
     signal: AbortSignal.timeout(60_000),
@@ -99,7 +134,7 @@ async function callOpenAiCompatible(input: {
     },
     body: JSON.stringify({
       model: input.model,
-      messages: input.messages,
+      messages: wireMessages,
       max_tokens: input.maxOutputTokens,
       temperature: input.temperature,
       ...(input.jsonMode ? { response_format: { type: "json_object" } } : {}),
@@ -238,6 +273,7 @@ export async function generateLlmCompletion(
       maxOutputTokens,
       temperature,
       jsonMode,
+      enableOpenRouterCache: true,
       extraHeaders: {
         "HTTP-Referer": process.env.APP_URL?.trim() || "https://kisalora.app",
         "X-Title": "Kisalora Studio",

@@ -13,7 +13,7 @@ import { buildCaptionClipsFromWords, type CaptionWord } from "@/modules/timeline
 import { compositionSchema, sourceSpanMs, type Clip, type Composition } from "@/modules/timeline/composition";
 import { textPresets } from "@/modules/timeline/text";
 import { audioFilter } from "@/modules/render/filters";
-import { transcribeFalWhisper } from "./providers/fal";
+import { transcribeElevenLabsScribe } from "./providers/elevenlabs";
 
 const execFile = promisify(execFileCallback);
 
@@ -210,9 +210,10 @@ export const captionTaskSchema = z.object({
   composition: compositionSchema, endpoint: z.string(),
 });
 
-export async function executeCaptionTask(db: Database, quote: typeof generationQuotes.$inferSelect, providerRequest?: {
+export async function executeCaptionTask(db: Database, quote: typeof generationQuotes.$inferSelect, _providerRequest?: {
   requestId: string | null; endpoint: string | null; onSubmitted: (requestId: string, endpoint: string) => Promise<void>;
 }) {
+  void _providerRequest;
   const task = captionTaskSchema.parse(quote.taskInput);
   const { input, composition } = task;
   const selection = selectTargetAudioClips(composition, input);
@@ -221,14 +222,14 @@ export async function executeCaptionTask(db: Database, quote: typeof generationQ
     eq(storedImages.ownerUserId, quote.ownerUserId), eq(storedImages.universeId, quote.universeId),
     isNotNull(storedImages.readyAt), isNull(storedImages.archivedAt)));
   if (assets.length !== ids.length) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
-  const provider = quote.providerMode === "fal" ? "fal" as const : "mock" as const;
+  const provider = quote.providerMode === "elevenlabs" ? "elevenlabs" as const : "mock" as const;
   let words: CaptionWord[];
-  if (provider === "fal") {
-    const mixed = providerRequest?.requestId ? null : await extractMixedAudioToMp3(selection, new Map(assets.map((asset) => [asset.id, asset])));
+  if (provider === "elevenlabs") {
+    const mixed = await extractMixedAudioToMp3(selection, new Map(assets.map((asset) => [asset.id, asset])));
     try {
-      const result = await transcribeFalWhisper({ audioPath: mixed?.mp3Path, mime: "audio/mpeg", language: input.language, endpointOverride: providerRequest?.endpoint ?? task.endpoint, requestId: providerRequest?.requestId, onSubmitted: providerRequest?.onSubmitted });
+      const result = await transcribeElevenLabsScribe(db, { audioPath: mixed.mp3Path, mime: "audio/mpeg", language: input.language });
       words = result.words.length ? result.words : tokenizeToWords(result.text, 0, selection.durationMs);
-    } finally { if (mixed) await rm(mixed.folder, { recursive: true, force: true }); }
+    } finally { await rm(mixed.folder, { recursive: true, force: true }); }
   } else {
     const dialogue = await db.select({ text: dialogueLines.text, startMs: dialogueLines.startMs, endMs: dialogueLines.endMs })
       .from(dialogueLines).where(eq(dialogueLines.storyId, quote.parameters.storyId!));
@@ -238,7 +239,7 @@ export async function executeCaptionTask(db: Database, quote: typeof generationQ
     maxWordsPerCue: input.maxWordsPerCue, stylePreset: input.stylePreset, maxEndMs: selection.rangeEndMs });
   if (!captions.length) throw new ApiError(422, "NO_TRANSCRIPTION", "errors.validation");
   return { kind: "auto-caption" as const, storyId: quote.parameters.storyId!, revision: task.revision, provider,
-    mock: provider === "mock", modelCode: "audio-whisper" as const, creditsCharged: quote.credits,
+    mock: provider === "mock", modelCode: "audio-scribe" as const, creditsCharged: quote.credits,
     durationMs: selection.durationMs, range: { startMs: selection.rangeStartMs, endMs: selection.rangeEndMs },
     replaceExisting: input.replaceExisting, captions };
 }

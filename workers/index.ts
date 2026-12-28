@@ -13,8 +13,9 @@ import { isMaintenanceEnabled } from "@/lib/maintenance";
 import { runStorageHousekeeping } from "@/modules/asset/housekeeping";
 import { reconcileDodoBilling } from "@/modules/billing/reconciliation";
 import { processAnnualCreditDrips } from "@/modules/billing/service";
+import { processDueCreditResetSchedules } from "@/modules/credit/reset-scheduler";
 import { processNextExportJob } from "@/modules/export/jobs";
-import { syncFalModelCatalog } from "@/modules/generation/fal-sync";
+import { syncElevenLabsModelCatalog } from "@/modules/generation/elevenlabs-sync";
 import {
   dispatchGeneration,
   recoverGeneration,
@@ -65,6 +66,7 @@ const result = await runWorkerRuntime({
     const pruned = await db.execute(sql`DELETE FROM rate_limits WHERE last_request < ${cutoff}`);
     return pruned.rowCount ?? 0;
   },
+  runCreditResetSchedules: () => processDueCreditResetSchedules(db),
   runPeriodicBillingAndSync: async () => {
     await processAnnualCreditDrips(db);
     await processMaturedReferrals(db);
@@ -78,8 +80,8 @@ const result = await runWorkerRuntime({
         });
       }
     }
-    if (getGenerationProviderMode() === "fal") {
-      await syncFalModelCatalog(db);
+    if (getGenerationProviderMode() === "elevenlabs") {
+      await syncElevenLabsModelCatalog(db);
     }
     try {
       await runStorageHousekeeping(db);

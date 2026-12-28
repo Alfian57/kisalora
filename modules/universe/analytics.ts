@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import {
   characterRelationships,
@@ -116,6 +116,8 @@ export async function getUniverseAnalytics(actorId: string, universeId: string):
     storyRows,
     mediaRows,
     memberRows,
+    renderStatusCounts,
+    genStatusCounts,
     renderRows,
     genRows,
   ] = await Promise.all([
@@ -156,12 +158,18 @@ export async function getUniverseAnalytics(actorId: string, universeId: string):
     )),
     db.select({ userId: universeMembers.userId }).from(universeMembers)
       .where(eq(universeMembers.universeId, universeId)),
+    db.select({ status: renderJobs.status, total: count() })
+      .from(renderJobs).where(eq(renderJobs.universeId, universeId))
+      .groupBy(renderJobs.status),
+    db.select({ status: generationJobs.status, total: count() })
+      .from(generationJobs).where(eq(generationJobs.universeId, universeId))
+      .groupBy(generationJobs.status),
     db.select({ id: renderJobs.id, status: renderJobs.status, createdAt: renderJobs.createdAt })
       .from(renderJobs).where(eq(renderJobs.universeId, universeId))
-      .orderBy(desc(renderJobs.createdAt)).limit(50),
+      .orderBy(desc(renderJobs.createdAt)).limit(5),
     db.select({ id: generationJobs.id, status: generationJobs.status, createdAt: generationJobs.createdAt })
       .from(generationJobs).where(eq(generationJobs.universeId, universeId))
-      .orderBy(desc(generationJobs.createdAt)).limit(50),
+      .orderBy(desc(generationJobs.createdAt)).limit(5),
   ]);
 
   const charIds = characterRows.map((c) => c.id);
@@ -308,17 +316,19 @@ export async function getUniverseAnalytics(actorId: string, universeId: string):
   const placesOnMap = locationRows.filter((l) => l.mapX !== null && l.mapY !== null).length;
   const approvedPlaces = new Set(approvedLocRows.map((r) => r.locationId)).size;
 
+  const renderCountMap = new Map(renderStatusCounts.map((r) => [r.status, Number(r.total)]));
   const renders = {
-    total: renderRows.length,
-    completed: renderRows.filter((r) => r.status === "COMPLETED").length,
-    active: renderRows.filter((r) => r.status === "QUEUED" || r.status === "PROCESSING").length,
-    failed: renderRows.filter((r) => r.status === "FAILED").length,
+    total: renderStatusCounts.reduce((sum, r) => sum + Number(r.total), 0),
+    completed: renderCountMap.get("COMPLETED") ?? 0,
+    active: (renderCountMap.get("QUEUED") ?? 0) + (renderCountMap.get("PROCESSING") ?? 0),
+    failed: renderCountMap.get("FAILED") ?? 0,
   };
+  const genCountMap = new Map(genStatusCounts.map((g) => [g.status, Number(g.total)]));
   const generations = {
-    total: genRows.length,
-    completed: genRows.filter((g) => g.status === "COMPLETED").length,
-    active: genRows.filter((g) => g.status === "QUEUED" || g.status === "PROCESSING" || g.status === "SAVING").length,
-    failed: genRows.filter((g) => g.status === "FAILED" || g.status === "CANCELLED" || g.status === "RECONCILIATION").length,
+    total: genStatusCounts.reduce((sum, g) => sum + Number(g.total), 0),
+    completed: genCountMap.get("COMPLETED") ?? 0,
+    active: (genCountMap.get("QUEUED") ?? 0) + (genCountMap.get("PROCESSING") ?? 0) + (genCountMap.get("SAVING") ?? 0),
+    failed: (genCountMap.get("FAILED") ?? 0) + (genCountMap.get("CANCELLED") ?? 0) + (genCountMap.get("RECONCILIATION") ?? 0),
   };
   const recent: ActivityItem[] = [
     ...renderRows.map((r) => ({ id: r.id, kind: "render" as const, status: r.status, createdAt: r.createdAt.toISOString() })),

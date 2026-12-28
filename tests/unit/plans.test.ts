@@ -16,7 +16,7 @@ import {
   formatExportDuration,
   formatRegionalPrice,
   localizedPrice,
-  USD_TO_IDR_RATE,
+  psychologicalIdrAmount,
   type DisplayCurrency,
 } from "@/modules/plans/pricing-display";
 
@@ -29,7 +29,7 @@ describe("plans/pricing-display", () => {
 
   it("converts cents to rounded IDR and exact USD with expected formatting options", () => {
     expect(localizedPrice(900, "id")).toEqual({
-      amount: Math.round(9 * USD_TO_IDR_RATE),
+      amount: psychologicalIdrAmount(900),
       currency: "IDR",
       prefix: "Rp",
       options: {
@@ -69,7 +69,7 @@ describe("plans/pricing-display", () => {
     expect(usdFrac.formatted).toContain("19.50");
 
     const idr = formatRegionalPrice(1000, "IDR", "id");
-    expect(idr.amount).toBe(Math.round(10 * USD_TO_IDR_RATE));
+    expect(idr.amount).toBe(psychologicalIdrAmount(1000));
     expect(idr.currency).toBe("IDR");
     expect(idr.formatted).toContain("Rp");
 
@@ -81,8 +81,10 @@ describe("plans/pricing-display", () => {
     expect(fallback.amount).toBe(10);
   });
 
-  it("formats export durations cleanly for zero, seconds, minutes, and mixed values", () => {
-    expect(formatExportDuration(0, "en")).toBe("0 seconds");
+  it("formats export durations cleanly for unlimited, seconds, minutes, and mixed values", () => {
+    expect(formatExportDuration(null, "en")).toBe("Unlimited duration");
+    expect(formatExportDuration(null, "id")).toBe("Durasi bebas");
+    expect(formatExportDuration(0, "en")).toBe("Unlimited duration");
     expect(formatExportDuration(45, "en")).toBe("45 seconds");
     expect(formatExportDuration(60, "en")).toBe("1 minute");
     expect(formatExportDuration(90, "en")).toBe("1 minute 30 seconds");
@@ -176,7 +178,9 @@ describe("plans/catalog", () => {
       expect(curr.limits.storageBytes).toBeGreaterThanOrEqual(prev.limits.storageBytes);
       expect(curr.limits.jobs).toBeGreaterThanOrEqual(prev.limits.jobs);
       expect(curr.limits.monthlyLlmCalls).toBeGreaterThanOrEqual(prev.limits.monthlyLlmCalls);
-      expect(curr.limits.renders).toBeGreaterThanOrEqual(prev.limits.renders);
+      if (curr.limits.renders !== null && prev.limits.renders !== null) {
+        expect(curr.limits.renders).toBeGreaterThanOrEqual(prev.limits.renders);
+      }
     }
   });
 
@@ -220,25 +224,28 @@ describe("plans/catalog", () => {
 
     expect(requiredPlanForModel("image-draft")).toBe("explorer");
     expect(requiredPlanForModel("image-reference")).toBe("starter");
-    expect(requiredPlanForModel("audio-whisper")).toBe("starter");
+    expect(requiredPlanForModel("audio-scribe")).toBe("starter");
     expect(requiredPlanForModel("image-premium")).toBe("creator");
     expect(requiredPlanForModel("llm-claude-sonnet")).toBe("studio");
     expect(requiredPlanForModel("nonexistent-model")).toBeNull();
   });
 
-  it("enforces Explorer watermarked 720p/30s export and paid-only AI Auto Caption across plans", () => {
+  it("allows unlimited exports across all plans while keeping Explorer 720p watermarked and paid plans 1080p watermark-free", () => {
     const byCode = Object.fromEntries(plansCatalog.map((p) => [p.code, p.limits]));
-    expect(byCode.explorer.renders).toBe(3);
-    expect(byCode.explorer.maxRenderSeconds).toBe(30);
+    expect(byCode.explorer.renders).toBeNull();
+    expect(byCode.explorer.maxRenderSeconds).toBeNull();
     expect(byCode.explorer.maxRenderHeight).toBe(720);
     expect(byCode.explorer.renderWatermark).toBe(true);
     expect(byCode.explorer.aiAutoCaption).toBe(false);
-    expect(isModelAllowedForPlan(byCode.explorer, "audio-whisper")).toBe(false);
+    expect(isModelAllowedForPlan(byCode.explorer, "audio-scribe")).toBe(false);
 
     for (const paid of ["starter", "creator", "studio"] as const) {
+      expect(byCode[paid].renders).toBeNull();
+      expect(byCode[paid].maxRenderSeconds).toBeNull();
+      expect(byCode[paid].maxRenderHeight).toBe(1080);
       expect(byCode[paid].renderWatermark).toBe(false);
       expect(byCode[paid].aiAutoCaption).toBe(true);
-      expect(isModelAllowedForPlan(byCode[paid], "audio-whisper")).toBe(true);
+      expect(isModelAllowedForPlan(byCode[paid], "audio-scribe")).toBe(true);
     }
   });
 });

@@ -86,6 +86,10 @@ export async function validateDodoProduct(
     if ((price.trial_period_days ?? 0) > 0) {
       throw new Error("Dodo subscription product must not configure a trial period.");
     }
+    const priceRecord = price as unknown as Record<string, unknown>;
+    if (priceRecord.zero_amount_payment_method_optional === true || priceRecord.trial_payment_method_optional === true) {
+      throw new Error("Dodo subscription product must require a payment method even at $0 checkout.");
+    }
     if (
       price.subscription_period_interval === expectedFrequency
       && price.subscription_period_count === 1
@@ -133,7 +137,7 @@ export async function validateDodoDiscount(
   if (discount.expires_at && new Date(discount.expires_at) <= now) {
     throw new ApiError(422, "VOUCHER_DODO_MISMATCH", "billing.voucherExpired");
   }
-  if (!localVoucher.startsAt && discount.starts_at && new Date(discount.starts_at) > now) {
+  if (discount.starts_at && new Date(discount.starts_at) > now && (!localVoucher.startsAt || new Date(discount.starts_at) > localVoucher.startsAt)) {
     throw new ApiError(422, "VOUCHER_DODO_MISMATCH", "billing.voucherNotStarted");
   }
   if (discount.usage_limit != null && discount.times_used >= discount.usage_limit) {
@@ -198,6 +202,83 @@ export async function validateDodoDiscount(
   }
 
   return { discountId: discount.discount_id, code: discount.code };
+}
+
+export async function syncVoucherToDodoDiscount(
+  client: DodoPayments,
+  input: {
+    existingDiscountId?: string | null;
+    code: string;
+    name: string;
+    discountType: "percentage" | "fixed" | "percentage_capped";
+    percentBps: number | null;
+    fixedAmountCents: number | null;
+    maxDiscountCents: number | null;
+    minPurchaseCents: number;
+    maxTotalUses: number | null;
+    maxUsesPerUser: number | null;
+    recurringCycles: number | null;
+    firstPurchaseOnly: boolean;
+    startsAt: Date | null;
+    expiresAt: Date | null;
+    restrictedProductIds?: string[];
+  },
+): Promise<{ discountId: string; code: string }> {
+  const dodoType = input.discountType === "fixed" ? "flat" : "percentage";
+  const amount = dodoType === "percentage" ? (input.percentBps ?? 100) : (input.fixedAmountCents ?? 100);
+  const needsCurrencyOptions =
+    dodoType === "flat"
+    || input.discountType === "percentage_capped"
+    || input.minPurchaseCents > 0;
+  const currencyOptions = needsCurrencyOptions
+    ? [{
+        currency: "USD" as const,
+        is_default: true,
+        ...(dodoType === "flat"
+          ? { max_amount_possible: input.fixedAmountCents ?? 100 }
+          : input.discountType === "percentage_capped" && input.maxDiscountCents
+            ? { max_amount_possible: input.maxDiscountCents }
+            : {}),
+        ...(input.minPurchaseCents > 0 ? { minimum_subtotal: input.minPurchaseCents } : {}),
+      }]
+    : undefined;
+
+  const payload = {
+    code: input.code.trim().toUpperCase(),
+    name: input.name.trim().slice(0, 120),
+    type: dodoType,
+    amount,
+    customer_eligibility: input.firstPurchaseOnly ? ("first_time" as const) : ("any" as const),
+    ...(currencyOptions ? { currency_options: currencyOptions } : {}),
+    ...(input.maxTotalUses !== null ? { usage_limit: input.maxTotalUses } : {}),
+    ...(input.maxUsesPerUser !== null ? { per_customer_usage_limit: input.maxUsesPerUser } : {}),
+    ...(input.recurringCycles !== null ? { subscription_cycles: input.recurringCycles } : {}),
+    ...(input.startsAt ? { starts_at: input.startsAt.toISOString() } : {}),
+    ...(input.expiresAt ? { expires_at: input.expiresAt.toISOString() } : {}),
+    ...(input.restrictedProductIds && input.restrictedProductIds.length > 0 ? { restricted_to: input.restrictedProductIds } : {}),
+  };
+
+  if (input.existingDiscountId) {
+    const updated = await client.discounts.update(
+      input.existingDiscountId,
+      payload as Parameters<DodoPayments["discounts"]["update"]>[1],
+    );
+    return { discountId: updated.discount_id, code: updated.code };
+  }
+
+  try {
+    const existingByCode = await client.discounts.retrieveByCode(payload.code);
+    const updated = await client.discounts.update(
+      existingByCode.discount_id,
+      payload as Parameters<DodoPayments["discounts"]["update"]>[1],
+    );
+    return { discountId: updated.discount_id, code: updated.code };
+  } catch {
+    const created = await client.discounts.create(
+      payload as Parameters<DodoPayments["discounts"]["create"]>[0],
+    );
+    return { discountId: created.discount_id, code: created.code };
+  }
 }
 
 export function dodoHostedUrl(value: string) {

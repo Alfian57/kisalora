@@ -1,11 +1,11 @@
 # Plans, Pricing & Quotas (canonical)
 
-**Status:** owner-approved launch baseline (Dec 2026). USD billing for both locales (with IDR display estimates on `/id`), supporting **Monthly and Annual (20% off) billing** with safe monthly credit drips on annual subscriptions.
+**Status:** owner-approved launch baseline (v2 — ElevenLabs migration + psychological pricing + unlimited exports + all-plan top-ups). USD billing for both locales (with clean `.000` IDR psychological display anchors on `/id`), supporting **Monthly and Annual billing** with safe monthly credit drips on annual subscriptions.
 
 | Plan | Explorer | Starter | Creator ⭐ | Studio |
 |---|---:|---:|---:|---:|
-| Monthly USD | 0 | 12 | 29 | 79 |
-| Annual USD (Save 20% · effective/mo) | 0 | 115 ($9.58/mo) | 278 ($23.17/mo) | 758 ($63.17/mo) |
+| Monthly USD | 0 | 12.99 | 29.99 | 79.99 |
+| Annual USD (effective/mo) | 0 | 119.88 ($9.99/mo) | 287.88 ($23.99/mo) | 767.88 ($63.99/mo) |
 | Creative universes (account total, including archived retained) | 1 | 3 | 10 | 30 |
 | Characters per universe | 3 | 10 | 30 | 100 |
 | Locations per universe | 3 | 10 | 30 | 100 |
@@ -16,9 +16,9 @@
 | Versions per logical asset (retained) | 2 | 5 | 15 | 30 |
 | AI jobs pending + active, per account | 1 | 2 | 4 | 8 |
 | AI credits | 30 one time | 450/month | 1,400/month | 4,200/month |
-| Final MP4 render successful / billing month | 3 | 15 | 40 | 100 |
-| Maximum final MP4 duration seconds | 30 | 90 | 300 | 600 |
-| Maximum final MP4 resolution | 720p | 720p | 1080p | 1080p |
+| Final MP4 render successful / billing month | Unlimited (`null`) | Unlimited (`null`) | Unlimited (`null`) | Unlimited (`null`) |
+| Maximum final MP4 duration seconds | Unlimited (`null`) | Unlimited (`null`) | Unlimited (`null`) | Unlimited (`null`) |
+| Maximum final MP4 resolution | 720p | 1080p | 1080p | 1080p |
 | Collaborators per universe | 0 | 0 | 2 | 10 |
 | Character reference kit | Basic | Full (6-view chained) | Full (6-view chained) | Full (6-view chained) |
 | Continuity checks & Director | Basic + Jump Score | Last-Frame Relay + Auto-Weave | Full Continuity Director | Full Continuity Director |
@@ -34,7 +34,7 @@
 | Project JSON/prompt/reference exports | Yes | Yes | Yes | Yes |
 | Watermark added by Kisalora on MP4 export | Yes (top-right) | No | No | No |
 
-* **Welcome Credits vs Video (Owner Decision 3A):** Explorer's `1×/month` `video-seedance-lite-5s` (`25 cr`) trial **may** spend welcome credits (`excludeWelcome: false` for this trial model only). All other video models and paid-only AI Auto Caption enforce `excludeWelcome: true` and require subscription, top-up, project pass, or marketplace credits. Explorer may also spend previously purchased top-up credits on standard video generation after subscription lapse/downgrade, within Explorer quotas. No premium or final render unlock via top-up. Enforce eligible bucket for that generation.
+* **Welcome Credits vs Video (Owner Decision 3A):** Explorer's `1×/month` trial on `video-seedance-lite-5s` (`65 cr`) or `video-preview-4s` (`44 cr`, 480p 4s silent Draft Motion Preview) **may** spend welcome credits (`excludeWelcome: false` for these draft preview/trial models only). All other video models and paid-only AI Auto Caption enforce `excludeWelcome: true` and require subscription, top-up, project pass, or marketplace credits. Explorer may also spend previously purchased top-up credits on standard video generation after subscription lapse/downgrade, within Explorer quotas. No premium or final render unlock via top-up. Enforce eligible bucket for that generation.
 All tiers: core manual Character/World/Asset/Story/Storyboard Studio, external uploads and prompt/workflow exports, version history within limits. Reference Basic: manual upload/reference slots and individual image generations within credits; Full: guided 6-view kit batch and approval workflow. Basic continuity validates required metadata/refs/current conflicts; Advanced compares scene-state transitions and dependency versions. Priority queue only affects internal scheduling, not provider SLA. Starter+ can regenerate an individual shot as a new asset version without rerendering others; Explorer can create new basic draft images and versions but not dedicated shot regeneration.
 
 Clarification made for implementation: count active and archived projects toward capacity while restorable. Permanent project deletion immediately removes the project from the workspace and releases project count and storage capacity while preserving append-only ledger and billing audit dependencies. For undeclared limits (props, lore, relations, notes, dialogues), use reasonable input size/rate controls rather than advertising unlimited. Decide additional monetized quotas only with owner approval. Use decimal 1 GB = 1,000,000,000 bytes, MB = 1,000,000 bytes consistently.
@@ -72,33 +72,33 @@ Draft restrict to 1 billable MP; exact allowed resolutions verified per model; n
 - No "unlimited" claim. No credits for manual workspace features; manual render limit separate.
 - All model catalog and price changes audited, historical jobs preserve snapshots, no retroactive price change. If revised costs exceed target, disable choice or reprice future quotes.
 
-## Credit top-ups
-| Pack | Credits | USD |
-|---|---:|---:|
-| Small | 300 | 9 |
-| Medium | 900 | 24 |
-| Large | 2,400 | 59 |
+## Credit top-ups (Available to ALL Plans Including Explorer)
+| Pack | Code | Credits | USD | IDR Display |
+|---|---|---:|---:|---:|
+| Starter Boost | `small` | 300 | $9.99 | Rp 185.000 |
+| Creator Boost | `medium` | 1,000 | $27.99 | Rp 515.000 |
+| Studio Boost | `large` | 2,500 | $59.99 | Rp 1.099.000 |
+| Production Mega | `mega` | 6,000 | $129.99 | Rp 2.389.000 |
 
-No auto-charge/auto refill. Priced above Studio's effective $/credit so top-ups never cannibalize subscriptions. Show estimated consumption examples and actual currency/fees at provider checkout.
+No auto-charge/auto refill. Top-ups are available to every verified user (including Explorer/Free accounts), never expire, and are strictly preserved when Admin Scheduled Bonus Credit Resets replenish plan-bucket credits (`WELCOME`/`SUBSCRIPTION`/`BONUS_RESET`). Priced above Studio's effective $/credit so top-ups never cannibalize subscriptions. Show estimated consumption examples and actual currency/fees at provider checkout.
 
-## Unit economics (verified Dec 2026 baseline)
-Assumptions: 100% credit burn, strict API cost ceiling `$0.0042/credit`, conservative Dodo international recurring + FX reserve `7.5% + $0.45/tx`, variable reserve (`$0.75` Starter / `$1.80` Creator / `$4.50` Studio). Studio (`$79/mo`) serves as a high-value anchor that boosts Creator (`$29/mo`) conversion while remaining genuinely valuable for teams (4,200 cr/mo, 25 GB, 10 collaborators, 100× 10-min 1080p renders, Claude Sonnet 4.5).
+## Unit economics (verified v2 baseline — ElevenLabs + Dodo Payments)
+Assumptions: 100% credit burn, strict API cost ceiling `$0.0042/credit`, conservative Dodo international recurring + FX reserve `7.5% + $0.45/tx`, variable reserve (`$0.75` Starter / `$1.80` Creator / `$4.50` Studio). All paid tiers maintain >57% net contribution margin at 100% credit burn.
 
-| Per month (100% burn) | Starter ($12 / $9.58 yr) | Creator ($29 / $23.17 yr) | Studio ($79 / $63.17 yr) |
+| Per month (100% burn) | Starter ($12.99 / $9.99 yr) | Creator ($29.99 / $23.99 yr) | Studio ($79.99 / $63.99 yr) |
 |---|---:|---:|---:|
-| Revenue (Monthly / Annual eff.) | $12.00 / $9.58 | $29.00 / $23.17 | $79.00 / $63.17 |
+| Revenue (Monthly / Annual eff.) | $12.99 / $9.99 | $29.99 / $23.99 | $79.99 / $63.99 |
 | Included AI ceiling ($0.0042/cr) | $1.89 | $5.88 | $17.64 |
-| Dodo Fee reserve (7.5% + $0.45) | $1.35 / $0.76 | $2.63 / $1.78 | $6.38 / $4.78 |
+| Dodo Fee reserve (7.5% + $0.45) | $1.42 / $0.79 | $2.70 / $1.84 | $6.45 / $4.84 |
 | Variable reserve | $0.75 | $1.80 | $4.50 |
-| Net Contribution (Monthly) | **+$8.01 (66.8%)** | **+$18.69 (64.4%)** | **+$50.48 (63.9%)** |
-| Net Contribution (Annual/mo) | **+$6.18 (64.5%)** | **+$13.71 (59.2%)** | **+$36.25 (57.4%)** |
-| Free users subsidized (~$0.18 each) | ~44 / mo | ~103 / mo | ~280 / mo |
+| Net Contribution (Monthly) | **+$8.93 (68.7%)** | **+$19.61 (65.4%)** | **+$51.40 (64.3%)** |
+| Net Contribution (Annual/mo) | **+$6.55 (65.6%)** | **+$14.47 (60.3%)** | **+$37.01 (57.8%)** |
 
-Fixed infrastructure baseline: ~$55–65/mo (4 vCPU/8 GB VPS $35–45, encrypted offsite Restic SFTP backup $10–15, domain $2). Only 4 Creator or 2 Studio subscribers cover baseline fixed costs plus free Explorer acquisition. Annual subscriptions drip credits monthly (`credit_cycles_granted` 1..12) to eliminate Day-1 chargeback exposure.
+Fixed infrastructure baseline: ~$55–65/mo (4 vCPU/8 GB VPS $35–45, encrypted offsite Restic SFTP backup $10–15, domain $2). Annual subscriptions drip credits monthly (`credit_cycles_granted` 1..12) to eliminate Day-1 chargeback exposure.
 
-## Implemented Grouped Models, One-Project Pass, Marketplace & Permanent Voucher Guardrail
-- **Grouped AI catalog (24 models)**: Image, Video (including live-verified `video-veo-fast-8s` at `fal-ai/veo3.1/fast/image-to-video` and `video-lipsync` at `fal-ai/latentsync`), LLM, and Audio models (including `audio-whisper` for paid-only AI Auto Caption at `5 credits/min`) are defined with tiering (`draft`, `standard`, `premium`), estimated provider cost (`estimated_cost_micro_usd`), and a strict `$0.0042/credit` API cost ceiling. Admin configures per-plan `allowedModelCodes`, `monthlyLlmCalls`, `modelMonthlyCaps`, `renderWatermark`, and `aiAutoCaption`.
-- **One-Project Pass (`$14 USD`, 30 days)**: One-time single-universe boost that elevates the target universe's effective limits (`readEffectivePlan(..., universeId)`) to Creator capabilities (1080p, 300s, watermark-free MP4 renders, AI Auto Caption, advanced continuity, 2 collaborators, Creator entity quotas) and grants `+300` bonus `PROJECT_PASS` credits expiring with the pass. Refund/dispute webhooks and reconciliation immediately set `project_passes.revoked_at` and drop the universe back to the account's base plan.
-- **Creator Marketplace & Regional Currency Display**: Moderated personal templates (`0–2,000` credits) use an atomic 80% seller / 20% platform credit split excluding `WELCOME` credits. Landing Pricing and Billing offer a regional display currency selector (`USD`, `IDR`, `EUR`, `GBP`, `SGD`, `MYR`) with explicit disclosure that all checkouts settle authoritatively in USD.
-- **Explorer plan safety**: Keeps `standardVideo: true`, `shots: 10`, `individualShotRegeneration: true`, `renders: 3`, `maxRenderSeconds: 30`, `maxRenderHeight: 720`, `renderWatermark: true`, and `aiAutoCaption: false`, restricted to cost-safe draft models (`image-draft`, `image-gpt-mini`, `video-seedance-lite-5s` capped at 1/month and eligible for welcome credits per Decision 3A, `llm-deepseek-v3`, `llm-gemini-flash`, `voice-en`, `voice-id`). Free Explorer MP4 exports always embed a server-side Kisalora watermark in the top-right corner; paid plans (`Starter`, `Creator`, `Studio`) have `renderWatermark: false` and `aiAutoCaption: true` (requiring paid credits; welcome credits are excluded).
-- **Discount vouchers**: Admin-managed `vouchers` support `percentage`, `fixed`, and `percentage_capped` rules with active windows, usage caps, first-purchase limits, and a live minimum contribution margin check (`>= 20%` and `>= $1.00` unless explicitly overridden). Seeded forever-usable voucher **`KISALORA10`** provides 10% off capped at `$3.00` across eligible paid plans and top-ups while preserving positive contribution margin.
+## Implemented Grouped Models, One-Project Pass, Marketplace, Vouchers & Scheduled Resets
+- **Grouped AI catalog (31 models — ElevenLabs + OpenRouter)**: All image, video, lip-sync, voice, and advanced audio models run exclusively on **ElevenLabs API** (`flows_image`, `flows_video`, `lipsync`, `tts`, `dialogue`, `sfx`, `music`, `video_to_music`, `stem_separation`, `stt` Scribe v2 replacing Whisper, `audio_isolation`, `voice_changer`, `voice_design`, `dubbing`) with OpenRouter preserved for LLM models. Every model enforces the `$0.0042/credit` cost ceiling (including `video-preview-4s` Draft Motion Preview at `44 cr` / `$0.0040/cr` and 1-image 2K consolidated sheets on `image-seedream-lite` at `8 cr` / `$0.0040/cr`). `fal.ai` has been completely removed.
+- **One-Project Pass (`$14.99 USD`, 30 days)**: One-time single-universe boost that elevates the target universe's effective limits (`readEffectivePlan(..., universeId)`) to Creator capabilities (1080p watermark-free MP4 renders, AI Auto Caption via Scribe, advanced continuity, 2 collaborators, Creator entity quotas) and grants `+300` bonus `PROJECT_PASS` credits expiring with the pass.
+- **Unlimited Video Exports across all plans**: All tiers have `renders: null` and `maxRenderSeconds: null` (no monthly export cap and no duration cap). Explorer remains 720p with server-side Kisalora top-right watermark; Starter, Creator, and Studio render 1080p watermark-free (`720×1280` / `1080×1920` for `9:16` portrait).
+- **Vouchers & 100% Free Plan Vouchers**: Admin-managed `vouchers` support configurable `maxTotalUses` (e.g., first 5 distinct users via `maxTotalUses: 5, maxUsesPerUser: 1`) or unlimited claims (`maxTotalUses: null`), plus `isFreePlanVoucher: true` (`100%` off, `$0.00` subtotal + `$0.00` external tax) while requiring a verified Dodo payment method for month-2 automatic billing. Auto-synced to Dodo Discounts API in `test`/`live` mode; all redemptions are logged and inspectable in Admin Voucher Logs.
+- **Scheduled Bonus Credit Resets**: Admin schedules (`once`, `recurring_weekly`, `recurring_monthly` in `Asia/Jakarta UTC+7`) replenish plan-bucket credits (`WELCOME`/`SUBSCRIPTION`/`BONUS_RESET`) back to 100% of each user's active plan quota via append-only `BONUS_RESET` grants without touching `TOPUP`, `REFERRAL`, `MARKETPLACE`, or `PROJECT_PASS` balances.

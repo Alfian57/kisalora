@@ -261,7 +261,7 @@ export async function retrieveUniverseContext(
       lexicalScore(queryTokens, `${version.title} ${version.description} ${JSON.stringify(record.profile)}`);
     if (record.kind === "prop" && (resolvedShot ? isRequested : isRequested || score > 0)) {
       props.push(entry);
-    } else if (isRequested || score > 0 || queryTokens.length === 0) {
+    } else if (isRequested || score > 0 || (queryTokens.length === 0 && input.kind === "llm")) {
       loreCandidates.push({ entry, score: isRequested ? 100 : score });
     }
   }
@@ -331,10 +331,13 @@ export async function retrieveUniverseContext(
     slotsByVersion.set(s.versionId, arr);
   }
 
-  const relRows = await db
-    .select()
-    .from(characterRelationships)
-    .where(eq(characterRelationships.universeId, input.universeId));
+  const needRelationships = input.kind === "llm" || effectiveCharIds.size > 1;
+  const relRows = needRelationships
+    ? await db
+        .select()
+        .from(characterRelationships)
+        .where(eq(characterRelationships.universeId, input.universeId))
+    : [];
   const charNameById = new Map<string, string>();
   for (const { character } of charById.values()) charNameById.set(character.id, character.name);
 
@@ -461,8 +464,8 @@ export async function retrieveUniverseContext(
     if (story) {
       storySummary = {
         title: story.title,
-        synopsis: story.synopsis.slice(0, 600),
-        narrativeExcerpt: story.narrative ? story.narrative.slice(0, 600) : undefined,
+        synopsis: story.synopsis.slice(0, input.kind === "llm" ? 500 : 220),
+        narrativeExcerpt: input.kind === "llm" && story.narrative ? story.narrative.slice(0, 500) : undefined,
         style: story.style,
         language: story.language,
       };
@@ -614,6 +617,7 @@ export async function retrieveUniverseContext(
     assetIds: [currentPicture],
   } : castReferencesForShot({
     directionText: queryText,
+    explicitCameraAngle: resolvedShot?.production.cameraAngle ?? resolvedScene?.cameraAngle ?? null,
     maxReferences: input.maxReferences ?? 6,
     previousTailFrameId,
     previousTailFrameLabel,

@@ -315,8 +315,9 @@ async function renderPart(
 
   filters.push(`[${base}]format=yuv420p[video]`);
   filters.push(audio.length === 1 ? "[silence]anull[mix]"
-    : `${audio.join("")}amix=inputs=${audio.length}:duration=first:normalize=0[mix]`);
-  const bitrate = frame.height === 720 ? "3200k" : "7500k";
+    : `${audio.join("")}amix=inputs=${audio.length}:duration=first:normalize=0,alimiter=limit=0.95[mix]`);
+  const qualitySide = Math.min(frame.width, frame.height);
+  const bitrate = qualitySide <= 720 ? "3200k" : "7500k";
   await writeFile(join(folder, "composition.txt"), filters.join(";\n"), { mode: 0o600 });
   args.push("-filter_complex_script", "composition.txt", "-map", "[video]", "-map", "[mix]",
     "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "21",

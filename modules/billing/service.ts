@@ -14,7 +14,8 @@ import { expireAndReadCredit, grantCredit, lockVerifiedOwner } from "@/modules/c
 import { planLimits, resolvePlanPriceCents, type PlanCode } from "@/modules/plans/catalog";
 import { clawbackReferralOnRefund, qualifyReferralOnPaidCheckout } from "@/modules/referral/service";
 import { activateProjectPassFromIntent } from "./project-pass";
-import { type BillingReviewReasonCode, type checkoutInput, type paymentAction, topUps } from "./contracts";
+import { type BillingReviewReasonCode, type checkoutInput, type paymentAction } from "./contracts";
+import { resolveTopUpPack } from "./topups";
 import { calculateVoucherDiscount, reserveVoucherForCheckout, settleVoucherRedemption, validateVoucherForPurchase } from "./vouchers";
 import {
   createDodoSession, dodoClient, dodoHostedUrl, dodoMode, mapDodoUpstreamError,
@@ -178,9 +179,7 @@ function checkPurchase(kind: string, subscription: Subscription | undefined, now
   if (kind === "subscription" && active(subscription, now)) {
     throw stateError("SUBSCRIPTION_ACTIVE", "errors.subscriptionActive");
   }
-  if (kind === "topup" && !active(subscription, now)) {
-    throw new ApiError(403, "SUBSCRIPTION_REQUIRED", "errors.subscriptionRequired");
-  }
+  // Top-ups are open to all plans including Explorer (free) per owner decision.
 }
 
 export async function createCheckout(
@@ -213,10 +212,13 @@ export async function createCheckout(
     ));
     if (recent >= 10) throw new ApiError(429, "RATE_LIMITED", "errors.rateLimited", 60);
     const plan = input.kind === "subscription" ? await planByCode(tx, input.code) : null;
-    const purchase = input.kind === "topup" ? topUps[input.code] : {
-      priceCents: plan ? resolvePlanPriceCents(plan, billingInterval) : 0,
-      credits: planLimits.parse(plan?.limits).credits,
-    };
+    const topUpPack = input.kind === "topup" ? await resolveTopUpPack(tx, input.code) : null;
+    const purchase = input.kind === "topup"
+      ? { priceCents: topUpPack!.priceCents, credits: topUpPack!.credits }
+      : {
+          priceCents: plan ? resolvePlanPriceCents(plan, billingInterval) : 0,
+          credits: planLimits.parse(plan?.limits).credits,
+        };
     const appliedVoucher = input.voucherCode
       ? await validateVoucherForPurchase(tx, ownerId, {
           code: input.voucherCode,
@@ -249,6 +251,10 @@ export async function createCheckout(
         originalPriceCents: purchase.priceCents,
         discountCents,
         finalPriceCents,
+        itemKind: input.kind,
+        itemCode: input.code,
+        billingInterval,
+        now,
       });
     }
     return publicIntent(intent);
@@ -338,10 +344,13 @@ export async function createProviderCheckout(
     ));
     if (recent >= 10) throw new ApiError(429, "RATE_LIMITED", "errors.rateLimited", 60);
     const plan = input.kind === "subscription" ? await planByCode(tx, input.code) : null;
-    const purchase = input.kind === "topup" ? topUps[input.code] : {
-      priceCents: plan ? resolvePlanPriceCents(plan, billingInterval) : 0,
-      credits: planLimits.parse(plan?.limits).credits,
-    };
+    const topUpPack = input.kind === "topup" ? await resolveTopUpPack(tx, input.code) : null;
+    const purchase = input.kind === "topup"
+      ? { priceCents: topUpPack!.priceCents, credits: topUpPack!.credits }
+      : {
+          priceCents: plan ? resolvePlanPriceCents(plan, billingInterval) : 0,
+          credits: planLimits.parse(plan?.limits).credits,
+        };
     const appliedVoucher = input.voucherCode
       ? await validateVoucherForPurchase(tx, ownerId, {
           code: input.voucherCode,
@@ -374,11 +383,18 @@ export async function createProviderCheckout(
         originalPriceCents: purchase.priceCents,
         discountCents,
         finalPriceCents,
+        itemKind: input.kind,
+        itemCode: input.code,
+        billingInterval,
+        now,
       });
     }
     const [account] = await tx.select({ email: user.email, name: user.name, locale: user.locale }).from(user)
       .where(eq(user.id, ownerId));
     if (!account) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    const resolvedProductId = plan
+      ? await planProductId(tx, plan, mode, billingInterval)
+      : (mode === "test" ? topUpPack?.dodoProductIdTest : topUpPack?.dodoProductIdLive) ?? undefined;
     const dodoDiscountSpec: LocalVoucherDodoSpec | null = appliedVoucher
       ? {
           discountType: appliedVoucher.voucher.discountType,
@@ -394,7 +410,7 @@ export async function createProviderCheckout(
     return {
       intent,
       account,
-      productId: plan ? await planProductId(tx, plan, mode, billingInterval) : undefined,
+      productId: resolvedProductId,
       dodoDiscountCode: appliedVoucher?.voucher.dodoDiscountCode ?? null,
       dodoDiscountSpec,
     };
@@ -711,6 +727,7 @@ async function refund(tx: Transaction, intent: Intent, now: Date) {
   }
   const [refunded] = await tx.update(checkoutIntents).set({ status: "REFUNDED", updatedAt: now })
     .where(eq(checkoutIntents.id, intent.id)).returning();
+  await settleVoucherRedemption(tx, intent.id, "REFUNDED", { now });
   await clawbackReferralOnRefund(tx, {
     checkoutIntentId: intent.id,
     paymentMode: "mock",
@@ -720,7 +737,12 @@ async function refund(tx: Transaction, intent: Intent, now: Date) {
 }
 
 export async function simulateCheckout(
-  db: Database, ownerId: string, id: string, action: z.infer<typeof paymentAction>["action"], now = new Date(),
+  db: Database,
+  ownerId: string,
+  id: string,
+  action: z.infer<typeof paymentAction>["action"],
+  now = new Date(),
+  options?: { paymentMethodConfirmed?: boolean },
 ) {
   requireSimulation();
   return db.transaction(async (tx) => {
@@ -729,7 +751,12 @@ export async function simulateCheckout(
     if (intent.paymentMode !== "mock") {
       throw stateError("INVALID_PAYMENT_MODE", "errors.checkoutUnavailable");
     }
-    if (action === "confirm") return publicIntent(await confirm(tx, intent, now));
+    if (action === "confirm") {
+      if (intent.kind === "subscription" && intent.priceCents === 0 && options?.paymentMethodConfirmed === false) {
+        throw new ApiError(422, "PAYMENT_METHOD_REQUIRED", "errors.validation");
+      }
+      return publicIntent(await confirm(tx, intent, now));
+    }
     if (action === "refund") return publicIntent(await refund(tx, intent, now));
     if (intent.status === "CANCELLED") return publicIntent(intent);
     if (intent.status !== "PENDING") throw stateError("CHECKOUT_UNAVAILABLE", "errors.checkoutUnavailable");
@@ -1316,6 +1343,7 @@ export async function holdRefundedCredits(
     await tx.update(checkoutIntents).set({ status: "REFUNDED", updatedAt: now }).where(and(
       eq(checkoutIntents.id, intent.id), eq(checkoutIntents.status, "PAID"),
     ));
+    await settleVoucherRedemption(tx, intent.id, "REFUNDED", { providerPaymentId: paymentId, now });
   }
   if (grant.source === "PROJECT_PASS") {
     await tx
@@ -1537,7 +1565,11 @@ export async function fulfillVerifiedDodoPaymentTx(
       providerSessionId: intent.providerSessionId ?? payment.checkout_session_id ?? null,
       updatedAt: now,
     }).where(eq(checkoutIntents.id, intent.id));
-    await settleVoucherRedemption(tx, intent.id, "REDEEMED");
+    await settleVoucherRedemption(tx, intent.id, "REDEEMED", {
+      providerPaymentId: payment.payment_id,
+      providerSubscriptionId: resolved.subscriptionId,
+      now,
+    });
 
     if (openReview) {
       await tx.insert(billingReviews).values({

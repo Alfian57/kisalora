@@ -12,6 +12,7 @@ import { pageInput } from "@/modules/generation/contracts";
 import { getPaymentProviderMode, paymentAvailable } from "@/lib/config";
 import { listActiveProjectPasses } from "@/modules/billing/project-pass";
 import { findActivePromoVoucherForUser } from "@/modules/billing/vouchers";
+import { formatAppDateTime } from "@/lib/time/jakarta";
 import { activePlanCatalog } from "@/modules/plans/service";
 import css from "./billing.module.css";
 import { CheckoutReturnBanner } from "./checkout-return-banner";
@@ -20,7 +21,7 @@ import { ProjectPassPanel } from "./project-pass-panel";
 import { BillingControls } from "./simulation-controls";
 
 const entryType = z.enum(["GRANT", "RESERVE", "COMMIT", "RELEASE", "EXPIRE", "ADJUSTMENT"]);
-const sourceType = z.enum(["WELCOME", "SUBSCRIPTION", "TOPUP", "ADJUSTMENT", "REFERRAL", "MARKETPLACE", "PROJECT_PASS"]);
+const sourceType = z.enum(["WELCOME", "SUBSCRIPTION", "TOPUP", "ADJUSTMENT", "REFERRAL", "MARKETPLACE", "PROJECT_PASS", "BONUS_RESET"]);
 
 export const instant = false;
 
@@ -76,14 +77,14 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
       : format.number(bytes / 1e6, { style: "unit", unit: "megabyte", maximumFractionDigits: 2 });
 
   const cycle = usage.periodStart && usage.periodEnd
-    ? format.dateTimeRange(usage.periodStart, usage.periodEnd, { dateStyle: "medium", timeZone: "UTC" })
+    ? `${format.dateTimeRange(usage.periodStart, usage.periodEnd, { dateStyle: "medium", timeZone: "Asia/Jakarta" })} (UTC+7)`
     : t("noQuotaCycle");
 
   const projectRatio = usage.projectLimit > 0 ? Math.min(100, Math.round((usage.projectCount / usage.projectLimit) * 100)) : 0;
   const storageRatio = usage.storageLimitBytes > 0 ? Math.min(100, Math.round((usage.storageBytes / usage.storageLimitBytes) * 100)) : 0;
 
   const modelCount = limits?.allowedModelCodes?.length ?? 0;
-  const exportLabel = limits && limits.renders > 0
+  const exportLabel = limits && limits.renders !== 0
     ? `${limits.maxRenderHeight}p · ${formatExportDuration(limits.maxRenderSeconds, locale)}${limits.renderWatermark ? (isId ? " (watermark)" : " (watermarked)") : ""}`
     : publicInfo.notAvailable;
 
@@ -268,7 +269,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
                         {format.number(entry.availableDelta, { signDisplay: "exceptZero" })}
                       </td>
                       <td>{format.number(entry.reservedDelta, { signDisplay: "exceptZero" })}</td>
-                      <td>{format.dateTime(entry.createdAt, { dateStyle: "medium", timeStyle: "short" })}</td>
+                      <td>{formatAppDateTime(entry.createdAt, isId ? "id" : "en")}</td>
                     </tr>
                   );
                 })}

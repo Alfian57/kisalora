@@ -97,7 +97,7 @@ export function ProjectTile({ project, move, onSaveTemplate, portfolioEntry, por
         <span>{t("characterCount", { count: project.characterCount })}</span>
       </p>
       <time dateTime={updatedAt.toISOString()}>{studio("updated", {
-        date: format.dateTime(updatedAt, { dateStyle: "medium", timeZone: "UTC" }),
+        date: format.dateTime(updatedAt, { dateStyle: "medium", timeZone: "Asia/Jakarta" }),
       })}</time>
       {!active && owned && <div className={styles.cardActions}>
         {portfolioPublic && portfolioEntry?.published && <p>{pt("restorePublicWarning")}</p>}

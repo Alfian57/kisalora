@@ -226,7 +226,11 @@ export async function updateMarketplaceListing(
     .limit(1);
   if (!existing) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
-  const nextStatus = input.status ?? (input.title || input.summary || input.priceCredits !== undefined ? "PENDING_REVIEW" : existing.status);
+  const nextStatus = input.status ?? (
+    input.title || input.summary || input.category !== undefined || input.priceCredits !== undefined
+      ? "PENDING_REVIEW"
+      : existing.status
+  );
   const [updated] = await db
     .update(marketplaceListings)
     .set({

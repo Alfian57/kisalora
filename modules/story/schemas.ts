@@ -1,9 +1,12 @@
 import { z } from "zod";
+import { cameraAngleModes, cameraAnglePresets } from "./camera-angles";
 import { characterProfile, locationDetails, shotProduction, voiceCode } from "./production";
 
 const title = z.string().trim().min(1).max(120);
 
 export const characterSlotEnum = z.enum([
+  "masterSheet",
+  "accessoriesSheet",
   "front",
   "back",
   "sideLeft",
@@ -60,11 +63,14 @@ export const sceneInput = z.strictObject({
   title,
   summary: z.string().trim().max(1000).default(""),
   locationVersionId: z.uuid().nullable().default(null),
+  cameraAngleMode: z.enum(cameraAngleModes).default("auto"),
+  cameraAngle: z.enum(cameraAnglePresets).nullable().default(null),
 });
 
 export const shotInput = z.strictObject({
   title,
   action: z.string().trim().min(1).max(2000),
+  visualPrompt: z.string().trim().max(2000).optional(),
   camera: z.string().trim().max(160).default(""),
   durationMs: z.number().int().min(100).max(60_000),
   characterVersionId: z.uuid().nullable().default(null),

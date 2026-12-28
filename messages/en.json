@@ -316,7 +316,9 @@
       "wait": "Wait before requesting another code.",
       "deliveryFailed": "We couldn’t send a new code. Please try again in a few minutes.",
       "requestFailed": "The request failed. Please try again."
-    }
+    },
+    "orContinueWith": "or continue with",
+    "googleSignUp": "Sign up with Google"
   },
   "passwordChange": {
     "change": "Change password",
@@ -891,17 +893,25 @@
     "housekeepingBrief": "{checked} checked · {missing} missing · {orphans} orphans",
     "moderationConflict": "Another admin already made a different moderation decision.",
     "requestFailed": "The request could not be completed. Refresh and try again.",
-    "validationFailed": "Complete the required fields before saving."
+    "validationFailed": "Complete the required fields before saving.",
+    "navAnalytics": "Analytics",
+    "analyticsTitle": "Marketing & Business Analytics",
+    "analyticsDescription": "Revenue, onboarding acquisition sources, voucher impact, top-ups, and AI unit economics (Asia/Jakarta UTC+7).",
+    "navElevenLabsKeys": "ElevenLabs Keys",
+    "elevenLabsKeysTitle": "ElevenLabs API Key Pool",
+    "elevenLabsKeysDescription": "Manage multiple encrypted ElevenLabs API keys with sticky-until-error failover and manual per-key credit checks.",
+    "navCreditResets": "Credit Resets",
+    "creditResetsTitle": "Scheduled Bonus Credit Resets",
+    "creditResetsDescription": "Schedule one-time or recurring bonus credit replenishments per plan in Asia/Jakarta (UTC+7) without touching Top-Up credits."
   },
   "generation": {
     "chooseAudio": "Choose approved audio",
     "voiceUnavailable": "Use an approved voice version and a supported speech language (English or Indonesian).",
     "sourceAudio": "Approved source audio (4–15 seconds)",
     "title": "Create media for your universe",
-    "simulation": "Mock outputs are generated locally and labeled. When fal.ai is enabled, the text and selected reference image are sent to fal.ai for processing.",
+    "simulation": "Mock outputs are generated locally and labeled. When ElevenLabs is enabled, the text and selected reference image are sent to ElevenLabs for processing.",
     "mock": "Mock",
-    "providerFal": "fal.ai",
-    "providerConsent": "I agree to send this prompt and the selected approved image to fal.ai for processing. I understand that the mock mode never sends these files.",
+    "providerConsent": "I agree to send this prompt and the selected approved media to ElevenLabs for processing. I understand that mock mode never sends these files.",
     "jobs": "Jobs",
     "output": "Media type",
     "image": "Image",
@@ -976,7 +986,8 @@
       "props": "Props or their possession changed.",
       "time": "The time changed between scenes.",
       "condition": "Character or world conditions changed."
-    }
+    },
+    "providerElevenLabs": "ElevenLabs"
   },
   "renderExport": {
     "title": "Scene sequencer",
@@ -1059,7 +1070,8 @@
       "ADJUSTMENT": "Admin credit adjustment",
       "REFERRAL": "Referral reward",
       "MARKETPLACE": "Marketplace creator payout",
-      "PROJECT_PASS": "One-Project Pass bonus"
+      "PROJECT_PASS": "One-Project Pass bonus",
+      "BONUS_RESET": "Bonus credit reset"
     },
     "simulateBilling": "Simulate billing",
     "mockDescription": "These actions use simulated payments and credits.",
@@ -1100,7 +1112,8 @@
     "packs": {
       "small": "Small top-up",
       "medium": "Medium top-up",
-      "large": "Large top-up"
+      "large": "Large top-up",
+      "mega": "Mega Pack"
     },
     "status": {
       "PENDING": "Pending",
@@ -1392,6 +1405,8 @@
   "characterKit": {
     "title": "Reference views",
     "description": "Attach approved images to a draft character version. Approval keeps these selections with that version.",
+    "masterSheet": "Master turnaround sheet",
+    "accessoriesSheet": "Consolidated accessories sheet",
     "front": "Front",
     "back": "Back",
     "sideLeft": "Left side",
@@ -1453,7 +1468,7 @@
     "openPublic": "Open public profile",
     "projectsTitle": "Project previews",
     "projectsDescription": "Write a separate public summary for each project. Publishing requires a public profile.",
-    "entryTitle": "Public project title",
+    "entryTitle": "Public Project Title",
     "entryTitlePlaceholder": "e.g. The Verdant Archive",
     "preview": "Public preview text",
     "previewPlaceholder": "Introduce the project without sharing private files",
@@ -1511,7 +1526,38 @@
     "markReviewed": "Mark reviewed",
     "dismiss": "Dismiss report",
     "moderationFailed": "Could not save the moderation decision. Try again.",
-    "moderationConflict": "Another admin already made a different moderation decision."
+    "moderationConflict": "Another admin already made a different moderation decision.",
+    "copyShareLink": "Copy Share Link",
+    "shareLinkCopied": "Public link copied to clipboard",
+    "shareProject": "Share",
+    "openShowcase": "Open Showcase",
+    "videoIncluded": "Video Showcase",
+    "viewsCount": "{count, plural, one {# view} other {# views}}",
+    "galleryTitle": "Showcase Gallery",
+    "myPublishedProjects": "My Published Projects",
+    "publishedBadge": "Published",
+    "draftBadge": "Draft",
+    "publishShowcaseTitle": "Public Portfolio Showcase",
+    "publishShowcaseSubtitle": "Share this project publicly with optional cover art, showcase video/trailer, and up to 6 gallery stills. Private assets stay protected.",
+    "setupProfileAction": "Set Up Public Profile",
+    "entryPreview": "Public Description / Pitch",
+    "categoryLabel": "Category",
+    "coverMediaLabel": "Cover Image (optional)",
+    "showcaseVideoLabel": "Showcase Video / Trailer (optional)",
+    "noMediaOption": "None",
+    "tagsLabel": "Tags (comma separated)",
+    "galleryPickerLabel": "Gallery Images",
+    "publishToggle": "Publish this project on my public creator portfolio",
+    "saveShowcase": "Save Showcase",
+    "projectSaved": "Portfolio showcase saved.",
+    "categories": {
+      "general": "General",
+      "short_film": "Short Film",
+      "animation": "Animation",
+      "trailer_ad": "Trailer / Ad",
+      "worldbuilding": "Worldbuilding",
+      "music_video": "Music Video"
+    }
   },
   "collaboration": {
     "removeConfirm": "This member will lose access to the project.",
@@ -1718,7 +1764,52 @@
     "continueButton": "Continue to Studio",
     "saving": "Setting up workspace...",
     "skipLink": "Skip onboarding",
-    "errorGeneric": "Could not save onboarding preferences. Please try again."
+    "errorGeneric": "Could not save onboarding preferences. Please try again.",
+    "discoveryHeading": "How did you hear about Kisalora?",
+    "discoveryDetailPlaceholder": "Optional: creator name, campaign, or community...",
+    "discoveryOptions": {
+      "youtube": "YouTube",
+      "tiktok": "TikTok",
+      "instagram": "Instagram",
+      "twitter_x": "X / Twitter",
+      "google_search": "Google Search",
+      "friend_referral": "Friend / Referral",
+      "ai_community": "AI / Discord Community",
+      "blog_article": "Blog / Article",
+      "product_hunt": "Product Hunt",
+      "other": "Other"
+    },
+    "roleLabel": "Your Role",
+    "roleOptions": {
+      "solo_creator": "Solo Content Creator",
+      "filmmaker": "Filmmaker / Director",
+      "marketer_ads": "Marketer / Ads Creator",
+      "writer_novelist": "Writer / Novelist",
+      "game_dev": "Game Developer",
+      "agency_studio": "Agency / Studio",
+      "educator_student": "Educator / Student",
+      "hobbyist": "Hobbyist"
+    },
+    "experienceLabel": "AI / Video Experience",
+    "experienceOptions": {
+      "beginner": "Beginner",
+      "intermediate": "Intermediate",
+      "pro": "Professional"
+    },
+    "formatLabel": "Primary Format",
+    "formatOptions": {
+      "vertical_shorts": "Vertical Shorts (Reels / TikTok / Shorts)",
+      "youtube_landscape": "YouTube Landscape & Series",
+      "social_ads": "Trailers & Commercial Ads",
+      "comic_storyboard": "Comics & Storyboards",
+      "podcast_audio": "Audio Drama & Podcasts"
+    },
+    "teamSizeLabel": "Team Size",
+    "teamSizeOptions": {
+      "solo": "Just Me (Solo)",
+      "small_2_5": "Small Team (2–5)",
+      "team_6_plus": "Studio / Team (6+)"
+    }
   },
   "accountPrivacy": {
     "exportTitle": "Account Data Export",
@@ -1741,7 +1832,11 @@
     "partialTitle": "Partial project pack",
     "partialAction": "Export partial pack",
     "partialDescription": "The following media or references will be missing from the archive. Review the omissions before continuing.",
-    "omissionReasons": { "missing": "File unavailable", "limit": "Archive limit", "selection": "Excluded from selection" },
+    "omissionReasons": {
+      "missing": "File unavailable",
+      "limit": "Archive limit",
+      "selection": "Excluded from selection"
+    },
     "recreate": "Create a new archive",
     "metadataTooLarge": "Project metadata exceeds the portable ZIP limit of 95 MB or 200 entries.",
     "tabLabel": "Exports",
@@ -1879,8 +1974,16 @@
     "errorGeneric": "Team action failed."
   },
   "visualConsistency": {
-    "videoStatus": {"sampled": "Video sampled locally. Review any indicated changes.", "mock": "Mock video: real motion quality has not been evaluated.", "unavailable": "Video sampling unavailable."},
-    "videoIssues": {"frozenEnding": "Possible frozen ending (at least 0.5 seconds).", "endFrameSnap": "Possible abrupt final-frame change.", "lightingShift": "Possible lighting shift across the clip."},
+    "videoStatus": {
+      "sampled": "Video sampled locally. Review any indicated changes.",
+      "mock": "Mock video: real motion quality has not been evaluated.",
+      "unavailable": "Video sampling unavailable."
+    },
+    "videoIssues": {
+      "frozenEnding": "Possible frozen ending (at least 0.5 seconds).",
+      "endFrameSnap": "Possible abrupt final-frame change.",
+      "lightingShift": "Possible lighting shift across the clip."
+    },
     "manualReview": "Review character count, entrances, anatomy, prop contact, face and costume, camera continuity and lip sync manually.",
     "buttonLabel": "Check Visual Consistency",
     "running": "Analyzing shot consistency...",
@@ -1898,18 +2001,47 @@
     "audioLabel": "Dialogue or voice audio",
     "quoteButton": "Preview Lip Sync Quote",
     "quoteSummary": "Estimated cost: {credits} credits (Available: {available})",
-    "falConsentLabel": "I agree to send selected text/media to fal.ai for processing.",
     "submitButton": "Confirm & Queue AI Lip Sync",
     "provenanceTitle": "Asset Lineage & Provenance",
     "provenanceUpstream": "Derived from",
     "provenanceDownstream": "Used to create",
     "provenanceEmpty": "No recorded AI or render provenance links yet.",
     "queuedNotice": "Lip Sync job queued! Track progress on the Jobs page.",
-    "errorGeneric": "Could not start Lip Sync job."
+    "errorGeneric": "Could not start Lip Sync job.",
+    "providerConsentLabel": "I agree to send selected text/media to ElevenLabs for processing."
   },
   "currencySelector": {
     "regularMonthly": "Regular monthly price",
     "label": "Display currency",
     "disclosure": "Estimated display conversion. All checkouts are authoritatively settled in USD."
+  },
+  "trailer": {
+    "title": "Trailer & Ad Generator",
+    "subtitle": "Create Higgsfield-style fast-paced trailers and commercial ads for {name} with rapid whip-cuts and kinetic titles.",
+    "mediaReady": "{visuals} visuals · {audio} audio ready to remix",
+    "presetLabel": "Trailer / Ad Style Preset",
+    "modeLabel": "Generation Mode",
+    "modes": {
+      "remix_existing": "Remix Existing Project Media (Instant)",
+      "generate_fresh": "Generate Fresh Fast-Cut Storyboard"
+    },
+    "aspectLabel": "Aspect Ratio",
+    "durationLabel": "Target Duration (seconds)",
+    "taglineLabel": "Opening Hook / Tagline (optional)",
+    "taglinePlaceholder": "e.g. THE WORLD CHANGES TONIGHT",
+    "ctaLabel": "End-Card CTA (optional)",
+    "ctaPlaceholder": "e.g. WATCH NOW · KISALORA",
+    "sourceStoryLabel": "Source Episode (optional)",
+    "allProjectMedia": "Use best media across project",
+    "autoModeToggle": "Smart Auto (recommended pacing, ratio & duration)",
+    "kineticTitlesToggle": "Add kinetic headline & CTA overlays",
+    "generateAction": "Generate Trailer / Ad",
+    "generating": "Building trailer...",
+    "generateSuccess": "Fast-cut trailer created with {beats} rapid beats!",
+    "generateFailed": "Failed to generate trailer. Check project limits and try again.",
+    "openInSequencer": "Open in Sequencer",
+    "openStoryboard": "Open Storyboard",
+    "historyTitle": "Generated Trailers & Ads",
+    "historyEmpty": "No trailers generated for this universe yet."
   }
 }

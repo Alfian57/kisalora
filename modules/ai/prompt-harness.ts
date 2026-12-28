@@ -9,7 +9,9 @@ export type PromptFeature =
   | "place"
   | "scene"
   | "shot"
-  | "editor";
+  | "editor"
+  | "audio-lab"
+  | "trailer";
 
 export type CompiledPrompt = {
   compiledPrompt: string;
@@ -19,9 +21,25 @@ export type CompiledPrompt = {
   harnessVersion: string;
 };
 
-export const PROMPT_HARNESS_VERSION = "kisalora-harness-v4";
+export const PROMPT_HARNESS_VERSION = "kisalora-harness-v5";
+
+export function estimatePromptTokens(text: string): number {
+  const clean = text.trim();
+  if (!clean) return 0;
+  return Math.max(1, Math.ceil(clean.length / 4));
+}
 
 const slotDirectives: Record<string, string> = {
+  masterSheet:
+    "All-in-one professional character design turnaround sheet in a single 16:9 image on a clean neutral studio backdrop: left/center showing aligned full-body Front, Back, Left Side Profile, and Three-Quarter views in neutral A-pose with identical proportions, hair, and outfit seams; right panel showing crisp Face Close-up plus 3 key facial expressions (calm, determined, surprised) and core wardrobe texture callouts; even studio lighting, no text labels or watermarks",
+  accessoriesSheet:
+    "Single consolidated character accessories and signature gear callout sheet on a clean neutral studio backdrop: arrange ALL listed items neatly separated in an organized flat-lay/grid layout with matching art style, material textures, metal/fabric finishes, and scale consistency; crisp studio lighting, no text labels or watermarks",
+  lookbookSheet:
+    "Single 16:9 multi-panel character lookbook sheet on a clean neutral studio backdrop showing the exact same character in each requested alternate outfit/look arranged side-by-side in clean equal grid panels, preserving identical face, hair, and body proportions across every panel, no text labels or watermarks",
+  propsSheet:
+    "Single consolidated 16:9 studio prop reference sheet arranging ALL listed universe props neatly in equal grid panels on a neutral studio backdrop, crisp materials, silhouette clarity, consistent art style, no text labels or watermarks",
+  locationMultiAngle:
+    "Single 16:9 multi-angle environment concept sheet on clean borders showing 3 cohesive views of the exact same location: large Wide Establishing shot, Mid-level Interior/Walkway angle, and Close-up Architectural/Lighting Material detail callout, unified weather and palette, no text labels or watermarks",
   front: "full-body front view turnaround, neutral standing A-pose, facing directly forward, clear facial features, balanced lighting, plain studio backdrop",
   back: "full-body rear back view turnaround matching the exact silhouette, hair length, outerwear, back accessories, and outfit seams from the front reference, plain studio backdrop",
   sideLeft: "full-body left side profile turnaround view, exact height proportions, posture, nose/chin silhouette, and side outfit layering matching front reference, plain studio backdrop",
@@ -47,6 +65,10 @@ const defaultVisualHarnessByFeature: Record<PromptFeature, string> = {
     "Cinematic movie frame preserving exact character likeness, wardrobe seams, held props, and lighting continuity from prior shots; natural camera optics and unified color grade.",
   editor:
     "Cinematic visual frame ready for multi-track timeline editing, balanced headroom and consistent exposure/color palette.",
+  "audio-lab":
+    "Studio-grade acoustic design matching the universe mood, clean spatial staging, expressive vocal or musical clarity.",
+  trailer:
+    "High-impact commercial trailer keyframe with bold silhouette contrast, dynamic motion energy, and crisp visual focal point.",
   general:
     "Cohesive high-craft visual matching project direction, grounded lighting, rich textures, clean composition.",
 };
@@ -102,18 +124,57 @@ function extractAvoidList(context: UniverseRagContext, userNegativePrompt?: stri
   return [...new Set(avoids.map((item) => item.trim()).filter(Boolean))];
 }
 
-function formatCharacterBlock(ch: UniverseRagContext["characters"][number], targetSlot?: string): string {
+function dedupeClauses(items: string[]): string[] {
+  const out: string[] = [];
+  const seenNormalized: string[] = [];
+  for (const raw of items) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const norm = trimmed.toLowerCase().replace(/[^a-z0-9\p{L}\s]/gu, "").replace(/\s+/g, " ").trim();
+    if (!norm) continue;
+    // Skip clause if it is already substantially contained inside an earlier clause
+    const valuePart = norm.includes(" ") ? norm.replace(/^[a-z]+\s+/, "") : norm;
+    if (seenNormalized.some((prev) => prev.includes(norm) || (valuePart.length >= 12 && prev.includes(valuePart)))) {
+      continue;
+    }
+    // If this richer clause completely supersedes an earlier shorter clause, replace it
+    const supersededIdx = seenNormalized.findIndex((prev) => prev.length >= 16 && norm.includes(prev));
+    if (supersededIdx >= 0) {
+      seenNormalized[supersededIdx] = norm;
+      out[supersededIdx] = trimmed;
+      continue;
+    }
+    seenNormalized.push(norm);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+function formatCharacterBlock(
+  ch: UniverseRagContext["characters"][number],
+  options: { targetSlot?: string; kind: ModelKind; multiCharacter: boolean },
+): string {
+  const { targetSlot, kind, multiCharacter } = options;
+  const isVisual = kind === "image" || kind === "video";
   const orderedSlots = [...ch.slots]
     .filter((s) => Boolean(s.notes?.trim()))
     .sort((a, b) => (a.slot === targetSlot ? -1 : b.slot === targetSlot ? 1 : 0));
   const slotNotesText = orderedSlots
-    .slice(0, 4)
-    .map((s) => `${s.slot}: ${sanitizeText(s.notes, 180)}`)
+    .slice(0, isVisual ? 2 : 4)
+    .map((s) => `${s.slot}: ${sanitizeText(s.notes, 140)}`)
     .join("; ");
-  const parts = [
-    `Subject "${ch.name}"`,
-    sanitizeText(ch.identity, 260),
-    sanitizeText(ch.appearance, 220),
+  const rawAccessoryItems = Array.isArray(ch.profile.accessoryItems)
+    ? ch.profile.accessoryItems.filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+    : [];
+  const combinedAccessories = [
+    ...rawAccessoryItems,
+    readStringField(ch.profile, "accessories"),
+  ].filter(Boolean).join(", ");
+
+  const rawParts = [
+    `Char "${ch.name}"`,
+    sanitizeText(ch.identity, isVisual ? 180 : 260),
+    sanitizeText(ch.appearance, isVisual ? 180 : 220),
     readStringField(ch.profile, "age") && `age: ${readStringField(ch.profile, "age")}`,
     readStringField(ch.profile, "species") && `species: ${readStringField(ch.profile, "species")}`,
     readStringField(ch.profile, "build") && `build: ${readStringField(ch.profile, "build")}`,
@@ -121,14 +182,16 @@ function formatCharacterBlock(ch: UniverseRagContext["characters"][number], targ
     readStringField(ch.profile, "hair") && `hair: ${readStringField(ch.profile, "hair")}`,
     readStringField(ch.profile, "marks") && `marks: ${readStringField(ch.profile, "marks")}`,
     readStringField(ch.profile, "outfit") && `outfit: ${readStringField(ch.profile, "outfit")}`,
-    readStringField(ch.profile, "accessories") && `accessories: ${readStringField(ch.profile, "accessories")}`,
+    combinedAccessories && `accessories: ${sanitizeText(combinedAccessories, 260)}`,
     readStringField(ch.profile, "activeEmotion") && `emotion: ${readStringField(ch.profile, "activeEmotion")}`,
     readStringField(ch.profile, "activeCondition") && `condition: ${readStringField(ch.profile, "activeCondition")}`,
-    readStringField(ch.persona, "archetype") && `archetype: ${readStringField(ch.persona, "archetype")}`,
-    slotNotesText ? `reference notes: ${slotNotesText}` : "",
-    ch.relationships.length > 0 ? `relations: ${ch.relationships.slice(0, 3).join("; ")}` : "",
+    !isVisual && readStringField(ch.persona, "archetype") ? `archetype: ${readStringField(ch.persona, "archetype")}` : "",
+    slotNotesText ? `notes: ${slotNotesText}` : "",
+    (!isVisual || multiCharacter) && ch.relationships.length > 0
+      ? `relations: ${ch.relationships.slice(0, isVisual ? 2 : 3).join("; ")}`
+      : "",
   ].filter(Boolean);
-  return parts.join(". ");
+  return dedupeClauses(rawParts).join(". ");
 }
 
 function formatLocationBlock(loc: UniverseRagContext["locations"][number]): string {
@@ -177,29 +240,30 @@ export function compilePromptWithHarness(input: {
 
   // PRIORITY 1: Core Shot / Action / Camera Direction (NEVER placed at end!)
   if (targetSlot && slotDirectives[targetSlot]) {
-    prioritizedBlocks.push(`Character Reference Turnaround (${targetSlot}): ${slotDirectives[targetSlot]}.`);
+    prioritizedBlocks.push(`Sheet (${targetSlot}): ${slotDirectives[targetSlot]}.`);
   }
   if (userText) {
     prioritizedBlocks.push(
       input.enhanceVisualPromptEn && context.projectLanguage !== "en" && kind !== "audio"
-        ? `Primary Visual Direction (render faithful visual scene): ${userText}`
-        : `Primary Direction: ${userText}`,
+        ? `Visual Scene: ${userText}`
+        : `Scene: ${userText}`,
     );
   } else if (kind !== "llm") {
-    prioritizedBlocks.push(
-      "Primary Direction: Render faithfully from the canonical character, location, and style specifications below.",
-    );
+    prioritizedBlocks.push("Render faithfully from canonical specs below.");
   }
 
   // PRIORITY 2: Continuity Anchor & Prior Causal Beats (prevents Scene 1 -> Scene 2 teleportation!)
   if (continuityText) {
-    prioritizedBlocks.push(`Continuity Relay: ${continuityText}`);
+    prioritizedBlocks.push(`Continuity: ${continuityText}`);
   } else if (context.previousBeats.length > 0) {
-    prioritizedBlocks.push(`Immediate Prior Context: ${context.previousBeats.slice(-2).join(" | ")}`);
+    prioritizedBlocks.push(`Prior: ${context.previousBeats.slice(-2).join(" | ")}`);
   }
 
   // Give every linked subject a share of the prompt before adding optional craft cues.
-  prioritizedBlocks.push(...context.characters.map((ch) => formatCharacterBlock(ch, targetSlot)));
+  const multiCharacter = context.characters.length > 1;
+  prioritizedBlocks.push(
+    ...context.characters.map((ch) => formatCharacterBlock(ch, { targetSlot, kind, multiCharacter })),
+  );
   prioritizedBlocks.push(...context.locations.map(formatLocationBlock));
   if (context.props.length) {
     prioritizedBlocks.push(`Props: ${context.props.map((p) => `${p.title} (${sanitizeText(p.description, 120)})`).join("; ")}.`);

@@ -7,7 +7,7 @@ import {
   type BillingInterval,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
-import { getPaymentProviderMode, getReferralHoldDays } from "@/lib/config";
+import { getAuthConfig, getPaymentProviderMode, getReferralHoldDays } from "@/lib/config";
 import { expireAndReadCredit, grantCredit, lockVerifiedOwner } from "@/modules/credit/ledger";
 import type { PlanCode } from "@/modules/plans/catalog";
 import { evaluateReferralAbuse, hashIpForReferral, maskEmailForPrivacy } from "./anti-abuse";
@@ -31,7 +31,12 @@ function currentPaymentMode(): "mock" | "test" | "live" {
 }
 
 function referralHashSecret(): string {
-  return process.env.BETTER_AUTH_SECRET?.trim() || "kisalora-dev-referral-secret-fallback-32";
+  const fromEnv = process.env.BETTER_AUTH_SECRET?.trim();
+  if (fromEnv && fromEnv.length >= 32) return fromEnv;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("BETTER_AUTH_SECRET must be configured in production.");
+  }
+  return getAuthConfig().secret;
 }
 
 function generateRandomCode(nameHint?: string | null): string {
@@ -329,6 +334,10 @@ async function releaseReferralRewardTx(
   mode: "mock" | "test" | "live",
   now: Date,
 ) {
+  // Deterministic sorted-UUID row lock order prevents deadlocks across concurrent bidirectional referrals
+  for (const uid of [...new Set([referral.referrerUserId, referral.refereeUserId])].sort()) {
+    await tx.select({ id: user.id }).from(user).where(eq(user.id, uid)).for("update");
+  }
   const expiry = new Date(now.getTime() + REFERRAL_CREDIT_EXPIRY_DAYS * 86_400_000);
   const referrerGrantId = referrerCredits > 0
     ? await grantCredit(

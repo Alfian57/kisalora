@@ -57,9 +57,13 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
   if (Number.isNaN(firstHextet)) return true;
   if ((firstHextet & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
   if ((firstHextet & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+  if ((firstHextet & 0xffc0) === 0xfec0) return true; // fec0::/10 deprecated site-local
   if ((firstHextet & 0xff00) === 0xff00) return true; // ff00::/8 multicast
   if (firstHextet === 0x0064 && withoutZone.startsWith("64:ff9b:")) return true; // NAT64
+  if (firstHextet === 0x0100 && withoutZone.startsWith("100::")) return true; // 100::/64 discard
   if (firstHextet === 0x2001 && withoutZone.startsWith("2001:db8:")) return true; // Documentation
+  if (firstHextet === 0x2001 && (withoutZone.startsWith("2001:0:") || withoutZone.startsWith("2001::"))) return true; // 2001::/32 Teredo
+  if (firstHextet === 0x2002) return true; // 2002::/16 6to4
   return false;
 }
 

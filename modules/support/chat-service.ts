@@ -61,7 +61,7 @@ export function sanitizeSupportOutput(raw: string): string {
   return raw
     .replace(/\r\n?/g, "\n")
     .replace(/<[^>]*>/g, "")
-    .replace(/\b(sk-[A-Za-z0-9_-]{12,}|ksl_[A-Za-z0-9_-]{12,}|fal_[A-Za-z0-9_-]{12,}|dodo_[A-Za-z0-9_-]{12,})/g, "[redacted]")
+    .replace(/\b(sk-or-v1-[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9_-]{12,}|sk_[A-Za-z0-9]{16,}|ksl_[A-Za-z0-9_-]{12,}|dodo_[A-Za-z0-9_-]{12,})/g, "[redacted]")
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [redacted]")
     .replace(/(postgres(?:ql)?:\/\/)[^\s]+/gi, "[redacted-url]")
     .replace(/\[([^\]]+)\]\((?:https?:\/\/|\/)[^)]+\)/g, "$1")
@@ -133,6 +133,20 @@ function selectFocusedSnippets(snippets: readonly ScoredSupportChunk[]): ScoredS
 
   // Fallback for general docs: keep tightly relevant results only
   return snippets.filter((s) => s.score >= primary.score * 0.78).slice(0, 2);
+}
+
+/**
+ * Zero-token FAQ short-circuit: single-turn questions with a high-confidence curated official FAQ match
+ * are answered deterministically from grounded snippets without spending an OpenRouter LLM call.
+ */
+export function shouldShortCircuitCuratedFaq(
+  focused: readonly ScoredSupportChunk[],
+  userTurnCount: number,
+  latestQueryLength: number,
+): boolean {
+  if (userTurnCount !== 1 || latestQueryLength > 160 || focused.length !== 1) return false;
+  const primary = focused[0];
+  return Boolean(primary?.curated && primary.score >= 8);
 }
 
 function buildDeterministicReply(
@@ -328,6 +342,20 @@ export async function handleSupportChat({
       status: "answered",
       responseMode: "mock",
       modelUsed: `${runtimeModel.modelCode} (mock)`,
+      latencyMs: Date.now() - startedAt,
+    };
+  }
+
+  const userTurnCount = messages.filter((m) => m.role === "user").length;
+  if (shouldShortCircuitCuratedFaq(focused, userTurnCount, latestUser.content.length)) {
+    return {
+      reply: deterministic(),
+      sources,
+      mode: "live",
+      detectedLocale: replyLocale,
+      status: "answered",
+      responseMode: "rag_only",
+      modelUsed: "rag-curated-cache",
       latencyMs: Date.now() - startedAt,
     };
   }

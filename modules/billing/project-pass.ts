@@ -12,10 +12,11 @@ import {
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { getPaymentProviderMode, paymentAvailable, simulationEnabled } from "@/lib/config";
+import { enforceDbRateLimit } from "@/lib/rate-limit";
 import { grantCredit, lockVerifiedOwner } from "@/modules/credit/ledger";
 import { createDodoSession, mapDodoUpstreamError } from "./dodo-provider";
 
-export const PROJECT_PASS_PRICE_CENTS = 1400; // $14 USD
+export const PROJECT_PASS_PRICE_CENTS = 1499; // $14.99 USD
 export const PROJECT_PASS_BONUS_CREDITS = 300;
 export const PROJECT_PASS_DURATION_MS = 30 * 24 * 3_600_000; // 30 days
 
@@ -134,6 +135,7 @@ export async function createProjectPassCheckout(
   if (mode === "off") {
     throw new ApiError(503, "PAYMENTS_DISABLED", "errors.unavailable");
   }
+  await enforceDbRateLimit({ key: `project-pass-checkout:${ownerId}`, max: 10, windowSeconds: 60 });
 
   let liveProductId: string | null = null;
   if (!simulationEnabled("payment")) {
@@ -190,6 +192,23 @@ export async function createProjectPassCheckout(
       .limit(1);
     if (existingActive) {
       throw new ApiError(409, "PROJECT_PASS_ACTIVE", "errors.validation");
+    }
+    const [existingPending] = await tx
+      .select({ id: checkoutIntents.id })
+      .from(checkoutIntents)
+      .where(
+        and(
+          eq(checkoutIntents.ownerUserId, ownerId),
+          eq(checkoutIntents.targetUniverseId, input.universeId),
+          eq(checkoutIntents.kind, "project_pass"),
+          eq(checkoutIntents.paymentMode, mode),
+          eq(checkoutIntents.status, "PENDING"),
+          gt(checkoutIntents.expiresAt, now),
+        ),
+      )
+      .limit(1);
+    if (existingPending) {
+      throw new ApiError(409, "CHECKOUT_UNAVAILABLE", "errors.checkoutUnavailable");
     }
 
     const [intent] = await tx

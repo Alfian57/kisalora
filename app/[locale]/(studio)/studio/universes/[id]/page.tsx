@@ -190,7 +190,7 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
 
   const networkTotal = totals.characterRelationships + totals.placeConnections + totals.worldRecords;
   const totalDurationText = formatDuration(Math.max(totals.storyboardMs, totals.timelineMs));
-  const formattedUpdated = format.dateTime(universe.updatedAt, { dateStyle: "medium", timeZone: "UTC" });
+  const formattedUpdated = format.dateTime(universe.updatedAt, { dateStyle: "medium", timeZone: "Asia/Jakarta" });
 
   return (
     <div className={styles.overview}>
@@ -515,9 +515,9 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
                   <span className={styles.statusItem}>
                     <span
                       className={`${styles.statusDot} ${
-                        item.status === "completed" || item.status === "succeeded"
+                        item.status === "COMPLETED"
                           ? styles.statusDotOk
-                          : item.status === "failed"
+                          : item.status === "FAILED" || item.status === "CANCELLED"
                             ? styles.statusDotErr
                             : styles.statusDotActive
                       }`}
@@ -528,7 +528,7 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
                     <span className={styles.inlineMetric}>{item.status}</span>
                   </span>
                   <small className={styles.kpiSub}>
-                    {format.dateTime(new Date(item.createdAt), { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })}
+                    {format.dateTime(new Date(item.createdAt), { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" })} (UTC+7)
                   </small>
                 </li>
               ))}

@@ -16,8 +16,8 @@ export const planLimits = z.object({
   jobs: count,
   credits: count,
   creditPeriod: z.enum(["once", "month"]),
-  renders: count,
-  maxRenderSeconds: count,
+  renders: count.nullable().default(null),
+  maxRenderSeconds: count.nullable().default(null),
   maxRenderHeight: count,
   renderWatermark: z.boolean().default(false),
   collaborators: count.default(0),
@@ -89,8 +89,8 @@ const explorer: PlanLimits = {
   jobs: 1,
   credits: 30,
   creditPeriod: "once",
-  renders: 3,
-  maxRenderSeconds: 30,
+  renders: null,
+  maxRenderSeconds: null,
   maxRenderHeight: 720,
   renderWatermark: true,
   collaborators: 0,
@@ -109,7 +109,7 @@ const explorer: PlanLimits = {
   aiAutoCaption: false,
   monthlyLlmCalls: 20,
   allowedModelCodes: [...defaultPlanAllowedModels.explorer],
-  modelMonthlyCaps: { "video-seedance-lite-5s": 1 },
+  modelMonthlyCaps: { "video-seedance-lite-5s": 1, "video-preview-4s": 1 },
 };
 
 const starter: PlanLimits = {
@@ -125,9 +125,9 @@ const starter: PlanLimits = {
   jobs: 2,
   credits: 450,
   creditPeriod: "month",
-  renders: 15,
-  maxRenderSeconds: 90,
-  maxRenderHeight: 720,
+  renders: null,
+  maxRenderSeconds: null,
+  maxRenderHeight: 1080,
   renderWatermark: false,
   collaborators: 0,
   fullReferenceKit: true,
@@ -152,8 +152,8 @@ const creator: PlanLimits = {
   versions: 15,
   jobs: 4,
   credits: 1400,
-  renders: 40,
-  maxRenderSeconds: 300,
+  renders: null,
+  maxRenderSeconds: null,
   maxRenderHeight: 1080,
   collaborators: 2,
   advancedContinuity: true,
@@ -176,8 +176,8 @@ const studio: PlanLimits = {
   versions: 30,
   jobs: 8,
   credits: 4200,
-  renders: 100,
-  maxRenderSeconds: 600,
+  renders: null,
+  maxRenderSeconds: null,
   collaborators: 10,
   monthlyLlmCalls: 2500,
   allowedModelCodes: [...defaultPlanAllowedModels.studio],
@@ -186,9 +186,9 @@ const studio: PlanLimits = {
 
 export const plansCatalog: readonly Plan[] = [
   { code: "explorer", currency: "USD", priceCents: 0, annualPriceCents: 0, version: 1, limits: explorer },
-  { code: "starter", currency: "USD", priceCents: 1200, annualPriceCents: 11500, version: 1, limits: starter },
-  { code: "creator", currency: "USD", priceCents: 2900, annualPriceCents: 27800, version: 1, limits: creator },
-  { code: "studio", currency: "USD", priceCents: 7900, annualPriceCents: 75800, version: 1, limits: studio },
+  { code: "starter", currency: "USD", priceCents: 1299, annualPriceCents: 11988, version: 1, limits: starter },
+  { code: "creator", currency: "USD", priceCents: 2999, annualPriceCents: 28788, version: 1, limits: creator },
+  { code: "studio", currency: "USD", priceCents: 7999, annualPriceCents: 76788, version: 1, limits: studio },
 ];
 
 export const ANNUAL_DISCOUNT_PERCENT = 20;

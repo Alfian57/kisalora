@@ -61,7 +61,7 @@ const allowedAudioFormats = new Set(["mp3", "wav", "aac", "mov,mp4,m4a,3gp,3g2,m
 const allowedVideoFormats = new Set(["mov,mp4,m4a,3gp,3g2,mj2", "matroska,webm"]);
 const disallowedBrands = ["3gp", "3g2", "mjp2"];
 
-async function probeMedia(path: string, type: "audio" | "video") {
+export async function probeMedia(path: string, type: "audio" | "video") {
   const formatWhitelist = type === "audio" ? "mp3,wav,mov,mp4,m4a,aac" : "mov,mp4,m4a,matroska,webm";
   let result: {
     format?: { format_name?: string; duration?: string; tags?: { major_brand?: string } };

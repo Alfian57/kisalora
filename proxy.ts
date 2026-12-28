@@ -79,20 +79,27 @@ export async function proxy(request: NextRequest) {
   let isHiddenCreatorProfile = false;
   if (
     hasLocale(routing.locales, locale)
-    && segments.length === 3
+    && (segments.length === 3 || segments.length === 4)
     && segments[1] === "creators"
     && process.env.DATABASE_URL
   ) {
-    const slug = decodeURIComponent(segments[2]).trim().toLowerCase();
+    let slug: string | null = null;
     try {
-      const [visible] = await getDatabase()
-        .select({ id: creatorProfiles.id })
-        .from(creatorProfiles)
-        .where(and(eq(creatorProfiles.slug, slug), eq(creatorProfiles.isPublic, true)))
-        .limit(1);
-      isHiddenCreatorProfile = !visible;
+      slug = decodeURIComponent(segments[2]).trim().toLowerCase();
     } catch {
-      isHiddenCreatorProfile = false;
+      isHiddenCreatorProfile = true;
+    }
+    if (slug) {
+      try {
+        const [visible] = await getDatabase()
+          .select({ id: creatorProfiles.id })
+          .from(creatorProfiles)
+          .where(and(eq(creatorProfiles.slug, slug), eq(creatorProfiles.isPublic, true)))
+          .limit(1);
+        isHiddenCreatorProfile = !visible;
+      } catch {
+        isHiddenCreatorProfile = false;
+      }
     }
   }
 

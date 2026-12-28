@@ -87,6 +87,7 @@ export function readZipArchive(buffer: Buffer, limits?: ZipReadLimits): Map<stri
   const entries = new Map<string, ZipEntry>();
   let cursor = centralDirOffset;
   let totalUncompressed = 0;
+  let actualTotalUncompressed = 0;
 
   for (let index = 0; index < entryCount; index += 1) {
     if (cursor + 46 > centralDirOffset + centralDirSize) {
@@ -127,7 +128,13 @@ export function readZipArchive(buffer: Buffer, limits?: ZipReadLimits): Map<stri
     if (uncompressedSize > maxEntryBytes) {
       throw new Error(`ZIP entry ${safePath} exceeds single-file size limit.`);
     }
-    if (uncompressedSize > 1_000_000 && compressedSize > 0 && uncompressedSize / compressedSize > maxRatio) {
+    if (compressionMethod === 8 && compressedSize > 0 && uncompressedSize === 0) {
+      throw new Error(`ZIP entry ${safePath} declared zero uncompressed size for compressed data.`);
+    }
+    if (compressionMethod === 8 && compressedSize === 0 && uncompressedSize > 0) {
+      throw new Error(`ZIP entry ${safePath} declared zero compressed size for deflated data.`);
+    }
+    if (uncompressedSize > 64_000 && compressedSize > 0 && uncompressedSize / compressedSize > maxRatio) {
       throw new Error(`ZIP entry ${safePath} exceeded safe compression ratio (zip-bomb guard).`);
     }
     totalUncompressed += uncompressedSize;
@@ -148,10 +155,14 @@ export function readZipArchive(buffer: Buffer, limits?: ZipReadLimits): Map<stri
 
     const compressedSlice = buffer.subarray(dataStart, dataEnd);
     let data: Buffer;
+    const remainingBudget = Math.min(maxEntryBytes, Math.max(0, maxTotalBytes - actualTotalUncompressed));
     if (compressionMethod === 0) {
+      if (compressedSlice.length > remainingBudget) {
+        throw new Error(`ZIP entry ${safePath} exceeds remaining total archive budget.`);
+      }
       data = Buffer.from(compressedSlice);
     } else if (compressionMethod === 8) {
-      data = inflateRawSync(compressedSlice, { maxOutputLength: maxEntryBytes });
+      data = inflateRawSync(compressedSlice, { maxOutputLength: remainingBudget });
     } else {
       throw new Error(`Unsupported ZIP compression method (${compressionMethod}) for ${safePath}.`);
     }
@@ -159,8 +170,15 @@ export function readZipArchive(buffer: Buffer, limits?: ZipReadLimits): Map<stri
     if (data.length > maxEntryBytes) {
       throw new Error(`ZIP entry ${safePath} decompressed size exceeded limit.`);
     }
-    if (uncompressedSize > 0 && data.length !== uncompressedSize) {
+    if (data.length !== uncompressedSize) {
       throw new Error(`ZIP entry ${safePath} decompressed size did not match header.`);
+    }
+    if (data.length > 64_000 && compressedSize > 0 && data.length / compressedSize > maxRatio) {
+      throw new Error(`ZIP entry ${safePath} exceeded post-inflation compression ratio (zip-bomb guard).`);
+    }
+    actualTotalUncompressed += data.length;
+    if (actualTotalUncompressed > maxTotalBytes) {
+      throw new Error("ZIP archive actual uncompressed size exceeded limit.");
     }
 
     entries.set(safePath, {

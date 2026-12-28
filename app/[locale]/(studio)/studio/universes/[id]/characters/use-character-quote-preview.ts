@@ -33,8 +33,8 @@ function pickImageModel(models: StatusModel[], hasReference: boolean): StatusMod
     (m) => m.kind === "image" && m.allowedByPlan !== false && (m.minReferences ?? 0) <= (hasReference ? 1 : 0),
   );
   const priority = hasReference
-    ? ["image-reference", "image-gpt-mini", "image-draft"]
-    : ["image-draft", "image-gpt-mini", "image-reference"];
+    ? ["image-seedream-lite", "image-flash-pro", "image-reference", "image-gpt-mini", "image-draft"]
+    : ["image-seedream-lite", "image-draft", "image-flash-pro", "image-gpt-mini", "image-reference"];
   for (const code of priority) {
     const found = eligible.find((m) => m.code === code);
     if (found) return found;

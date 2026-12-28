@@ -6,12 +6,12 @@
     "video": "AI Video",
     "scene": "Scene Generator",
     "voice": "Suara & Narasi",
-    "jobs": "Antrean AI"
+    "jobs": "Antrean AI",
+    "audioLab": "Lab Audio"
   },
   "creditsBadge": "{count} kredit",
   "planBadge": "Paket: {plan}",
-  "providerMock": "Mode AI Simulasi (Mock)",
-  "providerFal": "fal.ai Aktif",
+  "providerMock": "Output simulasi mock",
   "workerOnline": "Worker aktif",
   "workerOfflineShort": "Worker offline",
   "workerOffline": "Worker belum berjalan — jalankan bun run worker:dev untuk memproses media",
@@ -58,8 +58,7 @@
   "english": "Bahasa Inggris",
   "indonesian": "Bahasa Indonesia",
   "premiumToggle": "Gunakan Model AI Premium (detail lebih tinggi & biaya kredit lebih besar)",
-  "providerConsent": "Saya memahami prompt dan referensi terpilih akan dikirim ke fal.ai untuk diproses.",
-  "providerMock": "Output simulasi mock",
+  "providerConsent": "Saya memahami prompt dan referensi terpilih akan dikirim ke ElevenLabs untuk diproses.",
   "stylePresets": "Preset Gaya Cepat",
   "presets": {
     "cinematic": "Frame film sinematik 35mm, pencahayaan dramatis, depth of field dangkal",
@@ -180,7 +179,13 @@
     "savedSuccess": "Adegan dan {count} shot berhasil disimpan ke episode!",
     "openStoryboard": "Buka Adegan di Storyboard",
     "generateAnother": "Buat Adegan Lain",
-    "errorFailed": "Gagal menyusun adegan. Periksa kuota paket atau coba lagi."
+    "errorFailed": "Gagal menyusun adegan. Periksa kuota paket atau coba lagi.",
+    "cameraAngleMode": "Mode Sudut Kamera",
+    "cameraAnglePreset": "Sudut Kamera",
+    "cameraModes": {
+      "auto": "Otomatis (Variasi Sinematik)",
+      "manual": "Sudut Manual"
+    }
   },
   "drawer": {
     "characterTitle": "AI Generator Visual Karakter",
@@ -196,5 +201,50 @@
     "heading": "Generator Klip AI",
     "hint": "Generate gambar, video gerak, atau narasi suara langsung dari editor lalu masukkan ke timeline.",
     "addedToTimeline": "Klip AI ditambahkan ke timeline!"
+  },
+  "providerElevenLabs": "ElevenLabs Aktif",
+  "smartAutoButton": "Mode Otomatis",
+  "smartAutoLoading": "Mengoptimalkan...",
+  "audioLab": {
+    "heading": "Lab Audio Lanjutan ElevenLabs",
+    "description": "Buat efek suara studio, musik AI orisinal, dialog multi-pembicara, pemisahan stem, pengubah suara, dubbing, dan desain suara kustom.",
+    "promptLabel": "Deskripsi Audio / Naskah",
+    "promptPlaceholder": "Jelaskan efek suara, nuansa musik, karakter suara, atau naskah...",
+    "dialogueLabel": "Naskah Multi-Pembicara (Pembicara: Kalimat)",
+    "durationLabel": "Durasi (detik)",
+    "targetLanguage": "Bahasa Target Dubbing",
+    "instrumentalOnly": "Instrumental saja (tanpa vokal)",
+    "loopSfx": "Efek suara loop mulus",
+    "sourceVideo": "Video Sumber",
+    "sourceAudio": "Audio Sumber",
+    "noVideoHint": "Unggah atau generate video di Aset Media terlebih dahulu.",
+    "noAudioHint": "Unggah atau generate file audio di Aset Media terlebih dahulu.",
+    "tools": {
+      "sfx": "Efek Suara v3",
+      "music": "Musik AI v2.5",
+      "dialogue": "Dialog Multi-Suara",
+      "tts": "TTS v3 Ekspresif",
+      "videoToMusic": "Video ke Musik",
+      "stemSeparation": "Pisah Stem Audio",
+      "audioIsolation": "Isolasi Suara",
+      "voiceChanger": "Pengubah Suara",
+      "voiceDesign": "Desain Suara",
+      "dubbing": "Dubbing Audio"
+    }
+  },
+  "previewEfficiency": {
+    "animaticTitle": "Preview Animatik Scene (0 cr · Hemat)",
+    "storyboardSheetButton": "Storyboard Sheet 1 Gambar (~8 cr)",
+    "dialogueBatchButton": "Batch Dialog Scene (1 Call)",
+    "draftMotionButton": "Preview Motion Hemat (480p · 4d · 44 cr)",
+    "upgradeToProduction": "Upgrade ke Generate Asli (Produksi)",
+    "promoteToFinal": "Pakai Sebagai Final (0 cr)",
+    "masterSheetTitle": "Master Character Sheet (All-in-One)",
+    "accessoriesSheetTitle": "Lembar Aksesoris Gabungan (1 Foto)",
+    "lookbookSheetButton": "Generate 1 Foto Semua Look",
+    "locationMultiAngle": "Multi-Angle Location Sheet (1 Gambar: Wide + Interior + Pencahayaan)",
+    "propsSheetButton": "1 Foto Semua Prop",
+    "reusableAssetAlert": "Aset identik sudah ada — pakai ulang 0 kredit!",
+    "tokenEngineBadge": "Mesin Hemat Token v5"
   }
 }

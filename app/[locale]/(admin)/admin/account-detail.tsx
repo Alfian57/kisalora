@@ -45,7 +45,7 @@ function AccountCard({ account, copy, locale, refresh }: {
   const [ledgerRevision, setLedgerRevision] = useState(0);
   const number = new Intl.NumberFormat(locale);
   const quantity = formatAdminQuantity(locale, copy.quantity);
-  const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short", timeZone: "UTC" });
+  const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Jakarta" });
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -126,7 +126,7 @@ function AccountCard({ account, copy, locale, refresh }: {
         </div>
         <div className={styles.accountSummaryCard}>
           <dt>{copy.createdAt}</dt>
-          <dd>{dateTime.format(new Date(account.createdAt))} UTC</dd>
+          <dd>{dateTime.format(new Date(account.createdAt))} (UTC+7)</dd>
         </div>
       </dl>
     </section>

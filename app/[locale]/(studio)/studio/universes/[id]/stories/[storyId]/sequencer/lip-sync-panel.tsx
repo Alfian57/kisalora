@@ -26,21 +26,21 @@ export function SequencerLipSyncPanel({
   universeId: string;
   videos: MediaOption[];
   audios: MediaOption[];
-  providerMode: "mock" | "fal";
+  providerMode: "mock" | "elevenlabs";
 }) {
   const t = useTranslations("lipSync");
   const [videoRefId, setVideoRefId] = useState(videos[0]?.id ?? "");
   const [audioRefId, setAudioRefId] = useState(audios[0]?.id ?? "");
-  const [falConsent, setFalConsent] = useState(false);
+  const [providerConsent, setProviderConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   const effectiveVideoId = videos.some((v) => v.id === videoRefId) ? videoRefId : videos[0]?.id ?? "";
   const effectiveAudioId = audios.some((a) => a.id === audioRefId) ? audioRefId : audios[0]?.id ?? "";
-  const consentSatisfied = providerMode !== "fal" || falConsent;
+  const consentSatisfied = providerMode !== "elevenlabs" || providerConsent;
 
   const [quote, setQuote] = useInputQuote<LipSyncQuote>(JSON.stringify({
-    universeId, effectiveVideoId, effectiveAudioId, providerMode, falConsent,
+    universeId, effectiveVideoId, effectiveAudioId, providerMode, providerConsent,
   }));
   const [acknowledgedQuoteId, setAcknowledgedQuoteId] = useState<string | null>(null);
   const needsAcknowledgment = quote?.warnings?.some((warning) => !warning.acknowledged);
@@ -48,7 +48,7 @@ export function SequencerLipSyncPanel({
 
   async function requestQuote() {
     if (!consentSatisfied) {
-      setNotice(t("falConsentLabel"));
+      setNotice(t("providerConsentLabel"));
       return;
     }
     setBusy(true);
@@ -62,7 +62,7 @@ export function SequencerLipSyncPanel({
           universeId,
           modelCode: "video-lipsync",
           kind: "video",
-          ...(providerMode === "fal" ? { providerProcessingAccepted: true } : {}),
+          ...(providerMode === "elevenlabs" ? { providerProcessingAccepted: true } : {}),
           parameters: {
             videoReferenceId: effectiveVideoId,
             audioReferenceId: effectiveAudioId,
@@ -144,10 +144,10 @@ export function SequencerLipSyncPanel({
             {audios.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
         </label>
-        {providerMode === "fal" && (
+        {providerMode === "elevenlabs" && (
           <label style={{ display: "flex", gap: "0.4rem", alignItems: "center", fontSize: "0.78rem" }}>
-            <input type="checkbox" checked={falConsent} onChange={(e) => setFalConsent(e.target.checked)} />
-            <span>{t("falConsentLabel")}</span>
+            <input type="checkbox" checked={providerConsent} onChange={(e) => setProviderConsent(e.target.checked)} />
+            <span>{t("providerConsentLabel")}</span>
           </label>
         )}
         <button

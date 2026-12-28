@@ -207,7 +207,7 @@ export function BillingAction({
   copy: typeof messages.billing;
   label: string;
   path: string;
-  body?: { code: string; interval?: "month" | "year" } | { periodEnd: string } | { action: "confirm" | "cancel" | "refund" };
+  body?: { code: string; interval?: "month" | "year" } | { periodEnd: string } | { action: "confirm" | "cancel" | "refund"; paymentMethodConfirmed?: boolean };
   confirmation?: { message: string; subject?: string; destructive?: boolean };
   portalLocale?: "en" | "id";
   variant?: "primary" | "secondary" | "danger";

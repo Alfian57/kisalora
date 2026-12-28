@@ -1,11 +1,12 @@
 import { z } from "zod";
 
-const knownSource = z.enum(["upload", "mock", "fal", "render"]);
+const knownSource = z.enum(["upload", "mock", "elevenlabs", "render"]);
 export const assetQuery = z.object({
   folder: z.string().trim().max(80).optional(),
   q: z.string().trim().max(120).default(""),
   tag: z.string().trim().max(32).default(""),
   type: z.enum(["image", "audio", "video"]).optional(),
+  audioCategory: z.enum(["voice", "sfx", "music", "dialogue", "dub", "isolated", "voice_change", "stems"]).optional(),
   source: knownSource.optional(),
   approved: z.enum(["yes", "no"]).optional(),
   archived: z.enum(["1"]).optional(),

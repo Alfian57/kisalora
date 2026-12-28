@@ -22,6 +22,9 @@ export const PUBLIC_OR_ALTERNATE_AUTH_ROUTES: Record<string, string> = {
   "POST app/api/v1/support/chat/route.ts": "guest-accessible support chat",
   "DELETE app/api/v1/support/chat/route.ts": "guest-accessible support chat",
   "GET app/api/v1/users/[id]/avatar/route.ts": "public for published creator profiles; private returns 404",
+  "GET app/api/v1/public/portfolio/[slug]/[entrySlug]/media/[assetId]/route.ts": "public opt-in portfolio showcase media; unpublished returns 404",
+  "HEAD app/api/v1/public/portfolio/[slug]/[entrySlug]/media/[assetId]/route.ts": "public opt-in portfolio showcase media; unpublished returns 404",
+  "POST app/api/v1/referrals/stash/route.ts": "pre-signup referral code cookie stash for OAuth redirects",
 };
 
 export type DiscoveredRouteFile = { abs: string; rel: string };

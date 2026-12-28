@@ -161,6 +161,14 @@ export async function acceptInvitation(userId: string, token: string) {
       const [project] = await tx.select({ id: universes.id, archivedAt: universes.archivedAt, deletedAt: universes.deletedAt })
         .from(universes).where(eq(universes.id, invitation.invitation.universeId)).for("update");
       if (!project || project.deletedAt || project.archivedAt) throw notFound();
+      const { limits } = await readEffectivePlan(tx, invitation.ownerUserId, new Date(), project.id);
+      const [{ memberCount }] = await tx
+        .select({ memberCount: count() })
+        .from(universeMembers)
+        .where(eq(universeMembers.universeId, project.id));
+      if (Number(memberCount) >= limits.collaborators) {
+        throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+      }
       await tx.insert(universeMembers).values({
         universeId: invitation.invitation.universeId, userId, role: invitation.invitation.role,
         invitedBy: invitation.invitation.invitedBy,

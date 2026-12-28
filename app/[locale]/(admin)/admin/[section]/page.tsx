@@ -14,7 +14,11 @@ import { getSupportChatSettings } from "@/modules/support/settings";
 import { getSupportChatMetrics, listSupportChatSessions, supportChatLogFilterSchema } from "@/modules/support/monitoring";
 import { adminTicketFilterSchema } from "@/modules/support/ticket-contracts";
 import { getAdminTicketDetail, getAdminTicketMetrics, listAdminTickets } from "@/modules/support/tickets";
-import { listAdminVouchers } from "@/modules/billing/vouchers";
+import { listAdminVouchers, listVoucherRedemptionLogs } from "@/modules/billing/vouchers";
+import { listTopUpPacks } from "@/modules/billing/topups";
+import { listCreditResetSchedules } from "@/modules/credit/reset-scheduler";
+import { getAdminAnalytics } from "@/modules/admin/analytics";
+import { listElevenLabsKeys } from "@/modules/generation/providers/elevenlabs-key-pool";
 import { getDatabase } from "@/db/client";
 import { getPaymentProviderMode, paymentAvailable } from "@/lib/config";
 import { listPendingMarketplaceModeration } from "@/modules/marketplace/service";
@@ -34,6 +38,10 @@ import { SupportChatMonitor } from "../support-chat-monitor";
 import { AdminTicketsConsole } from "../tickets-console";
 import { AdminTemplatesConsole } from "../templates-console";
 import { VouchersConsole } from "../vouchers-console";
+import { AdminAnalyticsDashboard } from "../analytics-dashboard";
+import { ElevenLabsKeysConsole } from "../elevenlabs-keys-console";
+import { CreditResetsConsole } from "../credit-resets-console";
+import { AdminTopUpsPanel } from "../topups-panel";
 
 export const instant = false;
 
@@ -46,6 +54,17 @@ export default async function AdminSectionPage({ params, searchParams }: {
   if (account.mustChangePassword) redirect(`/${locale}/admin`);
 
   switch (section) {
+    case "analytics": {
+      const initialReport = await getAdminAnalytics("30d");
+      return (
+        <AdminAnalyticsDashboard
+          initialReport={initialReport}
+          locale={locale}
+          title={admin.analyticsTitle}
+          description={admin.analyticsDescription}
+        />
+      );
+    }
     case "accounts": {
       const { account: requested } = await searchParams;
       const parsed = z.uuid().safeParse(requested);
@@ -56,8 +75,68 @@ export default async function AdminSectionPage({ params, searchParams }: {
         ...selected, createdAt: selected.createdAt.toISOString(), periodEnd: selected.periodEnd?.toISOString() ?? null,
       }} />;
     }
-    case "plans":
-      return <PlanCatalogControls catalog={await listPlanVersions()} copy={admin} />;
+    case "plans": {
+      const [catalog, packs] = await Promise.all([
+        listPlanVersions(),
+        listTopUpPacks(getDatabase(), { includeInactive: true }),
+      ]);
+      return (
+        <div className={styles.pageStack}>
+          <PlanCatalogControls catalog={catalog} copy={admin} />
+          <AdminTopUpsPanel packs={packs} locale={locale} />
+        </div>
+      );
+    }
+    case "elevenlabs-keys": {
+      const rawKeys = await listElevenLabsKeys(getDatabase());
+      return (
+        <ElevenLabsKeysConsole
+          initialKeys={rawKeys.map((k) => ({
+            id: k.id,
+            label: k.label,
+            keyPrefix: k.keyPrefix,
+            priority: k.priority,
+            enabled: k.enabled,
+            isActivePointer: k.isActivePointer,
+            consecutiveErrors: k.consecutiveErrors,
+            lastErrorCode: k.lastErrorCode,
+            lastErrorMessage: k.lastErrorMessage,
+            lastErrorAt: k.lastErrorAt?.toISOString() ?? null,
+            lastUsedAt: k.lastUsedAt?.toISOString() ?? null,
+            cachedCharacterCount: k.cachedCharacterCount,
+            cachedCreditLimit: k.cachedCreditLimit,
+            cachedRemainingCredits: k.cachedRemainingCredits,
+            cachedTier: k.cachedTier,
+            cachedNextResetAt: k.cachedNextResetAt?.toISOString() ?? null,
+            creditsCheckedAt: k.creditsCheckedAt?.toISOString() ?? null,
+            createdAt: k.createdAt.toISOString(),
+          }))}
+          locale={locale}
+          title={admin.elevenLabsKeysTitle}
+          description={admin.elevenLabsKeysDescription}
+        />
+      );
+    }
+    case "credit-resets": {
+      const rawSchedules = await listCreditResetSchedules(getDatabase());
+      return (
+        <CreditResetsConsole
+          initialSchedules={rawSchedules.map((s) => ({
+            ...s,
+            nextRunAt: s.nextRunAt?.toISOString() ?? null,
+            lastRunAt: s.lastRunAt?.toISOString() ?? null,
+            runs: s.runs.map((r) => ({
+              ...r,
+              startedAt: r.startedAt.toISOString(),
+              completedAt: r.completedAt?.toISOString() ?? null,
+            })),
+          }))}
+          locale={locale}
+          title={admin.creditResetsTitle}
+          description={admin.creditResetsDescription}
+        />
+      );
+    }
     case "templates": {
       const [initialTemplates, sourceUniverses] = await Promise.all([
         listAdminTemplates(),
@@ -109,15 +188,22 @@ export default async function AdminSectionPage({ params, searchParams }: {
         />
       );
     }
-    case "vouchers":
+    case "vouchers": {
+      const db = getDatabase();
+      const [initialVouchers, initialLogs] = await Promise.all([
+        listAdminVouchers(db),
+        listVoucherRedemptionLogs(db, { limit: 100 }),
+      ]);
       return (
         <VouchersConsole
-          initialVouchers={await listAdminVouchers(getDatabase())}
+          initialVouchers={initialVouchers}
+          initialLogs={initialLogs}
           locale={locale}
           title={admin.vouchersTitle}
           description={admin.vouchersDescription}
         />
       );
+    }
     case "audit-logs": {
       const initial = await listConfigAuditLogs({ limit: 25 });
       return (

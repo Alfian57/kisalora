@@ -15,10 +15,14 @@ function invalid(): never {
   throw new ApiError(422, "INVALID_TIMELINE", "errors.validation");
 }
 
-export function dimensions(aspectRatio: TimelineAspectRatio, height: number) {
+export function dimensions(aspectRatio: TimelineAspectRatio, quality: number) {
   const [widthUnits, heightUnits] = aspectRatio.split(":").map(Number);
-  // H.264 4:2:0 frames need an even width, including in portrait & ultrawide.
-  return { width: 2 * Math.round(height * widthUnits / heightUnits / 2), height };
+  // Short-side quality tier so portrait 9:16 exports crisp 720x1280 / 1080x1920 instead of 406x720.
+  // H.264 4:2:0 frames always require even width and even height.
+  if (widthUnits < heightUnits) {
+    return { width: quality, height: 2 * Math.round(quality * heightUnits / widthUnits / 2) };
+  }
+  return { width: 2 * Math.round(quality * widthUnits / heightUnits / 2), height: quality };
 }
 
 export function matchesRequest(
@@ -27,8 +31,9 @@ export function matchesRequest(
   const saved = job.manifest;
   if ("retryJobId" in request) return request.retryJobId === saved.retryJobId;
   if (saved.retryJobId || job.universeId !== request.universeId) return false;
+  const savedQuality = saved.qualityHeight ?? Math.min(saved.width, saved.height);
   return saved.schemaVersion === 2 && saved.storyId === request.storyId && saved.revision === request.revision
-    && saved.height === request.height && isDeepStrictEqual(saved.range, request.range);
+    && savedQuality === request.height && isDeepStrictEqual(saved.range, request.range);
 }
 
 export async function snapshotManifest(tx: Transaction, input: TimelineRenderRequest): Promise<LayeredRenderManifest> {
@@ -51,6 +56,7 @@ export async function snapshotManifest(tx: Transaction, input: TimelineRenderReq
     composition,
     range,
     durationMs: range.endMs - range.startMs,
+    qualityHeight: input.height,
     ...dimensions(composition.aspectRatio, input.height),
   };
 }

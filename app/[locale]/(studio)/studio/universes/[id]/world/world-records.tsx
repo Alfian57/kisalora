@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { Tooltip } from "@/app/studio-tooltip";
 import { FieldCaption } from "@/app/form-fields";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
@@ -29,7 +30,7 @@ import tabCss from "../characters/character-tabs.module.css";
 
 type Props = {
   id: string; path: string; usage: Usage; isOwner?: boolean; editable: boolean; images: Option[]; stories: Option[];
-  plan: { code: string; limits: PlanLimits }; provider: "mock" | "fal";
+  plan: { code: string; limits: PlanLimits }; provider: "mock" | "elevenlabs";
   creativeConfig: NormalizedCreativeConfig;
   connectionsByWorld: Record<string, EntityConnections>;
   connectionsByPlace: Record<string, EntityConnections>;
@@ -49,6 +50,7 @@ export function WorldRecords({
   browserItems, browserCounts, browserTotal, nextCursor,
 }: Props) {
   const router = useRouter();
+  const isId = useLocale() === "id";
   const t = useTranslations("production");
   const c = useTranslations("creative");
   const w = useTranslations("world");
@@ -57,6 +59,10 @@ export function WorldRecords({
   const ai = useTranslations("aiStudio");
 
   const [aiOpen, setAiOpen] = useState(false);
+  const [propsSheetBusy, setPropsSheetBusy] = useState(false);
+  const [propsSheetOpen, setPropsSheetOpen] = useState(false);
+  const [propsSheetConsent, setPropsSheetConsent] = useState(false);
+  const propsSheetDialogRef = useRef<HTMLDialogElement>(null);
   const [createKind, setCreateKind] = useState<Kind | null>(null);
   const [customKindDraft, setCustomKindDraft] = useState("");
   const createDialogRef = useRef<HTMLDialogElement>(null);
@@ -76,6 +82,52 @@ export function WorldRecords({
     if (builtinKindSet.has(kind)) return t(kind as (typeof builtinKinds)[number]);
     return kind.replace(/[-_]+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
   };
+
+  useEffect(() => {
+    const el = propsSheetDialogRef.current;
+    if (!el) return;
+    if (propsSheetOpen) {
+      if (!el.open) el.showModal();
+    } else if (el.open) {
+      el.close();
+    }
+  }, [propsSheetOpen]);
+
+  const activeProps = records.filter((rec) => rec.kind === "prop" && !rec.archivedAt);
+
+  async function submitWorldPropsSheet() {
+    if (propsSheetBusy || activeProps.length < 2) return;
+    if (provider === "elevenlabs" && !propsSheetConsent) return;
+    setPropsSheetBusy(true);
+    try {
+      const res = await fetch(`/api/v1/universes/${encodeURIComponent(id)}/props-sheet`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        body: JSON.stringify(
+          provider === "elevenlabs" ? { providerProcessingAccepted: true } : {},
+        ),
+      });
+      if (!res.ok) {
+        notifyError(isId ? "Gagal menjadwalkan Props Sheet." : "Failed to queue Props Sheet.");
+        return;
+      }
+      const json = (await res.json()) as { data?: { creditsReserved?: number; propIds?: string[] } };
+      notifySuccess(
+        isId
+          ? `Props Sheet 1 gambar (${json.data?.propIds?.length ?? Math.min(activeProps.length, 8)} prop · ${json.data?.creditsReserved ?? 8} kredit) masuk antrean!`
+          : `1-image Props Sheet (${json.data?.propIds?.length ?? Math.min(activeProps.length, 8)} props · ${json.data?.creditsReserved ?? 8} credits) queued!`,
+      );
+      setPropsSheetOpen(false);
+      router.refresh();
+    } catch {
+      notifyError(isId ? "Gagal menjadwalkan Props Sheet." : "Failed to queue Props Sheet.");
+    } finally {
+      setPropsSheetBusy(false);
+    }
+  }
 
   useEffect(() => {
     const el = createDialogRef.current;
@@ -278,6 +330,22 @@ export function WorldRecords({
           {t("timeline")}
         </button>
         <span className={css.grow} />
+        {editable && isOwner && activeProps.length >= 2 && (
+          <button
+            type="button"
+            className={css.tab}
+            disabled={propsSheetBusy}
+            onClick={() => {
+              setPropsSheetConsent(false);
+              setPropsSheetOpen(true);
+            }}
+          >
+            <Icon name="grid" size={14} />
+            {isId
+              ? `1 Foto Semua Prop (${Math.min(activeProps.length, 8)})`
+              : `1-Photo All Props (${Math.min(activeProps.length, 8)})`}
+          </button>
+        )}
         {editable && isOwner && (
           <button type="button" className={css.primary} onClick={() => setAiOpen(true)}>
             <Icon name="sparkles" size={15} />
@@ -638,6 +706,46 @@ export function WorldRecords({
             }}
           />
         )}
+      </WorkspaceDialog>
+
+      <WorkspaceDialog
+        ref={propsSheetDialogRef}
+        title={isId ? "Generate 1 Foto Semua Prop" : "Generate 1-Photo Props Sheet"}
+        busy={propsSheetBusy}
+        onClose={() => setPropsSheetOpen(false)}
+      >
+        <p style={{ margin: 0 }}>
+          {isId
+            ? `Menggabungkan hingga ${Math.min(activeProps.length, 8)} prop ke dalam 1 gambar 16:9 2K (~8 kredit) lalu memotong otomatis untuk setiap prop di 0 kredit.`
+            : `Combines up to ${Math.min(activeProps.length, 8)} props into ONE 16:9 2K flat-lay sheet (~8 credits) and auto-slices each prop at 0 credits.`}
+        </p>
+        {provider === "elevenlabs" && (
+          <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 12 }}>
+            <input
+              type="checkbox"
+              checked={propsSheetConsent}
+              onChange={(e) => setPropsSheetConsent(e.target.checked)}
+            />
+            <span>
+              {isId
+                ? "Saya menyetujui prompt diproses oleh penyedia AI eksternal (ElevenLabs)."
+                : "I agree to send the prompt to the external AI provider (ElevenLabs) for processing."}
+            </span>
+          </label>
+        )}
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 16 }}>
+          <button type="button" className={css.btn} onClick={() => setPropsSheetOpen(false)} disabled={propsSheetBusy}>
+            {isId ? "Batal" : "Cancel"}
+          </button>
+          <button
+            type="button"
+            className={css.primary}
+            disabled={propsSheetBusy || (provider === "elevenlabs" && !propsSheetConsent)}
+            onClick={() => void submitWorldPropsSheet()}
+          >
+            {propsSheetBusy ? (isId ? "Mengantrekan..." : "Queueing...") : (isId ? "Generate Props Sheet" : "Generate Props Sheet")}
+          </button>
+        </div>
       </WorkspaceDialog>
 
       {editable && isOwner && (

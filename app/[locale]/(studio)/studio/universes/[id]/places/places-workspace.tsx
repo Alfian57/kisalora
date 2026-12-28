@@ -49,7 +49,7 @@ type WorkspaceProps = {
   images: Option[];
   planCode: string;
   limits: PlanLimits;
-  provider: "mock" | "fal";
+  provider: "mock" | "elevenlabs";
 };
 
 type Selection =

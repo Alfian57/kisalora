@@ -94,7 +94,7 @@ export function AuditLogsConsole({
     void fetchLogs({ append: false });
   }
 
-  const fmt = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+  const fmt = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 
   return (
     <div className={styles.pageStack}>
@@ -105,7 +105,10 @@ export function AuditLogsConsole({
           <option value="">{isId ? "Semua kategori" : "All categories"}</option>
           <option value="plan">plan</option>
           <option value="generation_model">generation_model</option>
+          <option value="elevenlabs_api_key">elevenlabs_api_key</option>
           <option value="voucher">voucher</option>
+          <option value="credit_reset_schedule">credit_reset_schedule</option>
+          <option value="credit_topup_pack">credit_topup_pack</option>
           <option value="project_template">project_template</option>
           <option value="credit_grant">credit_grant</option>
           <option value="billing_review">billing_review</option>
@@ -133,7 +136,7 @@ export function AuditLogsConsole({
           <table>
             <thead>
               <tr>
-                <th scope="col">{isId ? "Waktu (UTC)" : "Time (UTC)"}</th>
+                <th scope="col">{isId ? "Waktu (UTC+7)" : "Time (UTC+7)"}</th>
                 <th scope="col">{isId ? "Aksi" : "Action"}</th>
                 <th scope="col">{isId ? "Entitas" : "Entity"}</th>
                 <th scope="col">{isId ? "Aktor" : "Actor"}</th>
@@ -143,7 +146,7 @@ export function AuditLogsConsole({
             <tbody>
               {items.map((row) => (
                 <tr key={row.id}>
-                  <td style={{ whiteSpace: "nowrap" }}>{fmt.format(new Date(row.createdAt))} UTC</td>
+                  <td style={{ whiteSpace: "nowrap" }}>{fmt.format(new Date(row.createdAt))} (UTC+7)</td>
                   <td><span className={styles.auditActionCode}>{row.action}</span></td>
                   <td><span className={styles.auditEntityCode}>{row.entityType}</span></td>
                   <td>{row.actorEmail ?? row.actorName ?? "system"}</td>

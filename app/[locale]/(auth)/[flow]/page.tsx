@@ -8,6 +8,7 @@ import { PageLoading } from "@/app/loading-state";
 import { ContentSkeleton, SkeletonBlock } from "@/app/content-skeleton";
 import { Icon } from "@/app/studio-icon";
 import { homePath, routing } from "@/i18n/routing";
+import { getAuthConfig } from "@/lib/config";
 import { getVerificationPage } from "@/lib/auth/verification-flow";
 import logo from "@/public/brand/kisalora-studio-icon.png";
 import { AuthAmbientPanel } from "./auth-ambient-panel";
@@ -44,7 +45,8 @@ async function LoginFields({ flow }: { flow: AuthFlow }) {
       ? <VerificationForm copy={messages.auth.verification} locale={locale} {...pending} />
       : <AuthFeedback tone="error">{messages.auth.verification.contextExpired}</AuthFeedback>;
   }
-  const google = Boolean(process.env.GOOGLE_CLIENT_ID?.trim() && process.env.GOOGLE_CLIENT_SECRET?.trim());
+  const authCfg = getAuthConfig();
+  const google = Boolean(authCfg.googleClientId && authCfg.googleClientSecret);
   return <AuthForm copy={messages.auth} flow={flow} google={google} locale={locale} />;
 }
 

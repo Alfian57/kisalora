@@ -155,7 +155,7 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
           ? `${format.number(limits.collaborators)} ${isId ? "/ dunia" : "/ world"}`
           : (isId ? "Solo" : "Solo")],
         [isId ? "Model AI" : "AI models", `${countByKind("image")} img · ${countByKind("video")} vid · ${countByKind("llm")} LLM`],
-        [plans.maxExport, limits.renders
+        [plans.maxExport, limits.renders !== 0
           ? `${limits.maxRenderHeight}p · ${formatExportDuration(limits.maxRenderSeconds, locale)}${limits.renderWatermark ? " · Watermark" : ""}`
           : publicInfo.notAvailable],
       ] as const,
@@ -221,6 +221,17 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
                       }
                       if (key === "standardVideo") {
                         return <td key={code}>{value ? publicInfo.yes : plans.notIncluded}</td>;
+                      }
+                      if (key === "renders" || key === "maxRenderSeconds") {
+                        return (
+                          <td key={code}>
+                            {value === null
+                              ? (locale === "id" ? "Tanpa batas" : "Unlimited")
+                              : key === "maxRenderSeconds"
+                                ? formatExportDuration(value as number, locale)
+                                : format.number(value as number)}
+                          </td>
+                        );
                       }
                       return (
                         <td key={code}>

@@ -39,10 +39,11 @@ import { sceneTaskSchema, type GroundedContext } from "./scene-task";
 import { getModelRegistryEntry } from "./model-registry";
 import { getLlmProviderMode } from "./providers/llm";
 import {
+  sceneGeneratePreviewInput,
   sceneResultSchema,
   type SceneResult,
   type SceneGenerateCommitInput,
-  type SceneGeneratePreviewInput,
+  type SceneGeneratePreviewRawInput,
 } from "./scene-contracts";
 
 async function storyStamp(tx: Transaction, storyId: string) {
@@ -60,8 +61,9 @@ async function storyStamp(tx: Transaction, storyId: string) {
 export async function quoteGeneratedScene(
   ownerId: string,
   storyId: string,
-  input: SceneGeneratePreviewInput,
+  rawInput: SceneGeneratePreviewRawInput,
 ) {
+  const input = sceneGeneratePreviewInput.parse(rawInput);
   if (!generationAvailable()) {
     throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
   }
@@ -275,7 +277,7 @@ export async function enqueueScene(ownerId: string, storyId: string, quoteId: st
 }
 
 // Kept for server-side callers that require the completed blueprint in a single operation.
-export async function previewGeneratedScene(ownerId: string, storyId: string, input: SceneGeneratePreviewInput) {
+export async function previewGeneratedScene(ownerId: string, storyId: string, input: SceneGeneratePreviewRawInput) {
   const quote = await quoteGeneratedScene(ownerId, storyId, input);
   const accepted = await enqueueScene(ownerId, storyId, quote.quoteId, randomUUID());
   const { processGeneration } = await import("./worker");
@@ -367,6 +369,8 @@ export async function commitGeneratedScene(
       title: blueprint.title,
       summary: blueprint.summary,
       locationVersionId: blueprint.locationVersionId,
+      cameraAngleMode: blueprint.cameraAngleMode ?? "auto",
+      cameraAngle: blueprint.cameraAngle ?? null,
       before: inheritedBefore,
       after: blueprint.after,
       transition: blueprint.transition,
@@ -386,7 +390,15 @@ export async function commitGeneratedScene(
         camera: shot.camera,
         durationMs: clampedDurationMs,
         characterVersionId: shot.characterVersionId,
-        production: { status: "draft", screenDirection: shot.screenDirection, castVersionIds: [...new Set((shot.castVersionIds ?? []).filter((id) => id !== shot.characterVersionId))] },
+        production: {
+          status: "draft",
+          cameraAngleMode: blueprint.cameraAngleMode ?? "auto",
+          cameraAngle: shot.cameraAngle ?? blueprint.cameraAngle ?? undefined,
+          cameraMovement: shot.cameraMovement ?? undefined,
+          cameraLens: shot.cameraLens ?? undefined,
+          screenDirection: shot.screenDirection,
+          castVersionIds: [...new Set((shot.castVersionIds ?? []).filter((id) => id !== shot.characterVersionId))],
+        },
       }).returning({ id: shots.id });
       createdShotIds.push(createdShot.id);
 

@@ -23,9 +23,9 @@ export function AdminOverview({ copy, locale, overview, statuses }: {
   const quantity = formatAdminQuantity(locale, copy.quantity);
   const bytes = formatAdminStorage(locale);
   const dollars = new Intl.NumberFormat(locale, { maximumFractionDigits: 6 });
-  const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
-  const clock = new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: "UTC" });
-  const day = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" });
+  const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
+  const clock = new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: "Asia/Jakarta" });
+  const day = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "Asia/Jakarta" });
   const heartbeat = overview.worker.lastSeenAt;
   const money = (value: number | null) => value === null ? copy.notAvailable : `${dollars.format(value / 1_000_000)} USD`;
   const budget = (value: number | null) => value === null
@@ -45,7 +45,7 @@ export function AdminOverview({ copy, locale, overview, statuses }: {
       <AdminStatus tone={state.status === "failed" ? "danger" : state.status === "succeeded" ? "success" : "warning"}>
         {operationLabels[state.status]}
       </AdminStatus>
-      {recordedAt && <small><time dateTime={recordedAt}>{dateTime.format(new Date(recordedAt))} UTC</time></small>}
+      {recordedAt && <small><time dateTime={recordedAt}>{dateTime.format(new Date(recordedAt))} (UTC+7)</time></small>}
       {state.runId && <small><code>{state.runId}</code></small>}
     </> : <span className={styles.muted}>{copy.backupNotRecorded}</span>;
   }
@@ -58,7 +58,7 @@ export function AdminOverview({ copy, locale, overview, statuses }: {
       <Metric icon="drive" label={copy.allMedia} value={bytes(overview.media.bytes)}
         note={quantity("files", overview.media.files)} />
       <Metric icon="clock" label={copy.lastHeartbeat} value={heartbeat
-        ? <time dateTime={heartbeat.toISOString()}>{clock.format(heartbeat)} UTC</time> : copy.heartbeatNotRecorded}
+        ? <time dateTime={heartbeat.toISOString()}>{clock.format(heartbeat)} (UTC+7)</time> : copy.heartbeatNotRecorded}
         note={heartbeat ? day.format(heartbeat) : copy.workerHeartbeatSource} />
     </dl>
 
@@ -167,7 +167,7 @@ export function AdminOverview({ copy, locale, overview, statuses }: {
       { label: copy.latestWebhook, value: latestWebhook?.eventType ?? copy.notAvailable,
         note: latestWebhook && <span className={styles.itemMetadata}>
           <span>{latestWebhook.paymentMode}</span>
-          <time dateTime={latestWebhook.receivedAt.toISOString()}>{dateTime.format(latestWebhook.receivedAt)} UTC</time>
+          <time dateTime={latestWebhook.receivedAt.toISOString()}>{dateTime.format(latestWebhook.receivedAt)} (UTC+7)</time>
         </span> },
       {
         label: copy.lastReconciliation,
@@ -240,7 +240,7 @@ function ActivityGroup({ title, empty, items, format, count }: {
     {items.length ? <ul aria-label={title} className={styles.activityItems} tabIndex={0}>{items.map(({ id, title, detail, at }) =>
       <li key={id}>
         <div><strong>{title}</strong><p>{detail}</p></div>
-        <time dateTime={at.toISOString()}>{format.format(at)} UTC</time>
+        <time dateTime={at.toISOString()}>{format.format(at)} (UTC+7)</time>
       </li>)}</ul> : <AdminEmpty icon="clock" title={empty} compact />}
   </section>;
 }

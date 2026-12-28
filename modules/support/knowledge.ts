@@ -392,11 +392,15 @@ async function loadPublicCatalogChunks(): Promise<SupportChunk[]> {
       const priceId = plan.priceCents === 0 ? "Gratis" : `$${(plan.priceCents / 100).toFixed(2)}/bulan`;
       const modelCount = plan.limits.allowedModelCodes?.length ?? 0;
 
-      const renderEn = plan.limits.renders > 0
-        ? `${plan.limits.renders} MP4 exports/month (up to ${plan.limits.maxRenderSeconds}s, ${plan.limits.maxRenderHeight}p, ${plan.limits.renderWatermark ? "with Kisalora watermark" : "watermark-free"})`
+      const renderDurationEn = plan.limits.maxRenderSeconds === null ? "unlimited duration" : `up to ${plan.limits.maxRenderSeconds}s`;
+      const renderDurationId = plan.limits.maxRenderSeconds === null ? "durasi tanpa batas" : `maks ${plan.limits.maxRenderSeconds} dtk`;
+      const renderCountEn = plan.limits.renders === null ? "Unlimited MP4 exports" : `${plan.limits.renders} MP4 exports/month`;
+      const renderCountId = plan.limits.renders === null ? "Ekspor MP4 tanpa batas" : `${plan.limits.renders} ekspor MP4/bulan`;
+      const renderEn = plan.limits.renders !== 0
+        ? `${renderCountEn} (${renderDurationEn}, ${plan.limits.maxRenderHeight}p, ${plan.limits.renderWatermark ? "with Kisalora watermark" : "watermark-free"})`
         : "no MP4 exports";
-      const renderId = plan.limits.renders > 0
-        ? `${plan.limits.renders} ekspor MP4/bulan (maks ${plan.limits.maxRenderSeconds} dtk, ${plan.limits.maxRenderHeight}p, ${plan.limits.renderWatermark ? "dengan watermark Kisalora" : "tanpa watermark"})`
+      const renderId = plan.limits.renders !== 0
+        ? `${renderCountId} (${renderDurationId}, ${plan.limits.maxRenderHeight}p, ${plan.limits.renderWatermark ? "dengan watermark Kisalora" : "tanpa watermark"})`
         : "tanpa ekspor MP4";
       const captionEn = plan.limits.aiAutoCaption ? "AI Auto Caption included" : "AI Auto Caption requires a paid plan";
       const captionId = plan.limits.aiAutoCaption ? "AI Auto Caption tersedia" : "AI Auto Caption khusus paket berbayar";

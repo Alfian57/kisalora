@@ -1,5 +1,6 @@
 import { execFile as execFileCallback } from "node:child_process";
 import { promisify } from "node:util";
+import type { ElevenLabsOperation } from "./model-registry";
 
 const execFile = promisify(execFileCallback);
 
@@ -19,6 +20,32 @@ export async function renderMockVoice(durationSeconds: number, outputPath: strin
   await execFile("ffmpeg", [
     "-hide_banner", "-nostdin", "-y", "-f", "lavfi", "-i",
     `sine=frequency=440:sample_rate=44100:duration=${durationSeconds}`,
+    "-af", "volume=0.08", "-codec:a", "libmp3lame", "-b:a", "96k", "-f", "mp3", outputPath,
+  ], { timeout: 30_000, maxBuffer: 1_000_000 });
+}
+
+export async function renderMockAdvancedAudio(
+  operation: ElevenLabsOperation,
+  durationSeconds: number,
+  outputPath: string,
+) {
+  const safeDuration = Math.max(1, Math.min(30, Math.round(durationSeconds || 4)));
+  const freqByOp: Record<string, number> = {
+    tts: 440,
+    dialogue: 392,
+    sfx: 220,
+    music: 330,
+    video_to_music: 294,
+    stem_separation: 349,
+    audio_isolation: 494,
+    voice_changer: 523,
+    voice_design: 466,
+    dubbing: 415,
+  };
+  const freq = freqByOp[operation] ?? 440;
+  await execFile("ffmpeg", [
+    "-hide_banner", "-nostdin", "-y", "-f", "lavfi", "-i",
+    `sine=frequency=${freq}:sample_rate=44100:duration=${safeDuration}`,
     "-af", "volume=0.08", "-codec:a", "libmp3lame", "-b:a", "96k", "-f", "mp3", outputPath,
   ], { timeout: 30_000, maxBuffer: 1_000_000 });
 }

@@ -1,3 +1,4 @@
+import { CAMERA_ANGLE_MAP, type CameraAnglePreset } from "@/modules/story/camera-angles";
 import type { RetrievedCharacter, RetrievedLocation, RetrievedWorldEntry } from "./rag";
 
 export type CastReferenceRole =
@@ -50,6 +51,7 @@ const CAMERA_SLOT_RULES: readonly SlotPriorityRule[] = [
 ];
 
 const DEFAULT_SLOT_ORDER = [
+  "masterSheet",
   "front",
   "threeQuarter",
   "faceDetail",
@@ -60,12 +62,31 @@ const DEFAULT_SLOT_ORDER = [
   "bodyDetail",
   "expression",
   "pose",
+  "accessoriesSheet",
 ] as const;
 
-export function selectAngleSlotOrder(directionText: string): {
+const ACCESSORY_CUE_PATTERN = /\b(accessor|weapon|sword|blade|dagger|staff|wand|shield|amulet|pendant|ring|necklace|lantern|bag|satchel|cloak|boots|armor|helmet|glasses|goggles|belt|watch|hat|mask|prop|holding|wield|aksesoris|senjata|pedang|kalung|cincin|lentera|tas|jubah|topi|topeng|kacamata|memegang)\b/i;
+
+export function selectAngleSlotOrder(
+  directionText: string,
+  explicitCameraAngle?: CameraAnglePreset | null,
+): {
   slots: string[];
   reason: string;
 } {
+  if (explicitCameraAngle) {
+    const meta = CAMERA_ANGLE_MAP.get(explicitCameraAngle);
+    if (meta) {
+      const merged: string[] = [meta.preferredTurnaroundSlot];
+      for (const fallback of DEFAULT_SLOT_ORDER) {
+        if (!merged.includes(fallback)) merged.push(fallback);
+      }
+      return {
+        slots: merged,
+        reason: `Structured camera angle (${meta.labelEn}) prioritized ${meta.preferredTurnaroundSlot} sheet`,
+      };
+    }
+  }
   for (const rule of CAMERA_SLOT_RULES) {
     if (rule.pattern.test(directionText)) {
       const merged = [...rule.slots];
@@ -87,6 +108,7 @@ export function selectAngleSlotOrder(directionText: string): {
  */
 export function castReferencesForShot(input: {
   directionText: string;
+  explicitCameraAngle?: CameraAnglePreset | null;
   maxReferences: number;
   previousTailFrameId?: string | null;
   previousTailFrameLabel?: string;
@@ -119,35 +141,69 @@ export function castReferencesForShot(input: {
 
   if (input.relayOnly && picked.length) return { references: picked, assetIds: picked.map((ref) => ref.assetId) };
 
-  const { slots: slotOrder, reason: angleReason } = selectAngleSlotOrder(input.directionText);
+  const { slots: slotOrder, reason: angleReason } = selectAngleSlotOrder(
+    input.directionText,
+    input.explicitCameraAngle,
+  );
 
-  // 2. Lead character angle-matched slots (up to 2 complementary angles when multi-ref supported)
-  const lead = input.characters[0];
-  if (lead) {
-    const slotMap = new Map(lead.slots.map((s) => [s.slot, s.assetId]));
-    let addedForLead = 0;
-    const leadMax = limit >= 4 && !input.sceneComposition ? 2 : 1;
-    for (const slot of slotOrder) {
-      const assetId = slotMap.get(slot);
-      if (assetId) {
-        add({
-          assetId,
-          role: "character_angle",
-          label: `${lead.name} · ${slot}`,
-          reason: angleReason,
-        });
-        addedForLead += 1;
-        if (addedForLead >= leadMax) break;
-      }
-    }
-    if (addedForLead === 0 && lead.imageId) {
+  // 2. Lead character: Master-Sheet-First (1 single image covers Front/Back/Sides/Face/Outfit — 50%+ token savings!)
+  const wantsAccessories =
+    ACCESSORY_CUE_PATTERN.test(input.directionText)
+    || input.props.length > 0;
+  const castCharacter = (ch: RetrievedCharacter, isLead: boolean) => {
+    const slotMap = new Map(ch.slots.map((s) => [s.slot, s.assetId]));
+    const masterId = slotMap.get("masterSheet");
+    const accessoriesId = slotMap.get("accessoriesSheet");
+    if (masterId) {
       add({
-        assetId: lead.imageId,
+        assetId: masterId,
+        role: "character_angle",
+        label: `${ch.name} · masterSheet`,
+        reason: isLead
+          ? "Consolidated Master Character Sheet (1 image covers all angles & face detail)"
+          : "Supporting cast Master Character Sheet (1 image)",
+      });
+      if (isLead && wantsAccessories && accessoriesId && limit >= 3) {
+        add({
+          assetId: accessoriesId,
+          role: "character_angle",
+          label: `${ch.name} · accessoriesSheet`,
+          reason: "Consolidated Accessories Sheet matched shot prop/detail cues",
+        });
+      }
+      return;
+    }
+
+    // Legacy fallback for characters without a Master Sheet: cap to 1 best angle slot to save vision tokens
+    const bestSlot = slotOrder.find((s) => s !== "masterSheet" && s !== "accessoriesSheet" && slotMap.has(s));
+    if (bestSlot && slotMap.get(bestSlot)) {
+      add({
+        assetId: slotMap.get(bestSlot)!,
+        role: "character_angle",
+        label: `${ch.name} · ${bestSlot}`,
+        reason: isLead ? angleReason : "Supporting cast likeness anchor",
+      });
+    } else if (ch.imageId) {
+      add({
+        assetId: ch.imageId,
         role: "character_portrait",
-        label: `${lead.name} · portrait`,
-        reason: "Primary character portrait anchor",
+        label: `${ch.name} · portrait`,
+        reason: isLead ? "Primary character portrait anchor" : "Supporting cast portrait anchor",
       });
     }
+    if (isLead && wantsAccessories && accessoriesId && limit >= 3) {
+      add({
+        assetId: accessoriesId,
+        role: "character_angle",
+        label: `${ch.name} · accessoriesSheet`,
+        reason: "Consolidated Accessories Sheet matched shot prop/detail cues",
+      });
+    }
+  };
+
+  const lead = input.characters[0];
+  if (lead) {
+    castCharacter(lead, true);
   }
 
   // 3. Active scene location reference
@@ -162,25 +218,9 @@ export function castReferencesForShot(input: {
     }
   }
 
-  // 4. Supporting cast (1 best slot or portrait per character)
+  // 4. Supporting cast (1 single Master Sheet or best portrait per character)
   for (const supporting of input.characters.slice(1)) {
-    const slotMap = new Map(supporting.slots.map((s) => [s.slot, s.assetId]));
-    const bestSlot = slotOrder.find((s) => slotMap.has(s));
-    if (bestSlot && slotMap.get(bestSlot)) {
-      add({
-        assetId: slotMap.get(bestSlot)!,
-        role: "character_angle",
-        label: `${supporting.name} · ${bestSlot}`,
-        reason: "Supporting cast likeness anchor",
-      });
-    } else if (supporting.imageId) {
-      add({
-        assetId: supporting.imageId,
-        role: "character_portrait",
-        label: `${supporting.name} · portrait`,
-        reason: "Supporting cast portrait anchor",
-      });
-    }
+    castCharacter(supporting, false);
   }
 
   // 5. Key prop visual reference

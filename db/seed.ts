@@ -1,9 +1,10 @@
 import { modelRegistry } from "@/modules/generation/model-registry";
+import { topUpCodes, topUps } from "@/modules/billing/contracts";
 import { permanentVoucherSeed } from "@/modules/billing/voucher-seed";
 import { plansCatalog } from "@/modules/plans/catalog";
 import { DEFAULT_SUPPORT_CHAT_SETTING, SUPPORT_CHAT_SETTING_KEY } from "@/modules/support/settings-contract";
 import { connectDatabase } from "./connect";
-import { appSettings, generationModelCatalog, plans, vouchers } from "./schema";
+import { appSettings, creditTopupPacks, generationModelCatalog, plans, vouchers } from "./schema";
 import { getSeedAccountPasswords, seedAccounts } from "./seed-accounts";
 
 const seedPasswords = await getSeedAccountPasswords();
@@ -43,6 +44,24 @@ try {
     .values({ ...permanentVoucherSeed })
     .onConflictDoNothing({ target: vouchers.code });
   console.log(`Permanent profitable voucher seeded (${permanentVoucherSeed.code}).`);
+
+  for (let i = 0; i < topUpCodes.length; i += 1) {
+    const code = topUpCodes[i]!;
+    const pack = topUps[code];
+    await db
+      .insert(creditTopupPacks)
+      .values({
+        code,
+        name: pack.name,
+        credits: pack.credits,
+        priceCents: pack.priceCents,
+        currency: "USD",
+        active: true,
+        sortOrder: (i + 1) * 10,
+      })
+      .onConflictDoNothing({ target: creditTopupPacks.code });
+  }
+  console.log(`Credit top-up packs seeded (${topUpCodes.length} packs).`);
 
   await db
     .insert(appSettings)

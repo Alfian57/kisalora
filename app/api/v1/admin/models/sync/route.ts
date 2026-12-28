@@ -2,12 +2,12 @@ import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import { adminMutation } from "@/lib/auth/api";
 import { ApiError } from "@/lib/api-error";
-import { syncFalModelCatalog } from "@/modules/generation/fal-sync";
+import { syncElevenLabsModelCatalog } from "@/modules/generation/elevenlabs-sync";
 
 const syncInputSchema = z.strictObject({});
 
 export function POST(request: Request) {
-  return adminMutation(request, async (adminId) => {
+  return adminMutation(request, async () => {
     const raw = (await request.text()).trim();
     if (raw.length > 0) {
       let parsedJson: unknown;
@@ -18,6 +18,6 @@ export function POST(request: Request) {
       }
       syncInputSchema.parse(parsedJson);
     }
-    return syncFalModelCatalog(getDatabase(), adminId);
+    return syncElevenLabsModelCatalog(getDatabase());
   });
 }

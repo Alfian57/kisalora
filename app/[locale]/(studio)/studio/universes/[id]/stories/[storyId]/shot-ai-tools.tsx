@@ -39,7 +39,7 @@ export function ShotAiTools({
   videoClips: Array<{ value: string; label: string }>;
   audioClips: Array<{ value: string; label: string }>;
   canGenerate: boolean;
-  providerMode: "mock" | "fal";
+  providerMode: "mock" | "elevenlabs";
   copy: ShotToolsCopy;
 }) {
   const locale = useLocale();
@@ -50,9 +50,9 @@ export function ShotAiTools({
 
   const [videoRefId, setVideoRefId] = useState(videoClips[0]?.value ?? "");
   const [audioRefId, setAudioRefId] = useState(audioClips[0]?.value ?? "");
-  const [falConsent, setFalConsent] = useState(false);
+  const [providerConsent, setProviderConsent] = useState(false);
   const [lipQuote, setLipQuote] = useInputQuote<LipSyncQuote>(JSON.stringify({
-    universeId, shotId, videoRefId, audioRefId, providerMode, falConsent, canGenerate,
+    universeId, shotId, videoRefId, audioRefId, providerMode, providerConsent, canGenerate,
     availableVideo: videoClips.some((clip) => clip.value === videoRefId),
     availableAudio: audioClips.some((clip) => clip.value === audioRefId),
   }));
@@ -64,7 +64,7 @@ export function ShotAiTools({
   const [ttsBusyId, setTtsBusyId] = useState<string | null>(null);
   const [ttsNotice, setTtsNotice] = useState<string | null>(null);
 
-  const consentSatisfied = providerMode !== "fal" || falConsent;
+  const consentSatisfied = providerMode !== "elevenlabs" || providerConsent;
 
   async function runVisualCheck() {
     setVcBusy(true);
@@ -90,7 +90,7 @@ export function ShotAiTools({
 
   async function runDialogueTts(dialogueId: string) {
     if (!consentSatisfied) {
-      setTtsNotice(copy.lipSync.falConsentLabel);
+      setTtsNotice(copy.lipSync.providerConsentLabel);
       return;
     }
     setTtsBusyId(dialogueId);
@@ -102,7 +102,7 @@ export function ShotAiTools({
           "content-type": "application/json",
           "idempotency-key": `dlg-tts-${dialogueId}-${crypto.randomUUID()}`,
         },
-        body: JSON.stringify(providerMode === "fal" ? { providerProcessingAccepted: true } : {}),
+        body: JSON.stringify(providerMode === "elevenlabs" ? { providerProcessingAccepted: true } : {}),
       });
       const failure = response.ok ? null : await response.json().catch(() => null) as { error?: { code?: string } } | null;
       setTtsNotice(response.ok ? copy.voiceProfiles.dialogueQueued
@@ -117,7 +117,7 @@ export function ShotAiTools({
   async function requestLipSyncQuote() {
     if (lipBusy || !videoClips.some((clip) => clip.value === videoRefId) || !audioClips.some((clip) => clip.value === audioRefId)) return;
     if (!consentSatisfied) {
-      setLipNotice(copy.lipSync.falConsentLabel);
+      setLipNotice(copy.lipSync.providerConsentLabel);
       return;
     }
     setLipBusy(true);
@@ -132,7 +132,7 @@ export function ShotAiTools({
           shotId,
           modelCode: "video-lipsync",
           kind: "video",
-          ...(providerMode === "fal" ? { providerProcessingAccepted: true } : {}),
+          ...(providerMode === "elevenlabs" ? { providerProcessingAccepted: true } : {}),
           parameters: {
             videoReferenceId: videoRefId,
             audioReferenceId: audioRefId,
@@ -216,14 +216,14 @@ export function ShotAiTools({
         </div>
       ) : null}
 
-      {canGenerate && providerMode === "fal" && (dialogueLines.length > 0 || (videoClips.length > 0 && audioClips.length > 0)) && (
+      {canGenerate && providerMode === "elevenlabs" && (dialogueLines.length > 0 || (videoClips.length > 0 && audioClips.length > 0)) && (
         <label style={{ display: "flex", gap: "0.45rem", alignItems: "center", fontSize: "0.84rem" }}>
           <input
             type="checkbox"
-            checked={falConsent}
-            onChange={(event) => setFalConsent(event.target.checked)}
+            checked={providerConsent}
+            onChange={(event) => setProviderConsent(event.target.checked)}
           />
-          <span>{copy.lipSync.falConsentLabel}</span>
+          <span>{copy.lipSync.providerConsentLabel}</span>
         </label>
       )}
 

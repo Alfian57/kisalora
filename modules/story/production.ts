@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  cameraAngleModes,
+  cameraAnglePresets,
+  cameraLensPresets,
+  cameraMovementPresets,
+} from "./camera-angles";
 
 const trait = z.string().trim().max(400).optional();
 const link = z.uuid().nullable().optional();
@@ -14,6 +20,7 @@ export const characterProfile = z.strictObject({
   constraints: trait, personality: trait, motivation: trait, goals: trait, fears: trait, principles: trait,
   habits: trait, charisma: trait, speech: trait, outfit: trait, accessories: trait, voiceDirection: trait,
   biography: z.string().trim().max(4000).optional(),
+  accessoryItems: z.array(z.string().trim().min(1).max(120)).max(12).optional(),
   referenceImageIds: z.array(z.uuid()).max(6).optional(),
   voiceProfileCode: voiceCode.optional(),
   voiceProfileVersion: z.number().int().positive().max(9999).optional(),
@@ -46,11 +53,18 @@ const versionIds = z.array(z.uuid()).max(16).refine((ids) => new Set(ids).size =
 export const screenDirections = ["neutral", "left-to-right", "right-to-left", "toward-camera", "away-from-camera"] as const;
 export const shotProduction = z.strictObject({
   screenDirection: z.enum(screenDirections).optional(),
+  cameraAngleMode: z.enum(cameraAngleModes).optional(),
+  cameraAngle: z.enum(cameraAnglePresets).nullable().optional(),
+  cameraMovement: z.enum(cameraMovementPresets).optional(),
+  cameraLens: z.enum(cameraLensPresets).optional(),
   castVersionIds: versionIds,
   props: z.array(z.strictObject({
     versionId: z.uuid(), ownerId: link, condition: trait,
   })).max(16).refine((props) => new Set(props.map(({ versionId }) => versionId)).size === props.length).optional(),
   pictureId: link, videoId: link, takeIds: versionIds,
+  previewPictureId: link,
+  previewVideoId: link,
+  previewSource: z.enum(["animatic_sheet", "draft_image", "draft_video"]).optional(),
   status: z.enum(shotStatuses).optional(),
   notes: z.string().trim().max(1000).optional(),
   framing: trait, movement: trait, lens: trait, lighting: trait, sound: trait,

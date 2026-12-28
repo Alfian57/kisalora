@@ -20,17 +20,23 @@ export function getModelBrand(code: string, endpoint?: string | null, displayNam
 
   if (haystack.includes("claude") || haystack.includes("anthropic")) return brands.claude;
   if (haystack.includes("deepseek")) return brands.deepseek;
-  if (haystack.includes("elevenlabs") || haystack.startsWith("voice-")) return brands.elevenlabs;
-  if (haystack.includes("kling") || code === "video-5s" || code === "video-10s" || code === "video-premium-5s" || code === "video-premium-10s") {
-    return brands.kling;
-  }
-  if (haystack.includes("bytedance") || haystack.includes("seedance") || haystack.includes("omnihuman") || code === "video-omni-5s") {
+  if (haystack.includes("bytedance") || haystack.includes("seedance") || haystack.includes("seedream")) {
     return brands.bytedance;
   }
   if (haystack.includes("gpt") || haystack.includes("openai")) return brands.openai;
-  if (haystack.includes("gemini") || haystack.includes("google") || haystack.includes("nano-banana") || haystack.includes("nano banana") || code === "image-reference" || code === "image-premium") {
+  if (
+    haystack.includes("gemini")
+    || haystack.includes("google")
+    || haystack.includes("veo")
+    || haystack.includes("nano-banana")
+    || haystack.includes("nano banana")
+  ) {
     return brands.gemini;
   }
-  if (haystack.includes("flux") || code === "image-draft") return brands.flux;
-  return brands.gemini;
+  if (haystack.includes("kling")) return brands.kling;
+  if (haystack.includes("flux")) return brands.flux;
+  if (haystack.includes("elevenlabs") || code.startsWith("voice-") || code.startsWith("audio-") || code === "video-lipsync" || code === "video-avatar-5s") {
+    return brands.elevenlabs;
+  }
+  return brands.elevenlabs;
 }

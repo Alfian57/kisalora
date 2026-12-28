@@ -1,30 +1,20 @@
-import { and, count, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, count, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
-import { characterReferenceSlots, characters, characterVersions, generationJobs, referenceSlots, storedImages, universes } from "@/db/schema";
+import { characterReferenceSlots, characters, characterVersions, generationJobs, referenceSlots, universes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { accountMutation } from "@/lib/auth/api";
 import { readJson } from "@/lib/http";
-import {
-  buildScopedIdempotencyKey,
-  findExistingIdempotentJob,
-  selectCharacterImageModel,
-} from "@/modules/generation/character-slot";
+import { generateCharacterReferenceSlot } from "@/modules/generation/character-slot";
 import { idempotencyKey } from "@/modules/generation/contracts";
-import { createQuote, listModels, submitJob } from "@/modules/generation/service";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { universeId } from "@/modules/universe/schemas";
 
 const kitInput = z.strictObject({
-  modelCode: z.string().trim().min(1).max(40).default("image-reference"),
-  slots: z.array(z.enum(referenceSlots)).min(1).max(10).default([
-    "front",
-    "back",
-    "sideLeft",
-    "sideRight",
-    "faceDetail",
-    "bodyDetail",
-  ]),
+  modelCode: z.string().trim().min(1).max(40).default("image-seedream-lite"),
+  slots: z.array(z.enum(referenceSlots)).min(1).max(10).default(["masterSheet"]),
+  includeAccessories: z.boolean().optional(),
+  accessoryItems: z.array(z.string().trim().min(1).max(120)).max(12).optional(),
   providerProcessingAccepted: z.literal(true).optional(),
 });
 
@@ -41,9 +31,7 @@ export async function POST(
     const [entry] = await db
       .select({
         universeId: characters.universeId,
-        projectLanguage: universes.projectLanguage,
         characterId: characters.id,
-        characterName: characters.name,
         anchorImageId: characterVersions.imageId,
       })
       .from(characterVersions)
@@ -58,109 +46,90 @@ export async function POST(
       );
     if (!entry) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
-    const [{ limits }, enabledModels, existingSlots] = await Promise.all([
+    const [{ limits }, existingSlots] = await Promise.all([
       db.transaction((tx) => readEffectivePlan(tx, ownerId, new Date(), entry.universeId)),
-      listModels(db),
       db
         .select({ slot: characterReferenceSlots.slot, assetId: characterReferenceSlots.assetId })
         .from(characterReferenceSlots)
         .where(eq(characterReferenceSlots.versionId, versionId)),
     ]);
-    if (!limits.fullReferenceKit) {
-      throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+
+    const requestedSlots = [...body.slots];
+    if (body.includeAccessories && !requestedSlots.includes("accessoriesSheet")) {
+      requestedSlots.push("accessoriesSheet");
     }
-
-    const candidateAnchorId =
-      existingSlots.find((s) => s.slot === "front")?.assetId ?? entry.anchorImageId;
-    const [validAnchor] = candidateAnchorId
-      ? await db
-          .select({ id: storedImages.id })
-          .from(storedImages)
-          .where(and(
-            eq(storedImages.id, candidateAnchorId),
-            eq(storedImages.universeId, entry.universeId),
-            eq(storedImages.assetType, "image"),
-            isNotNull(storedImages.readyAt),
-            isNotNull(storedImages.approvedAt),
-            isNull(storedImages.archivedAt),
-          ))
-          .limit(1)
-      : [];
-    const anchorAssetId = validAnchor?.id ?? null;
-
-    const uniqueSlots = [...new Set(body.slots)];
+    const uniqueSlots = [...new Set(requestedSlots)];
     const existingSet = new Set(existingSlots.map((s) => s.slot));
     const targetSlots = uniqueSlots.filter((slot) => !existingSet.has(slot));
     if (targetSlots.length === 0) {
-      return { queued: [], failed: [], pendingSlots: [], anchorFirst: false, message: "All requested slots already populated." };
+      return {
+        versionId,
+        modelCode: body.modelCode,
+        queued: [],
+        failed: [],
+        pendingSlots: [],
+        anchorFirst: false,
+        message: "All requested slots already populated.",
+      };
     }
 
-    // Anchor-first consistency guard: if there is no approved front/anchor reference yet and "front" is requested,
-    // generate "front" alone first so all subsequent turnaround views lock to the exact same character identity.
-    if (!anchorAssetId && !targetSlots.includes("front")) {
-      throw new ApiError(422, "INVALID_REFERENCE", "errors.invalidReference");
+    // Consolidated 1-image masterSheet & accessoriesSheet are available to ALL plans (including Explorer).
+    // Legacy multi-angle kits (>2 separate legacy slots) keep the fullReferenceKit gate.
+    const hasLegacyBulkRequest =
+      targetSlots.some((s) => s !== "masterSheet" && s !== "accessoriesSheet") && targetSlots.length > 2;
+    if (hasLegacyBulkRequest && !limits.fullReferenceKit) {
+      throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
     }
-    const anchorFirst = !anchorAssetId && targetSlots.includes("front");
+
+    const hasPrimaryAnchor = Boolean(
+      existingSet.has("masterSheet") || existingSet.has("front") || entry.anchorImageId,
+    );
+    const anchorSlot = targetSlots.includes("masterSheet")
+      ? ("masterSheet" as const)
+      : targetSlots.includes("front")
+        ? ("front" as const)
+        : null;
+    const anchorFirst = !hasPrimaryAnchor && anchorSlot !== null && targetSlots.length > 1;
+
     const [{ activeJobCount }] = await db
       .select({ activeJobCount: count() })
       .from(generationJobs)
-      .where(and(
-        eq(generationJobs.ownerUserId, ownerId),
-        inArray(generationJobs.status, ["QUEUED", "PROCESSING", "SAVING", "RECONCILIATION"]),
-      ));
+      .where(
+        and(
+          eq(generationJobs.ownerUserId, ownerId),
+          inArray(generationJobs.status, ["QUEUED", "PROCESSING", "SAVING", "RECONCILIATION"]),
+        ),
+      );
     const concurrencyBudget = Math.max(0, limits.jobs - Number(activeJobCount));
-    const slotsToQueue = concurrencyBudget === 0 ? [] : anchorFirst
-      ? ["front" as const]
-      : targetSlots.slice(0, concurrencyBudget);
+    const slotsToQueue =
+      concurrencyBudget === 0
+        ? []
+        : anchorFirst && anchorSlot
+          ? [anchorSlot]
+          : targetSlots.slice(0, concurrencyBudget);
     const pendingSlots = targetSlots.filter((slot) => !slotsToQueue.includes(slot));
 
-    const chosen = selectCharacterImageModel(
-      enabledModels,
-      limits.allowedModelCodes,
-      anchorAssetId ? 1 : 0,
-      anchorAssetId ? body.modelCode : "image-draft",
-    );
-    const useModel = chosen.code;
-    const useRefs = anchorAssetId && (chosen.capabilities.maxReferences ?? 0) > 0 ? [anchorAssetId] : [];
-    const folder = entry.projectLanguage === "id" ? "Karakter AI" : "AI Characters";
     const queued: Array<{ slot: string; jobId: string; status: string; creditsReserved: number }> = [];
     const failed: Array<{ slot: string; code: string }> = [];
+    let resolvedModel = body.modelCode;
 
     for (const slot of slotsToQueue) {
       try {
-        const fullKey = buildScopedIdempotencyKey("refkit", [versionId, slot, key]);
-        const existingJob = await findExistingIdempotentJob(db, ownerId, fullKey);
-        if (existingJob) {
-          queued.push({
-            slot,
-            jobId: existingJob.jobId,
-            status: existingJob.status,
-            creditsReserved: existingJob.creditsReserved,
-          });
-          continue;
-        }
-        const quote = await createQuote(db, ownerId, {
-          universeId: entry.universeId,
-          modelCode: useModel,
-          kind: "image",
+        const result = await generateCharacterReferenceSlot(db, ownerId, {
+          versionId,
+          slot,
+          idempotencyKey: `kit:${key}:${slot}`,
+          accessoryItems: slot === "accessoriesSheet" ? body.accessoryItems : undefined,
+          modelCode: body.modelCode,
           providerProcessingAccepted: body.providerProcessingAccepted,
-          referenceVersionIds: useRefs,
-          parameters: {
-            feature: "character",
-            characterVersionId: versionId,
-            targetSlot: slot,
-            aspectRatio: "3:4",
-            title: `${entry.characterName} — ${slot}`,
-            folder,
-          },
         });
-        const job = await submitJob(
-          db,
-          ownerId,
-          { quoteId: quote.quoteId, acknowledgedWarningIds: [] },
-          fullKey,
-        );
-        queued.push({ slot, jobId: job.jobId, status: job.status, creditsReserved: job.creditsReserved });
+        resolvedModel = result.modelCode;
+        queued.push({
+          slot,
+          jobId: result.jobId,
+          status: result.status,
+          creditsReserved: result.creditsReserved,
+        });
       } catch (error) {
         const code = error instanceof ApiError ? error.code : "GENERATION_FAILED";
         failed.push({ slot, code });
@@ -170,6 +139,6 @@ export async function POST(
       }
     }
 
-    return { versionId, modelCode: useModel, queued, failed, pendingSlots, anchorFirst };
+    return { versionId, modelCode: resolvedModel, queued, failed, pendingSlots, anchorFirst };
   }, 202);
 }

@@ -71,8 +71,12 @@ export async function readEffectivePlan(
           shots: Math.max(effectiveLimits.shots, boost.shots),
           versions: Math.max(effectiveLimits.versions, boost.versions),
           jobs: Math.max(effectiveLimits.jobs, boost.jobs),
-          renders: Math.max(effectiveLimits.renders, boost.renders),
-          maxRenderSeconds: Math.max(effectiveLimits.maxRenderSeconds, boost.maxRenderSeconds),
+          renders: effectiveLimits.renders === null || boost.renders === null
+            ? null
+            : Math.max(effectiveLimits.renders, boost.renders),
+          maxRenderSeconds: effectiveLimits.maxRenderSeconds === null || boost.maxRenderSeconds === null
+            ? null
+            : Math.max(effectiveLimits.maxRenderSeconds, boost.maxRenderSeconds),
           maxRenderHeight: Math.max(effectiveLimits.maxRenderHeight, boost.maxRenderHeight),
           renderWatermark: false,
           collaborators: Math.max(effectiveLimits.collaborators, boost.collaborators),

@@ -16,6 +16,7 @@ import { SceneContextStrip } from "../../entity-connections-panel";
 import { EntityHistoryPanel } from "../../entity-history-panel";
 import { HistoryPreviewBanner, StudioEmptyState } from "../../studio-cards";
 import { ResizableColumns } from "../../resizable-panels";
+import { SceneAnimaticPlayer } from "./scene-animatic-player";
 import { SceneBridgeCard } from "./scene-bridge-card";
 import { AddScene, ShotForm, type Board, type Scene, type Shot, type ShotOptions } from "./shot-form";
 import { Script } from "./script";
@@ -44,6 +45,8 @@ export function StoryboardDesk({
   editorCopy,
   toolbarSlot,
   shotStageSlot,
+  animaticCanGenerate = false,
+  providerMode = "mock",
 }: {
   board: Board;
   path: string;
@@ -70,6 +73,8 @@ export function StoryboardDesk({
   editorCopy: EditorCopy;
   toolbarSlot: ReactNode;
   shotStageSlot: ReactNode;
+  animaticCanGenerate?: boolean;
+  providerMode?: "mock" | "elevenlabs";
 }) {
   const router = useRouter();
   const t = useTranslations("production");
@@ -220,7 +225,7 @@ export function StoryboardDesk({
                         prefetch={false}
                       >
                         <span className={css.thumb}>
-                          <Still id={row.production.pictureId} alt="" icon="film" />
+                          <Still id={row.production.pictureId ?? row.production.previewPictureId} alt="" icon="film" />
                         </span>
                         <span className={css.ellipsis}>
                           <strong className={css.ellipsis}>{row.title}</strong>
@@ -360,6 +365,22 @@ export function StoryboardDesk({
                   />
                 )}
 
+                {scene && scene.shots.length > 0 && (
+                  <SceneAnimaticPlayer
+                    key={`animatic-${scene.id}-${scene.revision}`}
+                    scene={scene}
+                    editable={editable}
+                    canGenerate={animaticCanGenerate}
+                    provider={providerMode}
+                    sequencerHref={sceneContext?.sequencerHref}
+                    selectedShotId={shot?.id}
+                    onChanged={() => {
+                      void loadHistory();
+                      router.refresh();
+                    }}
+                  />
+                )}
+
                 {shot && scene && (
                   <div className={css.slider}>
                     {scene.shots.map((item, i) => (
@@ -371,7 +392,7 @@ export function StoryboardDesk({
                         aria-current={item.id === shot.id || undefined}
                       >
                         <span className={css.frame}>
-                          <Still id={item.production.pictureId} alt="" icon="film" />
+                          <Still id={item.production.pictureId ?? item.production.previewPictureId} alt="" icon="film" />
                           <span className={css.badge}>{item.durationMs / 1000} s</span>
                         </span>
                         <span className={css.ellipsis}>{i + 1} · {item.title}</span>

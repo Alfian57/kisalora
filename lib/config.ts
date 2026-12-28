@@ -4,7 +4,7 @@ import { z } from "zod";
 
 const databaseUrl = z.url({ protocol: /^postgres(?:ql)?$/ });
 const optional = z.string().trim().min(1).optional();
-const generationMode = z.enum(["off", "mock", "fal"]);
+const generationMode = z.enum(["off", "mock", "elevenlabs"]);
 const paymentMode = z.enum(["off", "mock", "test", "live"]);
 const storageBackend = z.enum(["local", "s3"]);
 const logLevelSchema = z.enum(["debug", "info", "warn", "error", "silent"]);
@@ -45,7 +45,7 @@ export function generationAvailable() {
     ?? (process.env.NODE_ENV === "production" ? "production" : "development");
   if (process.env.NODE_ENV === "production" && deployment === "development") return false;
   const mode = getGenerationProviderMode();
-  if (deployment === "production") return process.env.NODE_ENV === "production" && mode === "fal";
+  if (deployment === "production") return process.env.NODE_ENV === "production" && mode === "elevenlabs";
   return ["development", "staging", "test"].includes(deployment) && mode !== "off";
 }
 
@@ -135,8 +135,20 @@ export function getWelcomeDailyGrantCap(): number {
   return parsed;
 }
 
-export function isFalWebhookEnabled(): boolean {
-  return readEnv("FAL_WEBHOOK_ENABLED") === "true";
+export function isElevenLabsWebhookEnabled(): boolean {
+  return readEnv("ELEVENLABS_WEBHOOK_ENABLED") === "true";
+}
+
+export function getElevenLabsWebhookSecret(): string | undefined {
+  return readEnv("ELEVENLABS_WEBHOOK_SECRET");
+}
+
+export function getElevenLabsMediaHostSuffixes(): string[] {
+  const custom = readEnv("ELEVENLABS_MEDIA_HOST_SUFFIXES");
+  if (custom) {
+    return custom.split(",").map((entry) => entry.trim().toLowerCase()).filter(Boolean);
+  }
+  return ["elevenlabs.io", "storage.googleapis.com"];
 }
 
 export function getLogLevel() {

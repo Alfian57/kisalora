@@ -44,7 +44,7 @@ export function CharacterCustomLooks({
   versionId: string;
   editable: boolean;
   aiAllowed?: boolean;
-  provider: "mock" | "fal";
+  provider: "mock" | "elevenlabs";
   customLookKinds?: CustomTaxonomyItem[];
   looks: CustomLookItem[];
   images: Array<{ value: string; label: string }>;
@@ -62,7 +62,12 @@ export function CharacterCustomLooks({
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [deleteIndex, setDeleteIndex] = useState<number | null>(null);
   const [generatingMap, setGeneratingMap] = useState<Record<number, string>>({});
-  const [pendingLook, setPendingLook] = useState<{ index: number; name: string; idempotencyKey: string } | null>(null);
+  const [sheetBusy, setSheetBusy] = useState(false);
+  const [pendingLook, setPendingLook] = useState<
+    | { kind: "single"; index: number; name: string; idempotencyKey: string }
+    | { kind: "sheet"; indices: number[]; idempotencyKey: string }
+    | null
+  >(null);
   const [consentAccepted, setConsentAccepted] = useState(false);
   const confirmDialogRef = useRef<HTMLDialogElement>(null);
   const { loading: quoteLoading, preview: quotePreview } = useCharacterQuotePreview(
@@ -274,7 +279,7 @@ export function CharacterCustomLooks({
   async function executeLookGeneration(index: number, idempotencyKey: string, accepted: boolean) {
     const item = items[index];
     if (!editable || !item || generatingMap[index]) return;
-    if (provider === "fal" && !accepted) return;
+    if (provider === "elevenlabs" && !accepted) return;
     setGeneratingMap((prev) => ({ ...prev, [index]: "starting" }));
     try {
       const res = await fetch(`/api/v1/character-versions/${encodeURIComponent(versionId)}/looks/generate`, {
@@ -282,7 +287,7 @@ export function CharacterCustomLooks({
         headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
         body: JSON.stringify({
           lookIndex: index,
-          ...(provider === "fal" && accepted ? { providerProcessingAccepted: true as const } : {}),
+          ...(provider === "elevenlabs" && accepted ? { providerProcessingAccepted: true as const } : {}),
         }),
       });
       if (!res.ok) {
@@ -324,15 +329,63 @@ export function CharacterCustomLooks({
     const item = items[index];
     if (!editable || !item || generatingMap[index]) return;
     setConsentAccepted(false);
-    setPendingLook({ index, name: item.name, idempotencyKey: crypto.randomUUID() });
+    setPendingLook({ kind: "single", index, name: item.name, idempotencyKey: crypto.randomUUID() });
+  }
+
+  const missingLookIndices = items
+    .map((item, idx) => ({ item, idx }))
+    .filter(({ item }) => !item.imageId)
+    .map(({ idx }) => idx)
+    .slice(0, 4);
+
+  function requestLookbookSheet() {
+    if (!editable || sheetBusy || missingLookIndices.length < 2) return;
+    setConsentAccepted(false);
+    setPendingLook({ kind: "sheet", indices: missingLookIndices, idempotencyKey: crypto.randomUUID() });
+  }
+
+  async function executeLookbookSheet(indices: number[], idempotencyKey: string, accepted: boolean) {
+    if (!editable || sheetBusy) return;
+    if (provider === "elevenlabs" && !accepted) return;
+    setSheetBusy(true);
+    try {
+      const res = await fetch(`/api/v1/character-versions/${encodeURIComponent(versionId)}/looks/sheet`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+        body: JSON.stringify({
+          lookIndices: indices,
+          ...(provider === "elevenlabs" && accepted ? { providerProcessingAccepted: true as const } : {}),
+        }),
+      });
+      if (!res.ok) {
+        notifyError(isId ? "Gagal menjadwalkan Lookbook Sheet." : "Failed to queue Lookbook Sheet.");
+        return;
+      }
+      const json = (await res.json()) as { data: { jobId: string; creditsReserved: number } };
+      notifySuccess(
+        isId
+          ? `Lookbook Sheet 1 gambar (${indices.length} look · ${json.data.creditsReserved} kredit) masuk antrean!`
+          : `1-image Lookbook Sheet (${indices.length} looks · ${json.data.creditsReserved} credits) queued!`,
+      );
+      onMutated?.();
+      router.refresh();
+    } catch {
+      notifyError(isId ? "Gagal menjadwalkan Lookbook Sheet." : "Failed to queue Lookbook Sheet.");
+    } finally {
+      setSheetBusy(false);
+    }
   }
 
   function confirmLookGeneration() {
     if (!pendingLook) return;
-    if (provider === "fal" && !consentAccepted) return;
+    if (provider === "elevenlabs" && !consentAccepted) return;
     const action = pendingLook;
     setPendingLook(null);
-    void executeLookGeneration(action.index, action.idempotencyKey, consentAccepted);
+    if (action.kind === "sheet") {
+      void executeLookbookSheet(action.indices, action.idempotencyKey, consentAccepted);
+    } else {
+      void executeLookGeneration(action.index, action.idempotencyKey, consentAccepted);
+    }
   }
 
   const kindOptions = [
@@ -358,6 +411,21 @@ export function CharacterCustomLooks({
         </div>
         <div className={css.sectionHeaderRight}>
           <span className={css.countPill}>{items.length} / 48</span>
+          {editable && aiAllowed && missingLookIndices.length >= 2 && (
+            <button
+              type="button"
+              className={prodCss.btn}
+              disabled={sheetBusy || busy}
+              onClick={requestLookbookSheet}
+            >
+              <Icon name="sparkles" size={14} />
+              {sheetBusy
+                ? (isId ? "Mengantrekan..." : "Queueing...")
+                : (isId
+                    ? `Generate 1 Foto Semua Look (${missingLookIndices.length})`
+                    : `1-Photo Lookbook Sheet (${missingLookIndices.length})`)}
+            </button>
+          )}
           {editable && items.length < 48 && (
             <button type="button" className={prodCss.primary} onClick={() => setCreateOpen(true)}>
               <Icon name="plus" size={14} />
@@ -617,11 +685,15 @@ export function CharacterCustomLooks({
         onClose={() => setPendingLook(null)}
       >
         <p style={{ margin: 0 }}>
-          {pendingLook
+          {pendingLook?.kind === "sheet"
             ? (isId
-                ? `Akan membuat gambar tampilan "${pendingLook.name}" menggunakan kredit yang tersedia.`
-                : `This will generate the "${pendingLook.name}" look using available credits.`)
-            : null}
+                ? `Akan menggabungkan ${pendingLook.indices.length} tampilan ke dalam 1 gambar Lookbook Sheet 2K lalu memotong otomatis (0 kredit).`
+                : `This will combine ${pendingLook.indices.length} looks into ONE 2K Lookbook Sheet image and auto-slice each panel at 0 credits.`)
+            : pendingLook?.kind === "single"
+              ? (isId
+                  ? `Akan membuat gambar tampilan "${pendingLook.name}" menggunakan kredit yang tersedia.`
+                  : `This will generate the "${pendingLook.name}" look using available credits.`)
+              : null}
         </p>
         {quoteLoading && (
           <p style={{ margin: "10px 0 0", opacity: 0.75 }}>
@@ -650,7 +722,7 @@ export function CharacterCustomLooks({
             {isId ? "Mode mock aktif — hasil bersifat simulasi deterministik." : "Mock mode active — output is a deterministic simulation."}
           </p>
         )}
-        {provider === "fal" && (
+        {provider === "elevenlabs" && (
           <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 12 }}>
             <input
               type="checkbox"
@@ -659,8 +731,8 @@ export function CharacterCustomLooks({
             />
             <span>
               {isId
-                ? "Saya menyetujui prompt dan gambar referensi diproses oleh penyedia AI eksternal (fal.ai)."
-                : "I agree to send the prompt and reference images to the external AI provider (fal.ai) for processing."}
+                ? "Saya menyetujui prompt dan gambar referensi diproses oleh penyedia AI eksternal (ElevenLabs)."
+                : "I agree to send the prompt and reference images to the external AI provider (ElevenLabs) for processing."}
             </span>
           </label>
         )}
@@ -671,7 +743,7 @@ export function CharacterCustomLooks({
           <button
             type="button"
             className={prodCss.primary}
-            disabled={quoteLoading || Boolean(quotePreview?.insufficient) || (provider === "fal" && !consentAccepted)}
+            disabled={quoteLoading || Boolean(quotePreview?.insufficient) || (provider === "elevenlabs" && !consentAccepted)}
             onClick={confirmLookGeneration}
           >
             {isId ? "Lanjutkan Generate" : "Confirm & Generate"}

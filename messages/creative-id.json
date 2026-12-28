@@ -1,6 +1,12 @@
 {
   "screenDirection": "Arah gerak layar",
-  "screenDirections": {"neutral": "Netral / belum ditentukan", "left-to-right": "Kiri ke kanan", "right-to-left": "Kanan ke kiri", "toward-camera": "Menuju kamera", "away-from-camera": "Menjauhi kamera"},
+  "screenDirections": {
+    "neutral": "Netral / belum ditentukan",
+    "left-to-right": "Kiri ke kanan",
+    "right-to-left": "Kanan ke kiri",
+    "toward-camera": "Menuju kamera",
+    "away-from-camera": "Menjauhi kamera"
+  },
   "browser": "Jelajahi",
   "inspector": "Panel detail",
   "save": "Simpan perubahan",
@@ -331,5 +337,14 @@
   "resizePanelHeight": "Ubah tinggi {panel}",
   "placesMapHistoryLabel": "Peta & Koneksi Tempat",
   "relationshipsMapHistoryLabel": "Peta Hubungan Karakter",
-  "historyPreviewMapHint": "Mode pratinjau baca-saja. Pulihkan untuk mengembalikan peta ke kondisi ini."
+  "historyPreviewMapHint": "Mode pratinjau baca-saja. Pulihkan untuk mengembalikan peta ke kondisi ini.",
+  "cameraAngleMode": "Mode Sudut Kamera",
+  "cameraAnglePreset": "Sudut Kamera",
+  "cameraMovementPreset": "Gerakan Kamera",
+  "cameraLensPreset": "Preset Lensa",
+  "visualPrompt": "Prompt Visual (opsional)",
+  "cameraModes": {
+    "auto": "Otomatis (Sutradara Pintar)",
+    "manual": "Pilih Manual"
+  }
 }

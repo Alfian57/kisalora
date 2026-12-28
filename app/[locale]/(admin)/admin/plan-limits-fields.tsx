@@ -134,10 +134,28 @@ function LimitField({ field, limits, onChange, copy: admin }: {
     {copy[field as keyof typeof copy] ?? field}
   </label>;
 
+  if (field === "renders" || field === "maxRenderSeconds") {
+    const isUnlimited = value === null;
+    const max = field === "maxRenderSeconds" ? 14_400 : 1_000_000;
+    return <label>
+      <FieldCaption>{fieldTitle(field, admin)}</FieldCaption>
+      <input
+        type="number"
+        min={0}
+        max={max}
+        placeholder="Unlimited"
+        value={isUnlimited ? "" : Number(value)}
+        onChange={(event) => {
+          const raw = event.target.value.trim();
+          onChange({ ...limits, [field]: raw === "" ? null : Number(raw) });
+        }}
+      />
+    </label>;
+  }
+
   if (typeof value !== "number") return null;
-  const max = field === "storageBytes" ? 1_000_000_000_000 : field === "jobs" ? 1_000 : field === "maxRenderSeconds" ? 3_600 : 1_000_000;
-  const unit = field === "storageBytes" ? admin.byteUnit : field === "credits" ? admin.creditUnit
-    : field === "maxRenderSeconds" ? admin.secondUnit : undefined;
+  const max = field === "storageBytes" ? 1_000_000_000_000 : field === "jobs" ? 1_000 : 1_000_000;
+  const unit = field === "storageBytes" ? admin.byteUnit : field === "credits" ? admin.creditUnit : undefined;
   const input = {
     max, min: 0, required: true, value,
     onChange: (event: ChangeEvent<HTMLInputElement>) => onChange({ ...limits, [field]: Number(event.target.value) }),
@@ -158,6 +176,9 @@ export function PlanLimitsSummary({ limits, copy, plan }: { limits: PlanLimits; 
 
   function display(field: keyof PlanLimits) {
     const value = limits[field];
+    if ((field === "renders" || field === "maxRenderSeconds") && value === null) {
+      return locale === "id" ? "Tanpa batas" : "Unlimited";
+    }
     if (field === "maxRenderHeight") return value === 720 ? labels.render720 : value === 1080 ? labels.render1080 : labels.renderDisabled;
     if (typeof value === "boolean") return value ? labels.enabled : labels.disabled;
     if (typeof value === "number") {

@@ -15,7 +15,7 @@ export async function referenceData(id: string) {
     listReferences(ownerId, id), listStories(ownerId, id), mediaIndex(ownerId, id), productionUsage(ownerId, id),
     getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId, new Date(), id)),
   ]);
-  const provider = getGenerationProviderMode() === "fal" ? "fal" as const : "mock" as const;
+  const provider = getGenerationProviderMode() === "elevenlabs" ? "elevenlabs" as const : "mock" as const;
   return {
     ownerId,
     path,

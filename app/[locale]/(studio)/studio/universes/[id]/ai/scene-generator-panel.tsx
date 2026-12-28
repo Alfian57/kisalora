@@ -8,6 +8,12 @@ import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import {
+  CAMERA_ANGLE_CATALOG,
+  cameraAngleModes,
+  type CameraAngleMode,
+  type CameraAnglePreset,
+} from "@/modules/story/camera-angles";
+import {
   scenePacings,
   sceneTones,
   sceneResultSchema,
@@ -80,6 +86,8 @@ export function SceneGeneratorPanel({
   );
   const customToneOptions = (creativeConfig?.sceneTones ?? []).filter((item) => !builtinToneSet.has(item.slug));
   const [modelCode, setModelCode] = useState("llm-deepseek-v3");
+  const [cameraAngleMode, setCameraAngleMode] = useState<CameraAngleMode>("auto");
+  const [cameraAngle, setCameraAngle] = useState<CameraAnglePreset>("establishing");
   const [includeDialogue, setIncludeDialogue] = useState(true);
   const [busy, setBusy] = useState(false);
   const [contextChanged, setContextChanged] = useState(false);
@@ -203,6 +211,8 @@ export function SceneGeneratorPanel({
           language: language === "other" ? (customLanguage.trim() || "en") : language,
           locationVersionId: locationVersionId || null,
           characterVersionIds: selectedChars,
+          cameraAngleMode,
+          cameraAngle: cameraAngleMode === "manual" ? cameraAngle : null,
           includeDialogue,
           ...(consent ? { providerProcessingAccepted: true } : {}),
         }),
@@ -418,6 +428,27 @@ export function SceneGeneratorPanel({
               ))}
             </select>
           </label>
+        </div>
+
+        <div className={css.fieldRow}>
+          <label className={css.field}>
+            <FieldCaption>{t("scene.cameraAngleMode")}</FieldCaption>
+            <select value={cameraAngleMode} disabled={busy} onChange={(e) => setCameraAngleMode(e.target.value as CameraAngleMode)}>
+              {cameraAngleModes.map((mode) => (
+                <option key={mode} value={mode}>{t(`scene.cameraModes.${mode}`)}</option>
+              ))}
+            </select>
+          </label>
+          {cameraAngleMode === "manual" && (
+            <label className={css.field}>
+              <FieldCaption>{t("scene.cameraAnglePreset")}</FieldCaption>
+              <select value={cameraAngle} disabled={busy} onChange={(e) => setCameraAngle(e.target.value as CameraAnglePreset)}>
+                {CAMERA_ANGLE_CATALOG.map((item) => (
+                  <option key={item.code} value={item.code}>{locale === "id" ? item.labelId : item.labelEn}</option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
 
         <label className={css.checkRow}>
