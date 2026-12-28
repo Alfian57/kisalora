@@ -99,11 +99,6 @@
   display: inline-grid;
   place-items: center;
   flex: none;
-  inline-size: 2.25rem;
-  block-size: 2.25rem;
-  border-radius: 0.65rem;
-  border: 1px solid rgb(217 184 117 / 0.26);
-  background: linear-gradient(155deg, rgb(217 184 117 / 0.14), rgb(217 184 117 / 0.04));
   color: var(--landing-accent);
 }
 

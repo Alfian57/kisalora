@@ -328,12 +328,3 @@
   .artHeadline { font-size: clamp(1.75rem, 6.5vw, 2.5rem); }
   .artDescription { font-size: .8125rem; }
 }
-
-.playbackControl {
-  border: 1px solid #d6b56e;
-  border-radius: .5rem;
-  background: rgb(16 18 20 / 88%);
-  color: #f4ead4;
-  padding: .5rem .8rem;
-  cursor: pointer;
-}

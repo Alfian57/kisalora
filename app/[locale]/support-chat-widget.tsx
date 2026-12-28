@@ -1,10 +1,12 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
+import emblem from "@/public/brand/kisalora-emblem-transparent.png";
 import { SupportChatMessage } from "./support-chat-message";
 import css from "./support-chat-widget.module.css";
 
@@ -291,7 +293,7 @@ export function SupportChatWidget({ locale }: { locale: string }) {
           <header className={css.header}>
             <div className={css.headerIdentity}>
               <span className={css.avatar} aria-hidden="true">
-                <Icon name="chat" size={16} />
+                <Image src={emblem} alt="" width={28} height={28} className={css.avatarLogo} />
               </span>
               <div className={css.headerTitle}>
                 <strong>{isId ? "Bantuan Kisalora" : "Kisalora Support"}</strong>
