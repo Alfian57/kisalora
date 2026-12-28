@@ -222,7 +222,7 @@ export async function deleteCreditResetSchedule(db: Database, actorId: string, s
  * Executes a single credit reset schedule run:
  * Replenishes every eligible verified user's plan-bucket credits (WELCOME + SUBSCRIPTION + BONUS_RESET)
  * back to 100% of their active plan's credit quota via append-only BONUS_RESET grants,
- * while NEVER touching or reducing purchased TOPUP / REFERRAL / MARKETPLACE / PROJECT_PASS credits!
+ * while NEVER touching or reducing purchased TOPUP / REFERRAL / MARKETPLACE credits!
  */
 export async function executeCreditResetSchedule(
   db: Database,
@@ -283,7 +283,7 @@ export async function executeCreditResetSchedule(
           return { eligible: false as const, planCode: effective.code, granted: 0 };
         }
         const balances = await expireAndReadCredit(tx, account.id, now);
-        // Compute ONLY the user's plan-bucket available balance (TOPUP/REFERRAL/MARKETPLACE/PROJECT_PASS stay untouched!)
+        // Compute ONLY the user's plan-bucket available balance (TOPUP/REFERRAL/MARKETPLACE stay untouched!)
         const planBucketAvailable = balances.grants
           .filter((g) => PLAN_BUCKET_SOURCES.has(g.source))
           .reduce((sum, g) => sum + g.available, 0);

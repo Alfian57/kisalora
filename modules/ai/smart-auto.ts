@@ -113,7 +113,7 @@ export async function resolveSmartAuto(
   if (!universe) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
   const [effective, rawActiveModels, providerRows] = await Promise.all([
-    db.transaction((tx) => readEffectivePlan(tx, universe.ownerUserId, new Date(), universeId)),
+    db.transaction((tx) => readEffectivePlan(tx, universe.ownerUserId)),
     db
       .select({
         code: generationModelCatalog.code,

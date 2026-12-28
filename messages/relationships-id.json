@@ -28,7 +28,7 @@
   "swapCharacters": "Tukar arah",
   "label": "Label singkat",
   "labelPlaceholder": "mis. Ayah, Mentor, Rival",
-  "reverseLabel": "Label balik (opsional)",
+  "reverseLabel": "Label balik",
   "reverseLabelPlaceholder": "mis. Anak Angkat, Murid",
   "category": "Kategori",
   "direction": "Arah hubungan",

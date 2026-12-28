@@ -4,6 +4,8 @@
   padding: 18px;
   align-content: start;
   min-height: 440px;
+  position: sticky;
+  top: 72px;
 }
 
 .detailHeader {
@@ -21,8 +23,15 @@
   gap: 6px;
 }
 
+.statusPair {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
 .ticketCode {
-  font-family: ui-monospace, monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 11.5px;
   font-weight: 600;
   color: var(--studio-muted);
@@ -110,8 +119,8 @@
 }
 
 .msgCard[data-role="admin"] {
-  border-color: #30493c;
-  background: #15211b;
+  border-color: color-mix(in srgb, var(--studio-green) 32%, var(--studio-active));
+  background: color-mix(in srgb, var(--studio-active) 55%, var(--studio-subtle));
 }
 
 .msgCard[data-internal="true"] {
@@ -154,6 +163,7 @@
 .msgTime {
   font-size: 11.5px;
   color: var(--studio-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .msgBody {
@@ -182,15 +192,15 @@
 .modeGroup {
   display: inline-flex;
   gap: 4px;
-  padding: 3px;
-  border-radius: 8px;
+  padding: 4px;
+  border-radius: 9px;
   background: var(--studio-subtle);
   border: 1px solid var(--studio-border);
 }
 
 .modeBtn {
   min-height: 30px;
-  padding: 4px 10px;
+  padding: 4px 11px;
   border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
@@ -199,17 +209,23 @@
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  transition: background 130ms ease, color 130ms ease, border-color 130ms ease;
+}
+
+.modeBtn:hover {
+  color: var(--studio-text);
+  background: rgb(255 255 255 / 0.04);
 }
 
 .modeBtn[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--studio-accent) 40%, transparent);
-  background: color-mix(in srgb, var(--studio-accent) 12%, var(--studio-panel));
-  color: var(--studio-accent);
+  border-color: color-mix(in srgb, var(--studio-green) 42%, var(--studio-active));
+  background: var(--studio-active);
+  color: var(--studio-text);
 }
 
 .composer textarea {
   width: 100%;
-  padding: 10px 38px 10px 12px;
+  padding: 10px 12px;
   border-radius: 7px;
   border: 1px solid #42494c;
   background: var(--studio-bg);
@@ -217,6 +233,11 @@
   font: inherit;
   font-size: 13.5px;
   line-height: 1.55;
+  resize: vertical;
+}
+
+.composer textarea:focus {
+  border-color: var(--studio-accent);
 }
 
 .composerFoot {
@@ -236,4 +257,21 @@
   color: var(--studio-text);
   font: inherit;
   font-size: 12.5px;
+}
+
+.internalHint {
+  font-size: 12px;
+  color: var(--studio-muted);
+}
+
+@media (max-width: 960px) {
+  .detailShell {
+    position: static;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modeBtn {
+    transition: none;
+  }
 }

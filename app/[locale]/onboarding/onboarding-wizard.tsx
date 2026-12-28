@@ -1,5 +1,6 @@
 "use client";
 
+import { FieldCaption } from "@/app/form-fields";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -150,25 +151,25 @@ export function OnboardingWizard({
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(13rem, 1fr))", gap: "0.85rem" }}>
           <label style={{ display: "grid", gap: "0.35rem" }}>
-            <span>{copy.roleLabel}</span>
+            <FieldCaption>{copy.roleLabel}</FieldCaption>
             <select className={styles.input} value={creatorRole} onChange={(e) => setCreatorRole(e.target.value as OnboardingCreatorRole)}>
               {onboardingCreatorRoles.map((r) => <option key={r} value={r}>{copy.roleOptions[r]}</option>)}
             </select>
           </label>
           <label style={{ display: "grid", gap: "0.35rem" }}>
-            <span>{copy.experienceLabel}</span>
+            <FieldCaption>{copy.experienceLabel}</FieldCaption>
             <select className={styles.input} value={experienceLevel} onChange={(e) => setExperienceLevel(e.target.value as OnboardingExperienceLevel)}>
               {onboardingExperienceLevels.map((lvl) => <option key={lvl} value={lvl}>{copy.experienceOptions[lvl]}</option>)}
             </select>
           </label>
           <label style={{ display: "grid", gap: "0.35rem" }}>
-            <span>{copy.formatLabel}</span>
+            <FieldCaption>{copy.formatLabel}</FieldCaption>
             <select className={styles.input} value={primaryFormat} onChange={(e) => setPrimaryFormat(e.target.value as OnboardingPrimaryFormat)}>
               {onboardingPrimaryFormats.map((fmt) => <option key={fmt} value={fmt}>{copy.formatOptions[fmt]}</option>)}
             </select>
           </label>
           <label style={{ display: "grid", gap: "0.35rem" }}>
-            <span>{copy.teamSizeLabel}</span>
+            <FieldCaption>{copy.teamSizeLabel}</FieldCaption>
             <select className={styles.input} value={teamSize} onChange={(e) => setTeamSize(e.target.value as OnboardingTeamSize)}>
               {onboardingTeamSizes.map((sz) => <option key={sz} value={sz}>{copy.teamSizeOptions[sz]}</option>)}
             </select>
@@ -210,7 +211,7 @@ export function OnboardingWizard({
 
       <section className={styles.panel} style={{ display: "grid", gap: "1rem" }}>
         <label style={{ display: "grid", gap: "0.4rem", maxWidth: "18rem" }}>
-          <span>{copy.languageLabel}</span>
+          <FieldCaption>{copy.languageLabel}</FieldCaption>
           <select className={styles.input} value={locale} onChange={(event) => setLocale(event.target.value === "id" ? "id" : "en")}>
             <option value="en">{copy.langEn}</option>
             <option value="id">{copy.langId}</option>
@@ -229,18 +230,20 @@ export function OnboardingWizard({
           </label>
           {starterAction === "blank" && (
             <>
-              <input
+              <label className="studioField" style={{ maxWidth: "24rem", marginLeft: "1.5rem" }}>
+                <FieldCaption>{copy.projectNameLabel}</FieldCaption>
+                <input
                 type="text"
                 className={styles.input}
-                style={{ maxWidth: "24rem", marginLeft: "1.5rem" }}
                 maxLength={120}
                 value={projectName}
                 onChange={(event) => setProjectName(event.target.value)}
                 placeholder={copy.projectNamePlaceholder}
-                aria-label={copy.projectNamePlaceholder}
+                aria-label={copy.projectNameLabel}
               />
+              </label>
               <label>
-                {copy.storyLanguageLabel}
+                <FieldCaption>{copy.storyLanguageLabel}</FieldCaption>
                 <select className={styles.input} value={storyLanguage ?? locale} onChange={(event) => setStoryLanguage(event.target.value === "id" ? "id" : "en")}>
                   <option value="en">{copy.langEn}</option>
                   <option value="id">{copy.langId}</option>

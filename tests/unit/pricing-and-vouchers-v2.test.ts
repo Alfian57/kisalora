@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { topUps } from "@/modules/billing/contracts";
-import { PROJECT_PASS_PRICE_CENTS } from "@/modules/billing/project-pass";
 import { calculateVoucherDiscount } from "@/modules/billing/vouchers";
 import {
   evaluatePlanUnitEconomics,
@@ -10,7 +9,7 @@ import {
 import { formatRegionalPrice } from "@/modules/plans/pricing-display";
 
 describe("Psychological Pricing (USD & IDR), Top-Ups & Zero-Loss Unit Economics", () => {
-  it("uses psychological USD price anchors and clean .000 IDR display anchors across all plans, project pass, and top-ups", () => {
+  it("uses psychological USD price anchors and clean .000 IDR display anchors across all plans and top-ups", () => {
     const byCode = Object.fromEntries(plansCatalog.map((p) => [p.code, p]));
     expect(byCode.starter.priceCents).toBe(1299);
     expect(byCode.starter.annualPriceCents).toBe(11988);
@@ -18,7 +17,6 @@ describe("Psychological Pricing (USD & IDR), Top-Ups & Zero-Loss Unit Economics"
     expect(byCode.creator.annualPriceCents).toBe(28788);
     expect(byCode.studio.priceCents).toBe(7999);
     expect(byCode.studio.annualPriceCents).toBe(76788);
-    expect(PROJECT_PASS_PRICE_CENTS).toBe(1499);
 
     expect(topUps.small).toMatchObject({ credits: 300, priceCents: 999 });
     expect(topUps.medium).toMatchObject({ credits: 1000, priceCents: 2799 });
@@ -28,7 +26,6 @@ describe("Psychological Pricing (USD & IDR), Top-Ups & Zero-Loss Unit Economics"
     // Psychological IDR anchors end in clean .000 rupiah
     expect(formatRegionalPrice(999, "IDR", "id").amount).toBe(185_000);
     expect(formatRegionalPrice(1299, "IDR", "id").amount).toBe(239_000);
-    expect(formatRegionalPrice(1499, "IDR", "id").amount).toBe(279_000);
     expect(formatRegionalPrice(2799, "IDR", "id").amount).toBe(515_000);
     expect(formatRegionalPrice(2999, "IDR", "id").amount).toBe(549_000);
     expect(formatRegionalPrice(5999, "IDR", "id").amount).toBe(1_099_000);

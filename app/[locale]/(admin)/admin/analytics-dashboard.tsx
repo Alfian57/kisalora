@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useBrowseUrl } from "@/app/browse-url";
 import { Icon } from "@/app/studio-icon";
 import workspace from "@/app/workspace.module.css";
 import { formatAppDateTime } from "@/lib/time/jakarta";
 import type { AdminAnalyticsReport, AnalyticsRange } from "@/modules/admin/analytics";
-import { AdminHeading, AdminStatus } from "./admin-ui";
+import { AdminEmpty, AdminHeading, AdminStatus } from "./admin-ui";
 import {
   AiUsageBarChart,
   BreakdownDonutChart,
@@ -15,6 +16,16 @@ import {
 import styles from "./admin.module.css";
 
 type AnalyticsTab = "overview" | "acquisition" | "monetization" | "ai";
+const ANALYTICS_RANGES: readonly AnalyticsRange[] = ["7d", "30d", "90d", "365d", "all"];
+const ANALYTICS_TABS: readonly AnalyticsTab[] = ["overview", "acquisition", "monetization", "ai"];
+
+function parseRange(value: string | null, fallback: AnalyticsRange): AnalyticsRange {
+  return ANALYTICS_RANGES.includes(value as AnalyticsRange) ? (value as AnalyticsRange) : fallback;
+}
+
+function parseTab(value: string | null): AnalyticsTab {
+  return ANALYTICS_TABS.includes(value as AnalyticsTab) ? (value as AnalyticsTab) : "overview";
+}
 
 export function AdminAnalyticsDashboard({
   initialReport,
@@ -29,99 +40,120 @@ export function AdminAnalyticsDashboard({
 }) {
   const isId = locale === "id";
   const fmtLocale = isId ? "id" : "en";
+  const { params, pushLocal } = useBrowseUrl();
+  const range = parseRange(params.get("range"), initialReport.range);
+  const tab = parseTab(params.get("tab"));
+
   const [report, setReport] = useState<AdminAnalyticsReport>(initialReport);
-  const [range, setRange] = useState<AnalyticsRange>(initialReport.range);
-  const [tab, setTab] = useState<AnalyticsTab>("overview");
   const [loading, setLoading] = useState(false);
+  const loadedRangeRef = useRef<AnalyticsRange>(initialReport.range);
 
-  async function switchRange(next: AnalyticsRange) {
-    setRange(next);
+  useEffect(() => {
+    if (range === loadedRangeRef.current) return;
+    const controller = new AbortController();
     setLoading(true);
-    try {
-      const res = await fetch(`/api/v1/admin/analytics?range=${next}`, { cache: "no-store" });
-      if (res.ok) {
+    void fetch(`/api/v1/admin/analytics?range=${range}`, { cache: "no-store", signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) return;
         const json = (await res.json()) as { data?: AdminAnalyticsReport };
-        if (json.data) setReport(json.data);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }
+        if (json.data && !controller.signal.aborted) {
+          loadedRangeRef.current = range;
+          setReport(json.data);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [range]);
 
-  const usd = (cents: number) => `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const usd = (cents: number) =>
+    `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const emptyChartLabel = isId ? "Belum ada data untuk rentang ini" : "No data for this range yet";
 
   const kpiCards = [
-    { label: "MRR", value: usd(report.kpis.mrrCents), sub: `ARR ${usd(report.kpis.arrCents)}` },
-    { label: isId ? "Pendapatan Bersih" : "Net Revenue", value: usd(report.kpis.netRevenueCents), sub: `${isId ? "Diskon" : "Discounts"} ${usd(report.kpis.voucherDiscountCents)}` },
+    { label: "MRR", value: usd(report.kpis.mrrCents), sub: `ARR ${usd(report.kpis.arrCents)}`, accent: true },
+    { label: isId ? "Pendapatan Bersih" : "Net Revenue", value: usd(report.kpis.netRevenueCents), sub: `${isId ? "Diskon" : "Discounts"} ${usd(report.kpis.voucherDiscountCents)}`, accent: true },
     { label: isId ? "Pelanggan Berbayar" : "Paid Subscribers", value: String(report.kpis.activePaidSubscribers), sub: `${report.kpis.freeToPaidRatePct}% ${isId ? "konversi" : "conversion"}` },
     { label: isId ? "Total Pengguna" : "Total Users", value: String(report.kpis.totalUsers), sub: `+${report.kpis.newUsersInRange} (${range})` },
     { label: isId ? "Selesai Onboarding" : "Onboarding Rate", value: `${report.kpis.onboardingCompletionPct}%`, sub: `${report.kpis.onboardingCompleted} ${isId ? "respon" : "completed"}` },
     { label: isId ? "Margin Kotor AI" : "Est. Gross Margin", value: `${report.kpis.estimatedGrossMarginPct}%`, sub: `API $${(report.kpis.estimatedApiCostMicroUsd / 1_000_000).toFixed(2)}` },
   ];
 
+  const tabItems: ReadonlyArray<{ id: AnalyticsTab; label: string }> = [
+    { id: "overview", label: isId ? "Ringkasan & Pertumbuhan" : "Overview & Revenue" },
+    { id: "acquisition", label: isId ? "Akuisisi & Onboarding" : "Acquisition & Onboarding" },
+    { id: "monetization", label: isId ? "Voucher & Top-Up" : "Vouchers & Top-Ups" },
+    { id: "ai", label: isId ? "Ekonomi AI & Produk" : "AI Economics & Product" },
+  ];
+
   return (
     <div className={styles.pageStack}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
-        <AdminHeading icon="layers" title={title} description={description} />
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-          {(["7d", "30d", "90d", "365d", "all"] as const).map((r) => (
+      <AdminHeading
+        title={title}
+        description={description}
+        action={(
+          <>
+            <a className={workspace.secondary} href={`/api/v1/admin/analytics/export?range=${range}&dataset=onboarding`}>
+              <Icon name="download" size={14} />CSV Onboarding
+            </a>
+            <a className={workspace.secondary} href={`/api/v1/admin/analytics/export?range=${range}&dataset=revenue`}>
+              <Icon name="download" size={14} />CSV {isId ? "Pendapatan" : "Revenue"}
+            </a>
+          </>
+        )}
+      />
+
+      <dl className={styles.analyticsKpiGrid} aria-busy={loading}>
+        {kpiCards.map((card) => (
+          <div key={card.label} className={styles.metric}>
+            <dt>{card.label}</dt>
+            <dd className={`${styles.metricValue} ${card.accent ? styles.metricValueAccent : ""}`}>{card.value}</dd>
+            <dd className={styles.metricNote}>{card.sub}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <div className={styles.toolbarRow}>
+        <div className={styles.reviewTabs} role="tablist" aria-label={title}>
+          {tabItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === item.id}
+              onClick={() => pushLocal({ tab: item.id === "overview" ? null : item.id })}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        <div className={styles.reviewTabs} role="group" aria-label={isId ? "Rentang waktu" : "Time range"}>
+          {ANALYTICS_RANGES.map((r) => (
             <button
               key={r}
               type="button"
-              className={range === r ? workspace.primary : workspace.secondary}
+              aria-pressed={range === r}
               disabled={loading}
-              onClick={() => void switchRange(r)}
+              onClick={() => pushLocal({ range: r === "30d" ? null : r })}
             >
               {r.toUpperCase()}
             </button>
           ))}
-          <a className={workspace.secondary} href={`/api/v1/admin/analytics/export?range=${range}&dataset=onboarding`}>
-            <Icon name="download" size={14} />CSV {isId ? "Onboarding" : "Onboarding"}
-          </a>
-          <a className={workspace.secondary} href={`/api/v1/admin/analytics/export?range=${range}&dataset=revenue`}>
-            <Icon name="download" size={14} />CSV {isId ? "Pendapatan" : "Revenue"}
-          </a>
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "0.75rem" }}>
-        {kpiCards.map((card) => (
-          <article key={card.label} className={workspace.panel} style={{ padding: "0.95rem 1.05rem" }}>
-            <small className={styles.muted}>{card.label}</small>
-            <div style={{ fontSize: "1.45rem", fontWeight: 700, color: "#DFBE78", margin: "4px 0" }}>{card.value}</div>
-            <small className={styles.muted}>{card.sub}</small>
-          </article>
-        ))}
-      </div>
-
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }} role="tablist">
-        {(
-          [
-            ["overview", isId ? "Ringkasan & Pertumbuhan" : "Overview & Revenue"],
-            ["acquisition", isId ? "Akuisisi & Onboarding" : "Acquisition & Onboarding"],
-            ["monetization", isId ? "Voucher & Top-Up" : "Vouchers & Top-Ups"],
-            ["ai", isId ? "Ekonomi AI & Produk" : "AI Economics & Product"],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={tab === key}
-            className={tab === key ? workspace.primary : workspace.secondary}
-            onClick={() => setTab(key)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
       {tab === "overview" && (
-        <div style={{ display: "grid", gap: "1rem" }}>
-          <section className={workspace.panel} style={{ padding: "1.1rem" }}>
-            <h2 className={styles.sectionTitle}>{isId ? "Tren Pendapatan & Pendaftaran (Asia/Jakarta)" : "Revenue & Signups Trend (Asia/Jakarta)"}</h2>
+        <div className={styles.sectionStack}>
+          <section className={`${workspace.panel} ${styles.panelCard}`}>
+            <h2 className={styles.sectionTitle}>
+              {isId ? "Tren Pendapatan & Pendaftaran (Asia/Jakarta)" : "Revenue & Signups Trend (Asia/Jakarta)"}
+            </h2>
             <RevenueGrowthChart
               data={report.revenueSeries}
+              emptyLabel={emptyChartLabel}
               labels={{
                 subscription: isId ? "Langganan (USD)" : "Subscriptions (USD)",
                 topup: isId ? "Top-Up (USD)" : "Top-Ups (USD)",
@@ -130,139 +162,179 @@ export function AdminAnalyticsDashboard({
             />
           </section>
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))", gap: "1rem" }}>
-            <section className={workspace.panel} style={{ padding: "1.1rem" }}>
+          <div className={styles.twoColGrid}>
+            <section className={`${workspace.panel} ${styles.panelCard}`}>
               <h3 className={styles.sectionTitle}>{isId ? "Distribusi Bahasa (Locale)" : "Locale Distribution"}</h3>
-              <BreakdownDonutChart data={report.localeSplit.map((l) => ({ name: l.locale.toUpperCase(), value: l.count }))} />
+              <BreakdownDonutChart
+                data={report.localeSplit.map((l) => ({ name: l.locale.toUpperCase(), value: l.count }))}
+                emptyLabel={emptyChartLabel}
+              />
             </section>
-            <section className={workspace.panel} style={{ padding: "1.1rem" }}>
+            <section className={`${workspace.panel} ${styles.panelCard}`}>
               <h3 className={styles.sectionTitle}>{isId ? "Metode Login (Email vs Google)" : "Auth Providers (Email vs Google)"}</h3>
-              <BreakdownDonutChart data={report.authProviderSplit.map((a) => ({ name: a.provider, value: a.count }))} />
+              <BreakdownDonutChart
+                data={report.authProviderSplit.map((a) => ({ name: a.provider, value: a.count }))}
+                emptyLabel={emptyChartLabel}
+              />
             </section>
           </div>
         </div>
       )}
 
       {tab === "acquisition" && (
-        <div style={{ display: "grid", gap: "1rem" }}>
-          <section className={workspace.panel} style={{ padding: "1.1rem" }}>
-            <h2 className={styles.sectionTitle}>{isId ? "Dari Mana User Mengenal Kisalora (Discovery Sources)" : "How Users Discovered Kisalora"}</h2>
+        <div className={styles.sectionStack}>
+          <section className={`${workspace.panel} ${styles.panelCard}`}>
+            <h2 className={styles.sectionTitle}>
+              {isId ? "Sumber Penemuan Kisalora" : "How Users Discovered Kisalora"}
+            </h2>
             <DiscoveryChannelChart
               data={report.discoverySources}
+              emptyLabel={emptyChartLabel}
               labels={{ users: isId ? "Total User" : "Users", paid: isId ? "Konversi Berbayar" : "Paid Conversions" }}
             />
           </section>
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "1rem" }}>
-            <section className={workspace.panel} style={{ padding: "1rem" }}>
+          <div className={styles.threeColGrid}>
+            <section className={`${workspace.panel} ${styles.panelCard}`}>
               <h3 className={styles.sectionTitle}>{isId ? "Peran Kreator" : "Creator Roles"}</h3>
-              <BreakdownDonutChart data={report.creatorRoles.map((r) => ({ name: r.role, value: r.count }))} />
+              <BreakdownDonutChart
+                data={report.creatorRoles.map((r) => ({ name: r.role, value: r.count }))}
+                emptyLabel={emptyChartLabel}
+              />
             </section>
-            <section className={workspace.panel} style={{ padding: "1rem" }}>
+            <section className={`${workspace.panel} ${styles.panelCard}`}>
               <h3 className={styles.sectionTitle}>{isId ? "Format Konten Utama" : "Primary Format"}</h3>
-              <BreakdownDonutChart data={report.primaryFormats.map((f) => ({ name: f.format, value: f.count }))} />
+              <BreakdownDonutChart
+                data={report.primaryFormats.map((f) => ({ name: f.format, value: f.count }))}
+                emptyLabel={emptyChartLabel}
+              />
             </section>
-            <section className={workspace.panel} style={{ padding: "1rem" }}>
+            <section className={`${workspace.panel} ${styles.panelCard}`}>
               <h3 className={styles.sectionTitle}>{isId ? "Funnel Referral" : "Referral Funnel"}</h3>
-              <dl className={styles.voucherStatsGrid}>
-                <div><dt>{isId ? "Terkait" : "Attributed"}</dt><dd>{report.referralFunnel.totalAttributed}</dd></div>
-                <div><dt>{isId ? "Berhadiah" : "Rewarded"}</dt><dd>{report.referralFunnel.rewarded}</dd></div>
-                <div><dt>{isId ? "Tinjau" : "Hold Review"}</dt><dd>{report.referralFunnel.heldForReview}</dd></div>
-                <div><dt>{isId ? "Kredit Diberikan" : "Credits Awarded"}</dt><dd>{report.referralFunnel.creditsAwarded}</dd></div>
+              <dl className={styles.keyValueList}>
+                <div className={styles.keyValueRow}><dt>{isId ? "Terkait" : "Attributed"}</dt><dd>{report.referralFunnel.totalAttributed}</dd></div>
+                <div className={styles.keyValueRow}><dt>{isId ? "Berhadiah" : "Rewarded"}</dt><dd>{report.referralFunnel.rewarded}</dd></div>
+                <div className={styles.keyValueRow}><dt>{isId ? "Tinjau" : "Hold Review"}</dt><dd>{report.referralFunnel.heldForReview}</dd></div>
+                <div className={styles.keyValueRow}><dt>{isId ? "Kredit Diberikan" : "Credits Awarded"}</dt><dd>{report.referralFunnel.creditsAwarded}</dd></div>
               </dl>
             </section>
           </div>
 
-          <section className={workspace.panel} style={{ padding: "1rem", overflowX: "auto" }}>
+          <section className={styles.sectionStack}>
             <h3 className={styles.sectionTitle}>{isId ? "Respon Survei Onboarding Terbaru" : "Recent Onboarding Responses"}</h3>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.84rem" }}>
-              <thead>
-                <tr style={{ textAlign: "left", borderBottom: "1px solid #2A3530" }}>
-                  <th style={{ padding: "0.5rem" }}>{isId ? "Waktu (UTC+7)" : "Completed (UTC+7)"}</th>
-                  <th style={{ padding: "0.5rem" }}>{isId ? "Pengguna" : "User"}</th>
-                  <th style={{ padding: "0.5rem" }}>{isId ? "Sumber" : "Source"}</th>
-                  <th style={{ padding: "0.5rem" }}>{isId ? "Peran" : "Role"}</th>
-                  <th style={{ padding: "0.5rem" }}>{isId ? "Pengalaman" : "Experience"}</th>
-                  <th style={{ padding: "0.5rem" }}>{isId ? "Format" : "Format"}</th>
-                  <th style={{ padding: "0.5rem" }}>{isId ? "Tim" : "Team"}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {report.recentOnboarding.map((row) => (
-                  <tr key={row.userId} style={{ borderBottom: "1px solid #1E2622" }}>
-                    <td style={{ padding: "0.5rem" }}>{formatAppDateTime(row.completedAt, fmtLocale)}</td>
-                    <td style={{ padding: "0.5rem" }}>{row.name} ({row.email})</td>
-                    <td style={{ padding: "0.5rem" }}>
-                      {row.discoverySource}
-                      {row.discoverySourceDetail ? ` — ${row.discoverySourceDetail}` : ""}
-                    </td>
-                    <td style={{ padding: "0.5rem" }}>{row.creatorRole}</td>
-                    <td style={{ padding: "0.5rem" }}>{row.experienceLevel}</td>
-                    <td style={{ padding: "0.5rem" }}>{row.primaryFormat}</td>
-                    <td style={{ padding: "0.5rem" }}>{row.teamSize}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            {report.recentOnboarding.length ? (
+              <div className={styles.tableCard}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">{isId ? "Waktu (UTC+7)" : "Completed (UTC+7)"}</th>
+                      <th scope="col">{isId ? "Pengguna" : "User"}</th>
+                      <th scope="col">{isId ? "Sumber" : "Source"}</th>
+                      <th scope="col">{isId ? "Peran" : "Role"}</th>
+                      <th scope="col">{isId ? "Pengalaman" : "Experience"}</th>
+                      <th scope="col">{isId ? "Format" : "Format"}</th>
+                      <th scope="col">{isId ? "Tim" : "Team"}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.recentOnboarding.map((row) => (
+                      <tr key={row.userId}>
+                        <td className={styles.tableDate}>{formatAppDateTime(row.completedAt, fmtLocale)}</td>
+                        <td>
+                          <div className={styles.tableUserCell}>
+                            <strong>{row.name}</strong>
+                            <span className={styles.tableSubtext}>{row.email}</span>
+                          </div>
+                        </td>
+                        <td>
+                          {row.discoverySource}
+                          {row.discoverySourceDetail ? ` — ${row.discoverySourceDetail}` : ""}
+                        </td>
+                        <td>{row.creatorRole}</td>
+                        <td>{row.experienceLevel}</td>
+                        <td>{row.primaryFormat}</td>
+                        <td>{row.teamSize}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <AdminEmpty icon="users" title={isId ? "Belum ada respon onboarding" : "No onboarding responses yet"} />
+            )}
           </section>
         </div>
       )}
 
       {tab === "monetization" && (
-        <div style={{ display: "grid", gap: "1rem" }}>
-          <section className={workspace.panel} style={{ padding: "1rem", overflowX: "auto" }}>
+        <div className={styles.sectionStack}>
+          <section className={styles.sectionStack}>
             <h2 className={styles.sectionTitle}>{isId ? "Performa Voucher" : "Voucher Performance"}</h2>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.86rem" }}>
-              <thead>
-                <tr style={{ textAlign: "left", borderBottom: "1px solid #2A3530" }}>
-                  <th style={{ padding: "0.5rem" }}>Code</th>
-                  <th style={{ padding: "0.5rem" }}>{isId ? "Nama" : "Campaign"}</th>
-                  <th style={{ padding: "0.5rem" }}>{isId ? "Klaim" : "Claims"}</th>
-                  <th style={{ padding: "0.5rem" }}>{isId ? "Total Diskon" : "Total Discount"}</th>
-                  <th style={{ padding: "0.5rem" }}>{isId ? "Pendapatan Bersih" : "Net Revenue"}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {report.voucherPerformance.map((v) => (
-                  <tr key={v.code} style={{ borderBottom: "1px solid #1E2622" }}>
-                    <td style={{ padding: "0.5rem", fontFamily: "monospace" }}>
-                      {v.code} {v.isFreePlanVoucher && <AdminStatus tone="warning">100% Free</AdminStatus>}
-                    </td>
-                    <td style={{ padding: "0.5rem" }}>{v.name}</td>
-                    <td style={{ padding: "0.5rem" }}>{v.claims}</td>
-                    <td style={{ padding: "0.5rem" }}>${v.discountUsd.toFixed(2)}</td>
-                    <td style={{ padding: "0.5rem" }}>${v.netRevenueUsd.toFixed(2)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            {report.voucherPerformance.length ? (
+              <div className={styles.tableCard}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">{isId ? "Kode" : "Code"}</th>
+                      <th scope="col">{isId ? "Nama" : "Campaign"}</th>
+                      <th scope="col" className={styles.tableAmount}>{isId ? "Klaim" : "Claims"}</th>
+                      <th scope="col" className={styles.tableAmount}>{isId ? "Total Diskon" : "Total Discount"}</th>
+                      <th scope="col" className={styles.tableAmount}>{isId ? "Pendapatan Bersih" : "Net Revenue"}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.voucherPerformance.map((v) => (
+                      <tr key={v.code}>
+                        <td>
+                          <span className={styles.inlineActionRow}>
+                            <span className={styles.tableMono}>{v.code}</span>
+                            {v.isFreePlanVoucher && <AdminStatus tone="warning">100% Free</AdminStatus>}
+                          </span>
+                        </td>
+                        <td>{v.name}</td>
+                        <td className={styles.tableAmount}>{v.claims}</td>
+                        <td className={styles.tableAmount}>${v.discountUsd.toFixed(2)}</td>
+                        <td className={styles.tableAmount}>${v.netRevenueUsd.toFixed(2)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <AdminEmpty icon="tag" title={isId ? "Belum ada klaim voucher" : "No voucher redemptions yet"} />
+            )}
           </section>
 
-          <section className={workspace.panel} style={{ padding: "1rem" }}>
+          <section className={`${workspace.panel} ${styles.panelCard}`}>
             <h2 className={styles.sectionTitle}>{isId ? "Penjualan Paket Top-Up" : "Credit Top-Up Sales"}</h2>
-            <dl className={styles.voucherStatsGrid}>
-              {report.topupPacks.map((p) => (
-                <div key={p.code}>
-                  <dt>{p.code.toUpperCase()}</dt>
-                  <dd>{p.orders} orders · ${p.revenueUsd.toFixed(2)} ({p.creditsSold} cr)</dd>
-                </div>
-              ))}
-            </dl>
+            {report.topupPacks.length ? (
+              <dl className={styles.voucherStatsGrid}>
+                {report.topupPacks.map((p) => (
+                  <div key={p.code}>
+                    <dt>{p.code.toUpperCase()}</dt>
+                    <dd>{p.orders} orders · ${p.revenueUsd.toFixed(2)} ({p.creditsSold} cr)</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <AdminEmpty icon="wallet" title={isId ? "Belum ada penjualan top-up" : "No top-up sales yet"} compact />
+            )}
           </section>
         </div>
       )}
 
       {tab === "ai" && (
-        <div style={{ display: "grid", gap: "1rem" }}>
-          <section className={workspace.panel} style={{ padding: "1.1rem" }}>
+        <div className={styles.sectionStack}>
+          <section className={`${workspace.panel} ${styles.panelCard}`}>
             <h2 className={styles.sectionTitle}>{isId ? "Penggunaan AI per Kategori" : "AI Usage by Kind"}</h2>
             <AiUsageBarChart
               data={report.aiByKind}
+              emptyLabel={emptyChartLabel}
               labels={{ jobs: isId ? "Jumlah Job" : "Jobs", credits: isId ? "Kredit Terpakai" : "Credits Spent" }}
             />
           </section>
 
-          <section className={workspace.panel} style={{ padding: "1rem" }}>
+          <section className={`${workspace.panel} ${styles.panelCard}`}>
             <h2 className={styles.sectionTitle}>{isId ? "Aktivitas Produk & Kesehatan Provider" : "Product Engagement & Provider Health"}</h2>
             <dl className={styles.voucherStatsGrid}>
               <div><dt>{isId ? "Universe" : "Universes"}</dt><dd>{report.engagement.activeUniverses}</dd></div>
@@ -274,32 +346,38 @@ export function AdminAnalyticsDashboard({
             </dl>
           </section>
 
-          <section className={workspace.panel} style={{ padding: "1rem", overflowX: "auto" }}>
+          <section className={styles.sectionStack}>
             <h3 className={styles.sectionTitle}>{isId ? "Ekonomi per Model AI" : "AI Model Unit Economics"}</h3>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.84rem" }}>
-              <thead>
-                <tr style={{ textAlign: "left", borderBottom: "1px solid #2A3530" }}>
-                  <th style={{ padding: "0.5rem" }}>Model</th>
-                  <th style={{ padding: "0.5rem" }}>Kind</th>
-                  <th style={{ padding: "0.5rem" }}>Jobs</th>
-                  <th style={{ padding: "0.5rem" }}>Fail %</th>
-                  <th style={{ padding: "0.5rem" }}>Credits</th>
-                  <th style={{ padding: "0.5rem" }}>Est. Cost</th>
-                </tr>
-              </thead>
-              <tbody>
-                {report.aiModels.map((m) => (
-                  <tr key={m.modelCode} style={{ borderBottom: "1px solid #1E2622" }}>
-                    <td style={{ padding: "0.5rem", fontFamily: "monospace" }}>{m.modelCode}</td>
-                    <td style={{ padding: "0.5rem" }}>{m.kind}</td>
-                    <td style={{ padding: "0.5rem" }}>{m.jobs}</td>
-                    <td style={{ padding: "0.5rem" }}>{m.failureRatePct}%</td>
-                    <td style={{ padding: "0.5rem" }}>{m.creditsSpent}</td>
-                    <td style={{ padding: "0.5rem" }}>${m.estimatedCostUsd.toFixed(4)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            {report.aiModels.length ? (
+              <div className={styles.tableCard}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">Model</th>
+                      <th scope="col">{isId ? "Jenis" : "Kind"}</th>
+                      <th scope="col" className={styles.tableAmount}>Jobs</th>
+                      <th scope="col" className={styles.tableAmount}>{isId ? "Gagal %" : "Fail %"}</th>
+                      <th scope="col" className={styles.tableAmount}>{isId ? "Kredit" : "Credits"}</th>
+                      <th scope="col" className={styles.tableAmount}>{isId ? "Est. Biaya" : "Est. Cost"}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.aiModels.map((m) => (
+                      <tr key={m.modelCode}>
+                        <td><span className={styles.tableMono}>{m.modelCode}</span></td>
+                        <td>{m.kind}</td>
+                        <td className={styles.tableAmount}>{m.jobs}</td>
+                        <td className={styles.tableAmount}>{m.failureRatePct}%</td>
+                        <td className={styles.tableAmount}>{m.creditsSpent}</td>
+                        <td className={styles.tableAmount}>${m.estimatedCostUsd.toFixed(4)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <AdminEmpty icon="sliders" title={isId ? "Belum ada data penggunaan model" : "No model usage data yet"} />
+            )}
           </section>
         </div>
       )}

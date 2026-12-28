@@ -103,6 +103,7 @@ export function RelationshipInlineEditor({
         onChange={setLabel}
         max={80}
         required
+        placeholder={t("labelPlaceholder")}
         disabled={busy}
       />
 
@@ -112,6 +113,7 @@ export function RelationshipInlineEditor({
         controlled
         onChange={setReverseLabel}
         max={80}
+        placeholder={t("reverseLabelPlaceholder")}
         disabled={busy}
       />
 
@@ -120,7 +122,7 @@ export function RelationshipInlineEditor({
         value={category}
         controlled
         onChange={(next) => setCategory(next || "other")}
-        options={[...catOptions, { value: "__custom__", label: `+ ${t("customCategoryOption")}` }]}
+        options={[...catOptions, { value: "__custom__", label: t("customCategoryOption") }]}
         required
         disabled={busy}
       />
@@ -178,7 +180,8 @@ export function RelationshipInlineEditor({
         onChange={setDescription}
         multiline
         rows={3}
-        max={2000}
+        max={6000}
+        placeholder={t("descriptionPlaceholder")}
         disabled={busy}
       />
 

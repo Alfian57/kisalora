@@ -387,7 +387,7 @@ export async function analyzeShotVisualConsistency(
   // Only allow live paid Vertex AI Vision LLM when:
   // (1) explicit provider consent is provided,
   // (2) actor has owner/editor role (never read-only reviewer),
-  // (3) the universe's effective plan includes advancedContinuity (Creator/Studio or active One-Project Pass), and
+  // (3) the universe's effective plan includes advancedContinuity (Creator/Studio), and
   // (4) Vertex AI provider is enabled in dynamic provider settings.
   const canInvokeLiveVision = shotBuf !== sampledFrame
     && llmMode === "live"
@@ -398,7 +398,7 @@ export async function analyzeShotVisualConsistency(
   if (canInvokeLiveVision) {
     const [role, effective, vertexCfg] = await Promise.all([
       getUniverseRole(actorId, row.universeId),
-      db.transaction((tx) => readEffectivePlan(tx, row.ownerUserId, new Date(), row.universeId)),
+      db.transaction((tx) => readEffectivePlan(tx, row.ownerUserId, new Date())),
       getEffectiveProviderConfig(db, "vertex"),
     ]);
     vertexMaxJobMicroUsd = vertexCfg.maxJobMicroUsd;

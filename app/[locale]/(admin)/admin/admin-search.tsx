@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { z } from "zod";
 import { Icon, type IconName } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { adminRequest } from "./admin-api";
 import styles from "./admin-search.module.css";
@@ -18,7 +19,6 @@ type AccountMatches = { term: string; accounts: z.infer<typeof matchesSchema>; f
 
 export function AdminSearch({ base, locale, pages }: { base: string; locale: string; pages: PageResult[] }) {
   const t = useTranslations("admin");
-  const h = useTranslations("hub");
   const router = useRouter();
   const pathname = usePathname();
   const uid = useId();
@@ -71,7 +71,7 @@ export function AdminSearch({ base, locale, pages }: { base: string; locale: str
       } catch {
         if (!controller.signal.aborted) setMatches({ term: lookup, accounts: [], failed: true });
       }
-    }, 250);
+    }, 300);
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [lookup]);
 
@@ -155,66 +155,112 @@ export function AdminSearch({ base, locale, pages }: { base: string; locale: str
     function group(title: string, entries: Result[], offset: number) {
       if (!entries.length) return null;
       const heading = `${list}-group-${offset}`;
-      return <div role="group" aria-labelledby={heading} className={styles.group}>
-        <div id={heading} className={styles.groupTitle}>{title}</div>
-        {entries.map((result, i) => <div role="option" id={`${list}-${i + offset}`} key={result.href}
-          aria-selected={result.href === selected} aria-current={result.href === pathname ? "page" : undefined}
-          className={styles.option} onMouseMove={() => setSelected(result.href)}
-          onMouseDown={(event) => event.preventDefault()} onClick={() => choose(result)}>
-          <Icon name={result.icon} size={17} />
-          <span><strong>{result.title}</strong>{result.description && <small>{result.description}</small>}</span>
-          <Icon name="chevronRight" size={15} />
-        </div>)}
-      </div>;
+      return (
+        <div role="group" aria-labelledby={heading} className={styles.group}>
+          <div id={heading} className={styles.groupTitle}>{title}</div>
+          {entries.map((result, i) => (
+            <div
+              role="option"
+              id={`${list}-${i + offset}`}
+              key={result.href}
+              aria-selected={result.href === selected}
+              aria-current={result.href === pathname ? "page" : undefined}
+              className={styles.option}
+              onMouseMove={() => setSelected(result.href)}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => choose(result)}
+            >
+              <Icon name={result.icon} size={17} />
+              <span><strong>{result.title}</strong>{result.description && <small>{result.description}</small>}</span>
+            </div>
+          ))}
+        </div>
+      );
     }
 
-    return <>
-      <div className={styles.field}>
-        <Icon name="search" size={17} />
-        <input ref={ref} role="combobox" aria-label={t("globalSearch")} aria-autocomplete="list"
-          aria-expanded={expanded} aria-controls={expanded ? list : undefined}
-          aria-activedescendant={expanded && index >= 0 ? `${list}-${index}` : undefined}
-          autoComplete="off" spellCheck={false} maxLength={120} placeholder={t("globalSearch")}
-          value={query} onFocus={() => setSurface(variant)} onClick={() => setSurface(variant)} onKeyDown={onKeyDown}
-          onChange={(event) => {
-            const value = event.target.value;
-            if (value.trim() !== term) setMatches(null);
-            setQuery(value);
-            setSelected(null);
-            setSurface(variant);
-          }} />
-        {variant === "desktop" && !query && <kbd aria-hidden="true">Ctrl K</kbd>}
-      </div>
-      {expanded && <div className={variant === "desktop" ? styles.dropdown : styles.dialogResults}>
-        <div role="listbox" id={list} aria-label={t("searchResults")} className={styles.list}>
-          {group(t("searchPages"), sections, 0)}
-          {group(t("accounts"), accounts, sections.length)}
+    return (
+      <>
+        <div className={styles.field}>
+          <Icon name="search" size={16} />
+          <input
+            ref={ref}
+            role="combobox"
+            aria-label={t("globalSearch")}
+            aria-autocomplete="list"
+            aria-expanded={expanded}
+            aria-controls={expanded ? list : undefined}
+            aria-activedescendant={expanded && index >= 0 ? `${list}-${index}` : undefined}
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={120}
+            placeholder={t("globalSearch")}
+            value={query}
+            onFocus={() => setSurface(variant)}
+            onClick={() => setSurface(variant)}
+            onKeyDown={onKeyDown}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (value.trim() !== term) setMatches(null);
+              setQuery(value);
+              setSelected(null);
+              setSurface(variant);
+            }}
+          />
+          {variant === "desktop" && !query && <kbd aria-hidden="true">Ctrl K</kbd>}
         </div>
-        <p className={styles.feedback} role="status">
-          {pending ? t("searchingAccounts") : !current && term.length === 1 ? t("typeMoreForAccounts")
-            : !current?.failed && (results.length ? t("searchResultCount", { count: results.length }) : t("noSearchResults"))}
-        </p>
-        {current?.failed && <p className={styles.feedback} role="status">{t("accountSuggestionsFailed")}</p>}
-      </div>}
-    </>;
+        {expanded && (
+          <div className={variant === "desktop" ? styles.dropdown : styles.dialogResults}>
+            <div role="listbox" id={list} aria-label={t("searchResults")} className={styles.list}>
+              {group(t("searchPages"), sections, 0)}
+              {group(t("accounts"), accounts, sections.length)}
+            </div>
+            <p className={styles.feedback} role="status">
+              {pending ? t("searchingAccounts") : !current && term.length === 1 ? t("typeMoreForAccounts")
+                : !current?.failed && (results.length ? t("searchResultCount", { count: results.length }) : t("noSearchResults"))}
+            </p>
+            {current?.failed && <p className={styles.feedback} role="status">{t("accountSuggestionsFailed")}</p>}
+          </div>
+        )}
+      </>
+    );
   }
 
-  return <div className={styles.slot}>
-    <div ref={desktop} className={styles.desktop} onBlur={(event) => {
-      if (!event.relatedTarget || !event.currentTarget.contains(event.relatedTarget)) reset();
-    }}>
-      {field("desktop", input)}
+  return (
+    <div className={styles.slot}>
+      <div
+        ref={desktop}
+        className={styles.desktop}
+        onBlur={(event) => {
+          if (!event.relatedTarget || !event.currentTarget.contains(event.relatedTarget)) reset();
+        }}
+      >
+        {field("desktop", input)}
+      </div>
+      <Tooltip content={t("globalSearch")} side="bottom">
+        <button
+          className={styles.mobileTrigger}
+          ref={trigger}
+          type="button"
+          aria-label={t("globalSearch")}
+          aria-haspopup="dialog"
+          onClick={openMobile}
+        >
+          <Icon name="search" size={20} />
+        </button>
+      </Tooltip>
+      <WorkspaceDialog
+        ref={dialog}
+        title={t("globalSearch")}
+        wide
+        onClose={() => {
+          if (restoreMobileFocus.current) {
+            reset();
+            trigger.current?.focus();
+          }
+        }}
+      >
+        <div className={styles.mobileField}>{field("mobile", mobileInput)}</div>
+      </WorkspaceDialog>
     </div>
-    <button className={styles.mobileTrigger} ref={trigger} type="button" aria-label={t("globalSearch")}
-      aria-haspopup="dialog" onClick={openMobile}><Icon name="search" size={21} /></button>
-    <WorkspaceDialog ref={dialog} title={t("globalSearch")} wide onClose={() => {
-      if (restoreMobileFocus.current) {
-        reset();
-        trigger.current?.focus();
-      }
-    }} headerAction={<button className={styles.close} type="button" aria-label={h("close")}
-      onClick={() => dialog.current?.close()}><Icon name="close" /></button>}>
-      <div className={styles.mobileField}>{field("mobile", mobileInput)}</div>
-    </WorkspaceDialog>
-  </div>;
+  );
 }

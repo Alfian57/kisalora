@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ConfirmationDialog } from "@/app/confirmation-button";
 import { Icon, type IconName } from "@/app/studio-icon";
+import { StudioHubEmpty } from "../../hub/studio-hub-ui";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { CharacterHistoryChangeType } from "@/db/schema";
 import type { CharacterHistoryEntry } from "@/modules/story/character-history";
@@ -89,18 +90,15 @@ export function CharacterHistoryPanel({
       <p className={css.historyIntro}>{t("historySubtitle")}</p>
 
       {loading ? (
-        <div className={css.historyEmpty}>
-          <Icon name="history" size={20} />
-          <p>{t("loading")}</p>
-        </div>
+        <StudioHubEmpty embedded headingLevel={3} icon="history" title={t("loading")} />
       ) : !entries.length ? (
-        <div className={css.historyEmpty}>
-          <span className={css.historyEmptyIcon}>
-            <Icon name="history" size={18} />
-          </span>
-          <strong>{t("historyEmptyTitle")}</strong>
-          <p>{t("historyEmptyBody")}</p>
-        </div>
+        <StudioHubEmpty
+          embedded
+          headingLevel={3}
+          icon="history"
+          title={t("historyEmptyTitle")}
+          description={t("historyEmptyBody")}
+        />
       ) : (
         <div className={css.historyTimeline} role="list">
           {entries.map((entry, index) => {

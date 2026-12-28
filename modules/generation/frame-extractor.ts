@@ -101,7 +101,7 @@ export async function extractAndPersistVideoTailFrame(
       })
       .where(eq(storedImages.id, tailId));
 
-    const { limits } = await readEffectivePlan(tx, input.ownerUserId, input.now, input.universeId);
+    const { limits } = await readEffectivePlan(tx, input.ownerUserId, input.now);
     await enforceAccountCapacity(tx, input.ownerUserId, limits);
     await tx
       .insert(assetDependencies)

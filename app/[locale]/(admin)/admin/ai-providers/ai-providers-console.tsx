@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
+import { useBrowseUrl } from "@/app/browse-url";
 import { Icon } from "@/app/studio-icon";
 import workspace from "@/app/workspace.module.css";
 import { notifySuccess } from "@/lib/ui/toast";
@@ -12,6 +13,8 @@ import { ProviderBillingCard } from "./provider-billing-card";
 import { ProviderCredentialsCard } from "./provider-credentials-card";
 import { ProviderSettingsCard } from "./provider-settings-card";
 import { ReauthDialog } from "./reauth-dialog";
+
+const PROVIDER_TABS: readonly ActiveAiProvider[] = ["elevenlabs", "vertex", "alibaba"];
 
 export function AiProvidersConsole({
   initialOverview,
@@ -25,8 +28,12 @@ export function AiProvidersConsole({
   description: string;
 }) {
   const isId = locale === "id";
+  const { params, pushLocal } = useBrowseUrl();
   const [overview, setOverview] = useState<AdminAiProvidersOverview>(initialOverview);
-  const [activeTab, setActiveTab] = useState<ActiveAiProvider>("elevenlabs");
+  const rawProvider = params.get("provider");
+  const activeTab: ActiveAiProvider = PROVIDER_TABS.includes(rawProvider as ActiveAiProvider)
+    ? (rawProvider as ActiveAiProvider)
+    : "elevenlabs";
   const [reauthOpen, setReauthOpen] = useState(false);
   const pendingRetryRef = useRef<(() => Promise<void>) | null>(null);
 
@@ -67,46 +74,49 @@ export function AiProvidersConsole({
 
   return (
     <div className={styles.pageStack}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
-        <AdminHeading icon="sparkles" title={title} description={description} />
-        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <AdminStatus tone={overview.generationMode === "live" ? "success" : "warning"}>
-            Media: {overview.generationMode}
-          </AdminStatus>
-          <AdminStatus tone={overview.llmMode === "live" ? "success" : "warning"}>
-            LLM: {overview.llmMode}
-          </AdminStatus>
-          <button
-            type="button"
-            className={overview.reauth.verified ? workspace.secondary : workspace.primary}
-            onClick={() => {
-              pendingRetryRef.current = null;
-              setReauthOpen(true);
-            }}
-          >
-            <Icon name="lock" size={14} />
-            {overview.reauth.verified
-              ? (isId ? "Sesi Sensitif Terbuka" : "Sensitive Controls Unlocked")
-              : (isId ? "Buka Akses Sensitif" : "Unlock Sensitive Controls")}
-          </button>
-        </div>
-      </div>
+      <AdminHeading
+        title={title}
+        description={description}
+        action={(
+          <div className={styles.statusGroup}>
+            <AdminStatus tone={overview.generationMode === "live" ? "success" : "warning"}>
+              Media: {overview.generationMode}
+            </AdminStatus>
+            <AdminStatus tone={overview.llmMode === "live" ? "success" : "warning"}>
+              LLM: {overview.llmMode}
+            </AdminStatus>
+            <button
+              type="button"
+              className={overview.reauth.verified ? workspace.secondary : workspace.primary}
+              onClick={() => {
+                pendingRetryRef.current = null;
+                setReauthOpen(true);
+              }}
+            >
+              <Icon name="lock" size={14} />
+              {overview.reauth.verified
+                ? (isId ? "Sesi Sensitif Terbuka" : "Sensitive Controls Unlocked")
+                : (isId ? "Buka Akses Sensitif" : "Unlock Sensitive Controls")}
+            </button>
+          </div>
+        )}
+      />
 
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }} role="tablist" aria-label={title}>
+      <div className={styles.reviewTabs} role="tablist" aria-label={title}>
         {overview.providers.map((item) => {
           const selected = item.provider === activeTab;
+          const activeKeyCount = item.keys.filter((k) => k.enabled).length;
           return (
             <button
               key={item.provider}
               type="button"
               role="tab"
               aria-selected={selected}
-              className={selected ? workspace.primary : workspace.secondary}
-              onClick={() => setActiveTab(item.provider)}
+              onClick={() => pushLocal({ provider: item.provider === "elevenlabs" ? null : item.provider })}
             >
               <span>{item.displayName}</span>
-              <span style={{ opacity: 0.85, fontSize: "0.78rem" }}>
-                ({item.config.enabled ? (isId ? "ON" : "ON") : "OFF"} · {item.keys.filter((k) => k.enabled).length} {isId ? "kunci" : "keys"})
+              <span className={styles.reviewTabCount}>
+                {item.config.enabled ? "ON" : "OFF"} · {activeKeyCount} {isId ? "kunci" : "keys"}
               </span>
             </button>
           );
@@ -114,7 +124,7 @@ export function AiProvidersConsole({
       </div>
 
       {activeSnapshot && (
-        <div key={`${activeSnapshot.provider}:${activeSnapshot.config.updatedAt}`} style={{ display: "grid", gap: "1rem" }}>
+        <div key={`${activeSnapshot.provider}:${activeSnapshot.config.updatedAt}`} className={styles.sectionStack}>
           <ProviderBillingCard snapshot={activeSnapshot} isId={isId} />
           <ProviderSettingsCard
             snapshot={activeSnapshot}

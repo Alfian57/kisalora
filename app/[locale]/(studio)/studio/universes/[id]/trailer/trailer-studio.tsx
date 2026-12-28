@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import { formatAppDateTime } from "@/lib/time/jakarta";
@@ -17,6 +18,7 @@ import {
 } from "@/modules/trailer/contracts";
 import { studioPath } from "@/modules/universe/preferences";
 import css from "../production.module.css";
+import trailer from "./trailer-studio.module.css";
 
 type TrailerRow = {
   id: string;
@@ -68,6 +70,7 @@ export function TrailerStudio({
   const [sourceStoryId, setSourceStoryId] = useState(stories[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [lastCreatedStoryId, setLastCreatedStoryId] = useState<string | null>(null);
+  const selectedPreset = TRAILER_PRESET_CATALOG.find((item) => item.code === preset);
 
   async function handleGenerate(event: FormEvent) {
     event.preventDefault();
@@ -114,30 +117,31 @@ export function TrailerStudio({
   }
 
   return (
-    <section className={css.workspace} style={{ padding: "1.25rem", display: "grid", gap: "1.25rem", alignContent: "start" }}>
+    <section className={`${css.workspace} ${trailer.workspace}`}>
       <header className={css.tools}>
         <Icon name="film" size={20} />
-        <div>
-          <h1 style={{ margin: 0 }}>{heading}</h1>
-          <p className={css.muted} style={{ margin: "2px 0 0" }}>{t("subtitle", { name: universeName })}</p>
+        <div className={trailer.headingGroup}>
+          <h1>{heading}</h1>
+          <p className={css.muted}>{t("subtitle", { name: universeName })}</p>
         </div>
         <span className={css.grow} />
-        <span className={css.muted}>{t("mediaReady", { visuals: visualCount, audio: audioCount })}</span>
+        <span className={trailer.mediaSummary}>{t("mediaReady", { visuals: visualCount, audio: audioCount })}</span>
       </header>
 
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.3fr) minmax(0, 1fr)", gap: "1.25rem", alignItems: "start" }}>
-        <form className={css.panel} onSubmit={handleGenerate} style={{ display: "grid", gap: "1rem", padding: "1.15rem" }}>
-          <div style={{ display: "grid", gap: "0.5rem" }}>
+      <div className={trailer.layout}>
+        <form className={`${css.panel} ${trailer.card}`} onSubmit={handleGenerate}>
+          <div className={trailer.presetGroup}>
             <FieldCaption required>{t("presetLabel")}</FieldCaption>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0.65rem" }}>
+            <div className={trailer.presets} role="group" aria-label={t("presetLabel")}>
               {TRAILER_PRESET_CATALOG.map((item) => {
                 const selected = preset === item.code;
                 return (
                   <button
                     key={item.code}
                     type="button"
-                    className={selected ? css.primary : css.btn}
-                    style={{ textAlign: "left", display: "grid", gap: "0.25rem", padding: "0.75rem", height: "auto" }}
+                    className={trailer.preset}
+                    aria-pressed={selected}
+                    disabled={busy || !editable}
                     onClick={() => {
                       setPreset(item.code);
                       if (autoMode) {
@@ -147,27 +151,26 @@ export function TrailerStudio({
                     }}
                   >
                     <strong>{isId ? item.labelId : item.labelEn}</strong>
-                    <small style={{ opacity: 0.85, fontWeight: 400 }}>
-                      {isId ? item.descriptionId : item.descriptionEn}
-                    </small>
+
                   </button>
                 );
               })}
             </div>
+            {selectedPreset && <p className={trailer.hint}>{isId ? selectedPreset.descriptionId : selectedPreset.descriptionEn}</p>}
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "0.75rem" }}>
+          <div className={trailer.fields}>
             <label>
-              <FieldCaption>{t("modeLabel")}</FieldCaption>
-              <select value={mode} disabled={busy} onChange={(e) => setMode(e.target.value as TrailerMode)}>
+              <FieldCaption required>{t("modeLabel")}</FieldCaption>
+              <select required value={mode} disabled={busy} onChange={(e) => setMode(e.target.value as TrailerMode)}>
                 <option value="remix_existing">{t("modes.remix_existing")}</option>
                 <option value="generate_fresh">{t("modes.generate_fresh")}</option>
               </select>
             </label>
 
             <label>
-              <FieldCaption>{t("aspectLabel")}</FieldCaption>
-              <select value={aspectRatio} disabled={busy || autoMode} onChange={(e) => setAspectRatio(e.target.value as TrailerAspectRatio)}>
+              <FieldCaption required>{t("aspectLabel")}</FieldCaption>
+              <select required value={aspectRatio} disabled={busy || autoMode} onChange={(e) => setAspectRatio(e.target.value as TrailerAspectRatio)}>
                 {trailerAspectRatios.map((r) => (
                   <option key={r} value={r}>{r}</option>
                 ))}
@@ -175,9 +178,10 @@ export function TrailerStudio({
             </label>
 
             <label>
-              <FieldCaption>{t("durationLabel")}</FieldCaption>
-              <input
+              <FieldCaption required>{t("durationLabel")}</FieldCaption>
+              <input placeholder="15"
                 type="number"
+                required
                 min={10}
                 max={60}
                 value={targetDurationSec}
@@ -187,7 +191,7 @@ export function TrailerStudio({
             </label>
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+          <div className={trailer.fields}>
             <label>
               <FieldCaption>{t("taglineLabel")}</FieldCaption>
               <input
@@ -220,18 +224,18 @@ export function TrailerStudio({
             </label>
           )}
 
-          <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap" }}>
-            <label style={{ display: "flex", gap: "0.45rem", alignItems: "center", fontSize: "0.88rem" }}>
+          <div className={trailer.toggles}>
+            <label className={trailer.toggleRow}>
               <input type="checkbox" checked={autoMode} disabled={busy} onChange={(e) => setAutoMode(e.target.checked)} />
               <span>{t("autoModeToggle")}</span>
             </label>
-            <label style={{ display: "flex", gap: "0.45rem", alignItems: "center", fontSize: "0.88rem" }}>
+            <label className={trailer.toggleRow}>
               <input type="checkbox" checked={includeKineticTitles} disabled={busy} onChange={(e) => setIncludeKineticTitles(e.target.checked)} />
               <span>{t("kineticTitlesToggle")}</span>
             </label>
           </div>
 
-          <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", alignItems: "center" }}>
+          <div className={trailer.actions}>
             <button type="submit" className={css.primary} disabled={!editable || busy}>
               <Icon name="sparkles" size={15} />
               {busy ? t("generating") : t("generateAction")}
@@ -249,23 +253,23 @@ export function TrailerStudio({
           </div>
         </form>
 
-        <section className={css.panel} style={{ display: "grid", gap: "0.75rem", padding: "1.15rem" }}>
-          <h2 style={{ margin: 0, fontSize: "1rem" }}>{t("historyTitle")} ({trailers.length})</h2>
+        <section className={`${css.panel} ${trailer.card}`}>
+          <h2 className={trailer.historyTitle}>{t("historyTitle")} ({trailers.length})</h2>
           {trailers.length === 0 ? (
-            <p className={css.muted} style={{ margin: 0 }}>{t("historyEmpty")}</p>
+            <StudioHubEmpty embedded headingLevel={3} icon="film" title={t("historyTitle")} description={t("historyEmpty")} />
           ) : (
-            <div style={{ display: "grid", gap: "0.65rem" }}>
+            <div className={trailer.historyList}>
               {trailers.map((item) => (
-                <article key={item.id} className={css.tight} style={{ border: "1px solid var(--studio-border)", borderRadius: 10, padding: "0.75rem" }}>
+                <article key={item.id} className={trailer.historyItem}>
                   <div className={css.row}>
                     <strong>{item.storyTitle ?? item.preset}</strong>
-                    <span className={css.muted} style={{ marginLeft: "auto", fontSize: "0.8rem" }}>
+                    <span className={`${css.muted} ${trailer.historyMeta}`}>
                       {item.aspectRatio} · {item.targetDurationSec}s
                     </span>
                   </div>
                   <small className={css.muted}>{formatAppDateTime(item.createdAt, isId ? "id" : "en")}</small>
                   {item.storyId && (
-                    <div className={css.row} style={{ marginTop: "0.5rem" }}>
+                    <div className={`${css.row} ${trailer.historyActions}`}>
                       <Link className={css.btn} href={studioPath(path, "edit", item.storyId)}>
                         <Icon name="scissors" size={13} />{t("openInSequencer")}
                       </Link>

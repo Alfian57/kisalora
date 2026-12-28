@@ -3,10 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BrowseSearchInput } from "@/app/browse-search-input";
+import { useLocalBrowseSearch } from "@/app/browse-url";
 import { Icon, type IconName } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import type { UniverseSearchItem, UniverseSearchResult } from "@/modules/universe/search";
+import { StudioHubEmpty } from "../hub/studio-hub-ui";
 import styles from "./universe-command-palette.module.css";
 
 type PaletteRow = {
@@ -46,9 +49,10 @@ export function UniverseCommandPalette({
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
+  const { query, onSearch } = useLocalBrowseSearch("jumpQ");
   const [loading, setLoading] = useState(false);
-  const [data, setData] = useState<UniverseSearchResult | null>(null);
+  const [result, setResult] = useState<{ query: string; universeId: string; locale: string; data: UniverseSearchResult } | null>(null);
+  const data = result?.query === query && result.universeId === universeId && result.locale === locale ? result.data : null;
   const [activeIndex, setActiveIndex] = useState(0);
 
   const openPalette = useCallback(() => {
@@ -57,8 +61,9 @@ export function UniverseCommandPalette({
   }, []);
 
   const closePalette = useCallback(() => {
+    onSearch("");
     setOpen(false);
-  }, []);
+  }, [onSearch]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -99,16 +104,16 @@ export function UniverseCommandPalette({
         });
         if (!response.ok) return;
         const payload = (await response.json()) as { data?: UniverseSearchResult };
-        if (payload.data) {
-          setData(payload.data);
+        if (payload.data && !controller.signal.aborted) {
+          setResult({ query, universeId, locale, data: payload.data });
           setActiveIndex(0);
         }
       } catch {
         // Ignore abort/network race
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
-    }, query ? 140 : 0);
+    }, 0);
 
     return () => {
       window.clearTimeout(timer);
@@ -168,18 +173,18 @@ export function UniverseCommandPalette({
 
   const navigate = useCallback((href: string) => {
     closePalette();
-    setQuery("");
     router.push(href);
   }, [closePalette, router]);
 
   function handleInputKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
       setActiveIndex((prev) => (rows.length ? (prev + 1) % rows.length : 0));
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
       setActiveIndex((prev) => (rows.length ? (prev - 1 + rows.length) % rows.length : 0));
-    } else if (event.key === "Enter" && rows[activeIndex]) {
+    } else if (event.key === "Enter" && event.currentTarget.value.trim() === query && rows[activeIndex]) {
       event.preventDefault();
       navigate(rows[activeIndex].href);
     }
@@ -206,7 +211,7 @@ export function UniverseCommandPalette({
         className={styles.dialog}
         title={t("quickJumpTitle")}
         onClose={() => {
-          setOpen(false);
+          closePalette();
           triggerRef.current?.focus();
         }}
         headerAction={
@@ -224,20 +229,13 @@ export function UniverseCommandPalette({
       >
         <div className={styles.searchBar}>
           <Icon name="search" size={16} />
-          <input
-            ref={inputRef}
-            type="search"
-            value={query}
-            placeholder={t("quickJumpPlaceholder")}
-            aria-label={t("quickJumpPlaceholder")}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={handleInputKeyDown}
-          />
+          {open && <BrowseSearchInput ref={inputRef} query={query} onSearch={onSearch}
+            placeholder={t("quickJumpPlaceholder")} label={t("quickJumpPlaceholder")} onKeyDown={handleInputKeyDown} />}
         </div>
 
         <div className={styles.results} role="listbox" aria-busy={loading || undefined}>
           {grouped.length === 0 ? (
-            <p className={styles.empty}>{t("quickJumpEmpty")}</p>
+            <StudioHubEmpty embedded headingLevel={3} icon="search" title={t("quickJumpEmpty")} />
           ) : (
             grouped.map(([groupTitle, entries]) => (
               <section key={groupTitle} className={styles.section}>
@@ -258,7 +256,6 @@ export function UniverseCommandPalette({
                       <span className={styles.itemTitle}>{row.title}</span>
                       {row.subtitle && <span className={styles.itemSub}>· {row.subtitle}</span>}
                     </span>
-                    <Icon name="arrowRight" size={14} />
                   </button>
                 ))}
               </section>

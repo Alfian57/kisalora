@@ -70,20 +70,21 @@ export function ScriptSupervisorBoard({ storyId }: { storyId: string }) {
 
       {open && board && (
         <div style={{ display: "grid", gap: 10 }}>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: 12 }}>
+          <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 12, alignItems: "center" }}>
             <span
               style={{
-                padding: "3px 9px",
-                borderRadius: 999,
-                background: board.masterStyleAssetId ? "rgba(16, 37, 31, 0.75)" : "rgba(223, 190, 120, 0.14)",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
                 color: board.masterStyleAssetId ? "#8EC4A0" : "#DFBE78",
               }}
             >
+              <Icon name={board.masterStyleAssetId ? "check" : "warning"} size={13} />
               {board.masterStyleAssetId
-                ? (isId ? "✓ Master Style Anchor Aktif" : "✓ Master Style Anchor Active")
-                : (isId ? "⚠ Master Style Anchor Belum Diset" : "⚠ Master Style Anchor Unset")}
+                ? (isId ? "Master Style Anchor Aktif" : "Master Style Anchor Active")
+                : (isId ? "Master Style Anchor Belum Diset" : "Master Style Anchor Unset")}
             </span>
-            <span style={{ padding: "3px 9px", borderRadius: 999, background: "rgba(16, 37, 31, 0.55)", color: "#F1EFE7" }}>
+            <span style={{ color: "var(--studio-muted)" }}>
               {board.headlessSheetDefault
                 ? (isId ? "Mode Default: 3-Panel Headless" : "Default Sheet: 3-Panel Headless")
                 : (isId ? "Mode Default: Classic Turnaround" : "Default Sheet: Classic Turnaround")}
@@ -137,10 +138,11 @@ export function ScriptSupervisorBoard({ storyId }: { storyId: string }) {
                       {row.location ? (
                         <div>
                           <div>{`${row.location.name} (${row.location.environmentState})`}</div>
-                          <small style={{ color: row.location.goldenRulesReady ? "#8EC4A0" : "#DFBE78" }}>
+                          <small style={{ display: "inline-flex", alignItems: "center", gap: 4, color: row.location.goldenRulesReady ? "#8EC4A0" : "#DFBE78" }}>
+                            <Icon name={row.location.goldenRulesReady ? "check" : "warning"} size={12} />
                             {row.location.goldenRulesReady
-                              ? (isId ? "✓ 3 Aturan Siap" : "✓ Golden 3 Ready")
-                              : (isId ? "⚠ Lengkapi Jangkar/Cahaya" : "⚠ Complete Anchor/Light")}
+                              ? (isId ? "3 Aturan Siap" : "Golden 3 Ready")
+                              : (isId ? "Lengkapi Jangkar/Cahaya" : "Complete Anchor/Light")}
                           </small>
                         </div>
                       ) : (

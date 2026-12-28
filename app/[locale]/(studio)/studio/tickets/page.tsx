@@ -6,10 +6,19 @@ import { TicketsStudioClient } from "./tickets-studio-client";
 
 export const instant = false;
 
-export default async function StudioTicketsPage() {
-  const locale = await getLocale();
+export default async function StudioTicketsPage({
+  searchParams,
+}: PageProps<"/[locale]/studio/tickets">) {
+  const [locale, query] = await Promise.all([getLocale(), searchParams]);
   const account = await requireAccount(locale);
-  const initial = await listUserTickets(account.id, userTicketFilterSchema.parse({}));
+  const parsedStatus = userTicketFilterSchema.shape.status.safeParse(query.status);
+  const parsedSearch = userTicketFilterSchema.shape.q.safeParse(query.q);
+  const initialStatus = parsedStatus.success ? parsedStatus.data : "all";
+  const initialSearch = parsedSearch.success ? parsedSearch.data ?? "" : "";
+  const initial = await listUserTickets(account.id, userTicketFilterSchema.parse({
+    status: initialStatus,
+    q: initialSearch,
+  }));
   const initialDetail = initial.items[0]
     ? await getUserTicketDetail(account.id, initial.items[0].id)
     : null;
@@ -19,6 +28,8 @@ export default async function StudioTicketsPage() {
       initialItems={initial.items}
       initialNextCursor={initial.nextCursor}
       initialDetail={initialDetail}
+      initialStatus={initialStatus}
+      initialSearch={initialSearch}
       locale={locale}
     />
   );

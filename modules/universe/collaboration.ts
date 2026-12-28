@@ -73,7 +73,7 @@ export async function createInvitation(ownerId: string, universeId: string, valu
       const [projectState] = await tx.select({ ownerUserId: universes.ownerUserId, archivedAt: universes.archivedAt,
         deletedAt: universes.deletedAt }).from(universes).where(eq(universes.id, universeId)).for("update");
       if (!projectState || projectState.ownerUserId !== ownerId || projectState.archivedAt || projectState.deletedAt) throw notFound();
-      const effectivePlan = await readEffectivePlan(tx, ownerId, now, universeId);
+      const effectivePlan = await readEffectivePlan(tx, ownerId, now);
       const maxCollaborators = effectivePlan.limits.collaborators ?? 0;
       if (maxCollaborators <= 0) {
         throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
@@ -161,7 +161,7 @@ export async function acceptInvitation(userId: string, token: string) {
       const [project] = await tx.select({ id: universes.id, archivedAt: universes.archivedAt, deletedAt: universes.deletedAt })
         .from(universes).where(eq(universes.id, invitation.invitation.universeId)).for("update");
       if (!project || project.deletedAt || project.archivedAt) throw notFound();
-      const { limits } = await readEffectivePlan(tx, invitation.ownerUserId, new Date(), project.id);
+      const { limits } = await readEffectivePlan(tx, invitation.ownerUserId);
       const [{ memberCount }] = await tx
         .select({ memberCount: count() })
         .from(universeMembers)

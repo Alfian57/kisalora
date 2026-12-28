@@ -8,6 +8,7 @@ import { Tooltip } from "@/app/studio-tooltip";
 import type messages from "@/messages/en.json";
 import type { EntityHistoryEntry } from "@/modules/history/entity-history";
 import type { AssetHistorySnapshot } from "@/modules/history/graph-asset-history";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { EntityHistoryPanel } from "../entity-history-panel";
 import { ResizableColumns } from "../resizable-panels";
 import { HistoryPreviewBanner, StudioEmptyState } from "../studio-cards";
@@ -271,7 +272,7 @@ export function AssetColumns({
                   {inspectorFooterSlot}
                 </>
               ) : (
-                <p className={css.muted}>{t("noAsset")}</p>
+                <StudioHubEmpty embedded headingLevel={3} icon="image" title={inspectorTitle} description={t("noAsset")} />
               )}
             </div>
           ),

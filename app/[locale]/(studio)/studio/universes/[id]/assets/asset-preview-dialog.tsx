@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { BrowseLink } from "@/app/browse-link";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocale, useTranslations } from "next-intl";
@@ -215,7 +215,7 @@ export function AssetPreviewDialog({
         <div className={css.previewFootGroup}>
           <button
             type="button"
-            className={isSelected ? css.bulkBtnPrimary : css.bulkBtn}
+            className={isSelected ? css.bulkBtnActive : css.bulkBtn}
             aria-pressed={isSelected}
             onClick={() => onToggleSelect(item.id)}
           >
@@ -223,8 +223,8 @@ export function AssetPreviewDialog({
             <span>{isSelected ? copy.selected : copy.selectItem}</span>
           </button>
           {item.id !== currentInspectorId && (
-            <Link
-              href={item.detailHref}
+            <BrowseLink
+              changes={{ asset: item.id }}
               prefetch={false}
               className={css.bulkBtn}
               style={{ textDecoration: "none" }}
@@ -232,7 +232,7 @@ export function AssetPreviewDialog({
             >
               <Icon name="sliders" size={14} />
               <span>{copy.viewDetails}</span>
-            </Link>
+            </BrowseLink>
           )}
         </div>
 

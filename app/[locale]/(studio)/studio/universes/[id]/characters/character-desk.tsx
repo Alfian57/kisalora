@@ -14,6 +14,7 @@ import type { NormalizedCreativeConfig } from "@/modules/universe/creative-confi
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { Still, useSave, type Option } from "../creative-ui";
 import type { Person, Usage } from "../reference-data";
+import { StudioHubEmpty } from "../../hub/studio-hub-ui";
 import { AiPromptDialog } from "../ai/ai-prompt-drawer";
 import { CharacterReferenceSheet } from "./character-reference-sheet";
 import {
@@ -265,6 +266,11 @@ export function CharacterDesk({
     <header className={css.tools}>
       <Icon name="users" /><h1>{c("characters")}</h1><span className={css.muted}>{query ? browserTotal : latest.length}</span>
       <span className={css.grow} />
+      {editable && (
+        <button type="button" className={css.btn} onClick={() => setCreate(true)}>
+          <Icon name="plus" size={15} />{c("createCharacter")}
+        </button>
+      )}
       {editable && isOwner && (
         <button type="button" className={css.primary} data-tour="characters-ai" onClick={() => setAiOpen(true)}>
           <Icon name="sparkles" size={15} />{ai("generateCharacter")}
@@ -285,18 +291,26 @@ export function CharacterDesk({
             <div className={css.rail}>
               {searchResults.map((row) => <button type="button" key={row.id} onClick={() => choose(row.id)}
                 className={css.item} aria-current={!create && row.id === person?.id || undefined}>
-                <span className={css.avatar}><Still id={row.imageId} alt="" icon="user" /></span>
+                <span className={css.avatar} data-empty={!row.imageId || undefined}><Still id={row.imageId} alt="" icon="user" size={18} /></span>
                 <span className={css.ellipsis}><strong className={css.ellipsis}>{row.name}</strong>
                   <small className={css.ellipsis}>{row.profile.role || c("character")}</small></span>
               </button>)}
-              {!latest.length ? <div className={css.browserEmpty}>
-                <Icon name="users" size={24} />
-                <h2>{c("characterListEmptyTitle")}</h2>
-                <p>{c("characterListEmptyBody")}</p>
-                {editable && <button type="button" className={css.primary} onClick={() => setCreate(true)}>
-                  <Icon name="plus" size={15} />{c("createCharacter")}
-                </button>}
-              </div> : !searchResults.length && query && <small className={css.browserNoResults}>{t("noItems")}</small>}
+              {!latest.length ? (
+                <StudioHubEmpty
+                  embedded
+                  headingLevel={3}
+                  icon="users"
+                  title={c("characterListEmptyTitle")}
+                  description={c("characterListEmptyBody")}
+                  action={editable ? (
+                    <button type="button" className={css.primary} onClick={() => setCreate(true)}>
+                      <Icon name="plus" size={15} />{c("createCharacter")}
+                    </button>
+                  ) : undefined}
+                />
+              ) : !searchResults.length && query && (
+                <StudioHubEmpty embedded headingLevel={3} icon="search" title={t("noItems")} />
+              )}
               {nextCursor && <button type="button" className={css.btn} onClick={() => push({ cursor: nextCursor })}>{h("more")}</button>}
             </div>
           </div>

@@ -2,10 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { Tooltip } from "@/app/studio-tooltip";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
 import { z } from "zod";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
 import { Icon } from "@/app/studio-icon";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
 import ui from "@/app/workspace.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { requestError } from "../../../studio-actions";
@@ -41,7 +42,6 @@ export function ThumbnailEditorDialog({
 }: EditorDialogProps) {
   const t = useTranslations("analytics.thumbnail");
   const router = useRouter();
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const dragRef = useRef<{ x: number; y: number; panX: number; panY: number; rectW: number; rectH: number } | null>(null);
@@ -52,11 +52,6 @@ export function ThumbnailEditorDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [estimatedKb, setEstimatedKb] = useState<number | null>(null);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (dialog && !dialog.open) dialog.showModal();
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -263,19 +258,14 @@ export function ThumbnailEditorDialog({
   const dims = clampOutputDimensions(transform.outputWidth, transform.outputHeight);
 
   return (
-    <WorkspaceDialog
-      ref={dialogRef}
+    <StudioActionDialog
+      open
       wide
       busy={busy}
       className={css.editorDialog}
       title={t("dialogTitle")}
       description={t("dialogDescription")}
       onClose={onClose}
-      headerAction={
-        <button type="button" className={css.closeBtn} disabled={busy} onClick={onClose} aria-label={t("cancel")}>
-          <Icon name="close" size={16} />
-        </button>
-      }
     >
       <div className={css.editorLayout}>
         <div className={css.stageColumn}>
@@ -315,16 +305,17 @@ export function ThumbnailEditorDialog({
           </div>
 
           <div className={css.stageToolbar}>
-            <button
-              type="button"
-              disabled={busy}
-              className={css.toolBtn}
-              onClick={() => setTransform((p) => ({ ...p, zoom: Math.max(0.5, Number((p.zoom - 0.1).toFixed(2))) }))}
-              title={t("zoomOut")}
-              aria-label={t("zoomOut")}
-            >
-              <Icon name="zoomOut" size={15} />
-            </button>
+            <Tooltip content={t("zoomOut")} wrapDisabled>
+              <button
+                type="button"
+                disabled={busy}
+                className={css.toolBtn}
+                onClick={() => setTransform((p) => ({ ...p, zoom: Math.max(0.5, Number((p.zoom - 0.1).toFixed(2))) }))}
+                aria-label={t("zoomOut")}
+              >
+                <Icon name="zoomOut" size={15} />
+              </button>
+            </Tooltip>
             <input
               type="range"
               className={css.zoomSlider}
@@ -337,38 +328,41 @@ export function ThumbnailEditorDialog({
               onChange={(e) => setTransform((p) => ({ ...p, zoom: Number(e.target.value) / 100 }))}
             />
             <span className={css.zoomReadout}>{Math.round(transform.zoom * 100)}%</span>
-            <button
-              type="button"
-              disabled={busy}
-              className={css.toolBtn}
-              onClick={() => setTransform((p) => ({ ...p, zoom: Math.min(3, Number((p.zoom + 0.1).toFixed(2))) }))}
-              title={t("zoomIn")}
-              aria-label={t("zoomIn")}
-            >
-              <Icon name="zoomIn" size={15} />
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              className={css.toolBtn}
-              onClick={() => setTransform((p) => ({ ...p, zoom: 1, panX: 0, panY: 0 }))}
-              title={t("fitFrame")}
-              aria-label={t("fitFrame")}
-            >
-              <Icon name="fit" size={15} />
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              className={css.toolBtn}
-              data-active={transform.showGrid || undefined}
-              onClick={() => setTransform((p) => ({ ...p, showGrid: !p.showGrid }))}
-              title={t("toggleGrid")}
-              aria-label={t("toggleGrid")}
-              aria-pressed={transform.showGrid}
-            >
-              <Icon name="grid" size={15} />
-            </button>
+            <Tooltip content={t("zoomIn")} wrapDisabled>
+              <button
+                type="button"
+                disabled={busy}
+                className={css.toolBtn}
+                onClick={() => setTransform((p) => ({ ...p, zoom: Math.min(3, Number((p.zoom + 0.1).toFixed(2))) }))}
+                aria-label={t("zoomIn")}
+              >
+                <Icon name="zoomIn" size={15} />
+              </button>
+            </Tooltip>
+            <Tooltip content={t("fitFrame")} wrapDisabled>
+              <button
+                type="button"
+                disabled={busy}
+                className={css.toolBtn}
+                onClick={() => setTransform((p) => ({ ...p, zoom: 1, panX: 0, panY: 0 }))}
+                aria-label={t("fitFrame")}
+              >
+                <Icon name="fit" size={15} />
+              </button>
+            </Tooltip>
+            <Tooltip content={t("toggleGrid")} wrapDisabled>
+              <button
+                type="button"
+                disabled={busy}
+                className={css.toolBtn}
+                data-active={transform.showGrid || undefined}
+                onClick={() => setTransform((p) => ({ ...p, showGrid: !p.showGrid }))}
+                aria-label={t("toggleGrid")}
+                aria-pressed={transform.showGrid}
+              >
+                <Icon name="grid" size={15} />
+              </button>
+            </Tooltip>
           </div>
 
           <div className={css.stageMeta}>
@@ -407,6 +401,6 @@ export function ThumbnailEditorDialog({
           </button>
         </div>
       </div>
-    </WorkspaceDialog>
+    </StudioActionDialog>
   );
 }

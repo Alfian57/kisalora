@@ -1,15 +1,16 @@
 import Link from "next/link";
 import { and, desc, eq } from "drizzle-orm";
 import { getLocale, getMessages } from "next-intl/server";
-import { Icon } from "@/app/studio-icon";
+import styles from "@/app/workspace.module.css";
 import { getDatabase } from "@/db/client";
 import { exportJobs } from "@/db/schema";
 import { requireAccount } from "@/lib/auth/session";
 import { userAvatarUrl } from "@/modules/asset/avatar";
 import { listMcpTokens, type McpTokenSummary } from "@/modules/mcp/tokens";
-import styles from "@/app/workspace.module.css";
+import { StudioHubHeader } from "../hub/studio-hub-ui";
 import { AccountPrivacyPanel } from "./account-privacy-panel";
 import { ProfileForm } from "./profile-form";
+import css from "./settings.module.css";
 
 function countActiveTokens(tokens: McpTokenSummary[]) {
   const now = Date.now();
@@ -43,14 +44,25 @@ export default async function SettingsPage() {
   const activeTokens = countActiveTokens(tokens);
 
   return (
-    <>
-      <h1 className={styles.title}>{copy.settings}</h1>
-      <p className={styles.intro}>{account.email}</p>
-      <div style={{ display: "grid", gap: 20, maxWidth: "48rem" }}>
-        <section className={styles.panel} aria-label={copy.settings}>
+    <div className={css.page}>
+      <StudioHubHeader
+        title={copy.settings}
+        description={isId
+          ? "Kelola profil, bahasa antarmuka, integrasi MCP, dan privasi akunmu."
+          : "Manage your profile, interface language, MCP access, and account privacy."}
+      />
+
+      <div className={css.sections}>
+        <section className={css.card} aria-labelledby="settings-profile-heading">
+          <div className={css.cardHeaderCopy}>
+            <h2 id="settings-profile-heading" className={css.sectionTitle}>
+              {isId ? "Profil" : "Profile"}
+            </h2>
+          </div>
           <ProfileForm
             account={{
               name: account.name,
+              email: account.email,
               locale: account.locale,
               avatarUrl: userAvatarUrl(account.id, account.image),
             }}
@@ -60,25 +72,29 @@ export default async function SettingsPage() {
         </section>
 
         <section
-          className={styles.panel}
-          aria-label={isId ? "Setup MCP & Personal Token" : "MCP Setup & Personal Tokens"}
-          style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 14 }}
+          className={css.card}
+          aria-labelledby="settings-mcp-heading"
         >
-          <div style={{ display: "grid", gap: 4, minWidth: 0, flex: "1 1 18rem" }}>
-            <h2 style={{ margin: 0, fontSize: "1.05rem", display: "flex", alignItems: "center", gap: 8 }}>
-              <Icon name="network" size={18} />
-              <span>{isId ? "Setup MCP & Personal Token" : "MCP Setup & Personal Tokens"}</span>
-            </h2>
-            <p style={{ margin: 0, opacity: 0.8, fontSize: "0.86rem" }}>
-              {isId
-                ? `Hubungkan Claude Code, Codex CLI, atau Antigravity dengan auto-fill personal token (${activeTokens} token aktif).`
-                : `Connect Claude Code, Codex CLI, or Antigravity with automatic personal token fill (${activeTokens} active tokens).`}
-            </p>
+          <div className={css.cardHeader}>
+            <div className={css.cardHeaderCopy}>
+              <h2 id="settings-mcp-heading" className={css.sectionTitle}>
+                {isId ? "Setup MCP & Personal Token" : "MCP Setup & Personal Tokens"}
+              </h2>
+              <p className={css.muted}>
+                {isId
+                  ? "Hubungkan agen AI eksternal ke proyek Kisalora memakai token akses personal."
+                  : "Connect external AI agents to your Kisalora universes with personal access tokens."}
+              </p>
+              <span className={css.tokenStatus} data-active={activeTokens > 0 || undefined}>
+                {isId
+                  ? `${activeTokens} token aktif`
+                  : `${activeTokens} active ${activeTokens === 1 ? "token" : "tokens"}`}
+              </span>
+            </div>
+            <Link className={styles.secondary} href={`/${locale}/studio/mcp`}>
+              {isId ? "Buka Setup MCP" : "Open MCP Setup"}
+            </Link>
           </div>
-          <Link className={styles.primary} href={`/${locale}/studio/mcp`} style={{ minWidth: "10.5rem" }}>
-            <Icon name="network" size={15} />
-            <span>{isId ? "Buka Setup MCP" : "Open MCP Setup"}</span>
-          </Link>
         </section>
 
         <AccountPrivacyPanel
@@ -90,6 +106,6 @@ export default async function SettingsPage() {
           }))}
         />
       </div>
-    </>
+    </div>
   );
 }

@@ -211,17 +211,9 @@
 .edgePill:hover,
 .edgePill[data-selected="true"] {
   transform: translate(-50%, -50%) scale(calc(var(--inv-zoom) * 1.06));
-  background: #1d2422;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--edge-color, var(--studio-accent)) 55%, transparent), 0 6px 16px rgb(0 0 0 / 0.45);
+  background: var(--studio-active);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--edge-color, var(--studio-green)) 55%, transparent), 0 6px 16px rgb(0 0 0 / 0.45);
   z-index: 8;
-}
-
-.edgeDot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex: none;
-  background: var(--edge-color, var(--studio-accent));
 }
 
 .nodeCard {
@@ -249,8 +241,9 @@
 }
 
 .nodeCard[data-selected="true"] {
-  border-color: var(--studio-accent);
-  box-shadow: 0 0 0 2px rgb(224 191 122 / 0.25), 0 12px 28px rgb(0 0 0 / 0.48);
+  border-color: #3a604b;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--studio-active) 72%, #1d2225) 0%, #15211b 100%);
+  box-shadow: 0 0 0 2px rgb(142 196 160 / 0.25), 0 12px 28px rgb(0 0 0 / 0.48);
   z-index: 9;
 }
 
@@ -277,6 +270,16 @@
   color: var(--studio-green);
   border: 1px solid #324940;
   flex: none;
+}
+
+.nodeAvatar[data-empty="true"] {
+  background: transparent;
+  border: 0;
+}
+
+.nodeAvatarPanel {
+  width: 44px;
+  height: 44px;
 }
 
 .nodeAvatar img {
@@ -425,19 +428,6 @@
   align-items: center;
 }
 
-.badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 600;
-  border: 1px solid var(--studio-border);
-  background: var(--studio-raised);
-  color: var(--studio-text);
-}
-
 .strengthBar {
   display: inline-flex;
   gap: 4px;
@@ -582,20 +572,19 @@
   gap: 8px;
 }
 
-.emptyState {
+.emptyWrap {
   display: grid;
   place-content: center;
-  justify-items: center;
-  gap: 12px;
   height: 100%;
   padding: 24px;
-  text-align: center;
 }
 
-.emptyState p {
-  max-width: 44ch;
-  color: var(--studio-muted);
-  margin: 0;
+.canvasEmptyWrap {
+  display: grid;
+  place-content: center;
+  height: 100%;
+  padding: 24px;
+  background: var(--studio-bg);
 }
 
 .formGrid {

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSelectedLayoutSegment } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useRef, useState, type ReactNode } from "react";
+import { BrowseUrlProvider } from "@/app/browse-url";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
@@ -52,35 +53,68 @@ export function AdminShell({ name, avatarUrl, canChangePassword, children, modal
     items: sections.filter((item) => item.group === id),
   }));
 
-  return <>
-    <div aria-hidden={modal ? true : undefined} inert={modal ? true : undefined} data-admin="" className={styles.adminShell}>
-      <WorkspaceBar base={base} brandLabel={t("title")} name={name} avatarUrl={avatarUrl} accountLabel={t("title")}
-        canChangePassword={canChangePassword} sidebar={{ collapsed }}
-        signOutMessage={t("signOutMessage")}
-        accountLinks={<Link href={`/${locale}`}><Icon name="home" />{t("home")}</Link>}
-        toggle={<Tooltip content={t("navigation")} side="bottom"><button className={styles.menuToggle} type="button" ref={menu} aria-haspopup="dialog"
-          aria-label={t("navigation")} onClick={() => drawer.current?.showModal()}><Icon name="menu" /></button></Tooltip>}
-        collapseButton={<Tooltip content={h(collapsed ? "expand" : "collapse")} side="bottom"><button type="button" className={chrome.collapseToggle}
-          aria-controls="admin-sidebar" aria-expanded={!collapsed}
-          aria-label={h(collapsed ? "expand" : "collapse")} onClick={() => setCollapsed((value) => !value)}>
-          <Icon name={collapsed ? "chevronRight" : "chevronLeft"} size={16} />
-        </button></Tooltip>}>
-        {modal ? <span className={chrome.tools} /> : <AdminSearch base={base} locale={locale} pages={sections} />}
-      </WorkspaceBar>
-      <div className={styles.adminBody} data-collapsed={collapsed}>
-        <aside id="admin-sidebar" className={styles.adminSidebar}>
-          {!modal && <AdminNav groups={groups} active={active} label={t("navigation")} collapsed={collapsed} />}
-        </aside>
-        <main className={styles.adminContent}>{children}</main>
+  return (
+    <BrowseUrlProvider>
+      <div aria-hidden={modal ? true : undefined} inert={modal ? true : undefined} data-admin="" className={styles.adminShell}>
+        <WorkspaceBar
+          base={base}
+          brandLabel={t("title")}
+          name={name}
+          avatarUrl={avatarUrl}
+          accountLabel={t("title")}
+          canChangePassword={canChangePassword}
+          sidebar={{ collapsed }}
+          signOutMessage={t("signOutMessage")}
+          accountLinks={<Link href={`/${locale}`}><Icon name="home" />{t("home")}</Link>}
+          toggle={(
+            <Tooltip content={t("navigation")} side="bottom">
+              <button
+                className={styles.menuToggle}
+                type="button"
+                ref={menu}
+                aria-haspopup="dialog"
+                aria-label={t("navigation")}
+                onClick={() => drawer.current?.showModal()}
+              >
+                <Icon name="menu" />
+              </button>
+            </Tooltip>
+          )}
+          collapseButton={(
+            <Tooltip content={h(collapsed ? "expand" : "collapse")} side="bottom">
+              <button
+                type="button"
+                className={chrome.collapseToggle}
+                aria-controls="admin-sidebar"
+                aria-expanded={!collapsed}
+                aria-label={h(collapsed ? "expand" : "collapse")}
+                onClick={() => setCollapsed((value) => !value)}
+              >
+                <Icon name={collapsed ? "chevronRight" : "chevronLeft"} size={16} />
+              </button>
+            </Tooltip>
+          )}
+        >
+          {modal ? <span className={chrome.tools} /> : <AdminSearch base={base} locale={locale} pages={sections} />}
+        </WorkspaceBar>
+        <div className={styles.adminBody} data-collapsed={collapsed}>
+          <aside id="admin-sidebar" className={styles.adminSidebar}>
+            {!modal && <AdminNav groups={groups} active={active} label={t("navigation")} collapsed={collapsed} />}
+          </aside>
+          <main className={styles.adminContent}>{children}</main>
+        </div>
+        <WorkspaceDialog
+          ref={drawer}
+          title={t("navigation")}
+          className={styles.mobileDrawer}
+          onClose={() => menu.current?.focus()}
+        >
+          <AdminNav groups={groups} active={active} label={t("navigation")} onNavigate={() => drawer.current?.close()} />
+        </WorkspaceDialog>
       </div>
-      <WorkspaceDialog ref={drawer} title={t("navigation")} className={styles.mobileDrawer}
-        onClose={() => menu.current?.focus()} headerAction={<Tooltip content={h("close")} side="bottom"><button autoFocus className={styles.drawerClose} type="button"
-          onClick={() => drawer.current?.close()} aria-label={h("close")}><Icon name="close" /></button></Tooltip>}>
-        <AdminNav groups={groups} active={active} label={t("navigation")} onNavigate={() => drawer.current?.close()} />
-      </WorkspaceDialog>
-    </div>
-    {modal}
-  </>;
+      {modal}
+    </BrowseUrlProvider>
+  );
 }
 
 function AdminNav({ groups, active, label, collapsed = false, onNavigate }: {
@@ -90,21 +124,28 @@ function AdminNav({ groups, active, label, collapsed = false, onNavigate }: {
   collapsed?: boolean;
   onNavigate?: () => void;
 }) {
-  return <nav className={styles.adminNav} aria-label={label}>
-    {groups.map(({ id, label: groupLabel, items }) => (
-      <div key={id} className={styles.navGroup} data-primary={id === "primary" || undefined}>
-        {groupLabel && <p className={styles.navGroupLabel}>{groupLabel}</p>}
-        <div className={styles.navGroupItems}>
-          {items.map(({ segment, title, href, icon }) => (
-            <Tooltip key={segment} content={title} side="right" disabled={!collapsed}>
-              <Link href={href} prefetch={false} onClick={onNavigate}
-                aria-current={active === segment ? "page" : undefined} aria-label={title}>
-                <Icon name={icon} size={17} /><span>{title}</span>
-              </Link>
-            </Tooltip>
-          ))}
+  return (
+    <nav className={styles.adminNav} aria-label={label}>
+      {groups.map(({ id, label: groupLabel, items }) => (
+        <div key={id} className={styles.navGroup} data-primary={id === "primary" || undefined}>
+          {groupLabel && <p className={styles.navGroupLabel}>{groupLabel}</p>}
+          <div className={styles.navGroupItems}>
+            {items.map(({ segment, title, href, icon }) => (
+              <Tooltip key={segment} content={title} side="right" disabled={!collapsed}>
+                <Link
+                  href={href}
+                  prefetch={false}
+                  onClick={onNavigate}
+                  aria-current={active === segment ? "page" : undefined}
+                  aria-label={title}
+                >
+                  <Icon name={icon} size={17} /><span>{title}</span>
+                </Link>
+              </Tooltip>
+            ))}
+          </div>
         </div>
-      </div>
-    ))}
-  </nav>;
+      ))}
+    </nav>
+  );
 }

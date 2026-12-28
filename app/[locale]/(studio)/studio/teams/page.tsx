@@ -4,7 +4,6 @@ import { getDatabase } from "@/db/client";
 import { organizations, universes } from "@/db/schema";
 import { requireAccount } from "@/lib/auth/session";
 import { listUserTeams } from "@/modules/teams/service";
-import styles from "@/app/workspace.module.css";
 import { TeamsStudio } from "./teams-studio";
 
 export const instant = false;
@@ -22,15 +21,11 @@ export default async function TeamsPage() {
   ]);
 
   return (
-    <>
-      <h1 className={styles.title}>{copy.title}</h1>
-      <p className={styles.intro}>{copy.subtitle}</p>
-      <TeamsStudio
-        copy={copy}
-        currentUserId={account.id}
-        teams={teams}
-        ownedUniverses={ownedUniverses}
-      />
-    </>
+    <TeamsStudio
+      copy={copy}
+      currentUserId={account.id}
+      teams={teams}
+      ownedUniverses={ownedUniverses}
+    />
   );
 }

@@ -94,9 +94,6 @@ export function SceneBridgeCard({
           style={{
             fontSize: 12,
             fontWeight: 700,
-            padding: "2px 8px",
-            borderRadius: 999,
-            border: `1px solid ${scoreTone}`,
             color: scoreTone,
           }}
         >

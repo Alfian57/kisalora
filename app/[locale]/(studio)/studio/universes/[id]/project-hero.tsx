@@ -1,5 +1,6 @@
 import Image from "next/image";
 import { Icon } from "@/app/studio-icon";
+import { DEFAULT_PROJECT_THUMBNAIL_URL } from "@/modules/asset/defaults";
 import styles from "./overview.module.css";
 
 type ProjectHeroProps = {
@@ -23,13 +24,18 @@ export function ProjectHero({
   durationLabel,
   updatedLabel,
 }: ProjectHeroProps) {
+  const coverSrc = coverAssetId ? `/api/v1/assets/${coverAssetId}/content` : DEFAULT_PROJECT_THUMBNAIL_URL;
   return (
-    <header className={`${styles.hero}${coverAssetId ? ` ${styles.heroHasCover}` : ""}`}>
-      {coverAssetId && (
-        <div className={styles.heroBackdrop} aria-hidden="true">
-          <Image src={`/api/v1/assets/${coverAssetId}/content`} alt="" fill unoptimized sizes="(max-width: 1480px) 100vw, 1480px" />
-        </div>
-      )}
+    <header className={`${styles.hero} ${styles.heroHasCover}`}>
+      <div className={styles.heroBackdrop} aria-hidden="true">
+        <Image
+          src={coverSrc}
+          alt=""
+          fill
+          unoptimized={Boolean(coverAssetId)}
+          sizes="(max-width: 1480px) 100vw, 1480px"
+        />
+      </div>
 
       <div className={styles.heroMain}>
         <div className={styles.heroInfo}>

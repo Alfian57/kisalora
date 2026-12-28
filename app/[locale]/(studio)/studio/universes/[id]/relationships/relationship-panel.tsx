@@ -17,7 +17,7 @@ import type { EntityConnections } from "@/modules/universe/connections";
 import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import { Still, type Option } from "../creative-ui";
 import { EntityConnectionsPanel } from "../entity-connections-panel";
-import { StudioEmptyState } from "../studio-cards";
+import { StudioHubEmpty } from "../../hub/studio-hub-ui";
 import { RelationshipInlineEditor } from "./relationship-inline-editor";
 import cardCss from "../studio-cards.module.css";
 import css from "./relationships.module.css";
@@ -202,8 +202,8 @@ export function RelationshipPanel({
         <aside className={css.panel}>
           <div className={css.panelHeader}>
             <div className={css.chipRow}>
-              <span className={css.nodeAvatar} style={{ width: 46, height: 46 }}>
-                <Still id={node.imageId} alt={node.name} icon="user" />
+              <span className={`${css.nodeAvatar} ${css.nodeAvatarPanel}`} data-empty={!node.imageId || undefined}>
+                <Still id={node.imageId} alt={node.name} icon="user" size={20} />
               </span>
               <div className={css.nodeMeta}>
                 <h2>{node.name}</h2>
@@ -255,7 +255,7 @@ export function RelationshipPanel({
               )}
             </>
           ) : (
-            <p className={css.bondRowSub}>{pt("previewEmpty")}</p>
+            <StudioHubEmpty embedded headingLevel={3} icon="persona" title={pt("previewEmpty")} />
           )}
 
           <div className={css.chipRow}>
@@ -293,7 +293,7 @@ export function RelationshipPanel({
                 })}
               </div>
             ) : (
-              <p className={css.bondRowSub}>{t("noCharacterBonds")}</p>
+              <StudioHubEmpty embedded headingLevel={3} icon="network" title={t("noCharacterBonds")} />
             )}
           </div>
         </aside>
@@ -335,10 +335,12 @@ export function RelationshipPanel({
             })}
           </div>
         ) : (
-          <StudioEmptyState
+          <StudioHubEmpty
+            embedded
+            headingLevel={3}
             icon="network"
-            title={t("allBonds")}
-            body={relationships.length ? t("noMatches") : t("noRelationshipsHint")}
+            title={relationships.length ? t("noMatches") : t("noRelationships")}
+            description={relationships.length ? undefined : t("noRelationshipsHint")}
           />
         )}
       </div>

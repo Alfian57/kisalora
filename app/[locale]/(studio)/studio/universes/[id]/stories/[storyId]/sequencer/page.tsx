@@ -21,7 +21,7 @@ export default async function SequencerPage({ params, searchParams }:
   const { ownerId, universe, role, path } = await ownedUniverse(id);
   const [story, timeline, plan, preferences, episodes, search] = await Promise.all([
     readStoryboard(ownerId, storyId), readTimeline(ownerId, storyId),
-    getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId, new Date(), id)),
+    getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId)),
     getProjectPreferences(ownerId, id), listEditorEpisodes(ownerId, id), searchParams,
   ]).catch((error: unknown): never => {
     if (error instanceof ApiError && error.status === 404) notFound();

@@ -142,6 +142,22 @@
 :global([data-studio]) .surface .error { background: #401e1d; color: #ffb5aa; }
 :global([data-studio]) .stats > div { background: var(--studio-raised); }
 :global([data-studio]) .actions .destructive { background: #a83d36; color: white; }
+:global([data-studio]) .check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  margin-block-start: 0;
+}
+:global([data-studio]) .check input {
+  inline-size: 1.125rem;
+  min-inline-size: 1.125rem;
+  block-size: 1.125rem;
+  min-block-size: 1.125rem;
+  flex: none;
+  margin-block-start: 0.15rem;
+  padding: 0;
+  border-radius: 0.25rem;
+}
 
 .wide { inline-size: min(calc(100% - 2rem), 48rem); }
 .xl { inline-size: min(calc(100% - 2rem), 64rem); }

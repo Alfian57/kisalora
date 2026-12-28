@@ -2,8 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useLocale } from "next-intl";
-import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
+import { useState, type PointerEvent } from "react";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import css from "../../production.module.css";
 
@@ -31,7 +31,6 @@ export function SpatialMapDrawer({
 }) {
   const isId = useLocale() === "id";
   const router = useRouter();
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const [tool, setTool] = useState<"anchor" | "actorA" | "actorB" | "camera">("camera");
@@ -47,16 +46,6 @@ export function SpatialMapDrawer({
   ]);
   const [drawing, setDrawing] = useState(false);
   const [uploading, setUploading] = useState(false);
-
-  useEffect(() => {
-    const el = dialogRef.current;
-    if (!el) return;
-    if (open) {
-      if (!el.open) el.showModal();
-    } else if (el.open) {
-      el.close();
-    }
-  }, [open]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -204,8 +193,8 @@ export function SpatialMapDrawer({
   }
 
   return (
-    <WorkspaceDialog
-      ref={dialogRef}
+    <StudioActionDialog
+      open={open}
       size="xl"
       title={isId ? "2D Top-Down Spatial Map (Blocking & Jalur Kamera)" : "2D Top-Down Spatial Map (Blocking & Camera Path)"}
       onClose={onClose}
@@ -216,7 +205,8 @@ export function SpatialMapDrawer({
             <button
               key={item}
               type="button"
-              className={tool === item ? css.primary : css.btn}
+              className={css.tab}
+              aria-pressed={tool === item}
               onClick={() => setTool(item)}
             >
               {item === "anchor"
@@ -262,6 +252,6 @@ export function SpatialMapDrawer({
           </button>
         </div>
       </div>
-    </WorkspaceDialog>
+    </StudioActionDialog>
   );
 }

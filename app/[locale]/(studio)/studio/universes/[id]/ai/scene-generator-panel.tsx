@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
@@ -38,6 +39,7 @@ export type SceneGeneratorProps = {
   locations: Array<{ value: string; label: string }>;
   characters: Array<{ value: string; label: string }>;
   initialStoryId?: string;
+  inDialog?: boolean;
   externalPrompt?: string;
   onPromptChange?: (prompt: string) => void;
   onCommitted?: (result: { sceneId: string; storyId: string; title: string; shotCount: number }) => void;
@@ -56,6 +58,7 @@ export function SceneGeneratorPanel({
   locations,
   characters,
   initialStoryId,
+  inDialog = false,
   externalPrompt,
   onPromptChange,
   onCommitted,
@@ -171,15 +174,17 @@ export function SceneGeneratorPanel({
 
   if (!stories.length) {
     return (
-      <div className={css.card}>
-        <h3><Icon name="film" size={16} />{t("scene.heading")}</h3>
-        <p className={css.muted}>{t("scene.noEpisodes")}</p>
-        <div className={`${css.actions} ${css.actionsStart}`}>
+      <StudioHubEmpty
+        embedded={inDialog}
+        icon="film"
+        title={t("scene.heading")}
+        description={t("scene.noEpisodes")}
+        action={
           <Link className={css.primaryBtn} href={`${path}/stories`}>
             <Icon name="plus" size={15} />{t("scene.createEpisodeLink")}
           </Link>
-        </div>
-      </div>
+        }
+      />
     );
   }
 
@@ -295,11 +300,13 @@ export function SceneGeneratorPanel({
 
   return (
     <div className={css.formGrid}>
-      <form className={css.card} onSubmit={draftScene}>
-        <div className={css.cardHead}>
-          <h2><Icon name="sparkles" size={16} />{t("scene.heading")}</h2>
-        </div>
-        <p className={css.muted}>{t("scene.description")}</p>
+      <form className={inDialog ? css.dialogForm : css.card} onSubmit={draftScene}>
+        {!inDialog && <>
+          <div className={css.cardHead}>
+            <h2><Icon name="sparkles" size={16} />{t("scene.heading")}</h2>
+          </div>
+          <p className={css.muted}>{t("scene.description")}</p>
+        </>}
 
         <ModelPicker universeId={path.split("/").filter(Boolean).at(-1)}
           kind="llm"
@@ -330,7 +337,7 @@ export function SceneGeneratorPanel({
           </label>
           <label className={css.field}>
             <FieldCaption required>{t("scene.languageLabel")}</FieldCaption>
-            <select value={language} disabled={busy} onChange={(e) => setLanguage(e.target.value)}>
+            <select required value={language} disabled={busy} onChange={(e) => setLanguage(e.target.value)}>
               <option value="id">{t("indonesian")}</option>
               <option value="en">{t("english")}</option>
               <option value="other">{t("scene.otherLanguage")}</option>
@@ -387,7 +394,7 @@ export function SceneGeneratorPanel({
         <div className={css.fieldRow}>
           <label className={css.field}>
             <FieldCaption required>{t("scene.shotCountLabel")}</FieldCaption>
-            <input
+            <input placeholder="4"
               type="number"
               min={2}
               max={10}
@@ -399,7 +406,7 @@ export function SceneGeneratorPanel({
           </label>
           <label className={css.field}>
             <FieldCaption required>{t("scene.toneLabel")}</FieldCaption>
-            <select value={tone} disabled={busy} onChange={(e) => setTone(e.target.value)}>
+            <select required value={tone} disabled={busy} onChange={(e) => setTone(e.target.value)}>
               {sceneTones.map((item) => (
                 <option key={item} value={item}>{t(`scene.tones.${item}`)}</option>
               ))}
@@ -422,7 +429,7 @@ export function SceneGeneratorPanel({
           </label>
           <label className={css.field}>
             <FieldCaption required>{t("scene.pacingLabel")}</FieldCaption>
-            <select value={pacing} disabled={busy} onChange={(e) => setPacing(e.target.value as ScenePacing)}>
+            <select required value={pacing} disabled={busy} onChange={(e) => setPacing(e.target.value as ScenePacing)}>
               {scenePacings.map((item) => (
                 <option key={item} value={item}>{t(`scene.pacings.${item}`)}</option>
               ))}
@@ -512,7 +519,7 @@ export function SceneGeneratorPanel({
           <div className={css.cardHead}>
             <h3><Icon name="storyboard" size={16} />{t("scene.previewHeading")}</h3>
             <span className={provider === "llm" ? css.statusDone : css.statusActive}>
-              <i className={css.statusDot} aria-hidden="true" />
+
               {provider === "llm" ? t("scene.llmBadge") : t("scene.mockBadge")}
             </span>
           </div>
@@ -520,7 +527,7 @@ export function SceneGeneratorPanel({
         <div className={css.fieldRow}>
             <label className={css.field}>
               <FieldCaption required>{t("scene.sceneTitle")}</FieldCaption>
-              <input
+              <input required placeholder={locale === "id" ? "mis. Pertemuan di hutan" : "e.g. The forest encounter"}
                 maxLength={120}
                 value={blueprint.title}
                 onChange={(e) => setBlueprint({ ...blueprint, title: e.target.value })}
@@ -528,7 +535,7 @@ export function SceneGeneratorPanel({
             </label>
             <label className={css.field}>
               <FieldCaption>{t("scene.transitionLabel")}</FieldCaption>
-              <input
+              <input placeholder={locale === "id" ? "mis. Fade in" : "e.g. Fade in"}
                 maxLength={500}
                 value={blueprint.transition}
                 onChange={(e) => setBlueprint({ ...blueprint, transition: e.target.value })}
@@ -538,7 +545,7 @@ export function SceneGeneratorPanel({
 
           <label className={css.field}>
             <FieldCaption>{t("scene.sceneSummary")}</FieldCaption>
-            <textarea
+            <textarea placeholder={locale === "id" ? "Ringkas apa yang terjadi dalam adegan" : "Summarize what happens in the scene"}
               maxLength={1000}
               style={{ minHeight: 68 }}
               value={blueprint.summary}
@@ -565,7 +572,7 @@ export function SceneGeneratorPanel({
             {(["before", "after"] as const).map((phase) => <div key={phase} className={css.fieldRow}>
               {(["outfit", "props", "time", "condition", "weather", "lighting"] as const).map((field) => <label key={field} className={css.field}>
                 <FieldCaption>{locale === "id" ? (phase === "before" ? "Sebelum" : "Sesudah") : phase} · {field}</FieldCaption>
-                <input maxLength={240} value={blueprint[phase][field] ?? ""} onChange={(event) => setBlueprint({
+                <input placeholder={locale === "id" ? "Jelaskan keadaannya" : "Describe the state"} maxLength={240} value={blueprint[phase][field] ?? ""} onChange={(event) => setBlueprint({
                   ...blueprint, [phase]: { ...blueprint[phase], [field]: event.target.value },
                 })} />
               </label>)}
@@ -596,7 +603,7 @@ export function SceneGeneratorPanel({
         <div className={css.fieldRow}>
                 <label className={css.field}>
                   <FieldCaption required>{t("scene.shotTitle")}</FieldCaption>
-                  <input
+                  <input required placeholder={locale === "id" ? "mis. Shot pembuka" : "e.g. Opening shot"}
                     maxLength={120}
                     value={shot.title}
                     onChange={(e) => {
@@ -608,7 +615,7 @@ export function SceneGeneratorPanel({
                 </label>
                 <label className={css.field}>
                   <FieldCaption>{t("scene.shotCamera")}</FieldCaption>
-                  <input
+                  <input placeholder={locale === "id" ? "mis. Wide shot, dolly in" : "e.g. Wide shot, dolly in"}
                     maxLength={160}
                     value={shot.camera}
                     onChange={(e) => {
@@ -620,7 +627,7 @@ export function SceneGeneratorPanel({
                 </label>
                 <label className={css.field}>
                   <FieldCaption required>{t("scene.shotDuration")}</FieldCaption>
-                  <input
+                  <input required placeholder="3000"
                     type="number"
                     min={1000}
                     max={10000}
@@ -637,7 +644,7 @@ export function SceneGeneratorPanel({
 
               <label className={css.field}>
                 <FieldCaption required>{t("scene.shotAction")}</FieldCaption>
-                <textarea
+                <textarea required placeholder={locale === "id" ? "Jelaskan aksi dalam shot" : "Describe the action in the shot"}
                   maxLength={2000}
                   style={{ minHeight: 68 }}
                   value={shot.action}
@@ -661,7 +668,7 @@ export function SceneGeneratorPanel({
               </label>
               <label className={css.field}>
                 <FieldCaption>{locale === "id" ? "Prompt visual" : "Visual prompt"}</FieldCaption>
-                <textarea maxLength={2000} value={shot.visualPrompt} onChange={(event) => {
+                <textarea placeholder={locale === "id" ? "Jelaskan komposisi dan suasana visual" : "Describe the visual composition and mood"} maxLength={2000} value={shot.visualPrompt} onChange={(event) => {
                   setBlueprint({ ...blueprint, shots: blueprint.shots.map((item, index) => index === idx
                     ? { ...item, visualPrompt: event.target.value } : item) });
                 }} />
@@ -671,7 +678,11 @@ export function SceneGeneratorPanel({
                   <FieldCaption>{t("scene.shotDialogue")}</FieldCaption>
                   {shot.dialogue.map((line, lineIdx) => (
                     <div key={lineIdx} className={css.fieldRow}>
-                      <input
+                      <label className={css.field}>
+                        <FieldCaption required>{locale === "id" ? "Pembicara" : "Speaker"}</FieldCaption>
+                        <input
+                        required
+                        placeholder={locale === "id" ? "Nama karakter" : "Character name"}
                         maxLength={120}
                         value={line.speaker}
                         onChange={(e) => {
@@ -682,7 +693,12 @@ export function SceneGeneratorPanel({
                           setBlueprint({ ...blueprint, shots: next });
                         }}
                       />
-                      <input
+                      </label>
+                      <label className={css.field}>
+                        <FieldCaption required>{locale === "id" ? "Dialog" : "Dialogue"}</FieldCaption>
+                        <input
+                        required
+                        placeholder={locale === "id" ? "Tulis dialog karakter" : "Write the character's dialogue"}
                         maxLength={2000}
                         value={line.text}
                         onChange={(e) => {
@@ -693,6 +709,7 @@ export function SceneGeneratorPanel({
                           setBlueprint({ ...blueprint, shots: next });
                         }}
                       />
+                      </label>
                     </div>
                   ))}
                 </div>

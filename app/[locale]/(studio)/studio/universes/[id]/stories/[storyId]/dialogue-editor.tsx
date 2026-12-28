@@ -9,6 +9,7 @@ import css from "../../production.module.css";
 import { FieldCaption } from "@/app/form-fields";
 import styles from "@/app/workspace.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { ConfirmationButton } from "@/app/confirmation-button";
 
 type DialogueLine = {
@@ -110,7 +111,9 @@ export function DialogueEditor({ initialOpen, audio, cast, generator, lines, sto
       <details><summary>{copy.addLine}</summary>
         <DialogueLineForm audio={audio} cast={cast} copy={copy} shotDurationMs={shotDurationMs} shotId={shotId} storyId={storyId} storyLanguage={storyLanguage} />
       </details>
-      {lines.length === 0 && <p className={styles.cardText}>{copy.empty}</p>}
+      {lines.length === 0 && (
+        <StudioHubEmpty embedded headingLevel={3} icon="mic" title={copy.title} description={copy.empty} />
+      )}
     </div>
     <p className={styles.cardText}>{t("timing")} · {shotTitle}</p>
   </details>;

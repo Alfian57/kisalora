@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { StudioHubEmpty } from "../../hub/studio-hub-ui";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { Tooltip } from "@/app/studio-tooltip";
 import { FieldCaption } from "@/app/form-fields";
@@ -346,6 +347,12 @@ export function WorldRecords({
               : `1-Photo All Props (${Math.min(activeProps.length, 8)})`}
           </button>
         )}
+        {editable && (
+          <button type="button" className={css.btn} onClick={() => setCreateKind("location")}>
+            <Icon name="plus" size={15} />
+            {w("create")}
+          </button>
+        )}
         {editable && isOwner && (
           <button type="button" className={css.primary} onClick={() => setAiOpen(true)}>
             <Icon name="sparkles" size={15} />
@@ -367,7 +374,7 @@ export function WorldRecords({
               <BrowseSearchInput query={query} onSearch={updateSearch} placeholder={t("search")} label={t("search")} />
               {allKinds.map((key) => {
                 const rows = browserItems.filter((item) => item.kind === key);
-                if (!rows.length && query) return null;
+                if (!rows.length && (query || browserTotal === 0)) return null;
                 const kindTitle = labelForKind(key);
                 return (
                   <div key={key}>
@@ -395,8 +402,8 @@ export function WorldRecords({
                           onClick={() => choose(row.id)}
                           aria-current={row.id === activeEntityId || undefined}
                         >
-                          <span className={css.avatar}>
-                            <Still id={row.image} alt="" icon={row.kind === "location" ? "mapPin" : "book"} />
+                          <span className={css.avatar} data-empty={!row.image || undefined}>
+                            <Still id={row.image} alt="" icon={row.kind === "location" ? "mapPin" : "book"} size={18} />
                           </span>
                           <span className={css.ellipsis}>
                             <strong>{row.name}</strong>
@@ -408,7 +415,22 @@ export function WorldRecords({
                   </div>
                 );
               })}
-              {query && browserTotal === 0 && <small>{t("noItems")}</small>}
+              {browserTotal === 0 && (
+                <StudioHubEmpty
+                  embedded
+                  headingLevel={3}
+                  icon={query ? "search" : "globe"}
+                  title={query ? t("noItems") : w("title")}
+                  description={query ? undefined : c("locationsIntro")}
+                  action={query ? (
+                    <button type="button" className={css.btn} onClick={() => updateSearch("")}>{h("clear")}</button>
+                  ) : editable ? (
+                    <button type="button" className={css.primary} onClick={() => setCreateKind("location")}>
+                      <Icon name="plus" size={14} />{w("create")}
+                    </button>
+                  ) : undefined}
+                />
+              )}
               {nextCursor && (
                 <button type="button" className={css.btn} onClick={() => push({ cursor: nextCursor })}>
                   {h("more")}
@@ -649,7 +671,7 @@ export function WorldRecords({
                   }}
                 />
               ) : (
-                <StudioEmptyState icon="history" title={t("historyEmptyTitle")} body={t("historyEmptyBody")} />
+                <StudioHubEmpty embedded headingLevel={3} icon="history" title={t("historyEmptyTitle")} description={t("historyEmptyBody")} />
               )}
             </div>
           ),
@@ -677,11 +699,13 @@ export function WorldRecords({
                     onChange={(e) => setCreateKind(e.target.value)}
                   >
                     {allKinds.map((key) => <option value={key} key={key}>{labelForKind(key)}</option>)}
-                    <option value="__custom__">+ {wd("customCategoryOption")}</option>
+                    <option value="__custom__">{wd("customCategoryOption")}</option>
                   </select>
                 </label>
                 {createKind === "__custom__" && (
-                  <input
+                  <label className="studioField">
+                    <FieldCaption required>{wd("customCategoryOption")}</FieldCaption>
+                    <input
                     value={customKindDraft}
                     maxLength={48}
                     required
@@ -689,6 +713,7 @@ export function WorldRecords({
                     aria-label={wd("customCategoryOption")}
                     onChange={(e) => setCustomKindDraft(e.target.value)}
                   />
+                  </label>
                 )}
               </div>
             }

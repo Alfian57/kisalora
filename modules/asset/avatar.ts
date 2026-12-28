@@ -1,5 +1,5 @@
 import busboy from "busboy";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import { and, eq } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -9,6 +9,13 @@ import { creatorProfiles, organizationMembers, universeMembers, universes, user 
 import { ApiError } from "@/lib/api-error";
 import { getStorageBackend } from "@/lib/config";
 import { assertSafePublicHttpsUrl } from "@/lib/net/ssrf";
+import {
+  DEFAULT_ADMIN_AVATAR_KEY,
+  DEFAULT_USER_AVATAR_KEYS,
+  defaultAvatarToken,
+  defaultAvatarUrl,
+  parseDefaultAvatarKey,
+} from "./defaults";
 import { getAssetStorage, userAvatarObjectKey } from "./storage-adapter";
 
 const MAX_AVATAR_UPLOAD_BYTES = 5_000_000;
@@ -22,10 +29,31 @@ export function parseAvatarId(image: string | null | undefined): string | null {
   return uuidPattern.test(id) ? id.toLowerCase() : null;
 }
 
+export function pickRandomDefaultAvatar(
+  role: "user" | "admin" = "user",
+  excludeImage?: string | null,
+): string {
+  if (role === "admin") {
+    return defaultAvatarToken(DEFAULT_ADMIN_AVATAR_KEY);
+  }
+  const excludedKey = parseDefaultAvatarKey(excludeImage);
+  const candidates = excludedKey
+    ? DEFAULT_USER_AVATAR_KEYS.filter((key) => key !== excludedKey)
+    : DEFAULT_USER_AVATAR_KEYS;
+  const pool = candidates.length > 0 ? candidates : DEFAULT_USER_AVATAR_KEYS;
+  return defaultAvatarToken(pool[randomInt(pool.length)]!);
+}
+
 export function userAvatarUrl(userId: string, image: string | null | undefined): string | null {
   const avatarId = parseAvatarId(image);
-  if (!avatarId) return null;
-  return `/api/v1/users/${encodeURIComponent(userId.toLowerCase())}/avatar?v=${encodeURIComponent(avatarId)}`;
+  if (avatarId) {
+    return `/api/v1/users/${encodeURIComponent(userId.toLowerCase())}/avatar?v=${encodeURIComponent(avatarId)}`;
+  }
+  const defaultKey = parseDefaultAvatarKey(image);
+  if (defaultKey) {
+    return defaultAvatarUrl(defaultKey);
+  }
+  return null;
 }
 
 async function readMultipartImage(request: Request): Promise<Buffer> {
@@ -201,13 +229,30 @@ export async function importExternalUserAvatar(db: Database, userId: string, ima
 
 export async function deleteUserAvatar(db: Database, userId: string) {
   const normalizedUserId = userId.toLowerCase();
-  const [previous] = await db.select({ image: user.image }).from(user).where(eq(user.id, normalizedUserId)).limit(1);
-  await db.update(user).set({ image: null, updatedAt: new Date() }).where(eq(user.id, normalizedUserId));
-  const oldId = parseAvatarId(previous?.image);
+  let previousImage: string | null = null;
+  let nextImage: string | null = null;
+
+  await db.transaction(async (tx) => {
+    const [previous] = await tx
+      .select({ image: user.image, role: user.role })
+      .from(user)
+      .where(eq(user.id, normalizedUserId))
+      .for("update");
+    if (!previous) return;
+    previousImage = previous.image ?? null;
+    const role = previous.role === "admin" ? "admin" : "user";
+    nextImage = pickRandomDefaultAvatar(role, previousImage);
+    await tx
+      .update(user)
+      .set({ image: nextImage, updatedAt: new Date() })
+      .where(eq(user.id, normalizedUserId));
+  });
+
+  const oldId = parseAvatarId(previousImage);
   if (oldId) {
     await getAssetStorage().delete(userAvatarObjectKey(normalizedUserId, oldId)).catch(() => undefined);
   }
-  return { deleted: true, avatarUrl: null };
+  return { deleted: true, avatarUrl: userAvatarUrl(normalizedUserId, nextImage) };
 }
 
 export async function canReadUserAvatar(

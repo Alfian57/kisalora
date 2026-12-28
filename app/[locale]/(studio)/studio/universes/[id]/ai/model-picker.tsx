@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useLocale } from "next-intl";
 import { z } from "zod";
+import { FieldCaption } from "@/app/form-fields";
 import { ModelSelectDropdown, type ModelSelectOption } from "@/app/model-select-dropdown";
 import { Icon } from "@/app/studio-icon";
 import type { ModelKind } from "@/modules/generation/model-registry";
@@ -165,7 +166,7 @@ export function ModelPicker({
       subParts.push(`${model.durationSeconds}s`);
     }
     if (model.capabilities?.endFrameParam) {
-      subParts.push(isId ? "start→end frame" : "start→end frame");
+      subParts.push(isId ? "start–end frame" : "start–end frame");
     }
     if (model.maxReferences && model.maxReferences > 0) {
       subParts.push(isId ? `maks ${model.maxReferences} ref` : `up to ${model.maxReferences} refs`);
@@ -186,7 +187,7 @@ export function ModelPicker({
   return (
     <div className={css.field}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-        <span style={{ fontSize: 12, fontWeight: 600 }}>{groupTitle}</span>
+        <FieldCaption required>{groupTitle}</FieldCaption>
         {selected && (
           <small className={css.muted}>
             {selected.credits} {isId ? "kredit" : "credits"} · {selected.tier}

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ConfirmationDialog } from "@/app/confirmation-button";
 import { Icon } from "@/app/studio-icon";
+import { StudioHubEmpty } from "../../hub/studio-hub-ui";
 import { Tooltip } from "@/app/studio-tooltip";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import dialogStyles from "@/app/dialog.module.css";
@@ -436,11 +437,12 @@ export function CharacterCustomLooks({
       </div>
 
       {items.length === 0 ? (
-        <StudioEmptyState
+        <StudioHubEmpty
           icon="layers"
+          headingLevel={3}
           title={t("customLooksEmptyTitle")}
-          body={t("customLooksEmptyBody")}
-          actions={editable ? (
+          description={t("customLooksEmptyBody")}
+          action={editable ? (
             <button type="button" className={prodCss.primary} onClick={() => setCreateOpen(true)}>
               <Icon name="plus" size={14} />
               {t("addLook")}
@@ -466,13 +468,10 @@ export function CharacterCustomLooks({
                     <img src={`/api/v1/assets/${look.imageId}/content`} alt={look.name} />
                   ) : (
                     <div className={css.slotEmptyPlaceholder}>
-                      <span className={css.slotEmptyIcon}>
-                        <Icon name="image" size={18} />
-                      </span>
+                      <Icon name="image" size={22} className={css.slotEmptyIcon} />
                       <span>{t("galleryEmptySlot")}</span>
                     </div>
                   )}
-                  <span className={css.lookKindPill}>{resolveKindLabel(look.kind)}</span>
                   {editable && (
                     <div className={css.lookOverlayActions}>
                       <Tooltip content={isEditing ? t("close") : t("edit")} wrapDisabled>
@@ -713,7 +712,7 @@ export function CharacterCustomLooks({
           </dl>
         )}
         {!quoteLoading && quotePreview?.insufficient && (
-          <p role="alert" style={{ margin: "10px 0 0", color: "var(--danger, #c62828)" }}>
+          <p role="alert" style={{ margin: "10px 0 0", color: "var(--studio-danger)" }}>
             {isId ? "Saldo kredit tidak mencukupi untuk aksi ini." : "Insufficient credits for this generation."}
           </p>
         )}

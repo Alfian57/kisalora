@@ -1,14 +1,18 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { z } from "zod";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
+import { Tooltip } from "@/app/studio-tooltip";
+import dialogStyles from "@/app/dialog.module.css";
 import workspace from "@/app/workspace.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { TopUpPackView } from "@/modules/billing/topups";
 import { adminRequest } from "./admin-api";
+import { AdminEmpty, AdminStatus } from "./admin-ui";
 import styles from "./admin.module.css";
 
 export function AdminTopUpsPanel({
@@ -21,99 +25,215 @@ export function AdminTopUpsPanel({
   const isId = locale === "id";
   const router = useRouter();
   const [packs, setPacks] = useState(initialPacks);
-  const [savingCode, setSavingCode] = useState<string | null>(null);
+  const [editing, setEditing] = useState<TopUpPackView | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
 
-  async function savePack(pack: TopUpPackView) {
-    setSavingCode(pack.code);
+  async function savePack(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editing || saving) return;
+    setSaving(true);
+    setError("");
     try {
       await adminRequest(
         "/api/v1/admin/topups",
         {
           method: "PATCH",
           body: JSON.stringify({
-            code: pack.code,
-            name: pack.name,
-            credits: pack.credits,
-            priceCents: pack.priceCents,
-            active: pack.active,
-            dodoProductIdTest: pack.dodoProductIdTest || null,
-            dodoProductIdLive: pack.dodoProductIdLive || null,
+            code: editing.code,
+            name: editing.name.trim(),
+            credits: editing.credits,
+            priceCents: editing.priceCents,
+            active: editing.active,
+            dodoProductIdTest: editing.dodoProductIdTest?.trim() || null,
+            dodoProductIdLive: editing.dodoProductIdLive?.trim() || null,
           }),
         },
         z.unknown(),
       );
-      notifySuccess(isId ? `Paket top-up ${pack.code} diperbarui.` : `Top-up pack ${pack.code} updated.`);
+      setPacks((prev) => prev.map((item) => (item.code === editing.code ? editing : item)));
+      notifySuccess(isId ? `Paket top-up ${editing.code} diperbarui.` : `Top-up pack ${editing.code} updated.`);
+      setEditing(null);
       router.refresh();
     } catch {
-      notifyError(isId ? "Gagal menyimpan paket top-up." : "Failed to save top-up pack.");
+      const msg = isId ? "Gagal menyimpan paket top-up." : "Failed to save top-up pack.";
+      setError(msg);
+      notifyError(msg);
     } finally {
-      setSavingCode(null);
+      setSaving(false);
     }
   }
 
   return (
-    <section className={`${workspace.panel} ${styles.adminForm}`} style={{ marginTop: "1rem" }}>
-      <h2 className={styles.sectionTitle}>{isId ? "Paket Top-Up Kredit (Semua Plan)" : "Credit Top-Up Packs (All Plans)"}</h2>
-      <div className={styles.modelList}>
-        {packs.map((pack, idx) => (
-          <div key={pack.code} className={styles.voucherCard} style={{ border: "1px solid rgba(223,190,120,0.18)", borderRadius: 10, padding: "0.85rem" }}>
-            <div className={styles.adminFormGrid}>
-              <label>
-                <FieldCaption>{pack.code.toUpperCase()} · {isId ? "Nama" : "Name"}</FieldCaption>
+    <section aria-labelledby="admin-topups-title" className={styles.sectionStack}>
+      <header className={styles.panelHeader}>
+        <div>
+          <h2 id="admin-topups-title" className={styles.sectionTitle}>
+            {isId ? "Paket Top-Up Kredit" : "Credit Top-Up Packs"}
+          </h2>
+          <p className={styles.cardSubtext}>
+            {isId
+              ? "Tersedia untuk semua paket aktif. Klik ikon edit untuk mengubah kredit, harga, atau ID produk Dodo."
+              : "Available across all active plans. Edit any pack to update credits, pricing, or Dodo product IDs."}
+          </p>
+        </div>
+      </header>
+
+      {packs.length ? (
+        <div className={styles.tableCard}>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">{isId ? "Paket" : "Pack"}</th>
+                <th scope="col" className={styles.tableAmount}>{isId ? "Kredit" : "Credits"}</th>
+                <th scope="col" className={styles.tableAmount}>{isId ? "Harga" : "Price"}</th>
+                <th scope="col" className={styles.tableAmount}>{isId ? "Biaya / Kredit" : "Per Credit"}</th>
+                <th scope="col">{isId ? "ID Dodo (Test / Live)" : "Dodo IDs (Test / Live)"}</th>
+                <th scope="col">Status</th>
+                <th scope="col" className={styles.tableActionsCell}>{isId ? "Aksi" : "Action"}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {packs.map((pack) => (
+                <tr key={pack.code}>
+                  <td>
+                    <div className={styles.tableUserCell}>
+                      <strong>{pack.name}</strong>
+                      <span className={`${styles.tableSubtext} ${styles.tableMono}`}>{pack.code.toUpperCase()}</span>
+                    </div>
+                  </td>
+                  <td className={styles.tableAmount}>{pack.credits.toLocaleString(isId ? "id-ID" : "en-US")}</td>
+                  <td className={styles.tableAmount}>${(pack.priceCents / 100).toFixed(2)}</td>
+                  <td className={styles.tableAmount}>
+                    ${(pack.priceCents / 100 / Math.max(1, pack.credits)).toFixed(4)}
+                  </td>
+                  <td>
+                    <div className={styles.tableUserCell}>
+                      <span className={`${styles.tableSubtext} ${styles.tableMono}`}>
+                        T: {pack.dodoProductIdTest || "—"}
+                      </span>
+                      <span className={`${styles.tableSubtext} ${styles.tableMono}`}>
+                        L: {pack.dodoProductIdLive || "—"}
+                      </span>
+                    </div>
+                  </td>
+                  <td>
+                    <AdminStatus tone={pack.active ? "success" : "neutral"}>
+                      {pack.active ? (isId ? "Aktif" : "Active") : (isId ? "Nonaktif" : "Inactive")}
+                    </AdminStatus>
+                  </td>
+                  <td className={styles.tableActionsCell}>
+                    <Tooltip content={isId ? "Ubah paket top-up" : "Edit top-up pack"} side="top">
+                      <button
+                        type="button"
+                        className={styles.iconActionBtn}
+                        aria-label={`${isId ? "Ubah" : "Edit"} ${pack.name}`}
+                        onClick={() => {
+                          setError("");
+                          setEditing({ ...pack });
+                        }}
+                      >
+                        <Icon name="edit" size={15} />
+                      </button>
+                    </Tooltip>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <AdminEmpty icon="wallet" title={isId ? "Belum ada paket top-up" : "No top-up packs configured"} />
+      )}
+
+      <StudioActionDialog
+        open={Boolean(editing)}
+        wide
+        busy={saving}
+        title={editing ? `${isId ? "Ubah Paket Top-Up" : "Edit Top-Up Pack"} · ${editing.code.toUpperCase()}` : ""}
+        onClose={() => setEditing(null)}
+      >
+        {editing && (
+          <form className={`${styles.adminForm} ${styles.dialogForm}`} onSubmit={savePack} aria-busy={saving}>
+            <div className={dialogStyles.cols2}>
+              <label className={dialogStyles.span2}>
+                <FieldCaption required>{isId ? "Nama Paket" : "Pack Name"}</FieldCaption>
                 <input
-                  value={pack.name}
-                  onChange={(e) => setPacks((prev) => prev.map((p, i) => (i === idx ? { ...p, name: e.target.value } : p)))}
+                  required
+                  disabled={saving}
+                  placeholder={isId ? "Contoh: Starter Boost 500" : "e.g. Starter Boost 500"}
+                  value={editing.name}
+                  onChange={(e) => setEditing({ ...editing, name: e.target.value })}
                 />
               </label>
               <label>
-                <FieldCaption>{isId ? "Kredit" : "Credits"}</FieldCaption>
+                <FieldCaption required>{isId ? "Jumlah Kredit" : "Credits"}</FieldCaption>
                 <input
+                  required
+                  disabled={saving}
                   type="number"
                   min={50}
-                  value={pack.credits}
-                  onChange={(e) => setPacks((prev) => prev.map((p, i) => (i === idx ? { ...p, credits: Number(e.target.value) || 50 } : p)))}
+                  placeholder="500"
+                  value={editing.credits}
+                  onChange={(e) => setEditing({ ...editing, credits: Number(e.target.value) || 50 })}
                 />
               </label>
               <label>
-                <FieldCaption>{isId ? "Harga (USD cents)" : "Price (USD cents)"}</FieldCaption>
+                <FieldCaption required>{isId ? "Harga (USD cents)" : "Price (USD cents)"}</FieldCaption>
                 <input
+                  required
+                  disabled={saving}
                   type="number"
                   min={100}
-                  value={pack.priceCents}
-                  onChange={(e) => setPacks((prev) => prev.map((p, i) => (i === idx ? { ...p, priceCents: Number(e.target.value) || 100 } : p)))}
+                  placeholder="500"
+                  value={editing.priceCents}
+                  onChange={(e) => setEditing({ ...editing, priceCents: Number(e.target.value) || 100 })}
                 />
               </label>
               <label>
                 <FieldCaption>{isId ? "ID Produk Dodo (Test)" : "Dodo Product ID (Test)"}</FieldCaption>
                 <input
-                  value={pack.dodoProductIdTest ?? ""}
-                  onChange={(e) => setPacks((prev) => prev.map((p, i) => (i === idx ? { ...p, dodoProductIdTest: e.target.value || null } : p)))}
+                  disabled={saving}
+                  placeholder="pdt_…"
+                  value={editing.dodoProductIdTest ?? ""}
+                  onChange={(e) => setEditing({ ...editing, dodoProductIdTest: e.target.value || null })}
                 />
               </label>
               <label>
                 <FieldCaption>{isId ? "ID Produk Dodo (Live)" : "Dodo Product ID (Live)"}</FieldCaption>
                 <input
-                  value={pack.dodoProductIdLive ?? ""}
-                  onChange={(e) => setPacks((prev) => prev.map((p, i) => (i === idx ? { ...p, dodoProductIdLive: e.target.value || null } : p)))}
+                  disabled={saving}
+                  placeholder="pdt_…"
+                  value={editing.dodoProductIdLive ?? ""}
+                  onChange={(e) => setEditing({ ...editing, dodoProductIdLive: e.target.value || null })}
                 />
               </label>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "0.65rem" }}>
-              <label className={styles.checkbox}>
-                <input
-                  type="checkbox"
-                  checked={pack.active}
-                  onChange={(e) => setPacks((prev) => prev.map((p, i) => (i === idx ? { ...p, active: e.target.checked } : p)))}
-                />
-                {isId ? "Aktif" : "Active"} (${(pack.priceCents / 100).toFixed(2)} · ${(pack.priceCents / 100 / Math.max(1, pack.credits)).toFixed(4)}/cr)
-              </label>
-              <button type="button" className={workspace.primary} disabled={savingCode === pack.code} onClick={() => void savePack(pack)}>
-                <Icon name="save" size={14} />{savingCode === pack.code ? (isId ? "Menyimpan..." : "Saving...") : (isId ? "Simpan" : "Save")}
+
+            <label className={styles.checkbox}>
+              <input
+                type="checkbox"
+                disabled={saving}
+                checked={editing.active}
+                onChange={(e) => setEditing({ ...editing, active: e.target.checked })}
+              />
+              {isId ? "Aktif" : "Active"} (${(editing.priceCents / 100).toFixed(2)} · ${(editing.priceCents / 100 / Math.max(1, editing.credits)).toFixed(4)}/cr)
+            </label>
+
+            {error && <p className={styles.error} role="alert">{error}</p>}
+
+            <div className={styles.formActions}>
+              <button type="button" className={workspace.secondary} disabled={saving} onClick={() => setEditing(null)}>
+                {isId ? "Batal" : "Cancel"}
+              </button>
+              <button type="submit" className={workspace.primary} disabled={saving}>
+                <Icon name="save" size={15} />
+                {saving ? (isId ? "Menyimpan..." : "Saving...") : (isId ? "Simpan" : "Save")}
               </button>
             </div>
-          </div>
-        ))}
-      </div>
+          </form>
+        )}
+      </StudioActionDialog>
     </section>
   );
 }

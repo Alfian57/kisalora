@@ -52,14 +52,14 @@
   min-height: 30px;
   padding: 0 11px;
   border-radius: 6px;
-  border: 0;
+  border: 1px solid transparent;
   background: transparent;
   color: var(--studio-muted);
   font: inherit;
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.14s, color 0.14s;
+  transition: background 0.14s, color 0.14s, border-color 0.14s;
 }
 
 .tab:hover {
@@ -70,6 +70,7 @@
 .tab[aria-pressed="true"],
 .tab[aria-selected="true"] {
   background: var(--studio-active);
+  border-color: #3a604b;
   color: var(--studio-green);
 }
 
@@ -85,32 +86,24 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 9px;
-  border-radius: 999px;
-  border: 1px solid var(--studio-border);
-  background: var(--studio-raised);
-  color: var(--studio-text);
+  padding: 2px 6px;
+  border-radius: 4px;
+  color: var(--studio-muted);
   font-size: 11.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .pillGold {
-  border-color: color-mix(in srgb, var(--studio-accent) 45%, var(--studio-border));
   color: var(--studio-accent);
-  background: color-mix(in srgb, var(--studio-accent) 10%, var(--studio-panel));
 }
 
 .pillGreen {
-  border-color: color-mix(in srgb, var(--studio-green) 45%, var(--studio-border));
   color: var(--studio-green);
-  background: color-mix(in srgb, var(--studio-green) 10%, var(--studio-panel));
 }
 
 .pillWarn {
-  border-color: color-mix(in srgb, var(--studio-accent) 55%, var(--studio-border));
   color: var(--studio-accent);
-  background: color-mix(in srgb, var(--studio-accent) 8%, var(--studio-panel));
 }
 
 .stage {
@@ -148,6 +141,8 @@
   border: 1px solid var(--studio-border);
   background: var(--studio-panel);
 }
+
+.dialogForm { display: grid; gap: 14px; min-width: 0; }
 
 .cardHead {
   display: flex;
@@ -258,9 +253,10 @@
   color: var(--studio-accent);
 }
 
-.chip[aria-pressed="true"] {
+.chip[aria-pressed="true"],
+.chip[aria-selected="true"] {
   background: var(--studio-active);
-  border-color: var(--studio-green);
+  border-color: #3a604b;
   color: var(--studio-green);
 }
 
@@ -508,13 +504,9 @@
   display: inline-grid;
   place-items: center;
   min-width: 18px;
-  height: 17px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--studio-raised);
-  border: 1px solid var(--studio-border);
-  color: var(--studio-text);
-  font-size: 10px;
+  padding: 0 4px;
+  color: var(--studio-muted);
+  font-size: 10.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -569,7 +561,12 @@
   background: var(--studio-raised);
   display: grid;
   place-items: center;
-  color: var(--studio-muted);
+  color: var(--studio-green);
+}
+
+.ctxAvatar[data-empty="true"] {
+  border: 0;
+  background: transparent;
 }
 
 .ctxAvatar img {
@@ -658,9 +655,9 @@
 }
 
 .ctxRefBtnActive {
-  border: 1px solid color-mix(in srgb, var(--studio-accent) 65%, transparent);
-  background: color-mix(in srgb, var(--studio-accent) 16%, var(--studio-panel));
-  color: var(--studio-accent);
+  border: 1px solid #3a604b;
+  background: var(--studio-active);
+  color: var(--studio-green);
 }
 
 .ctxNotice {
@@ -740,9 +737,9 @@
 }
 
 .refTile[data-selected="true"] {
-  border-color: var(--studio-accent);
-  box-shadow: 0 0 0 1px var(--studio-accent);
-  background: color-mix(in srgb, var(--studio-accent) 7%, var(--studio-bg));
+  border-color: var(--studio-green);
+  box-shadow: 0 0 0 1px var(--studio-green);
+  background: var(--studio-active);
 }
 
 .refTile[data-capped="true"] {
@@ -774,8 +771,8 @@
   height: 19px;
   padding: 0 5px;
   border-radius: 4px;
-  background: var(--studio-accent);
-  color: #161d17;
+  background: var(--studio-green);
+  color: #102019;
   font-size: 10px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
@@ -801,13 +798,6 @@
   color: var(--studio-accent);
 }
 
-.statusDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 2px;
-  background: currentColor;
-  flex: none;
-}
 
 .refCaption {
   overflow: hidden;

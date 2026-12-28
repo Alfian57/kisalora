@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BrowseSearchInput } from "@/app/browse-search-input";
+import { useLocalBrowseSearch } from "@/app/browse-url";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import { studioPath } from "@/modules/universe/preferences";
@@ -35,7 +37,8 @@ export function StoryEpisodeSwitcher({
   const ht = useTranslations("hub");
   const et = useTranslations("editor");
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
+  const { query, onSearch } = useLocalBrowseSearch("episodeQ");
+  const closeMenu = useCallback(() => { onSearch(""); setOpen(false); }, [onSearch]);
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -49,11 +52,11 @@ export function StoryEpisodeSwitcher({
   useEffect(() => {
     if (!open) return;
     function onPointerDown(event: PointerEvent) {
-      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) setOpen(false);
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) closeMenu();
     }
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
-      setOpen(false);
+      closeMenu();
       triggerRef.current?.focus();
     }
     document.addEventListener("pointerdown", onPointerDown);
@@ -62,7 +65,7 @@ export function StoryEpisodeSwitcher({
       document.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [open]);
+  }, [open, closeMenu]);
 
   useEffect(() => {
     if (open && episodes.length > 5) searchRef.current?.focus();
@@ -83,8 +86,8 @@ export function StoryEpisodeSwitcher({
           aria-expanded={open}
           aria-haspopup="menu"
           onClick={() => {
-            setQuery("");
-            setOpen((v) => !v);
+            if (open) closeMenu();
+            else setOpen(true);
           }}
         >
           <span className="sr-only">{ht("chooseEpisode")}: </span>
@@ -99,17 +102,11 @@ export function StoryEpisodeSwitcher({
       {open && (
         <div className={css.episodeMenu} role="menu" aria-label={et("episodesList")}>
           <div className={css.episodeMenuHead}>{et("episodesList")}</div>
-          {episodes.length > 5 && (
+          {(episodes.length > 5 || query) && (
             <label className={css.episodeSearch}>
               <Icon name="search" size={14} />
-              <input
-                ref={searchRef}
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={ht("searchEpisode")}
-                aria-label={ht("searchEpisode")}
-              />
+              <BrowseSearchInput ref={searchRef} query={query} onSearch={onSearch}
+                placeholder={ht("searchEpisode")} label={ht("searchEpisode")} />
             </label>
           )}
           <div className={css.episodeMenuList}>
@@ -125,7 +122,7 @@ export function StoryEpisodeSwitcher({
                   aria-checked={active}
                   className={css.episodeOption}
                   data-active={active || undefined}
-                  onClick={() => setOpen(false)}
+                  onClick={closeMenu}
                 >
                   <span className={css.episodeOptionTop}>
                     <strong>{tag ? `${tag} · ` : ""}{ep.title}</strong>
@@ -143,7 +140,7 @@ export function StoryEpisodeSwitcher({
           </div>
           {editable && (
             <div className={css.episodeMenuFoot}>
-              <Link href={`${path}/stories`} className={css.episodeCreateBtn} onClick={() => setOpen(false)}>
+              <Link href={`${path}/stories`} className={css.episodeCreateBtn} onClick={closeMenu}>
                 <Icon name="plus" size={14} />{ht("newStory")}
               </Link>
             </div>

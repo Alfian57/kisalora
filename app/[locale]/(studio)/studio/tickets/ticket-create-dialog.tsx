@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
-import { Icon } from "@/app/studio-icon";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
 import dialogStyles from "@/app/dialog.module.css";
+import { FieldCaption } from "@/app/form-fields";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
+import workspace from "@/app/workspace.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import {
   supportTicketCategories,
@@ -25,23 +26,12 @@ export function TicketCreateDialog({
   onCreated: (detail: UserTicketDetail) => void;
 }) {
   const t = useTranslations("tickets");
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const [subject, setSubject] = useState("");
   const [category, setCategory] = useState<SupportTicketCategory>("general");
   const [priority, setPriority] = useState<SupportTicketPriority>("normal");
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    const el = dialogRef.current;
-    if (!el) return;
-    if (open) {
-      if (!el.open) el.showModal();
-    } else if (el.open) {
-      el.close();
-    }
-  }, [open]);
 
   function resetAndClose() {
     if (busy) return;
@@ -84,8 +74,8 @@ export function TicketCreateDialog({
   }
 
   return (
-    <WorkspaceDialog
-      ref={dialogRef}
+    <StudioActionDialog
+      open={open}
       wide
       busy={busy}
       title={t("createTitle")}
@@ -93,9 +83,10 @@ export function TicketCreateDialog({
       onClose={resetAndClose}
     >
       <form className={css.formGrid} onSubmit={handleSubmit}>
-        <label className={css.field}>
-          {t("subject")}
+        <label className="studioField">
+          <FieldCaption required>{t("subject")}</FieldCaption>
           <input
+            className={workspace.input}
             required
             minLength={4}
             maxLength={160}
@@ -106,10 +97,12 @@ export function TicketCreateDialog({
           />
         </label>
 
-        <div className={css.twoCol}>
-          <label className={css.field}>
-            {t("category")}
+        <div className={dialogStyles.cols2}>
+          <label className="studioField">
+            <FieldCaption required>{t("category")}</FieldCaption>
             <select
+              className={workspace.input}
+              required
               disabled={busy}
               value={category}
               onChange={(e) => setCategory(e.target.value as SupportTicketCategory)}
@@ -120,9 +113,11 @@ export function TicketCreateDialog({
             </select>
           </label>
 
-          <label className={css.field}>
-            {t("priority")}
+          <label className="studioField">
+            <FieldCaption required>{t("priority")}</FieldCaption>
             <select
+              className={workspace.input}
+              required
               disabled={busy}
               value={priority}
               onChange={(e) => setPriority(e.target.value as SupportTicketPriority)}
@@ -134,9 +129,10 @@ export function TicketCreateDialog({
           </label>
         </div>
 
-        <label className={css.field}>
-          {t("message")}
+        <label className="studioField">
+          <FieldCaption required>{t("message")}</FieldCaption>
           <textarea
+            className={workspace.input}
             required
             minLength={10}
             maxLength={4000}
@@ -151,15 +147,14 @@ export function TicketCreateDialog({
         {error && <p className={dialogStyles.error} role="alert">{error}</p>}
 
         <div className={dialogStyles.actions}>
-          <button type="button" className={css.secondaryBtn} disabled={busy} onClick={resetAndClose}>
+          <button type="button" className={workspace.secondary} disabled={busy} onClick={resetAndClose}>
             {t("cancel")}
           </button>
-          <button type="submit" className={css.primaryBtn} disabled={busy}>
-            <Icon name="ticket" size={14} />
+          <button type="submit" className={workspace.primary} disabled={busy}>
             {busy ? t("submitting") : t("submit")}
           </button>
         </div>
       </form>
-    </WorkspaceDialog>
+    </StudioActionDialog>
   );
 }

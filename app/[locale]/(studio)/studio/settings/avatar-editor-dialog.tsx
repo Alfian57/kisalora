@@ -3,8 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useLocale } from "next-intl";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type WheelEvent } from "react";
+import dialogStyles from "@/app/dialog.module.css";
 import { Icon } from "@/app/studio-icon";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
 import ui from "@/app/workspace.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import {
@@ -31,10 +32,8 @@ export function AvatarEditorDialog({
   const locale = useLocale();
   const isId = locale === "id";
   const router = useRouter();
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const stageRef = useRef<HTMLCanvasElement>(null);
   const preview64Ref = useRef<HTMLCanvasElement>(null);
-  const preview32Ref = useRef<HTMLCanvasElement>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const dragRef = useRef<{ x: number; y: number; panX: number; panY: number; size: number } | null>(null);
 
@@ -42,13 +41,6 @@ export function AvatarEditorDialog({
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
 
   useEffect(() => {
     if (!open || !sourceUrl) return;
@@ -75,7 +67,6 @@ export function AvatarEditorDialog({
     if (!loaded || !img) return;
     if (stageRef.current) renderAvatarToCanvas(stageRef.current, img, transform, 320, false);
     if (preview64Ref.current) renderAvatarToCanvas(preview64Ref.current, img, transform, 64, true);
-    if (preview32Ref.current) renderAvatarToCanvas(preview32Ref.current, img, transform, 32, true);
   }, [loaded, transform]);
 
   function onPointerDown(event: PointerEvent<HTMLCanvasElement>) {
@@ -163,18 +154,13 @@ export function AvatarEditorDialog({
   }
 
   return (
-    <WorkspaceDialog
-      ref={dialogRef}
+    <StudioActionDialog
+      open={open}
       wide
       busy={busy}
-      title={isId ? "Edit Avatar" : "Edit Avatar"}
-      description={isId ? "Sesuaikan crop lingkaran, ukuran, rotasi, dan pencahayaan." : "Adjust circular crop, size, rotation, and lighting."}
+      title={isId ? "Edit Foto Profil" : "Edit Profile Photo"}
+      description={isId ? "Sesuaikan crop lingkaran, ukuran, rotasi, dan pencahayaan." : "Adjust circular crop, zoom, rotation, and lighting."}
       onClose={onClose}
-      headerAction={
-        <button type="button" className={ui.secondary} disabled={busy} onClick={onClose} aria-label={isId ? "Tutup" : "Close"}>
-          <Icon name="close" size={16} />
-        </button>
-      }
     >
       <div className={css.layout}>
         <div className={css.stageWrap}>
@@ -194,15 +180,17 @@ export function AvatarEditorDialog({
             <div className={css.circleMask} aria-hidden="true" />
           </div>
           <div className={css.previews}>
-            <span>{isId ? "Pratinjau:" : "Preview:"}</span>
+            <span>{isId ? "Pratinjau" : "Preview"}</span>
             <canvas ref={preview64Ref} className={css.previewCircle} width={64} height={64} />
-            <canvas ref={preview32Ref} className={css.previewCircle} width={32} height={32} />
           </div>
         </div>
 
         <div className={css.controls}>
           <label className={css.controlRow}>
-            <span>{isId ? `Zoom / Resize (${Math.round(transform.zoom * 100)}%)` : `Zoom / Resize (${Math.round(transform.zoom * 100)}%)`}</span>
+            <span className={css.controlLabel}>
+              <span>{isId ? "Perbesaran" : "Zoom"}</span>
+              <span className={css.controlValue}>{Math.round(transform.zoom * 100)}%</span>
+            </span>
             <input
               type="range"
               min={50}
@@ -213,7 +201,10 @@ export function AvatarEditorDialog({
             />
           </label>
           <label className={css.controlRow}>
-            <span>{isId ? `Rotasi (${transform.rotateDeg}°)` : `Rotate (${transform.rotateDeg}°)`}</span>
+            <span className={css.controlLabel}>
+              <span>{isId ? "Rotasi" : "Rotation"}</span>
+              <span className={css.controlValue}>{transform.rotateDeg}°</span>
+            </span>
             <input
               type="range"
               min={-180}
@@ -224,24 +215,32 @@ export function AvatarEditorDialog({
             />
           </label>
           <div className={css.buttonRow}>
-            <button type="button" className={ui.secondary} onClick={() => setTransform((p) => ({ ...p, rotateDeg: normalizeRotation(p.rotateDeg - 90) }))}>
-              ↺ -90°
+            <button type="button" className={css.toolBtn} onClick={() => setTransform((p) => ({ ...p, rotateDeg: normalizeRotation(p.rotateDeg - 90) }))}>
+              <Icon name="rotateCcw" size={14} />
+              <span>-90°</span>
             </button>
-            <button type="button" className={ui.secondary} onClick={() => setTransform((p) => ({ ...p, rotateDeg: normalizeRotation(p.rotateDeg + 90) }))}>
-              ↻ +90°
+            <button type="button" className={css.toolBtn} onClick={() => setTransform((p) => ({ ...p, rotateDeg: normalizeRotation(p.rotateDeg + 90) }))}>
+              <Icon name="rotateCw" size={14} />
+              <span>+90°</span>
             </button>
-            <button type="button" className={ui.secondary} aria-pressed={transform.flipX} onClick={() => setTransform((p) => ({ ...p, flipX: !p.flipX }))}>
-              {isId ? "Balik H" : "Flip H"}
+            <button type="button" className={css.toolBtn} aria-pressed={transform.flipX} onClick={() => setTransform((p) => ({ ...p, flipX: !p.flipX }))}>
+              <Icon name="flipH" size={14} />
+              <span>{isId ? "Balik H" : "Flip H"}</span>
             </button>
-            <button type="button" className={ui.secondary} aria-pressed={transform.flipY} onClick={() => setTransform((p) => ({ ...p, flipY: !p.flipY }))}>
-              {isId ? "Balik V" : "Flip V"}
+            <button type="button" className={css.toolBtn} aria-pressed={transform.flipY} onClick={() => setTransform((p) => ({ ...p, flipY: !p.flipY }))}>
+              <Icon name="flipV" size={14} />
+              <span>{isId ? "Balik V" : "Flip V"}</span>
             </button>
-            <button type="button" className={ui.secondary} onClick={() => setTransform((p) => clampAvatarTransform({ ...p, zoom: 1, panX: 0, panY: 0 }))}>
-              {isId ? "Pas Lingkaran" : "Fit Circle"}
+            <button type="button" className={css.toolBtn} onClick={() => setTransform((p) => clampAvatarTransform({ ...p, zoom: 1, panX: 0, panY: 0 }))}>
+              <Icon name="fit" size={14} />
+              <span>{isId ? "Pas" : "Fit"}</span>
             </button>
           </div>
           <label className={css.controlRow}>
-            <span>{isId ? `Kecerahan (${transform.brightness}%)` : `Brightness (${transform.brightness}%)`}</span>
+            <span className={css.controlLabel}>
+              <span>{isId ? "Kecerahan" : "Brightness"}</span>
+              <span className={css.controlValue}>{transform.brightness}%</span>
+            </span>
             <input
               type="range"
               min={50}
@@ -251,7 +250,10 @@ export function AvatarEditorDialog({
             />
           </label>
           <label className={css.controlRow}>
-            <span>{isId ? `Kontras (${transform.contrast}%)` : `Contrast (${transform.contrast}%)`}</span>
+            <span className={css.controlLabel}>
+              <span>{isId ? "Kontras" : "Contrast"}</span>
+              <span className={css.controlValue}>{transform.contrast}%</span>
+            </span>
             <input
               type="range"
               min={50}
@@ -263,22 +265,21 @@ export function AvatarEditorDialog({
         </div>
       </div>
 
-      {error && <p className={ui.error} role="alert">{error}</p>}
+      {error && <p className={dialogStyles.error} role="alert">{error}</p>}
 
       <div className={css.footer}>
         <button type="button" className={ui.secondary} disabled={busy} onClick={() => setTransform(DEFAULT_AVATAR_TRANSFORM)}>
-          {isId ? "Reset Semua" : "Reset All"}
+          {isId ? "Reset" : "Reset"}
         </button>
-        <div className={css.buttonRow}>
+        <div className={css.footerActions}>
           <button type="button" className={ui.secondary} disabled={busy} onClick={onClose}>
             {isId ? "Batal" : "Cancel"}
           </button>
           <button type="button" className={ui.primary} disabled={busy || !loaded} onClick={save}>
-            <Icon name="save" size={15} />
             {busy ? (isId ? "Menyimpan..." : "Saving...") : (isId ? "Simpan Avatar" : "Save Avatar")}
           </button>
         </div>
       </div>
-    </WorkspaceDialog>
+    </StudioActionDialog>
   );
 }

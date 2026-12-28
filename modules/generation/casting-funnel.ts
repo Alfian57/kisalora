@@ -398,12 +398,12 @@ export async function translateStoryboardSketchToShots(
   }
   await editUniverseContent(actorId, story.universeId, async () => true);
 
-  // Server-side plan gate (Starter+ or One-Project Pass), DB rate limit, and monthly LLM quota
+  // Server-side plan gate (Starter+), DB rate limit, and monthly LLM quota
   const now = new Date();
   const effective = await db.transaction((tx) =>
-    readEffectivePlan(tx, story.ownerUserId, now, story.universeId),
+    readEffectivePlan(tx, story.ownerUserId, now),
   );
-  if (effective.code === "explorer" && !effective.projectPassActive) {
+  if (effective.code === "explorer") {
     throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
   }
   await enforceDbRateLimit({

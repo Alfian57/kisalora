@@ -262,7 +262,7 @@ describe("Async Export Jobs & Portable Project Pack ZIP Round-Trip Import Integr
     const { account, project } = await fixture(setup.db);
     await grantPlan(setup.db, account.id, "creator");
     await setup.db.transaction(async (tx) => {
-      const { limits } = await readEffectivePlan(tx, account.id, new Date(), project.id);
+      const { limits } = await readEffectivePlan(tx, account.id);
       await seedVerdant(tx, account.id, project.id, "id", limits, []);
     });
     const preview = await previewPortableExport(setup.db, account.id, project.id);

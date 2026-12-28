@@ -9,8 +9,8 @@ import { RelationshipWorkspace } from "./relationship-workspace";
 
 export const instant = false;
 
-export default async function RelationshipsPage({ params, searchParams }: PageProps<"/[locale]/studio/universes/[id]/relationships">) {
-  const [{ id }, search, t] = await Promise.all([params, searchParams, getTranslations("studio")]);
+export default async function RelationshipsPage({ params }: PageProps<"/[locale]/studio/universes/[id]/relationships">) {
+  const [{ id }, t] = await Promise.all([params, getTranslations("studio")]);
   const { ownerId, path, editable, creativeConfig, refs, stories } = await referenceData(id);
   const [relationships, connections] = await Promise.all([
     listCharacterRelationships(ownerId, id),
@@ -36,9 +36,6 @@ export default async function RelationshipsPage({ params, searchParams }: PagePr
     graphY: row.graphY,
   }));
 
-  const initialCharacterId = typeof search.character === "string" ? search.character : undefined;
-  const initialRelationshipId = typeof search.relationship === "string" ? search.relationship : undefined;
-
   return (
     <Suspense fallback={<CreativeWorkspaceSkeleton label={t("loading")} />}>
       <RelationshipWorkspace
@@ -47,8 +44,6 @@ export default async function RelationshipsPage({ params, searchParams }: PagePr
         editable={editable}
         creativeConfig={creativeConfig}
         connectionsByCharacter={connections.byCharacter}
-        initialCharacterId={initialCharacterId}
-        initialRelationshipId={initialRelationshipId}
         characters={characters}
         initialRelationships={relationships}
         stories={stories}

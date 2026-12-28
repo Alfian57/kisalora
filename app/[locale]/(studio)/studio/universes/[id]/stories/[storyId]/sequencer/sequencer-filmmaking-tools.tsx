@@ -2,6 +2,7 @@
 
 import { useLocale } from "next-intl";
 import { useState } from "react";
+import { FieldCaption } from "@/app/form-fields";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { filterPresets, type FilterPreset } from "@/modules/timeline/color";
 import type { Clip, Composition } from "@/modules/timeline/composition";
@@ -204,36 +205,46 @@ export function SequencerFilmmakingTools({
 
       {/* Color Match & Global LUT */}
       <div style={{ display: "grid", gap: 6 }}>
-        <select value={colorMode} onChange={(e) => setColorMode(e.target.value as "match_reference" | "global_lut")}>
-          <option value="match_reference">{isId ? "Reference-Frame Color Match (0 cr)" : "Reference-Frame Color Match (0 cr)"}</option>
-          <option value="global_lut">{isId ? "Terapkan Global LUT Seragam (0 cr)" : "Apply Uniform Global LUT (0 cr)"}</option>
-        </select>
+        <label style={{ display: "grid", gap: 4 }}>
+          <FieldCaption required>{isId ? "Mode warna" : "Color mode"}</FieldCaption>
+          <select value={colorMode} onChange={(e) => setColorMode(e.target.value as "match_reference" | "global_lut")}>
+            <option value="match_reference">{isId ? "Reference-Frame Color Match (0 cr)" : "Reference-Frame Color Match (0 cr)"}</option>
+            <option value="global_lut">{isId ? "Terapkan Global LUT Seragam (0 cr)" : "Apply Uniform Global LUT (0 cr)"}</option>
+          </select>
+        </label>
 
         {colorMode === "match_reference" ? (
-          <select value={referenceClipId} onChange={(e) => setReferenceClipId(e.target.value)}>
-            {visualClips.length === 0 ? (
-              <option value="">{isId ? "Belum ada klip visual di timeline" : "No visual clips on timeline"}</option>
-            ) : (
-              visualClips.map((c, idx) => (
-                <option key={c.id} value={c.id}>{`${isId ? "Referensi Klip" : "Ref Clip"} #${idx + 1} (${c.trackId})`}</option>
-              ))
-            )}
-          </select>
-        ) : (
-          <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 6, alignItems: "center" }}>
-            <select value={globalLut} onChange={(e) => setGlobalLut(e.target.value as FilterPreset)}>
-              {filterPresets.map((preset) => (
-                <option key={preset} value={preset}>{preset}</option>
-              ))}
+          <label style={{ display: "grid", gap: 4 }}>
+            <FieldCaption required>{isId ? "Klip referensi" : "Reference clip"}</FieldCaption>
+            <select value={referenceClipId} onChange={(e) => setReferenceClipId(e.target.value)}>
+              {visualClips.length === 0 ? (
+                <option value="">{isId ? "Belum ada klip visual di timeline" : "No visual clips on timeline"}</option>
+              ) : (
+                visualClips.map((c, idx) => (
+                  <option key={c.id} value={c.id}>{`${isId ? "Referensi Klip" : "Ref Clip"} #${idx + 1} (${c.trackId})`}</option>
+                ))
+              )}
             </select>
+          </label>
+        ) : (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 6, alignItems: "end" }}>
+            <label style={{ display: "grid", gap: 4 }}>
+              <FieldCaption required>{isId ? "Preset LUT" : "LUT preset"}</FieldCaption>
+              <select value={globalLut} onChange={(e) => setGlobalLut(e.target.value as FilterPreset)}>
+                {filterPresets.map((preset) => (
+                  <option key={preset} value={preset}>{preset}</option>
+                ))}
+              </select>
+            </label>
             <input
               type="range"
+              aria-label={isId ? "Kekuatan LUT" : "LUT strength"}
               min={0.1}
               max={1}
               step={0.05}
               value={lutStrength}
               onChange={(e) => setLutStrength(Number(e.target.value))}
-              style={{ width: 70 }}
+              style={{ width: 70, marginBottom: 6 }}
             />
           </div>
         )}

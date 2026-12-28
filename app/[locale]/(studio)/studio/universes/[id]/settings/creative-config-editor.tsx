@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useState } from "react";
+import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
@@ -182,7 +183,7 @@ export function CreativeConfigEditor({
         </summary>
         <div className={styles.sectionBody}>
           <label className={styles.field}>
-            <span>{t("visualStyleLabel")}</span>
+            <FieldCaption>{t("visualStyleLabel")}</FieldCaption>
             <textarea
               rows={3}
               maxLength={600}
@@ -192,7 +193,7 @@ export function CreativeConfigEditor({
             />
           </label>
           <div className={styles.field}>
-            <span>{t("accentColorLabel")}</span>
+            <FieldCaption informational>{t("accentColorLabel")}</FieldCaption>
             <div className={styles.swatchRow}>
               <button
                 type="button"
@@ -229,7 +230,9 @@ export function CreativeConfigEditor({
           <p className={styles.hint}>{t("spectrumHint")}</p>
           {config.personaSpectrumAxes.map((axis: CustomSpectrumAxis, idx: number) => (
             <div key={axis.id} className={styles.axisRow}>
-              <input
+              <label className="studioField">
+                <FieldCaption required>{t("axisLeftLabel")}</FieldCaption>
+                <input required placeholder={t("axisLeftPlaceholder")}
                 value={axis.leftLabel}
                 maxLength={48}
                 aria-label={t("axisLeftPlaceholder")}
@@ -239,7 +242,10 @@ export function CreativeConfigEditor({
                   update({ personaSpectrumAxes: next });
                 }}
               />
-              <input
+              </label>
+              <label className="studioField">
+                <FieldCaption required>{t("axisRightLabel")}</FieldCaption>
+                <input required placeholder={t("axisRightPlaceholder")}
                 value={axis.rightLabel}
                 maxLength={48}
                 aria-label={t("axisRightPlaceholder")}
@@ -249,6 +255,7 @@ export function CreativeConfigEditor({
                   update({ personaSpectrumAxes: next });
                 }}
               />
+              </label>
               <div className={styles.rowActions}>
                 <Tooltip content={t("moveUp")} wrapDisabled>
                   <button type="button" className={styles.iconBtn} disabled={idx === 0}
@@ -274,14 +281,19 @@ export function CreativeConfigEditor({
             </div>
           ))}
           <div className={styles.axisRow}>
-            <input
+            <label className="studioField">
+              <FieldCaption>{t("axisLeftLabel")}</FieldCaption>
+              <input
               value={newAxisLeft}
               maxLength={48}
               placeholder={t("axisLeftPlaceholder")}
               aria-label={t("axisLeftPlaceholder")}
               onChange={(e) => setNewAxisLeft(e.target.value)}
             />
-            <input
+            </label>
+            <label className="studioField">
+              <FieldCaption>{t("axisRightLabel")}</FieldCaption>
+              <input
               value={newAxisRight}
               maxLength={48}
               placeholder={t("axisRightPlaceholder")}
@@ -289,6 +301,7 @@ export function CreativeConfigEditor({
               onChange={(e) => setNewAxisRight(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addSpectrumAxis(); } }}
             />
+            </label>
             <button
               type="button"
               className={styles.ghostBtn}

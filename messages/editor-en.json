@@ -1,4 +1,5 @@
 {
+  "episodeSynopsisPlaceholder": "Summarize what happens in this episode",
   "timeline": "Timeline",
   "media": "Media",
   "inspector": "Inspector",
@@ -272,7 +273,7 @@
   "episodeTitlePlaceholder": "e.g. Episode 2: The Hidden Gate",
   "episodeSeason": "Season",
   "episodeNumber": "Episode number",
-  "episodeSynopsis": "Synopsis (optional)",
+  "episodeSynopsis": "Synopsis",
   "createAndOpen": "Create & open in Editor",
   "episodeLimitNotice": "Your current plan allows up to {limit} episode(s). Upgrade your plan to add more episodes.",
   "minimizePanel": "Minimize {panel}",

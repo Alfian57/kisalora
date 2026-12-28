@@ -44,7 +44,7 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
     }),
     listStories(ownerId, id),
     listReferences(ownerId, id),
-    getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId, new Date(), id)),
+    getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId)),
     mediaIndex(ownerId, id),
     listWorldRecords(ownerId, id),
     getUniverseConnections(ownerId, id, path),

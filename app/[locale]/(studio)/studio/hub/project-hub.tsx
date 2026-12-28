@@ -1,10 +1,13 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "@/app/studio-icon";
-import { Tooltip } from "@/app/studio-tooltip";
+import { StudioHubEmpty } from "./studio-hub-ui";
+import { BrowseGallery } from "@/app/browse-gallery";
+import { BrowseLayoutToggle } from "@/app/browse-layout-toggle";
 import type messages from "@/messages/en.json";
+import { BrowseSearchInput } from "@/app/browse-search-input";
 import { useBrowseUrl } from "@/app/browse-url";
 import type { ProjectHubPageData, ProjectHubView } from "@/modules/universe/hub";
 import { FolderDialog, type FolderAction } from "./folder-actions";
@@ -17,7 +20,6 @@ import type { AvailableTemplates } from "../universe-form";
 import styles from "./hub.module.css";
 
 const sorting = ["recent", "last", "byName", "newest"] as const;
-type Sort = typeof sorting[number];
 
 type ProjectHubProps = Omit<ProjectHubPageData, "resume"> & {
   resume: ProjectHubPageData["resume"] | null;
@@ -33,25 +35,19 @@ export function ProjectHub({ projects, folders, counts, total, resume, nextCurso
   const st = useTranslations("studio");
   const { params, push, replace } = useBrowseUrl();
   const query = params.get("q") ?? "";
-  const sort = (params.get("sort") as Sort | null) ?? "recent";
+  const sort = sorting.find((item) => item === params.get("sort")) ?? "recent";
   const list = (params.get("layout") ?? "grid") === "list";
   const folderId = params.get("folder");
   const [action, setAction] = useState<FolderAction | null>(null);
   const [saveTemplate, setSaveTemplate] = useState<SaveTemplateTarget | null>(null);
   const [publishTarget, setPublishTarget] = useState<PortfolioPublishTarget | null>(null);
   const [createTemplate, setCreateTemplate] = useState<"blank" | "verdant" | null>(null);
-  const [searchText, setSearchText] = useState(query);
+  const updateSearch = useCallback((value: string) => replace({ q: value || null }, true), [replace]);
+  const [searchReset, setSearchReset] = useState(0);
   const search = useRef<HTMLInputElement>(null);
   const selected = folders.find((item) => item.id === folderId);
   const active = view === "all" && selected ? null : view;
   const empty = active === "all" && !selected && counts.all === 0;
-
-  useEffect(() => {
-    const value = searchText.trim();
-    if (value === query) return;
-    const timer = window.setTimeout(() => replace({ q: value || null }, true), 300);
-    return () => window.clearTimeout(timer);
-  }, [query, replace, searchText]);
 
   useEffect(() => {
     function find(event: KeyboardEvent) {
@@ -82,15 +78,8 @@ export function ProjectHub({ projects, folders, counts, total, resume, nextCurso
         <div className={styles.controls}>
           <label className={styles.search}>
             <Icon name="search" size={17} />
-            <input
-              ref={search}
-              type="search"
-              placeholder={t("search")}
-              aria-label={t("search")}
-              value={searchText}
-              onChange={(event) => setSearchText(event.target.value)}
-            />
-            {!searchText && <kbd>Ctrl K</kbd>}
+            <BrowseSearchInput key={searchReset} ref={search} query={query} onSearch={updateSearch} placeholder={t("search")} label={t("search")} />
+            <kbd>Ctrl K</kbd>
           </label>
           <label className={styles.sort}>
             <Icon name="filter" size={15} />
@@ -98,24 +87,11 @@ export function ProjectHub({ projects, folders, counts, total, resume, nextCurso
               {sorting.map((item) => <option key={item} value={item}>{t(item)}</option>)}
             </select>
           </label>
-          <div className={styles.toggle}>
-            {(["grid", "list"] as const).map((key) => (
-              <Tooltip key={key} content={t(key)} side="bottom">
-                <button
-                  type="button"
-                  aria-label={t(key)}
-                  aria-pressed={list === (key === "list")}
-                  onClick={() => push({ layout: key === "grid" ? null : key })}
-                >
-                  <Icon name={key} size={16} />
-                </button>
-              </Tooltip>
-            ))}
-          </div>
+          <BrowseLayoutToggle />
         </div>
       )}
       {projects.length ? (
-        <div className={styles.gallery} data-list={list}>
+        <BrowseGallery list={list} className={styles.gallery}>
           {projects.map((project) => (
             <ProjectTile
               key={project.id}
@@ -128,21 +104,14 @@ export function ProjectHub({ projects, folders, counts, total, resume, nextCurso
               folder={folders.find((folder) => folder.id === project.folderId)?.name}
             />
           ))}
-        </div>
+        </BrowseGallery>
       ) : (
-        <div className={styles.empty}>
-          <Icon name={query ? "search" : "folder"} size={30} />
-          <h3>{query ? t("noResult") : empty ? st("emptyTitle") : t("empty")}</h3>
-          {query ? (
-            <button type="button" onClick={() => setSearchText("")}>{t("clear")}</button>
-          ) : (
-            <p>
-              {empty
-                ? st("description")
-                : t(active === "favorites" ? "emptyFavorites" : active === "shared" ? "emptyShared" : active === "archived" ? "emptyArchive" : "emptyFolder")}
-            </p>
-          )}
-        </div>
+        <StudioHubEmpty
+          icon={query ? "search" : "folder"}
+          title={query ? t("noResult") : empty ? st("emptyTitle") : t("empty")}
+          description={query ? undefined : empty ? st("description") : t(active === "favorites" ? "emptyFavorites" : active === "shared" ? "emptyShared" : active === "archived" ? "emptyArchive" : "emptyFolder")}
+          action={query ? <button className={styles.clearSearch} type="button" onClick={() => { setSearchReset((value) => value + 1); replace({ q: null }, true); }}>{t("clear")}</button> : undefined}
+        />
       )}
       {nextCursor && (
         <div className={styles.pagination}>

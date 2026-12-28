@@ -33,7 +33,7 @@ Similar capabilities exist in other creative AI products. Do not claim that no c
 6. Keep policies safe and single-VPS operable: avoid unconsented custom voice cloning, GPU model training clusters, and third-party social auto-posting OAuth in this release.
 
 ## Business model
-B2C freemium + paid subscription with recurring workspace entitlements and included credits + optional top-up, supplemented by implemented Phase 4 monetization and collaboration capabilities: **One-Project Pass** (`$14 USD` / 30-day single-universe Creator boost), **Creator Marketplace** (80% creator credit payout / 20% platform fee on moderated personal templates using non-welcome credits), **Regional Display Currencies** (`USD/IDR/EUR/GBP/SGD/MYR`, settled in USD), and **Organization / Team Workspaces** (Creator/Studio plans). Pricing and limits are canonical in 05-plans-pricing-credits.md.
+B2C freemium + paid subscription with recurring workspace entitlements and included credits + optional top-up, supplemented by implemented Phase 4 monetization and collaboration capabilities: **Creator Marketplace** (80% creator credit payout / 20% platform fee on moderated personal templates using non-welcome credits), **Regional Display Currencies** (`USD/IDR/EUR/GBP/SGD/MYR`, settled in USD), and **Organization / Team Workspaces** (Creator/Studio plans). Pricing and limits are canonical in 05-plans-pricing-credits.md.
 
 Customer upgrades when producing more: more universes, assets, versions, story/shot capacity, advanced continuity, video access, more credits, premium generation and export limits. Keep real value available on free tier through manual work and a small verified one-time AI trial.
 

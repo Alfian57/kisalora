@@ -1,5 +1,6 @@
 "use client";
 
+import { FieldCaption } from "@/app/form-fields";
 import { useState } from "react";
 import { useInputQuote } from "@/lib/ui/use-input-quote";
 import type { ContinuityWarning } from "@/modules/story/production";
@@ -279,8 +280,8 @@ export function ShotAiTools({
         <div style={{ display: "grid", gap: "0.5rem" }}>
           <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "flex-end" }}>
             <label style={{ display: "grid", gap: "0.2rem", fontSize: "0.82rem" }}>
-              <span>{copy.lipSync.videoLabel}</span>
-              <select
+              <FieldCaption required>{copy.lipSync.videoLabel}</FieldCaption>
+              <select required
                 className={styles.input}
                 value={videoRefId}
                 onChange={(e) => {
@@ -292,8 +293,8 @@ export function ShotAiTools({
               </select>
             </label>
             <label style={{ display: "grid", gap: "0.2rem", fontSize: "0.82rem" }}>
-              <span>{copy.lipSync.audioLabel}</span>
-              <select
+              <FieldCaption required>{copy.lipSync.audioLabel}</FieldCaption>
+              <select required
                 className={styles.input}
                 value={audioRefId}
                 onChange={(e) => {

@@ -5,6 +5,7 @@ import type { Database } from "@/db/connect";
 import { appSettings, exportJobs, storedImages, user } from "@/db/schema";
 import { getScratchDir, getStorageBackend } from "@/lib/config";
 import { createLogger } from "@/lib/logger";
+import { parseAvatarId } from "./avatar";
 import { getAssetStorage, userMediaObjectKey, type ListedStorageObject } from "./storage-adapter";
 
 const log = createLogger("storage-housekeeping");
@@ -152,9 +153,9 @@ export async function runStorageHousekeeping(
     const knownAssetIds = new Set(dbAssets.map((row) => row.id));
     const knownAvatarFiles = new Set(
       dbAvatars
-        .map((row) => row.image)
-        .filter((v): v is string => Boolean(v))
-        .map((v) => (v.startsWith("avatar:") ? `${v.slice("avatar:".length).toLowerCase()}.webp` : v.toLowerCase())),
+        .map((row) => parseAvatarId(row.image))
+        .filter((id): id is string => Boolean(id))
+        .map((id) => `${id}.webp`),
     );
     for (const obj of userAssetObjects) {
       const parts = obj.key.split("/");

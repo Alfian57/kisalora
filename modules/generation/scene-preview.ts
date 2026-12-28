@@ -138,7 +138,7 @@ export async function quoteAndQueueScenePreviewSheet(
           .limit(1)
       : Promise.resolve([]),
     listModels(db),
-    db.transaction((tx) => readEffectivePlan(tx, ownerId, new Date(), sceneRow.universeId)),
+    db.transaction((tx) => readEffectivePlan(tx, ownerId)),
   ]);
 
   const charNameByVersion = new Map(castRows.map((c) => [c.versionId, c.name]));
@@ -782,7 +782,7 @@ export async function quoteAndQueueWorldPropsSheet(
   const grid = computeSheetGrid(targetProps.length);
   const [enabledModels, effective] = await Promise.all([
     listModels(db),
-    db.transaction((tx) => readEffectivePlan(tx, ownerId, new Date(), universeId)),
+    db.transaction((tx) => readEffectivePlan(tx, ownerId)),
   ]);
   const chosen = selectCharacterImageModel(
     enabledModels,

@@ -142,9 +142,15 @@ export function ProviderSettingsCard({
         z.object({ ok: z.boolean(), status: z.string(), error: z.string().nullable().optional() }),
       );
       if (res.ok) {
-        notifySuccess(isId ? `Koneksi ${snapshot.displayName} berhasil (${res.status}).` : `${snapshot.displayName} connected (${res.status}).`);
+        notifySuccess(
+          isId
+            ? `Koneksi ${snapshot.displayName} berhasil (${res.status}).`
+            : `${snapshot.displayName} connected (${res.status}).`,
+        );
       } else {
-        notifyError(res.error || (isId ? `Tes koneksi gagal (${res.status}).` : `Connection check failed (${res.status}).`));
+        notifyError(
+          res.error || (isId ? `Tes koneksi gagal (${res.status}).` : `Connection check failed (${res.status}).`),
+        );
       }
       await onUpdated();
     } catch {
@@ -162,18 +168,18 @@ export function ProviderSettingsCard({
         : "neutral";
 
   return (
-    <form className={workspace.panel} onSubmit={handleSubmit} style={{ padding: "1.1rem", display: "grid", gap: "0.95rem" }}>
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+    <form className={`${workspace.panel} ${styles.panelCard} ${styles.adminForm}`} onSubmit={handleSubmit}>
+      <header className={styles.panelHeader}>
         <div>
-          <h3 className={workspace.cardTitle} style={{ margin: 0 }}>
+          <h3 className={`${workspace.cardTitle} ${styles.cardTitleReset}`}>
             {isId ? "Pengaturan Dinamis & Endpoint" : "Dynamic Provider Settings & Endpoints"}
           </h3>
-          <p className={styles.muted} style={{ margin: "0.2rem 0 0" }}>
+          <p className={styles.cardSubtext}>
             {isId ? "Endpoint resmi tervalidasi allowlist:" : "Allowlisted official API endpoint:"}{" "}
-            <code>{config.resolvedBaseUrl}</code>
+            <code className={styles.tableMono}>{config.resolvedBaseUrl}</code>
           </p>
         </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <div className={styles.statusGroup}>
           <AdminStatus tone={healthTone}>
             {config.lastHealthStatus ?? (isId ? "Belum diuji" : "Not tested")}
           </AdminStatus>
@@ -185,10 +191,10 @@ export function ProviderSettingsCard({
       </header>
 
       {config.lastHealthCheckedAt && (
-        <small className={styles.muted}>
+        <p className={styles.mutedBlock}>
           {isId ? "Pengecekan terakhir" : "Last checked"}: {formatAppDateTime(config.lastHealthCheckedAt, isId ? "id" : "en")}
           {config.lastHealthError ? ` — ${config.lastHealthError}` : ""}
-        </small>
+        </p>
       )}
 
       <label className={styles.checkbox}>
@@ -196,36 +202,48 @@ export function ProviderSettingsCard({
         {isId ? `Aktifkan provider ${snapshot.displayName}` : `Enable ${snapshot.displayName} provider`}
       </label>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "0.75rem" }}>
+      <div className={styles.adminFormGrid}>
         {provider === "vertex" && (
           <>
             <label>
-              <FieldCaption>{isId ? "Mode Autentikasi" : "Auth Mode"}</FieldCaption>
+              <FieldCaption required>{isId ? "Mode Autentikasi" : "Auth Mode"}</FieldCaption>
               <select disabled={saving} value={authMode} onChange={(e) => setAuthMode(e.target.value as typeof authMode)}>
-                <option value="auto">{isId ? "Otomatis (DB Pool -> Server ADC/WIF)" : "Auto (DB Pool -> Server ADC/WIF)"}</option>
+                <option value="auto">{isId ? "Otomatis (DB Pool / Server ADC)" : "Auto (DB Pool / Server ADC)"}</option>
                 <option value="db_pool">{isId ? "Hanya Pool JSON Terenkripsi DB" : "Encrypted DB JSON Pool Only"}</option>
                 <option value="adc_env">{isId ? "Hanya Server ADC / WIF / Secret File" : "Server ADC / WIF / Secret File Only"}</option>
               </select>
             </label>
             <label>
               <FieldCaption>GCP Project ID</FieldCaption>
-              <input disabled={saving} maxLength={64} placeholder="my-kisalora-prod" value={projectId} onChange={(e) => setProjectId(e.target.value)} />
+              <input
+                disabled={saving}
+                maxLength={64}
+                placeholder="my-kisalora-prod"
+                value={projectId}
+                onChange={(e) => setProjectId(e.target.value)}
+              />
             </label>
             <label>
-              <FieldCaption>{isId ? "Region LLM & Gambar" : "LLM & Image Location"}</FieldCaption>
+              <FieldCaption required>{isId ? "Region LLM & Gambar" : "LLM & Image Location"}</FieldCaption>
               <select disabled={saving} value={location} onChange={(e) => setLocation(e.target.value)}>
                 {VERTEX_LOCATIONS.map((loc) => <option key={loc} value={loc}>{loc}</option>)}
               </select>
             </label>
             <label>
-              <FieldCaption>{isId ? "Region Video (Veo)" : "Video Location (Veo)"}</FieldCaption>
+              <FieldCaption required>{isId ? "Region Video (Veo)" : "Video Location (Veo)"}</FieldCaption>
               <select disabled={saving} value={videoLocation} onChange={(e) => setVideoLocation(e.target.value)}>
                 {VERTEX_VIDEO_LOCATIONS.map((loc) => <option key={loc} value={loc}>{loc}</option>)}
               </select>
             </label>
             <label>
-              <FieldCaption>{isId ? "GCS Bucket Video (Opsional)" : "GCS Video URI (Optional)"}</FieldCaption>
-              <input disabled={saving} maxLength={256} placeholder="gs://my-bucket/veo-output/" value={videoStorageUri} onChange={(e) => setVideoStorageUri(e.target.value)} />
+              <FieldCaption>{isId ? "GCS Bucket Video" : "GCS Video URI"}</FieldCaption>
+              <input
+                disabled={saving}
+                maxLength={256}
+                placeholder="gs://my-bucket/veo-output/"
+                value={videoStorageUri}
+                onChange={(e) => setVideoStorageUri(e.target.value)}
+              />
             </label>
           </>
         )}
@@ -233,13 +251,13 @@ export function ProviderSettingsCard({
         {provider === "alibaba" && (
           <>
             <label>
-              <FieldCaption>{isId ? "Region Model Studio" : "Model Studio Region"}</FieldCaption>
+              <FieldCaption required>{isId ? "Region Model Studio" : "Model Studio Region"}</FieldCaption>
               <select disabled={saving} value={alibabaRegion} onChange={(e) => setAlibabaRegion(e.target.value)}>
                 {ALIBABA_REGIONS.map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
             </label>
             <label>
-              <FieldCaption>{isId ? "Mode Endpoint" : "Endpoint Mode"}</FieldCaption>
+              <FieldCaption required>{isId ? "Mode Endpoint" : "Endpoint Mode"}</FieldCaption>
               <select disabled={saving} value={endpointMode} onChange={(e) => setEndpointMode(e.target.value as typeof endpointMode)}>
                 <option value="dashscope_intl">
                   {isId ? "DashScope Internasional (Standar)" : "DashScope International (Standard)"}
@@ -252,7 +270,13 @@ export function ProviderSettingsCard({
             {endpointMode === "workspace_maas" && (
               <label>
                 <FieldCaption>Workspace ID</FieldCaption>
-                <input disabled={saving} maxLength={64} placeholder="ws-abc12345" value={workspaceId} onChange={(e) => setWorkspaceId(e.target.value)} />
+                <input
+                  disabled={saving}
+                  maxLength={64}
+                  placeholder="ws-abc12345"
+                  value={workspaceId}
+                  onChange={(e) => setWorkspaceId(e.target.value)}
+                />
               </label>
             )}
           </>
@@ -261,12 +285,12 @@ export function ProviderSettingsCard({
         {provider === "elevenlabs" && (
           <>
             <label>
-              <FieldCaption>{isId ? "Data Residency" : "Data Residency"}</FieldCaption>
+              <FieldCaption required>Data Residency</FieldCaption>
               <select disabled={saving} value={dataResidency} onChange={(e) => setDataResidency(e.target.value as typeof dataResidency)}>
                 {ELEVENLABS_RESIDENCIES.map((r) => <option key={r} value={r}>{r.toUpperCase()}</option>)}
               </select>
             </label>
-            <label className={styles.checkbox} style={{ alignSelf: "end", paddingBottom: "0.45rem" }}>
+            <label className={`${styles.checkbox} ${styles.checkboxAligned}`}>
               <input type="checkbox" checked={webhookEnabled} disabled={saving} onChange={(e) => setWebhookEnabled(e.target.checked)} />
               {isId ? "Aktifkan ElevenLabs Webhook" : "Enable ElevenLabs Webhooks"}
             </label>
@@ -274,24 +298,48 @@ export function ProviderSettingsCard({
         )}
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "0.75rem" }}>
+      <div className={styles.adminFormGrid}>
         <label>
           <FieldCaption>{isId ? "Batas Maks / Job (USD)" : "Max Cost / Job (USD)"}</FieldCaption>
-          <input type="number" step="0.01" min="0.01" disabled={saving} placeholder="e.g. 5.00" value={maxJobUsd} onChange={(e) => setMaxJobUsd(e.target.value)} />
+          <input
+            type="number"
+            step="0.01"
+            min="0.01"
+            disabled={saving}
+            placeholder="5.00"
+            value={maxJobUsd}
+            onChange={(e) => setMaxJobUsd(e.target.value)}
+          />
         </label>
         <label>
           <FieldCaption>{isId ? "Anggaran Harian (USD)" : "Daily Budget Cap (USD)"}</FieldCaption>
-          <input type="number" step="0.1" min="0.01" disabled={saving} placeholder="e.g. 25.00" value={dailyUsd} onChange={(e) => setDailyUsd(e.target.value)} />
+          <input
+            type="number"
+            step="0.1"
+            min="0.01"
+            disabled={saving}
+            placeholder="25.00"
+            value={dailyUsd}
+            onChange={(e) => setDailyUsd(e.target.value)}
+          />
         </label>
         <label>
           <FieldCaption>{isId ? "Anggaran Bulanan (USD)" : "Monthly Budget Cap (USD)"}</FieldCaption>
-          <input type="number" step="1" min="0.01" disabled={saving} placeholder="e.g. 300.00" value={monthlyUsd} onChange={(e) => setMonthlyUsd(e.target.value)} />
+          <input
+            type="number"
+            step="1"
+            min="0.01"
+            disabled={saving}
+            placeholder="300.00"
+            value={monthlyUsd}
+            onChange={(e) => setMonthlyUsd(e.target.value)}
+          />
         </label>
       </div>
 
-      {error && <p className={styles.error} role="alert" style={{ margin: 0 }}>{error}</p>}
+      {error && <p className={styles.error} role="alert">{error}</p>}
 
-      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+      <div className={styles.formActions}>
         <button type="submit" className={workspace.primary} disabled={saving}>
           <Icon name="save" size={15} />
           {saving ? (isId ? "Menyimpan..." : "Saving...") : (isId ? "Simpan Pengaturan Provider" : "Save Provider Settings")}

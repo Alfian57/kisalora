@@ -103,18 +103,20 @@ export function AssetHeaderDialogs({
       <button
         type="button"
         className={css.headerBtn}
+        aria-haspopup="dialog"
         data-active={activeFilterCount > 0 || undefined}
         onClick={openFilterDialog}
       >
         <Icon name="filter" size={14} />
         <span>{copy.filterButton}</span>
-        {activeFilterCount > 0 && <span className={css.filterBadge}>{activeFilterCount}</span>}
+        {activeFilterCount > 0 && <span className={css.filterCount}>{activeFilterCount}</span>}
       </button>
 
       {canUpload && (
         <button
           type="button"
           className={css.headerBtn}
+          aria-haspopup="dialog"
           onClick={() => setUploadOpen(true)}
         >
           <Icon name="upload" size={14} />
@@ -137,6 +139,8 @@ export function AssetHeaderDialogs({
                 <option value="upload">{copy.upload}</option>
                 <option value="mock">{generationMockLabel}</option>
                 <option value="elevenlabs">ElevenLabs</option>
+                <option value="vertex">Vertex AI</option>
+                <option value="alibaba">Alibaba Model Studio</option>
                 <option value="render">MP4</option>
               </select>
             </label>

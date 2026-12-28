@@ -288,10 +288,9 @@ export function SceneAnimaticPlayer({
               <span
                 style={{
                   fontSize: 11,
-                  padding: "2px 8px",
-                  borderRadius: 999,
-                  background: "rgba(16, 18, 20, 0.82)",
-                  border: "1px solid rgba(223, 190, 120, 0.45)",
+                  padding: "2px 7px",
+                  borderRadius: 4,
+                  background: "rgba(16, 18, 20, 0.84)",
                   color: "#DFBE78",
                 }}
               >
@@ -301,10 +300,9 @@ export function SceneAnimaticPlayer({
                 <span
                   style={{
                     fontSize: 11,
-                    padding: "2px 8px",
-                    borderRadius: 999,
-                    background: "rgba(16, 37, 31, 0.85)",
-                    border: "1px solid rgba(142, 196, 160, 0.35)",
+                    padding: "2px 7px",
+                    borderRadius: 4,
+                    background: "rgba(16, 37, 31, 0.86)",
                     color: "#F1EFE7",
                   }}
                 >

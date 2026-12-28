@@ -3,8 +3,12 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { z } from "zod";
+import { ConfirmationDialog } from "@/app/confirmation-button";
 import { FieldCaption } from "@/app/form-fields";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
+import dialogStyles from "@/app/dialog.module.css";
 import workspace from "@/app/workspace.module.css";
 import { formatAppDateTime } from "@/lib/time/jakarta";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
@@ -58,17 +62,9 @@ export function CreditResetsConsole({
   const fmtLocale = isId ? "id" : "en";
   const router = useRouter();
   const [schedules, setSchedules] = useState<CreditResetScheduleView[]>(initialSchedules);
-  const [name, setName] = useState("");
-  const [scheduleType, setScheduleType] = useState<"once" | "recurring_weekly" | "recurring_monthly">("once");
-  const [runAtJakarta, setRunAtJakarta] = useState("");
-  const [dayOfMonth, setDayOfMonth] = useState("1");
-  const [dayOfWeek, setDayOfWeek] = useState("1");
-  const [hourJakarta, setHourJakarta] = useState("0");
-  const [minuteJakarta, setMinuteJakarta] = useState("0");
-  const [selectedPlans, setSelectedPlans] = useState<PlanCode[]>([]);
-  const [expiryDays, setExpiryDays] = useState("30");
-  const [sendEmailNotice, setSendEmailNotice] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [confirmRun, setConfirmRun] = useState<CreditResetScheduleView | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<CreditResetScheduleView | null>(null);
   const [runningId, setRunningId] = useState<string | null>(null);
 
   async function reload() {
@@ -76,48 +72,6 @@ export function CreditResetsConsole({
     if (!res.ok) return;
     const json = (await res.json()) as { data?: { items: CreditResetScheduleView[] } };
     if (json.data?.items) setSchedules(json.data.items);
-  }
-
-  function togglePlan(code: PlanCode) {
-    setSelectedPlans((prev) => (prev.includes(code) ? prev.filter((p) => p !== code) : [...prev, code]));
-  }
-
-  async function createSchedule(event: FormEvent) {
-    event.preventDefault();
-    if (busy || !name.trim()) return;
-    setBusy(true);
-    try {
-      await adminRequest(
-        "/api/v1/admin/credit-resets",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            name: name.trim(),
-            scheduleType,
-            runAtJakarta: scheduleType === "once" ? runAtJakarta : null,
-            dayOfMonth: scheduleType === "recurring_monthly" ? Number(dayOfMonth) || 1 : null,
-            dayOfWeek: scheduleType === "recurring_weekly" ? Number(dayOfWeek) || 1 : null,
-            hourJakarta: Number(hourJakarta) || 0,
-            minuteJakarta: Number(minuteJakarta) || 0,
-            targetPlanCodes: selectedPlans.length ? selectedPlans : null,
-            expiryDays: Number(expiryDays) || 30,
-            sendEmailNotice,
-            active: true,
-          }),
-        },
-        z.unknown(),
-      );
-      setName("");
-      setRunAtJakarta("");
-      setSelectedPlans([]);
-      await reload();
-      notifySuccess(isId ? "Jadwal bonus reset kredit berhasil dibuat (Asia/Jakarta UTC+7)." : "Bonus credit reset schedule created (Asia/Jakarta UTC+7).");
-      router.refresh();
-    } catch {
-      notifyError(isId ? "Gagal membuat jadwal reset kredit." : "Failed to create credit reset schedule.");
-    } finally {
-      setBusy(false);
-    }
   }
 
   async function runNow(scheduleId: string) {
@@ -143,7 +97,7 @@ export function CreditResetsConsole({
       );
       router.refresh();
     } catch {
-      notifyError(isId ? "Gagal menjalankan reset kredit." : "Failed to execute credit reset.");
+      return isId ? "Gagal menjalankan reset kredit." : "Failed to execute credit reset.";
     } finally {
       setRunningId(null);
     }
@@ -169,99 +123,39 @@ export function CreditResetsConsole({
       setSchedules((prev) => prev.filter((s) => s.id !== id));
       notifySuccess(isId ? "Jadwal dihapus." : "Schedule deleted.");
     } catch {
-      notifyError(isId ? "Gagal menghapus jadwal." : "Failed to delete schedule.");
+      return isId ? "Gagal menghapus jadwal." : "Failed to delete schedule.";
     }
+  }
+
+  function scheduleTypeLabel(type: CreditResetScheduleView["scheduleType"]) {
+    if (type === "once") return isId ? "Sekali jalan" : "One-time";
+    if (type === "recurring_weekly") return isId ? "Mingguan" : "Weekly";
+    return isId ? "Bulanan" : "Monthly";
   }
 
   return (
     <div className={styles.pageStack}>
-      <AdminHeading icon="refresh" title={title} description={description} />
-
-      <form className={`${workspace.panel} ${styles.adminForm}`} onSubmit={createSchedule} aria-busy={busy}>
-        <h2 className={styles.sectionTitle}>{isId ? "Buat Jadwal Reset Bonus Kredit (UTC+7)" : "Create Bonus Credit Reset Schedule (UTC+7)"}</h2>
-        <p className={styles.muted} style={{ margin: 0 }}>
-          {isId
-            ? "Memulihkan kuota kredit paket tiap user kembali 100% (Explorer 30, Starter 450, Creator 1.400, Studio 4.200) tanpa mengurangi kredit Top-Up."
-            : "Replenishes every eligible user's plan-bucket credits back to 100% of their active plan quota without touching purchased Top-Up credits."}
-        </p>
-
-        <div className={styles.adminFormGrid}>
-          <label>
-            <FieldCaption required>{isId ? "Nama Jadwal" : "Schedule Name"}</FieldCaption>
-            <input required minLength={2} maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ramadan Bonus Reset" />
-          </label>
-          <label>
-            <FieldCaption required>{isId ? "Frekuensi" : "Frequency"}</FieldCaption>
-            <select value={scheduleType} onChange={(e) => setScheduleType(e.target.value as typeof scheduleType)}>
-              <option value="once">{isId ? "Sekali Jalan (One-Time)" : "One-Time"}</option>
-              <option value="recurring_weekly">{isId ? "Mingguan (Weekly)" : "Weekly Recurring"}</option>
-              <option value="recurring_monthly">{isId ? "Bulanan (Monthly)" : "Monthly Recurring"}</option>
-            </select>
-          </label>
-
-          {scheduleType === "once" ? (
-            <label>
-              <FieldCaption required>{isId ? "Waktu Eksekusi (Asia/Jakarta UTC+7)" : "Run At (Asia/Jakarta UTC+7)"}</FieldCaption>
-              <input required type="datetime-local" value={runAtJakarta} onChange={(e) => setRunAtJakarta(e.target.value)} />
-            </label>
-          ) : (
-            <>
-              {scheduleType === "recurring_monthly" && (
-                <label>
-                  <FieldCaption>{isId ? "Tanggal (1–28)" : "Day of Month (1–28)"}</FieldCaption>
-                  <input type="number" min={1} max={28} value={dayOfMonth} onChange={(e) => setDayOfMonth(e.target.value)} />
-                </label>
-              )}
-              {scheduleType === "recurring_weekly" && (
-                <label>
-                  <FieldCaption>{isId ? "Hari (0=Min .. 6=Sab)" : "Day of Week (0=Sun .. 6=Sat)"}</FieldCaption>
-                  <input type="number" min={0} max={6} value={dayOfWeek} onChange={(e) => setDayOfWeek(e.target.value)} />
-                </label>
-              )}
-              <label>
-                <FieldCaption>{isId ? "Jam (UTC+7)" : "Hour (UTC+7)"}</FieldCaption>
-                <input type="number" min={0} max={23} value={hourJakarta} onChange={(e) => setHourJakarta(e.target.value)} />
-              </label>
-              <label>
-                <FieldCaption>{isId ? "Menit" : "Minute"}</FieldCaption>
-                <input type="number" min={0} max={59} value={minuteJakarta} onChange={(e) => setMinuteJakarta(e.target.value)} />
-              </label>
-            </>
-          )}
-
-          <label>
-            <FieldCaption>{isId ? "Masa Berlaku Bonus (hari)" : "Bonus Expiry (days)"}</FieldCaption>
-            <input type="number" min={1} max={365} value={expiryDays} onChange={(e) => setExpiryDays(e.target.value)} />
-          </label>
-        </div>
-
-        <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", alignItems: "center" }}>
-          <span style={{ fontSize: "0.85rem", fontWeight: 600 }}>
-            {isId ? "Target Paket (kosong = semua):" : "Target Plans (empty = all):"}
-          </span>
-          {planCodes.map((code) => (
-            <label key={code} className={styles.checkbox}>
-              <input type="checkbox" checked={selectedPlans.includes(code)} onChange={() => togglePlan(code)} />
-              {code}
-            </label>
-          ))}
-        </div>
-
-        <label className={styles.checkbox}>
-          <input type="checkbox" checked={sendEmailNotice} onChange={(e) => setSendEmailNotice(e.target.checked)} />
-          {isId ? "Kirim email notifikasi bonus kredit ke pengguna yang menerima" : "Send branded email notification to replenished users"}
-        </label>
-
-        <div className={styles.formActions}>
-          <button type="submit" className={workspace.primary} disabled={busy}>
+      <AdminHeading
+        title={title}
+        description={description}
+        action={(
+          <button type="button" className={workspace.primary} onClick={() => setCreateOpen(true)}>
             <Icon name="plus" size={15} />
-            {busy ? (isId ? "Menyimpan..." : "Saving...") : (isId ? "Simpan Jadwal" : "Create Schedule")}
+            {isId ? "Buat Jadwal" : "Create Schedule"}
           </button>
-        </div>
-      </form>
+        )}
+      />
 
       {schedules.length === 0 ? (
-        <AdminEmpty icon="refresh" title={isId ? "Belum ada jadwal reset kredit" : "No credit reset schedules yet"} />
+        <AdminEmpty
+          icon="refresh"
+          title={isId ? "Belum ada jadwal reset kredit" : "No credit reset schedules yet"}
+          description={
+            isId
+              ? "Jadwalkan pemulihan kuota kredit paket 100% (UTC+7) tanpa menyentuh kredit Top-Up pengguna."
+              : "Schedule 100% plan-bucket credit replenishment (UTC+7) without touching purchased Top-Up credits."
+          }
+        />
       ) : (
         <div className={styles.modelList}>
           {schedules.map((s) => (
@@ -270,10 +164,12 @@ export function CreditResetsConsole({
                 <div className={styles.voucherIdentity}>
                   <h3 className={styles.voucherCodeTitle}>
                     <span>{s.name}</span>
-                    <AdminStatus tone={s.active ? "success" : "neutral"}>{s.active ? (isId ? "Aktif" : "Active") : (isId ? "Nonaktif" : "Paused")}</AdminStatus>
+                    <AdminStatus tone={s.active ? "success" : "neutral"}>
+                      {s.active ? (isId ? "Aktif" : "Active") : (isId ? "Dijeda" : "Paused")}
+                    </AdminStatus>
                   </h3>
-                  <p className={styles.muted} style={{ margin: 0 }}>
-                    {s.scheduleType} · {isId ? "Target" : "Plans"}: {s.targetPlanCodes?.join(", ") || (isId ? "Semua" : "All")} · {s.expiryDays}d
+                  <p className={styles.mutedBlock}>
+                    {scheduleTypeLabel(s.scheduleType)} · {isId ? "Target" : "Plans"}: {s.targetPlanCodes?.join(", ") || (isId ? "Semua" : "All")} · {s.expiryDays}d
                   </p>
                 </div>
                 <div className={styles.voucherHeaderActions}>
@@ -281,7 +177,7 @@ export function CreditResetsConsole({
                     type="button"
                     className={workspace.primary}
                     disabled={runningId === s.id}
-                    onClick={() => void runNow(s.id)}
+                    onClick={() => setConfirmRun(s)}
                   >
                     <Icon name="refresh" size={14} />
                     {runningId === s.id ? (isId ? "Menjalankan..." : "Running...") : (isId ? "Jalankan Sekarang" : "Run Now")}
@@ -289,9 +185,17 @@ export function CreditResetsConsole({
                   <button type="button" className={workspace.secondary} onClick={() => void toggleActive(s)}>
                     {s.active ? (isId ? "Jeda" : "Pause") : (isId ? "Aktifkan" : "Resume")}
                   </button>
-                  <button type="button" className={workspace.secondary} onClick={() => void removeSchedule(s.id)}>
-                    <Icon name="trash" size={14} />
-                  </button>
+                  <Tooltip content={isId ? "Hapus jadwal" : "Delete schedule"} side="top">
+                    <button
+                      type="button"
+                      className={styles.iconActionBtn}
+                      data-tone="danger"
+                      aria-label={`${isId ? "Hapus" : "Delete"} ${s.name}`}
+                      onClick={() => setConfirmDelete(s)}
+                    >
+                      <Icon name="trash" size={15} />
+                    </button>
+                  </Tooltip>
                 </div>
               </header>
 
@@ -311,9 +215,9 @@ export function CreditResetsConsole({
               </dl>
 
               {s.runs.length > 0 && (
-                <div style={{ display: "grid", gap: "0.35rem", fontSize: "0.84rem", marginTop: "0.5rem" }}>
+                <div className={styles.runHistoryList}>
                   {s.runs.slice(0, 4).map((run) => (
-                    <div key={run.id} style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", opacity: 0.9 }}>
+                    <div key={run.id} className={styles.runHistoryRow}>
                       <AdminStatus tone={run.status === "COMPLETED" ? "success" : run.status === "FAILED" ? "danger" : "warning"}>
                         {run.status}
                       </AdminStatus>
@@ -329,6 +233,223 @@ export function CreditResetsConsole({
           ))}
         </div>
       )}
+
+      <CreateResetScheduleDialog
+        open={createOpen}
+        isId={isId}
+        onClose={() => setCreateOpen(false)}
+        onCreated={async () => {
+          setCreateOpen(false);
+          await reload();
+          router.refresh();
+        }}
+      />
+
+      {confirmRun && (
+        <ConfirmationDialog
+          title={isId ? "Jalankan Reset Kredit Sekarang" : "Run Credit Reset Now"}
+          label={isId ? "Jalankan Sekarang" : "Run Now"}
+          message={
+            isId
+              ? `Jalankan jadwal "${confirmRun.name}" sekarang untuk memulihkan kuota kredit paket pengguna yang memenuhi syarat?`
+              : `Execute schedule "${confirmRun.name}" immediately to replenish plan-bucket credits for eligible users?`
+          }
+          onConfirm={() => runNow(confirmRun.id)}
+          onClose={() => setConfirmRun(null)}
+        />
+      )}
+
+      {confirmDelete && (
+        <ConfirmationDialog
+          title={isId ? "Hapus Jadwal Reset" : "Delete Reset Schedule"}
+          label={isId ? "Hapus" : "Delete"}
+          destructive
+          message={
+            isId
+              ? `Hapus jadwal reset kredit "${confirmDelete.name}"? Riwayat eksekusi sebelumnya tetap tercatat di audit.`
+              : `Delete credit reset schedule "${confirmDelete.name}"? Past run records remain in audit history.`
+          }
+          onConfirm={() => removeSchedule(confirmDelete.id)}
+          onClose={() => setConfirmDelete(null)}
+        />
+      )}
     </div>
+  );
+}
+
+function CreateResetScheduleDialog({
+  open,
+  isId,
+  onClose,
+  onCreated,
+}: {
+  open: boolean;
+  isId: boolean;
+  onClose: () => void;
+  onCreated: () => Promise<void>;
+}) {
+  const [name, setName] = useState("");
+  const [scheduleType, setScheduleType] = useState<"once" | "recurring_weekly" | "recurring_monthly">("once");
+  const [runAtJakarta, setRunAtJakarta] = useState("");
+  const [dayOfMonth, setDayOfMonth] = useState("1");
+  const [dayOfWeek, setDayOfWeek] = useState("1");
+  const [hourJakarta, setHourJakarta] = useState("0");
+  const [minuteJakarta, setMinuteJakarta] = useState("0");
+  const [selectedPlans, setSelectedPlans] = useState<PlanCode[]>([]);
+  const [expiryDays, setExpiryDays] = useState("30");
+  const [sendEmailNotice, setSendEmailNotice] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  function togglePlan(code: PlanCode) {
+    setSelectedPlans((prev) => (prev.includes(code) ? prev.filter((p) => p !== code) : [...prev, code]));
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !name.trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      await adminRequest(
+        "/api/v1/admin/credit-resets",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            name: name.trim(),
+            scheduleType,
+            runAtJakarta: scheduleType === "once" ? runAtJakarta : null,
+            dayOfMonth: scheduleType === "recurring_monthly" ? Number(dayOfMonth) || 1 : null,
+            dayOfWeek: scheduleType === "recurring_weekly" ? Number(dayOfWeek) || 1 : null,
+            hourJakarta: Number(hourJakarta) || 0,
+            minuteJakarta: Number(minuteJakarta) || 0,
+            targetPlanCodes: selectedPlans.length ? selectedPlans : null,
+            expiryDays: Number(expiryDays) || 30,
+            sendEmailNotice,
+            active: true,
+          }),
+        },
+        z.unknown(),
+      );
+      setName("");
+      setRunAtJakarta("");
+      setSelectedPlans([]);
+      notifySuccess(
+        isId
+          ? "Jadwal bonus reset kredit berhasil dibuat (Asia/Jakarta UTC+7)."
+          : "Bonus credit reset schedule created (Asia/Jakarta UTC+7).",
+      );
+      await onCreated();
+    } catch {
+      const msg = isId ? "Gagal membuat jadwal reset kredit." : "Failed to create credit reset schedule.";
+      setError(msg);
+      notifyError(msg);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <StudioActionDialog
+      open={open}
+      wide
+      busy={busy}
+      title={isId ? "Buat Jadwal Reset Bonus Kredit" : "Create Bonus Credit Reset Schedule"}
+      description={
+        isId
+          ? "Memulihkan kuota kredit paket ke 100% (Asia/Jakarta UTC+7) tanpa menyentuh saldo Top-Up."
+          : "Replenishes plan-bucket credits to 100% (Asia/Jakarta UTC+7) without touching Top-Up credits."
+      }
+      onClose={onClose}
+    >
+      <form className={`${styles.adminForm} ${styles.dialogForm}`} onSubmit={submit} aria-busy={busy}>
+        <div className={dialogStyles.cols2}>
+          <label>
+            <FieldCaption required>{isId ? "Nama Jadwal" : "Schedule Name"}</FieldCaption>
+            <input
+              required
+              disabled={busy}
+              minLength={2}
+              maxLength={120}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={isId ? "Contoh: Bonus Reset Ramadan" : "e.g. Holiday Bonus Reset"}
+            />
+          </label>
+          <label>
+            <FieldCaption required>{isId ? "Frekuensi" : "Frequency"}</FieldCaption>
+            <select disabled={busy} value={scheduleType} onChange={(e) => setScheduleType(e.target.value as typeof scheduleType)}>
+              <option value="once">{isId ? "Sekali Jalan (One-Time)" : "One-Time"}</option>
+              <option value="recurring_weekly">{isId ? "Mingguan (Weekly)" : "Weekly Recurring"}</option>
+              <option value="recurring_monthly">{isId ? "Bulanan (Monthly)" : "Monthly Recurring"}</option>
+            </select>
+          </label>
+
+          {scheduleType === "once" ? (
+            <label>
+              <FieldCaption required>{isId ? "Waktu Eksekusi (UTC+7)" : "Run At (UTC+7)"}</FieldCaption>
+              <input required disabled={busy} type="datetime-local" value={runAtJakarta} onChange={(e) => setRunAtJakarta(e.target.value)} />
+            </label>
+          ) : (
+            <>
+              {scheduleType === "recurring_monthly" && (
+                <label>
+                  <FieldCaption required>{isId ? "Tanggal (1–28)" : "Day of Month (1–28)"}</FieldCaption>
+                  <input placeholder="1" disabled={busy} type="number" min={1} max={28} value={dayOfMonth} onChange={(e) => setDayOfMonth(e.target.value)} />
+                </label>
+              )}
+              {scheduleType === "recurring_weekly" && (
+                <label>
+                  <FieldCaption required>{isId ? "Hari (0=Min .. 6=Sab)" : "Day of Week (0=Sun .. 6=Sat)"}</FieldCaption>
+                  <input placeholder="1" disabled={busy} type="number" min={0} max={6} value={dayOfWeek} onChange={(e) => setDayOfWeek(e.target.value)} />
+                </label>
+              )}
+              <label>
+                <FieldCaption required>{isId ? "Jam (UTC+7)" : "Hour (UTC+7)"}</FieldCaption>
+                <input placeholder="0" disabled={busy} type="number" min={0} max={23} value={hourJakarta} onChange={(e) => setHourJakarta(e.target.value)} />
+              </label>
+              <label>
+                <FieldCaption required>{isId ? "Menit" : "Minute"}</FieldCaption>
+                <input placeholder="0" disabled={busy} type="number" min={0} max={59} value={minuteJakarta} onChange={(e) => setMinuteJakarta(e.target.value)} />
+              </label>
+            </>
+          )}
+
+          <label>
+            <FieldCaption>{isId ? "Masa Berlaku Bonus (hari)" : "Bonus Expiry (days)"}</FieldCaption>
+            <input placeholder="30" disabled={busy} type="number" min={1} max={365} value={expiryDays} onChange={(e) => setExpiryDays(e.target.value)} />
+          </label>
+        </div>
+
+        <div className={styles.inlineCheckRow}>
+          <span className={styles.fieldLabelText}>
+            {isId ? "Target Paket (kosong = semua):" : "Target Plans (empty = all):"}
+          </span>
+          {planCodes.map((code) => (
+            <label key={code} className={styles.checkbox}>
+              <input type="checkbox" disabled={busy} checked={selectedPlans.includes(code)} onChange={() => togglePlan(code)} />
+              <span className={styles.capitalizeText}>{code}</span>
+            </label>
+          ))}
+        </div>
+
+        <label className={styles.checkbox}>
+          <input type="checkbox" disabled={busy} checked={sendEmailNotice} onChange={(e) => setSendEmailNotice(e.target.checked)} />
+          {isId ? "Kirim email notifikasi bonus kredit ke pengguna" : "Send branded email notification to replenished users"}
+        </label>
+
+        {error && <p className={styles.error} role="alert">{error}</p>}
+
+        <div className={styles.formActions}>
+          <button type="button" className={workspace.secondary} disabled={busy} onClick={onClose}>
+            {isId ? "Batal" : "Cancel"}
+          </button>
+          <button type="submit" className={workspace.primary} disabled={busy}>
+            <Icon name="plus" size={15} />
+            {busy ? (isId ? "Menyimpan..." : "Saving...") : (isId ? "Simpan Jadwal" : "Create Schedule")}
+          </button>
+        </div>
+      </form>
+    </StudioActionDialog>
   );
 }

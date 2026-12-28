@@ -1,21 +1,21 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BrowseSearchInput } from "@/app/browse-search-input";
+import { useBrowseUrl } from "@/app/browse-url";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
+import { ConfirmationDialog } from "@/app/confirmation-button";
 import { Icon } from "@/app/studio-icon";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
-import dialogStyles from "@/app/dialog.module.css";
+import { StudioHubEmpty } from "../../hub/studio-hub-ui";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { EntityHistoryEntry, LocationHistorySnapshot } from "@/modules/history/entity-history";
 import type { GraphPositionRecord, PlaceMapHistorySnapshot } from "@/modules/history/graph-asset-history";
 import {
   locationConnectionCategories,
   placeTypes,
-  type LocationConnectionCategory,
   type LocationConnectionItem,
   type PlaceNodeItem,
-  type PlaceType,
 } from "@/modules/world/place-contracts";
 import type { EntityConnections } from "@/modules/universe/connections";
 import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
@@ -40,8 +40,6 @@ type WorkspaceProps = {
   editable: boolean;
   creativeConfig: NormalizedCreativeConfig;
   connectionsByPlace: Record<string, EntityConnections>;
-  initialPlaceId?: string;
-  initialConnectionId?: string;
   initialPlaces: PlaceNodeItem[];
   initialConnections: LocationConnectionItem[];
   characters: Option[];
@@ -103,7 +101,6 @@ function autoPlacePositions(nodes: PlaceNodeItem[], edges: LocationConnectionIte
 
 export function PlacesWorkspace({
   universeId, path, isOwner = false, editable, creativeConfig, connectionsByPlace,
-  initialPlaceId, initialConnectionId,
   initialPlaces, initialConnections, characters, stories, images, planCode, limits, provider,
 }: WorkspaceProps) {
   const t = useTranslations("places");
@@ -111,19 +108,12 @@ export function PlacesWorkspace({
   const ai = useTranslations("aiStudio");
   const router = useRouter();
   const [aiOpen, setAiOpen] = useState(false);
-  const [view, setView] = useState<"map" | "list">("map");
+  const { params, pushLocal, replaceLocal } = useBrowseUrl();
+  const view = params.get("view") === "list" ? "list" : "map";
   const [places, setPlaces] = useState<PlaceNodeItem[]>(initialPlaces);
   const [connections, setConnections] = useState<LocationConnectionItem[]>(initialConnections);
   const [positions, setPositions] = useState<PositionMap>(() => initialPlacePositions(initialPlaces));
-  const [selection, setSelection] = useState<Selection>(() => {
-    if (initialConnectionId && initialConnections.some((c) => c.id === initialConnectionId)) {
-      return { kind: "edge", id: initialConnectionId };
-    }
-    if (initialPlaceId && initialPlaces.some((p) => p.id === initialPlaceId)) {
-      return { kind: "node", id: initialPlaceId };
-    }
-    return { kind: "none" };
-  });
+
 
   const builtinPlaceTypeSet = useMemo(() => new Set<string>(placeTypes), []);
   const builtinConnCatSet = useMemo(() => new Set<string>(locationConnectionCategories), []);
@@ -149,10 +139,12 @@ export function PlacesWorkspace({
     if (builtinConnCatSet.has(cat)) return t(`categories.${cat as (typeof locationConnectionCategories)[number]}`);
     return cat;
   }, [builtinConnCatSet, creativeConfig.connectionCategories, t]);
-  const [search, setSearch] = useState("");
-  const [typeFilter, setTypeFilter] = useState<PlaceType | "all">("all");
-  const [categoryFilter, setCategoryFilter] = useState<LocationConnectionCategory | "all">("all");
-  const [storyFilter, setStoryFilter] = useState("all");
+  const search = (params.get("q") ?? "").trim().slice(0, 120);
+  const typeFilter = allPlaceTypes.find((kind) => kind === params.get("type")) ?? "all";
+  const categoryFilter = allConnCategories.find((kind) => kind === params.get("category")) ?? "all";
+  const storyFilter = stories.find((story) => story.value === params.get("story"))?.value ?? "all";
+  const [searchReset, setSearchReset] = useState(0);
+  const updateSearch = useCallback((value: string) => replaceLocal({ q: value || null }, true), [replaceLocal]);
   const [placeDialog, setPlaceDialog] = useState<{ open: boolean; editing: PlaceNodeItem | null }>({ open: false, editing: null });
   const [connSeed, setConnSeed] = useState<ConnectionDraftSeed | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<LocationConnectionItem | null>(null);
@@ -169,7 +161,6 @@ export function PlacesWorkspace({
   const [prevInitialPlaces, setPrevInitialPlaces] = useState(initialPlaces);
   const [prevInitialConnections, setPrevInitialConnections] = useState(initialConnections);
   const [prevSelectedNodeId, setPrevSelectedNodeId] = useState<string | null>(null);
-  const deleteDialogRef = useRef<HTMLDialogElement>(null);
 
   if (initialPlaces !== prevInitialPlaces) {
     setPrevInitialPlaces(initialPlaces);
@@ -181,6 +172,18 @@ export function PlacesWorkspace({
     setPrevInitialConnections(initialConnections);
     setConnections(initialConnections);
   }
+
+  const selectedNode = params.get("place");
+  const selectedEdge = params.get("connection");
+  const selection: Selection = selectedEdge && (mapPreview?.snapshot.connections ?? connections).some((item) => item.id === selectedEdge)
+    ? { kind: "edge", id: selectedEdge }
+    : selectedNode && places.some((item) => item.id === selectedNode)
+      ? { kind: "node", id: selectedNode }
+      : { kind: "none" };
+  const setSelection = useCallback((next: Selection) => pushLocal({
+    place: next.kind === "node" ? next.id : null,
+    connection: next.kind === "edge" ? next.id : null,
+  }), [pushLocal]);
 
   const selectedNodeId = selection.kind === "node" ? selection.id : null;
   if (selectedNodeId !== prevSelectedNodeId) {
@@ -260,16 +263,6 @@ export function PlacesWorkspace({
     [mapPreview, applyMapPositions, positions],
   );
   const effectiveEditable = editable && !mapPreview;
-
-  useEffect(() => {
-    const el = deleteDialogRef.current;
-    if (!el) return;
-    if (deleteTarget) {
-      if (!el.open) el.showModal();
-    } else if (el.open) {
-      el.close();
-    }
-  }, [deleteTarget]);
 
   const placeNameMap = useMemo(() => new Map(places.map((pl) => [pl.id, pl.name])), [places]);
 
@@ -414,43 +407,37 @@ export function PlacesWorkspace({
           <h1>{t("title")}</h1>
         </div>
 
-        <div className={css.viewToggle} role="group">
-          <button type="button" className={css.viewBtn} aria-pressed={view === "map"} onClick={() => setView("map")}>
+        <div className={css.viewToggle} role="group" aria-label={t("title")}>
+          <button type="button" className={css.viewBtn} aria-pressed={view === "map"} onClick={() => pushLocal({ view: null })}>
             <Icon name="network" size={14} />{t("mapView")}
           </button>
-          <button type="button" className={css.viewBtn} aria-pressed={view === "list"} onClick={() => setView("list")}>
-            <Icon name="grid" size={14} />{t("listView")}
+          <button type="button" className={css.viewBtn} aria-pressed={view === "list"} onClick={() => pushLocal({ view: "list" })}>
+            <Icon name="list" size={14} />{t("listView")}
           </button>
         </div>
 
         <div className={relCss.toolbarFilters}>
           <div className={relCss.searchWrap}>
             <Icon name="search" size={14} />
-            <input
-              className={relCss.searchInput}
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t("searchPlaceholder")}
-              aria-label={t("searchPlaceholder")}
-            />
+            <BrowseSearchInput key={searchReset} className={relCss.searchInput} query={search} onSearch={updateSearch}
+              placeholder={t("searchPlaceholder")} label={t("searchPlaceholder")} />
           </div>
 
           <select className={relCss.filterSelect} aria-label={t("placeType")} value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value as PlaceType | "all")}>
+            onChange={(e) => pushLocal({ type: e.target.value === "all" ? null : e.target.value }, true)}>
             <option value="all">{t("allTypes")}</option>
             {allPlaceTypes.map((kind) => <option key={kind} value={kind}>{placeTypeLabel(kind)}</option>)}
           </select>
 
           <select className={relCss.filterSelect} aria-label={t("category")} value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value as LocationConnectionCategory | "all")}>
+            onChange={(e) => pushLocal({ category: e.target.value === "all" ? null : e.target.value }, true)}>
             <option value="all">{t("allCategories")}</option>
             {allConnCategories.map((cat) => <option key={cat} value={cat}>{connCategoryLabel(cat)}</option>)}
           </select>
 
           {stories.length > 0 && (
             <select className={relCss.filterSelect} aria-label={t("linkedStories")} value={storyFilter}
-              onChange={(e) => setStoryFilter(e.target.value)}>
+              onChange={(e) => pushLocal({ story: e.target.value === "all" ? null : e.target.value }, true)}>
               <option value="all">{t("allEpisodes")}</option>
               {stories.map((st) => <option key={st.value} value={st.value}>{st.label}</option>)}
             </select>
@@ -458,7 +445,7 @@ export function PlacesWorkspace({
 
           {hasFilters && (
             <button type="button" className={relCss.btn}
-              onClick={() => { setSearch(""); setTypeFilter("all"); setCategoryFilter("all"); setStoryFilter("all"); }}>
+              onClick={() => { setSearchReset((value) => value + 1); pushLocal({ q: null, type: null, category: null, story: null }, true); }}>
               {t("clearFilters")}
             </button>
           )}
@@ -494,15 +481,17 @@ export function PlacesWorkspace({
       </header>
 
       {places.length === 0 ? (
-        <div className={relCss.emptyState}>
-          <Icon name="mapPin" size={44} />
-          <h2>{t("emptyTitle")}</h2>
-          <p>{t("emptyBody")}</p>
-          {editable && (
-            <button type="button" className={relCss.primaryBtn} onClick={() => setPlaceDialog({ open: true, editing: null })}>
-              <Icon name="plus" size={15} />{t("addPlace")}
-            </button>
-          )}
+        <div className={relCss.emptyWrap}>
+          <StudioHubEmpty
+            icon="mapPin"
+            title={t("emptyTitle")}
+            description={t("emptyBody")}
+            action={editable ? (
+              <button type="button" className={relCss.primaryBtn} onClick={() => setPlaceDialog({ open: true, editing: null })}>
+                <Icon name="plus" size={15} />{t("addPlace")}
+              </button>
+            ) : undefined}
+          />
         </div>
       ) : (
         <ResizableColumns
@@ -519,7 +508,24 @@ export function PlacesWorkspace({
                   />
                 </div>
               )}
-              {view === "map" ? (
+              {visiblePlaces.length === 0 ? (
+                <div className={relCss.canvasEmptyWrap}>
+                  <StudioHubEmpty
+                    embedded
+                    icon="search"
+                    title={t("noMatches")}
+                    action={hasFilters ? (
+                      <button
+                        type="button"
+                        className={relCss.btn}
+                        onClick={() => { setSearchReset((value) => value + 1); pushLocal({ q: null, type: null, category: null, story: null }, true); }}
+                      >
+                        {t("clearFilters")}
+                      </button>
+                    ) : undefined}
+                  />
+                </div>
+              ) : view === "map" ? (
                 <PlaceCanvas
                   nodes={visiblePlaces}
                   edges={filteredConnections}
@@ -550,7 +556,7 @@ export function PlacesWorkspace({
                         onClick={() => setSelection({ kind: "node", id: pl.id })}
                       >
                         <div className={css.placeCardBody}>
-                          <div className={css.placeCardMedia}>
+                          <div className={css.placeCardMedia} data-empty={!pl.imageId || undefined}>
                             <Still id={pl.imageId} alt={pl.name} icon="mapPin" />
                           </div>
                           <div className={css.placeCardHead}>
@@ -569,7 +575,6 @@ export function PlacesWorkspace({
                       </button>
                     ))}
                   </div>
-                  {!visiblePlaces.length && <p className={relCss.bondRowSub}>{t("noMatches")}</p>}
                 </div>
               )}
             </div>
@@ -703,27 +708,21 @@ export function PlacesWorkspace({
         />
       )}
 
-      <WorkspaceDialog
-        ref={deleteDialogRef}
-        busy={deleting}
-        title={t("deleteConnectionTitle")}
-        description={deleteTarget ? t("deleteConnectionBody", {
-          label: deleteTarget.label,
-          source: placeNameMap.get(deleteTarget.sourceLocationId) ?? "",
-          target: placeNameMap.get(deleteTarget.targetLocationId) ?? "",
-        }) : undefined}
-        onClose={() => setDeleteTarget(null)}
-      >
-        {deleteError && <p className={dialogStyles.error} role="alert">{deleteError}</p>}
-        <div className={dialogStyles.actions}>
-          <button type="button" className={relCss.btn} onClick={() => setDeleteTarget(null)} disabled={deleting}>
-            {t("cancel")}
-          </button>
-          <button type="button" className={dialogStyles.destructive} onClick={confirmDeleteConnection} disabled={deleting}>
-            {t("deleteConnection")}
-          </button>
-        </div>
-      </WorkspaceDialog>
+      {deleteTarget && (
+        <ConfirmationDialog
+          title={t("deleteConnectionTitle")}
+          message={t("deleteConnectionBody", {
+            label: deleteTarget.label,
+            source: placeNameMap.get(deleteTarget.sourceLocationId) ?? "",
+            target: placeNameMap.get(deleteTarget.targetLocationId) ?? "",
+          })}
+          label={t("deleteConnection")}
+          cancelLabel={t("cancel")}
+          error={deleteError || undefined}
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={confirmDeleteConnection}
+        />
+      )}
 
       {editable && isOwner && (
         <AiPromptDialog

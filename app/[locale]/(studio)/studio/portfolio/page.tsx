@@ -24,6 +24,7 @@ async function PortfolioSettingsContent({ searchParams }: { searchParams: Search
     <PortfolioWorkspace
       copy={portfolio}
       locale={locale}
+      tab={search.tab === "mine" ? "mine" : "community"}
       profile={profile}
       myEntries={entries.map((e) => ({
         ...e,

@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getLocale, getMessages } from "next-intl/server";
 import { Suspense } from "react";
@@ -17,7 +16,7 @@ import { getAdminTicketDetail, getAdminTicketMetrics, listAdminTickets } from "@
 import { listAdminVouchers, listVoucherRedemptionLogs } from "@/modules/billing/vouchers";
 import { listTopUpPacks } from "@/modules/billing/topups";
 import { listCreditResetSchedules } from "@/modules/credit/reset-scheduler";
-import { getAdminAnalytics } from "@/modules/admin/analytics";
+import { getAdminAnalytics, type AnalyticsRange } from "@/modules/admin/analytics";
 import { getAdminAiProvidersOverview } from "@/modules/admin/ai-providers";
 import { getDatabase } from "@/db/client";
 import { getPaymentProviderMode, paymentAvailable } from "@/lib/config";
@@ -45,9 +44,11 @@ import { AdminTopUpsPanel } from "../topups-panel";
 
 export const instant = false;
 
+const VALID_ANALYTICS_RANGES = new Set<AnalyticsRange>(["7d", "30d", "90d", "365d", "all"]);
+
 export default async function AdminSectionPage({ params, searchParams }: {
   params: Promise<{ section: string }>;
-  searchParams: Promise<{ account?: string | string[]; marketplacePage?: string; marketplaceStatus?: string }>;
+  searchParams: Promise<{ account?: string | string[]; marketplacePage?: string; marketplaceStatus?: string; range?: string }>;
 }) {
   const [{ section }, locale, { admin, portfolio, marketplace }] = await Promise.all([params, getLocale(), getMessages()]);
   const account = await requireAdminAccount(locale);
@@ -55,7 +56,11 @@ export default async function AdminSectionPage({ params, searchParams }: {
 
   switch (section) {
     case "analytics": {
-      const initialReport = await getAdminAnalytics("30d");
+      const search = await searchParams;
+      const requestedRange = search.range && VALID_ANALYTICS_RANGES.has(search.range as AnalyticsRange)
+        ? (search.range as AnalyticsRange)
+        : "30d";
+      const initialReport = await getAdminAnalytics(requestedRange);
       return (
         <AdminAnalyticsDashboard
           initialReport={initialReport}
@@ -69,11 +74,28 @@ export default async function AdminSectionPage({ params, searchParams }: {
       const { account: requested } = await searchParams;
       const parsed = z.uuid().safeParse(requested);
       const selected = parsed.success ? await readAdminAccount(parsed.data) : null;
-      if (!selected) return <AccountLookup copy={admin} locale={locale} unavailable={requested !== undefined}
-        initialPage={await listAdminAccounts()} />;
-      return <AdminAccountDetail key={selected.id} locale={locale} copy={admin} account={{
-        ...selected, createdAt: selected.createdAt.toISOString(), periodEnd: selected.periodEnd?.toISOString() ?? null,
-      }} />;
+      if (!selected) {
+        return (
+          <AccountLookup
+            copy={admin}
+            locale={locale}
+            unavailable={requested !== undefined}
+            initialPage={await listAdminAccounts()}
+          />
+        );
+      }
+      return (
+        <AdminAccountDetail
+          key={selected.id}
+          locale={locale}
+          copy={admin}
+          account={{
+            ...selected,
+            createdAt: selected.createdAt.toISOString(),
+            periodEnd: selected.periodEnd?.toISOString() ?? null,
+          }}
+        />
+      );
     }
     case "plans": {
       const [catalog, packs] = await Promise.all([
@@ -220,33 +242,46 @@ export default async function AdminSectionPage({ params, searchParams }: {
         portfolioModerationQueue(account.role),
         listPendingMarketplaceModeration(marketplacePage, pendingOnly, true),
       ]);
-      return <div className={styles.pageStack}>
-        <AdminHeading icon="script" title={portfolio.moderationTitle} description={admin.moderationDescription} />
-        <Suspense fallback={<ContentSkeleton className={styles.moderationLoading} label={admin.loading}>
-          <div className={styles.moderationLoadingTabs}>
-            <SkeletonBlock className={styles.moderationLoadingTab} />
-            <SkeletonBlock className={styles.moderationLoadingTab} />
-          </div>
-          <div className={styles.moderationLoadingList}>
-            {Array.from({ length: 4 }, (_, index) => <div className={styles.moderationLoadingRow} key={index}>
-              <SkeletonBlock className={styles.moderationLoadingAvatar} />
-              <div><SkeletonBlock className={styles.moderationLoadingTitle} /><SkeletonBlock className={styles.moderationLoadingText} /></div>
-              <SkeletonBlock className={styles.moderationLoadingAction} />
-            </div>)}
-          </div>
-        </ContentSkeleton>}>
-          <PortfolioModeration locale={locale} admin={admin}
-            comments={comments.map((item) => ({ ...item, createdAt: item.createdAt.toISOString() }))}
-            reports={reports.map((item) => ({ ...item, createdAt: item.createdAt.toISOString() }))}
-            copy={portfolio} />
-        </Suspense>
-        <MarketplaceModeration copy={marketplace} items={marketplaceQueue.slice(0, 50)} />
-        <nav>
-          <Link href={`?marketplaceStatus=${pendingOnly ? "all" : "pending"}`}>{pendingOnly ? marketplace.allListings : marketplace.pendingOnly}</Link>
-          {marketplacePage > 1 && <Link href={`?marketplacePage=${marketplacePage - 1}&marketplaceStatus=${pendingOnly ? "pending" : "all"}`}>{marketplace.previousPage}</Link>}
-          {marketplaceQueue.length > 50 && <Link href={`?marketplacePage=${marketplacePage + 1}&marketplaceStatus=${pendingOnly ? "pending" : "all"}`}>{marketplace.nextPage}</Link>}
-        </nav>
-      </div>;
+      return (
+        <div className={styles.pageStack}>
+          <AdminHeading title={portfolio.moderationTitle} description={admin.moderationDescription} />
+          <Suspense fallback={
+            <ContentSkeleton className={styles.moderationLoading} label={admin.loading}>
+              <div className={styles.moderationLoadingTabs}>
+                <SkeletonBlock className={styles.moderationLoadingTab} />
+                <SkeletonBlock className={styles.moderationLoadingTab} />
+              </div>
+              <div className={styles.moderationLoadingList}>
+                {Array.from({ length: 4 }, (_, index) => (
+                  <div className={styles.moderationLoadingRow} key={index}>
+                    <SkeletonBlock className={styles.moderationLoadingAvatar} />
+                    <div>
+                      <SkeletonBlock className={styles.moderationLoadingTitle} />
+                      <SkeletonBlock className={styles.moderationLoadingText} />
+                    </div>
+                    <SkeletonBlock className={styles.moderationLoadingAction} />
+                  </div>
+                ))}
+              </div>
+            </ContentSkeleton>
+          }>
+            <PortfolioModeration
+              locale={locale}
+              admin={admin}
+              comments={comments.map((item) => ({ ...item, createdAt: item.createdAt.toISOString() }))}
+              reports={reports.map((item) => ({ ...item, createdAt: item.createdAt.toISOString() }))}
+              copy={portfolio}
+            />
+          </Suspense>
+          <MarketplaceModeration
+            copy={marketplace}
+            items={marketplaceQueue.slice(0, 50)}
+            marketplacePage={marketplacePage}
+            pendingOnly={pendingOnly}
+            hasMore={marketplaceQueue.length > 50}
+          />
+        </div>
+      );
     }
     default:
       notFound();

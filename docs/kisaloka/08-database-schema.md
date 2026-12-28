@@ -98,9 +98,8 @@ Project memberships are granted only by accepting an owner-created, email-bound 
 | `export_jobs` | Persistent asynchronous ZIP export queue (`kind`: `portable_pack`, `assets_zip`, `account_export`; `status`: `QUEUED`, `PROCESSING`, `COMPLETED`, `FAILED`, `EXPIRED`; `idempotency_key`, `storage_key`, `bytes`, `sha256`, `expires_at`). |
 | `asset_dependencies` | Immutable lineage graph (`source_asset_id`, `target_asset_id`, `relation`: `generation_reference`, `video_to_tail_frame`, `clip_to_render`; unique pair+relation). |
 | `marketplace_listings`, `marketplace_purchases` | Creator Marketplace moderated listings (`template_id`, `seller_user_id`, `status`, `price_credits`) and idempotent purchase receipts (`buyer_user_id`, `seller_payout_credits`, `platform_fee_credits`, `idempotency_key`). Purchased listings/templates are protected against seller deletion via transactional `FOR UPDATE` guards. |
-| `project_passes` | Single-universe 30-day Creator boost (`owner_user_id`, `universe_id`, `payment_mode`, `checkout_intent_id`, `provider_payment_id`, `tier`, `starts_at`, `expires_at`, `revoked_at`). |
 | `organizations`, `organization_members`, `organization_invitations` | Organization/team workspaces (`slug`, `owner_user_id`), role memberships (`owner`, `admin`, `editor`, `reviewer`), hashed 7-day single-use invite tokens, and `universes.organization_id` link. |
-| Additional columns | `users.onboarding_completed_at`, `users.onboarding_goal`, `users.deleted_at`; `generation_quotes.video_reference_id` (for `video-lipsync`); `checkout_intents.target_universe_id` (for `project_pass`). |
+| Additional columns | `users.onboarding_completed_at`, `users.onboarding_goal`, `users.deleted_at`; `generation_quotes.video_reference_id` (for `video-lipsync`). |
 
 ## Implemented Tables & Columns Added in Migration `0023` (Multi-Provider AI & Growth Platform)
 | Table / Column | Key Fields & Constraints |

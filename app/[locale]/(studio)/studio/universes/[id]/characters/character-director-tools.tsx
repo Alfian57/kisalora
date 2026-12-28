@@ -1,5 +1,6 @@
 "use client";
 
+import { FieldCaption } from "@/app/form-fields";
 import { useRouter } from "next/navigation";
 import { useLocale } from "next-intl";
 import { useState } from "react";
@@ -294,7 +295,8 @@ export function CharacterDirectorTools({
           {masterAssetId && (
             <button
               type="button"
-              className={isMasterAnchor ? prodCss.primary : prodCss.btn}
+              className={prodCss.tab}
+              aria-pressed={isMasterAnchor}
               disabled={Boolean(busy) || isMasterAnchor}
               onClick={() => void setAsMasterStyleAnchor()}
             >
@@ -341,16 +343,22 @@ export function CharacterDirectorTools({
               ? "Hasilkan 4 variasi wajah pada latar abu-abu #808080 (4 kredit) — otomatis dipotong menjadi 4 kandidat di Media Library (0 kredit)."
               : "Generate 4 distinct face candidates on neutral #808080 gray (4 credits) — auto-sliced into 4 portraits in Media Library (0 credits)."}
           </small>
-          <input
+          <label className="studioField">
+            <FieldCaption required>{isId ? "Arketipe wajah" : "Face archetype"}</FieldCaption>
+            <input required
             value={archetypeNotes}
             onChange={(e) => setArchetypeNotes(e.target.value)}
             placeholder={isId ? "Deskripsi arketipe wajah (usia, rahang, rambut, ciri khas)..." : "Face archetype notes (age, jawline, hair, distinct flaws)..."}
           />
-          <input
+          </label>
+          <label className="studioField">
+            <FieldCaption>{isId ? "Petunjuk kostum" : "Wardrobe cue"}</FieldCaption>
+            <input
             value={wardrobeHint}
             onChange={(e) => setWardrobeHint(e.target.value)}
-            placeholder={isId ? "Petunjuk kerah/kostum opsional..." : "Optional collar/wardrobe cue..."}
+            placeholder={isId ? "mis. Kerah mantel kulit..." : "e.g. Leather coat collar..."}
           />
+          </label>
           <div>
             <button type="button" className={prodCss.primary} disabled={Boolean(busy) || !archetypeNotes.trim()} onClick={() => void runCastingFunnel()}>
               {busy === "casting" ? (isId ? "Mengantrekan..." : "Queueing...") : (isId ? "Generate 4-Face Grid (4 cr)" : "Generate 4-Face Grid (4 cr)")}
@@ -361,17 +369,23 @@ export function CharacterDirectorTools({
 
       {openTool === "lineup" && (
         <div style={{ display: "grid", gap: 8 }}>
-          <input
+          <label className="studioField">
+            <FieldCaption required>{isId ? "Nama grup" : "Group name"}</FieldCaption>
+            <input required
             value={groupName}
             onChange={(e) => setGroupName(e.target.value)}
             placeholder={isId ? "Nama grup/faksi (mis. Penjaga Gerbang Utara)" : "Group/faction name (e.g. North Gate Guards)"}
           />
-          <textarea
+          </label>
+          <label className="studioField">
+            <FieldCaption required>{isId ? "Anggota grup" : "Group members"}</FieldCaption>
+            <textarea required
             rows={3}
             value={membersText}
             onChange={(e) => setMembersText(e.target.value)}
             placeholder={isId ? "1 karakter per baris, format Nama: Peran (min 2)" : "1 character per line, format Name: Role (min 2)"}
           />
+          </label>
           <div>
             <button type="button" className={prodCss.primary} disabled={Boolean(busy) || !groupName.trim()} onClick={() => void runSupportingLineup()}>
               {busy === "lineup" ? (isId ? "Mengantrekan..." : "Queueing...") : (isId ? "Generate Lineup 1 Gambar (7 cr)" : "Generate 1-Image Lineup (7 cr)")}
@@ -387,12 +401,15 @@ export function CharacterDirectorTools({
               ? "Rancang suara dari kepribadian & vibe karakter (tanpa slider kaku) lalu kunci ke profil suara."
               : "Design voice from character personality & vibe (instead of robotic pitch sliders) and bind directly."}
           </small>
-          <textarea
+          <label className="studioField">
+            <FieldCaption>{isId ? "Nuansa suara" : "Voice character"}</FieldCaption>
+            <textarea
             rows={2}
             value={vibePrompt}
             onChange={(e) => setVibePrompt(e.target.value)}
-            placeholder={isId ? "Opsional: tambahkan nuansa (mis. tenang, sinis, serak berpengalaman)..." : "Optional vibe override (e.g. calm, cynical, weathered baritone)..."}
+            placeholder={isId ? "Tambahkan nuansa (mis. tenang, sinis, serak berpengalaman)..." : "Vibe override (e.g. calm, cynical, weathered baritone)..."}
           />
+          </label>
           <div>
             <button type="button" className={prodCss.primary} disabled={Boolean(busy)} onClick={() => void designPersonaVoice()}>
               {busy === "voice" ? (isId ? "Merancang Suara..." : "Designing Voice...") : (isId ? "Generate Pratinjau Suara Persona" : "Generate Persona Voice Preview")}
@@ -400,12 +417,15 @@ export function CharacterDirectorTools({
           </div>
           {designedJobSummary && <small style={{ color: "#DFBE78" }}>{designedJobSummary}</small>}
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-            <input
+            <label className="studioField" style={{ flex: "1 1 180px" }}>
+              <FieldCaption required>{isId ? "ID suara" : "Voice ID"}</FieldCaption>
+              <input required
               value={providerVoiceIdInput}
               onChange={(e) => setProviderVoiceIdInput(e.target.value)}
               placeholder={isId ? "Tempel ElevenLabs generated_voice_id untuk dikunci..." : "Paste ElevenLabs generated_voice_id to bind..."}
               style={{ flex: 1, minWidth: 200 }}
             />
+            </label>
             <button
               type="button"
               className={prodCss.btn}

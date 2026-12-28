@@ -26,11 +26,11 @@ function BudgetMeter({
 }) {
   const total = committed + reserved;
   const pct = limit && limit > 0 ? Math.min(100, Math.round((total / limit) * 100)) : 0;
-  const barColor = pct >= 90 ? "#C96A53" : pct >= 70 ? "#C9A15D" : "#569671";
+  const tone = pct >= 90 ? "danger" : pct >= 70 ? "warning" : undefined;
 
   return (
-    <div style={{ display: "grid", gap: "0.3rem" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.84rem" }}>
+    <div className={styles.budgetMeter}>
+      <div className={styles.budgetMeterHead}>
         <span>{label}</span>
         <span>
           <strong>{formatUsd(total)}</strong>
@@ -38,22 +38,11 @@ function BudgetMeter({
           {limit ? formatUsd(limit) : (isId ? "Belum diatur" : "Not set")}
         </span>
       </div>
-      <div
-        aria-hidden="true"
-        style={{
-          height: 7,
-          borderRadius: 999,
-          background: "rgba(255,255,255,0.08)",
-          overflow: "hidden",
-        }}
-      >
+      <div className={styles.budgetMeterTrack} aria-hidden="true">
         <div
-          style={{
-            width: `${pct}%`,
-            height: "100%",
-            background: barColor,
-            transition: "width 180ms ease",
-          }}
+          className={styles.budgetMeterFill}
+          data-tone={tone}
+          style={{ width: `${pct}%` }}
         />
       </div>
       <small className={styles.muted}>
@@ -75,19 +64,19 @@ export function ProviderBillingCard({
   const isCreditPool = config.billingMode === "credit_pool";
 
   return (
-    <section className={workspace.panel} style={{ padding: "1.1rem", display: "grid", gap: "0.9rem" }}>
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+    <section className={`${workspace.panel} ${styles.panelCard}`}>
+      <header className={styles.panelHeader}>
         <div>
-          <h3 className={workspace.cardTitle} style={{ margin: 0 }}>
+          <h3 className={`${workspace.cardTitle} ${styles.cardTitleReset}`}>
             {isId ? "Billing & Pengendalian Anggaran" : "Billing & Budget Guardrails"}
           </h3>
-          <p className={styles.muted} style={{ margin: "0.2rem 0 0" }}>
+          <p className={styles.cardSubtext}>
             {isCreditPool
               ? (isId ? "Langganan paket Creator dengan saldo kredit provider + batas anggaran internal." : "Creator subscription credit pool plus server-side internal budget guardrails.")
               : (isId ? "Tagihan postpaid (pay-as-you-go) — dikendalikan ketat oleh batas anggaran server Kisalora." : "Postpaid pay-as-you-go billing — strictly capped server-side by Kisalora budget guardrails.")}
           </p>
         </div>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <div className={styles.statusGroup}>
           <AdminStatus tone={isCreditPool ? "success" : "warning"}>
             {isCreditPool ? (isId ? "Pool Kredit" : "Credit Pool") : "Postpaid"}
           </AdminStatus>
@@ -145,12 +134,12 @@ export function ProviderBillingCard({
           </div>
           <div>
             <dt>{isId ? "Region Aktif" : "Active Region"}</dt>
-            <dd><code>{config.region}</code></dd>
+            <dd><code className={styles.tableMono}>{config.region}</code></dd>
           </div>
         </dl>
       )}
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "0.9rem" }}>
+      <div className={styles.budgetGrid}>
         <BudgetMeter
           label={isId ? "Anggaran Harian (UTC+7)" : "Daily Budget (UTC+7)"}
           committed={spend.todayCommittedMicroUsd}

@@ -2,8 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import type messages from "@/messages/en.json";
+import { BrowseLink } from "@/app/browse-link";
 import workspace from "@/app/workspace.module.css";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import type messages from "@/messages/en.json";
+import { AdminEmpty, AdminStatus } from "./admin-ui";
+import styles from "./admin.module.css";
 
 type MarketplaceCopy = typeof messages.marketplace;
 
@@ -17,12 +21,25 @@ type ModerationItem = {
   sellerEmail: string;
 };
 
+function listingStatusTone(status: string): "success" | "warning" | "danger" | "neutral" {
+  if (status === "published" || status === "approved") return "success";
+  if (status === "pending_review" || status === "pending") return "warning";
+  if (status === "rejected") return "danger";
+  return "neutral";
+}
+
 export function MarketplaceModeration({
   copy,
   items,
+  marketplacePage,
+  pendingOnly,
+  hasMore,
 }: {
   copy: MarketplaceCopy;
   items: ModerationItem[];
+  marketplacePage: number;
+  pendingOnly: boolean;
+  hasMore: boolean;
 }) {
   const router = useRouter();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -39,44 +56,65 @@ export function MarketplaceModeration({
       });
       if (!response.ok) {
         setFeedback(copy.errorGeneric);
+        notifyError(copy.errorGeneric);
         return;
       }
+      notifySuccess(
+        decision === "approve"
+          ? copy.approveAction
+          : decision === "reject"
+            ? copy.rejectAction
+            : copy.unpublishAction,
+      );
       router.refresh();
     } catch {
       setFeedback(copy.errorGeneric);
+      notifyError(copy.errorGeneric);
     } finally {
       setBusyId(null);
     }
   }
 
   return (
-    <section className={workspace.panel} style={{ display: "grid", gap: "0.75rem" }}>
-      <h2 style={{ margin: 0, fontSize: "1.05rem" }}>{copy.moderationTitle}</h2>
-      {feedback ? <p role="alert" style={{ margin: 0 }}>{feedback}</p> : null}
+    <section aria-labelledby="marketplace-moderation-title" className={styles.sectionStack}>
+      <header className={styles.toolbarRow}>
+        <h2 id="marketplace-moderation-title" className={styles.sectionTitle}>
+          {copy.moderationTitle}
+        </h2>
+        <div className={styles.reviewTabs} role="navigation" aria-label={copy.moderationTitle}>
+          <BrowseLink
+            changes={{ marketplaceStatus: null, marketplacePage: null }}
+            aria-current={pendingOnly ? "page" : undefined}
+          >
+            {copy.pendingOnly}
+          </BrowseLink>
+          <BrowseLink
+            changes={{ marketplaceStatus: "all", marketplacePage: null }}
+            aria-current={!pendingOnly ? "page" : undefined}
+          >
+            {copy.allListings}
+          </BrowseLink>
+        </div>
+      </header>
+
+      {feedback && <p role="alert" className={styles.error}>{feedback}</p>}
+
       {items.length === 0 ? (
-        <p style={{ margin: 0, opacity: 0.78 }}>{copy.empty}</p>
+        <AdminEmpty icon="folder" title={copy.empty} />
       ) : (
-        <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: "0.75rem" }}>
+        <ul className={styles.marketplaceList}>
           {items.map((item) => (
-            <li
-              key={item.id}
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: "1rem",
-                flexWrap: "wrap",
-                paddingTop: "0.5rem",
-                borderTop: "1px solid rgba(255,255,255,0.08)",
-              }}
-            >
-              <div>
-                <strong>{item.title}</strong> ({item.status})
-                <p style={{ margin: "0.2rem 0 0", fontSize: "0.84rem", opacity: 0.8 }}>
+            <li key={item.id} className={styles.marketplaceRow}>
+              <div className={styles.marketplaceInfo}>
+                <div className={styles.marketplaceTitleRow}>
+                  <strong>{item.title}</strong>
+                  <AdminStatus tone={listingStatusTone(item.status)}>{item.status}</AdminStatus>
+                </div>
+                <p className={styles.mutedBlock}>
                   {item.sellerEmail} · {item.category} · {item.priceCredits} {copy.creditsUnit}
                 </p>
               </div>
-              <div style={{ display: "flex", gap: "0.4rem" }}>
+              <div className={styles.marketplaceActions}>
                 <button
                   type="button"
                   className={workspace.primary}
@@ -105,6 +143,33 @@ export function MarketplaceModeration({
             </li>
           ))}
         </ul>
+      )}
+
+      {(marketplacePage > 1 || hasMore) && (
+        <nav className={styles.directoryPagination} aria-label={copy.moderationTitle}>
+          {marketplacePage > 1 && (
+            <BrowseLink
+              className={workspace.secondary}
+              changes={{
+                marketplacePage: marketplacePage - 1 > 1 ? String(marketplacePage - 1) : null,
+                marketplaceStatus: pendingOnly ? null : "all",
+              }}
+            >
+              {copy.previousPage}
+            </BrowseLink>
+          )}
+          {hasMore && (
+            <BrowseLink
+              className={workspace.secondary}
+              changes={{
+                marketplacePage: String(marketplacePage + 1),
+                marketplaceStatus: pendingOnly ? null : "all",
+              }}
+            >
+              {copy.nextPage}
+            </BrowseLink>
+          )}
+        </nav>
       )}
     </section>
   );

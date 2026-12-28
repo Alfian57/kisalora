@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { z } from "zod";
 import { FieldCaption } from "@/app/form-fields";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
 import { Icon } from "@/app/studio-icon";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { useInputQuote } from "@/lib/ui/use-input-quote";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { LipSyncWarnings } from "@/app/lip-sync-warnings";
@@ -91,6 +91,7 @@ export type AiPromptWorkbenchProps = {
   targetSlot?: string;
   autoPromptText?: string;
   compact?: boolean;
+  inDialog?: boolean;
   applyLabel?: string;
   onPromptChange?: (prompt: string) => void;
   onReferencesChange?: (references: string[]) => void;
@@ -125,6 +126,7 @@ export function AiPromptWorkbench({
   targetSlot,
   autoPromptText,
   compact = false,
+  inDialog = false,
   applyLabel,
   onPromptChange,
   onReferencesChange,
@@ -493,7 +495,7 @@ export function AiPromptWorkbench({
 
   return (
     <div className={compact ? css.compactWorkbench : css.formGrid}>
-      <form className={compact ? css.formGrid : css.card} onSubmit={requestQuote}>
+      <form className={compact ? css.formGrid : inDialog ? css.dialogForm : css.card} onSubmit={requestQuote}>
         {!fixedKind && (
           <div className={css.tabs} role="group">
             {(["image", "video", "audio"] as const).map((mode) => (
@@ -651,7 +653,7 @@ export function AiPromptWorkbench({
                   ))}
                 </select>
               ) : (
-                <input
+                <input placeholder="5"
                   type="number"
                   min={selectedModel?.capabilities?.durationSpec?.minSeconds ?? 3}
                   max={selectedModel?.capabilities?.durationSpec?.maxSeconds ?? selectedModel?.durationSeconds ?? 10}
@@ -663,9 +665,12 @@ export function AiPromptWorkbench({
             </label>
           )}
 
-          {activeKind === "video" && selectedModel?.capabilities?.supportsNativeAudio && <label className={css.field}>
-            <span><input type="checkbox" checked={nativeAudio} disabled={busy} onChange={(event) => { setNativeAudio(event.target.checked); setQuote(null); }} /> {generation("nativeAudio")}</span>
-          </label>}
+          {activeKind === "video" && selectedModel?.capabilities?.supportsNativeAudio && (
+            <label className={css.checkRow} style={{ gridColumn: "1 / -1" }}>
+              <input type="checkbox" checked={nativeAudio} disabled={busy} onChange={(event) => { setNativeAudio(event.target.checked); setQuote(null); }} />
+              <span>{generation("nativeAudio")}</span>
+            </label>
+          )}
           {activeKind === "image" && feature === "place" && (
             <>
               <label className={css.checkRow} style={{ gridColumn: "1 / -1" }}>
@@ -706,7 +711,7 @@ export function AiPromptWorkbench({
           {activeKind === "audio" && (
             <label className={css.field}>
               <FieldCaption required>{t("languageLabel")}</FieldCaption>
-              <select value={language} disabled={busy} onChange={(e) => { setLanguage(e.target.value as "en" | "id"); setQuote(null); }}>
+              <select required value={language} disabled={busy} onChange={(e) => { setLanguage(e.target.value as "en" | "id"); setQuote(null); }}>
                 <option value="id">{t("indonesian")}</option>
                 <option value="en">{t("english")}</option>
               </select>
@@ -748,7 +753,7 @@ export function AiPromptWorkbench({
         {provider === "live" && (
           <label className={css.checkRow}>
             <input type="checkbox" checked={consent} disabled={busy} required onChange={(e) => setConsent(e.target.checked)} />
-            <span>{t("providerConsent")}</span>
+            <FieldCaption required>{t("providerConsent")}</FieldCaption>
           </label>
         )}
 
@@ -842,9 +847,9 @@ export function AiPromptWorkbench({
             <strong>{activeJob.modelCode}</strong>
             <div className={css.actions}>
               {activeJob.provider === "mock" && (
-                <span className={css.pill}>{t("providerMock")}</span>
+                <span className={css.muted}>{t("providerMock")}</span>
               )}
-              <span className={`${css.pill} ${activeJob.status === "COMPLETED" ? css.pillGreen : css.pillGold}`}>
+              <span className={activeJob.status === "COMPLETED" ? css.statusDone : css.statusActive}>
                 {t(`status.${activeJob.status}`)}
               </span>
             </div>
@@ -889,28 +894,16 @@ export function AiPromptDialog({
   onClose,
   ...workbenchProps
 }: AiPromptWorkbenchProps & { open: boolean; title: string; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (open) {
-      if (!dialog.open) dialog.showModal();
-    } else if (dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
-
   return (
-    <WorkspaceDialog
-      ref={ref}
+    <StudioActionDialog
+      open={open}
       wide
       title={title}
       onClose={onClose}
     >
       <div className={css.drawerBody}>
-        <AiPromptWorkbench {...workbenchProps} />
+        <AiPromptWorkbench {...workbenchProps} inDialog />
       </div>
-    </WorkspaceDialog>
+    </StudioActionDialog>
   );
 }

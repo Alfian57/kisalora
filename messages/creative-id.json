@@ -342,7 +342,7 @@
   "cameraAnglePreset": "Sudut Kamera",
   "cameraMovementPreset": "Gerakan Kamera",
   "cameraLensPreset": "Preset Lensa",
-  "visualPrompt": "Prompt Visual (opsional)",
+  "visualPrompt": "Prompt Visual",
   "cameraModes": {
     "auto": "Otomatis (Sutradara Pintar)",
     "manual": "Pilih Manual"

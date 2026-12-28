@@ -2,9 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import { FieldCaption } from "@/app/form-fields";
-import { Icon } from "@/app/studio-icon";
-import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import styles from "@/app/workspace.module.css";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import css from "./creator-portfolio.module.css";
 
 async function post(path: string, body: unknown) {
@@ -47,10 +46,8 @@ export function PortfolioFeedback({ slug, copy }: {
 
   return (
     <div className={css.feedbackGrid}>
-      <form className={`${styles.panel} ${styles.form}`} onSubmit={(event) => submit(event, "comments")}>
-        <h3 className={css.feedbackHeading}>
-          <Icon name="mail" size={16} />{copy.leaveComment}
-        </h3>
+      <form className={`${css.feedbackCard} ${styles.form}`} onSubmit={(event) => submit(event, "comments")}>
+        <h3 className={css.feedbackHeading}>{copy.leaveComment}</h3>
         <label>
           <FieldCaption required>{copy.comment}</FieldCaption>
           <textarea maxLength={1000} minLength={2} name="body" placeholder={copy.commentPlaceholder} required rows={3} />
@@ -60,10 +57,8 @@ export function PortfolioFeedback({ slug, copy }: {
         </button>
       </form>
 
-      <form className={`${styles.panel} ${styles.form}`} onSubmit={(event) => submit(event, "reports")}>
-        <h3 className={css.feedbackHeading}>
-          <Icon name="warning" size={16} />{copy.reportTitle}
-        </h3>
+      <form className={`${css.feedbackCard} ${styles.form}`} onSubmit={(event) => submit(event, "reports")}>
+        <h3 className={css.feedbackHeading}>{copy.reportTitle}</h3>
         <label>
           <FieldCaption required>{copy.reason}</FieldCaption>
           <select name="reason" required>

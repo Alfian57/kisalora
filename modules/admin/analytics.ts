@@ -205,7 +205,7 @@ export async function getAdminAnalytics(range: AnalyticsRange = "30d", now = new
     db.execute<{ day: string; sub_cents: string; topup_cents: string; discount_cents: string }>(sql`
       SELECT
         to_char(timezone(${APP_TIMEZONE}, created_at), 'YYYY-MM-DD') AS day,
-        coalesce(sum(price_cents) FILTER (WHERE kind IN ('subscription', 'project_pass')), 0)::text AS sub_cents,
+        coalesce(sum(price_cents) FILTER (WHERE kind = 'subscription'), 0)::text AS sub_cents,
         coalesce(sum(price_cents) FILTER (WHERE kind = 'topup'), 0)::text AS topup_cents,
         coalesce(sum(discount_cents), 0)::text AS discount_cents
       FROM checkout_intents

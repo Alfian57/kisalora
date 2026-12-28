@@ -182,7 +182,7 @@ export function AuthForm({ copy, flow, google, locale }: {
       )}
       {flow === "sign-up" && (
         <label>
-          <FieldCaption>{locale === "id" ? "Kode referral (opsional)" : "Referral code (optional)"}</FieldCaption>
+          <FieldCaption>{locale === "id" ? "Kode referral" : "Referral code"}</FieldCaption>
           <span className={styles.inputControl}>
             <Icon name="star" size={17} />
             <input

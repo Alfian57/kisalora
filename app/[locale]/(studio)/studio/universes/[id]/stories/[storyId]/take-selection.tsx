@@ -31,9 +31,10 @@ export function TakeSelection({ shot, assetId, kind }: { shot: Shot; assetId: st
   if (kind === "audio" && !shot.dialogue.length) return null;
   return <div className={css.tight}>
     {kind === "audio" && <label><FieldCaption required>{t("voiceFor")}</FieldCaption><select required value={lineId ?? ""} onChange={(event) => setLineId(event.target.value)}>
+      <option value="" disabled>{t("voiceFor")}</option>
       {shot.dialogue.map((row) => <option value={row.id} key={row.id}>{row.speaker} · {row.text.slice(0,70)}</option>)}
     </select></label>}
-    <button className={css.btn} disabled={busy || active} onClick={apply}><Icon size={15} name={active ? "check" : "plus"} />
+    <button className={css.btn} disabled={busy || active || (kind === "audio" && !line)} onClick={apply}><Icon size={15} name={active ? "check" : "plus"} />
       {active ? t("selectedTake") : t("useTake")}</button>
     {error && <p role="alert" className={css.bad}>{error}</p>}
   </div>;

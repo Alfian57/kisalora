@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
+import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import workspace from "@/app/workspace.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
@@ -16,9 +17,8 @@ import { AdminEmpty, AdminStatus } from "./admin-ui";
 import css from "./tickets-admin.module.css";
 
 export function ticketStatusTone(status: SupportTicketStatus): "success" | "warning" | "danger" | "neutral" {
-  if (status === "resolved") return "success";
+  if (status === "resolved" || status === "open") return "success";
   if (status === "in_progress" || status === "waiting_user") return "warning";
-  if (status === "open") return "success";
   return "neutral";
 }
 
@@ -81,12 +81,12 @@ export function AdminTicketDetailPanel({
   const [busyPatch, setBusyPatch] = useState(false);
   const [busyReply, setBusyReply] = useState(false);
 
-  const fmt = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+  const fmt = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 
   if (loading) {
     return (
       <section className={`${workspace.panel} ${css.detailShell}`}>
-        <AdminEmpty icon="ticket" title={isId ? "Memuat tiket..." : "Loading ticket..."} />
+        <AdminEmpty icon="ticket" title={isId ? "Memuat tiket..." : "Loading ticket..."} compact />
       </section>
     );
   }
@@ -185,10 +185,10 @@ export function AdminTicketDetailPanel({
             </Link>
             {ticket.userEmail && <span>({ticket.userEmail})</span>}
             <span>·</span>
-            <span>{fmt.format(new Date(ticket.createdAt))}</span>
+            <span>{fmt.format(new Date(ticket.createdAt))} (UTC+7)</span>
           </div>
         </div>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <div className={css.statusPair}>
           <AdminStatus tone={ticketStatusTone(ticket.status)}>
             {ticketStatusLabel(ticket.status, isId)}
           </AdminStatus>
@@ -200,8 +200,9 @@ export function AdminTicketDetailPanel({
 
       <div className={css.controlsRow}>
         <label className={css.controlField}>
-          {isId ? "Status" : "Status"}
+          <FieldCaption required>Status</FieldCaption>
           <select
+            required
             disabled={busyPatch}
             value={ticket.status}
             onChange={(e) => void patchTicket({ status: e.target.value as SupportTicketStatus })}
@@ -213,8 +214,9 @@ export function AdminTicketDetailPanel({
         </label>
 
         <label className={css.controlField}>
-          {isId ? "Prioritas" : "Priority"}
+          <FieldCaption required>{isId ? "Prioritas" : "Priority"}</FieldCaption>
           <select
+            required
             disabled={busyPatch}
             value={ticket.priority}
             onChange={(e) => void patchTicket({ priority: e.target.value as SupportTicketPriority })}
@@ -263,7 +265,7 @@ export function AdminTicketDetailPanel({
                   </span>
                 )}
               </span>
-              <span className={css.msgTime}>{fmt.format(new Date(msg.createdAt))}</span>
+              <span className={css.msgTime}>{fmt.format(new Date(msg.createdAt))} (UTC+7)</span>
             </div>
             <p className={css.msgBody}>{msg.body}</p>
           </article>
@@ -272,7 +274,7 @@ export function AdminTicketDetailPanel({
 
       <form className={css.composer} onSubmit={handleReplySubmit}>
         <div className={css.modeTabs}>
-          <div className={css.modeGroup} role="group">
+          <div className={css.modeGroup} role="group" aria-label={isId ? "Mode pesan" : "Message mode"}>
             <button
               type="button"
               className={css.modeBtn}
@@ -304,7 +306,7 @@ export function AdminTicketDetailPanel({
               ? isId ? "Tulis catatan internal (tidak terlihat oleh pengguna)..." : "Write an internal note (hidden from user)..."
               : isId ? "Tulis balasan untuk pengguna..." : "Write a reply to the user..."
           }
-          aria-label={internalNote ? "Internal note" : "Reply"}
+          aria-label={internalNote ? (isId ? "Catatan internal" : "Internal note") : (isId ? "Balasan" : "Reply")}
           onChange={(e) => setReplyBody(e.target.value)}
         />
 
@@ -325,13 +327,13 @@ export function AdminTicketDetailPanel({
               ))}
             </select>
           ) : (
-            <span style={{ fontSize: 12, color: "var(--studio-muted)" }}>
+            <span className={css.internalHint}>
               {isId ? "Hanya terlihat oleh admin." : "Visible to admins only."}
             </span>
           )}
 
           <button type="submit" className={workspace.primary} disabled={busyReply || !replyBody.trim()}>
-            <Icon name={internalNote ? "lock" : "arrowRight"} size={14} />
+            {internalNote && <Icon name="lock" size={14} />}
             {busyReply
               ? isId ? "Mengirim..." : "Sending..."
               : internalNote

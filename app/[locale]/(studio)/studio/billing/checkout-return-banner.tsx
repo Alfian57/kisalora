@@ -150,9 +150,11 @@ export function CheckoutReturnBanner({
             ? copy.checkoutReturnCancelled
             : copy.checkoutReturnPending;
 
+  const bannerTone = status === "confirmed" ? "active" : status === "failed" ? "danger" : undefined;
+
   return (
-    <div className={css.cycleStrip} role="status">
-      <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+    <div className={css.banner} data-tone={bannerTone} role="status">
+      <span className={css.bannerCopy}>
         <Icon name={status === "confirmed" ? "check" : status === "failed" ? "warning" : "clock"} size={16} />
         <span>{message}</span>
       </span>

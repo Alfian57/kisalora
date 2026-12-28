@@ -6,9 +6,10 @@ import { hasLocale } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
 import { Icon } from "@/app/studio-icon";
 import { UserAvatar } from "@/app/user-avatar";
+import styles from "@/app/workspace.module.css";
 import { routing } from "@/i18n/routing";
 import { getAccount } from "@/lib/auth/session";
-import { formatAppDateTime } from "@/lib/time/jakarta";
+import { formatAppDate, formatAppDateTime } from "@/lib/time/jakarta";
 import {
   JsonLd,
   SEO_COPY,
@@ -18,18 +19,44 @@ import {
   getSiteOrigin,
 } from "@/lib/seo";
 import { publicPortfolio } from "@/modules/portfolio/service";
-import chrome from "../../../(studio)/studio/chrome/studio.module.css";
-import { LandingHeader } from "../../landing-header";
-import { PublicFooter } from "../../site-information";
+import { StudioHubEmpty } from "../../../(studio)/studio/hub/studio-hub-ui";
+import { CreatorProjectsClient, type CreatorProjectItem } from "./creator-projects-client";
+import { CreatorPageShell } from "./creator-shell";
+import { CreatorProfileTabs } from "./creator-tabs-client";
+import { CreatorIconLink, CreatorInfoTooltip, CreatorStatusIcon } from "./creator-tooltip-icon";
 import { PortfolioFeedback } from "./portfolio-feedback";
 import { ShareToolkit } from "./share-toolkit";
 import css from "./creator-portfolio.module.css";
 
 export const instant = false;
 
+const knownCategories = new Set([
+  "general",
+  "short_film",
+  "animation",
+  "trailer_ad",
+  "worldbuilding",
+  "music_video",
+]);
+
 const loadPublicPortfolio = cache(async (slug: string, viewerId: string | undefined) =>
   publicPortfolio(slug, viewerId),
 );
+
+function summarizeMedia(
+  entry: { showcaseVideoUrl: string | null; coverUrl: string | null; galleryUrls: string[] },
+  locale: string,
+  textOnlyLabel: string,
+) {
+  const isId = locale === "id";
+  const parts: string[] = [];
+  if (entry.showcaseVideoUrl) parts.push("Video");
+  if (entry.coverUrl) parts.push(isId ? "Sampul" : "Cover");
+  if (entry.galleryUrls.length > 0) {
+    parts.push(isId ? `${entry.galleryUrls.length} galeri` : `${entry.galleryUrls.length} gallery`);
+  }
+  return parts.length > 0 ? parts.join(" · ") : textOnlyLabel;
+}
 
 export async function generateMetadata({
   params,
@@ -76,10 +103,10 @@ export async function generateMetadata({
 export default async function CreatorPortfolioPage({
   params,
 }: PageProps<"/[locale]/creators/[slug]">) {
-  const [{ slug }, t, navT, locale, account] = await Promise.all([
+  const [{ slug }, t, dT, locale, account] = await Promise.all([
     params,
     getTranslations("portfolio"),
-    getTranslations("navigation"),
+    getTranslations("dialogs"),
     getLocale(),
     getAccount(),
   ]);
@@ -135,7 +162,7 @@ export default async function CreatorPortfolioPage({
           "@type": "CreativeWork",
           name: entry.title,
           description: entry.preview,
-          url: `${profileUrl}#project-${entry.slug}`,
+          url: `${profileUrl}/${entry.slug}`,
           creator: { "@id": `${profileUrl}#person` },
         })),
       },
@@ -151,205 +178,237 @@ export default async function CreatorPortfolioPage({
     ],
   };
 
+  const serializedEntries: CreatorProjectItem[] = data.entries.map((entry) => ({
+    slug: entry.slug,
+    title: entry.title,
+    preview: entry.preview,
+    categoryLabel: knownCategories.has(entry.category)
+      ? t(`categories.${entry.category}` as Parameters<typeof t>[0])
+      : entry.category,
+    tags: entry.tags ?? [],
+    viewCount: entry.viewCount,
+    viewsLabel: t("viewsCount", { count: entry.viewCount }),
+    updatedLabel: formatAppDate(entry.updatedAt, locale === "id" ? "id" : "en"),
+    coverUrl: entry.coverUrl,
+    showcaseVideoUrl: entry.showcaseVideoUrl,
+    galleryUrls: entry.galleryUrls,
+    mediaSummary: summarizeMedia(entry, locale, t("textOnlyPreview")),
+    ownerUniverseId: entry.ownerUniverseId,
+  }));
+  const totalViews = data.entries.reduce((sum, entry) => sum + entry.viewCount, 0);
+
   return (
     <>
       <JsonLd data={structuredData} />
-      <a className={css.skipLink} href="#main-content">
-        {navT("skipToContent")}
-      </a>
-      <LandingHeader path={`/creators/${slug}`} />
-      <div className={`${chrome.studio} ${css.shell}`} data-studio="">
-        <main className={css.page} id="main-content" tabIndex={-1}>
-          <div className={css.topBar}>
-            <Link
-              className={css.backLink}
-              href={data.isOwner ? `/${locale}/studio/portfolio` : `/${locale}`}
-            >
-              <Icon name="chevronLeft" size={16} />
-              {data.isOwner ? t("backToPortfolio") : "Kisalora"}
-            </Link>
+      <CreatorPageShell
+        locale={locale}
+        path={`/creators/${slug}`}
+        isOwner={data.isOwner}
+        account={account}
+      >
+        <div className={css.topBar}>
+          <Link
+            className={css.backLink}
+            href={data.isOwner ? `/${locale}/studio/portfolio` : `/${locale}`}
+          >
+            <Icon name="chevronLeft" size={15} />
+            <span>{data.isOwner ? t("backToPortfolio") : "Kisalora"}</span>
+          </Link>
+        </div>
+
+        <header className={css.profileCard}>
+          <div className={css.profileIdentity}>
+            <UserAvatar
+              name={data.profile.displayName}
+              avatarUrl={data.profile.avatarUrl}
+              size={64}
+            />
+            <div className={css.profileCopy}>
+              <div className={css.profileTitleRow}>
+                <h1 className={css.displayName}>{data.profile.displayName}</h1>
+                <CreatorStatusIcon
+                  icon="globe"
+                  label={t("profilePublicStatus")}
+                  tone="green"
+                />
+                {data.isOwner && (
+                  <CreatorInfoTooltip
+                    content={t("ownerPortfolioNotice")}
+                    label={t("publicLabel")}
+                  />
+                )}
+              </div>
+              <div className={css.profileMetaRow}>
+                <span className={css.profileStatusText}>{t("profilePublicStatus")}</span>
+                <span aria-hidden="true" className={css.metaSep}>·</span>
+                <span className={css.slugText}>/creators/{data.profile.slug}</span>
+                <span aria-hidden="true" className={css.metaSep}>·</span>
+                <span className={css.statText}>
+                  {t("publishedProjectsCount", { count: data.entries.length })}
+                </span>
+                {totalViews > 0 && (
+                  <>
+                    <span aria-hidden="true" className={css.metaSep}>·</span>
+                    <span className={css.statText}>
+                      {t("viewsCount", { count: totalViews })}
+                    </span>
+                  </>
+                )}
+              </div>
+              {data.profile.bio && <p className={css.bio}>{data.profile.bio}</p>}
+            </div>
           </div>
 
-          <header className={css.profileBanner}>
-            <div className={css.profileIdentity}>
-              <UserAvatar
-                name={data.profile.displayName}
-                avatarUrl={data.profile.avatarUrl}
-                size={56}
-                className={css.avatar}
-              />
-              <div className={css.profileCopy}>
-                <div className={css.profileMetaRow}>
-                  <span className={css.eyebrow}>
-                    <span aria-hidden="true" className={css.kickerDot} />
-                    {t("publicLabel")}
-                  </span>
-                  <span aria-hidden="true" className={css.metaSep}>·</span>
-                  <span className={css.slugText}>/creators/{data.profile.slug}</span>
-                  <span aria-hidden="true" className={css.metaSep}>·</span>
-                  <span className={css.statText}>
-                    {t("publishedProjectsCount", { count: data.entries.length })}
-                  </span>
-                </div>
-                <h1 className={css.displayName}>{data.profile.displayName}</h1>
-                {data.profile.bio && <p className={css.bio}>{data.profile.bio}</p>}
-              </div>
-            </div>
-            <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
-              <ShareToolkit
-                url={profileUrl}
-                title={`${data.profile.displayName} · Kisalora`}
-                copyLabel={t("copyShareLink")}
-                copiedLabel={t("shareLinkCopied")}
-                shareLabel={t("shareProject")}
-              />
-              {data.isOwner && (
-                <Link className={css.editBtn} href={`/${locale}/studio/portfolio`}>
-                  <Icon name="edit" size={14} />
-                  {t("editProfile")}
-                </Link>
-              )}
-            </div>
-          </header>
+          <div className={css.profileActions}>
+            <ShareToolkit
+              url={profileUrl}
+              title={`${data.profile.displayName} · Kisalora`}
+              copyLabel={t("copyShareLink")}
+              copiedLabel={t("shareLinkCopied")}
+              shareLabel={t("shareProject")}
+            />
+            {data.isOwner && (
+              <>
+                <CreatorIconLink
+                  href={`/${locale}/studio/settings`}
+                  icon="user"
+                  label={t("editAvatar")}
+                />
+                <CreatorIconLink
+                  href={`/${locale}/studio/portfolio`}
+                  icon="edit"
+                  label={t("editProfile")}
+                />
+              </>
+            )}
+          </div>
+        </header>
 
-          {data.isOwner && (
-            <div className={css.ownerNotice} role="status">
-              <Icon name="info" size={15} />
-              <span>{t("ownerPortfolioNotice")}</span>
-            </div>
+        <CreatorProfileTabs
+          projectsLabel={t("projectsTitle")}
+          projectsCount={data.entries.length}
+          projectsNotice={t("publicMediaNotice")}
+          communityLabel={t("communityTitle")}
+          communityCount={data.comments.length}
+          tabListLabel={data.profile.displayName}
+          projectsPanel={(
+            <CreatorProjectsClient
+              profileSlug={data.profile.slug}
+              profileName={data.profile.displayName}
+              origin={origin}
+              locale={locale}
+              isOwner={data.isOwner}
+              entries={serializedEntries}
+              copy={{
+                projectsTitle: t("projectsTitle"),
+                quickPreview: t("quickPreview"),
+                openFullShowcase: t("openFullShowcase"),
+                manageProjectPreview: t("manageProjectPreview"),
+                copyShareLink: t("copyShareLink"),
+                shareLinkCopied: t("shareLinkCopied"),
+                shareProject: t("shareProject"),
+                videoIncluded: t("videoIncluded"),
+                galleryTitle: t("galleryTitle"),
+                aboutProject: t("aboutProject"),
+                showcaseDetails: t("showcaseDetails"),
+                categoryLabel: t("categoryLabel"),
+                viewsHeader: locale === "id" ? "Tayangan" : "Views",
+                mediaLabel: t("mediaLabel"),
+                updatedLabel: t("updatedLabel"),
+                visibilityLabel: t("visibilityLabel"),
+                publicVisibility: t("publicVisibility"),
+                noShowcaseMediaTitle: t("noShowcaseMediaTitle"),
+                noShowcaseMediaBody: t("noShowcaseMediaBody"),
+                addShowcaseMedia: t("addShowcaseMedia"),
+                noPublishedProjects: t("noPublishedProjects"),
+                closeLabel: dT("close"),
+              }}
+            />
           )}
-
-          <section className={css.section} aria-labelledby="portfolio-projects">
-            <div className={css.sectionHeader}>
-              <h2 id="portfolio-projects">{t("projectsTitle")}</h2>
-              <span aria-hidden="true" className={css.metaSep}>·</span>
-              <span className={css.sectionCount}>{data.entries.length}</span>
-            </div>
-
-            {data.entries.length ? (
-              <div className={css.projectGrid}>
-                {data.entries.map((entry) => (
-                  <article
-                    className={css.projectCard}
-                    id={`project-${entry.slug}`}
-                    key={entry.slug}
-                  >
-                    {entry.coverUrl && (
-                      <Link href={`/${locale}/creators/${data.profile.slug}/${entry.slug}`} style={{ display: "block", marginBottom: "0.65rem" }}>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={entry.coverUrl}
-                          alt={entry.title}
-                          style={{ width: "100%", aspectRatio: "16 / 9", objectFit: "cover", borderRadius: "10px" }}
-                        />
-                      </Link>
-                    )}
-                    <h3 className={css.projectTitle}>
-                      <Link href={`/${locale}/creators/${data.profile.slug}/${entry.slug}`} style={{ color: "inherit", textDecoration: "none" }}>
-                        {entry.title}
-                      </Link>
-                    </h3>
-                    <p className={css.projectPreview}>{entry.preview}</p>
-                    <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap", marginTop: "0.5rem", fontSize: "0.78rem", opacity: 0.85 }}>
-                      {entry.showcaseVideoUrl && <span><Icon name="film" size={12} /> {t("videoIncluded")}</span>}
-                      <span>{t("viewsCount", { count: entry.viewCount })}</span>
-                      <Link href={`/${locale}/creators/${data.profile.slug}/${entry.slug}`} style={{ marginLeft: "auto", color: "#DFBE78", fontWeight: 600 }}>
-                        {t("openShowcase")} →
+          communityPanel={(
+            <>
+              {data.comments.length > 0 ? (
+                <>
+                  <div className={css.commentList}>
+                    {data.comments.map((comment, index) => (
+                      <article
+                        className={css.commentCard}
+                        key={`${comment.createdAt.toISOString()}-${index}`}
+                      >
+                        <header className={css.commentHead}>
+                          <div className={css.commentAuthor}>
+                            <UserAvatar
+                              name={comment.authorName}
+                              avatarUrl={comment.authorAvatarUrl}
+                              size={28}
+                            />
+                            <strong className={css.commentAuthorName}>
+                              {comment.authorName}
+                            </strong>
+                          </div>
+                          <time
+                            className={css.commentTime}
+                            dateTime={comment.createdAt.toISOString()}
+                          >
+                            {formatAppDateTime(comment.createdAt, locale === "id" ? "id" : "en")}
+                          </time>
+                        </header>
+                        <p className={css.commentBody}>{comment.body}</p>
+                      </article>
+                    ))}
+                  </div>
+                  {!data.isOwner && !account && (
+                    <div className={css.signInBar}>
+                      <span>{t("signInToParticipate")}</span>
+                      <Link className={styles.secondary} href={signInHref}>
+                        {t("signInToComment")}
                       </Link>
                     </div>
-                  </article>
-                ))}
-              </div>
-            ) : (
-              <div className={css.empty}>
-                <span className={css.emptyIcon} aria-hidden="true">
-                  <Icon name="folder" size={22} />
-                </span>
-                <p className={css.emptyText}>{t("noPublishedProjects")}</p>
-              </div>
-            )}
+                  )}
+                </>
+              ) : (
+                <StudioHubEmpty
+                  headingLevel={3}
+                  icon="chat"
+                  title={t("noComments")}
+                  description={!data.isOwner && !account ? t("signInToParticipate") : undefined}
+                  action={!data.isOwner && !account ? (
+                    <Link className={styles.secondary} href={signInHref}>
+                      {t("signInToComment")}
+                    </Link>
+                  ) : undefined}
+                />
+              )}
 
-            <p className={css.privacyNote}>
-              <Icon name="lock" size={14} />
-              <span>{t("publicMediaNotice")}</span>
-            </p>
-          </section>
-
-          <section className={css.section} aria-labelledby="portfolio-comments">
-            <div className={css.sectionHeader}>
-              <h2 id="portfolio-comments">{t("communityTitle")}</h2>
-              <span aria-hidden="true" className={css.metaSep}>·</span>
-              <span className={css.sectionCount}>{data.comments.length}</span>
-            </div>
-
-            {data.comments.length ? (
-              <div className={css.commentList}>
-                {data.comments.map((comment, index) => (
-                  <article
-                    className={css.commentCard}
-                    key={`${comment.createdAt.toISOString()}-${index}`}
-                  >
-                    <div className={css.commentAuthor}>
-                      <UserAvatar
-                        name={comment.authorName}
-                        avatarUrl={comment.authorAvatarUrl}
-                        size={26}
-                      />
-                      <strong className={css.commentAuthorName}>
-                        {comment.authorName}
-                      </strong>
-                    </div>
-                    <p className={css.commentBody}>{comment.body}</p>
-                    <time
-                      className={css.commentTime}
-                      dateTime={comment.createdAt.toISOString()}
-                    >
-                      {formatAppDateTime(comment.createdAt, locale === "id" ? "id" : "en")}
-                    </time>
-                  </article>
-                ))}
-              </div>
-            ) : (
-              <div className={`${css.empty} ${css.emptyCompact}`}>
-                <p className={css.emptyText}>{t("noComments")}</p>
-              </div>
-            )}
-
-            {canInteract ? (
-              <PortfolioFeedback
-                copy={{
-                  commentSent: t("commentSent"),
-                  reportSent: t("reportSent"),
-                  failed: t("failed"),
-                  leaveComment: t("leaveComment"),
-                  comment: t("comment"),
-                  commentPlaceholder: t("commentPlaceholder"),
-                  working: t("working"),
-                  sendComment: t("sendComment"),
-                  reportTitle: t("reportTitle"),
-                  reason: t("reason"),
-                  spam: t("spam"),
-                  copyright: t("copyright"),
-                  harassment: t("harassment"),
-                  privacyReason: t("privacyReason"),
-                  other: t("other"),
-                  details: t("details"),
-                  detailsPlaceholder: t("detailsPlaceholder"),
-                  sendReport: t("sendReport"),
-                }}
-                slug={slug}
-              />
-            ) : !data.isOwner && !account ? (
-              <div className={`${css.empty} ${css.emptyCompact}`}>
-                <Link className={css.editBtn} href={signInHref}>
-                  {locale === "id" ? "Masuk untuk berkomentar" : "Sign in to comment"}
-                </Link>
-              </div>
-            ) : null}
-          </section>
-        </main>
-      </div>
-      <PublicFooter />
+              {canInteract && (
+                <PortfolioFeedback
+                  copy={{
+                    commentSent: t("commentSent"),
+                    reportSent: t("reportSent"),
+                    failed: t("failed"),
+                    leaveComment: t("leaveComment"),
+                    comment: t("comment"),
+                    commentPlaceholder: t("commentPlaceholder"),
+                    working: t("working"),
+                    sendComment: t("sendComment"),
+                    reportTitle: t("reportTitle"),
+                    reason: t("reason"),
+                    spam: t("spam"),
+                    copyright: t("copyright"),
+                    harassment: t("harassment"),
+                    privacyReason: t("privacyReason"),
+                    other: t("other"),
+                    details: t("details"),
+                    detailsPlaceholder: t("detailsPlaceholder"),
+                    sendReport: t("sendReport"),
+                  }}
+                  slug={slug}
+                />
+              )}
+            </>
+          )}
+        />
+      </CreatorPageShell>
     </>
   );
 }

@@ -1,4 +1,5 @@
 {
+  "episodeSynopsisPlaceholder": "Ringkas cerita dalam episode ini",
   "timeline": "Linimasa",
   "media": "Media",
   "inspector": "Inspektur",
@@ -272,7 +273,7 @@
   "episodeTitlePlaceholder": "mis. Episode 2: Gerbang Rahasia",
   "episodeSeason": "Musim",
   "episodeNumber": "Nomor episode",
-  "episodeSynopsis": "Sinopsis (opsional)",
+  "episodeSynopsis": "Sinopsis",
   "createAndOpen": "Buat & buka di Editor",
   "episodeLimitNotice": "Paket aktifmu mendukung hingga {limit} episode. Tingkatkan paket untuk menambahkan episode baru.",
   "minimizePanel": "Sembunyikan {panel}",

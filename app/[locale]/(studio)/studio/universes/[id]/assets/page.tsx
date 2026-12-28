@@ -1,5 +1,6 @@
 import { Suspense } from "react";
-import Link from "next/link";
+import { BrowseLink } from "@/app/browse-link";
+import { BrowseLink } from "@/app/browse-link";
 import { getFormatter, getMessages, getTranslations } from "next-intl/server";
 import { Icon } from "@/app/studio-icon";
 import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
@@ -38,7 +39,7 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
   const filter = parsed.success ? parsed.data : assetQuery.parse({});
   const selectedId = universeId.safeParse(query.asset);
   const [assets, plan, library, selected, usage] = await Promise.all([
-    mediaIndex(ownerId, id), getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId, new Date(), id)),
+    mediaIndex(ownerId, id), getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId)),
     browseAssets(ownerId, id, filter), selectedId.success ? assetDetails(ownerId, id, selectedId.data) : undefined,
     productionUsage(ownerId, id),
   ]);
@@ -89,7 +90,6 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
   const typeTabs = ([undefined, "image", "video", "audio"] as const).map((type) => ({
     key: type ?? "all",
     label: type ? a[type] : a.all,
-    href: href({ type: type ?? null, cursor: null, page: null, asset: null }),
     active: filter.type === type,
   }));
 
@@ -149,22 +149,23 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
         leftContent={
           <div className={css.stack} data-tour="assets-library">
             <nav className={css.rail}>
-              <Link className={css.item} href={href({ folder: null, asset: null, cursor: null, page: null, archived: null })} aria-current={!filter.folder && !filter.archived || undefined}>
+              <BrowseLink className={css.item} changes={{ folder: null, asset: null, archived: null }} resetCursor aria-current={!filter.folder && !filter.archived || undefined}>
                 <Icon name="grid" size={16} />{a.all}<small className={css.end}>{active.length}</small>
-              </Link>
+              </BrowseLink>
               {folders.map((folder) => (
-                <Link
+                <BrowseLink
                   key={folder}
                   className={css.item}
-                  href={href({ folder, asset: null, cursor: null, page: null, archived: null })}
+                  changes={{ folder, asset: null, archived: null }}
+                  resetCursor
                   aria-current={filter.folder === folder || undefined}
                 >
                   <Icon name="folder" size={16} />{folder}
-                </Link>
+                </BrowseLink>
               ))}
-              <Link className={css.item} href={href({ archived: "1", asset: null, cursor: null, page: null, folder: null })} aria-current={!!filter.archived || undefined}>
+              <BrowseLink className={css.item} changes={{ archived: "1", asset: null, folder: null }} resetCursor aria-current={!!filter.archived || undefined}>
                 <Icon name="archive" size={16} />{a.archived}
-              </Link>
+              </BrowseLink>
             </nav>
           </div>
         }
@@ -231,9 +232,9 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
                         <div>
                           <span>{copy.lipSync.provenanceUpstream}: </span>
                           {provenance.upstream.map((u) => (
-                            <Link key={u.id} href={href({ asset: u.assetId })} style={{ marginRight: "0.5rem" }}>
+                            <BrowseLink key={u.id} changes={{ asset: u.assetId }} style={{ marginRight: "0.5rem" }}>
                               {u.title || u.assetId.slice(0, 8)} ({u.relation})
-                            </Link>
+                            </BrowseLink>
                           ))}
                         </div>
                       )}
@@ -241,9 +242,9 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
                         <div>
                           <span>{copy.lipSync.provenanceDownstream}: </span>
                           {provenance.downstream.map((d) => (
-                            <Link key={d.id} href={href({ asset: d.assetId })} style={{ marginRight: "0.5rem" }}>
+                            <BrowseLink key={d.id} changes={{ asset: d.assetId }} style={{ marginRight: "0.5rem" }}>
                               {d.title || d.assetId.slice(0, 8)} ({d.relation})
-                            </Link>
+                            </BrowseLink>
                           ))}
                         </div>
                       )}

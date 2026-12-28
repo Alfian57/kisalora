@@ -9,8 +9,8 @@ import { PlacesWorkspace } from "./places-workspace";
 
 export const instant = false;
 
-export default async function PlacesPage({ params, searchParams }: PageProps<"/[locale]/studio/universes/[id]/places">) {
-  const [{ id }, search, t] = await Promise.all([params, searchParams, getTranslations("studio")]);
+export default async function PlacesPage({ params }: PageProps<"/[locale]/studio/universes/[id]/places">) {
+  const [{ id }, t] = await Promise.all([params, getTranslations("studio")]);
   const { ownerId, path, isOwner, editable, creativeConfig, refs, stories, images, plan, provider } = await referenceData(id);
   const [connections, universeConnections] = await Promise.all([
     listLocationConnections(ownerId, id),
@@ -49,9 +49,6 @@ export default async function PlacesPage({ params, searchParams }: PageProps<"/[
 
   const characters = Array.from(latestCharacters, ([value, label]) => ({ value, label }));
 
-  const initialPlaceId = typeof search.place === "string" ? search.place : undefined;
-  const initialConnectionId = typeof search.connection === "string" ? search.connection : undefined;
-
   return (
     <Suspense fallback={<CreativeWorkspaceSkeleton label={t("loading")} />}>
       <PlacesWorkspace
@@ -61,8 +58,6 @@ export default async function PlacesPage({ params, searchParams }: PageProps<"/[
         editable={editable}
         creativeConfig={creativeConfig}
         connectionsByPlace={universeConnections.byPlace}
-        initialPlaceId={initialPlaceId}
-        initialConnectionId={initialConnectionId}
         initialPlaces={places}
         initialConnections={connections}
         characters={characters}

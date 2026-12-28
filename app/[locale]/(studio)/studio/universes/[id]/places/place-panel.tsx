@@ -25,10 +25,11 @@ import {
 } from "../ai/reference-gallery-picker";
 import { Still, type Option } from "../creative-ui";
 import { EntityConnectionsPanel } from "../entity-connections-panel";
-import { HistoryPreviewBanner, StudioEmptyState } from "../studio-cards";
+import { HistoryPreviewBanner } from "../studio-cards";
+import { StudioHubEmpty } from "../../hub/studio-hub-ui";
 import { PlaceInlineEditor } from "./place-inline-editor";
 import cardCss from "../studio-cards.module.css";
-import personaCss from "../characters/persona.module.css";
+import placeCss from "./places.module.css";
 import css from "../relationships/relationships.module.css";
 
 type Selection =
@@ -238,8 +239,8 @@ export function PlacePanel({
         <div className={css.panelHeader}>
           <div className={cardCss.cardHead}>
             <div className={css.chipRow}>
-              <span className={css.nodeAvatar} style={{ width: 44, height: 44 }}>
-                <Still id={displayImage} alt={displayName} icon="mapPin" />
+              <span className={`${css.nodeAvatar} ${css.nodeAvatarPanel}`} data-empty={!displayImage || undefined}>
+                <Still id={displayImage} alt={displayName} icon="mapPin" size={20} />
               </span>
               <div className={css.nodeMeta}>
                 <h2>{displayName}</h2>
@@ -290,14 +291,11 @@ export function PlacePanel({
             {profile.tags.length > 0 && (
               <div className={cardCss.traitBox}>
                 <small>{t("tags")}</small>
-                <ul className={personaCss.traitList}>
+                <div className={placeCss.tagWrap}>
                   {profile.tags.map((item) => (
-                    <li key={item} className={personaCss.traitListItem} data-tone="green">
-                      <span className={personaCss.traitDot} aria-hidden="true" />
-                      <span>{item}</span>
-                    </li>
+                    <span key={item} className={placeCss.tagChip}>{item}</span>
                   ))}
-                </ul>
+                </div>
               </div>
             )}
 
@@ -376,50 +374,54 @@ export function PlacePanel({
               </div>
             )}
 
-            <div className={cardCss.traitBox} style={{ borderColor: "rgba(223, 190, 120, 0.3)", display: "grid", gap: 6 }}>
-              <small style={{ color: "#DFBE78" }}>
+            <div className={cardCss.traitBox}>
+              <small>
                 {isId ? "3 Aturan Emas Lokasi & Smoke Test" : "Location Golden 3 Rules & Smoke Test"}
               </small>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: 11.5 }}>
-                <span style={{ padding: "2px 8px", borderRadius: 999, background: selectedNode.details?.motivatedLightSource ? "rgba(16, 37, 31, 0.7)" : "rgba(255,255,255,0.06)", color: selectedNode.details?.motivatedLightSource ? "#8EC4A0" : "#9CA3AF" }}>
+              <div className={placeCss.goldenRuleRow}>
+                <span className={selectedNode.details?.motivatedLightSource ? placeCss.goldenRuleOk : placeCss.goldenRuleMuted}>
+                  {selectedNode.details?.motivatedLightSource && <Icon name="check" size={12} />}
                   {selectedNode.details?.motivatedLightSource
-                    ? (isId ? "✓ Cahaya Logis" : "✓ Motivated Light")
-                    : (isId ? "• Cahaya Belum Diisi" : "• Light Unset")}
+                    ? (isId ? "Cahaya Logis" : "Motivated Light")
+                    : (isId ? "Cahaya belum diisi" : "Light unset")}
                 </span>
-                <span style={{ padding: "2px 8px", borderRadius: 999, background: selectedNode.details?.spatialAnchor ? "rgba(16, 37, 31, 0.7)" : "rgba(255,255,255,0.06)", color: selectedNode.details?.spatialAnchor ? "#8EC4A0" : "#9CA3AF" }}>
+                <span className={selectedNode.details?.spatialAnchor ? placeCss.goldenRuleOk : placeCss.goldenRuleMuted}>
+                  {selectedNode.details?.spatialAnchor && <Icon name="check" size={12} />}
                   {selectedNode.details?.spatialAnchor
-                    ? (isId ? "✓ Jangkar Spasial" : "✓ Spatial Anchor")
-                    : (isId ? "• Jangkar Belum Diisi" : "• Anchor Unset")}
-                </span>
-                <span style={{ padding: "2px 8px", borderRadius: 999, background: "rgba(16, 37, 31, 0.55)", color: "#DFBE78" }}>
-                  {`${selectedNode.details?.perspectiveMode ?? "three_quarter"} · ${selectedNode.details?.environmentState ?? "base"}`}
+                    ? (isId ? "Jangkar Spasial" : "Spatial Anchor")
+                    : (isId ? "Jangkar belum diisi" : "Anchor unset")}
                 </span>
               </div>
+              <span className={placeCss.goldenRuleMeta}>
+                {`${selectedNode.details?.perspectiveMode ?? "three_quarter"} · ${selectedNode.details?.environmentState ?? "base"}`}
+              </span>
               {selectedNode.details?.spatialAnchor && (
-                <p style={{ margin: 0, fontSize: 12 }}>{`${isId ? "Jangkar:" : "Anchor:"} ${selectedNode.details.spatialAnchor}`}</p>
+                <p>{`${isId ? "Jangkar:" : "Anchor:"} ${selectedNode.details.spatialAnchor}`}</p>
               )}
               {selectedNode.details?.motivatedLightSource && (
-                <p style={{ margin: 0, fontSize: 12 }}>{`${isId ? "Cahaya:" : "Light:"} ${selectedNode.details.motivatedLightSource}`}</p>
+                <p>{`${isId ? "Cahaya:" : "Light:"} ${selectedNode.details.motivatedLightSource}`}</p>
               )}
               {canEdit && universeId && (
-                <div style={{ display: "grid", gap: 6, marginTop: 4 }}>
+                <div className={placeCss.smokeActions}>
                   {provider === "live" && (
-                    <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5 }}>
+                    <label className={placeCss.smokeConsent}>
                       <input type="checkbox" checked={smokeConsent} onChange={(e) => setSmokeConsent(e.target.checked)} />
                       <span>{isId ? "Setuju pemrosesan AI eksternal" : "Accept external AI processing"}</span>
                     </label>
                   )}
-                  <button
-                    type="button"
-                    className={css.btn}
-                    disabled={smokeBusy}
-                    onClick={() => void runConsistencySmokeTest(selectedNode.versionId)}
-                  >
-                    <Icon name="film" size={13} />
-                    {smokeBusy
-                      ? (isId ? "Menjalankan Uji..." : "Queueing Smoke Test...")
-                      : (isId ? "Uji Konsistensi Pre-Prod (720p · 29 cr)" : "Pre-Prod Consistency Test (720p · 29 cr)")}
-                  </button>
+                  <Tooltip content={isId ? "Uji konsistensi lokasi 720p (29 cr)" : "Run 720p location consistency test (29 cr)"} side="top">
+                    <button
+                      type="button"
+                      className={css.btn}
+                      disabled={smokeBusy}
+                      onClick={() => void runConsistencySmokeTest(selectedNode.versionId)}
+                    >
+                      <Icon name="film" size={13} />
+                      {smokeBusy
+                        ? (isId ? "Menjalankan Uji..." : "Queueing Smoke Test...")
+                        : (isId ? "Uji Konsistensi Pre-Prod" : "Pre-Prod Consistency Test")}
+                    </button>
+                  </Tooltip>
                 </div>
               )}
             </div>
@@ -453,7 +455,7 @@ export function PlacePanel({
                   })}
                 </div>
               ) : (
-                <p className={css.bondRowSub}>{t("noPlaceConnections")}</p>
+                <StudioHubEmpty embedded headingLevel={3} icon="link" title={t("noPlaceConnections")} />
               )}
             </div>
           </>
@@ -492,10 +494,12 @@ export function PlacePanel({
           })}
         </div>
       ) : (
-        <StudioEmptyState
-          icon="mapPin"
-          title={t("overviewHeading")}
-          body={t("noPlaceConnections")}
+        <StudioHubEmpty
+          embedded
+          headingLevel={3}
+          icon="link"
+          title={connections.length ? t("noMatches") : t("noConnections")}
+          description={connections.length ? undefined : t("noConnectionsHint")}
         />
       )}
     </aside>

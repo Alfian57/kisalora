@@ -18,51 +18,10 @@
   object-fit: cover;
 }
 
-.previewEmpty {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  justify-items: center;
-  align-content: center;
-  gap: 6px;
-  padding: 18px;
-  text-align: center;
-}
-
-.previewEmptyIcon {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 11px;
-  background: #1a2621;
-  border: 1px solid #2e4539;
-  color: var(--studio-green);
-}
-
-.previewEmpty strong {
-  font-size: 13px;
-}
-
-.previewEmpty p {
-  margin: 0;
-  font-size: 12px;
+.coverStatus {
   color: var(--studio-muted);
-  max-width: 32ch;
-}
-
-.previewBadge {
-  position: absolute;
-  top: 9px;
-  inset-inline-start: 9px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 650;
-  background: rgb(14 18 20 / 82%);
-  border: 1px solid rgb(255 255 255 / 14%);
-  color: var(--studio-accent);
-  backdrop-filter: blur(6px);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .cardActionsColumn {
@@ -227,21 +186,6 @@
   overflow: visible !important;
 }
 
-.closeBtn {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 7px;
-  border: 1px solid var(--studio-border);
-  background: var(--studio-raised);
-  color: var(--studio-muted);
-}
-
-.closeBtn:hover {
-  color: var(--studio-text);
-}
-
 .editorLayout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 308px;
@@ -402,19 +346,11 @@
 .controlTab[data-active="true"] {
   background: var(--studio-active);
   border-color: #3a604b;
-  color: #cdecd7;
+  color: var(--studio-text);
 }
 
 .controlTab[data-active="true"] svg {
-  color: var(--studio-accent);
-}
-
-.tabDot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--studio-accent);
-  flex: none;
+  color: var(--studio-green);
 }
 
 .controlGroup {
@@ -530,8 +466,9 @@
 }
 
 .lockBtn[data-active="true"] {
-  border-color: color-mix(in srgb, var(--studio-accent) 50%, var(--studio-border));
-  color: var(--studio-accent);
+  border-color: #3a604b;
+  background: var(--studio-active);
+  color: var(--studio-green);
 }
 
 .sliderRow {

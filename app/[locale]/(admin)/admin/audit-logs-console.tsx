@@ -1,7 +1,10 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BrowseSearchInput } from "@/app/browse-search-input";
+import { useBrowseUrl, useLocalBrowseSearch } from "@/app/browse-url";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import workspace from "@/app/workspace.module.css";
 import { AdminEmpty, AdminHeading } from "./admin-ui";
 import styles from "./admin.module.css";
@@ -66,20 +69,28 @@ export function AuditLogsConsole({
   description: string;
 }) {
   const isId = locale === "id";
+  const { params, pushLocal } = useBrowseUrl();
+  const entityType = params.get("entityType") ?? "";
+  const { query: q, onSearch } = useLocalBrowseSearch("q");
+
   const [items, setItems] = useState(initialItems);
   const [nextCursor, setNextCursor] = useState(initialNextCursor);
-  const [entityType, setEntityType] = useState("");
-  const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
+  const mountedFilterRef = useRef(false);
 
-  async function fetchLogs(opts: { cursor?: string | null; append?: boolean } = {}) {
+  const fetchLogs = useCallback(async (opts: {
+    entityType: string;
+    q: string;
+    cursor?: string | null;
+    append?: boolean;
+  }) => {
     setBusy(true);
     try {
-      const params = new URLSearchParams();
-      if (entityType) params.set("entityType", entityType);
-      if (q.trim()) params.set("q", q.trim());
-      if (opts.cursor) params.set("cursor", opts.cursor);
-      const res = await fetch(`/api/v1/admin/audit-logs?${params.toString()}`, { cache: "no-store" });
+      const searchParams = new URLSearchParams();
+      if (opts.entityType) searchParams.set("entityType", opts.entityType);
+      if (opts.q.trim()) searchParams.set("q", opts.q.trim());
+      if (opts.cursor) searchParams.set("cursor", opts.cursor);
+      const res = await fetch(`/api/v1/admin/audit-logs?${searchParams.toString()}`, { cache: "no-store" });
       if (!res.ok) return;
       const json = (await res.json()) as { data: { items: AuditLogRow[]; nextCursor: string | null } };
       setItems((prev) => (opts.append ? [...prev, ...json.data.items] : json.data.items));
@@ -87,21 +98,28 @@ export function AuditLogsConsole({
     } finally {
       setBusy(false);
     }
-  }
+  }, []);
 
-  function handleFilter(event: FormEvent) {
-    event.preventDefault();
-    void fetchLogs({ append: false });
-  }
+  useEffect(() => {
+    if (!mountedFilterRef.current) {
+      mountedFilterRef.current = true;
+      if (!entityType && !q) return;
+    }
+    void fetchLogs({ entityType, q, append: false });
+  }, [entityType, fetchLogs, q]);
 
   const fmt = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 
   return (
     <div className={styles.pageStack}>
-      <AdminHeading icon="clock" title={title} description={description} />
+      <AdminHeading title={title} description={description} />
 
-      <form className={`${workspace.panel} ${styles.filterBar}`} onSubmit={handleFilter}>
-        <select aria-label={isId ? "Kategori entitas" : "Entity type"} value={entityType} onChange={(e) => setEntityType(e.target.value)}>
+      <div className={`${workspace.panel} ${styles.filterBar}`} role="search" aria-label={title}>
+        <select
+          aria-label={isId ? "Kategori entitas" : "Entity type"}
+          value={entityType}
+          onChange={(e) => pushLocal({ entityType: e.target.value || null })}
+        >
           <option value="">{isId ? "Semua kategori" : "All categories"}</option>
           <option value="plan">plan</option>
           <option value="generation_model">generation_model</option>
@@ -116,20 +134,29 @@ export function AuditLogsConsole({
           <option value="portfolio_report">portfolio_report</option>
           <option value="mcp">mcp</option>
         </select>
-        <input
-          type="search"
-          aria-label={isId ? "Cari log perubahan" : "Search change logs"}
-          placeholder={isId ? "Cari aksi, aktor, atau detail..." : "Search action, actor, or details..."}
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
-        <button type="submit" className={workspace.primary} disabled={busy}>
-          <Icon name="search" size={14} />{isId ? "Filter" : "Filter"}
-        </button>
-        <button type="button" className={workspace.secondary} disabled={busy} onClick={() => void fetchLogs({ append: false })}>
-          <Icon name="refresh" size={14} />{isId ? "Muat ulang" : "Refresh"}
-        </button>
-      </form>
+
+        <div className={styles.searchField}>
+          <Icon name="search" size={15} className={styles.searchFieldIcon} />
+          <BrowseSearchInput
+            query={q}
+            onSearch={onSearch}
+            label={isId ? "Cari log perubahan" : "Search change logs"}
+            placeholder={isId ? "Cari aksi, aktor, atau detail..." : "Search action, actor, or details..."}
+          />
+        </div>
+
+        <Tooltip content={isId ? "Muat ulang log" : "Refresh logs"} side="top">
+          <button
+            type="button"
+            className={styles.iconActionBtn}
+            aria-label={isId ? "Muat ulang log" : "Refresh logs"}
+            disabled={busy}
+            onClick={() => void fetchLogs({ entityType, q, append: false })}
+          >
+            <Icon name="refresh" size={15} />
+          </button>
+        </Tooltip>
+      </div>
 
       {items.length ? (
         <div className={styles.tableCard}>
@@ -146,7 +173,7 @@ export function AuditLogsConsole({
             <tbody>
               {items.map((row) => (
                 <tr key={row.id}>
-                  <td style={{ whiteSpace: "nowrap" }}>{fmt.format(new Date(row.createdAt))} (UTC+7)</td>
+                  <td className={styles.tableDate}>{fmt.format(new Date(row.createdAt))} (UTC+7)</td>
                   <td><span className={styles.auditActionCode}>{row.action}</span></td>
                   <td><span className={styles.auditEntityCode}>{row.entityType}</span></td>
                   <td>{row.actorEmail ?? row.actorName ?? "system"}</td>
@@ -162,7 +189,12 @@ export function AuditLogsConsole({
 
       {nextCursor && (
         <div className={styles.formActions}>
-          <button type="button" className={workspace.secondary} disabled={busy} onClick={() => void fetchLogs({ cursor: nextCursor, append: true })}>
+          <button
+            type="button"
+            className={workspace.secondary}
+            disabled={busy}
+            onClick={() => void fetchLogs({ entityType, q, cursor: nextCursor, append: true })}
+          >
             {busy ? (isId ? "Memuat..." : "Loading...") : (isId ? "Muat lebih banyak" : "Load more")}
           </button>
         </div>

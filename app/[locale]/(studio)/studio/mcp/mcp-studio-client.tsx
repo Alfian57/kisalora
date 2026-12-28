@@ -1,21 +1,25 @@
 "use client";
 
 import { useState, type KeyboardEvent } from "react";
+import { useBrowseUrl } from "@/app/browse-url";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
+import workspace from "@/app/workspace.module.css";
+import dialogStyles from "@/app/dialog.module.css";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { McpSetupTokenItem } from "@/modules/mcp/tokens";
 import { McpTokenManager, isTokenActive } from "./mcp-token-manager";
 import css from "./mcp-studio.module.css";
+import { StudioHubHeader } from "../hub/studio-hub-ui";
 
 type ClientTab = "claude" | "codex" | "antigravity";
 
 const AGENT_TABS: readonly {
   id: ClientTab;
   name: string;
-  maker: string;
   logo: string;
-  codeTitleEn: string;
-  codeTitleId: string;
+  codeTitle: string;
   hintEn: string;
   hintId: string;
   copyLabelEn: string;
@@ -24,38 +28,32 @@ const AGENT_TABS: readonly {
   {
     id: "claude",
     name: "Claude Code",
-    maker: "Anthropic",
     logo: "/marketing/agents/claude.svg",
-    codeTitleEn: "Terminal · Claude Code",
-    codeTitleId: "Terminal · Claude Code",
+    codeTitle: "Terminal · Claude Code",
     hintEn: "Run once in your terminal to register Kisalora as an HTTP MCP server in Claude Code.",
     hintId: "Jalankan sekali di terminal untuk mendaftarkan Kisalora sebagai server MCP HTTP di Claude Code.",
-    copyLabelEn: "Copy Command",
-    copyLabelId: "Salin Command",
+    copyLabelEn: "Copy",
+    copyLabelId: "Salin",
   },
   {
     id: "codex",
     name: "Codex CLI",
-    maker: "OpenAI",
     logo: "/marketing/agents/codex.svg",
-    codeTitleEn: "~/.codex/config.toml · Codex CLI",
-    codeTitleId: "~/.codex/config.toml · Codex CLI",
-    hintEn: "Add this block to ~/.codex/config.toml and export your KISALORA_MCP_TOKEN environment variable.",
-    hintId: "Tambahkan blok ini ke ~/.codex/config.toml lalu jalankan perintah export KISALORA_MCP_TOKEN di shell kamu.",
-    copyLabelEn: "Copy Config",
-    copyLabelId: "Salin Konfigurasi",
+    codeTitle: "~/.codex/config.toml · Codex CLI",
+    hintEn: "Save the TOML section in ~/.codex/config.toml and run the export line in your shell.",
+    hintId: "Simpan bagian TOML di ~/.codex/config.toml dan jalankan baris export di terminal.",
+    copyLabelEn: "Copy",
+    copyLabelId: "Salin",
   },
   {
     id: "antigravity",
     name: "Antigravity",
-    maker: "Google",
     logo: "/marketing/agents/antigravity.svg",
-    codeTitleEn: "MCP JSON · Antigravity",
-    codeTitleId: "MCP JSON · Antigravity",
+    codeTitle: "MCP JSON · Antigravity",
     hintEn: "Paste this JSON entry into your Antigravity MCP servers configuration.",
     hintId: "Tempel konfigurasi JSON ini ke pengaturan server MCP Antigravity kamu.",
-    copyLabelEn: "Copy JSON",
-    copyLabelId: "Salin JSON",
+    copyLabelEn: "Copy",
+    copyLabelId: "Salin",
   },
 ];
 
@@ -97,7 +95,10 @@ export function McpStudioClient({
 }) {
   const isId = locale === "id";
   const [tokens, setTokens] = useState<McpSetupTokenItem[]>(initialTokens);
-  const [activeTab, setActiveTab] = useState<ClientTab>("claude");
+  const { params, push } = useBrowseUrl();
+  const activeTab: ClientTab = AGENT_TABS.find((agent) => agent.id === params.get("agent"))?.id ?? "claude";
+  const [createOpen, setCreateOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [showTokenInPreview, setShowTokenInPreview] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -129,7 +130,9 @@ export function McpStudioClient({
       event.key === "ArrowRight"
         ? (index + 1) % AGENT_TABS.length
         : (index - 1 + AGENT_TABS.length) % AGENT_TABS.length;
-    setActiveTab(AGENT_TABS[next]!.id);
+    const nextAgent = AGENT_TABS[next]!;
+    push({ agent: nextAgent.id });
+    document.getElementById(`studio-mcp-tab-${nextAgent.id}`)?.focus();
   }
 
   async function handleCopy(text: string, key: string, message: string) {
@@ -145,52 +148,40 @@ export function McpStudioClient({
 
   return (
     <div className={css.page}>
-      <header className={css.pageHeader}>
-        <div className={css.headerText}>
-          <p className={css.eyebrow}>
-            {isId ? "Model Context Protocol · Ruang Kerja" : "Model Context Protocol · Workspace"}
-          </p>
-          <h1 className={css.title}>
-            {isId ? "Setup MCP & Personal Token" : "MCP Setup & Personal Tokens"}
-          </h1>
-          <p className={css.intro}>
-            {isId
-              ? "Hubungkan AI agent eksternal ke proyek Kisalora milikmu. Saat menyalin command di bawah, placeholder PERSONAL_TOKEN otomatis diganti dengan personal token aktif milikmu."
-              : "Connect external AI agents to your Kisalora projects. When copying a command below, PERSONAL_TOKEN is automatically replaced with your active personal token."}
-          </p>
-        </div>
-      </header>
+      <StudioHubHeader
+        title={isId ? "Setup MCP" : "MCP Setup"}
+        description={isId ? "Hubungkan AI agent ke ruang kerja Kisalora." : "Connect your AI agent to your Kisalora workspace."}
+        actions={<button type="button" className={workspace.primary} aria-haspopup="dialog" onClick={() => setCreateOpen(true)}>
+          <Icon name="plus" size={15} />{isId ? "Buat token" : "Create token"}
+        </button>}
+      />
 
       <section className={css.card} aria-labelledby="mcp-quick-setup-heading">
         <header className={css.cardHeader}>
           <div>
             <h2 id="mcp-quick-setup-heading" className={css.cardTitle}>
-              <Icon name="network" size={18} />
-              <span>{isId ? "Setup Cepat AI Agent" : "Quick AI Agent Setup"}</span>
+              {isId ? "Konfigurasi agent" : "Agent configuration"}
             </h2>
-            <p className={css.cardDescription}>
-              {isId
-                ? "Pilih AI agent yang kamu gunakan lalu salin command siap pakai."
-                : "Choose your AI agent and copy the ready-to-run command."}
-            </p>
           </div>
           <div className={css.endpointChip}>
-            <span>HTTP MCP</span>
+            <span className={css.endpointLabel}>{isId ? "Endpoint MCP" : "MCP endpoint"}</span>
             <code>{endpoint}</code>
-            <button
-              type="button"
-              className={css.inlineIconBtn}
-              aria-label={isId ? "Salin endpoint MCP" : "Copy MCP endpoint"}
-              onClick={() =>
-                void handleCopy(
-                  endpoint,
-                  "endpoint",
-                  isId ? "Endpoint MCP disalin." : "MCP endpoint copied.",
-                )
-              }
-            >
-              <Icon name={copiedKey === "endpoint" ? "check" : "copy"} size={14} />
-            </button>
+            <Tooltip content={isId ? "Salin endpoint" : "Copy endpoint"} side="top">
+              <button
+                type="button"
+                className={css.inlineIconBtn}
+                aria-label={isId ? "Salin endpoint MCP" : "Copy MCP endpoint"}
+                onClick={() =>
+                  void handleCopy(
+                    endpoint,
+                    "endpoint",
+                    isId ? "Endpoint MCP disalin." : "MCP endpoint copied.",
+                  )
+                }
+              >
+                <Icon name={copiedKey === "endpoint" ? "check" : "copy"} size={14} />
+              </button>
+            </Tooltip>
           </div>
         </header>
 
@@ -206,10 +197,10 @@ export function McpStudioClient({
               role="tab"
               id={`studio-mcp-tab-${agent.id}`}
               aria-selected={activeTab === agent.id}
-              aria-controls={`studio-mcp-panel-${agent.id}`}
+              aria-controls="studio-mcp-panel"
               tabIndex={activeTab === agent.id ? 0 : -1}
               className={css.agentTab}
-              onClick={() => setActiveTab(agent.id)}
+              onClick={() => push({ agent: agent.id })}
               onKeyDown={(event) => handleTabKeyDown(event, index)}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -223,7 +214,6 @@ export function McpStudioClient({
               />
               <span className={css.agentTabText}>
                 <strong>{agent.name}</strong>
-                <small>{agent.maker}</small>
               </span>
             </button>
           ))}
@@ -233,9 +223,7 @@ export function McpStudioClient({
           <div className={css.tokenActiveBar}>
             <div className={css.tokenActiveMeta}>
               <Icon name="check" size={15} className={css.readyIcon} />
-              <span className={css.readyText}>
-                {isId ? "Personal token aktif otomatis disisipkan:" : "Active personal token auto-filled:"}
-              </span>
+              <span className={css.readyText}>{isId ? "Token aktif" : "Active token"}</span>
               {usableTokens.length > 1 ? (
                 <select
                   aria-label={isId ? "Pilih personal token untuk setup" : "Select personal token for setup"}
@@ -255,91 +243,93 @@ export function McpStudioClient({
                 </span>
               )}
             </div>
-            <button
-              type="button"
-              className={css.ghostBtn}
-              onClick={() => setShowTokenInPreview((v) => !v)}
-            >
-              <Icon name={showTokenInPreview ? "eyeOff" : "eye"} size={14} />
-              <span>
-                {showTokenInPreview
-                  ? isId
-                    ? "Samarkan"
-                    : "Mask"
-                  : isId
-                    ? "Tampilkan"
-                    : "Reveal"}
-              </span>
-            </button>
+            <Tooltip content={showTokenInPreview ? (isId ? "Samarkan token" : "Mask token") : (isId ? "Tampilkan token" : "Reveal token")} side="top">
+              <button
+                type="button"
+                className={css.tokenRevealBtn}
+                aria-label={showTokenInPreview ? (isId ? "Samarkan token" : "Mask token") : (isId ? "Tampilkan token" : "Reveal token")}
+                onClick={() => setShowTokenInPreview((value) => !value)}
+              >
+                <Icon name={showTokenInPreview ? "eyeOff" : "eye"} size={15} />
+              </button>
+            </Tooltip>
           </div>
         ) : (
           <div className={css.tokenAlert} role="note">
             <div className={css.tokenAlertHeader}>
               <Icon name="warning" size={16} className={css.tokenAlertIcon} />
-              <strong>
-                {isId
-                  ? "Belum ada personal token aktif untuk auto-fill"
-                  : "No active personal token for auto-fill yet"}
-              </strong>
+              <strong>{isId ? "Belum ada token siap pakai" : "No usable token yet"}</strong>
             </div>
-            <p className={css.tokenAlertText}>
-              {isId
-                ? "Buat personal token pada bagian Kelola Personal Token di bawah agar placeholder PERSONAL_TOKEN otomatis terganti saat kamu menyalin command."
-                : "Create a personal token in the Manage Personal Tokens section below so PERSONAL_TOKEN is automatically replaced when you copy commands."}
-            </p>
+            <span className={css.tokenHint}>{isId ? "Konfigurasi memakai placeholder token." : "Configuration uses a token placeholder."}</span>
           </div>
         )}
 
         <div
           role="tabpanel"
-          id={`studio-mcp-panel-${activeTab}`}
+          id="studio-mcp-panel"
           aria-labelledby={`studio-mcp-tab-${activeTab}`}
           className={css.codePanel}
         >
           <div className={css.codePanelHeader}>
             <span className={css.codePanelTitle}>
-              {isId ? activeAgent.codeTitleId : activeAgent.codeTitleEn}
+              {activeAgent.codeTitle}
             </span>
-            <button
-              type="button"
-              className={css.copySnippetBtn}
-              data-copied={copiedKey === `snippet-${activeTab}` ? "true" : undefined}
-              onClick={() =>
-                void handleCopy(
-                  copySnippetText,
-                  `snippet-${activeTab}`,
-                  selectedToken?.tokenValue
+            <div className={css.codeActions}>
+              <Tooltip content={isId ? "Petunjuk konfigurasi" : "Configuration instructions"} side="top">
+                <button type="button" className={css.infoButton} aria-haspopup="dialog" aria-label={isId ? "Petunjuk konfigurasi" : "Configuration instructions"} onClick={() => setHelpOpen(true)}>
+                  <Icon name="info" size={16} />
+                </button>
+              </Tooltip>
+              <button
+                type="button"
+                className={css.copySnippetBtn}
+                data-copied={copiedKey === `snippet-${activeTab}` ? "true" : undefined}
+                onClick={() =>
+                  void handleCopy(
+                    copySnippetText,
+                    `snippet-${activeTab}`,
+                    selectedToken?.tokenValue
+                      ? isId
+                        ? `${activeAgent.name}: command disalin.`
+                        : `${activeAgent.name} command copied.`
+                      : isId
+                        ? `${activeAgent.name}: command disalin dengan placeholder token.`
+                        : `${activeAgent.name} command copied with a token placeholder.`,
+                  )
+                }
+              >
+                <Icon name={copiedKey === `snippet-${activeTab}` ? "check" : "copy"} size={14} />
+                <span>
+                  {copiedKey === `snippet-${activeTab}`
                     ? isId
-                      ? `Command ${activeAgent.name} disalin dengan personal token aslimu.`
-                      : `${activeAgent.name} command copied with your real personal token.`
+                      ? "Tersalin"
+                      : "Copied"
                     : isId
-                      ? `Command ${activeAgent.name} disalin (buat personal token di bawah agar PERSONAL_TOKEN terisi otomatis).`
-                      : `${activeAgent.name} command copied (create a personal token below to auto-fill PERSONAL_TOKEN).`,
-                )
-              }
-            >
-              <Icon name={copiedKey === `snippet-${activeTab}` ? "check" : "copy"} size={14} />
-              <span>
-                {copiedKey === `snippet-${activeTab}`
-                  ? isId
-                    ? "Tersalin"
-                    : "Copied"
-                  : isId
-                    ? activeAgent.copyLabelId
-                    : activeAgent.copyLabelEn}
-              </span>
-            </button>
+                      ? activeAgent.copyLabelId
+                      : activeAgent.copyLabelEn}
+                </span>
+              </button>
+            </div>
           </div>
           <pre className={css.codePre}>
             <code>{previewSnippetText}</code>
           </pre>
-          <div className={css.codePanelFooter}>
-            <p className={css.codeHint}>{isId ? activeAgent.hintId : activeAgent.hintEn}</p>
-          </div>
         </div>
       </section>
 
+      <StudioActionDialog open={helpOpen} onClose={() => setHelpOpen(false)} title={isId ? "Petunjuk konfigurasi" : "Configuration instructions"} description={activeAgent.name}>
+        <div className={workspace.section}>
+          <p className={workspace.cardText}>{isId ? activeAgent.hintId : activeAgent.hintEn}</p>
+          <p className={workspace.cardText}>{isId ? "Token terpilih akan dipakai saat menyalin konfigurasi. Tanpa token siap pakai, ganti PERSONAL_TOKEN secara manual." : "The selected token is used when copying. Without a usable token, replace PERSONAL_TOKEN manually."}</p>
+        </div>
+        <div className={dialogStyles.actions}>
+          <button type="button" className={workspace.secondary} onClick={() => setHelpOpen(false)}>{isId ? "Tutup" : "Close"}</button>
+        </div>
+      </StudioActionDialog>
+
       <McpTokenManager
+        createOpen={createOpen}
+        onCreateOpenChange={setCreateOpen}
         locale={locale}
         selectedTokenId={selectedToken?.id ?? null}
         tokens={tokens}

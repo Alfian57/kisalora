@@ -47,7 +47,7 @@ export async function POST(
     if (!entry) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
     const [{ limits }, existingSlots] = await Promise.all([
-      db.transaction((tx) => readEffectivePlan(tx, ownerId, new Date(), entry.universeId)),
+      db.transaction((tx) => readEffectivePlan(tx, ownerId, new Date())),
       db
         .select({ slot: characterReferenceSlots.slot, assetId: characterReferenceSlots.assetId })
         .from(characterReferenceSlots)

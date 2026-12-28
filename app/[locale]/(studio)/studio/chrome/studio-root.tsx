@@ -1,5 +1,6 @@
 "use client";
 
+import { BrowseUrlProvider } from "@/app/browse-url";
 import { useSelectedLayoutSegments } from "next/navigation";
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
@@ -81,33 +82,35 @@ export function StudioRoot({ account, sidebar, children, modal }: {
   }, []);
 
   return (
-    <Account.Provider value={account}>
-      <SidebarState.Provider value={{ collapsed: sidebarCollapsed, toggle: () => setSidebarCollapsed((value) => !value) }}>
-        <TourContext.Provider value={{ replaySignals, tourState, replayTour, markTourDone }}>
-          <div aria-hidden={modal ? true : undefined} inert={modal ? true : undefined}>
-            {inProject ? children : (
-              <>
-                <StudioBar hubSidebar sidebarCollapsed={sidebarCollapsed} activeTour="studio" showTourButton={inStudioHub} />
-                <div className={styles.hubShell} data-sidebar-collapsed={sidebarCollapsed}>
-                  <StudioHubSidebar data={sidebar} account={account} collapsed={sidebarCollapsed} />
-                  <main className={styles.hubMain}>{children}</main>
-                </div>
-                {inStudioHub && (
-                  <GuidedTour
-                    tourId="studio"
-                    autoStart={!account.restricted && !tourState.studio}
-                    blocked={Boolean(account.restricted || modal)}
-                    replaySignal={replaySignals.studio ?? 0}
-                    onFinished={(action) => markTourDone("studio", action)}
-                  />
-                )}
-              </>
-            )}
-          </div>
-          {modal}
-        </TourContext.Provider>
-      </SidebarState.Provider>
-    </Account.Provider>
+    <BrowseUrlProvider>
+      <Account.Provider value={account}>
+        <SidebarState.Provider value={{ collapsed: sidebarCollapsed, toggle: () => setSidebarCollapsed((value) => !value) }}>
+          <TourContext.Provider value={{ replaySignals, tourState, replayTour, markTourDone }}>
+            <div aria-hidden={modal ? true : undefined} inert={modal ? true : undefined}>
+              {inProject ? children : (
+                <>
+                  <StudioBar hubSidebar sidebarCollapsed={sidebarCollapsed} activeTour="studio" showTourButton={inStudioHub} />
+                  <div className={styles.hubShell} data-sidebar-collapsed={sidebarCollapsed}>
+                    <StudioHubSidebar data={sidebar} account={account} collapsed={sidebarCollapsed} />
+                    <main className={styles.hubMain}>{children}</main>
+                  </div>
+                  {inStudioHub && (
+                    <GuidedTour
+                      tourId="studio"
+                      autoStart={!account.restricted && !tourState.studio}
+                      blocked={Boolean(account.restricted || modal)}
+                      replaySignal={replaySignals.studio ?? 0}
+                      onFinished={(action) => markTourDone("studio", action)}
+                    />
+                  )}
+                </>
+              )}
+            </div>
+            {modal}
+          </TourContext.Provider>
+        </SidebarState.Provider>
+      </Account.Provider>
+    </BrowseUrlProvider>
   );
 }
 

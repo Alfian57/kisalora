@@ -57,11 +57,12 @@
   min-block-size: 38px;
   padding: 7px 12px;
   border-radius: 7px;
+  border: 1px solid transparent;
   color: var(--studio-muted);
   font-size: 13px;
   font-weight: 550;
   text-decoration: none;
-  transition: color 140ms ease, background 140ms ease;
+  transition: color 140ms ease, background 140ms ease, border-color 140ms ease;
 }
 
 .adminNav a:hover {
@@ -70,9 +71,9 @@
 }
 
 .adminNav a[aria-current="page"] {
-  color: #b6e1c4;
+  color: var(--studio-text);
   background: var(--studio-active);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--studio-green) 18%, transparent);
+  border-color: color-mix(in srgb, var(--studio-green) 42%, var(--studio-active));
 }
 
 .adminNav a[aria-current="page"] svg {
@@ -104,9 +105,8 @@ dialog.mobileDrawer {
   border-radius: 0;
   align-content: start;
 }
-.drawerClose, .menuToggle { min-width: 44px; min-height: 44px; place-items: center; border-radius: 7px; }
-.drawerClose { display: grid; }
-.drawerClose:hover, .menuToggle:hover { background: var(--studio-raised); }
+.menuToggle { min-width: 44px; min-height: 44px; place-items: center; border-radius: 7px; }
+.menuToggle:hover { background: var(--studio-raised); }
 .mobileDrawer .adminNav a { min-block-size: 44px; }
 
 .pageStack, .sectionStack { display: grid; min-width: 0; }
@@ -127,10 +127,11 @@ dialog.mobileDrawer {
   .moderationLoadingAction { display: none; }
 }
 
-/* Minimalist, calm page header aligned with Studio pages */
+/* Minimalist page header aligned with StudioHubHeader (no decorative icon boxes) */
 .pageHeading {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
+  justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.85rem 1rem;
   min-width: 0;
@@ -138,45 +139,27 @@ dialog.mobileDrawer {
   border-block-end: 1px solid var(--studio-border);
 }
 
-.headingIcon, .itemIcon, .accountInitial {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  border-radius: 0.55rem;
-  width: 2.5rem;
-  height: 2.5rem;
-  border: 1px solid var(--studio-border);
-  color: var(--studio-accent);
-  background: var(--studio-panel);
-}
-
-.itemIcon, .accountInitial {
-  width: 2.2rem;
-  height: 2.2rem;
-  color: var(--studio-green);
-}
-
-.accountInitial { font-weight: 700; }
-
-.headingBody { flex: 1 1 16rem; min-width: 0; }
+.headingBody { flex: 1 1 18rem; min-width: 0; }
 .headingBody h1 {
   margin: 0;
-  font-size: clamp(1.375rem, 2.6vw, 1.85rem);
+  font-size: clamp(1.45rem, 2.5vw, 1.875rem);
   font-weight: 700;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.035em;
   line-height: 1.2;
   color: var(--studio-text);
 }
 .headingBody p {
-  margin: 0.3rem 0 0;
-  max-inline-size: 66ch;
+  margin: 0.35rem 0 0;
+  max-inline-size: 68ch;
   color: var(--studio-muted);
   font-size: 0.875rem;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 .headingAction {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 0.5rem;
   min-width: 0;
 }
@@ -188,6 +171,17 @@ dialog.mobileDrawer {
   color: var(--studio-text);
 }
 
+.cardTitleReset {
+  margin: 0;
+}
+
+.cardSubtext {
+  margin: 0.2rem 0 0;
+  color: var(--studio-muted);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
 .panelHeader, .identification, .panelTitle {
   display: flex;
   align-items: center;
@@ -196,53 +190,57 @@ dialog.mobileDrawer {
 }
 .panelHeader { justify-content: space-between; flex-wrap: wrap; }
 .panelTitle { margin: 0; font-size: 0.98rem; font-weight: 650; color: var(--studio-text); }
-.panelTitle > svg { flex: none; color: var(--studio-accent); }
+.panelTitle > svg { flex: none; color: var(--studio-green); }
 
 .muted { color: var(--studio-muted); font-size: 0.8125rem; }
+.mutedBlock { margin: 0; color: var(--studio-muted); font-size: 0.8125rem; line-height: 1.5; }
+.capitalizeText { text-transform: capitalize; }
 
-/* Minimalist dot + text status indicator (zero pill badges) */
+/* Plain colored status text (zero pill badges, zero decorative status dots) */
 .statusText {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
   color: var(--studio-muted);
   font-size: 0.8rem;
   font-weight: 600;
   white-space: nowrap;
 }
 
-.statusDot {
-  width: 6.5px;
-  height: 6.5px;
-  border-radius: 50%;
-  background: var(--studio-muted);
-  flex: none;
+.statusText[data-tone="success"] { color: var(--studio-green); }
+.statusText[data-tone="warning"] { color: var(--studio-accent); }
+.statusText[data-tone="danger"] { color: var(--studio-danger); }
+
+.statusGroup {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.85rem;
 }
 
-.statusText[data-tone="success"] { color: var(--studio-green); }
-.statusText[data-tone="success"] .statusDot { background: var(--studio-green); }
-.statusText[data-tone="warning"] { color: var(--studio-accent); }
-.statusText[data-tone="warning"] .statusDot { background: var(--studio-accent); }
-.statusText[data-tone="danger"] { color: var(--studio-danger); }
-.statusText[data-tone="danger"] .statusDot { background: var(--studio-danger); }
-
+/* Plain green icon empty state matching StudioHubEmpty */
 .empty {
   display: grid;
   place-content: center;
   justify-items: center;
-  gap: 0.55rem;
-  min-height: 10rem;
-  padding: 1.5rem 1.25rem;
+  gap: 0.65rem;
+  min-height: 11rem;
+  padding: 1.75rem 1.25rem;
   border: 1px dashed var(--studio-border);
-  border-radius: 0.65rem;
-  background: var(--studio-subtle);
+  border-radius: 0.75rem;
+  background: var(--studio-panel);
   text-align: center;
 }
-.empty > svg { color: var(--studio-muted); opacity: 0.75; }
-.empty[data-compact] { min-height: 5.25rem; padding: 0.75rem; gap: 0.35rem; }
-.emptyTitle { margin: 0; color: var(--studio-text); font-size: 0.9rem; font-weight: 600; }
-.emptyDescription { margin: 0; max-inline-size: 46ch; color: var(--studio-muted); font-size: 0.83rem; line-height: 1.5; text-wrap: pretty; }
-.empty[data-compact] .emptyTitle { color: var(--studio-muted); font-size: 0.8rem; font-weight: 500; }
+.empty > svg { color: var(--studio-green); }
+.empty[data-compact] {
+  min-height: 5.5rem;
+  padding: 0.85rem;
+  gap: 0.4rem;
+  border: 0;
+  background: transparent;
+}
+.emptyTitle { margin: 0; color: var(--studio-text); font-size: 0.94rem; font-weight: 650; }
+.emptyDescription { margin: 0; max-inline-size: 48ch; color: var(--studio-muted); font-size: 0.84rem; line-height: 1.55; text-wrap: pretty; }
+.empty[data-compact] .emptyTitle { color: var(--studio-muted); font-size: 0.82rem; font-weight: 500; }
 
 .notice {
   margin: 0;
@@ -258,8 +256,129 @@ dialog.mobileDrawer {
   color: var(--studio-accent);
   background: #1f1c16;
 }
-.error { margin: 0.25rem 0 0; color: var(--studio-danger); font-size: 0.84rem; }
+.error { margin: 0; color: var(--studio-danger); font-size: 0.84rem; }
 .status { margin: 0; color: var(--studio-green); font-size: 0.84rem; }
+
+/* Reusable toolbar, segmented tabs & icon buttons */
+.toolbarRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem 1rem;
+}
+
+.toolbarGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.reviewTabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-self: start;
+  gap: 4px;
+  max-inline-size: 100%;
+  padding: 4px;
+  border: 1px solid var(--studio-border);
+  border-radius: 10px;
+  background: var(--studio-panel);
+}
+
+.reviewTabs :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-block-size: 32px;
+  padding: 0 12px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--studio-muted);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 130ms ease, background 130ms ease, border-color 130ms ease;
+}
+
+.reviewTabs :is(button, a):hover {
+  color: var(--studio-text);
+  background: rgb(255 255 255 / 0.04);
+}
+
+.reviewTabs :is(button[aria-selected="true"], button[aria-pressed="true"], a[aria-current="page"]) {
+  color: var(--studio-text);
+  background: var(--studio-active);
+  border-color: color-mix(in srgb, var(--studio-green) 42%, var(--studio-active));
+}
+
+.reviewTabs :is(button[aria-selected="true"], button[aria-pressed="true"], a[aria-current="page"]) > svg {
+  color: var(--studio-green);
+}
+
+.reviewTabCount {
+  color: inherit;
+  opacity: 0.78;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.iconActionBtn {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 36px;
+  block-size: 36px;
+  flex: none;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-raised);
+  color: var(--studio-muted);
+  cursor: pointer;
+  transition: background 130ms ease, border-color 130ms ease, color 130ms ease;
+}
+
+.iconActionBtn:hover:not(:disabled) {
+  background: #2b3135;
+  border-color: #4b5458;
+  color: var(--studio-text);
+}
+
+.iconActionBtn[data-tone="danger"]:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--studio-danger) 50%, var(--studio-border));
+  color: var(--studio-danger);
+}
+
+.iconActionBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Search wrapper matching StudioHub search input */
+.searchField {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 15rem;
+  min-width: 0;
+}
+
+.searchFieldIcon {
+  position: absolute;
+  inset-inline-start: 11px;
+  pointer-events: none;
+  color: var(--studio-muted);
+}
+
+.searchField input {
+  width: 100%;
+  padding-inline-start: 34px !important;
+}
 
 /* Separated metric cards & grids */
 .metricGrid, .healthGrid, .activityGrid, .resultList, .versionGrid, .reviewList, .modelList {
@@ -273,15 +392,22 @@ dialog.mobileDrawer {
   margin: 0;
 }
 
+.analyticsKpiGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+}
+
 .metric {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 0.55rem;
-  min-height: 6.4rem;
+  gap: 0.5rem;
+  min-height: 6.25rem;
   padding: 0.95rem 1.05rem;
   border: 1px solid var(--studio-border);
-  border-radius: 0.65rem;
+  border-radius: 0.75rem;
   background: var(--studio-panel);
   transition: border-color 140ms ease, background 140ms ease;
 }
@@ -289,13 +415,6 @@ dialog.mobileDrawer {
 .metric:hover {
   border-color: #42494c;
   background: #1c2024;
-}
-
-.metricHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
 }
 
 .metric dt {
@@ -311,7 +430,7 @@ dialog.mobileDrawer {
 
 .metric dt svg {
   color: var(--studio-muted);
-  opacity: 0.8;
+  opacity: 0.85;
   flex: none;
 }
 
@@ -324,6 +443,10 @@ dialog.mobileDrawer {
   font-variant-numeric: tabular-nums;
 }
 
+.metricValueAccent {
+  color: var(--studio-accent);
+}
+
 .metricNote {
   margin: 0;
   font-size: 0.78rem;
@@ -333,8 +456,17 @@ dialog.mobileDrawer {
 
 .healthGrid, .activityGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .overviewPanel { display: grid; align-content: start; gap: 1rem; }
+.panelCard { display: grid; gap: 0.9rem; padding: 1.1rem; min-width: 0; }
+.twoColGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; min-width: 0; }
+.threeColGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; min-width: 0; }
 
-/* Clean hairline key-value rows (replaces boxy nested inner cards) */
+/* Charts */
+.chartTall { width: 100%; height: 290px; }
+.chartMedium { width: 100%; height: 270px; }
+.chartDonut { width: 100%; height: 240px; }
+.chartBar { width: 100%; height: 250px; }
+
+/* Clean hairline key-value rows */
 .keyValueList {
   display: grid;
   margin: 0;
@@ -374,6 +506,10 @@ dialog.mobileDrawer {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
   gap: 0.75rem 1.25rem;
   margin: 0;
+}
+
+.providerBreakdownFacts {
+  margin-block-start: 0.25rem;
 }
 
 .panelFacts > div, .accountDetails > div, .reviewDetails > div, .creditSummary > div, .reviewReference {
@@ -422,10 +558,13 @@ dialog.mobileDrawer {
   display: grid;
   grid-template-rows: auto 1fr;
   min-width: 0;
-  padding: 0.8rem 0.95rem;
+  padding: 0.85rem 1rem;
   border: 1px solid var(--studio-border);
-  border-radius: 0.6rem;
+  border-radius: 0.65rem;
   background: var(--studio-subtle);
+}
+.reconciliationSection {
+  margin-block-start: 0.25rem;
 }
 .activityHeading { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; margin-block-end: 0.5rem; }
 .activityHeading h3 { margin: 0; font-size: 0.85rem; font-weight: 650; color: var(--studio-text); }
@@ -439,12 +578,25 @@ dialog.mobileDrawer {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
   gap: 0.2rem 0.75rem;
-  padding: 0.5rem 0;
+  padding: 0.55rem 0;
+}
+.activityItems li.reconciliationItem {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.55rem;
 }
 .activityItems li + li { border-block-start: 1px solid color-mix(in srgb, var(--studio-border) 70%, transparent); }
 .activityItems strong { color: var(--studio-text); font-weight: 600; }
 .activityItems p { margin: 0.15rem 0 0; }
 .activityItems time { font-size: 0.72rem; font-variant-numeric: tabular-nums; }
+
+.reconciliationActions {
+  gap: 0.5rem;
+}
+.reconciliationActionRow {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
 
 /* Directory search & account rows */
 .directoryHeader {
@@ -460,13 +612,14 @@ dialog.mobileDrawer {
   align-items: stretch;
   width: min(100%, 24rem);
   min-height: 38px;
-  border: 1px solid #42494c;
-  border-radius: 7px;
-  background: var(--studio-bg);
+  border: 1px solid var(--studio-border);
+  border-radius: 8px;
+  background: var(--studio-panel);
   color: var(--studio-muted);
   font-size: 0.84rem;
   transition: border-color 140ms ease;
 }
+.directorySearch:hover { border-color: #444c50; }
 .directorySearch:focus-within { border-color: var(--studio-accent); }
 .directorySearch input {
   grid-area: 1 / 2;
@@ -479,19 +632,19 @@ dialog.mobileDrawer {
 }
 .directorySearch input:focus-visible { outline: none; }
 .directorySearch input::-webkit-search-cancel-button { display: none; }
-.directorySearch button { display: grid; min-inline-size: 38px; place-items: center; border-radius: 6px; border: 0; background: transparent; color: var(--studio-muted); }
+.directorySearch button { display: grid; min-inline-size: 38px; place-items: center; border-radius: 7px; border: 0; background: transparent; color: var(--studio-muted); cursor: pointer; }
 .directorySearch button:enabled:hover { color: var(--studio-text); background: var(--studio-raised); }
-.directorySearch button:disabled { opacity: 0.5; }
+.directorySearch button:disabled { opacity: 0.5; cursor: not-allowed; }
 .directorySearchSubmit { grid-area: 1 / 1; }
 
 .resultList { gap: 0.45rem; margin: 0; padding: 0; list-style: none; }
 .accountRow {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) clamp(7.5rem, 16%, 10rem) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   min-height: 56px;
-  gap: 0.45rem 0.85rem;
-  padding: 0.65rem 0.9rem;
+  gap: 0.45rem 0.9rem;
+  padding: 0.65rem 0.95rem;
   border: 1px solid var(--studio-border);
   border-radius: 0.65rem;
   background: var(--studio-panel);
@@ -499,12 +652,37 @@ dialog.mobileDrawer {
   color: var(--studio-text);
   transition: border-color 140ms ease, background 140ms ease;
 }
-.accountRow:hover { background: #1d2125; border-color: #44534a; }
-.accountRow > svg { color: var(--studio-muted); }
-.accountRow:hover > svg { color: var(--studio-accent); }
+.accountRow:hover {
+  background: var(--studio-active);
+  border-color: color-mix(in srgb, var(--studio-green) 42%, var(--studio-active));
+}
 .rowIdentity { display: grid; gap: 0.14rem; min-width: 0; }
 .rowStatus { min-width: 0; }
 .rowIdentity small { color: var(--studio-muted); font-size: 0.8rem; }
+
+/* Account detail banner & summary cards */
+.accountBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+}
+.accountIdentity {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  min-width: 0;
+}
+.accountIdentityText {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+.accountIdentityText strong {
+  color: var(--studio-text);
+  font-size: 0.96rem;
+}
 
 .fullRow { grid-column: 1 / -1; }
 .accountCard, .ledgerSection, .versionCard, .reviewCard, .moderationCard {
@@ -514,7 +692,6 @@ dialog.mobileDrawer {
   gap: 0.95rem;
 }
 
-/* Account detail balanced 4x2 summary cards */
 .accountSummaryGrid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -534,8 +711,8 @@ dialog.mobileDrawer {
 }
 
 .accountSummaryCard[data-highlight="true"] {
-  border-color: #44534a;
-  background: #19211d;
+  border-color: color-mix(in srgb, var(--studio-green) 42%, var(--studio-active));
+  background: color-mix(in srgb, var(--studio-active) 55%, var(--studio-panel));
 }
 
 .accountSummaryCard dt {
@@ -558,10 +735,10 @@ dialog.mobileDrawer {
   font-size: 1.15rem;
 }
 
-/* Canonical Studio Table Card (audit logs, ledger, matrix) */
+/* Canonical Studio Table Card */
 .tableCard {
   border: 1px solid var(--studio-border);
-  border-radius: 0.65rem;
+  border-radius: 0.75rem;
   background: var(--studio-panel);
   overflow-x: auto;
 }
@@ -569,7 +746,7 @@ dialog.mobileDrawer {
 .tableCard table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.82rem;
+  font-size: 0.825rem;
   text-align: start;
 }
 
@@ -578,7 +755,7 @@ dialog.mobileDrawer {
   border-block-end: 1px solid var(--studio-border);
   background: var(--studio-subtle);
   color: var(--studio-muted);
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   font-weight: 600;
   text-align: start;
   white-space: nowrap;
@@ -587,7 +764,7 @@ dialog.mobileDrawer {
 .tableCard tbody :where(th, td) {
   padding: 0.75rem 0.9rem;
   border-block-end: 1px solid color-mix(in srgb, var(--studio-border) 70%, transparent);
-  vertical-align: top;
+  vertical-align: middle;
 }
 
 .tableCard tbody tr:last-child :where(th, td) {
@@ -595,7 +772,28 @@ dialog.mobileDrawer {
 }
 
 .tableCard tbody tr:hover {
-  background: rgb(241 239 231 / 0.02);
+  background: rgb(241 239 231 / 0.025);
+}
+
+.tableDate {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--studio-muted);
+}
+
+.tableMono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.78rem;
+}
+
+.tableUserCell {
+  display: grid;
+  gap: 0.12rem;
+}
+
+.tableSubtext {
+  color: var(--studio-muted);
+  font-size: 0.76rem;
 }
 
 .tableAmount {
@@ -604,10 +802,15 @@ dialog.mobileDrawer {
   white-space: nowrap;
 }
 
+.tableActionsCell {
+  text-align: end !important;
+  white-space: nowrap;
+}
+
 .deltaPositive { color: var(--studio-green); font-weight: 600; }
 .deltaNegative { color: var(--studio-danger); font-weight: 600; }
 
-/* Inline audit log change details (never hidden behind <details>) */
+/* Inline audit log change details */
 .auditActionCode {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.76rem;
@@ -689,6 +892,12 @@ dialog.mobileDrawer {
   color: var(--studio-text);
 }
 
+.planVersionMeta {
+  margin: 0.15rem 0 0;
+  color: var(--studio-muted);
+  font-size: 0.8rem;
+}
+
 .itemHeader {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -735,7 +944,44 @@ dialog.mobileDrawer {
 .sectionMetadata dd { margin: 0; color: var(--studio-text); font-size: 0.84rem; font-weight: 600; }
 .directoryPagination { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 0.5rem 0.85rem; }
 
-/* Unified Admin Forms & Filter Bars (fixes ALL unstyled inputs/selects across admin) */
+/* Plan limits & allowed models inside dialogs */
+.planLimitsStack {
+  display: grid;
+  gap: 1rem;
+  grid-column: 1 / -1;
+}
+
+.allowedModelsGroups {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.allowedModelKind {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.allowedModelKindTitle {
+  font-size: 0.74rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--studio-muted);
+}
+
+.allowedModelGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 0.5rem;
+}
+
+.allowedModelCheck {
+  font-size: 0.78rem;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* Unified Admin Forms & Filter Bars */
 .adminForm,
 .catalogForm,
 .catalogProduct,
@@ -746,6 +992,10 @@ dialog.mobileDrawer {
   display: grid;
   gap: 0.85rem;
   min-width: 0;
+}
+
+.dialogForm {
+  margin-block-start: 0.9rem;
 }
 
 .adminFormGrid {
@@ -772,13 +1022,25 @@ dialog.mobileDrawer {
   color: var(--studio-text);
 }
 
+.supportChatDropdownField {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.fieldLabelText {
+  font-size: 0.8125rem;
+  font-weight: 550;
+  color: var(--studio-text);
+}
+
 .filterBar,
 .chatFilterBar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.6rem;
-  padding: 0.8rem 0.9rem;
+  padding: 0.75rem 0.9rem;
 }
 
 .filterBar input[type="search"],
@@ -794,7 +1056,7 @@ dialog.mobileDrawer {
 }
 
 :is(.adminForm, .filterBar, .chatFilterBar, .catalogForm, .catalogProduct, .adjustmentForm, .reviewForm, .modelCard, .supportChatCard)
-  :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+  :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea) {
   min-width: 0;
   min-height: 38px;
   padding: 0.48rem 0.7rem;
@@ -815,7 +1077,7 @@ dialog.mobileDrawer {
 }
 
 :is(.adminForm, .filterBar, .chatFilterBar, .catalogForm, .catalogProduct, .adjustmentForm, .reviewForm, .modelCard, .supportChatCard)
-  :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea):focus {
+  :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea):focus {
   border-color: var(--studio-accent);
 }
 
@@ -823,9 +1085,22 @@ dialog.mobileDrawer {
   padding-inline-end: 2.1rem;
 }
 
+.adminForm :global(.passwordInput) {
+  padding-inline-end: 3.1rem;
+}
+
 :is(.adminForm, .adjustmentForm, .reviewForm) textarea {
   min-height: 5rem;
   resize: vertical;
+}
+
+.fileInput {
+  padding: 0.45rem 0.65rem;
+  border: 1px dashed var(--studio-border);
+  border-radius: 7px;
+  background: var(--studio-subtle);
+  color: var(--studio-muted);
+  font-size: 0.82rem;
 }
 
 .unitField {
@@ -857,13 +1132,114 @@ dialog.mobileDrawer {
 .unitField input:focus-visible { outline: none; }
 .inputUnit { flex: none; color: var(--studio-muted); font-size: 0.78rem; }
 
-.supportChatCard { align-items: start; }
+.supportChatCard {
+  align-items: start;
+  gap: 1rem;
+}
+
+.supportChatHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  min-width: 0;
+}
+
+.supportChatHeadCopy {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.titleWithInfo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.inlineInfoBtn {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--studio-muted);
+  cursor: pointer;
+  transition: background 130ms ease, border-color 130ms ease, color 130ms ease;
+}
+
+.inlineInfoBtn:hover {
+  border-color: var(--studio-border);
+  background: var(--studio-raised);
+  color: var(--studio-text);
+}
+
+.supportChatStatus {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.45rem;
+  flex: none;
+}
+
+.metaDot {
+  color: var(--studio-muted);
+  opacity: 0.5;
+  user-select: none;
+}
+
 .supportChatFields {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  grid-template-columns: minmax(11rem, 1.1fr) minmax(13.5rem, 1.45fr) minmax(8.5rem, 0.85fr) minmax(8rem, 0.8fr);
   gap: 0.85rem;
   min-width: 0;
-  align-items: start;
+  align-items: end;
+}
+
+.supportChatFields[data-mode="rag_only"] {
+  grid-template-columns: minmax(12rem, 1.2fr) minmax(9rem, 1fr) minmax(9rem, 1fr);
+}
+
+.cardFooterActions {
+  display: flex;
+  justify-content: flex-end;
+  padding-block-start: 0.85rem;
+  border-block-start: 1px solid var(--studio-border);
+}
+
+.modelTableIdentity {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.modelCostCell {
+  display: grid;
+  justify-items: end;
+  gap: 0.2rem;
+}
+
+.modelDialogMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  padding-block: 0.25rem;
+}
+
+.dodoMappingSection {
+  display: grid;
+  gap: 0.65rem;
+  padding: 0.9rem 1rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-subtle);
 }
 
 .adjustmentForm, .reviewForm {
@@ -871,12 +1247,12 @@ dialog.mobileDrawer {
   align-items: start;
 }
 .catalogForm { margin-block-start: 1rem; }
-.draftFields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.85rem; border: 0; min-width: 0; padding: 0; }
+.draftFields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.85rem; border: 0; min-width: 0; padding: 0; }
 .planColumns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; grid-column: 1 / -1; }
 .planSummary { margin-block-start: 1rem; }
 dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
 
-/* Clean 2-tier Model Card (fixes broken 6-child implicit grid tracks) */
+/* Clean 2-tier Model Card */
 .modelGroupHeader {
   display: flex;
   align-items: baseline;
@@ -937,7 +1313,96 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   align-items: center;
 }
 
-/* Voucher cards */
+/* AI Provider budget meters & credentials */
+.budgetGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.budgetMeter {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.budgetMeterHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.84rem;
+}
+
+.budgetMeterTrack {
+  height: 7px;
+  border-radius: 4px;
+  background: var(--studio-raised);
+  overflow: hidden;
+}
+
+.budgetMeterFill {
+  height: 100%;
+  background: var(--studio-green);
+  transition: width 180ms ease;
+}
+
+.budgetMeterFill[data-tone="warning"] {
+  background: var(--studio-accent);
+}
+
+.budgetMeterFill[data-tone="danger"] {
+  background: var(--studio-danger);
+}
+
+.credList {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.credCard {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.9rem 1rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-subtle);
+}
+
+.credCardHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.credCardTitle {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.credCardTitle code {
+  color: var(--studio-muted);
+  font-size: 0.8rem;
+}
+
+.credCardActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  padding-block-start: 0.55rem;
+  border-block-start: 1px solid color-mix(in srgb, var(--studio-border) 65%, transparent);
+}
+
+.credErrorText {
+  color: var(--studio-danger);
+  font-size: 0.78rem;
+}
+
+/* Voucher & Credit Reset cards */
 .voucherCard {
   display: grid;
   gap: 0.85rem;
@@ -979,7 +1444,7 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.65rem 1rem;
+  gap: 0.55rem 0.75rem;
 }
 
 .voucherStatsGrid {
@@ -1005,7 +1470,56 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   font-variant-numeric: tabular-nums;
 }
 
-/* Admin Templates cards (badge-free) */
+.inlineActionRow {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.freeVoucherBox {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.65rem;
+  border: 1px solid color-mix(in srgb, var(--studio-green) 42%, var(--studio-active));
+  background: color-mix(in srgb, var(--studio-active) 55%, var(--studio-panel));
+  font-size: 0.82rem;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.freeVoucherBox input {
+  flex: none;
+  margin-block-start: 0.18rem;
+}
+
+.inlineCheckRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+}
+
+.runHistoryList {
+  display: grid;
+  gap: 0.4rem;
+  padding-block-start: 0.65rem;
+  border-block-start: 1px solid color-mix(in srgb, var(--studio-border) 65%, transparent);
+}
+
+.runHistoryRow {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.85rem;
+  font-size: 0.8125rem;
+  color: var(--studio-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Admin Templates cards & starter builder rows */
 .templateGrid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
@@ -1017,7 +1531,7 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   flex-direction: column;
   gap: 0.85rem;
   padding: 1.1rem 1.2rem;
-  border-radius: 0.65rem;
+  border-radius: 0.75rem;
   border: 1px solid var(--studio-border);
   background: var(--studio-panel);
   transition: border-color 140ms ease;
@@ -1064,8 +1578,39 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   border-block-start: 1px solid var(--studio-border);
   display: flex;
   align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.5rem;
+}
+
+.starterGroup {
+  display: grid;
+  gap: 0.55rem;
+  align-content: start;
+}
+
+.starterGroupHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.starterGroupHead strong {
+  font-size: 0.84rem;
+  color: var(--studio-text);
+}
+
+.starterRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.checkboxAligned {
+  align-self: end;
+  min-block-size: 38px;
 }
 
 .limitsEditor {
@@ -1073,9 +1618,9 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   align-content: start;
   gap: 0.65rem;
   min-width: 0;
-  padding: 0.85rem;
+  padding: 0.9rem;
   border: 1px solid var(--studio-border);
-  border-radius: 0.6rem;
+  border-radius: 0.65rem;
   background: var(--studio-subtle);
 }
 .limitsEditor :is(legend, h3) { margin: 0; color: var(--studio-text); font-size: 0.85rem; font-weight: 700; }
@@ -1120,7 +1665,7 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   font-size: 0.84rem;
   cursor: pointer;
 }
-.checkbox input { flex: none; margin: 0; }
+.checkbox input { flex: none; margin: 0; accent-color: var(--forest-800); }
 
 .formActions {
   display: flex;
@@ -1135,47 +1680,12 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
 .paymentId { overflow-wrap: anywhere; font-size: 0.82em; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
 .reviewForm { padding-block-start: 0.9rem; border-block-start: 1px solid var(--studio-border); }
 
-.reviewTabs {
-  display: flex;
-  flex-wrap: wrap;
-  justify-self: start;
-  gap: 0.2rem;
-  max-inline-size: 100%;
-  padding: 0.22rem;
-  border: 1px solid var(--studio-border);
-  border-radius: 0.55rem;
-  background: var(--studio-subtle);
-}
-.reviewTabs button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.45rem;
-  min-block-size: 2.15rem;
-  padding: 0.25rem 0.75rem;
-  border-radius: 0.38rem;
-  border: 0;
-  background: transparent;
-  color: var(--studio-muted);
-  font-size: 0.82rem;
-  font-weight: 600;
-  transition: color 140ms ease, background 140ms ease;
-}
-.reviewTabs button:hover { color: var(--studio-text); background: var(--studio-raised); }
-.reviewTabs button[aria-selected="true"] { color: var(--studio-green); background: var(--studio-active); }
-.reviewTabCount {
-  color: inherit;
-  opacity: 0.78;
-  font-size: 0.76rem;
-  font-variant-numeric: tabular-nums;
-}
-
 .itemMetadata {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.2rem 0.7rem;
-  margin: 0.18rem 0 0;
+  gap: 0.25rem 0.7rem;
+  margin: 0.2rem 0 0;
 }
 
 .moderationText {
@@ -1190,12 +1700,58 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
 }
 .moderationActions { padding-block-start: 0.8rem; border-block-start: 1px solid var(--studio-border); }
 
+/* Marketplace moderation list */
+.marketplaceList {
+  display: grid;
+  gap: 0.65rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.marketplaceRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.85rem 1.25rem;
+  flex-wrap: wrap;
+  padding: 0.95rem 1.05rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-panel);
+}
+
+.marketplaceInfo {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.marketplaceTitleRow {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+}
+
+.marketplaceTitleRow strong {
+  font-size: 0.95rem;
+  color: var(--studio-text);
+}
+
+.marketplaceActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
 .section { margin-block: 1.25rem; }
 
 /* Feature matrix table */
 .matrixPanel { display: grid; gap: 1rem; }
 .matrixActions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem; }
-.matrixScroll { overflow-x: auto; border: 1px solid var(--studio-border); border-radius: 0.6rem; background: var(--studio-subtle); }
+.matrixScroll { overflow-x: auto; border: 1px solid var(--studio-border); border-radius: 0.65rem; background: var(--studio-subtle); }
 .matrixTable { width: 100%; border-collapse: collapse; min-width: 560px; font-size: 0.84rem; }
 .matrixTable th, .matrixTable td { padding: 0.62rem 0.85rem; border-bottom: 1px solid color-mix(in srgb, var(--studio-border) 75%, transparent); text-align: start; }
 .matrixTable thead th { background: var(--studio-panel); color: var(--studio-text); font-weight: 650; }
@@ -1208,13 +1764,13 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
 .matrixSwitch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .matrixSwitchTrack { width: 38px; height: 22px; border-radius: 999px; background: #2c3336; border: 1px solid #444e52; position: relative; transition: background 0.16s, border-color 0.16s; }
 .matrixSwitchTrack::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #a8b2b6; transition: transform 0.16s, background 0.16s; }
-.matrixSwitch input:checked + .matrixSwitchTrack { background: #1e4234; border-color: var(--studio-green); }
-.matrixSwitch input:checked + .matrixSwitchTrack::after { transform: translateX(16px); background: var(--studio-accent); }
+.matrixSwitch input:checked + .matrixSwitchTrack { background: var(--studio-active); border-color: var(--studio-green); }
+.matrixSwitch input:checked + .matrixSwitchTrack::after { transform: translateX(16px); background: var(--studio-green); }
 .matrixSwitch input:focus-visible + .matrixSwitchTrack { outline: 2px solid var(--studio-accent); outline-offset: 2px; }
 .matrixSwitch input:disabled + .matrixSwitchTrack { opacity: 0.5; cursor: not-allowed; }
 
 .restrictedRows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-block-start: 1rem; }
-.restrictedPanel { min-height: 9rem; padding: 1rem; border: 1px solid var(--studio-border); border-radius: 0.65rem; background: var(--studio-panel); }
+.restrictedPanel { min-height: 9rem; padding: 1rem; border: 1px solid var(--studio-border); border-radius: 0.75rem; background: var(--studio-panel); }
 .restrictedPanel h3 { margin: 0; color: var(--studio-text); font-size: 0.95rem; }
 
 /* Split queue / detail consoles (Tickets & Support Chat) */
@@ -1239,10 +1795,13 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   cursor: pointer;
   transition: border-color 140ms ease, background 140ms ease;
 }
-.chatSessionItem:hover { background: #1d2125; border-color: #44534a; }
+.chatSessionItem:hover {
+  background: #1d2125;
+  border-color: color-mix(in srgb, var(--studio-green) 28%, var(--studio-border));
+}
 .chatSessionItem[data-selected="true"] {
-  border-color: var(--studio-accent);
-  background: #1c221f;
+  border-color: color-mix(in srgb, var(--studio-green) 42%, var(--studio-active));
+  background: var(--studio-active);
 }
 .chatSessionTop {
   display: flex;
@@ -1265,25 +1824,27 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   display: grid;
   gap: 1rem;
   min-width: 0;
+  position: sticky;
+  top: 72px;
 }
 .chatTranscriptMessages {
   display: grid;
   gap: 0.7rem;
-  max-block-size: 65dvh;
+  max-block-size: 62dvh;
   overflow-y: auto;
   padding-inline-end: 0.25rem;
 }
 .chatTranscriptBubble {
   display: grid;
   gap: 0.4rem;
-  padding: 0.8rem 0.95rem;
+  padding: 0.85rem 1rem;
   border-radius: 0.65rem;
   border: 1px solid var(--studio-border);
   background: var(--studio-subtle);
 }
 .chatTranscriptBubble[data-role="user"] {
-  background: #1e1d18;
-  border-color: #4c432d;
+  background: #1c1a15;
+  border-color: #4a4230;
 }
 .chatBubbleMeta {
   display: flex;
@@ -1311,13 +1872,6 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   font-size: 0.75rem;
   font-weight: 550;
 }
-.chatQuickLink {
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--studio-accent);
-  text-decoration: none;
-}
-.chatQuickLink:hover { color: #eed092; }
 
 @media (max-width: 1200px) {
   .versionGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1332,15 +1886,21 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
 
 @media (max-width: 1024px) {
   .metricGrid, .accountSummaryGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .healthGrid { grid-template-columns: minmax(0, 1fr); }
+  .healthGrid, .threeColGrid { grid-template-columns: minmax(0, 1fr); }
+  .supportChatHeader { flex-wrap: wrap; }
+  .supportChatFields,
+  .supportChatFields[data-mode="rag_only"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 960px) {
-  .chatMonitorGrid { grid-template-columns: minmax(0, 1fr); }
+  .chatMonitorGrid, .twoColGrid, .budgetGrid { grid-template-columns: minmax(0, 1fr); }
+  .chatTranscriptPanel { position: static; }
 }
 
 @media (max-width: 900px) {
-  .planColumns { grid-template-columns: minmax(0, 1fr); }
+  .planColumns, .draftFields { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 850px) {
@@ -1359,16 +1919,17 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   .restrictedRows,
   .draftFields,
   .modelCardControls,
+  .supportChatFields,
+  .supportChatFields[data-mode="rag_only"],
   .activityItems li {
     grid-template-columns: minmax(0, 1fr);
   }
   .directorySearch { width: 100%; }
   .headingBody { flex: 1 1 0; }
-  .headingAction { width: 100%; }
-  .accountRow { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .headingAction { width: 100%; justify-content: flex-start; }
+  .accountRow { grid-template-columns: auto minmax(0, 1fr); }
   .rowIdentity { grid-column: 2; grid-row: 1; }
   .rowStatus { grid-column: 2; grid-row: 2; }
-  .accountRow > svg { grid-column: 3; grid-row: 1 / 3; }
   .modelActions > button, .moderationActions button { flex: 1 1 auto; }
   :is(.reviewCard, .moderationCard) .itemHeader { grid-template-columns: minmax(0, 1fr); }
   .reviewForm .formActions > button { inline-size: 100%; }
@@ -1378,9 +1939,9 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
 @media (pointer: coarse), (max-width: 680px) {
   .directorySearch { min-height: 44px; font-size: 1rem; }
   .directorySearch button { min-inline-size: 44px; }
-  .modelAvailability, .reviewTabs button { min-block-size: 44px; }
+  .modelAvailability, .reviewTabs :is(button, a) { min-block-size: 44px; }
   :is(.adminForm, .filterBar, .chatFilterBar, .catalogForm, .catalogProduct, .adjustmentForm, .reviewForm, .modelCard, .supportChatCard)
-    :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea) {
     min-height: 44px;
     font-size: 1rem;
   }
@@ -1400,9 +1961,11 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   .accountRow,
   .templateCard,
   .chatSessionItem,
-  .reviewTabs button,
+  .reviewTabs :is(button, a),
+  .iconActionBtn,
   .matrixSwitchTrack,
-  .matrixSwitchTrack::after {
+  .matrixSwitchTrack::after,
+  .budgetMeterFill {
     transition: none;
   }
 }

@@ -1,7 +1,8 @@
 "use client";
 
+import { FieldCaption } from "@/app/form-fields";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { z } from "zod";
 import styles from "@/app/workspace.module.css";
 import type messages from "@/messages/en.json";
@@ -22,12 +23,14 @@ const voucherPreviewSchema = z.object({
   }),
 });
 
-export function CheckoutButton({ copy, locale, input, label }: {
+export function CheckoutButton({ copy, locale, input, label, variant = "primary" }: {
   copy: typeof messages.billing;
   locale: string;
   input: z.infer<typeof checkoutInput>;
   label: string;
+  variant?: "primary" | "secondary";
 }) {
+  const voucherId = useId();
   const isId = locale === "id";
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -143,47 +146,55 @@ export function CheckoutButton({ copy, locale, input, label }: {
     }
   }
 
+  const actionClass = variant === "primary" ? styles.primary : styles.secondary;
+
   return (
     <div className={css.checkoutControl}>
-      <div className={css.voucherRow}>
-        <input
-          type="text"
-          className={css.voucherInput}
-          aria-label={isId ? "Kode voucher" : "Voucher code"}
-          placeholder="KISALORA10"
-          maxLength={32}
-          disabled={busy || checkingVoucher}
-          value={voucherCode}
-          onChange={(e) => {
-            setVoucherCode(e.target.value.toUpperCase());
-            if (preview) {
-              setPreview(null);
-              key.current = null;
-            }
-            setVoucherError("");
-          }}
-        />
-        <button
-          type="button"
-          className={css.voucherApply}
-          disabled={busy || checkingVoucher || voucherCode.trim().length < 3}
-          onClick={applyVoucher}
-        >
-          {checkingVoucher ? copy.working : isId ? "Pakai" : "Apply"}
-        </button>
-      </div>
-      {voucherError && <p className={css.voucherError} role="alert">{voucherError}</p>}
-      {preview && (
-        <div className={css.voucherPreview} role="status">
-          <span>
-            <s>${(preview.originalPriceCents / 100).toFixed(2)}</s>{" "}
-            <strong>${(preview.finalPriceCents / 100).toFixed(2)}</strong>
-          </span>
-          <span>{isId ? "hemat" : "save"} ${(preview.discountCents / 100).toFixed(2)}</span>
+      <div className={css.voucherBlock}>
+        <label className={css.voucherLabel} htmlFor={voucherId}>
+          <FieldCaption>{isId ? "Kode voucher" : "Voucher code"}</FieldCaption>
+        </label>
+        <div className={css.voucherRow}>
+          <input
+            id={voucherId}
+            type="text"
+            className={css.voucherInput}
+            aria-label={isId ? "Kode voucher" : "Voucher code"}
+            placeholder="KISALORA10"
+            maxLength={32}
+            disabled={busy || checkingVoucher}
+            value={voucherCode}
+            onChange={(e) => {
+              setVoucherCode(e.target.value.toUpperCase());
+              if (preview) {
+                setPreview(null);
+                key.current = null;
+              }
+              setVoucherError("");
+            }}
+          />
+          <button
+            type="button"
+            className={css.voucherApply}
+            disabled={busy || checkingVoucher || voucherCode.trim().length < 3}
+            onClick={applyVoucher}
+          >
+            {checkingVoucher ? copy.working : isId ? "Pakai" : "Apply"}
+          </button>
         </div>
-      )}
+        {voucherError && <p className={css.voucherError} role="alert">{voucherError}</p>}
+        {preview && (
+          <div className={css.voucherPreview} role="status">
+            <span>
+              <s>${(preview.originalPriceCents / 100).toFixed(2)}</s>{" "}
+              <strong>${(preview.finalPriceCents / 100).toFixed(2)}</strong>
+            </span>
+            <span>{isId ? "hemat" : "save"} ${(preview.discountCents / 100).toFixed(2)}</span>
+          </div>
+        )}
+      </div>
       <button
-        className={`${styles.primary} ${css.fullWidthAction}`}
+        className={`${actionClass} ${css.fullWidthAction}`}
         disabled={busy || checkingVoucher || Boolean(voucherCode.trim() && !preview)}
         onClick={startCheckout}
         type="button"

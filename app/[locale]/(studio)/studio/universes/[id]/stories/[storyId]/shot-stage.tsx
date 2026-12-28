@@ -11,6 +11,7 @@ import type { mediaIndex } from "@/modules/asset/service";
 import type { Person } from "../../reference-data";
 import { GenerateImage, type GeneratorOptions } from "../../assets/generate-image";
 import { CreativeAction } from "../../creative-controls";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { Still } from "../../creative-ui";
 import { FollowTakes, Review } from "./shot-review";
 import { ShotPreviewActions } from "./shot-preview-actions";
@@ -57,7 +58,9 @@ export async function ShotStage({ actorId, path, editable, story, shot, people, 
   const assetPath = studioPath(path, "assets");
   return <div className={css.stack}>
     {!voiceMode && (preview ? <Frame asset={preview} title={shot.title} /> :
-      <Link className={css.viewer} href={assetPath}><span className={css.row}><Icon name="image" />{t("noMedia")}</span></Link>)}
+      <Link className={css.viewer} href={assetPath}>
+        <StudioHubEmpty embedded headingLevel={3} icon="image" title={t("noMedia")} />
+      </Link>)}
     {!voiceMode && (
       <ShotPreviewActions
         shotId={shot.id}
@@ -79,9 +82,10 @@ export async function ShotStage({ actorId, path, editable, story, shot, people, 
         const active = linked?.versions.find((version) => version.id === linked.activeVersionId && version.approvedAt);
         return { name, code: active && linked ? linked.code : profile.voiceProfileCode ?? "default", version: active?.version ?? profile.voiceProfileVersion ?? 1 };
       })} />
-      : shot.dialogue.map((line) => <section key={line.id} className={css.tight}><p><strong>{line.speaker}</strong> · {line.text}</p>
+      : shot.dialogue.length > 0 ? shot.dialogue.map((line) => <section key={line.id} className={css.tight}><p><strong>{line.speaker}</strong> · {line.text}</p>
         <small>{line.startMs}–{line.endMs} ms · {line.spokenLanguage}</small>
-        {line.audioId && <audio controls preload="none" aria-label={line.speaker} src={`/api/v1/assets/${line.audioId}/content`} />}</section>)}
+        {line.audioId && <audio controls preload="none" aria-label={line.speaker} src={`/api/v1/assets/${line.audioId}/content`} />}</section>)
+      : <StudioHubEmpty embedded headingLevel={3} icon="mic" title={copy.dialogue.title} description={copy.dialogue.empty} />}
     <Review shotId={shot.id} warnings={check.warnings} editable={editable} />
     <details><summary>{t("context")}</summary><p className={css.text}>{check.prompt}</p></details>
     {generator && <GenerateImage {...generator} previousTailFrameId={check.previousTailFrameId ?? undefined} key={`generator-${shot.id}`} />}

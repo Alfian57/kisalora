@@ -211,7 +211,7 @@ export async function getGenerationWorkspaceStatus(
       .limit(1),
     db.transaction(async (tx) => {
       await lockVerifiedOwner(tx, project.ownerUserId);
-      const plan = await readEffectivePlan(tx, project.ownerUserId, now, project.id);
+      const plan = await readEffectivePlan(tx, project.ownerUserId, now);
       if (project.ownerUserId === ownerId) {
         const welcomeAmount = await readWelcomeCreditsAmount(tx);
         await welcomeCredit(tx, ownerId, welcomeAmount);
@@ -309,7 +309,7 @@ export async function listModelsForAccount(db: Database, ownerId: string, univer
   const [models, catalogPlans, effective] = await Promise.all([
     listModels(db),
     readActivePlanList(db),
-    db.transaction((tx) => readEffectivePlan(tx, ownerId, new Date(), universeId)),
+    db.transaction((tx) => readEffectivePlan(tx, ownerId)),
   ]);
   const enriched: PublicModelEntry[] = models.map((model) => ({
     ...model,
@@ -532,7 +532,7 @@ export async function createQuote(
       if (!ownedCharVersion) throw missing();
       characterRevision = ownedCharVersion.revision;
     }
-    const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now, input.universeId);
+    const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now);
     await enforceAccountCapacity(tx, ownerId, limits);
     enforceGenerationFeature(limits, input.kind, input.modelCode, input.parameters.feature, input.shotId);
 
@@ -1097,7 +1097,7 @@ export async function submitJob(
       quote.videoReferenceId,
       quote.modelCode !== "video-lipsync" && quote.kind !== "audio",
     );
-    const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now, quote.universeId);
+    const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now);
     await enforceAccountCapacity(tx, ownerId, limits);
     enforceGenerationFeature(limits, registry.kind, quote.modelCode, quote.parameters.feature, quote.shotId);
 

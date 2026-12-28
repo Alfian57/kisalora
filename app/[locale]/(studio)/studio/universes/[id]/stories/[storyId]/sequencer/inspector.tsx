@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { FieldCaption } from "@/app/form-fields";
 import {
   isTextTrack, isTitleTrack, MAX_DURATION_MS, sourceSpanMs, trackIds,
@@ -129,16 +130,18 @@ export function TrackSolo({ track, patchTrack, disabled }: {
 }) {
   const t = useTranslations("editor");
   return (
-    <button
-      type="button"
-      className={styles.soloBtn}
-      disabled={disabled}
-      aria-pressed={Boolean(track.solo)}
-      aria-label={t(track.solo ? "unsoloTrack" : "soloTrack", { track: track.id })}
-      onClick={() => patchTrack(track, { solo: !track.solo })}
-    >
-      S
-    </button>
+    <Tooltip content={t(track.solo ? "unsoloTrack" : "soloTrack", { track: track.id })}>
+      <button
+        type="button"
+        className={styles.soloBtn}
+        disabled={disabled}
+        aria-pressed={Boolean(track.solo)}
+        aria-label={t(track.solo ? "unsoloTrack" : "soloTrack", { track: track.id })}
+        onClick={() => patchTrack(track, { solo: !track.solo })}
+      >
+        S
+      </button>
+    </Tooltip>
   );
 }
 

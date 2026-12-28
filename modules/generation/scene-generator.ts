@@ -97,7 +97,7 @@ export async function quoteGeneratedScene(
     const [{ recent }] = await tx.select({ recent: count() }).from(generationQuotes)
       .where(and(eq(generationQuotes.ownerUserId, ownerId), gt(generationQuotes.createdAt, new Date(now.getTime() - 60000))));
     if (recent >= 30) throw new ApiError(429, "RATE_LIMITED", "errors.rateLimited", 60);
-    const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now, story.universeId);
+    const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now);
     await enforceAccountCapacity(tx, ownerId, limits);
     if (!limits.aiSceneGenerator || !isModelAllowedForPlan(limits, input.modelCode)) {
       throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");

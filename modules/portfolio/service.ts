@@ -83,6 +83,7 @@ export async function readPortfolioWorkspace(ownerId: string) {
     viewCount: portfolioEntries.viewCount,
     updatedAt: portfolioEntries.updatedAt,
     universeName: universes.name,
+    universeCoverAssetId: universes.coverAssetId,
   }).from(portfolioEntries).innerJoin(universes, eq(portfolioEntries.universeId, universes.id))
     .where(and(eq(portfolioEntries.profileId, profile.id), eq(universes.ownerUserId, ownerId), isNull(universes.deletedAt)))
     .orderBy(desc(portfolioEntries.updatedAt), asc(portfolioEntries.createdAt)) : [];
@@ -97,11 +98,22 @@ export async function readPortfolioWorkspace(ownerId: string) {
           avatarUrl: userAvatarUrl(ownerId, profile.ownerImage),
         }
       : null,
-    entries: entries.map((e) => ({
-      ...e,
-      coverUrl: profile && e.coverAssetId ? publicPortfolioMediaUrl(profile.slug, e.slug, e.coverAssetId) : null,
-      showcaseVideoUrl: profile && e.showcaseVideoAssetId ? publicPortfolioMediaUrl(profile.slug, e.slug, e.showcaseVideoAssetId) : null,
-    })),
+    entries: entries.map(({ universeCoverAssetId, ...e }) => {
+      const publicThumbId = e.coverAssetId ?? e.galleryAssetIds?.[0] ?? null;
+      const isLive = Boolean(profile?.isPublic && e.published);
+      const coverUrl = publicThumbId
+        ? isLive && profile
+          ? publicPortfolioMediaUrl(profile.slug, e.slug, publicThumbId)
+          : `/api/v1/assets/${publicThumbId}/content`
+        : universeCoverAssetId
+          ? `/api/v1/assets/${universeCoverAssetId}/content`
+          : null;
+      return {
+        ...e,
+        coverUrl,
+        showcaseVideoUrl: profile && e.showcaseVideoAssetId ? publicPortfolioMediaUrl(profile.slug, e.slug, e.showcaseVideoAssetId) : null,
+      };
+    }),
   };
 }
 
@@ -293,8 +305,10 @@ export async function publicPortfolio(slug: string, viewerId?: string) {
     .leftJoin(user, eq(user.id, creatorProfiles.ownerUserId))
     .where(and(eq(creatorProfiles.slug, slug), eq(creatorProfiles.isPublic, true))).limit(1);
   if (!profile) return null;
+  const isOwner = Boolean(viewerId && profile.ownerUserId === viewerId);
   const [entries, comments] = await Promise.all([
     db.select({
+      universeId: portfolioEntries.universeId,
       slug: portfolioEntries.slug,
       title: portfolioEntries.title,
       preview: portfolioEntries.preview,
@@ -326,9 +340,10 @@ export async function publicPortfolio(slug: string, viewerId?: string) {
       bio: profile.bio,
       avatarUrl: userAvatarUrl(profile.ownerUserId, profile.ownerImage),
     },
-    isOwner: Boolean(viewerId && profile.ownerUserId === viewerId),
-    entries: entries.map((e) => ({
+    isOwner,
+    entries: entries.map(({ universeId, ...e }) => ({
       ...e,
+      ownerUniverseId: isOwner ? universeId : null,
       coverUrl: e.coverAssetId ? publicPortfolioMediaUrl(profile.slug, e.slug, e.coverAssetId) : null,
       showcaseVideoUrl: e.showcaseVideoAssetId ? publicPortfolioMediaUrl(profile.slug, e.slug, e.showcaseVideoAssetId) : null,
       galleryUrls: (e.galleryAssetIds ?? []).map((gid) => publicPortfolioMediaUrl(profile.slug, e.slug, gid)),
@@ -347,6 +362,7 @@ export async function publicPortfolioEntry(creatorSlug: string, projectSlug: str
   const [row] = await db
     .select({
       entryId: portfolioEntries.id,
+      universeId: portfolioEntries.universeId,
       entrySlug: portfolioEntries.slug,
       title: portfolioEntries.title,
       preview: portfolioEntries.preview,
@@ -381,13 +397,52 @@ export async function publicPortfolioEntry(creatorSlug: string, projectSlug: str
   if (!row) return null;
 
   const isOwner = Boolean(viewerId && row.ownerUserId === viewerId);
-  if (!isOwner) {
-    await db
-      .update(portfolioEntries)
-      .set({ viewCount: sql`${portfolioEntries.viewCount} + 1` })
-      .where(eq(portfolioEntries.id, row.entryId))
-      .catch(() => undefined);
-  }
+  const [otherRows, comments] = await Promise.all([
+    db
+      .select({
+        slug: portfolioEntries.slug,
+        title: portfolioEntries.title,
+        preview: portfolioEntries.preview,
+        coverAssetId: portfolioEntries.coverAssetId,
+        showcaseVideoAssetId: portfolioEntries.showcaseVideoAssetId,
+        category: portfolioEntries.category,
+        viewCount: portfolioEntries.viewCount,
+        updatedAt: portfolioEntries.updatedAt,
+      })
+      .from(portfolioEntries)
+      .innerJoin(universes, eq(portfolioEntries.universeId, universes.id))
+      .where(and(
+        eq(portfolioEntries.profileId, row.profileId),
+        eq(portfolioEntries.published, true),
+        ne(portfolioEntries.id, row.entryId),
+        isNull(universes.deletedAt),
+        isNull(universes.archivedAt),
+      ))
+      .orderBy(desc(portfolioEntries.featured), desc(portfolioEntries.updatedAt))
+      .limit(3),
+    db
+      .select({
+        body: portfolioComments.body,
+        createdAt: portfolioComments.createdAt,
+        authorId: user.id,
+        authorName: user.name,
+        authorImage: user.image,
+      })
+      .from(portfolioComments)
+      .leftJoin(user, eq(user.id, portfolioComments.authorUserId))
+      .where(and(eq(portfolioComments.profileId, row.profileId), eq(portfolioComments.status, "approved")))
+      .orderBy(desc(portfolioComments.createdAt))
+      .limit(20),
+    ...(!isOwner
+      ? [
+          db
+            .update(portfolioEntries)
+            .set({ viewCount: sql`${portfolioEntries.viewCount} + 1` })
+            .where(eq(portfolioEntries.id, row.entryId))
+            .catch(() => undefined),
+        ]
+      : []),
+  ]);
 
   return {
     profile: {
@@ -398,6 +453,7 @@ export async function publicPortfolioEntry(creatorSlug: string, projectSlug: str
       avatarUrl: userAvatarUrl(row.ownerUserId, row.ownerImage),
     },
     isOwner,
+    ownerUniverseId: isOwner ? row.universeId : null,
     entry: {
       id: row.entryId,
       slug: row.entrySlug,
@@ -412,6 +468,22 @@ export async function publicPortfolioEntry(creatorSlug: string, projectSlug: str
       showcaseVideoUrl: row.showcaseVideoAssetId ? publicPortfolioMediaUrl(row.profileSlug, row.entrySlug, row.showcaseVideoAssetId) : null,
       galleryUrls: (row.galleryAssetIds ?? []).map((gid) => publicPortfolioMediaUrl(row.profileSlug, row.entrySlug, gid)),
     },
+    otherEntries: otherRows.map((item) => ({
+      slug: item.slug,
+      title: item.title,
+      preview: item.preview,
+      category: item.category,
+      viewCount: item.viewCount,
+      updatedAt: item.updatedAt,
+      coverUrl: item.coverAssetId ? publicPortfolioMediaUrl(row.profileSlug, item.slug, item.coverAssetId) : null,
+      hasVideo: Boolean(item.showcaseVideoAssetId),
+    })),
+    comments: comments.map((c) => ({
+      body: c.body,
+      createdAt: c.createdAt,
+      authorName: c.authorName ?? "Creator",
+      authorAvatarUrl: c.authorId ? userAvatarUrl(c.authorId, c.authorImage) : null,
+    })),
   };
 }
 
@@ -626,6 +698,7 @@ export async function listPublishedPortfolios({
       featured: portfolioEntries.featured,
       viewCount: portfolioEntries.viewCount,
       coverAssetId: portfolioEntries.coverAssetId,
+      galleryAssetIds: portfolioEntries.galleryAssetIds,
       showcaseVideoAssetId: portfolioEntries.showcaseVideoAssetId,
       updatedAt: portfolioEntries.updatedAt,
       creatorSlug: creatorProfiles.slug,
@@ -642,13 +715,16 @@ export async function listPublishedPortfolios({
       .limit(safePageSize)
       .offset(offset)
     : [];
-  const items: PublishedPortfolioItem[] = rawItems.map(({ ownerUserId, ownerImage, coverAssetId, showcaseVideoAssetId, ...item }) => ({
-    ...item,
-    tags: item.tags ?? [],
-    coverUrl: coverAssetId ? publicPortfolioMediaUrl(item.creatorSlug, item.slug, coverAssetId) : null,
-    hasShowcaseVideo: Boolean(showcaseVideoAssetId),
-    creatorAvatarUrl: userAvatarUrl(ownerUserId, ownerImage),
-  }));
+  const items: PublishedPortfolioItem[] = rawItems.map(({ ownerUserId, ownerImage, coverAssetId, galleryAssetIds, showcaseVideoAssetId, ...item }) => {
+    const thumbAssetId = coverAssetId ?? galleryAssetIds?.[0] ?? null;
+    return {
+      ...item,
+      tags: item.tags ?? [],
+      coverUrl: thumbAssetId ? publicPortfolioMediaUrl(item.creatorSlug, item.slug, thumbAssetId) : null,
+      hasShowcaseVideo: Boolean(showcaseVideoAssetId),
+      creatorAvatarUrl: userAvatarUrl(ownerUserId, ownerImage),
+    };
+  });
 
   return { items, total, page: safePage, pageSize: safePageSize, totalPages };
 }

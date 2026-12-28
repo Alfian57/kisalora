@@ -1,5 +1,6 @@
 "use client";
 
+import { FieldCaption } from "@/app/form-fields";
 import { useState } from "react";
 import { useInputQuote } from "@/lib/ui/use-input-quote";
 import type { ContinuityWarning } from "@/modules/story/production";
@@ -119,8 +120,8 @@ export function SequencerLipSyncPanel({
       <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: "0.86rem" }}>{t("buttonLabel")}</summary>
       <div style={{ display: "grid", gap: "0.5rem", marginTop: "0.6rem" }}>
         <label style={{ display: "grid", gap: "0.2rem", fontSize: "0.8rem" }}>
-          <span>{t("videoLabel")}</span>
-          <select
+          <FieldCaption required>{t("videoLabel")}</FieldCaption>
+          <select required
             className={styles.input}
             value={effectiveVideoId}
             onChange={(e) => {
@@ -132,8 +133,8 @@ export function SequencerLipSyncPanel({
           </select>
         </label>
         <label style={{ display: "grid", gap: "0.2rem", fontSize: "0.8rem" }}>
-          <span>{t("audioLabel")}</span>
-          <select
+          <FieldCaption required>{t("audioLabel")}</FieldCaption>
+          <select required
             className={styles.input}
             value={effectiveAudioId}
             onChange={(e) => {

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BrowseLink } from "@/app/browse-link";
 import { getTranslations } from "next-intl/server";
 import { Icon } from "@/app/studio-icon";
 import { getDatabase } from "@/db/client";
@@ -9,6 +10,7 @@ import { listStoryPage, storyBrowseQuery } from "@/modules/story/service";
 import { normalizeCreativeConfig } from "@/modules/universe/creative-config";
 import { studioPath } from "@/modules/universe/preferences";
 import { ownedUniverse } from "../owned-universe";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { Still } from "../creative-ui";
 import { ResizableColumns } from "../resizable-panels";
 import { SceneGeneratorTrigger } from "./scene-generator-trigger";
@@ -34,7 +36,7 @@ export default async function StoriesPage({ params, searchParams }: PageProps<"/
   const [page, usage, plan, refs] = await Promise.all([
     listStoryPage(ownerId, id, query),
     productionUsage(ownerId, id),
-    getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId, new Date(), id)),
+    getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId)),
     listReferences(ownerId, id),
   ]);
   const stories = page.stories;
@@ -70,6 +72,9 @@ export default async function StoriesPage({ params, searchParams }: PageProps<"/
             />
           </div>
         )}
+        {editable && <div data-tour="stories-create">
+          <NewStory key={nextSeason+"-"+next+"-"+stories.length} id={id} season={nextSeason} episode={next} isSeries={!!season} />
+        </div>}
       </header>
     <ResizableColumns
       storageKey="stories"
@@ -81,18 +86,25 @@ export default async function StoriesPage({ params, searchParams }: PageProps<"/
         maxWidth: 380,
         content: (
           <div className={css.rail} data-tour="stories-seasons">
-            <Link href={path+"/stories"} className={css.item} aria-current={season === undefined || undefined}>
-              <Icon name="layers" />{t("all")}<span className={css.end}>{page.seasons.reduce((sum, row) => sum + row.count, 0)}</span></Link>
-            {page.seasons.map((row) => <Link key={row.season ?? 0} href={"?season="+(row.season ?? 0)}
+            <BrowseLink changes={{ season: null }} resetCursor className={css.item} aria-current={season === undefined || undefined}>
+              <Icon name="layers" />{t("all")}<span className={css.end}>{page.seasons.reduce((sum, row) => sum + row.count, 0)}</span></BrowseLink>
+            {page.seasons.map((row) => <BrowseLink key={row.season ?? 0} changes={{ season: String(row.season ?? 0) }} resetCursor
               className={css.item} aria-current={(row.season ?? 0) === season || undefined}>
               <Icon name="folder" />{label(row.season)}<span className={css.end}>{row.count}</span>
-            </Link>)}
+            </BrowseLink>)}
           </div>
         ),
       }}
       center={
         <div className={css.stage} data-tour="stories-grid">
-          {!stories.length && <div className={css.empty}><Icon name="film" size={48} /><h2>{c("stories")}</h2><p>{c("storiesIntro")}</p></div>}
+          {!stories.length && (
+            <StudioHubEmpty
+              icon="film"
+              title={c("stories")}
+              description={c("storiesIntro")}
+              action={editable ? <NewStory key={`empty-${nextSeason}-${next}`} id={id} season={nextSeason} episode={next} isSeries={!!season} /> : undefined}
+            />
+          )}
           <div className={css.stack}>{pageSeasons.map((seasonGroup) => <section className={css.stack} key={seasonGroup ?? 0}>
             <h2>{label(seasonGroup)}</h2>
             <div className={css.episodeGrid}>
@@ -103,10 +115,9 @@ export default async function StoriesPage({ params, searchParams }: PageProps<"/
                 return <article className={css.episodeCard} key={story.id}>
                   <Link className={css.frame} href={studioPath(path, "storyboard", story.id)}>
                     <Still id={rows.find((row) => row.pictureId)?.pictureId} icon="film" alt={story.title} />
-                    <span className={css.badge}>{seconds} s</span>
                   </Link>
                   <div className={css.tight}>
-                    <small>{story.episode ? t("episode")+" "+story.episode+" · " : ""}{languageName(locale, story.language)}</small>
+                    <small>{story.episode ? t("episode")+" "+story.episode+" · " : ""}{languageName(locale, story.language)} · {seconds} s</small>
                     <h2>{story.title}</h2>
                     {story.synopsis && <p className={css.episodeSynopsis}>{story.synopsis}</p>}
                     <p className={css.muted}>{new Set(rows.map((row) => row.sceneId)).size} {t("scenes")} · {shots.length} {t("shots")} · {shots.filter((row) => row.status === "approved").length} {t("approved")}</p>
@@ -120,23 +131,9 @@ export default async function StoriesPage({ params, searchParams }: PageProps<"/
               })}
             </div>
           </section>)}</div>
-          {page.nextCursor && <Link className={css.btn} href={season === undefined ? "?cursor="+page.nextCursor
-            : "?season="+season+"&cursor="+page.nextCursor}>{h("more")}</Link>}
+          {page.nextCursor && <BrowseLink className={css.btn} changes={{ cursor: page.nextCursor }}>{h("more")}</BrowseLink>}
         </div>
       }
-      right={editable ? {
-        title: c("createStory"),
-        icon: "plus",
-        defaultWidth: 348,
-        minWidth: 260,
-        maxWidth: 500,
-        content: (
-          <div data-tour="stories-create">
-            <NewStory key={nextSeason+"-"+next+"-"+stories.length}
-              id={id} season={nextSeason} episode={next} isSeries={!!season} />
-          </div>
-        ),
-      } : undefined}
     />
   </section>;
 }

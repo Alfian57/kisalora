@@ -1164,7 +1164,6 @@ export const checkoutIntents = pgTable("checkout_intents", {
   code: varchar("code", { length: 16 }).notNull(),
   billingInterval: varchar("billing_interval", { length: 10 }).$type<BillingInterval>().notNull().default("month"),
   planId: uuid("plan_id").references(() => plans.id),
-  targetUniverseId: uuid("target_universe_id").references(() => universes.id, { onDelete: "set null" }),
   priceCents: integer("price_cents").notNull(),
   originalPriceCents: integer("original_price_cents"),
   discountCents: integer("discount_cents").notNull().default(0),
@@ -1603,28 +1602,6 @@ export const marketplacePurchases = pgTable("marketplace_purchases", {
     "marketplace_purchases_split_check",
     sql`${table.priceCredits} >= 0 AND ${table.sellerPayoutCredits} >= 0 AND ${table.platformFeeCredits} >= 0 AND ${table.sellerPayoutCredits} + ${table.platformFeeCredits} = ${table.priceCredits}`,
   ),
-]);
-
-// ── Phase 4: One-Project Pass ──
-
-export const projectPasses = pgTable("project_passes", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  ownerUserId: uuid("owner_user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
-  universeId: uuid("universe_id").notNull().references(() => universes.id, { onDelete: "cascade" }),
-  paymentMode: varchar("payment_mode", { length: 16 }).notNull().default("mock"),
-  checkoutIntentId: uuid("checkout_intent_id").unique().references(() => checkoutIntents.id, { onDelete: "set null" }),
-  providerPaymentId: varchar("provider_payment_id", { length: 80 }),
-  tier: planCode("tier").notNull().default("creator"),
-  startsAt: time("starts_at").notNull(),
-  expiresAt: time("expires_at").notNull(),
-  revokedAt: time("revoked_at"),
-  createdAt: createdAt(),
-}, (table) => [
-  index("project_passes_owner_universe_idx").on(table.ownerUserId, table.universeId, table.paymentMode, table.expiresAt),
-  uniqueIndex("project_passes_provider_payment_idx").on(table.paymentMode, table.providerPaymentId)
-    .where(sql`${table.providerPaymentId} IS NOT NULL`),
-  check("project_passes_period_check", sql`${table.expiresAt} > ${table.startsAt}`),
-  check("project_passes_mode_check", sql`${table.paymentMode} IN ('mock', 'test', 'live')`),
 ]);
 
 // ── Phase 4: Organization / Team Workspaces ──

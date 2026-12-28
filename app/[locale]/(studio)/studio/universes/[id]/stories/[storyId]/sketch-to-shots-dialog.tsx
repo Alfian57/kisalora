@@ -1,9 +1,10 @@
 "use client";
 
+import { FieldCaption } from "@/app/form-fields";
 import { useRouter } from "next/navigation";
 import { useLocale } from "next-intl";
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
+import { useState, type ChangeEvent } from "react";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { TranslatedSketchShot } from "@/modules/generation/casting-funnel";
 import css from "../../production.module.css";
@@ -21,7 +22,6 @@ export function SketchToShotsDialog({
 }) {
   const isId = useLocale() === "id";
   const router = useRouter();
-  const dialogRef = useRef<HTMLDialogElement>(null);
 
   const [sketchDataUrl, setSketchDataUrl] = useState("");
   const [sceneNotes, setSceneNotes] = useState("");
@@ -35,16 +35,6 @@ export function SketchToShotsDialog({
     summary: string;
     suggestedShots: TranslatedSketchShot[];
   } | null>(null);
-
-  useEffect(() => {
-    const el = dialogRef.current;
-    if (!el) return;
-    if (open) {
-      if (!el.open) el.showModal();
-    } else if (el.open) {
-      el.close();
-    }
-  }, [open]);
 
   function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -121,10 +111,10 @@ export function SketchToShotsDialog({
   }
 
   return (
-    <WorkspaceDialog
-      ref={dialogRef}
+    <StudioActionDialog
+      open={open}
       size="xl"
-      title={isId ? "Sketsa Storyboard → Shot List LLM (Bukan Input Mentah Video)" : "Storyboard Sketch → LLM Shot List (Never Raw to Video)"}
+      title={isId ? "Sketsa Storyboard ke Shot List" : "Storyboard Sketch to Shot List"}
       onClose={onClose}
     >
       <div style={{ display: "grid", gap: 10 }}>
@@ -134,23 +124,35 @@ export function SketchToShotsDialog({
             : "Upload a rough hand-drawn sketch. Vision LLM converts arrows & staging into structured camera/blocking specs — raw sketches are never sent to video models."}
         </small>
 
-        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleFileChange} />
+        <label className="studioField">
+          <FieldCaption required>{isId ? "Sketsa storyboard" : "Storyboard sketch"}</FieldCaption>
+          <input required type="file" accept="image/png,image/jpeg,image/webp" onChange={handleFileChange} />
+        </label>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8 }}>
-          <input
+          <label className="studioField">
+            <FieldCaption>{isId ? "Jangkar spasial" : "Spatial anchor"}</FieldCaption>
+            <input
             value={spatialAnchor}
             onChange={(e) => setSpatialAnchor(e.target.value)}
-            placeholder={isId ? "Jangkar spasial (opsional)..." : "Spatial anchor (optional)..."}
+            placeholder={isId ? "mis. Di depan gerbang..." : "e.g. In front of the gate..."}
           />
-          <input
+          </label>
+          <label className="studioField">
+            <FieldCaption>{isId ? "Catatan adegan" : "Scene notes"}</FieldCaption>
+            <input
             value={sceneNotes}
             onChange={(e) => setSceneNotes(e.target.value)}
             placeholder={isId ? "Catatan adegan singkat..." : "Brief scene notes..."}
           />
-          <select value={desiredShotCount} onChange={(e) => setDesiredShotCount(Number(e.target.value))}>
+          </label>
+          <label className="studioField">
+            <FieldCaption required>{isId ? "Jumlah shot" : "Shot count"}</FieldCaption>
+            <select required value={desiredShotCount} onChange={(e) => setDesiredShotCount(Number(e.target.value))}>
             {[1, 2, 3, 4, 5, 6].map((n) => (
               <option key={n} value={n}>{`${n} ${isId ? "shot" : "shots"}`}</option>
             ))}
           </select>
+          </label>
         </div>
 
         <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12 }}>
@@ -201,6 +203,6 @@ export function SketchToShotsDialog({
           </div>
         )}
       </div>
-    </WorkspaceDialog>
+    </StudioActionDialog>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { FieldCaption } from "@/app/form-fields";
 import { useRouter } from "next/navigation";
 import { useLocale } from "next-intl";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
@@ -159,8 +160,8 @@ export function InpaintMaskDialog({
 
         <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 12.5 }}>
           <label style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-            <span>{isId ? "Model" : "Model"}</span>
-            <select value={modelCode} disabled={busy} onChange={(e) => setModelCode(e.target.value as typeof modelCode)}>
+            <FieldCaption required>Model</FieldCaption>
+            <select required value={modelCode} disabled={busy} onChange={(e) => setModelCode(e.target.value as typeof modelCode)}>
               <option value="image-nano-banana-3">
                 {isId ? "Nano Banana 3 · Vertex AI (14 cr)" : "Nano Banana 3 · Vertex AI (14 cr)"}
               </option>
@@ -178,7 +179,9 @@ export function InpaintMaskDialog({
           </button>
         </div>
 
-        <input
+        <label className="studioField">
+          <FieldCaption required>{isId ? "Instruksi perbaikan" : "Inpaint instruction"}</FieldCaption>
+          <input required
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
           maxLength={1500}
@@ -188,6 +191,7 @@ export function InpaintMaskDialog({
               : "Inpaint instruction for masked area (e.g. remove artifact and match original stone floor)..."
           }
         />
+        </label>
 
         <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12 }}>
           <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />

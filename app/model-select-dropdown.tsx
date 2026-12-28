@@ -42,6 +42,7 @@ export function ModelSelectDropdown({
   onChange,
   disabled = false,
   loading = false,
+  compact = false,
   loadingText = "Loading...",
   emptyText = "No models available",
 }: {
@@ -51,6 +52,7 @@ export function ModelSelectDropdown({
   onChange: (code: string) => void;
   disabled?: boolean;
   loading?: boolean;
+  compact?: boolean;
   loadingText?: string;
   emptyText?: string;
 }) {
@@ -126,6 +128,7 @@ export function ModelSelectDropdown({
       <button
         type="button"
         className={css.trigger}
+        data-compact={compact || undefined}
         disabled={disabled || loading || options.length === 0}
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -140,13 +143,14 @@ export function ModelSelectDropdown({
               code={selected.code}
               endpoint={selected.endpoint}
               displayName={selected.displayName}
+              size={compact ? 16 : 16}
             />
           )}
           <span className={css.triggerMeta}>
             <span className={css.triggerName}>
               {loading ? loadingText : selected ? selected.displayName : emptyText}
             </span>
-            {!loading && selected?.subtitle && (
+            {!compact && !loading && selected?.subtitle && (
               <span className={css.triggerSub}>{selected.subtitle}</span>
             )}
           </span>

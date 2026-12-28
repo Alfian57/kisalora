@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { notifySuccess } from "@/lib/ui/toast";
 import type { ActivePromoOffer } from "@/modules/billing/vouchers";
 import css from "./billing.module.css";
@@ -27,7 +28,6 @@ export function PromoFab({ locale, promo }: { locale: string; promo: ActivePromo
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const popoverId = useId();
-  const tooltipId = useId();
   const fabRef = useRef<HTMLButtonElement>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -78,6 +78,8 @@ export function PromoFab({ locale, promo }: { locale: string; promo: ActivePromo
     ? `Promo khusus · ${promo.code}`
     : `Special offer · ${promo.code}`;
 
+  const closeLabel = isId ? "Tutup" : "Close";
+
   const scopeNote = promo.appliesTo === "subscription"
     ? (isId ? "Gunakan kode di bawah ini pada langganan paket." : "Apply the code below on any subscription plan.")
     : promo.appliesTo === "topup"
@@ -100,17 +102,19 @@ export function PromoFab({ locale, promo }: { locale: string; promo: ActivePromo
               <Icon name="star" size={12} />
               <span>{isId ? "Khusus untukmu" : "Exclusive for you"}</span>
             </span>
-            <button
-              type="button"
-              className={css.promoCloseBtn}
-              aria-label={isId ? "Tutup penawaran promo" : "Close promo offer"}
-              onClick={() => {
-                setOpen(false);
-                fabRef.current?.focus();
-              }}
-            >
-              <Icon name="close" size={14} />
-            </button>
+            <Tooltip content={closeLabel} side="top">
+              <button
+                type="button"
+                className={css.promoCloseBtn}
+                aria-label={isId ? "Tutup penawaran promo" : "Close promo offer"}
+                onClick={() => {
+                  setOpen(false);
+                  fabRef.current?.focus();
+                }}
+              >
+                <Icon name="close" size={14} />
+              </button>
+            </Tooltip>
           </div>
 
           <div className={css.promoPopoverBody}>
@@ -136,7 +140,7 @@ export function PromoFab({ locale, promo }: { locale: string; promo: ActivePromo
         </div>
       )}
 
-      <div className={css.promoFabWrap} data-open={open ? "true" : "false"}>
+      <Tooltip content={tooltipText} side="left" disabled={open}>
         <button
           ref={fabRef}
           type="button"
@@ -144,17 +148,11 @@ export function PromoFab({ locale, promo }: { locale: string; promo: ActivePromo
           aria-label={launcherLabel}
           aria-expanded={open}
           aria-controls={popoverId}
-          aria-describedby={!open ? tooltipId : undefined}
           onClick={() => setOpen((prev) => !prev)}
         >
-          <Icon name={open ? "close" : "tag"} size={20} />
+          <Icon name={open ? "close" : "tag"} size={19} />
         </button>
-        {!open && (
-          <span id={tooltipId} role="tooltip" className={css.promoTooltip}>
-            {tooltipText}
-          </span>
-        )}
-      </div>
+      </Tooltip>
     </div>
   );
 }

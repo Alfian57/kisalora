@@ -4,8 +4,12 @@ import { useRouter } from "next/navigation";
 import { useLocale } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
+import { FieldCaption } from "@/app/form-fields";
+import { Icon } from "@/app/studio-icon";
+import workspace from "@/app/workspace.module.css";
+import dialogStyles from "@/app/dialog.module.css";
+import controls from "./graybox-previs.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
-import css from "../../production.module.css";
 
 type MotionPreset = "orbit" | "dolly" | "push_in" | "handheld_chase";
 
@@ -238,56 +242,46 @@ export function GrayboxPrevisStudio({
     }
   }
 
+  const busy = recording || uploading;
   return (
     <WorkspaceDialog
       ref={dialogRef}
       size="xl"
-      title={isId ? "Pure Gray-Box 3D Previs Studio (Anti-CGI Gliding)" : "Pure Gray-Box 3D Previs Studio (Anti-CGI Gliding)"}
+      title={isId ? "Pratinjau gerak kamera 3D" : "3D Camera Motion Previs"}
+      description={isId ? "Rekam 4 detik dari adegan abu-abu sebagai referensi gerak kamera untuk video AI." : "Record 4 seconds of the gray scene as a camera motion reference for AI video."}
+      busy={busy}
       onClose={onClose}
     >
-      <div style={{ display: "grid", gap: 10 }}>
-        <small style={{ color: "#8EC4A0" }}>
-          {isId
-            ? "Balok murni abu-abu #808080 tanpa garis warna agar tidak merusak tekstur output video AI. Rekam 4 detik sebagai input gerak kamera."
-            : "Pure matte #808080 gray primitives with zero colored gizmos so texture never bleeds into AI video output. Record 4s as camera-motion input."}
-        </small>
-
-        <div ref={hostRef} style={{ width: "100%", aspectRatio: "16 / 9", background: "#808080", borderRadius: 8 }} />
-
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", fontSize: 12.5 }}>
-          <label style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-            <span>{isId ? "Jalur Kamera:" : "Camera Path:"}</span>
-            <select value={preset} onChange={(e) => setPreset(e.target.value as MotionPreset)}>
+      <div className={controls.body}>
+        <div ref={hostRef} className={controls.stage} />
+        <div className={`${workspace.form} ${controls.controls}`}>
+          <label>
+            <FieldCaption>{isId ? "Jalur kamera" : "Camera path"}</FieldCaption>
+            <select value={preset} disabled={busy} onChange={(e) => setPreset(e.target.value as MotionPreset)}>
               <option value="orbit">{isId ? "Orbit 120°" : "120° Orbit"}</option>
-              <option value="dolly">{isId ? "Lateral Dolly" : "Lateral Dolly"}</option>
-              <option value="push_in">{isId ? "Dramatic Push-In" : "Dramatic Push-In"}</option>
-              <option value="handheld_chase">{isId ? "Handheld Tracking" : "Handheld Tracking"}</option>
+              <option value="dolly">{isId ? "Gerak menyamping" : "Lateral dolly"}</option>
+              <option value="push_in">{isId ? "Gerak mendekat" : "Push in"}</option>
+              <option value="handheld_chase">{isId ? "Mengikuti subjek" : "Handheld tracking"}</option>
             </select>
           </label>
-          <label style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-            <input type="checkbox" checked={handheldGrit} onChange={(e) => setHandheldGrit(e.target.checked)} />
-            <span>{isId ? "Handheld Grit (Getaran Alami)" : "Handheld Grit (Natural Shake)"}</span>
+          <label className={controls.range}>
+            <span>{isId ? "Jarak aktor" : "Actor spacing"} <strong>{actorSpacing.toFixed(1)}</strong></span>
+            <input type="range" min={1.2} max={4.5} step={0.2} value={actorSpacing} disabled={busy} onChange={(e) => setActorSpacing(Number(e.target.value))} />
           </label>
-          <label style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-            <input type="checkbox" checked={gyroEnabled} onChange={(e) => setGyroEnabled(e.target.checked)} />
-            <span>{isId ? "Giroskop HP" : "Mobile Gyroscope"}</span>
+          <label className={workspace.checkRow}>
+            <input type="checkbox" checked={handheldGrit} disabled={busy} onChange={(e) => setHandheldGrit(e.target.checked)} />
+            <span>{isId ? "Getaran kamera alami" : "Natural camera shake"}</span>
           </label>
-          <label style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-            <span>{isId ? "Jarak Aktor" : "Actor Spacing"}</span>
-            <input type="range" min={1.2} max={4.5} step={0.2} value={actorSpacing} onChange={(e) => setActorSpacing(Number(e.target.value))} />
+          <label className={workspace.checkRow}>
+            <input type="checkbox" checked={gyroEnabled} disabled={busy} onChange={(e) => setGyroEnabled(e.target.checked)} />
+            <span>{isId ? "Giroskop ponsel" : "Mobile gyroscope"}</span>
           </label>
         </div>
-
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <button type="button" className={css.btn} onClick={onClose}>
-            {isId ? "Tutup" : "Close"}
-          </button>
-          <button type="button" className={css.primary} disabled={recording || uploading} onClick={() => void recordAndUploadPrevis()}>
-            {recording
-              ? (isId ? "Merekam 4 detik..." : "Recording 4s...")
-              : uploading
-                ? (isId ? "Mengunggah..." : "Uploading...")
-                : (isId ? "Rekam 4d & Simpan ke Media Library (0 cr)" : "Record 4s & Save to Library (0 cr)")}
+        <div className={dialogStyles.actions}>
+          <button type="button" className={workspace.secondary} disabled={busy} onClick={onClose}>{isId ? "Tutup" : "Close"}</button>
+          <button type="button" className={workspace.primary} disabled={busy} onClick={() => void recordAndUploadPrevis()}>
+            <Icon name="video" size={15} />
+            {recording ? (isId ? "Merekam…" : "Recording…") : uploading ? (isId ? "Mengunggah…" : "Uploading…") : (isId ? "Rekam & simpan (0 kredit)" : "Record & save (0 credits)")}
           </button>
         </div>
       </div>

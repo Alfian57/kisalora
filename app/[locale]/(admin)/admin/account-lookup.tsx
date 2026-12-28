@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { UserAvatar } from "@/app/user-avatar";
 import type { Locale } from "@/i18n/routing";
 import type messages from "@/messages/en.json";
@@ -51,7 +52,8 @@ export function AccountLookup({ initialPage, copy, locale, unavailable }: {
     setError("");
     try {
       const response = await fetch("/api/v1/admin/accounts/directory", {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ q: term || undefined, cursor: cursors.at(-1) ?? undefined }),
         signal: controller.signal,
       });
@@ -84,50 +86,110 @@ export function AccountLookup({ initialPage, copy, locale, unavailable }: {
     }
   }
 
-  return <div className={styles.pageStack}>
-    <AdminHeading icon="users" title={copy.lookupTitle} description={copy.accountDescription} />
-    {unavailable && <p className={styles.notice} role="status">{copy.accountUnavailable}</p>}
-    <section aria-labelledby="account-directory-heading" className={styles.sectionStack}>
-      <header className={styles.directoryHeader}>
-        <h2 className={styles.sectionTitle} id="account-directory-heading" tabIndex={-1} ref={resultHeading}>
-          {browse.term ? copy.searchResults : copy.accountDirectory}
-        </h2>
-        <form className={styles.directorySearch} role="search" aria-label={copy.lookupTitle} onSubmit={search}>
-          <input aria-label={copy.searchLabel} autoComplete="off" disabled={busy} maxLength={120}
-            onChange={(event) => setQuery(event.target.value)} placeholder={copy.searchPlaceholder} ref={searchInput}
-            type="search" value={query} />
-          <button aria-label={copy.search} className={styles.directorySearchSubmit} disabled={busy || query.trim().length === 1}
-            type="submit"><Icon name="search" size={17} /></button>
-          {(query || browse.term) && <button aria-label={copy.clearAccountSearch} disabled={busy}
-            onClick={clearSearch} type="button"><Icon name="close" size={16} /></button>}
-        </form>
-      </header>
-      {busy && <p className={styles.muted} role="status">{copy.working}</p>}
-      {error && <p className={styles.error} role="alert">{error}</p>}
-      {browse.items.length ? <ul className={styles.resultList} aria-busy={busy}>
-        {browse.items.map((account) => <li key={account.id}>
-          <Link className={styles.accountRow} prefetch={false} href={`/${locale}/admin/accounts?account=${account.id}`}>
-            <UserAvatar name={account.name || account.email} size={34} />
-            <span className={styles.rowIdentity}><strong>{account.name || account.email}</strong>{account.name && <small>{account.email}</small>}</span>
-            <span className={styles.rowStatus}>
-              <AdminStatus tone={account.emailVerified ? "success" : "neutral"}>
-                {account.emailVerified ? copy.verified : copy.unverified}
-              </AdminStatus>
+  return (
+    <div className={styles.pageStack}>
+      <AdminHeading title={copy.lookupTitle} description={copy.accountDescription} />
+      {unavailable && <p className={styles.notice} role="status">{copy.accountUnavailable}</p>}
+      <section aria-labelledby="account-directory-heading" className={styles.sectionStack}>
+        <header className={styles.directoryHeader}>
+          <h2 className={styles.sectionTitle} id="account-directory-heading" tabIndex={-1} ref={resultHeading}>
+            {browse.term ? copy.searchResults : copy.accountDirectory}
+          </h2>
+          <form className={styles.directorySearch} role="search" aria-label={copy.lookupTitle} onSubmit={search}>
+            <input
+              aria-label={copy.searchLabel}
+              autoComplete="off"
+              disabled={busy}
+              maxLength={120}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={copy.searchPlaceholder}
+              ref={searchInput}
+              type="search"
+              value={query}
+            />
+            <Tooltip content={copy.search} side="bottom">
+              <button
+                aria-label={copy.search}
+                className={styles.directorySearchSubmit}
+                disabled={busy || query.trim().length === 1}
+                type="submit"
+              >
+                <Icon name="search" size={16} />
+              </button>
+            </Tooltip>
+            {(query || browse.term) && (
+              <Tooltip content={copy.clearAccountSearch} side="bottom">
+                <button
+                  aria-label={copy.clearAccountSearch}
+                  disabled={busy}
+                  onClick={clearSearch}
+                  type="button"
+                >
+                  <Icon name="close" size={15} />
+                </button>
+              </Tooltip>
+            )}
+          </form>
+        </header>
+        {busy && <p className={styles.muted} role="status">{copy.working}</p>}
+        {error && <p className={styles.error} role="alert">{error}</p>}
+        {browse.items.length ? (
+          <ul className={styles.resultList} aria-busy={busy}>
+            {browse.items.map((account) => (
+              <li key={account.id}>
+                <Link className={styles.accountRow} prefetch={false} href={`/${locale}/admin/accounts?account=${account.id}`}>
+                  <UserAvatar name={account.name || account.email} size={34} />
+                  <span className={styles.rowIdentity}>
+                    <strong>{account.name || account.email}</strong>
+                    {account.name && <small>{account.email}</small>}
+                  </span>
+                  <span className={styles.rowStatus}>
+                    <AdminStatus tone={account.emailVerified ? "success" : "neutral"}>
+                      {account.emailVerified ? copy.verified : copy.unverified}
+                    </AdminStatus>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <AdminEmpty
+            icon={browse.term ? "search" : "users"}
+            title={
+              browse.cursors.length > 1
+                ? copy.emptyAccountPage
+                : browse.term
+                  ? copy.noAccounts
+                  : copy.noRegisteredAccounts
+            }
+          />
+        )}
+        {(browse.cursors.length > 1 || browse.nextCursor) && (
+          <nav className={styles.directoryPagination} aria-label={copy.accountPagination}>
+            <button
+              className={workspace.secondary}
+              type="button"
+              disabled={busy || browse.cursors.length <= 1}
+              onClick={() => void load(browse.term, browse.cursors.slice(0, -1))}
+            >
+              {copy.previousAccountPage}
+            </button>
+            <span className={styles.muted}>
+              {copy.accountPageNumber.replace("{page}", number.format(browse.cursors.length))}
             </span>
-            <Icon name="chevronRight" size={17} />
-          </Link>
-        </li>)}
-      </ul> : <AdminEmpty icon={browse.term ? "search" : "folder"} title={browse.cursors.length > 1
-        ? copy.emptyAccountPage : browse.term ? copy.noAccounts : copy.noRegisteredAccounts} />}
-      {(browse.cursors.length > 1 || browse.nextCursor) && <nav className={styles.directoryPagination} aria-label={copy.accountPagination}>
-        <button className={workspace.secondary} type="button" disabled={busy || browse.cursors.length <= 1}
-          onClick={() => void load(browse.term, browse.cursors.slice(0, -1))}>{copy.previousAccountPage}</button>
-        <span className={styles.muted}>{copy.accountPageNumber.replace("{page}", number.format(browse.cursors.length))}</span>
-        <button className={workspace.secondary} type="button" disabled={busy || !browse.nextCursor}
-          onClick={() => { if (browse.nextCursor) void load(browse.term, [...browse.cursors, browse.nextCursor]); }}>
-          {copy.nextAccountPage}
-        </button>
-      </nav>}
-    </section>
-  </div>;
+            <button
+              className={workspace.secondary}
+              type="button"
+              disabled={busy || !browse.nextCursor}
+              onClick={() => {
+                if (browse.nextCursor) void load(browse.term, [...browse.cursors, browse.nextCursor]);
+              }}
+            >
+              {copy.nextAccountPage}
+            </button>
+          </nav>
+        )}
+      </section>
+    </div>
+  );
 }

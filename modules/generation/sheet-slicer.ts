@@ -218,7 +218,7 @@ export async function sliceAndLinkSheetOutputs(
   const totalPanelBytes = panels.reduce((sum, p) => sum + p.bytes, 0);
 
   // Verify storage quota before committing extracted panels
-  const { limits } = await readEffectivePlan(tx, input.ownerUserId, input.now, input.universeId);
+  const { limits } = await readEffectivePlan(tx, input.ownerUserId, input.now);
   const [{ usage }] = await tx
     .select({
       usage: sql<number>`coalesce(sum(${storedImages.bytes}), 0)`.mapWith(Number),

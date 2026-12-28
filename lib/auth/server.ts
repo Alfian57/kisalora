@@ -12,7 +12,7 @@ import { routing } from "@/i18n/routing";
 import { getAuthConfig } from "@/lib/config";
 import { createLogger } from "@/lib/logger";
 import { resolveClientIp } from "@/lib/net/client-ip";
-import { importExternalUserAvatar } from "@/modules/asset/avatar";
+import { importExternalUserAvatar, pickRandomDefaultAvatar } from "@/modules/asset/avatar";
 import { decodeReferralCookie, REFERRAL_COOKIE_NAME } from "@/modules/referral/cookie";
 import { attributeReferralOnSignup } from "@/modules/referral/service";
 import { sendAuthMail } from "./mail";
@@ -111,13 +111,15 @@ function createAuth() {
       user: {
         create: {
           before: async (draftUser) => {
+            const role = draftUser.role === "admin" ? "admin" : "user";
+            const image = draftUser.image || pickRandomDefaultAvatar(role);
             try {
               const [cookieStore, headerStore] = await Promise.all([cookies(), headers()]);
               const candidate = headerStore.get("x-kisalora-locale") ?? cookieStore.get("NEXT_LOCALE")?.value;
               const locale = hasLocale(routing.locales, candidate) ? candidate : routing.defaultLocale;
-              return { data: { ...draftUser, locale } };
+              return { data: { ...draftUser, locale, image } };
             } catch {
-              return { data: draftUser };
+              return { data: { ...draftUser, image } };
             }
           },
           after: async (createdUser) => {
@@ -126,10 +128,11 @@ function createAuth() {
               after(async () => {
                 const imported = await importExternalUserAvatar(getDatabase(), createdUser.id, createdUser.image!).catch(() => null);
                 if (!imported) {
-                  // Clear raw external URL so Kisalora never hotlinks third-party avatar URLs
+                  // Replace raw external URL with a random built-in default avatar so Kisalora never hotlinks third-party URLs
+                  const fallbackRole = createdUser.role === "admin" ? "admin" : "user";
                   await getDatabase()
                     .update(authUser)
-                    .set({ image: null, updatedAt: new Date() })
+                    .set({ image: pickRandomDefaultAvatar(fallbackRole), updatedAt: new Date() })
                     .where(eq(authUser.id, createdUser.id))
                     .catch(() => undefined);
                 }

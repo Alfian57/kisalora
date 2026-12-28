@@ -413,7 +413,7 @@ describe("Multi-Provider AI Platform: Credential Pool, Dynamic Configs, Budgets 
 
     await deleteProviderKey(db, adminAccount.id, "alibaba", createdBody.data.key.id);
 
-    // 3. Explorer user is gated out of translateStoryboardSketchToShots (Starter+ / One-Project Pass)
+    // 3. Explorer user is gated out of translateStoryboardSketchToShots (Starter+)
     const { account: explorerUser, project: explorerProject } = await fixture(db);
     const [explorerStory] = await db
       .insert(stories)

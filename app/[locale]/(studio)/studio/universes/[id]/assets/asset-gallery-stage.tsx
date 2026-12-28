@@ -1,20 +1,21 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Suspense, useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { Suspense, useMemo, useState, type FormEvent, type MouseEvent } from "react";
 import { useTranslations } from "next-intl";
+import { BrowseLink } from "@/app/browse-link";
+import { BrowseLayoutToggle } from "@/app/browse-layout-toggle";
 import { useBrowseUrl } from "@/app/browse-url";
 import { ContentSkeleton, SkeletonBlock } from "@/app/content-skeleton";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
 import { Tooltip } from "@/app/studio-tooltip";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
 import dialogStyles from "@/app/dialog.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type messages from "@/messages/en.json";
 import { Still } from "../creative-ui";
-import { StudioEmptyState } from "../studio-cards";
 import { AssetPreviewDialog, type PreviewAssetItem } from "./asset-preview-dialog";
 import { AssetSearch } from "./asset-search";
 import prodCss from "../production.module.css";
@@ -23,7 +24,6 @@ import css from "./assets.module.css";
 export type AssetTypeTab = {
   key: string;
   label: string;
-  href: string;
   active: boolean;
 };
 
@@ -94,7 +94,8 @@ export function AssetGalleryStage({
   const tAssets = useTranslations("assets");
   const tProd = useTranslations("production");
   const dCopy = useTranslations("dialogs");
-  const { push } = useBrowseUrl();
+  const { params, push } = useBrowseUrl();
+  const list = params.get("layout") === "list";
 
   const itemIdsKey = items.map((item) => item.id).join(",");
   const [prevItemIdsKey, setPrevItemIdsKey] = useState(itemIdsKey);
@@ -107,9 +108,6 @@ export function AssetGalleryStage({
   const [pageInput, setPageInput] = useState(String(pagination.page));
   const [prevPage, setPrevPage] = useState(pagination.page);
 
-  const moveDialogRef = useRef<HTMLDialogElement>(null);
-  const archiveDialogRef = useRef<HTMLDialogElement>(null);
-
   if (pagination.page !== prevPage) {
     setPrevPage(pagination.page);
     setPageInput(String(pagination.page));
@@ -120,26 +118,6 @@ export function AssetGalleryStage({
     const valid = new Set(items.map((item) => item.id));
     setSelectedIds((prev) => prev.filter((id) => valid.has(id)));
   }
-
-  useEffect(() => {
-    const el = moveDialogRef.current;
-    if (!el) return;
-    if (moveOpen) {
-      if (!el.open) el.showModal();
-    } else if (el.open) {
-      el.close();
-    }
-  }, [moveOpen]);
-
-  useEffect(() => {
-    const el = archiveDialogRef.current;
-    if (!el) return;
-    if (archiveConfirmOpen) {
-      if (!el.open) el.showModal();
-    } else if (el.open) {
-      el.close();
-    }
-  }, [archiveConfirmOpen]);
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const selectedItems = useMemo(() => items.filter((item) => selectedSet.has(item.id)), [items, selectedSet]);
@@ -298,14 +276,15 @@ export function AssetGalleryStage({
         <div className={css.centerToolbar}>
           <nav className={prodCss.tabs} aria-label={copy.mediaType}>
             {typeTabs.map((tab) => (
-              <Link
+              <BrowseLink
                 key={tab.key}
                 className={prodCss.tab}
-                href={tab.href}
+                changes={{ type: tab.key === "all" ? null : tab.key, audioCategory: null, asset: null }}
+                resetCursor
                 aria-current={tab.active || undefined}
               >
                 {tab.label}
-              </Link>
+              </BrowseLink>
             ))}
           </nav>
 
@@ -318,6 +297,7 @@ export function AssetGalleryStage({
           >
             <AssetSearch initial={searchInitial} label={copy.search} placeholder={copy.searchPlaceholder} />
           </Suspense>
+          <BrowseLayoutToggle />
         </div>
 
         {activeFilters.length > 0 && (
@@ -325,14 +305,16 @@ export function AssetGalleryStage({
             {activeFilters.map((chip) => (
               <span key={chip.key} className={css.filterChip}>
                 <span>{chip.label}</span>
-                <button
-                  type="button"
-                  className={css.filterChipBtn}
-                  aria-label={copy.resetFilters}
-                  onClick={() => push({ [chip.key]: null, asset: null }, true)}
-                >
-                  <Icon name="close" size={12} />
-                </button>
+                <Tooltip content={copy.resetFilters} side="top">
+                  <button
+                    type="button"
+                    className={css.filterChipBtn}
+                    aria-label={copy.resetFilters}
+                    onClick={() => push({ [chip.key]: null, asset: null }, true)}
+                  >
+                    <Icon name="close" size={12} />
+                  </button>
+                </Tooltip>
               </span>
             ))}
             <button
@@ -441,7 +423,7 @@ export function AssetGalleryStage({
           </div>
         )}
 
-        <div className={`${prodCss.gallery} ${selectedIds.length > 0 ? css.gallerySelecting : ""}`}>
+        <div className={`${prodCss.gallery} ${list ? css.galleryList : ""} ${selectedIds.length > 0 ? css.gallerySelecting : ""}`}>
           {items.map((row) => {
             const isSelected = selectedSet.has(row.id);
             return (
@@ -477,9 +459,9 @@ export function AssetGalleryStage({
                   </button>
                 </Tooltip>
 
-                <Link
+                <BrowseLink
                   className={prodCss.tile}
-                  href={row.detailHref}
+                  changes={{ asset: row.id }}
                   aria-current={currentAssetId === row.id || undefined}
                   prefetch={false}
                 >
@@ -491,23 +473,36 @@ export function AssetGalleryStage({
                     ) : (
                       <Icon name="audio" size={34} />
                     )}
-                    <span className={prodCss.badge}>
-                      {copy[row.assetType]}
-                      {row.durationLabel ? ` · ${row.durationLabel}` : ""}
-                    </span>
+
                   </span>
                   <strong className={prodCss.ellipsis}>{row.name}</strong>
-                  <small>
-                    {row.mock ? `${generationMockLabel} · ` : ""}
+                  <small className={css.assetMeta}>
+                    {copy[row.assetType]}{row.durationLabel ? ` · ${row.durationLabel}` : ""} ·
+                    {row.mock ? ` ${generationMockLabel} · ` : " "}
                     {row.approved ? approvedLabel : draftLabel}
                   </small>
-                </Link>
+                </BrowseLink>
               </div>
             );
           })}
         </div>
 
-        {!items.length && <StudioEmptyState icon="layers" title={copy.title} body={copy.noResults} stage />}
+        {!items.length && (
+          <StudioHubEmpty
+            icon="search"
+            title={copy.title}
+            description={copy.noResults}
+            action={activeFilters.length > 0 || Boolean(params.get("q")) ? (
+              <button
+                type="button"
+                className={prodCss.btn}
+                onClick={() => push({ q: null, source: null, tag: null, approved: null, asset: null }, true)}
+              >
+                {copy.resetFilters}
+              </button>
+            ) : undefined}
+          />
+        )}
 
         {pagination.total > 0 && (
           <nav className={css.paginationBar} aria-label={tAssets("pageOf", { page: pagination.page, total: pagination.totalPages })}>
@@ -565,7 +560,7 @@ export function AssetGalleryStage({
 
                 <form className={css.pageJumpForm} onSubmit={handleJumpSubmit}>
                   <span className={css.pageJumpLabel}>{copy.jumpToPage}</span>
-                  <input
+                  <input placeholder={String(pagination.page)}
                     type="number"
                     min={1}
                     max={pagination.totalPages}
@@ -598,8 +593,8 @@ export function AssetGalleryStage({
         onToggleSelect={(id) => toggleOne(id)}
       />
 
-      <WorkspaceDialog
-        ref={moveDialogRef}
+      <StudioActionDialog
+        open={moveOpen}
         busy={busyAction === "move"}
         title={tAssets("moveFolderTitle", { count: selectedIds.length })}
         description={copy.moveFolderHint}
@@ -650,10 +645,10 @@ export function AssetGalleryStage({
             </button>
           </div>
         </form>
-      </WorkspaceDialog>
+      </StudioActionDialog>
 
-      <WorkspaceDialog
-        ref={archiveDialogRef}
+      <StudioActionDialog
+        open={archiveConfirmOpen}
         busy={busyAction === "archive"}
         title={tAssets("archiveConfirmTitle", { count: selectedIds.length })}
         description={copy.archiveConfirmBody}
@@ -678,7 +673,7 @@ export function AssetGalleryStage({
             {copy.archiveAll}
           </button>
         </div>
-      </WorkspaceDialog>
+      </StudioActionDialog>
     </div>
   );
 }

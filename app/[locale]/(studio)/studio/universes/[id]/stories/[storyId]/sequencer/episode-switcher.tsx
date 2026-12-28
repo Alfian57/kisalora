@@ -4,9 +4,9 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FieldCaption } from "@/app/form-fields";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
 import dialogStyles from "@/app/dialog.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { timecode } from "@/modules/timeline/editing";
@@ -174,7 +174,6 @@ function NewEpisodeDialog({ project, flushBeforeLeave, onClose }: {
 }) {
   const t = useTranslations("editor");
   const router = useRouter();
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const maxSeason = Math.max(1, ...project.episodes.map((ep) => ep.season ?? 1));
   const sameSeasonEps = project.episodes.filter((ep) => (ep.season ?? 1) === maxSeason);
   const nextEpNumber = Math.max(0, ...sameSeasonEps.map((ep) => ep.episode ?? 0)) + 1;
@@ -185,11 +184,6 @@ function NewEpisodeDialog({ project, flushBeforeLeave, onClose }: {
   const [synopsis, setSynopsis] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    const el = dialogRef.current;
-    if (el && !el.open) el.showModal();
-  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -239,7 +233,7 @@ function NewEpisodeDialog({ project, flushBeforeLeave, onClose }: {
   }
 
   return (
-    <WorkspaceDialog ref={dialogRef} wide busy={busy} title={t("newEpisodeTitle")} onClose={onClose}>
+    <StudioActionDialog open wide busy={busy} title={t("newEpisodeTitle")} onClose={onClose}>
       <form onSubmit={submit} style={{ display: "grid", gap: 12, marginTop: 12 }}>
         <div className={dialogStyles.cols3}>
           <label style={{ display: "grid", gap: 5, fontSize: 12, color: "var(--studio-muted)" }}>
@@ -250,18 +244,18 @@ function NewEpisodeDialog({ project, flushBeforeLeave, onClose }: {
           </label>
           <label style={{ display: "grid", gap: 5, fontSize: 12, color: "var(--studio-muted)" }}>
             <FieldCaption>{t("episodeSeason")}</FieldCaption>
-            <input type="number" min={1} max={999} value={season} onChange={(e) => setSeason(e.target.value)} disabled={busy}
+            <input type="number" placeholder="1" min={1} max={999} value={season} onChange={(e) => setSeason(e.target.value)} disabled={busy}
               style={{ padding: "8px 10px", borderRadius: 6, border: "1px solid #454c50", background: "var(--studio-bg)", color: "var(--studio-text)" }} />
           </label>
           <label style={{ display: "grid", gap: 5, fontSize: 12, color: "var(--studio-muted)" }}>
             <FieldCaption>{t("episodeNumber")}</FieldCaption>
-            <input type="number" min={1} max={999} value={episode} onChange={(e) => setEpisode(e.target.value)} disabled={busy}
+            <input type="number" placeholder="1" min={1} max={999} value={episode} onChange={(e) => setEpisode(e.target.value)} disabled={busy}
               style={{ padding: "8px 10px", borderRadius: 6, border: "1px solid #454c50", background: "var(--studio-bg)", color: "var(--studio-text)" }} />
           </label>
         </div>
         <label style={{ display: "grid", gap: 5, fontSize: 12, color: "var(--studio-muted)" }}>
           <FieldCaption>{t("episodeSynopsis")}</FieldCaption>
-          <textarea rows={3} maxLength={1000} value={synopsis} onChange={(e) => setSynopsis(e.target.value)} disabled={busy}
+          <textarea placeholder={t("episodeSynopsisPlaceholder")} rows={3} maxLength={1000} value={synopsis} onChange={(e) => setSynopsis(e.target.value)} disabled={busy}
             style={{ padding: "8px 10px", borderRadius: 6, border: "1px solid #454c50", background: "var(--studio-bg)", color: "var(--studio-text)", resize: "vertical" }} />
         </label>
         {error && <p className={dialogStyles.error} role="alert">{error}</p>}
@@ -276,6 +270,6 @@ function NewEpisodeDialog({ project, flushBeforeLeave, onClose }: {
           </button>
         </div>
       </form>
-    </WorkspaceDialog>
+    </StudioActionDialog>
   );
 }

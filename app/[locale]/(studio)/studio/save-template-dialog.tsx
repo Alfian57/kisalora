@@ -106,25 +106,25 @@ export function SaveTemplateDialog({ target, onClose }: {
         <div className={dialogStyles.cols2}>
           <label>
             <FieldCaption required>{t("category")}</FieldCaption>
-            <select value={category} onChange={(e) => setCategory(e.target.value as TemplateCategory)} disabled={busy}>
+            <select required value={category} onChange={(e) => setCategory(e.target.value as TemplateCategory)} disabled={busy}>
               {templateCategories.map((cat) => (
                 <option key={cat} value={cat}>{t(`categories.${cat}`)}</option>
               ))}
             </select>
           </label>
-          <label className={dialogStyles.check} style={{ marginBlockStart: "1.1rem" }}>
-            <input type="checkbox" checked={includeMedia} onChange={(e) => setIncludeMedia(e.target.checked)} disabled={busy} />
-            <span>
-              <strong>{t("includeMedia")}</strong>
-              <br />
-              <small style={{ color: "var(--text-muted)" }}>{t("includeMediaHint")}</small>
-            </span>
+          <label>
+            <FieldCaption>{t("description")}</FieldCaption>
+            <textarea rows={3} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)}
+              placeholder={t("descriptionPlaceholder")} disabled={busy} />
           </label>
         </div>
-        <label>
-          <FieldCaption>{t("description")}</FieldCaption>
-          <textarea rows={3} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)}
-            placeholder={t("descriptionPlaceholder")} disabled={busy} />
+        <label className={dialogStyles.check}>
+          <input type="checkbox" checked={includeMedia} onChange={(e) => setIncludeMedia(e.target.checked)} disabled={busy} />
+          <span>
+            <strong>{t("includeMedia")}</strong>
+            <br />
+            <small style={{ color: "var(--text-muted)" }}>{t("includeMediaHint")}</small>
+          </span>
         </label>
         {error && <p className={dialogStyles.error} role="alert">{error}</p>}
         <div className={dialogStyles.actions}>

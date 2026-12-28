@@ -1,5 +1,6 @@
 "use client";
 
+import { FieldCaption } from "@/app/form-fields";
 import { useCallback, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -205,22 +206,23 @@ export function WorldProfileEditor({
         />
 
         <div className={cardCss.traitBox}>
-          <small>{t("tags")}</small>
+          <FieldCaption>{t("tags")}</FieldCaption>
           {draft.tags.length > 0 && (
             <ul className={personaCss.traitList}>
               {draft.tags.map((tag) => (
                 <li key={tag} className={`${personaCss.traitListItem} ${personaCss.traitEditItem}`} data-tone="green">
-                  <span className={personaCss.traitDot} aria-hidden="true" />
                   <span className={personaCss.traitItemText}>{tag}</span>
-                  <button
-                    type="button"
-                    className={personaCss.traitRemoveBtn}
-                    disabled={busy}
-                    aria-label={tag}
-                    onClick={() => setDraft((prev) => ({ ...prev, tags: prev.tags.filter((v) => v !== tag) }))}
-                  >
-                    <Icon name="close" size={12} />
-                  </button>
+                  <Tooltip content={t("remove")} wrapDisabled>
+                    <button
+                      type="button"
+                      className={personaCss.traitRemoveBtn}
+                      disabled={busy}
+                      aria-label={tag}
+                      onClick={() => setDraft((prev) => ({ ...prev, tags: prev.tags.filter((v) => v !== tag) }))}
+                    >
+                      <Icon name="close" size={12} />
+                    </button>
+                  </Tooltip>
                 </li>
               ))}
             </ul>
@@ -289,7 +291,7 @@ export function WorldProfileEditor({
                   </button>
                 </Tooltip>
               </div>
-              <textarea
+              <textarea placeholder={sec.title}
                 rows={2}
                 maxLength={2400}
                 value={sec.value}
@@ -419,14 +421,23 @@ export function WorldProfileEditor({
             </div>
             {draft.relations.map((rel, idx) => (
               <div key={idx} className={css.relationRow}>
-                <select value={rel.recordId} disabled={busy}
+                <label className="studioField">
+                  <FieldCaption required>{t("relatedRecord")}</FieldCaption>
+                  <select required value={rel.recordId} disabled={busy}
                   onChange={(e) => updateRelation(idx, { recordId: e.target.value })}>
                   {otherRecords.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
                 </select>
-                <input maxLength={80} value={rel.label} placeholder={t("relationLabelPlaceholder")} disabled={busy}
+                </label>
+                <label className="studioField">
+                  <FieldCaption required>{t("relationLabel")}</FieldCaption>
+                  <input required maxLength={80} value={rel.label} placeholder={t("relationLabelPlaceholder")} disabled={busy}
                   onChange={(e) => updateRelation(idx, { label: e.target.value })} />
-                <input maxLength={400} value={rel.notes} placeholder={t("relationNotes")} disabled={busy}
+                </label>
+                <label className="studioField">
+                  <FieldCaption>{t("relationNotes")}</FieldCaption>
+                  <input maxLength={400} value={rel.notes} placeholder={t("relationNotes")} disabled={busy}
                   onChange={(e) => updateRelation(idx, { notes: e.target.value })} />
+                </label>
                 <Tooltip content={t("removeRelation")} wrapDisabled>
                   <button type="button" className={prodCss.tab} disabled={busy}
                     aria-label={t("removeRelation")}

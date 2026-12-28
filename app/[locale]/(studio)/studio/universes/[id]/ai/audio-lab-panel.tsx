@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { z } from "zod";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
+import { useBrowseUrl } from "@/app/browse-url";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
@@ -74,8 +76,13 @@ export function AudioLabPanel({
   const isId = locale === "id";
   const t = useTranslations("aiStudio");
   const router = useRouter();
-
-  const [tool, setTool] = useState<AudioToolId>("sfx");
+  const { params, pushLocal } = useBrowseUrl();
+  const urlTool = params.get("audioTool") as AudioToolId | null;
+  const validTool = urlTool && urlTool in TOOL_MODEL_MAP ? urlTool : "sfx";
+  const [tool, setTool] = useState<AudioToolId>(validTool);
+  if (urlTool && urlTool in TOOL_MODEL_MAP && urlTool !== tool) {
+    setTool(urlTool);
+  }
   const [prompt, setPrompt] = useState("");
   const [title, setTitle] = useState("");
   const [language, setLanguage] = useState<"en" | "id">(isId ? "id" : "en");
@@ -277,6 +284,7 @@ export function AudioLabPanel({
             aria-selected={tool === btn.id}
             onClick={() => {
               setTool(btn.id);
+              pushLocal({ audioTool: btn.id });
               setQuote(null);
               setError("");
               if (btn.id === "music") setDurationSec(30);
@@ -291,7 +299,7 @@ export function AudioLabPanel({
       {tool === "dialogue" ? (
         <label className={css.field}>
           <FieldCaption required>{t("audioLab.dialogueLabel")}</FieldCaption>
-          <textarea
+          <textarea placeholder={isId ? "Karakter: Halo, apa kabar?" : "Character: Hello, how are you?"}
             required
             rows={5}
             maxLength={3500}
@@ -318,13 +326,13 @@ export function AudioLabPanel({
       <div className={css.fieldRow}>
         <label className={css.field}>
           <FieldCaption>{t("outputTitleLabel")}</FieldCaption>
-          <input maxLength={120} value={title} disabled={busy} onChange={(e) => setTitle(e.target.value)} />
+          <input placeholder={isId ? "mis. Suasana hutan" : "e.g. Forest ambience"} maxLength={120} value={title} disabled={busy} onChange={(e) => setTitle(e.target.value)} />
         </label>
 
         {(tool === "sfx" || tool === "music") && (
           <label className={css.field}>
             <FieldCaption>{t("audioLab.durationLabel")}</FieldCaption>
-            <input
+            <input placeholder={tool === "sfx" ? "6" : "30"}
               type="number"
               min={tool === "sfx" ? 1 : 10}
               max={tool === "sfx" ? 22 : 180}
@@ -387,9 +395,14 @@ export function AudioLabPanel({
         <label className={css.field}>
           <FieldCaption required>{t("audioLab.sourceVideo")}</FieldCaption>
           {videos.length === 0 ? (
-            <p className={css.muted}>
-              {t("audioLab.noVideoHint")} <Link href={`${path}/assets`}>{t("openInMedia")}</Link>
-            </p>
+            <StudioHubEmpty
+              embedded
+              headingLevel={3}
+              icon="video"
+              title={t("audioLab.sourceVideo")}
+              description={t("audioLab.noVideoHint")}
+              action={<Link className={css.btn} href={`${path}/assets`}>{t("openInMedia")}</Link>}
+            />
           ) : (
             <select required value={videoRefId} disabled={busy} onChange={(e) => { setVideoRefId(e.target.value); setQuote(null); }}>
               {videos.map((v) => <option key={v.id} value={v.id}>{v.title}</option>)}
@@ -402,9 +415,14 @@ export function AudioLabPanel({
         <label className={css.field}>
           <FieldCaption required>{t("audioLab.sourceAudio")}</FieldCaption>
           {audios.length === 0 ? (
-            <p className={css.muted}>
-              {t("audioLab.noAudioHint")} <Link href={`${path}/assets`}>{t("openInMedia")}</Link>
-            </p>
+            <StudioHubEmpty
+              embedded
+              headingLevel={3}
+              icon="audio"
+              title={t("audioLab.sourceAudio")}
+              description={t("audioLab.noAudioHint")}
+              action={<Link className={css.btn} href={`${path}/assets`}>{t("openInMedia")}</Link>}
+            />
           ) : (
             <select required value={audioRefId} disabled={busy} onChange={(e) => { setAudioRefId(e.target.value); setQuote(null); }}>
               {audios.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
@@ -416,7 +434,7 @@ export function AudioLabPanel({
       {provider === "live" && (
         <label className={css.checkRow}>
           <input type="checkbox" checked={consent} disabled={busy} required onChange={(e) => setConsent(e.target.checked)} />
-          <span>{t("providerConsent")}</span>
+          <FieldCaption required>{t("providerConsent")}</FieldCaption>
         </label>
       )}
 

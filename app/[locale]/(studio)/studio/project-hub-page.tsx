@@ -44,7 +44,7 @@ export async function ProjectHubPage({ searchParams, view }: { searchParams: Sea
       { title, preview, published },
     ]),
   );
-  return <Suspense fallback={<ProjectHubSkeleton label={messages.studio.loading} />}><ProjectHub key={`${view}:${query.q}`} {...data} view={view}
+  return <Suspense fallback={<ProjectHubSkeleton label={messages.studio.loading} />}><ProjectHub key={view} {...data} view={view}
     studioCopy={messages.studio} portfolioCopy={messages.portfolio}
     portfolio={{ profile: portfolioWorkspace.profile, entries }}
     templates={templates} /></Suspense>;

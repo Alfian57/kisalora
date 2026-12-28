@@ -189,7 +189,7 @@ export async function queueShotMultiTakeOrChunk(
   // Multi-Take Batch (2-3 parallel takes with distinct seeds)
   const requestedCount = Math.min(3, Math.max(2, Math.round(input.takeCount ?? 2)));
   const [{ limits }, activeRows] = await Promise.all([
-    db.transaction((tx) => readEffectivePlan(tx, ownerId, new Date(), row.story.universeId)),
+    db.transaction((tx) => readEffectivePlan(tx, ownerId)),
     db
       .select({ active: count() })
       .from(generationJobs)
@@ -345,7 +345,7 @@ export async function queueAssetMaskInpaint(
   const now = new Date();
 
   const maskAssetId = await db.transaction(async (tx) => {
-    const { limits } = await readEffectivePlan(tx, ownerId, now, source.universeId);
+    const { limits } = await readEffectivePlan(tx, ownerId, now);
     const [{ usage }] = await tx
       .select({
         usage: sql<number>`coalesce(sum(${storedImages.bytes}), 0)`.mapWith(Number),

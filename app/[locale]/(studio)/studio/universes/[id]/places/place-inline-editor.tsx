@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent, type KeyboardEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
+import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import {
@@ -209,6 +210,7 @@ export function PlaceInlineEditor({
         onChange={setName}
         max={120}
         required
+        placeholder={t("placeNamePlaceholder")}
         disabled={busy}
       />
 
@@ -217,7 +219,7 @@ export function PlaceInlineEditor({
         value={placeType}
         controlled
         onChange={(next) => setPlaceType(next || "other")}
-        options={[...typeOptions, { value: "__custom__", label: `+ ${t("customTypeOption")}` }]}
+        options={[...typeOptions, { value: "__custom__", label: t("customTypeOption") }]}
         required
         disabled={busy}
       />
@@ -235,28 +237,30 @@ export function PlaceInlineEditor({
       )}
 
       <div className={cardCss.traitBox}>
-        <small>{t("tags")}</small>
+        <FieldCaption>{t("tags")}</FieldCaption>
         {tags.length > 0 && (
           <ul className={personaCss.traitList}>
             {tags.map((tag) => (
               <li key={tag} className={`${personaCss.traitListItem} ${personaCss.traitEditItem}`} data-tone="green">
-                <span className={personaCss.traitDot} aria-hidden="true" />
                 <span className={personaCss.traitItemText}>{tag}</span>
-                <button
-                  type="button"
-                  className={personaCss.traitRemoveBtn}
-                  disabled={busy}
-                  aria-label={tag}
-                  onClick={() => setTags(tags.filter((v) => v !== tag))}
-                >
-                  <Icon name="close" size={12} />
-                </button>
+                <Tooltip content={t("removeTag", { tag })} wrapDisabled>
+                  <button
+                    type="button"
+                    className={personaCss.traitRemoveBtn}
+                    disabled={busy}
+                    aria-label={t("removeTag", { tag })}
+                    onClick={() => setTags(tags.filter((v) => v !== tag))}
+                  >
+                    <Icon name="close" size={12} />
+                  </button>
+                </Tooltip>
               </li>
             ))}
           </ul>
         )}
         <div className={personaCss.traitAddRow}>
           <input
+            aria-label={t("tags")}
             value={tagDraft}
             maxLength={60}
             disabled={busy}
@@ -286,6 +290,7 @@ export function PlaceInlineEditor({
         multiline
         rows={2}
         max={1600}
+        placeholder={t("summaryPlaceholder")}
         disabled={busy}
       />
 
@@ -297,6 +302,7 @@ export function PlaceInlineEditor({
         multiline
         rows={2}
         max={1600}
+        placeholder={t("atmospherePlaceholder")}
         disabled={busy}
       />
 
@@ -308,6 +314,7 @@ export function PlaceInlineEditor({
         multiline
         rows={2}
         max={1600}
+        placeholder={t("architecturePlaceholder")}
         disabled={busy}
       />
 
@@ -319,6 +326,7 @@ export function PlaceInlineEditor({
         multiline
         rows={2}
         max={2400}
+        placeholder={t("historyPlaceholder")}
         disabled={busy}
       />
 
@@ -330,13 +338,14 @@ export function PlaceInlineEditor({
         multiline
         rows={2}
         max={1600}
+        placeholder={t("secretsPlaceholder")}
         disabled={busy}
         tone="secret"
       />
 
       {characters.length > 0 && (
         <div className={cardCss.traitBox}>
-          <small>{t("linkedCharacters")}</small>
+          <FieldCaption>{t("linkedCharacters")}</FieldCaption>
           <div className={worldProfileCss.checkGrid}>
             {characters.map((ch) => (
               <label key={ch.value} className={worldProfileCss.checkItem}>
@@ -355,7 +364,7 @@ export function PlaceInlineEditor({
 
       {stories.length > 0 && (
         <div className={cardCss.traitBox}>
-          <small>{t("linkedStories")}</small>
+          <FieldCaption>{t("linkedStories")}</FieldCaption>
           <div className={worldProfileCss.checkGrid}>
             {stories.map((st) => (
               <label key={st.value} className={worldProfileCss.checkItem}>
@@ -372,13 +381,10 @@ export function PlaceInlineEditor({
         </div>
       )}
 
-      <div
-        className={cardCss.traitBox}
-        style={{ borderColor: "rgba(223, 190, 120, 0.35)", display: "grid", gap: 8 }}
-      >
-        <small style={{ color: "#DFBE78" }}>
+      <div className={cardCss.traitBox}>
+        <FieldCaption>
           {isId ? "3 Aturan Emas Lokasi & State Lingkungan" : "Location Golden 3 Rules & Environment State"}
-        </small>
+        </FieldCaption>
         <CardField
           title={isId ? "Jangkar Spasial (Objek Patokan Besar)" : "Spatial Anchor (Prominent Landmark Object)"}
           value={spatialAnchor}

@@ -219,7 +219,6 @@ POST /generation/jobs with Idempotency-Key header (unique per operation) and bod
 - `POST /api/v1/admin/generation-jobs/:id/resolve` — admin audited `release` or `recover` action for `RECONCILIATION` AI jobs.
 - `POST /api/webhooks/elevenlabs` — ElevenLabs HMAC-SHA256 verified webhook receiver (`elevenlabs-signature`, gated by `ELEVENLABS_WEBHOOK_ENABLED=true`, 5-min replay window, incremental 1 MB cap, DB IP rate limit).
 - `GET /api/v1/marketplace` (public), `GET/POST /api/v1/marketplace/listings`, `PATCH/DELETE /api/v1/marketplace/listings/:id`, `POST /api/v1/marketplace/listings/:id/purchase`, `GET /api/v1/admin/marketplace`, `PATCH /api/v1/admin/marketplace/:id` — Creator Marketplace browse, publish, moderation, and idempotent 80/20 purchase.
-- `GET/POST /api/v1/billing/project-pass` — list active One-Project Passes or create a `$14 USD` / 30-day single-universe checkout intent (`mock` or Dodo).
 - `POST /api/v1/shots/:id/visual-consistency` — deterministic Sharp visual consistency scoring + optional consent/role/plan-gated OpenRouter vision augmentation.
 - `GET/POST /api/v1/teams`, `GET/PATCH/DELETE /api/v1/teams/:id`, `POST /api/v1/teams/:id/invitations`, `POST /api/v1/teams/invitations/accept`, `DELETE /api/v1/teams/:id/members/:memberId`, `PATCH /api/v1/universes/:id/team` — Organization / Team Workspaces CRUD, hashed invitations, seat-cap enforcement, and project linking.
 

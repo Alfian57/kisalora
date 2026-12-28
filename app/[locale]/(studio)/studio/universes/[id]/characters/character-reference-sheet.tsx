@@ -373,7 +373,7 @@ export function CharacterReferenceSheet({
               />
             ) : (
               <div className={css.slotEmptyPlaceholder}>
-                <span className={css.slotEmptyIcon}><Icon name="user" size={20} /></span>
+                <Icon name="user" size={24} className={css.slotEmptyIcon} />
                 <span>{isId ? "Belum ada Master Sheet (16:9 · 2K)" : "No Master Sheet yet (16:9 · 2K)"}</span>
               </div>
             )}
@@ -406,8 +406,9 @@ export function CharacterReferenceSheet({
                     <button
                       key={mode}
                       type="button"
-                      className={inspectMode === mode ? prodCss.primary : prodCss.btn}
-                      style={{ padding: "2px 8px", fontSize: 11 }}
+                      className={prodCss.tab}
+                      aria-pressed={inspectMode === mode}
+                      style={{ padding: "2px 8px", fontSize: 11, minHeight: 28 }}
                       onClick={() => setInspectMode(mode)}
                     >
                       {mode === "color"
@@ -719,7 +720,7 @@ export function CharacterReferenceSheet({
           </dl>
         )}
         {!quoteLoading && quotePreview?.insufficient && (
-          <p role="alert" style={{ margin: "10px 0 0", color: "var(--danger, #c62828)" }}>
+          <p role="alert" style={{ margin: "10px 0 0", color: "var(--studio-danger)" }}>
             {isId ? "Saldo kredit tidak mencukupi untuk aksi ini." : "Insufficient credits for this generation."}
           </p>
         )}

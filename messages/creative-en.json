@@ -342,7 +342,7 @@
   "cameraAnglePreset": "Camera Angle",
   "cameraMovementPreset": "Camera Movement",
   "cameraLensPreset": "Lens Preset",
-  "visualPrompt": "Visual Prompt (optional)",
+  "visualPrompt": "Visual Prompt",
   "cameraModes": {
     "auto": "Automatic (Smart Director)",
     "manual": "Manual Preset"

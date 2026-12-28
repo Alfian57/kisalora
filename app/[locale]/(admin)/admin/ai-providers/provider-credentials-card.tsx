@@ -2,15 +2,22 @@
 
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { z } from "zod";
+import { ConfirmationDialog } from "@/app/confirmation-button";
 import { FieldCaption } from "@/app/form-fields";
+import { PasswordInput } from "@/app/password-input";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
+import dialogStyles from "@/app/dialog.module.css";
 import workspace from "@/app/workspace.module.css";
 import { formatAppDateTime } from "@/lib/time/jakarta";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { AdminProviderSnapshot } from "@/modules/admin/ai-providers";
 import { AdminApiError, adminRequest } from "../admin-api";
-import { AdminStatus } from "../admin-ui";
+import { AdminEmpty, AdminStatus } from "../admin-ui";
 import styles from "../admin.module.css";
+
+type CredentialItem = AdminProviderSnapshot["keys"][number];
 
 export function ProviderCredentialsCard({
   snapshot,
@@ -26,16 +33,21 @@ export function ProviderCredentialsCard({
   const { provider, keys, hasEnvFallback, adcHint } = snapshot;
   const isVertex = provider === "vertex";
 
+  const [addOpen, setAddOpen] = useState(false);
   const [label, setLabel] = useState("");
   const [secret, setSecret] = useState("");
   const [priority, setPriority] = useState("10");
   const [makeActive, setMakeActive] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [busyKeyId, setBusyKeyId] = useState<string | null>(null);
-  const [rotatingKeyId, setRotatingKeyId] = useState<string | null>(null);
-  const [rotateSecret, setRotateSecret] = useState("");
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [error, setError] = useState("");
+
+  const [busyKeyId, setBusyKeyId] = useState<string | null>(null);
+  const [rotatingKey, setRotatingKey] = useState<CredentialItem | null>(null);
+  const [rotateSecret, setRotateSecret] = useState("");
+  const [deletingKey, setDeletingKey] = useState<CredentialItem | null>(null);
+
+  const showSecretLabel = isId ? "Tampilkan secret" : "Show secret";
+  const hideSecretLabel = isId ? "Sembunyikan secret" : "Hide secret";
 
   async function handleJsonFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -71,6 +83,7 @@ export function ProviderCredentialsCard({
       setSecret("");
       setPriority("10");
       setMakeActive(false);
+      setAddOpen(false);
       notifySuccess(isId ? "Kredensial terenkripsi berhasil ditambahkan." : "Encrypted credential added.");
       await onUpdated();
     } catch (err) {
@@ -103,7 +116,7 @@ export function ProviderCredentialsCard({
         z.unknown(),
       );
       if (payload.secret) {
-        setRotatingKeyId(null);
+        setRotatingKey(null);
         setRotateSecret("");
       }
       notifySuccess(successMsg);
@@ -127,15 +140,19 @@ export function ProviderCredentialsCard({
         { method: "DELETE" },
         z.unknown(),
       );
-      setConfirmDeleteId(null);
+      setDeletingKey(null);
       notifySuccess(isId ? "Kredensial dihapus." : "Credential deleted.");
       await onUpdated();
     } catch (err) {
       if (err instanceof AdminApiError && err.code === "ADMIN_REAUTH_REQUIRED") {
-        onReauthRequired(() => removeKey(keyId));
+        setDeletingKey(null);
+        onReauthRequired(async () => {
+          const msg = await removeKey(keyId);
+          if (msg) notifyError(msg);
+        });
         return;
       }
-      notifyError(isId ? "Gagal menghapus kredensial." : "Failed to delete credential.");
+      return isId ? "Gagal menghapus kredensial." : "Failed to delete credential.";
     } finally {
       setBusyKeyId(null);
     }
@@ -163,120 +180,79 @@ export function ProviderCredentialsCard({
   }
 
   return (
-    <section className={workspace.panel} style={{ padding: "1.1rem", display: "grid", gap: "1rem" }}>
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, flexWrap: "wrap" }}>
+    <section className={`${workspace.panel} ${styles.panelCard}`}>
+      <header className={styles.panelHeader}>
         <div>
-          <h3 className={workspace.cardTitle} style={{ margin: 0 }}>
+          <h3 className={`${workspace.cardTitle} ${styles.cardTitleReset}`}>
             {isVertex
-              ? (isId ? "Kredensial GCP Vertex AI (DB Terenkripsi + Server ADC/WIF)" : "Vertex AI Credentials (Encrypted DB Pool + Server ADC/WIF)")
-              : (isId ? "Pool API Key Terenkripsi (Sticky-Until-Error)" : "Encrypted API Key Pool (Sticky-Until-Error)")}
+              ? (isId ? "Kredensial GCP Vertex AI" : "Vertex AI Credentials")
+              : (isId ? "Pool API Key Terenkripsi" : "Encrypted API Key Pool")}
           </h3>
-          <p className={styles.muted} style={{ margin: "0.2rem 0 0" }}>
+          <p className={styles.cardSubtext}>
             {isVertex
               ? (isId
-                  ? "Unggah JSON Service Account / WIF (dienkripsi AES-256-GCM, diproses 100% di memori) atau gunakan ADC/WIF server."
-                  : "Upload GCP Service Account / WIF JSON (AES-256-GCM encrypted, processed 100% in-memory) or rely on server ADC/WIF.")
+                  ? "JSON Service Account / WIF terenkripsi AES-256-GCM atau ADC/WIF server."
+                  : "AES-256-GCM encrypted GCP Service Account / WIF JSON or server ADC/WIF.")
               : (isId
-                  ? "Secret lengkap tidak pernah dikirim ulang ke browser; key aktif dipakai terus hingga error lalu berpindah ke cadangan."
-                  : "Raw secrets are never returned to the browser; active primary key stays sticky until failover.")}
+                  ? "Secret disimpan terenkripsi; key aktif dipakai terus hingga failover otomatis."
+                  : "Raw secrets are encrypted at rest; primary active key stays sticky until failover.")}
           </p>
         </div>
-        <AdminStatus tone={hasEnvFallback ? "success" : "neutral"}>
-          {isVertex
-            ? (adcHint?.configured
-                ? `Server ADC/WIF: ${adcHint.source}`
-                : (isId ? "Server ADC tidak terdeteksi" : "No server ADC detected"))
-            : (hasEnvFallback
-                ? (isId ? "Env fallback tersedia" : "Env fallback set")
-                : (isId ? "Hanya DB pool" : "DB pool only"))}
-        </AdminStatus>
-      </header>
-
-      <form onSubmit={handleAddForm} style={{ display: "grid", gap: "0.7rem", padding: "0.85rem", borderRadius: 10, border: "1px solid rgba(255,255,255,0.08)" }}>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "0.65rem" }}>
-          <label>
-            <FieldCaption required>{isId ? "Label Kredensial" : "Credential Label"}</FieldCaption>
-            <input required minLength={2} maxLength={80} disabled={adding} placeholder={isVertex ? "Vertex Prod SA #1" : "Primary Production Key"} value={label} onChange={(e) => setLabel(e.target.value)} />
-          </label>
-          <label>
-            <FieldCaption>{isId ? "Prioritas (kecil = utama)" : "Priority (lower = first)"}</FieldCaption>
-            <input type="number" min={0} max={1000} disabled={adding} value={priority} onChange={(e) => setPriority(e.target.value)} />
-          </label>
-          <label className={styles.checkbox} style={{ alignSelf: "end", paddingBottom: "0.45rem" }}>
-            <input type="checkbox" checked={makeActive} disabled={adding} onChange={(e) => setMakeActive(e.target.checked)} />
-            {isId ? "Jadikan key aktif utama" : "Set as active primary"}
-          </label>
-        </div>
-
-        {isVertex ? (
-          <div style={{ display: "grid", gap: "0.5rem" }}>
-            <label>
-              <FieldCaption>{isId ? "Unggah file JSON Service Account / WIF" : "Upload Service Account / WIF .json file"}</FieldCaption>
-              <input type="file" accept=".json,application/json" disabled={adding} onChange={(e) => void handleJsonFile(e)} />
-            </label>
-            <label>
-              <FieldCaption required>{isId ? "Atau tempel JSON kredensial GCP" : "Or paste GCP credential JSON"}</FieldCaption>
-              <textarea
-                rows={4}
-                required
-                disabled={adding}
-                autoComplete="off"
-                spellCheck={false}
-                placeholder='{"type":"service_account","project_id":"...","private_key":"-----BEGIN PRIVATE KEY-----...","client_email":"..."}'
-                value={secret}
-                onChange={(e) => setSecret(e.target.value)}
-              />
-            </label>
-          </div>
-        ) : (
-          <label>
-            <FieldCaption required>API Key</FieldCaption>
-            <input
-              type="password"
-              required
-              minLength={16}
-              maxLength={512}
-              autoComplete="off"
-              disabled={adding}
-              placeholder={provider === "elevenlabs" ? "sk_..." : "sk-..."}
-              value={secret}
-              onChange={(e) => setSecret(e.target.value)}
-            />
-          </label>
-        )}
-
-        {error && <p className={styles.error} role="alert" style={{ margin: 0 }}>{error}</p>}
-        <div style={{ display: "flex", justifyContent: "flex-end" }}>
-          <button type="submit" className={workspace.primary} disabled={adding || !label.trim() || !secret.trim()}>
-            <Icon name="plus" size={14} />
-            {adding ? (isId ? "Menyimpan..." : "Adding...") : (isId ? "Tambah Kredensial Terenkripsi" : "Add Encrypted Credential")}
+        <div className={styles.statusGroup}>
+          <AdminStatus tone={hasEnvFallback ? "success" : "neutral"}>
+            {isVertex
+              ? (adcHint?.configured
+                  ? `Server ADC/WIF: ${adcHint.source}`
+                  : (isId ? "Server ADC tidak terdeteksi" : "No server ADC"))
+              : (hasEnvFallback
+                  ? (isId ? "Env fallback aktif" : "Env fallback set")
+                  : (isId ? "Hanya DB pool" : "DB pool only"))}
+          </AdminStatus>
+          <button
+            type="button"
+            className={workspace.primary}
+            onClick={() => {
+              setError("");
+              setAddOpen(true);
+            }}
+          >
+            <Icon name="plus" size={15} />
+            {isId ? "Tambah Kredensial" : "Add Credential"}
           </button>
         </div>
-      </form>
+      </header>
 
       {keys.length === 0 ? (
-        <p className={styles.muted} style={{ margin: 0 }}>
-          {isId ? "Belum ada kredensial tersimpan di DB untuk provider ini." : "No encrypted credentials stored in DB for this provider yet."}
-        </p>
+        <AdminEmpty
+          icon="lock"
+          compact
+          title={
+            isId
+              ? "Belum ada kredensial tersimpan di DB untuk provider ini."
+              : "No encrypted credentials stored in DB for this provider yet."
+          }
+        />
       ) : (
-        <div style={{ display: "grid", gap: "0.65rem" }}>
+        <div className={styles.credList}>
           {keys.map((item) => {
             const busy = busyKeyId === item.id;
             const inCooldown = Boolean(item.cooldownUntil && new Date(item.cooldownUntil).getTime() > Date.now());
             return (
-              <article key={item.id} style={{ padding: "0.85rem", borderRadius: 10, border: "1px solid rgba(255,255,255,0.08)", display: "grid", gap: "0.55rem" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <article key={item.id} className={styles.credCard}>
+                <div className={styles.credCardHead}>
                   <div>
-                    <strong>{item.label}</strong>{" "}
-                    <code style={{ opacity: 0.85 }}>{item.keyPrefix}</code>
-                    <div className={styles.muted} style={{ fontSize: "0.8rem" }}>
+                    <div className={styles.credCardTitle}>
+                      <strong>{item.label}</strong>
+                      <code className={styles.tableMono}>{item.keyPrefix}</code>
+                    </div>
+                    <p className={styles.cardSubtext}>
                       {isId ? "Prioritas" : "Priority"} {item.priority}
                       {item.credentialMetadata.projectId ? ` · Project: ${item.credentialMetadata.projectId}` : ""}
                       {item.cachedRemainingCredits !== null ? ` · ${item.cachedRemainingCredits.toLocaleString()} cr` : ""}
                       {item.lastUsedAt ? ` · ${isId ? "Dipakai" : "Used"} ${formatAppDateTime(item.lastUsedAt, isId ? "id" : "en")}` : ""}
-                    </div>
+                    </p>
                   </div>
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <div className={styles.statusGroup}>
                     {item.isActivePointer && <AdminStatus tone="success">{isId ? "Aktif Utama" : "Primary Active"}</AdminStatus>}
                     {!item.isActivePointer && item.enabled && <AdminStatus tone="neutral">{isId ? "Cadangan" : "Backup"}</AdminStatus>}
                     {!item.enabled && <AdminStatus tone="danger">{isId ? "Nonaktif" : "Disabled"}</AdminStatus>}
@@ -286,69 +262,271 @@ export function ProviderCredentialsCard({
                 </div>
 
                 {item.lastErrorMessage && (
-                  <small style={{ color: "#E28A72" }}>
+                  <p className={`${styles.credErrorText} ${styles.cardTitleReset}`}>
                     {item.lastErrorCode ?? "ERROR"}: {item.lastErrorMessage}
-                  </small>
+                  </p>
                 )}
 
-                {rotatingKeyId === item.id && (
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                    <input
-                      type={isVertex ? "text" : "password"}
-                      autoComplete="off"
-                      placeholder={isVertex ? (isId ? "Tempel JSON baru..." : "Paste rotated JSON...") : (isId ? "Tempel API key baru..." : "Paste rotated API key...")}
-                      value={rotateSecret}
-                      onChange={(e) => setRotateSecret(e.target.value)}
-                      style={{ flex: "1 1 220px" }}
-                    />
-                    <button type="button" className={workspace.primary} disabled={busy || !rotateSecret.trim()} onClick={() => void mutateKey(item.id, { secret: rotateSecret.trim() }, isId ? "Kredensial dirotasi." : "Credential rotated.")}>
-                      {isId ? "Simpan Rotasi" : "Save Rotation"}
-                    </button>
-                    <button type="button" className={workspace.secondary} onClick={() => { setRotatingKeyId(null); setRotateSecret(""); }}>
-                      {isId ? "Batal" : "Cancel"}
-                    </button>
-                  </div>
-                )}
-
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <div className={styles.credCardActions}>
                   <button type="button" className={workspace.secondary} disabled={busy} onClick={() => void checkKey(item.id)}>
-                    <Icon name="refresh" size={13} />{isId ? "Cek Kesehatan" : "Check Health"}
+                    <Icon name="refresh" size={14} />{isId ? "Cek Kesehatan" : "Check Health"}
                   </button>
                   {!item.isActivePointer && item.enabled && (
-                    <button type="button" className={workspace.secondary} disabled={busy} onClick={() => void mutateKey(item.id, { makeActive: true }, isId ? "Dipilih sebagai utama." : "Set as primary active.")}>
+                    <button
+                      type="button"
+                      className={workspace.secondary}
+                      disabled={busy}
+                      onClick={() => void mutateKey(item.id, { makeActive: true }, isId ? "Dipilih sebagai utama." : "Set as primary active.")}
+                    >
                       {isId ? "Jadikan Utama" : "Set Primary"}
                     </button>
                   )}
-                  <button type="button" className={workspace.secondary} disabled={busy} onClick={() => void mutateKey(item.id, { enabled: !item.enabled }, item.enabled ? (isId ? "Kredensial dinonaktifkan." : "Credential disabled.") : (isId ? "Kredensial diaktifkan." : "Credential enabled."))}>
+                  <button
+                    type="button"
+                    className={workspace.secondary}
+                    disabled={busy}
+                    onClick={() =>
+                      void mutateKey(
+                        item.id,
+                        { enabled: !item.enabled },
+                        item.enabled
+                          ? (isId ? "Kredensial dinonaktifkan." : "Credential disabled.")
+                          : (isId ? "Kredensial diaktifkan." : "Credential enabled."),
+                      )
+                    }
+                  >
                     {item.enabled ? (isId ? "Nonaktifkan" : "Disable") : (isId ? "Aktifkan" : "Enable")}
                   </button>
                   {(inCooldown || item.consecutiveErrors > 0) && (
-                    <button type="button" className={workspace.secondary} disabled={busy} onClick={() => void mutateKey(item.id, { clearCooldown: true }, isId ? "Cooldown & error direset." : "Cooldown & error count reset.")}>
+                    <button
+                      type="button"
+                      className={workspace.secondary}
+                      disabled={busy}
+                      onClick={() => void mutateKey(item.id, { clearCooldown: true }, isId ? "Cooldown & error direset." : "Cooldown & error count reset.")}
+                    >
                       {isId ? "Reset Cooldown" : "Reset Cooldown"}
                     </button>
                   )}
-                  <button type="button" className={workspace.secondary} disabled={busy} onClick={() => { setRotatingKeyId(item.id); setRotateSecret(""); }}>
+                  <button
+                    type="button"
+                    className={workspace.secondary}
+                    disabled={busy}
+                    onClick={() => {
+                      setRotatingKey(item);
+                      setRotateSecret("");
+                    }}
+                  >
                     {isId ? "Rotasi" : "Rotate"}
                   </button>
-                  {confirmDeleteId === item.id ? (
-                    <>
-                      <button type="button" className={workspace.primary} disabled={busy} onClick={() => void removeKey(item.id)}>
-                        {isId ? "Konfirmasi Hapus" : "Confirm Delete"}
-                      </button>
-                      <button type="button" className={workspace.secondary} disabled={busy} onClick={() => setConfirmDeleteId(null)}>
-                        {isId ? "Batal" : "Cancel"}
-                      </button>
-                    </>
-                  ) : (
-                    <button type="button" className={workspace.secondary} disabled={busy} onClick={() => setConfirmDeleteId(item.id)}>
-                      <Icon name="trash" size={13} />{isId ? "Hapus" : "Delete"}
+                  <Tooltip content={isId ? "Hapus kredensial" : "Delete credential"} side="top">
+                    <button
+                      type="button"
+                      className={styles.iconActionBtn}
+                      data-tone="danger"
+                      aria-label={`${isId ? "Hapus" : "Delete"} ${item.label}`}
+                      disabled={busy}
+                      onClick={() => setDeletingKey(item)}
+                    >
+                      <Icon name="trash" size={15} />
                     </button>
-                  )}
+                  </Tooltip>
                 </div>
               </article>
             );
           })}
         </div>
+      )}
+
+      <StudioActionDialog
+        open={addOpen}
+        wide
+        busy={adding}
+        title={isId ? "Tambah Kredensial Terenkripsi" : "Add Encrypted Credential"}
+        description={
+          isVertex
+            ? (isId ? "Unggah atau tempel JSON Service Account / WIF untuk Vertex AI." : "Upload or paste a GCP Service Account / WIF JSON credential.")
+            : (isId ? "Tambahkan API key baru ke pool terenkripsi provider." : "Add a new encrypted API key to this provider pool.")
+        }
+        onClose={() => setAddOpen(false)}
+      >
+        <form className={`${styles.adminForm} ${styles.dialogForm}`} onSubmit={handleAddForm} aria-busy={adding}>
+          <div className={dialogStyles.cols2}>
+            <label>
+              <FieldCaption required>{isId ? "Label Kredensial" : "Credential Label"}</FieldCaption>
+              <input
+                required
+                minLength={2}
+                maxLength={80}
+                disabled={adding}
+                placeholder={isVertex ? "Vertex Prod SA #1" : "Primary Production Key"}
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+              />
+            </label>
+            <label>
+              <FieldCaption>{isId ? "Prioritas (kecil = utama)" : "Priority (lower = first)"}</FieldCaption>
+              <input
+                placeholder="10"
+                type="number"
+                min={0}
+                max={1000}
+                disabled={adding}
+                value={priority}
+                onChange={(e) => setPriority(e.target.value)}
+              />
+            </label>
+          </div>
+
+          {isVertex ? (
+            <>
+              <label>
+                <FieldCaption>{isId ? "Unggah file JSON Service Account / WIF" : "Upload Service Account / WIF .json"}</FieldCaption>
+                <input
+                  type="file"
+                  className={styles.fileInput}
+                  accept=".json,application/json"
+                  disabled={adding}
+                  onChange={(e) => void handleJsonFile(e)}
+                />
+              </label>
+              <label>
+                <FieldCaption required>{isId ? "JSON Kredensial GCP" : "GCP Credential JSON"}</FieldCaption>
+                <textarea
+                  rows={5}
+                  required
+                  disabled={adding}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder='{"type":"service_account","project_id":"...","private_key":"-----BEGIN PRIVATE KEY-----...","client_email":"..."}'
+                  value={secret}
+                  onChange={(e) => setSecret(e.target.value)}
+                />
+              </label>
+            </>
+          ) : (
+            <label>
+              <FieldCaption required>API Key</FieldCaption>
+              <PasswordInput
+                required
+                minLength={16}
+                maxLength={512}
+                autoComplete="off"
+                disabled={adding}
+                placeholder="sk_..."
+                showLabel={showSecretLabel}
+                hideLabel={hideSecretLabel}
+                value={secret}
+                onChange={(e) => setSecret(e.target.value)}
+              />
+            </label>
+          )}
+
+          <label className={styles.checkbox}>
+            <input type="checkbox" checked={makeActive} disabled={adding} onChange={(e) => setMakeActive(e.target.checked)} />
+            {isId ? "Jadikan key aktif utama" : "Set as active primary"}
+          </label>
+
+          {error && <p className={styles.error} role="alert">{error}</p>}
+
+          <div className={styles.formActions}>
+            <button type="button" className={workspace.secondary} disabled={adding} onClick={() => setAddOpen(false)}>
+              {isId ? "Batal" : "Cancel"}
+            </button>
+            <button type="submit" className={workspace.primary} disabled={adding || !label.trim() || !secret.trim()}>
+              <Icon name="plus" size={14} />
+              {adding ? (isId ? "Menyimpan..." : "Adding...") : (isId ? "Simpan Kredensial" : "Save Credential")}
+            </button>
+          </div>
+        </form>
+      </StudioActionDialog>
+
+      <StudioActionDialog
+        open={Boolean(rotatingKey)}
+        wide={isVertex}
+        busy={Boolean(rotatingKey && busyKeyId === rotatingKey.id)}
+        title={rotatingKey ? `${isId ? "Rotasi Kredensial" : "Rotate Credential"} · ${rotatingKey.label}` : ""}
+        onClose={() => {
+          setRotatingKey(null);
+          setRotateSecret("");
+        }}
+      >
+        {rotatingKey && (
+          <form
+            className={`${styles.adminForm} ${styles.dialogForm}`}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!rotateSecret.trim()) return;
+              void mutateKey(
+                rotatingKey.id,
+                { secret: rotateSecret.trim() },
+                isId ? "Kredensial dirotasi." : "Credential rotated.",
+              );
+            }}
+          >
+            <label>
+              <FieldCaption required>{isVertex ? (isId ? "JSON Kredensial Baru" : "New Credential JSON") : (isId ? "API Key Baru" : "New API Key")}</FieldCaption>
+              {isVertex ? (
+                <textarea
+                  rows={5}
+                  required
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder={isId ? "Tempel JSON Service Account baru..." : "Paste rotated Service Account JSON..."}
+                  value={rotateSecret}
+                  onChange={(e) => setRotateSecret(e.target.value)}
+                />
+              ) : (
+                <PasswordInput
+                  required
+                  minLength={16}
+                  maxLength={512}
+                  autoComplete="off"
+                  placeholder={isId ? "Tempel API key baru..." : "Paste rotated API key..."}
+                  showLabel={showSecretLabel}
+                  hideLabel={hideSecretLabel}
+                  value={rotateSecret}
+                  onChange={(e) => setRotateSecret(e.target.value)}
+                />
+              )}
+            </label>
+            <div className={styles.formActions}>
+              <button
+                type="button"
+                className={workspace.secondary}
+                disabled={busyKeyId === rotatingKey.id}
+                onClick={() => {
+                  setRotatingKey(null);
+                  setRotateSecret("");
+                }}
+              >
+                {isId ? "Batal" : "Cancel"}
+              </button>
+              <button
+                type="submit"
+                className={workspace.primary}
+                disabled={busyKeyId === rotatingKey.id || !rotateSecret.trim()}
+              >
+                <Icon name="save" size={14} />
+                {isId ? "Simpan Rotasi" : "Save Rotation"}
+              </button>
+            </div>
+          </form>
+        )}
+      </StudioActionDialog>
+
+      {deletingKey && (
+        <ConfirmationDialog
+          title={isId ? "Hapus Kredensial" : "Delete Credential"}
+          label={isId ? "Hapus" : "Delete"}
+          destructive
+          message={
+            isId
+              ? `Hapus kredensial "${deletingKey.label}" (${deletingKey.keyPrefix}) dari pool terenkripsi?`
+              : `Delete credential "${deletingKey.label}" (${deletingKey.keyPrefix}) from the encrypted pool?`
+          }
+          onConfirm={() => removeKey(deletingKey.id)}
+          onClose={() => setDeletingKey(null)}
+        />
       )}
     </section>
   );

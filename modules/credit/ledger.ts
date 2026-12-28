@@ -28,7 +28,6 @@ export type CreditGrantSource =
   | "ADJUSTMENT"
   | "REFERRAL"
   | "MARKETPLACE"
-  | "PROJECT_PASS"
   | "BONUS_RESET";
 
 export async function grantCredit(

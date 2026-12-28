@@ -38,7 +38,7 @@ export async function quoteAutoCaption(ownerId: string, storyId: string, input: 
       .where(and(eq(stories.id, storyId), isNull(stories.deletedAt), isNull(universes.deletedAt)));
     if (!story) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
     if (story.ownerId !== ownerId || story.archivedAt) throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
-    const { code: planCode, limits } = await readEffectivePlan(tx, ownerId, now, story.universeId);
+    const { code: planCode, limits } = await readEffectivePlan(tx, ownerId, now);
     const [model] = await tx.select().from(generationModelCatalog).where(and(
       eq(generationModelCatalog.code, "audio-scribe"), eq(generationModelCatalog.active, true), eq(generationModelCatalog.enabled, true)));
     if (!model) throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");

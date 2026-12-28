@@ -3,6 +3,9 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
+import { BrowseSearchInput } from "@/app/browse-search-input";
+import { useBrowseUrl, useLocalBrowseSearch } from "@/app/browse-url";
 import { Icon, type IconName } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import { Still } from "../creative-ui";
@@ -62,8 +65,9 @@ export function UniverseContextPanel({
   onClearReferences: () => void;
 }) {
   const t = useTranslations("aiStudio");
-  const [query, setQuery] = useState("");
-  const [showAllRefs, setShowAllRefs] = useState(false);
+  const { query, onSearch } = useLocalBrowseSearch("contextQ");
+  const { params, pushLocal } = useBrowseUrl();
+  const showAllRefs = params.get("contextRefs") === "all";
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
   const supportsRefs = activeTab === "image" || activeTab === "video";
@@ -178,30 +182,24 @@ export function UniverseContextPanel({
 
       <div className={css.ctxSearch}>
         <Icon name="search" size={14} />
-        <input
-          type="search"
-          value={query}
-          placeholder={t("contextSearchPlaceholder")}
-          aria-label={t("contextSearchPlaceholder")}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+        <BrowseSearchInput query={query} onSearch={onSearch} placeholder={t("contextSearchPlaceholder")}
+          label={t("contextSearchPlaceholder")} />
         {query && (
-          <button
-            type="button"
-            className={css.ctxClearSearch}
-            aria-label={t("cancel")}
-            onClick={() => setQuery("")}
-          >
-            <Icon name="close" size={12} />
-          </button>
+          <Tooltip content={t("cancel")} side="top">
+            <button
+              type="button"
+              className={css.ctxClearSearch}
+              aria-label={t("cancel")}
+              onClick={() => onSearch("")}
+            >
+              <Icon name="close" size={12} />
+            </button>
+          </Tooltip>
         )}
       </div>
 
       {cleanQuery && !hasAnyMatch ? (
-        <div className={css.ctxEmpty}>
-          <Icon name="search" size={18} />
-          <span>{t("contextNoMatch")}</span>
-        </div>
+        <StudioHubEmpty embedded headingLevel={3} icon="search" title={t("contextNoMatch")} />
       ) : (
         <div className={css.ctxGroups}>
           {matchesStyle && (
@@ -253,8 +251,8 @@ export function UniverseContextPanel({
                           data-inserted={inserted || refActive || undefined}
                         >
                           <div className={css.ctxCardBody}>
-                            <span className={css.ctxAvatar}>
-                              <Still id={ch.imageId} alt={ch.name} icon="user" />
+                            <span className={css.ctxAvatar} data-empty={!ch.imageId || undefined}>
+                              <Still id={ch.imageId} alt={ch.name} icon="user" size={18} />
                             </span>
                             <div className={css.ctxCardText}>
                               <strong className={css.ctxEntityName}>{ch.name}</strong>
@@ -320,8 +318,8 @@ export function UniverseContextPanel({
                           data-inserted={inserted || refActive || undefined}
                         >
                           <div className={css.ctxCardBody}>
-                            <span className={css.ctxAvatar}>
-                              <Still id={pl.imageId} alt={pl.name} icon="mapPin" />
+                            <span className={css.ctxAvatar} data-empty={!pl.imageId || undefined}>
+                              <Still id={pl.imageId} alt={pl.name} icon="mapPin" size={18} />
                             </span>
                             <div className={css.ctxCardText}>
                               <strong className={css.ctxEntityName}>{pl.name}</strong>
@@ -381,8 +379,8 @@ export function UniverseContextPanel({
                         data-inserted={inserted || refActive || undefined}
                       >
                         <div className={css.ctxCardBody}>
-                          <span className={css.ctxAvatar}>
-                            <Still id={entry.imageId} alt={entry.name} icon="book" />
+                          <span className={css.ctxAvatar} data-empty={!entry.imageId || undefined}>
+                            <Still id={entry.imageId} alt={entry.name} icon="book" size={18} />
                           </span>
                           <div className={css.ctxCardText}>
                             <strong className={css.ctxEntityName}>{entry.name}</strong>
@@ -462,7 +460,7 @@ export function UniverseContextPanel({
                 !supportsRefs ? (
                   <p className={css.ctxNotice}>{t("contextRefVoiceHint")}</p>
                 ) : filteredImages.length === 0 ? (
-                  <p className={css.muted}>{t("noReferences")}</p>
+                  <StudioHubEmpty embedded headingLevel={3} icon="image" title={t("referencesHeading")} description={t("noReferences")} />
                 ) : (
                   <>
                     <div className={css.refGrid}>
@@ -499,7 +497,7 @@ export function UniverseContextPanel({
                       <button
                         type="button"
                         className={css.ctxExpandBtn}
-                        onClick={() => setShowAllRefs((v) => !v)}
+                        onClick={() => pushLocal({ contextRefs: showAllRefs ? null : "all" })}
                       >
                         {showAllRefs
                           ? t("contextShowLess")

@@ -4,10 +4,12 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import ui from "@/app/workspace.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import { DEFAULT_PROJECT_THUMBNAIL_URL } from "@/modules/asset/defaults";
 import { requestError } from "../../../studio-actions";
 import { mediaPath } from "../creative-ui";
 import overviewStyles from "../overview.module.css";
@@ -123,18 +125,12 @@ export function ProjectThumbnailCard({
           {currentCoverId ? (
             <Image src={mediaPath(currentCoverId)} alt={universeName} fill unoptimized sizes="(max-width: 720px) 100vw, 420px" />
           ) : (
-            <div className={css.previewEmpty}>
-              <span className={css.previewEmptyIcon} aria-hidden="true"><Icon name="image" size={26} /></span>
-              <strong>{t("noCoverTitle")}</strong>
-              <p>{t("noCoverHint")}</p>
-            </div>
+            <Image src={DEFAULT_PROJECT_THUMBNAIL_URL} alt={universeName} fill sizes="(max-width: 720px) 100vw, 420px" />
           )}
-          <span className={css.previewBadge}>
-            {currentCoverId ? t("currentBadge") : t("autoBadge")}
-          </span>
         </div>
 
         <div className={css.cardActionsColumn}>
+          <span className={css.coverStatus}>{currentCoverId ? t("currentBadge") : t("autoBadge")}</span>
           <div
             className={css.dropzone}
             data-dragging={dragging || undefined}
@@ -239,7 +235,18 @@ export function ProjectThumbnailCard({
             })}
           </div>
         ) : (
-          <p className={css.galleryEmpty}>{t("galleryEmpty")}</p>
+          <StudioHubEmpty
+            embedded
+            headingLevel={3}
+            icon="image"
+            title={t("galleryTitle", { count: 0 })}
+            description={t("galleryEmpty")}
+            action={(
+              <button type="button" className={ui.secondary} onClick={() => fileInputRef.current?.click()}>
+                <Icon name="upload" size={14} />{t("uploadButton")}
+              </button>
+            )}
+          />
         )}
       </div>
 

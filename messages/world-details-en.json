@@ -1,4 +1,5 @@
 {
+  "relatedRecord": "Related entry",
   "title": "Detailed World Codex",
   "subtitle": "Editable anytime — explain every facet of this world entry clearly.",
   "edit": "Edit details",
@@ -26,7 +27,7 @@
   "addRelation": "Link world entry",
   "relationLabel": "Relationship label",
   "relationLabelPlaceholder": "e.g. Controls, Founded during, Counters",
-  "relationNotes": "Notes (optional)",
+  "relationNotes": "Notes",
   "conflictError": "Updated elsewhere. Reload to get the latest version.",
   "saveFailed": "Could not save details. Please try again.",
   "customCategoryOption": "+ Custom category…",

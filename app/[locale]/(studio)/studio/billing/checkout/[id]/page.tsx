@@ -18,7 +18,7 @@ import { BillingAction } from "../../billing-actions";
 export const instant = false;
 
 export default async function CheckoutPage({ params }: PageProps<"/[locale]/studio/billing/checkout/[id]">) {
-  const [locale, { billing: copy, projectPass }, t, pricing, format, { id }] = await Promise.all([
+  const [locale, { billing: copy }, t, pricing, format, { id }] = await Promise.all([
     getLocale(),
     getMessages(),
     getTranslations("billing"),
@@ -35,7 +35,7 @@ export default async function CheckoutPage({ params }: PageProps<"/[locale]/stud
     throw error;
   });
   const state = z.enum(checkoutStates).parse(intent.status);
-  const name = checkoutName(intent, { projectPass: projectPass.title, plan: pricing, pack: (code) => t(`packs.${code}`) });
+  const name = checkoutName(intent, { plan: pricing, pack: (code) => t(`packs.${code}`) });
   const expired = state === "PENDING" && intent.expiresAt <= new Date();
   const statusKey = expired ? "EXPIRED" : state;
   const statusLabel = expired ? copy.expired : t(`status.${state}`);
@@ -74,8 +74,7 @@ export default async function CheckoutPage({ params }: PageProps<"/[locale]/stud
         <header className={css.checkoutHead}>
           <div className={css.checkoutTopMeta}>
             <span className={css.statusIndicator} data-status={statusKey} role="status">
-              <span className={css.statusDot} aria-hidden="true" />
-              <span>{statusLabel}</span>
+              {statusLabel}
             </span>
             <span className={css.checkoutOrderId}>#{intent.id.slice(0, 8)}</span>
           </div>

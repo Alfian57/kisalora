@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { useBrowseUrl } from "@/app/browse-url";
 import { Icon } from "@/app/studio-icon";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
@@ -89,7 +90,7 @@ export function AiStudioWorkspace({
 }: Props) {
   const t = useTranslations("aiStudio");
   const router = useRouter();
-  const { params, push } = useBrowseUrl();
+  const { params, pushLocal } = useBrowseUrl();
   const urlTab = params.get("tab");
   const tab: StudioTab = validTabs.includes(urlTab as StudioTab)
     ? (urlTab as StudioTab)
@@ -99,7 +100,7 @@ export function AiStudioWorkspace({
 
   function selectTab(next: StudioTab) {
     if (next === tab && urlTab === next) return;
-    push({ tab: next });
+    pushLocal({ tab: next });
   }
   const [promptDraft, setPromptDraft] = useState(initialPrompt);
   const [scenePromptDraft, setScenePromptDraft] = useState(initialPrompt);
@@ -307,7 +308,7 @@ export function AiStudioWorkspace({
           content: (
             <div className={css.queueList} data-tour="ai-queue">
               {jobs.length === 0 ? (
-                <p className={css.muted}>{t("emptyQueue")}</p>
+                <StudioHubEmpty embedded headingLevel={3} icon="history" title={t("queuePanel")} description={t("emptyQueue")} />
               ) : (
                 jobs.map((job) => (
                   <JobCard
@@ -351,7 +352,6 @@ function JobCard({
       <div className={css.jobHead}>
         <strong>{job.modelCode}</strong>
         <span className={job.status === "COMPLETED" ? css.statusDone : css.statusActive}>
-          <i className={css.statusDot} aria-hidden="true" />
           {job.cancelRequestedAt && !terminalStatuses.has(job.status) ? t("cancelRequested") : t(`status.${job.status}`)}
         </span>
       </div>

@@ -78,7 +78,7 @@ export async function createRenderJob(
       ));
       if (existing) return existing;
     }
-    const { code: planCode, limits, periodStart } = await readEffectivePlan(tx, ownerId, now, universeId);
+    const { code: planCode, limits, periodStart } = await readEffectivePlan(tx, ownerId, now);
     if (!limits.sequencer || limits.renders === 0) throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
     const watermark = Boolean(limits.renderWatermark);
     const baseManifest = "retryJobId" in input

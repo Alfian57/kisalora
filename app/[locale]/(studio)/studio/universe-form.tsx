@@ -124,7 +124,12 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
   }
 
   return (
-    <form className={styles.form} data-layout={layout} onSubmit={save}>
+    <form
+      className={styles.form}
+      data-layout={layout}
+      data-theme-preset={!universe && selectedTemplate === "blank" ? "visible" : undefined}
+      onSubmit={save}
+    >
       <label data-field="name"><FieldCaption required>{copy.name}</FieldCaption>
         <input defaultValue={universe?.name ?? preset?.name ?? ""} maxLength={120} name="name" placeholder={copy.namePlaceholder} required />
       </label>
@@ -162,13 +167,15 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
               })}
             </select>
           </label>
-          <small style={{ color: "var(--text-muted)", lineHeight: 1.45 }}>
-            {(() => {
-              const pack = getThemeStarterPack(themePreset);
-              if (!pack) return "";
-              return locale === "id" ? pack.idCopy.tagline : pack.en.tagline;
-            })()}
-          </small>
+          {themePreset !== "custom" && (
+            <small style={{ color: "var(--text-muted)", lineHeight: 1.45 }}>
+              {(() => {
+                const pack = getThemeStarterPack(themePreset);
+                if (!pack) return "";
+                return locale === "id" ? pack.idCopy.tagline : pack.en.tagline;
+              })()}
+            </small>
+          )}
         </div>
       )}
       <div data-field="language" style={{ display: "grid", gap: "0.35rem" }}>
@@ -190,7 +197,9 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
           </select>
         </label>
         {languageChoice === "other" && (
-          <input
+          <label className="studioField">
+            <FieldCaption required>{copy.otherLanguage}</FieldCaption>
+            <input
             aria-label={copy.otherLanguage}
             maxLength={35}
             name="language"
@@ -199,6 +208,7 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
             value={customLanguage}
             onChange={(event) => { setLanguageEdited(true); setCustomLanguage(event.target.value); }}
           />
+          </label>
         )}
       </div>
       {!universe && (
@@ -206,6 +216,7 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
           <label>
             <FieldCaption required>{copy.template}</FieldCaption>
             <select
+              data-template-select="true"
               name="template"
               required
               value={selectedTemplate}
@@ -240,18 +251,18 @@ export function UniverseForm({ copy, defaultLanguage, destination, universe, pre
               )}
             </select>
           </label>
-          <small style={{ color: "var(--text-muted)", lineHeight: 1.45 }}>
-            {selectedTemplate === "blank"
-              ? tt("blankDescription")
-              : selectedTemplate === "verdant"
+          {selectedTemplate !== "blank" && (
+            <small style={{ color: "var(--text-muted)", lineHeight: 1.45 }}>
+              {selectedTemplate === "verdant"
                 ? tt("verdantDescription")
                 : chosenCustom
                   ? [
                       chosenCustom.description,
                       `${tt("statsCharacters", { count: chosenCustom.stats.characters })} · ${tt("statsWorld", { count: chosenCustom.stats.locations + chosenCustom.stats.worldRecords })} · ${tt("statsStories", { count: chosenCustom.stats.stories })} · ${tt("statsAssets", { count: chosenCustom.stats.assets })}`,
                     ].filter(Boolean).join(" — ")
-                  : tt("blankDescription")}
-          </small>
+                  : null}
+            </small>
+          )}
         </div>
       )}
       {cover && <label data-field="cover"><FieldCaption>{cover.label}</FieldCaption>

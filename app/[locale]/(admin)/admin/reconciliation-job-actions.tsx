@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import workspace from "@/app/workspace.module.css";
+import styles from "./admin.module.css";
 
 type ReconciliationJobItem = {
   id: string;
@@ -30,12 +31,12 @@ export function ReconciliationJobActions({
   const router = useRouter();
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<"release" | "recover" | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ tone: "error" | "success"; text: string } | null>(null);
 
   async function submit(action: "release" | "recover") {
     const trimmed = note.trim();
     if (trimmed.length < 8) {
-      setFeedback(copy.reconciliationNotePlaceholder);
+      setFeedback({ tone: "error", text: copy.reconciliationNotePlaceholder });
       return;
     }
     setBusy(action);
@@ -48,31 +49,33 @@ export function ReconciliationJobActions({
       });
       if (!response.ok) {
         const body = (await response.json().catch(() => null)) as { error?: { code?: string } } | null;
-        setFeedback(body?.error?.code ? `${copy.requestFailed} (${body.error.code})` : copy.requestFailed);
+        setFeedback({
+          tone: "error",
+          text: body?.error?.code ? `${copy.requestFailed} (${body.error.code})` : copy.requestFailed,
+        });
         return;
       }
-      setFeedback(copy.reconciliationResolved);
+      setFeedback({ tone: "success", text: copy.reconciliationResolved });
       setNote("");
       router.refresh();
     } catch {
-      setFeedback(copy.requestFailed);
+      setFeedback({ tone: "error", text: copy.requestFailed });
     } finally {
       setBusy(null);
     }
   }
 
   return (
-    <div style={{ display: "grid", gap: "0.5rem", marginTop: "0.5rem" }}>
+    <div className={`${styles.adminForm} ${styles.reconciliationActions}`}>
       <input
         type="text"
         value={note}
         onChange={(event) => setNote(event.target.value)}
         placeholder={copy.reconciliationNotePlaceholder}
         aria-label={copy.reconciliationNotePlaceholder}
-        className={workspace.input}
         disabled={busy !== null}
       />
-      <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+      <div className={styles.reconciliationActionRow}>
         <button
           type="button"
           className={workspace.secondary}
@@ -92,7 +95,11 @@ export function ReconciliationJobActions({
           </button>
         ) : null}
       </div>
-      {feedback ? <p role="status" style={{ fontSize: "0.8rem", margin: 0 }}>{feedback}</p> : null}
+      {feedback && (
+        <p role="status" className={feedback.tone === "error" ? styles.error : styles.status}>
+          {feedback.text}
+        </p>
+      )}
     </div>
   );
 }

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
+import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
@@ -100,7 +101,6 @@ function TraitListEditor({ label, items, tone, disabled, onChange, onRemoveGroup
         <ul className={css.traitList}>
           {items.map((item) => (
             <li key={item} className={`${css.traitListItem} ${css.traitEditItem}`} data-tone={tone}>
-              <span className={css.traitDot} aria-hidden="true" />
               <span className={css.traitItemText}>{item}</span>
               <Tooltip content={t("removeTag", { tag: item })}>
                 <button
@@ -372,7 +372,7 @@ export function PersonaEditor({
             </span>
           </span>
           <div className={css.archetypeField}>
-            <Icon name="compass" size={14} />
+            <FieldCaption>{t("archetype")}</FieldCaption>
             <input
               maxLength={240}
               value={draft.archetype}
@@ -385,6 +385,7 @@ export function PersonaEditor({
         </div>
 
         <div className={css.mottoClean}>
+          <FieldCaption>{t("motto")}</FieldCaption>
           <input
             className={css.mottoInput}
             maxLength={240}
@@ -396,7 +397,9 @@ export function PersonaEditor({
           />
         </div>
 
-        <textarea
+        <label className={css.traitBox}>
+          <small><FieldCaption>{t("summary")}</FieldCaption></small>
+          <textarea
           rows={3}
           maxLength={1200}
           value={draft.summary}
@@ -405,6 +408,7 @@ export function PersonaEditor({
           placeholder={t("summaryPlaceholder")}
           onChange={(e) => setField("summary", e.target.value)}
         />
+        </label>
 
         <div className={css.traitListGrid}>
           <TraitListEditor label={t("coreValues")} items={draft.coreValues} tone="green" disabled={busy}
@@ -493,21 +497,27 @@ export function PersonaEditor({
           {draft.customSpectrum.map((axis, idx) => (
             <div key={axis.id} className={css.axisEditCard}>
               <div className={css.axisEditHead}>
-                <input
+                <label className="studioField">
+                  <FieldCaption required>{t("axisLeftLabel")}</FieldCaption>
+                  <input required placeholder={t("axisLeftPlaceholder")}
                   value={axis.leftLabel}
                   maxLength={48}
                   disabled={busy}
                   aria-label={t("axisLeftPlaceholder")}
                   onChange={(e) => updateCustomAxis(idx, { leftLabel: e.target.value })}
                 />
+                </label>
                 <span className={css.axisScore}>{axis.value}%</span>
-                <input
+                <label className="studioField">
+                  <FieldCaption required>{t("axisRightLabel")}</FieldCaption>
+                  <input required placeholder={t("axisRightPlaceholder")}
                   value={axis.rightLabel}
                   maxLength={48}
                   disabled={busy}
                   aria-label={t("axisRightPlaceholder")}
                   onChange={(e) => updateCustomAxis(idx, { rightLabel: e.target.value })}
                 />
+                </label>
                 <div className={css.axisEditActions}>
                   <Tooltip content={t("moveUp")} wrapDisabled>
                     <button type="button" className={css.traitRemoveBtn} disabled={busy || idx === 0}
@@ -545,7 +555,9 @@ export function PersonaEditor({
           ))}
         </div>
         <div className={css.axisAddRow}>
-          <input
+          <label className="studioField">
+            <FieldCaption>{t("axisLeftLabel")}</FieldCaption>
+            <input
             value={newLeft}
             maxLength={48}
             disabled={busy || draft.customSpectrum.length >= 16}
@@ -553,7 +565,10 @@ export function PersonaEditor({
             aria-label={t("axisLeftPlaceholder")}
             onChange={(e) => setNewLeft(e.target.value)}
           />
-          <input
+          </label>
+          <label className="studioField">
+            <FieldCaption>{t("axisRightLabel")}</FieldCaption>
+            <input
             value={newRight}
             maxLength={48}
             disabled={busy || draft.customSpectrum.length >= 16}
@@ -562,6 +577,7 @@ export function PersonaEditor({
             onChange={(e) => setNewRight(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addCustomAxis(); } }}
           />
+          </label>
           <button
             type="button"
             className={prodCss.btn}
@@ -585,7 +601,7 @@ export function PersonaEditor({
             {draft.customFields.map((field, idx) => (
               <div key={field.id} className={css.traitBox}>
                 <div className={css.traitBoxHead}>
-                  <small>{field.label}</small>
+                  <small><FieldCaption>{field.label}</FieldCaption></small>
                   <Tooltip content={t("removeField")}>
                     <button type="button" className={css.traitRemoveBtn} disabled={busy}
                       aria-label={t("removeField")}
@@ -594,7 +610,7 @@ export function PersonaEditor({
                     </button>
                   </Tooltip>
                 </div>
-                <textarea
+                <textarea placeholder={field.label}
                   rows={2}
                   maxLength={1200}
                   value={field.value}
@@ -634,32 +650,32 @@ export function PersonaEditor({
         </div>
         <div className={css.gridTwo}>
           <div className={css.traitBox}>
-            <small>{t("motivations")}</small>
+            <small><FieldCaption>{t("motivations")}</FieldCaption></small>
             <textarea rows={3} maxLength={1200} value={draft.motivations} disabled={busy}
               aria-label={t("motivations")} placeholder={t("motivationsPlaceholder")}
               onChange={(e) => setField("motivations", e.target.value)} />
           </div>
           <div className={css.traitBox}>
-            <small>{t("goals")}</small>
+            <small><FieldCaption>{t("goals")}</FieldCaption></small>
             <textarea rows={3} maxLength={1200} value={draft.goals} disabled={busy}
               aria-label={t("goals")} placeholder={t("goalsPlaceholder")}
               onChange={(e) => setField("goals", e.target.value)} />
           </div>
           <div className={css.traitBox}>
-            <small>{t("fears")}</small>
+            <small><FieldCaption>{t("fears")}</FieldCaption></small>
             <textarea rows={3} maxLength={1200} value={draft.fears} disabled={busy}
               aria-label={t("fears")} placeholder={t("fearsPlaceholder")}
               onChange={(e) => setField("fears", e.target.value)} />
           </div>
           <div className={css.traitBox}>
-            <small>{t("internalConflict")}</small>
+            <small><FieldCaption>{t("internalConflict")}</FieldCaption></small>
             <textarea rows={3} maxLength={1200} value={draft.internalConflict} disabled={busy}
               aria-label={t("internalConflict")} placeholder={t("internalConflictPlaceholder")}
               onChange={(e) => setField("internalConflict", e.target.value)} />
           </div>
         </div>
         <div className={css.secretBox}>
-          <small>{t("greatestSecret")}</small>
+          <small><FieldCaption>{t("greatestSecret")}</FieldCaption></small>
           <textarea rows={3} maxLength={1200} value={draft.greatestSecret} disabled={busy}
             aria-label={t("greatestSecret")} placeholder={t("greatestSecretPlaceholder")}
             onChange={(e) => setField("greatestSecret", e.target.value)} />
@@ -674,13 +690,13 @@ export function PersonaEditor({
           </span>
         </div>
         <div className={css.traitBox}>
-          <small>{t("voiceTone")}</small>
+          <small><FieldCaption>{t("voiceTone")}</FieldCaption></small>
           <input maxLength={240} value={draft.voiceTone} disabled={busy}
             aria-label={t("voiceTone")} placeholder={t("voiceTonePlaceholder")}
             onChange={(e) => setField("voiceTone", e.target.value)} />
         </div>
         <div className={css.traitBox}>
-          <small>{t("speechStyle")}</small>
+          <small><FieldCaption>{t("speechStyle")}</FieldCaption></small>
           <textarea rows={3} maxLength={1200} value={draft.speechStyle} disabled={busy}
             aria-label={t("speechStyle")} placeholder={t("speechStylePlaceholder")}
             onChange={(e) => setField("speechStyle", e.target.value)} />
@@ -699,9 +715,12 @@ export function PersonaEditor({
             </button>
           )}
         </div>
-        <textarea rows={5} maxLength={6000} value={draft.backstory} disabled={busy}
+        <label className={css.traitBox}>
+          <small><FieldCaption>{t("backstory")}</FieldCaption></small>
+          <textarea rows={5} maxLength={6000} value={draft.backstory} disabled={busy}
           aria-label={t("backstory")} placeholder={t("backstoryPlaceholder")}
           onChange={(e) => setField("backstory", e.target.value)} />
+        </label>
 
         {!stories.length && <small className={prodCss.muted}>{t("noEpisodes")}</small>}
 
@@ -732,20 +751,20 @@ export function PersonaEditor({
             </div>
             <div className={css.arcSteps}>
               <div className={css.arcStep}>
-                <small>{t("startingState")}</small>
-                <textarea rows={2} maxLength={600} value={arc.startingState} disabled={busy}
+                <small><FieldCaption>{t("startingState")}</FieldCaption></small>
+                <textarea placeholder={t("startingState")} rows={2} maxLength={600} value={arc.startingState} disabled={busy}
                   aria-label={t("startingState")}
                   onChange={(e) => updateArc(index, { startingState: e.target.value })} />
               </div>
               <div className={css.arcStep}>
-                <small>{t("turningPoint")}</small>
-                <textarea rows={2} maxLength={600} value={arc.turningPoint} disabled={busy}
+                <small><FieldCaption>{t("turningPoint")}</FieldCaption></small>
+                <textarea placeholder={t("turningPoint")} rows={2} maxLength={600} value={arc.turningPoint} disabled={busy}
                   aria-label={t("turningPoint")}
                   onChange={(e) => updateArc(index, { turningPoint: e.target.value })} />
               </div>
               <div className={css.arcStep}>
-                <small>{t("endingState")}</small>
-                <textarea rows={2} maxLength={600} value={arc.endingState} disabled={busy}
+                <small><FieldCaption>{t("endingState")}</FieldCaption></small>
+                <textarea placeholder={t("endingState")} rows={2} maxLength={600} value={arc.endingState} disabled={busy}
                   aria-label={t("endingState")}
                   onChange={(e) => updateArc(index, { endingState: e.target.value })} />
               </div>

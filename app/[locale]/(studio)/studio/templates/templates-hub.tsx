@@ -10,10 +10,14 @@ import dialogStyles from "@/app/dialog.module.css";
 import ui from "@/app/workspace.module.css";
 import { notifySuccess } from "@/lib/ui/toast";
 import type messages from "@/messages/en.json";
+import type { Locale } from "@/i18n/routing";
 import { templateCategories, type TemplateCategory, type TemplateSummary } from "@/modules/universe/template-contracts";
 import { requestError } from "../studio-actions";
+import { ImportPortableCard } from "../universes/new/import-portable-card";
 import { UniverseCreateDialog } from "../universe-create-dialog";
 import type { AvailableTemplates } from "../universe-form";
+import hubStyles from "../hub/hub.module.css";
+import { StudioHubEmpty } from "../hub/studio-hub-ui";
 import css from "./templates.module.css";
 
 type CreateSelection =
@@ -27,9 +31,11 @@ function categoryLabel(t: ReturnType<typeof useTranslations<"templates">>, categ
   return builtinTemplateCategorySet.has(category) ? t(`categories.${category}` as Parameters<typeof t>[0]) : category;
 }
 
-export function TemplatesHub({ initial, studioCopy }: {
+export function TemplatesHub({ initial, studioCopy, locale, portableImportCopy }: {
   initial: AvailableTemplates;
   studioCopy: typeof messages.studio;
+  locale: Locale;
+  portableImportCopy?: typeof messages.portableImport;
 }) {
   const router = useRouter();
   const t = useTranslations("templates");
@@ -77,8 +83,18 @@ export function TemplatesHub({ initial, studioCopy }: {
   return (
     <div className={css.page}>
       <header className={css.hero}>
-        <h1>{t("title")}</h1>
-        <p>{t("subtitle")}</p>
+        <div className={css.heroCopy}>
+          <h1>{t("title")}</h1>
+          <p>{t("subtitle")}</p>
+        </div>
+        {portableImportCopy && (
+          <ImportPortableCard
+            copy={portableImportCopy}
+            locale={locale}
+            presentation="dialog"
+            triggerClassName={hubStyles.primary}
+          />
+        )}
       </header>
 
       <section className={css.section}>
@@ -121,11 +137,7 @@ export function TemplatesHub({ initial, studioCopy }: {
             ))}
           </div>
         ) : (
-          <div className={css.empty}>
-            <Icon name="copy" size={28} />
-            <strong>{t("emptyPersonalTitle")}</strong>
-            <p>{t("emptyPersonalBody")}</p>
-          </div>
+          <StudioHubEmpty icon="copy" headingLevel={3} title={t("emptyPersonalTitle")} description={t("emptyPersonalBody")} />
         )}
       </section>
 
@@ -138,7 +150,7 @@ export function TemplatesHub({ initial, studioCopy }: {
             <div className={css.cardBody}>
               <div className={css.cardTop}>
                 <h3>{t("blankTitle")}</h3>
-                <span className={css.categoryTag}>{t("builtInGroup")}</span>
+                <span className={css.builtInLabel}>{t("builtInGroup")}</span>
               </div>
               <p className={css.desc}>{t("blankDescription")}</p>
             </div>
@@ -153,7 +165,7 @@ export function TemplatesHub({ initial, studioCopy }: {
             <div className={css.cardBody}>
               <div className={css.cardTop}>
                 <h3>{t("verdantTitle")}</h3>
-                <span className={css.categoryTag}>{t("builtInGroup")}</span>
+                <span className={css.builtInLabel}>{t("builtInGroup")}</span>
               </div>
               <p className={css.desc}>{t("verdantDescription")}</p>
             </div>
@@ -290,15 +302,15 @@ function EditTemplateDialog({ template, onClose, onSaved }: {
         <div className={dialogStyles.cols3}>
           <label>
             <FieldCaption required>{t("name")}</FieldCaption>
-            <input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} disabled={busy} />
+            <input required placeholder={t("namePlaceholder")} maxLength={120} value={name} onChange={(e) => setName(e.target.value)} disabled={busy} />
           </label>
           <label>
             <FieldCaption>{t("genre")}</FieldCaption>
-            <input maxLength={80} value={genre} onChange={(e) => setGenre(e.target.value)} disabled={busy} />
+            <input placeholder={t("genrePlaceholder")} maxLength={80} value={genre} onChange={(e) => setGenre(e.target.value)} disabled={busy} />
           </label>
           <label>
             <FieldCaption required>{t("category")}</FieldCaption>
-            <select value={category} onChange={(e) => setCategory(e.target.value as TemplateCategory)} disabled={busy}>
+            <select required value={category} onChange={(e) => setCategory(e.target.value as TemplateCategory)} disabled={busy}>
               {templateCategories.map((cat) => (
                 <option key={cat} value={cat}>{t(`categories.${cat}`)}</option>
               ))}
@@ -307,7 +319,7 @@ function EditTemplateDialog({ template, onClose, onSaved }: {
         </div>
         <label>
           <FieldCaption>{t("description")}</FieldCaption>
-          <textarea rows={3} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} disabled={busy} />
+          <textarea rows={3} placeholder={t("descriptionPlaceholder")} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} disabled={busy} />
         </label>
         {error && <p className={dialogStyles.error} role="alert">{error}</p>}
         <div className={dialogStyles.actions}>

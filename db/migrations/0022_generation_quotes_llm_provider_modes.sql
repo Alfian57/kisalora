@@ -130,23 +130,6 @@ CREATE TABLE "organizations" (
 	CONSTRAINT "organizations_slug_check" CHECK ("organizations"."slug" ~ '^[a-z0-9]+(-[a-z0-9]+)*$')
 );
 --> statement-breakpoint
-CREATE TABLE "project_passes" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"owner_user_id" uuid NOT NULL,
-	"universe_id" uuid NOT NULL,
-	"payment_mode" varchar(16) DEFAULT 'mock' NOT NULL,
-	"checkout_intent_id" uuid,
-	"provider_payment_id" varchar(80),
-	"tier" "plan_code" DEFAULT 'creator' NOT NULL,
-	"starts_at" timestamp with time zone NOT NULL,
-	"expires_at" timestamp with time zone NOT NULL,
-	"revoked_at" timestamp with time zone,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "project_passes_checkout_intent_id_unique" UNIQUE("checkout_intent_id"),
-	CONSTRAINT "project_passes_period_check" CHECK ("project_passes"."expires_at" > "project_passes"."starts_at"),
-	CONSTRAINT "project_passes_mode_check" CHECK ("project_passes"."payment_mode" IN ('mock', 'test', 'live'))
-);
---> statement-breakpoint
 CREATE TABLE "voice_profile_versions" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"profile_id" uuid NOT NULL,
@@ -177,7 +160,6 @@ CREATE TABLE "voice_profiles" (
 );
 --> statement-breakpoint
 ALTER TABLE "characters" ADD COLUMN "voice_profile_id" uuid;--> statement-breakpoint
-ALTER TABLE "checkout_intents" ADD COLUMN "target_universe_id" uuid;--> statement-breakpoint
 ALTER TABLE "dialogue_lines" ADD COLUMN "voice_profile_version_id" uuid;--> statement-breakpoint
 ALTER TABLE "generation_quotes" ADD COLUMN "video_reference_id" uuid;--> statement-breakpoint
 ALTER TABLE "universes" ADD COLUMN "organization_id" uuid;--> statement-breakpoint
@@ -202,9 +184,6 @@ ALTER TABLE "organization_members" ADD CONSTRAINT "organization_members_organiza
 ALTER TABLE "organization_members" ADD CONSTRAINT "organization_members_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "organization_members" ADD CONSTRAINT "organization_members_invited_by_users_id_fk" FOREIGN KEY ("invited_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "organizations" ADD CONSTRAINT "organizations_owner_user_id_users_id_fk" FOREIGN KEY ("owner_user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "project_passes" ADD CONSTRAINT "project_passes_owner_user_id_users_id_fk" FOREIGN KEY ("owner_user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "project_passes" ADD CONSTRAINT "project_passes_universe_id_universes_id_fk" FOREIGN KEY ("universe_id") REFERENCES "public"."universes"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "project_passes" ADD CONSTRAINT "project_passes_checkout_intent_id_checkout_intents_id_fk" FOREIGN KEY ("checkout_intent_id") REFERENCES "public"."checkout_intents"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "voice_profile_versions" ADD CONSTRAINT "voice_profile_versions_profile_id_voice_profiles_id_fk" FOREIGN KEY ("profile_id") REFERENCES "public"."voice_profiles"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "voice_profile_versions" ADD CONSTRAINT "voice_profile_versions_sample_asset_id_stored_images_id_fk" FOREIGN KEY ("sample_asset_id") REFERENCES "public"."stored_images"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "voice_profiles" ADD CONSTRAINT "voice_profiles_universe_id_universes_id_fk" FOREIGN KEY ("universe_id") REFERENCES "public"."universes"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -224,13 +203,10 @@ CREATE UNIQUE INDEX "organization_invitations_active_email" ON "organization_inv
 CREATE INDEX "organization_invitations_org_idx" ON "organization_invitations" USING btree ("organization_id","created_at");--> statement-breakpoint
 CREATE INDEX "organization_members_user_idx" ON "organization_members" USING btree ("user_id","organization_id");--> statement-breakpoint
 CREATE INDEX "organizations_owner_idx" ON "organizations" USING btree ("owner_user_id","created_at");--> statement-breakpoint
-CREATE INDEX "project_passes_owner_universe_idx" ON "project_passes" USING btree ("owner_user_id","universe_id","payment_mode","expires_at");--> statement-breakpoint
-CREATE UNIQUE INDEX "project_passes_provider_payment_idx" ON "project_passes" USING btree ("payment_mode","provider_payment_id") WHERE "project_passes"."provider_payment_id" IS NOT NULL;--> statement-breakpoint
 CREATE UNIQUE INDEX "voice_profile_versions_number_idx" ON "voice_profile_versions" USING btree ("profile_id","version_no");--> statement-breakpoint
 CREATE UNIQUE INDEX "voice_profiles_universe_code_idx" ON "voice_profiles" USING btree ("universe_id","code");--> statement-breakpoint
 CREATE INDEX "voice_profiles_universe_created_idx" ON "voice_profiles" USING btree ("universe_id","created_at");--> statement-breakpoint
 ALTER TABLE "characters" ADD CONSTRAINT "characters_voice_profile_id_voice_profiles_id_fk" FOREIGN KEY ("voice_profile_id") REFERENCES "public"."voice_profiles"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "checkout_intents" ADD CONSTRAINT "checkout_intents_target_universe_id_universes_id_fk" FOREIGN KEY ("target_universe_id") REFERENCES "public"."universes"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "dialogue_lines" ADD CONSTRAINT "dialogue_lines_voice_profile_version_id_voice_profile_versions_id_fk" FOREIGN KEY ("voice_profile_version_id") REFERENCES "public"."voice_profile_versions"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "generation_quotes" ADD CONSTRAINT "generation_quotes_video_reference_id_stored_images_id_fk" FOREIGN KEY ("video_reference_id") REFERENCES "public"."stored_images"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "universes" ADD CONSTRAINT "universes_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint

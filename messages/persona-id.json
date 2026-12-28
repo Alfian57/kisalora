@@ -1,4 +1,6 @@
 {
+  "axisLeftLabel": "Kutub kiri",
+  "axisRightLabel": "Kutub kanan",
   "tab": "Persona",
   "title": "Persona Karakter Detail",
   "subtitle": "Dapat disunting kapan saja, bahkan saat versi visual karakter sudah disetujui.",

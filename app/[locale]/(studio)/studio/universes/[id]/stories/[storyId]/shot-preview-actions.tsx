@@ -167,28 +167,12 @@ export function ShotPreviewActions({
           {isId ? "Preview Hemat & Upgrade Produksi" : "Low-Cost Preview & Production Upgrade"}
         </strong>
         {hasDraftVid && (
-          <span
-            style={{
-              fontSize: 11,
-              padding: "2px 8px",
-              borderRadius: 999,
-              background: "rgba(16, 37, 31, 0.7)",
-              color: "#8EC4A0",
-            }}
-          >
+          <span style={{ fontSize: 12, color: "#8EC4A0", fontWeight: 500 }}>
             {isId ? "Draft Preview (720p) siap" : "Draft Preview (720p) ready"}
           </span>
         )}
         {hasDraftPic && !hasDraftVid && (
-          <span
-            style={{
-              fontSize: 11,
-              padding: "2px 8px",
-              borderRadius: 999,
-              background: "rgba(16, 37, 31, 0.7)",
-              color: "#8EC4A0",
-            }}
-          >
+          <span style={{ fontSize: 12, color: "#8EC4A0", fontWeight: 500 }}>
             {isId ? "Panel Animatik siap" : "Animatic Panel ready"}
           </span>
         )}

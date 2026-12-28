@@ -23,7 +23,7 @@ const COPY: Record<Locale, Record<ErrorCodeKind, ErrorCopyEntry>> = {
       kicker: "401 · Authentication",
       title: "Sign in to enter this studio",
       description:
-        "This workspace or creative record is private. Sign in with your verified Kisalora account to continue where you left off.",
+        "Sign in to your Kisalora account to access this workspace.",
       primaryAction: "Sign in",
       secondaryAction: "Return home",
       retryAction: "Try again",
@@ -37,7 +37,7 @@ const COPY: Record<Locale, Record<ErrorCodeKind, ErrorCopyEntry>> = {
       kicker: "403 · Forbidden",
       title: "You do not have permission for this page",
       description:
-        "Your current account role or workspace membership does not include access to this area. Switch accounts or return to your studio.",
+        "Your account does not have access to this area. Return to your studio or contact support.",
       primaryAction: "Back to Studio",
       secondaryAction: "Contact support",
       retryAction: "Try again",
@@ -51,7 +51,7 @@ const COPY: Record<Locale, Record<ErrorCodeKind, ErrorCopyEntry>> = {
       kicker: "404 · Uncharted Page",
       title: "This chapter does not exist",
       description:
-        "The page you asked for may have moved, been archived, or never existed in this universe. Head back home or open your creative studio.",
+        "The page you requested may have moved or been removed. Find your way back to Kisalora.",
       primaryAction: "Return to Kisalora",
       secondaryAction: "Visit support",
       retryAction: "Try again",
@@ -65,7 +65,7 @@ const COPY: Record<Locale, Record<ErrorCodeKind, ErrorCopyEntry>> = {
       kicker: "500 · Unexpected Error",
       title: "Something went wrong behind the scenes",
       description:
-        "An unexpected server error interrupted this view. Your saved stories and assets remain safe — try reloading this section or share the reference ID with support.",
+        "We couldn't load this page. Try again in a moment or contact support.",
       primaryAction: "Try again",
       secondaryAction: "Return home",
       retryAction: "Retry view",
@@ -79,7 +79,7 @@ const COPY: Record<Locale, Record<ErrorCodeKind, ErrorCopyEntry>> = {
       kicker: "503 · Maintenance Window",
       title: "Kisalora is undergoing brief maintenance",
       description:
-        "We are applying system updates and verifying backups to keep your worlds and media safe. Please check back shortly.",
+        "The studio is temporarily unavailable. Please check back shortly.",
       primaryAction: "Check again",
       secondaryAction: "Return home",
       retryAction: "Refresh page",
@@ -95,7 +95,7 @@ const COPY: Record<Locale, Record<ErrorCodeKind, ErrorCopyEntry>> = {
       kicker: "401 · Autentikasi",
       title: "Masuk terlebih dahulu untuk membuka studio ini",
       description:
-        "Ruang kerja atau arsip kreatif ini bersifat privat. Masuk dengan akun Kisalora terverifikasi Anda untuk melanjutkan.",
+        "Masuk dengan akun Kisalora untuk mengakses ruang kerja ini.",
       primaryAction: "Masuk",
       secondaryAction: "Kembali ke beranda",
       retryAction: "Coba lagi",
@@ -109,7 +109,7 @@ const COPY: Record<Locale, Record<ErrorCodeKind, ErrorCopyEntry>> = {
       kicker: "403 · Dilarang",
       title: "Anda tidak memiliki izin untuk halaman ini",
       description:
-        "Peran akun atau keanggotaan ruang kerja Anda saat ini tidak mencakup area ini. Kembali ke studio atau hubungi dukungan jika merasa ini keliru.",
+        "Akun Anda tidak memiliki akses ke bagian ini. Kembali ke studio atau hubungi dukungan.",
       primaryAction: "Kembali ke Studio",
       secondaryAction: "Hubungi dukungan",
       retryAction: "Coba lagi",
@@ -123,7 +123,7 @@ const COPY: Record<Locale, Record<ErrorCodeKind, ErrorCopyEntry>> = {
       kicker: "404 · Halaman Tak Ditemukan",
       title: "Bab ini belum tertulis",
       description:
-        "Halaman yang Anda cari mungkin telah dipindahkan, diarsipkan, atau tidak ada di dunia ini. Kembali ke beranda atau buka studio kreatif Anda.",
+        "Halaman yang Anda cari mungkin telah dipindahkan atau dihapus. Kembali untuk menjelajahi Kisalora.",
       primaryAction: "Kembali ke Kisalora",
       secondaryAction: "Buka dukungan",
       retryAction: "Coba lagi",
@@ -137,7 +137,7 @@ const COPY: Record<Locale, Record<ErrorCodeKind, ErrorCopyEntry>> = {
       kicker: "500 · Kesalahan Tak Terduga",
       title: "Terjadi gangguan di balik layar",
       description:
-        "Kesalahan server menghentikan tampilan ini sementara. Cerita dan aset Anda yang tersimpan tetap aman — muat ulang halaman ini atau sertakan ID referensi ke tim dukungan.",
+        "Halaman ini gagal dimuat. Coba lagi sebentar atau hubungi dukungan.",
       primaryAction: "Coba lagi",
       secondaryAction: "Kembali ke beranda",
       retryAction: "Muat ulang tampilan",
@@ -151,7 +151,7 @@ const COPY: Record<Locale, Record<ErrorCodeKind, ErrorCopyEntry>> = {
       kicker: "503 · Jendela Pemeliharaan",
       title: "Kisalora sedang dalam pemeliharaan singkat",
       description:
-        "Kami sedang menerapkan pembaruan sistem dan memverifikasi cadangan agar dunia serta media Anda tetap aman. Silakan periksa kembali sebentar lagi.",
+        "Studio sedang tidak tersedia. Silakan periksa kembali sebentar lagi.",
       primaryAction: "Periksa lagi",
       secondaryAction: "Kembali ke beranda",
       retryAction: "Muat ulang",

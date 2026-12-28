@@ -23,7 +23,6 @@ export default async function WorldPage({ params, searchParams }: PageProps<"/[l
   return (
     <Suspense fallback={<CreativeWorkspaceSkeleton label={t("loading")} />}>
       <WorldRecords
-        key={String(selected ?? "")}
         {...desk}
         id={id}
         records={records}

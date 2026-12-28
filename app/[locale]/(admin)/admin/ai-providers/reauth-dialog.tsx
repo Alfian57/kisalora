@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { z } from "zod";
 import { FieldCaption } from "@/app/form-fields";
+import { PasswordInput } from "@/app/password-input";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
 import { Icon } from "@/app/studio-icon";
 import workspace from "@/app/workspace.module.css";
 import { AdminApiError, adminRequest } from "../admin-api";
@@ -24,36 +26,16 @@ export function ReauthDialog({
   onClose: () => void;
   onVerified: (ttlSeconds: number) => void;
 }) {
-  if (!open) return null;
-  return <ReauthDialogContent isId={isId} onClose={onClose} onVerified={onVerified} />;
-}
-
-function ReauthDialogContent({
-  isId,
-  onClose,
-  onVerified,
-}: {
-  isId: boolean;
-  onClose: () => void;
-  onVerified: (ttlSeconds: number) => void;
-}) {
-  const titleId = useId();
-  const inputRef = useRef<HTMLInputElement>(null);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    const timer = setTimeout(() => inputRef.current?.focus(), 20);
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape" && !busy) onClose();
-    }
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [busy, onClose]);
+  function handleClose() {
+    if (busy) return;
+    setPassword("");
+    setError("");
+    onClose();
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -91,67 +73,52 @@ function ReauthDialogContent({
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 70,
-        background: "rgba(9, 13, 11, 0.78)",
-        display: "grid",
-        placeItems: "center",
-        padding: "1rem",
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !busy) onClose();
-      }}
+    <StudioActionDialog
+      open={open}
+      busy={busy}
+      title={isId ? "Konfirmasi Kata Sandi Admin" : "Confirm Admin Password"}
+      description={
+        isId
+          ? "Mengubah kredensial AI, endpoint provider, atau batas anggaran memerlukan verifikasi ulang admin (berlaku 15 menit)."
+          : "Modifying AI credentials, provider endpoints, or budget limits requires admin step-up verification (valid for 15 minutes)."
+      }
+      onClose={handleClose}
     >
-      <form
-        className={workspace.panel}
-        onSubmit={handleSubmit}
-        style={{ width: "min(440px, 100%)", padding: "1.25rem", display: "grid", gap: "0.9rem" }}
-      >
-        <header style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
-          <Icon name="lock" size={18} />
-          <h2 id={titleId} className={workspace.cardTitle} style={{ margin: 0 }}>
-            {isId ? "Konfirmasi Kata Sandi Admin" : "Confirm Admin Password"}
-          </h2>
-        </header>
-        <p className={styles.muted} style={{ margin: 0 }}>
-          {isId
-            ? "Mengubah kredensial AI, endpoint provider, atau batas anggaran memerlukan verifikasi ulang admin (berlaku 15 menit)."
-            : "Modifying AI credentials, provider endpoints, or budget limits requires admin step-up verification (valid for 15 minutes)."}
-        </p>
-        <label style={{ display: "grid", gap: "0.35rem" }}>
+      <form className={`${styles.adminForm} ${styles.dialogForm}`} onSubmit={handleSubmit} aria-busy={busy}>
+        <label>
           <FieldCaption required>{isId ? "Kata sandi akun admin" : "Admin account password"}</FieldCaption>
-          <input
-            ref={inputRef}
-            type="password"
+          <PasswordInput
+            autoFocus
             name="adminReauthPassword"
             autoComplete="current-password"
+            placeholder={isId ? "Masukkan kata sandi akun" : "Enter account password"}
+            showLabel={isId ? "Tampilkan kata sandi" : "Show password"}
+            hideLabel={isId ? "Sembunyikan kata sandi" : "Hide password"}
             required
             disabled={busy}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
         </label>
+
         {error && (
-          <p className={styles.error} role="alert" style={{ margin: 0 }}>
+          <p className={styles.error} role="alert">
             {error}
           </p>
         )}
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
-          <button type="button" className={workspace.secondary} disabled={busy} onClick={onClose}>
+
+        <div className={styles.formActions}>
+          <button type="button" className={workspace.secondary} disabled={busy} onClick={handleClose}>
             {isId ? "Batal" : "Cancel"}
           </button>
           <button type="submit" className={workspace.primary} disabled={busy || !password}>
             <Icon name="check" size={15} />
-            {busy ? (isId ? "Memverifikasi..." : "Verifying...") : (isId ? "Buka Akses Sensitif" : "Unlock Sensitive Controls")}
+            {busy
+              ? (isId ? "Memverifikasi..." : "Verifying...")
+              : (isId ? "Buka Akses Sensitif" : "Unlock Sensitive Controls")}
           </button>
         </div>
       </form>
-    </div>
+    </StudioActionDialog>
   );
 }

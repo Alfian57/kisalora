@@ -258,9 +258,9 @@ export function CaptionTools({
         {importClips && <div className={styles.panelHint}>
           <p>{t("srtImportReview", { old: data.clips.filter((clip) => clip.trackId === "C1").length, incoming: importClips.length })}</p>
           <div className={styles.row}>
-            <button type="button" className={styles.tool} disabled={captionsLocked} onClick={() => applyImport(false)}>{t("srtMerge")}</button>
-            <button type="button" className={styles.tool} disabled={captionsLocked} onClick={() => applyImport(true)}>{t("srtReplace")}</button>
-            <button type="button" className={styles.tool} onClick={() => setImportClips(null)}>{t("cancel")}</button>
+            <button type="button" disabled={captionsLocked} onClick={() => applyImport(false)}>{t("srtMerge")}</button>
+            <button type="button" disabled={captionsLocked} onClick={() => applyImport(true)}>{t("srtReplace")}</button>
+            <button type="button" onClick={() => setImportClips(null)}>{t("cancel")}</button>
           </div>
         </div>}
       </div>
@@ -333,7 +333,7 @@ export function CaptionTools({
             </div>
             <label className={styles.row}>
               <FieldCaption>{t("autoCaptionWordsPerLine")}</FieldCaption>
-              <input
+              <input placeholder="6"
                 type="number"
                 min={2}
                 max={12}

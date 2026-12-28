@@ -1,7 +1,10 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BrowseSearchInput } from "@/app/browse-search-input";
+import { useBrowseUrl, useLocalBrowseSearch } from "@/app/browse-url";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import workspace from "@/app/workspace.module.css";
 import {
   supportTicketCategories,
@@ -42,33 +45,45 @@ export function AdminTicketsConsole({
   description: string;
 }) {
   const isId = locale === "id";
+  const { params, pushLocal } = useBrowseUrl();
+  const status = params.get("status") ?? "all";
+  const priority = params.get("priority") ?? "all";
+  const category = params.get("category") ?? "all";
+  const { query: q, onSearch } = useLocalBrowseSearch("q");
+
   const [metrics, setMetrics] = useState(initialMetrics);
   const [items, setItems] = useState(initialItems);
   const [nextCursor, setNextCursor] = useState(initialNextCursor);
-  const [status, setStatus] = useState("all");
-  const [priority, setPriority] = useState("all");
-  const [category, setCategory] = useState("all");
-  const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const [selectedId, setSelectedId] = useState<string | null>(initialDetail?.id ?? initialItems[0]?.id ?? null);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    params.get("ticket") ?? initialDetail?.id ?? initialItems[0]?.id ?? null,
+  );
   const [detail, setDetail] = useState<AdminTicketDetail | null>(initialDetail);
   const [loadingDetail, setLoadingDetail] = useState(false);
-  const selectedRef = useRef(selectedId);
+  const selectedRef = useRef<string | null>(initialDetail?.id ?? null);
   const detailRequest = useRef(0);
+  const mountedFilterRef = useRef(false);
 
-  const fmt = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" });
+  const fmt = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Jakarta" });
 
-  async function fetchTickets(opts: { cursor?: string | null; append?: boolean } = {}) {
+  const fetchTickets = useCallback(async (opts: {
+    status: string;
+    priority: string;
+    category: string;
+    q: string;
+    cursor?: string | null;
+    append?: boolean;
+  }) => {
     setBusy(true);
     try {
-      const params = new URLSearchParams();
-      if (status !== "all") params.set("status", status);
-      if (priority !== "all") params.set("priority", priority);
-      if (category !== "all") params.set("category", category);
-      if (q.trim()) params.set("q", q.trim());
-      if (opts.cursor) params.set("cursor", opts.cursor);
-      const res = await fetch(`/api/v1/admin/tickets?${params.toString()}`, { cache: "no-store" });
+      const searchParams = new URLSearchParams();
+      if (opts.status !== "all") searchParams.set("status", opts.status);
+      if (opts.priority !== "all") searchParams.set("priority", opts.priority);
+      if (opts.category !== "all") searchParams.set("category", opts.category);
+      if (opts.q.trim()) searchParams.set("q", opts.q.trim());
+      if (opts.cursor) searchParams.set("cursor", opts.cursor);
+      const res = await fetch(`/api/v1/admin/tickets?${searchParams.toString()}`, { cache: "no-store" });
       if (!res.ok) return;
       const json = (await res.json()) as {
         data: { metrics: AdminTicketMetrics; items: AdminTicketSummary[]; nextCursor: string | null };
@@ -79,12 +94,21 @@ export function AdminTicketsConsole({
     } finally {
       setBusy(false);
     }
-  }
+  }, []);
 
-  async function openTicket(ticketId: string) {
+  useEffect(() => {
+    if (!mountedFilterRef.current) {
+      mountedFilterRef.current = true;
+      if (status === "all" && priority === "all" && category === "all" && !q) return;
+    }
+    void fetchTickets({ status, priority, category, q, append: false });
+  }, [category, fetchTickets, priority, q, status]);
+
+  const openTicket = useCallback(async (ticketId: string, syncUrl = true) => {
     const request = ++detailRequest.current;
     selectedRef.current = ticketId;
     setSelectedId(ticketId);
+    if (syncUrl) pushLocal({ ticket: ticketId });
     setDetail(null);
     setLoadingDetail(true);
     try {
@@ -99,7 +123,14 @@ export function AdminTicketsConsole({
     } finally {
       if (request === detailRequest.current) setLoadingDetail(false);
     }
-  }
+  }, [pushLocal]);
+
+  useEffect(() => {
+    const urlTicket = params.get("ticket");
+    if (urlTicket && urlTicket !== selectedRef.current) {
+      void openTicket(urlTicket, false);
+    }
+  }, [openTicket, params]);
 
   function handleTicketUpdated(updated: AdminTicketDetail) {
     if (selectedRef.current === updated.id) setDetail(updated);
@@ -123,17 +154,12 @@ export function AdminTicketsConsole({
       assignedAdminName: updated.assignedAdminName,
     };
     setItems((prev) => prev.map((row) => (row.id === summary.id ? summary : row)));
-    void fetchTickets({ append: false });
-  }
-
-  function handleFilter(event: FormEvent) {
-    event.preventDefault();
-    void fetchTickets({ append: false });
+    void fetchTickets({ status, priority, category, q, append: false });
   }
 
   return (
     <div className={styles.pageStack}>
-      <AdminHeading icon="ticket" title={title} description={description} />
+      <AdminHeading title={title} description={description} />
 
       <dl className={styles.metricGrid}>
         <div className={styles.metric}>
@@ -169,8 +195,12 @@ export function AdminTicketsConsole({
         </div>
       </dl>
 
-      <form className={`${workspace.panel} ${styles.filterBar}`} onSubmit={handleFilter}>
-        <select aria-label={isId ? "Status tiket" : "Ticket status"} value={status} onChange={(e) => setStatus(e.target.value)}>
+      <div className={`${workspace.panel} ${styles.filterBar}`} role="search" aria-label={title}>
+        <select
+          aria-label={isId ? "Status tiket" : "Ticket status"}
+          value={status}
+          onChange={(e) => pushLocal({ status: e.target.value === "all" ? null : e.target.value })}
+        >
           <option value="all">{isId ? "Semua status" : "All statuses"}</option>
           <option value="active">{isId ? "Semua aktif" : "All active"}</option>
           {supportTicketStatuses.map((st) => (
@@ -178,42 +208,50 @@ export function AdminTicketsConsole({
           ))}
         </select>
 
-        <select aria-label={isId ? "Prioritas" : "Priority"} value={priority} onChange={(e) => setPriority(e.target.value)}>
+        <select
+          aria-label={isId ? "Prioritas" : "Priority"}
+          value={priority}
+          onChange={(e) => pushLocal({ priority: e.target.value === "all" ? null : e.target.value })}
+        >
           <option value="all">{isId ? "Semua prioritas" : "All priorities"}</option>
           {supportTicketPriorities.map((pr) => (
             <option key={pr} value={pr}>{ticketPriorityLabel(pr, isId)}</option>
           ))}
         </select>
 
-        <select aria-label={isId ? "Kategori" : "Category"} value={category} onChange={(e) => setCategory(e.target.value)}>
+        <select
+          aria-label={isId ? "Kategori" : "Category"}
+          value={category}
+          onChange={(e) => pushLocal({ category: e.target.value === "all" ? null : e.target.value })}
+        >
           <option value="all">{isId ? "Semua kategori" : "All categories"}</option>
           {supportTicketCategories.map((cat) => (
             <option key={cat} value={cat}>{ticketCategoryLabel(cat, isId)}</option>
           ))}
         </select>
 
-        <input
-          type="search"
-          placeholder={isId ? "Cari nomor tiket, subjek, nama, atau email..." : "Search ticket #, subject, name, or email..."}
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
+        <div className={styles.searchField}>
+          <Icon name="search" size={15} className={styles.searchFieldIcon} />
+          <BrowseSearchInput
+            query={q}
+            onSearch={onSearch}
+            label={isId ? "Cari tiket bantuan" : "Search support tickets"}
+            placeholder={isId ? "Cari nomor tiket, subjek, nama, atau email..." : "Search ticket #, subject, name, or email..."}
+          />
+        </div>
 
-        <button type="submit" className={workspace.primary} disabled={busy}>
-          <Icon name="search" size={14} />
-          {isId ? "Filter" : "Filter"}
-        </button>
-
-        <button
-          type="button"
-          className={workspace.secondary}
-          disabled={busy}
-          onClick={() => void fetchTickets({ append: false })}
-        >
-          <Icon name="refresh" size={14} />
-          {isId ? "Muat ulang" : "Refresh"}
-        </button>
-      </form>
+        <Tooltip content={isId ? "Muat ulang tiket" : "Refresh tickets"} side="top">
+          <button
+            type="button"
+            className={styles.iconActionBtn}
+            aria-label={isId ? "Muat ulang tiket" : "Refresh tickets"}
+            disabled={busy}
+            onClick={() => void fetchTickets({ status, priority, category, q, append: false })}
+          >
+            <Icon name="refresh" size={15} />
+          </button>
+        </Tooltip>
+      </div>
 
       <div className={styles.chatMonitorGrid}>
         <section className={styles.chatSessionList} aria-label={isId ? "Antrean tiket" : "Ticket queue"}>
@@ -225,6 +263,7 @@ export function AdminTicketsConsole({
                   type="button"
                   className={`${workspace.panel} ${styles.chatSessionItem}`}
                   data-selected={selectedId === item.id ? "true" : undefined}
+                  aria-current={selectedId === item.id ? "true" : undefined}
                   onClick={() => void openTicket(item.id)}
                 >
                   <div className={styles.chatSessionTop}>
@@ -253,7 +292,7 @@ export function AdminTicketsConsole({
                   type="button"
                   className={workspace.secondary}
                   disabled={busy}
-                  onClick={() => void fetchTickets({ cursor: nextCursor, append: true })}
+                  onClick={() => void fetchTickets({ status, priority, category, q, cursor: nextCursor, append: true })}
                 >
                   {busy ? (isId ? "Memuat..." : "Loading...") : (isId ? "Muat tiket lainnya" : "Load more tickets")}
                 </button>

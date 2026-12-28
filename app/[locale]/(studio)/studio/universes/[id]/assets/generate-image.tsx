@@ -318,7 +318,9 @@ export function GenerateImage({
                       <button
                         key={sec}
                         type="button"
-                        className={durationSeconds === sec ? styles.primary : styles.secondary}
+                        className={styles.secondary}
+                        aria-pressed={durationSeconds === sec}
+                        style={durationSeconds === sec ? { background: "var(--studio-active)", borderColor: "#3a604b", color: "var(--studio-green)" } : undefined}
                         disabled={busy}
                         onClick={() => { setDurationSeconds(sec); setQuote(null); }}
                       >
@@ -327,7 +329,7 @@ export function GenerateImage({
                     ))}
                   </div>
                 ) : (
-                  <input
+                  <input placeholder="5"
                     type="number"
                     min={durationSpec?.minSeconds ?? 3}
                     max={maxModelSeconds}
@@ -379,11 +381,12 @@ export function GenerateImage({
         {kind !== "audio" && (
           <details>
             <summary style={{ cursor: "pointer", fontSize: 12.5, opacity: 0.85 }}>
-              {isId ? "Negative Prompt (opsional)" : "Negative Prompt (optional)"}
+              <FieldCaption>{isId ? "Prompt negatif" : "Negative prompt"}</FieldCaption>
             </summary>
             <textarea
               disabled={busy}
               maxLength={800}
+              aria-label={isId ? "Prompt negatif" : "Negative prompt"}
               placeholder={isId ? "Hal yang dihindari: wajah berubah, kostum salah, buram..." : "Things to avoid: face drift, wrong outfit, blur..."}
               value={negativePrompt}
               onChange={(event) => { setQuote(null); setNegativePrompt(event.target.value); }}
@@ -434,7 +437,7 @@ export function GenerateImage({
               }}
             />
             {supportsEndFrame && images.length > 0 && (
-              <label><FieldCaption>{isId ? "Frame Akhir (opsional, komposisi kompatibel)" : "End Frame (optional, compatible composition)"}</FieldCaption>
+              <label><FieldCaption>{isId ? "Frame Akhir, komposisi kompatibel" : "End Frame, compatible composition"}</FieldCaption>
                 <select disabled={busy} value={endReferenceId} onChange={(e) => { setEndReferenceId(e.target.value); setQuote(null); }}>
                   <option value="">{isId ? "Tanpa frame akhir (bebas)" : "None (unconstrained ending)"}</option>
                   {images.map((img) => (

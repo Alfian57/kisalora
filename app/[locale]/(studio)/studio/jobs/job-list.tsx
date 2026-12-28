@@ -41,11 +41,13 @@ function renderActive(job: RenderJob) {
   return job.status === "QUEUED" || job.status === "PROCESSING";
 }
 
-function JobCard({ title, project, status, active, updatedAt, locale, ui, error, children, actions }: {
+function JobCard({ title, project, status, statusCode, active, icon, updatedAt, locale, ui, error, children, actions }: {
   title: string;
   project?: Project;
   status: string;
+  statusCode: string;
   active: boolean;
+  icon: "sparkles" | "film";
   updatedAt: string;
   locale: Locale;
   ui: JobCopy;
@@ -53,19 +55,21 @@ function JobCard({ title, project, status, active, updatedAt, locale, ui, error,
   children?: ReactNode;
   actions?: ReactNode;
 }) {
-  return <article className={`${styles.panel} ${jobsStyles.card}`}>
+  return <article className={jobsStyles.card}>
     <header className={jobsStyles.head}>
-      <div>
-        <h2 className={styles.cardTitle}>{title}</h2>
-        <p className={styles.cardText}>{project?.name ?? ui.unavailableProject}</p>
+      <div className={jobsStyles.identity}>
+        <Icon name={icon} size={20} className={jobsStyles.jobIcon} />
+        <div>
+          <h2 className={jobsStyles.cardTitle}>{title}</h2>
+          <p className={jobsStyles.updated}>{project?.name ?? ui.unavailableProject}</p>
+        </div>
       </div>
-      <span className={jobsStyles.status} data-active={active} role="status">
-        <span className={jobsStyles.statusDot} aria-hidden="true" />
-        <span>{status}</span>
-      </span>
+      <span className={jobsStyles.status} data-status={statusCode} data-active={active} role="status">{status}</span>
     </header>
-    <p className={jobsStyles.updated}>{ui.updated} · <time dateTime={updatedAt}>{formatAppDateTime(updatedAt, locale)}</time></p>
-    {children}
+    <div className={jobsStyles.details}>
+      <p>{ui.updated} · <time dateTime={updatedAt}>{formatAppDateTime(updatedAt, locale)}</time></p>
+      {children}
+    </div>
     {error && <p className={styles.error} role="alert">{error}</p>}
     {actions && <div className={jobsStyles.actions}>{actions}</div>}
   </article>;
@@ -112,7 +116,7 @@ export function GenerationJobCard({ initial, project, copy, ui, locale }: {
   const canCancel = (job.status === "QUEUED" || job.status === "PROCESSING") && !job.cancelRequestedAt;
   const hasResult = Boolean(project && job.assetId && job.status === "COMPLETED");
   return <JobCard title={title} project={project} status={active && job.cancelRequestedAt ? copy.cancelRequested : copy.status[job.status]}
-    active={active} updatedAt={job.updatedAt} locale={locale} ui={ui} error={error}
+    icon="sparkles" statusCode={job.status} active={active} updatedAt={job.updatedAt} locale={locale} ui={ui} error={error}
     actions={(canCancel || hasResult) && <>
       {canCancel && <ConfirmationButton className={styles.secondary} disabled={cancelling || cannotCancel} label={copy.cancel}
         message={ui.cancelMessage} subject={project?.name} onConfirm={cancel} />}
@@ -185,7 +189,7 @@ export function RenderJobCard({ initial, universeId, storyId, height, hasRetry, 
     : `MP4 · ${height}p`;
 
   return <JobCard title={title} project={project} status={copy.status[job.status]} active={renderActive(job)}
-    locale={locale} updatedAt={job.updatedAt} ui={ui} error={error}
+    icon="film" statusCode={job.status} locale={locale} updatedAt={job.updatedAt} ui={ui} error={error}
     actions={project && <>
       {storyId && <Link className={styles.secondary} href={studioPath(base, "export", storyId)}>{ui.openTimeline}</Link>}
       {!storyId && <Link className={styles.secondary} href={`${base}/assets${ready ? `?asset=${job.outputAssetId}` : ""}`}>{ui.openProjectAssets}</Link>}

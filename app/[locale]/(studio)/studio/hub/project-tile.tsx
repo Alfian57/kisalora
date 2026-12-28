@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
+import { DEFAULT_PROJECT_THUMBNAIL_URL } from "@/modules/asset/defaults";
 import type { ProjectSummary } from "@/modules/universe/hub";
 import { studioPath } from "@/modules/universe/preferences";
 import { Dropdown } from "../chrome/dropdown";
@@ -20,7 +21,7 @@ export function Cover({ project }: { project: ProjectSummary }) {
     return <Image fill unoptimized src={`/api/v1/assets/${project.coverAssetId}/content`} alt="" />;
   }
   return <span className={styles.emptyCover} aria-hidden="true">
-    <Image fill src="/studio/project-empty-book.webp" sizes="(max-width: 600px) 100vw, 360px" alt="" />
+    <Image fill src={DEFAULT_PROJECT_THUMBNAIL_URL} sizes="(max-width: 600px) 100vw, 360px" alt="" />
   </span>;
 }
 
@@ -124,7 +125,9 @@ export function ContinueProject({ project, onCreateProject }: {
   const hasCursor = !!project?.lastStoryId && ["edit", "audio", "export"].includes(project.lastMode ?? "") && ms > 0;
   const cover = project?.coverAssetId && !project.isSeededVerdantProject
     ? `/api/v1/assets/${project.coverAssetId}/content`
-    : "/studio/continue-archive.webp";
+    : project
+      ? DEFAULT_PROJECT_THUMBNAIL_URL
+      : "/studio/continue-archive.webp";
   return <section className={styles.feature} data-tour="studio-hero">
     <div className={styles.featureArt} aria-hidden="true">
       <Image fill unoptimized={cover.startsWith("/api/")} src={cover} sizes="(max-width: 600px) 100vw, (max-width: 850px) 62vw, 860px" alt="" />

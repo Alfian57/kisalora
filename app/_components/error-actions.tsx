@@ -3,7 +3,7 @@
 import { useState } from "react";
 import styles from "./error-screen.module.css";
 
-export function ErrorDigestChip({
+export function ErrorReference({
   digest,
   label,
   copyLabel,

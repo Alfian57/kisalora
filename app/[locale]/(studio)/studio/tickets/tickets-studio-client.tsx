@@ -2,7 +2,11 @@
 
 import { useCallback, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
+import { BrowseSearchInput } from "@/app/browse-search-input";
+import { useBrowseUrl } from "@/app/browse-url";
+import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
+import workspace from "@/app/workspace.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import {
   supportTicketStatuses,
@@ -10,27 +14,100 @@ import {
   type UserTicketDetail,
   type UserTicketSummary,
 } from "@/modules/support/ticket-contracts";
+import { StudioHubEmpty, StudioHubHeader } from "../hub/studio-hub-ui";
+import hub from "../hub/studio-hub-ui.module.css";
 import { TicketCreateDialog } from "./ticket-create-dialog";
 import css from "./tickets-studio.module.css";
 
 const statusFilterOptions: ReadonlyArray<"all" | SupportTicketStatus> = ["all", ...supportTicketStatuses];
 
-export function TicketsStudioClient({
-  initialItems,
-  initialNextCursor,
-  initialDetail,
-  locale,
-}: {
+type TicketsStudioProps = {
   initialItems: UserTicketSummary[];
   initialNextCursor: string | null;
   initialDetail: UserTicketDetail | null;
+  initialStatus: "all" | SupportTicketStatus;
+  initialSearch: string;
   locale: string;
-}) {
+};
+
+export function TicketsStudioClient(props: TicketsStudioProps) {
+  const t = useTranslations("tickets");
+  const { push, replace } = useBrowseUrl();
+  const updateSearch = useCallback((value: string) => replace({ q: value || null }, true), [replace]);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [searchReset, setSearchReset] = useState(0);
+
+  function resetFilters() {
+    setSearchReset((value) => value + 1);
+    push({ q: null, status: null }, true);
+  }
+
+  return (
+    <section className={css.page}>
+      <StudioHubHeader
+        title={t("title")}
+        description={t("subtitle")}
+        actions={
+          <button type="button" className={workspace.primary} aria-haspopup="dialog" onClick={() => setCreateOpen(true)}>
+            <Icon name="plus" size={15} />
+            <span>{t("create")}</span>
+          </button>
+        }
+      />
+
+      <div className={hub.toolbar}>
+        <nav className={hub.filterTabs} aria-label={t("title")}>
+          {statusFilterOptions.map((key) => (
+            <button
+              type="button"
+              key={key}
+              className={hub.filterTab}
+              aria-current={props.initialStatus === key ? "page" : undefined}
+              onClick={() => push({ status: key === "all" ? null : key }, true)}
+            >
+              {key === "all" ? t("allStatuses") : t(`statuses.${key}`)}
+            </button>
+          ))}
+        </nav>
+
+        <div className={hub.searchForm}>
+          <Icon name="search" size={14} className={hub.searchIcon} />
+          <BrowseSearchInput
+            key={searchReset}
+            query={props.initialSearch}
+            onSearch={updateSearch}
+            label={t("searchPlaceholder")}
+            placeholder={t("searchPlaceholder")}
+          />
+        </div>
+      </div>
+
+      <TicketResults
+        key={`${props.initialStatus}:${props.initialSearch}`}
+        {...props}
+        createOpen={createOpen}
+        onCloseCreate={() => setCreateOpen(false)}
+        onResetFilters={resetFilters}
+      />
+    </section>
+  );
+}
+
+function TicketResults({
+  initialItems,
+  initialNextCursor,
+  initialDetail,
+  initialStatus,
+  initialSearch,
+  locale,
+  createOpen,
+  onCloseCreate,
+  onResetFilters,
+}: TicketsStudioProps & { createOpen: boolean; onCloseCreate: () => void; onResetFilters: () => void }) {
   const t = useTranslations("tickets");
   const [items, setItems] = useState<UserTicketSummary[]>(initialItems);
   const [nextCursor, setNextCursor] = useState<string | null>(initialNextCursor);
-  const [statusFilter, setStatusFilter] = useState<"all" | SupportTicketStatus>("all");
-  const [search, setSearch] = useState("");
+  const statusFilter = initialStatus;
   const [loadingList, setLoadingList] = useState(false);
 
   const [selectedId, setSelectedId] = useState<string | null>(initialDetail?.id ?? initialItems[0]?.id ?? null);
@@ -42,10 +119,8 @@ export function TicketsStudioClient({
   const listRequest = useRef(0);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const replyText = selectedId ? drafts[selectedId] ?? "" : "";
-  const [hasSearched, setHasSearched] = useState(false);
   const [sendingReply, setSendingReply] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
-  const [createOpen, setCreateOpen] = useState(false);
 
   const fmt = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
 
@@ -71,21 +146,13 @@ export function TicketsStudioClient({
     }
   }, [t]);
 
-  async function fetchList(opts: {
-    status?: "all" | SupportTicketStatus;
-    q?: string;
-    cursor?: string | null;
-    append?: boolean;
-  } = {}) {
+  async function fetchList(opts: { cursor?: string | null; append?: boolean } = {}) {
     const request = ++listRequest.current;
     setLoadingList(true);
-    setHasSearched(true);
     try {
-      const nextStatus = opts.status ?? statusFilter;
-      const nextQ = opts.q ?? search;
       const params = new URLSearchParams();
-      if (nextStatus !== "all") params.set("status", nextStatus);
-      if (nextQ.trim()) params.set("q", nextQ.trim());
+      if (statusFilter !== "all") params.set("status", statusFilter);
+      if (initialSearch) params.set("q", initialSearch);
       if (opts.cursor) params.set("cursor", opts.cursor);
       const res = await fetch(`/api/v1/tickets?${params.toString()}`, { cache: "no-store" });
       if (!res.ok) return;
@@ -174,203 +241,147 @@ export function TicketsStudioClient({
     }
   }
 
-  const hasAny = hasSearched || items.length > 0 || statusFilter !== "all" || Boolean(search.trim());
+  const filtered = statusFilter !== "all" || Boolean(initialSearch.trim());
+  const resetAction = (
+    <button type="button" className={workspace.secondary} onClick={onResetFilters}>
+      {t("resetFilters")}
+    </button>
+  );
 
   return (
-    <section className={css.page}>
-      <header className={css.header}>
-        <div className={css.headerMeta}>
-          <h1>{t("title")}</h1>
-          <p>{t("subtitle")}</p>
-        </div>
-        <button type="button" className={css.primaryBtn} onClick={() => setCreateOpen(true)}>
-          <Icon name="plus" size={15} />
-          {t("create")}
-        </button>
-      </header>
-
-      {!hasAny ? (
-        <div className={css.emptyState}>
-          <span className={css.emptyIcon}>
-            <Icon name="ticket" size={22} />
-          </span>
-          <h2>{t("emptyTitle")}</h2>
-          <p>{t("emptyBody")}</p>
-          <button type="button" className={css.primaryBtn} onClick={() => setCreateOpen(true)}>
-            <Icon name="plus" size={15} />
-            {t("create")}
-          </button>
-        </div>
+    <>
+      {!items.length && !detail && !loadingDetail && !loadingList ? (
+        <StudioHubEmpty
+          icon={filtered ? "search" : "ticket"}
+          title={filtered ? t("noMatches") : t("emptyTitle")}
+          description={filtered ? undefined : t("emptyBody")}
+          action={filtered ? resetAction : undefined}
+        />
       ) : (
-        <>
-          <div className={css.toolbar}>
-            <div className={css.filterTabs} role="group" aria-label={t("title")}>
-              {statusFilterOptions.map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  className={css.filterTab}
-                  aria-pressed={statusFilter === key}
-                  onClick={() => {
-                    setStatusFilter(key);
-                    void fetchList({ status: key, append: false });
-                  }}
-                >
-                  {key === "all" ? t("allStatuses") : t(`statuses.${key}`)}
-                </button>
-              ))}
-            </div>
+        <div className={css.split}>
+          <div className={css.listPanel}>
+            {items.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={css.ticketRow}
+                data-active={selectedId === item.id || undefined}
+                aria-pressed={selectedId === item.id}
+                onClick={() => void loadDetail(item.id)}
+              >
+                <div className={css.rowTop}>
+                  <span className={css.ticketCode}>{item.ticketNumber}</span>
+                  <span className={css.statusText} data-status={item.status}>
+                    {t(`statuses.${item.status}`)}
+                  </span>
+                </div>
+                <strong className={css.ticketSubject}>{item.subject}</strong>
+                <div className={css.rowMeta}>
+                  <span>{t(`categories.${item.category}`)}</span>
+                  <span aria-hidden="true" className={css.metaDivider}>·</span>
+                  <span>{t("messagesCount", { count: item.messageCount })}</span>
+                  <span aria-hidden="true" className={css.metaDivider}>·</span>
+                  <span>{fmt.format(new Date(item.lastMessageAt))}</span>
+                </div>
+              </button>
+            ))}
 
-            <form
-              className={css.searchForm}
-              onSubmit={(e) => {
-                e.preventDefault();
-                void fetchList({ append: false });
-              }}
-            >
-              <Icon name="search" size={14} />
-              <input
-                type="search"
-                value={search}
-                placeholder={t("searchPlaceholder")}
-                aria-label={t("searchPlaceholder")}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </form>
+            {!items.length && !loadingList && (
+              <StudioHubEmpty embedded icon="search" title={t("noMatches")} action={filtered ? resetAction : undefined} />
+            )}
+
+            {nextCursor && (
+              <button
+                type="button"
+                className={`${workspace.secondary} ${css.loadMore}`}
+                disabled={loadingList}
+                onClick={() => void fetchList({ cursor: nextCursor, append: true })}
+              >
+                {t("loadMore")}
+              </button>
+            )}
           </div>
 
-          <div className={css.split}>
-            <div className={css.listPanel}>
-              {items.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={css.ticketRow}
-                  data-active={selectedId === item.id || undefined}
-                  onClick={() => void loadDetail(item.id)}
-                >
-                  <div className={css.rowTop}>
-                    <span className={css.ticketCode}>{item.ticketNumber}</span>
-                    <span className={css.statusPill} data-status={item.status}>
-                      {t(`statuses.${item.status}`)}
-                    </span>
-                  </div>
-                  <strong className={css.ticketSubject}>{item.subject}</strong>
-                  <div className={css.rowMeta}>
-                    <span>{t(`categories.${item.category}`)}</span>
-                    <span>·</span>
-                    <span>{t("messagesCount", { count: item.messageCount })}</span>
-                    <span>·</span>
-                    <span>{fmt.format(new Date(item.lastMessageAt))}</span>
-                  </div>
-                </button>
-              ))}
-
-              {!items.length && !loadingList && (
-                <p style={{ margin: "18px 8px", textAlign: "center", color: "var(--studio-muted)", fontSize: 13 }}>
-                  {t("noMatches")}
-                </p>
-              )}
-
-              {nextCursor && (
-                <button
-                  type="button"
-                  className={css.secondaryBtn}
-                  disabled={loadingList}
-                  onClick={() => void fetchList({ cursor: nextCursor, append: true })}
-                >
-                  {t("loadMore")}
-                </button>
-              )}
-            </div>
-
-            <div className={css.detailPanel}>
-              {loadingDetail ? (
-                <div className={css.emptyState} style={{ border: 0 }}>
-                  <p>{t("loading")}</p>
-                </div>
-              ) : !detail || detail.id !== selectedId ? (
-                <div className={css.emptyState} style={{ border: 0 }}>
-                  <span className={css.emptyIcon}>
-                    <Icon name="ticket" size={22} />
-                  </span>
-                  <h3>{t("selectPromptTitle")}</h3>
-                  <p>{t("selectPromptBody")}</p>
-                  {selectedId && items.some((row) => row.id === selectedId) && (
-                    <button type="button" className={css.secondaryBtn} onClick={() => void loadDetail(selectedId)}>
-                      {items.find((row) => row.id === selectedId)?.ticketNumber}
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <>
-                  <header className={css.detailHead}>
-                    <div className={css.detailHeadMeta}>
-                      <span className={css.ticketCode}>{detail.ticketNumber}</span>
-                      <h2>{detail.subject}</h2>
-                      <div className={css.detailChips}>
-                        <span className={css.statusPill} data-status={detail.status}>
-                          {t(`statuses.${detail.status}`)}
-                        </span>
-                        <span className={css.priorityPill} data-priority={detail.priority}>
-                          {t(`priorities.${detail.priority}`)}
-                        </span>
-                        <span className={css.priorityPill}>{t(`categories.${detail.category}`)}</span>
-                      </div>
+          <div className={css.detailPanel}>
+            {loadingDetail ? (
+              <p className={css.loading} role="status">{t("loading")}</p>
+            ) : !detail || detail.id !== selectedId ? (
+              <StudioHubEmpty
+                embedded
+                icon="ticket"
+                title={t("selectPromptTitle")}
+                description={t("selectPromptBody")}
+                action={selectedId && items.some((row) => row.id === selectedId) ? (
+                  <button type="button" className={workspace.secondary} onClick={() => void loadDetail(selectedId)}>
+                    {items.find((row) => row.id === selectedId)?.ticketNumber}
+                  </button>
+                ) : undefined}
+              />
+            ) : (
+              <>
+                <header className={css.detailHead}>
+                  <div className={css.detailHeadMeta}>
+                    <span className={css.ticketCode}>{detail.ticketNumber}</span>
+                    <h2>{detail.subject}</h2>
+                    <div className={css.detailMeta}>
+                      <span className={css.statusText} data-status={detail.status}>
+                        {t(`statuses.${detail.status}`)}
+                      </span>
+                      <span aria-hidden="true" className={css.metaDivider}>·</span>
+                      <span className={css.detailMetaText} data-priority={detail.priority}>
+                        {t(`priorities.${detail.priority}`)}
+                      </span>
+                      <span aria-hidden="true" className={css.metaDivider}>·</span>
+                      <span className={css.detailMetaText}>{t(`categories.${detail.category}`)}</span>
                     </div>
-
-                    {detail.status === "closed" ? (
-                      <button
-                        type="button"
-                        className={css.secondaryBtn}
-                        disabled={updatingStatus}
-                        onClick={() => void handleStatusAction("reopen")}
-                      >
-                        <Icon name="refresh" size={14} />
-                        {t("reopenTicket")}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className={css.secondaryBtn}
-                        disabled={updatingStatus}
-                        onClick={() => void handleStatusAction("close")}
-                      >
-                        <Icon name="check" size={14} />
-                        {t("closeTicket")}
-                      </button>
-                    )}
-                  </header>
-
-                  <div className={css.thread}>
-                    {detail.messages.map((msg) => (
-                      <article key={msg.id} className={css.messageCard} data-role={msg.authorRole}>
-                        <div className={css.messageHead}>
-                          <span className={css.messageAuthor}>
-                            <Icon name={msg.authorRole === "admin" ? "ticket" : "user"} size={14} />
-                            {msg.authorRole === "admin" ? t("supportTeam") : t("you")}
-                          </span>
-                          <span className={css.messageTime}>{fmt.format(new Date(msg.createdAt))}</span>
-                        </div>
-                        <p className={css.messageBody}>{msg.body}</p>
-                      </article>
-                    ))}
                   </div>
 
                   {detail.status === "closed" ? (
-                    <div className={css.closedBanner}>
-                      <span>{t("closedNotice")}</span>
-                      <button
-                        type="button"
-                        className={css.secondaryBtn}
-                        disabled={updatingStatus}
-                        onClick={() => void handleStatusAction("reopen")}
-                      >
-                        {t("reopenTicket")}
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      className={workspace.secondary}
+                      disabled={updatingStatus}
+                      onClick={() => void handleStatusAction("reopen")}
+                    >
+                      <Icon name="refresh" size={14} />
+                      <span>{t("reopenTicket")}</span>
+                    </button>
                   ) : (
-                    <form className={css.replyForm} onSubmit={handleReply}>
+                    <button
+                      type="button"
+                      className={workspace.secondary}
+                      disabled={updatingStatus}
+                      onClick={() => void handleStatusAction("close")}
+                    >
+                      <Icon name="check" size={14} />
+                      <span>{t("closeTicket")}</span>
+                    </button>
+                  )}
+                </header>
+
+                <div className={css.thread}>
+                  {detail.messages.map((msg) => (
+                    <article key={msg.id} className={css.messageCard} data-role={msg.authorRole}>
+                      <header className={css.messageHead}>
+                        <span className={css.messageAuthor}>
+                          <Icon name={msg.authorRole === "admin" ? "ticket" : "user"} size={14} />
+                          <span>{msg.authorRole === "admin" ? t("supportTeam") : t("you")}</span>
+                        </span>
+                        <time className={css.messageTime} dateTime={msg.createdAt}>
+                          {fmt.format(new Date(msg.createdAt))}
+                        </time>
+                      </header>
+                      <p className={css.messageBody}>{msg.body}</p>
+                    </article>
+                  ))}
+                </div>
+
+                {detail.status === "closed" ? (
+                  <p className={css.closedBanner}>{t("closedNotice")}</p>
+                ) : (
+                  <form className={css.replyForm} onSubmit={handleReply}>
+                    <label className="studioField">
+                      <FieldCaption required>{t("replyLabel")}</FieldCaption>
                       <textarea
                         rows={3}
                         required
@@ -379,29 +390,28 @@ export function TicketsStudioClient({
                         disabled={sendingReply}
                         value={replyText}
                         placeholder={t("replyPlaceholder")}
-                        aria-label={t("replyPlaceholder")}
+                        className={css.replyTextarea}
                         onChange={(e) => setDrafts((previous) => ({ ...previous, [detail.id]: e.target.value }))}
                       />
-                      <div className={css.replyActions}>
-                        <button type="submit" className={css.primaryBtn} disabled={sendingReply || !replyText.trim()}>
-                          <Icon name="arrowRight" size={14} />
-                          {sendingReply ? t("sending") : t("sendReply")}
-                        </button>
-                      </div>
-                    </form>
-                  )}
-                </>
-              )}
-            </div>
+                    </label>
+                    <div className={css.replyActions}>
+                      <button type="submit" className={workspace.primary} disabled={sendingReply || !replyText.trim()}>
+                        {sendingReply ? t("sending") : t("sendReply")}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </>
+            )}
           </div>
-        </>
+        </div>
       )}
 
       <TicketCreateDialog
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        onClose={onCloseCreate}
         onCreated={(created) => syncSummary(created, true)}
       />
-    </section>
+    </>
   );
 }

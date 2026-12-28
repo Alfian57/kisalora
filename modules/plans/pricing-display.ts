@@ -20,7 +20,6 @@ const PSYCHOLOGICAL_IDR_BY_USD_CENTS: Readonly<Record<number, number>> = {
   0: 0,
   999: 185_000,
   1299: 239_000,
-  1499: 279_000,
   2399: 439_000,
   2799: 515_000,
   2999: 549_000,

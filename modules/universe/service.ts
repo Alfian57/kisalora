@@ -215,7 +215,7 @@ export async function editUniverseContent<T>(
     }
     const [universe] = await tx.select({ ownerUserId: universes.ownerUserId }).from(universes).where(writable).for("update");
     if (!universe) throw missing();
-    const { limits } = await readEffectivePlan(tx, universe.ownerUserId, new Date(), id);
+    const { limits } = await readEffectivePlan(tx, universe.ownerUserId);
     if (addsContent) await enforceAccountCapacity(tx, universe.ownerUserId, limits);
     return edit(tx, limits, universe.ownerUserId);
   });

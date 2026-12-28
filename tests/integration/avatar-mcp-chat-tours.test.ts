@@ -6,6 +6,7 @@ import type { Database } from "@/db/connect";
 import { eq } from "drizzle-orm";
 import { creatorProfiles, mcpTokens, universeMembers, universes, user } from "@/db/schema";
 import { canReadUserAvatar, deleteUserAvatar, serveUserAvatar, uploadUserAvatar } from "@/modules/asset/avatar";
+import { DEFAULT_USER_AVATAR_KEYS, defaultAvatarUrl, parseDefaultAvatarKey } from "@/modules/asset/defaults";
 import { dispatchMcpMessage } from "@/modules/mcp/protocol";
 import { authenticateMcpBearer, createMcpToken, listMcpTokens, revokeMcpToken } from "@/modules/mcp/tokens";
 import { handleSupportChat, supportChatInputSchema } from "@/modules/support/chat-service";
@@ -89,9 +90,21 @@ describe("avatars, guided tour state, MCP tokens/protocol, and support chatbot",
     });
     expect(await canReadUserAvatar(setup.db, null, ownerId)).toBe(true);
 
-    await deleteUserAvatar(setup.db, ownerId);
+    const deleted = await deleteUserAvatar(setup.db, ownerId);
+    expect(existsSync(resolve(setup.root, "users", ownerId, "avatars", `${uploaded.avatarId}.webp`))).toBe(false);
     const [afterDel] = await setup.db.select({ image: user.image }).from(user).where(eq(user.id, ownerId));
-    expect(afterDel?.image).toBeNull();
+    const assignedKey = parseDefaultAvatarKey(afterDel?.image);
+    expect(assignedKey).not.toBeNull();
+    expect(DEFAULT_USER_AVATAR_KEYS).toContain(assignedKey);
+    expect(deleted.avatarUrl).toBe(defaultAvatarUrl(assignedKey!));
+
+    // Removing again re-rolls to another random user default variant
+    const rerolled = await deleteUserAvatar(setup.db, ownerId);
+    const [afterReroll] = await setup.db.select({ image: user.image }).from(user).where(eq(user.id, ownerId));
+    const rerolledKey = parseDefaultAvatarKey(afterReroll?.image);
+    expect(rerolledKey).not.toBeNull();
+    expect(rerolledKey).not.toBe(assignedKey);
+    expect(rerolled.avatarUrl).toBe(defaultAvatarUrl(rerolledKey!));
   });
 
   it("B-33: allows co-collaborators to view each other's avatar and returns 404 when avatar file is missing", async () => {

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { Tooltip } from "@/app/studio-tooltip";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import type messages from "@/messages/en.json";
@@ -178,6 +179,9 @@ export function StoryboardDesk({
               </div>
 
               <div className={css.rail}>
+                {scenes.length === 0 && (
+                  <StudioHubEmpty embedded headingLevel={3} icon="layers" title={t("scenes")} description={t("noScenes")} />
+                )}
                 {scenes.map((row, i) => (
                   <Link
                     key={row.id}
@@ -224,6 +228,9 @@ export function StoryboardDesk({
                     )}
                   </div>
                   <div className={css.rail}>
+                    {scene.shots.length === 0 && (
+                      <StudioHubEmpty embedded headingLevel={3} icon="film" title={t("shotList")} description={t("noShots")} />
+                    )}
                     {scene.shots.map((row) => (
                       <Link
                         key={row.id}
@@ -233,7 +240,7 @@ export function StoryboardDesk({
                         prefetch={false}
                       >
                         <span className={css.thumb}>
-                          <Still id={row.production.pictureId ?? row.production.previewPictureId} alt="" icon="film" />
+                          <Still id={row.production.pictureId ?? row.production.previewPictureId} alt="" icon="film" size={18} />
                         </span>
                         <span className={css.ellipsis}>
                           <strong className={css.ellipsis}>{row.title}</strong>
@@ -320,7 +327,9 @@ export function StoryboardDesk({
                     router.refresh();
                   }}
                 />
-                {editable ? <Script key={`${story.id}-${story.revision}`} story={story} /> : <p className={css.text}>{story.narrative}</p>}
+                {editable ? <Script key={`${story.id}-${story.revision}`} story={story} />
+                  : story.narrative ? <p className={css.text}>{story.narrative}</p>
+                    : <StudioHubEmpty embedded headingLevel={3} icon="book" title={t("script")} description={editorCopy.storyDetails} />}
                 {scenes.map((row, i) => (
                   <section key={row.id} className={cardCss.card}>
                     <Link className={css.accent} href={selected(row.id, undefined, "storyboard")}>
@@ -360,7 +369,7 @@ export function StoryboardDesk({
                     </button>
                     <button type="button" className={css.tab} onClick={() => setSketchOpen(true)}>
                       <Icon name="sparkles" size={14} />
-                      {isId ? "Sketsa → Shot LLM" : "Sketch → LLM Shots"}
+                      {isId ? "Sketsa ke Shot" : "Sketch to Shots"}
                     </button>
                   </div>
                 )}
@@ -418,9 +427,8 @@ export function StoryboardDesk({
                       >
                         <span className={css.frame}>
                           <Still id={item.production.pictureId ?? item.production.previewPictureId} alt="" icon="film" />
-                          <span className={css.badge}>{item.durationMs / 1000} s</span>
                         </span>
-                        <span className={css.ellipsis}>{i + 1} · {item.title}</span>
+                        <span className={css.ellipsis}>{i + 1} · {item.title} · {item.durationMs / 1000} s</span>
                       </Link>
                     ))}
                   </div>

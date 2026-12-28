@@ -9,7 +9,7 @@ export function RestrictedAdminShell({ copy }: { copy: Copy }) {
 
   return (
     <div className={styles.pageStack}>
-      <AdminHeading icon="home" title={copy.title} description={copy.overviewDescription} />
+      <AdminHeading title={copy.title} description={copy.overviewDescription} />
       <section className={styles.sectionStack} aria-labelledby="restricted-admin-overview-title">
         <h2 className={styles.sectionTitle} id="restricted-admin-overview-title">{copy.operations}</h2>
         <dl className={styles.metricGrid}>

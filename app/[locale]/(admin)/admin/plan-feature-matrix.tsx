@@ -84,7 +84,7 @@ export function PlanFeatureMatrix({ plans, copy }: { plans: AdminPlanVersion[]; 
       <header className={styles.panelHeader}>
         <div>
           <h2 id="admin-feature-matrix" className={styles.sectionTitle}>{copy.featureMatrixTitle}</h2>
-          <p className={styles.muted}>{copy.featureMatrixDescription}</p>
+          <p className={styles.cardSubtext}>{copy.featureMatrixDescription}</p>
         </div>
         <div className={styles.matrixActions}>
           {dirtyIds.size > 0 && (

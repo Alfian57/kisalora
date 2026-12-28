@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { Database, Transaction } from "@/db/connect";
 import {
   billingReviews, checkoutIntents, creditGrants, creditLedger, mockPaymentEvents, mockSubscriptions,
-  paymentWebhookEvents, paymentWebhookFailures, planProductMappings, plans, projectPasses, user, vouchers,
+  paymentWebhookEvents, paymentWebhookFailures, planProductMappings, plans, user, vouchers,
   type BillingInterval,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
@@ -13,7 +13,6 @@ import { getAuthConfig, getPaymentProviderMode, paymentAvailable, simulationEnab
 import { expireAndReadCredit, grantCredit, lockVerifiedOwner } from "@/modules/credit/ledger";
 import { planLimits, resolvePlanPriceCents, type PlanCode } from "@/modules/plans/catalog";
 import { clawbackReferralOnRefund, qualifyReferralOnPaidCheckout } from "@/modules/referral/service";
-import { activateProjectPassFromIntent } from "./project-pass";
 import { type BillingReviewReasonCode, type checkoutInput, type paymentAction } from "./contracts";
 import { resolveTopUpPack } from "./topups";
 import { calculateVoucherDiscount, reserveVoucherForCheckout, settleVoucherRedemption, validateVoucherForPurchase } from "./vouchers";
@@ -668,19 +667,6 @@ async function refund(tx: Transaction, intent: Intent, now: Date) {
       ownerUserId: ownerId, grantId, eventKey: `refund:${intent.id}`,
       type: "ADJUSTMENT", availableDelta: -grant.available, reservedDelta: 0,
     });
-  }
-  if (intent.kind === "project_pass") {
-    await tx
-      .update(projectPasses)
-      .set({ revokedAt: now })
-      .where(
-        and(
-          eq(projectPasses.ownerUserId, ownerId),
-          eq(projectPasses.paymentMode, "mock"),
-          eq(projectPasses.checkoutIntentId, intent.id),
-          isNull(projectPasses.revokedAt),
-        ),
-      );
   }
   let dripSpentOrReserved = false;
   if (intent.kind === "subscription" && intent.planId) {
@@ -1345,21 +1331,6 @@ export async function holdRefundedCredits(
     ));
     await settleVoucherRedemption(tx, intent.id, "REFUNDED", { providerPaymentId: paymentId, now });
   }
-  if (grant.source === "PROJECT_PASS") {
-    await tx
-      .update(projectPasses)
-      .set({ revokedAt: now })
-      .where(
-        and(
-          eq(projectPasses.ownerUserId, grant.ownerUserId),
-          eq(projectPasses.paymentMode, mode),
-          isNull(projectPasses.revokedAt),
-          intent?.id
-            ? eq(projectPasses.checkoutIntentId, intent.id)
-            : eq(projectPasses.providerPaymentId, paymentId),
-        ),
-      );
-  }
   if (grant.source === "SUBSCRIPTION") {
     const parsedSource = parseDodoSubscriptionSourceEvent(grant.sourceEvent, mode);
     const [sub] = await tx.select().from(mockSubscriptions).where(and(
@@ -1462,8 +1433,6 @@ export async function fulfillVerifiedDodoPaymentTx(
     if (intent.kind === "subscription" && intent.planId) {
       const [plan] = await tx.select().from(plans).where(eq(plans.id, intent.planId)).limit(1);
       expectedProduct = plan ? await planProductId(tx, plan, mode, intent.billingInterval) : null;
-    } else if (intent.kind === "project_pass") {
-      expectedProduct = process.env[`DODO_PRODUCT_PASS_PROJECT_${mode.toUpperCase()}`]?.trim() || null;
     } else {
       expectedProduct = productCode("topup", intent.code, mode);
     }
@@ -1543,18 +1512,6 @@ export async function fulfillVerifiedDodoPaymentTx(
     } else if (intent.kind === "topup" && !resolved.subscriptionId) {
       grantId = await grantCredit(tx, intent.ownerUserId, "TOPUP",
         `dodo:${mode}:payment:${payment.payment_id}`, intent.credits, null, mode, payment.payment_id);
-    } else if (intent.kind === "project_pass" && !resolved.subscriptionId) {
-      const activated = await activateProjectPassFromIntent(tx, intent, payment.payment_id, now);
-      if (openReview) {
-        await tx.insert(billingReviews).values({
-          ownerUserId: intent.ownerUserId,
-          intentId: intent.id,
-          providerPaymentId: payment.payment_id,
-          paymentMode: mode,
-          reasonCode: "UNDER_REVIEW_PAYMENT",
-        }).onConflictDoNothing();
-      }
-      return { duplicate: false, grantId: activated.grantId, intentId: intent.id };
     }
     if (!grantId) throw new ApiError(503, "PAYMENT_RECONCILIATION_REQUIRED", "errors.unavailable");
 

@@ -4,6 +4,7 @@ import { hashPassword } from "better-auth/crypto";
 import { z } from "zod";
 import type { Database } from "./connect";
 import { account, auditLogs, user } from "./schema";
+import { pickRandomDefaultAvatar } from "@/modules/asset/avatar";
 
 const secretPassword = z.string().min(12).max(128);
 const localSeedPassword = "password";
@@ -59,12 +60,18 @@ export async function seedAccounts(
         role: user.role,
         emailVerified: user.emailVerified,
         locale: user.locale,
+        image: user.image,
       }).from(user).where(eq(user.email, seed.email)).for("update");
       if (existing) {
         const [marker] = await tx.select({ id: auditLogs.id }).from(auditLogs)
           .where(and(eq(auditLogs.entityId, existing.id), eq(auditLogs.action, "SEED_ACCOUNT"))).limit(1);
         if (!marker || existing.role !== seed.role || !existing.emailVerified) {
           throw new Error("An existing account conflicts with the seed identity. Review the accounts before retrying.");
+        }
+        if (!existing.image) {
+          await tx.update(user)
+            .set({ image: pickRandomDefaultAvatar(seed.role), updatedAt: new Date() })
+            .where(eq(user.id, existing.id));
         }
         seeded.push({ id: existing.id, email: existing.email, role: existing.role, locale: existing.locale });
         continue;
@@ -75,6 +82,7 @@ export async function seedAccounts(
         email: seed.email,
         emailVerified: true,
         role: seed.role,
+        image: pickRandomDefaultAvatar(seed.role),
         mustChangePassword: true,
       }).returning({ id: user.id, locale: user.locale });
 

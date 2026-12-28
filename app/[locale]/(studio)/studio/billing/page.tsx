@@ -1,41 +1,30 @@
-import { formatExportDuration } from "@/modules/plans/pricing-display";
-import { and, eq, isNull } from "drizzle-orm";
 import { getFormatter, getLocale, getMessages, getTranslations } from "next-intl/server";
 import { z } from "zod";
-import { Icon, type IconName } from "@/app/studio-icon";
+import { BrowseLink } from "@/app/browse-link";
+import { Icon } from "@/app/studio-icon";
 import styles from "@/app/workspace.module.css";
 import { getDatabase } from "@/db/client";
-import { universes } from "@/db/schema";
 import { requireAccount } from "@/lib/auth/session";
+import { getPaymentProviderMode, paymentAvailable } from "@/lib/config";
+import { formatAppDateTime } from "@/lib/time/jakarta";
+import { findActivePromoVoucherForUser } from "@/modules/billing/vouchers";
 import { readLedger, readUsage } from "@/modules/credit/usage";
 import { pageInput } from "@/modules/generation/contracts";
-import { getPaymentProviderMode, paymentAvailable } from "@/lib/config";
-import { listActiveProjectPasses } from "@/modules/billing/project-pass";
-import { findActivePromoVoucherForUser } from "@/modules/billing/vouchers";
-import { formatAppDateTime } from "@/lib/time/jakarta";
+import { formatExportDuration } from "@/modules/plans/pricing-display";
 import { activePlanCatalog } from "@/modules/plans/service";
+import { StudioHubEmpty, StudioHubHeader } from "../hub/studio-hub-ui";
 import css from "./billing.module.css";
+import { BillingInfoTooltip } from "./billing-info-tooltip";
 import { CheckoutReturnBanner } from "./checkout-return-banner";
-import { CurrencyDisplayBar } from "./currency-display-bar";
-import { ProjectPassPanel } from "./project-pass-panel";
 import { BillingControls } from "./simulation-controls";
 
 const entryType = z.enum(["GRANT", "RESERVE", "COMMIT", "RELEASE", "EXPIRE", "ADJUSTMENT"]);
-const sourceType = z.enum(["WELCOME", "SUBSCRIPTION", "TOPUP", "ADJUSTMENT", "REFERRAL", "MARKETPLACE", "PROJECT_PASS", "BONUS_RESET"]);
+const sourceType = z.enum(["WELCOME", "SUBSCRIPTION", "TOPUP", "ADJUSTMENT", "REFERRAL", "MARKETPLACE", "BONUS_RESET"]);
 
 export const instant = false;
 
-type MetricItem = {
-  label: string;
-  value: string;
-  icon: IconName;
-  highlight?: boolean;
-  compact?: boolean;
-  progress?: number;
-};
-
 export default async function BillingPage({ searchParams }: PageProps<"/[locale]/studio/billing">) {
-  const [locale, t, pricing, generation, { billing: billingCopy, publicInfo, projectPass, currencySelector }, format, query] = await Promise.all([
+  const [locale, t, pricing, generation, { billing: billingCopy, publicInfo }, format, query] = await Promise.all([
     getLocale(),
     getTranslations("billing"),
     getTranslations("pricing"),
@@ -48,15 +37,10 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
   const account = await requireAccount(locale);
   const db = getDatabase();
   const page = pageInput.safeParse(query);
-  const [usage, catalog, history, activePasses, ownedUniverses] = await Promise.all([
+  const [usage, catalog, history] = await Promise.all([
     readUsage(db, account.id),
     activePlanCatalog(),
     readLedger(db, account.id, page.success ? page.data : { limit: 20 }),
-    listActiveProjectPasses(db, account.id),
-    db
-      .select({ id: universes.id, name: universes.name })
-      .from(universes)
-      .where(and(eq(universes.ownerUserId, account.id), isNull(universes.deletedAt))),
   ]);
   const paymentMode = getPaymentProviderMode();
   const promo = paymentAvailable() && paymentMode !== "off"
@@ -88,84 +72,22 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
     ? `${limits.maxRenderHeight}p · ${formatExportDuration(limits.maxRenderSeconds, locale)}${limits.renderWatermark ? (isId ? " (watermark)" : " (watermarked)") : ""}`
     : publicInfo.notAvailable;
 
-  // 10 balanced metrics -> 5 per row x 2 rows on desktop
-  const metrics: MetricItem[] = [
-    {
-      label: t("plan"),
-      value: pricing(usage.plan),
-      icon: "star",
-      highlight: true,
-    },
-    {
-      label: t("available"),
-      value: format.number(usage.available),
-      icon: "wallet",
-      highlight: true,
-    },
-    {
-      label: t("reserved"),
-      value: format.number(usage.reserved),
-      icon: "clock",
-    },
-    {
-      label: t("quotaCycle"),
-      value: cycle,
-      icon: "refresh",
-      compact: true,
-    },
-    {
-      label: t("projects"),
-      value: `${format.number(usage.projectCount)} / ${format.number(usage.projectLimit)}`,
-      icon: "folder",
-      progress: projectRatio,
-    },
-    {
-      label: t("storage"),
-      value: `${formatSize(usage.storageBytes)} / ${formatSize(usage.storageLimitBytes)}`,
-      icon: "drive",
-      compact: true,
-      progress: storageRatio,
-    },
-    {
-      label: t("reservedStorage"),
-      value: formatSize(usage.reservedStorageBytes),
-      icon: "upload",
-    },
-    {
-      label: isId ? "Batas karakter" : "Character limit",
-      value: limits
-        ? `${format.number(limits.characters)} ${isId ? "/ dunia" : "/ world"}`
-        : "—",
-      icon: "users",
-      compact: true,
-    },
-    {
-      label: isId ? "Model AI aktif" : "AI models",
-      value: `${format.number(modelCount)} ${isId ? "model" : "models"}`,
-      icon: "sliders",
-      compact: true,
-    },
-    {
-      label: isId ? "Ekspor video" : "Video export",
-      value: exportLabel,
-      icon: "video",
-      compact: true,
-    },
-  ];
+  const showModeStatus = usage.mock || paymentMode === "test";
+  const modeStatusLabel = paymentMode === "test" ? t("dodoTestBadge") : t("mock");
+  const modeStatusInfo = paymentMode === "test" ? billingCopy.dodoTestDescription : billingCopy.mockDescription;
 
   return (
     <div className={css.page}>
-      <header className={css.pageHeader}>
-        <div className={css.pageHeaderMeta}>
-          {(usage.mock || paymentMode === "test") && (
-            <p className={css.pageEyebrow}>
-              <span className={css.statusDot} style={{ background: "var(--gold-400)" }} aria-hidden="true" />
-              <span>{paymentMode === "test" ? t("dodoTestBadge") : t("mock")}</span>
-            </p>
-          )}
-          <h1>{t("title")}</h1>
-        </div>
-      </header>
+      <StudioHubHeader
+        title={t("title")}
+        description={t("subtitle")}
+        actions={showModeStatus ? (
+          <div className={css.modeIndicator}>
+            <span>{modeStatusLabel}</span>
+            <BillingInfoTooltip content={modeStatusInfo} label={billingCopy.billingInfo} />
+          </div>
+        ) : undefined}
+      />
 
       {checkoutOutcome && isDodoActive && (
         <CheckoutReturnBanner
@@ -183,79 +105,114 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
         </p>
       )}
 
-      <dl className={css.metricsGrid}>
-        {metrics.map((item) => (
-          <div
-            className={`${css.metricCell} ${item.highlight ? css.metricCellHighlight : ""}`}
-            key={item.label}
-          >
-            <dt className={css.metricHead}>
-              <span>{item.label}</span>
-              <Icon name={item.icon} size={14} className={css.metricIcon} />
-            </dt>
-            <dd className={css.metricBody}>
-              <span className={`${css.metricValue} ${item.compact ? css.metricValueCompact : ""}`}>
-                {item.value}
+      <section className={css.overviewCard} aria-label={t("title")}>
+        <dl className={css.kpiGrid}>
+          <div className={css.kpiCell}>
+            <dt>{t("plan")}</dt>
+            <dd>
+              <span className={`${css.kpiValue} ${usage.plan !== "explorer" ? css.kpiValueActive : ""}`}>
+                {pricing(usage.plan)}
               </span>
-              {item.progress !== undefined && (
-                <div className={css.metricBar} aria-hidden="true">
-                  <span
-                    className={css.metricBarFill}
-                    data-high={item.progress >= 80 || undefined}
-                    style={{ width: `${item.progress}%` }}
-                  />
-                </div>
-              )}
+              <span className={css.kpiMeta}>{cycle}</span>
             </dd>
           </div>
-        ))}
-      </dl>
+
+          <div className={css.kpiCell}>
+            <dt>{t("available")}</dt>
+            <dd>
+              <span className={`${css.kpiValue} ${css.kpiValueAccent}`}>
+                {format.number(usage.available)}
+              </span>
+              <span className={css.kpiMeta}>
+                {t("reserved")}: {format.number(usage.reserved)}
+              </span>
+            </dd>
+          </div>
+
+          <div className={css.kpiCell}>
+            <dt>{t("projects")}</dt>
+            <dd>
+              <span className={css.kpiValue}>
+                {format.number(usage.projectCount)} / {format.number(usage.projectLimit)}
+              </span>
+              <div className={css.kpiBar} aria-hidden="true">
+                <span
+                  className={css.kpiBarFill}
+                  data-high={projectRatio >= 80 || undefined}
+                  style={{ width: `${projectRatio}%` }}
+                />
+              </div>
+              <span className={css.kpiMeta}>
+                {isId ? "Batas karakter" : "Character limit"}:{" "}
+                {limits ? `${format.number(limits.characters)} ${isId ? "/ dunia" : "/ world"}` : "—"}
+              </span>
+            </dd>
+          </div>
+
+          <div className={css.kpiCell}>
+            <dt>{t("storage")}</dt>
+            <dd>
+              <span className={css.kpiValue}>
+                {formatSize(usage.storageBytes)} / {formatSize(usage.storageLimitBytes)}
+              </span>
+              <div className={css.kpiBar} aria-hidden="true">
+                <span
+                  className={css.kpiBarFill}
+                  data-high={storageRatio >= 80 || undefined}
+                  style={{ width: `${storageRatio}%` }}
+                />
+              </div>
+              <span className={css.kpiMeta}>
+                {t("reservedStorage")}: {formatSize(usage.reservedStorageBytes)}
+              </span>
+            </dd>
+          </div>
+        </dl>
+
+        <dl className={css.capabilitiesBar}>
+          <div className={css.capabilityItem}>
+            <dt>{isId ? "Model AI aktif" : "AI models"}:</dt>
+            <dd>{format.number(modelCount)} {isId ? "model" : "models"}</dd>
+          </div>
+          <div className={css.capabilityItem}>
+            <dt>{isId ? "Ekspor video" : "Video export"}:</dt>
+            <dd>{exportLabel}</dd>
+          </div>
+        </dl>
+      </section>
 
       {paymentAvailable() && paymentMode !== "off" && (
-        <>
-          <CurrencyDisplayBar
-            copy={currencySelector}
-            locale={locale}
-            plans={catalog
-              .filter((p) => p.priceCents > 0)
-              .map((p) => ({ code: p.code, label: pricing(p.code), priceCents: p.priceCents }))}
-          />
-          <BillingControls
-            ownerId={account.id}
-            currentPlan={usage.plan}
-            underReview={usage.underReview}
-            mode={paymentMode}
-            promo={promo}
-            selectedPlan={selectedPlan}
-            selectedInterval={selectedInterval}
-          />
-          <ProjectPassPanel
-            copy={projectPass}
-            locale={locale === "id" ? "id" : "en"}
-            universes={ownedUniverses}
-            activePasses={activePasses.map((p) => ({
-              id: p.id,
-              universeId: p.universeId,
-              universeName: p.universeName,
-              expiresAt: p.expiresAt.toISOString(),
-            }))}
-          />
-        </>
+        <BillingControls
+          ownerId={account.id}
+          currentPlan={usage.plan}
+          underReview={usage.underReview}
+          mode={paymentMode}
+          promo={promo}
+          selectedPlan={selectedPlan}
+          selectedInterval={selectedInterval}
+        />
       )}
 
       <section className={css.sectionBlock} aria-labelledby="ledger-title">
-        <h2 className={css.sectionTitle} id="ledger-title">{t("history")}</h2>
+        <header className={css.sectionHeader}>
+          <h2 className={css.sectionTitle} id="ledger-title">{t("history")}</h2>
+        </header>
         {history.items.length === 0 ? (
-          <p className={css.sectionSubtitle}>{t("empty")}</p>
+          <StudioHubEmpty
+            headingLevel={3}
+            icon="history"
+            title={t("empty")}
+            description={t("emptyDescription")}
+          />
         ) : (
           <div className={css.tableCard}>
             <table>
               <thead>
                 <tr>
                   <th scope="col">{t("columnEvent")}</th>
-                  <th scope="col">{t("columnAvailable")}</th>
-                  <th scope="col">{t("columnReserved")}</th>
-                  <th scope="col">{t("columnDate")}</th>
+                  <th scope="col" className={css.colNumeric}>{t("columnAvailable")}</th>
+                  <th scope="col" className={css.colNumeric}>{t("columnReserved")}</th>
+                  <th scope="col" className={css.colNumeric}>{t("columnDate")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -265,11 +222,15 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
                   return (
                     <tr key={entry.id}>
                       <th scope="row">{t(`event.${event}`)} · {t(`source.${source}`)}</th>
-                      <td className={entry.availableDelta > 0 ? css.deltaPositive : entry.availableDelta < 0 ? css.deltaNegative : undefined}>
+                      <td className={`${css.colNumeric} ${entry.availableDelta > 0 ? css.deltaPositive : entry.availableDelta < 0 ? css.deltaNegative : ""}`}>
                         {format.number(entry.availableDelta, { signDisplay: "exceptZero" })}
                       </td>
-                      <td>{format.number(entry.reservedDelta, { signDisplay: "exceptZero" })}</td>
-                      <td>{formatAppDateTime(entry.createdAt, isId ? "id" : "en")}</td>
+                      <td className={css.colNumeric}>
+                        {format.number(entry.reservedDelta, { signDisplay: "exceptZero" })}
+                      </td>
+                      <td className={css.colNumeric}>
+                        {formatAppDateTime(entry.createdAt, isId ? "id" : "en")}
+                      </td>
                     </tr>
                   );
                 })}
@@ -278,7 +239,11 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
           </div>
         )}
         {history.nextCursor && (
-          <a className={styles.breadcrumb} href={`?cursor=${history.nextCursor}`}>{generation("more")}</a>
+          <div className={css.pagination}>
+            <BrowseLink className={styles.secondary} changes={{ cursor: history.nextCursor }}>
+              {generation("more")}
+            </BrowseLink>
+          </div>
         )}
       </section>
     </div>

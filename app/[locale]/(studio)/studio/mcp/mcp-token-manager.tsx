@@ -6,11 +6,14 @@ import { ConfirmationDialog } from "@/app/confirmation-button";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
+import dialogStyles from "@/app/dialog.module.css";
 import workspace from "@/app/workspace.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { McpSetupTokenItem } from "@/modules/mcp/tokens";
 import type { McpScope } from "@/modules/mcp/types";
 import css from "./mcp-studio.module.css";
+import { StudioHubEmpty } from "../hub/studio-hub-ui";
 
 const createResponseSchema = z.object({
   data: z.object({
@@ -66,6 +69,8 @@ export function isTokenActive(token: McpSetupTokenItem): boolean {
 
 export function McpTokenManager({
   tokens,
+  createOpen,
+  onCreateOpenChange,
   selectedTokenId,
   locale,
   onCreated,
@@ -73,6 +78,8 @@ export function McpTokenManager({
   onSelectToken,
 }: {
   tokens: McpSetupTokenItem[];
+  createOpen: boolean;
+  onCreateOpenChange: (open: boolean) => void;
   selectedTokenId: string | null;
   locale: string;
   onCreated: (created: McpSetupTokenItem) => void;
@@ -123,6 +130,7 @@ export function McpTokenManager({
       };
       onCreated(newItem);
       setName("");
+      onCreateOpenChange(false);
       notifySuccess(
         isId
           ? "Personal token dibuat dan langsung disisipkan ke command setup."
@@ -166,118 +174,85 @@ export function McpTokenManager({
   const activeCount = tokens.filter(isTokenActive).length;
 
   return (
-    <section className={css.card} aria-labelledby="mcp-tokens-heading">
+    <section id="mcp-token-manager" className={css.tokenSection} aria-labelledby="mcp-tokens-heading">
       <header className={css.cardHeader}>
-        <div>
-          <h2 id="mcp-tokens-heading" className={css.cardTitle}>
-            <Icon name="lock" size={18} />
-            <span>{isId ? "Kelola Personal Token" : "Manage Personal Tokens"}</span>
-          </h2>
-          <p className={css.cardDescription}>
-            {isId
-              ? "Buat token personal ber-scope untuk setiap perangkat atau AI agent. Token aktif otomatis menggantikan placeholder PERSONAL_TOKEN saat kamu menyalin command."
-              : "Create scoped personal tokens per device or AI agent. Active tokens automatically replace PERSONAL_TOKEN when you copy setup commands."}
-          </p>
+        <h2 id="mcp-tokens-heading" className={css.cardTitle}>
+          {isId ? "Personal token" : "Personal tokens"}
+        </h2>
+        <div className={css.tokenHeaderActions}>
+          <span className={css.tokenCount}>{activeCount}/10 {isId ? "aktif" : "active"}</span>
+
         </div>
-        <span className={css.countPill}>
-          {activeCount} / 10 {isId ? "aktif" : "active"}
-        </span>
       </header>
 
-      <form className={css.tokenForm} onSubmit={handleCreate}>
-        <div className={css.formGrid}>
-          <label className={css.field}>
-            <FieldCaption required>{isId ? "Nama Token" : "Token Name"}</FieldCaption>
-            <input
-              required
-              minLength={2}
-              maxLength={80}
-              disabled={busy}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={isId ? "Mis. Claude Code Laptop" : "e.g. Claude Code Laptop"}
-            />
-          </label>
-          <label className={css.field}>
-            <FieldCaption>{isId ? "Masa Berlaku" : "Expiration"}</FieldCaption>
-            <select
-              disabled={busy}
-              value={expiresInDays}
-              onChange={(e) => setExpiresInDays(e.target.value)}
-            >
-              <option value="30">{isId ? "30 hari" : "30 days"}</option>
-              <option value="90">{isId ? "90 hari" : "90 days"}</option>
-              <option value="365">{isId ? "1 tahun" : "1 year"}</option>
-              <option value="never">{isId ? "Tanpa batas" : "Never"}</option>
-            </select>
-          </label>
-        </div>
-
-        <fieldset className={css.scopeGroup}>
-          <legend>{isId ? "Izin akses (Scopes)" : "Access permissions (Scopes)"}</legend>
-          <div className={css.scopeList}>
-            {(["read", "write", "generate"] as const).map((scope) => (
-              <label key={scope} className={css.scopeOption}>
-                <input
-                  type="checkbox"
-                  disabled={busy}
-                  checked={scopes.includes(scope)}
-                  onChange={() => toggleScope(scope)}
-                />
-                <span>
-                  {scope === "read"
-                    ? isId
-                      ? "Baca proyek (read)"
-                      : "Read projects (read)"
-                    : scope === "write"
-                      ? isId
-                        ? "Edit konten (write)"
-                        : "Edit content (write)"
-                      : isId
-                        ? "Generate AI (generate)"
-                        : "Run AI generation (generate)"}
-                </span>
-              </label>
-            ))}
+      <StudioActionDialog open={createOpen} onClose={() => {
+        onCreateOpenChange(false);
+        setError("");
+        setName("");
+        setScopes(["read", "write"]);
+        setExpiresInDays("90");
+      }} busy={busy} title={isId ? "Buat token" : "Create token"} wide>
+        <form className={css.tokenForm} onSubmit={handleCreate}>
+          <div className={css.formGrid}>
+            <label className={css.field}>
+              <FieldCaption required>{isId ? "Nama" : "Name"}</FieldCaption>
+              <input
+                required
+                minLength={2}
+                maxLength={80}
+                disabled={busy}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={isId ? "Mis. Claude Code" : "e.g. Claude Code"}
+              />
+            </label>
+            <label className={css.field}>
+              <FieldCaption>{isId ? "Kedaluwarsa" : "Expires"}</FieldCaption>
+              <select
+                disabled={busy}
+                value={expiresInDays}
+                onChange={(e) => setExpiresInDays(e.target.value)}
+              >
+                <option value="30">{isId ? "30 hari" : "30 days"}</option>
+                <option value="90">{isId ? "90 hari" : "90 days"}</option>
+                <option value="365">{isId ? "1 tahun" : "1 year"}</option>
+                <option value="never">{isId ? "Tanpa batas" : "Never"}</option>
+              </select>
+            </label>
           </div>
-        </fieldset>
 
-        {error && (
-          <p className={workspace.error} role="alert">
-            {error}
-          </p>
-        )}
+          <fieldset className={css.scopeGroup}>
+            <legend>{isId ? "Izin akses" : "Access permissions"}</legend>
+            <div className={css.scopeList}>
+              {(["read", "write", "generate"] as const).map((scope) => (
+                <label key={scope} className={css.scopeOption}>
+                  <input
+                    type="checkbox"
+                    disabled={busy}
+                    checked={scopes.includes(scope)}
+                    onChange={() => toggleScope(scope)}
+                  />
+                  <span>{scope === "read" ? (isId ? "Baca proyek" : "Read projects") : scope === "write" ? (isId ? "Edit konten" : "Edit content") : (isId ? "Generate AI" : "Run AI generation")}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
 
-        <div className={css.formActions}>
-          <button
-            type="submit"
-            className={css.submitBtn}
-            disabled={busy || scopes.length === 0}
-          >
-            <Icon name="plus" size={15} />
-            <span>
-              {busy
-                ? isId
-                  ? "Membuat..."
-                  : "Creating..."
-                : isId
-                  ? "Buat Personal Token"
-                  : "Create Personal Token"}
-            </span>
-          </button>
-        </div>
-      </form>
+          {error && <p className={workspace.error} role="alert">{error}</p>}
+
+          <div className={dialogStyles.actions}>
+            <button type="button" className={workspace.secondary} disabled={busy} onClick={() => onCreateOpenChange(false)}>{isId ? "Batal" : "Cancel"}</button>
+            <button type="submit" className={css.submitBtn} disabled={busy || scopes.length === 0}>
+              <Icon name="plus" size={15} />
+              <span>{busy ? (isId ? "Membuat…" : "Creating…") : (isId ? "Buat token" : "Create token")}</span>
+            </button>
+          </div>
+        </form>
+      </StudioActionDialog>
 
       <div className={css.tokenListWrap}>
-        <h3 className={css.subHeading}>
-          {isId ? "Daftar Personal Token" : "Your Personal Tokens"} ({tokens.length})
-        </h3>
         {tokens.length === 0 ? (
-          <p className={css.emptyNote}>
-            {isId
-              ? "Belum ada personal token. Buat token baru di atas agar command setup langsung terisi otomatis."
-              : "No personal tokens yet. Create one above so setup commands auto-fill with your real token."}
-          </p>
+          <StudioHubEmpty headingLevel={3} icon="lock" title={isId ? "Belum ada token" : "No tokens yet"} description={isId ? "Buat token untuk memberikan akses kepada AI agent." : "Create a token to give an AI agent access."} />
         ) : (
           <div className={css.tokenList}>
             {tokens.map((t) => {
@@ -294,31 +269,36 @@ export function McpTokenManager({
                       <strong>{t.name}</strong>
                       <code className={css.tokenPrefix}>{t.tokenPrefix}…</code>
                       {isSelected && (
-                        <span className={css.selectedBadge}>
-                          {isId ? "Dipakai di setup" : "Active in setup"}
+                        <span className={css.selectedState}>
+
+                          {isId ? "Dipakai" : "In use"}
                         </span>
                       )}
                       {!active && (
-                        <span className={css.revokedBadge}>
+                        <span className={css.tokenState}>
                           {t.revokedAt ? (isId ? "Dicabut" : "Revoked") : (isId ? "Kedaluwarsa" : "Expired")}
                         </span>
                       )}
                     </div>
                     <p className={css.tokenMeta}>
-                      <span>{t.scopes.join(" · ")}</span>
+                      <span>{t.scopes.map((scope) => scope === "read" ? (isId ? "Baca" : "Read") : scope === "write" ? (isId ? "Edit" : "Write") : (isId ? "Generasi AI" : "AI generation")).join(" · ")}</span>
                       <span>
                         {t.expiresAt
-                          ? `${isId ? "Berlaku s.d." : "Expires"} ${t.expiresAt.slice(0, 10)}`
+                          ? `${isId ? "s.d." : "until"} ${t.expiresAt.slice(0, 10)}`
                           : isId
-                            ? "Tanpa batas waktu"
-                            : "No expiration"}
+                            ? "Tanpa batas"
+                            : "No expiry"}
                       </span>
                       {active && !t.tokenValue && (
-                        <span className={css.legacyHint}>
-                          {isId
-                            ? "Token lama (buat baru untuk auto-fill)"
-                            : "Legacy token (create new for auto-fill)"}
-                        </span>
+                        <Tooltip
+                          content={isId ? "Token lama" : "Legacy token"}
+                          description={isId ? "Buat token baru agar bisa dipakai pada setup." : "Create a new token to use it in setup."}
+                          side="top"
+                        >
+                          <button type="button" className={css.infoButton} aria-label={isId ? "Info token lama" : "Legacy token info"}>
+                            <Icon name="info" size={14} />
+                          </button>
+                        </Tooltip>
                       )}
                     </p>
                   </div>

@@ -165,7 +165,7 @@ export async function buildAndPersistReferenceCollage(
   const label = input.title?.trim() || `Smart Reference Collage (${orderedIds.length} refs)`;
 
   return db.transaction(async (tx) => {
-    const { limits } = await readEffectivePlan(tx, ownerId, now, universeId);
+    const { limits } = await readEffectivePlan(tx, ownerId, now);
     const [{ usage }] = await tx
       .select({
         usage: sql<number>`coalesce(sum(${storedImages.bytes}), 0)`.mapWith(Number),

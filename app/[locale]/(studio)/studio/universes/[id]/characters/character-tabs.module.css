@@ -130,9 +130,9 @@
 }
 
 .heroIconBtn[data-active="true"] {
-  border-color: color-mix(in srgb, var(--studio-accent) 65%, transparent);
-  background: color-mix(in srgb, var(--studio-accent) 16%, rgb(18 24 21 / 0.85));
-  color: var(--studio-accent);
+  border-color: #3a604b;
+  background: var(--studio-active);
+  color: var(--studio-green);
 }
 
 .tabBar {
@@ -172,9 +172,9 @@
 }
 
 .tabBtn[aria-selected="true"] {
-  color: var(--studio-accent);
-  border-color: color-mix(in srgb, var(--studio-accent) 38%, transparent);
-  background: color-mix(in srgb, var(--studio-accent) 11%, var(--studio-bg));
+  color: var(--studio-text);
+  border-color: color-mix(in srgb, var(--studio-green) 42%, var(--studio-active));
+  background: var(--studio-active);
 }
 
 .tabCount {
@@ -185,7 +185,7 @@
 }
 
 .tabBtn[aria-selected="true"] .tabCount {
-  color: var(--studio-accent);
+  color: var(--studio-green);
 }
 
 .panelStack {
@@ -215,9 +215,6 @@
   place-items: center;
   width: 48px;
   height: 48px;
-  border-radius: 12px;
-  background: #1a2420;
-  border: 1px solid #2d4237;
   color: var(--studio-green);
   margin-bottom: 2px;
 }
@@ -326,17 +323,14 @@
 .metaPills {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px 16px;
 }
 
 .metaPill {
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
-  padding: 5px 11px;
-  border-radius: 8px;
-  background: var(--studio-bg);
-  border: 1px solid var(--studio-border);
+  padding: 2px 0;
   font-size: 12.5px;
 }
 
@@ -509,14 +503,7 @@
 }
 
 .slotEmptyIcon {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  background: #171e1b;
-  border: 1px solid #293630;
-  color: #6b7b73;
+  color: var(--studio-green);
 }
 
 .slotEmptyPlaceholder span {
@@ -633,21 +620,6 @@
   min-height: 31px;
   padding: 4px 26px 4px 8px;
   font-size: 12px;
-}
-
-.lookKindPill {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  padding: 2px 7px;
-  border-radius: 4px;
-  background: rgb(14 18 19 / 0.86);
-  border-left: 2px solid var(--studio-accent);
-  color: #f0e8d4;
-  font-size: 10.5px;
-  font-weight: 650;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
 }
 
 .lookOverlayActions {
@@ -1060,9 +1032,6 @@
   place-items: center;
   width: 38px;
   height: 38px;
-  border-radius: 10px;
-  background: #1a2420;
-  border: 1px solid #2d4237;
   color: var(--studio-green);
 }
 
@@ -1116,9 +1085,9 @@
 }
 
 .historyDot[data-selected="true"]:not([data-current="true"]) {
-  border-color: var(--studio-accent);
-  background: #272013;
-  color: var(--studio-accent);
+  border-color: #3a604b;
+  background: var(--studio-active);
+  color: var(--studio-green);
 }
 
 .historyRailLine {
@@ -1150,8 +1119,8 @@
 }
 
 .historyItem[data-preview="true"] {
-  border-color: color-mix(in srgb, var(--studio-accent) 55%, transparent);
-  background: color-mix(in srgb, var(--studio-accent) 9%, var(--studio-bg));
+  border-color: #3a604b;
+  background: var(--studio-active);
 }
 
 .historySelectBtn {
@@ -1178,7 +1147,7 @@
 }
 
 .historyItem[data-preview="true"] .historyNum {
-  color: var(--studio-accent);
+  color: var(--studio-green);
 }
 
 .historyNum {
@@ -1189,20 +1158,12 @@
 }
 
 .historyCurrentPill {
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: rgb(147 198 164 / 0.14);
-  border: 1px solid #355a46;
   color: var(--studio-green);
   font-size: 10px;
   font-weight: 700;
 }
 
 .historyPreviewPill {
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: rgb(224 191 122 / 0.14);
-  border: 1px solid #6b5429;
   color: var(--studio-accent);
   font-size: 10px;
   font-weight: 700;
@@ -1272,10 +1233,6 @@
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--studio-muted);
-}
-
-.editFieldReq {
-  color: var(--studio-accent);
 }
 
 .editFieldInput {

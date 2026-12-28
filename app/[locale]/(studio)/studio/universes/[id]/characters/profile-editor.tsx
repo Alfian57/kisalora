@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { FieldCaption } from "@/app/form-fields";
 import { Tooltip } from "@/app/studio-tooltip";
 import { profileFields } from "@/modules/story/production";
 import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
@@ -49,12 +50,11 @@ function CardField({ name, title, value, max = 400, multiline, required, number,
   return (
     <label className={tabCss.editFieldCard}>
       <span className={tabCss.editFieldLabel}>
-        <span>{title}</span>
-        {required && <span className={tabCss.editFieldReq} aria-hidden="true">*</span>}
+        <FieldCaption required={required}>{title}</FieldCaption>
       </span>
       {options ? (
         <select name={name} required={required} defaultValue={value ?? ""} className={tabCss.editFieldSelect}>
-          <option value="" disabled={required}>{t("noReference")}</option>
+          <option value="" disabled={required}>{required ? t("selectPlaceholder", { field: title.toLocaleLowerCase() }) : t("noReference")}</option>
           {options.map((row) => <option key={row.value} value={row.value}>{row.label}</option>)}
         </select>
       ) : multiline ? (

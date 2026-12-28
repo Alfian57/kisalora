@@ -2,11 +2,16 @@
 
 import { useRouter } from "next/navigation";
 import { useLocale } from "next-intl";
-import { useId, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { z } from "zod";
+import { BrowseSearchInput } from "@/app/browse-search-input";
+import { useBrowseUrl, useLocalBrowseSearch } from "@/app/browse-url";
 import { FieldCaption } from "@/app/form-fields";
 import { ModelBrandLogo } from "@/app/model-select-dropdown";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
+import dialogStyles from "@/app/dialog.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { formatAppDate } from "@/lib/time/jakarta";
 import type messages from "@/messages/en.json";
@@ -19,6 +24,7 @@ import { SupportChatModelCard } from "./support-chat-model-card";
 import styles from "./admin.module.css";
 
 type Copy = typeof messages.admin;
+type KindFilter = "all" | ModelKind;
 
 const kindLabels: Record<ModelKind, { en: string; id: string }> = {
   image: { en: "Image Models", id: "Model Gambar" },
@@ -26,6 +32,34 @@ const kindLabels: Record<ModelKind, { en: string; id: string }> = {
   llm: { en: "LLM Models (Storyboard & Text)", id: "Model LLM (Storyboard & Naskah)" },
   audio: { en: "Voice & Audio Models", id: "Model Suara & Audio" },
 };
+
+const shortKindLabels: Record<ModelKind, { en: string; id: string }> = {
+  image: { en: "Image", id: "Gambar" },
+  video: { en: "Video", id: "Video" },
+  llm: { en: "LLM", id: "LLM" },
+  audio: { en: "Audio", id: "Audio" },
+};
+
+function providerLabel(provider: string | undefined) {
+  if (provider === "vertex") return "Vertex AI";
+  if (provider === "alibaba") return "Alibaba";
+  if (provider === "elevenlabs") return "ElevenLabs";
+  return provider ?? "AI";
+}
+
+function modelDurationLabel(model: AdminModelVersion) {
+  const durationSpec = model.capabilities?.durationSpec;
+  if (durationSpec?.mode === "enum" && durationSpec.allowedSeconds?.length) {
+    return `${durationSpec.allowedSeconds.join("/")}s`;
+  }
+  if (durationSpec?.mode === "range" && durationSpec.minSeconds && durationSpec.maxSeconds) {
+    return `${durationSpec.minSeconds}–${durationSpec.maxSeconds}s`;
+  }
+  if (model.capabilities?.durationSeconds) {
+    return `${model.capabilities.durationSeconds}s`;
+  }
+  return null;
+}
 
 export function ModelSettings({
   models,
@@ -39,9 +73,25 @@ export function ModelSettings({
   const router = useRouter();
   const locale = useLocale();
   const isId = locale === "id";
+  const { params, pushLocal } = useBrowseUrl();
+  const { query, onSearch } = useLocalBrowseSearch("q");
+  const rawKind = params.get("kind");
+  const kindFilter: KindFilter = modelKinds.includes(rawKind as ModelKind) ? (rawKind as ModelKind) : "all";
   const [syncing, setSyncing] = useState(false);
+  const [editing, setEditing] = useState<AdminModelVersion | null>(null);
+  const [togglingCode, setTogglingCode] = useState<string | null>(null);
+
   const active = models.filter((model) => model.active);
   const llmModels = active.filter((model) => (model.kind ?? "image") === "llm");
+  const needle = query.toLowerCase();
+  const filtered = active.filter((model) => {
+    const kind = (model.kind ?? "image") as ModelKind;
+    if (kindFilter !== "all" && kind !== kindFilter) return false;
+    if (!needle) return true;
+    return `${model.displayName ?? ""} ${model.code} ${model.provider ?? ""} ${model.tier ?? ""}`
+      .toLowerCase()
+      .includes(needle);
+  });
 
   async function syncCatalog() {
     if (syncing) return;
@@ -71,21 +121,94 @@ export function ModelSettings({
     }
   }
 
+  async function quickToggle(model: AdminModelVersion, nextEnabled: boolean) {
+    if (togglingCode) return;
+    setTogglingCode(model.code);
+    try {
+      await adminRequest(
+        `/api/v1/admin/models/${encodeURIComponent(model.code)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            enabled: nextEnabled,
+            credits: model.credits,
+            displayName: model.displayName ?? model.code,
+            estimatedCostMicroUsd: model.estimatedCostMicroUsd ?? 0,
+          }),
+        },
+        z.object({ code: z.string(), version: z.number().int() }),
+      );
+      notifySuccess(copy.modelSaved);
+      router.refresh();
+    } catch {
+      notifyError(copy.requestFailed);
+    } finally {
+      setTogglingCode(null);
+    }
+  }
+
+  const visibleKinds = kindFilter === "all" ? modelKinds : [kindFilter];
+
   return (
     <div className={styles.pageStack}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
-        <AdminHeading icon="sliders" title={copy.modelsTitle} description={copy.modelsDescription} />
-        <button type="button" className={workspace.secondary} disabled={syncing} onClick={() => void syncCatalog()}>
-          <Icon name="refresh" size={15} />
-          {syncing
-            ? (isId ? "Menyinkronkan Katalog AI..." : "Syncing AI Catalog...")
-            : (isId ? "Sinkronisasi Katalog AI" : "Sync AI Model Catalog")}
-        </button>
-      </div>
+      <AdminHeading
+        title={copy.modelsTitle}
+        description={copy.modelsDescription}
+        action={(
+          <button type="button" className={workspace.secondary} disabled={syncing} onClick={() => void syncCatalog()}>
+            <Icon name="refresh" size={15} />
+            {syncing
+              ? (isId ? "Menyinkronkan..." : "Syncing...")
+              : (isId ? "Sinkronisasi Katalog AI" : "Sync AI Model Catalog")}
+          </button>
+        )}
+      />
+
       <SupportChatModelCard copy={copy} llmModels={llmModels} summary={supportChat} />
-      {active.length ? (
-        modelKinds.map((kind) => {
-          const items = active.filter((m) => (m.kind ?? "image") === kind);
+
+      <div className={`${workspace.panel} ${styles.filterBar}`}>
+        <div className={styles.reviewTabs} role="tablist" aria-label={isId ? "Filter kategori model" : "Filter model category"}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={kindFilter === "all"}
+            onClick={() => pushLocal({ kind: null })}
+          >
+            <span>{isId ? "Semua" : "All"}</span>
+            <span className={styles.reviewTabCount}>{active.length}</span>
+          </button>
+          {modelKinds.map((kind) => {
+            const count = active.filter((m) => (m.kind ?? "image") === kind).length;
+            if (!count) return null;
+            return (
+              <button
+                key={kind}
+                type="button"
+                role="tab"
+                aria-selected={kindFilter === kind}
+                onClick={() => pushLocal({ kind })}
+              >
+                <span>{isId ? shortKindLabels[kind].id : shortKindLabels[kind].en}</span>
+                <span className={styles.reviewTabCount}>{count}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className={styles.searchField}>
+          <Icon name="search" size={15} className={styles.searchFieldIcon} />
+          <BrowseSearchInput
+            query={query}
+            onSearch={onSearch}
+            label={isId ? "Cari model AI" : "Search AI models"}
+            placeholder={isId ? "Cari nama model, kode, atau provider..." : "Search model name, code, or provider..."}
+          />
+        </div>
+      </div>
+
+      {filtered.length ? (
+        visibleKinds.map((kind) => {
+          const items = filtered.filter((m) => (m.kind ?? "image") === kind);
           if (!items.length) return null;
           return (
             <section key={kind} className={styles.sectionStack}>
@@ -93,24 +216,146 @@ export function ModelSettings({
                 <h2 className={styles.sectionTitle}>{isId ? kindLabels[kind].id : kindLabels[kind].en}</h2>
                 <span className={styles.muted}>{items.length} {isId ? "model" : "models"}</span>
               </div>
-              <div className={styles.modelList}>
-                {items.map((model) => (
-                  <ModelVersion copy={copy} key={model.id} model={model} isId={isId} />
-                ))}
+
+              <div className={styles.tableCard}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">Model</th>
+                      <th scope="col">{isId ? "Provider · Tier" : "Provider · Tier"}</th>
+                      <th scope="col" className={styles.tableAmount}>{copy.modelBaseCredits}</th>
+                      <th scope="col" className={styles.tableAmount}>{isId ? "Biaya / Kredit" : "Cost / Credit"}</th>
+                      <th scope="col">Status</th>
+                      <th scope="col" className={styles.tableActionsCell}>{isId ? "Aksi" : "Action"}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {items.map((model) => {
+                      const costPerCreditMicro = Math.round(
+                        Math.max(0, model.estimatedCostMicroUsd ?? 0) / Math.max(1, model.credits),
+                      );
+                      const safeMargin = costPerCreditMicro <= MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT;
+                      const duration = modelDurationLabel(model);
+                      const driftTone = model.priceDriftStatus === "exceeded"
+                        ? "danger"
+                        : model.priceDriftStatus === "warning"
+                          ? "warning"
+                          : "success";
+
+                      return (
+                        <tr key={model.id}>
+                          <td>
+                            <div className={styles.modelTableIdentity}>
+                              <ModelBrandLogo code={model.code} endpoint={model.endpoint} displayName={model.displayName} size={18} />
+                              <div className={styles.tableUserCell}>
+                                <strong>{model.displayName ?? model.code}</strong>
+                                <span className={styles.tableSubtext}>
+                                  <span className={styles.tableMono}>{model.code}</span>
+                                  {" · "}v{model.version}
+                                  {duration ? ` · ${duration}` : ""}
+                                  {model.lastSyncedAt ? ` · ${formatAppDate(model.lastSyncedAt, isId ? "id" : "en")}` : ""}
+                                </span>
+                              </div>
+                            </div>
+                          </td>
+                          <td>
+                            <div className={styles.tableUserCell}>
+                              <span>{providerLabel(model.provider)}</span>
+                              <span className={`${styles.tableSubtext} ${styles.capitalizeText}`}>
+                                {model.tier ?? "standard"}
+                              </span>
+                            </div>
+                          </td>
+                          <td className={styles.tableAmount}>
+                            <strong>{model.credits}</strong> <span className={styles.muted}>{copy.creditUnit}</span>
+                          </td>
+                          <td className={styles.tableAmount}>
+                            <div className={styles.modelCostCell}>
+                              <span className={styles.modelCostText} data-unsafe={!safeMargin || undefined}>
+                                ${(costPerCreditMicro / 1_000_000).toFixed(4)}/cr
+                              </span>
+                              {model.priceDriftStatus && model.priceDriftStatus !== "ok" && (
+                                <AdminStatus tone={driftTone}>
+                                  {isId ? `Drift: ${model.priceDriftStatus}` : `Drift: ${model.priceDriftStatus}`}
+                                </AdminStatus>
+                              )}
+                            </div>
+                          </td>
+                          <td>
+                            <div className={styles.inlineActionRow}>
+                              <label className={styles.matrixSwitch}>
+                                <input
+                                  type="checkbox"
+                                  checked={model.enabled}
+                                  disabled={togglingCode === model.code}
+                                  aria-label={`${model.displayName ?? model.code} · ${copy.modelEnabled}`}
+                                  onChange={(e) => void quickToggle(model, e.target.checked)}
+                                />
+                                <span className={styles.matrixSwitchTrack} aria-hidden="true" />
+                              </label>
+                              <AdminStatus tone={model.enabled ? "success" : "neutral"}>
+                                {model.enabled ? copy.modelOn : copy.modelOff}
+                              </AdminStatus>
+                            </div>
+                          </td>
+                          <td className={styles.tableActionsCell}>
+                            <Tooltip content={isId ? "Ubah pengaturan model" : "Edit model settings"} side="top">
+                              <button
+                                type="button"
+                                className={styles.iconActionBtn}
+                                aria-label={`${isId ? "Ubah" : "Edit"} ${model.displayName ?? model.code}`}
+                                onClick={() => setEditing(model)}
+                              >
+                                <Icon name="edit" size={15} />
+                              </button>
+                            </Tooltip>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             </section>
           );
         })
       ) : (
-        <AdminEmpty icon="folder" title={copy.emptyModels} />
+        <AdminEmpty
+          icon={query ? "search" : "sliders"}
+          title={query ? (isId ? "Tidak ada model yang cocok" : "No matching models") : copy.emptyModels}
+        />
+      )}
+
+      {editing && (
+        <EditModelDialog
+          key={`${editing.id}-${editing.version}`}
+          model={editing}
+          copy={copy}
+          isId={isId}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            router.refresh();
+          }}
+        />
       )}
     </div>
   );
 }
 
-function ModelVersion({ copy, model, isId }: { copy: Copy; model: AdminModelVersion; isId: boolean }) {
-  const router = useRouter();
-  const titleId = useId();
+function EditModelDialog({
+  model,
+  copy,
+  isId,
+  onClose,
+  onSaved,
+}: {
+  model: AdminModelVersion;
+  copy: Copy;
+  isId: boolean;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
   const [credits, setCredits] = useState(String(model.credits));
   const [displayName, setDisplayName] = useState(model.displayName ?? model.code);
   const [costMicroUsd, setCostMicroUsd] = useState(String(model.estimatedCostMicroUsd ?? 0));
@@ -122,15 +367,6 @@ function ModelVersion({ copy, model, isId }: { copy: Copy; model: AdminModelVers
   const numericCost = Math.max(0, Number(costMicroUsd) || 0);
   const costPerCreditMicro = Math.round(numericCost / numericCredits);
   const safeMargin = costPerCreditMicro <= MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT;
-  const durationSpec = model.capabilities?.durationSpec;
-  const durationLabel = durationSpec?.mode === "enum" && durationSpec.allowedSeconds?.length
-    ? `${durationSpec.allowedSeconds.join("/")}s`
-    : durationSpec?.mode === "range" && durationSpec.minSeconds && durationSpec.maxSeconds
-      ? `${durationSpec.minSeconds}–${durationSpec.maxSeconds}s`
-      : model.capabilities?.durationSeconds
-        ? `${model.capabilities.durationSeconds}s`
-        : null;
-  const driftTone = model.priceDriftStatus === "exceeded" ? "danger" : model.priceDriftStatus === "warning" ? "warning" : "success";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -152,7 +388,7 @@ function ModelVersion({ copy, model, isId }: { copy: Copy; model: AdminModelVers
         z.object({ code: z.string(), version: z.number().int() }),
       );
       notifySuccess(copy.modelSaved);
-      router.refresh();
+      onSaved();
     } catch {
       setStatus(copy.requestFailed);
     } finally {
@@ -161,87 +397,75 @@ function ModelVersion({ copy, model, isId }: { copy: Copy; model: AdminModelVers
   }
 
   return (
-    <form className={`${workspace.panel} ${styles.modelCard}`} onSubmit={submit} aria-busy={busy} aria-labelledby={titleId}>
-      <header className={styles.modelCardTop}>
-        <div className={styles.identification}>
-          <ModelBrandLogo code={model.code} endpoint={model.endpoint} displayName={model.displayName} size={20} />
-          <div>
-            <h3 id={titleId} className={workspace.cardTitle} style={{ margin: 0 }}>{model.displayName ?? model.code}</h3>
-            <p className={`${styles.muted} ${styles.itemMetadata}`}>
-              <span>{model.code}</span>
-              <span>·</span>
-              <span>{copy.version} {model.version}</span>
-              <span>·</span>
-              <span>{model.provider === "vertex" ? "Vertex AI" : model.provider === "alibaba" ? "Alibaba" : model.provider === "elevenlabs" ? "ElevenLabs" : (model.provider ?? "ai")}</span>
-              <span>·</span>
-              <span>{model.tier ?? "standard"}</span>
-              {durationLabel && <><span>·</span><span>{durationLabel}</span></>}
-              {model.lastSyncedAt && (
-                <>
-                  <span>·</span>
-                  <span>
-                    {isId ? "Sync" : "Synced"} {formatAppDate(model.lastSyncedAt, isId ? "id" : "en")}
-                  </span>
-                </>
-              )}
-            </p>
-          </div>
+    <StudioActionDialog
+      open
+      wide
+      busy={busy}
+      title={model.displayName ?? model.code}
+      description={`${model.code} · ${providerLabel(model.provider)} · ${copy.version} ${model.version}`}
+      onClose={onClose}
+    >
+      <form className={`${styles.adminForm} ${styles.dialogForm}`} onSubmit={submit} aria-busy={busy}>
+        <div className={dialogStyles.cols2}>
+          <label className={dialogStyles.span2}>
+            <FieldCaption>{isId ? "Nama tampilan" : "Display name"}</FieldCaption>
+            <input
+              placeholder={isId ? "Nama tampilan model" : "Model display name"}
+              disabled={busy}
+              maxLength={80}
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+            />
+          </label>
+          <label>
+            <FieldCaption required>{copy.modelBaseCredits}</FieldCaption>
+            <AdminNumberInput
+              disabled={busy}
+              max={1000000}
+              min={1}
+              placeholder="1"
+              onChange={(event) => setCredits(event.target.value)}
+              required
+              unit={copy.creditUnit}
+              value={credits}
+            />
+          </label>
+          <label>
+            <FieldCaption>{isId ? "Est. biaya API (µUSD)" : "Est. API cost (µUSD)"}</FieldCaption>
+            <input
+              placeholder="0"
+              disabled={busy}
+              type="number"
+              min={0}
+              max={100000000}
+              value={costMicroUsd}
+              onChange={(e) => setCostMicroUsd(e.target.value)}
+            />
+          </label>
         </div>
-        <div className={styles.modelCardStatus}>
-          {model.priceDriftStatus && model.priceDriftStatus !== "ok" && (
-            <AdminStatus tone={driftTone}>
-              {isId ? `Drift: ${model.priceDriftStatus}` : `Drift: ${model.priceDriftStatus}`}
-            </AdminStatus>
-          )}
+
+        <div className={styles.modelDialogMeta}>
+          <label className={styles.checkbox}>
+            <input checked={enabled} disabled={busy} onChange={(event) => setEnabled(event.target.checked)} type="checkbox" />
+            {copy.modelEnabled}
+          </label>
           <span className={styles.modelCostText} data-unsafe={!safeMargin || undefined}>
             ${(costPerCreditMicro / 1_000_000).toFixed(4)}/cr
           </span>
-          <AdminStatus tone={model.enabled ? "success" : "neutral"}>
-            {model.enabled ? copy.modelOn : copy.modelOff}
-          </AdminStatus>
         </div>
-      </header>
 
-      <div className={styles.modelCardControls}>
-        <label>
-          <FieldCaption required>{copy.modelBaseCredits}</FieldCaption>
-          <AdminNumberInput
-            disabled={busy}
-            max={1000000}
-            min={1}
-            onChange={(event) => setCredits(event.target.value)}
-            required
-            unit={copy.creditUnit}
-            value={credits}
-          />
-        </label>
-        <label>
-          <FieldCaption>{isId ? "Nama tampilan" : "Display name"}</FieldCaption>
-          <input disabled={busy} maxLength={80} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
-        </label>
-        <label>
-          <FieldCaption>{isId ? "Est. biaya API (µUSD)" : "Est. API cost (µUSD)"}</FieldCaption>
-          <input
-            disabled={busy}
-            type="number"
-            min={0}
-            max={100000000}
-            value={costMicroUsd}
-            onChange={(e) => setCostMicroUsd(e.target.value)}
-          />
-        </label>
-        <label className={`${styles.checkbox} ${styles.modelAvailability}`}>
-          <input checked={enabled} disabled={busy} onChange={(event) => setEnabled(event.target.checked)} type="checkbox" />
-          {copy.modelEnabled}
-        </label>
-        <div className={styles.modelActions}>
+        {status && <p className={styles.error} role="alert">{status}</p>}
+
+        <div className={styles.formActions}>
+          <button className={workspace.secondary} disabled={busy} onClick={onClose} type="button">
+            {isId ? "Batal" : "Cancel"}
+          </button>
           <button className={workspace.primary} disabled={busy} type="submit">
-            <Icon name="save" size={15} />{busy ? copy.working : copy.saveModel}
+            <Icon name="save" size={15} />
+            {busy ? copy.working : copy.saveModel}
           </button>
         </div>
-      </div>
-
-      {status && <p className={styles.error} role="alert">{status}</p>}
-    </form>
+      </form>
+    </StudioActionDialog>
   );
 }

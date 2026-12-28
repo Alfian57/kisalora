@@ -1,18 +1,20 @@
 "use client";
 
+import { BrowseSearchInput } from "@/app/browse-search-input";
+import { useBrowseUrl } from "@/app/browse-url";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
+import { ConfirmationDialog } from "@/app/confirmation-button";
 import { Icon } from "@/app/studio-icon";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
-import dialogStyles from "@/app/dialog.module.css";
 import { notifySuccess } from "@/lib/ui/toast";
+import { StudioHubEmpty } from "../../hub/studio-hub-ui";
 import type { EntityHistoryEntry } from "@/modules/history/entity-history";
 import type { GraphPositionRecord, RelationshipMapHistorySnapshot } from "@/modules/history/graph-asset-history";
 import {
   relationshipCategories,
   type GraphCharacterNode,
-  type RelationshipCategory,
   type RelationshipItem,
 } from "@/modules/story/relationship-contracts";
 import type { EntityConnections } from "@/modules/universe/connections";
@@ -33,8 +35,6 @@ type WorkspaceProps = {
   editable: boolean;
   creativeConfig: NormalizedCreativeConfig;
   connectionsByCharacter: Record<string, EntityConnections>;
-  initialCharacterId?: string;
-  initialRelationshipId?: string;
   characters: GraphCharacterNode[];
   initialRelationships: RelationshipItem[];
   stories: Option[];
@@ -47,22 +47,15 @@ type Selection =
 
 export function RelationshipWorkspace({
   universeId, path, editable, creativeConfig, connectionsByCharacter,
-  initialCharacterId, initialRelationshipId, characters, initialRelationships, stories,
+  characters, initialRelationships, stories,
 }: WorkspaceProps) {
   const t = useTranslations("relationships");
   const pt = useTranslations("production");
   const router = useRouter();
+  const { params, pushLocal, replaceLocal } = useBrowseUrl();
   const [relationships, setRelationships] = useState<RelationshipItem[]>(initialRelationships);
   const [positions, setPositions] = useState<PositionMap>(() => computeInitialPositions(characters));
-  const [selection, setSelection] = useState<Selection>(() => {
-    if (initialRelationshipId && initialRelationships.some((r) => r.id === initialRelationshipId)) {
-      return { kind: "edge", id: initialRelationshipId };
-    }
-    if (initialCharacterId && characters.some((c) => c.id === initialCharacterId)) {
-      return { kind: "node", id: initialCharacterId };
-    }
-    return { kind: "none" };
-  });
+
 
   const builtinCatSet = useMemo(() => new Set<string>(relationshipCategories), []);
   const allCategories = useMemo(() => Array.from(new Set<string>([
@@ -76,9 +69,11 @@ export function RelationshipWorkspace({
     if (builtinCatSet.has(cat)) return t(`categories.${cat as (typeof relationshipCategories)[number]}`);
     return cat;
   }, [builtinCatSet, creativeConfig.relationshipCategories, t]);
-  const [search, setSearch] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState<RelationshipCategory | "all">("all");
-  const [storyFilter, setStoryFilter] = useState<string>("all");
+  const search = (params.get("q") ?? "").trim().slice(0, 120);
+  const categoryFilter = allCategories.find((kind) => kind === params.get("category")) ?? "all";
+  const storyFilter = stories.find((story) => story.value === params.get("story"))?.value ?? "all";
+  const [searchReset, setSearchReset] = useState(0);
+  const updateSearch = useCallback((value: string) => replaceLocal({ q: value || null }, true), [replaceLocal]);
   const [dialogSeed, setDialogSeed] = useState<RelationshipDraftSeed | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<RelationshipItem | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -89,12 +84,23 @@ export function RelationshipWorkspace({
   const [historyLoading, setHistoryLoading] = useState(false);
   const [previewEntry, setPreviewEntry] = useState<EntityHistoryEntry<RelationshipMapHistorySnapshot> | null>(null);
   const [prevInitialRels, setPrevInitialRels] = useState(initialRelationships);
-  const deleteDialogRef = useRef<HTMLDialogElement>(null);
 
   if (initialRelationships !== prevInitialRels) {
     setPrevInitialRels(initialRelationships);
     setRelationships(initialRelationships);
   }
+
+  const selectedNode = params.get("character");
+  const selectedEdge = params.get("relationship");
+  const selection: Selection = selectedEdge && (previewEntry?.snapshot.relationships ?? relationships).some((item) => item.id === selectedEdge)
+    ? { kind: "edge", id: selectedEdge }
+    : selectedNode && characters.some((item) => item.id === selectedNode)
+      ? { kind: "node", id: selectedNode }
+      : { kind: "none" };
+  const setSelection = useCallback((next: Selection) => pushLocal({
+    character: next.kind === "node" ? next.id : null,
+    relationship: next.kind === "edge" ? next.id : null,
+  }), [pushLocal]);
 
   const loadHistory = useCallback(async () => {
     setHistoryLoading(true);
@@ -135,16 +141,6 @@ export function RelationshipWorkspace({
     [previewEntry, applySnapshotPositions, positions],
   );
   const effectiveEditable = editable && !previewEntry;
-
-  useEffect(() => {
-    const el = deleteDialogRef.current;
-    if (!el) return;
-    if (deleteTarget) {
-      if (!el.open) el.showModal();
-    } else if (el.open) {
-      el.close();
-    }
-  }, [deleteTarget]);
 
   const charName = useMemo(
     () => new Map(characters.map((ch) => [ch.id, ch.name])),
@@ -263,10 +259,17 @@ export function RelationshipWorkspace({
             <h1>{t("title")}</h1>
           </div>
         </header>
-        <div className={css.emptyState}>
-          <Icon name="network" size={44} />
-          <h2>{t("emptyTitle")}</h2>
-          <p>{t("emptyBody")}</p>
+        <div className={css.emptyWrap}>
+          <StudioHubEmpty
+            icon="network"
+            title={t("emptyTitle")}
+            description={t("emptyBody")}
+            action={
+              <Link href={`${path}/characters`} className={css.primaryBtn}>
+                {t("goToCharacters")}
+              </Link>
+            }
+          />
         </div>
       </section>
     );
@@ -285,21 +288,15 @@ export function RelationshipWorkspace({
         <div className={css.toolbarFilters}>
           <div className={css.searchWrap}>
             <Icon name="search" size={14} />
-            <input
-              className={css.searchInput}
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t("searchPlaceholder")}
-              aria-label={t("searchPlaceholder")}
-            />
+            <BrowseSearchInput key={searchReset} className={css.searchInput} query={search} onSearch={updateSearch}
+              placeholder={t("searchPlaceholder")} label={t("searchPlaceholder")} />
           </div>
 
           <select
             className={css.filterSelect}
             aria-label={t("category")}
             value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value as RelationshipCategory | "all")}
+            onChange={(e) => pushLocal({ category: e.target.value === "all" ? null : e.target.value }, true)}
           >
             <option value="all">{t("allCategories")}</option>
             {allCategories.map((cat) => (
@@ -312,7 +309,7 @@ export function RelationshipWorkspace({
               className={css.filterSelect}
               aria-label={t("episode")}
               value={storyFilter}
-              onChange={(e) => setStoryFilter(e.target.value)}
+              onChange={(e) => pushLocal({ story: e.target.value === "all" ? null : e.target.value }, true)}
             >
               <option value="all">{t("allEpisodes")}</option>
               {stories.map((st) => <option key={st.value} value={st.value}>{st.label}</option>)}
@@ -323,7 +320,7 @@ export function RelationshipWorkspace({
             <button
               type="button"
               className={css.btn}
-              onClick={() => { setSearch(""); setCategoryFilter("all"); setStoryFilter("all"); }}
+              onClick={() => { setSearchReset((value) => value + 1); pushLocal({ q: null, category: null, story: null }, true); }}
             >
               {t("clearFilters")}
             </button>
@@ -464,27 +461,21 @@ export function RelationshipWorkspace({
         />
       )}
 
-      <WorkspaceDialog
-        ref={deleteDialogRef}
-        busy={deleting}
-        title={t("deleteTitle")}
-        description={deleteTarget ? t("deleteBody", {
-          label: deleteTarget.label,
-          source: charName.get(deleteTarget.sourceCharacterId) ?? "",
-          target: charName.get(deleteTarget.targetCharacterId) ?? "",
-        }) : undefined}
-        onClose={() => setDeleteTarget(null)}
-      >
-        {deleteError && <p className={dialogStyles.error} role="alert">{deleteError}</p>}
-        <div className={dialogStyles.actions}>
-          <button type="button" className={css.btn} onClick={() => setDeleteTarget(null)} disabled={deleting}>
-            {t("cancel")}
-          </button>
-          <button type="button" className={dialogStyles.destructive} onClick={confirmDelete} disabled={deleting}>
-            {t("delete")}
-          </button>
-        </div>
-      </WorkspaceDialog>
+      {deleteTarget && (
+        <ConfirmationDialog
+          title={t("deleteTitle")}
+          message={t("deleteBody", {
+            label: deleteTarget.label,
+            source: charName.get(deleteTarget.sourceCharacterId) ?? "",
+            target: charName.get(deleteTarget.targetCharacterId) ?? "",
+          })}
+          label={t("delete")}
+          cancelLabel={t("cancel")}
+          error={deleteError || undefined}
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={confirmDelete}
+        />
+      )}
     </section>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { z } from "zod";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { Icon } from "@/app/studio-icon";
 import { FieldCaption } from "@/app/form-fields";
 import { formatAppDateTime } from "@/lib/time/jakarta";
@@ -185,7 +186,10 @@ export function ExportDialog({ project, timeline, history, close, media }: {
         <div className={styles.row}>
           <strong>{t("renders")}</strong><Tool name="refresh" label={t("retry")} onClick={() => history.refresh()} />
         </div>
-        {history.failed ? <p role="alert">{t("error")}</p> : !history.jobs.length && <p>{t("noRenders")}</p>}
+        {history.failed ? <p role="alert">{t("error")}</p>
+          : !history.jobs.length && (
+            <StudioHubEmpty embedded headingLevel={3} icon="download" title={t("renders")} description={t("noRenders")} />
+          )}
         <ul className={styles.history}>
           {history.jobs.map((job) => (
             <li key={job.id}>

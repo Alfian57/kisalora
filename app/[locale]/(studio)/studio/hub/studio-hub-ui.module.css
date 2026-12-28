@@ -1,0 +1,154 @@
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.header h1 {
+  margin: 0;
+  color: var(--studio-text);
+  font-size: clamp(1.5rem, 2.4vw, 1.875rem);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+}
+
+.header p {
+  margin: 0.4rem 0 0;
+  max-inline-size: 68ch;
+  color: var(--studio-muted);
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.empty {
+  display: grid;
+  min-block-size: 220px;
+  align-content: center;
+  justify-items: center;
+  gap: 0.85rem;
+  padding: 2rem 1.25rem;
+  border: 1px dashed var(--studio-border);
+  border-radius: 0.75rem;
+  background: var(--studio-panel);
+  text-align: center;
+}
+
+.empty[data-embedded="true"] {
+  min-block-size: 168px;
+  border: 0;
+  background: transparent;
+}
+
+.emptyIcon {
+  color: var(--studio-green);
+}
+
+.emptyCopy {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.emptyCopy :is(h2, h3) {
+  margin: 0;
+  color: var(--studio-text);
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.emptyCopy p {
+  margin: 0;
+  max-inline-size: 48ch;
+  color: var(--studio-muted);
+  font-size: 0.84375rem;
+  line-height: 1.55;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.filterTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--studio-panel);
+  border: 1px solid var(--studio-border);
+}
+
+.filterTab {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--studio-muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 130ms ease, color 130ms ease, border-color 130ms ease;
+}
+
+.filterTab:hover {
+  color: var(--studio-text);
+  background: rgb(255 255 255 / 0.04);
+}
+
+.filterTab[aria-current="page"] {
+  color: var(--studio-text);
+  border-color: color-mix(in srgb, var(--studio-green) 42%, var(--studio-active));
+  background: var(--studio-active);
+}
+
+.searchForm {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 220px;
+  max-width: 300px;
+}
+
+.searchIcon {
+  position: absolute;
+  inset-inline-start: 12px;
+  pointer-events: none;
+  color: var(--studio-muted);
+}
+
+.searchForm input {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 12px 6px 34px;
+  border-radius: 8px;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-panel);
+  color: var(--studio-text);
+  font: inherit;
+  font-size: 13px;
+  transition: border-color 140ms ease;
+}
+
+.searchForm input:hover {
+  border-color: #444c50;
+}
+
