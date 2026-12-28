@@ -6,7 +6,6 @@ import {
   billingReviews,
   entityHistory,
   generationJobs,
-  generationModelCatalog,
   generationQuotes,
   plans,
   scenes,
@@ -40,15 +39,6 @@ describe("AI Film Studio, Scene Generator, and Dynamic Admin Plan Features", () 
   beforeAll(async () => {
     setup = await startTestDatabase();
     state.db = setup.db;
-    await setup.db.insert(generationModelCatalog).values([
-      { code: "image-draft", version: 1, active: true, enabled: true, credits: 2 },
-      { code: "image-reference", version: 1, active: true, enabled: true, credits: 10 },
-      { code: "image-premium", version: 1, active: true, enabled: true, credits: 20 },
-      { code: "video-5s", version: 2, active: true, enabled: true, credits: 50 },
-      { code: "video-premium-5s", version: 1, active: true, enabled: true, credits: 100 },
-      { code: "voice-id", version: 2, active: true, enabled: true, credits: 25 },
-      { code: "voice-en", version: 2, active: true, enabled: true, credits: 25 },
-    ]).onConflictDoNothing();
   });
 
   afterAll(async () => {
@@ -98,7 +88,7 @@ describe("AI Film Studio, Scene Generator, and Dynamic Admin Plan Features", () 
       // Server immediately blocks AI Scene preview
       await expect(previewGeneratedScene(creator.id, story.id, {
         prompt: "Elara masuk ke menara kaca saat hujan badai",
-        modelCode: "llm-deepseek-v3",
+        modelCode: "llm-qwen-flash",
         shotCount: 3,
         tone: "mystery",
         pacing: "balanced",
@@ -207,7 +197,7 @@ describe("AI Film Studio, Scene Generator, and Dynamic Admin Plan Features", () 
 
     const quote = await quoteGeneratedScene(owner.id, story.id, {
       prompt: "Elara menyusup ke Menara Kaca saat hujan badai untuk mengambil Kunci Lentera.",
-      modelCode: "llm-deepseek-v3",
+      modelCode: "llm-qwen-flash",
       shotCount: 4,
       tone: "fantasy",
       pacing: "balanced",
@@ -263,7 +253,7 @@ describe("AI Film Studio, Scene Generator, and Dynamic Admin Plan Features", () 
 
     // Reviewer cannot call previewGeneratedScene
     await expect(previewGeneratedScene(reviewer!.id, story.id, {
-      prompt: "Reviewer attempt", modelCode: "llm-deepseek-v3", shotCount: 2,
+      prompt: "Reviewer attempt", modelCode: "llm-qwen-flash", shotCount: 2,
       tone: "cinematic", pacing: "balanced", language: "en",
       locationVersionId: null, characterVersionIds: [], includeDialogue: false,
     })).rejects.toMatchObject({ status: 404 });
@@ -273,7 +263,7 @@ describe("AI Film Studio, Scene Generator, and Dynamic Admin Plan Features", () 
       ownerUserId: owner.id, providerPaymentId: "pay-b2-open", paymentMode: "mock",
     });
     await expect(previewGeneratedScene(owner.id, story.id, {
-      prompt: "Blocked by review", modelCode: "llm-deepseek-v3", shotCount: 2,
+      prompt: "Blocked by review", modelCode: "llm-qwen-flash", shotCount: 2,
       tone: "cinematic", pacing: "balanced", language: "en",
       locationVersionId: null, characterVersionIds: [], includeDialogue: false,
     })).rejects.toMatchObject({ status: 403, code: "BILLING_REVIEW" });
@@ -282,7 +272,7 @@ describe("AI Film Studio, Scene Generator, and Dynamic Admin Plan Features", () 
     // Archived universe blocks previewGeneratedScene with 404
     await setup.db.update(universes).set({ archivedAt: new Date() }).where(eq(universes.id, project.id));
     await expect(previewGeneratedScene(owner.id, story.id, {
-      prompt: "Archived attempt", modelCode: "llm-deepseek-v3", shotCount: 2,
+      prompt: "Archived attempt", modelCode: "llm-qwen-flash", shotCount: 2,
       tone: "cinematic", pacing: "balanced", language: "en",
       locationVersionId: null, characterVersionIds: [], includeDialogue: false,
     })).rejects.toMatchObject({ status: 404 });
@@ -290,7 +280,7 @@ describe("AI Film Studio, Scene Generator, and Dynamic Admin Plan Features", () 
 
     // Normal preview + commit after soft-deleting previous scene records history & avoids scenes_order_idx collision
     const preview1 = await previewGeneratedScene(owner.id, story.id, {
-      prompt: "First scene", modelCode: "llm-deepseek-v3", shotCount: 2,
+      prompt: "First scene", modelCode: "llm-qwen-flash", shotCount: 2,
       tone: "cinematic", pacing: "balanced", language: "en",
       locationVersionId: null, characterVersionIds: [], includeDialogue: false,
     });

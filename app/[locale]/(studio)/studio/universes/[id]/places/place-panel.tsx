@@ -38,7 +38,7 @@ type Selection =
 
 type PanelProps = {
   universeId?: string;
-  provider?: "mock" | "elevenlabs";
+  provider?: "mock" | "live";
   path: string;
   editable: boolean;
   creativeConfig: NormalizedCreativeConfig;
@@ -79,7 +79,7 @@ export function PlacePanel({
 
   async function runConsistencySmokeTest(locationVersionId: string) {
     if (!universeId || smokeBusy) return;
-    if (provider === "elevenlabs" && !smokeConsent) {
+    if (provider === "live" && !smokeConsent) {
       notifyError(isId ? "Centang persetujuan pemrosesan AI terlebih dahulu." : "Check AI provider processing consent first.");
       return;
     }
@@ -94,7 +94,7 @@ export function PlacePanel({
         body: JSON.stringify({
           locationVersionId,
           durationSeconds: 4,
-          ...(provider === "elevenlabs" ? { providerProcessingAccepted: true } : {}),
+          ...(provider === "live" ? { providerProcessingAccepted: true } : {}),
         }),
       });
       if (!res.ok) {
@@ -103,8 +103,8 @@ export function PlacePanel({
       }
       notifySuccess(
         isId
-          ? "Uji Konsistensi Pre-Prod (480p · 44 cr) masuk antrean!"
-          : "Pre-Prod Consistency Smoke Test (480p · 44 cr) queued!",
+          ? "Uji Konsistensi Pre-Prod (720p · 29 cr) masuk antrean!"
+          : "Pre-Prod Consistency Smoke Test (720p · 29 cr) queued!",
       );
     } finally {
       setSmokeBusy(false);
@@ -403,10 +403,10 @@ export function PlacePanel({
               )}
               {canEdit && universeId && (
                 <div style={{ display: "grid", gap: 6, marginTop: 4 }}>
-                  {provider === "elevenlabs" && (
+                  {provider === "live" && (
                     <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5 }}>
                       <input type="checkbox" checked={smokeConsent} onChange={(e) => setSmokeConsent(e.target.checked)} />
-                      <span>{isId ? "Setuju pemrosesan AI ElevenLabs" : "Accept ElevenLabs AI processing"}</span>
+                      <span>{isId ? "Setuju pemrosesan AI eksternal" : "Accept external AI processing"}</span>
                     </label>
                   )}
                   <button
@@ -418,7 +418,7 @@ export function PlacePanel({
                     <Icon name="film" size={13} />
                     {smokeBusy
                       ? (isId ? "Menjalankan Uji..." : "Queueing Smoke Test...")
-                      : (isId ? "Uji Konsistensi Pre-Prod (480p · 44 cr)" : "Pre-Prod Consistency Test (480p · 44 cr)")}
+                      : (isId ? "Uji Konsistensi Pre-Prod (720p · 29 cr)" : "Pre-Prod Consistency Test (720p · 29 cr)")}
                   </button>
                 </div>
               )}

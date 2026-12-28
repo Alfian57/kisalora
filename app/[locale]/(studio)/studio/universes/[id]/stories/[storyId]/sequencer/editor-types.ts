@@ -21,7 +21,7 @@ export type EditorProps = {
   };
   planCode: string;
   aiLimits: PlanLimits;
-  aiProvider: "mock" | "elevenlabs";
+  aiProvider: "mock" | "live";
   resume: { playheadMs: number; selectedClipId: string | null };
   mode: "edit" | "export" | "audio";
 };

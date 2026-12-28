@@ -40,7 +40,7 @@ describe("voucher discount calculation", () => {
         appliesTo: "all",
         allowedPlanCodes: null,
       }),
-    ).toEqual({ originalPriceCents: 1900, discountCents: 250, finalPriceCents: 1650 });
+    ).toEqual({ originalPriceCents: 1900, discountCents: 250, finalPriceCents: 1650, estimatedTaxCents: 0 });
 
     expect(
       calculateVoucherDiscount(1900, {
@@ -52,7 +52,7 @@ describe("voucher discount calculation", () => {
         appliesTo: "all",
         allowedPlanCodes: null,
       }),
-    ).toEqual({ originalPriceCents: 1900, discountCents: 285, finalPriceCents: 1615 });
+    ).toEqual({ originalPriceCents: 1900, discountCents: 285, finalPriceCents: 1615, estimatedTaxCents: 0 });
 
     expect(
       calculateVoucherDiscount(3900, {
@@ -64,7 +64,7 @@ describe("voucher discount calculation", () => {
         appliesTo: "all",
         allowedPlanCodes: null,
       }),
-    ).toEqual({ originalPriceCents: 3900, discountCents: 300, finalPriceCents: 3600 });
+    ).toEqual({ originalPriceCents: 3900, discountCents: 300, finalPriceCents: 3600, estimatedTaxCents: 0 });
   });
 
   it("never reduces the final price below 1 cent", () => {

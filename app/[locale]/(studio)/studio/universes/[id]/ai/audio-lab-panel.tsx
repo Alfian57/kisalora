@@ -64,7 +64,7 @@ export function AudioLabPanel({
   path: string;
   planCode: string;
   limits: PlanLimits;
-  provider: "mock" | "elevenlabs";
+  provider: "mock" | "live";
   editable: boolean;
   videos: MediaOption[];
   audios: MediaOption[];
@@ -83,6 +83,7 @@ export function AudioLabPanel({
   const [durationSec, setDurationSec] = useState(8);
   const [instrumental, setInstrumental] = useState(true);
   const [loopSfx, setLoopSfx] = useState(false);
+  const [stemVariation, setStemVariation] = useState<"two_stems_v1" | "six_stems_v1">("two_stems_v1");
   const [videoRefId, setVideoRefId] = useState(videos[0]?.id ?? "");
   const [audioRefId, setAudioRefId] = useState(audios[0]?.id ?? "");
   const [dialogueScript, setDialogueScript] = useState(
@@ -110,7 +111,7 @@ export function AudioLabPanel({
   const modelCode = TOOL_MODEL_MAP[tool];
   const needsVideo = tool === "video_to_music" || tool === "dubbing";
   const needsAudio = tool === "stem_separation" || tool === "audio_isolation" || tool === "voice_changer";
-  const consentSatisfied = provider !== "elevenlabs" || consent;
+  const consentSatisfied = provider !== "live" || consent;
 
   async function applyAuto() {
     if (autoBusy || busy) return;
@@ -170,7 +171,10 @@ export function AudioLabPanel({
     if (tool === "video_to_music") {
       return { ...base, prompt: prompt.trim() || "Match video emotion", videoReferenceId: videoRefId };
     }
-    if (tool === "stem_separation" || tool === "audio_isolation" || tool === "voice_changer") {
+    if (tool === "stem_separation") {
+      return { ...base, audioReferenceId: audioRefId, stemVariation, ...(prompt.trim() ? { prompt: prompt.trim() } : {}) };
+    }
+    if (tool === "audio_isolation" || tool === "voice_changer") {
       return { ...base, audioReferenceId: audioRefId, ...(prompt.trim() ? { prompt: prompt.trim() } : {}) };
     }
     if (tool === "voice_design") {
@@ -194,7 +198,7 @@ export function AudioLabPanel({
           universeId,
           kind: "audio",
           modelCode,
-          ...(provider === "elevenlabs" && consent ? { providerProcessingAccepted: true } : {}),
+          ...(provider === "live" && consent ? { providerProcessingAccepted: true } : {}),
           parameters: buildParameters(),
           referenceVersionIds: [],
         }),
@@ -341,6 +345,16 @@ export function AudioLabPanel({
           </label>
         )}
 
+        {tool === "stem_separation" && (
+          <label className={css.field}>
+            <FieldCaption>{isId ? "Mode Pemisahan Stem" : "Stem Separation Mode"}</FieldCaption>
+            <select value={stemVariation} disabled={busy} onChange={(e) => { setStemVariation(e.target.value as typeof stemVariation); setQuote(null); }}>
+              <option value="two_stems_v1">{isId ? "2 Stem (Vokal + Instrumental)" : "2 Stems (Vocals + Instrumental)"}</option>
+              <option value="six_stems_v1">{isId ? "6 Stem (Vokal, Drum, Bass, Gitar, Piano, Lainnya)" : "6 Stems (Vocals, Drums, Bass, Guitar, Piano, Other)"}</option>
+            </select>
+          </label>
+        )}
+
         {tool === "dubbing" && (
           <label className={css.field}>
             <FieldCaption>{t("audioLab.targetLanguage")}</FieldCaption>
@@ -399,7 +413,7 @@ export function AudioLabPanel({
         </label>
       )}
 
-      {provider === "elevenlabs" && (
+      {provider === "live" && (
         <label className={css.checkRow}>
           <input type="checkbox" checked={consent} disabled={busy} required onChange={(e) => setConsent(e.target.checked)} />
           <span>{t("providerConsent")}</span>

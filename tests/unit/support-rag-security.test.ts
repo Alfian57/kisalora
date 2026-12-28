@@ -173,7 +173,16 @@ describe("support chatbot RAG security", () => {
     expect(isSuspiciousSupportReply("Anda dapat menggunakan voucher KISALORA10 saat checkout.")).toBe(false);
   });
 
-  it("validates dynamic support chat model settings schema for catalog, custom, and rag_only modes", () => {
+  it("validates dynamic support chat model settings schema for catalog and rag_only modes (rejecting legacy OpenRouter custom mode)", () => {
+    expect(
+      supportChatSettingUpdateSchema.safeParse({
+        mode: "catalog",
+        modelCode: "llm-qwen-flash",
+        maxOutputTokens: 400,
+        temperature: 0.2,
+      }).success,
+    ).toBe(true);
+
     expect(
       supportChatSettingUpdateSchema.safeParse({
         mode: "catalog",
@@ -190,7 +199,7 @@ describe("support chatbot RAG security", () => {
         maxOutputTokens: 500,
         temperature: 0.1,
       }).success,
-    ).toBe(true);
+    ).toBe(false);
 
     expect(
       supportChatSettingUpdateSchema.safeParse({
@@ -202,8 +211,8 @@ describe("support chatbot RAG security", () => {
 
     expect(
       supportChatSettingUpdateSchema.safeParse({
-        mode: "custom",
-        customModelEndpoint: "invalid endpoint with spaces!",
+        mode: "catalog",
+        modelCode: "nonexistent-llm",
         maxOutputTokens: 400,
         temperature: 0.2,
       }).success,

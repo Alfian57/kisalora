@@ -15,7 +15,7 @@ import { reconcileDodoBilling } from "@/modules/billing/reconciliation";
 import { processAnnualCreditDrips } from "@/modules/billing/service";
 import { processDueCreditResetSchedules } from "@/modules/credit/reset-scheduler";
 import { processNextExportJob } from "@/modules/export/jobs";
-import { syncElevenLabsModelCatalog } from "@/modules/generation/elevenlabs-sync";
+import { syncProviderModelCatalog } from "@/modules/generation/catalog-sync";
 import {
   dispatchGeneration,
   recoverGeneration,
@@ -80,8 +80,8 @@ const result = await runWorkerRuntime({
         });
       }
     }
-    if (getGenerationProviderMode() === "elevenlabs") {
-      await syncElevenLabsModelCatalog(db);
+    if (getGenerationProviderMode() === "live") {
+      await syncProviderModelCatalog(db);
     }
     try {
       await runStorageHousekeeping(db);

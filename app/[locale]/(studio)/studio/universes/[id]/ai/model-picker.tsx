@@ -31,6 +31,8 @@ const modelCapabilitiesSchema = z.object({
   supportedAspectRatios: z.array(z.enum(["1:1", "16:9", "9:16", "4:3", "3:4"])).optional(),
   supportsNegativePrompt: z.boolean().optional(),
   language: z.enum(["en", "id"]).optional(),
+  resolutionPricing: z.record(z.string(), z.object({ credits: z.number(), costMicroUsd: z.number() })).optional(),
+  videoRateByResolution: z.record(z.string(), z.object({ silentPerSec: z.number(), audioPerSec: z.number().optional() })).optional(),
 }).passthrough();
 
 const modelSchema = z.object({
@@ -114,7 +116,10 @@ export function ModelPicker({
   }, [kind, onModelsLoaded, universeId, allowAudioInput]);
 
   const filtered = useMemo(
-    () => models.filter((m) => m.code !== "audio-scribe" && (!languageFilter || !m.language || m.language === languageFilter)),
+    () => models.filter((m) =>
+      m.code !== "audio-scribe"
+      && !m.capabilities?.hiddenFromGenericPicker
+      && (!languageFilter || !m.language || m.language === languageFilter)),
     [models, languageFilter],
   );
 

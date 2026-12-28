@@ -39,7 +39,7 @@ export function ShotAiTools({
   videoClips: Array<{ value: string; label: string }>;
   audioClips: Array<{ value: string; label: string }>;
   canGenerate: boolean;
-  providerMode: "mock" | "elevenlabs";
+  providerMode: "mock" | "live";
   copy: ShotToolsCopy;
 }) {
   const locale = useLocale();
@@ -64,7 +64,7 @@ export function ShotAiTools({
   const [ttsBusyId, setTtsBusyId] = useState<string | null>(null);
   const [ttsNotice, setTtsNotice] = useState<string | null>(null);
 
-  const consentSatisfied = providerMode !== "elevenlabs" || providerConsent;
+  const consentSatisfied = providerMode !== "live" || providerConsent;
 
   async function runVisualCheck() {
     setVcBusy(true);
@@ -102,7 +102,7 @@ export function ShotAiTools({
           "content-type": "application/json",
           "idempotency-key": `dlg-tts-${dialogueId}-${crypto.randomUUID()}`,
         },
-        body: JSON.stringify(providerMode === "elevenlabs" ? { providerProcessingAccepted: true } : {}),
+        body: JSON.stringify(providerMode === "live" ? { providerProcessingAccepted: true } : {}),
       });
       const failure = response.ok ? null : await response.json().catch(() => null) as { error?: { code?: string } } | null;
       setTtsNotice(response.ok ? copy.voiceProfiles.dialogueQueued
@@ -132,7 +132,7 @@ export function ShotAiTools({
           shotId,
           modelCode: "video-lipsync",
           kind: "video",
-          ...(providerMode === "elevenlabs" ? { providerProcessingAccepted: true } : {}),
+          ...(providerMode === "live" ? { providerProcessingAccepted: true } : {}),
           parameters: {
             videoReferenceId: videoRefId,
             audioReferenceId: audioRefId,
@@ -245,7 +245,7 @@ export function ShotAiTools({
         </div>
       ) : null}
 
-      {canGenerate && providerMode === "elevenlabs" && (dialogueLines.length > 0 || (videoClips.length > 0 && audioClips.length > 0)) && (
+      {canGenerate && providerMode === "live" && (dialogueLines.length > 0 || (videoClips.length > 0 && audioClips.length > 0)) && (
         <label style={{ display: "flex", gap: "0.45rem", alignItems: "center", fontSize: "0.84rem" }}>
           <input
             type="checkbox"

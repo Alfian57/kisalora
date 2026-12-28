@@ -133,24 +133,36 @@ export function exportArchiveObjectKey(ownerId: string, exportJobId: string) {
   return canonicalObjectKey(`exports/${assertUuid(ownerId)}/${assertUuid(exportJobId)}.zip`);
 }
 
-function readableToWebStream(readable: Readable): ReadableStream<Uint8Array> {
+function readableToWebStream(
+  readable: Readable,
+  onClose?: () => Promise<void>,
+): ReadableStream<Uint8Array> {
   const iterator = readable[Symbol.asyncIterator]();
+  let closed = false;
+  const finish = async () => {
+    if (closed) return;
+    closed = true;
+    await onClose?.().catch(() => undefined);
+  };
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
         const next = await iterator.next();
         if (next.done) {
+          await finish();
           controller.close();
           return;
         }
         const chunk = Buffer.isBuffer(next.value) ? next.value : Buffer.from(next.value as Uint8Array);
         controller.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength));
       } catch (error) {
+        await finish();
         controller.error(error);
       }
     },
-    cancel() {
+    async cancel() {
       readable.destroy();
+      await finish();
     },
   });
 }
@@ -308,7 +320,14 @@ function localStorageBackend(): AssetStorage {
       }
     },
     async getWebStream(key, range) {
-      return readableToWebStream(await this.get(key, range));
+      const { handle } = await openLocalRegularFile(canonicalObjectKey(key));
+      try {
+        const readable = handle.createReadStream({ ...range, autoClose: false });
+        return readableToWebStream(readable, () => handle.close().catch(() => undefined));
+      } catch (error) {
+        await handle.close().catch(() => undefined);
+        throw error;
+      }
     },
     async stat(key) {
       const { handle, info } = await openLocalRegularFile(canonicalObjectKey(key));

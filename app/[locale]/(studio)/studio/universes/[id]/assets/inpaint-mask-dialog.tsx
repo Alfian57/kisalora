@@ -29,6 +29,7 @@ export function InpaintMaskDialog({
   const [brushSize, setBrushSize] = useState(28);
   const [drawing, setDrawing] = useState(false);
   const [hasStroke, setHasStroke] = useState(false);
+  const [modelCode, setModelCode] = useState<"image-nano-banana-3" | "image-wan-pro">("image-nano-banana-3");
   const [prompt, setPrompt] = useState("");
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -80,6 +81,7 @@ export function InpaintMaskDialog({
         body: JSON.stringify({
           maskBase64Png,
           prompt: prompt.trim(),
+          modelCode,
           ...(consent ? { providerProcessingAccepted: true } : {}),
         }),
       });
@@ -87,10 +89,11 @@ export function InpaintMaskDialog({
         notifyError(isId ? "Gagal mengirim Mask Inpainting." : "Failed to queue Mask Inpainting.");
         return;
       }
+      const modelLabel = modelCode === "image-wan-pro" ? "Wan 2.7 Image Pro" : "Nano Banana 3";
       notifySuccess(
         isId
-          ? "Localized Mask Inpainting (GPT Image 2) masuk antrean!"
-          : "Localized Mask Inpainting (GPT Image 2) queued!",
+          ? `Localized Mask Inpainting (${modelLabel}) masuk antrean!`
+          : `Localized Mask Inpainting (${modelLabel}) queued!`,
       );
       router.refresh();
       onClose();
@@ -156,6 +159,17 @@ export function InpaintMaskDialog({
 
         <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 12.5 }}>
           <label style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+            <span>{isId ? "Model" : "Model"}</span>
+            <select value={modelCode} disabled={busy} onChange={(e) => setModelCode(e.target.value as typeof modelCode)}>
+              <option value="image-nano-banana-3">
+                {isId ? "Nano Banana 3 · Vertex AI (14 cr)" : "Nano Banana 3 · Vertex AI (14 cr)"}
+              </option>
+              <option value="image-wan-pro">
+                {isId ? "Wan 2.7 Image Pro · Alibaba (19 cr)" : "Wan 2.7 Image Pro · Alibaba (19 cr)"}
+              </option>
+            </select>
+          </label>
+          <label style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
             <span>{isId ? "Ukuran Kuas" : "Brush Size"}</span>
             <input type="range" min={10} max={72} value={brushSize} onChange={(e) => setBrushSize(Number(e.target.value))} />
           </label>
@@ -177,7 +191,7 @@ export function InpaintMaskDialog({
 
         <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12 }}>
           <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-          <span>{isId ? "Setuju pemrosesan AI eksternal ElevenLabs (jika live mode aktif)" : "Accept ElevenLabs external AI processing (when live mode is active)"}</span>
+          <span>{isId ? "Setuju pemrosesan AI eksternal (Vertex AI / Alibaba Model Studio jika live mode aktif)" : "Accept external AI processing (Vertex AI / Alibaba Model Studio when live mode is active)"}</span>
         </label>
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>

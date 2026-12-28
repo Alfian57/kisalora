@@ -78,7 +78,7 @@ export function StoryboardDesk({
   toolbarSlot: ReactNode;
   shotStageSlot: ReactNode;
   animaticCanGenerate?: boolean;
-  providerMode?: "mock" | "elevenlabs";
+  providerMode?: "mock" | "live";
 }) {
   const router = useRouter();
   const isId = useLocale() === "id";

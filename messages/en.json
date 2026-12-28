@@ -837,19 +837,15 @@
     "saveModel": "Publish model version",
     "modelSaved": "Model settings version published.",
     "supportChatTitle": "Support chat AI model",
-    "supportChatDescription": "Choose which LLM powers the public support chatbot, enter a custom OpenRouter model ID, or force deterministic RAG-only replies.",
+    "supportChatDescription": "Choose which catalog LLM (Vertex AI or Alibaba Model Studio) powers the public support chatbot, or force deterministic RAG-only replies.",
     "supportChatRuntime": "LLM runtime",
     "supportChatModeLabel": "Chat engine mode",
     "supportChatModeCatalog": "Catalog LLM model",
-    "supportChatModeCustom": "Custom model ID (OpenRouter)",
     "supportChatModeRagOnly": "RAG-only (No LLM)",
     "supportChatModelLabel": "Catalog LLM model",
-    "supportChatCustomLabel": "Custom provider/model ID",
-    "supportChatCustomInvalid": "Enter a valid model ID in provider/model-id format (e.g. google/gemini-2.5-flash-lite).",
     "supportChatMaxTokens": "Max output tokens (150-800)",
     "supportChatTemperature": "Temperature (0.0-0.5)",
-    "supportChatCatalogNote": "Grounded public RAG snippets are passed to the selected catalog LLM. Off-topic, coding, and spam messages are blocked before calling the model.",
-    "supportChatCustomNote": "Uses your custom provider/model ID via OpenRouter while keeping RAG grounding, anti-exploit, and anti-spam guards active.",
+    "supportChatCatalogNote": "Grounded public RAG snippets are passed to the selected Vertex AI or Alibaba catalog LLM. Off-topic, coding, and spam messages are blocked before calling the model.",
     "supportChatRagOnlyNote": "Replies strictly from local public RAG summaries without calling any external LLM API.",
     "supportChatSave": "Save support chat model",
     "supportChatSaved": "Support chat model settings saved.",
@@ -897,9 +893,9 @@
     "navAnalytics": "Analytics",
     "analyticsTitle": "Marketing & Business Analytics",
     "analyticsDescription": "Revenue, onboarding acquisition sources, voucher impact, top-ups, and AI unit economics (Asia/Jakarta UTC+7).",
-    "navElevenLabsKeys": "ElevenLabs Keys",
-    "elevenLabsKeysTitle": "ElevenLabs API Key Pool",
-    "elevenLabsKeysDescription": "Manage multiple encrypted ElevenLabs API keys with sticky-until-error failover and manual per-key credit checks.",
+    "navAiProviders": "AI Providers",
+    "aiProvidersTitle": "AI Providers & Credentials",
+    "aiProvidersDescription": "Manage ElevenLabs Creator, Google Vertex AI, and Alibaba Cloud Model Studio settings, encrypted credentials, connection tests, and per-provider budgets.",
     "navCreditResets": "Credit Resets",
     "creditResetsTitle": "Scheduled Bonus Credit Resets",
     "creditResetsDescription": "Schedule one-time or recurring bonus credit replenishments per plan in Asia/Jakarta (UTC+7) without touching Top-Up credits."
@@ -909,9 +905,9 @@
     "voiceUnavailable": "Use an approved voice version and a supported speech language (English or Indonesian).",
     "sourceAudio": "Approved source audio (4–15 seconds)",
     "title": "Create media for your universe",
-    "simulation": "Mock outputs are generated locally and labeled. When ElevenLabs is enabled, the text and selected reference image are sent to ElevenLabs for processing.",
+    "simulation": "Mock outputs are generated locally and labeled. When live AI providers are enabled, prompts and selected references are sent to the model's provider (Vertex AI, Alibaba Model Studio, or ElevenLabs) for processing.",
     "mock": "Mock",
-    "providerConsent": "I agree to send this prompt and the selected approved media to ElevenLabs for processing. I understand that mock mode never sends these files.",
+    "providerConsent": "I agree to send this prompt and the selected approved media to the active AI provider (Vertex AI, Alibaba Model Studio, or ElevenLabs) for processing. Mock mode never sends these files.",
     "jobs": "Jobs",
     "output": "Media type",
     "image": "Image",
@@ -1233,7 +1229,7 @@
       },
       {
         "question": "Do my credits cover images, clips, and speech separately?",
-        "answer": "They share one balance. For example, one standard 5-second video costs 50 credits. Voice costs 25 credits per block of up to 1,000 characters."
+        "answer": "They share one balance. For example, draft images start at 4 credits, a 4-second 720p preview video starts at 29 credits, and ElevenLabs voice starts at 24–38 credits per 1,000 characters."
       },
       {
         "question": "Can I download my files?",
@@ -1998,7 +1994,7 @@
   },
   "lipSync": {
     "audioTooLong": "The dialogue audio is longer than the video. Select a longer clip or shorten the audio.",
-    "buttonLabel": "Lip Sync with Audio (50 cr)",
+    "buttonLabel": "Lip Sync with Audio (14 cr/s · min 5s)",
     "videoLabel": "Source video clip",
     "audioLabel": "Dialogue or voice audio",
     "quoteButton": "Preview Lip Sync Quote",
@@ -2010,7 +2006,7 @@
     "provenanceEmpty": "No recorded AI or render provenance links yet.",
     "queuedNotice": "Lip Sync job queued! Track progress on the Jobs page.",
     "errorGeneric": "Could not start Lip Sync job.",
-    "providerConsentLabel": "I agree to send selected text/media to ElevenLabs for processing."
+    "providerConsentLabel": "I agree to send selected text/media to the active AI provider for processing."
   },
   "currencySelector": {
     "regularMonthly": "Regular monthly price",

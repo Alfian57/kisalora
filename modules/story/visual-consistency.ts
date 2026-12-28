@@ -23,8 +23,17 @@ import { materializeAsset } from "@/modules/asset/storage";
 import { sampleVideoQuality, type VideoQualityIssue } from "./video-quality";
 import { getAssetStorage, userMediaObjectKey } from "@/modules/asset/storage-adapter";
 import { lockVerifiedOwner } from "@/modules/credit/ledger";
-import { llmBudgetQuote, reserveProviderBudget } from "@/modules/generation/budget";
-import { getLlmProviderMode } from "@/modules/generation/providers/llm";
+import {
+  calculateLlmActualMicroUsd,
+  commitProviderSpendById,
+  llmBudgetQuote,
+  releaseProviderSpendById,
+  reserveProviderSpend,
+} from "@/modules/generation/budget";
+import { getModelRegistryEntry } from "@/modules/generation/model-registry";
+import { getEffectiveProviderConfig } from "@/modules/generation/providers/config-store";
+import { extractJsonObject, generateLlmCompletion, getLlmProviderMode } from "@/modules/generation/providers/llm";
+import type { LlmImageInput } from "@/modules/generation/providers/types";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { getUniverseRole, universeAccessCondition } from "@/modules/universe/service";
 
@@ -375,24 +384,30 @@ export async function analyzeShotVisualConsistency(
   let finalLighting = lightingScore;
   let finalRecs = recommendations;
 
-  // Only allow live paid OpenRouter Vision LLM when:
+  // Only allow live paid Vertex AI Vision LLM when:
   // (1) explicit provider consent is provided,
-  // (2) actor has owner/editor role (never read-only reviewer), and
-  // (3) the universe's effective plan includes advancedContinuity (Creator/Studio or active One-Project Pass).
-  const openRouterKey = process.env.OPENROUTER_API_KEY?.trim();
-  const canInvokeLiveVision = shotBuf !== sampledFrame && llmMode === "openrouter"
-    && Boolean(openRouterKey)
+  // (2) actor has owner/editor role (never read-only reviewer),
+  // (3) the universe's effective plan includes advancedContinuity (Creator/Studio or active One-Project Pass), and
+  // (4) Vertex AI provider is enabled in dynamic provider settings.
+  const canInvokeLiveVision = shotBuf !== sampledFrame
+    && llmMode === "live"
     && comparisons.length > 0
     && options?.providerProcessingAccepted === true;
   let allowLiveVision = false;
+  let vertexMaxJobMicroUsd: number | null = null;
   if (canInvokeLiveVision) {
-    const [role, effective] = await Promise.all([
+    const [role, effective, vertexCfg] = await Promise.all([
       getUniverseRole(actorId, row.universeId),
       db.transaction((tx) => readEffectivePlan(tx, row.ownerUserId, new Date(), row.universeId)),
+      getEffectiveProviderConfig(db, "vertex"),
     ]);
-    allowLiveVision = (role === "owner" || role === "editor") && Boolean(effective.limits.advancedContinuity);
+    vertexMaxJobMicroUsd = vertexCfg.maxJobMicroUsd;
+    allowLiveVision =
+      vertexCfg.enabled
+      && (role === "owner" || role === "editor")
+      && Boolean(effective.limits.advancedContinuity);
   }
-  if (allowLiveVision && openRouterKey) {
+  if (allowLiveVision) {
     const selectedVisionRefs = comparisons.slice(0, MAX_VISION_REFS);
     const cacheKey = `${shotAssetId}:${selectedVisionRefs.map((c) => c.referenceAssetId).sort().join(",")}`;
     const cached = visionResultCache.get(cacheKey);
@@ -403,63 +418,127 @@ export async function analyzeShotVisualConsistency(
       finalRecs = cached.recommendations;
       mode = "vision_llm";
     } else {
-    let budgetJobId: string | null = null;
-    let succeeded = false;
-    try {
-      const visionModel = process.env.OPENROUTER_VISION_MODEL?.trim() || "google/gemini-2.5-flash";
-      const cost = llmBudgetQuote(Number(process.env.AI_VISION_COST_MICRO_USD), 1);
-      budgetJobId = await db.transaction(async (tx) => {
-        await lockVerifiedOwner(tx, row.ownerUserId);
-        const now = new Date();
-        await reserveProviderBudget(tx, cost, now, true);
-        const [quote] = await tx.insert(generationQuotes).values({
-          ownerUserId: row.ownerUserId, universeId: row.universeId, shotId,
-          modelCode: "llm-gemini-flash", modelVersion: 1, kind: "llm", providerMode: "openrouter",
-          providerConsentVersion: "vision-processing-v1", parameters: { feature: "visual-consistency" },
-          prompt: "Visual consistency assessment", credits: 1, estimatedStorageBytes: 1,
-          estimatedProviderCost: cost, expiresAt: now,
-        }).returning({ id: generationQuotes.id });
-        const [job] = await tx.insert(generationJobs).values({
-          ownerUserId: row.ownerUserId, universeId: row.universeId, quoteId: quote.id,
-          idempotencyKey: randomUUID(), status: "PROCESSING", providerBudget: cost,
-          leaseUntil: new Date(now.getTime() + 60000),
-        }).returning({ id: generationJobs.id });
-        return job.id;
-      });
-      const image = async (buffer: Buffer) => ({
-        type: "image_url" as const, image_url: {
-          url: `data:image/jpeg;base64,${(await sharp(buffer).resize(384, 384, { fit: "inside" }).jpeg({ quality: 75 }).toBuffer()).toString("base64")}`,
-        },
-      });
-      const parts = [{ type: "text" as const, text: "Compare the shot with each labeled approved reference: character identity, wardrobe, relevant props, location, palette and lighting. Report uncertain identity instead of guessing. Return JSON {overallScore,paletteScore,lightingScore,identityEvaluated,recommendations}." }, await image(shotBuf)];
-      for (const comparison of selectedVisionRefs) {
-        const buffer = await readAssetBuffer(row.ownerUserId, row.universeId, comparison.referenceAssetId);
-        if (buffer) parts.push({ type: "text", text: `${comparison.referenceRole}: ${comparison.referenceLabel}` }, await image(buffer));
-      }
-      const openRouterBase = process.env.OPENROUTER_BASE_URL?.trim() || "https://openrouter.ai/api/v1/chat/completions";
-      const response = await fetch(openRouterBase, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${openRouterKey}`,
-          "content-type": "application/json",
-          "HTTP-Referer": process.env.APP_URL?.trim() || "https://kisalora.app",
-          "X-Title": "Kisalora Studio",
-        },
-        body: JSON.stringify({ model: visionModel, response_format: { type: "json_object" }, max_tokens: 300,
-          messages: [{ role: "user", content: parts }] }),
-        signal: AbortSignal.timeout(20000),
-      });
-      if (response.ok) {
-        const body = z.object({ choices: z.array(z.object({ message: z.object({ content: z.string() }) })) }).parse(await response.json());
-        const parsed = z.object({ overallScore: z.number().min(0).max(100), paletteScore: z.number().min(0).max(100),
-          lightingScore: z.number().min(0).max(100), identityEvaluated: z.boolean(), recommendations: z.array(z.string().max(500)).max(5),
-        }).parse(JSON.parse(body.choices[0]?.message.content ?? ""));
+      let budgetJobId: string | null = null;
+      let spendId: string | null = null;
+      let actualMicroUsd: number | undefined;
+      let succeeded = false;
+      try {
+        const visionEntry = getModelRegistryEntry("llm-gemini-flash");
+        const envOverride = Number(process.env.AI_VISION_COST_MICRO_USD);
+        const unitMicroUsd =
+          Number.isFinite(envOverride) && envOverride > 0
+            ? envOverride
+            : (visionEntry?.estimatedCostMicroUsd ?? 6500);
+        const cost = llmBudgetQuote(unitMicroUsd, 1, "vertex", vertexMaxJobMicroUsd);
+        const reserved = await db.transaction(async (tx) => {
+          await lockVerifiedOwner(tx, row.ownerUserId);
+          const now = new Date();
+          const [quote] = await tx.insert(generationQuotes).values({
+            ownerUserId: row.ownerUserId,
+            universeId: row.universeId,
+            shotId,
+            modelCode: "llm-gemini-flash",
+            modelVersion: 1,
+            kind: "llm",
+            providerMode: "vertex",
+            providerConsentVersion: "ai-providers-v2",
+            parameters: { feature: "visual-consistency" },
+            prompt: "Visual consistency assessment",
+            credits: 1,
+            estimatedStorageBytes: 1,
+            estimatedProviderCost: cost,
+            expiresAt: now,
+          }).returning({ id: generationQuotes.id });
+          const [job] = await tx.insert(generationJobs).values({
+            ownerUserId: row.ownerUserId,
+            universeId: row.universeId,
+            quoteId: quote.id,
+            idempotencyKey: randomUUID(),
+            status: "PROCESSING",
+            provider: "vertex",
+            modelCode: "llm-gemini-flash",
+            modelVersion: 1,
+            estimatedPriceMicroUsd: cost,
+            providerBudget: cost,
+            leaseUntil: new Date(now.getTime() + 60000),
+          }).returning({ id: generationJobs.id });
+          const spend = await reserveProviderSpend(tx, {
+            provider: "vertex",
+            jobId: job.id,
+            ownerUserId: row.ownerUserId,
+            feature: "visual_consistency",
+            modelCode: "llm-gemini-flash",
+            modelVersion: 1,
+            estimatedMicroUsd: cost,
+            now,
+          });
+          return { jobId: job.id, spendId: spend.spendId };
+        });
+        budgetJobId = reserved.jobId;
+        spendId = reserved.spendId;
+
+        const encodeImage = async (buffer: Buffer): Promise<LlmImageInput> => ({
+          mimeType: "image/jpeg",
+          base64Data: (
+            await sharp(buffer).resize(384, 384, { fit: "inside" }).jpeg({ quality: 75 }).toBuffer()
+          ).toString("base64"),
+        });
+
+        const images: LlmImageInput[] = [await encodeImage(shotBuf)];
+        const refDescriptions: string[] = [];
+        for (const comparison of selectedVisionRefs) {
+          const buffer = await readAssetBuffer(row.ownerUserId, row.universeId, comparison.referenceAssetId);
+          if (buffer) {
+            images.push(await encodeImage(buffer));
+            refDescriptions.push(`Image #${images.length}: ${comparison.referenceRole} (${comparison.referenceLabel})`);
+          }
+        }
+
+        const promptText = [
+          "Image #1 is the generated shot. Compare it against each labeled approved reference image:",
+          refDescriptions.join("; "),
+          "Evaluate character identity, wardrobe, relevant props, location, palette, and lighting. Report uncertain identity instead of guessing.",
+          'Return ONLY JSON matching: {"overallScore": number(0-100), "paletteScore": number(0-100), "lightingScore": number(0-100), "identityEvaluated": boolean, "recommendations": string[] (max 5)}.',
+        ].join(" ");
+
+        const completion = await generateLlmCompletion(
+          {
+            db,
+            modelCode: "llm-gemini-flash",
+            provider: "vertex",
+            endpoint: visionEntry?.endpoint ?? "gemini-3.8-flash",
+            jsonMode: true,
+            maxOutputTokens: 350,
+            temperature: 0.1,
+            messages: [{ role: "user", content: promptText, images }],
+          },
+          () => "{}",
+        );
+
+        const parsed = z.object({
+          overallScore: z.number().min(0).max(100),
+          paletteScore: z.number().min(0).max(100),
+          lightingScore: z.number().min(0).max(100),
+          identityEvaluated: z.boolean(),
+          recommendations: z.array(z.string().max(500)).max(5),
+        }).parse(extractJsonObject(completion.text));
+
         finalOverall = parsed.identityEvaluated ? Math.round(parsed.overallScore) : null;
         finalPalette = Math.round(parsed.paletteScore);
         finalLighting = Math.round(parsed.lightingScore);
         finalRecs = parsed.recommendations;
         mode = "vision_llm";
         succeeded = true;
+        actualMicroUsd = calculateLlmActualMicroUsd("llm-gemini-flash", completion.usage);
+
+        if (spendId) {
+          await commitProviderSpendById(db, spendId, {
+            actualMicroUsd,
+            inputTokens: completion.usage?.inputTokens,
+            outputTokens: completion.usage?.outputTokens,
+          });
+        }
+
         if (visionResultCache.size > 200) visionResultCache.clear();
         visionResultCache.set(cacheKey, {
           expiresAt: Date.now() + VISION_CACHE_TTL_MS,
@@ -468,14 +547,22 @@ export async function analyzeShotVisualConsistency(
           lightingScore: finalLighting,
           recommendations: finalRecs,
         });
+      } catch {
+        if (spendId && !succeeded) {
+          await releaseProviderSpendById(db, spendId).catch(() => undefined);
+        }
+        finalRecs = [...recommendations, "Vision review unavailable; review character identity manually."];
+      } finally {
+        if (budgetJobId) {
+          await db.update(generationJobs).set({
+            status: succeeded ? "COMPLETED" : "FAILED",
+            providerState: succeeded ? "SUCCEEDED" : "UNKNOWN",
+            ...(actualMicroUsd !== undefined ? { actualPriceMicroUsd: actualMicroUsd } : {}),
+            leaseUntil: null,
+            updatedAt: new Date(),
+          }).where(eq(generationJobs.id, budgetJobId));
+        }
       }
-    } catch {
-      finalRecs = [...recommendations, "Vision review unavailable; review character identity manually."];
-    } finally {
-      if (budgetJobId) await db.update(generationJobs).set({ status: succeeded ? "COMPLETED" : "FAILED",
-        providerState: succeeded ? "SUCCEEDED" : "UNKNOWN", leaseUntil: null,
-        updatedAt: new Date() }).where(eq(generationJobs.id, budgetJobId));
-    }
     }
   }
 

@@ -837,19 +837,15 @@
     "saveModel": "Terbitkan versi model",
     "modelSaved": "Versi pengaturan model diterbitkan.",
     "supportChatTitle": "Model AI Support Chat",
-    "supportChatDescription": "Pilih model LLM untuk chatbot bantuan publik, masukkan ID model kustom OpenRouter, atau aktifkan mode RAG-only tanpa panggilan LLM.",
+    "supportChatDescription": "Pilih model LLM katalog (Vertex AI atau Alibaba Model Studio) untuk chatbot bantuan publik, atau aktifkan mode RAG-only tanpa panggilan LLM.",
     "supportChatRuntime": "Runtime LLM",
     "supportChatModeLabel": "Mode mesin chat",
     "supportChatModeCatalog": "Model LLM dari katalog",
-    "supportChatModeCustom": "ID model kustom (OpenRouter)",
     "supportChatModeRagOnly": "RAG-only (Tanpa LLM)",
     "supportChatModelLabel": "Model LLM katalog",
-    "supportChatCustomLabel": "ID provider/model kustom",
-    "supportChatCustomInvalid": "Masukkan ID model yang valid berformat provider/model-id (mis. google/gemini-2.5-flash-lite).",
     "supportChatMaxTokens": "Maks. token output (150-800)",
     "supportChatTemperature": "Temperatur (0.0-0.5)",
-    "supportChatCatalogNote": "Cuplikan panduan publik RAG akan dikirim ke model LLM katalog yang dipilih. Permintaan coding, di luar topik, dan spam diblokir sebelum memanggil model.",
-    "supportChatCustomNote": "Menggunakan ID provider/model kustom melalui OpenRouter dengan perlindungan RAG, anti-eksploitasi, dan anti-spam tetap aktif.",
+    "supportChatCatalogNote": "Cuplikan panduan publik RAG akan dikirim ke model LLM katalog Vertex AI atau Alibaba yang dipilih. Permintaan coding, di luar topik, dan spam diblokir sebelum memanggil model.",
     "supportChatRagOnlyNote": "Menjawab murni dari ringkasan RAG publik lokal tanpa memanggil API LLM eksternal.",
     "supportChatSave": "Simpan model support chat",
     "supportChatSaved": "Pengaturan model support chat berhasil disimpan.",
@@ -897,9 +893,9 @@
     "navAnalytics": "Analitik",
     "analyticsTitle": "Analitik Marketing & Bisnis",
     "analyticsDescription": "Pendapatan, sumber akuisisi onboarding, performa voucher, top-up, dan ekonomi AI (Asia/Jakarta UTC+7).",
-    "navElevenLabsKeys": "API Key ElevenLabs",
-    "elevenLabsKeysTitle": "Pool API Key ElevenLabs",
-    "elevenLabsKeysDescription": "Kelola banyak API Key ElevenLabs terenkripsi dengan failover sticky-until-error dan cek kredit manual per kunci.",
+    "navAiProviders": "Provider AI",
+    "aiProvidersTitle": "Provider AI & Kredensial",
+    "aiProvidersDescription": "Kelola pengaturan ElevenLabs Creator, Google Vertex AI, dan Alibaba Cloud Model Studio, kredensial terenkripsi, tes koneksi, dan batas anggaran per provider.",
     "navCreditResets": "Reset Kredit",
     "creditResetsTitle": "Jadwal Reset Bonus Kredit",
     "creditResetsDescription": "Jadwalkan pemulihan bonus kredit per paket dalam waktu Asia/Jakarta (UTC+7) tanpa mengurangi kredit Top-Up."
@@ -909,9 +905,9 @@
     "voiceUnavailable": "Gunakan versi suara yang disetujui dan bahasa ucapan yang didukung (Inggris atau Indonesia).",
     "sourceAudio": "Audio sumber yang disetujui (4–15 detik)",
     "title": "Buat media untuk duniamu",
-    "simulation": "Keluaran mock dibuat secara lokal dan diberi label. Saat ElevenLabs diaktifkan, teks dan media referensi terpilih dikirim ke ElevenLabs untuk diproses.",
+    "simulation": "Keluaran mock dibuat secara lokal dan diberi label. Saat mode AI live aktif, prompt dan media referensi terpilih dikirim ke provider model (Vertex AI, Alibaba Model Studio, atau ElevenLabs) untuk diproses.",
     "mock": "Simulasi",
-    "providerConsent": "Saya setuju mengirim prompt dan media terpilih yang sudah disetujui ke ElevenLabs untuk diproses. Mode mock tidak pernah mengirim file ini.",
+    "providerConsent": "Saya setuju mengirim prompt dan media terpilih yang sudah disetujui ke provider AI aktif (Vertex AI, Alibaba Model Studio, atau ElevenLabs) untuk diproses. Mode mock tidak pernah mengirim file ini.",
     "jobs": "Pekerjaan",
     "output": "Jenis media",
     "image": "Gambar",
@@ -1233,7 +1229,7 @@
       },
       {
         "question": "Apakah gambar, klip, dan suara punya saldo terpisah?",
-        "answer": "Ketiganya memakai saldo yang sama. Contohnya, satu video standar 5 detik memakai 50 kredit. Suara memakai 25 kredit per blok hingga 1.000 karakter."
+        "answer": "Ketiganya memakai saldo yang sama. Contohnya, draft gambar mulai dari 4 kredit, preview video 720p 4 detik mulai dari 29 kredit, dan suara ElevenLabs mulai dari 24–38 kredit per 1.000 karakter."
       },
       {
         "question": "Bisakah saya mengunduh file sendiri?",
@@ -1998,7 +1994,7 @@
   },
   "lipSync": {
     "audioTooLong": "Audio dialog lebih panjang dari video. Pilih klip lebih panjang atau persingkat audio.",
-    "buttonLabel": "AI Lip Sync dengan Audio (50 cr)",
+    "buttonLabel": "AI Lip Sync dengan Audio (14 cr/dtk · min 5d)",
     "videoLabel": "Klip video sumber",
     "audioLabel": "Audio dialog atau suara",
     "quoteButton": "Pratinjau Kuota Lip Sync",
@@ -2010,7 +2006,7 @@
     "provenanceEmpty": "Belum ada tautan riwayat generasi AI atau render.",
     "queuedNotice": "Pekerjaan Lip Sync masuk antrean! Pantau di halaman Pekerjaan.",
     "errorGeneric": "Gagal memulai pekerjaan Lip Sync.",
-    "providerConsentLabel": "Saya setuju mengirim teks/media terpilih ke ElevenLabs untuk diproses."
+    "providerConsentLabel": "Saya setuju mengirim teks/media terpilih ke provider AI aktif untuk diproses."
   },
   "currencySelector": {
     "regularMonthly": "Harga bulanan reguler",

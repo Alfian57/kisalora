@@ -34,14 +34,14 @@ describe("character slot generation model selection, idempotency, and authorizat
   it("B-16: selects an eligible plan model when Explorer has approved references", () => {
     const models = [
       { code: "image-draft", kind: "image", capabilities: { minReferences: 0, maxReferences: 0 } },
-      { code: "image-gpt-mini", kind: "image", capabilities: { minReferences: 0, maxReferences: 1 } },
-      { code: "image-reference", kind: "image", capabilities: { minReferences: 1, maxReferences: 4 } },
+      { code: "image-wan-standard", kind: "image", capabilities: { minReferences: 0, maxReferences: 9 } },
+      { code: "image-reference", kind: "image", capabilities: { minReferences: 1, maxReferences: 14 } },
     ] as unknown as PublicModelEntry[];
 
-    expect(selectCharacterImageModel(models, ["image-draft", "image-gpt-mini"], 1).code).toBe("image-gpt-mini");
+    expect(selectCharacterImageModel(models, ["image-draft", "image-wan-standard"], 1).code).toBe("image-wan-standard");
     expect(selectCharacterImageModel(models, ["image-draft"], 1).code).toBe("image-draft");
     expect(selectCharacterImageModel(models, ["image-draft", "image-reference"], 1).code).toBe("image-reference");
-    expect(() => selectCharacterImageModel(models, ["llm-deepseek-v3"], 0)).toThrow();
+    expect(() => selectCharacterImageModel(models, ["llm-qwen-flash"], 0)).toThrow();
   });
 
   it("B-8: enforces owner-only access and idempotent slot generation without double-billing", async () => {

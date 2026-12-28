@@ -117,7 +117,7 @@ describe("grouped AI models, RAG grounding, and multi-angle character refs", () 
     expect(expModels.groups.audio.length).toBeGreaterThanOrEqual(2);
 
     const draft = expModels.models.find((m) => m.code === "image-draft");
-    const premiumVideo = expModels.models.find((m) => m.code === "video-premium-10s");
+    const premiumVideo = expModels.models.find((m) => m.code === "video-veo-pro-8s");
     expect(draft?.allowedByPlan).toBe(true);
     expect(premiumVideo?.allowedByPlan).toBe(false);
 
@@ -126,7 +126,7 @@ describe("grouped AI models, RAG grounding, and multi-angle character refs", () 
       createQuote(setup.db, explorerId, {
         universeId: explorerUniverseId,
         kind: "video",
-        modelCode: "video-premium-10s",
+        modelCode: "video-veo-pro-8s",
         referenceVersionIds: [],
         parameters: { prompt: "Aerial castle flyover", feature: "shot" },
       }),
@@ -274,7 +274,7 @@ describe("grouped AI models, RAG grounding, and multi-angle character refs", () 
     ]).returning();
 
     const autoQuote = () => createQuote(db, studioId, {
-      universeId: studioUniverseId, kind: "video", modelCode: "video-5s", shotId: current.id,
+      universeId: studioUniverseId, kind: "video", modelCode: "video-wan-standard", shotId: current.id,
       referenceSelection: "auto", referenceVersionIds: [], parameters: { prompt: "Walk past the gate" },
     });
 
@@ -286,7 +286,7 @@ describe("grouped AI models, RAG grounding, and multi-angle character refs", () 
       .where(eq(shots.id, prior.id));
     expect((await autoQuote()).referenceVersionIds).toEqual([portrait]);
     const explicit = await createQuote(db, studioId, {
-      universeId: studioUniverseId, kind: "video", modelCode: "video-5s", shotId: current.id,
+      universeId: studioUniverseId, kind: "video", modelCode: "video-wan-standard", shotId: current.id,
       referenceVersionIds: [third.tailId], parameters: { prompt: "Walk past the gate" },
     });
     expect(explicit.warnings.map((warning) => warning.code)).toContain("relayDepth");

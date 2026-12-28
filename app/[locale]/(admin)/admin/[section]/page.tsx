@@ -18,7 +18,7 @@ import { listAdminVouchers, listVoucherRedemptionLogs } from "@/modules/billing/
 import { listTopUpPacks } from "@/modules/billing/topups";
 import { listCreditResetSchedules } from "@/modules/credit/reset-scheduler";
 import { getAdminAnalytics } from "@/modules/admin/analytics";
-import { listElevenLabsKeys } from "@/modules/generation/providers/elevenlabs-key-pool";
+import { getAdminAiProvidersOverview } from "@/modules/admin/ai-providers";
 import { getDatabase } from "@/db/client";
 import { getPaymentProviderMode, paymentAvailable } from "@/lib/config";
 import { listPendingMarketplaceModeration } from "@/modules/marketplace/service";
@@ -39,7 +39,7 @@ import { AdminTicketsConsole } from "../tickets-console";
 import { AdminTemplatesConsole } from "../templates-console";
 import { VouchersConsole } from "../vouchers-console";
 import { AdminAnalyticsDashboard } from "../analytics-dashboard";
-import { ElevenLabsKeysConsole } from "../elevenlabs-keys-console";
+import { AiProvidersConsole } from "../ai-providers/ai-providers-console";
 import { CreditResetsConsole } from "../credit-resets-console";
 import { AdminTopUpsPanel } from "../topups-panel";
 
@@ -87,35 +87,19 @@ export default async function AdminSectionPage({ params, searchParams }: {
         </div>
       );
     }
-    case "elevenlabs-keys": {
-      const rawKeys = await listElevenLabsKeys(getDatabase());
+    case "ai-providers": {
+      const initialOverview = await getAdminAiProvidersOverview(getDatabase());
       return (
-        <ElevenLabsKeysConsole
-          initialKeys={rawKeys.map((k) => ({
-            id: k.id,
-            label: k.label,
-            keyPrefix: k.keyPrefix,
-            priority: k.priority,
-            enabled: k.enabled,
-            isActivePointer: k.isActivePointer,
-            consecutiveErrors: k.consecutiveErrors,
-            lastErrorCode: k.lastErrorCode,
-            lastErrorMessage: k.lastErrorMessage,
-            lastErrorAt: k.lastErrorAt?.toISOString() ?? null,
-            lastUsedAt: k.lastUsedAt?.toISOString() ?? null,
-            cachedCharacterCount: k.cachedCharacterCount,
-            cachedCreditLimit: k.cachedCreditLimit,
-            cachedRemainingCredits: k.cachedRemainingCredits,
-            cachedTier: k.cachedTier,
-            cachedNextResetAt: k.cachedNextResetAt?.toISOString() ?? null,
-            creditsCheckedAt: k.creditsCheckedAt?.toISOString() ?? null,
-            createdAt: k.createdAt.toISOString(),
-          }))}
+        <AiProvidersConsole
+          initialOverview={initialOverview}
           locale={locale}
-          title={admin.elevenLabsKeysTitle}
-          description={admin.elevenLabsKeysDescription}
+          title={admin.aiProvidersTitle}
+          description={admin.aiProvidersDescription}
         />
       );
+    }
+    case "elevenlabs-keys": {
+      redirect(`/${locale}/admin/ai-providers`);
     }
     case "credit-resets": {
       const rawSchedules = await listCreditResetSchedules(getDatabase());

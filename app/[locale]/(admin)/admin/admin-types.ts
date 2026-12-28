@@ -4,7 +4,7 @@ import type { SupportChatSetting } from "@/modules/support/settings-contract";
 export type AdminSupportChatSummary = {
   settings: SupportChatSetting;
   updatedAt: string | null;
-  llmProviderMode: "mock" | "openrouter" | "direct";
+  llmProviderMode: "mock" | "live";
 };
 
 export type AdminPlanVersion = {

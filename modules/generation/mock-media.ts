@@ -1,6 +1,6 @@
 import { execFile as execFileCallback } from "node:child_process";
 import { promisify } from "node:util";
-import type { ElevenLabsOperation } from "./model-registry";
+import type { ModelOperation } from "./model-registry";
 
 const execFile = promisify(execFileCallback);
 
@@ -25,7 +25,7 @@ export async function renderMockVoice(durationSeconds: number, outputPath: strin
 }
 
 export async function renderMockAdvancedAudio(
-  operation: ElevenLabsOperation,
+  operation: ModelOperation,
   durationSeconds: number,
   outputPath: string,
 ) {

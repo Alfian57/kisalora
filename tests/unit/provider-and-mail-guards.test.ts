@@ -97,12 +97,13 @@ afterEach(async () => {
 describe("providers/elevenlabs", () => {
   it("elevenLabsEndpoint maps every registered ElevenLabs model and rejects unknown or non-ElevenLabs models", () => {
     const elModels = modelRegistry.filter((m) => m.provider === "elevenlabs");
-    expect(elModels.length).toBeGreaterThanOrEqual(20);
+    expect(elModels.length).toBe(15);
     for (const model of elModels) {
       expect(elevenLabsEndpoint(model.code)).toBe(model.endpoint);
     }
 
-    expect(() => elevenLabsEndpoint("llm-deepseek-v3")).toThrow(/Unsupported ElevenLabs model code/i);
+    expect(() => elevenLabsEndpoint("llm-qwen-flash")).toThrow(/Unsupported ElevenLabs model code/i);
+    expect(() => elevenLabsEndpoint("image-draft")).toThrow(/Unsupported ElevenLabs model code/i);
     expect(() => elevenLabsEndpoint("unknown-model")).toThrow(/Unsupported ElevenLabs model code/i);
   });
 });

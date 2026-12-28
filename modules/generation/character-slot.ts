@@ -114,10 +114,10 @@ export function selectCharacterImageModel(
     return minRefs <= referenceCount;
   });
   const basePriority = preferSheet2k
-    ? ["image-seedream-lite", "image-flash-pro", "image-reference", "image-draft", "image-gpt-mini"]
+    ? ["image-wan-standard", "image-reference", "image-qwen-text", "image-nano-banana-3", "image-draft", "image-wan-pro"]
     : referenceCount > 0
-      ? ["image-seedream-lite", "image-reference", "image-gpt-mini", "image-draft"]
-      : ["image-seedream-lite", "image-draft", "image-gpt-mini", "image-reference"];
+      ? ["image-wan-standard", "image-reference", "image-nano-banana-3", "image-qwen-text", "image-draft"]
+      : ["image-wan-standard", "image-draft", "image-qwen-text", "image-reference", "image-nano-banana-3"];
   const priority = preferredOverride ? [preferredOverride, ...basePriority] : basePriority;
   for (const code of priority) {
     const match = eligible.find((m) => m.code === code);
@@ -732,9 +732,9 @@ export async function generateCharacterLookbookSheet(
 }
 
 /**
- * Character as a Video ("Video ID"): generates a 2-panel neutral-gray Seedance reference clip
+ * Character as a Video ("Video ID"): generates a 2-panel neutral-gray reference clip
  * (Panel 1: close-up talking with natural expressions; Panel 2: full-body rotation + gesture)
- * usable directly via Seedance's native `videos` reference slot.
+ * usable directly via HappyWan's native multi-reference video slot.
  */
 export async function generateCharacterVideoId(
   db: Database,

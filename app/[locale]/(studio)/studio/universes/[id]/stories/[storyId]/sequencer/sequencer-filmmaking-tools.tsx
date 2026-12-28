@@ -13,7 +13,7 @@ type Props = {
   revision: number;
   clips: Clip[];
   activeClip?: Clip;
-  providerMode: "mock" | "elevenlabs";
+  providerMode: "mock" | "live";
   flush: () => Promise<unknown>;
   onTimelineUpdated: (next: { revision: number; composition: Composition }) => void;
 };
@@ -135,7 +135,7 @@ export function SequencerFilmmakingTools({
 
   async function cleanActiveClipAudio() {
     if (!activeClip?.assetId || busy) return;
-    if (providerMode === "elevenlabs" && !audioConsent) {
+    if (providerMode === "live" && !audioConsent) {
       notifyError(isId ? "Centang persetujuan pemrosesan AI ElevenLabs terlebih dahulu." : "Accept ElevenLabs AI processing consent first.");
       return;
     }
@@ -148,7 +148,7 @@ export function SequencerFilmmakingTools({
           universeId,
           kind: "audio",
           modelCode: "audio-isolation",
-          ...(providerMode === "elevenlabs" ? { providerProcessingAccepted: true } : {}),
+          ...(providerMode === "live" ? { providerProcessingAccepted: true } : {}),
           parameters: {
             feature: "editor",
             audioReferenceId: activeClip.assetId,
@@ -279,7 +279,7 @@ export function SequencerFilmmakingTools({
       {activeClip?.assetId && activeClip.trackId.startsWith("A") && (
         <div style={{ display: "grid", gap: 6, borderTop: "1px solid rgba(241, 239, 231, 0.1)", paddingTop: 8 }}>
           <strong style={{ color: "#DFBE78" }}>{isId ? "Isolasi Noise Audio Klip Aktif" : "Active Audio Clip Noise Isolation"}</strong>
-          {providerMode === "elevenlabs" && (
+          {providerMode === "live" && (
             <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
               <input type="checkbox" checked={audioConsent} onChange={(e) => setAudioConsent(e.target.checked)} />
               <span>{isId ? "Setuju ElevenLabs Audio Isolation" : "Accept ElevenLabs Audio Isolation"}</span>

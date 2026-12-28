@@ -4,6 +4,7 @@ import { join, relative, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/db/connect";
 import { user } from "@/db/schema";
+import { ADMIN_REAUTH_COOKIE_NAME, createAdminReauthCookieValue } from "@/lib/auth/admin-reauth";
 import { startTestDatabase } from "./database";
 import { jsonRequest, sessionFromAccount, stubTestOrigin, type MockSessionAccount } from "./http-harness";
 
@@ -15,7 +16,15 @@ vi.mock("react", async (importOriginal) => {
 vi.mock("next/headers", () => ({
   headers: async () => new Headers(),
   cookies: async () => ({
-    get: () => undefined,
+    get: (name: string) => {
+      if (name === ADMIN_REAUTH_COOKIE_NAME && state.account?.role === "admin") {
+        return {
+          name,
+          value: createAdminReauthCookieValue(state.account.id, `session-${state.account.id}`),
+        };
+      }
+      return undefined;
+    },
     set: () => undefined,
     delete: () => undefined,
     getAll: () => [],
@@ -54,7 +63,10 @@ const MUTATION_METHODS = ["POST", "PUT", "PATCH"] as const;
  */
 const NON_JSON_OR_PARAM_ONLY_MUTATIONS = new Set([
   "POST app/api/v1/account/export/route.ts",
+  "POST app/api/v1/admin/ai-providers/[provider]/keys/[keyId]/check/route.ts",
+  "POST app/api/v1/admin/ai-providers/[provider]/test-connection/route.ts",
   "POST app/api/v1/admin/billing-reviews/reconcile/route.ts",
+  "POST app/api/v1/admin/credit-resets/[id]/run-now/route.ts",
   "POST app/api/v1/auth/email-verification/resend/route.ts",
   "POST app/api/v1/mcp/route.ts",
   "POST app/api/v1/me/avatar/route.ts",
@@ -98,7 +110,14 @@ function buildParams(relPath: string): Record<string, string> {
   const params: Record<string, string> = {};
   for (const match of relPath.matchAll(/\[([^\]]+)\]/g)) {
     const name = match[1]!;
-    params[name] = name === "code" ? "image-draft" : name === "slug" ? "nonexistent-slug" : randomUUID();
+    params[name] =
+      name === "code"
+        ? "image-draft"
+        : name === "provider"
+          ? "vertex"
+          : name === "slug"
+            ? "nonexistent-slug"
+            : randomUUID();
   }
   return params;
 }
@@ -108,7 +127,13 @@ function urlPathFromRouteFile(relPath: string): string {
     .replace(/^app/, "")
     .replace(/\/route\.ts$/, "")
     .replace(/\[([^\]]+)\]/g, (_, name: string) =>
-      name === "code" ? "image-draft" : name === "slug" ? "nonexistent-slug" : randomUUID(),
+      name === "code"
+        ? "image-draft"
+        : name === "provider"
+          ? "vertex"
+          : name === "slug"
+            ? "nonexistent-slug"
+            : randomUUID(),
     );
 }
 

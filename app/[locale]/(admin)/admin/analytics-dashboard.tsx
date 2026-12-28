@@ -270,7 +270,7 @@ export function AdminAnalyticsDashboard({
               <div><dt>{isId ? "Trailer / Iklan" : "Trailers / Ads"}</dt><dd>{report.engagement.trailersGenerated}</dd></div>
               <div><dt>{isId ? "Render MP4" : "MP4 Renders"}</dt><dd>{report.engagement.rendersCompleted}</dd></div>
               <div><dt>{isId ? "Portofolio" : "Portfolios"}</dt><dd>{report.engagement.publishedPortfolios} ({report.engagement.portfolioViews} views)</dd></div>
-              <div><dt>{isId ? "Kunci ElevenLabs" : "ElevenLabs Keys"}</dt><dd>{report.engagement.elevenlabsKeysHealthy} / {report.engagement.elevenlabsKeysTotal} {isId ? "sehat" : "healthy"}</dd></div>
+              <div><dt>{isId ? "Kredensial Provider AI" : "AI Provider Credentials"}</dt><dd>{report.engagement.providerKeysHealthy} / {report.engagement.providerKeysTotal} {isId ? "sehat" : "healthy"}</dd></div>
             </dl>
           </section>
 

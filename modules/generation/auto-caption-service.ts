@@ -13,7 +13,8 @@ import { isModelAllowedForPlan } from "@/modules/plans/catalog";
 import { enforceAccountCapacity, readEffectivePlan } from "@/modules/plans/entitlements";
 import { AUTO_CAPTION_MAX_DURATION_MS } from "@/modules/timeline/auto-caption";
 import { compositionSchema } from "@/modules/timeline/composition";
-import { budgetQuote } from "./budget";
+import { budgetQuoteForProvider } from "./budget";
+import { getEffectiveProviderConfig } from "./providers/config-store";
 import { getModelRegistryEntry } from "./model-registry";
 import { captionResultSchema } from "./caption-contracts";
 import { assetFields, captionTaskSchema, hasAudio, selectTargetAudioClips, type AutoCaptionInput } from "./caption-task";
@@ -24,7 +25,7 @@ export type { AutoCaptionInput } from "./caption-task";
 export async function quoteAutoCaption(ownerId: string, storyId: string, input: AutoCaptionInput) {
   if (!generationAvailable()) throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
   const db = getDatabase();
-  const provider = getGenerationProviderMode() === "elevenlabs" ? "elevenlabs" as const : "mock" as const;
+  const provider = getGenerationProviderMode() === "live" ? "elevenlabs" as const : "mock" as const;
   const registry = getModelRegistryEntry("audio-scribe");
   const now = new Date();
   return db.transaction(async (tx) => {
@@ -73,14 +74,27 @@ export async function quoteAutoCaption(ownerId: string, storyId: string, input: 
         .where(and(eq(billingReviews.ownerUserId, ownerId), isNull(billingReviews.resolvedAt)));
       if (review) throw new ApiError(403, "BILLING_REVIEW", "errors.billingReview");
       await enforceAccountCapacity(tx, ownerId, limits);
+      let estimatedProviderCost: number | null = null;
+      if (provider === "elevenlabs") {
+        const cfg = await getEffectiveProviderConfig(tx, "elevenlabs");
+        if (!cfg.enabled) throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+        estimatedProviderCost = budgetQuoteForProvider({
+          provider: "elevenlabs",
+          code: model.code,
+          credits,
+          unitCredits: model.credits,
+          catalogFallbackMicroUsd: model.estimatedCostMicroUsd,
+          maxJobOverrideMicroUsd: cfg.maxJobMicroUsd,
+        });
+      }
       const [quote] = await tx.insert(generationQuotes).values({
         ownerUserId: ownerId, universeId: story.universeId, modelCode: model.code, modelVersion: model.version,
         kind: "audio", providerMode: provider,
-        providerConsentVersion: provider === "elevenlabs" && input.providerProcessingAccepted ? "elevenlabs-processing-v1" : null,
+        providerConsentVersion: provider === "elevenlabs" && input.providerProcessingAccepted ? "ai-providers-v2" : null,
         parameters: { feature: "auto-caption", storyId, scope: input.scope, language: input.language, durationMs: selection.durationMs },
         taskInput: { kind: "auto-caption", input, revision: timeline.revision, composition, endpoint: model.endpoint || registry?.endpoint },
         prompt: "AI Auto Caption", credits, estimatedStorageBytes: 1024,
-        estimatedProviderCost: provider === "elevenlabs" ? budgetQuote(model.code, credits, model.credits, model.estimatedCostMicroUsd) : null,
+        estimatedProviderCost,
         expiresAt: new Date(now.getTime() + 300000), createdAt: now,
       }).returning({ id: generationQuotes.id });
       quoteId = quote.id;

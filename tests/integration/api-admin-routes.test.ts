@@ -257,7 +257,7 @@ describe("admin HTTP routes, directory pagination, and audit logs", () => {
       data: { settings: { mode: string; modelCode: string | null }; llmModels: Array<{ code: string }> };
     };
     expect(getBody.data.settings.mode).toBe("catalog");
-    expect(getBody.data.llmModels.some((m) => m.code === "llm-deepseek-v3")).toBe(true);
+    expect(getBody.data.llmModels.some((m) => m.code === "llm-qwen-flash")).toBe(true);
 
     // Rejects non-LLM model code
     const badModelRes = await supportChatSettingsPatch(
@@ -279,7 +279,7 @@ describe("admin HTTP routes, directory pagination, and audit logs", () => {
         method: "PATCH",
         body: {
           mode: "catalog",
-          modelCode: "llm-gpt-mini",
+          modelCode: "llm-gemini-flash",
           maxOutputTokens: 420,
           temperature: 0.25,
         },
@@ -287,8 +287,8 @@ describe("admin HTTP routes, directory pagination, and audit logs", () => {
     );
     expect(okCatalogRes.status).toBe(200);
 
-    // Accepts custom OpenRouter model ID
-    const okCustomRes = await supportChatSettingsPatch(
+    // Rejects legacy OpenRouter custom mode
+    const rejectedCustomRes = await supportChatSettingsPatch(
       jsonRequest("/api/v1/admin/support-chat", {
         method: "PATCH",
         body: {
@@ -299,7 +299,20 @@ describe("admin HTTP routes, directory pagination, and audit logs", () => {
         },
       }),
     );
-    expect(okCustomRes.status).toBe(200);
+    expect(rejectedCustomRes.status).toBe(400);
+
+    // Accepts rag_only mode
+    const okRagRes = await supportChatSettingsPatch(
+      jsonRequest("/api/v1/admin/support-chat", {
+        method: "PATCH",
+        body: {
+          mode: "rag_only",
+          maxOutputTokens: 360,
+          temperature: 0.1,
+        },
+      }),
+    );
+    expect(okRagRes.status).toBe(200);
 
     const audit = await listConfigAuditLogs({ entityType: "support_chat_settings", limit: 10 });
     expect(audit.items.length).toBeGreaterThanOrEqual(2);

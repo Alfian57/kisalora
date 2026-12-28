@@ -3,16 +3,13 @@ import { describe, expect, it } from "vitest";
 import { compilePromptWithHarness, estimatePromptTokens } from "@/modules/ai/prompt-harness";
 import { castReferencesForShot } from "@/modules/ai/reference-caster";
 import type { RetrievedCharacter, UniverseRagContext } from "@/modules/ai/rag";
+import {
+  calculateLlmActualMicroUsd,
+} from "@/modules/generation/budget";
 import { defaultPlanAllowedModels, getModelRegistryEntry } from "@/modules/generation/model-registry";
 import { renderMockImage } from "@/modules/generation/mock-image";
-import {
-  optimizeReferenceImageForProvider,
-  sanitizeTtsText,
-} from "@/modules/generation/providers/elevenlabs";
-import {
-  buildOpenRouterMessages,
-  supportsOpenRouterPromptCache,
-} from "@/modules/generation/providers/llm";
+import { sanitizeTtsText } from "@/modules/generation/providers/elevenlabs";
+import { optimizeReferenceImageForProvider } from "@/modules/generation/providers/media-utils";
 import { buildCompactSceneLlmPayload } from "@/modules/generation/scene-task";
 import {
   buildLookbookSheetPrompt,
@@ -50,20 +47,21 @@ describe("Cheap Scene Preview, Consolidated Sheets & 10-Point Token Efficiency E
     expect(new Set(panels5.map((p) => p.sha256)).size).toBe(5);
   });
 
-  it("enforces video-preview-4s unit economics (<= $0.0042/cr) and plan availability", () => {
+  it("enforces video-preview-4s unit economics (<= $0.0042/cr), welcome-credit fit (<= 30 cr), and plan availability", () => {
     const model = getModelRegistryEntry("video-preview-4s");
     expect(model).toBeDefined();
-    expect(model!.credits).toBe(44);
-    expect(model!.capabilities.resolution).toBe("480p");
+    expect(model!.provider).toBe("vertex");
+    expect(model!.credits).toBe(29);
+    expect(model!.capabilities.resolution).toBe("720p");
     expect(model!.capabilities.durationSeconds).toBe(4);
-    expect(model!.capabilities.supportsNativeAudio).toBe(false);
+    expect(model!.capabilities.allowWelcomeCredits).toBe(true);
     expect(model!.capabilities.minReferences).toBe(0);
     const costPerCreditUsd = model!.estimatedCostMicroUsd / 1_000_000 / model!.credits;
     expect(costPerCreditUsd).toBeLessThanOrEqual(0.0042);
 
     for (const tier of ["explorer", "starter", "creator", "studio"] as const) {
       expect(defaultPlanAllowedModels[tier]).toContain("video-preview-4s");
-      expect(defaultPlanAllowedModels[tier]).toContain("image-seedream-lite");
+      expect(defaultPlanAllowedModels[tier]).toContain("image-wan-standard");
     }
   });
 
@@ -277,7 +275,7 @@ describe("Cheap Scene Preview, Consolidated Sheets & 10-Point Token Efficiency E
   it("cuts Scene LLM input payload by >= 40% via buildCompactSceneLlmPayload", () => {
     const input = {
       storyId: "11111111-1111-4111-8111-111111111111",
-      modelCode: "llm-deepseek-v3",
+      modelCode: "llm-qwen-flash",
       prompt: "Alya crosses the crumbling bridge before the lantern fades",
       shotCount: 4,
       tone: "cinematic" as const,
@@ -332,34 +330,20 @@ describe("Cheap Scene Preview, Consolidated Sheets & 10-Point Token Efficiency E
     expect(compactPayload).not.toContain("backstory");
   });
 
-  it("injects OpenRouter ephemeral prompt cache_control only for supported providers on large system blocks", () => {
-    expect(supportsOpenRouterPromptCache("anthropic/claude-3.5-sonnet")).toBe(true);
-    expect(supportsOpenRouterPromptCache("google/gemini-2.5-flash")).toBe(true);
-    expect(supportsOpenRouterPromptCache("openai/gpt-4o-mini")).toBe(true);
-    expect(supportsOpenRouterPromptCache("deepseek/deepseek-chat-v3")).toBe(false);
+  it("reconciles actual Vertex AI and Alibaba LLM micro-USD spend accurately from token usage", () => {
+    const qwenCost = calculateLlmActualMicroUsd("llm-qwen-flash", {
+      inputTokens: 1000,
+      outputTokens: 500,
+    });
+    expect(qwenCost).toBe(Math.round(1000 * 0.15 + 500 * 0.47));
 
-    const longSystem = "You are a storyboard director. ".repeat(50); // > 1024 chars
-    const messages = [
-      { role: "system" as const, content: longSystem },
-      { role: "user" as const, content: "Create 4 shots" },
-    ];
-
-    const cached = buildOpenRouterMessages(messages, "google/gemini-2.5-flash");
-    expect(Array.isArray(cached[0]!.content)).toBe(true);
-    if (Array.isArray(cached[0]!.content)) {
-      expect(cached[0]!.content[0]!.cache_control).toEqual({ type: "ephemeral" });
-    }
-    expect(typeof cached[1]!.content).toBe("string");
-
-    const shortMessages = [
-      { role: "system" as const, content: "Short prompt" },
-      { role: "user" as const, content: "Hi" },
-    ];
-    const notCachedShort = buildOpenRouterMessages(shortMessages, "anthropic/claude-3.5-sonnet");
-    expect(typeof notCachedShort[0]!.content).toBe("string");
-
-    const notCachedDeepseek = buildOpenRouterMessages(messages, "deepseek/deepseek-chat-v3");
-    expect(typeof notCachedDeepseek[0]!.content).toBe("string");
+    const geminiCached = calculateLlmActualMicroUsd("llm-gemini-flash", {
+      inputTokens: 2000,
+      cachedTokens: 1500,
+      outputTokens: 400,
+    });
+    expect(geminiCached).toBe(Math.round(500 * 1.5 + 1500 * 0.15 + 400 * 7.5));
+    expect(calculateLlmActualMicroUsd("unknown-model", { inputTokens: 100 })).toBeUndefined();
   });
 
   it("sanitizes TTS text by removing stage brackets on v2 models while keeping audio tags on eleven_v3", () => {

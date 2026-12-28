@@ -153,7 +153,7 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
         [isId ? "Kolaborator" : "Collaborators", limits.collaborators > 0
           ? `${format.number(limits.collaborators)} ${isId ? "/ dunia" : "/ world"}`
           : (isId ? "Solo" : "Solo")],
-        [isId ? "Model AI" : "AI models", `${countByKind("image")} img · ${countByKind("video")} vid · ${countByKind("llm")} LLM`],
+        [isId ? "Model AI" : "AI models", `${countByKind("image")} img · ${countByKind("video")} vid · ${countByKind("audio")} audio · ${countByKind("llm")} LLM`],
         [plans.maxExport, limits.renders !== 0
           ? `${limits.maxRenderHeight}p · ${formatExportDuration(limits.maxRenderSeconds, locale)}${limits.renderWatermark ? " · Watermark" : ""}`
           : publicInfo.notAvailable],

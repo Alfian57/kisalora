@@ -178,7 +178,7 @@ describe("Long-Form Filmmaking Pipeline Integration (Phases 1-3)", () => {
       },
       randomUUID(),
     );
-    expect(funnel.estimatedCredits).toBe(5);
+    expect(funnel.estimatedCredits).toBe(7);
     expect(funnel.usedMasterStyleAnchor).toBe(true);
 
     await processGeneration(db, funnel.jobId);
@@ -208,7 +208,7 @@ describe("Long-Form Filmmaking Pipeline Integration (Phases 1-3)", () => {
       },
       randomUUID(),
     );
-    expect(lineup.estimatedCredits).toBe(8);
+    expect(lineup.estimatedCredits).toBe(7);
     expect(lineup.referenceCount).toBeGreaterThanOrEqual(1);
   });
 

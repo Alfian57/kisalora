@@ -1,5 +1,5 @@
 {
-  "id": "c9088063-4541-41e3-9e98-3b73c050c9ef",
+  "id": "edaaed4d-504f-41e0-8a26-d09453430fcc",
   "prevId": "f5bdde94-b1ea-4401-a60c-31e686f3eda3",
   "version": "7",
   "dialect": "postgresql",
@@ -147,6 +147,334 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.ai_provider_configs": {
+      "name": "ai_provider_configs",
+      "schema": "",
+      "columns": {
+        "provider": {
+          "name": "provider",
+          "type": "varchar(24)",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "billing_mode": {
+          "name": "billing_mode",
+          "type": "varchar(24)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "region": {
+          "name": "region",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'global'"
+        },
+        "endpoint_config": {
+          "name": "endpoint_config",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "max_job_micro_usd": {
+          "name": "max_job_micro_usd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "daily_budget_micro_usd": {
+          "name": "daily_budget_micro_usd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "monthly_budget_micro_usd": {
+          "name": "monthly_budget_micro_usd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_health_status": {
+          "name": "last_health_status",
+          "type": "varchar(24)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_health_checked_at": {
+          "name": "last_health_checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_health_error": {
+          "name": "last_health_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ai_provider_configs_updated_by_users_id_fk": {
+          "name": "ai_provider_configs_updated_by_users_id_fk",
+          "tableFrom": "ai_provider_configs",
+          "tableTo": "users",
+          "columnsFrom": [
+            "updated_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ai_provider_configs_provider_check": {
+          "name": "ai_provider_configs_provider_check",
+          "value": "\"ai_provider_configs\".\"provider\" IN ('elevenlabs', 'vertex', 'alibaba')"
+        },
+        "ai_provider_configs_billing_check": {
+          "name": "ai_provider_configs_billing_check",
+          "value": "\"ai_provider_configs\".\"billing_mode\" IN ('credit_pool', 'postpaid')"
+        },
+        "ai_provider_configs_budget_check": {
+          "name": "ai_provider_configs_budget_check",
+          "value": "(\"ai_provider_configs\".\"max_job_micro_usd\" IS NULL OR \"ai_provider_configs\".\"max_job_micro_usd\" > 0) AND (\"ai_provider_configs\".\"daily_budget_micro_usd\" IS NULL OR \"ai_provider_configs\".\"daily_budget_micro_usd\" > 0) AND (\"ai_provider_configs\".\"monthly_budget_micro_usd\" IS NULL OR \"ai_provider_configs\".\"monthly_budget_micro_usd\" > 0)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.ai_provider_spend_ledger": {
+      "name": "ai_provider_spend_ledger",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "provider": {
+          "name": "provider",
+          "type": "varchar(24)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "job_id": {
+          "name": "job_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "owner_user_id": {
+          "name": "owner_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "feature": {
+          "name": "feature",
+          "type": "varchar(32)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model_code": {
+          "name": "model_code",
+          "type": "varchar(40)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model_version": {
+          "name": "model_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "status": {
+          "name": "status",
+          "type": "varchar(16)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'RESERVED'"
+        },
+        "estimated_micro_usd": {
+          "name": "estimated_micro_usd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actual_micro_usd": {
+          "name": "actual_micro_usd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "input_tokens": {
+          "name": "input_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "output_tokens": {
+          "name": "output_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "settled_at": {
+          "name": "settled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "ai_provider_spend_provider_created_idx": {
+          "name": "ai_provider_spend_provider_created_idx",
+          "columns": [
+            {
+              "expression": "provider",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ai_provider_spend_job_idx": {
+          "name": "ai_provider_spend_job_idx",
+          "columns": [
+            {
+              "expression": "job_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ai_provider_spend_active_idx": {
+          "name": "ai_provider_spend_active_idx",
+          "columns": [
+            {
+              "expression": "provider",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"ai_provider_spend_ledger\".\"status\" IN ('RESERVED', 'COMMITTED')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "ai_provider_spend_ledger_job_id_generation_jobs_id_fk": {
+          "name": "ai_provider_spend_ledger_job_id_generation_jobs_id_fk",
+          "tableFrom": "ai_provider_spend_ledger",
+          "tableTo": "generation_jobs",
+          "columnsFrom": [
+            "job_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "ai_provider_spend_ledger_owner_user_id_users_id_fk": {
+          "name": "ai_provider_spend_ledger_owner_user_id_users_id_fk",
+          "tableFrom": "ai_provider_spend_ledger",
+          "tableTo": "users",
+          "columnsFrom": [
+            "owner_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "ai_provider_spend_provider_check": {
+          "name": "ai_provider_spend_provider_check",
+          "value": "\"ai_provider_spend_ledger\".\"provider\" IN ('elevenlabs', 'vertex', 'alibaba', 'mock')"
+        },
+        "ai_provider_spend_status_check": {
+          "name": "ai_provider_spend_status_check",
+          "value": "\"ai_provider_spend_ledger\".\"status\" IN ('RESERVED', 'COMMITTED', 'RELEASED')"
+        },
+        "ai_provider_spend_amounts_check": {
+          "name": "ai_provider_spend_amounts_check",
+          "value": "\"ai_provider_spend_ledger\".\"estimated_micro_usd\" >= 0 AND (\"ai_provider_spend_ledger\".\"actual_micro_usd\" IS NULL OR \"ai_provider_spend_ledger\".\"actual_micro_usd\" >= 0)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.app_settings": {
@@ -2919,219 +3247,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.elevenlabs_api_keys": {
-      "name": "elevenlabs_api_keys",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "label": {
-          "name": "label",
-          "type": "varchar(80)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "key_prefix": {
-          "name": "key_prefix",
-          "type": "varchar(24)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "encrypted_key": {
-          "name": "encrypted_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "priority": {
-          "name": "priority",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 10
-        },
-        "enabled": {
-          "name": "enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "is_active_pointer": {
-          "name": "is_active_pointer",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "last_error_code": {
-          "name": "last_error_code",
-          "type": "varchar(48)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_error_message": {
-          "name": "last_error_message",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_error_at": {
-          "name": "last_error_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "consecutive_errors": {
-          "name": "consecutive_errors",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "last_used_at": {
-          "name": "last_used_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cached_remaining_credits": {
-          "name": "cached_remaining_credits",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cached_credit_limit": {
-          "name": "cached_credit_limit",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cached_character_count": {
-          "name": "cached_character_count",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cached_tier": {
-          "name": "cached_tier",
-          "type": "varchar(48)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cached_next_reset_at": {
-          "name": "cached_next_reset_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "credits_checked_at": {
-          "name": "credits_checked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "elevenlabs_api_keys_priority_idx": {
-          "name": "elevenlabs_api_keys_priority_idx",
-          "columns": [
-            {
-              "expression": "enabled",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "priority",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "elevenlabs_api_keys_single_active_idx": {
-          "name": "elevenlabs_api_keys_single_active_idx",
-          "columns": [
-            {
-              "expression": "is_active_pointer",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"elevenlabs_api_keys\".\"is_active_pointer\" = true",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "elevenlabs_api_keys_created_by_users_id_fk": {
-          "name": "elevenlabs_api_keys_created_by_users_id_fk",
-          "tableFrom": "elevenlabs_api_keys",
-          "tableTo": "users",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "elevenlabs_api_keys_priority_check": {
-          "name": "elevenlabs_api_keys_priority_check",
-          "value": "\"elevenlabs_api_keys\".\"priority\" >= 0"
-        },
-        "elevenlabs_api_keys_errors_check": {
-          "name": "elevenlabs_api_keys_errors_check",
-          "value": "\"elevenlabs_api_keys\".\"consecutive_errors\" >= 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.entity_history": {
       "name": "entity_history",
       "schema": "",
@@ -3609,6 +3724,36 @@
           "primaryKey": false,
           "notNull": false
         },
+        "provider": {
+          "name": "provider",
+          "type": "varchar(24)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model_code": {
+          "name": "model_code",
+          "type": "varchar(40)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model_version": {
+          "name": "model_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "estimated_price_micro_usd": {
+          "name": "estimated_price_micro_usd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actual_price_micro_usd": {
+          "name": "actual_price_micro_usd",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
         "provider_state": {
           "name": "provider_state",
           "type": "varchar(24)",
@@ -3785,10 +3930,10 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "generation_jobs_provider_key_id_elevenlabs_api_keys_id_fk": {
-          "name": "generation_jobs_provider_key_id_elevenlabs_api_keys_id_fk",
+        "generation_jobs_provider_key_id_provider_api_keys_id_fk": {
+          "name": "generation_jobs_provider_key_id_provider_api_keys_id_fk",
           "tableFrom": "generation_jobs",
-          "tableTo": "elevenlabs_api_keys",
+          "tableTo": "provider_api_keys",
           "columnsFrom": [
             "provider_key_id"
           ],
@@ -7380,6 +7525,282 @@
       },
       "isRLSEnabled": false
     },
+    "public.provider_api_keys": {
+      "name": "provider_api_keys",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "provider": {
+          "name": "provider",
+          "type": "varchar(24)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "credential_type": {
+          "name": "credential_type",
+          "type": "varchar(32)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'api_key'"
+        },
+        "label": {
+          "name": "label",
+          "type": "varchar(80)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key_prefix": {
+          "name": "key_prefix",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "encrypted_key": {
+          "name": "encrypted_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "credential_metadata": {
+          "name": "credential_metadata",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "priority": {
+          "name": "priority",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 10
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "is_active_pointer": {
+          "name": "is_active_pointer",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "cooldown_until": {
+          "name": "cooldown_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_error_code": {
+          "name": "last_error_code",
+          "type": "varchar(48)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_error_message": {
+          "name": "last_error_message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_error_at": {
+          "name": "last_error_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "consecutive_errors": {
+          "name": "consecutive_errors",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "last_used_at": {
+          "name": "last_used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cached_remaining_credits": {
+          "name": "cached_remaining_credits",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cached_credit_limit": {
+          "name": "cached_credit_limit",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cached_character_count": {
+          "name": "cached_character_count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cached_tier": {
+          "name": "cached_tier",
+          "type": "varchar(48)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cached_next_reset_at": {
+          "name": "cached_next_reset_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "credits_checked_at": {
+          "name": "credits_checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "provider_api_keys_priority_idx": {
+          "name": "provider_api_keys_priority_idx",
+          "columns": [
+            {
+              "expression": "provider",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "enabled",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "priority",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "provider_api_keys_single_active_idx": {
+          "name": "provider_api_keys_single_active_idx",
+          "columns": [
+            {
+              "expression": "provider",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"provider_api_keys\".\"is_active_pointer\" = true",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "provider_api_keys_created_by_users_id_fk": {
+          "name": "provider_api_keys_created_by_users_id_fk",
+          "tableFrom": "provider_api_keys",
+          "tableTo": "users",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "provider_api_keys_updated_by_users_id_fk": {
+          "name": "provider_api_keys_updated_by_users_id_fk",
+          "tableFrom": "provider_api_keys",
+          "tableTo": "users",
+          "columnsFrom": [
+            "updated_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "provider_api_keys_provider_check": {
+          "name": "provider_api_keys_provider_check",
+          "value": "\"provider_api_keys\".\"provider\" IN ('elevenlabs', 'vertex', 'alibaba')"
+        },
+        "provider_api_keys_type_check": {
+          "name": "provider_api_keys_type_check",
+          "value": "\"provider_api_keys\".\"credential_type\" IN ('api_key', 'gcp_service_account_json', 'gcp_wif_json')"
+        },
+        "provider_api_keys_priority_check": {
+          "name": "provider_api_keys_priority_check",
+          "value": "\"provider_api_keys\".\"priority\" >= 0"
+        },
+        "provider_api_keys_errors_check": {
+          "name": "provider_api_keys_errors_check",
+          "value": "\"provider_api_keys\".\"consecutive_errors\" >= 0"
+        },
+        "provider_api_keys_active_enabled_check": {
+          "name": "provider_api_keys_active_enabled_check",
+          "value": "NOT (\"provider_api_keys\".\"is_active_pointer\" AND NOT \"provider_api_keys\".\"enabled\")"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.rate_limits": {
       "name": "rate_limits",
       "schema": "",
@@ -8582,7 +9003,7 @@
         },
         "render_source": {
           "name": "render_source",
-          "type": "varchar(16)",
+          "type": "varchar(24)",
           "primaryKey": false,
           "notNull": true,
           "default": "'upload'"

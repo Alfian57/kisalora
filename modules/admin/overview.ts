@@ -18,6 +18,8 @@ import { ApiError } from "@/lib/http";
 import { jakartaStartOfDay, jakartaStartOfMonth } from "@/lib/time/jakarta";
 import { STORAGE_HEALTH_SETTING_KEY } from "@/modules/asset/housekeeping";
 import { DODO_RECONCILIATION_SETTING_KEY } from "@/modules/billing/reconciliation";
+import { getAllProvidersSpendSummary } from "@/modules/generation/budget";
+import { activeAiProviders } from "@/modules/generation/model-registry";
 
 const storageHealthSchema = z.object({
   lastRunAt: z.iso.datetime(),
@@ -164,21 +166,40 @@ export async function adminOperations(role: string) {
   const backupStale = !backupTimestamp
     || (now.getTime() - new Date(backupTimestamp).getTime()) > 24 * 3_600_000
     || backups?.status === "failed";
-  const [todaySpend] = await db.select({ today: sql<number>`coalesce(sum(${generationJobs.providerBudget}), 0)`.mapWith(Number) })
-    .from(generationJobs).where(and(gte(generationJobs.createdAt, dayStart), isNotNull(generationJobs.providerBudget)));
-  const configuredBudget = (key: string) => {
-    const value = Number(process.env[key]);
-    return Number.isSafeInteger(value) && value > 0 ? value : null;
+  const [[todaySpend], providerSpendByProvider] = await Promise.all([
+    db.select({ today: sql<number>`coalesce(sum(${generationJobs.providerBudget}), 0)`.mapWith(Number) })
+      .from(generationJobs).where(and(gte(generationJobs.createdAt, dayStart), isNotNull(generationJobs.providerBudget))),
+    getAllProvidersSpendSummary(db, now),
+  ]);
+
+  const sumBudgetField = (field: "dailyBudgetMicroUsd" | "monthlyBudgetMicroUsd") => {
+    const values = activeAiProviders
+      .map((p) => providerSpendByProvider[p][field])
+      .filter((v): v is number => typeof v === "number" && v > 0);
+    return values.length > 0 ? values.reduce((acc, v) => acc + v, 0) : null;
   };
+  const ledgerTodayTotal = activeAiProviders.reduce(
+    (sum, p) => sum + providerSpendByProvider[p].todayCommittedMicroUsd + providerSpendByProvider[p].todayReservedMicroUsd,
+    0,
+  );
+  const ledgerMonthTotal = activeAiProviders.reduce(
+    (sum, p) => sum + providerSpendByProvider[p].monthCommittedMicroUsd + providerSpendByProvider[p].monthReservedMicroUsd,
+    0,
+  );
 
   return {
     accounts, universes: projects, images: images.images, imageBytes: images.bytes,
     media: { files: storage.files, bytes: storage.bytes },
     queue: { generation: queue, renders: renderQueue, pendingOutbox, generationFailures, reconciliationJobs, renderFailures, recentJobs, recentRenders },
-    provider: { generationMode: getGenerationProviderMode(), paymentMode: getPaymentProviderMode(),
-      estimatedSpendTodayMicroUsd: todaySpend?.today ?? 0, estimatedSpendMonthMicroUsd: spend.month,
-      dailyBudgetMicroUsd: configuredBudget("ELEVENLABS_DAILY_BUDGET_MICRO_USD"),
-      monthlyBudgetMicroUsd: configuredBudget("ELEVENLABS_MONTHLY_BUDGET_MICRO_USD") },
+    provider: {
+      generationMode: getGenerationProviderMode(),
+      paymentMode: getPaymentProviderMode(),
+      estimatedSpendTodayMicroUsd: Math.max(todaySpend?.today ?? 0, ledgerTodayTotal),
+      estimatedSpendMonthMicroUsd: Math.max(spend.month, ledgerMonthTotal),
+      dailyBudgetMicroUsd: sumBudgetField("dailyBudgetMicroUsd"),
+      monthlyBudgetMicroUsd: sumBudgetField("monthlyBudgetMicroUsd"),
+      byProvider: providerSpendByProvider,
+    },
     worker: { lastSeenAt: heartbeat[0]?.lastSeenAt ?? null },
     billing: { webhookCount: webhookCount.total, webhookFailureCount,
       latestWebhook: latestWebhook[0] ?? null, recentWebhooks, failedWebhooks,

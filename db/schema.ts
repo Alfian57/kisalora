@@ -24,7 +24,14 @@ import {
   type ProjectTemplateSnapshot, type TemplateStats,
 } from "@/modules/universe/template-contracts";
 
-import type { AudioAssetCategory, ModelCapabilities, ModelKind, ModelProvider, ModelTier } from "@/modules/generation/model-registry";
+import type {
+  ActiveAiProvider,
+  AudioAssetCategory,
+  ModelCapabilities,
+  ModelKind,
+  ModelProvider,
+  ModelTier,
+} from "@/modules/generation/model-registry";
 import type { CameraAngleMode, CameraAnglePreset } from "@/modules/story/camera-angles";
 import type { UserTourState } from "@/modules/universe/tours";
 import type { McpScope } from "@/modules/mcp/types";
@@ -628,7 +635,7 @@ export const storedImages = pgTable("stored_images", {
   generationJobId: uuid("generation_job_id").unique().references((): AnyPgColumn => generationJobs.id),
   assetType: assetType("asset_type").notNull().default("image"),
   audioCategory: varchar("audio_category", { length: 24 }).$type<AudioAssetCategory>(),
-  renderSource: varchar("render_source", { length: 16 }).notNull().default("upload"),
+  renderSource: varchar("render_source", { length: 24 }).notNull().default("upload"),
   originalName: varchar("original_name", { length: 180 }),
   title: varchar("title", { length: 120 }).notNull().default(""),
   tags: jsonb("tags").$type<string[]>().notNull().default([]),
@@ -974,6 +981,7 @@ export const generationQuotes = pgTable("generation_quotes", {
       shotId: string;
     };
     grayClayStep?: "clay" | "textured";
+    stemVariation?: "two_stems_v1" | "six_stems_v1";
   }>().notNull().default({}),
   taskInput: jsonb("task_input").$type<unknown>(),
   prompt: text("prompt").notNull(),
@@ -1007,12 +1015,17 @@ export const generationJobs = pgTable("generation_jobs", {
   attemptToken: uuid("attempt_token"),
   leaseUntil: time("lease_until"),
   cancelRequestedAt: time("cancel_requested_at"),
+  provider: varchar("provider", { length: 24 }),
+  modelCode: varchar("model_code", { length: 40 }),
+  modelVersion: integer("model_version"),
+  estimatedPriceMicroUsd: bigint("estimated_price_micro_usd", { mode: "number" }),
+  actualPriceMicroUsd: bigint("actual_price_micro_usd", { mode: "number" }),
   providerState: varchar("provider_state", { length: 24 }).notNull().default("NOT_SUBMITTED"),
   priority: integer("priority").notNull().default(0),
   providerBudget: bigint("provider_budget_micro_usd", { mode: "number" }),
   providerEndpoint: varchar("provider_endpoint", { length: 160 }),
   providerRequestId: varchar("provider_request_id", { length: 160 }),
-  providerKeyId: uuid("provider_key_id").references((): AnyPgColumn => elevenlabsApiKeys.id, { onDelete: "set null" }),
+  providerKeyId: uuid("provider_key_id").references((): AnyPgColumn => providerApiKeys.id, { onDelete: "set null" }),
   errorCode: varchar("error_code", { length: 48 }),
   result: jsonb("result").$type<unknown>(),
   createdAt: createdAt(),
@@ -1664,16 +1677,71 @@ export const organizationInvitations = pgTable("organization_invitations", {
   check("organization_invitations_expiry_check", sql`${table.expiresAt} > ${table.createdAt}`),
 ]);
 
-// ── ElevenLabs Dynamic Multi-Key Failover Pool ──
+// ── Multi-Provider AI Configuration, Encrypted Credential Pool & Spend Ledger ──
 
-export const elevenlabsApiKeys = pgTable("elevenlabs_api_keys", {
+export type ProviderCredentialType = "api_key" | "gcp_service_account_json" | "gcp_wif_json";
+export type ProviderBillingMode = "credit_pool" | "postpaid";
+export type ProviderSpendStatus = "RESERVED" | "COMMITTED" | "RELEASED";
+
+export type ProviderEndpointConfig = {
+  // Vertex AI
+  authMode?: "auto" | "db_pool" | "adc_env";
+  projectId?: string;
+  location?: string;
+  videoLocation?: string;
+  videoStorageUri?: string;
+  // Alibaba Model Studio
+  region?: string;
+  endpointMode?: "dashscope_intl" | "workspace_maas";
+  workspaceId?: string;
+  // ElevenLabs
+  dataResidency?: "global" | "eu" | "in";
+  webhookEnabled?: boolean;
+};
+
+export type ProviderCredentialMetadata = {
+  authType?: "service_account" | "external_account";
+  projectId?: string;
+  clientEmailMasked?: string;
+  privateKeyIdPrefix?: string;
+  region?: string;
+};
+
+export const aiProviderConfigs = pgTable("ai_provider_configs", {
+  provider: varchar("provider", { length: 24 }).$type<ActiveAiProvider>().primaryKey(),
+  enabled: boolean("enabled").notNull().default(true),
+  billingMode: varchar("billing_mode", { length: 24 }).$type<ProviderBillingMode>().notNull(),
+  region: varchar("region", { length: 64 }).notNull().default("global"),
+  endpointConfig: jsonb("endpoint_config").$type<ProviderEndpointConfig>().notNull().default({}),
+  maxJobMicroUsd: bigint("max_job_micro_usd", { mode: "number" }),
+  dailyBudgetMicroUsd: bigint("daily_budget_micro_usd", { mode: "number" }),
+  monthlyBudgetMicroUsd: bigint("monthly_budget_micro_usd", { mode: "number" }),
+  lastHealthStatus: varchar("last_health_status", { length: 24 }),
+  lastHealthCheckedAt: time("last_health_checked_at"),
+  lastHealthError: text("last_health_error"),
+  updatedBy: uuid("updated_by").references(() => user.id, { onDelete: "set null" }),
+  updatedAt: updatedAt(),
+}, (table) => [
+  check("ai_provider_configs_provider_check", sql`${table.provider} IN ('elevenlabs', 'vertex', 'alibaba')`),
+  check("ai_provider_configs_billing_check", sql`${table.billingMode} IN ('credit_pool', 'postpaid')`),
+  check(
+    "ai_provider_configs_budget_check",
+    sql`(${table.maxJobMicroUsd} IS NULL OR ${table.maxJobMicroUsd} > 0) AND (${table.dailyBudgetMicroUsd} IS NULL OR ${table.dailyBudgetMicroUsd} > 0) AND (${table.monthlyBudgetMicroUsd} IS NULL OR ${table.monthlyBudgetMicroUsd} > 0)`,
+  ),
+]);
+
+export const providerApiKeys = pgTable("provider_api_keys", {
   id: uuid("id").primaryKey().defaultRandom(),
+  provider: varchar("provider", { length: 24 }).$type<ActiveAiProvider>().notNull(),
+  credentialType: varchar("credential_type", { length: 32 }).$type<ProviderCredentialType>().notNull().default("api_key"),
   label: varchar("label", { length: 80 }).notNull(),
-  keyPrefix: varchar("key_prefix", { length: 24 }).notNull(),
+  keyPrefix: varchar("key_prefix", { length: 64 }).notNull(),
   encryptedKey: text("encrypted_key").notNull(),
+  credentialMetadata: jsonb("credential_metadata").$type<ProviderCredentialMetadata>().notNull().default({}),
   priority: integer("priority").notNull().default(10),
   enabled: boolean("enabled").notNull().default(true),
   isActivePointer: boolean("is_active_pointer").notNull().default(false),
+  cooldownUntil: time("cooldown_until"),
   lastErrorCode: varchar("last_error_code", { length: 48 }),
   lastErrorMessage: text("last_error_message"),
   lastErrorAt: time("last_error_at"),
@@ -1686,13 +1754,45 @@ export const elevenlabsApiKeys = pgTable("elevenlabs_api_keys", {
   cachedNextResetAt: time("cached_next_reset_at"),
   creditsCheckedAt: time("credits_checked_at"),
   createdBy: uuid("created_by").references(() => user.id, { onDelete: "set null" }),
+  updatedBy: uuid("updated_by").references(() => user.id, { onDelete: "set null" }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (table) => [
-  index("elevenlabs_api_keys_priority_idx").on(table.enabled, table.priority, table.createdAt),
-  uniqueIndex("elevenlabs_api_keys_single_active_idx").on(table.isActivePointer).where(sql`${table.isActivePointer} = true`),
-  check("elevenlabs_api_keys_priority_check", sql`${table.priority} >= 0`),
-  check("elevenlabs_api_keys_errors_check", sql`${table.consecutiveErrors} >= 0`),
+  index("provider_api_keys_priority_idx").on(table.provider, table.enabled, table.priority, table.createdAt),
+  uniqueIndex("provider_api_keys_single_active_idx").on(table.provider).where(sql`${table.isActivePointer} = true`),
+  check("provider_api_keys_provider_check", sql`${table.provider} IN ('elevenlabs', 'vertex', 'alibaba')`),
+  check("provider_api_keys_type_check", sql`${table.credentialType} IN ('api_key', 'gcp_service_account_json', 'gcp_wif_json')`),
+  check("provider_api_keys_priority_check", sql`${table.priority} >= 0`),
+  check("provider_api_keys_errors_check", sql`${table.consecutiveErrors} >= 0`),
+  check("provider_api_keys_active_enabled_check", sql`NOT (${table.isActivePointer} AND NOT ${table.enabled})`),
+]);
+
+export const aiProviderSpendLedger = pgTable("ai_provider_spend_ledger", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  provider: varchar("provider", { length: 24 }).$type<ModelProvider>().notNull(),
+  jobId: uuid("job_id").references(() => generationJobs.id, { onDelete: "set null" }),
+  ownerUserId: uuid("owner_user_id").references(() => user.id, { onDelete: "set null" }),
+  feature: varchar("feature", { length: 32 }).notNull(),
+  modelCode: varchar("model_code", { length: 40 }).notNull(),
+  modelVersion: integer("model_version").notNull().default(1),
+  status: varchar("status", { length: 16 }).$type<ProviderSpendStatus>().notNull().default("RESERVED"),
+  estimatedMicroUsd: bigint("estimated_micro_usd", { mode: "number" }).notNull(),
+  actualMicroUsd: bigint("actual_micro_usd", { mode: "number" }),
+  inputTokens: integer("input_tokens"),
+  outputTokens: integer("output_tokens"),
+  createdAt: createdAt(),
+  settledAt: time("settled_at"),
+}, (table) => [
+  index("ai_provider_spend_provider_created_idx").on(table.provider, table.createdAt),
+  index("ai_provider_spend_job_idx").on(table.jobId),
+  index("ai_provider_spend_active_idx").on(table.provider, table.status, table.createdAt)
+    .where(sql`${table.status} IN ('RESERVED', 'COMMITTED')`),
+  check("ai_provider_spend_provider_check", sql`${table.provider} IN ('elevenlabs', 'vertex', 'alibaba', 'mock')`),
+  check("ai_provider_spend_status_check", sql`${table.status} IN ('RESERVED', 'COMMITTED', 'RELEASED')`),
+  check(
+    "ai_provider_spend_amounts_check",
+    sql`${table.estimatedMicroUsd} >= 0 AND (${table.actualMicroUsd} IS NULL OR ${table.actualMicroUsd} >= 0)`,
+  ),
 ]);
 
 // ── Dynamic Credit Top-Up Packs ──

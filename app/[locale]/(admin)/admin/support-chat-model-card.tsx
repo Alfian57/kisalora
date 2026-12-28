@@ -10,7 +10,6 @@ import workspace from "@/app/workspace.module.css";
 import { notifySuccess } from "@/lib/ui/toast";
 import type messages from "@/messages/en.json";
 import {
-  CUSTOM_MODEL_ENDPOINT_PATTERN,
   supportChatSettingSchema,
   type SupportChatMode,
 } from "@/modules/support/settings-contract";
@@ -24,7 +23,7 @@ type Copy = typeof messages.admin;
 const patchResponseSchema = z.object({
   settings: supportChatSettingSchema,
   updatedAt: z.string().nullable(),
-  llmProviderMode: z.enum(["mock", "openrouter", "direct"]),
+  llmProviderMode: z.enum(["mock", "live"]),
 });
 
 export function SupportChatModelCard({
@@ -40,10 +39,7 @@ export function SupportChatModelCard({
   const titleId = useId();
   const [mode, setMode] = useState<SupportChatMode>(summary.settings.mode);
   const [modelCode, setModelCode] = useState(
-    summary.settings.modelCode ?? llmModels[0]?.code ?? "llm-deepseek-v3",
-  );
-  const [customModelEndpoint, setCustomModelEndpoint] = useState(
-    summary.settings.customModelEndpoint ?? "",
+    summary.settings.modelCode ?? llmModels[0]?.code ?? "llm-qwen-flash",
   );
   const [maxOutputTokens, setMaxOutputTokens] = useState(String(summary.settings.maxOutputTokens));
   const [temperature, setTemperature] = useState(String(summary.settings.temperature));
@@ -62,12 +58,6 @@ export function SupportChatModelCard({
     event.preventDefault();
     if (busy) return;
     setError("");
-
-    const trimmedCustom = customModelEndpoint.trim();
-    if (mode === "custom" && !CUSTOM_MODEL_ENDPOINT_PATTERN.test(trimmedCustom)) {
-      setError(copy.supportChatCustomInvalid);
-      return;
-    }
 
     const parsedTokens = Number(maxOutputTokens);
     const parsedTemp = Number(temperature);
@@ -91,8 +81,7 @@ export function SupportChatModelCard({
           method: "PATCH",
           body: JSON.stringify({
             mode,
-            modelCode: mode === "catalog" ? modelCode : summary.settings.modelCode ?? modelCode,
-            customModelEndpoint: mode === "custom" ? trimmedCustom : null,
+            modelCode: mode === "catalog" ? modelCode : null,
             maxOutputTokens: parsedTokens,
             temperature: parsedTemp,
           }),
@@ -135,9 +124,7 @@ export function SupportChatModelCard({
           <AdminStatus tone={mode === "rag_only" ? "neutral" : "success"}>
             {mode === "rag_only"
               ? copy.supportChatModeRagOnly
-              : mode === "custom"
-                ? customModelEndpoint.trim() || copy.supportChatModeCustom
-                : activeCatalogModel?.displayName ?? modelCode}
+              : activeCatalogModel?.displayName ?? modelCode}
           </AdminStatus>
         </div>
       </header>
@@ -152,7 +139,6 @@ export function SupportChatModelCard({
             onChange={(e) => setMode(e.target.value as SupportChatMode)}
           >
             <option value="catalog">{copy.supportChatModeCatalog}</option>
-            <option value="custom">{copy.supportChatModeCustom}</option>
             <option value="rag_only">{copy.supportChatModeRagOnly}</option>
           </select>
         </label>
@@ -170,28 +156,13 @@ export function SupportChatModelCard({
                 code: model.code,
                 displayName: model.displayName ?? model.code,
                 endpoint: model.endpoint,
-                subtitle: model.endpoint || model.code,
+                subtitle: `${model.provider === "vertex" ? "Vertex AI" : "Alibaba"} · ${model.endpoint || model.code}`,
                 locked: !model.enabled,
                 lockLabel: !model.enabled ? copy.modelOff : undefined,
               }))}
               onChange={(code) => setModelCode(code)}
             />
           </div>
-        )}
-
-        {mode === "custom" && (
-          <label>
-            <FieldCaption required>{copy.supportChatCustomLabel}</FieldCaption>
-            <input
-              name="supportChatCustomEndpoint"
-              type="text"
-              disabled={busy}
-              maxLength={150}
-              placeholder="google/gemini-2.5-flash-lite"
-              value={customModelEndpoint}
-              onChange={(e) => setCustomModelEndpoint(e.target.value)}
-            />
-          </label>
         )}
 
         <label>
@@ -226,9 +197,7 @@ export function SupportChatModelCard({
       <p className={styles.muted}>
         {mode === "rag_only"
           ? copy.supportChatRagOnlyNote
-          : mode === "custom"
-            ? copy.supportChatCustomNote
-            : copy.supportChatCatalogNote}
+          : copy.supportChatCatalogNote}
       </p>
 
       <div className={styles.formActions}>

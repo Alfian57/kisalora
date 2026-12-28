@@ -31,6 +31,13 @@ const validLocaleRootSegments = new Set<string>([
   ...authFlows,
 ]);
 
+function isSecureCookieOrigin(request: NextRequest): boolean {
+  const appUrl = process.env.APP_URL?.trim() ?? "";
+  if (appUrl.startsWith("https://")) return true;
+  if (appUrl.startsWith("http://")) return false;
+  return request.nextUrl.protocol === "https:";
+}
+
 function attachReferralCookie(request: NextRequest, response: NextResponse) {
   const refParam = request.nextUrl.searchParams.get("ref");
   if (!refParam) return;
@@ -41,7 +48,7 @@ function attachReferralCookie(request: NextRequest, response: NextResponse) {
     maxAge: REFERRAL_COOKIE_MAX_AGE_SECONDS,
     path: "/",
     sameSite: "lax",
-    secure: request.nextUrl.protocol === "https:",
+    secure: isSecureCookieOrigin(request),
   });
 }
 
@@ -137,7 +144,7 @@ export async function proxy(request: NextRequest) {
       maxAge: 60 * 60 * 24 * 365,
       path: "/",
       sameSite: "lax",
-      secure: request.nextUrl.protocol === "https:",
+      secure: isSecureCookieOrigin(request),
     });
   }
 

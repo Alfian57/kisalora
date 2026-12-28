@@ -254,7 +254,7 @@ describe("Cheap Scene Preview, Consolidated 1-Image Sheets & Reuse Guard Integra
     );
     if (!("jobId" in draftRes) || !draftRes.jobId) throw new Error("Expected draft job");
     expect(draftRes.modelCode).toBe("video-preview-4s");
-    expect(draftRes.creditsReserved).toBe(44);
+    expect(draftRes.creditsReserved).toBe(29);
 
     await processGeneration(db, draftRes.jobId);
 
@@ -313,8 +313,8 @@ describe("Cheap Scene Preview, Consolidated 1-Image Sheets & Reuse Guard Integra
       slot: "masterSheet",
       idempotencyKey: randomUUID(),
     });
-    expect(masterJob.modelCode).toBe("image-seedream-lite");
-    expect(masterJob.creditsReserved).toBe(8);
+    expect(masterJob.modelCode).toBe("image-wan-standard");
+    expect(masterJob.creditsReserved).toBe(7);
     await processGeneration(db, masterJob.jobId);
 
     const [masterAsset] = await db

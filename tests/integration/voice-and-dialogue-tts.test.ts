@@ -228,7 +228,7 @@ describe("Voice Profiles, Direct Dialogue TTS Auto-Link, and AI Lip Sync Integra
         },
         referenceVersionIds: [],
       });
-      expect(lipQuote.creditAmount).toBe(50);
+      expect(lipQuote.creditAmount).toBe(70);
 
       const lipAccepted = await submitJob(
         setup.db,

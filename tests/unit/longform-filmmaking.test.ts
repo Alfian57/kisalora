@@ -18,20 +18,24 @@ import { buildPersonaVoiceDescription } from "@/modules/voice/service";
 
 describe("Long-Form Filmmaking Anti-Slop Pipeline (Phases 1-3 Unit Tests)", () => {
   it("resolves model prompt families and applies model-specific grammar, micro-beats, 2s contact shot & flashback cues", () => {
-    expect(resolveModelPromptFamily("video-seedance-lite-5s")).toBe("seedance");
-    expect(resolveModelPromptFamily("video-veo-fast")).toBe("veo");
-    expect(resolveModelPromptFamily("image-seedream-lite")).toBe("seedream");
-    expect(resolveModelPromptFamily("image-gpt-2")).toBe("gpt_image");
+    expect(resolveModelPromptFamily("video-happywan-draft")).toBe("happywan");
+    expect(resolveModelPromptFamily("video-wan-standard")).toBe("wan_video");
+    expect(resolveModelPromptFamily("video-veo-fast-8s")).toBe("veo");
+    expect(resolveModelPromptFamily("video-omni-flash")).toBe("gemini_omni");
+    expect(resolveModelPromptFamily("image-draft")).toBe("z_image");
+    expect(resolveModelPromptFamily("image-wan-standard")).toBe("wan_image");
+    expect(resolveModelPromptFamily("image-qwen-text")).toBe("qwen_image");
+    expect(resolveModelPromptFamily("image-nano-banana-3")).toBe("nano_banana");
 
-    const seedancePrompt = applyModelPromptSkill({
-      modelCode: "video-seedance-lite-5s",
+    const happywanPrompt = applyModelPromptSkill({
+      modelCode: "video-happywan-draft",
       kind: "video",
       organicRealism: true,
     });
-    expect(seedancePrompt.family).toBe("seedance");
-    expect(seedancePrompt.prefixDirective.toLowerCase()).toContain("handheld");
-    expect(seedancePrompt.prefixDirective).toContain(ORGANIC_REALISM_DIRECTIVE);
-    expect(seedancePrompt.extraNegativeTokens.length).toBeGreaterThan(0);
+    expect(happywanPrompt.family).toBe("happywan");
+    expect(happywanPrompt.prefixDirective.toLowerCase()).toContain("happywan");
+    expect(happywanPrompt.prefixDirective).toContain(ORGANIC_REALISM_DIRECTIVE);
+    expect(happywanPrompt.extraNegativeTokens.length).toBeGreaterThan(0);
 
     const blockingDir = buildBlockingAndMicroBeatsDirective({
       blocking: "Alya stands stage-left of the brass lantern altar",

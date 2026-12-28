@@ -176,23 +176,23 @@ describe("Admin Reconciliation, Fal ED25519 Webhook, Housekeeping, Welcome Cap &
     });
     await commitAssetBuffer(account.id, project.id, "image", refId, imgBuf, "image/png");
 
-    // Explorer user gets 30 welcome credits -> video-seedance-lite-5s (25 cr) MUST be quoteable & submittable!
+    // Explorer user gets 30 welcome credits -> video-preview-4s (Veo 3.1 Lite 4s 720p silent, 29 cr) MUST be quoteable & submittable!
     const trialQuote = await createQuote(setup.db, account.id, {
       universeId: project.id,
-      modelCode: "video-seedance-lite-5s",
+      modelCode: "video-preview-4s",
       kind: "video",
-      parameters: { prompt: "Gentle wind in emerald leaves" },
+      parameters: { prompt: "Gentle wind in emerald leaves", durationSeconds: 4, resolution: "720p", generateAudio: false },
       referenceVersionIds: [refId],
     });
-    expect(trialQuote.creditAmount).toBe(25);
+    expect(trialQuote.creditAmount).toBe(29);
     expect(trialQuote.canGenerate).toBe(true);
 
-    // Another user with Starter plan & ONLY 50 welcome credits (no paid credits):
-    // video-5s (50 cr) must exclude welcome credits (canGenerate === false)!
+    // Another user with Starter plan & ONLY welcome credits (no paid credits):
+    // video-wan-standard (125 cr) must exclude welcome credits (canGenerate === false)!
     const starterUser = await fixture(setup.db);
     await grantPlan(setup.db, starterUser.account.id, "starter");
     await setup.db.transaction(async (tx) => {
-      await grantCredit(tx, starterUser.account.id, "WELCOME", `kisalora:mock:welcome:${starterUser.account.id}`, 60, null, "mock");
+      await grantCredit(tx, starterUser.account.id, "WELCOME", `kisalora:mock:welcome:${starterUser.account.id}`, 150, null, "mock");
     });
     const ref2 = randomUUID();
     await setup.db.insert(storedImages).values({
@@ -211,15 +211,15 @@ describe("Admin Reconciliation, Fal ED25519 Webhook, Housekeeping, Welcome Cap &
     });
     await commitAssetBuffer(starterUser.account.id, starterUser.project.id, "image", ref2, imgBuf, "image/png");
 
-    const video5sQuote = await createQuote(setup.db, starterUser.account.id, {
+    const videoStdQuote = await createQuote(setup.db, starterUser.account.id, {
       universeId: starterUser.project.id,
-      modelCode: "video-5s",
+      modelCode: "video-wan-standard",
       kind: "video",
       parameters: { prompt: "Pan across citadel" },
       referenceVersionIds: [ref2],
     });
-    expect(video5sQuote.availableCredits).toBe(0);
-    expect(video5sQuote.canGenerate).toBe(false);
+    expect(videoStdQuote.availableCredits).toBe(0);
+    expect(videoStdQuote.canGenerate).toBe(false);
 
     // Welcome credit anti-abuse daily cap blocks extra grants once WELCOME_DAILY_GRANT_CAP is hit
     vi.stubEnv("WELCOME_DAILY_GRANT_CAP", "1");

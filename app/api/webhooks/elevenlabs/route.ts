@@ -10,6 +10,7 @@ import {
   processElevenLabsWebhook,
   verifyElevenLabsWebhookSignature,
 } from "@/modules/generation/elevenlabs-webhook";
+import { getEffectiveProviderConfig } from "@/modules/generation/providers/config-store";
 
 async function readBoundedBody(request: Request, maxBytes: number): Promise<Uint8Array> {
   const contentLength = request.headers.get("content-length");
@@ -50,7 +51,10 @@ async function readBoundedBody(request: Request, maxBytes: number): Promise<Uint
 export async function POST(request: Request) {
   try {
     await assertWritesEnabled();
-    if (getGenerationProviderMode() !== "elevenlabs" || !isElevenLabsWebhookEnabled()) {
+    const db = getDatabase();
+    const providerCfg = await getEffectiveProviderConfig(db, "elevenlabs");
+    const webhookOn = Boolean(providerCfg.endpointConfig.webhookEnabled) || isElevenLabsWebhookEnabled();
+    if (getGenerationProviderMode() !== "live" || !providerCfg.enabled || !webhookOn) {
       return NextResponse.json({ error: "Webhook disabled" }, { status: 404 });
     }
     const ip = extractClientIp(request.headers);

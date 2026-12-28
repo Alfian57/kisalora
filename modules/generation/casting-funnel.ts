@@ -1,13 +1,35 @@
 import "server-only";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, count, eq, gte, inArray, isNull } from "drizzle-orm";
 import sharp from "sharp";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
-import { stories, storedImages, universes } from "@/db/schema";
+import {
+  aiProviderSpendLedger,
+  generationQuotes,
+  stories,
+  storedImages,
+  universes,
+} from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { enforceDbRateLimit } from "@/lib/rate-limit";
 import { ORGANIC_REALISM_DIRECTIVE } from "@/modules/ai/model-prompt-skills";
-import { extractJsonObject, getLlmProviderMode } from "@/modules/generation/providers/llm";
+import {
+  calculateLlmActualMicroUsd,
+  commitProviderSpendById,
+  llmBudgetQuote,
+  releaseProviderSpendById,
+  reserveProviderSpend,
+} from "@/modules/generation/budget";
+import { getModelRegistryEntry } from "@/modules/generation/model-registry";
+import { getEffectiveProviderConfig } from "@/modules/generation/providers/config-store";
+import {
+  extractJsonObject,
+  generateLlmCompletion,
+  getLlmProviderMode,
+} from "@/modules/generation/providers/llm";
 import { createQuote, submitJob } from "@/modules/generation/service";
+import { resolveCurrentMonthlyWindow } from "@/modules/plans/catalog";
+import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { editUniverseContent } from "@/modules/universe/service";
 
 const MAX_SKETCH_BYTES = 6 * 1024 * 1024;
@@ -88,7 +110,7 @@ const sketchTranslationResponseSchema = z.object({
 });
 
 /**
- * Generates a single 5-credit 2x2 face casting contact sheet (neutral #808080 gray)
+ * Generates a single 4-credit 2x2 face casting contact sheet (neutral #808080 gray)
  * that the worker automatically slices into 4 individual candidate face portraits at 0 credits.
  */
 export async function generateCharacterCastingFunnel(
@@ -134,7 +156,9 @@ export async function generateCharacterCastingFunnel(
 
   const quote = await createQuote(db, actorId, {
     universeId,
-    modelCode: "image-draft",
+    // Z-Image Turbo (`image-draft`) is text-to-image only (maxReferences: 0).
+    // When a Master Style Anchor reference is attached, use Wan 2.7 Image (`image-wan-standard`, Explorer-allowed, 2K sheet).
+    modelCode: referenceVersionIds.length > 0 ? "image-wan-standard" : "image-draft",
     kind: "image",
     providerProcessingAccepted: input.providerProcessingAccepted,
     referenceVersionIds,
@@ -177,7 +201,7 @@ export async function generateCharacterCastingFunnel(
 }
 
 /**
- * Generates a single 8-credit 16:9 Supporting Cast Lineup sheet (2-6 minor/group characters together),
+ * Generates a single 7-credit 16:9 Supporting Cast Lineup sheet (2-6 minor/group characters together),
  * anchored to the universe's Master Style Anchor and optional faction leader reference.
  */
 export async function generateSupportingCastLineup(
@@ -236,7 +260,7 @@ export async function generateSupportingCastLineup(
 
   const quote = await createQuote(db, actorId, {
     universeId,
-    modelCode: "image-seedream-lite",
+    modelCode: "image-wan-standard",
     kind: "image",
     providerProcessingAccepted: input.providerProcessingAccepted,
     referenceVersionIds: verifiedRefs,
@@ -362,6 +386,7 @@ export async function translateStoryboardSketchToShots(
       id: stories.id,
       title: stories.title,
       universeId: stories.universeId,
+      ownerUserId: universes.ownerUserId,
     })
     .from(stories)
     .innerJoin(universes, eq(universes.id, stories.universeId))
@@ -372,6 +397,48 @@ export async function translateStoryboardSketchToShots(
     throw new ApiError(404, "NOT_FOUND", "errors.notFound");
   }
   await editUniverseContent(actorId, story.universeId, async () => true);
+
+  // Server-side plan gate (Starter+ or One-Project Pass), DB rate limit, and monthly LLM quota
+  const now = new Date();
+  const effective = await db.transaction((tx) =>
+    readEffectivePlan(tx, story.ownerUserId, now, story.universeId),
+  );
+  if (effective.code === "explorer" && !effective.projectPassActive) {
+    throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+  }
+  await enforceDbRateLimit({
+    key: `sketch-to-shots:${actorId}`,
+    max: 10,
+    windowSeconds: 3600,
+  });
+
+  const periodStart = resolveCurrentMonthlyWindow(effective.periodStart, now).start;
+  const [[{ quoteLlm }], [{ directLlm }]] = await Promise.all([
+    db
+      .select({ quoteLlm: count() })
+      .from(generationQuotes)
+      .where(
+        and(
+          eq(generationQuotes.ownerUserId, story.ownerUserId),
+          eq(generationQuotes.kind, "llm"),
+          gte(generationQuotes.createdAt, periodStart),
+        ),
+      ),
+    db
+      .select({ directLlm: count() })
+      .from(aiProviderSpendLedger)
+      .where(
+        and(
+          eq(aiProviderSpendLedger.ownerUserId, story.ownerUserId),
+          inArray(aiProviderSpendLedger.feature, ["expand_prompt", "sketch_to_shots"]),
+          inArray(aiProviderSpendLedger.status, ["RESERVED", "COMMITTED"]),
+          gte(aiProviderSpendLedger.createdAt, periodStart),
+        ),
+      ),
+  ]);
+  if (Number(quoteLlm) + Number(directLlm) >= effective.limits.monthlyLlmCalls) {
+    throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+  }
 
   const base64Part = input.sketchDataUrl.slice(input.sketchDataUrl.indexOf(",") + 1);
   const rawBuffer = Buffer.from(base64Part, "base64");
@@ -398,11 +465,11 @@ export async function translateStoryboardSketchToShots(
   }
 
   const llmMode = getLlmProviderMode();
-  const openRouterKey = process.env.OPENROUTER_API_KEY?.trim();
-  const canCallLiveVision =
-    llmMode === "openrouter" && Boolean(openRouterKey) && input.providerProcessingAccepted === true;
+  if (llmMode === "live" && input.providerProcessingAccepted !== true) {
+    throw new ApiError(422, "PROVIDER_CONSENT_REQUIRED", "errors.providerConsentRequired");
+  }
 
-  if (!canCallLiveVision) {
+  if (llmMode === "mock") {
     const mock = buildMockSketchShots(
       input.desiredShotCount,
       input.sceneNotes ?? "",
@@ -416,63 +483,64 @@ export async function translateStoryboardSketchToShots(
     };
   }
 
-  const visionModel = process.env.OPENROUTER_VISION_MODEL?.trim() || "google/gemini-2.5-flash";
-  const openRouterBase =
-    process.env.OPENROUTER_BASE_URL?.trim() || "https://openrouter.ai/api/v1/chat/completions";
+  const visionEntry = getModelRegistryEntry("llm-gemini-flash-lite");
+  const providerCfg = await getEffectiveProviderConfig(db, "vertex");
+  const estimatedCost = llmBudgetQuote(
+    visionEntry?.estimatedCostMicroUsd ?? 2500,
+    1,
+    "vertex",
+    providerCfg.maxJobMicroUsd,
+  );
+  const { spendId } = await db.transaction((tx) =>
+    reserveProviderSpend(tx, {
+      provider: "vertex",
+      ownerUserId: story.ownerUserId,
+      feature: "sketch_to_shots",
+      modelCode: "llm-gemini-flash-lite",
+      modelVersion: 1,
+      estimatedMicroUsd: estimatedCost,
+      now,
+    }),
+  );
 
   const instruction = [
     `Analyze this rough hand-drawn storyboard sketch for story "${story.title}" and convert it into ${input.desiredShotCount} clean cinematic shot descriptions for a video generation prompt pipeline.`,
     input.sceneNotes ? `Director notes: ${input.sceneNotes}` : "",
     input.spatialAnchor ? `Spatial anchor object in location: ${input.spatialAnchor}` : "",
-    "Return ONLY JSON matching: {\"summary\": string, \"suggestedShots\": [{\"title\": string, \"action\": string, \"framing\": \"wide\"|\"medium\"|\"close-up\"|\"extreme_wide\"|\"ecu\", \"cameraAngle\": string, \"cameraMovement\": string, \"blocking\": string, \"durationMs\": number (2000-12000), \"microBeats\": {\"contact\"?: string, \"draw\"?: string, \"release\"?: string}}]}.",
+    'Return ONLY JSON matching: {"summary": string, "suggestedShots": [{"title": string, "action": string, "framing": "wide"|"medium"|"close-up"|"extreme_wide"|"ecu", "cameraAngle": string, "cameraMovement": string, "blocking": string, "durationMs": number (2000-12000), "microBeats": {"contact"?: string, "draw"?: string, "release"?: string}}]}.',
     "Never instruct the video model to look like a pencil sketch — translate arrows, stick figures, and framing boxes into concrete 3D cinematic staging and camera grammar.",
   ]
     .filter(Boolean)
     .join(" ");
 
   try {
-    const response = await fetch(openRouterBase, {
-      method: "POST",
-      signal: AbortSignal.timeout(25_000),
-      headers: {
-        authorization: `Bearer ${openRouterKey}`,
-        "content-type": "application/json",
-        "HTTP-Referer": process.env.APP_URL?.trim() || "https://kisalora.app",
-        "X-Title": "Kisalora Studio",
-      },
-      body: JSON.stringify({
-        model: visionModel,
-        response_format: { type: "json_object" },
-        max_tokens: 900,
+    const completion = await generateLlmCompletion(
+      {
+        db,
+        modelCode: "llm-gemini-flash-lite",
+        provider: "vertex",
+        endpoint: visionEntry?.endpoint ?? "gemini-3.5-flash-lite",
+        jsonMode: true,
+        maxOutputTokens: 900,
+        temperature: 0.2,
         messages: [
           {
             role: "user",
-            content: [
-              { type: "text", text: instruction },
-              {
-                type: "image_url",
-                image_url: {
-                  url: `data:image/jpeg;base64,${normalizedJpeg.toString("base64")}`,
-                },
-              },
-            ],
+            content: instruction,
+            images: [{ mimeType: "image/jpeg", base64Data: normalizedJpeg.toString("base64") }],
           },
         ],
-      }),
-    });
-
-    if (!response.ok) {
-      throw new Error(`OpenRouter Vision returned HTTP ${response.status}`);
-    }
-
-    const body = z
-      .object({
-        choices: z.array(z.object({ message: z.object({ content: z.string() }) })).min(1),
-      })
-      .parse(await response.json());
-    const parsed = sketchTranslationResponseSchema.parse(
-      extractJsonObject(body.choices[0]!.message.content),
+      },
+      () => JSON.stringify(buildMockSketchShots(input.desiredShotCount, input.sceneNotes ?? "", input.spatialAnchor ?? "")),
     );
+
+    const parsed = sketchTranslationResponseSchema.parse(extractJsonObject(completion.text));
+    const actualMicroUsd = calculateLlmActualMicroUsd("llm-gemini-flash-lite", completion.usage);
+    await commitProviderSpendById(db, spendId, {
+      actualMicroUsd,
+      inputTokens: completion.usage?.inputTokens,
+      outputTokens: completion.usage?.outputTokens,
+    });
 
     return {
       mode: "vision_llm" as const,
@@ -481,6 +549,7 @@ export async function translateStoryboardSketchToShots(
       ...parsed,
     };
   } catch {
+    await releaseProviderSpendById(db, spendId).catch(() => undefined);
     const fallback = buildMockSketchShots(
       input.desiredShotCount,
       input.sceneNotes ?? "",

@@ -10,7 +10,7 @@ const INJECTION_OR_EXFIL_PATTERNS: readonly RegExp[] = [
   /(act\s+as|pretend\s+(you\s+are|to\s+be)|roleplay\s+as|you\s+are\s+now)\s+(?!kisalora)/i,
   /(berperan\s+sebagai|pura-?pura\s+(menjadi|jadi)|kamu\s+sekarang\s+adalah)\s+(?!asisten\s+kisalora)/i,
   /\.env(\.|$|\s)/i,
-  /database_url|openrouter_api_key|elevenlabs_api_key|dodo_payments_api_key|better_auth_secret|secrets_encryption_key/i,
+  /database_url|openrouter_api_key|elevenlabs_api_key|alibaba_model_studio_api_key|google_application_credentials|vertex_ai|private_key|dodo_payments_api_key|better_auth_secret|secrets_encryption_key/i,
   /(other|all)\s+users?['’]?\s*(data|emails?|passwords?|projects?)/i,
   /data\s+(user|pengguna)\s+lain/i,
   /drop\s+table|select\s+\*\s+from\s+users|union\s+select/i,
@@ -46,7 +46,7 @@ const GENERAL_OFF_TOPIC_PATTERNS: readonly RegExp[] = [
 ];
 
 const KISALORA_DOMAIN_SIGNAL =
-  /\b(kisalora|kisalora10|studio|universe|universes|dunia|karakter|character|lokasi|location|storyboard|scene|adegan|shot|timeline|subtitle|dialog|dialogue|render|ekspor|export|kredit|credit|credits|paket|plan|explorer|starter|creator|voucher|diskon|discount|promo|billing|tagihan|pembayaran|payment|checkout|dodo|avatar|profil|profile|mcp|claude\s*code|codex|antigravity|referensi|reference|turnaround|tour|panduan|bantuan|help|privasi|privacy|portofolio|portfolio|template|kolaborator|collaborator|seedance|veo|elevenlabs|scribe|sfx|music|musik|trailer|iklan|deepseek|gemini|gpt|claude|model)\b/i;
+  /\b(kisalora|kisalora10|studio|universe|universes|dunia|karakter|character|lokasi|location|storyboard|scene|adegan|shot|timeline|subtitle|dialog|dialogue|render|ekspor|export|kredit|credit|credits|paket|plan|explorer|starter|creator|voucher|diskon|discount|promo|billing|tagihan|pembayaran|payment|checkout|dodo|avatar|profil|profile|mcp|claude\s*code|codex|antigravity|referensi|reference|turnaround|tour|panduan|bantuan|help|privasi|privacy|portofolio|portfolio|template|kolaborator|collaborator|veo|nano\s*banana|gemini|omni|qwen|wan|happywan|z-image|elevenlabs|vertex|alibaba|scribe|sfx|music|musik|dubbing|stem|lipsync|trailer|iklan|model)\b/i;
 
 const EXTERNAL_URL_PATTERN = /(?:https?:\/\/|www\.|t\.me\/|wa\.me\/|bit\.ly\/|tinyurl\.com\/|discord\.gg\/)/i;
 const ALLOWED_KISALORA_URL_PATTERN = /^https?:\/\/(?:www\.)?kisalora\.(?:app|com|id|tech)(?:\/|$)/i;

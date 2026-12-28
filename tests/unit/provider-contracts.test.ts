@@ -279,12 +279,15 @@ describe("provider SDK contract tests (Dodo Payments & ElevenLabs)", () => {
     }
   });
 
-  it("registers all image, video, and audio media models on ElevenLabs with valid operations and no fal.ai references", () => {
+  it("registers all image, video, and audio media models across Vertex AI, Alibaba Model Studio, and ElevenLabs with zero fal.ai or OpenRouter references", () => {
     const mediaModels = modelRegistry.filter((m) => m.kind !== "llm");
-    expect(mediaModels.length).toBeGreaterThanOrEqual(20);
+    const allowedMediaProviders = new Set(["elevenlabs", "vertex", "alibaba"]);
+    expect(mediaModels.length).toBe(27);
     for (const model of mediaModels) {
-      expect(model.provider).toBe("elevenlabs");
-      expect(model.endpoint.startsWith("elevenlabs/")).toBe(true);
+      expect(allowedMediaProviders.has(model.provider)).toBe(true);
+      expect(model.endpoint.startsWith(`${model.provider}/`)).toBe(true);
+      expect(model.endpoint).not.toContain("fal-ai/");
+      expect(model.endpoint).not.toContain("openrouter");
       expect(model.capabilities.operation).toBeTruthy();
     }
   });

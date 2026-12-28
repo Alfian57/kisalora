@@ -4,7 +4,14 @@ import { permanentVoucherSeed } from "@/modules/billing/voucher-seed";
 import { plansCatalog } from "@/modules/plans/catalog";
 import { DEFAULT_SUPPORT_CHAT_SETTING, SUPPORT_CHAT_SETTING_KEY } from "@/modules/support/settings-contract";
 import { connectDatabase } from "./connect";
-import { appSettings, creditTopupPacks, generationModelCatalog, plans, vouchers } from "./schema";
+import {
+  aiProviderConfigs,
+  appSettings,
+  creditTopupPacks,
+  generationModelCatalog,
+  plans,
+  vouchers,
+} from "./schema";
 import { getSeedAccountPasswords, seedAccounts } from "./seed-accounts";
 
 const seedPasswords = await getSeedAccountPasswords();
@@ -14,6 +21,34 @@ try {
     target: [plans.code, plans.version],
   });
   console.log("Versioned plan catalog seeded.");
+
+  await db
+    .insert(aiProviderConfigs)
+    .values([
+      {
+        provider: "elevenlabs",
+        enabled: true,
+        billingMode: "credit_pool",
+        region: "global",
+        endpointConfig: { dataResidency: "global", webhookEnabled: false },
+      },
+      {
+        provider: "vertex",
+        enabled: true,
+        billingMode: "postpaid",
+        region: "global",
+        endpointConfig: { authMode: "auto", location: "global", videoLocation: "us-central1" },
+      },
+      {
+        provider: "alibaba",
+        enabled: true,
+        billingMode: "postpaid",
+        region: "ap-southeast-1",
+        endpointConfig: { region: "ap-southeast-1", endpointMode: "dashscope_intl" },
+      },
+    ])
+    .onConflictDoNothing({ target: aiProviderConfigs.provider });
+  console.log("Default AI provider configs seeded (elevenlabs, vertex, alibaba).");
 
   for (const model of modelRegistry) {
     await db

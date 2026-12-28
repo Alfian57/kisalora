@@ -120,7 +120,17 @@ export function GenerationJobCard({ initial, project, copy, ui, locale }: {
         {copy.openAssets}
       </Link>}
     </>}>
-    <p className={styles.cardText}>{ui.provider} · {job.provider === "mock" ? copy.mock : job.provider === "elevenlabs" ? copy.providerElevenLabs : job.provider === "openrouter" ? "OpenRouter" : "LLM"}</p>
+    <p className={styles.cardText}>
+      {ui.provider} · {job.provider === "mock"
+        ? copy.mock
+        : job.provider === "elevenlabs"
+          ? copy.providerElevenLabs
+          : job.provider === "vertex"
+            ? "Vertex AI"
+            : job.provider === "alibaba"
+              ? "Alibaba Model Studio"
+              : "LLM"}
+    </p>
     {job.creditsReserved > 0 && <p>{copy.reserved} · {new Intl.NumberFormat(locale).format(job.creditsReserved)}</p>}
     {job.status === "FAILED" && <p>{copy.released}</p>}
     {job.status === "CANCELLED" && <p>{ui.cancelled}</p>}

@@ -155,7 +155,7 @@ export function SketchToShotsDialog({
 
         <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12 }}>
           <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-          <span>{isId ? "Izinkan OpenRouter Vision LLM menganalisis sketsa ini (jika mode live aktif)" : "Allow OpenRouter Vision LLM analysis (when live mode is enabled)"}</span>
+          <span>{isId ? "Izinkan Vision AI (Vertex AI) menganalisis sketsa ini (jika mode live aktif)" : "Allow Vision AI (Vertex AI) analysis (when live mode is enabled)"}</span>
         </label>
 
         <div>

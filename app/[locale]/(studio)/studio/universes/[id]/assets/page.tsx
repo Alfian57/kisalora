@@ -76,7 +76,7 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
 
   const src = current && `/api/v1/assets/${current.id}/content`;
   const approvedImages = active.filter((row) => row.assetType === "image" && row.approvedAt).map((row) => ({ id: row.id, title: name(row) }));
-  const aiProvider = getGenerationProviderMode() === "elevenlabs" ? "elevenlabs" as const : "mock" as const;
+  const aiProvider = getGenerationProviderMode() === "live" ? "live" as const : "mock" as const;
   const metaLine = current ? formatMetaLine(current) : "";
   const parents = current
     ? assets
@@ -97,6 +97,8 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
     upload: a.upload,
     mock: copy.generation.mock,
     elevenlabs: "ElevenLabs",
+    vertex: "Vertex AI",
+    alibaba: "Alibaba Model Studio",
     render: "MP4",
   };
   const activeFilters: ActiveAssetFilter[] = [

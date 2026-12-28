@@ -50,7 +50,7 @@ const tabIcons: Record<CharacterTab, IconName> = {
 
 type Desk = {
   id: string; path: string; usage: Usage; isOwner?: boolean; editable: boolean; images: Option[]; stories: Option[];
-  planCode: string; limits: PlanLimits; provider: "mock" | "elevenlabs";
+  planCode: string; limits: PlanLimits; provider: "mock" | "live";
   creativeConfig: NormalizedCreativeConfig;
   universeRevision: number;
   connectionsByCharacter: Record<string, EntityConnections>;

@@ -1,15 +1,17 @@
 import type { Transaction } from "@/db/connect";
 import { auditLogs } from "@/db/schema";
+import { sanitizeProviderErrorMessage } from "@/lib/crypto/secrets";
 
-const redactedKeyPattern = /(password|secret|token|apikey|api_key|credential|authorization|cookie)/i;
+const redactedKeyPattern =
+  /(password|secret|token|apikey|api_key|credential|authorization|cookie|private_?key|encrypted_?key|service_?account)/i;
 
 const MAX_SANITIZE_DEPTH = 6;
 
 function redactValue(value: unknown, depth: number, seen: WeakSet<object>): unknown {
   if (value === null || value === undefined) return null;
   if (typeof value === "boolean" || typeof value === "number") return value;
-  if (typeof value === "string") return value.slice(0, 500);
-  if (typeof value !== "object") return String(value).slice(0, 500);
+  if (typeof value === "string") return sanitizeProviderErrorMessage(value, 500);
+  if (typeof value !== "object") return sanitizeProviderErrorMessage(String(value), 500);
   if (depth >= MAX_SANITIZE_DEPTH) return "[object]";
   if (seen.has(value)) return "[circular]";
   seen.add(value);
@@ -31,10 +33,10 @@ function redactValue(value: unknown, depth: number, seen: WeakSet<object>): unkn
 function sanitizeJsonValue(value: unknown, depth = 0): string | number | boolean | null {
   if (value === null || value === undefined) return null;
   if (typeof value === "boolean" || typeof value === "number") return value;
-  if (typeof value === "string") return value.slice(0, 500);
+  if (typeof value === "string") return sanitizeProviderErrorMessage(value, 500);
   if (depth >= MAX_SANITIZE_DEPTH) return "[object]";
   try {
-    return JSON.stringify(redactValue(value, depth, new WeakSet())).slice(0, 500);
+    return sanitizeProviderErrorMessage(JSON.stringify(redactValue(value, depth, new WeakSet())), 500);
   } catch {
     return "[unserializable]";
   }

@@ -752,7 +752,7 @@ describe("API v1 table-driven authorization matrix (owner, editor, reviewer, str
           jsonRequest(`/api/v1/stories/${ids.storyId}/generate-scene/quote`, {
             body: {
               prompt: "Auth matrix scene test",
-              modelCode: "llm-deepseek-v3",
+              modelCode: "llm-qwen-flash",
               shotCount: 2,
               tone: "cinematic",
               pacing: "balanced",

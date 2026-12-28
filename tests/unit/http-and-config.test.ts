@@ -398,18 +398,25 @@ describe("lib/config provider availability", () => {
     vi.stubEnv("PAYMENT_PROVIDER_MODE", "live");
     expect(paymentAvailable()).toBe(false);
 
-    // Production requires NODE_ENV=production and live/fal modes
+    // Production requires NODE_ENV=production and live mode (plus deprecated elevenlabs alias)
     vi.stubEnv("KISALORA_ENV", "production");
     vi.stubEnv("AI_PROVIDER_MODE", "mock");
     vi.stubEnv("PAYMENT_PROVIDER_MODE", "mock");
     expect(generationAvailable()).toBe(false);
     expect(paymentAvailable()).toBe(false);
 
-    vi.stubEnv("AI_PROVIDER_MODE", "fal");
+    vi.stubEnv("AI_PROVIDER_MODE", "live");
     vi.stubEnv("PAYMENT_PROVIDER_MODE", "live");
     expect(generationAvailable()).toBe(true);
     expect(paymentAvailable()).toBe(true);
 
+    vi.stubEnv("AI_PROVIDER_MODE", "elevenlabs");
+    expect(generationAvailable()).toBe(true);
+
+    vi.stubEnv("AI_PROVIDER_MODE", "fal");
+    expect(() => generationAvailable()).toThrow();
+
+    vi.stubEnv("AI_PROVIDER_MODE", "live");
     vi.stubEnv("NODE_ENV", "development");
     expect(generationAvailable()).toBe(false);
     expect(paymentAvailable()).toBe(false);

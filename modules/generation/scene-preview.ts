@@ -293,7 +293,7 @@ export async function quoteAndQueueScenePreviewSheet(
 }
 
 /**
- * Tier 2 — Low-Cost Draft AI Motion Video (video-preview-4s: Seedance v2 Mini 480p 4s silent = 44 cr).
+ * Tier 2 — Low-Cost Draft AI Motion Video (video-preview-4s: Veo 3.1 Lite 720p 4s silent = 29 cr).
  * Populates shot.production.previewVideoId without replacing production videoId.
  */
 export async function quoteAndQueueShotDraftMotion(
@@ -408,7 +408,7 @@ export async function quoteAndQueueShotDraftMotion(
       generateAudio: false,
       previewMode: "draft_motion",
       prompt,
-      title: `${row.shotTitle} · Draft Preview 480p`.slice(0, 120),
+      title: `${row.shotTitle} · Draft Motion Preview`.slice(0, 120),
       folder,
     },
   });
@@ -879,7 +879,7 @@ export async function quoteAndQueueWorldPropsSheet(
 }
 
 /**
- * Pre-Production Consistency Smoke Test (480p · 4-6s · 44-66 cr):
+ * Pre-Production Consistency Smoke Test (720p · 4-6s · 29-44 cr):
  * Verifies Character Master Sheet + Location 3D depth/lighting lock across a 2-shot micro-clip
  * (Close-Up expression -> Medium/Wide movement near Spatial Anchor) BEFORE full episode spend!
  */

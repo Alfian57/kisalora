@@ -1,7 +1,8 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, notInArray } from "drizzle-orm";
 import type { Database } from "@/db/connect";
 import { generationModelCatalog, type PriceDriftStatus } from "@/db/schema";
 import {
+  allModelCodes,
   MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT,
   modelRegistry,
   modelRegistryByCode,
@@ -17,11 +18,27 @@ export function evaluatePriceDrift(
   return "ok";
 }
 
-export async function syncElevenLabsModelCatalog(db: Database, now = new Date()) {
+/**
+ * Synchronizes `generation_model_catalog` across all 3 active providers
+ * (ElevenLabs Creator, Google Vertex AI, Alibaba Cloud Model Studio) while
+ * respecting admin overrides and deactivating retired/removed model codes cleanly.
+ */
+export async function syncProviderModelCatalog(db: Database, now = new Date()) {
   let syncedCount = 0;
   let updatedCount = 0;
   let skippedCount = 0;
   let driftAlertCount = 0;
+
+  // Deactivate any legacy/retired models no longer in the verified 3-provider registry.
+  await db
+    .update(generationModelCatalog)
+    .set({ active: false, enabled: false })
+    .where(
+      and(
+        eq(generationModelCatalog.active, true),
+        notInArray(generationModelCatalog.code, allModelCodes),
+      ),
+    );
 
   for (const entry of modelRegistry) {
     const [existing] = await db
@@ -39,24 +56,27 @@ export async function syncElevenLabsModelCatalog(db: Database, now = new Date())
     if (drift !== "ok") driftAlertCount += 1;
 
     if (!existing) {
-      await db.insert(generationModelCatalog).values({
-        code: entry.code,
-        version: entry.version,
-        active: true,
-        enabled: true,
-        credits: entry.credits,
-        kind: entry.kind,
-        displayName: entry.displayName,
-        provider: entry.provider,
-        endpoint: entry.endpoint,
-        tier: entry.tier,
-        estimatedCostMicroUsd: entry.estimatedCostMicroUsd,
-        syncedUnitPriceMicroUsd: entry.estimatedCostMicroUsd,
-        priceDriftStatus: drift,
-        lastSyncedAt: now,
-        capabilities: { ...entry.capabilities, lastSyncedAt: now.toISOString() },
-        sortOrder: entry.sortOrder,
-      }).onConflictDoNothing();
+      await db
+        .insert(generationModelCatalog)
+        .values({
+          code: entry.code,
+          version: entry.version,
+          active: true,
+          enabled: true,
+          credits: entry.credits,
+          kind: entry.kind,
+          displayName: entry.displayName,
+          provider: entry.provider,
+          endpoint: entry.endpoint,
+          tier: entry.tier,
+          estimatedCostMicroUsd: entry.estimatedCostMicroUsd,
+          syncedUnitPriceMicroUsd: entry.estimatedCostMicroUsd,
+          priceDriftStatus: drift,
+          lastSyncedAt: now,
+          capabilities: { ...entry.capabilities, lastSyncedAt: now.toISOString() },
+          sortOrder: entry.sortOrder,
+        })
+        .onConflictDoNothing();
       syncedCount += 1;
       updatedCount += 1;
       continue;
@@ -71,6 +91,8 @@ export async function syncElevenLabsModelCatalog(db: Database, now = new Date())
         endpoint: reg.endpoint,
         displayName: reg.displayName,
         tier: reg.tier,
+        credits: reg.credits,
+        estimatedCostMicroUsd: reg.estimatedCostMicroUsd,
         syncedUnitPriceMicroUsd: reg.estimatedCostMicroUsd,
         priceDriftStatus: drift,
         lastSyncedAt: now,

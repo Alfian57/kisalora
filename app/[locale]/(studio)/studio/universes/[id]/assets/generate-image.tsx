@@ -69,7 +69,7 @@ export type GeneratorOptions = {
   images: { id: string; title: string }[];
   audioReferences?: { id: string; title: string; durationMs: number }[];
   jobsPath: string;
-  provider: "mock" | "elevenlabs";
+  provider: "mock" | "live";
   universeId: string;
   premiumAvailable?: boolean;
   shotId?: string;
@@ -146,10 +146,10 @@ export function GenerateImage({
         setReferences([detail.startFrameId]);
       }
       const prodModel =
-        availableModels.find((m) => m.kind === "video" && m.code === "video-seedance-pro-5s" && m.allowedByPlan !== false)
-        ?? availableModels.find((m) => m.kind === "video" && m.code === "video-seedance-lite-5s" && m.allowedByPlan !== false)
+        availableModels.find((m) => m.kind === "video" && m.code === "video-wan-standard" && m.allowedByPlan !== false)
+        ?? availableModels.find((m) => m.kind === "video" && m.code === "video-omni-flash" && m.allowedByPlan !== false)
         ?? availableModels.find((m) => m.kind === "video" && m.code !== "video-preview-4s" && m.allowedByPlan !== false);
-      setSelectedModelCode(prodModel?.code ?? "video-seedance-lite-5s");
+      setSelectedModelCode(prodModel?.code ?? "video-wan-standard");
       if (prodModel) setSelectedModel(prodModel);
       sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     };
@@ -177,10 +177,10 @@ export function GenerateImage({
       const response = await fetch(line ? `/api/v1/dialogue/${line.id}/generate-audio` : "/api/v1/generation/quote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(line ? { quoteOnly: true, ...(provider === "elevenlabs" && providerConsent ? { providerProcessingAccepted: true } : {}) } : {
+        body: JSON.stringify(line ? { quoteOnly: true, ...(provider === "live" && providerConsent ? { providerProcessingAccepted: true } : {}) } : {
           universeId, shotId,
           kind,
-          ...(provider === "elevenlabs" && providerConsent ? { providerProcessingAccepted: true } : {}),
+          ...(provider === "live" && providerConsent ? { providerProcessingAccepted: true } : {}),
           parameters: kind === "audio"
             ? { text: prompt, language }
             : {
@@ -271,7 +271,7 @@ export function GenerateImage({
             setKind(nextKind);
             setSelectedModelCode(
               nextKind === "audio" ? (language === "id" ? "voice-id" : "voice-en")
-                : nextKind === "video" ? "video-seedance-lite-5s"
+                : nextKind === "video" ? "video-preview-4s"
                   : initialReference ? "image-reference" : "image-draft",
             );
           }}>
@@ -311,7 +311,7 @@ export function GenerateImage({
               </select>
             </label>
             {kind === "video" && !needsAudioReference && (
-              <label><FieldCaption>{isId ? "Durasi Video (ElevenLabs)" : "Video Duration (ElevenLabs)"}</FieldCaption>
+              <label><FieldCaption>{isId ? "Durasi Video" : "Video Duration"}</FieldCaption>
                 {durationSpec?.mode === "enum" && durationSpec.allowedSeconds?.length ? (
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap", paddingTop: 4 }}>
                     {durationSpec.allowedSeconds.map((sec) => (
@@ -449,7 +449,7 @@ export function GenerateImage({
           {isId ? "Pilih referensi otomatis dari shot dan karakter" : "Automatically select shot and character references"}
         </label>}
         {kind === "audio" && <p className={styles.cardText}>{line ? `${line.voiceProfileCode} · v${line.voiceProfileVersion}` : studio("voiceHelp")}</p>}
-        {provider === "elevenlabs" && (
+        {provider === "live" && (
           <label className={styles.checkRow}>
             <input checked={providerConsent} disabled={busy} required type="checkbox" onChange={(event) => {
               setQuote(null);

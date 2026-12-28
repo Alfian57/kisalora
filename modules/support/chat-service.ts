@@ -1,8 +1,17 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { getDatabase } from "@/db/client";
 import type { SupportChatMessageStatus } from "@/db/schema";
 import { enforceDbRateLimit } from "@/lib/rate-limit";
+import {
+  calculateLlmActualMicroUsd,
+  commitProviderSpendById,
+  llmBudgetQuote,
+  releaseProviderSpendById,
+  reserveProviderSpend,
+} from "@/modules/generation/budget";
+import { getEffectiveProviderConfig } from "@/modules/generation/providers/config-store";
 import { generateLlmCompletion, getLlmProviderMode } from "@/modules/generation/providers/llm";
 import {
   detectSupportLanguage,
@@ -61,7 +70,8 @@ export function sanitizeSupportOutput(raw: string): string {
   return raw
     .replace(/\r\n?/g, "\n")
     .replace(/<[^>]*>/g, "")
-    .replace(/\b(sk-or-v1-[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9_-]{12,}|sk_[A-Za-z0-9]{16,}|ksl_[A-Za-z0-9_-]{12,}|dodo_[A-Za-z0-9_-]{12,})/g, "[redacted]")
+    .replace(/\b(sk-or-v1-[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9_-]{12,}|sk_[A-Za-z0-9]{16,}|AIza[A-Za-z0-9_-]{20,}|ksl_[A-Za-z0-9_-]{12,}|dodo_[A-Za-z0-9_-]{12,})/g, "[redacted]")
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "[redacted]")
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [redacted]")
     .replace(/(postgres(?:ql)?:\/\/)[^\s]+/gi, "[redacted-url]")
     .replace(/\[([^\]]+)\]\((?:https?:\/\/|\/)[^)]+\)/g, "$1")
@@ -137,7 +147,7 @@ function selectFocusedSnippets(snippets: readonly ScoredSupportChunk[]): ScoredS
 
 /**
  * Zero-token FAQ short-circuit: single-turn questions with a high-confidence curated official FAQ match
- * are answered deterministically from grounded snippets without spending an OpenRouter LLM call.
+ * are answered deterministically from grounded snippets without spending a paid LLM call.
  */
 export function shouldShortCircuitCuratedFaq(
   focused: readonly ScoredSupportChunk[],
@@ -387,9 +397,45 @@ export async function handleSupportChat({
       content: idx < arr.length - 1 ? m.content.slice(0, 160) : m.content,
     }));
 
+  const db = getDatabase();
+  let spendId: string | null = null;
+  try {
+    const providerCfg = await getEffectiveProviderConfig(db, runtimeModel.provider);
+    const estimatedMicroUsd = llmBudgetQuote(
+      runtimeModel.estimatedCostMicroUsd,
+      1,
+      runtimeModel.provider,
+      providerCfg.maxJobMicroUsd,
+    );
+    const reserved = await db.transaction((tx) =>
+      reserveProviderSpend(tx, {
+        provider: runtimeModel.provider,
+        ownerUserId: userId ?? null,
+        feature: "support_chat",
+        modelCode: runtimeModel.modelCode,
+        modelVersion: 1,
+        estimatedMicroUsd,
+      }),
+    );
+    spendId = reserved.spendId;
+  } catch {
+    // Provider disabled or daily/monthly budget cap reached -> fail safely to deterministic RAG reply
+    return {
+      reply: deterministic(),
+      sources,
+      mode: "mock",
+      detectedLocale: replyLocale,
+      status: "answered",
+      responseMode: "rag_only",
+      modelUsed: `${runtimeModel.modelCode} (budget-rag)`,
+      latencyMs: Date.now() - startedAt,
+    };
+  }
+
   try {
     const response = await generateLlmCompletion(
       {
+        db,
         modelCode: runtimeModel.modelCode,
         provider: runtimeModel.provider,
         endpoint: runtimeModel.endpoint,
@@ -399,6 +445,15 @@ export async function handleSupportChat({
       },
       deterministic,
     );
+
+    if (spendId) {
+      const actualMicroUsd = calculateLlmActualMicroUsd(runtimeModel.modelCode, response.usage);
+      await commitProviderSpendById(db, spendId, {
+        actualMicroUsd,
+        inputTokens: response.usage?.inputTokens,
+        outputTokens: response.usage?.outputTokens,
+      });
+    }
 
     if (isSuspiciousSupportReply(response.text) || isUnsafeSupportQuery(response.text)) {
       return {
@@ -425,6 +480,9 @@ export async function handleSupportChat({
       latencyMs: Date.now() - startedAt,
     };
   } catch {
+    if (spendId) {
+      await releaseProviderSpendById(db, spendId).catch(() => undefined);
+    }
     return {
       reply: deterministic(),
       sources,

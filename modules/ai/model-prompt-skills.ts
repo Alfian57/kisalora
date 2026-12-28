@@ -1,12 +1,29 @@
+import { and, count, eq, gte, inArray } from "drizzle-orm";
+import type { Database } from "@/db/connect";
+import { aiProviderSpendLedger, generationQuotes } from "@/db/schema";
+import { ApiError } from "@/lib/api-error";
+import {
+  calculateLlmActualMicroUsd,
+  commitProviderSpendById,
+  llmBudgetQuote,
+  releaseProviderSpendById,
+  reserveProviderSpend,
+} from "@/modules/generation/budget";
 import { getModelRegistryEntry, type ModelKind } from "@/modules/generation/model-registry";
-import { generateLlmCompletion, getLlmProviderMode } from "@/modules/generation/providers/llm";
+import { getEffectiveProviderConfig } from "@/modules/generation/providers/config-store";
+import { generateLlmCompletion, getLlmProviderMode, type LlmProviderMode } from "@/modules/generation/providers/llm";
+import { resolveCurrentMonthlyWindow } from "@/modules/plans/catalog";
+import { readEffectivePlan } from "@/modules/plans/entitlements";
 
 export type ModelPromptFamily =
-  | "seedance"
+  | "z_image"
+  | "wan_image"
+  | "qwen_image"
+  | "nano_banana"
+  | "happywan"
+  | "wan_video"
   | "veo"
-  | "gemini_image"
-  | "seedream"
-  | "gpt_image"
+  | "gemini_omni"
   | "generic";
 
 export type MicroBeatsInput = {
@@ -20,13 +37,16 @@ export type FlashbackCue = "none" | "background_strip" | "charcoal_shift" | "mon
 export function resolveModelPromptFamily(modelCode?: string): ModelPromptFamily {
   if (!modelCode) return "generic";
   const reg = getModelRegistryEntry(modelCode);
-  const providerId = (reg?.capabilities.providerModelId ?? modelCode).toLowerCase();
-  if (providerId.includes("seedance")) return "seedance";
+  const providerId = (reg?.capabilities.providerModelId ?? reg?.endpoint ?? modelCode).toLowerCase();
+  if (providerId.includes("happywan")) return "happywan";
   if (providerId.includes("veo")) return "veo";
-  if (providerId.includes("seedream")) return "seedream";
-  if (providerId.includes("gpt-image")) return "gpt_image";
-  if (providerId.includes("gemini") && (reg?.kind === "image" || providerId.includes("image"))) {
-    return "gemini_image";
+  if (providerId.includes("gemini-omni")) return "gemini_omni";
+  if (providerId.includes("wan2.7-i2v") || providerId.includes("wan2.7-t2v")) return "wan_video";
+  if (providerId.includes("z-image")) return "z_image";
+  if (providerId.includes("qwen-image")) return "qwen_image";
+  if (providerId.includes("wan2.7-image")) return "wan_image";
+  if (providerId.includes("nano-banana") || (providerId.includes("gemini") && reg?.kind === "image")) {
+    return "nano_banana";
   }
   return "generic";
 }
@@ -135,27 +155,39 @@ export function applyModelPromptSkill(input: {
   });
   if (blockingBlock) parts.push(blockingBlock);
 
-  if (family === "seedance") {
+  if (family === "happywan") {
     parts.push(
       input.hasVideoReference
-        ? "Seedance Motion Skill: lock facial likeness, voice cadence, and physical staging strictly to the supplied video/image references; grounded body weight, subtle natural handheld camera micro-breathing (no synthetic CGI glide)."
-        : "Seedance Motion Skill: continuous grounded physics with tactile weight and momentum, subtle organic handheld camera feel (avoid weightless CGI gliding), crisp hand-object contact.",
+        ? "HappyWan Multi-Ref Motion Skill: lock facial likeness, costume silhouette, and physical staging strictly to the supplied reference video/image clips; grounded body weight and organic camera micro-breathing."
+        : "HappyWan Cinema Skill: continuous grounded physics with tactile weight and momentum, expressive multi-reference identity lock, crisp hand-object contact.",
+    );
+  } else if (family === "wan_video") {
+    parts.push(
+      "Wan 2.7 Video Skill: smooth physical continuity from start frame to end frame, expressive natural motion rhythm, coherent lighting and synchronized dialogue/audio energy.",
     );
   } else if (family === "veo") {
     parts.push(
-      "Veo Cinema Skill: 35mm theatrical lens optics with natural shallow depth of field, motivated practical light and consistent shadow angle, deliberate cinematic camera move, cohesive ambient soundscape when audio is enabled.",
+      "Veo 3.1 Cinema Skill: 35mm theatrical lens optics with natural shallow depth of field, motivated practical light and consistent shadow angle, deliberate cinematic camera move, cohesive ambient soundscape when audio is enabled.",
     );
-  } else if (family === "seedream") {
+  } else if (family === "gemini_omni") {
     parts.push(
-      "Seedream 2K Craft Skill: crisp architectural and costume geometry, authentic material micro-texture, balanced dynamic range with natural film grain.",
+      "Gemini Omni Video Skill: unified visual-and-audio cinematography with natural lip/dialogue synchronization, expressive blocking, and consistent lighting from references.",
     );
-  } else if (family === "gpt_image") {
+  } else if (family === "z_image") {
     parts.push(
-      "GPT-Image Precision Skill: obey exact spatial placement, panel alignment, and clean edge fidelity without hallucinated extra objects or text labels.",
+      "Z-Image Turbo Skill: crisp rapid concept framing, clear focal silhouette, balanced exposure and direct visual storytelling without clutter.",
     );
-  } else if (family === "gemini_image") {
+  } else if (family === "wan_image") {
     parts.push(
-      "Gemini Visual Skill: cohesive lighting and identity fidelity anchored to supplied references, natural optics and clean composition.",
+      "Wan 2.7 Image Craft Skill: clean multi-panel or character sheet geometry, authentic fabric micro-texture, natural film grain, and faithful reference preservation.",
+    );
+  } else if (family === "qwen_image") {
+    parts.push(
+      "Qwen-Image 3.0 Typography & Layout Skill: sharp poster composition, accurate legible signage/typography placement when requested, clean edge separation and rich color harmony.",
+    );
+  } else if (family === "nano_banana") {
+    parts.push(
+      "Nano Banana Reference & Precision Skill: cohesive lighting and strict identity fidelity anchored to supplied character/location references, exact localized edits without hallucinated objects.",
     );
   }
 
@@ -182,10 +214,12 @@ export async function expandPromptWithModelSkill(input: {
   contactShotLead?: boolean;
   flashbackCue?: FlashbackCue;
   microBeats?: MicroBeatsInput;
+  userId?: string;
+  db?: Database;
 }): Promise<{
   expandedPrompt: string;
   family: ModelPromptFamily;
-  mode: "mock" | "openrouter" | "direct";
+  mode: LlmProviderMode;
 }> {
   const family = resolveModelPromptFamily(input.modelCode);
   const reg = getModelRegistryEntry(input.modelCode);
@@ -202,6 +236,38 @@ export async function expandPromptWithModelSkill(input: {
     organicRealism: true,
   });
 
+  const now = new Date();
+  if (input.db && input.userId) {
+    const effective = await input.db.transaction((tx) => readEffectivePlan(tx, input.userId!, now));
+    const periodStart = resolveCurrentMonthlyWindow(effective.periodStart, now).start;
+    const [[{ quoteLlm }], [{ directLlm }]] = await Promise.all([
+      input.db
+        .select({ quoteLlm: count() })
+        .from(generationQuotes)
+        .where(
+          and(
+            eq(generationQuotes.ownerUserId, input.userId),
+            eq(generationQuotes.kind, "llm"),
+            gte(generationQuotes.createdAt, periodStart),
+          ),
+        ),
+      input.db
+        .select({ directLlm: count() })
+        .from(aiProviderSpendLedger)
+        .where(
+          and(
+            eq(aiProviderSpendLedger.ownerUserId, input.userId),
+            inArray(aiProviderSpendLedger.feature, ["expand_prompt", "sketch_to_shots"]),
+            inArray(aiProviderSpendLedger.status, ["RESERVED", "COMMITTED"]),
+            gte(aiProviderSpendLedger.createdAt, periodStart),
+          ),
+        ),
+    ]);
+    if (Number(quoteLlm) + Number(directLlm) >= effective.limits.monthlyLlmCalls) {
+      throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+    }
+  }
+
   const providerMode = getLlmProviderMode();
   if (providerMode === "mock") {
     const deterministic = [
@@ -217,9 +283,9 @@ export async function expandPromptWithModelSkill(input: {
   const systemInstruction = [
     `You are Kisalora's Model-Specific Cinematography Prompt Expander targeting family "${family}" (${input.modelCode}, ${input.kind}).`,
     `Expand the user's concise creative brief into ONE single production-ready English prompt under ${maxChars} characters.`,
-    family === "seedance"
-      ? "Emphasize clear second-by-second physical choreography (Contact -> Draw -> Release), spatial blocking relative to the set anchor, grounded weight, and organic handheld camera grit."
-      : family === "veo"
+    family === "happywan" || family === "wan_video"
+      ? "Emphasize clear second-by-second physical choreography (Contact -> Draw -> Release), spatial blocking relative to the set anchor, grounded weight, and organic camera motion."
+      : family === "veo" || family === "gemini_omni"
         ? "Emphasize 35mm lens optics, motivated practical light sources, shadow direction, shallow depth of field, and smooth theatrical camera staging."
         : "Emphasize crisp visual composition, motivated lighting, authentic organic skin/fabric texture (avoiding CGI/plastic looks), and exact reference adherence.",
     "Return ONLY the expanded prompt text with no markdown fences, quotes, or commentary.",
@@ -240,25 +306,67 @@ export async function expandPromptWithModelSkill(input: {
     .join("\n");
 
   const fallbackExpanded = `${input.brief.trim()} ${skill.prefixDirective}`.slice(0, maxChars);
-  const completion = await generateLlmCompletion(
-    {
-      modelCode: "llm-deepseek-v3",
-      provider: "openrouter",
-      endpoint: "deepseek/deepseek-chat-v3-0324",
-      messages: [
-        { role: "system", content: systemInstruction },
-        { role: "user", content: userPayload },
-      ],
-      temperature: 0.4,
-      maxOutputTokens: 650,
-    },
-    () => fallbackExpanded,
-  );
+  const expanderEntry = getModelRegistryEntry("llm-qwen-flash");
+  let spendId: string | null = null;
 
-  const cleaned = completion.text.replace(/^["'`]+|["'`]+$/g, "").trim().slice(0, maxChars);
-  return {
-    expandedPrompt: cleaned || fallbackExpanded,
-    family,
-    mode: providerMode,
-  };
+  if (input.db) {
+    const providerCfg = await getEffectiveProviderConfig(input.db, "alibaba");
+    const estimatedMicroUsd = llmBudgetQuote(
+      expanderEntry?.estimatedCostMicroUsd ?? 1000,
+      1,
+      "alibaba",
+      providerCfg.maxJobMicroUsd,
+    );
+    const reserved = await input.db.transaction((tx) =>
+      reserveProviderSpend(tx, {
+        provider: "alibaba",
+        ownerUserId: input.userId ?? null,
+        feature: "expand_prompt",
+        modelCode: "llm-qwen-flash",
+        modelVersion: 1,
+        estimatedMicroUsd,
+        now,
+      }),
+    );
+    spendId = reserved.spendId;
+  }
+
+  try {
+    const completion = await generateLlmCompletion(
+      {
+        db: input.db,
+        modelCode: "llm-qwen-flash",
+        provider: "alibaba",
+        endpoint: expanderEntry?.endpoint ?? "qwen-3.8-flash",
+        messages: [
+          { role: "system", content: systemInstruction },
+          { role: "user", content: userPayload },
+        ],
+        temperature: 0.4,
+        maxOutputTokens: 650,
+      },
+      () => fallbackExpanded,
+    );
+
+    if (input.db && spendId) {
+      const actualMicroUsd = calculateLlmActualMicroUsd("llm-qwen-flash", completion.usage);
+      await commitProviderSpendById(input.db, spendId, {
+        actualMicroUsd,
+        inputTokens: completion.usage?.inputTokens,
+        outputTokens: completion.usage?.outputTokens,
+      });
+    }
+
+    const cleaned = completion.text.replace(/^["'`]+|["'`]+$/g, "").trim().slice(0, maxChars);
+    return {
+      expandedPrompt: cleaned || fallbackExpanded,
+      family,
+      mode: providerMode,
+    };
+  } catch (error) {
+    if (input.db && spendId) {
+      await releaseProviderSpendById(input.db, spendId).catch(() => undefined);
+    }
+    throw error;
+  }
 }

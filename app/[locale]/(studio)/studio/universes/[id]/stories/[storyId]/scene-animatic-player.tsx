@@ -59,7 +59,7 @@ export function SceneAnimaticPlayer({
   scene: Scene;
   editable: boolean;
   canGenerate: boolean;
-  provider: "mock" | "elevenlabs";
+  provider: "mock" | "live";
   sequencerHref?: string;
   selectedShotId?: string;
   onChanged: () => void;
@@ -147,7 +147,7 @@ export function SceneAnimaticPlayer({
   const sourceBadge = activeShot.production.videoId
     ? (isId ? "Video Produksi" : "Production Video")
     : activeShot.production.previewVideoId
-      ? (isId ? "Draft Preview (480p)" : "Draft Preview (480p)")
+      ? (isId ? "Draft Preview (720p)" : "Draft Preview (720p)")
       : activeShot.production.pictureId
         ? (isId ? "Frame Produksi" : "Production Frame")
         : activeShot.production.previewPictureId
@@ -156,7 +156,7 @@ export function SceneAnimaticPlayer({
 
   async function runSceneAction(kind: "sheet" | "dialogue") {
     if (busyAction) return;
-    if (provider === "elevenlabs" && !consent) {
+    if (provider === "live" && !consent) {
       notifyError(isId ? "Centang persetujuan pemrosesan AI terlebih dahulu." : "Check provider processing consent first.");
       return;
     }
@@ -172,7 +172,7 @@ export function SceneAnimaticPlayer({
           "Content-Type": "application/json",
           "Idempotency-Key": crypto.randomUUID(),
         },
-        body: JSON.stringify(provider === "elevenlabs" ? { providerProcessingAccepted: true } : {}),
+        body: JSON.stringify(provider === "live" ? { providerProcessingAccepted: true } : {}),
       });
       if (!res.ok) {
         const code = await requestError(res);
@@ -394,10 +394,10 @@ export function SceneAnimaticPlayer({
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
             {editable && canGenerate && (
               <>
-                {provider === "elevenlabs" && (
+                {provider === "live" && (
                   <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, width: "100%" }}>
                     <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-                    <span>{isId ? "Setuju pemrosesan AI ElevenLabs untuk preview ini" : "Accept ElevenLabs AI processing for this preview"}</span>
+                    <span>{isId ? "Setuju pemrosesan AI eksternal untuk preview ini" : "Accept external AI processing for this preview"}</span>
                   </label>
                 )}
                 <button
@@ -410,8 +410,8 @@ export function SceneAnimaticPlayer({
                   {busyAction === "sheet"
                     ? (isId ? "Memproses Sheet..." : "Generating Sheet...")
                     : (isId
-                        ? `Storyboard Sheet 1 Gambar (${Math.min(shots.length, 6)} shot · ~8 cr)`
-                        : `1-Image Storyboard Sheet (${Math.min(shots.length, 6)} shots · ~8 cr)`)}
+                        ? `Storyboard Sheet 1 Gambar (${Math.min(shots.length, 6)} shot · ~7 cr)`
+                        : `1-Image Storyboard Sheet (${Math.min(shots.length, 6)} shots · ~7 cr)`)}
                 </button>
                 {totalDialogueLines > 0 && (
                   <button

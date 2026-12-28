@@ -19,7 +19,7 @@ export const adminSections = [
   { segment: "accounts", group: "primary", label: "navAccounts", title: "lookupTitle", icon: "users" },
   { segment: "plans", group: "catalog", label: "navPlans", title: "plansTitle", icon: "layers" },
   { segment: "models", group: "catalog", label: "navModels", title: "modelsTitle", icon: "sliders" },
-  { segment: "elevenlabs-keys", group: "catalog", label: "navElevenLabsKeys", title: "elevenLabsKeysTitle", icon: "sparkles" },
+  { segment: "ai-providers", group: "catalog", label: "navAiProviders", title: "aiProvidersTitle", icon: "sparkles" },
   { segment: "vouchers", group: "catalog", label: "navVouchers", title: "vouchersTitle", icon: "tag" },
   { segment: "credit-resets", group: "catalog", label: "navCreditResets", title: "creditResetsTitle", icon: "refresh" },
   { segment: "templates", group: "catalog", label: "navTemplates", title: "templatesTitle", icon: "copy" },

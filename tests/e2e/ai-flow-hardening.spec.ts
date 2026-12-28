@@ -30,7 +30,7 @@ test("onboarding choice, durable scene generation and reviewed commit", async ({
     const quoteResponse = await page.request.post(`/api/v1/stories/${story.id}/generate-scene/quote`, {
       headers, data: {
         prompt: "A traveler crosses a bridge, then enters a library", shotCount: 3, language: locale,
-        includeDialogue: false, modelCode: "llm-deepseek-v3",
+        includeDialogue: false, modelCode: "llm-qwen-flash",
       },
     });
     expect(quoteResponse.ok()).toBeTruthy();

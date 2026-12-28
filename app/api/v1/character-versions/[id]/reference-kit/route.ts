@@ -11,7 +11,7 @@ import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { universeId } from "@/modules/universe/schemas";
 
 const kitInput = z.strictObject({
-  modelCode: z.string().trim().min(1).max(40).default("image-seedream-lite"),
+  modelCode: z.string().trim().min(1).max(40).default("image-wan-standard"),
   slots: z.array(z.enum(referenceSlots)).min(1).max(10).default(["masterSheet"]),
   includeAccessories: z.boolean().optional(),
   accessoryItems: z.array(z.string().trim().min(1).max(120)).max(12).optional(),

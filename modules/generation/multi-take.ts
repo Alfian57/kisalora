@@ -281,9 +281,10 @@ export async function queueShotMultiTakeOrChunk(
 }
 
 /**
- * Localized Mask Inpainting (ElevenLabs Flows `gpt-image-2` + `mask`):
- * Persists a binary PNG mask drawn in the browser canvas privately, then invokes `image-gpt-2`
- * to repair ONLY the masked area without regenerating or drifting the rest of the frame.
+ * Localized Mask Inpainting (default Vertex AI Nano Banana 3 `image-nano-banana-3`,
+ * with Alibaba Wan 2.7 Image Pro `image-wan-pro` as high-detail alternative):
+ * Persists a binary PNG mask drawn in the browser canvas privately, then invokes a
+ * mask-capable image model to repair ONLY the masked area without drifting the rest of the frame.
  */
 export async function queueAssetMaskInpaint(
   db: Database,
@@ -292,10 +293,16 @@ export async function queueAssetMaskInpaint(
   input: {
     maskBase64Png: string;
     prompt: string;
+    modelCode?: string;
     providerProcessingAccepted?: true;
   },
   idempotencyKey: string,
 ) {
+  const chosenModelCode = input.modelCode?.trim() || "image-nano-banana-3";
+  const chosenEntry = getModelRegistryEntry(chosenModelCode);
+  if (!chosenEntry || chosenEntry.kind !== "image" || !chosenEntry.capabilities.supportsMaskInpaint) {
+    throw new ApiError(422, "VALIDATION_ERROR", "errors.validation");
+  }
   const [source] = await db
     .select({
       id: storedImages.id,
@@ -396,7 +403,12 @@ export async function queueAssetMaskInpaint(
     return id;
   });
 
-  const fullKey = buildScopedIdempotencyKey("inpaint", [assetId, maskHash.slice(0, 16), idempotencyKey]);
+  const fullKey = buildScopedIdempotencyKey("inpaint", [
+    assetId,
+    chosenModelCode,
+    maskHash.slice(0, 16),
+    idempotencyKey,
+  ]);
   const existing = await findExistingIdempotentJob(db, ownerId, fullKey);
   if (existing) {
     return {
@@ -410,7 +422,7 @@ export async function queueAssetMaskInpaint(
 
   const quote = await createQuote(db, ownerId, {
     universeId: source.universeId,
-    modelCode: "image-gpt-2",
+    modelCode: chosenModelCode,
     kind: "image",
     referenceSelection: "manual",
     referenceVersionIds: [source.id],
@@ -436,7 +448,7 @@ export async function queueAssetMaskInpaint(
     jobId: job.jobId,
     status: job.status,
     creditsReserved: job.creditsReserved,
-    modelCode: "image-gpt-2",
+    modelCode: chosenModelCode,
     maskAssetId,
   };
 }

@@ -109,7 +109,7 @@ const explorer: PlanLimits = {
   aiAutoCaption: false,
   monthlyLlmCalls: 20,
   allowedModelCodes: [...defaultPlanAllowedModels.explorer],
-  modelMonthlyCaps: { "video-seedance-lite-5s": 1, "video-preview-4s": 1 },
+  modelMonthlyCaps: { "video-preview-4s": 1 },
 };
 
 const starter: PlanLimits = {

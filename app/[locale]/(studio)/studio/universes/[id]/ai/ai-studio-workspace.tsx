@@ -29,7 +29,7 @@ export type JobFeedItem = {
   modelCode: string;
   creditAmount: number;
   assetId: string | null;
-  provider: "mock" | "elevenlabs" | "openrouter" | "direct";
+  provider: "mock" | "elevenlabs" | "vertex" | "alibaba" | "openrouter" | "direct";
   createdAt: string;
   approvedAt: string | null;
   cancelRequestedAt: string | null;
@@ -45,7 +45,7 @@ type Props = {
   initialRefs?: string[];
   status: {
     available: boolean;
-    providerMode: "off" | "mock" | "elevenlabs";
+    providerMode: "off" | "mock" | "live";
     workerOnline: boolean;
     availableCredits: number;
     planCode: string;
@@ -180,7 +180,7 @@ export function AiStudioWorkspace({
     await refreshQueue();
   }
 
-  const provider = status.providerMode === "elevenlabs" ? "elevenlabs" as const : "mock" as const;
+  const provider = status.providerMode === "live" ? "live" as const : "mock" as const;
 
   return (
     <section className={css.workspace}>
@@ -356,7 +356,15 @@ function JobCard({
         </span>
       </div>
       <small className={css.muted}>
-        {job.provider === "mock" ? t("providerMock") : job.provider === "elevenlabs" ? t("providerElevenLabs") : job.provider === "openrouter" ? "OpenRouter" : "LLM"} · {job.creditAmount} cr
+        {job.provider === "mock"
+          ? t("providerMock")
+          : job.provider === "elevenlabs"
+            ? t("providerElevenLabs")
+            : job.provider === "vertex"
+              ? "Vertex AI"
+              : job.provider === "alibaba"
+                ? "Alibaba Model Studio"
+                : "LLM"} · {job.creditAmount} cr
       </small>
       {mediaSrc && job.status === "COMPLETED" && (
         <div className={css.jobMedia}>

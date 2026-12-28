@@ -28,7 +28,7 @@ export default async function SequencerPage({ params, searchParams }:
     throw error;
   });
   const { limits } = plan;
-  const aiProvider = getGenerationProviderMode() === "elevenlabs" ? "elevenlabs" as const : "mock" as const;
+  const aiProvider = getGenerationProviderMode() === "live" ? "live" as const : "mock" as const;
   const mode = typeof search.mode === "string" && ["audio", "export"].includes(search.mode) ? search.mode : "edit";
   const rawType = typeof search.type === "string" && ["all", "image", "video", "audio"].includes(search.type) ? search.type : undefined;
   const type = rawType ? rawType === "all" ? undefined : rawType as "image" | "video" | "audio"

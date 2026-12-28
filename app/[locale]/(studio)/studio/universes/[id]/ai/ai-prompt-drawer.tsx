@@ -59,7 +59,7 @@ const jobSchema = z.object({
     modelCode: z.string(),
     assetId: z.uuid().nullable(),
     errorCode: z.string().nullable(),
-    provider: z.enum(["mock", "elevenlabs"]),
+    provider: z.enum(["mock", "elevenlabs", "vertex", "alibaba", "openrouter", "direct"]),
   }),
 });
 
@@ -71,7 +71,7 @@ export type AiPromptWorkbenchProps = {
   path: string;
   planCode: string;
   limits: PlanLimits;
-  provider: "mock" | "elevenlabs";
+  provider: "mock" | "live";
   editable: boolean;
   images: Array<{ id: string; title: string }>;
   feature?: GenerationFeature;
@@ -152,7 +152,7 @@ export function AiPromptWorkbench({
     (fixedKind ?? initialKind) === "audio"
       ? locale === "id" ? "voice-id" : "voice-en"
       : (fixedKind ?? initialKind) === "video"
-        ? "video-seedance-lite-5s"
+        ? "video-preview-4s"
         : (externalReferences?.length || initialReference) ? "image-reference" : "image-draft",
   );
   const selectedModel = availableModels.find((model) => model.code === selectedModelCode);
@@ -184,7 +184,8 @@ export function AiPromptWorkbench({
   const [locationMultiAngle, setLocationMultiAngle] = useState(false);
   const [grayClayStep, setGrayClayStep] = useState<"" | "clay" | "textured">("");
   const [expandingPrompt, setExpandingPrompt] = useState(false);
-  const [durationSeconds, setDurationSeconds] = useState<number>(5);
+  const [durationSeconds, setDurationSeconds] = useState<number>(4);
+  const [resolution, setResolution] = useState<"480p" | "720p" | "1080p" | "1K" | "2K" | "4K" | "">("");
   const [nativeAudio, setNativeAudio] = useState(false);
   const [acknowledgedQuoteId, setAcknowledgedQuoteId] = useState<string | null>(null);
   const [language, setLanguage] = useState<"en" | "id">(initialCreativeLang);
@@ -201,15 +202,15 @@ export function AiPromptWorkbench({
   const allowedRatios = selectedModel?.capabilities?.supportedAspectRatios ?? ["16:9", "9:16", "1:1", "4:3", "3:4"];
   useEffect(() => { onReferenceLimitChange?.(referenceLimit); }, [onReferenceLimitChange, referenceLimit]);
   const [quote, setQuote] = useInputQuote<z.infer<typeof quoteSchema>["data"] & { key: string }>(JSON.stringify({
-    universeId, activeKind, selectedModelCode, prompt, title, references, aspectRatio, locationMultiAngle, grayClayStep, durationSeconds, nativeAudio,
+    universeId, activeKind, selectedModelCode, prompt, title, references, aspectRatio, locationMultiAngle, grayClayStep, durationSeconds, resolution, nativeAudio,
     language, provider, consent, feature, characterVersionId, locationVersionId, worldRecordId, storyId,
     sceneId, targetSlot, modelReferenceLimit: selectedModel?.maxReferences, supportedRatios: allowedRatios, editable,
   }));
-  const consentSatisfied = provider !== "elevenlabs" || consent;
+  const consentSatisfied = provider !== "live" || consent;
   const [autoBusy, setAutoBusy] = useState(false);
 
   async function expandPromptForModel() {
-    if (expandingPrompt || busy || !prompt.trim() || !selectedModelCode) return;
+    if (expandingPrompt || busy || !prompt.trim() || !selectedModelCode || activeKind === "audio") return;
     setExpandingPrompt(true);
     try {
       const res = await fetch("/api/v1/generation/expand-prompt", {
@@ -217,6 +218,7 @@ export function AiPromptWorkbench({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           modelCode: selectedModelCode,
+          kind: activeKind,
           brief: prompt.trim(),
         }),
       });
@@ -343,7 +345,7 @@ export function AiPromptWorkbench({
         activeKind === "audio"
           ? language === "id" ? "voice-id" : "voice-en"
           : activeKind === "video"
-            ? "video-seedance-lite-5s"
+            ? "video-preview-4s"
             : references.length > 0 ? "image-reference" : "image-draft"
       );
 
@@ -353,6 +355,7 @@ export function AiPromptWorkbench({
             ...(prompt.trim() ? { prompt: prompt.trim() } : {}),
             feature,
             aspectRatio: locationMultiAngle ? "16:9" : (allowedRatios.includes(aspectRatio) ? aspectRatio : allowedRatios[0]),
+            ...(resolution ? { resolution } : {}),
             ...(locationMultiAngle && feature === "place" && activeKind === "image" ? { locationMultiAngle: true } : {}),
             ...(grayClayStep && feature === "place" && activeKind === "image" ? { grayClayStep } : {}),
             ...(activeKind === "video" ? { durationSeconds, generateAudio: nativeAudio && Boolean(selectedModel?.capabilities?.supportsNativeAudio) } : {}),
@@ -377,7 +380,7 @@ export function AiPromptWorkbench({
           universeId,
           kind: activeKind,
           modelCode,
-          ...(provider === "elevenlabs" && consent ? { providerProcessingAccepted: true } : {}),
+          ...(provider === "live" && consent ? { providerProcessingAccepted: true } : {}),
           parameters,
           ...(hasEntityContext && !effectiveRefs.length && activeKind !== "audio" ? { referenceSelection: "auto" } : {}),
           referenceVersionIds: effectiveRefs,
@@ -424,7 +427,7 @@ export function AiPromptWorkbench({
         modelCode: quote.modelCode,
         assetId: null,
         errorCode: null,
-        provider,
+        provider: provider === "mock" ? "mock" : ((selectedModel?.provider as TrackedJob["provider"]) ?? "vertex"),
       });
       setQuote(null);
       notifySuccess(t("jobSubmitted"));
@@ -505,9 +508,10 @@ export function AiPromptWorkbench({
                   setError("");
                   setSelectedModelCode(
                     mode === "audio" ? (language === "id" ? "voice-id" : "voice-en")
-                      : mode === "video" ? "video-seedance-lite-5s"
+                      : mode === "video" ? "video-preview-4s"
                         : references.length > 0 ? "image-reference" : "image-draft",
                   );
+                  setResolution("");
                 }}
               >
                 <Icon name={mode === "image" ? "image" : mode === "video" ? "film" : "mic"} size={14} />
@@ -525,6 +529,7 @@ export function AiPromptWorkbench({
           onModelsLoaded={setAvailableModels}
           onChange={(code, model) => {
             setSelectedModelCode(code);
+            setResolution("");
             const nextSpec = model?.capabilities?.durationSpec;
             if (nextSpec) {
               setDurationSeconds(nextSpec.defaultSeconds);
@@ -600,6 +605,38 @@ export function AiPromptWorkbench({
               <FieldCaption>{isId ? "Rasio Aspek" : "Aspect Ratio"}</FieldCaption>
               <select value={allowedRatios.includes(aspectRatio) ? aspectRatio : allowedRatios[0]} disabled={busy} onChange={(e) => { setAspectRatio(e.target.value as typeof aspectRatio); setQuote(null); }}>
                 {allowedRatios.map((ratio) => <option key={ratio} value={ratio}>{ratio}</option>)}
+              </select>
+            </label>
+          )}
+
+          {activeKind === "image" && selectedModel?.capabilities?.resolutionPricing && Object.keys(selectedModel.capabilities.resolutionPricing).length > 1 && (
+            <label className={css.field}>
+              <FieldCaption>{isId ? "Resolusi" : "Resolution"}</FieldCaption>
+              <select
+                value={resolution || Object.keys(selectedModel.capabilities.resolutionPricing)[0] || "1K"}
+                disabled={busy}
+                onChange={(e) => { setResolution(e.target.value as typeof resolution); setQuote(null); }}
+              >
+                {Object.entries(selectedModel.capabilities.resolutionPricing).map(([tier, tierPricing]) => (
+                  <option key={tier} value={tier}>
+                    {tier} ({(tierPricing as { credits?: number }).credits ?? selectedModel.credits} cr)
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          {activeKind === "video" && selectedModel?.capabilities?.videoRateByResolution && Object.keys(selectedModel.capabilities.videoRateByResolution).length > 1 && (
+            <label className={css.field}>
+              <FieldCaption>{isId ? "Resolusi" : "Resolution"}</FieldCaption>
+              <select
+                value={resolution || Object.keys(selectedModel.capabilities.videoRateByResolution)[0] || "720p"}
+                disabled={busy}
+                onChange={(e) => { setResolution(e.target.value as typeof resolution); setQuote(null); }}
+              >
+                {Object.keys(selectedModel.capabilities.videoRateByResolution).map((res) => (
+                  <option key={res} value={res}>{res}</option>
+                ))}
               </select>
             </label>
           )}
@@ -708,7 +745,7 @@ export function AiPromptWorkbench({
           </div>
         )}
 
-        {provider === "elevenlabs" && (
+        {provider === "live" && (
           <label className={css.checkRow}>
             <input type="checkbox" checked={consent} disabled={busy} required onChange={(e) => setConsent(e.target.checked)} />
             <span>{t("providerConsent")}</span>

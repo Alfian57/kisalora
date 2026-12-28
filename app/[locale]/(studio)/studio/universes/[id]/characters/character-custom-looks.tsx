@@ -44,7 +44,7 @@ export function CharacterCustomLooks({
   versionId: string;
   editable: boolean;
   aiAllowed?: boolean;
-  provider: "mock" | "elevenlabs";
+  provider: "mock" | "live";
   customLookKinds?: CustomTaxonomyItem[];
   looks: CustomLookItem[];
   images: Array<{ value: string; label: string }>;
@@ -279,7 +279,7 @@ export function CharacterCustomLooks({
   async function executeLookGeneration(index: number, idempotencyKey: string, accepted: boolean) {
     const item = items[index];
     if (!editable || !item || generatingMap[index]) return;
-    if (provider === "elevenlabs" && !accepted) return;
+    if (provider === "live" && !accepted) return;
     setGeneratingMap((prev) => ({ ...prev, [index]: "starting" }));
     try {
       const res = await fetch(`/api/v1/character-versions/${encodeURIComponent(versionId)}/looks/generate`, {
@@ -287,7 +287,7 @@ export function CharacterCustomLooks({
         headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
         body: JSON.stringify({
           lookIndex: index,
-          ...(provider === "elevenlabs" && accepted ? { providerProcessingAccepted: true as const } : {}),
+          ...(provider === "live" && accepted ? { providerProcessingAccepted: true as const } : {}),
         }),
       });
       if (!res.ok) {
@@ -346,7 +346,7 @@ export function CharacterCustomLooks({
 
   async function executeLookbookSheet(indices: number[], idempotencyKey: string, accepted: boolean) {
     if (!editable || sheetBusy) return;
-    if (provider === "elevenlabs" && !accepted) return;
+    if (provider === "live" && !accepted) return;
     setSheetBusy(true);
     try {
       const res = await fetch(`/api/v1/character-versions/${encodeURIComponent(versionId)}/looks/sheet`, {
@@ -354,7 +354,7 @@ export function CharacterCustomLooks({
         headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
         body: JSON.stringify({
           lookIndices: indices,
-          ...(provider === "elevenlabs" && accepted ? { providerProcessingAccepted: true as const } : {}),
+          ...(provider === "live" && accepted ? { providerProcessingAccepted: true as const } : {}),
         }),
       });
       if (!res.ok) {
@@ -378,7 +378,7 @@ export function CharacterCustomLooks({
 
   function confirmLookGeneration() {
     if (!pendingLook) return;
-    if (provider === "elevenlabs" && !consentAccepted) return;
+    if (provider === "live" && !consentAccepted) return;
     const action = pendingLook;
     setPendingLook(null);
     if (action.kind === "sheet") {
@@ -722,7 +722,7 @@ export function CharacterCustomLooks({
             {isId ? "Mode mock aktif — hasil bersifat simulasi deterministik." : "Mock mode active — output is a deterministic simulation."}
           </p>
         )}
-        {provider === "elevenlabs" && (
+        {provider === "live" && (
           <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 12 }}>
             <input
               type="checkbox"
@@ -731,8 +731,8 @@ export function CharacterCustomLooks({
             />
             <span>
               {isId
-                ? "Saya menyetujui prompt dan gambar referensi diproses oleh penyedia AI eksternal (ElevenLabs)."
-                : "I agree to send the prompt and reference images to the external AI provider (ElevenLabs) for processing."}
+                ? "Saya menyetujui prompt dan gambar referensi diproses oleh penyedia AI eksternal (Vertex AI / Alibaba Model Studio)."
+                : "I agree to send the prompt and reference images to the external AI provider (Vertex AI / Alibaba Model Studio) for processing."}
             </span>
           </label>
         )}
@@ -743,7 +743,7 @@ export function CharacterCustomLooks({
           <button
             type="button"
             className={prodCss.primary}
-            disabled={quoteLoading || Boolean(quotePreview?.insufficient) || (provider === "elevenlabs" && !consentAccepted)}
+            disabled={quoteLoading || Boolean(quotePreview?.insufficient) || (provider === "live" && !consentAccepted)}
             onClick={confirmLookGeneration}
           >
             {isId ? "Lanjutkan Generate" : "Confirm & Generate"}

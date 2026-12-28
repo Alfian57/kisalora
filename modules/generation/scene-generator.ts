@@ -34,6 +34,7 @@ import { assertApprovedReference } from "@/modules/story/references";
 import { getStory } from "@/modules/story/service";
 import { editUniverseContent } from "@/modules/universe/service";
 import { llmBudgetQuote } from "./budget";
+import { getEffectiveProviderConfig } from "./providers/config-store";
 import { submitJob } from "./service";
 import { sceneTaskSchema, type GroundedContext } from "./scene-task";
 import { getModelRegistryEntry } from "./model-registry";
@@ -249,11 +250,26 @@ export async function quoteGeneratedScene(
       storyStamp: stamp, endpoint: catalogModel.endpoint || registry.endpoint,
       remainingSceneSlots: Math.max(0, limits.scenes - usedScenes), maxShotsPerScene: limits.shots,
     });
-    const providerCost = llmMode === "mock" ? null : llmBudgetQuote(catalogModel.estimatedCostMicroUsd ?? registry.estimatedCostMicroUsd, 2);
+    const targetProvider = catalogModel.provider || registry.provider;
+    const providerMode = llmMode === "live" ? targetProvider : "mock";
+    let providerCost: number | null = null;
+    if (llmMode === "live") {
+      if (targetProvider !== "vertex" && targetProvider !== "alibaba") {
+        throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
+      }
+      const providerCfg = await getEffectiveProviderConfig(tx, targetProvider);
+      if (!providerCfg.enabled) throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+      providerCost = llmBudgetQuote(
+        catalogModel.estimatedCostMicroUsd ?? registry.estimatedCostMicroUsd,
+        2,
+        targetProvider,
+        providerCfg.maxJobMicroUsd,
+      );
+    }
     const [quote] = await tx.insert(generationQuotes).values({
       ownerUserId: ownerId, universeId: story.universeId, modelCode: input.modelCode,
-      modelVersion: catalogModel.version, kind: "llm", providerMode: llmMode,
-      providerConsentVersion: llmMode === "mock" ? null : "llm-processing-v1",
+      modelVersion: catalogModel.version, kind: "llm", providerMode,
+      providerConsentVersion: llmMode === "mock" ? null : "ai-providers-v2",
       parameters: { prompt: input.prompt, feature: "scene", language: input.language, storyId },
       taskInput: task, contextDigest: stamp, prompt: compiled.compiledPrompt,
       compiledPrompt: compiled.compiledPrompt, negativePrompt: compiled.negativePrompt,
@@ -262,7 +278,7 @@ export async function quoteGeneratedScene(
       expiresAt: new Date(now.getTime() + 300_000), createdAt: now,
     }).returning({ id: generationQuotes.id });
     return { quoteId: quote.id, creditAmount: catalogModel.credits, availableCredits: balance.available,
-      canGenerate: balance.available >= catalogModel.credits, provider: llmMode,
+      canGenerate: balance.available >= catalogModel.credits, provider: providerMode,
       shotCount: normalizedInput.shotCount };
   });
 }

@@ -27,7 +27,7 @@ import {
   modelRegistry,
 } from "@/modules/generation/model-registry";
 import { elevenLabsEndpoint } from "@/modules/generation/providers/elevenlabs";
-import { isElevenLabsFailoverStatus } from "@/modules/generation/providers/elevenlabs-key-pool";
+import { isElevenLabsFailoverStatus } from "@/modules/generation/providers/key-pool";
 import { dimensions } from "@/modules/render/manifest";
 import {
   buildCameraPromptSnippet,
@@ -98,20 +98,23 @@ describe("ElevenLabs v2 migration, crypto, webhook & brand alignment", () => {
     const encrypted = encryptSecret(rawKey, "elevenlabs-api-key-v1");
 
     expect(encrypted).not.toContain(rawKey);
-    expect(encrypted.startsWith("v1:")).toBe(true);
+    expect(encrypted.startsWith("v2:")).toBe(true);
     expect(decryptSecret(encrypted, "elevenlabs-api-key-v1")).toBe(rawKey);
     expect(decryptSecret(encrypted, "different-purpose")).toBeNull();
     expect(decryptSecret(`${encrypted.slice(0, -2)}AA`, "elevenlabs-api-key-v1")).toBeNull();
-    expect(maskSecretKey(rawKey)).toBe("sk_elev...cdef");
+    expect(maskSecretKey(rawKey)).toBe("sk_ele...cdef");
   });
 
-  it("contains zero fal.ai models, maps all media/audio models to ElevenLabs within cost ceiling, and resolves model brands", () => {
-    const mediaModels = modelRegistry.filter((m) => m.kind !== "llm");
-    expect(mediaModels.length).toBeGreaterThanOrEqual(20);
-    for (const model of mediaModels) {
-      expect(model.provider).toBe("elevenlabs");
-      expect(model.endpoint.startsWith("elevenlabs/")).toBe(true);
-      expect(elevenLabsEndpoint(model.code)).toBe(model.endpoint);
+  it("contains zero fal.ai or OpenRouter models, maps all 33 models to 3 active providers within cost ceiling, and resolves model brands", () => {
+    expect(modelRegistry).toHaveLength(33);
+    const activeProviders = new Set(["elevenlabs", "vertex", "alibaba"]);
+    for (const model of modelRegistry) {
+      expect(activeProviders.has(model.provider)).toBe(true);
+      expect(model.endpoint).not.toContain("fal-ai/");
+      expect(model.endpoint).not.toContain("openrouter");
+      if (model.provider === "elevenlabs") {
+        expect(elevenLabsEndpoint(model.code)).toBe(model.endpoint);
+      }
       expect(model.estimatedCostMicroUsd / model.credits).toBeLessThanOrEqual(
         MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT,
       );
@@ -135,7 +138,7 @@ describe("ElevenLabs v2 migration, crypto, webhook & brand alignment", () => {
       "audio-dubbing",
     ];
     for (const code of expectedAudioCodes) {
-      expect(modelRegistry.some((m) => m.code === code)).toBe(true);
+      expect(modelRegistry.some((m) => m.code === code && m.provider === "elevenlabs")).toBe(true);
     }
 
     // Failover status classification
@@ -146,11 +149,12 @@ describe("ElevenLabs v2 migration, crypto, webhook & brand alignment", () => {
     expect(isElevenLabsFailoverStatus(400, '{"detail":{"status":"quota_exceeded"}}')).toBe(true);
     expect(isElevenLabsFailoverStatus(400, '{"detail":{"status":"invalid_prompt"}}')).toBe(false);
 
-    // Brand resolution updated away from fal/flux/kling
-    expect(getModelBrand("image-draft", "elevenlabs/flows/image/gemini-3.1-flash-lite-image").id).toBe("gemini");
-    expect(getModelBrand("video-5s", "elevenlabs/flows/video/bytedance-seedance-v2-fast").id).toBe("bytedance");
-    expect(getModelBrand("image-gpt-2", "elevenlabs/flows/image/gpt-image-2").id).toBe("openai");
-    expect(getModelBrand("audio-music", "elevenlabs/music/music_v1").id).toBe("elevenlabs");
+    // Brand resolution aligned to 3 active providers (Vertex AI / Google, Alibaba / Qwen & Wan, ElevenLabs)
+    expect(getModelBrand("image-draft", "z-image-turbo").id).toBe("alibaba");
+    expect(getModelBrand("image-reference", "gemini-nano-banana-2.1").id).toBe("google");
+    expect(getModelBrand("video-preview-4s", "veo-3.1-lite-generate-001").id).toBe("google");
+    expect(getModelBrand("video-wan-standard", "wan2.7-i2v").id).toBe("alibaba");
+    expect(getModelBrand("audio-music", "elevenlabs/music/music_v2_5").id).toBe("elevenlabs");
   });
 
   it("verifies ElevenLabs HMAC-SHA256 webhook signatures strictly within replay window", () => {

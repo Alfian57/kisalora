@@ -201,19 +201,24 @@ describe("admin operations with PostgreSQL", () => {
   it("publishes versioned model settings and blocks disabled models and stale quotes", async () => {
     const customer = await fixture(setup.db);
     const operator = await admin();
+    const initialDraft = (await listModels(setup.db)).find((m) => m.code === "image-draft");
+    const v0 = initialDraft?.version ?? 1;
+    const v1 = v0 + 1;
+    const v2 = v0 + 2;
+
     const updated = await updateModel(operator.id, "image-draft", { enabled: true, credits: 3 });
-    expect(updated).toMatchObject({ code: "image-draft", version: 2, enabled: true, credits: 3 });
+    expect(updated).toMatchObject({ code: "image-draft", version: v1, enabled: true, credits: 3 });
     expect(await listModels(setup.db)).toEqual(expect.arrayContaining([
-      expect.objectContaining({ code: "image-draft", version: 2, credits: 3 }),
+      expect.objectContaining({ code: "image-draft", version: v1, credits: 3 }),
     ]));
 
     const quote = await createQuote(setup.db, customer.account.id, quoteInput.parse({
       universeId: customer.project.id, modelCode: "image-draft", kind: "image",
       parameters: { prompt: "A versioned model quote." },
     }));
-    expect(quote).toMatchObject({ modelVersion: 2, creditAmount: 3 });
+    expect(quote).toMatchObject({ modelVersion: v1, creditAmount: 3 });
     const disabled = await updateModel(operator.id, "image-draft", { enabled: false, credits: 3 });
-    expect(disabled).toMatchObject({ version: 3, enabled: false });
+    expect(disabled).toMatchObject({ version: v2, enabled: false });
     await expect(createQuote(setup.db, customer.account.id, quoteInput.parse({
       universeId: customer.project.id, modelCode: "image-draft", kind: "image",
       parameters: { prompt: "Disabled models cannot be quoted." },
@@ -223,8 +228,12 @@ describe("admin operations with PostgreSQL", () => {
     }, randomUUID())).rejects.toMatchObject({ code: "QUOTE_EXPIRED" });
 
     const versions = await listModelVersions();
-    expect(versions.filter(({ code }) => code === "image-draft").map(({ version, active }) => ({ version, active })))
-      .toEqual([{ version: 3, active: true }, { version: 2, active: false }, { version: 1, active: false }]);
+    const draftVersions = versions.filter(({ code }) => code === "image-draft").map(({ version, active }) => ({ version, active }));
+    expect(draftVersions.slice(0, 3)).toEqual([
+      { version: v2, active: true },
+      { version: v1, active: false },
+      { version: v0, active: false },
+    ]);
     const [activeModelCount] = await setup.db.select({ total: count() }).from(generationModelCatalog).where(and(
       eq(generationModelCatalog.code, "image-draft"), eq(generationModelCatalog.active, true),
     ));

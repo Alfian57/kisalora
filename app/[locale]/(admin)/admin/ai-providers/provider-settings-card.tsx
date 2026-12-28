@@ -1,0 +1,302 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { z } from "zod";
+import { FieldCaption } from "@/app/form-fields";
+import { Icon } from "@/app/studio-icon";
+import workspace from "@/app/workspace.module.css";
+import { formatAppDateTime } from "@/lib/time/jakarta";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import type { AdminProviderSnapshot } from "@/modules/admin/ai-providers";
+import { AdminApiError, adminRequest } from "../admin-api";
+import { AdminStatus } from "../admin-ui";
+import styles from "../admin.module.css";
+
+const VERTEX_LOCATIONS = [
+  "global", "us-central1", "us-east4", "us-west1",
+  "asia-southeast1", "asia-northeast1", "europe-west1", "europe-west4",
+] as const;
+
+const VERTEX_VIDEO_LOCATIONS = [
+  "us-central1", "us-east4", "asia-southeast1", "asia-northeast1", "europe-west4",
+] as const;
+
+const ALIBABA_REGIONS = ["ap-southeast-1", "us-east-1", "eu-central-1"] as const;
+const ELEVENLABS_RESIDENCIES = ["global", "eu", "in"] as const;
+
+function microToUsdInput(val: number | null): string {
+  if (val === null || val <= 0) return "";
+  return String(Number((val / 1_000_000).toFixed(4)));
+}
+
+function usdInputToMicro(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const num = Number(trimmed);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return Math.round(num * 1_000_000);
+}
+
+export function ProviderSettingsCard({
+  snapshot,
+  isId,
+  onUpdated,
+  onReauthRequired,
+}: {
+  snapshot: AdminProviderSnapshot;
+  isId: boolean;
+  onUpdated: () => Promise<void>;
+  onReauthRequired: (retry: () => Promise<void>) => void;
+}) {
+  const { provider, config } = snapshot;
+  const ec = config.endpointConfig;
+
+  const [enabled, setEnabled] = useState(config.enabled);
+  const [authMode, setAuthMode] = useState<"auto" | "db_pool" | "adc_env">(ec.authMode ?? "auto");
+  const [projectId, setProjectId] = useState(ec.projectId ?? "");
+  const [location, setLocation] = useState(ec.location ?? "global");
+  const [videoLocation, setVideoLocation] = useState(ec.videoLocation ?? "us-central1");
+  const [videoStorageUri, setVideoStorageUri] = useState(ec.videoStorageUri ?? "");
+  const [alibabaRegion, setAlibabaRegion] = useState(ec.region ?? "ap-southeast-1");
+  const [endpointMode, setEndpointMode] = useState<"dashscope_intl" | "workspace_maas">(
+    ec.endpointMode ?? "dashscope_intl",
+  );
+  const [workspaceId, setWorkspaceId] = useState(ec.workspaceId ?? "");
+  const [dataResidency, setDataResidency] = useState<"global" | "eu" | "in">(ec.dataResidency ?? "global");
+  const [webhookEnabled, setWebhookEnabled] = useState(Boolean(ec.webhookEnabled));
+  const [maxJobUsd, setMaxJobUsd] = useState(microToUsdInput(config.maxJobMicroUsd));
+  const [dailyUsd, setDailyUsd] = useState(microToUsdInput(config.dailyBudgetMicroUsd));
+  const [monthlyUsd, setMonthlyUsd] = useState(microToUsdInput(config.monthlyBudgetMicroUsd));
+  const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [error, setError] = useState("");
+
+  async function saveConfig() {
+    setSaving(true);
+    setError("");
+    const endpointConfig =
+      provider === "vertex"
+        ? {
+            authMode,
+            projectId: projectId.trim(),
+            location,
+            videoLocation,
+            videoStorageUri: videoStorageUri.trim(),
+          }
+        : provider === "alibaba"
+          ? {
+              region: alibabaRegion,
+              endpointMode,
+              workspaceId: workspaceId.trim(),
+            }
+          : {
+              dataResidency,
+              webhookEnabled,
+            };
+
+    try {
+      await adminRequest(
+        `/api/v1/admin/ai-providers/${provider}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            enabled,
+            endpointConfig,
+            maxJobMicroUsd: usdInputToMicro(maxJobUsd),
+            dailyBudgetMicroUsd: usdInputToMicro(dailyUsd),
+            monthlyBudgetMicroUsd: usdInputToMicro(monthlyUsd),
+          }),
+        },
+        z.unknown(),
+      );
+      notifySuccess(isId ? "Konfigurasi provider disimpan." : "Provider settings saved.");
+      await onUpdated();
+    } catch (err) {
+      if (err instanceof AdminApiError && err.code === "ADMIN_REAUTH_REQUIRED") {
+        onReauthRequired(saveConfig);
+        return;
+      }
+      setError(
+        err instanceof AdminApiError
+          ? err.message
+          : (isId ? "Gagal menyimpan konfigurasi provider." : "Failed to save provider settings."),
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    await saveConfig();
+  }
+
+  async function runConnectionTest() {
+    if (testing) return;
+    setTesting(true);
+    try {
+      const res = await adminRequest(
+        `/api/v1/admin/ai-providers/${provider}/test-connection`,
+        { method: "POST" },
+        z.object({ ok: z.boolean(), status: z.string(), error: z.string().nullable().optional() }),
+      );
+      if (res.ok) {
+        notifySuccess(isId ? `Koneksi ${snapshot.displayName} berhasil (${res.status}).` : `${snapshot.displayName} connected (${res.status}).`);
+      } else {
+        notifyError(res.error || (isId ? `Tes koneksi gagal (${res.status}).` : `Connection check failed (${res.status}).`));
+      }
+      await onUpdated();
+    } catch {
+      notifyError(isId ? "Gagal menjalankan tes koneksi." : "Failed to run connection test.");
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  const healthTone =
+    config.lastHealthStatus === "CONNECTED"
+      ? "success"
+      : config.lastHealthStatus
+        ? "danger"
+        : "neutral";
+
+  return (
+    <form className={workspace.panel} onSubmit={handleSubmit} style={{ padding: "1.1rem", display: "grid", gap: "0.95rem" }}>
+      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
+        <div>
+          <h3 className={workspace.cardTitle} style={{ margin: 0 }}>
+            {isId ? "Pengaturan Dinamis & Endpoint" : "Dynamic Provider Settings & Endpoints"}
+          </h3>
+          <p className={styles.muted} style={{ margin: "0.2rem 0 0" }}>
+            {isId ? "Endpoint resmi tervalidasi allowlist:" : "Allowlisted official API endpoint:"}{" "}
+            <code>{config.resolvedBaseUrl}</code>
+          </p>
+        </div>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <AdminStatus tone={healthTone}>
+            {config.lastHealthStatus ?? (isId ? "Belum diuji" : "Not tested")}
+          </AdminStatus>
+          <button type="button" className={workspace.secondary} disabled={testing} onClick={() => void runConnectionTest()}>
+            <Icon name="refresh" size={14} />
+            {testing ? (isId ? "Menguji..." : "Testing...") : (isId ? "Tes Koneksi (Gratis)" : "Test Connection (Free)")}
+          </button>
+        </div>
+      </header>
+
+      {config.lastHealthCheckedAt && (
+        <small className={styles.muted}>
+          {isId ? "Pengecekan terakhir" : "Last checked"}: {formatAppDateTime(config.lastHealthCheckedAt, isId ? "id" : "en")}
+          {config.lastHealthError ? ` — ${config.lastHealthError}` : ""}
+        </small>
+      )}
+
+      <label className={styles.checkbox}>
+        <input type="checkbox" checked={enabled} disabled={saving} onChange={(e) => setEnabled(e.target.checked)} />
+        {isId ? `Aktifkan provider ${snapshot.displayName}` : `Enable ${snapshot.displayName} provider`}
+      </label>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "0.75rem" }}>
+        {provider === "vertex" && (
+          <>
+            <label>
+              <FieldCaption>{isId ? "Mode Autentikasi" : "Auth Mode"}</FieldCaption>
+              <select disabled={saving} value={authMode} onChange={(e) => setAuthMode(e.target.value as typeof authMode)}>
+                <option value="auto">{isId ? "Otomatis (DB Pool -> Server ADC/WIF)" : "Auto (DB Pool -> Server ADC/WIF)"}</option>
+                <option value="db_pool">{isId ? "Hanya Pool JSON Terenkripsi DB" : "Encrypted DB JSON Pool Only"}</option>
+                <option value="adc_env">{isId ? "Hanya Server ADC / WIF / Secret File" : "Server ADC / WIF / Secret File Only"}</option>
+              </select>
+            </label>
+            <label>
+              <FieldCaption>GCP Project ID</FieldCaption>
+              <input disabled={saving} maxLength={64} placeholder="my-kisalora-prod" value={projectId} onChange={(e) => setProjectId(e.target.value)} />
+            </label>
+            <label>
+              <FieldCaption>{isId ? "Region LLM & Gambar" : "LLM & Image Location"}</FieldCaption>
+              <select disabled={saving} value={location} onChange={(e) => setLocation(e.target.value)}>
+                {VERTEX_LOCATIONS.map((loc) => <option key={loc} value={loc}>{loc}</option>)}
+              </select>
+            </label>
+            <label>
+              <FieldCaption>{isId ? "Region Video (Veo)" : "Video Location (Veo)"}</FieldCaption>
+              <select disabled={saving} value={videoLocation} onChange={(e) => setVideoLocation(e.target.value)}>
+                {VERTEX_VIDEO_LOCATIONS.map((loc) => <option key={loc} value={loc}>{loc}</option>)}
+              </select>
+            </label>
+            <label>
+              <FieldCaption>{isId ? "GCS Bucket Video (Opsional)" : "GCS Video URI (Optional)"}</FieldCaption>
+              <input disabled={saving} maxLength={256} placeholder="gs://my-bucket/veo-output/" value={videoStorageUri} onChange={(e) => setVideoStorageUri(e.target.value)} />
+            </label>
+          </>
+        )}
+
+        {provider === "alibaba" && (
+          <>
+            <label>
+              <FieldCaption>{isId ? "Region Model Studio" : "Model Studio Region"}</FieldCaption>
+              <select disabled={saving} value={alibabaRegion} onChange={(e) => setAlibabaRegion(e.target.value)}>
+                {ALIBABA_REGIONS.map((r) => <option key={r} value={r}>{r}</option>)}
+              </select>
+            </label>
+            <label>
+              <FieldCaption>{isId ? "Mode Endpoint" : "Endpoint Mode"}</FieldCaption>
+              <select disabled={saving} value={endpointMode} onChange={(e) => setEndpointMode(e.target.value as typeof endpointMode)}>
+                <option value="dashscope_intl">
+                  {isId ? "DashScope Internasional (Standar)" : "DashScope International (Standard)"}
+                </option>
+                <option value="workspace_maas">
+                  {isId ? "Workspace MaaS (ID Workspace Kustom)" : "Workspace MaaS (Custom Workspace ID)"}
+                </option>
+              </select>
+            </label>
+            {endpointMode === "workspace_maas" && (
+              <label>
+                <FieldCaption>Workspace ID</FieldCaption>
+                <input disabled={saving} maxLength={64} placeholder="ws-abc12345" value={workspaceId} onChange={(e) => setWorkspaceId(e.target.value)} />
+              </label>
+            )}
+          </>
+        )}
+
+        {provider === "elevenlabs" && (
+          <>
+            <label>
+              <FieldCaption>{isId ? "Data Residency" : "Data Residency"}</FieldCaption>
+              <select disabled={saving} value={dataResidency} onChange={(e) => setDataResidency(e.target.value as typeof dataResidency)}>
+                {ELEVENLABS_RESIDENCIES.map((r) => <option key={r} value={r}>{r.toUpperCase()}</option>)}
+              </select>
+            </label>
+            <label className={styles.checkbox} style={{ alignSelf: "end", paddingBottom: "0.45rem" }}>
+              <input type="checkbox" checked={webhookEnabled} disabled={saving} onChange={(e) => setWebhookEnabled(e.target.checked)} />
+              {isId ? "Aktifkan ElevenLabs Webhook" : "Enable ElevenLabs Webhooks"}
+            </label>
+          </>
+        )}
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "0.75rem" }}>
+        <label>
+          <FieldCaption>{isId ? "Batas Maks / Job (USD)" : "Max Cost / Job (USD)"}</FieldCaption>
+          <input type="number" step="0.01" min="0.01" disabled={saving} placeholder="e.g. 5.00" value={maxJobUsd} onChange={(e) => setMaxJobUsd(e.target.value)} />
+        </label>
+        <label>
+          <FieldCaption>{isId ? "Anggaran Harian (USD)" : "Daily Budget Cap (USD)"}</FieldCaption>
+          <input type="number" step="0.1" min="0.01" disabled={saving} placeholder="e.g. 25.00" value={dailyUsd} onChange={(e) => setDailyUsd(e.target.value)} />
+        </label>
+        <label>
+          <FieldCaption>{isId ? "Anggaran Bulanan (USD)" : "Monthly Budget Cap (USD)"}</FieldCaption>
+          <input type="number" step="1" min="0.01" disabled={saving} placeholder="e.g. 300.00" value={monthlyUsd} onChange={(e) => setMonthlyUsd(e.target.value)} />
+        </label>
+      </div>
+
+      {error && <p className={styles.error} role="alert" style={{ margin: 0 }}>{error}</p>}
+
+      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+        <button type="submit" className={workspace.primary} disabled={saving}>
+          <Icon name="save" size={15} />
+          {saving ? (isId ? "Menyimpan..." : "Saving...") : (isId ? "Simpan Pengaturan Provider" : "Save Provider Settings")}
+        </button>
+      </div>
+    </form>
+  );
+}

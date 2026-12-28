@@ -125,7 +125,29 @@ export function AdminOverview({ copy, locale, overview, statuses }: {
           { label: copy.dailyBudget, value: budget(overview.provider.dailyBudgetMicroUsd) },
           { label: copy.costThisMonthLabel, value: money(overview.provider.estimatedSpendMonthMicroUsd) },
           { label: copy.monthlyBudget, value: budget(overview.provider.monthlyBudgetMicroUsd) },
-        ]} />
+        ]}>
+        <dl className={styles.panelFacts} style={{ marginTop: "0.75rem" }}>
+          {(["elevenlabs", "vertex", "alibaba"] as const).map((providerKey) => {
+            const p = overview.provider.byProvider[providerKey];
+            const label = providerKey === "elevenlabs"
+              ? "ElevenLabs"
+              : providerKey === "vertex"
+                ? "Vertex AI"
+                : "Alibaba Model Studio";
+            const monthTotal = p.monthCommittedMicroUsd + p.monthReservedMicroUsd;
+            const todayTotal = p.todayCommittedMicroUsd + p.todayReservedMicroUsd;
+            return (
+              <div key={providerKey}>
+                <dt>{label}</dt>
+                <dd>{money(todayTotal)} / {money(monthTotal)}</dd>
+                <dd className={styles.factNote}>
+                  {copy.dailyBudget}: {budget(p.dailyBudgetMicroUsd)} · {copy.monthlyBudget}: {budget(p.monthlyBudgetMicroUsd)}
+                </dd>
+              </div>
+            );
+          })}
+        </dl>
+      </OverviewPanel>
       <OverviewPanel icon="drive" title={copy.mediaAndRecovery} id="admin-storage" paired
         metadata={<dl className={styles.sectionMetadata}><dt>{copy.storageBackendLabel}</dt><dd>{overview.storage.backend.toUpperCase()}</dd></dl>}
         facts={[

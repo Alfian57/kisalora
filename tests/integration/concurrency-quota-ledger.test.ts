@@ -266,7 +266,7 @@ describe("concurrency, quota, credit ledger, and billing webhook invariants", ()
     );
     expect(original).toMatchObject({
       status: "PENDING",
-      priceCents: 1200,
+      priceCents: 1299,
       voucherCode: null,
     });
 
@@ -512,7 +512,7 @@ describe("concurrency, quota, credit ledger, and billing webhook invariants", ()
           metadata: { kisalora_intent_id: "not-a-checkout-intent" },
           product_cart: [{ product_id: "subscription-starter-test", quantity: 1 }],
           currency: "USD",
-          total_amount: 1200,
+          total_amount: 1299,
           checkout_session_id: "renewal-session-c11",
           subscription_ids: [subId],
           service_periods: [
@@ -625,7 +625,7 @@ describe("concurrency, quota, credit ledger, and billing webhook invariants", ()
         ),
       ),
     );
-    expect(quotes.every((q) => q.creditAmount === 10)).toBe(true);
+    expect(quotes.every((q) => q.creditAmount === 9)).toBe(true);
 
     const outcomes = await Promise.allSettled(
       quotes.map(({ quoteId }) =>
@@ -658,15 +658,15 @@ describe("concurrency, quota, credit ledger, and billing webhook invariants", ()
     const byId = new Map(perGrant.map((row) => [row.grantId, row]));
     expect(byId.get(ids.expiredId)).toMatchObject({ available: 0, reserved: 0 });
     expect(byId.get(ids.expiringSubId)).toMatchObject({ available: 0, reserved: 15 });
-    expect(byId.get(ids.topUpId)).toMatchObject({ available: 5, reserved: 5 });
+    expect(byId.get(ids.topUpId)).toMatchObject({ available: 7, reserved: 3 });
 
     const [{ totalAllocated }] = await db
       .select({ totalAllocated: sql<number>`COALESCE(SUM(${creditAllocations.amount}), 0)`.mapWith(Number) })
       .from(creditAllocations)
       .innerJoin(creditReservations, eq(creditReservations.jobId, creditAllocations.jobId))
       .where(eq(creditReservations.ownerUserId, account.id));
-    expect(totalAllocated).toBe(20);
-    expect(await readUsage(db, account.id, now)).toMatchObject({ available: 5, reserved: 20 });
+    expect(totalAllocated).toBe(18);
+    expect(await readUsage(db, account.id, now)).toMatchObject({ available: 7, reserved: 18 });
 
     // Clean up reserved jobs so the account finishes settled.
     for (const entry of accepted) {

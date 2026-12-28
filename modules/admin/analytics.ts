@@ -6,12 +6,12 @@ import {
   checkoutIntents,
   creditGrants,
   creditLedger,
-  elevenlabsApiKeys,
   generationJobs,
   generationQuotes,
   mockSubscriptions,
   plans,
   portfolioEntries,
+  providerApiKeys,
   referrals,
   renderJobs,
   stories,
@@ -107,6 +107,8 @@ export type AdminAnalyticsReport = {
     rendersCompleted: number;
     publishedPortfolios: number;
     portfolioViews: number;
+    providerKeysTotal: number;
+    providerKeysHealthy: number;
     elevenlabsKeysTotal: number;
     elevenlabsKeysHealthy: number;
   };
@@ -326,8 +328,10 @@ export async function getAdminAnalytics(range: AnalyticsRange = "30d", now = new
       }).from(portfolioEntries).where(eq(portfolioEntries.published, true)),
       db.select({
         total: count(),
-        healthy: sql<number>`count(*) FILTER (WHERE ${elevenlabsApiKeys.enabled} = true AND ${elevenlabsApiKeys.consecutiveErrors} = 0)`.mapWith(Number),
-      }).from(elevenlabsApiKeys),
+        healthy: sql<number>`count(*) FILTER (WHERE ${providerApiKeys.enabled} = true AND ${providerApiKeys.consecutiveErrors} = 0)`.mapWith(Number),
+        elTotal: sql<number>`count(*) FILTER (WHERE ${providerApiKeys.provider} = 'elevenlabs')`.mapWith(Number),
+        elHealthy: sql<number>`count(*) FILTER (WHERE ${providerApiKeys.provider} = 'elevenlabs' AND ${providerApiKeys.enabled} = true AND ${providerApiKeys.consecutiveErrors} = 0)`.mapWith(Number),
+      }).from(providerApiKeys),
     ]),
     db.select({
       userId: userOnboardingResponses.userId,
@@ -506,8 +510,10 @@ export async function getAdminAnalytics(range: AnalyticsRange = "30d", now = new
       rendersCompleted: Number(renderCount?.c ?? 0),
       publishedPortfolios: Number(portfolioStats?.c ?? 0),
       portfolioViews: Number(portfolioStats?.views ?? 0),
-      elevenlabsKeysTotal: Number(elKeyStats?.total ?? 0),
-      elevenlabsKeysHealthy: Number(elKeyStats?.healthy ?? 0),
+      providerKeysTotal: Number(elKeyStats?.total ?? 0),
+      providerKeysHealthy: Number(elKeyStats?.healthy ?? 0),
+      elevenlabsKeysTotal: Number(elKeyStats?.elTotal ?? 0),
+      elevenlabsKeysHealthy: Number(elKeyStats?.elHealthy ?? 0),
     },
     recentOnboarding: recentOnboardingRows.map((r) => ({
       ...r,

@@ -73,7 +73,7 @@ export function CharacterReferenceSheet({
   editable: boolean;
   aiAllowed?: boolean;
   fullReferenceKit?: boolean;
-  provider: "mock" | "elevenlabs";
+  provider: "mock" | "live";
   customLookKinds?: CustomTaxonomyItem[];
   slots: SlotItem[];
   looks?: CustomLookItem[];
@@ -248,7 +248,7 @@ export function CharacterReferenceSheet({
     accepted: boolean,
   ) {
     if (!editable || generatingSlots[slot]) return;
-    if (provider === "elevenlabs" && !accepted) return;
+    if (provider === "live" && !accepted) return;
     setGeneratingSlots((prev) => ({ ...prev, [slot]: "starting" }));
     try {
       const res = await fetch(`/api/v1/character-versions/${versionId}/references/generate`, {
@@ -258,7 +258,7 @@ export function CharacterReferenceSheet({
           slot,
           ...(slot === "masterSheet" ? { sheetMode, organicRealism } : { organicRealism }),
           ...(slot === "accessoriesSheet" && accessoryItems.length > 0 ? { accessoryItems } : {}),
-          ...(provider === "elevenlabs" && accepted ? { providerProcessingAccepted: true as const } : {}),
+          ...(provider === "live" && accepted ? { providerProcessingAccepted: true as const } : {}),
         }),
       });
       if (!res.ok) {
@@ -315,7 +315,7 @@ export function CharacterReferenceSheet({
 
   function confirmPendingAction() {
     if (!pendingAction) return;
-    if (provider === "elevenlabs" && !consentAccepted) return;
+    if (provider === "live" && !consentAccepted) return;
     const action = pendingAction;
     setPendingAction(null);
     void executeSlotGeneration(action.slot, action.label, action.idempotencyKey, consentAccepted);
@@ -728,7 +728,7 @@ export function CharacterReferenceSheet({
             {isId ? "Mode mock aktif — hasil bersifat simulasi deterministik." : "Mock mode active — output is a deterministic simulation."}
           </p>
         )}
-        {provider === "elevenlabs" && (
+        {provider === "live" && (
           <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 12 }}>
             <input
               type="checkbox"
@@ -737,8 +737,8 @@ export function CharacterReferenceSheet({
             />
             <span>
               {isId
-                ? "Saya menyetujui prompt dan gambar referensi diproses oleh penyedia AI eksternal (ElevenLabs)."
-                : "I agree to send the prompt and reference images to the external AI provider (ElevenLabs) for processing."}
+                ? "Saya menyetujui prompt dan gambar referensi diproses oleh penyedia AI eksternal (Vertex AI / Alibaba Model Studio)."
+                : "I agree to send the prompt and reference images to the external AI provider (Vertex AI / Alibaba Model Studio) for processing."}
             </span>
           </label>
         )}
@@ -749,7 +749,7 @@ export function CharacterReferenceSheet({
           <button
             type="button"
             className={prodCss.primary}
-            disabled={quoteLoading || Boolean(quotePreview?.insufficient) || (provider === "elevenlabs" && !consentAccepted)}
+            disabled={quoteLoading || Boolean(quotePreview?.insufficient) || (provider === "live" && !consentAccepted)}
             onClick={confirmPendingAction}
           >
             {isId ? "Lanjutkan Generate" : "Confirm & Generate"}

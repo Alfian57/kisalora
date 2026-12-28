@@ -12,7 +12,7 @@ flowchart TD
   PG --> W[Node.js background worker]
   W --> FS
   W --> PG
-  W --> F[fal.ai image/video/voice]
+  W --> F[Multi-Provider AI: ElevenLabs + Vertex AI + Alibaba Model Studio]
   WEB --> PAY[Payment provider checkout]
   F -->|verified webhook| WEB
   PAY -->|verified webhook| WEB
@@ -23,7 +23,7 @@ flowchart TD
 ```
 
 ## Stack (initial)
-Next.js App Router / strict TypeScript / Node.js LTS (pin compatible version, e.g. Node 22.12+ if relevant for installed pg-boss version); Bun with committed `bun.lock`; Tailwind CSS v4, shadcn/ui, Lucide, next/font; next-intl; TanStack Query for remote query cache/client mutations; Zustand only UI/editor state; React Hook Form + Zod; PostgreSQL (supported version, pin image major), Drizzle ORM + migrations; Better Auth; pg-boss; local stream filesystem; Sharp, FFmpeg/FFprobe; fal.ai JS SDK; Dodo checkout candidate behind adapter; Nodemailer SMTP with Mailpit for dev/test and Postfix for production; Pino structured logs; Vitest, Playwright, ESLint, Prettier, Docker Compose, Nginx, GitHub Actions + GHCR. Choose stable compatible versions at implementation; do not pin fake/obsolete packages based on mockups.
+Next.js App Router / strict TypeScript / Node.js LTS (pin compatible version, e.g. Node 22.12+ if relevant for installed pg-boss version); Bun with committed `bun.lock`; Tailwind CSS v4, shadcn/ui, Lucide, next/font; next-intl; TanStack Query for remote query cache/client mutations; Zustand only UI/editor state; React Hook Form + Zod; PostgreSQL 17, Drizzle ORM + migrations; Better Auth; pg-boss; local stream filesystem or S3-compatible storage; Sharp, FFmpeg/FFprobe; native `fetch` + `google-auth-library` (for Vertex AI OAuth2/ADC/WIF); Dodo Payments adapter; Nodemailer SMTP with Mailpit for dev/test and Postfix for production; Vitest, Playwright, ESLint, Docker Compose, Nginx, GitHub Actions + GHCR.
 
 ## Repository layout
 ```text
@@ -71,15 +71,26 @@ NODE_ENV=development
 APP_URL=http://localhost:3000
 DATABASE_URL=
 BETTER_AUTH_SECRET=
+SECRETS_ENCRYPTION_KEY=
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 STORAGE_ROOT=/srv/kisalora/storage
 STORAGE_MAX_DISK_BYTES=
 STORAGE_MIN_FREE_BYTES=
 AI_PROVIDER_MODE=mock
-FAL_KEY=
-AI_DAILY_BUDGET_USD=
-AI_MONTHLY_BUDGET_USD=
+AI_LLM_PROVIDER_MODE=mock
+ELEVENLABS_API_KEY=
+ELEVENLABS_DAILY_BUDGET_MICRO_USD=
+ELEVENLABS_MONTHLY_BUDGET_MICRO_USD=
+VERTEX_AI_PROJECT_ID=
+VERTEX_AI_LOCATION=global
+VERTEX_AI_VIDEO_LOCATION=us-central1
+VERTEX_DAILY_BUDGET_MICRO_USD=
+VERTEX_MONTHLY_BUDGET_MICRO_USD=
+ALIBABA_MODEL_STUDIO_API_KEY=
+ALIBABA_MODEL_STUDIO_REGION=ap-southeast-1
+ALIBABA_DAILY_BUDGET_MICRO_USD=
+ALIBABA_MONTHLY_BUDGET_MICRO_USD=
 PAYMENT_PROVIDER_MODE=mock
 DODO_PAYMENTS_API_KEY=
 DODO_WEBHOOK_SECRET=

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/db/connect";
 import {
   creditTopupPacks,
-  elevenlabsApiKeys,
+  providerApiKeys,
   storedImages,
   storyTimelines,
   user,
@@ -23,12 +23,12 @@ import {
   executeCreditResetSchedule,
 } from "@/modules/credit/reset-scheduler";
 import {
-  addElevenLabsKey,
+  addProviderKey,
   checkElevenLabsKeyCredits,
-  ElevenLabsApiError,
-  executeWithElevenLabsKey,
-  listElevenLabsKeys,
-} from "@/modules/generation/providers/elevenlabs-key-pool";
+  executeWithProviderKey,
+  listProviderKeys,
+  ProviderApiError,
+} from "@/modules/generation/providers/key-pool";
 import {
   readPublicPortfolioMedia,
   savePortfolioEntry,
@@ -97,22 +97,22 @@ describe("Growth v2 & ElevenLabs Platform Integration", () => {
 
   it("enforces sticky-until-error ElevenLabs key failover with zero standby pings and manual on-demand credit checks", async () => {
     const db = setup.db;
-    const keyA = await addElevenLabsKey(db, adminId, {
+    const keyA = await addProviderKey(db, adminId, "elevenlabs", {
       label: "Key A Primary",
-      apiKey: "sk_el_primary_aaaaaaaaaaaaaaaa",
+      secret: "sk_el_primary_aaaaaaaaaaaaaaaa",
       priority: 1,
       enabled: true,
       makeActive: true,
     });
-    const keyB = await addElevenLabsKey(db, adminId, {
+    const keyB = await addProviderKey(db, adminId, "elevenlabs", {
       label: "Key B Standby",
-      apiKey: "sk_el_standby_bbbbbbbbbbbbbbbb",
+      secret: "sk_el_standby_bbbbbbbbbbbbbbbb",
       priority: 2,
       enabled: true,
     });
-    const keyC = await addElevenLabsKey(db, adminId, {
+    const keyC = await addProviderKey(db, adminId, "elevenlabs", {
       label: "Key C Reserve",
-      apiKey: "sk_el_reserve_cccccccccccccccc",
+      secret: "sk_el_reserve_cccccccccccccccc",
       priority: 3,
       enabled: true,
     });
@@ -120,7 +120,7 @@ describe("Growth v2 & ElevenLabs Platform Integration", () => {
     // 1. Three consecutive healthy calls MUST stick strictly to Key A (no round-robin, no pings to B/C)
     const usedKeys: string[] = [];
     for (let i = 0; i < 3; i += 1) {
-      const res = await executeWithElevenLabsKey(db, async (apiKey) => {
+      const res = await executeWithProviderKey(db, "elevenlabs", async ({ secret: apiKey }) => {
         usedKeys.push(apiKey);
         return `ok-${i}`;
       });
@@ -132,7 +132,7 @@ describe("Growth v2 & ElevenLabs Platform Integration", () => {
       "sk_el_primary_aaaaaaaaaaaaaaaa",
     ]);
 
-    const rowsAfterHealthy = await listElevenLabsKeys(db);
+    const rowsAfterHealthy = await listProviderKeys(db, "elevenlabs");
     const rowB = rowsAfterHealthy.find((k) => k.id === keyB.id)!;
     const rowC = rowsAfterHealthy.find((k) => k.id === keyC.id)!;
     expect(rowB.lastUsedAt).toBeNull();
@@ -140,10 +140,17 @@ describe("Growth v2 & ElevenLabs Platform Integration", () => {
 
     // 2. When Key A hits HTTP 429, failover rotates atomically to Key B and sticks there!
     const failoverCalls: string[] = [];
-    const failoverRes = await executeWithElevenLabsKey(db, async (apiKey) => {
+    const failoverRes = await executeWithProviderKey(db, "elevenlabs", async ({ secret: apiKey }) => {
       failoverCalls.push(apiKey);
       if (apiKey === "sk_el_primary_aaaaaaaaaaaaaaaa") {
-        throw new ElevenLabsApiError("Quota exceeded", 429, "HTTP_429", true);
+        throw new ProviderApiError({
+          provider: "elevenlabs",
+          message: "Quota exceeded",
+          status: 429,
+          code: "ELEVENLABS_RATE_LIMIT",
+          category: "RATE_LIMIT",
+          shouldFailover: true,
+        });
       }
       return "recovered-on-b";
     });
@@ -155,13 +162,13 @@ describe("Growth v2 & ElevenLabs Platform Integration", () => {
     ]);
 
     // Next healthy call stays pinned to Key B (NOT back to A, NOT to C)
-    const afterFailover = await executeWithElevenLabsKey(db, async (apiKey) => apiKey);
+    const afterFailover = await executeWithProviderKey(db, "elevenlabs", async ({ secret: apiKey }) => apiKey);
     expect(afterFailover.keyId).toBe(keyB.id);
     expect(afterFailover.result).toBe("sk_el_standby_bbbbbbbbbbbbbbbb");
 
     // 3. On-demand manual credit check calls ONLY GET /v1/user/subscription for Key B
     const fetchCalls: Array<{ url: string; apiKey: string | null }> = [];
-    const fakeFetch: typeof fetch = async (input, init) => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       const headers = new Headers(init?.headers);
       fetchCalls.push({ url, apiKey: headers.get("xi-api-key") });
@@ -174,17 +181,22 @@ describe("Growth v2 & ElevenLabs Platform Integration", () => {
         }),
         { status: 200, headers: { "content-type": "application/json" } },
       );
-    };
-    const checked = await checkElevenLabsKeyCredits(db, keyB.id, fakeFetch);
-    expect(fetchCalls).toHaveLength(1);
-    expect(fetchCalls[0]!.url).toContain("/v1/user/subscription");
-    expect(fetchCalls[0]!.apiKey).toBe("sk_el_standby_bbbbbbbbbbbbbbbb");
-    expect(checked.cachedRemainingCredits).toBe(85_000);
-    expect(checked.cachedCreditLimit).toBe(100_000);
-    expect(checked.cachedTier).toBe("creator");
+    });
+    try {
+      const checked = await checkElevenLabsKeyCredits(db, adminId, keyB.id);
+      expect(checked.ok).toBe(true);
+      expect(fetchCalls).toHaveLength(1);
+      expect(fetchCalls[0]!.url).toContain("/v1/user/subscription");
+      expect(fetchCalls[0]!.apiKey).toBe("sk_el_standby_bbbbbbbbbbbbbbbb");
+      expect(checked.key.cachedRemainingCredits).toBe(85_000);
+      expect(checked.key.cachedCreditLimit).toBe(100_000);
+      expect(checked.key.cachedTier).toBe("creator");
+    } finally {
+      fetchSpy.mockRestore();
+    }
 
     // Verify raw encrypted column never contains plaintext key
-    const [rawRow] = await db.select().from(elevenlabsApiKeys).where(eq(elevenlabsApiKeys.id, keyB.id));
+    const [rawRow] = await db.select().from(providerApiKeys).where(eq(providerApiKeys.id, keyB.id));
     expect(rawRow!.encryptedKey).not.toContain("sk_el_standby_bbbbbbbbbbbbbbbb");
   });
 

@@ -43,22 +43,29 @@ describe("paid-only AI Auto Caption entitlement, credit ledger, and mock generat
   beforeAll(async () => {
     setup = await startTestDatabase();
     state.db = setup.db;
-    const whisper = modelRegistry.find((m) => m.code === "audio-whisper")!;
-    await setup.db.insert(generationModelCatalog).values({
-      code: whisper.code,
-      version: 1,
-      active: true,
-      enabled: true,
-      credits: whisper.credits,
-      kind: whisper.kind,
-      displayName: whisper.displayName,
-      provider: whisper.provider,
-      endpoint: whisper.endpoint,
-      tier: whisper.tier,
-      estimatedCostMicroUsd: whisper.estimatedCostMicroUsd,
-      capabilities: whisper.capabilities,
-      sortOrder: whisper.sortOrder,
-    }).onConflictDoNothing();
+    const scribe = modelRegistry.find((m) => m.code === "audio-scribe")!;
+    const [existingScribe] = await setup.db
+      .select({ version: generationModelCatalog.version })
+      .from(generationModelCatalog)
+      .where(eq(generationModelCatalog.code, scribe.code))
+      .limit(1);
+    if (!existingScribe) {
+      await setup.db.insert(generationModelCatalog).values({
+        code: scribe.code,
+        version: scribe.version,
+        active: true,
+        enabled: true,
+        credits: scribe.credits,
+        kind: scribe.kind,
+        displayName: scribe.displayName,
+        provider: scribe.provider,
+        endpoint: scribe.endpoint,
+        tier: scribe.tier,
+        estimatedCostMicroUsd: scribe.estimatedCostMicroUsd,
+        capabilities: scribe.capabilities,
+        sortOrder: scribe.sortOrder,
+      }).onConflictDoNothing();
+    }
   });
 
   afterAll(async () => {
@@ -138,9 +145,9 @@ describe("paid-only AI Auto Caption entitlement, credit ledger, and mock generat
     });
 
     const quote = await quoteAutoCaption(account.id, story.id, input);
-    expect(quote.credits).toBe(5);
+    expect(quote.credits).toBe(6);
     expect(quote.durationMs).toBe(4000);
-    expect(quote.modelCode).toBe("audio-whisper");
+    expect(quote.modelCode).toBe("audio-scribe");
 
     // Without paid credits (only welcome credits auto-granted), must fail with 403 INSUFFICIENT_CREDITS
     await expect(generateAutoCaptions(account.id, story.id, input)).rejects.toMatchObject({
@@ -163,14 +170,14 @@ describe("paid-only AI Auto Caption entitlement, credit ledger, and mock generat
 
     const result = await generateAutoCaptions(account.id, story.id, input);
     expect(result.provider).toBe("mock");
-    expect(result.creditsCharged).toBe(5);
+    expect(result.creditsCharged).toBe(6);
     expect(result.captions.length).toBeGreaterThan(0);
     expect(result.captions[0].trackId).toBe("C1");
     expect(result.captions[0].captionWords?.length).toBeGreaterThan(0);
 
-    // Append-only credit ledger must contain RESERVE (-5) and COMMIT (-5 reserved)
+    // Append-only credit ledger must contain RESERVE (-6) and COMMIT (-6 reserved)
     const entries = await setup.db.select().from(creditLedger).where(eq(creditLedger.ownerUserId, account.id));
-    expect(entries.some((e) => e.type === "RESERVE" && e.availableDelta === -5)).toBe(true);
-    expect(entries.some((e) => e.type === "COMMIT" && e.reservedDelta === -5)).toBe(true);
+    expect(entries.some((e) => e.type === "RESERVE" && e.availableDelta === -6)).toBe(true);
+    expect(entries.some((e) => e.type === "COMMIT" && e.reservedDelta === -6)).toBe(true);
   });
 });

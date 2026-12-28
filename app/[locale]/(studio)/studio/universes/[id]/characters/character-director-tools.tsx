@@ -19,7 +19,7 @@ type Props = {
   videoIdAssetId?: string | null;
   editable: boolean;
   aiAllowed: boolean;
-  provider: "mock" | "elevenlabs";
+  provider: "mock" | "live";
   onMutated?: () => void;
 };
 
@@ -90,7 +90,7 @@ export function CharacterDirectorTools({
 
   async function runCastingFunnel() {
     if (!aiAllowed || !archetypeNotes.trim() || busy) return;
-    if (provider === "elevenlabs" && !consent) {
+    if (provider === "live" && !consent) {
       notifyError(isId ? "Setujui pemrosesan AI terlebih dahulu." : "Accept AI provider consent first.");
       return;
     }
@@ -105,7 +105,7 @@ export function CharacterDirectorTools({
           archetypeNotes: archetypeNotes.trim(),
           ...(wardrobeHint.trim() ? { wardrobeHint: wardrobeHint.trim() } : {}),
           organicRealism: true,
-          ...(provider === "elevenlabs" ? { providerProcessingAccepted: true } : {}),
+          ...(provider === "live" ? { providerProcessingAccepted: true } : {}),
         }),
       });
       if (!res.ok) {
@@ -114,8 +114,8 @@ export function CharacterDirectorTools({
       }
       notifySuccess(
         isId
-          ? "4-Face Casting Funnel (5 cr) masuk antrean — 4 wajah akan di-slice otomatis (0 cr)."
-          : "4-Face Casting Funnel (5 cr) queued — 4 faces will auto-slice (0 cr).",
+          ? "4-Face Casting Funnel (4 cr) masuk antrean — 4 wajah akan di-slice otomatis (0 cr)."
+          : "4-Face Casting Funnel (4 cr) queued — 4 faces will auto-slice (0 cr).",
       );
       setOpenTool("");
       router.refresh();
@@ -142,7 +142,7 @@ export function CharacterDirectorTools({
       notifyError(isId ? "Masukkan minimal 2 karakter (1 per baris)." : "Enter at least 2 members (1 per line).");
       return;
     }
-    if (provider === "elevenlabs" && !consent) {
+    if (provider === "live" && !consent) {
       notifyError(isId ? "Setujui pemrosesan AI terlebih dahulu." : "Accept AI provider consent first.");
       return;
     }
@@ -157,7 +157,7 @@ export function CharacterDirectorTools({
           members,
           ...(masterAssetId ? { leaderReferenceAssetId: masterAssetId } : {}),
           organicRealism: true,
-          ...(provider === "elevenlabs" ? { providerProcessingAccepted: true } : {}),
+          ...(provider === "live" ? { providerProcessingAccepted: true } : {}),
         }),
       });
       if (!res.ok) {
@@ -165,7 +165,7 @@ export function CharacterDirectorTools({
         return;
       }
       notifySuccess(
-        isId ? "Supporting Cast Lineup (8 cr) masuk antrean!" : "Supporting Cast Lineup (8 cr) queued!",
+        isId ? "Supporting Cast Lineup (7 cr) masuk antrean!" : "Supporting Cast Lineup (7 cr) queued!",
       );
       setOpenTool("");
       router.refresh();
@@ -176,7 +176,7 @@ export function CharacterDirectorTools({
 
   async function designPersonaVoice() {
     if (!aiAllowed || !characterId || busy) return;
-    if (provider === "elevenlabs" && !consent) {
+    if (provider === "live" && !consent) {
       notifyError(isId ? "Setujui pemrosesan AI terlebih dahulu." : "Accept AI provider consent first.");
       return;
     }
@@ -191,7 +191,7 @@ export function CharacterDirectorTools({
         body: JSON.stringify({
           action: "design",
           ...(vibePrompt.trim() ? { customVibe: vibePrompt.trim() } : {}),
-          ...(provider === "elevenlabs" ? { providerProcessingAccepted: true } : {}),
+          ...(provider === "live" ? { providerProcessingAccepted: true } : {}),
         }),
       });
       if (!res.ok) {
@@ -243,7 +243,7 @@ export function CharacterDirectorTools({
 
   async function generateVideoId() {
     if (!aiAllowed || busy) return;
-    if (provider === "elevenlabs" && !consent) {
+    if (provider === "live" && !consent) {
       notifyError(isId ? "Setujui pemrosesan AI terlebih dahulu." : "Accept AI provider consent first.");
       return;
     }
@@ -254,7 +254,7 @@ export function CharacterDirectorTools({
         headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
         body: JSON.stringify({
           durationSeconds: 5,
-          ...(provider === "elevenlabs" ? { providerProcessingAccepted: true } : {}),
+          ...(provider === "live" ? { providerProcessingAccepted: true } : {}),
         }),
       });
       if (!res.ok) {
@@ -263,8 +263,8 @@ export function CharacterDirectorTools({
       }
       notifySuccess(
         isId
-          ? "Character Video ID 2-Panel masuk antrean! Dipakai sebagai referensi video Seedance."
-          : "2-Panel Character Video ID queued! Ready as a Seedance video reference.",
+          ? "Character Video ID 2-Panel masuk antrean! Siap dipakai sebagai referensi video HappyWan."
+          : "2-Panel Character Video ID queued! Ready as a HappyWan video reference.",
       );
       setOpenTool("");
       router.refresh();
@@ -307,10 +307,10 @@ export function CharacterDirectorTools({
           {aiAllowed && (
             <>
               <button type="button" className={prodCss.btn} onClick={() => setOpenTool(openTool === "casting" ? "" : "casting")}>
-                {isId ? "4-Face Casting (5 cr)" : "4-Face Casting (5 cr)"}
+                {isId ? "4-Face Casting (4 cr)" : "4-Face Casting (4 cr)"}
               </button>
               <button type="button" className={prodCss.btn} onClick={() => setOpenTool(openTool === "lineup" ? "" : "lineup")}>
-                {isId ? "Supporting Lineup (8 cr)" : "Supporting Lineup (8 cr)"}
+                {isId ? "Supporting Lineup (7 cr)" : "Supporting Lineup (7 cr)"}
               </button>
               {characterId && (
                 <button type="button" className={prodCss.btn} onClick={() => setOpenTool(openTool === "voice" ? "" : "voice")}>
@@ -327,10 +327,10 @@ export function CharacterDirectorTools({
         </div>
       </div>
 
-      {openTool && provider === "elevenlabs" && (
+      {openTool && provider === "live" && (
         <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
           <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-          <span>{isId ? "Setuju pemrosesan AI eksternal ElevenLabs." : "Accept ElevenLabs external AI processing."}</span>
+          <span>{isId ? "Setuju pemrosesan AI eksternal (ElevenLabs / Vertex AI / Alibaba)." : "Accept external AI processing (ElevenLabs / Vertex AI / Alibaba)."}</span>
         </label>
       )}
 
@@ -338,8 +338,8 @@ export function CharacterDirectorTools({
         <div style={{ display: "grid", gap: 8 }}>
           <small style={{ color: "#8EC4A0" }}>
             {isId
-              ? "Hasilkan 4 variasi wajah pada latar abu-abu #808080 (5 kredit) — otomatis dipotong menjadi 4 kandidat di Media Library (0 kredit)."
-              : "Generate 4 distinct face candidates on neutral #808080 gray (5 credits) — auto-sliced into 4 portraits in Media Library (0 credits)."}
+              ? "Hasilkan 4 variasi wajah pada latar abu-abu #808080 (4 kredit) — otomatis dipotong menjadi 4 kandidat di Media Library (0 kredit)."
+              : "Generate 4 distinct face candidates on neutral #808080 gray (4 credits) — auto-sliced into 4 portraits in Media Library (0 credits)."}
           </small>
           <input
             value={archetypeNotes}
@@ -353,7 +353,7 @@ export function CharacterDirectorTools({
           />
           <div>
             <button type="button" className={prodCss.primary} disabled={Boolean(busy) || !archetypeNotes.trim()} onClick={() => void runCastingFunnel()}>
-              {busy === "casting" ? (isId ? "Mengantrekan..." : "Queueing...") : (isId ? "Generate 4-Face Grid (5 cr)" : "Generate 4-Face Grid (5 cr)")}
+              {busy === "casting" ? (isId ? "Mengantrekan..." : "Queueing...") : (isId ? "Generate 4-Face Grid (4 cr)" : "Generate 4-Face Grid (4 cr)")}
             </button>
           </div>
         </div>
@@ -374,7 +374,7 @@ export function CharacterDirectorTools({
           />
           <div>
             <button type="button" className={prodCss.primary} disabled={Boolean(busy) || !groupName.trim()} onClick={() => void runSupportingLineup()}>
-              {busy === "lineup" ? (isId ? "Mengantrekan..." : "Queueing...") : (isId ? "Generate Lineup 1 Gambar (8 cr)" : "Generate 1-Image Lineup (8 cr)")}
+              {busy === "lineup" ? (isId ? "Mengantrekan..." : "Queueing...") : (isId ? "Generate Lineup 1 Gambar (7 cr)" : "Generate 1-Image Lineup (7 cr)")}
             </button>
           </div>
         </div>
@@ -422,8 +422,8 @@ export function CharacterDirectorTools({
         <div style={{ display: "grid", gap: 8 }}>
           <small style={{ color: "#8EC4A0" }}>
             {isId
-              ? "Buat klip referensi 2-panel (kiri: close-up berbicara, kanan: full-body turnaround) untuk mengunci wajah, gestur & suara di Seedance."
-              : "Generate a 2-panel Video ID clip (left: speaking close-up, right: full-body turnaround) to lock identity & gestures in Seedance."}
+              ? "Buat klip referensi 2-panel (kiri: close-up berbicara, kanan: full-body turnaround) untuk mengunci wajah, gestur & suara pada video referensi HappyWan."
+              : "Generate a 2-panel Video ID clip (left: speaking close-up, right: full-body turnaround) to lock identity & gestures for HappyWan multi-reference video."}
           </small>
           <div>
             <button type="button" className={prodCss.primary} disabled={Boolean(busy)} onClick={() => void generateVideoId()}>

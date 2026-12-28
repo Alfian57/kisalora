@@ -30,7 +30,7 @@ import tabCss from "../characters/character-tabs.module.css";
 
 type Props = {
   id: string; path: string; usage: Usage; isOwner?: boolean; editable: boolean; images: Option[]; stories: Option[];
-  plan: { code: string; limits: PlanLimits }; provider: "mock" | "elevenlabs";
+  plan: { code: string; limits: PlanLimits }; provider: "mock" | "live";
   creativeConfig: NormalizedCreativeConfig;
   connectionsByWorld: Record<string, EntityConnections>;
   connectionsByPlace: Record<string, EntityConnections>;
@@ -97,7 +97,7 @@ export function WorldRecords({
 
   async function submitWorldPropsSheet() {
     if (propsSheetBusy || activeProps.length < 2) return;
-    if (provider === "elevenlabs" && !propsSheetConsent) return;
+    if (provider === "live" && !propsSheetConsent) return;
     setPropsSheetBusy(true);
     try {
       const res = await fetch(`/api/v1/universes/${encodeURIComponent(id)}/props-sheet`, {
@@ -107,7 +107,7 @@ export function WorldRecords({
           "Idempotency-Key": crypto.randomUUID(),
         },
         body: JSON.stringify(
-          provider === "elevenlabs" ? { providerProcessingAccepted: true } : {},
+          provider === "live" ? { providerProcessingAccepted: true } : {},
         ),
       });
       if (!res.ok) {
@@ -716,10 +716,10 @@ export function WorldRecords({
       >
         <p style={{ margin: 0 }}>
           {isId
-            ? `Menggabungkan hingga ${Math.min(activeProps.length, 8)} prop ke dalam 1 gambar 16:9 2K (~8 kredit) lalu memotong otomatis untuk setiap prop di 0 kredit.`
-            : `Combines up to ${Math.min(activeProps.length, 8)} props into ONE 16:9 2K flat-lay sheet (~8 credits) and auto-slices each prop at 0 credits.`}
+            ? `Menggabungkan hingga ${Math.min(activeProps.length, 8)} prop ke dalam 1 gambar 16:9 2K (~7 kredit) lalu memotong otomatis untuk setiap prop di 0 kredit.`
+            : `Combines up to ${Math.min(activeProps.length, 8)} props into ONE 16:9 2K flat-lay sheet (~7 credits) and auto-slices each prop at 0 credits.`}
         </p>
-        {provider === "elevenlabs" && (
+        {provider === "live" && (
           <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 12 }}>
             <input
               type="checkbox"
@@ -728,8 +728,8 @@ export function WorldRecords({
             />
             <span>
               {isId
-                ? "Saya menyetujui prompt diproses oleh penyedia AI eksternal (ElevenLabs)."
-                : "I agree to send the prompt to the external AI provider (ElevenLabs) for processing."}
+                ? "Saya menyetujui prompt diproses oleh penyedia AI eksternal (Vertex AI / Alibaba Model Studio)."
+                : "I agree to send the prompt to the external AI provider (Vertex AI / Alibaba Model Studio) for processing."}
             </span>
           </label>
         )}
@@ -740,7 +740,7 @@ export function WorldRecords({
           <button
             type="button"
             className={css.primary}
-            disabled={propsSheetBusy || (provider === "elevenlabs" && !propsSheetConsent)}
+            disabled={propsSheetBusy || (provider === "live" && !propsSheetConsent)}
             onClick={() => void submitWorldPropsSheet()}
           >
             {propsSheetBusy ? (isId ? "Mengantrekan..." : "Queueing...") : (isId ? "Generate Props Sheet" : "Generate Props Sheet")}

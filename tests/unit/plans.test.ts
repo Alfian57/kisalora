@@ -219,14 +219,15 @@ describe("plans/catalog", () => {
   it("checks model entitlement and resolves the lowest required plan", () => {
     const explorer = plansCatalog[0].limits;
     expect(isModelAllowedForPlan(explorer, "image-draft")).toBe(true);
-    expect(isModelAllowedForPlan(explorer, "image-premium")).toBe(false);
+    expect(isModelAllowedForPlan(explorer, "image-wan-pro")).toBe(false);
     expect(isModelAllowedForPlan({ ...explorer, allowedModelCodes: [] }, "image-draft")).toBe(false);
 
     expect(requiredPlanForModel("image-draft")).toBe("explorer");
     expect(requiredPlanForModel("image-reference")).toBe("starter");
     expect(requiredPlanForModel("audio-scribe")).toBe("starter");
-    expect(requiredPlanForModel("image-premium")).toBe("creator");
-    expect(requiredPlanForModel("llm-claude-sonnet")).toBe("studio");
+    expect(requiredPlanForModel("image-nano-banana-3")).toBe("creator");
+    expect(requiredPlanForModel("video-veo-pro-8s")).toBe("studio");
+    expect(requiredPlanForModel("llm-gemini-pro")).toBe("studio");
     expect(requiredPlanForModel("nonexistent-model")).toBeNull();
   });
 

@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
-import { generationModelCatalog, universes } from "@/db/schema";
+import { aiProviderConfigs, generationModelCatalog, universes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { isModelAllowedForPlan } from "@/modules/plans/catalog";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
@@ -56,16 +56,16 @@ export type SmartAutoRecommendation = {
 };
 
 const PREFERRED_MODELS_BY_SURFACE: Record<SmartAutoSurface, readonly string[]> = {
-  image: ["image-seedream-lite", "image-flash-pro", "image-reference", "image-draft"],
-  video: ["video-preview-4s", "video-5s", "video-seedance-lite-5s", "video-seedance-pro-5s"],
+  image: ["image-wan-standard", "image-reference", "image-qwen-text", "image-draft"],
+  video: ["video-preview-4s", "video-happywan-draft", "video-omni-flash", "video-wan-standard"],
   audio_tts: ["voice-en", "voice-id", "voice-flash", "voice-v3"],
   audio_sfx: ["audio-sfx"],
   audio_music: ["audio-music"],
   audio_dialogue: ["audio-dialogue"],
-  scene: ["llm-deepseek-v3", "llm-gemini-flash", "llm-gpt-mini"],
-  trailer: ["video-5s", "video-seedance-lite-5s", "audio-music"],
-  character: ["image-seedream-lite", "image-flash-pro", "image-reference", "image-draft"],
-  location: ["image-seedream-lite", "image-flash-pro", "image-draft"],
+  scene: ["llm-qwen-flash", "llm-gemini-flash-lite", "llm-qwen-plus", "llm-gemini-flash"],
+  trailer: ["video-omni-flash", "video-wan-standard", "video-preview-4s", "audio-music"],
+  character: ["image-wan-standard", "image-reference", "image-nano-banana-3", "image-draft"],
+  location: ["image-wan-standard", "image-reference", "image-qwen-text", "image-draft"],
 };
 
 function pickAspectRatio(surface: SmartAutoSurface, platform?: string, intent = ""): string {
@@ -112,13 +112,22 @@ export async function resolveSmartAuto(
     .limit(1);
   if (!universe) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
-  const [effective, activeModels] = await Promise.all([
+  const [effective, rawActiveModels, providerRows] = await Promise.all([
     db.transaction((tx) => readEffectivePlan(tx, universe.ownerUserId, new Date(), universeId)),
     db
-      .select({ code: generationModelCatalog.code, displayName: generationModelCatalog.displayName, kind: generationModelCatalog.kind })
+      .select({
+        code: generationModelCatalog.code,
+        displayName: generationModelCatalog.displayName,
+        kind: generationModelCatalog.kind,
+        provider: generationModelCatalog.provider,
+      })
       .from(generationModelCatalog)
       .where(and(eq(generationModelCatalog.active, true), eq(generationModelCatalog.enabled, true))),
+    db.select({ provider: aiProviderConfigs.provider, enabled: aiProviderConfigs.enabled }).from(aiProviderConfigs),
   ]);
+
+  const disabledProviders = new Set<string>(providerRows.filter((p) => !p.enabled).map((p) => p.provider));
+  const activeModels = rawActiveModels.filter((m) => !disabledProviders.has(m.provider));
 
   const activeByCode = new Map(activeModels.map((m) => [m.code, m]));
   const preferred = PREFERRED_MODELS_BY_SURFACE[input.surface];

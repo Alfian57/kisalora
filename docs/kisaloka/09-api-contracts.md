@@ -84,7 +84,7 @@ Pagination cursor + limit default 20 max 100; filters validated and scoped; stab
 | POST | /character-versions/:id/looks/sheet | generate 1-image 2K Character Lookbook Sheet (2–4 alternate looks) + 0-cr Sharp slice |
 | POST | /scenes/:id/preview-sheet | generate 1-image 2K Storyboard Contact Sheet (up to 6 shots) + 0-cr Sharp slice into `previewPictureId` |
 | POST | /scenes/:id/dialogue-batch | batch all spoken lines of a scene into 1 ElevenLabs `audio-dialogue` job |
-| POST | /shots/:id/draft-preview | generate 480p 4s Draft Motion Preview (`video-preview-4s`, 44 cr) or promote preview to final (0 cr) |
+| POST | /shots/:id/draft-preview | generate 720p 4s Draft Motion Preview (`video-preview-4s`, 29 cr) or promote preview to final (0 cr) |
 | POST | /universes/:id/props-sheet | generate 1-image 2K World Props Consolidated Sheet (2–8 props) + 0-cr Sharp slice |
 | GET | /ai/models | enabled allowed models & capability/credit rules, no keys |
 | POST | /generation/quote | exact server quote + warnings |
@@ -116,10 +116,18 @@ Pagination cursor + limit default 20 max 100; filters validated and scoped; stab
 | POST | /admin/plans/:id/activate | activate a verified version for new checkout requests |
 | GET | /admin/models | admin-only versioned generation settings |
 | PATCH | /admin/models/:code | publish an enabled/credit-cost model version + audit |
+| POST | /admin/models/sync | rate-limited multi-provider catalog sync (33 models) + audit |
+| GET,POST | /admin/reauth | check or verify admin password step-up re-auth (15-min HTTP-only cookie) |
+| GET | /admin/ai-providers | 3-provider status, dynamic allowlisted config, masked credentials & USD spend summary |
+| PATCH | /admin/ai-providers/:provider | step-up protected dynamic provider config, region/workspace/authMode & budget caps + audit |
+| POST | /admin/ai-providers/:provider/test-connection | free read-only provider connection & auth check + audit |
+| GET,POST | /admin/ai-providers/:provider/keys | list masked keys or add encrypted API key / Vertex SA/WIF JSON (step-up protected) + audit |
+| PATCH,DELETE | /admin/ai-providers/:provider/keys/:keyId | rotate, prioritize, toggle, clear cooldown, or delete encrypted credential (step-up protected) + audit |
+| POST | /admin/ai-providers/:provider/keys/:keyId/check | on-demand per-key credit/health verification + audit |
 | PATCH | /admin/billing-reviews/:id | reconcile a payment exception, optionally granting audited compensation |
 | GET,PATCH | /admin/portfolio | read the moderation queue and record an audited decision |
 
-Auth handler /api/auth/[...all] managed by Better Auth; only safe configured callbacks. Webhooks /api/webhooks/fal and /api/webhooks/payment: raw body bounded, verify signatures/replay rules as documented, durable insert/inbox, idempotent processing; no user cookie requirement on signed integrations. Health /healthz and /readyz minimal safe outputs; do not leak config.
+Auth handler /api/auth/[...all] managed by Better Auth; only safe configured callbacks. Webhooks `/api/webhooks/elevenlabs` and `/api/webhooks/payment`: raw body bounded, verify HMAC-SHA256 signatures/replay rules as documented, durable insert/inbox, idempotent processing; no user cookie requirement on signed integrations. Health /healthz and /readyz minimal safe outputs; do not leak config.
 
 `POST /api/v1/me/password` accepts `{currentPassword,newPassword}` from a verified same-origin session. New passwords must be 12–128 characters; a successful change revokes other sessions and clears the forced-rotation flag. Password reset also clears that flag. This endpoint remains available while other authenticated APIs are gated.
 
@@ -127,7 +135,7 @@ Both email-verification operations require a same-origin request and a 30-minute
 
 The current manual studio accepts a single multipart `file` per upload. It stores JPEG, PNG, and WebP originals as immutable images. The initial logical asset and its single immutable version share an ID. `GET /assets/:id/content?download` serves the original as an attachment. Storyboard project exports return JSON with `schemaVersion`, project structure, reference metadata, and per-shot prompts. Download the originals separately.
 
-The current generation catalog exposes `image-draft`, `image-reference`, `video-5s`, `video-10s`, `voice-en`, and `voice-id`. A quote accepts a prompt or TTS text and at most one approved private image version from the same universe. Video requires that reference; voice accepts English or Indonesian text. `providerProcessingAccepted: true` is required when Fal is enabled. Mock and Fal results share the persistent job status contract: `QUEUED`, `PROCESSING`, `SAVING`, `COMPLETED`, `FAILED`, `CANCELLED`, or `RECONCILIATION`. Mock files are local outputs and are marked as mock media.
+The active generation catalog exposes 33 models across ElevenLabs Creator (audio + lip-sync), Google Vertex AI (Nano Banana image, Veo 3.1 / Gemini Omni video, Gemini LLM/Vision), and Alibaba Cloud Model Studio (Z-Image, Wan 2.7, Qwen-Image, HappyWan, Qwen LLM). `providerProcessingAccepted: true` is required when live AI mode (`AI_PROVIDER_MODE=live` / `AI_LLM_PROVIDER_MODE=live`) is enabled. Mock and live results share the persistent job status contract: `QUEUED`, `PROCESSING`, `SAVING`, `COMPLETED`, `FAILED`, `CANCELLED`, or `RECONCILIATION`. Mock files are local outputs and are marked as mock media.
 
 `POST /billing/checkout` accepts a server-known subscription tier or top-up code and an `Idempotency-Key`. In mock mode, `GET /billing/checkout/:id` reads the owner's intent; `POST /billing/checkout/:id/simulate` accepts `confirm`, `cancel`, or `refund`; and `/billing/simulate-renewal` applies a simulated renewal once the stored period ends. In Dodo Test or Live mode, checkout creates a hosted Dodo session after retrieving and validating the configured product and price. Only a verified payment webhook settles credits; the return URL does not. Test mode is allowed in development/staging; live mode is accepted only by a built production deployment configured for production. The UI labels test transactions and hides mock confirmation/refund controls for Dodo intents.
 

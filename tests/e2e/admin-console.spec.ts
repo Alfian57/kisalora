@@ -82,6 +82,31 @@ test.describe("P0 & P1 Admin console, search, directory, vouchers, audit logs, a
       await page.goto(`/${locale}/admin/audit-logs`);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
+      // Multi-provider AI Providers console + legacy /admin/elevenlabs-keys redirect + step-up re-auth
+      await page.goto(`/${locale}/admin/elevenlabs-keys`);
+      await expect(page).toHaveURL(new RegExp(`/${locale}/admin/ai-providers$`));
+      await expect(page.getByRole("tab", { name: /ElevenLabs Creator/i })).toBeVisible();
+      await expect(page.getByRole("tab", { name: /Google Vertex AI/i })).toBeVisible();
+      await expect(page.getByRole("tab", { name: /Alibaba Cloud Model Studio/i })).toBeVisible();
+
+      await page.getByRole("tab", { name: /Google Vertex AI/i }).click();
+      await expect(page.getByText(/GCP Project ID/i)).toBeVisible();
+
+      await page.getByRole("tab", { name: /Alibaba Cloud Model Studio/i }).click();
+      await page.getByRole("button", { name: locale === "id" ? /Buka Akses Sensitif/i : /Unlock Sensitive Controls/i }).click();
+      const reauthDialog = page.getByRole("dialog");
+      await expect(reauthDialog).toBeVisible();
+      await reauthDialog.locator("input[name='adminReauthPassword']").fill(admin.password);
+      const [reauthRes] = await Promise.all([
+        page.waitForResponse((res) => res.url().includes("/api/v1/admin/reauth") && res.request().method() === "POST"),
+        reauthDialog.locator("button[type='submit']").click(),
+      ]);
+      expect(reauthRes.status()).toBe(200);
+      await expect(reauthDialog).toHaveCount(0);
+      await expect(
+        page.getByRole("button", { name: locale === "id" ? /Sesi Sensitif Terbuka/i : /Sensitive Controls Unlocked/i }),
+      ).toBeVisible();
+
       await page.goto(`/${locale}/admin/moderation?tab=comments`);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     } finally {

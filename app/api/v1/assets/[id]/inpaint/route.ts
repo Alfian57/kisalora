@@ -9,6 +9,7 @@ import { universeId } from "@/modules/universe/schemas";
 const inpaintInput = z.strictObject({
   maskBase64Png: z.string().min(32).max(11_000_000),
   prompt: z.string().trim().min(3).max(1500),
+  modelCode: z.string().trim().min(1).max(40).optional(),
   providerProcessingAccepted: z.literal(true).optional(),
 });
 

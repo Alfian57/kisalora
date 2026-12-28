@@ -159,6 +159,7 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode,
                   .filter((e): e is NonNullable<typeof e> => Boolean(e));
                 const imgCount = allowedEntries.filter((e) => e.kind === "image").length;
                 const vidCount = allowedEntries.filter((e) => e.kind === "video").length;
+                const audioCount = allowedEntries.filter((e) => e.kind === "audio").length;
                 const llmCount = allowedEntries.filter((e) => e.kind === "llm").length;
 
                 const kickerText = isCurrent
@@ -181,7 +182,7 @@ export async function BillingControls({ ownerId, currentPlan, underReview, mode,
                       ? `${format.number(plan.limits.collaborators)} ${isId ? "/ dunia" : "/ world"}`
                       : (isId ? "Solo" : "Solo"),
                   },
-                  { label: isId ? "Model AI" : "AI models", value: `${imgCount} img · ${vidCount} vid · ${llmCount} LLM` },
+                  { label: isId ? "Model AI" : "AI models", value: `${imgCount} img · ${vidCount} vid · ${audioCount} audio · ${llmCount} LLM` },
                   {
                     label: landing.plans.maxExport,
                     value: plan.limits.renders !== 0

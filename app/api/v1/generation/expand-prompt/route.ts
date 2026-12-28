@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { getDatabase } from "@/db/client";
 import { accountMutation } from "@/lib/auth/api";
 import { readJson } from "@/lib/http";
+import { enforceDbRateLimit } from "@/lib/rate-limit";
 import { expandPromptWithModelSkill } from "@/modules/ai/model-prompt-skills";
 import { modelRegistryByCode } from "@/modules/generation/model-registry";
 
@@ -22,8 +24,17 @@ const expandPromptInput = z.strictObject({
 });
 
 export function POST(request: Request) {
-  return accountMutation(request, async () => {
+  return accountMutation(request, async (userId) => {
+    await enforceDbRateLimit({
+      key: `expand-prompt:${userId}`,
+      max: 20,
+      windowSeconds: 60,
+    });
     const body = expandPromptInput.parse(await readJson(request));
-    return expandPromptWithModelSkill(body);
+    return expandPromptWithModelSkill({
+      ...body,
+      userId,
+      db: getDatabase(),
+    });
   });
 }

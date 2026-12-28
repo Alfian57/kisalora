@@ -225,8 +225,8 @@ export function GrayboxPrevisStudio({
       }
       notifySuccess(
         isId
-          ? "Previs 3D Gray-Box (4d, murni #808080) tersimpan di Media Library! Gunakan sebagai video reference Seedance."
-          : "Pure Gray-Box 3D Previs (4s, #808080) saved to Media Library! Attach as a Seedance video reference.",
+          ? "Previs 3D Gray-Box (4d, murni #808080) tersimpan di Media Library! Gunakan sebagai video reference HappyWan."
+          : "Pure Gray-Box 3D Previs (4s, #808080) saved to Media Library! Attach as a HappyWan video reference.",
       );
       router.refresh();
       onClose();
@@ -248,8 +248,8 @@ export function GrayboxPrevisStudio({
       <div style={{ display: "grid", gap: 10 }}>
         <small style={{ color: "#8EC4A0" }}>
           {isId
-            ? "Balok murni abu-abu #808080 tanpa garis warna agar tidak merusak tekstur output Seedance. Rekam 4 detik sebagai input gerak kamera."
-            : "Pure matte #808080 gray primitives with zero colored gizmos so texture never bleeds into Seedance. Record 4s as camera-motion input."}
+            ? "Balok murni abu-abu #808080 tanpa garis warna agar tidak merusak tekstur output video AI. Rekam 4 detik sebagai input gerak kamera."
+            : "Pure matte #808080 gray primitives with zero colored gizmos so texture never bleeds into AI video output. Record 4s as camera-motion input."}
         </small>
 
         <div ref={hostRef} style={{ width: "100%", aspectRatio: "16 / 9", background: "#808080", borderRadius: 8 }} />

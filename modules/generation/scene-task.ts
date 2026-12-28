@@ -495,13 +495,18 @@ export function buildCompactSceneLlmPayload(input: SceneGeneratePreviewInput, co
   };
 }
 
-export async function executeSceneTask(quote: Pick<typeof generationQuotes.$inferSelect, "taskInput" | "modelCode" | "providerMode" | "compiledPrompt" | "negativePrompt" | "parameters" | "credits">): Promise<SceneResult> {
+export async function executeSceneTask(
+  db: import("@/db/connect").Database | undefined,
+  quote: Pick<typeof generationQuotes.$inferSelect, "taskInput" | "modelCode" | "providerMode" | "compiledPrompt" | "negativePrompt" | "parameters" | "credits">,
+): Promise<SceneResult> {
   const task = sceneTaskSchema.parse(quote.taskInput);
   const { input, context } = task;
   const registry = getModelRegistryEntry(quote.modelCode);
-  if (!registry || quote.providerMode !== getLlmProviderMode()) throw new ApiError(409, "QUOTE_EXPIRED", "errors.quoteExpired");
+  const expectedProvider = getLlmProviderMode() === "live" ? registry?.provider : "mock";
+  if (!registry || quote.providerMode !== expectedProvider) throw new ApiError(409, "QUOTE_EXPIRED", "errors.quoteExpired");
   const compactPayload = buildCompactSceneLlmPayload(input, context);
   const request = {
+    db,
     modelCode: quote.modelCode, endpoint: task.endpoint, provider: registry.provider, jsonMode: true,
     temperature: 0.4, maxOutputTokens: registry.capabilities.maxOutputTokens ?? 3200,
     messages: [

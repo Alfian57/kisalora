@@ -11,6 +11,7 @@ import {
   type SupportChatMessageStatus,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import type { LlmProviderMode } from "@/modules/generation/providers/llm";
 import { getSupportChatSettings } from "./settings";
 
 export const SUPPORT_CHAT_COOKIE_NAME = "kisalora_support_sid";
@@ -292,7 +293,7 @@ export type SupportChatMetrics = {
   liveTurns: number;
   localTurns: number;
   activeSettingLabel: string;
-  llmProviderMode: "mock" | "openrouter" | "direct";
+  llmProviderMode: LlmProviderMode;
 };
 
 export async function getSupportChatMetrics(): Promise<SupportChatMetrics> {
@@ -339,9 +340,7 @@ export async function getSupportChatMetrics(): Promise<SupportChatMetrics> {
   const activeSettingLabel =
     chatSettings.settings.mode === "rag_only"
       ? "RAG-only"
-      : chatSettings.settings.mode === "custom"
-        ? chatSettings.settings.customModelEndpoint ?? "custom"
-        : chatSettings.settings.modelCode ?? "llm-deepseek-v3";
+      : chatSettings.settings.modelCode ?? "llm-qwen-flash";
 
   return {
     totalSessions: Number(sRow?.total ?? 0),

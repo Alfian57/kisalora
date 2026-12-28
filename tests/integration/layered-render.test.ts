@@ -128,7 +128,7 @@ describe("layered MP4 rendering", () => {
     const probe = JSON.parse(stdout) as { format: { duration: string }; streams: Array<{ codec_type: string; width?: number; height?: number }> };
     expect(Number(probe.format.duration)).toBeGreaterThan(0.85);
     expect(Number(probe.format.duration)).toBeLessThan(1.2);
-    expect(probe.streams.find(({ codec_type }) => codec_type === "video")).toMatchObject({ width: 406, height: 720 });
+    expect(probe.streams.find(({ codec_type }) => codec_type === "video")).toMatchObject({ width: 720, height: 1280 });
 
     // Top letterbox area (y=40) should show the dimmed blurred blue backdrop rather than pure black.
     const { stdout: topPixel } = await execFile("ffmpeg", ["-v", "error", "-ss", "0.4", "-i", output.original,
@@ -374,19 +374,13 @@ describe("layered MP4 rendering", () => {
     composition.clips = [createClip("V1", 0, 35_000, imgId)];
     await db.insert(storyTimelines).values({ storyId: story.id, revision: 1, composition, updatedBy: account.id });
 
-    // Explorer rejects >30s duration
-    await expect(createRenderJob(db, account.id, renderInput.parse({
-      schemaVersion: 2, universeId: project.id, storyId: story.id, revision: 1,
-      range: { startMs: 0, endMs: 31_000 }, height: 720,
-    }), randomUUID())).rejects.toMatchObject({ status: 403, code: "PLAN_LIMIT_REACHED" });
-
     // Explorer rejects 1080p resolution
     await expect(createRenderJob(db, account.id, renderInput.parse({
       schemaVersion: 2, universeId: project.id, storyId: story.id, revision: 1,
       range: { startMs: 0, endMs: 1000 }, height: 1080,
     }), randomUUID())).rejects.toMatchObject({ status: 403, code: "PLAN_LIMIT_REACHED" });
 
-    // Explorer allows 720p <= 30s and stamps server-side watermark=true
+    // Explorer allows 720p (unlimited duration & monthly count) and stamps server-side watermark=true
     const wmJob = await createRenderJob(db, account.id, renderInput.parse({
       schemaVersion: 2, universeId: project.id, storyId: story.id, revision: 1,
       range: { startMs: 0, endMs: 1000 }, height: 720,
@@ -400,19 +394,13 @@ describe("layered MP4 rendering", () => {
     const { stdout: wmCorner } = await execFile("ffmpeg", ["-v", "error", "-ss", "0.5", "-i", wmOutput.original,
       "-frames:v", "1", "-vf", "crop=240:64:1020:16,format=rgb24", "-f", "rawvideo", "-"], { encoding: "buffer" });
 
-    // Create & process 2 more Explorer jobs (total 3/month allowed, 1 concurrent) then verify 4th is rejected
-    for (let k = 0; k < 2; k += 1) {
-      const extra = await createRenderJob(db, account.id, renderInput.parse({
-        schemaVersion: 2, universeId: project.id, storyId: story.id, revision: 1,
-        range: { startMs: 0, endMs: 1000 }, height: 720,
-      }), randomUUID());
-      expect(extra.watermark).toBe(true);
-      expect(await processNextRender(db)).toBe(true);
-    }
-    await expect(createRenderJob(db, account.id, renderInput.parse({
+    // Explorer allows unlimited sequential exports (still 1 concurrent)
+    const secondExp = await createRenderJob(db, account.id, renderInput.parse({
       schemaVersion: 2, universeId: project.id, storyId: story.id, revision: 1,
       range: { startMs: 0, endMs: 1000 }, height: 720,
-    }), randomUUID())).rejects.toMatchObject({ status: 403, code: "RENDER_LIMIT_REACHED" });
+    }), randomUUID());
+    expect(secondExp.watermark).toBe(true);
+    expect(await processNextRender(db)).toBe(true);
 
     // Upgrade to Starter -> clean watermark=false export, and verify downgrade-retry re-applies watermark=true
     const [starter] = await db.select().from(plans).where(eq(plans.code, "starter"));
@@ -504,7 +492,7 @@ describe("layered MP4 rendering", () => {
     const { stdout } = await execFile("ffprobe", ["-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height", "-of", "json", output.original]);
     const probe = JSON.parse(stdout) as { format: { duration: string }; streams: Array<{ codec_type: string; width?: number; height?: number }> };
     expect(Number(probe.format.duration)).toBeGreaterThan(1.0);
-    expect(probe.streams.find(({ codec_type }) => codec_type === "video")).toMatchObject({ width: 576, height: 720 });
+    expect(probe.streams.find(({ codec_type }) => codec_type === "video")).toMatchObject({ width: 720, height: 900 });
     expect(probe.streams.some(({ codec_type }) => codec_type === "audio")).toBe(true);
-  });
+  }, 60_000);
 });

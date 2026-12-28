@@ -27,7 +27,7 @@ export function ShotPreviewActions({
   previewVideoId?: string | null;
   editable: boolean;
   canGenerate: boolean;
-  provider: "mock" | "elevenlabs";
+  provider: "mock" | "live";
 }) {
   const isId = useLocale() === "id";
   const router = useRouter();
@@ -36,7 +36,7 @@ export function ShotPreviewActions({
 
   async function runTakesBatch(mode: "multi_take" | "auto_chunk") {
     if (busy) return;
-    if (provider === "elevenlabs" && !consent) {
+    if (provider === "live" && !consent) {
       notifyError(isId ? "Centang persetujuan pemrosesan AI terlebih dahulu." : "Check provider processing consent first.");
       return;
     }
@@ -51,7 +51,7 @@ export function ShotPreviewActions({
         body: JSON.stringify({
           mode,
           ...(mode === "multi_take" ? { takeCount: 2, durationSeconds: 5 } : {}),
-          ...(provider === "elevenlabs" ? { providerProcessingAccepted: true } : {}),
+          ...(provider === "live" ? { providerProcessingAccepted: true } : {}),
         }),
       });
       if (!res.ok) {
@@ -78,7 +78,7 @@ export function ShotPreviewActions({
 
   async function generateDraftMotion() {
     if (busy) return;
-    if (provider === "elevenlabs" && !consent) {
+    if (provider === "live" && !consent) {
       notifyError(isId ? "Centang persetujuan pemrosesan AI terlebih dahulu." : "Check provider processing consent first.");
       return;
     }
@@ -93,18 +93,18 @@ export function ShotPreviewActions({
         body: JSON.stringify({
           action: "generate",
           durationSeconds: 4,
-          ...(provider === "elevenlabs" ? { providerProcessingAccepted: true } : {}),
+          ...(provider === "live" ? { providerProcessingAccepted: true } : {}),
         }),
       });
       if (!res.ok) {
         const code = await requestError(res);
-        notifyError(code || (isId ? "Gagal membuat Draft Preview 480p." : "Failed to queue 480p Draft Preview."));
+        notifyError(code || (isId ? "Gagal membuat Draft Preview." : "Failed to queue Draft Preview."));
         return;
       }
       notifySuccess(
         isId
-          ? "Preview Motion Hemat (480p · 4d · 44 cr) masuk antrean!"
-          : "Draft Motion Preview (480p · 4s · 44 cr) queued!",
+          ? "Preview Motion Hemat (720p · 4d · 29 cr) masuk antrean!"
+          : "Draft Motion Preview (720p · 4s · 29 cr) queued!",
       );
       router.refresh();
     } catch {
@@ -176,7 +176,7 @@ export function ShotPreviewActions({
               color: "#8EC4A0",
             }}
           >
-            {isId ? "Draft Preview (480p) siap" : "Draft Preview (480p) ready"}
+            {isId ? "Draft Preview (720p) siap" : "Draft Preview (720p) ready"}
           </span>
         )}
         {hasDraftPic && !hasDraftVid && (
@@ -194,10 +194,10 @@ export function ShotPreviewActions({
         )}
       </div>
 
-      {canGenerate && provider === "elevenlabs" && (
+      {canGenerate && provider === "live" && (
         <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
           <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-          <span>{isId ? "Setuju pemrosesan AI ElevenLabs untuk Draft Motion 480p" : "Accept ElevenLabs AI processing for 480p Draft Motion"}</span>
+          <span>{isId ? "Setuju pemrosesan AI eksternal untuk Draft Motion" : "Accept external AI processing for Draft Motion"}</span>
         </label>
       )}
 
@@ -212,7 +212,7 @@ export function ShotPreviewActions({
             <Icon name="film" size={14} />
             {busy === "draft"
               ? (isId ? "Mengantrekan Draft..." : "Queueing Draft...")
-              : (isId ? "Preview Motion Hemat (480p · 4d · 44 cr)" : "Draft Motion Preview (480p · 4s · 44 cr)")}
+              : (isId ? "Preview Motion Hemat (720p · 4d · 29 cr)" : "Draft Motion Preview (720p · 4s · 29 cr)")}
           </button>
         )}
         {hasDraftPic && (

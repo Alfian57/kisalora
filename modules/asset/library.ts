@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const knownSource = z.enum(["upload", "mock", "elevenlabs", "render"]);
+const knownSource = z.enum(["upload", "mock", "elevenlabs", "vertex", "alibaba", "render"]);
 export const assetQuery = z.object({
   folder: z.string().trim().max(80).optional(),
   q: z.string().trim().max(120).default(""),

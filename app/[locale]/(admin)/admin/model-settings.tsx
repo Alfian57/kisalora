@@ -53,18 +53,19 @@ export function ModelSettings({
         z.object({
           syncedCount: z.number(),
           updatedCount: z.number(),
+          deactivatedCount: z.number().optional(),
           driftAlertCount: z.number(),
           skippedCount: z.number(),
         }),
       );
       notifySuccess(
         isId
-          ? `Sinkronisasi ElevenLabs selesai: ${result.updatedCount} diperbarui, ${result.driftAlertCount} peringatan drift harga.`
-          : `ElevenLabs catalog sync complete: ${result.updatedCount} updated, ${result.driftAlertCount} price drift alerts.`,
+          ? `Sinkronisasi katalog AI selesai: ${result.updatedCount} diperbarui, ${result.driftAlertCount} peringatan drift harga.`
+          : `AI model catalog sync complete: ${result.updatedCount} updated, ${result.driftAlertCount} price drift alerts.`,
       );
       router.refresh();
     } catch {
-      notifyError(isId ? "Sinkronisasi katalog ElevenLabs gagal." : "ElevenLabs catalog sync failed.");
+      notifyError(isId ? "Sinkronisasi katalog model AI gagal." : "AI model catalog sync failed.");
     } finally {
       setSyncing(false);
     }
@@ -77,8 +78,8 @@ export function ModelSettings({
         <button type="button" className={workspace.secondary} disabled={syncing} onClick={() => void syncCatalog()}>
           <Icon name="refresh" size={15} />
           {syncing
-            ? (isId ? "Menyinkronkan ElevenLabs..." : "Syncing ElevenLabs...")
-            : (isId ? "Sinkronisasi Katalog ElevenLabs" : "Sync ElevenLabs Catalog")}
+            ? (isId ? "Menyinkronkan Katalog AI..." : "Syncing AI Catalog...")
+            : (isId ? "Sinkronisasi Katalog AI" : "Sync AI Model Catalog")}
         </button>
       </div>
       <SupportChatModelCard copy={copy} llmModels={llmModels} summary={supportChat} />
@@ -171,7 +172,7 @@ function ModelVersion({ copy, model, isId }: { copy: Copy; model: AdminModelVers
               <span>·</span>
               <span>{copy.version} {model.version}</span>
               <span>·</span>
-              <span>{model.provider ?? "elevenlabs"}</span>
+              <span>{model.provider === "vertex" ? "Vertex AI" : model.provider === "alibaba" ? "Alibaba" : model.provider === "elevenlabs" ? "ElevenLabs" : (model.provider ?? "ai")}</span>
               <span>·</span>
               <span>{model.tier ?? "standard"}</span>
               {durationLabel && <><span>·</span><span>{durationLabel}</span></>}

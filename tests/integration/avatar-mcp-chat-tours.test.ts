@@ -244,7 +244,7 @@ describe("avatars, guided tour state, MCP tokens/protocol, and support chatbot",
       code: "RATE_LIMITED",
     });
 
-    // Dynamic admin setting changes resolved runtime model immediately
+    // Dynamic admin setting changes resolved runtime model immediately (Vertex AI & Alibaba)
     await updateSupportChatSettings(adminId, {
       mode: "catalog",
       modelCode: "llm-gemini-flash",
@@ -255,21 +255,24 @@ describe("avatars, guided tour state, MCP tokens/protocol, and support chatbot",
     expect(catalogRuntime).toMatchObject({
       mode: "catalog",
       modelCode: "llm-gemini-flash",
-      endpoint: "google/gemini-2.5-flash",
+      provider: "vertex",
+      endpoint: "vertex/llm/gemini-3.8-flash",
       maxOutputTokens: 380,
       temperature: 0.15,
     });
 
     await updateSupportChatSettings(adminId, {
-      mode: "custom",
-      customModelEndpoint: "google/gemini-2.5-flash-lite",
+      mode: "catalog",
+      modelCode: "llm-qwen-flash",
       maxOutputTokens: 420,
       temperature: 0.1,
     });
-    const customRuntime = await resolveSupportChatRuntimeModel();
-    expect(customRuntime).toMatchObject({
-      mode: "custom",
-      endpoint: "google/gemini-2.5-flash-lite",
+    const qwenRuntime = await resolveSupportChatRuntimeModel();
+    expect(qwenRuntime).toMatchObject({
+      mode: "catalog",
+      modelCode: "llm-qwen-flash",
+      provider: "alibaba",
+      endpoint: "alibaba/llm/qwen3.8-flash",
     });
 
     await updateSupportChatSettings(adminId, {

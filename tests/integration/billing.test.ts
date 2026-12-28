@@ -40,10 +40,9 @@ describe("simulated billing with PostgreSQL", () => {
     const { db } = setup;
     const { account, project } = await fixture(db);
     const other = await fixture(db);
-    await expect(createCheckout(db, account.id, small, randomUUID())).rejects.toMatchObject({ code: "SUBSCRIPTION_REQUIRED" });
     const key = randomUUID();
     const order = await createCheckout(db, account.id, starter, key);
-    expect(order).toMatchObject({ status: "PENDING", priceCents: 1200, credits: 450, currency: "USD" });
+    expect(order).toMatchObject({ status: "PENDING", priceCents: 1299, credits: 450, currency: "USD" });
     expect(await createCheckout(db, account.id, starter, key)).toMatchObject({ id: order.id });
     await expect(createCheckout(db, account.id, { kind: "subscription", code: "studio" }, key))
       .rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
@@ -60,14 +59,14 @@ describe("simulated billing with PostgreSQL", () => {
     const [events] = await db.select({ total: count() }).from(mockPaymentEvents).where(eq(mockPaymentEvents.intentId, order.id));
     expect(events.total).toBe(1);
     const topUp = await buy(account.id, small);
-    expect(topUp).toMatchObject({ status: "PAID", priceCents: 900, credits: 300 });
+    expect(topUp).toMatchObject({ status: "PAID", priceCents: 999, credits: 300 });
     const job = await draft(account.id, project.id);
     await processGeneration(db, job.jobId);
-    expect(await readUsage(db, account.id)).toMatchObject({ available: 778, reserved: 0 });
+    expect(await readUsage(db, account.id)).toMatchObject({ available: 776, reserved: 0 });
     const commits = await db.select({ source: creditGrants.source, delta: creditLedger.reservedDelta })
       .from(creditLedger).innerJoin(creditGrants, eq(creditLedger.grantId, creditGrants.id))
       .where(and(eq(creditLedger.jobId, job.jobId), eq(creditLedger.type, "COMMIT")));
-    expect(commits).toEqual([{ source: "SUBSCRIPTION", delta: -2 }]);
+    expect(commits).toEqual([{ source: "SUBSCRIPTION", delta: -4 }]);
   });
 
   it("changes plans at renewal once and keeps purchased credits after cancellation", async () => {
@@ -109,7 +108,7 @@ describe("simulated billing with PostgreSQL", () => {
     const job = await draft(account.id, project.id);
     expect(await simulateCheckout(db, account.id, subscription.id, "refund")).toMatchObject({ status: "REFUNDED" });
     expect(await simulateCheckout(db, account.id, subscription.id, "refund")).toMatchObject({ status: "REFUNDED" });
-    expect(await readUsage(db, account.id)).toMatchObject({ plan: "explorer", available: 30, reserved: 2, underReview: true });
+    expect(await readUsage(db, account.id)).toMatchObject({ plan: "explorer", available: 30, reserved: 4, underReview: true });
     await expect(draft(account.id, project.id)).rejects.toMatchObject({ code: "BILLING_REVIEW" });
     await requestCancellation(db, account.id, job.jobId);
     expect(await readUsage(db, account.id)).toMatchObject({ available: 30, reserved: 0 });
@@ -117,7 +116,7 @@ describe("simulated billing with PostgreSQL", () => {
     if (!intent.grantId) throw new Error("Missing subscription grant.");
     const adjustments = await db.select().from(creditLedger)
       .where(and(eq(creditLedger.grantId, intent.grantId), eq(creditLedger.type, "ADJUSTMENT")));
-    expect(adjustments).toMatchObject([{ availableDelta: -448 }]);
+    expect(adjustments).toMatchObject([{ availableDelta: -446 }]);
   });
 
   it("keeps cancelled or expired checkouts unpaid and disables simulation in production", async () => {

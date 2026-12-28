@@ -230,8 +230,8 @@ describe("Async Export Jobs & Portable Project Pack ZIP Round-Trip Import Integr
       zf.outputStream.on("end", () => resolveZip(Buffer.concat(chunks)));
     });
     await expect(importPortableProjectZip(account.id, spoofZip)).rejects.toMatchObject({
-      status: 400,
-      code: "INVALID_MEDIA",
+      status: 415,
+      code: "UNSUPPORTED_MEDIA",
     });
   });
   it("requires explicit agreement to export and import a partial project with missing media", async () => {

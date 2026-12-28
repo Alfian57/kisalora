@@ -1,13 +1,19 @@
+import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 
 const databaseUrl = z.url({ protocol: /^postgres(?:ql)?$/ });
 const optional = z.string().trim().min(1).optional();
-const generationMode = z.enum(["off", "mock", "elevenlabs"]);
+const generationModeInput = z.enum(["off", "mock", "live", "elevenlabs"]);
+export type GenerationProviderMode = "off" | "mock" | "live";
 const paymentMode = z.enum(["off", "mock", "test", "live"]);
 const storageBackend = z.enum(["local", "s3"]);
 const logLevelSchema = z.enum(["debug", "info", "warn", "error", "silent"]);
+
+export type LiveAiProvider = "elevenlabs" | "vertex" | "alibaba";
+
+let warnedLegacyElevenLabsMode = false;
 
 function readEnv(name: string) {
   return process.env[name]?.trim() || undefined;
@@ -18,10 +24,22 @@ function deploymentName() {
     ?? (process.env.NODE_ENV === "production" ? "production" : "development");
 }
 
-export function getGenerationProviderMode() {
+export function getDeploymentName() {
+  return deploymentName();
+}
+
+export function getGenerationProviderMode(): GenerationProviderMode {
   const deployment = deploymentName();
   const fallback = deployment === "development" || deployment === "test" ? "mock" : "off";
-  return generationMode.parse(readEnv("AI_PROVIDER_MODE") ?? fallback);
+  const parsed = generationModeInput.parse(readEnv("AI_PROVIDER_MODE") ?? fallback);
+  if (parsed === "elevenlabs") {
+    if (!warnedLegacyElevenLabsMode) {
+      warnedLegacyElevenLabsMode = true;
+      console.warn("[config] AI_PROVIDER_MODE=elevenlabs is deprecated; treating as AI_PROVIDER_MODE=live.");
+    }
+    return "live";
+  }
+  return parsed;
 }
 
 export function getPaymentProviderMode() {
@@ -45,7 +63,7 @@ export function generationAvailable() {
     ?? (process.env.NODE_ENV === "production" ? "production" : "development");
   if (process.env.NODE_ENV === "production" && deployment === "development") return false;
   const mode = getGenerationProviderMode();
-  if (deployment === "production") return process.env.NODE_ENV === "production" && mode === "elevenlabs";
+  if (deployment === "production") return process.env.NODE_ENV === "production" && mode === "live";
   return ["development", "staging", "test"].includes(deployment) && mode !== "off";
 }
 
@@ -57,6 +75,19 @@ export function paymentAvailable() {
   if (deployment === "production") return process.env.NODE_ENV === "production" && mode === "live";
   if (deployment === "staging") return mode === "mock" || mode === "test";
   return ["development", "test"].includes(deployment) && (mode === "mock" || mode === "test");
+}
+
+export function getSecretsEncryptionKey(): string {
+  const inline = readEnv("SECRETS_ENCRYPTION_KEY");
+  if (inline && inline.length >= 32) return inline;
+
+  const keyFile = readEnv("SECRETS_ENCRYPTION_KEY_FILE");
+  if (keyFile) {
+    const content = readFileSync(/* turbopackIgnore: true */ keyFile, "utf8").trim();
+    if (content.length >= 32) return content;
+  }
+
+  throw new Error("Set SECRETS_ENCRYPTION_KEY (or SECRETS_ENCRYPTION_KEY_FILE) with at least 32 characters.");
 }
 
 export function getDatabaseUrl() {
@@ -117,7 +148,6 @@ export function getStorageDiskThresholds(): {
 }
 
 export function getImportPortableMaxBytes(): number {
-  // Keep portable projects importable through the production Cloudflare upload ceiling.
   return 95_000_000;
 }
 
@@ -143,12 +173,49 @@ export function getElevenLabsWebhookSecret(): string | undefined {
   return readEnv("ELEVENLABS_WEBHOOK_SECRET");
 }
 
-export function getElevenLabsMediaHostSuffixes(): string[] {
-  const custom = readEnv("ELEVENLABS_MEDIA_HOST_SUFFIXES");
+export function getProviderMediaHostSuffixes(provider: LiveAiProvider): string[] {
+  if (provider === "elevenlabs") {
+    const custom = readEnv("ELEVENLABS_MEDIA_HOST_SUFFIXES");
+    if (custom) {
+      return custom.split(",").map((entry) => entry.trim().toLowerCase()).filter(Boolean);
+    }
+    return ["elevenlabs.io", "storage.googleapis.com"];
+  }
+  if (provider === "vertex") {
+    const custom = readEnv("VERTEX_MEDIA_HOST_SUFFIXES");
+    if (custom) {
+      return custom.split(",").map((entry) => entry.trim().toLowerCase()).filter(Boolean);
+    }
+    return ["storage.googleapis.com", "aiplatform.googleapis.com"];
+  }
+  const custom = readEnv("ALIBABA_MEDIA_HOST_SUFFIXES");
   if (custom) {
     return custom.split(",").map((entry) => entry.trim().toLowerCase()).filter(Boolean);
   }
-  return ["elevenlabs.io", "storage.googleapis.com"];
+  return ["oss-accelerate.aliyuncs.com", "aliyuncs.com"];
+}
+
+export function getElevenLabsMediaHostSuffixes(): string[] {
+  return getProviderMediaHostSuffixes("elevenlabs");
+}
+
+export function getVertexDefaultEnvConfig() {
+  return {
+    projectId: readEnv("VERTEX_AI_PROJECT_ID") ?? readEnv("GOOGLE_CLOUD_PROJECT"),
+    location: readEnv("VERTEX_AI_LOCATION") ?? "global",
+    videoLocation: readEnv("VERTEX_AI_VIDEO_LOCATION") ?? "us-central1",
+    videoStorageUri: readEnv("VERTEX_AI_VIDEO_STORAGE_URI"),
+    credentialsPath: readEnv("GOOGLE_APPLICATION_CREDENTIALS"),
+  };
+}
+
+export function getAlibabaDefaultEnvConfig() {
+  return {
+    region: readEnv("ALIBABA_MODEL_STUDIO_REGION") ?? "ap-southeast-1",
+    workspaceId: readEnv("ALIBABA_MODEL_STUDIO_WORKSPACE_ID"),
+    endpointMode: (readEnv("ALIBABA_MODEL_STUDIO_ENDPOINT_MODE") as "dashscope_intl" | "workspace_maas" | undefined)
+      ?? (readEnv("ALIBABA_MODEL_STUDIO_WORKSPACE_ID") ? "workspace_maas" : "dashscope_intl"),
+  };
 }
 
 export function getLogLevel() {
@@ -218,7 +285,6 @@ export function getAuthConfig() {
 
   const settings = parsed.data;
   const url = new URL(settings.url);
-  // Keep the HTTP exception limited to loopback-only built staging/test previews.
   const localLoopbackPreview = (settings.deployment === "staging" || settings.deployment === "test")
     && url.protocol === "http:"
     && ["localhost", "127.0.0.1", "[::1]", "::1"].includes(url.hostname);
