@@ -1,5 +1,6 @@
 export const authFlows = [
   "sign-in", "sign-up", "verify-email", "forgot-password", "reset-password",
+  "account-banned",
 ] as const;
 
 export type AuthFlow = (typeof authFlows)[number];

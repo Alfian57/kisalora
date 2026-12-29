@@ -28,7 +28,7 @@ test.describe("P0 & P1 Admin console, search, directory, vouchers, audit logs, a
 
       await page.goto(`/${locale}/admin/accounts`);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-      const rows = page.locator("main a[href*='/admin/accounts?account=']");
+      const rows = page.getByRole("table").getByRole("link");
       await expect(rows.first()).toBeVisible();
       expect(await rows.count()).toBeLessThanOrEqual(20);
 

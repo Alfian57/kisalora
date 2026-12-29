@@ -7,16 +7,29 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { Locale } from "@/i18n/routing";
 import { ApiError } from "@/lib/http";
+import { getActiveAccountBan } from "@/modules/account/moderation";
 import { getAuth } from "./server";
 
-export const getAccount = cache(async () => {
+export const getVerifiedSessionAccount = cache(async () => {
   const requestHeaders = await headers();
   const session = await getAuth().api.getSession({ headers: requestHeaders, query: { disableCookieCache: true } });
   return session?.user.emailVerified ? session.user : null;
 });
 
+const getAccountAccess = cache(async () => {
+  const account = await getVerifiedSessionAccount();
+  const ban = account?.role === "user" ? await getActiveAccountBan(account.id) : null;
+  return { account, ban };
+});
+
+export const getAccount = cache(async () => {
+  const { account, ban } = await getAccountAccess();
+  return ban ? null : account;
+});
+
 export async function requireAuthenticatedAccount(locale: Locale) {
-  const account = await getAccount();
+  const { account, ban } = await getAccountAccess();
+  if (ban) redirect(`/${locale}/account-banned`);
   if (!account) {
     const destination = (await headers()).get("x-kisalora-studio-destination");
     const valid = destination && (destination === `/${locale}/studio` || destination.startsWith(`/${locale}/studio/`) || destination.startsWith(`/${locale}/studio?`))
@@ -38,7 +51,7 @@ export async function requireAccount(locale: Locale) {
 }
 
 export async function requireApiAccount() {
-  const account = await getAccount();
+  const { account, ban } = await getAccountAccess();
   if (!account) {
     throw new ApiError(401, "UNAUTHENTICATED", "errors.unauthenticated");
   }
@@ -48,6 +61,7 @@ export async function requireApiAccount() {
   if (account.role === "admin") {
     throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
   }
+  if (ban) throw new ApiError(403, "ACCOUNT_BANNED", "errors.accountBanned");
   return account;
 }
 
@@ -58,12 +72,22 @@ export async function requireAdminAccount(locale: Locale) {
 }
 
 export async function requireApiAdminAccount() {
-  const account = await getAccount();
+  const account = await getVerifiedSessionAccount();
   if (!account) throw new ApiError(401, "UNAUTHENTICATED", "errors.unauthenticated");
   if (account.mustChangePassword) {
     throw new ApiError(403, "PASSWORD_CHANGE_REQUIRED", "passwordChange.required");
   }
   if (account.role !== "admin") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+  return account;
+}
+
+export async function requireApiAppealAccount() {
+  const account = await getVerifiedSessionAccount();
+  if (!account) throw new ApiError(401, "UNAUTHENTICATED", "errors.unauthenticated");
+  if (account.role !== "user") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+  if (account.mustChangePassword && !await getActiveAccountBan(account.id)) {
+    throw new ApiError(403, "PASSWORD_CHANGE_REQUIRED", "passwordChange.required");
+  }
   return account;
 }
 

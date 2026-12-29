@@ -20,11 +20,15 @@ export function ReauthDialog({
   isId,
   onClose,
   onVerified,
+  description,
+  allowSessionVerification = false,
 }: {
   open: boolean;
   isId: boolean;
   onClose: () => void;
   onVerified: (ttlSeconds: number) => void;
+  description?: string;
+  allowSessionVerification?: boolean;
 }) {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -47,7 +51,7 @@ export function ReauthDialog({
         "/api/v1/admin/reauth",
         {
           method: "POST",
-          body: JSON.stringify({ password }),
+          body: JSON.stringify(password ? { password } : {}),
         },
         reauthResponseSchema,
       );
@@ -77,16 +81,16 @@ export function ReauthDialog({
       open={open}
       busy={busy}
       title={isId ? "Konfirmasi Kata Sandi Admin" : "Confirm Admin Password"}
-      description={
+      description={description ?? (
         isId
           ? "Mengubah kredensial AI, endpoint provider, atau batas anggaran memerlukan verifikasi ulang admin (berlaku 15 menit)."
           : "Modifying AI credentials, provider endpoints, or budget limits requires admin step-up verification (valid for 15 minutes)."
-      }
+      )}
       onClose={handleClose}
     >
       <form className={`${styles.adminForm} ${styles.dialogForm}`} onSubmit={handleSubmit} aria-busy={busy}>
         <label>
-          <FieldCaption required>{isId ? "Kata sandi akun admin" : "Admin account password"}</FieldCaption>
+          <FieldCaption required={!allowSessionVerification}>{isId ? "Kata sandi akun admin" : "Admin account password"}</FieldCaption>
           <PasswordInput
             autoFocus
             name="adminReauthPassword"
@@ -94,7 +98,7 @@ export function ReauthDialog({
             placeholder={isId ? "Masukkan kata sandi akun" : "Enter account password"}
             showLabel={isId ? "Tampilkan kata sandi" : "Show password"}
             hideLabel={isId ? "Sembunyikan kata sandi" : "Hide password"}
-            required
+            required={!allowSessionVerification}
             disabled={busy}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -111,7 +115,7 @@ export function ReauthDialog({
           <button type="button" className={workspace.secondary} disabled={busy} onClick={handleClose}>
             {isId ? "Batal" : "Cancel"}
           </button>
-          <button type="submit" className={workspace.primary} disabled={busy || !password}>
+          <button type="submit" className={workspace.primary} disabled={busy || (!allowSessionVerification && !password)}>
             <Icon name="check" size={15} />
             {busy
               ? (isId ? "Memverifikasi..." : "Verifying...")

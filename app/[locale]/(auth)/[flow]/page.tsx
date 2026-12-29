@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
@@ -10,11 +10,14 @@ import { Icon } from "@/app/studio-icon";
 import { homePath, routing } from "@/i18n/routing";
 import { getAuthConfig } from "@/lib/config";
 import { getVerificationPage } from "@/lib/auth/verification-flow";
+import { getVerifiedSessionAccount } from "@/lib/auth/session";
+import { getAccountBanContext } from "@/modules/account/moderation";
 import logo from "@/public/brand/kisalora-studio-icon.png";
 import { AuthAmbientPanel } from "./auth-ambient-panel";
 import { AuthFeedback } from "./auth-feedback";
 import { AuthForm } from "./auth-form";
 import { VerificationForm } from "./verification-form";
+import { BanAppealForm } from "./ban-appeal-form";
 import styles from "./auth.module.css";
 import { authFlows, isAuthFlow, type AuthFlow } from "./flows";
 import chrome from "../../(studio)/studio/chrome/studio.module.css";
@@ -36,7 +39,7 @@ export async function generateMetadata({ params }: PageProps<"/[locale]/[flow]">
   };
 }
 
-async function LoginFields({ flow }: { flow: AuthFlow }) {
+async function LoginFields({ flow }: { flow: Exclude<AuthFlow, "account-banned"> }) {
   await connection();
   const [locale, messages] = await Promise.all([getLocale(), getMessages()]);
   if (flow === "verify-email") {
@@ -55,7 +58,25 @@ async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[f
   if (!isAuthFlow(flow)) notFound();
   const [locale, { auth, navigation }] = await Promise.all([getLocale(), getMessages()]);
   const home = homePath(locale);
-  const { title, description } = auth.pages[flow];
+  const rawCallback = typeof query.callbackURL === "string" ? query.callbackURL : Array.isArray(query.callbackURL) ? query.callbackURL[0] : "";
+  let banContext: Awaited<ReturnType<typeof getAccountBanContext>> = null;
+  if (flow === "account-banned") {
+    await connection();
+    const account = await getVerifiedSessionAccount();
+    if (!account) redirect(`${home}/sign-in`);
+    if (account.role === "admin") redirect(`${home}/admin`);
+    banContext = await getAccountBanContext(account.id, !rawCallback);
+    if (banContext?.active && rawCallback) redirect(`${home}/account-banned`);
+    if (!banContext) {
+      const candidate = rawCallback?.startsWith(`${home}/`) && !rawCallback.includes("\\") ? new URL(rawCallback, "https://kisalora.invalid") : null;
+      const safe = candidate?.origin === "https://kisalora.invalid" && candidate.pathname.startsWith(`${home}/`)
+        && candidate.pathname !== `${home}/account-banned`;
+      redirect(account.mustChangePassword || !safe ? `${home}/studio` : candidate.pathname + candidate.search + candidate.hash);
+    }
+  }
+  const { title, description } = banContext && !banContext.active
+    ? { title: auth.accountBan.restoredTitle, description: auth.accountBan.restoredDescription }
+    : auth.pages[flow];
   const localeSwitchQuery = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
     for (const entry of Array.isArray(value) ? value : value ? [value] : []) {
@@ -64,7 +85,6 @@ async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[f
     }
   }
   const localeSwitchSuffix = localeSwitchQuery.size ? `?${localeSwitchQuery.toString()}` : "";
-  const rawCallback = typeof query.callbackURL === "string" ? query.callbackURL : Array.isArray(query.callbackURL) ? query.callbackURL[0] : "";
   const callbackSuffix = rawCallback ? `?${new URLSearchParams({ callbackURL: rawCallback }).toString()}` : "";
 
   return (
@@ -109,9 +129,9 @@ async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[f
             <SkeletonBlock className={styles.loadingButton} />
             <SkeletonBlock className={styles.loadingDivider} />
           </ContentSkeleton>}>
-            <LoginFields flow={flow} />
+            {flow === "account-banned" ? banContext && <BanAppealForm key={banContext.ban.id} {...banContext} copy={auth.accountBan} locale={locale} /> : <LoginFields flow={flow} />}
           </Suspense>
-          <div className={styles.links}>
+          {flow !== "account-banned" && <div className={styles.links}>
             {flow === "sign-in" ? (
               <p>{auth.noAccount} <a href={`${home}/sign-up${callbackSuffix}`}>{auth.pages["sign-up"].title}</a></p>
             ) : flow === "sign-up" ? (
@@ -124,7 +144,7 @@ async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[f
                 )}
               </>
             )}
-          </div>
+          </div>}
         </section>
       </div>
     </main>

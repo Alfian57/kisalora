@@ -29,6 +29,9 @@ const nextConfig: NextConfig = {
   distDir: process.env.KISALORA_ENV === "test" ? ".next-test" : ".next",
   devIndicators: process.env.KISALORA_ENV === "test" ? false : undefined,
   output: process.env.KISALORA_STANDALONE === "1" ? "standalone" : undefined,
+  outputFileTracingIncludes: {
+    "/api/auth/\\[\\.\\.\\.all\\]": ["./modules/account/disposable-email/domains.txt", "./modules/account/disposable-email/LICENSE"],
+  },
   serverExternalPackages: ["ioredis"],
   experimental: {
     agentFeedback: true,

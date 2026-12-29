@@ -1,10 +1,10 @@
 import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { verifyPassword } from "better-auth/crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { cookies, headers } from "next/headers";
 import { getDatabase } from "@/db/client";
-import { account as authAccount, session as authSession } from "@/db/schema";
+import { account as authAccount } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { getAuthConfig } from "@/lib/config";
 import { getAuth } from "./server";
@@ -113,13 +113,8 @@ export async function verifyAndIssueAdminReauth(password?: string): Promise<{
       throw new ApiError(401, "INVALID_PASSWORD", "errors.invalidPassword");
     }
   } else {
-    const [latestSession] = await db
-      .select({ createdAt: authSession.createdAt })
-      .from(authSession)
-      .where(eq(authSession.userId, current.userId))
-      .orderBy(desc(authSession.createdAt))
-      .limit(1);
-    if (latestSession && Date.now() - latestSession.createdAt.getTime() > ADMIN_REAUTH_TTL_SECONDS * 1000) {
+    const createdAt = new Date(current.sessionCreatedAt).getTime();
+    if (!Number.isFinite(createdAt) || Date.now() - createdAt > ADMIN_REAUTH_TTL_SECONDS * 1000) {
       throw new ApiError(401, "REAUTH_REQUIRED", "errors.reauthRequired");
     }
   }

@@ -8,6 +8,7 @@ import { ApiError } from "@/lib/api-error";
 import { decryptSecret, encryptSecret, isSecretsEncryptionConfigured } from "@/lib/crypto/secrets";
 import { isMaintenanceEnabled } from "@/lib/maintenance";
 import { enforceDbRateLimit } from "@/lib/rate-limit";
+import { getActiveAccountBan } from "@/modules/account/moderation";
 import { mcpScopes, type McpScope } from "./types";
 
 const MAX_ACTIVE_TOKENS = 10;
@@ -278,6 +279,9 @@ export async function authenticateMcpBearer(authorizationHeader: string | null):
   }
   if (row.mustChangePassword) {
     throw new ApiError(403, "PASSWORD_CHANGE_REQUIRED", "passwordChange.required");
+  }
+  if (await getActiveAccountBan(row.userId, db, now)) {
+    throw new ApiError(403, "ACCOUNT_BANNED", "errors.accountBanned");
   }
 
   const maintenance = await isMaintenanceEnabled();

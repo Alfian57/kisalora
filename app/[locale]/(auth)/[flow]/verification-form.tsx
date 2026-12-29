@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { FieldCaption } from "@/app/form-fields";
+import { useHydrated } from "@/app/use-hydrated";
 import { Icon } from "@/app/studio-icon";
 import workspace from "@/app/workspace.module.css";
 import type messages from "@/messages/en.json";
@@ -23,6 +24,7 @@ export function VerificationForm({ copy, email, retryAt, now, locale }: {
   locale: string;
 }) {
   const router = useRouter();
+  const hydrated = useHydrated();
   const [deadline, setDeadline] = useState(retryAt);
   const [currentTime, setCurrentTime] = useState(now);
   const [busy, setBusy] = useState(false);
@@ -85,7 +87,7 @@ export function VerificationForm({ copy, email, retryAt, now, locale }: {
   }
 
   return (
-    <form className={styles.form} onSubmit={submit}>
+    <form className={styles.form} method="post" onSubmit={submit}>
       <p className={styles.verificationAddress} id="verification-email">
         <Icon name="info" size={17} />
         <span>{copy.sentTo.replace("{email}", email)}</span>
@@ -109,10 +111,10 @@ export function VerificationForm({ copy, email, retryAt, now, locale }: {
       </label>
       {error && <AuthFeedback tone="error">{error}</AuthFeedback>}
       {status && <AuthFeedback tone="success">{status}</AuthFeedback>}
-      <button className={`${workspace.primary} ${styles.action}`} disabled={busy || expired} type="submit">
+      <button className={`${workspace.primary} ${styles.action}`} disabled={!hydrated || busy || expired} type="submit">
         {copy.submit}
       </button>
-      <button className={`${workspace.secondary} ${styles.action}`} disabled={busy || expired || remaining > 0}
+      <button className={`${workspace.secondary} ${styles.action}`} disabled={!hydrated || busy || expired || remaining > 0}
         onClick={() => perform("resend")} type="button">
         {remaining > 0 ? copy.resendIn.replace("{seconds}", String(remaining)) : copy.resend}
       </button>

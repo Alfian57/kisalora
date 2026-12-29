@@ -169,6 +169,13 @@
       "when": 1798460514059,
       "tag": "0023_multi_provider_ai_platform",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798536190694,
+      "tag": "0024_account_moderation",
+      "breakpoints": true
     }
   ]
 }

@@ -144,6 +144,8 @@ export function AuditLogsConsole({
           <option value="portfolio_comment">portfolio_comment</option>
           <option value="portfolio_report">portfolio_report</option>
           <option value="mcp">mcp</option>
+          <option value="account">account</option>
+          <option value="registration_policy">registration_policy</option>
         </select>
 
         <div className={styles.searchField}>

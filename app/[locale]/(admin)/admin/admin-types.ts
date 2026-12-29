@@ -65,6 +65,7 @@ export type AdminAccount = {
   role: "user" | "admin";
   emailVerified: boolean;
   createdAt: string;
+  deletedAt: string | null;
   paymentMode: "mock" | "test" | "live";
   plan: string;
   periodEnd: string | null;

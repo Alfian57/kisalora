@@ -162,7 +162,7 @@ describe("admin HTTP routes, directory pagination, and audit logs", () => {
       };
       expect(body.data.length).toBeLessThanOrEqual(20);
       for (const item of body.data) {
-        expect(Object.keys(item).sort()).toEqual(["email", "emailVerified", "id", "name"]);
+        expect(Object.keys(item).sort()).toEqual(["avatarUrl", "banExpiresAt", "banId", "createdAt", "deletedAt", "email", "emailVerified", "id", "name", "plan", "role"]);
         expect(seen.has(item.id)).toBe(false);
         seen.add(item.id);
       }

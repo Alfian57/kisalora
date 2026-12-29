@@ -2,6 +2,7 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { hasLocale } from "next-intl";
 import { cookies, headers } from "next/headers";
@@ -17,6 +18,7 @@ import { resolveClientIp } from "@/lib/net/client-ip";
 import { importExternalUserAvatar, pickRandomDefaultAvatar } from "@/modules/asset/avatar";
 import { decodeReferralCookie, REFERRAL_COOKIE_NAME } from "@/modules/referral/cookie";
 import { attributeReferralOnSignup } from "@/modules/referral/service";
+import { getRegistrationPolicy, isDisposableEmail } from "@/modules/account/registration-policy";
 import { sendAuthMail } from "./mail";
 
 const log = createLogger("auth");
@@ -122,6 +124,9 @@ function createAuth() {
       user: {
         create: {
           before: async (draftUser) => {
+            if (isDisposableEmail(draftUser.email, await getRegistrationPolicy())) {
+              throw APIError.from("BAD_REQUEST", { code: "DISPOSABLE_EMAIL_FORBIDDEN", message: "Disposable email addresses cannot be used to register." });
+            }
             const role = draftUser.role === "admin" ? "admin" : "user";
             const image = draftUser.image || pickRandomDefaultAvatar(role);
             try {

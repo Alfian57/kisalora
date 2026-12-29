@@ -66,6 +66,8 @@ Visitor views landing/pricing → register/verify or Google login → onboarding
 
 ## Account and admin
 Account: profile, locale, account deletion/export, settings, plan/usage, credit history, checkout, invoices/portal link. Show exact quota period start/end, plan, balance, pending reserved. Upgrade/downgrade handled per 05/11.
+
+Administrators can ban customer accounts permanently or for 1–365 days, supply a user-visible reason, and lift a ban manually. A verified banned user has restricted access to the localized account appeal page, where they can submit one appeal for the current ban and check its decision. Accepting an appeal lifts the ban. The registration policy can block known disposable email domains during new email and Google account creation, with an admin-managed toggle and domain exceptions. Existing accounts retain their ability to authenticate, subject to their own account status.
 Admin: localized `/en/admin` and `/id/admin` routes are role-gated. Admins are redirected there from Studio pages and denied regular Studio APIs. The console provides user lookup, complete versioned plan limits and pricing, per-version Dodo product validation, versioned generation model settings, spending/budget and job/provider failure views, disk usage, billing webhook/reconciliation status, backup and restore results, and portfolio moderation. Manual credit compensation requires a reason and explicit confirmation. Sensitive changes record the acting admin; no raw secrets or arbitrary user file access are available through the console.
 
 ## Optional public creator portfolio

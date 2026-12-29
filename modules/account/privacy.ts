@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import {
   account,
+  accountBans,
   auditLogs,
   billingReviews,
   creatorProfiles,
@@ -249,6 +250,10 @@ export async function deleteUserAccount(
         updatedAt: now,
       })
       .where(eq(user.id, ownerId));
+
+    // Free-text ban and appeal records can contain personal information. The
+    // audit log retains the moderation actions after these records are removed.
+    await tx.delete(accountBans).where(eq(accountBans.userId, ownerId));
 
     await tx.insert(auditLogs).values({
       actorUserId: ownerId,

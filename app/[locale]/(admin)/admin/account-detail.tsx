@@ -13,13 +13,17 @@ import { formatAdminQuantity } from "./admin-format";
 import { adminRequest } from "./admin-api";
 import { AccountLedger } from "./account-ledger";
 import type { AdminAccount } from "./admin-types";
+import type { listAccountBanHistory } from "@/modules/account/moderation";
+import { AccountModerationDialog } from "./account-moderation-action";
 import styles from "./admin.module.css";
 import workspace from "@/app/workspace.module.css";
 import type messages from "@/messages/en.json";
 
 type Copy = typeof messages.admin;
 
-export function AdminAccountDetail({ account, copy, locale }: { account: AdminAccount; copy: Copy; locale: Locale }) {
+type BanHistory = Awaited<ReturnType<typeof listAccountBanHistory>>;
+
+export function AdminAccountDetail({ account, copy, locale, banHistory }: { account: AdminAccount; copy: Copy; locale: Locale; banHistory: BanHistory }) {
   const router = useRouter();
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { title.current?.focus(); }, []);
@@ -37,8 +41,39 @@ export function AdminAccountDetail({ account, copy, locale }: { account: AdminAc
         )}
       />
       <AccountCard account={account} copy={copy} locale={locale} refresh={() => router.refresh()} />
+      <AccountBanHistory account={account} copy={copy} locale={locale} history={banHistory} refresh={() => router.refresh()} />
     </div>
   );
+}
+
+function AccountBanHistory({ account, copy, locale, history, refresh }: { account: AdminAccount; copy: Copy; locale: Locale; history: BanHistory; refresh: () => void }) {
+  const moderation = copy.accountModeration;
+  const activeBan = history.find((ban) => ban.active);
+  const [dialog, setDialog] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
+  return <section className={styles.sectionStack} aria-label={moderation.history}>
+    <div className={styles.directoryHeader}>
+      <h2 className={styles.sectionTitle}>{moderation.history}</h2>
+      <div className={styles.toolbarGroup}>
+        <AdminStatus tone={account.deletedAt ? "neutral" : activeBan ? "danger" : "success"}>{account.deletedAt ? moderation.deleted : activeBan ? moderation.banned : moderation.active}</AdminStatus>
+        {account.role === "user" && !account.deletedAt && <button type="button" className={activeBan ? workspace.secondary : workspace.danger} aria-haspopup="dialog" onClick={() => setDialog(true)}>{activeBan ? moderation.unban : moderation.ban}</button>}
+      </div>
+    </div>
+    {saved && <p className={styles.status} role="status">{moderation.saved}</p>}
+    {history.length ? <div className={styles.tableCard} role="region" aria-label={moderation.history} tabIndex={0}>
+      <table className={styles.accountTable}><thead><tr><th scope="col">{copy.createdAt}</th><th scope="col">{moderation.reason}</th><th scope="col">{moderation.duration}</th><th scope="col">{moderation.status}</th><th scope="col">{moderation.appealStatus}</th><th scope="col">{moderation.liftReason}</th></tr></thead>
+        <tbody>{history.map((ban) => <tr key={ban.id}>
+          <td className={styles.tableDate}>{date.format(new Date(ban.createdAt))}</td><td>{ban.reason}</td>
+          <td>{ban.expiresAt ? date.format(new Date(ban.expiresAt)) : moderation.permanent}</td>
+          <td><AdminStatus tone={ban.active ? "danger" : "neutral"}>{ban.active ? moderation.banned : moderation.closed}</AdminStatus></td>
+          <td>{ban.appeal ? moderation[ban.appeal.status === "pending" && !ban.active ? "closed" : ban.appeal.status] : copy.notAvailable}</td><td>{ban.liftReason ?? copy.notAvailable}</td>
+        </tr>)}</tbody>
+      </table>
+    </div> : <p className={styles.muted}>{moderation.noHistory}</p>}
+    {dialog && <AccountModerationDialog target={{ ...account, banId: activeBan?.id ?? null }} copy={moderation} locale={locale} requestFailed={copy.requestFailed}
+      onClose={() => setDialog(false)} onSuccess={() => { setSaved(true); refresh(); }} />}
+  </section>;
 }
 
 function AccountCard({ account, copy, locale, refresh }: {
@@ -142,7 +177,7 @@ function AccountCard({ account, copy, locale, refresh }: {
 
       <AccountLedger accountId={account.id} revision={ledgerRevision} copy={copy} locale={locale} />
 
-      {account.emailVerified && account.role === "user" && (
+      {account.emailVerified && account.role === "user" && !account.deletedAt && (
         <form className={`${workspace.panel} ${styles.adjustmentForm}`} onSubmit={submit} ref={adjustmentForm}>
           <h2 className={styles.sectionTitle}>{copy.adjustmentTitle}</h2>
           <label>

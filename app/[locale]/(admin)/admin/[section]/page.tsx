@@ -1,8 +1,12 @@
 import { notFound, redirect } from "next/navigation";
+import Link from "next/link";
 import { getLocale, getMessages } from "next-intl/server";
 import { Suspense } from "react";
 import { z } from "zod";
 import { listAdminAccounts, readAdminAccount } from "@/modules/admin/operations";
+import { listAdminBanAppeals, listAccountBanHistory } from "@/modules/account/moderation";
+import { getRegistrationPolicy } from "@/modules/account/registration-policy";
+import { accountStatusFilterSchema } from "@/modules/account/moderation-contracts";
 import { requireAdminAccount } from "@/lib/auth/session";
 import { parsePageParam } from "@/lib/pagination";
 import { ContentSkeleton, SkeletonBlock } from "@/app/content-skeleton";
@@ -26,6 +30,7 @@ import { portfolioModerationQueuePage } from "@/modules/portfolio/service";
 import { listAdminSourceUniverses, listAdminTemplates } from "@/modules/universe/templates";
 import { AccountLookup } from "../account-lookup";
 import { AdminAccountDetail } from "../account-detail";
+import { AccountAppealsPanel, RegistrationPolicyPanel } from "../account-moderation-panels";
 import { AuditLogsConsole } from "../audit-logs-console";
 import { BillingReviews } from "../billing-reviews";
 import { PlanCatalogControls } from "../catalog-controls";
@@ -78,21 +83,31 @@ export default async function AdminSectionPage({ params, searchParams }: {
     }
     case "accounts": {
       const search = await searchParams;
+      const tab = singleParam(search.tab);
+      const activeTab = tab === "appeals" || tab === "registration" ? tab : "users";
+      const moderation = admin.accountModeration;
       const requested = search.account;
       const parsed = z.uuid().safeParse(requested);
-      const selected = parsed.success ? await readAdminAccount(parsed.data) : null;
+      const selected = activeTab === "users" && parsed.success ? await readAdminAccount(parsed.data) : null;
       if (!selected) {
         const rawQ = (singleParam(search.q) ?? "").trim();
         const validQ = rawQ.length >= 2 ? rawQ.slice(0, 120) : undefined;
         const page = parsePageParam(search.page, 1);
+        const status = accountStatusFilterSchema.safeParse(singleParam(search.status)).data ?? "all";
+        const href = `/${locale}/admin/accounts`;
         return (
-          <AccountLookup
-            copy={admin}
-            locale={locale}
-            unavailable={requested !== undefined}
-            initialQuery={validQ ?? ""}
-            initialPage={await listAdminAccounts({ q: validQ, page })}
-          />
+          <div className={styles.pageStack}>
+            <AdminHeading title={admin.lookupTitle} description={admin.accountDescription} />
+            <nav className={styles.reviewTabs} aria-label={moderation.tabs}>
+              <Link prefetch={false} href={href} aria-current={activeTab === "users" ? "page" : undefined}>{moderation.users}</Link>
+              <Link prefetch={false} href={`${href}?tab=appeals`} aria-current={activeTab === "appeals" ? "page" : undefined}>{moderation.appeals}</Link>
+              <Link prefetch={false} href={`${href}?tab=registration`} aria-current={activeTab === "registration" ? "page" : undefined}>{moderation.registrationTab}</Link>
+            </nav>
+            {activeTab === "appeals" ? <AccountAppealsPanel copy={admin} locale={locale} initialPage={await listAdminBanAppeals({ page })} />
+              : activeTab === "registration" ? <RegistrationPolicyPanel copy={admin} locale={locale} initialPolicy={await getRegistrationPolicy()} />
+                : <AccountLookup copy={admin} locale={locale} unavailable={requested !== undefined} initialQuery={validQ ?? ""} initialStatus={status}
+                  initialPage={await listAdminAccounts({ q: validQ, page, status })} />}
+          </div>
         );
       }
       return (
@@ -100,9 +115,11 @@ export default async function AdminSectionPage({ params, searchParams }: {
           key={selected.id}
           locale={locale}
           copy={admin}
+          banHistory={await listAccountBanHistory(selected.id)}
           account={{
             ...selected,
             createdAt: selected.createdAt.toISOString(),
+            deletedAt: selected.deletedAt?.toISOString() ?? null,
             periodEnd: selected.periodEnd?.toISOString() ?? null,
           }}
         />

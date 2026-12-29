@@ -8,6 +8,8 @@ import { ZipFile } from "yazl";
 import { z } from "zod";
 import type { Database, Transaction } from "@/db/connect";
 import {
+  accountBanAppeals,
+  accountBans,
   auditLogs,
   characters,
   characterVersions,
@@ -261,6 +263,7 @@ async function buildAccountExportArchive(db: Database, ownerId: string, scratchP
     tokens,
     tickets,
     refRows,
+    moderation,
   ] = await Promise.all([
     db
       .select({
@@ -371,6 +374,13 @@ async function buildAccountExportArchive(db: Database, ownerId: string, scratchP
       })
       .from(referrals)
       .where(or(eq(referrals.referrerUserId, ownerId), eq(referrals.refereeUserId, ownerId))),
+    db.select({
+      id: accountBans.id, reason: accountBans.reason, createdAt: accountBans.createdAt,
+      expiresAt: accountBans.expiresAt, liftedAt: accountBans.liftedAt, liftReason: accountBans.liftReason,
+      appeal: { message: accountBanAppeals.message, status: accountBanAppeals.status,
+        createdAt: accountBanAppeals.createdAt, reviewedAt: accountBanAppeals.reviewedAt, decisionNote: accountBanAppeals.decisionNote },
+    }).from(accountBans).leftJoin(accountBanAppeals, eq(accountBanAppeals.banId, accountBans.id))
+      .where(eq(accountBans.userId, ownerId)).orderBy(desc(accountBans.createdAt)),
   ]);
 
   const jsonBuf = (value: unknown) => Buffer.from(JSON.stringify(value, null, 2), "utf8");
@@ -383,6 +393,7 @@ async function buildAccountExportArchive(db: Database, ownerId: string, scratchP
     zip.addBuffer(jsonBuf(tokens), "mcp-tokens-metadata.json");
     zip.addBuffer(jsonBuf(tickets), "support-tickets.json");
     zip.addBuffer(jsonBuf(refRows), "referrals.json");
+    zip.addBuffer(jsonBuf(moderation), "account-moderation.json");
   }, scratchPath);
 
   return { bytes, sha256, fileName: `kisalora-account-export-${ownerId.slice(0, 8)}.zip` };

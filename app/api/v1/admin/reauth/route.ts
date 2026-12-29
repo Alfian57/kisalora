@@ -43,15 +43,17 @@ export async function POST(request: Request) {
     };
   });
 
-  if (issued && response instanceof NextResponse && response.ok) {
+  if (issued && response.ok) {
     const token = issued as { cookieValue: string; secure: boolean; maxAge: number };
-    response.cookies.set(ADMIN_REAUTH_COOKIE_NAME, token.cookieValue, {
+    const authenticatedResponse = new NextResponse(response.body, { status: response.status, headers: response.headers });
+    authenticatedResponse.cookies.set(ADMIN_REAUTH_COOKIE_NAME, token.cookieValue, {
       httpOnly: true,
       sameSite: "lax",
       path: "/",
       maxAge: token.maxAge,
       secure: token.secure,
     });
+    return authenticatedResponse;
   }
 
   return response;

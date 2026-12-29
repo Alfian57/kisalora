@@ -75,6 +75,41 @@ export const user = pgTable("users", {
   check("users_onboarding_goal_check", sql`${table.onboardingGoal} IS NULL OR ${table.onboardingGoal} IN ('story', 'short_video', 'characters', 'ads_trailer', 'music_audio')`),
 ]);
 
+export const accountBans = pgTable("account_bans", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  bannedBy: uuid("banned_by").references(() => user.id, { onDelete: "set null" }),
+  reason: varchar("reason", { length: 500 }).notNull(),
+  createdAt: createdAt(),
+  expiresAt: time("expires_at"),
+  liftedAt: time("lifted_at"),
+  liftedBy: uuid("lifted_by").references(() => user.id, { onDelete: "set null" }),
+  liftReason: varchar("lift_reason", { length: 500 }),
+}, (table) => [
+  uniqueIndex("account_bans_current_idx").on(table.userId).where(sql`${table.liftedAt} IS NULL`),
+  index("account_bans_user_created_idx").on(table.userId, table.createdAt),
+  check("account_bans_expiry_check", sql`${table.expiresAt} IS NULL OR ${table.expiresAt} > ${table.createdAt}`),
+  check("account_bans_lift_check", sql`${table.liftedAt} IS NOT NULL OR (${table.liftedBy} IS NULL AND ${table.liftReason} IS NULL)`),
+]);
+
+export const banAppealStatuses = ["pending", "accepted", "rejected", "closed"] as const;
+export type BanAppealStatus = (typeof banAppealStatuses)[number];
+
+export const accountBanAppeals = pgTable("account_ban_appeals", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  banId: uuid("ban_id").notNull().unique().references(() => accountBans.id, { onDelete: "cascade" }),
+  message: varchar("message", { length: 2000 }).notNull(),
+  status: varchar("status", { length: 16 }).$type<BanAppealStatus>().notNull().default("pending"),
+  createdAt: createdAt(),
+  reviewedAt: time("reviewed_at"),
+  reviewedBy: uuid("reviewed_by").references(() => user.id, { onDelete: "set null" }),
+  decisionNote: varchar("decision_note", { length: 500 }),
+}, (table) => [
+  index("account_ban_appeals_status_created_idx").on(table.status, table.createdAt),
+  check("account_ban_appeals_status_check", sql`${table.status} IN ('pending', 'accepted', 'rejected', 'closed')`),
+  check("account_ban_appeals_review_check", sql`(${table.status} = 'pending' AND ${table.reviewedAt} IS NULL AND ${table.reviewedBy} IS NULL AND ${table.decisionNote} IS NULL) OR (${table.status} <> 'pending' AND ${table.reviewedAt} IS NOT NULL)`),
+]);
+
 export const session = pgTable("sessions", {
   id: uuid("id").primaryKey().defaultRandom(),
   expiresAt: time("expires_at").notNull(),

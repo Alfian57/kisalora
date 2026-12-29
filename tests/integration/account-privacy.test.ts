@@ -6,6 +6,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/db/connect";
 import {
   account as accountTable,
+  accountBanAppeals,
+  accountBans,
   auditLogs,
   billingReviews,
   creditGrants,
@@ -52,6 +54,8 @@ describe("Self-Service Account Export & Account Deletion Integration", () => {
 
   it("exports privacy-safe account data ZIP without passwords or session tokens", async () => {
     const { account } = await fixture(setup.db);
+    const [ban] = await setup.db.insert(accountBans).values({ userId: account.id, reason: "Exported moderation reason", liftedAt: new Date() }).returning();
+    await setup.db.insert(accountBanAppeals).values({ banId: ban.id, message: "Exported appeal message", status: "accepted", reviewedAt: new Date(), decisionNote: "Access restored" });
     const hashed = await hashPassword("TopSecretPass#123");
     await setup.db.insert(accountTable).values({
       accountId: account.id,
@@ -81,6 +85,7 @@ describe("Self-Service Account Export & Account Deletion Integration", () => {
     expect(entries.has("universes.json")).toBe(true);
     expect(entries.has("credit-ledger.json")).toBe(true);
     expect(entries.has("audit-logs.json")).toBe(true);
+    expect(entries.get("account-moderation.json")?.data.toString("utf8")).toContain("Exported appeal message");
 
     const combinedText = [...entries.values()].map((e) => e.data.toString("utf8")).join("\n");
     expect(combinedText).toContain(account.email);
@@ -90,6 +95,8 @@ describe("Self-Service Account Export & Account Deletion Integration", () => {
 
   it("enforces re-auth, blocks open billing reviews, anonymizes PII, deletes storage, and preserves append-only ledger", async () => {
     const { account, project } = await fixture(setup.db);
+    const [ban] = await setup.db.insert(accountBans).values({ userId: account.id, reason: "Personal moderation reason", liftedAt: new Date() }).returning();
+    await setup.db.insert(accountBanAppeals).values({ banId: ban.id, message: "Personal appeal message", status: "closed", reviewedAt: new Date() });
     const password = "DeleteMePass#987";
     await setup.db.insert(accountTable).values({
       accountId: account.id,
@@ -213,6 +220,8 @@ describe("Self-Service Account Export & Account Deletion Integration", () => {
 
     const remainingSessions = await setup.db.select().from(sessionTable).where(eq(sessionTable.userId, account.id));
     expect(remainingSessions).toHaveLength(0);
+    expect(await setup.db.select().from(accountBans).where(eq(accountBans.userId, account.id))).toEqual([]);
+    expect(await setup.db.select().from(accountBanAppeals).where(eq(accountBanAppeals.banId, ban.id))).toEqual([]);
 
     const [deletedProj] = await setup.db.select().from(universes).where(eq(universes.id, project.id));
     expect(deletedProj?.deletedAt).not.toBeNull();

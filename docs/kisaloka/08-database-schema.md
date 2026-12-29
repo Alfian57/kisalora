@@ -7,6 +7,9 @@ PostgreSQL + Drizzle. This is a conceptual schema for implementation, not final 
 |---|---|
 | users | id, email unique normalized, name, locale, role user/admin, verification, `must_change_password`, auth-maintained fields |
 | sessions, accounts, verifications | Better Auth schema as required; use its migration strategy, don't duplicate passwords/sessions |
+| `account_bans` | Customer ID, actor, user-visible reason, start and optional expiry, lift timestamp, actor and reason. A partial unique index enforces one unlifted ban per user. Expiry is checked against current time. |
+| `account_ban_appeals` | One appeal per ban, message, pending/accepted/rejected/closed state, review actor, timestamp and decision note. Approval and ban lifting are transactional. |
+| `app_settings` | `account.registration_policy` stores the disposable-email toggle and allowed domains. Missing policy defaults to blocking disposable emails. |
 | universes | id, owner_user_id FK, name, description, genre, project_language, cover_asset_version_id nullable, archived_at, deleted_at |
 | project_templates | id, owner_user_id nullable FK cascade (null for global), scope (personal/global), name, description, genre, project_language, category, published, snapshot JSONB (self-contained full project snapshot), stats JSONB, revision |
 | universe_members | universe_id FK, user_id FK, role editor/reviewer, invited_by, joined_at; unique project+user |
