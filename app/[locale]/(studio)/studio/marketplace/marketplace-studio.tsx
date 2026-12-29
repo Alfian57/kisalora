@@ -11,7 +11,9 @@ import { BrowseLink } from "@/app/browse-link";
 import { BrowseSearchInput } from "@/app/browse-search-input";
 import { useBrowseUrl } from "@/app/browse-url";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
 import { Tooltip } from "@/app/studio-tooltip";
+import { useClientPagination } from "@/app/use-client-pagination";
 import { StudioHubHeader, StudioHubEmpty } from "../hub/studio-hub-ui";
 import hub from "../hub/studio-hub-ui.module.css";
 
@@ -60,7 +62,9 @@ export function MarketplaceStudio({
   tab,
   search,
   page,
-  hasNextPage,
+  totalPages,
+  total,
+  pageSize,
   focusedListing,
 }: {
   copy: MarketplaceCopy;
@@ -72,11 +76,14 @@ export function MarketplaceStudio({
   tab: "browse" | "mine";
   search: string;
   page: number;
-  hasNextPage: boolean;
+  totalPages: number;
+  total: number;
+  pageSize: number;
   focusedListing: boolean;
 }) {
   const router = useRouter();
   const { push, replace } = useBrowseUrl();
+  const { items: pagedMine, pagination: minePagination } = useClientPagination(myListings, 12);
   const updateSearch = useCallback((value: string) => replace({ q: value || null, listing: null, tab: "browse" }, true), [replace]);
   const pathname = `/${locale}/studio/marketplace`;
   const [searchReset, setSearchReset] = useState(0);
@@ -204,31 +211,46 @@ export function MarketplaceStudio({
               ))}
             </div>
           )}
-          {!focusedListing && (page > 1 || hasNextPage) && (
-            <nav className={css.pagination} aria-label={copy.browseTab}>
-              {page > 1 && <BrowseLink className={css.secondaryButton} changes={{ page: page - 1 > 1 ? String(page - 1) : null }}><Icon name="chevronLeft" size={14} />{copy.previousPage}</BrowseLink>}
-              {hasNextPage && <BrowseLink className={css.secondaryButton} changes={{ page: String(page + 1) }}>{copy.nextPage}<Icon name="chevronRight" size={14} /></BrowseLink>}
-            </nav>
+          {!focusedListing && (
+            <StudioPagination
+              page={page}
+              totalPages={totalPages}
+              total={total}
+              pageSize={pageSize}
+              itemCount={listings.length}
+            />
           )}
         </section>
       ) : (
         <section className={css.section} aria-label={copy.myListingsTab}>
           {myListings.length === 0 ? (
             <StudioHubEmpty icon="layers" title={copy.emptyMineTitle} description={copy.emptyMineDescription} />
-          ) : <div className={css.myListings}>
-            {myListings.map((item) => (
-              <article className={css.myListing} key={item.id}>
-                <div className={css.myListingName}>
-                  <strong>{item.title}</strong>
-                  <span className={css.listingStatus} data-status={item.status}>{listingStatusLabel(item.status, copy)}</span>
-                </div>
-                <div className={css.myListingStats}>
-                  <span>{item.priceCredits === 0 ? copy.freeLabel : `${item.priceCredits} ${copy.creditsUnit}`}</span>
-                  <span>{copy.purchaseCountLabel}: {item.purchaseCount}</span>
-                </div>
-              </article>
-            ))}
-          </div>}
+          ) : (
+            <>
+              <div className={css.myListings}>
+                {pagedMine.map((item) => (
+                  <article className={css.myListing} key={item.id}>
+                    <div className={css.myListingName}>
+                      <strong>{item.title}</strong>
+                      <span className={css.listingStatus} data-status={item.status}>{listingStatusLabel(item.status, copy)}</span>
+                    </div>
+                    <div className={css.myListingStats}>
+                      <span>{item.priceCredits === 0 ? copy.freeLabel : `${item.priceCredits} ${copy.creditsUnit}`}</span>
+                      <span>{copy.purchaseCountLabel}: {item.purchaseCount}</span>
+                    </div>
+                  </article>
+                ))}
+              </div>
+              <StudioPagination
+                local
+                page={minePagination.page}
+                totalPages={minePagination.totalPages}
+                total={minePagination.total}
+                pageSize={minePagination.pageSize}
+                itemCount={pagedMine.length}
+              />
+            </>
+          )}
         </section>
       )}
 

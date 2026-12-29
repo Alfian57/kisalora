@@ -5,6 +5,9 @@ import { getDatabase } from "@/db/client";
 import { auditLogs, creatorProfiles, portfolioComments, portfolioEntries, portfolioReports, storedImages, universes, user } from "@/db/schema";
 import { userAvatarUrl } from "@/modules/asset/avatar";
 import { ApiError } from "@/lib/api-error";
+import { cachedRead, invalidateCacheTags } from "@/lib/cache/cache-service";
+import { incrementPortfolioViewBuffer, readPortfolioViewDeltas } from "@/lib/cache/portfolio-views";
+import { CacheTag, hashCachePart } from "@/lib/cache/tags";
 
 export const profileInput = z.strictObject({
   slug: z.string().trim().toLowerCase().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(48),
@@ -87,6 +90,7 @@ export async function readPortfolioWorkspace(ownerId: string) {
   }).from(portfolioEntries).innerJoin(universes, eq(portfolioEntries.universeId, universes.id))
     .where(and(eq(portfolioEntries.profileId, profile.id), eq(universes.ownerUserId, ownerId), isNull(universes.deletedAt)))
     .orderBy(desc(portfolioEntries.updatedAt), asc(portfolioEntries.createdAt)) : [];
+  const deltas = await readPortfolioViewDeltas(entries.map((e) => e.id));
   return {
     profile: profile
       ? {
@@ -110,6 +114,7 @@ export async function readPortfolioWorkspace(ownerId: string) {
           : null;
       return {
         ...e,
+        viewCount: e.viewCount + (deltas.get(e.id) ?? 0),
         coverUrl,
         showcaseVideoUrl: profile && e.showcaseVideoAssetId ? publicPortfolioMediaUrl(profile.slug, e.slug, e.showcaseVideoAssetId) : null,
       };
@@ -156,10 +161,12 @@ export async function savePortfolioProfile(ownerId: string, input: z.infer<typeo
   const normalized = { ...input, bio: publicText(input.bio), displayName: publicText(input.displayName) };
   if (!normalized.displayName) throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
   try {
-    return await getDatabase().transaction(async (tx) => {
+    let previousSlug: string | null = null;
+    const savedProfile = await getDatabase().transaction(async (tx) => {
       const [ownerRow] = await tx.select({ id: user.id, image: user.image }).from(user).where(eq(user.id, ownerId)).for("update");
-      const [existing] = await tx.select({ id: creatorProfiles.id }).from(creatorProfiles)
+      const [existing] = await tx.select({ id: creatorProfiles.id, slug: creatorProfiles.slug }).from(creatorProfiles)
         .where(eq(creatorProfiles.ownerUserId, ownerId)).for("update");
+      previousSlug = existing?.slug ?? null;
       const [slugOwner] = await tx.select({ ownerUserId: creatorProfiles.ownerUserId }).from(creatorProfiles)
         .where(and(eq(creatorProfiles.slug, normalized.slug), existing ? ne(creatorProfiles.ownerUserId, ownerId) : undefined));
       if (slugOwner) throw new ApiError(409, "PORTFOLIO_SLUG_TAKEN", "portfolio.slugTaken");
@@ -169,6 +176,12 @@ export async function savePortfolioProfile(ownerId: string, input: z.infer<typeo
         : await tx.insert(creatorProfiles).values({ ...normalized, ownerUserId: ownerId }).returning({ id: creatorProfiles.id });
       return { id: saved!.id, ...normalized, avatarUrl: userAvatarUrl(ownerId, ownerRow?.image) };
     });
+    const tagsToInvalidate = [CacheTag.portfolioCreator(normalized.slug)];
+    if (previousSlug && previousSlug !== normalized.slug) {
+      tagsToInvalidate.push(CacheTag.portfolioCreator(previousSlug));
+    }
+    await invalidateCacheTags(tagsToInvalidate, { revalidateNext: true });
+    return savedProfile;
   } catch (error) {
     if (isUniqueConflict(error)) throw new ApiError(409, "PORTFOLIO_SLUG_TAKEN", "portfolio.slugTaken");
     throw error;
@@ -179,15 +192,17 @@ export async function savePortfolioEntry(ownerId: string, universeId: string, in
   const title = publicText(input.title);
   const preview = publicText(input.preview);
   if (!title || !preview) throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
-  return getDatabase().transaction(async (tx) => {
+  let creatorSlug = "";
+  const result = await getDatabase().transaction(async (tx) => {
     const [project] = await tx.select({ id: universes.id }).from(universes).where(and(
       eq(universes.id, universeId), eq(universes.ownerUserId, ownerId), isNull(universes.deletedAt), isNull(universes.archivedAt),
     )).for("update");
     if (!project) throw unavailable();
-    const [profile] = await tx.select({ id: creatorProfiles.id, isPublic: creatorProfiles.isPublic })
+    const [profile] = await tx.select({ id: creatorProfiles.id, slug: creatorProfiles.slug, isPublic: creatorProfiles.isPublic })
       .from(creatorProfiles).where(eq(creatorProfiles.ownerUserId, ownerId)).for("update");
     if (!profile) throw new ApiError(409, "PORTFOLIO_PROFILE_REQUIRED", "portfolio.profileRequired");
     if (input.published && !profile.isPublic) throw new ApiError(409, "PORTFOLIO_PRIVATE", "portfolio.profilePrivate");
+    creatorSlug = profile.slug;
     const [existing] = await tx.select({
       id: portfolioEntries.id,
       slug: portfolioEntries.slug,
@@ -280,209 +295,416 @@ export async function savePortfolioEntry(ownerId: string, universeId: string, in
       : await tx.insert(portfolioEntries).values(values).returning({ id: portfolioEntries.id });
     return { id: saved!.id, ...values };
   });
+  if (creatorSlug) {
+    await invalidateCacheTags(
+      [CacheTag.portfolioCreator(creatorSlug), CacheTag.portfolioEntry(creatorSlug, result.slug)],
+      { revalidateNext: true },
+    );
+  }
+  return result;
 }
 
 export async function unpublishPortfolioEntry(ownerId: string, universeId: string) {
-  const [entry] = await getDatabase().update(portfolioEntries).set({ published: false, updatedAt: new Date() })
+  const db = getDatabase();
+  const [entry] = await db.update(portfolioEntries).set({ published: false, updatedAt: new Date() })
     .from(universes).where(and(
       eq(portfolioEntries.universeId, universeId), eq(portfolioEntries.universeId, universes.id),
       eq(universes.ownerUserId, ownerId),
-    )).returning({ id: portfolioEntries.id });
+    )).returning({ id: portfolioEntries.id, slug: portfolioEntries.slug, profileId: portfolioEntries.profileId });
   if (!entry) throw unavailable();
+  const [profile] = await db
+    .select({ slug: creatorProfiles.slug })
+    .from(creatorProfiles)
+    .where(eq(creatorProfiles.id, entry.profileId))
+    .limit(1);
+  if (profile?.slug) {
+    await invalidateCacheTags(
+      [CacheTag.portfolioCreator(profile.slug), CacheTag.portfolioEntry(profile.slug, entry.slug)],
+      { revalidateNext: true },
+    );
+  }
   return { id: entry.id, published: false };
 }
 
+type CachedPublicPortfolio = {
+  profile: {
+    id: string;
+    ownerUserId: string;
+    slug: string;
+    displayName: string;
+    bio: string;
+    avatarUrl: string | null;
+  };
+  entries: Array<{
+    id: string;
+    universeId: string;
+    slug: string;
+    title: string;
+    preview: string;
+    coverAssetId: string | null;
+    showcaseVideoAssetId: string | null;
+    galleryAssetIds: string[] | null;
+    category: string;
+    tags: string[];
+    featured: boolean;
+    viewCount: number;
+    updatedAtIso: string;
+  }>;
+  comments: Array<{
+    body: string;
+    createdAtIso: string;
+    authorName: string;
+    authorAvatarUrl: string | null;
+  }>;
+};
+
 export async function publicPortfolio(slug: string, viewerId?: string) {
-  const db = getDatabase();
-  const [profile] = await db.select({
-    id: creatorProfiles.id,
-    ownerUserId: creatorProfiles.ownerUserId,
-    slug: creatorProfiles.slug,
-    displayName: creatorProfiles.displayName,
-    bio: creatorProfiles.bio,
-    ownerImage: user.image,
-  }).from(creatorProfiles)
-    .leftJoin(user, eq(user.id, creatorProfiles.ownerUserId))
-    .where(and(eq(creatorProfiles.slug, slug), eq(creatorProfiles.isPublic, true))).limit(1);
-  if (!profile) return null;
-  const isOwner = Boolean(viewerId && profile.ownerUserId === viewerId);
-  const [entries, comments] = await Promise.all([
-    db.select({
-      universeId: portfolioEntries.universeId,
-      slug: portfolioEntries.slug,
-      title: portfolioEntries.title,
-      preview: portfolioEntries.preview,
-      coverAssetId: portfolioEntries.coverAssetId,
-      showcaseVideoAssetId: portfolioEntries.showcaseVideoAssetId,
-      galleryAssetIds: portfolioEntries.galleryAssetIds,
-      category: portfolioEntries.category,
-      tags: portfolioEntries.tags,
-      featured: portfolioEntries.featured,
-      viewCount: portfolioEntries.viewCount,
-      updatedAt: portfolioEntries.updatedAt,
-    })
-      .from(portfolioEntries).innerJoin(universes, eq(portfolioEntries.universeId, universes.id)).where(and(
-        eq(portfolioEntries.profileId, profile.id), eq(portfolioEntries.published, true),
-        isNull(universes.deletedAt), isNull(universes.archivedAt),
-      )).orderBy(desc(portfolioEntries.featured), desc(portfolioEntries.updatedAt), asc(portfolioEntries.createdAt)),
-    db.select({ body: portfolioComments.body, createdAt: portfolioComments.createdAt,
-      authorId: user.id, authorName: user.name, authorImage: user.image })
-      .from(portfolioComments)
-      .leftJoin(user, eq(user.id, portfolioComments.authorUserId))
-      .where(and(eq(portfolioComments.profileId, profile.id), eq(portfolioComments.status, "approved")))
-      .orderBy(desc(portfolioComments.createdAt)).limit(30),
-  ]);
+  const normalizedSlug = slug.trim().toLowerCase();
+  const base = await cachedRead<CachedPublicPortfolio | null>({
+    namespace: "portfolio",
+    key: `creator:${normalizedSlug}`,
+    tags: [CacheTag.portfolioCreator(normalizedSlug)],
+    ttlSeconds: 120,
+    staleSeconds: 45,
+    l1TtlSeconds: 10,
+    negativeTtlSeconds: 30,
+    loader: async () => {
+      const db = getDatabase();
+      const [profile] = await db.select({
+        id: creatorProfiles.id,
+        ownerUserId: creatorProfiles.ownerUserId,
+        slug: creatorProfiles.slug,
+        displayName: creatorProfiles.displayName,
+        bio: creatorProfiles.bio,
+        ownerImage: user.image,
+      }).from(creatorProfiles)
+        .leftJoin(user, eq(user.id, creatorProfiles.ownerUserId))
+        .where(and(eq(creatorProfiles.slug, slug), eq(creatorProfiles.isPublic, true))).limit(1);
+      if (!profile) return null;
+
+      const [entries, comments] = await Promise.all([
+        db.select({
+          id: portfolioEntries.id,
+          universeId: portfolioEntries.universeId,
+          slug: portfolioEntries.slug,
+          title: portfolioEntries.title,
+          preview: portfolioEntries.preview,
+          coverAssetId: portfolioEntries.coverAssetId,
+          showcaseVideoAssetId: portfolioEntries.showcaseVideoAssetId,
+          galleryAssetIds: portfolioEntries.galleryAssetIds,
+          category: portfolioEntries.category,
+          tags: portfolioEntries.tags,
+          featured: portfolioEntries.featured,
+          viewCount: portfolioEntries.viewCount,
+          updatedAt: portfolioEntries.updatedAt,
+        })
+          .from(portfolioEntries).innerJoin(universes, eq(portfolioEntries.universeId, universes.id)).where(and(
+            eq(portfolioEntries.profileId, profile.id), eq(portfolioEntries.published, true),
+            isNull(universes.deletedAt), isNull(universes.archivedAt),
+          )).orderBy(desc(portfolioEntries.featured), desc(portfolioEntries.updatedAt), asc(portfolioEntries.createdAt)),
+        db.select({ body: portfolioComments.body, createdAt: portfolioComments.createdAt,
+          authorId: user.id, authorName: user.name, authorImage: user.image })
+          .from(portfolioComments)
+          .leftJoin(user, eq(user.id, portfolioComments.authorUserId))
+          .where(and(eq(portfolioComments.profileId, profile.id), eq(portfolioComments.status, "approved")))
+          .orderBy(desc(portfolioComments.createdAt)).limit(100),
+      ]);
+
+      return {
+        profile: {
+          id: profile.id,
+          ownerUserId: profile.ownerUserId,
+          slug: profile.slug,
+          displayName: profile.displayName,
+          bio: profile.bio,
+          avatarUrl: userAvatarUrl(profile.ownerUserId, profile.ownerImage),
+        },
+        entries: entries.map((e) => ({
+          ...e,
+          tags: e.tags ?? [],
+          updatedAtIso: e.updatedAt.toISOString(),
+        })),
+        comments: comments.map((c) => ({
+          body: c.body,
+          createdAtIso: c.createdAt.toISOString(),
+          authorName: c.authorName ?? "Creator",
+          authorAvatarUrl: c.authorId ? userAvatarUrl(c.authorId, c.authorImage) : null,
+        })),
+      };
+    },
+  });
+
+  if (!base) return null;
+
+  const isOwner = Boolean(viewerId && base.profile.ownerUserId === viewerId);
+  const deltas = await readPortfolioViewDeltas(base.entries.map((e) => e.id));
+
   return {
     profile: {
-      id: profile.id,
-      slug: profile.slug,
-      displayName: profile.displayName,
-      bio: profile.bio,
-      avatarUrl: userAvatarUrl(profile.ownerUserId, profile.ownerImage),
+      id: base.profile.id,
+      slug: base.profile.slug,
+      displayName: base.profile.displayName,
+      bio: base.profile.bio,
+      avatarUrl: base.profile.avatarUrl,
     },
     isOwner,
-    entries: entries.map(({ universeId, ...e }) => ({
+    entries: base.entries.map(({ id, universeId, updatedAtIso, ...e }) => ({
       ...e,
+      viewCount: e.viewCount + (deltas.get(id) ?? 0),
+      updatedAt: new Date(updatedAtIso),
       ownerUniverseId: isOwner ? universeId : null,
-      coverUrl: e.coverAssetId ? publicPortfolioMediaUrl(profile.slug, e.slug, e.coverAssetId) : null,
-      showcaseVideoUrl: e.showcaseVideoAssetId ? publicPortfolioMediaUrl(profile.slug, e.slug, e.showcaseVideoAssetId) : null,
-      galleryUrls: (e.galleryAssetIds ?? []).map((gid) => publicPortfolioMediaUrl(profile.slug, e.slug, gid)),
+      coverUrl: e.coverAssetId ? publicPortfolioMediaUrl(base.profile.slug, e.slug, e.coverAssetId) : null,
+      showcaseVideoUrl: e.showcaseVideoAssetId ? publicPortfolioMediaUrl(base.profile.slug, e.slug, e.showcaseVideoAssetId) : null,
+      galleryUrls: (e.galleryAssetIds ?? []).map((gid) => publicPortfolioMediaUrl(base.profile.slug, e.slug, gid)),
     })),
-    comments: comments.map((c) => ({
+    comments: base.comments.map((c) => ({
       body: c.body,
-      createdAt: c.createdAt,
-      authorName: c.authorName ?? "Creator",
-      authorAvatarUrl: c.authorId ? userAvatarUrl(c.authorId, c.authorImage) : null,
+      createdAt: new Date(c.createdAtIso),
+      authorName: c.authorName,
+      authorAvatarUrl: c.authorAvatarUrl,
     })),
   };
 }
 
-export async function publicPortfolioEntry(creatorSlug: string, projectSlug: string, viewerId?: string) {
-  const db = getDatabase();
-  const [row] = await db
-    .select({
-      entryId: portfolioEntries.id,
-      universeId: portfolioEntries.universeId,
-      entrySlug: portfolioEntries.slug,
-      title: portfolioEntries.title,
-      preview: portfolioEntries.preview,
-      coverAssetId: portfolioEntries.coverAssetId,
-      showcaseVideoAssetId: portfolioEntries.showcaseVideoAssetId,
-      galleryAssetIds: portfolioEntries.galleryAssetIds,
-      category: portfolioEntries.category,
-      tags: portfolioEntries.tags,
-      featured: portfolioEntries.featured,
-      viewCount: portfolioEntries.viewCount,
-      updatedAt: portfolioEntries.updatedAt,
-      profileId: creatorProfiles.id,
-      profileSlug: creatorProfiles.slug,
-      displayName: creatorProfiles.displayName,
-      bio: creatorProfiles.bio,
-      ownerUserId: creatorProfiles.ownerUserId,
-      ownerImage: user.image,
-    })
-    .from(portfolioEntries)
-    .innerJoin(creatorProfiles, eq(portfolioEntries.profileId, creatorProfiles.id))
-    .innerJoin(universes, eq(portfolioEntries.universeId, universes.id))
-    .leftJoin(user, eq(user.id, creatorProfiles.ownerUserId))
-    .where(and(
-      eq(creatorProfiles.slug, creatorSlug),
-      eq(creatorProfiles.isPublic, true),
-      eq(portfolioEntries.slug, projectSlug),
-      eq(portfolioEntries.published, true),
-      isNull(universes.deletedAt),
-      isNull(universes.archivedAt),
-    ))
-    .limit(1);
-  if (!row) return null;
+type CachedPublicPortfolioEntry = {
+  profile: {
+    id: string;
+    ownerUserId: string;
+    slug: string;
+    displayName: string;
+    bio: string;
+    avatarUrl: string | null;
+  };
+  universeId: string;
+  entry: {
+    id: string;
+    slug: string;
+    title: string;
+    preview: string;
+    coverAssetId: string | null;
+    showcaseVideoAssetId: string | null;
+    galleryAssetIds: string[];
+    category: string;
+    tags: string[];
+    featured: boolean;
+    viewCount: number;
+    updatedAtIso: string;
+  };
+  otherEntries: Array<{
+    id: string;
+    slug: string;
+    title: string;
+    preview: string;
+    coverAssetId: string | null;
+    showcaseVideoAssetId: string | null;
+    category: string;
+    viewCount: number;
+    updatedAtIso: string;
+  }>;
+  comments: Array<{
+    body: string;
+    createdAtIso: string;
+    authorName: string;
+    authorAvatarUrl: string | null;
+  }>;
+};
 
-  const isOwner = Boolean(viewerId && row.ownerUserId === viewerId);
-  const [otherRows, comments] = await Promise.all([
-    db
-      .select({
-        slug: portfolioEntries.slug,
-        title: portfolioEntries.title,
-        preview: portfolioEntries.preview,
-        coverAssetId: portfolioEntries.coverAssetId,
-        showcaseVideoAssetId: portfolioEntries.showcaseVideoAssetId,
-        category: portfolioEntries.category,
-        viewCount: portfolioEntries.viewCount,
-        updatedAt: portfolioEntries.updatedAt,
-      })
-      .from(portfolioEntries)
-      .innerJoin(universes, eq(portfolioEntries.universeId, universes.id))
-      .where(and(
-        eq(portfolioEntries.profileId, row.profileId),
-        eq(portfolioEntries.published, true),
-        ne(portfolioEntries.id, row.entryId),
-        isNull(universes.deletedAt),
-        isNull(universes.archivedAt),
-      ))
-      .orderBy(desc(portfolioEntries.featured), desc(portfolioEntries.updatedAt))
-      .limit(3),
-    db
-      .select({
-        body: portfolioComments.body,
-        createdAt: portfolioComments.createdAt,
-        authorId: user.id,
-        authorName: user.name,
-        authorImage: user.image,
-      })
-      .from(portfolioComments)
-      .leftJoin(user, eq(user.id, portfolioComments.authorUserId))
-      .where(and(eq(portfolioComments.profileId, row.profileId), eq(portfolioComments.status, "approved")))
-      .orderBy(desc(portfolioComments.createdAt))
-      .limit(20),
-    ...(!isOwner
-      ? [
-          db
-            .update(portfolioEntries)
-            .set({ viewCount: sql`${portfolioEntries.viewCount} + 1` })
-            .where(eq(portfolioEntries.id, row.entryId))
-            .catch(() => undefined),
-        ]
-      : []),
-  ]);
+export async function publicPortfolioEntry(creatorSlug: string, projectSlug: string, viewerId?: string) {
+  const normalizedCreator = creatorSlug.trim().toLowerCase();
+  const normalizedProject = projectSlug.trim().toLowerCase();
+  const base = await cachedRead<CachedPublicPortfolioEntry | null>({
+    namespace: "portfolio",
+    key: `entry:${hashCachePart(`${normalizedCreator}:${normalizedProject}`)}`,
+    tags: [
+      CacheTag.portfolioCreator(normalizedCreator),
+      CacheTag.portfolioEntry(normalizedCreator, normalizedProject),
+    ],
+    ttlSeconds: 120,
+    staleSeconds: 45,
+    l1TtlSeconds: 10,
+    negativeTtlSeconds: 30,
+    loader: async () => {
+      const db = getDatabase();
+      const [row] = await db
+        .select({
+          entryId: portfolioEntries.id,
+          universeId: portfolioEntries.universeId,
+          entrySlug: portfolioEntries.slug,
+          title: portfolioEntries.title,
+          preview: portfolioEntries.preview,
+          coverAssetId: portfolioEntries.coverAssetId,
+          showcaseVideoAssetId: portfolioEntries.showcaseVideoAssetId,
+          galleryAssetIds: portfolioEntries.galleryAssetIds,
+          category: portfolioEntries.category,
+          tags: portfolioEntries.tags,
+          featured: portfolioEntries.featured,
+          viewCount: portfolioEntries.viewCount,
+          updatedAt: portfolioEntries.updatedAt,
+          profileId: creatorProfiles.id,
+          profileSlug: creatorProfiles.slug,
+          displayName: creatorProfiles.displayName,
+          bio: creatorProfiles.bio,
+          ownerUserId: creatorProfiles.ownerUserId,
+          ownerImage: user.image,
+        })
+        .from(portfolioEntries)
+        .innerJoin(creatorProfiles, eq(portfolioEntries.profileId, creatorProfiles.id))
+        .innerJoin(universes, eq(portfolioEntries.universeId, universes.id))
+        .leftJoin(user, eq(user.id, creatorProfiles.ownerUserId))
+        .where(and(
+          eq(creatorProfiles.slug, creatorSlug),
+          eq(creatorProfiles.isPublic, true),
+          eq(portfolioEntries.slug, projectSlug),
+          eq(portfolioEntries.published, true),
+          isNull(universes.deletedAt),
+          isNull(universes.archivedAt),
+        ))
+        .limit(1);
+      if (!row) return null;
+
+      const [otherRows, comments] = await Promise.all([
+        db
+          .select({
+            id: portfolioEntries.id,
+            slug: portfolioEntries.slug,
+            title: portfolioEntries.title,
+            preview: portfolioEntries.preview,
+            coverAssetId: portfolioEntries.coverAssetId,
+            showcaseVideoAssetId: portfolioEntries.showcaseVideoAssetId,
+            category: portfolioEntries.category,
+            viewCount: portfolioEntries.viewCount,
+            updatedAt: portfolioEntries.updatedAt,
+          })
+          .from(portfolioEntries)
+          .innerJoin(universes, eq(portfolioEntries.universeId, universes.id))
+          .where(and(
+            eq(portfolioEntries.profileId, row.profileId),
+            eq(portfolioEntries.published, true),
+            ne(portfolioEntries.id, row.entryId),
+            isNull(universes.deletedAt),
+            isNull(universes.archivedAt),
+          ))
+          .orderBy(desc(portfolioEntries.featured), desc(portfolioEntries.updatedAt))
+          .limit(3),
+        db
+          .select({
+            body: portfolioComments.body,
+            createdAt: portfolioComments.createdAt,
+            authorId: user.id,
+            authorName: user.name,
+            authorImage: user.image,
+          })
+          .from(portfolioComments)
+          .leftJoin(user, eq(user.id, portfolioComments.authorUserId))
+          .where(and(eq(portfolioComments.profileId, row.profileId), eq(portfolioComments.status, "approved")))
+          .orderBy(desc(portfolioComments.createdAt))
+          .limit(100),
+      ]);
+
+      return {
+        profile: {
+          id: row.profileId,
+          ownerUserId: row.ownerUserId,
+          slug: row.profileSlug,
+          displayName: row.displayName,
+          bio: row.bio,
+          avatarUrl: userAvatarUrl(row.ownerUserId, row.ownerImage),
+        },
+        universeId: row.universeId,
+        entry: {
+          id: row.entryId,
+          slug: row.entrySlug,
+          title: row.title,
+          preview: row.preview,
+          coverAssetId: row.coverAssetId,
+          showcaseVideoAssetId: row.showcaseVideoAssetId,
+          galleryAssetIds: row.galleryAssetIds ?? [],
+          category: row.category,
+          tags: row.tags ?? [],
+          featured: row.featured,
+          viewCount: row.viewCount,
+          updatedAtIso: row.updatedAt.toISOString(),
+        },
+        otherEntries: otherRows.map((item) => ({
+          id: item.id,
+          slug: item.slug,
+          title: item.title,
+          preview: item.preview,
+          coverAssetId: item.coverAssetId,
+          showcaseVideoAssetId: item.showcaseVideoAssetId,
+          category: item.category,
+          viewCount: item.viewCount,
+          updatedAtIso: item.updatedAt.toISOString(),
+        })),
+        comments: comments.map((c) => ({
+          body: c.body,
+          createdAtIso: c.createdAt.toISOString(),
+          authorName: c.authorName ?? "Creator",
+          authorAvatarUrl: c.authorId ? userAvatarUrl(c.authorId, c.authorImage) : null,
+        })),
+      };
+    },
+  });
+
+  if (!base) return null;
+
+  const isOwner = Boolean(viewerId && base.profile.ownerUserId === viewerId);
+  let incrementedDirectlyInDb = false;
+  if (!isOwner) {
+    const buffered = await incrementPortfolioViewBuffer(base.entry.id);
+    if (!buffered) {
+      incrementedDirectlyInDb = true;
+      await getDatabase()
+        .update(portfolioEntries)
+        .set({ viewCount: sql`${portfolioEntries.viewCount} + 1` })
+        .where(eq(portfolioEntries.id, base.entry.id))
+        .catch(() => undefined);
+    }
+  }
+
+  const deltas = await readPortfolioViewDeltas([base.entry.id, ...base.otherEntries.map((o) => o.id)]);
+  const entryViewCount =
+    base.entry.viewCount + (deltas.get(base.entry.id) ?? 0) + (incrementedDirectlyInDb ? 1 : 0);
 
   return {
     profile: {
-      id: row.profileId,
-      slug: row.profileSlug,
-      displayName: row.displayName,
-      bio: row.bio,
-      avatarUrl: userAvatarUrl(row.ownerUserId, row.ownerImage),
+      id: base.profile.id,
+      slug: base.profile.slug,
+      displayName: base.profile.displayName,
+      bio: base.profile.bio,
+      avatarUrl: base.profile.avatarUrl,
     },
     isOwner,
-    ownerUniverseId: isOwner ? row.universeId : null,
+    ownerUniverseId: isOwner ? base.universeId : null,
     entry: {
-      id: row.entryId,
-      slug: row.entrySlug,
-      title: row.title,
-      preview: row.preview,
-      category: row.category,
-      tags: row.tags ?? [],
-      featured: row.featured,
-      viewCount: row.viewCount + (isOwner ? 0 : 1),
-      updatedAt: row.updatedAt,
-      coverUrl: row.coverAssetId ? publicPortfolioMediaUrl(row.profileSlug, row.entrySlug, row.coverAssetId) : null,
-      showcaseVideoUrl: row.showcaseVideoAssetId ? publicPortfolioMediaUrl(row.profileSlug, row.entrySlug, row.showcaseVideoAssetId) : null,
-      galleryUrls: (row.galleryAssetIds ?? []).map((gid) => publicPortfolioMediaUrl(row.profileSlug, row.entrySlug, gid)),
+      id: base.entry.id,
+      slug: base.entry.slug,
+      title: base.entry.title,
+      preview: base.entry.preview,
+      category: base.entry.category,
+      tags: base.entry.tags,
+      featured: base.entry.featured,
+      viewCount: entryViewCount,
+      updatedAt: new Date(base.entry.updatedAtIso),
+      coverUrl: base.entry.coverAssetId ? publicPortfolioMediaUrl(base.profile.slug, base.entry.slug, base.entry.coverAssetId) : null,
+      showcaseVideoUrl: base.entry.showcaseVideoAssetId ? publicPortfolioMediaUrl(base.profile.slug, base.entry.slug, base.entry.showcaseVideoAssetId) : null,
+      galleryUrls: base.entry.galleryAssetIds.map((gid) => publicPortfolioMediaUrl(base.profile.slug, base.entry.slug, gid)),
     },
-    otherEntries: otherRows.map((item) => ({
+    otherEntries: base.otherEntries.map((item) => ({
       slug: item.slug,
       title: item.title,
       preview: item.preview,
       category: item.category,
-      viewCount: item.viewCount,
-      updatedAt: item.updatedAt,
-      coverUrl: item.coverAssetId ? publicPortfolioMediaUrl(row.profileSlug, item.slug, item.coverAssetId) : null,
+      viewCount: item.viewCount + (deltas.get(item.id) ?? 0),
+      updatedAt: new Date(item.updatedAtIso),
+      coverUrl: item.coverAssetId ? publicPortfolioMediaUrl(base.profile.slug, item.slug, item.coverAssetId) : null,
       hasVideo: Boolean(item.showcaseVideoAssetId),
     })),
-    comments: comments.map((c) => ({
+    comments: base.comments.map((c) => ({
       body: c.body,
-      createdAt: c.createdAt,
-      authorName: c.authorName ?? "Creator",
-      authorAvatarUrl: c.authorId ? userAvatarUrl(c.authorId, c.authorImage) : null,
+      createdAt: new Date(c.createdAtIso),
+      authorName: c.authorName,
+      authorAvatarUrl: c.authorAvatarUrl,
     })),
   };
 }
@@ -585,18 +807,27 @@ export async function moderatePortfolio(role: string, input: z.infer<typeof mode
   if (role !== "admin") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
   const db = getDatabase();
   const now = new Date();
-  return db.transaction(async (tx) => {
+  let commentProfileSlug: string | null = null;
+  const moderated = await db.transaction(async (tx) => {
     const item = input.kind === "comment"
       ? (await tx.update(portfolioComments).set({ status: input.status, reviewedAt: now }).where(and(
         eq(portfolioComments.id, input.id), eq(portfolioComments.status, "pending"),
-      )).returning({ id: portfolioComments.id, status: portfolioComments.status }))[0]
+      )).returning({ id: portfolioComments.id, status: portfolioComments.status, profileId: portfolioComments.profileId }))[0]
       : (await tx.update(portfolioReports).set({ status: input.status, reviewedAt: now }).where(and(
         eq(portfolioReports.id, input.id), eq(portfolioReports.status, "pending"),
       )).returning({ id: portfolioReports.id, status: portfolioReports.status }))[0];
     if (item) {
+      if (input.kind === "comment" && "profileId" in item && typeof item.profileId === "string") {
+        const [profile] = await tx
+          .select({ slug: creatorProfiles.slug })
+          .from(creatorProfiles)
+          .where(eq(creatorProfiles.id, item.profileId))
+          .limit(1);
+        commentProfileSlug = profile?.slug ?? null;
+      }
       await tx.insert(auditLogs).values({ actorUserId: actorId ?? null, action: `portfolio.${input.kind}.${input.status}`,
         entityType: `portfolio_${input.kind}`, entityId: item.id, details: { status: item.status } });
-      return item;
+      return { id: item.id, status: item.status };
     }
 
     const existing = input.kind === "comment"
@@ -608,6 +839,10 @@ export async function moderatePortfolio(role: string, input: z.infer<typeof mode
     if (existing.status === input.status) return existing;
     throw new ApiError(409, "MODERATION_CONFLICT", "portfolio.moderationConflict");
   });
+  if (commentProfileSlug) {
+    await invalidateCacheTags([CacheTag.portfolioCreator(commentProfileSlug)], { revalidateNext: true });
+  }
+  return moderated;
 }
 
 export async function portfolioModerationQueue(role: string) {
@@ -624,6 +859,41 @@ export async function portfolioModerationQueue(role: string) {
       .where(eq(portfolioReports.status, "pending")).orderBy(asc(portfolioReports.createdAt)).limit(50),
   ]);
   return { comments, reports };
+}
+
+export async function portfolioModerationQueuePage(options: { commentsPage?: number; reportsPage?: number; limit?: number } = {}) {
+  const db = getDatabase();
+  const limit = Math.min(Math.max(options.limit ?? 20, 1), 100);
+  const [[{ value: commentsTotal = 0 } = { value: 0 }], [{ value: reportsTotal = 0 } = { value: 0 }]] = await Promise.all([
+    db.select({ value: count() }).from(portfolioComments).where(eq(portfolioComments.status, "pending")),
+    db.select({ value: count() }).from(portfolioReports).where(eq(portfolioReports.status, "pending")),
+  ]);
+  const commentsTotalPages = Math.max(1, Math.ceil(commentsTotal / limit));
+  const reportsTotalPages = Math.max(1, Math.ceil(reportsTotal / limit));
+  const commentsPage = Math.min(Math.max(1, options.commentsPage ?? 1), commentsTotalPages);
+  const reportsPage = Math.min(Math.max(1, options.reportsPage ?? 1), reportsTotalPages);
+  const [comments, reports] = await Promise.all([
+    db.select({ id: portfolioComments.id, body: portfolioComments.body, createdAt: portfolioComments.createdAt,
+      slug: creatorProfiles.slug, displayName: creatorProfiles.displayName })
+      .from(portfolioComments).innerJoin(creatorProfiles, eq(portfolioComments.profileId, creatorProfiles.id))
+      .where(eq(portfolioComments.status, "pending"))
+      .orderBy(asc(portfolioComments.createdAt), asc(portfolioComments.id))
+      .limit(limit)
+      .offset((commentsPage - 1) * limit),
+    db.select({ id: portfolioReports.id, reason: portfolioReports.reason, details: portfolioReports.details,
+      createdAt: portfolioReports.createdAt, slug: creatorProfiles.slug, displayName: creatorProfiles.displayName })
+      .from(portfolioReports).innerJoin(creatorProfiles, eq(portfolioReports.profileId, creatorProfiles.id))
+      .where(eq(portfolioReports.status, "pending"))
+      .orderBy(asc(portfolioReports.createdAt), asc(portfolioReports.id))
+      .limit(limit)
+      .offset((reportsPage - 1) * limit),
+  ]);
+  return {
+    comments,
+    commentsPagination: { page: commentsPage, pageSize: limit, total: commentsTotal, totalPages: commentsTotalPages },
+    reports,
+    reportsPagination: { page: reportsPage, pageSize: limit, total: reportsTotal, totalPages: reportsTotalPages },
+  };
 }
 
 export type PublishedPortfolioItem = {
@@ -715,10 +985,12 @@ export async function listPublishedPortfolios({
       .limit(safePageSize)
       .offset(offset)
     : [];
+  const deltas = await readPortfolioViewDeltas(rawItems.map((item) => item.id));
   const items: PublishedPortfolioItem[] = rawItems.map(({ ownerUserId, ownerImage, coverAssetId, galleryAssetIds, showcaseVideoAssetId, ...item }) => {
     const thumbAssetId = coverAssetId ?? galleryAssetIds?.[0] ?? null;
     return {
       ...item,
+      viewCount: item.viewCount + (deltas.get(item.id) ?? 0),
       tags: item.tags ?? [],
       coverUrl: thumbAssetId ? publicPortfolioMediaUrl(item.creatorSlug, item.slug, thumbAssetId) : null,
       hasShowcaseVideo: Boolean(showcaseVideoAssetId),

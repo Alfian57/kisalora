@@ -55,6 +55,60 @@ export async function listUniverseTrailers(ownerId: string, universeId: string) 
   }));
 }
 
+export async function listUniverseTrailersPage(
+  ownerId: string,
+  universeId: string,
+  options: { page?: number; limit?: number } = {},
+) {
+  const db = getDatabase();
+  const [project] = await db
+    .select({ id: universes.id })
+    .from(universes)
+    .where(and(eq(universes.id, universeId), universeAccessCondition(ownerId), isNull(universes.deletedAt)))
+    .limit(1);
+  if (!project) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+
+  const limit = Math.min(Math.max(options.limit ?? 10, 1), 50);
+  const [{ value: total = 0 } = { value: 0 }] = await db
+    .select({ value: count() })
+    .from(trailerGenerations)
+    .where(eq(trailerGenerations.universeId, universeId));
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const currentPage = Math.min(Math.max(1, options.page ?? 1), totalPages);
+
+  const rows = await db
+    .select({
+      id: trailerGenerations.id,
+      universeId: trailerGenerations.universeId,
+      storyId: trailerGenerations.storyId,
+      title: trailerGenerations.title,
+      mode: trailerGenerations.mode,
+      preset: trailerGenerations.preset,
+      aspectRatio: trailerGenerations.aspectRatio,
+      targetDurationSec: trailerGenerations.targetDurationSec,
+      createdAt: trailerGenerations.createdAt,
+      storyTitle: stories.title,
+    })
+    .from(trailerGenerations)
+    .leftJoin(stories, eq(stories.id, trailerGenerations.storyId))
+    .where(eq(trailerGenerations.universeId, universeId))
+    .orderBy(desc(trailerGenerations.createdAt), desc(trailerGenerations.id))
+    .limit(limit)
+    .offset((currentPage - 1) * limit);
+
+  return {
+    items: rows.map((r) => ({
+      ...r,
+      status: "READY",
+      createdAt: r.createdAt.toISOString(),
+    })),
+    total,
+    page: currentPage,
+    totalPages,
+    limit,
+  };
+}
+
 export async function generateUniverseTrailer(
   ownerId: string,
   universeId: string,

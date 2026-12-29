@@ -363,41 +363,49 @@ describe("auth, rate limit, maintenance, support chat/tickets, history restore, 
 
   describe("PostgreSQL rate limiter (A-08)", () => {
     it("persists counts in PostgreSQL, blocks with 429 + Retry-After when exceeded, and resets after window expiry", async () => {
+      const prevCacheBackend = process.env.CACHE_BACKEND;
+      process.env.CACHE_BACKEND = "memory";
       const start = 1_700_000_000_000;
       const clock = vi.spyOn(Date, "now").mockReturnValue(start);
       const key = `test-rl:${randomUUID()}`;
 
-      await enforceDbRateLimit({ key, max: 2, windowSeconds: 30 });
-      await enforceDbRateLimit({ key, max: 2, windowSeconds: 30 });
+      try {
+        await enforceDbRateLimit({ key, max: 2, windowSeconds: 30 });
+        await enforceDbRateLimit({ key, max: 2, windowSeconds: 30 });
 
-      const [persisted] = await setup.db
-        .select({ count: rateLimit.count, lastRequest: rateLimit.lastRequest })
-        .from(rateLimit)
-        .where(eq(rateLimit.key, key));
-      expect(persisted?.count).toBe(2);
-      expect(persisted?.lastRequest).toBe(start);
+        const [persisted] = await setup.db
+          .select({ count: rateLimit.count, lastRequest: rateLimit.lastRequest })
+          .from(rateLimit)
+          .where(eq(rateLimit.key, key));
+        expect(persisted?.count).toBe(2);
+        expect(persisted?.lastRequest).toBe(start);
 
-      clock.mockReturnValue(start + 10_000);
-      await expect(
-        enforceDbRateLimit({ key, max: 2, windowSeconds: 30 }),
-      ).rejects.toMatchObject({
-        status: 429,
-        code: "RATE_LIMITED",
-        retryAfter: 20,
-      });
+        clock.mockReturnValue(start + 10_000);
+        await expect(
+          enforceDbRateLimit({ key, max: 2, windowSeconds: 30 }),
+        ).rejects.toMatchObject({
+          status: 429,
+          code: "RATE_LIMITED",
+          retryAfter: 20,
+        });
 
-      // After the 30s window expires, counter resets cleanly to 1
-      clock.mockReturnValue(start + 30_000);
-      await expect(
-        enforceDbRateLimit({ key, max: 2, windowSeconds: 30 }),
-      ).resolves.toBeUndefined();
+        // After the 30s window expires, counter resets cleanly to 1
+        clock.mockReturnValue(start + 30_000);
+        await expect(
+          enforceDbRateLimit({ key, max: 2, windowSeconds: 30 }),
+        ).resolves.toBeUndefined();
 
-      const [afterReset] = await setup.db
-        .select({ count: rateLimit.count, lastRequest: rateLimit.lastRequest })
-        .from(rateLimit)
-        .where(eq(rateLimit.key, key));
-      expect(afterReset?.count).toBe(1);
-      expect(afterReset?.lastRequest).toBe(start + 30_000);
+        const [afterReset] = await setup.db
+          .select({ count: rateLimit.count, lastRequest: rateLimit.lastRequest })
+          .from(rateLimit)
+          .where(eq(rateLimit.key, key));
+        expect(afterReset?.count).toBe(1);
+        expect(afterReset?.lastRequest).toBe(start + 30_000);
+      } finally {
+        clock.mockRestore();
+        if (prevCacheBackend === undefined) delete process.env.CACHE_BACKEND;
+        else process.env.CACHE_BACKEND = prevCacheBackend;
+      }
     });
   });
 

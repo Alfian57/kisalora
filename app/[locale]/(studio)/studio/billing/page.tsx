@@ -1,11 +1,11 @@
 import { getFormatter, getLocale, getMessages, getTranslations } from "next-intl/server";
 import { z } from "zod";
-import { BrowseLink } from "@/app/browse-link";
 import { Icon } from "@/app/studio-icon";
-import styles from "@/app/workspace.module.css";
+import { StudioPagination } from "@/app/studio-pagination";
 import { getDatabase } from "@/db/client";
 import { requireAccount } from "@/lib/auth/session";
 import { getPaymentProviderMode, paymentAvailable } from "@/lib/config";
+import { parsePageParam } from "@/lib/pagination";
 import { formatAppDateTime } from "@/lib/time/jakarta";
 import { findActivePromoVoucherForUser } from "@/modules/billing/vouchers";
 import { readLedger, readUsage } from "@/modules/credit/usage";
@@ -24,11 +24,10 @@ const sourceType = z.enum(["WELCOME", "SUBSCRIPTION", "TOPUP", "ADJUSTMENT", "RE
 export const instant = false;
 
 export default async function BillingPage({ searchParams }: PageProps<"/[locale]/studio/billing">) {
-  const [locale, t, pricing, generation, { billing: billingCopy, publicInfo }, format, query] = await Promise.all([
+  const [locale, t, pricing, { billing: billingCopy, publicInfo }, format, query] = await Promise.all([
     getLocale(),
     getTranslations("billing"),
     getTranslations("pricing"),
-    getTranslations("generation"),
     getMessages(),
     getFormatter(),
     searchParams,
@@ -37,6 +36,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
   const account = await requireAccount(locale);
   const db = getDatabase();
   const page = pageInput.safeParse(query);
+  const purchasesPage = parsePageParam(query.purchasesPage, 1);
   const [usage, catalog, history] = await Promise.all([
     readUsage(db, account.id),
     activePlanCatalog(),
@@ -190,6 +190,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
           promo={promo}
           selectedPlan={selectedPlan}
           selectedInterval={selectedInterval}
+          purchasesPage={purchasesPage}
         />
       )}
 
@@ -238,13 +239,13 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
             </table>
           </div>
         )}
-        {history.nextCursor && (
-          <div className={css.pagination}>
-            <BrowseLink className={styles.secondary} changes={{ cursor: history.nextCursor }}>
-              {generation("more")}
-            </BrowseLink>
-          </div>
-        )}
+        <StudioPagination
+          page={history.page}
+          totalPages={history.totalPages}
+          total={history.total}
+          pageSize={history.limit}
+          itemCount={history.items.length}
+        />
       </section>
     </div>
   );

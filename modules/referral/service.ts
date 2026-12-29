@@ -614,26 +614,17 @@ export async function processMaturedReferrals(db: Database, now = new Date()): P
   return released;
 }
 
-export async function readReferralDashboard(db: Database, userId: string, nameHint?: string | null) {
+export async function readReferralDashboard(
+  db: Database,
+  userId: string,
+  nameHint?: string | null,
+  options: { page?: number; limit?: number } = {},
+) {
   const mode = currentPaymentMode();
+  const limit = Math.min(Math.max(options.limit ?? 20, 1), 100);
   const code = await ensureUserReferralCode(db, userId, nameHint);
-  const [codeRow, invitedRows, milestoneRows, myAttribution, accountRow, paidCountRow, statsRow] = await Promise.all([
+  const [codeRow, milestoneRows, myAttribution, accountRow, paidCountRow, statsRow] = await Promise.all([
     db.select().from(referralCodes).where(eq(referralCodes.userId, userId)).limit(1),
-    db
-      .select({
-        id: referrals.id,
-        status: referrals.status,
-        referrerCredits: referrals.referrerCredits,
-        createdAt: referrals.createdAt,
-        rewardedAt: referrals.rewardedAt,
-        refereeEmail: user.email,
-        refereeName: user.name,
-      })
-      .from(referrals)
-      .innerJoin(user, eq(user.id, referrals.refereeUserId))
-      .where(and(eq(referrals.referrerUserId, userId), eq(referrals.paymentMode, mode)))
-      .orderBy(desc(referrals.createdAt))
-      .limit(50),
     db
       .select()
       .from(referralMilestones)
@@ -659,6 +650,26 @@ export async function readReferralDashboard(db: Database, userId: string, nameHi
       credits: sql<number>`coalesce(sum(${referrals.referrerCredits}) filter (where ${referrals.status} = 'REWARDED'), 0)`.mapWith(Number),
     }).from(referrals).where(and(eq(referrals.referrerUserId, userId), eq(referrals.paymentMode, mode))),
   ]);
+
+  const totalInvited = statsRow[0]?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(totalInvited / limit));
+  const currentPage = Math.min(Math.max(1, options.page ?? 1), totalPages);
+  const invitedRows = await db
+    .select({
+      id: referrals.id,
+      status: referrals.status,
+      referrerCredits: referrals.referrerCredits,
+      createdAt: referrals.createdAt,
+      rewardedAt: referrals.rewardedAt,
+      refereeEmail: user.email,
+      refereeName: user.name,
+    })
+    .from(referrals)
+    .innerJoin(user, eq(user.id, referrals.refereeUserId))
+    .where(and(eq(referrals.referrerUserId, userId), eq(referrals.paymentMode, mode)))
+    .orderBy(desc(referrals.createdAt), desc(referrals.id))
+    .limit(limit)
+    .offset((currentPage - 1) * limit);
 
   const rewardedCount = statsRow[0]?.rewarded ?? 0;
   const pendingCount = statsRow[0]?.pending ?? 0;
@@ -697,6 +708,12 @@ export async function readReferralDashboard(db: Database, userId: string, nameHi
       createdAt: row.createdAt.toISOString(),
       rewardedAt: row.rewardedAt?.toISOString() ?? null,
     })),
+    invitationsPagination: {
+      page: currentPage,
+      pageSize: limit,
+      total: totalInvited,
+      totalPages,
+    },
   };
 }
 

@@ -7,6 +7,9 @@ import { useTranslations } from "next-intl";
 import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { useBrowseUrl } from "@/app/browse-url";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
+import { MediaPreviewSkeleton } from "@/app/studio-skeletons";
+import { parsePageParam } from "@/lib/pagination";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { terminalStatuses } from "@/modules/generation/contracts";
 import type { PlanLimits } from "@/modules/plans/catalog";
@@ -63,6 +66,7 @@ type Props = {
   videos?: Array<{ id: string; title: string }>;
   audios?: Array<{ id: string; title: string }>;
   initialJobs: JobFeedItem[];
+  initialJobsPagination: { page: number; totalPages: number; total: number; limit: number };
 };
 
 const validTabs: readonly StudioTab[] = ["image", "video", "scene", "voice", "audioLab"];
@@ -87,6 +91,7 @@ export function AiStudioWorkspace({
   videos = [],
   audios = [],
   initialJobs,
+  initialJobsPagination,
 }: Props) {
   const t = useTranslations("aiStudio");
   const router = useRouter();
@@ -107,29 +112,51 @@ export function AiStudioWorkspace({
   const [selectedRefs, setSelectedRefs] = useState<string[]>(initialRefs);
   const [referenceLimit, setReferenceLimit] = useState(6);
   const [jobs, setJobs] = useState<JobFeedItem[]>(initialJobs);
+  const [jobsPagination, setJobsPagination] = useState(initialJobsPagination);
   const [approvedIds, setApprovedIds] = useState<Set<string>>(() => new Set());
 
+  const urlJobsPage = parsePageParam(params.get("jobsPage"), initialJobsPagination.page);
   const hasActiveJobs = jobs.some((job) => !terminalStatuses.has(job.status));
 
-  const refreshQueue = useCallback(async () => {
+  const refreshQueue = useCallback(async (targetPage = urlJobsPage) => {
     try {
-      const jobsRes = await fetch(`/api/v1/generation/jobs?limit=20&universeId=${encodeURIComponent(universeId)}`);
+      const jobsRes = await fetch(
+        `/api/v1/generation/jobs?limit=${initialJobsPagination.limit}&page=${targetPage}&universeId=${encodeURIComponent(universeId)}`,
+        { cache: "no-store" },
+      );
       if (jobsRes.ok) {
-        const json = (await jobsRes.json()) as { data?: { items: JobFeedItem[] } };
-        if (Array.isArray(json.data?.items)) {
-          setJobs(json.data.items);
+        const json = (await jobsRes.json()) as {
+          data?: JobFeedItem[];
+          meta?: { total?: number; page?: number; totalPages?: number; limit?: number };
+        };
+        if (Array.isArray(json.data)) {
+          setJobs(json.data);
+          if (json.meta && typeof json.meta.total === "number" && typeof json.meta.totalPages === "number") {
+            setJobsPagination({
+              page: json.meta.page ?? targetPage,
+              totalPages: json.meta.totalPages,
+              total: json.meta.total,
+              limit: json.meta.limit ?? initialJobsPagination.limit,
+            });
+          }
         }
       }
     } catch {
       // Ignore transient polling failures
     }
-  }, [universeId]);
+  }, [universeId, urlJobsPage, initialJobsPagination.limit]);
+
+  useEffect(() => {
+    if (urlJobsPage === jobsPagination.page) return;
+    const timer = window.setTimeout(() => { void refreshQueue(urlJobsPage); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [urlJobsPage, jobsPagination.page, refreshQueue]);
 
   useEffect(() => {
     if (!hasActiveJobs) return;
-    const timer = window.setInterval(() => { void refreshQueue(); }, 2500);
+    const timer = window.setInterval(() => { void refreshQueue(urlJobsPage); }, 2500);
     return () => window.clearInterval(timer);
-  }, [hasActiveJobs, refreshQueue]);
+  }, [hasActiveJobs, refreshQueue, urlJobsPage]);
 
   const activePromptDraft = tab === "scene" ? scenePromptDraft : promptDraft;
   const maxRefsForTab = tab === "voice" ? 0 : tab === "scene" ? 6 : referenceLimit;
@@ -219,13 +246,14 @@ export function AiStudioWorkspace({
       <ResizableColumns
         storageKey="ai-studio"
         left={{
+          tourId: "ai-context",
           title: t("contextPanel"),
           icon: "layers",
           defaultWidth: 304,
           minWidth: 230,
           maxWidth: 440,
           content: (
-            <div data-tour="ai-context">
+            <div>
               <UniverseContextPanel
                 path={path}
                 activeTab={tab === "audioLab" ? "voice" : tab}
@@ -300,26 +328,40 @@ export function AiStudioWorkspace({
           </div>
         }
         right={{
-          title: `${t("queuePanel")} (${jobs.length})`,
+          tourId: "ai-queue",
+          title: `${t("queuePanel")} (${jobsPagination.total})`,
           icon: "history",
           defaultWidth: 332,
           minWidth: 250,
           maxWidth: 480,
           content: (
-            <div className={css.queueList} data-tour="ai-queue">
+            <div className={css.queueList}>
               {jobs.length === 0 ? (
                 <StudioHubEmpty embedded headingLevel={3} icon="history" title={t("queuePanel")} description={t("emptyQueue")} />
               ) : (
-                jobs.map((job) => (
-                  <JobCard
-                    key={job.id}
-                    job={job}
-                    path={path}
-                    approved={Boolean(job.approvedAt || (job.assetId && approvedIds.has(job.assetId)))}
-                    onApprove={approveAsset}
-                    onCancel={cancelJob}
+                <>
+                  {jobs.map((job) => (
+                    <JobCard
+                      key={job.id}
+                      job={job}
+                      path={path}
+                      approved={Boolean(job.approvedAt || (job.assetId && approvedIds.has(job.assetId)))}
+                      onApprove={approveAsset}
+                      onCancel={cancelJob}
+                    />
+                  ))}
+                  <StudioPagination
+                    compact
+                    local
+                    paramName="jobsPage"
+                    page={jobsPagination.page}
+                    totalPages={jobsPagination.totalPages}
+                    total={jobsPagination.total}
+                    pageSize={jobsPagination.limit}
+                    itemCount={jobs.length}
+                    onPageChange={(nextPage) => { void refreshQueue(nextPage); }}
                   />
-                ))
+                </>
               )}
             </div>
           ),
@@ -366,6 +408,14 @@ function JobCard({
                 ? "Alibaba Model Studio"
                 : "LLM"} · {job.creditAmount} cr
       </small>
+      {!terminalStatuses.has(job.status) && (
+        <div className={css.jobMedia}>
+          <MediaPreviewSkeleton
+            kind={isAudio ? "audio" : isVideo ? "video" : "image"}
+            label={t(`status.${job.status}`)}
+          />
+        </div>
+      )}
       {mediaSrc && job.status === "COMPLETED" && (
         <div className={css.jobMedia}>
           {isVideo ? (

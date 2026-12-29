@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { getLocale, getMessages } from "next-intl/server";
+import { StudioPagination } from "@/app/studio-pagination";
 import { getAccount } from "@/lib/auth/session";
-import { listMarketplaceListings } from "@/modules/marketplace/service";
+import { parsePageParam } from "@/lib/pagination";
+import { listMarketplaceListingsPage } from "@/modules/marketplace/service";
 import styles from "@/app/workspace.module.css";
 
 export const instant = false;
@@ -10,9 +12,9 @@ export default async function PublicMarketplacePage({ searchParams }: { searchPa
   const [locale, { marketplace: copy }] = await Promise.all([getLocale(), getMessages()]);
   const account = await getAccount().catch(() => null);
   const query = await searchParams;
-  const page = Math.max(1, Math.min(10000, Number.parseInt(query.page ?? "1", 10) || 1));
-  const rows = await listMarketplaceListings({ page }, account?.id ?? null);
-  const listings = rows.slice(0, 60);
+  const page = parsePageParam(query.page, 1);
+  const listingsPage = await listMarketplaceListingsPage({ page, limit: 24 }, account?.id ?? null);
+  const listings = listingsPage.items;
 
   return (
     <main style={{ maxWidth: "72rem", margin: "0 auto", padding: "3rem 1.5rem", display: "grid", gap: "1.5rem" }}>
@@ -53,10 +55,13 @@ export default async function PublicMarketplacePage({ searchParams }: { searchPa
           ))}
         </div>
       )}
-      <nav className={styles.actions}>
-        {page > 1 && <Link href={`/${locale}/marketplace?page=${page - 1}`}>{copy.previousPage}</Link>}
-        {rows.length > 60 && <Link href={`/${locale}/marketplace?page=${page + 1}`}>{copy.nextPage}</Link>}
-      </nav>
+      <StudioPagination
+        page={listingsPage.page}
+        totalPages={listingsPage.totalPages}
+        total={listingsPage.total}
+        pageSize={listingsPage.limit}
+        itemCount={listings.length}
+      />
     </main>
   );
 }

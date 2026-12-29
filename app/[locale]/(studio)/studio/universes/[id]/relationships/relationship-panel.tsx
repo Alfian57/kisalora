@@ -17,7 +17,7 @@ import type { EntityConnections } from "@/modules/universe/connections";
 import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import { Still, type Option } from "../creative-ui";
 import { EntityConnectionsPanel } from "../entity-connections-panel";
-import { StudioHubEmpty } from "../../hub/studio-hub-ui";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { RelationshipInlineEditor } from "./relationship-inline-editor";
 import cardCss from "../studio-cards.module.css";
 import css from "./relationships.module.css";

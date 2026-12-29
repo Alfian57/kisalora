@@ -41,6 +41,8 @@ export type WorkerRuntimeDeps<TBoss extends WorkerBossHandle> = {
   pruneRateLimits?: () => Promise<number>;
   runCreditResetSchedules?: () => Promise<number>;
   runPeriodicBillingAndSync?: () => Promise<void>;
+  flushCaches?: () => Promise<unknown>;
+  closeCache?: () => Promise<void>;
   closePool: () => Promise<void>;
   stopSignal: AbortSignal;
   heartbeatIntervalMs?: number;
@@ -79,6 +81,7 @@ export async function runWorkerRuntime<TBoss extends WorkerBossHandle>(
   let lastPruneAt = 0;
   let lastCreditResetCheckAt = 0;
   let lastPeriodicSyncAt = 0;
+  let lastCacheFlushAt = 0;
 
   function markFatalBossError(error: unknown) {
     logger.error("[generation] Fatal pg-boss schema error detected.", extractErrorInfo(error));
@@ -202,6 +205,12 @@ export async function runWorkerRuntime<TBoss extends WorkerBossHandle>(
             logger.warn("[worker] Scheduled credit reset check failed.", extractErrorInfo(err));
           });
         }
+        if (deps.flushCaches && Date.now() - lastCacheFlushAt >= 60_000) {
+          lastCacheFlushAt = Date.now();
+          await deps.flushCaches().catch((err) => {
+            logger.warn("[worker] Periodic cache flush failed.", extractErrorInfo(err));
+          });
+        }
         if (deps.runPeriodicBillingAndSync && Date.now() - lastPeriodicSyncAt >= 60 * 60_000) {
           lastPeriodicSyncAt = Date.now();
           await deps.runPeriodicBillingAndSync().catch((err) => {
@@ -225,6 +234,16 @@ export async function runWorkerRuntime<TBoss extends WorkerBossHandle>(
     await Promise.allSettled([heartbeatTask, renderTask, exportTask]);
     if (boss) {
       await boss.stop({ graceful: true, timeout: gracefulStopTimeoutMs }).catch(() => undefined);
+    }
+    if (deps.flushCaches) {
+      await deps.flushCaches().catch((err) => {
+        logger.warn("[worker] Final cache flush failed during shutdown.", extractErrorInfo(err));
+      });
+    }
+    if (deps.closeCache) {
+      await deps.closeCache().catch((err) => {
+        logger.warn("[worker] Redis client shutdown failed.", extractErrorInfo(err));
+      });
     }
     await deps.closePool();
   }

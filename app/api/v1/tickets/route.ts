@@ -15,6 +15,7 @@ export function GET(request: Request) {
       status: url.searchParams.get("status") ?? undefined,
       q: url.searchParams.get("q") ?? undefined,
       cursor: url.searchParams.get("cursor") ?? undefined,
+      page: url.searchParams.get("page") ?? undefined,
       limit: url.searchParams.get("limit") ?? undefined,
     });
     return listUserTickets(account.id, filters);

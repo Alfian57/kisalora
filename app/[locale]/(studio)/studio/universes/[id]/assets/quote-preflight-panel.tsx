@@ -2,6 +2,7 @@
 
 import { useLocale } from "next-intl";
 import dialogs from "@/app/dialog.module.css";
+import css from "./quote-preflight-panel.module.css";
 
 export type PreFlightSource = {
   kind: string;
@@ -70,62 +71,34 @@ export function QuotePreFlightPanel({
   const isId = useLocale() === "id";
 
   return (
-    <div style={{ display: "grid", gap: 10, marginTop: 8 }}>
+    <div className={css.root}>
       {reusableAsset && (
-        <div
-          role="status"
-          style={{
-            padding: "8px 10px",
-            borderRadius: 8,
-            border: "1px solid rgba(142, 196, 160, 0.55)",
-            background: "rgba(16, 37, 31, 0.55)",
-            fontSize: 12.5,
-          }}
-        >
+        <div role="status" className={css.reuseNotice}>
           <strong>
             {isId
               ? "Aset identik sudah ada — pakai ulang 0 kredit!"
               : "Identical approved asset already exists — reuse for 0 credits!"}
           </strong>
-          <p style={{ margin: "4px 0 0", opacity: 0.9 }}>
+          <p className={css.noticeBody}>
             {`${reusableAsset.title} (${reusableAsset.assetType})`}
           </p>
         </div>
       )}
 
       {tokenMetrics && (
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: 11.5, opacity: 0.85 }}>
-          <span
-            style={{
-              padding: "2px 8px",
-              borderRadius: 999,
-              border: "1px solid rgba(223, 190, 120, 0.35)",
-              background: "rgba(22, 25, 28, 0.7)",
-              color: "#DFBE78",
-            }}
-          >
-            {isId
-              ? `Hemat Token v5 · ~${tokenMetrics.estimatedPromptTokens} token · ${tokenMetrics.referenceCount} ref`
-              : `Compact Token Engine v5 · ~${tokenMetrics.estimatedPromptTokens} tokens · ${tokenMetrics.referenceCount} ref`}
-          </span>
-        </div>
+        <p className={css.tokenLine}>
+          {isId
+            ? `Hemat Token v5 · ~${tokenMetrics.estimatedPromptTokens} token · ${tokenMetrics.referenceCount} ref`
+            : `Compact Token Engine v5 · ~${tokenMetrics.estimatedPromptTokens} tokens · ${tokenMetrics.referenceCount} ref`}
+        </p>
       )}
 
       {bridgeDiagnosis && bridgeDiagnosis.severity === "jump_detected" && (
-        <div
-          role="note"
-          style={{
-            padding: "8px 10px",
-            borderRadius: 8,
-            border: "1px solid rgba(224, 108, 117, 0.45)",
-            background: "rgba(224, 108, 117, 0.08)",
-            fontSize: 12.5,
-          }}
-        >
+        <div role="note" className={css.alertNotice}>
           <strong>
             {isId ? "Peringatan Continuity Bridge" : "Continuity Bridge Alert"} ({bridgeDiagnosis.smoothnessScore}/100)
           </strong>
-          <p style={{ margin: "4px 0 0" }}>
+          <p className={css.noticeBody}>
             {bridgeDiagnosis.issues[0]
               ? (isId ? bridgeDiagnosis.issues[0].messageId : bridgeDiagnosis.issues[0].messageEn)
               : `${bridgeDiagnosis.fromSceneTitle} → ${bridgeDiagnosis.toSceneTitle}`}
@@ -134,16 +107,7 @@ export function QuotePreFlightPanel({
       )}
 
       {durationPlan?.exceedsSingleClip && (
-        <div
-          role="note"
-          style={{
-            padding: "8px 10px",
-            borderRadius: 8,
-            border: "1px solid rgba(223, 190, 120, 0.45)",
-            background: "rgba(223, 190, 120, 0.08)",
-            fontSize: 12.5,
-          }}
-        >
+        <div role="note" className={css.advisoryNotice}>
           <strong>{isId ? "Saran Multi-Beat Video" : "Multi-Beat Split Advisory"}:</strong>{" "}
           {isId
             ? `Durasi melebihi batas ${durationPlan.maxSingleSeconds}d/klip — pecah menjadi ${durationPlan.segmentsSeconds.map((s) => `${s}d`).join(" + ")} (${durationPlan.totalSeconds}d total) dengan keyframe baru jika komposisi berubah.`
@@ -152,44 +116,35 @@ export function QuotePreFlightPanel({
       )}
 
       {durationSeconds && !durationPlan?.exceedsSingleClip && (
-        <p style={{ margin: 0, fontSize: 12.5, opacity: 0.85 }}>
+        <p className={css.metaLine}>
           {isId ? "Durasi efektif model:" : "Effective model duration:"} <strong>{durationSeconds}s</strong>
         </p>
       )}
 
       {contextSources.length > 0 && (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+        <div className={css.sourceList}>
           {contextSources.map((src) => (
-            <span
-              key={`${src.kind}:${src.id}`}
-              style={{
-                fontSize: 11.5,
-                padding: "2px 8px",
-                borderRadius: 999,
-                border: "1px solid rgba(142, 196, 160, 0.35)",
-                background: "rgba(16, 37, 31, 0.55)",
-              }}
-            >
-              {src.kind}: {src.title}
+            <span key={`${src.kind}:${src.id}`}>
+              {`${src.kind}: ${src.title}`}
             </span>
           ))}
         </div>
       )}
 
       {recommendedReferences.length > 0 && (
-        <div style={{ fontSize: 12, opacity: 0.88 }}>
+        <p className={css.metaLine}>
           <strong>{isId ? "Referensi otomatis cocok sudut:" : "Angle-matched reference picks:"}</strong>{" "}
           {recommendedReferences.map((r) => r.label).join(" · ")}
-        </div>
+        </p>
       )}
 
       <details>
         <summary>{promptLabel}</summary>
-        <p className={dialogs.pre ?? undefined} style={{ whiteSpace: "pre-wrap", fontSize: 12.5, margin: "6px 0 0" }}>
+        <p className={`${dialogs.pre ?? ""} ${css.promptText}`}>
           {prompt}
         </p>
         {negativePrompt && (
-          <p style={{ whiteSpace: "pre-wrap", fontSize: 12, opacity: 0.78, margin: "6px 0 0" }}>
+          <p className={css.negativeText}>
             <strong>{isId ? "Negative Prompt:" : "Negative Prompt:"}</strong> {negativePrompt}
           </p>
         )}

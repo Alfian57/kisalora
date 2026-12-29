@@ -493,13 +493,285 @@
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .slotSpinner {
+    animation: none;
+  }
+}
+
 .slotEmptyPlaceholder {
   display: grid;
+  place-items: center;
+  align-content: center;
   justify-items: center;
+  width: 100%;
+  height: 100%;
   gap: 7px;
   padding: 16px;
   color: var(--studio-muted);
   text-align: center;
+}
+
+.slotFrameWide {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  background: var(--studio-bg);
+  overflow: hidden;
+  border-bottom: 1px solid var(--studio-border);
+}
+
+.sheetGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 14px;
+}
+
+.sheetImg {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transition: transform 160ms ease, filter 160ms ease;
+}
+
+.sheetImg[data-inspect="grayscale"] {
+  filter: grayscale(1) contrast(1.12);
+}
+
+.sheetImg[data-inspect="silhouette"] {
+  background: #808080;
+  filter: grayscale(1) contrast(1.45);
+  transform: scale(0.28);
+}
+
+.sheetInspectBar {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.sheetInspectBtn {
+  padding: 2px 8px;
+  font-size: 11px;
+  min-height: 28px;
+}
+
+.sheetControls {
+  display: grid;
+  gap: 8px;
+}
+
+.sheetModeRow {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.sheetModeSelect {
+  flex: 1 1 180px;
+}
+
+.sheetCheckbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--studio-text);
+}
+
+.accessoryList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.accessoryItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--studio-green);
+}
+
+.accessoryRemoveBtn {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--studio-muted);
+  cursor: pointer;
+}
+
+.accessoryRemoveBtn:hover {
+  color: var(--studio-danger);
+}
+
+.accessoryAddRow {
+  display: flex;
+  gap: 6px;
+}
+
+.accessoryAddRow input {
+  flex: 1;
+}
+
+.legacyNote {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--studio-accent) 32%, var(--studio-border));
+  background: var(--studio-panel);
+  display: grid;
+  gap: 8px;
+}
+
+.legacyNoteText {
+  color: var(--studio-accent);
+  font-size: 12px;
+}
+
+.legacyStrip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+}
+
+.legacyThumb {
+  width: 64px;
+  height: 64px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--studio-border);
+}
+
+.legacyThumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.quoteIntro {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--studio-text);
+}
+
+.quoteSkeletonWrap {
+  margin-top: 10px;
+}
+
+.quoteBreakdown {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 5px 14px;
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+
+.quoteBreakdown dt {
+  color: var(--studio-muted);
+}
+
+.quoteBreakdown dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.quoteError {
+  margin: 10px 0 0;
+  color: var(--studio-danger);
+  font-size: 12.5px;
+}
+
+.quoteNote {
+  margin: 10px 0 0;
+  color: var(--studio-muted);
+  font-size: 12.5px;
+}
+
+.quoteConsent {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-top: 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.dialogFooter {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+.directorSection {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-panel);
+}
+
+.directorHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.directorTitle {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--studio-accent);
+}
+
+.directorBtns {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.directorBody {
+  display: grid;
+  gap: 8px;
+}
+
+.directorHint {
+  color: var(--studio-green);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.directorNote {
+  color: var(--studio-accent);
+  font-size: 12px;
+}
+
+.directorBindRow {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.directorBindField {
+  flex: 1 1 200px;
+}
+
+.lookDialogForm {
+  margin-top: 10px;
 }
 
 .slotEmptyIcon {

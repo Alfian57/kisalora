@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
 import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { Tooltip } from "@/app/studio-tooltip";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
 import type messages from "@/messages/en.json";
 import type { EntityHistoryEntry, StoryHistorySnapshot } from "@/modules/history/entity-history";
 import type { SceneTransitionDiagnosis } from "@/modules/story/continuity-bridge";
@@ -91,29 +91,7 @@ export function StoryboardDesk({
   const [spatialMapOpen, setSpatialMapOpen] = useState(false);
   const [previsOpen, setPrevisOpen] = useState(false);
   const [sketchOpen, setSketchOpen] = useState(false);
-  const sceneDialogRef = useRef<HTMLDialogElement>(null);
-  const shotDialogRef = useRef<HTMLDialogElement>(null);
   const [historyEntries, setHistoryEntries] = useState<EntityHistoryEntry<StoryHistorySnapshot>[]>([]);
-
-  useEffect(() => {
-    const el = sceneDialogRef.current;
-    if (!el) return;
-    if (createSceneOpen) {
-      if (!el.open) el.showModal();
-    } else if (el.open) {
-      el.close();
-    }
-  }, [createSceneOpen]);
-
-  useEffect(() => {
-    const el = shotDialogRef.current;
-    if (!el) return;
-    if (createShotOpen) {
-      if (!el.open) el.showModal();
-    } else if (el.open) {
-      el.close();
-    }
-  }, [createShotOpen]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [previewEntry, setPreviewEntry] = useState<EntityHistoryEntry<StoryHistorySnapshot> | null>(null);
 
@@ -155,13 +133,14 @@ export function StoryboardDesk({
       <ResizableColumns
         storageKey="storyboard"
         left={{
+          tourId: "storyboard-list",
           title: `${t("scenes")} (${scenes.length})`,
           icon: "layers",
           defaultWidth: 260,
           minWidth: 190,
           maxWidth: 420,
           content: (
-            <div className={css.stack} data-tour="storyboard-list">
+            <div className={css.stack}>
               <div className={css.row}>
                 <h2 className={css.eyebrow}>{t("scenes")}</h2>
                 {editable && (
@@ -358,7 +337,7 @@ export function StoryboardDesk({
               <div className={css.stack}>
                 <ScriptSupervisorBoard storyId={story.id} />
                 {editable && (
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <div className={css.row}>
                     <button type="button" className={css.tab} onClick={() => setSpatialMapOpen(true)}>
                       <Icon name="mapPin" size={14} />
                       {isId ? "Denah Spasial 2D" : "2D Spatial Map"}
@@ -475,13 +454,14 @@ export function StoryboardDesk({
           </div>
         }
         right={{
+          tourId: "storyboard-history",
           title: t("historyPanel"),
           icon: "history",
           defaultWidth: 336,
           minWidth: 250,
           maxWidth: 480,
           content: (
-            <div data-tour="storyboard-history">
+            <div>
               <EntityHistoryPanel
                 entries={historyEntries}
                 loading={historyLoading}
@@ -499,8 +479,8 @@ export function StoryboardDesk({
         }}
       />
 
-      <WorkspaceDialog
-        ref={sceneDialogRef}
+      <StudioActionDialog
+        open={createSceneOpen}
         wide
         title={c("createScene")}
         onClose={() => setCreateSceneOpen(false)}
@@ -513,10 +493,10 @@ export function StoryboardDesk({
             onCancel={() => setCreateSceneOpen(false)}
           />
         )}
-      </WorkspaceDialog>
+      </StudioActionDialog>
 
-      <WorkspaceDialog
-        ref={shotDialogRef}
+      <StudioActionDialog
+        open={createShotOpen}
         size="xl"
         title={c("createShot")}
         onClose={() => setCreateShotOpen(false)}
@@ -530,7 +510,7 @@ export function StoryboardDesk({
             onCancel={() => setCreateShotOpen(false)}
           />
         )}
-      </WorkspaceDialog>
+      </StudioActionDialog>
 
       <SpatialMapDrawer
         open={spatialMapOpen}

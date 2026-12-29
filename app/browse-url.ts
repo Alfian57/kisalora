@@ -99,15 +99,26 @@ export function BrowseUrlProvider({ children }: { children: ReactNode }) {
   return createElement(BrowseUrlContext.Provider, { value: navigation }, children);
 }
 
+export function useOptionalBrowseUrl() {
+  return useContext(BrowseUrlContext);
+}
+
 export function useBrowseUrl() {
   const navigation = useContext(BrowseUrlContext);
   if (!navigation) throw new Error("BrowseUrlProvider is missing");
   return navigation;
 }
 
-export function useLocalBrowseSearch(key: string) {
+export function useLocalBrowseSearch(key: string, resetCursor = true) {
   const { params, replaceLocal } = useBrowseUrl();
   const query = (params.get(key) ?? "").trim().slice(0, 120);
-  const onSearch = useCallback((value: string) => replaceLocal({ [key]: value || null }), [key, replaceLocal]);
+  const onSearch = useCallback((value: string) => replaceLocal({ [key]: value || null }, resetCursor), [key, replaceLocal, resetCursor]);
   return { query, onSearch };
+}
+
+export function parsePageParam(value: string | string[] | null | undefined, fallback = 1): number {
+  const raw = Array.isArray(value) ? value[0] : value;
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed >= 1 ? Math.min(parsed, 10_000) : fallback;
 }

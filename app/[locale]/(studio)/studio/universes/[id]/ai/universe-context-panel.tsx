@@ -233,10 +233,17 @@ export function UniverseContextPanel({
               {sectionHeader("characters", "users", t("charactersHeading"), filteredChars.length)}
               {!collapsed.characters && (
                 filteredChars.length === 0 ? (
-                  <Link className={css.ctxEmptyLink} href={`${path}/characters`}>
-                    <Icon name="users" size={14} />
-                    <span>{t("contextEmptyCharacters")}</span>
-                  </Link>
+                  <StudioHubEmpty
+                    embedded
+                    headingLevel={3}
+                    icon="users"
+                    title={t("charactersHeading")}
+                    action={
+                      <Link className={css.btn} href={`${path}/characters`}>
+                        {t("contextEmptyCharacters")}
+                      </Link>
+                    }
+                  />
                 ) : (
                   <div className={css.ctxList}>
                     {filteredChars.map((ch) => {
@@ -300,10 +307,17 @@ export function UniverseContextPanel({
               {sectionHeader("places", "mapPin", t("placesHeading"), filteredPlaces.length)}
               {!collapsed.places && (
                 filteredPlaces.length === 0 ? (
-                  <Link className={css.ctxEmptyLink} href={`${path}/places`}>
-                    <Icon name="mapPin" size={14} />
-                    <span>{t("contextEmptyPlaces")}</span>
-                  </Link>
+                  <StudioHubEmpty
+                    embedded
+                    headingLevel={3}
+                    icon="mapPin"
+                    title={t("placesHeading")}
+                    action={
+                      <Link className={css.btn} href={`${path}/places`}>
+                        {t("contextEmptyPlaces")}
+                      </Link>
+                    }
+                  />
                 ) : (
                   <div className={css.ctxList}>
                     {filteredPlaces.map((pl) => {

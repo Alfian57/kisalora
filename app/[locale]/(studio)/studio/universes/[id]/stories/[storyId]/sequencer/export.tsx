@@ -3,6 +3,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { z } from "zod";
 import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { Icon } from "@/app/studio-icon";
+import { ListRowsSkeleton } from "@/app/studio-skeletons";
 import { FieldCaption } from "@/app/form-fields";
 import { formatAppDateTime } from "@/lib/time/jakarta";
 import { RangePreview } from "./range-preview";
@@ -33,6 +34,7 @@ type Job = z.output<typeof jobInfo>;
 
 export function useJobs({ storyId, owner }: EditorProps) {
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const [trigger, setTrigger] = useState(0);
   const active = jobs.find((job) => job.status === "QUEUED" || job.status === "PROCESSING");
@@ -46,11 +48,15 @@ export function useJobs({ storyId, owner }: EditorProps) {
         if (cancelled) return;
         setJobs(list);
         setFailed(false);
+        setLoaded(true);
         if (list.some((job) => job.status === "QUEUED" || job.status === "PROCESSING")) {
           timer = window.setTimeout(refresh, 3000);
         }
       } catch {
-        if (!cancelled) setFailed(true);
+        if (!cancelled) {
+          setFailed(true);
+          setLoaded(true);
+        }
       }
     }
     void refresh();
@@ -61,7 +67,7 @@ export function useJobs({ storyId, owner }: EditorProps) {
     setTrigger((index) => index + 1);
   }
   const status = active ? labels[active.status] : undefined;
-  return { jobs, failed, refresh, status };
+  return { jobs, loading: owner && !loaded, failed, refresh, status };
 }
 
 export function ExportDialog({ project, timeline, history, close, media }: {
@@ -187,6 +193,9 @@ export function ExportDialog({ project, timeline, history, close, media }: {
           <strong>{t("renders")}</strong><Tool name="refresh" label={t("retry")} onClick={() => history.refresh()} />
         </div>
         {history.failed ? <p role="alert">{t("error")}</p>
+          : history.loading && !history.jobs.length ? (
+            <ListRowsSkeleton label={t("pending")} rows={3} compact />
+          )
           : !history.jobs.length && (
             <StudioHubEmpty embedded headingLevel={3} icon="download" title={t("renders")} description={t("noRenders")} />
           )}

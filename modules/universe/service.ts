@@ -9,6 +9,8 @@ import {
   universePreferences, universes, user, worldRecordVersions, worldRecords,
 } from "@/db/schema";
 import { ApiError } from "@/lib/http";
+import { invalidateCacheTags } from "@/lib/cache/cache-service";
+import { CacheTag } from "@/lib/cache/tags";
 import { deleteStoredObject, removeUniverseStorage } from "@/modules/asset/storage";
 import type { PlanLimits } from "@/modules/plans/catalog";
 import { enforceAccountCapacity, enforceCount, readEffectivePlan, type Transaction } from "@/modules/plans/entitlements";
@@ -188,7 +190,7 @@ export async function editUniverseContent<T>(
   edit: (tx: Transaction, limits: PlanLimits, projectOwnerId: string) => Promise<T>,
   addsContent = false,
 ) {
-  return getDatabase().transaction(async (tx) => {
+  const result = await getDatabase().transaction(async (tx) => {
     const writable = and(
       eq(universes.id, id), isNull(universes.deletedAt), isNull(universes.archivedAt),
       or(
@@ -219,11 +221,13 @@ export async function editUniverseContent<T>(
     if (addsContent) await enforceAccountCapacity(tx, universe.ownerUserId, limits);
     return edit(tx, limits, universe.ownerUserId);
   });
+  await invalidateCacheTags([CacheTag.universeAnalytics(id)]).catch(() => undefined);
+  return result;
 }
 
 export async function updateUniverse(ownerId: string, id: string, input: z.infer<typeof universeUpdate>) {
   const { revision, ...changes } = input;
-  return getDatabase().transaction(async (tx) => {
+  const entry = await getDatabase().transaction(async (tx) => {
     const [project] = await tx.select({ revision: universes.revision }).from(universes)
       .where(and(owned(ownerId, id), isNull(universes.deletedAt), isNull(universes.archivedAt))).for("update");
     if (!project) throw missing();
@@ -236,11 +240,13 @@ export async function updateUniverse(ownerId: string, id: string, input: z.infer
       )).for("share");
       if (!cover) throw missing();
     }
-    const [entry] = await tx.update(universes).set({
+    const [updated] = await tx.update(universes).set({
       ...changes, updatedAt: new Date(), revision: revision + 1,
     }).where(owned(ownerId, id)).returning(fields);
-    return entry;
+    return updated;
   });
+  await invalidateCacheTags([CacheTag.universeAnalytics(id)]).catch(() => undefined);
+  return entry;
 }
 
 export async function setUniverseState(ownerId: string, id: string, state: "archive" | "restore", restorePrivate = false) {
@@ -249,20 +255,34 @@ export async function setUniverseState(ownerId: string, id: string, state: "arch
     archive: { archivedAt: sql`coalesce(${universes.archivedAt}, ${now.toISOString()}::timestamptz)` },
     restore: { archivedAt: null },
   };
-  return getDatabase().transaction(async (tx) => {
-    const [entry] = await tx.update(universes).set({
+  let affectedCreatorSlug: string | null = null;
+  const entry = await getDatabase().transaction(async (tx) => {
+    const [updated] = await tx.update(universes).set({
       ...changes[state], updatedAt: now, revision: sql`${universes.revision} + 1`,
     }).where(and(owned(ownerId, id), isNull(universes.deletedAt))).returning(fields);
-    if (!entry) throw missing();
+    if (!updated) throw missing();
+    const [portfolioLink] = await tx
+      .select({ slug: sql<string>`(SELECT slug FROM creator_profiles WHERE id = ${portfolioEntries.profileId} LIMIT 1)` })
+      .from(portfolioEntries)
+      .where(eq(portfolioEntries.universeId, id))
+      .limit(1);
+    affectedCreatorSlug = portfolioLink?.slug ?? null;
     if (state === "restore" && restorePrivate) {
       await tx.update(portfolioEntries).set({ published: false, updatedAt: now }).where(eq(portfolioEntries.universeId, id));
     }
-    return entry;
+    return updated;
   });
+  const tagsToInvalidate = [CacheTag.universeAnalytics(id)];
+  if (affectedCreatorSlug) {
+    tagsToInvalidate.push(CacheTag.portfolioCreator(affectedCreatorSlug));
+  }
+  await invalidateCacheTags(tagsToInvalidate, { revalidateNext: Boolean(affectedCreatorSlug) }).catch(() => undefined);
+  return entry;
 }
 
 export async function deleteUniverse(ownerId: string, id: string) {
   const now = new Date();
+  let affectedCreatorSlug: string | null = null;
   const result = await getDatabase().transaction(async (tx) => {
     await lockVerifiedOwner(tx, ownerId);
     const [project] = await tx.select(fields).from(universes)
@@ -282,6 +302,13 @@ export async function deleteUniverse(ownerId: string, id: string) {
     if (activeGen || activeRender) {
       throw new ApiError(409, "UNIVERSE_HAS_ACTIVE_JOBS", "errors.conflict");
     }
+
+    const [portfolioLink] = await tx
+      .select({ slug: sql<string>`(SELECT slug FROM creator_profiles WHERE id = ${portfolioEntries.profileId} LIMIT 1)` })
+      .from(portfolioEntries)
+      .where(eq(portfolioEntries.universeId, id))
+      .limit(1);
+    affectedCreatorSlug = portfolioLink?.slug ?? null;
 
     await tx.update(universes).set({ coverAssetId: null }).where(owned(ownerId, id));
     await tx.delete(universePreferences).where(eq(universePreferences.universeId, id));
@@ -382,6 +409,11 @@ export async function deleteUniverse(ownerId: string, id: string) {
   });
 
   await removeUniverseStorage(ownerId, id).catch(() => undefined);
+  const tagsToInvalidate = [CacheTag.universeAnalytics(id)];
+  if (affectedCreatorSlug) {
+    tagsToInvalidate.push(CacheTag.portfolioCreator(affectedCreatorSlug));
+  }
+  await invalidateCacheTags(tagsToInvalidate, { revalidateNext: Boolean(affectedCreatorSlug) }).catch(() => undefined);
   return result;
 }
 

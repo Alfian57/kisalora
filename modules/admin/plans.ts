@@ -4,6 +4,8 @@ import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import { auditLogs, mockSubscriptions, planProductMappings, plans } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { invalidateCacheTags } from "@/lib/cache/cache-service";
+import { CacheTag } from "@/lib/cache/tags";
 import { getPaymentProviderMode } from "@/lib/config";
 import { planCodes, planLimits, resolvePlanPriceCents } from "@/modules/plans/catalog";
 import { dodoClient, dodoMode, productCode, validateDodoProduct } from "@/modules/billing/dodo-provider";
@@ -84,7 +86,7 @@ export async function createPlanVersion(actorId: string, input: z.infer<typeof p
     throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
   }
   const db = getDatabase();
-  return db.transaction(async (tx) => {
+  const created = await db.transaction(async (tx) => {
     const [active] = await tx.select().from(plans).where(and(eq(plans.code, input.code), eq(plans.active, true))).for("update");
     if (!active) throw unavailable();
     const [latest] = await tx.select({ version: max(plans.version) }).from(plans).where(eq(plans.code, input.code));
@@ -93,27 +95,29 @@ export async function createPlanVersion(actorId: string, input: z.infer<typeof p
     const annualPriceCents = input.code === "explorer"
       ? 0
       : (input.annualPriceCents ?? Math.round(input.priceCents * 12 * 0.8));
-    const [created] = await tx.insert(plans).values({ code: input.code, version, priceCents: input.priceCents,
+    const [row] = await tx.insert(plans).values({ code: input.code, version, priceCents: input.priceCents,
       annualPriceCents, currency: active.currency, active: false, limits }).returning();
     await recordConfigAudit(tx, {
       actorUserId: actorId,
       action: "plan.version.created",
       entityType: "plan",
-      entityId: created!.id,
+      entityId: row!.id,
       summary: `Created plan version ${input.code} v${version}`,
       after: { code: input.code, version, priceCents: input.priceCents, ...limits },
     });
-    return { ...created!, limits };
+    return { ...row!, limits };
   });
+  await invalidateCacheTags([CacheTag.plans], { revalidateNext: true });
+  return created;
 }
 
 export async function updatePlanFeatures(actorId: string, planId: string, input: z.infer<typeof planFeaturesInput>) {
   const limits = versionLimits.parse(input.limits);
   const db = getDatabase();
-  return db.transaction(async (tx) => {
+  const updated = await db.transaction(async (tx) => {
     const [existing] = await tx.select().from(plans).where(eq(plans.id, planId)).for("update");
     if (!existing) throw unavailable();
-    const [updated] = await tx.update(plans).set({ limits }).where(eq(plans.id, planId)).returning();
+    const [row] = await tx.update(plans).set({ limits }).where(eq(plans.id, planId)).returning();
     await recordConfigAudit(tx, {
       actorUserId: actorId,
       action: "plan.limits.updated",
@@ -142,8 +146,10 @@ export async function updatePlanFeatures(actorId: string, planId: string, input:
         version: existing.version,
       },
     });
-    return { ...updated!, limits };
+    return { ...row!, limits };
   });
+  await invalidateCacheTags([CacheTag.plans], { revalidateNext: true });
+  return updated;
 }
 
 export async function mapDodoPlanProduct(actorId: string, planId: string, input: z.input<typeof planProductInput>) {
@@ -181,7 +187,7 @@ export async function mapDodoPlanProduct(actorId: string, planId: string, input:
     throw new ApiError(422, "PLAN_PRODUCT_INVALID", "admin.productInvalid");
   }
   try {
-    return await db.transaction(async (tx) => {
+    const mapped = await db.transaction(async (tx) => {
       const [current] = await tx.select().from(plans).where(eq(plans.id, planId)).for("update");
       const currentExpectedPrice = current ? resolvePlanPriceCents(current, billingInterval) : -1;
       if (!current || currentExpectedPrice !== expectedPriceCents) throw conflict();
@@ -212,6 +218,8 @@ export async function mapDodoPlanProduct(actorId: string, planId: string, input:
           productId: input.productId, verifiedPriceCents: expectedPriceCents, currency: current.currency } });
       return { planId, paymentMode: currentMode, billingInterval, productId: input.productId, validated: true };
     });
+    await invalidateCacheTags([CacheTag.plans], { revalidateNext: true });
+    return mapped;
   } catch (error) {
     if (isUniqueConflict(error)) throw new ApiError(409, "PLAN_PRODUCT_IN_USE", "admin.productInUse");
     throw error;
@@ -255,7 +263,7 @@ export async function activatePlanVersion(actorId: string, planId: string) {
     }
   }
 
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`plan-version:${identity.code}`}), 1350913)`);
     const [next] = await tx.select().from(plans).where(eq(plans.id, planId)).for("update");
     if (!next) throw unavailable();
@@ -303,4 +311,6 @@ export async function activatePlanVersion(actorId: string, planId: string) {
       details: { code: next.code, version: next.version, previousVersion: previous?.version ?? null, paymentMode: mode } });
     return { id: activated!.id, code: activated!.code, version: activated!.version, active: activated!.active };
   });
+  await invalidateCacheTags([CacheTag.plans], { revalidateNext: true });
+  return result;
 }

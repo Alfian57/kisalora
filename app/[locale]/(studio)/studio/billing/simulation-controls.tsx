@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getFormatter, getLocale, getMessages, getTranslations } from "next-intl/server";
 import { z } from "zod";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
 import { getDatabase } from "@/db/client";
 import { activePlanCatalog } from "@/modules/plans/service";
 import { effectiveMonthlyPriceCents, resolvePlanPriceCents } from "@/modules/plans/catalog";
@@ -27,6 +28,7 @@ export async function BillingControls({
   promo = null,
   selectedPlan = null,
   selectedInterval = null,
+  purchasesPage = 1,
 }: {
   ownerId: string;
   currentPlan: string;
@@ -35,6 +37,7 @@ export async function BillingControls({
   promo?: ActivePromoOffer | null;
   selectedPlan?: string | null;
   selectedInterval?: "month" | "year" | null;
+  purchasesPage?: number;
 }) {
   const [locale, { billing: copy, publicInfo, landing, currencySelector }, t, pricing, format, activity, catalog, activeTopUpPacks] = await Promise.all([
     getLocale(),
@@ -42,12 +45,12 @@ export async function BillingControls({
     getTranslations("billing"),
     getTranslations("pricing"),
     getFormatter(),
-    billingActivity(getDatabase(), ownerId),
+    billingActivity(getDatabase(), ownerId, { page: purchasesPage, limit: 15 }),
     activePlanCatalog(),
     listTopUpPacks(getDatabase()),
   ]);
   const isId = locale === "id";
-  const { purchases, subscription, scheduledPlan, scheduledBillingInterval } = activity;
+  const { purchases, purchasesPagination, subscription, scheduledPlan, scheduledBillingInterval } = activity;
   const simulation = mode === "mock";
   const paid = currentPlan !== "explorer";
   const currentInterval = paid && subscription ? subscription.billingInterval : null;
@@ -321,6 +324,14 @@ export async function BillingControls({
               </tbody>
             </table>
           </div>
+          <StudioPagination
+            page={purchasesPagination.page}
+            totalPages={purchasesPagination.totalPages}
+            total={purchasesPagination.total}
+            pageSize={purchasesPagination.pageSize}
+            itemCount={purchases.length}
+            paramName="purchasesPage"
+          />
         </section>
       )}
 

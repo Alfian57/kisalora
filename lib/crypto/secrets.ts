@@ -136,6 +136,7 @@ const PROVIDER_ERROR_SECRET_PATTERNS: ReadonlyArray<RegExp> = [
   /whsec_[A-Za-z0-9+/=_-]{8,}/g,
   /ksl_[A-Za-z0-9_-]{8,}/g,
   /postgres(?:ql)?:\/\/[^\s"'<>]+/gi,
+  /rediss?:\/\/[^\s"'<>]+/gi,
 ];
 
 export function sanitizeProviderErrorMessage(raw: string, maxLength = 280): string {

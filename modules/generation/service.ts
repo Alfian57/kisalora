@@ -58,6 +58,7 @@ import {
 } from "./budget";
 import { getLlmProviderMode } from "./providers/llm";
 import { getEffectiveProviderConfig, listEffectiveProviderConfigs } from "./providers/config-store";
+import { listCachedEnabledModelRows } from "./catalog-cache";
 import { isActiveAiProvider } from "./providers/registry";
 import {
   generationCreditCost,
@@ -256,11 +257,7 @@ export async function listModels(db: Database): Promise<PublicModelEntry[]> {
   if (!generationAvailable() || mode === "off") return [];
   const llmMode = getLlmProviderMode();
   const [rows, providerConfigs] = await Promise.all([
-    db
-      .select()
-      .from(generationModelCatalog)
-      .where(and(eq(generationModelCatalog.active, true), eq(generationModelCatalog.enabled, true)))
-      .orderBy(asc(generationModelCatalog.sortOrder), asc(generationModelCatalog.code)),
+    listCachedEnabledModelRows(db),
     listEffectiveProviderConfigs(db),
   ]);
   const enabledProviders = new Map(providerConfigs.map((cfg) => [cfg.provider, cfg.enabled]));
@@ -1266,14 +1263,27 @@ export async function getJob(db: Database, ownerId: string, id: string) {
 }
 
 export async function listJobs(db: Database, ownerId: string, page: z.infer<typeof pageInput>) {
+  const baseWhere = and(
+    eq(generationJobs.ownerUserId, ownerId),
+    page.universeId ? eq(generationJobs.universeId, page.universeId) : undefined,
+    page.characterVersionId ? sql`${generationQuotes.parameters}->>'characterVersionId' = ${page.characterVersionId}` : undefined,
+    page.storyId ? sql`${generationQuotes.parameters}->>'storyId' = ${page.storyId}` : undefined,
+  );
+  const [{ value: total = 0 } = { value: 0 }] = await db
+    .select({ value: count() })
+    .from(generationJobs)
+    .innerJoin(generationQuotes, eq(generationQuotes.id, generationJobs.quoteId))
+    .where(baseWhere);
+  const totalPages = Math.max(1, Math.ceil(total / page.limit));
+  const useCursor = Boolean(page.cursor && !page.page);
+  const currentPage = useCursor ? 1 : Math.min(Math.max(1, page.page ?? 1), totalPages);
+  const offset = useCursor ? 0 : (currentPage - 1) * page.limit;
+
   const items = await selectJobs(db)
     .where(
       and(
-        eq(generationJobs.ownerUserId, ownerId),
-        page.universeId ? eq(generationJobs.universeId, page.universeId) : undefined,
-        page.characterVersionId ? sql`${generationQuotes.parameters}->>'characterVersionId' = ${page.characterVersionId}` : undefined,
-        page.storyId ? sql`${generationQuotes.parameters}->>'storyId' = ${page.storyId}` : undefined,
-        page.cursor
+        baseWhere,
+        useCursor && page.cursor
           ? sql`(${generationJobs.createdAt}, ${generationJobs.id}) < (
               SELECT created_at, id FROM generation_jobs WHERE owner_user_id = ${ownerId} AND id = ${page.cursor}
             )`
@@ -1281,10 +1291,15 @@ export async function listJobs(db: Database, ownerId: string, page: z.infer<type
       ),
     )
     .orderBy(desc(generationJobs.createdAt), desc(generationJobs.id))
-    .limit(page.limit + 1);
+    .limit(page.limit + 1)
+    .offset(offset);
   return {
     items: items.slice(0, page.limit).map(publicJob),
     nextCursor: items.length > page.limit ? items[page.limit - 1].id : null,
+    total,
+    page: currentPage,
+    totalPages,
+    limit: page.limit,
   };
 }
 

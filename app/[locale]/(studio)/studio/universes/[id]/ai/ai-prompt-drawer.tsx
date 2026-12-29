@@ -8,6 +8,7 @@ import { z } from "zod";
 import { FieldCaption } from "@/app/form-fields";
 import { StudioActionDialog } from "@/app/studio-action-dialog";
 import { Icon } from "@/app/studio-icon";
+import { MediaPreviewSkeleton } from "@/app/studio-skeletons";
 import { useInputQuote } from "@/lib/ui/use-input-quote";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { LipSyncWarnings } from "@/app/lip-sync-warnings";
@@ -666,14 +667,14 @@ export function AiPromptWorkbench({
           )}
 
           {activeKind === "video" && selectedModel?.capabilities?.supportsNativeAudio && (
-            <label className={css.checkRow} style={{ gridColumn: "1 / -1" }}>
+            <label className={`${css.checkRow} ${css.spanFull}`}>
               <input type="checkbox" checked={nativeAudio} disabled={busy} onChange={(event) => { setNativeAudio(event.target.checked); setQuote(null); }} />
               <span>{generation("nativeAudio")}</span>
             </label>
           )}
           {activeKind === "image" && feature === "place" && (
             <>
-              <label className={css.checkRow} style={{ gridColumn: "1 / -1" }}>
+              <label className={`${css.checkRow} ${css.spanFull}`}>
                 <input
                   type="checkbox"
                   checked={locationMultiAngle}
@@ -691,7 +692,7 @@ export function AiPromptWorkbench({
                     : "Multi-Angle Location Sheet (1 Image 16:9: Wide + Interior + Lighting)"}
                 </span>
               </label>
-              <label className={css.field} style={{ gridColumn: "1 / -1" }}>
+              <label className={`${css.field} ${css.spanFull}`}>
                 <FieldCaption>{isId ? "Alur Gray-Clay → Tekstur (Anti-Plastik)" : "Gray-Clay → Swatch Workflow (Anti-Plastic)"}</FieldCaption>
                 <select
                   value={grayClayStep}
@@ -775,17 +776,7 @@ export function AiPromptWorkbench({
         {quote && (
           <div className={css.quoteBox}>
             {quote.reusableAsset && (
-              <div
-                role="status"
-                style={{
-                  padding: "8px 10px",
-                  borderRadius: 8,
-                  border: "1px solid rgba(142, 196, 160, 0.5)",
-                  background: "rgba(16, 37, 31, 0.55)",
-                  fontSize: 12.5,
-                  marginBottom: 8,
-                }}
-              >
+              <div role="status" className={css.reuseBox}>
                 <strong>
                   {isId
                     ? "Aset identik sudah ada — pakai ulang 0 kredit!"
@@ -806,7 +797,7 @@ export function AiPromptWorkbench({
               )}
             </dl>
             {quote.tokenMetrics && (
-              <p style={{ margin: "4px 0", fontSize: 11.5, color: "#DFBE78" }}>
+              <p className={css.tokenNote}>
                 {isId
                   ? `Hemat Token v5 · ~${quote.tokenMetrics.estimatedPromptTokens} token · ${quote.tokenMetrics.referenceCount} ref`
                   : `Compact Token Engine v5 · ~${quote.tokenMetrics.estimatedPromptTokens} tokens · ${quote.tokenMetrics.referenceCount} ref`}
@@ -814,10 +805,10 @@ export function AiPromptWorkbench({
             )}
             {quote.recommendedReferences?.length ? <p>{isId ? "Referensi yang digunakan" : "References used"} · {quote.recommendedReferences.map((ref) => ref.label).join(" · ")}</p> : null}
             {quote.contextSources && quote.contextSources.length > 0 && (
-              <div className={css.presetRow} aria-label="RAG Context">
+              <div className={css.sourceList} aria-label="RAG Context">
                 {quote.contextSources.map((src) => (
-                  <span key={`${src.kind}:${src.id}`} className={css.chip}>
-                    {src.kind}: {src.title}
+                  <span key={`${src.kind}:${src.id}`}>
+                    {`${src.kind}: ${src.title}`}
                   </span>
                 ))}
               </div>
@@ -854,6 +845,14 @@ export function AiPromptWorkbench({
               </span>
             </div>
           </div>
+          {!terminalStatuses.has(activeJob.status) && (
+            <div className={css.jobMedia}>
+              <MediaPreviewSkeleton
+                kind={activeKind}
+                label={t(`status.${activeJob.status}`)}
+              />
+            </div>
+          )}
           {mediaSrc && activeJob.status === "COMPLETED" && (
             <div className={css.jobMedia}>
               {activeKind === "image" ? (

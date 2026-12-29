@@ -14,6 +14,7 @@ import { buildAlternates, buildPublicRobots, buildSocialMetadata, getSiteOrigin 
 import { DEFAULT_PROJECT_THUMBNAIL_URL } from "@/modules/asset/defaults";
 import { publicPortfolioEntry } from "@/modules/portfolio/service";
 import { StudioHubEmpty } from "../../../../(studio)/studio/hub/studio-hub-ui";
+import { CreatorCommentsList } from "../creator-comments-list";
 import { CreatorPageShell } from "../creator-shell";
 import { CreatorIconLink, CreatorStatusIcon } from "../creator-tooltip-icon";
 import { PortfolioFeedback } from "../portfolio-feedback";
@@ -327,34 +328,16 @@ export default async function PublicPortfolioProjectPage({
 
         {data.comments.length > 0 ? (
           <>
-            <div className={css.commentList}>
-              {data.comments.map((comment, index) => (
-                <article
-                  className={css.commentCard}
-                  key={`${comment.createdAt.toISOString()}-${index}`}
-                >
-                  <header className={css.commentHead}>
-                    <div className={css.commentAuthor}>
-                      <UserAvatar
-                        name={comment.authorName}
-                        avatarUrl={comment.authorAvatarUrl}
-                        size={28}
-                      />
-                      <strong className={css.commentAuthorName}>
-                        {comment.authorName}
-                      </strong>
-                    </div>
-                    <time
-                      className={css.commentTime}
-                      dateTime={comment.createdAt.toISOString()}
-                    >
-                      {formatAppDateTime(comment.createdAt, locale === "id" ? "id" : "en")}
-                    </time>
-                  </header>
-                  <p className={css.commentBody}>{comment.body}</p>
-                </article>
-              ))}
-            </div>
+            <CreatorCommentsList
+              comments={data.comments.map((comment, index) => ({
+                key: `${comment.createdAt.toISOString()}-${index}`,
+                body: comment.body,
+                createdAtIso: comment.createdAt.toISOString(),
+                formattedDate: formatAppDateTime(comment.createdAt, locale === "id" ? "id" : "en"),
+                authorName: comment.authorName,
+                authorAvatarUrl: comment.authorAvatarUrl,
+              }))}
+            />
             {!data.isOwner && !account && (
               <div className={css.signInBar}>
                 <span>{t("signInToParticipate")}</span>

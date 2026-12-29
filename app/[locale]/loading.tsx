@@ -1,7 +1,7 @@
 import { getTranslations } from "next-intl/server";
-import { PageLoading } from "@/app/loading-state";
+import { AppShellSkeleton } from "@/app/studio-skeletons";
 
 export default async function Loading() {
   const t = await getTranslations("navigation");
-  return <PageLoading label={t("loading")} />;
+  return <AppShellSkeleton label={t("loading")} variant="minimal" />;
 }

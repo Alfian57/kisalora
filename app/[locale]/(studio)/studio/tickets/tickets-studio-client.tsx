@@ -6,6 +6,8 @@ import { BrowseSearchInput } from "@/app/browse-search-input";
 import { useBrowseUrl } from "@/app/browse-url";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
+import { ChatThreadSkeleton, ListRowsSkeleton } from "@/app/studio-skeletons";
 import workspace from "@/app/workspace.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import {
@@ -23,7 +25,10 @@ const statusFilterOptions: ReadonlyArray<"all" | SupportTicketStatus> = ["all", 
 
 type TicketsStudioProps = {
   initialItems: UserTicketSummary[];
-  initialNextCursor: string | null;
+  initialPage: number;
+  initialTotal: number;
+  initialTotalPages: number;
+  pageSize: number;
   initialDetail: UserTicketDetail | null;
   initialStatus: "all" | SupportTicketStatus;
   initialSearch: string;
@@ -83,7 +88,7 @@ export function TicketsStudioClient(props: TicketsStudioProps) {
       </div>
 
       <TicketResults
-        key={`${props.initialStatus}:${props.initialSearch}`}
+        key={`${props.initialStatus}:${props.initialSearch}:${props.initialPage}`}
         {...props}
         createOpen={createOpen}
         onCloseCreate={() => setCreateOpen(false)}
@@ -95,7 +100,10 @@ export function TicketsStudioClient(props: TicketsStudioProps) {
 
 function TicketResults({
   initialItems,
-  initialNextCursor,
+  initialPage,
+  initialTotal,
+  initialTotalPages,
+  pageSize,
   initialDetail,
   initialStatus,
   initialSearch,
@@ -106,7 +114,8 @@ function TicketResults({
 }: TicketsStudioProps & { createOpen: boolean; onCloseCreate: () => void; onResetFilters: () => void }) {
   const t = useTranslations("tickets");
   const [items, setItems] = useState<UserTicketSummary[]>(initialItems);
-  const [nextCursor, setNextCursor] = useState<string | null>(initialNextCursor);
+  const [total, setTotal] = useState(initialTotal);
+  const [totalPages, setTotalPages] = useState(initialTotalPages);
   const statusFilter = initialStatus;
   const [loadingList, setLoadingList] = useState(false);
 
@@ -146,20 +155,24 @@ function TicketResults({
     }
   }, [t]);
 
-  async function fetchList(opts: { cursor?: string | null; append?: boolean } = {}) {
+  async function fetchList() {
     const request = ++listRequest.current;
     setLoadingList(true);
     try {
       const params = new URLSearchParams();
       if (statusFilter !== "all") params.set("status", statusFilter);
       if (initialSearch) params.set("q", initialSearch);
-      if (opts.cursor) params.set("cursor", opts.cursor);
+      params.set("page", String(initialPage));
+      params.set("limit", String(pageSize));
       const res = await fetch(`/api/v1/tickets?${params.toString()}`, { cache: "no-store" });
       if (!res.ok) return;
-      const json = (await res.json()) as { data: { items: UserTicketSummary[]; nextCursor: string | null } };
+      const json = (await res.json()) as {
+        data: { items: UserTicketSummary[]; total: number; totalPages: number };
+      };
       if (request !== listRequest.current) return;
-      setItems((prev) => (opts.append ? [...prev, ...json.data.items] : json.data.items));
-      setNextCursor(json.data.nextCursor);
+      setItems(json.data.items);
+      setTotal(json.data.total);
+      setTotalPages(json.data.totalPages);
     } finally {
       if (request === listRequest.current) setLoadingList(false);
     }
@@ -190,7 +203,7 @@ function TicketResults({
       setLoadingDetail(false);
     }
     if (selectedRef.current === updated.id) setDetail(updated);
-    void fetchList({ append: false });
+    void fetchList();
   }
 
   async function handleReply(event: FormEvent<HTMLFormElement>) {
@@ -260,51 +273,53 @@ function TicketResults({
       ) : (
         <div className={css.split}>
           <div className={css.listPanel}>
-            {items.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={css.ticketRow}
-                data-active={selectedId === item.id || undefined}
-                aria-pressed={selectedId === item.id}
-                onClick={() => void loadDetail(item.id)}
-              >
-                <div className={css.rowTop}>
-                  <span className={css.ticketCode}>{item.ticketNumber}</span>
-                  <span className={css.statusText} data-status={item.status}>
-                    {t(`statuses.${item.status}`)}
-                  </span>
-                </div>
-                <strong className={css.ticketSubject}>{item.subject}</strong>
-                <div className={css.rowMeta}>
-                  <span>{t(`categories.${item.category}`)}</span>
-                  <span aria-hidden="true" className={css.metaDivider}>·</span>
-                  <span>{t("messagesCount", { count: item.messageCount })}</span>
-                  <span aria-hidden="true" className={css.metaDivider}>·</span>
-                  <span>{fmt.format(new Date(item.lastMessageAt))}</span>
-                </div>
-              </button>
-            ))}
+            {loadingList && !items.length ? (
+              <ListRowsSkeleton label={t("loading")} rows={5} compact />
+            ) : (
+              items.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={css.ticketRow}
+                  data-active={selectedId === item.id || undefined}
+                  aria-pressed={selectedId === item.id}
+                  onClick={() => void loadDetail(item.id)}
+                >
+                  <div className={css.rowTop}>
+                    <span className={css.ticketCode}>{item.ticketNumber}</span>
+                    <span className={css.statusText} data-status={item.status}>
+                      {t(`statuses.${item.status}`)}
+                    </span>
+                  </div>
+                  <strong className={css.ticketSubject}>{item.subject}</strong>
+                  <div className={css.rowMeta}>
+                    <span>{t(`categories.${item.category}`)}</span>
+                    <span aria-hidden="true" className={css.metaDivider}>·</span>
+                    <span>{t("messagesCount", { count: item.messageCount })}</span>
+                    <span aria-hidden="true" className={css.metaDivider}>·</span>
+                    <span>{fmt.format(new Date(item.lastMessageAt))}</span>
+                  </div>
+                </button>
+              ))
+            )}
 
             {!items.length && !loadingList && (
               <StudioHubEmpty embedded icon="search" title={t("noMatches")} action={filtered ? resetAction : undefined} />
             )}
 
-            {nextCursor && (
-              <button
-                type="button"
-                className={`${workspace.secondary} ${css.loadMore}`}
-                disabled={loadingList}
-                onClick={() => void fetchList({ cursor: nextCursor, append: true })}
-              >
-                {t("loadMore")}
-              </button>
-            )}
+            <StudioPagination
+              compact
+              page={initialPage}
+              totalPages={totalPages}
+              total={total}
+              pageSize={pageSize}
+              itemCount={items.length}
+            />
           </div>
 
           <div className={css.detailPanel}>
             {loadingDetail ? (
-              <p className={css.loading} role="status">{t("loading")}</p>
+              <ChatThreadSkeleton label={t("loading")} />
             ) : !detail || detail.id !== selectedId ? (
               <StudioHubEmpty
                 embedded

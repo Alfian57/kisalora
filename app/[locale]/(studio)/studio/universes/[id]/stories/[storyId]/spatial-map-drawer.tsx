@@ -2,10 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useLocale } from "next-intl";
-import { useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { StudioActionDialog } from "@/app/studio-action-dialog";
+import dialogStyles from "@/app/dialog.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import css from "../../production.module.css";
+import toolCss from "./storyboard-tools.module.css";
 
 type Marker = {
   id: string;
@@ -199,8 +201,8 @@ export function SpatialMapDrawer({
       title={isId ? "2D Top-Down Spatial Map (Blocking & Jalur Kamera)" : "2D Top-Down Spatial Map (Blocking & Camera Path)"}
       onClose={onClose}
     >
-      <div style={{ display: "grid", gap: 10 }}>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+      <div className={toolCss.gridMed}>
+        <div className={toolCss.rowCompact}>
           {(["anchor", "actorA", "actorB", "camera"] as const).map((item) => (
             <button
               key={item}
@@ -227,21 +229,14 @@ export function SpatialMapDrawer({
           ref={canvasRef}
           width={CANVAS_W}
           height={CANVAS_H}
+          className={toolCss.spatialCanvas}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={() => setDrawing(false)}
           onPointerLeave={() => setDrawing(false)}
-          style={{
-            width: "100%",
-            aspectRatio: "16 / 9",
-            borderRadius: 8,
-            border: "1px solid rgba(223, 190, 120, 0.35)",
-            cursor: "crosshair",
-            touchAction: "none",
-          }}
         />
 
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+        <div className={dialogStyles.actions}>
           <button type="button" className={css.btn} onClick={onClose}>
             {isId ? "Tutup" : "Close"}
           </button>

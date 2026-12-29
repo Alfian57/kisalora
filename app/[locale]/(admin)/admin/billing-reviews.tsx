@@ -6,6 +6,7 @@ import type { Locale } from "@/i18n/routing";
 import { ConfirmationDialog } from "@/app/confirmation-button";
 import { z } from "zod";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
 import { FieldCaption } from "@/app/form-fields";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type messages from "@/messages/en.json";
@@ -30,11 +31,13 @@ const reconcileSummarySchema = z.object({
 
 export function BillingReviews({
   reviews,
+  pagination,
   copy,
   locale,
   canReconcile = false,
 }: {
   reviews: Review[];
+  pagination: { page: number; totalPages: number; total: number; limit: number };
   copy: Copy;
   locale: Locale;
   canReconcile?: boolean;
@@ -85,9 +88,18 @@ export function BillingReviews({
       />
 
       {reviews.length ? (
-        <div className={styles.reviewList}>
-          {reviews.map((review) => <ReviewCard copy={copy} locale={locale} key={review.id} review={review} />)}
-        </div>
+        <>
+          <div className={styles.reviewList}>
+            {reviews.map((review) => <ReviewCard copy={copy} locale={locale} key={review.id} review={review} />)}
+          </div>
+          <StudioPagination
+            page={pagination.page}
+            totalPages={pagination.totalPages}
+            total={pagination.total}
+            pageSize={pagination.limit}
+            itemCount={reviews.length}
+          />
+        </>
       ) : (
         <AdminEmpty icon="wallet" title={copy.noReviews} description={copy.noReviewsDescription} />
       )}

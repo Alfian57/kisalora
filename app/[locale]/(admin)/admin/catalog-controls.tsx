@@ -5,7 +5,9 @@ import { useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { ConfirmationButton } from "@/app/confirmation-button";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
 import { Tooltip } from "@/app/studio-tooltip";
+import { useClientPagination } from "@/app/use-client-pagination";
 import { useLocale } from "next-intl";
 import { StudioActionDialog } from "@/app/studio-action-dialog";
 import { FieldCaption } from "@/app/form-fields";
@@ -28,6 +30,7 @@ export function PlanCatalogControls({ catalog, copy }: { catalog: PlanCatalog; c
   const active = catalog.plans.filter((plan) => plan.active);
   const initial = active.find((plan) => plan.code === "starter") ?? active[0];
   const inactive = catalog.plans.filter((plan) => !plan.active);
+  const pagedInactive = useClientPagination(inactive, 12);
 
   return (
     <div className={styles.pageStack}>
@@ -61,9 +64,19 @@ export function PlanCatalogControls({ catalog, copy }: { catalog: PlanCatalog; c
           <h2 id="admin-draft-plans" className={styles.sectionTitle}>{copy.draftPlans}</h2>
         </header>
         {inactive.length ? (
-          <div className={styles.versionGrid}>
-            {inactive.map((plan) => <PlanVersion key={plan.id} copy={copy} mode={catalog.paymentMode} plan={plan} />)}
-          </div>
+          <>
+            <div className={styles.versionGrid}>
+              {pagedInactive.items.map((plan) => <PlanVersion key={plan.id} copy={copy} mode={catalog.paymentMode} plan={plan} />)}
+            </div>
+            <StudioPagination
+              local
+              page={pagedInactive.pagination.page}
+              totalPages={pagedInactive.pagination.totalPages}
+              total={pagedInactive.pagination.total}
+              pageSize={pagedInactive.pagination.pageSize}
+              itemCount={pagedInactive.items.length}
+            />
+          </>
         ) : (
           <AdminEmpty icon="archive" title={copy.emptyDraftPlans} />
         )}

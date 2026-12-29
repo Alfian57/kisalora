@@ -1136,3 +1136,100 @@ export async function listVoucherRedemptionLogs(
     updatedAt: r.updatedAt.toISOString(),
   }));
 }
+
+export async function listVoucherRedemptionLogsPage(
+  db: Database,
+  filters?: {
+    voucherCode?: string;
+    query?: string;
+    status?: "RESERVED" | "REDEEMED" | "RELEASED" | "REFUNDED";
+    paymentMode?: string;
+    from?: Date;
+    to?: Date;
+    page?: number;
+    limit?: number;
+  },
+) {
+  const conditions = [];
+  if (filters?.voucherCode) {
+    conditions.push(eq(vouchers.code, filters.voucherCode.trim().toUpperCase()));
+  }
+  if (filters?.status) {
+    conditions.push(eq(voucherRedemptions.status, filters.status));
+  }
+  if (filters?.paymentMode) {
+    conditions.push(eq(voucherRedemptions.paymentMode, filters.paymentMode));
+  }
+  if (filters?.from) {
+    conditions.push(gte(voucherRedemptions.createdAt, filters.from));
+  }
+  if (filters?.to) {
+    conditions.push(lte(voucherRedemptions.createdAt, filters.to));
+  }
+  if (filters?.query?.trim()) {
+    const escaped = `%${filters.query.trim().replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_")}%`;
+    conditions.push(or(
+      ilike(vouchers.code, escaped),
+      ilike(user.email, escaped),
+      ilike(user.name, escaped),
+      ilike(voucherRedemptions.userEmailSnapshot, escaped),
+    ));
+  }
+  const where = conditions.length ? and(...conditions) : undefined;
+  const limit = Math.min(100, Math.max(1, filters?.limit ?? 25));
+  const [{ value: total = 0 } = { value: 0 }] = await db
+    .select({ value: sql<number>`count(*)::int` })
+    .from(voucherRedemptions)
+    .innerJoin(vouchers, eq(vouchers.id, voucherRedemptions.voucherId))
+    .leftJoin(user, eq(user.id, voucherRedemptions.ownerUserId))
+    .where(where);
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const currentPage = Math.min(Math.max(1, filters?.page ?? 1), totalPages);
+  const rows = await db
+    .select({
+      id: voucherRedemptions.id,
+      voucherId: voucherRedemptions.voucherId,
+      voucherCode: vouchers.code,
+      voucherName: vouchers.name,
+      isFreePlanVoucher: vouchers.isFreePlanVoucher,
+      ownerUserId: voucherRedemptions.ownerUserId,
+      userName: user.name,
+      userEmail: user.email,
+      userEmailSnapshot: voucherRedemptions.userEmailSnapshot,
+      checkoutIntentId: voucherRedemptions.checkoutIntentId,
+      paymentMode: voucherRedemptions.paymentMode,
+      itemKind: voucherRedemptions.itemKind,
+      itemCode: voucherRedemptions.itemCode,
+      billingInterval: voucherRedemptions.billingInterval,
+      providerPaymentId: voucherRedemptions.providerPaymentId,
+      providerSubscriptionId: voucherRedemptions.providerSubscriptionId,
+      originalPriceCents: voucherRedemptions.originalPriceCents,
+      discountCents: voucherRedemptions.discountCents,
+      finalPriceCents: voucherRedemptions.finalPriceCents,
+      status: voucherRedemptions.status,
+      settledAt: voucherRedemptions.settledAt,
+      createdAt: voucherRedemptions.createdAt,
+      updatedAt: voucherRedemptions.updatedAt,
+    })
+    .from(voucherRedemptions)
+    .innerJoin(vouchers, eq(vouchers.id, voucherRedemptions.voucherId))
+    .leftJoin(user, eq(user.id, voucherRedemptions.ownerUserId))
+    .where(where)
+    .orderBy(desc(voucherRedemptions.createdAt), desc(voucherRedemptions.id))
+    .limit(limit)
+    .offset((currentPage - 1) * limit);
+
+  return {
+    items: rows.map((r) => ({
+      ...r,
+      userEmail: r.userEmail ?? r.userEmailSnapshot ?? "—",
+      settledAt: r.settledAt?.toISOString() ?? null,
+      createdAt: r.createdAt.toISOString(),
+      updatedAt: r.updatedAt.toISOString(),
+    })),
+    total,
+    page: currentPage,
+    totalPages,
+    limit,
+  };
+}

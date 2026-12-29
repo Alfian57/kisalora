@@ -508,6 +508,7 @@
     "search": "Search assets",
     "searchPlaceholder": "Search by title or file name",
     "source": "Source",
+    "sourceAlibaba": "Alibaba Model Studio",
     "tag": "Exact tag",
     "tagPlaceholder": "e.g. character-sheet",
     "approval": "Approval",

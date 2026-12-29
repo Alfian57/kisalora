@@ -13,7 +13,7 @@ bun install
 bun run dev:all
 ```
 
-`dev:all` starts PostgreSQL and Mailpit, applies migrations, prepares the seed accounts and catalog, builds and starts the background generation/render worker, and starts Kisalora at [localhost:3000](http://localhost:3000). For an optimized loopback-only preview (including the worker), use `bun run start:all`. Both commands deliver development mail to [Mailpit](http://127.0.0.1:8025). Stop both the web server and worker with `Ctrl+C`, and stop the containers with `docker compose --env-file env/.env.development -f compose.dev.yaml down`.
+`dev:all` starts PostgreSQL, Mailpit, and Redis, applies migrations, prepares the seed accounts and catalog, builds and starts the background generation/render worker, and starts Kisalora at [localhost:3000](http://localhost:3000). For an optimized loopback-only preview (including the worker), use `bun run start:all`. Both commands deliver development mail to [Mailpit](http://127.0.0.1:8025) and connect to local Redis on `127.0.0.1:6379` (with automatic fail-open memory fallback when Redis is off). Stop both the web server and worker with `Ctrl+C`, and stop the containers with `docker compose --env-file env/.env.development -f compose.dev.yaml down`.
 
 Register at `/en/sign-up` or `/id/sign-up` and enter the code from Mailpit. The code is valid for 10 minutes and can be resent after two minutes. Signing in with correct credentials before verification returns to the same flow without asking for an email again. The verified user goes directly to the Studio or the requested in-app page. Password reset emails contain a link.
 
@@ -27,7 +27,7 @@ The Studio changes update existing Drizzle migrations. Start with a fresh databa
 
 Operators can run `scripts/ops/backup.sh` and `scripts/ops/restore-drill.sh` with the documented Restic and isolated PostgreSQL settings. The local backup/restore drill passed; an offsite repository and scheduled monitoring still need deployment configuration.
 
-`/healthz` reports process liveness. `/readyz` checks auth configuration, the seeded database, and writable storage. Public pricing shows the proposed tiers as a preview.
+`/healthz` reports process liveness. `/readyz` checks auth configuration, the seeded database, writable storage, and Redis cache readiness (`up`, `degraded`, `disabled`, or `down` when `REDIS_REQUIRED=true`). Public pricing shows the proposed tiers as a preview.
 
 An operator with database access can grant an existing verified account access to the role-gated `/en/admin` and `/id/admin` workspaces using `bun --env-file=env/.env.development run db:grant-admin <email>`.
 
@@ -39,7 +39,7 @@ bun run typecheck
 bun run build
 ```
 
-Copy `env/.env.test.example` to `env/.env.test` and set a separate `BETTER_AUTH_SECRET` for the test web server. The test PostgreSQL uses port 55432 and Mailpit uses SMTP port 11025 and inbox port 18025.
+Copy `env/.env.test.example` to `env/.env.test` and set a separate `BETTER_AUTH_SECRET` for the test web server. The test PostgreSQL uses port 55432, Redis uses port 16379, and Mailpit uses SMTP port 11025 and inbox port 18025.
 
 ```bash
 docker compose --env-file env/.env.test -f compose.test.yaml up -d --wait

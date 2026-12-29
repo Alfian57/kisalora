@@ -4,7 +4,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
+import { QuoteBreakdownSkeleton } from "@/app/studio-skeletons";
+import { Tooltip } from "@/app/studio-tooltip";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { CustomTaxonomyItem, NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import { CharacterCustomLooks, type CustomLookItem } from "./character-custom-looks";
@@ -104,19 +106,8 @@ export function CharacterReferenceSheet({
     { slot: "masterSheet" | "accessoriesSheet"; label: string; idempotencyKey: string } | null
   >(null);
   const [consentAccepted, setConsentAccepted] = useState(false);
-  const confirmDialogRef = useRef<HTMLDialogElement>(null);
   const pollTimers = useRef<Map<string, number>>(new Map());
   const [candidates, setCandidates] = useState<Array<{ id: string; assetId: string; targetSlot: string | null }>>([]);
-
-  useEffect(() => {
-    const dialog = confirmDialogRef.current;
-    if (!dialog) return;
-    if (pendingAction) {
-      if (!dialog.open) dialog.showModal();
-    } else if (dialog.open) {
-      dialog.close();
-    }
-  }, [pendingAction]);
 
   useEffect(() => {
     const timers = pollTimers.current;
@@ -339,37 +330,17 @@ export function CharacterReferenceSheet({
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 14 }}>
+      <div className={css.sheetGrid}>
         {/* Card 1: Master Character Turnaround Sheet */}
         <article className={css.slotCard} data-filled={Boolean(masterEntry?.assetId) || undefined}>
-          <div
-            style={{
-              position: "relative",
-              aspectRatio: "16 / 9",
-              background: "#101214",
-              overflow: "hidden",
-              borderBottom: "1px solid rgba(223, 190, 120, 0.16)",
-            }}
-          >
+          <div className={css.slotFrameWide}>
             {masterEntry?.assetId ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={`/api/v1/assets/${masterEntry.assetId}/content`}
                 alt={isId ? "Master Character Sheet" : "Master Character Sheet"}
-                style={{
-                  width: "100%",
-                  height: "100%",
-                  objectFit: "contain",
-                  background: inspectMode === "silhouette" ? "#808080" : undefined,
-                  filter:
-                    inspectMode === "grayscale"
-                      ? "grayscale(1) contrast(1.12)"
-                      : inspectMode === "silhouette"
-                        ? "grayscale(1) contrast(1.45)"
-                        : undefined,
-                  transform: inspectMode === "silhouette" ? "scale(0.28)" : undefined,
-                  transition: "transform 160ms ease, filter 160ms ease",
-                }}
+                className={css.sheetImg}
+                data-inspect={inspectMode !== "color" ? inspectMode : undefined}
               />
             ) : (
               <div className={css.slotEmptyPlaceholder}>
@@ -401,14 +372,13 @@ export function CharacterReferenceSheet({
                       : "Front · Back · Left/Right Sides · 3/4 · Face Close-Up & Expressions · Core Outfit in ONE image.")}
               </small>
               {masterEntry?.assetId && (
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                <div className={css.sheetInspectBar}>
                   {(["color", "grayscale", "silhouette"] as const).map((mode) => (
                     <button
                       key={mode}
                       type="button"
-                      className={prodCss.tab}
+                      className={`${prodCss.tab} ${css.sheetInspectBtn}`}
                       aria-pressed={inspectMode === mode}
-                      style={{ padding: "2px 8px", fontSize: 11, minHeight: 28 }}
                       onClick={() => setInspectMode(mode)}
                     >
                       {mode === "color"
@@ -425,13 +395,13 @@ export function CharacterReferenceSheet({
               )}
             </div>
             {editable && (
-              <div style={{ display: "grid", gap: 8 }}>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+              <div className={css.sheetControls}>
+                <div className={css.sheetModeRow}>
                   <select
                     aria-label={isId ? "Mode Master Sheet" : "Master Sheet Mode"}
                     value={sheetMode}
                     onChange={(e) => setSheetMode(e.target.value as "headless_3panel" | "classic_turnaround")}
-                    style={{ flex: 1, minWidth: 180 }}
+                    className={css.sheetModeSelect}
                   >
                     <option value="headless_3panel">
                       {isId ? "3-Panel Headless (Default Anti-Drift)" : "3-Panel Headless (Default Anti-Drift)"}
@@ -440,7 +410,7 @@ export function CharacterReferenceSheet({
                       {isId ? "Classic Full Turnaround" : "Classic Full Turnaround"}
                     </option>
                   </select>
-                  <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11.5 }}>
+                  <label className={css.sheetCheckbox}>
                     <input
                       type="checkbox"
                       checked={organicRealism}
@@ -480,25 +450,17 @@ export function CharacterReferenceSheet({
 
         {/* Card 2: Consolidated Accessories & Extra Details Sheet */}
         <article className={css.slotCard} data-filled={Boolean(accessoriesEntry?.assetId) || undefined}>
-          <div
-            style={{
-              position: "relative",
-              aspectRatio: "16 / 9",
-              background: "#101214",
-              overflow: "hidden",
-              borderBottom: "1px solid rgba(223, 190, 120, 0.16)",
-            }}
-          >
+          <div className={css.slotFrameWide}>
             {accessoriesEntry?.assetId ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={`/api/v1/assets/${accessoriesEntry.assetId}/content`}
                 alt={isId ? "Accessories Sheet" : "Accessories Sheet"}
-                style={{ width: "100%", height: "100%", objectFit: "contain" }}
+                className={css.sheetImg}
               />
             ) : (
               <div className={css.slotEmptyPlaceholder}>
-                <span className={css.slotEmptyIcon}><Icon name="tag" size={20} /></span>
+                <Icon name="tag" size={24} className={css.slotEmptyIcon} />
                 <span>{isId ? "1 Foto untuk Semua Aksesoris & Detail" : "1 Photo for All Accessories & Details"}</span>
               </div>
             )}
@@ -527,31 +489,21 @@ export function CharacterReferenceSheet({
             </div>
 
             {accessoryItems.length > 0 && (
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              <div className={css.accessoryList}>
                 {accessoryItems.map((item) => (
-                  <span
-                    key={item}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 4,
-                      fontSize: 11.5,
-                      padding: "2px 8px",
-                      borderRadius: 999,
-                      border: "1px solid rgba(142, 196, 160, 0.35)",
-                      background: "rgba(16, 37, 31, 0.55)",
-                    }}
-                  >
+                  <span key={item} className={css.accessoryItem}>
                     <span>{item}</span>
                     {editable && (
-                      <button
-                        type="button"
-                        aria-label={isId ? `Hapus ${item}` : `Remove ${item}`}
-                        onClick={() => setAccessoryItems((prev) => prev.filter((x) => x !== item))}
-                        style={{ background: "none", border: 0, color: "inherit", cursor: "pointer", padding: 0 }}
-                      >
-                        ×
-                      </button>
+                      <Tooltip content={isId ? `Hapus ${item}` : `Remove ${item}`} side="top">
+                        <button
+                          type="button"
+                          aria-label={isId ? `Hapus ${item}` : `Remove ${item}`}
+                          onClick={() => setAccessoryItems((prev) => prev.filter((x) => x !== item))}
+                          className={css.accessoryRemoveBtn}
+                        >
+                          <Icon name="close" size={12} />
+                        </button>
+                      </Tooltip>
                     )}
                   </span>
                 ))}
@@ -559,8 +511,8 @@ export function CharacterReferenceSheet({
             )}
 
             {editable && (
-              <div style={{ display: "grid", gap: 8 }}>
-                <div style={{ display: "flex", gap: 6 }}>
+              <div className={css.sheetControls}>
+                <div className={css.accessoryAddRow}>
                   <input
                     type="text"
                     value={accessoryDraft}
@@ -573,11 +525,18 @@ export function CharacterReferenceSheet({
                         addAccessoryChip();
                       }
                     }}
-                    style={{ flex: 1 }}
                   />
-                  <button type="button" className={prodCss.btn} onClick={addAccessoryChip} disabled={!accessoryDraft.trim() || accessoryItems.length >= 12}>
-                    <Icon name="plus" size={14} />
-                  </button>
+                  <Tooltip content={isId ? "Tambah aksesoris" : "Add accessory"} side="top" wrapDisabled>
+                    <button
+                      type="button"
+                      className={prodCss.btn}
+                      aria-label={isId ? "Tambah aksesoris" : "Add accessory"}
+                      onClick={addAccessoryChip}
+                      disabled={!accessoryDraft.trim() || accessoryItems.length >= 12}
+                    >
+                      <Icon name="plus" size={14} />
+                    </button>
+                  </Tooltip>
                 </div>
                 <select
                   aria-label={isId ? "Pilih gambar untuk Accessories Sheet" : "Pick image for Accessories Sheet"}
@@ -610,33 +569,23 @@ export function CharacterReferenceSheet({
       </div>
 
       {!masterEntry?.assetId && legacyEntries.length > 0 && (
-        <div
-          role="note"
-          style={{
-            padding: "10px 12px",
-            borderRadius: 10,
-            border: "1px solid rgba(223, 190, 120, 0.3)",
-            background: "rgba(22, 25, 28, 0.75)",
-            display: "grid",
-            gap: 8,
-          }}
-        >
-          <small style={{ color: "#DFBE78" }}>
+        <div role="note" className={css.legacyNote}>
+          <small className={css.legacyNoteText}>
             {isId
               ? `${legacyEntries.length} sudut referensi lama tersimpan dan tetap kompatibel. Anda dapat membuat Master Sheet 1 gambar kapan saja untuk lebih hemat token.`
               : `${legacyEntries.length} legacy angle references are preserved and still compatible. Generate a 1-image Master Sheet anytime to save tokens.`}
           </small>
-          <div style={{ display: "flex", gap: 8, overflowX: "auto" }}>
+          <div className={css.legacyStrip}>
             {legacyEntries.map((item) => (
               <a
                 key={item.slot}
                 href={`/api/v1/assets/${item.assetId}/content`}
                 target="_blank"
                 rel="noopener noreferrer"
-                style={{ width: 64, height: 64, flexShrink: 0, borderRadius: 6, overflow: "hidden", border: "1px solid rgba(241, 239, 231, 0.14)" }}
+                className={css.legacyThumb}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={`/api/v1/assets/${item.assetId}/content`} alt={item.slot} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                <img src={`/api/v1/assets/${item.assetId}/content`} alt={item.slot} />
               </a>
             ))}
           </div>
@@ -692,12 +641,12 @@ export function CharacterReferenceSheet({
         onMutated={onMutated}
       />
 
-      <WorkspaceDialog
-        ref={confirmDialogRef}
+      <StudioActionDialog
+        open={Boolean(pendingAction)}
         title={isId ? "Konfirmasi Generate Lembar Referensi" : "Confirm Reference Sheet Generation"}
         onClose={() => setPendingAction(null)}
       >
-        <p style={{ margin: 0 }}>
+        <p className={css.quoteIntro}>
           {pendingAction
             ? (isId
                 ? `Akan membuat ${pendingAction.label} (1 gambar 16:9 2K) menggunakan kredit tersedia.`
@@ -705,32 +654,34 @@ export function CharacterReferenceSheet({
             : null}
         </p>
         {quoteLoading && (
-          <p style={{ margin: "10px 0 0", opacity: 0.75 }}>{t("loading")}</p>
+          <div className={css.quoteSkeletonWrap}>
+            <QuoteBreakdownSkeleton label={t("loading")} />
+          </div>
         )}
         {!quoteLoading && quotePreview && (
-          <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 12px", margin: "12px 0 0", fontSize: "0.9rem" }}>
-            <dt style={{ opacity: 0.75 }}>{isId ? "Model" : "Model"}</dt>
-            <dd style={{ margin: 0 }}>{quotePreview.modelName}</dd>
-            <dt style={{ opacity: 0.75 }}>{isId ? "Biaya kredit" : "Credit cost"}</dt>
-            <dd style={{ margin: 0 }}>{`${quotePreview.totalCredits} ${isId ? "kredit" : "credits"}`}</dd>
-            <dt style={{ opacity: 0.75 }}>{isId ? "Saldo tersedia" : "Available balance"}</dt>
-            <dd style={{ margin: 0 }}>{`${quotePreview.availableCredits} ${isId ? "kredit" : "credits"}`}</dd>
-            <dt style={{ opacity: 0.75 }}>{isId ? "Sisa setelah ini" : "Remaining after"}</dt>
-            <dd style={{ margin: 0 }}>{`${quotePreview.remainingCredits} ${isId ? "kredit" : "credits"}`}</dd>
+          <dl className={css.quoteBreakdown}>
+            <dt>{isId ? "Model" : "Model"}</dt>
+            <dd>{quotePreview.modelName}</dd>
+            <dt>{isId ? "Biaya kredit" : "Credit cost"}</dt>
+            <dd>{`${quotePreview.totalCredits} ${isId ? "kredit" : "credits"}`}</dd>
+            <dt>{isId ? "Saldo tersedia" : "Available balance"}</dt>
+            <dd>{`${quotePreview.availableCredits} ${isId ? "kredit" : "credits"}`}</dd>
+            <dt>{isId ? "Sisa setelah ini" : "Remaining after"}</dt>
+            <dd>{`${quotePreview.remainingCredits} ${isId ? "kredit" : "credits"}`}</dd>
           </dl>
         )}
         {!quoteLoading && quotePreview?.insufficient && (
-          <p role="alert" style={{ margin: "10px 0 0", color: "var(--studio-danger)" }}>
+          <p role="alert" className={css.quoteError}>
             {isId ? "Saldo kredit tidak mencukupi untuk aksi ini." : "Insufficient credits for this generation."}
           </p>
         )}
         {provider === "mock" && (
-          <p role="note" style={{ margin: "10px 0 0", opacity: 0.85 }}>
+          <p role="note" className={css.quoteNote}>
             {isId ? "Mode mock aktif — hasil bersifat simulasi deterministik." : "Mock mode active — output is a deterministic simulation."}
           </p>
         )}
         {provider === "live" && (
-          <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 12 }}>
+          <label className={css.quoteConsent}>
             <input
               type="checkbox"
               checked={consentAccepted}
@@ -743,7 +694,7 @@ export function CharacterReferenceSheet({
             </span>
           </label>
         )}
-        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 16 }}>
+        <div className={css.dialogFooter}>
           <button type="button" className={prodCss.btn} onClick={() => setPendingAction(null)}>
             {isId ? "Batal" : "Cancel"}
           </button>
@@ -756,7 +707,7 @@ export function CharacterReferenceSheet({
             {isId ? "Lanjutkan Generate" : "Confirm & Generate"}
           </button>
         </div>
-      </WorkspaceDialog>
+      </StudioActionDialog>
     </div>
   );
 }

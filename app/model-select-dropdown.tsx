@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "@/app/studio-icon";
+import { InlineTriggerSkeleton } from "@/app/studio-skeletons";
 import { getModelBrand } from "@/modules/generation/model-brand";
 import css from "./model-select-dropdown.module.css";
 
@@ -121,6 +122,14 @@ export function ModelSelectDropdown({
         pickOption(target);
       }
     }
+  }
+
+  if (loading) {
+    return (
+      <div ref={rootRef} className={css.root}>
+        <InlineTriggerSkeleton label={loadingText} />
+      </div>
+    );
   }
 
   return (

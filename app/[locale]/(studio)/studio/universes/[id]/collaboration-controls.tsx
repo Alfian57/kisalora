@@ -11,6 +11,8 @@ import type messages from "@/messages/en.json";
 import { ConfirmationButton } from "@/app/confirmation-button";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
+import { useClientPagination } from "@/app/use-client-pagination";
 import { UserAvatar } from "@/app/user-avatar";
 import styles from "@/app/workspace.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
@@ -57,6 +59,8 @@ export function CollaborationControls({
   const [busy, setBusy] = useState(false);
   const [inviteLink, setInviteLink] = useState<{ path: string; id: string } | null>(null);
   const [error, setError] = useState("");
+  const pagedMembers = useClientPagination(members, 12, "page");
+  const pagedInvitations = useClientPagination(invitations, 12, "invitePage");
 
   async function invite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -176,7 +180,7 @@ export function CollaborationControls({
               <span className={`${css.roleText} ${css.roleOwner}`}>{owner.label}</span>
             </li>
           )}
-          {members.map((member) => {
+          {pagedMembers.items.map((member) => {
             return (
               <li className={css.memberRow} key={member.userId}>
                 <div className={css.memberIdentity}>
@@ -203,6 +207,15 @@ export function CollaborationControls({
             );
           })}
         </ul>
+        <StudioPagination
+          local
+          paramName="page"
+          page={pagedMembers.pagination.page}
+          totalPages={pagedMembers.pagination.totalPages}
+          total={pagedMembers.pagination.total}
+          pageSize={pagedMembers.pagination.pageSize}
+          itemCount={pagedMembers.items.length}
+        />
         {!members.length && <StudioHubEmpty embedded headingLevel={3} icon="users" title={copy.members} description={copy.noMembers} />}
       </section>
 
@@ -211,32 +224,43 @@ export function CollaborationControls({
           <h2><Icon name="clock" size={17} />{copy.pending} <span className={css.count}>{invitations.length}</span></h2>
         </div>
         {invitations.length ? (
-          <ul className={css.memberList}>
-            {invitations.map((item) => (
-              <li className={css.memberRow} key={item.id}>
-                <div className={css.memberIdentity}>
-                  <Icon name="link" size={18} className={css.plainIcon} />
-                  <div className={css.memberText}>
-                    <strong>{item.email}</strong>
-                    <small>{formatShortDate(locale, item.expiresAt)}</small>
+          <>
+            <ul className={css.memberList}>
+              {pagedInvitations.items.map((item) => (
+                <li className={css.memberRow} key={item.id}>
+                  <div className={css.memberIdentity}>
+                    <Icon name="link" size={18} className={css.plainIcon} />
+                    <div className={css.memberText}>
+                      <strong>{item.email}</strong>
+                      <small>{formatShortDate(locale, item.expiresAt)}</small>
+                    </div>
                   </div>
-                </div>
-                <div className={css.memberActions}>
-                  <span className={`${css.roleText} ${item.role === "editor" ? css.roleEditor : ""}`}>
-                    {item.role === "editor" ? copy.editor : copy.reviewer}
-                  </span>
-                  <ConfirmationButton
-                    className={styles.secondary}
-                    label={copy.revoke}
-                    message={copy.revokeConfirm}
-                    subject={item.email}
-                    destructive
-                    onConfirm={() => remove(`/api/v1/universes/${universeId}/collaborators/invitations/${item.id}`, item.id)}
-                  />
-                </div>
-              </li>
-            ))}
-          </ul>
+                  <div className={css.memberActions}>
+                    <span className={`${css.roleText} ${item.role === "editor" ? css.roleEditor : ""}`}>
+                      {item.role === "editor" ? copy.editor : copy.reviewer}
+                    </span>
+                    <ConfirmationButton
+                      className={styles.secondary}
+                      label={copy.revoke}
+                      message={copy.revokeConfirm}
+                      subject={item.email}
+                      destructive
+                      onConfirm={() => remove(`/api/v1/universes/${universeId}/collaborators/invitations/${item.id}`, item.id)}
+                    />
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <StudioPagination
+              local
+              paramName="invitePage"
+              page={pagedInvitations.pagination.page}
+              totalPages={pagedInvitations.pagination.totalPages}
+              total={pagedInvitations.pagination.total}
+              pageSize={pagedInvitations.pagination.pageSize}
+              itemCount={pagedInvitations.items.length}
+            />
+          </>
         ) : (
           <StudioHubEmpty embedded headingLevel={3} icon="clock" title={copy.pending} description={copy.noPending} />
         )}

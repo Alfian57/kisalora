@@ -26,7 +26,7 @@
     "db:seed:prod": "bun --no-env-file db/seed.ts",
     "db:grant-admin": "bun db/grant-admin.ts",
     "storage:migrate": "bun scripts/ops/migrate-storage.ts",
-    "dev:setup": "mkdir -p .local/storage && docker compose --env-file env/.env.development -f compose.dev.yaml up -d --wait postgres mailpit && bun --env-file=env/.env.development run db:migrate && bun run db:seed:dev",
+    "dev:setup": "mkdir -p .local/storage && docker compose --env-file env/.env.development -f compose.dev.yaml up -d --wait postgres mailpit redis && bun --env-file=env/.env.development run db:migrate && bun run db:seed:dev",
     "test:web": "mkdir -p .local/test-storage && STORAGE_ROOT=\"$PWD/.local/test-storage\" bun --env-file=env/.env.test run next dev --hostname 127.0.0.1 --port 3107",
     "test:web:prod": "mkdir -p .local/test-storage && STORAGE_ROOT=\"$PWD/.local/test-storage\" bun --env-file=env/.env.test run next start --hostname 127.0.0.1 --port 3107"
   },
@@ -38,6 +38,7 @@
     "dodopayments": "2.66.0",
     "drizzle-orm": "0.45.4",
     "google-auth-library": "^11.4.1",
+    "ioredis": "^6.2.0",
     "next": "16.5.3",
     "next-intl": "4.17.4",
     "nodemailer": "^10.6.8",

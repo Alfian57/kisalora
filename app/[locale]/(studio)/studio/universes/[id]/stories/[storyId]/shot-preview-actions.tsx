@@ -7,6 +7,7 @@ import { Icon } from "@/app/studio-icon";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { requestError } from "../../../../studio-actions";
 import css from "../../production.module.css";
+import toolCss from "./storyboard-tools.module.css";
 
 export function ShotPreviewActions({
   shotId,
@@ -152,40 +153,31 @@ export function ShotPreviewActions({
   }
 
   return (
-    <div
-      style={{
-        display: "grid",
-        gap: 8,
-        padding: "10px 12px",
-        borderRadius: 10,
-        border: "1px solid rgba(223, 190, 120, 0.28)",
-        background: "rgba(22, 25, 28, 0.82)",
-      }}
-    >
-      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        <strong style={{ fontSize: 12.5, color: "#DFBE78" }}>
+    <div className={toolCss.previewActionsBox}>
+      <div className={toolCss.row}>
+        <strong className={toolCss.previewActionsTitle}>
           {isId ? "Preview Hemat & Upgrade Produksi" : "Low-Cost Preview & Production Upgrade"}
         </strong>
         {hasDraftVid && (
-          <span style={{ fontSize: 12, color: "#8EC4A0", fontWeight: 500 }}>
+          <span className={toolCss.previewReadyNote}>
             {isId ? "Draft Preview (720p) siap" : "Draft Preview (720p) ready"}
           </span>
         )}
         {hasDraftPic && !hasDraftVid && (
-          <span style={{ fontSize: 12, color: "#8EC4A0", fontWeight: 500 }}>
+          <span className={toolCss.previewReadyNote}>
             {isId ? "Panel Animatik siap" : "Animatic Panel ready"}
           </span>
         )}
       </div>
 
       {canGenerate && provider === "live" && (
-        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+        <label className={toolCss.checkLabel}>
           <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
           <span>{isId ? "Setuju pemrosesan AI eksternal untuk Draft Motion" : "Accept external AI processing for Draft Motion"}</span>
         </label>
       )}
 
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      <div className={toolCss.row}>
         {canGenerate && (
           <button
             type="button"

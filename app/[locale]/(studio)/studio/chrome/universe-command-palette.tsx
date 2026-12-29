@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrowseSearchInput } from "@/app/browse-search-input";
 import { useLocalBrowseSearch } from "@/app/browse-url";
 import { Icon, type IconName } from "@/app/studio-icon";
+import { ListRowsSkeleton } from "@/app/studio-skeletons";
 import { Tooltip } from "@/app/studio-tooltip";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import type { UniverseSearchItem, UniverseSearchResult } from "@/modules/universe/search";
@@ -81,7 +82,7 @@ export function UniverseCommandPalette({
       if (suppressShortcut) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         // Don't hijack if another modal dialog is currently open
-        const openDialog = document.querySelector("dialog[open]");
+        const openDialog = document.querySelector("dialog[open], [data-guided-tour]");
         if (openDialog && openDialog !== dialogRef.current) return;
         event.preventDefault();
         if (open) closePalette();
@@ -234,7 +235,11 @@ export function UniverseCommandPalette({
         </div>
 
         <div className={styles.results} role="listbox" aria-busy={loading || undefined}>
-          {grouped.length === 0 ? (
+          {loading && grouped.length === 0 ? (
+            <div style={{ padding: "8px 4px" }}>
+              <ListRowsSkeleton label={t("quickJumpTitle")} rows={4} compact />
+            </div>
+          ) : grouped.length === 0 ? (
             <StudioHubEmpty embedded headingLevel={3} icon="search" title={t("quickJumpEmpty")} />
           ) : (
             grouped.map(([groupTitle, entries]) => (

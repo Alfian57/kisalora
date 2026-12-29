@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { Icon, type IconName } from "@/app/studio-icon";
 import { FieldCaption } from "@/app/form-fields";
 import { Tooltip } from "@/app/studio-tooltip";
-import { StudioHubEmpty } from "./hub/studio-hub-ui";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import type { Option } from "./creative-ui";
 import type { Usage } from "./reference-data";
 import prodCss from "./production.module.css";

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { Icon } from "@/app/studio-icon";
+import { ChatThreadSkeleton } from "@/app/studio-skeletons";
 import { Tooltip } from "@/app/studio-tooltip";
 import emblem from "@/public/brand/kisalora-emblem-transparent.png";
 import { SupportChatMessage } from "./support-chat-message";
@@ -84,6 +85,7 @@ export function SupportChatWidget({ locale }: { locale: string }) {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(true);
   const [messages, setMessages] = useState<ChatMessage[]>(() => [welcomeMessage(isId)]);
   const hydratedRef = useRef(false);
 
@@ -127,7 +129,10 @@ export function SupportChatWidget({ locale }: { locale: string }) {
         }
       })
       .finally(() => {
-        if (active) hydratedRef.current = true;
+        if (active) {
+          hydratedRef.current = true;
+          setLoadingHistory(false);
+        }
       });
 
     return () => {
@@ -331,7 +336,9 @@ export function SupportChatWidget({ locale }: { locale: string }) {
           </header>
 
           <div className={css.messages} aria-live="polite">
-            {messages.map((msg) => (
+            {loadingHistory ? (
+              <ChatThreadSkeleton label={isId ? "Memuat riwayat percakapan…" : "Loading conversation history…"} messages={2} />
+            ) : messages.map((msg) => (
               <div
                 key={msg.id}
                 className={`${css.bubble} ${msg.role === "user" ? css.user : css.assistant}`}

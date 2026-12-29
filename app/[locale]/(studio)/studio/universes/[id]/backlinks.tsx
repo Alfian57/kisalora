@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
-import { StudioHubEmpty } from "../hub/studio-hub-ui";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import type { Usage } from "./reference-data";
 import css from "./production.module.css";
 

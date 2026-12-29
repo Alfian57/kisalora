@@ -363,6 +363,7 @@ export const idempotencyKey = z.string().regex(/^[A-Za-z0-9.:_-]{1,128}$/);
 export const pageInput = z.object({
   universeId: z.uuid().optional(),
   cursor: z.uuid().optional(),
+  page: z.coerce.number().int().min(1).max(10_000).optional(),
   storyId: z.uuid().optional(),
   characterVersionId: z.uuid().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),

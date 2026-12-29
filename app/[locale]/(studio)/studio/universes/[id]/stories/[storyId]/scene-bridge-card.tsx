@@ -9,6 +9,7 @@ import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { SceneTransitionDiagnosis } from "@/modules/story/continuity-bridge";
 import cardCss from "../../studio-cards.module.css";
 import prodCss from "../../production.module.css";
+import toolCss from "./storyboard-tools.module.css";
 
 const cutGrammars: Array<{ value: SceneCutGrammar; labelEn: string; labelId: string }> = [
   { value: "j-cut", labelEn: "J-Cut (Audio Pre-Lap)", labelId: "J-Cut (Audio Masuk Duluan)" },
@@ -70,18 +71,17 @@ export function SceneBridgeCard({
     }
   }
 
-  const scoreTone =
+  const scoreToneClass =
     diagnosis.severity === "smooth"
-      ? "#8EC4A0"
+      ? toolCss.okText
       : diagnosis.severity === "notice"
-        ? "#DFBE78"
-        : "#E06C75";
+        ? toolCss.warnText
+        : toolCss.dangerText;
 
   return (
     <section
-      className={cardCss.card}
+      className={`${cardCss.card} ${diagnosis.severity === "jump_detected" ? toolCss.bridgeDanger : ""}`}
       aria-label={isId ? "Continuity Bridge Director" : "Continuity Bridge Director"}
-      style={{ borderColor: diagnosis.severity === "jump_detected" ? "rgba(224, 108, 117, 0.45)" : undefined }}
     >
       <div className={cardCss.cardHead}>
         <div className={cardCss.cardTitle}>
@@ -90,24 +90,18 @@ export function SceneBridgeCard({
             {isId ? "Continuity Bridge" : "Continuity Bridge"} · S{diagnosis.fromScenePosition} → S{diagnosis.toScenePosition}
           </span>
         </div>
-        <span
-          style={{
-            fontSize: 12,
-            fontWeight: 700,
-            color: scoreTone,
-          }}
-        >
+        <span className={`${toolCss.bridgeScore} ${scoreToneClass}`}>
           {isId ? "Skor Mulus" : "Smoothness"} {diagnosis.smoothnessScore}/100
         </span>
       </div>
 
-      <p className={prodCss.muted} style={{ margin: "4px 0 8px", fontSize: 13 }}>
+      <p className={toolCss.bridgeSubtitle}>
         {diagnosis.fromSceneTitle} → {diagnosis.toSceneTitle}
         {diagnosis.locationConnectionNote ? ` · ${diagnosis.locationConnectionNote}` : ""}
       </p>
 
       {diagnosis.issues.length > 0 ? (
-        <ul style={{ margin: "0 0 10px", paddingLeft: 18, display: "grid", gap: 4, fontSize: 13 }}>
+        <ul className={toolCss.bridgeIssueList}>
           {diagnosis.issues.map((issue) => (
             <li key={`${issue.axis}:${issue.code}`}>
               {isId ? issue.messageId : issue.messageEn}
@@ -115,7 +109,7 @@ export function SceneBridgeCard({
           ))}
         </ul>
       ) : (
-        <p style={{ margin: "0 0 10px", fontSize: 13, color: "#8EC4A0" }}>
+        <p className={toolCss.bridgeSmoothNote}>
           {isId
             ? "Transisi antar scene mulus — konteks spasial, waktu, dan properti sudah selaras."
             : "Smooth scene transition — spatial, temporal, and wardrobe/prop continuity are aligned."}
@@ -123,7 +117,7 @@ export function SceneBridgeCard({
       )}
 
       {editable && (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+        <div className={toolCss.row}>
           <button
             type="button"
             className={prodCss.primary}
@@ -146,13 +140,13 @@ export function SceneBridgeCard({
               ? (isId ? "Menenun..." : "Weaving...")
               : (isId ? "Tenun Konteks Kedatangan" : "Auto-Weave Arrival")}
           </button>
-          <div style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+          <div className={toolCss.bridgeGrammarGroup}>
             <select
               aria-label={isId ? "Pilih Cut Grammar" : "Select Cut Grammar"}
               value={cutGrammar}
               disabled={busy !== null}
               onChange={(e) => setCutGrammar(e.target.value as SceneCutGrammar)}
-              style={{ fontSize: 12, padding: "5px 8px" }}
+              className={toolCss.bridgeSelect}
             >
               {cutGrammars.map((item) => (
                 <option key={item.value} value={item.value}>

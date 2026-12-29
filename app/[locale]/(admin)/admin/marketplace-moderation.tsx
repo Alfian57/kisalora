@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { BrowseLink } from "@/app/browse-link";
+import { StudioPagination } from "@/app/studio-pagination";
 import workspace from "@/app/workspace.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type messages from "@/messages/en.json";
@@ -31,15 +32,13 @@ function listingStatusTone(status: string): "success" | "warning" | "danger" | "
 export function MarketplaceModeration({
   copy,
   items,
-  marketplacePage,
+  pagination,
   pendingOnly,
-  hasMore,
 }: {
   copy: MarketplaceCopy;
   items: ModerationItem[];
-  marketplacePage: number;
+  pagination: { page: number; totalPages: number; total: number; limit: number };
   pendingOnly: boolean;
-  hasMore: boolean;
 }) {
   const router = useRouter();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -145,32 +144,14 @@ export function MarketplaceModeration({
         </ul>
       )}
 
-      {(marketplacePage > 1 || hasMore) && (
-        <nav className={styles.directoryPagination} aria-label={copy.moderationTitle}>
-          {marketplacePage > 1 && (
-            <BrowseLink
-              className={workspace.secondary}
-              changes={{
-                marketplacePage: marketplacePage - 1 > 1 ? String(marketplacePage - 1) : null,
-                marketplaceStatus: pendingOnly ? null : "all",
-              }}
-            >
-              {copy.previousPage}
-            </BrowseLink>
-          )}
-          {hasMore && (
-            <BrowseLink
-              className={workspace.secondary}
-              changes={{
-                marketplacePage: String(marketplacePage + 1),
-                marketplaceStatus: pendingOnly ? null : "all",
-              }}
-            >
-              {copy.nextPage}
-            </BrowseLink>
-          )}
-        </nav>
-      )}
+      <StudioPagination
+        paramName="marketplacePage"
+        page={pagination.page}
+        totalPages={pagination.totalPages}
+        total={pagination.total}
+        pageSize={pagination.limit}
+        itemCount={items.length}
+      />
     </section>
   );
 }

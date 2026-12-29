@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
@@ -26,7 +26,7 @@ import {
 import { Still, type Option } from "../creative-ui";
 import { EntityConnectionsPanel } from "../entity-connections-panel";
 import { HistoryPreviewBanner } from "../studio-cards";
-import { StudioHubEmpty } from "../../hub/studio-hub-ui";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { PlaceInlineEditor } from "./place-inline-editor";
 import cardCss from "../studio-cards.module.css";
 import placeCss from "./places.module.css";
@@ -63,6 +63,10 @@ type PanelProps = {
 const builtinTypeSet = new Set<string>(placeTypes);
 const builtinCatSet = new Set<string>(locationConnectionCategories);
 const builtinStatusSet = new Set<string>(locationConnectionStatuses);
+const perspectiveModeValues = ["three_quarter", "front_back", "wide"] as const;
+const builtinPerspectiveSet = new Set<string>(perspectiveModeValues);
+const environmentStateValues = ["base", "damaged", "night", "weather_shift", "custom"] as const;
+const builtinEnvStateSet = new Set<string>(environmentStateValues);
 
 export function PlacePanel({
   universeId, provider = "mock",
@@ -73,7 +77,6 @@ export function PlacePanel({
 }: PanelProps) {
   const t = useTranslations("places");
   const pt = useTranslations("production");
-  const isId = useLocale() === "id";
   const [editingNode, setEditingNode] = useState(false);
   const [smokeBusy, setSmokeBusy] = useState(false);
   const [smokeConsent, setSmokeConsent] = useState(false);
@@ -81,7 +84,7 @@ export function PlacePanel({
   async function runConsistencySmokeTest(locationVersionId: string) {
     if (!universeId || smokeBusy) return;
     if (provider === "live" && !smokeConsent) {
-      notifyError(isId ? "Centang persetujuan pemrosesan AI terlebih dahulu." : "Check AI provider processing consent first.");
+      notifyError(t("smokeConsentRequired"));
       return;
     }
     setSmokeBusy(true);
@@ -99,18 +102,25 @@ export function PlacePanel({
         }),
       });
       if (!res.ok) {
-        notifyError(isId ? "Gagal menjalankan Uji Konsistensi Pre-Prod." : "Failed to run Pre-Prod Consistency Smoke Test.");
+        notifyError(t("smokeFailed"));
         return;
       }
-      notifySuccess(
-        isId
-          ? "Uji Konsistensi Pre-Prod (720p · 29 cr) masuk antrean!"
-          : "Pre-Prod Consistency Smoke Test (720p · 29 cr) queued!",
-      );
+      notifySuccess(t("smokeQueued"));
     } finally {
       setSmokeBusy(false);
     }
   }
+
+  const perspectiveLabel = (mode: string) => (
+    builtinPerspectiveSet.has(mode)
+      ? t(`perspectiveModes.${mode as (typeof perspectiveModeValues)[number]}`)
+      : mode
+  );
+  const envStateLabel = (state: string) => (
+    builtinEnvStateSet.has(state)
+      ? t(`environmentStates.${state as (typeof environmentStateValues)[number]}`)
+      : state
+  );
 
   const typeLabel = (kind: string) => {
     const custom = creativeConfig.placeTypes.find((item) => item.slug === kind);
@@ -375,41 +385,35 @@ export function PlacePanel({
             )}
 
             <div className={cardCss.traitBox}>
-              <small>
-                {isId ? "3 Aturan Emas Lokasi & Smoke Test" : "Location Golden 3 Rules & Smoke Test"}
-              </small>
+              <small>{t("golden3Title")}</small>
               <div className={placeCss.goldenRuleRow}>
                 <span className={selectedNode.details?.motivatedLightSource ? placeCss.goldenRuleOk : placeCss.goldenRuleMuted}>
                   {selectedNode.details?.motivatedLightSource && <Icon name="check" size={12} />}
-                  {selectedNode.details?.motivatedLightSource
-                    ? (isId ? "Cahaya Logis" : "Motivated Light")
-                    : (isId ? "Cahaya belum diisi" : "Light unset")}
+                  {selectedNode.details?.motivatedLightSource ? t("golden3LightOk") : t("golden3LightUnset")}
                 </span>
                 <span className={selectedNode.details?.spatialAnchor ? placeCss.goldenRuleOk : placeCss.goldenRuleMuted}>
                   {selectedNode.details?.spatialAnchor && <Icon name="check" size={12} />}
-                  {selectedNode.details?.spatialAnchor
-                    ? (isId ? "Jangkar Spasial" : "Spatial Anchor")
-                    : (isId ? "Jangkar belum diisi" : "Anchor unset")}
+                  {selectedNode.details?.spatialAnchor ? t("golden3AnchorOk") : t("golden3AnchorUnset")}
                 </span>
               </div>
               <span className={placeCss.goldenRuleMeta}>
-                {`${selectedNode.details?.perspectiveMode ?? "three_quarter"} · ${selectedNode.details?.environmentState ?? "base"}`}
+                {`${perspectiveLabel(selectedNode.details?.perspectiveMode ?? "three_quarter")} · ${envStateLabel(selectedNode.details?.environmentState ?? "base")}`}
               </span>
               {selectedNode.details?.spatialAnchor && (
-                <p>{`${isId ? "Jangkar:" : "Anchor:"} ${selectedNode.details.spatialAnchor}`}</p>
+                <p>{`${t("golden3AnchorLabel")}: ${selectedNode.details.spatialAnchor}`}</p>
               )}
               {selectedNode.details?.motivatedLightSource && (
-                <p>{`${isId ? "Cahaya:" : "Light:"} ${selectedNode.details.motivatedLightSource}`}</p>
+                <p>{`${t("golden3LightLabel")}: ${selectedNode.details.motivatedLightSource}`}</p>
               )}
               {canEdit && universeId && (
                 <div className={placeCss.smokeActions}>
                   {provider === "live" && (
                     <label className={placeCss.smokeConsent}>
                       <input type="checkbox" checked={smokeConsent} onChange={(e) => setSmokeConsent(e.target.checked)} />
-                      <span>{isId ? "Setuju pemrosesan AI eksternal" : "Accept external AI processing"}</span>
+                      <span>{t("smokeConsent")}</span>
                     </label>
                   )}
-                  <Tooltip content={isId ? "Uji konsistensi lokasi 720p (29 cr)" : "Run 720p location consistency test (29 cr)"} side="top">
+                  <Tooltip content={t("smokeTooltip")} side="top">
                     <button
                       type="button"
                       className={css.btn}
@@ -417,9 +421,7 @@ export function PlacePanel({
                       onClick={() => void runConsistencySmokeTest(selectedNode.versionId)}
                     >
                       <Icon name="film" size={13} />
-                      {smokeBusy
-                        ? (isId ? "Menjalankan Uji..." : "Queueing Smoke Test...")
-                        : (isId ? "Uji Konsistensi Pre-Prod" : "Pre-Prod Consistency Test")}
+                      {smokeBusy ? t("smokeQueueing") : t("smokeButton")}
                     </button>
                   </Tooltip>
                 </div>

@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { BrowseLink } from "@/app/browse-link";
-import { BrowseLink } from "@/app/browse-link";
+import { SkeletonBlock } from "@/app/content-skeleton";
 import { getFormatter, getMessages, getTranslations } from "next-intl/server";
 import { Icon } from "@/app/studio-icon";
 import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
@@ -114,7 +114,14 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
         <h1>{a.title}</h1>
         <span className={css.grow} />
         <div className={css.row} data-tour="assets-actions">
-          <Suspense fallback={<div style={{ minHeight: 42, minWidth: 168 }} aria-hidden="true" />}>
+          <Suspense
+            fallback={(
+              <div className={css.row} aria-hidden="true">
+                <SkeletonBlock className={css.loadingAction} />
+                <SkeletonBlock className={css.loadingAction} />
+              </div>
+            )}
+          >
             <AssetHeaderDialogs
               universeId={id}
               canUpload={owner}
@@ -147,7 +154,7 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
         universeId={id}
         leftTitle={t("library")}
         leftContent={
-          <div className={css.stack} data-tour="assets-library">
+          <div className={css.stack}>
             <nav className={css.rail}>
               <BrowseLink className={css.item} changes={{ folder: null, asset: null, archived: null }} resetCursor aria-current={!filter.folder && !filter.archived || undefined}>
                 <Icon name="grid" size={16} />{a.all}<small className={css.end}>{active.length}</small>

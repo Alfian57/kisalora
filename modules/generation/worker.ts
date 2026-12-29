@@ -28,6 +28,8 @@ import {
   voiceProfileVersions,
 } from "@/db/schema";
 import { assertSafePublicHttpsUrl } from "@/lib/net/ssrf";
+import { invalidateCacheTags } from "@/lib/cache/cache-service";
+import { CacheTag } from "@/lib/cache/tags";
 import { assetFiles, commitStagedAsset, deleteAssetObject, materializeAsset } from "@/modules/asset/storage";
 import { settleCredits } from "@/modules/credit/ledger";
 import { configuredModelCost, settleProviderSpendForJob } from "./budget";
@@ -780,6 +782,7 @@ export async function processGeneration(db: Database, id: string) {
     if (temporary) await rm(temporary, { force: true }).catch(() => {
       console.error("[generation] Temporary media needs storage reconciliation.", { jobId: id });
     });
+    await invalidateCacheTags([CacheTag.universeAnalytics(claim.universeId)]).catch(() => undefined);
   }
 }
 

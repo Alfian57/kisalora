@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages } from "next-intl/server";
 import { Suspense, type ReactNode } from "react";
-import { PageLoading } from "@/app/loading-state";
+import { AppShellSkeleton } from "@/app/studio-skeletons";
 import { ForcedPasswordChangeDialog } from "@/app/password-change/forced-password-change-dialog";
 import { requireAuthenticatedAccount } from "@/lib/auth/session";
 import styles from "../(studio)/studio/chrome/studio.module.css";
@@ -36,7 +36,7 @@ export default async function OnboardingLayout({ children }: { children: ReactNo
   return (
     <div className={styles.studio} data-studio="">
       <NextIntlClientProvider locale={locale} messages={{ studio, passwordChange, onboardingPage }}>
-        <Suspense fallback={<PageLoading label={studio.loading} />}>
+        <Suspense fallback={<AppShellSkeleton label={studio.loading} variant="minimal" />}>
           <OnboardingGate>{children}</OnboardingGate>
         </Suspense>
       </NextIntlClientProvider>

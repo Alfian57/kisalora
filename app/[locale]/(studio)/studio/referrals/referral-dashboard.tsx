@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
 import workspace from "@/app/workspace.module.css";
 import dialogStyles from "@/app/dialog.module.css";
 import { StudioActionDialog } from "@/app/studio-action-dialog";
@@ -39,6 +40,12 @@ export interface ReferralDashboardData {
     createdAt: string;
     rewardedAt: string | null;
   }>;
+  invitationsPagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
 }
 
 const RANK_LABELS = {
@@ -258,6 +265,13 @@ export function ReferralDashboard({ data, locale }: { data: ReferralDashboardDat
                 ))}
               </tbody>
             </table>
+            <StudioPagination
+              page={data.invitationsPagination.page}
+              totalPages={data.invitationsPagination.totalPages}
+              total={data.invitationsPagination.total}
+              pageSize={data.invitationsPagination.pageSize}
+              itemCount={data.invitations.length}
+            />
           </div>
         )}
       </section>

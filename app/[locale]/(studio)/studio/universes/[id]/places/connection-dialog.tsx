@@ -246,7 +246,7 @@ export function PlaceConnectionDialog({ universeId, creativeConfig, places, stor
           {storyLinks.map((link, index) => (
             <div key={index} className={css.storyRow}>
               <select
-                aria-label={t("episode")}
+                aria-label={t("storyLinks")}
                 className={css.filterSelect}
                 style={{ maxWidth: "none" }}
                 value={link.storyId}

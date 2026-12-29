@@ -4,8 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BrowseSearchInput } from "@/app/browse-search-input";
 import { useBrowseUrl, useLocalBrowseSearch } from "@/app/browse-url";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
+import { ListRowsSkeleton } from "@/app/studio-skeletons";
 import { Tooltip } from "@/app/studio-tooltip";
 import workspace from "@/app/workspace.module.css";
+import { parsePageParam } from "@/lib/pagination";
 import {
   supportTicketCategories,
   supportTicketPriorities,
@@ -29,7 +32,7 @@ export function AdminTicketsConsole({
   currentAdminId,
   initialMetrics,
   initialItems,
-  initialNextCursor,
+  initialPagination,
   initialDetail,
   locale,
   title,
@@ -38,7 +41,7 @@ export function AdminTicketsConsole({
   currentAdminId: string;
   initialMetrics: AdminTicketMetrics;
   initialItems: AdminTicketSummary[];
-  initialNextCursor: string | null;
+  initialPagination: { page: number; totalPages: number; total: number; limit: number };
   initialDetail: AdminTicketDetail | null;
   locale: string;
   title: string;
@@ -49,11 +52,12 @@ export function AdminTicketsConsole({
   const status = params.get("status") ?? "all";
   const priority = params.get("priority") ?? "all";
   const category = params.get("category") ?? "all";
+  const page = parsePageParam(params.get("page"), initialPagination.page);
   const { query: q, onSearch } = useLocalBrowseSearch("q");
 
   const [metrics, setMetrics] = useState(initialMetrics);
   const [items, setItems] = useState(initialItems);
-  const [nextCursor, setNextCursor] = useState(initialNextCursor);
+  const [pagination, setPagination] = useState(initialPagination);
   const [busy, setBusy] = useState(false);
 
   const [selectedId, setSelectedId] = useState<string | null>(
@@ -72,8 +76,7 @@ export function AdminTicketsConsole({
     priority: string;
     category: string;
     q: string;
-    cursor?: string | null;
-    append?: boolean;
+    page: number;
   }) => {
     setBusy(true);
     try {
@@ -82,27 +85,40 @@ export function AdminTicketsConsole({
       if (opts.priority !== "all") searchParams.set("priority", opts.priority);
       if (opts.category !== "all") searchParams.set("category", opts.category);
       if (opts.q.trim()) searchParams.set("q", opts.q.trim());
-      if (opts.cursor) searchParams.set("cursor", opts.cursor);
+      searchParams.set("page", String(opts.page));
+      searchParams.set("limit", String(initialPagination.limit));
       const res = await fetch(`/api/v1/admin/tickets?${searchParams.toString()}`, { cache: "no-store" });
       if (!res.ok) return;
       const json = (await res.json()) as {
-        data: { metrics: AdminTicketMetrics; items: AdminTicketSummary[]; nextCursor: string | null };
+        data: {
+          metrics: AdminTicketMetrics;
+          items: AdminTicketSummary[];
+          total: number;
+          page: number;
+          totalPages: number;
+          limit: number;
+        };
       };
       setMetrics(json.data.metrics);
-      setItems((prev) => (opts.append ? [...prev, ...json.data.items] : json.data.items));
-      setNextCursor(json.data.nextCursor);
+      setItems(json.data.items);
+      setPagination({
+        page: json.data.page,
+        totalPages: json.data.totalPages,
+        total: json.data.total,
+        limit: json.data.limit,
+      });
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [initialPagination.limit]);
 
   useEffect(() => {
     if (!mountedFilterRef.current) {
       mountedFilterRef.current = true;
-      if (status === "all" && priority === "all" && category === "all" && !q) return;
+      return;
     }
-    void fetchTickets({ status, priority, category, q, append: false });
-  }, [category, fetchTickets, priority, q, status]);
+    void fetchTickets({ status, priority, category, q, page });
+  }, [category, fetchTickets, page, priority, q, status]);
 
   const openTicket = useCallback(async (ticketId: string, syncUrl = true) => {
     const request = ++detailRequest.current;
@@ -154,7 +170,7 @@ export function AdminTicketsConsole({
       assignedAdminName: updated.assignedAdminName,
     };
     setItems((prev) => prev.map((row) => (row.id === summary.id ? summary : row)));
-    void fetchTickets({ status, priority, category, q, append: false });
+    void fetchTickets({ status, priority, category, q, page });
   }
 
   return (
@@ -199,7 +215,7 @@ export function AdminTicketsConsole({
         <select
           aria-label={isId ? "Status tiket" : "Ticket status"}
           value={status}
-          onChange={(e) => pushLocal({ status: e.target.value === "all" ? null : e.target.value })}
+          onChange={(e) => pushLocal({ status: e.target.value === "all" ? null : e.target.value }, true)}
         >
           <option value="all">{isId ? "Semua status" : "All statuses"}</option>
           <option value="active">{isId ? "Semua aktif" : "All active"}</option>
@@ -211,7 +227,7 @@ export function AdminTicketsConsole({
         <select
           aria-label={isId ? "Prioritas" : "Priority"}
           value={priority}
-          onChange={(e) => pushLocal({ priority: e.target.value === "all" ? null : e.target.value })}
+          onChange={(e) => pushLocal({ priority: e.target.value === "all" ? null : e.target.value }, true)}
         >
           <option value="all">{isId ? "Semua prioritas" : "All priorities"}</option>
           {supportTicketPriorities.map((pr) => (
@@ -222,7 +238,7 @@ export function AdminTicketsConsole({
         <select
           aria-label={isId ? "Kategori" : "Category"}
           value={category}
-          onChange={(e) => pushLocal({ category: e.target.value === "all" ? null : e.target.value })}
+          onChange={(e) => pushLocal({ category: e.target.value === "all" ? null : e.target.value }, true)}
         >
           <option value="all">{isId ? "Semua kategori" : "All categories"}</option>
           {supportTicketCategories.map((cat) => (
@@ -246,7 +262,7 @@ export function AdminTicketsConsole({
             className={styles.iconActionBtn}
             aria-label={isId ? "Muat ulang tiket" : "Refresh tickets"}
             disabled={busy}
-            onClick={() => void fetchTickets({ status, priority, category, q, append: false })}
+            onClick={() => void fetchTickets({ status, priority, category, q, page })}
           >
             <Icon name="refresh" size={15} />
           </button>
@@ -255,7 +271,9 @@ export function AdminTicketsConsole({
 
       <div className={styles.chatMonitorGrid}>
         <section className={styles.chatSessionList} aria-label={isId ? "Antrean tiket" : "Ticket queue"}>
-          {items.length ? (
+          {busy ? (
+            <ListRowsSkeleton label={isId ? "Memuat tiket bantuan…" : "Loading support tickets…"} rows={5} compact />
+          ) : items.length ? (
             <>
               {items.map((item) => (
                 <button
@@ -287,16 +305,15 @@ export function AdminTicketsConsole({
                   </div>
                 </button>
               ))}
-              {nextCursor && (
-                <button
-                  type="button"
-                  className={workspace.secondary}
-                  disabled={busy}
-                  onClick={() => void fetchTickets({ status, priority, category, q, cursor: nextCursor, append: true })}
-                >
-                  {busy ? (isId ? "Memuat..." : "Loading...") : (isId ? "Muat tiket lainnya" : "Load more tickets")}
-                </button>
-              )}
+              <StudioPagination
+                compact
+                local
+                page={pagination.page}
+                totalPages={pagination.totalPages}
+                total={pagination.total}
+                pageSize={pagination.limit}
+                itemCount={items.length}
+              />
             </>
           ) : (
             <AdminEmpty

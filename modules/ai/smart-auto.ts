@@ -2,8 +2,10 @@ import "server-only";
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
-import { aiProviderConfigs, generationModelCatalog, universes } from "@/db/schema";
+import { universes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { listCachedEnabledModelRows } from "@/modules/generation/catalog-cache";
+import { listEffectiveProviderConfigs } from "@/modules/generation/providers/config-store";
 import { isModelAllowedForPlan } from "@/modules/plans/catalog";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { resolveAutoCameraDirection, type CameraAnglePreset } from "@/modules/story/camera-angles";
@@ -114,16 +116,8 @@ export async function resolveSmartAuto(
 
   const [effective, rawActiveModels, providerRows] = await Promise.all([
     db.transaction((tx) => readEffectivePlan(tx, universe.ownerUserId)),
-    db
-      .select({
-        code: generationModelCatalog.code,
-        displayName: generationModelCatalog.displayName,
-        kind: generationModelCatalog.kind,
-        provider: generationModelCatalog.provider,
-      })
-      .from(generationModelCatalog)
-      .where(and(eq(generationModelCatalog.active, true), eq(generationModelCatalog.enabled, true))),
-    db.select({ provider: aiProviderConfigs.provider, enabled: aiProviderConfigs.enabled }).from(aiProviderConfigs),
+    listCachedEnabledModelRows(db),
+    listEffectiveProviderConfigs(db),
   ]);
 
   const disabledProviders = new Set<string>(providerRows.filter((p) => !p.enabled).map((p) => p.provider));

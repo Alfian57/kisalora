@@ -28,6 +28,7 @@ const SECRET_VALUE_PATTERNS: ReadonlyArray<RegExp> = [
   /([?&]key=)[A-Za-z0-9._~+/=-]{8,}/gi,
   /(sk|pk|dodo)_(live|test)_[A-Za-z0-9_-]{8,}/gi,
   /postgres(?:ql)?:\/\/[^\s"'<>]+/gi,
+  /rediss?:\/\/[^\s"'<>]+/gi,
   /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,
 ];
 

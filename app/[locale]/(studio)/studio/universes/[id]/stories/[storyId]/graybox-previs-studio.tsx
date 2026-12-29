@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useLocale } from "next-intl";
 import { useEffect, useRef, useState } from "react";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import workspace from "@/app/workspace.module.css";
@@ -24,7 +24,6 @@ export function GrayboxPrevisStudio({
 }) {
   const isId = useLocale() === "id";
   const router = useRouter();
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -45,16 +44,6 @@ export function GrayboxPrevisStudio({
     gritRef.current = handheldGrit;
     spacingRef.current = actorSpacing;
   }, [preset, handheldGrit, actorSpacing]);
-
-  useEffect(() => {
-    const el = dialogRef.current;
-    if (!el) return;
-    if (open) {
-      if (!el.open) el.showModal();
-    } else if (el.open) {
-      el.close();
-    }
-  }, [open]);
 
   useEffect(() => {
     if (!open || !gyroEnabled) return;
@@ -244,8 +233,8 @@ export function GrayboxPrevisStudio({
 
   const busy = recording || uploading;
   return (
-    <WorkspaceDialog
-      ref={dialogRef}
+    <StudioActionDialog
+      open={open}
       size="xl"
       title={isId ? "Pratinjau gerak kamera 3D" : "3D Camera Motion Previs"}
       description={isId ? "Rekam 4 detik dari adegan abu-abu sebagai referensi gerak kamera untuk video AI." : "Record 4 seconds of the gray scene as a camera motion reference for AI video."}
@@ -285,6 +274,6 @@ export function GrayboxPrevisStudio({
           </button>
         </div>
       </div>
-    </WorkspaceDialog>
+    </StudioActionDialog>
   );
 }

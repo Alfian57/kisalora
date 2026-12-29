@@ -13,6 +13,8 @@ import {
   user,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { cachedRead, invalidateCacheTags } from "@/lib/cache/cache-service";
+import { CacheTag, hashCachePart } from "@/lib/cache/tags";
 import { expireAndReadCredit, grantCredit, lockVerifiedOwner } from "@/modules/credit/ledger";
 
 const PLATFORM_FEE_BPS = 2000; // 20% platform fee, 80% creator payout
@@ -114,6 +116,137 @@ export async function listMarketplaceListings(
     ...row,
     owned: Boolean(viewerId && (row.sellerUserId === viewerId || purchasedIds.has(row.id))),
   }));
+}
+
+type CachedMarketplaceListingRow = {
+  id: string;
+  slug: string;
+  templateId: string;
+  sellerUserId: string;
+  sellerName: string;
+  title: string;
+  summary: string;
+  category: string;
+  genre: string;
+  priceCredits: number;
+  purchaseCount: number;
+  stats: typeof projectTemplates.$inferSelect.stats;
+  createdAtIso: string;
+};
+
+type CachedMarketplacePage = {
+  items: CachedMarketplaceListingRow[];
+  total: number;
+  page: number;
+  totalPages: number;
+  limit: number;
+};
+
+export async function listMarketplaceListingsPage(
+  filters?: { category?: string; genre?: string; q?: string; maxPrice?: number; page?: number; limit?: number; listingId?: string },
+  viewerId?: string | null,
+) {
+  const db = getDatabase();
+  const limit = Math.min(Math.max(filters?.limit ?? 24, 1), 100);
+  const qTerm = filters?.q?.trim();
+  const requestedPage = Math.max(1, filters?.page ?? 1);
+  const cacheKey = `page:${hashCachePart(
+    JSON.stringify({
+      category: filters?.category ?? null,
+      genre: filters?.genre ?? null,
+      q: qTerm ?? null,
+      maxPrice: typeof filters?.maxPrice === "number" ? filters.maxPrice : null,
+      listingId: filters?.listingId ?? null,
+      page: requestedPage,
+      limit,
+    }),
+  )}`;
+
+  const cached = await cachedRead<CachedMarketplacePage>({
+    namespace: "marketplace",
+    key: cacheKey,
+    tags: [CacheTag.marketplace],
+    ttlSeconds: 120,
+    staleSeconds: 45,
+    l1TtlSeconds: 10,
+    loader: async () => {
+      const pattern = qTerm ? `%${qTerm.replace(/[\\%_]/g, "\\$&")}%` : null;
+      const where = and(
+        eq(marketplaceListings.status, "APPROVED"),
+        filters?.listingId ? eq(marketplaceListings.id, filters.listingId) : undefined,
+        filters?.category ? eq(marketplaceListings.category, filters.category) : undefined,
+        filters?.genre ? eq(marketplaceListings.genre, filters.genre) : undefined,
+        typeof filters?.maxPrice === "number" ? lte(marketplaceListings.priceCredits, filters.maxPrice) : undefined,
+        pattern ? or(ilike(marketplaceListings.title, pattern), ilike(marketplaceListings.summary, pattern)) : undefined,
+      );
+
+      const [{ value: total = 0 } = { value: 0 }] = await db
+        .select({ value: sql<number>`count(*)::int` })
+        .from(marketplaceListings)
+        .innerJoin(projectTemplates, eq(projectTemplates.id, marketplaceListings.templateId))
+        .innerJoin(user, eq(user.id, marketplaceListings.sellerUserId))
+        .where(where);
+      const totalPages = Math.max(1, Math.ceil(total / limit));
+      const currentPage = Math.min(requestedPage, totalPages);
+
+      const rows = await db
+        .select({
+          id: marketplaceListings.id,
+          slug: marketplaceListings.slug,
+          templateId: marketplaceListings.templateId,
+          sellerUserId: marketplaceListings.sellerUserId,
+          sellerName: sql<string>`coalesce(${creatorProfiles.displayName}, ${user.name})`,
+          title: marketplaceListings.title,
+          summary: marketplaceListings.summary,
+          category: marketplaceListings.category,
+          genre: marketplaceListings.genre,
+          priceCredits: marketplaceListings.priceCredits,
+          purchaseCount: marketplaceListings.purchaseCount,
+          stats: projectTemplates.stats,
+          createdAt: marketplaceListings.createdAt,
+        })
+        .from(marketplaceListings)
+        .innerJoin(projectTemplates, eq(projectTemplates.id, marketplaceListings.templateId))
+        .innerJoin(user, eq(user.id, marketplaceListings.sellerUserId))
+        .leftJoin(creatorProfiles, eq(creatorProfiles.ownerUserId, marketplaceListings.sellerUserId))
+        .where(where)
+        .orderBy(desc(marketplaceListings.purchaseCount), desc(marketplaceListings.createdAt), desc(marketplaceListings.id))
+        .limit(limit)
+        .offset((currentPage - 1) * limit);
+
+      return {
+        items: rows.map(({ createdAt, ...rest }) => ({
+          ...rest,
+          createdAtIso: createdAt.toISOString(),
+        })),
+        total,
+        page: currentPage,
+        totalPages,
+        limit,
+      };
+    },
+  });
+
+  let purchasedIds = new Set<string>();
+  if (viewerId && cached.items.length > 0) {
+    const purchases = await db
+      .select({ listingId: marketplacePurchases.listingId })
+      .from(marketplacePurchases)
+      .where(eq(marketplacePurchases.buyerUserId, viewerId));
+    purchasedIds = new Set(purchases.map((p) => p.listingId));
+  }
+
+  return {
+    items: cached.items.map(({ createdAtIso, ...row }) => ({
+      ...row,
+      createdAt: new Date(createdAtIso),
+      owned: Boolean(viewerId && (row.sellerUserId === viewerId || purchasedIds.has(row.id))),
+    })),
+    total: cached.total,
+    page: cached.page,
+    totalPages: cached.totalPages,
+    limit: cached.limit,
+  };
 }
 
 export async function listUserMarketplaceData(ownerId: string) {
@@ -243,12 +376,13 @@ export async function updateMarketplaceListing(
     })
     .where(eq(marketplaceListings.id, listingId))
     .returning();
+  await invalidateCacheTags([CacheTag.marketplace], { revalidateNext: true });
   return updated!;
 }
 
 export async function deleteMarketplaceListing(sellerId: string, listingId: string) {
   const db = getDatabase();
-  return db.transaction(async (tx) => {
+  const deleted = await db.transaction(async (tx) => {
     // Lock listing & verify ownership FIRST so non-owners never learn purchase state (404 vs 409)
     // and concurrent purchases serialize cleanly against deletion.
     const [listing] = await tx
@@ -269,6 +403,8 @@ export async function deleteMarketplaceListing(sellerId: string, listingId: stri
     await tx.delete(marketplaceListings).where(eq(marketplaceListings.id, listingId));
     return { id: listing.id, deleted: true };
   });
+  await invalidateCacheTags([CacheTag.marketplace], { revalidateNext: true });
+  return deleted;
 }
 
 export async function listPendingMarketplaceModeration(page = 1, pendingOnly = true, includeNext = false) {
@@ -292,6 +428,37 @@ export async function listPendingMarketplaceModeration(page = 1, pendingOnly = t
     .limit(includeNext ? 51 : 50).offset((Math.max(1, page) - 1) * 50);
 }
 
+export async function listPendingMarketplaceModerationPage(page = 1, pendingOnly = true, limit = 24) {
+  const db = getDatabase();
+  const safeLimit = Math.min(Math.max(limit, 1), 100);
+  const where = pendingOnly ? eq(marketplaceListings.status, "PENDING_REVIEW") : undefined;
+  const [{ value: total = 0 } = { value: 0 }] = await db
+    .select({ value: sql<number>`count(*)::int` })
+    .from(marketplaceListings)
+    .where(where);
+  const totalPages = Math.max(1, Math.ceil(total / safeLimit));
+  const currentPage = Math.min(Math.max(1, page), totalPages);
+  const items = await db
+    .select({
+      id: marketplaceListings.id,
+      title: marketplaceListings.title,
+      summary: marketplaceListings.summary,
+      category: marketplaceListings.category,
+      priceCredits: marketplaceListings.priceCredits,
+      status: marketplaceListings.status,
+      sellerEmail: user.email,
+      sellerName: user.name,
+      createdAt: marketplaceListings.createdAt,
+    })
+    .from(marketplaceListings)
+    .innerJoin(user, eq(user.id, marketplaceListings.sellerUserId))
+    .where(where)
+    .orderBy(pendingOnly ? asc(marketplaceListings.createdAt) : desc(marketplaceListings.createdAt), asc(marketplaceListings.id))
+    .limit(safeLimit)
+    .offset((currentPage - 1) * safeLimit);
+  return { items, total, page: currentPage, totalPages, limit: safeLimit };
+}
+
 export async function moderateMarketplaceListing(
   adminId: string,
   listingId: string,
@@ -306,7 +473,7 @@ export async function moderateMarketplaceListing(
   } as const;
   const nextStatus = statusMap[input.decision];
 
-  return db.transaction(async (tx) => {
+  const moderated = await db.transaction(async (tx) => {
     const [updated] = await tx
       .update(marketplaceListings)
       .set({
@@ -329,6 +496,8 @@ export async function moderateMarketplaceListing(
     });
     return updated;
   });
+  await invalidateCacheTags([CacheTag.marketplace], { revalidateNext: true });
+  return moderated;
 }
 
 export async function purchaseMarketplaceListing(
@@ -339,7 +508,7 @@ export async function purchaseMarketplaceListing(
   expectedPriceCredits?: number,
 ) {
   const db = getDatabase();
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const [listing] = await tx
       .select()
       .from(marketplaceListings)
@@ -481,4 +650,8 @@ export async function purchaseMarketplaceListing(
 
     return { purchase: purchase!, templateId: listing.templateId, duplicate: false };
   });
+  if (!result.duplicate) {
+    await invalidateCacheTags([CacheTag.marketplace], { revalidateNext: true });
+  }
+  return result;
 }

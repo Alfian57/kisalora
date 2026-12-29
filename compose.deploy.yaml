@@ -18,6 +18,34 @@ services:
       timeout: 3s
       retries: 12
 
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        exec redis-server \
+          --requirepass "$$REDIS_PASSWORD" \
+          --maxmemory "${REDIS_MAXMEMORY:-256mb}" \
+          --maxmemory-policy allkeys-lru \
+          --save "" \
+          --appendonly no \
+          --tcp-keepalive 60 \
+          --timeout 300 \
+          --rename-command FLUSHALL "" \
+          --rename-command FLUSHDB "" \
+          --rename-command CONFIG "" \
+          --rename-command DEBUG "" \
+          --rename-command KEYS ""
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   migrate:
     image: ${KISALORA_DATABASE_IMAGE:?set KISALORA_DATABASE_IMAGE}
     profiles: ["maintenance"]
@@ -75,11 +103,19 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
       TZ: Asia/Jakarta
       APP_URL: ${APP_URL:?set APP_URL}
       KISALORA_ENV: ${KISALORA_ENV:-staging}
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
+      CACHE_BACKEND: ${CACHE_BACKEND:-redis}
+      REDIS_URL: ${REDIS_URL:?set REDIS_URL}
+      REDIS_KEY_PREFIX: ${REDIS_KEY_PREFIX:-}
+      REDIS_REQUIRED: ${REDIS_REQUIRED:-false}
+      REDIS_CONNECT_TIMEOUT_MS: ${REDIS_CONNECT_TIMEOUT_MS:-2000}
+      REDIS_COMMAND_TIMEOUT_MS: ${REDIS_COMMAND_TIMEOUT_MS:-300}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET}
       SECRETS_ENCRYPTION_KEY: ${SECRETS_ENCRYPTION_KEY:?set SECRETS_ENCRYPTION_KEY}
       SECRETS_ENCRYPTION_KEY_FILE: ${SECRETS_ENCRYPTION_KEY_FILE:-}
@@ -187,11 +223,19 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
       TZ: Asia/Jakarta
       APP_URL: ${APP_URL:-}
       KISALORA_ENV: ${KISALORA_ENV:-staging}
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
+      CACHE_BACKEND: ${CACHE_BACKEND:-redis}
+      REDIS_URL: ${REDIS_URL:?set REDIS_URL}
+      REDIS_KEY_PREFIX: ${REDIS_KEY_PREFIX:-}
+      REDIS_REQUIRED: ${REDIS_REQUIRED:-false}
+      REDIS_CONNECT_TIMEOUT_MS: ${REDIS_CONNECT_TIMEOUT_MS:-2000}
+      REDIS_COMMAND_TIMEOUT_MS: ${REDIS_COMMAND_TIMEOUT_MS:-300}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET}
       SECRETS_ENCRYPTION_KEY: ${SECRETS_ENCRYPTION_KEY:?set SECRETS_ENCRYPTION_KEY}
       SECRETS_ENCRYPTION_KEY_FILE: ${SECRETS_ENCRYPTION_KEY_FILE:-}

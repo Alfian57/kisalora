@@ -9,6 +9,8 @@ import {
   paymentAvailable,
 } from "@/lib/config";
 import { createLogger } from "@/lib/logger";
+import { flushBufferedPortfolioViews } from "@/lib/cache/portfolio-views";
+import { closeRedis } from "@/lib/cache/redis";
 import { isMaintenanceEnabled } from "@/lib/maintenance";
 import { runStorageHousekeeping } from "@/modules/asset/housekeeping";
 import { reconcileDodoBilling } from "@/modules/billing/reconciliation";
@@ -67,6 +69,7 @@ const result = await runWorkerRuntime({
     return pruned.rowCount ?? 0;
   },
   runCreditResetSchedules: () => processDueCreditResetSchedules(db),
+  flushCaches: () => flushBufferedPortfolioViews(db),
   runPeriodicBillingAndSync: async () => {
     await processAnnualCreditDrips(db);
     await processMaturedReferrals(db);
@@ -91,6 +94,7 @@ const result = await runWorkerRuntime({
       });
     }
   },
+  closeCache: () => closeRedis(),
   closePool: () => pool.end(),
   stopSignal: stop.signal,
   logger: workerConsoleLogger,

@@ -39,7 +39,7 @@ export default async function SettingsPage() {
       .from(exportJobs)
       .where(and(eq(exportJobs.ownerUserId, account.id), eq(exportJobs.kind, "account_export")))
       .orderBy(desc(exportJobs.createdAt))
-      .limit(5),
+      .limit(50),
   ]);
   const activeTokens = countActiveTokens(tokens);
 

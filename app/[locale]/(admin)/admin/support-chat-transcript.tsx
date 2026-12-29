@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ChatThreadSkeleton } from "@/app/studio-skeletons";
 import workspace from "@/app/workspace.module.css";
 import type { SupportChatMessageStatus } from "@/db/schema";
 import type { AdminSupportSessionTranscript } from "@/modules/support/monitoring";
@@ -52,10 +53,9 @@ export function SupportChatTranscript({
   if (loading) {
     return (
       <section className={`${workspace.panel} ${styles.chatTranscriptPanel}`}>
-        <AdminEmpty
-          icon="chat"
-          compact
-          title={isId ? "Memuat transkrip percakapan..." : "Loading conversation transcript..."}
+        <ChatThreadSkeleton
+          label={isId ? "Memuat transkrip percakapan..." : "Loading conversation transcript..."}
+          messages={4}
         />
       </section>
     );

@@ -7,6 +7,7 @@ import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { filterPresets, type FilterPreset } from "@/modules/timeline/color";
 import type { Clip, Composition } from "@/modules/timeline/composition";
 import styles from "./editor.module.css";
+import toolCss from "./sequencer-tools.module.css";
 
 type Props = {
   universeId: string;
@@ -188,24 +189,14 @@ export function SequencerFilmmakingTools({
   }
 
   return (
-    <section
-      style={{
-        display: "grid",
-        gap: 10,
-        padding: 10,
-        borderRadius: 8,
-        border: "1px solid rgba(223, 190, 120, 0.25)",
-        background: "rgba(22, 25, 28, 0.85)",
-        fontSize: 12,
-      }}
-    >
-      <strong style={{ color: "#DFBE78" }}>
+    <section className={toolCss.panel}>
+      <strong className={toolCss.heading}>
         {isId ? "Post-Produksi Otomatis (0 Kredit)" : "Automated Post-Production (0 Credits)"}
       </strong>
 
       {/* Color Match & Global LUT */}
-      <div style={{ display: "grid", gap: 6 }}>
-        <label style={{ display: "grid", gap: 4 }}>
+      <div className={toolCss.section}>
+        <label className={toolCss.field}>
           <FieldCaption required>{isId ? "Mode warna" : "Color mode"}</FieldCaption>
           <select value={colorMode} onChange={(e) => setColorMode(e.target.value as "match_reference" | "global_lut")}>
             <option value="match_reference">{isId ? "Reference-Frame Color Match (0 cr)" : "Reference-Frame Color Match (0 cr)"}</option>
@@ -214,7 +205,7 @@ export function SequencerFilmmakingTools({
         </label>
 
         {colorMode === "match_reference" ? (
-          <label style={{ display: "grid", gap: 4 }}>
+          <label className={toolCss.field}>
             <FieldCaption required>{isId ? "Klip referensi" : "Reference clip"}</FieldCaption>
             <select value={referenceClipId} onChange={(e) => setReferenceClipId(e.target.value)}>
               {visualClips.length === 0 ? (
@@ -227,8 +218,8 @@ export function SequencerFilmmakingTools({
             </select>
           </label>
         ) : (
-          <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 6, alignItems: "end" }}>
-            <label style={{ display: "grid", gap: 4 }}>
+          <div className={toolCss.lutRow}>
+            <label className={toolCss.field}>
               <FieldCaption required>{isId ? "Preset LUT" : "LUT preset"}</FieldCaption>
               <select value={globalLut} onChange={(e) => setGlobalLut(e.target.value as FilterPreset)}>
                 {filterPresets.map((preset) => (
@@ -244,7 +235,7 @@ export function SequencerFilmmakingTools({
               step={0.05}
               value={lutStrength}
               onChange={(e) => setLutStrength(Number(e.target.value))}
-              style={{ width: 70, marginBottom: 6 }}
+              className={toolCss.lutRange}
             />
           </div>
         )}
@@ -257,25 +248,25 @@ export function SequencerFilmmakingTools({
       </div>
 
       {/* Automated Rough-Cut */}
-      <div style={{ display: "grid", gap: 4, borderTop: "1px solid rgba(241, 239, 231, 0.1)", paddingTop: 8 }}>
-        <strong style={{ color: "#8EC4A0" }}>{isId ? "Automated Rough-Cut" : "Automated Rough-Cut"}</strong>
-        <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+      <div className={toolCss.sectionDivider}>
+        <strong className={toolCss.headingGreen}>{isId ? "Automated Rough-Cut" : "Automated Rough-Cut"}</strong>
+        <label className={toolCss.checkRow}>
           <input type="checkbox" checked={trimContact} onChange={(e) => setTrimContact(e.target.checked)} />
           <span>{isId ? "Potong 2d Contact Shot lead-in" : "Trim 2s Contact Shot lead-ins"}</span>
         </label>
-        <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+        <label className={toolCss.checkRow}>
           <input type="checkbox" checked={trimSilence} onChange={(e) => setTrimSilence(e.target.checked)} />
           <span>{isId ? "Pangkas jeda hening awal/akhir" : "Trim dead-air silence"}</span>
         </label>
-        <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+        <label className={toolCss.checkRow}>
           <input type="checkbox" checked={tightenGaps} onChange={(e) => setTightenGaps(e.target.checked)} />
           <span>{isId ? "Rapatkan celah kosong V1" : "Close blank V1 gaps"}</span>
         </label>
-        <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+        <label className={toolCss.checkRow}>
           <input type="checkbox" checked={duckBgm} onChange={(e) => setDuckBgm(e.target.checked)} />
           <span>{isId ? "Auto-duck BGM di bawah dialog" : "Auto-duck BGM under dialogue"}</span>
         </label>
-        <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+        <label className={toolCss.checkRow}>
           <input type="checkbox" checked={speedRamp} onChange={(e) => setSpeedRamp(e.target.checked)} />
           <span>{isId ? "Speed ramp kinetik klip aksi" : "Kinetic speed ramp on action beats"}</span>
         </label>
@@ -288,10 +279,10 @@ export function SequencerFilmmakingTools({
 
       {/* Audio Noise Mitigation */}
       {activeClip?.assetId && activeClip.trackId.startsWith("A") && (
-        <div style={{ display: "grid", gap: 6, borderTop: "1px solid rgba(241, 239, 231, 0.1)", paddingTop: 8 }}>
-          <strong style={{ color: "#DFBE78" }}>{isId ? "Isolasi Noise Audio Klip Aktif" : "Active Audio Clip Noise Isolation"}</strong>
+        <div className={toolCss.sectionDivider}>
+          <strong className={toolCss.heading}>{isId ? "Isolasi Noise Audio Klip Aktif" : "Active Audio Clip Noise Isolation"}</strong>
           {providerMode === "live" && (
-            <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <label className={toolCss.checkRow}>
               <input type="checkbox" checked={audioConsent} onChange={(e) => setAudioConsent(e.target.checked)} />
               <span>{isId ? "Setuju ElevenLabs Audio Isolation" : "Accept ElevenLabs Audio Isolation"}</span>
             </label>

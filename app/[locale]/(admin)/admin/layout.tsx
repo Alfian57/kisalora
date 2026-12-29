@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages } from "next-intl/server";
 import { Suspense, type ReactNode } from "react";
-import { PageLoading } from "@/app/loading-state";
+import { AppShellSkeleton } from "@/app/studio-skeletons";
 import { ForcedPasswordChangeDialog } from "@/app/password-change/forced-password-change-dialog";
 import { accountCanChangePassword, requireAdminAccount } from "@/lib/auth/session";
 import { userAvatarUrl } from "@/modules/asset/avatar";
@@ -33,7 +33,7 @@ async function AdminWorkspace({ children }: { children: ReactNode }) {
 export default async function AdminLayout({ children }: { children: ReactNode }) {
   const { admin } = await getMessages();
   return <div className={chrome.studio} data-studio="" data-admin-workspace="">
-    <Suspense fallback={<PageLoading label={admin.loading} />}>
+    <Suspense fallback={<AppShellSkeleton label={admin.loading} variant="admin" />}>
       <AdminWorkspace>{children}</AdminWorkspace>
     </Suspense>
   </div>;

@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
 import { formatAppDateTime } from "@/lib/time/jakarta";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import {
@@ -41,6 +42,7 @@ export function TrailerStudio({
   audioCount,
   stories,
   initialTrailers,
+  pagination,
   heading,
 }: {
   universeId: string;
@@ -51,6 +53,7 @@ export function TrailerStudio({
   audioCount: number;
   stories: Array<{ id: string; title: string }>;
   initialTrailers: TrailerRow[];
+  pagination: { page: number; totalPages: number; total: number; limit: number };
   heading: string;
 }) {
   const locale = useLocale();
@@ -59,6 +62,11 @@ export function TrailerStudio({
   const router = useRouter();
 
   const [trailers, setTrailers] = useState<TrailerRow[]>(initialTrailers);
+  const [prevInitial, setPrevInitial] = useState<TrailerRow[]>(initialTrailers);
+  if (initialTrailers !== prevInitial) {
+    setPrevInitial(initialTrailers);
+    setTrailers(initialTrailers);
+  }
   const [preset, setPreset] = useState<TrailerPreset>("higgsfield_hype");
   const [mode, setMode] = useState<TrailerMode>(visualCount > 0 ? "remix_existing" : "generate_fresh");
   const [aspectRatio, setAspectRatio] = useState<TrailerAspectRatio>("9:16");
@@ -254,33 +262,43 @@ export function TrailerStudio({
         </form>
 
         <section className={`${css.panel} ${trailer.card}`}>
-          <h2 className={trailer.historyTitle}>{t("historyTitle")} ({trailers.length})</h2>
+          <h2 className={trailer.historyTitle}>{t("historyTitle")} ({Math.max(pagination.total, trailers.length)})</h2>
           {trailers.length === 0 ? (
             <StudioHubEmpty embedded headingLevel={3} icon="film" title={t("historyTitle")} description={t("historyEmpty")} />
           ) : (
-            <div className={trailer.historyList}>
-              {trailers.map((item) => (
-                <article key={item.id} className={trailer.historyItem}>
-                  <div className={css.row}>
-                    <strong>{item.storyTitle ?? item.preset}</strong>
-                    <span className={`${css.muted} ${trailer.historyMeta}`}>
-                      {item.aspectRatio} · {item.targetDurationSec}s
-                    </span>
-                  </div>
-                  <small className={css.muted}>{formatAppDateTime(item.createdAt, isId ? "id" : "en")}</small>
-                  {item.storyId && (
-                    <div className={`${css.row} ${trailer.historyActions}`}>
-                      <Link className={css.btn} href={studioPath(path, "edit", item.storyId)}>
-                        <Icon name="scissors" size={13} />{t("openInSequencer")}
-                      </Link>
-                      <Link className={css.btn} href={studioPath(path, "storyboard", item.storyId)}>
-                        <Icon name="storyboard" size={13} />{t("openStoryboard")}
-                      </Link>
+            <>
+              <div className={trailer.historyList}>
+                {trailers.map((item) => (
+                  <article key={item.id} className={trailer.historyItem}>
+                    <div className={css.row}>
+                      <strong>{item.storyTitle ?? item.preset}</strong>
+                      <span className={`${css.muted} ${trailer.historyMeta}`}>
+                        {item.aspectRatio} · {item.targetDurationSec}s
+                      </span>
                     </div>
-                  )}
-                </article>
-              ))}
-            </div>
+                    <small className={css.muted}>{formatAppDateTime(item.createdAt, isId ? "id" : "en")}</small>
+                    {item.storyId && (
+                      <div className={`${css.row} ${trailer.historyActions}`}>
+                        <Link className={css.btn} href={studioPath(path, "edit", item.storyId)}>
+                          <Icon name="scissors" size={13} />{t("openInSequencer")}
+                        </Link>
+                        <Link className={css.btn} href={studioPath(path, "storyboard", item.storyId)}>
+                          <Icon name="storyboard" size={13} />{t("openStoryboard")}
+                        </Link>
+                      </div>
+                    )}
+                  </article>
+                ))}
+              </div>
+              <StudioPagination
+                compact
+                page={pagination.page}
+                totalPages={pagination.totalPages}
+                total={pagination.total}
+                pageSize={pagination.limit}
+                itemCount={trailers.length}
+              />
+            </>
           )}
         </section>
       </div>

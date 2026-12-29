@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Icon, type IconName } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
-import { StudioHubEmpty } from "../hub/studio-hub-ui";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import styles from "./overview.module.css";
 
 export type DonutSlice = {

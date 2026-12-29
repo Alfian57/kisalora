@@ -1,6 +1,8 @@
 import "server-only";
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
+import { cachedRead } from "@/lib/cache/cache-service";
+import { CacheTag } from "@/lib/cache/tags";
 import {
   characterRelationships,
   characterVersions,
@@ -103,7 +105,21 @@ export type UniverseAnalytics = {
 };
 
 export async function getUniverseAnalytics(actorId: string, universeId: string): Promise<UniverseAnalytics> {
+  // Always enforce authorization BEFORE consulting cache
   const project = await getUniverse(actorId, universeId);
+
+  return cachedRead<UniverseAnalytics>({
+    namespace: "analytics",
+    key: universeId,
+    tags: [CacheTag.universeAnalytics(universeId), CacheTag.plans],
+    ttlSeconds: 60,
+    staleSeconds: 20,
+    l1TtlSeconds: 5,
+    loader: async () => computeUniverseAnalytics(universeId, project.ownerUserId),
+  });
+}
+
+async function computeUniverseAnalytics(universeId: string, ownerUserId: string): Promise<UniverseAnalytics> {
   const db = getDatabase();
 
   const [
@@ -121,7 +137,7 @@ export async function getUniverseAnalytics(actorId: string, universeId: string):
     renderRows,
     genRows,
   ] = await Promise.all([
-    db.transaction((tx) => readEffectivePlan(tx, project.ownerUserId)),
+    db.transaction((tx) => readEffectivePlan(tx, ownerUserId)),
     db.select({ id: characters.id, persona: characters.persona }).from(characters)
       .where(eq(characters.universeId, universeId)),
     db.select({ id: characterRelationships.id }).from(characterRelationships)
@@ -152,7 +168,7 @@ export async function getUniverseAnalytics(actorId: string, universeId: string):
       approvedAt: storedImages.approvedAt,
     }).from(storedImages).where(and(
       eq(storedImages.universeId, universeId),
-      eq(storedImages.ownerUserId, project.ownerUserId),
+      eq(storedImages.ownerUserId, ownerUserId),
       isNotNull(storedImages.readyAt),
       isNull(storedImages.archivedAt),
     )),

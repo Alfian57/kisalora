@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
+import { ListRowsSkeleton } from "@/app/studio-skeletons";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import {
   CAMERA_ANGLE_CATALOG,
@@ -104,6 +105,7 @@ export function SceneGeneratorPanel({
   const [job, setJob] = useState<{ id: string; storyId: string } | null>(null);
   const [quote, setQuote] = useState<{ quoteId: string; creditAmount: number; availableCredits: number; canGenerate: boolean; key: string; storyId: string; fingerprint: string } | null>(null);
   const [history, setHistory] = useState<Array<{ id: string; status: string }>>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [saved, setSaved] = useState<{ sceneId: string; storyId: string; count: number } | null>(null);
 
   const formFingerprint = JSON.stringify({ storyId, prompt, modelCode, shotCount, tone, customTone, pacing, language,
@@ -111,12 +113,22 @@ export function SceneGeneratorPanel({
   useEffect(() => {
     if (!storyId || !enabled || !editable) return;
     let active = true;
-    void fetch(`/api/v1/generation/jobs?storyId=${storyId}`).then((response) => response.json()).then((json) => {
-      if (!active) return;
-      const items = (json.data?.items ?? json.data ?? []) as Array<{ id: string; feature: string; status: string }>;
-      if (Array.isArray(items)) setHistory(items.filter((item) => item.feature === "scene"));
-    }).catch(() => undefined);
-    return () => { active = false; };
+    const timer = window.setTimeout(() => {
+      if (active) setHistoryLoading(true);
+    }, 0);
+    void fetch(`/api/v1/generation/jobs?storyId=${storyId}`)
+      .then((response) => response.json())
+      .then((json) => {
+        if (!active) return;
+        const items = (json.data?.items ?? json.data ?? []) as Array<{ id: string; feature: string; status: string }>;
+        if (Array.isArray(items)) setHistory(items.filter((item) => item.feature === "scene"));
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        window.clearTimeout(timer);
+        if (active) setHistoryLoading(false);
+      });
+    return () => { active = false; window.clearTimeout(timer); };
   }, [storyId, enabled, editable, saved]);
 
   useEffect(() => {
@@ -486,6 +498,12 @@ export function SceneGeneratorPanel({
         <section className={css.card}>
           <p>{locale === "id" ? "Biaya" : "Cost"} {quote.creditAmount} cr · {locale === "id" ? "Saldo" : "Balance"} {quote.availableCredits} cr</p>
           <button type="button" className={css.primaryBtn} onClick={() => void confirmPreview()} disabled={busy || !quote.canGenerate}>{t("confirmGenerate")}</button>
+        </section>
+      )}
+      {historyLoading && history.length === 0 && (
+        <section className={css.card}>
+          <h3>{locale === "id" ? "Riwayat draft" : "Draft history"}</h3>
+          <ListRowsSkeleton label={locale === "id" ? "Memuat riwayat draft…" : "Loading draft history…"} rows={2} compact />
         </section>
       )}
       {history.length > 0 && (

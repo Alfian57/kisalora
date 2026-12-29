@@ -10,7 +10,9 @@ import { FieldCaption } from "@/app/form-fields";
 import { ModelBrandLogo } from "@/app/model-select-dropdown";
 import { StudioActionDialog } from "@/app/studio-action-dialog";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
 import { Tooltip } from "@/app/studio-tooltip";
+import { useClientPagination } from "@/app/use-client-pagination";
 import dialogStyles from "@/app/dialog.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { formatAppDate } from "@/lib/time/jakarta";
@@ -148,6 +150,7 @@ export function ModelSettings({
   }
 
   const visibleKinds = kindFilter === "all" ? modelKinds : [kindFilter];
+  const pagedModels = useClientPagination(filtered, 12);
 
   return (
     <div className={styles.pageStack}>
@@ -172,7 +175,7 @@ export function ModelSettings({
             type="button"
             role="tab"
             aria-selected={kindFilter === "all"}
-            onClick={() => pushLocal({ kind: null })}
+            onClick={() => pushLocal({ kind: null }, true)}
           >
             <span>{isId ? "Semua" : "All"}</span>
             <span className={styles.reviewTabCount}>{active.length}</span>
@@ -186,7 +189,7 @@ export function ModelSettings({
                 type="button"
                 role="tab"
                 aria-selected={kindFilter === kind}
-                onClick={() => pushLocal({ kind })}
+                onClick={() => pushLocal({ kind }, true)}
               >
                 <span>{isId ? shortKindLabels[kind].id : shortKindLabels[kind].en}</span>
                 <span className={styles.reviewTabCount}>{count}</span>
@@ -207,15 +210,17 @@ export function ModelSettings({
       </div>
 
       {filtered.length ? (
-        visibleKinds.map((kind) => {
-          const items = filtered.filter((m) => (m.kind ?? "image") === kind);
-          if (!items.length) return null;
-          return (
-            <section key={kind} className={styles.sectionStack}>
-              <div className={styles.modelGroupHeader}>
-                <h2 className={styles.sectionTitle}>{isId ? kindLabels[kind].id : kindLabels[kind].en}</h2>
-                <span className={styles.muted}>{items.length} {isId ? "model" : "models"}</span>
-              </div>
+        <>
+          {visibleKinds.map((kind) => {
+            const items = pagedModels.items.filter((m) => (m.kind ?? "image") === kind);
+            if (!items.length) return null;
+            const totalForKind = filtered.filter((m) => (m.kind ?? "image") === kind).length;
+            return (
+              <section key={kind} className={styles.sectionStack}>
+                <div className={styles.modelGroupHeader}>
+                  <h2 className={styles.sectionTitle}>{isId ? kindLabels[kind].id : kindLabels[kind].en}</h2>
+                  <span className={styles.muted}>{totalForKind} {isId ? "model" : "models"}</span>
+                </div>
 
               <div className={styles.tableCard}>
                 <table>
@@ -318,7 +323,16 @@ export function ModelSettings({
               </div>
             </section>
           );
-        })
+          })}
+          <StudioPagination
+            local
+            page={pagedModels.pagination.page}
+            totalPages={pagedModels.pagination.totalPages}
+            total={pagedModels.pagination.total}
+            pageSize={pagedModels.pagination.pageSize}
+            itemCount={pagedModels.items.length}
+          />
+        </>
       ) : (
         <AdminEmpty
           icon={query ? "search" : "sliders"}

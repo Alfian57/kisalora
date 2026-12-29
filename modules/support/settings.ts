@@ -1,9 +1,12 @@
 import "server-only";
-import { and, asc, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import { appSettings, generationModelCatalog } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { cachedRead, invalidateCacheTags } from "@/lib/cache/cache-service";
+import { CacheTag } from "@/lib/cache/tags";
 import { recordConfigAudit } from "@/modules/admin/audit";
+import { listCachedActiveModelRows } from "@/modules/generation/catalog-cache";
 import { getModelRegistryEntry, type ActiveAiProvider } from "@/modules/generation/model-registry";
 import { getLlmProviderMode, type LlmProviderMode } from "@/modules/generation/providers/llm";
 import {
@@ -50,33 +53,32 @@ export type SupportChatAdminSummary = {
   llmProviderMode: LlmProviderMode;
 };
 
-const SETTINGS_CACHE_TTL_MS = 15_000;
-let cachedSetting: { at: number; settings: SupportChatSetting; updatedAt: string | null } | null = null;
-
 export function invalidateSupportChatSettingsCache() {
-  cachedSetting = null;
+  void invalidateCacheTags([CacheTag.supportSettings]);
 }
 
 export async function getSupportChatSettings(): Promise<SupportChatAdminSummary> {
   const llmProviderMode = getLlmProviderMode();
-  const now = Date.now();
-  if (cachedSetting && now - cachedSetting.at < SETTINGS_CACHE_TTL_MS) {
-    return {
-      settings: cachedSetting.settings,
-      updatedAt: cachedSetting.updatedAt,
-      llmProviderMode,
-    };
-  }
-
   try {
-    const [row] = await getDatabase()
-      .select({ value: appSettings.value, updatedAt: appSettings.updatedAt })
-      .from(appSettings)
-      .where(eq(appSettings.key, SUPPORT_CHAT_SETTING_KEY));
-    const settings = normalizeSupportChatSetting(row?.value);
-    const updatedAt = row?.updatedAt ? row.updatedAt.toISOString() : null;
-    cachedSetting = { at: now, settings, updatedAt };
-    return { settings, updatedAt, llmProviderMode };
+    const cached = await cachedRead({
+      namespace: "support",
+      key: "settings",
+      tags: [CacheTag.supportSettings],
+      ttlSeconds: 300,
+      staleSeconds: 60,
+      l1TtlSeconds: 15,
+      loader: async () => {
+        const [row] = await getDatabase()
+          .select({ value: appSettings.value, updatedAt: appSettings.updatedAt })
+          .from(appSettings)
+          .where(eq(appSettings.key, SUPPORT_CHAT_SETTING_KEY));
+        return {
+          settings: normalizeSupportChatSetting(row?.value),
+          updatedAt: row?.updatedAt ? row.updatedAt.toISOString() : null,
+        };
+      },
+    });
+    return { ...cached, llmProviderMode };
   } catch {
     return {
       settings: { ...DEFAULT_SUPPORT_CHAT_SETTING },
@@ -87,14 +89,10 @@ export async function getSupportChatSettings(): Promise<SupportChatAdminSummary>
 }
 
 export async function listActiveLlmModels() {
-  const rows = await getDatabase()
-    .select()
-    .from(generationModelCatalog)
-    .where(and(eq(generationModelCatalog.active, true), eq(generationModelCatalog.kind, "llm")))
-    .orderBy(asc(generationModelCatalog.sortOrder), asc(generationModelCatalog.code));
+  const rows = await listCachedActiveModelRows(getDatabase());
 
   return rows
-    .filter((row) => row.provider === "vertex" || row.provider === "alibaba")
+    .filter((row) => row.kind === "llm" && (row.provider === "vertex" || row.provider === "alibaba"))
     .map((row) => {
       const registry = getModelRegistryEntry(row.code);
       return {
@@ -254,7 +252,7 @@ export async function updateSupportChatSettings(
     };
   });
 
-  invalidateSupportChatSettingsCache();
+  await invalidateCacheTags([CacheTag.supportSettings]);
   return {
     ...result,
     llmProviderMode: getLlmProviderMode(),

@@ -9,6 +9,7 @@ import { useLocale } from "next-intl";
 import type messages from "@/messages/en.json";
 import type { VisualConsistencyReport } from "@/modules/story/visual-consistency";
 import styles from "@/app/workspace.module.css";
+import toolCss from "./storyboard-tools.module.css";
 
 type ShotToolsCopy = {
   visualConsistency: typeof messages.visualConsistency;
@@ -186,68 +187,59 @@ export function ShotAiTools({
   }
 
   return (
-    <section className={styles.panel} style={{ marginTop: "1rem", display: "grid", gap: "0.85rem" }}>
-      <div style={{ display: "flex", gap: "0.65rem", flexWrap: "wrap", alignItems: "center" }}>
-        <label><input type="checkbox" checked={visionConsent} disabled={vcBusy} onChange={(event) => setVisionConsent(event.target.checked)} />
-          {locale === "id" ? "Izinkan analisis visual AI eksternal" : "Allow external AI visual analysis"}
+    <section className={`${styles.panel} ${toolCss.panelStack}`}>
+      <div className={toolCss.row}>
+        <label className={toolCss.checkLabel}>
+          <input type="checkbox" checked={visionConsent} disabled={vcBusy} onChange={(event) => setVisionConsent(event.target.checked)} />
+          <span>{locale === "id" ? "Izinkan analisis visual AI eksternal" : "Allow external AI visual analysis"}</span>
         </label>
         <button type="button" className={styles.secondary} disabled={vcBusy} onClick={() => void runVisualCheck()}>
           {vcBusy ? copy.visualConsistency.running : copy.visualConsistency.buttonLabel}
         </button>
       </div>
 
-      {vcError ? <p role="alert" style={{ margin: 0, fontSize: "0.85rem", color: "#e06c75" }}>{vcError}</p> : null}
+      {vcError ? <p role="alert" className={toolCss.errorText}>{vcError}</p> : null}
       {vcReport ? (
-        <div style={{ display: "grid", gap: "0.35rem", fontSize: "0.86rem" }}>
+        <div className={toolCss.reportBlock}>
           <div>
             <strong>{copy.visualConsistency.overallScore}:</strong> {vcReport.overallScore === null ? "—" : `${vcReport.overallScore}/100`} ·{" "}
             <strong>{copy.visualConsistency.paletteScore}:</strong> {vcReport.paletteScore ?? "—"} ·{" "}
             <strong>{copy.visualConsistency.lightingScore}:</strong> {vcReport.lightingScore ?? "—"} ({copy.visualConsistency.modeLabel}: {vcReport.mode})
           </div>
-          {!vcReport.identityEvaluated && <p style={{ margin: 0 }}>{locale === "id"
+          {!vcReport.identityEvaluated && <p>{locale === "id"
             ? "Identitas karakter memerlukan tinjauan visual." : "Character identity requires visual review."}</p>}
           {vcReport.videoQuality && <div>
             <p>{copy.visualConsistency.videoStatus[vcReport.videoQuality.status]}</p>
             <ul>{vcReport.videoQuality.issues.map((issue) => <li key={issue}>{copy.visualConsistency.videoIssues[issue]}</li>)}</ul>
             <p>{copy.visualConsistency.manualReview}</p>
           </div>}
-          <ul style={{ margin: 0, paddingLeft: "1.1rem" }}>
+          <ul className={toolCss.reportList}>
             {vcReport.recommendations.map((rec, i) => <li key={i}>{rec}</li>)}
           </ul>
           {vcReport.slopAudit && (
-            <div
-              style={{
-                marginTop: 6,
-                padding: "8px 10px",
-                borderRadius: 8,
-                border: "1px solid rgba(223, 190, 120, 0.35)",
-                background: "rgba(16, 18, 20, 0.72)",
-                display: "grid",
-                gap: 4,
-              }}
-            >
-              <strong style={{ color: "#DFBE78" }}>
+            <div className={toolCss.auditBox}>
+              <strong className={toolCss.auditTitle}>
                 {locale === "id" ? "Audit 3-Tier AI Slop (Perbaiki dari Bawah ke Atas)" : "Bottom-Up 3-Tier AI Slop Audit"}
               </strong>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: 12 }}>
-                <span style={{ color: vcReport.slopAudit.tier1Integrity.passed ? "#8EC4A0" : "#e06c75" }}>
+              <div className={toolCss.auditTiers}>
+                <span className={vcReport.slopAudit.tier1Integrity.passed ? toolCss.okText : toolCss.dangerText}>
                   {`${vcReport.slopAudit.tier1Integrity.passed ? "✓" : "✕"} ${locale === "id" ? "Tier 1 Integritas" : "Tier 1 Integrity"}`}
                 </span>
-                <span style={{ color: vcReport.slopAudit.tier2Logic.passed ? "#8EC4A0" : "#DFBE78" }}>
+                <span className={vcReport.slopAudit.tier2Logic.passed ? toolCss.okText : toolCss.warnText}>
                   {`${vcReport.slopAudit.tier2Logic.passed ? "✓" : "✕"} ${locale === "id" ? "Tier 2 Logika" : "Tier 2 Logic"}`}
                 </span>
-                <span style={{ color: vcReport.slopAudit.tier3Cinema.passed ? "#8EC4A0" : "#DFBE78" }}>
+                <span className={vcReport.slopAudit.tier3Cinema.passed ? toolCss.okText : toolCss.warnText}>
                   {`${vcReport.slopAudit.tier3Cinema.passed ? "✓" : "✕"} ${locale === "id" ? "Tier 3 Sinema" : "Tier 3 Cinema"}`}
                 </span>
               </div>
-              <small style={{ color: "#F1EFE7" }}>{vcReport.slopAudit.fixFirstSummary}</small>
+              <small className={toolCss.auditSummary}>{vcReport.slopAudit.fixFirstSummary}</small>
             </div>
           )}
         </div>
       ) : null}
 
       {canGenerate && providerMode === "live" && (dialogueLines.length > 0 || (videoClips.length > 0 && audioClips.length > 0)) && (
-        <label style={{ display: "flex", gap: "0.45rem", alignItems: "center", fontSize: "0.84rem" }}>
+        <label className={toolCss.checkLabel}>
           <input
             type="checkbox"
             checked={providerConsent}
@@ -258,9 +250,9 @@ export function ShotAiTools({
       )}
 
       {canGenerate && dialogueLines.length > 0 && (
-        <div style={{ display: "grid", gap: "0.4rem" }}>
+        <div className={toolCss.gridTight}>
           {dialogueLines.map((line) => (
-            <div key={line.id} style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap", fontSize: "0.85rem" }}>
+            <div key={line.id} className={toolCss.dialogueRow}>
               <span><strong>{line.speaker}:</strong> {line.text.slice(0, 60)}</span>
               <button
                 type="button"
@@ -272,16 +264,17 @@ export function ShotAiTools({
               </button>
             </div>
           ))}
-          {ttsNotice ? <p role="status" style={{ margin: 0, fontSize: "0.84rem" }}>{ttsNotice}</p> : null}
+          {ttsNotice ? <p role="status" className={toolCss.statusText}>{ttsNotice}</p> : null}
         </div>
       )}
 
       {canGenerate && videoClips.length > 0 && audioClips.length > 0 && (
-        <div style={{ display: "grid", gap: "0.5rem" }}>
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "flex-end" }}>
-            <label style={{ display: "grid", gap: "0.2rem", fontSize: "0.82rem" }}>
+        <div className={toolCss.gridTight}>
+          <div className={toolCss.rowEnd}>
+            <label className={toolCss.fieldCol}>
               <FieldCaption required>{copy.lipSync.videoLabel}</FieldCaption>
-              <select required
+              <select
+                required
                 className={styles.input}
                 value={videoRefId}
                 onChange={(e) => {
@@ -292,9 +285,10 @@ export function ShotAiTools({
                 {videoClips.map((clip) => <option key={clip.value} value={clip.value}>{clip.label}</option>)}
               </select>
             </label>
-            <label style={{ display: "grid", gap: "0.2rem", fontSize: "0.82rem" }}>
+            <label className={toolCss.fieldCol}>
               <FieldCaption required>{copy.lipSync.audioLabel}</FieldCaption>
-              <select required
+              <select
+                required
                 className={styles.input}
                 value={audioRefId}
                 onChange={(e) => {
@@ -316,7 +310,7 @@ export function ShotAiTools({
           </div>
 
           {lipQuote && (
-            <div style={{ display: "flex", gap: "0.65rem", alignItems: "center", flexWrap: "wrap", fontSize: "0.84rem" }}>
+            <div className={toolCss.row}>
               <span>
                 {copy.lipSync.quoteSummary
                   .replace("{credits}", String(lipQuote.creditAmount))
@@ -334,7 +328,7 @@ export function ShotAiTools({
               </button>
             </div>
           )}
-          {lipNotice ? <p role="status" style={{ margin: 0, fontSize: "0.84rem" }}>{lipNotice}</p> : null}
+          {lipNotice ? <p role="status" className={toolCss.statusText}>{lipNotice}</p> : null}
         </div>
       )}
     </section>

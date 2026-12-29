@@ -3,8 +3,11 @@
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { BrowseLink } from "@/app/browse-link";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
 import { Tooltip } from "@/app/studio-tooltip";
+import { useClientPagination } from "@/app/use-client-pagination";
 import { UserAvatar } from "@/app/user-avatar";
 import type { Locale } from "@/i18n/routing";
 import { formatAppDate } from "@/lib/time/jakarta";
@@ -54,19 +57,6 @@ type CommunityPage = {
   totalPages: number;
 };
 
-function visiblePages(current: number, total: number): Array<number | "ellipsis"> {
-  if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1);
-  const pages = new Set<number>([1, total, current - 1, current, current + 1].filter((n) => n >= 1 && n <= total));
-  const sorted = [...pages].sort((a, b) => a - b);
-  const result: Array<number | "ellipsis"> = [];
-  for (let index = 0; index < sorted.length; index += 1) {
-    const value = sorted[index];
-    if (index > 0 && value - sorted[index - 1] > 1) result.push("ellipsis");
-    result.push(value);
-  }
-  return result;
-}
-
 export function PortfolioWorkspace({ profile: initialProfile, myEntries = [], community, copy, locale, tab }: {
   profile: (Profile & { avatarUrl?: string | null }) | null;
   myEntries?: OwnPortfolioEntry[];
@@ -77,11 +67,7 @@ export function PortfolioWorkspace({ profile: initialProfile, myEntries = [], co
 }) {
   const pt = useTranslations("portfolio");
   const [profile, setProfile] = useState(initialProfile);
-  const base = `/${locale}/studio/portfolio`;
-
-  function pageHref(pageNumber: number) {
-    return pageNumber <= 1 ? `${base}#community-portfolios` : `${base}?page=${pageNumber}#community-portfolios`;
-  }
+  const { items: pagedMine, pagination: minePagination } = useClientPagination(myEntries, 12);
 
   return (
     <div className={layout.page}>
@@ -99,19 +85,20 @@ export function PortfolioWorkspace({ profile: initialProfile, myEntries = [], co
       </section>
 
       <nav className={hub.filterTabs} aria-label={copy.settingsTitle}>
-        <Link className={hub.filterTab} href={base} aria-current={tab === "community" ? "page" : undefined}>
+        <BrowseLink className={hub.filterTab} changes={{ tab: null }} resetCursor aria-current={tab === "community" ? "page" : undefined}>
           {copy.communityShowcaseTitle}
-        </Link>
-        <Link className={hub.filterTab} href={`${base}?tab=mine`} aria-current={tab === "mine" ? "page" : undefined}>
+        </BrowseLink>
+        <BrowseLink className={hub.filterTab} changes={{ tab: "mine" }} resetCursor aria-current={tab === "mine" ? "page" : undefined}>
           {copy.myPublishedProjects}
-        </Link>
+        </BrowseLink>
       </nav>
 
       {tab === "mine" ? (
         <section className={layout.projectsSection} aria-label={copy.myPublishedProjects}>
           {profile && myEntries.length > 0 ? (
+            <>
             <div className={layout.cards}>
-              {myEntries.map((entry) => {
+              {pagedMine.map((entry) => {
                 const publicPath = `/${locale}/creators/${profile.slug}/${entry.slug}`;
                 const isLive = entry.published && profile.isPublic;
                 return (
@@ -169,6 +156,15 @@ export function PortfolioWorkspace({ profile: initialProfile, myEntries = [], co
                 );
               })}
             </div>
+            <StudioPagination
+              local
+              page={minePagination.page}
+              totalPages={minePagination.totalPages}
+              total={minePagination.total}
+              pageSize={minePagination.pageSize}
+              itemCount={pagedMine.length}
+            />
+            </>
           ) : (
             <StudioHubEmpty
               icon="layers"
@@ -226,49 +222,13 @@ export function PortfolioWorkspace({ profile: initialProfile, myEntries = [], co
             />
           )}
 
-          {community.totalPages > 1 && (
-            <nav className={layout.pagination} aria-label={copy.projectPages}>
-              <span className={layout.pageSummary}>
-                {pt("pageIndicator", { page: community.page, totalPages: community.totalPages })}
-              </span>
-              <div className={layout.pageButtons}>
-                {community.page > 1 ? (
-                  <Link className={layout.pageBtn} href={pageHref(community.page - 1)}>
-                    <Icon name="chevronLeft" size={14} />{copy.previousPage}
-                  </Link>
-                ) : (
-                  <span className={`${layout.pageBtn} ${layout.pageBtnDisabled}`} aria-disabled="true">
-                    <Icon name="chevronLeft" size={14} />{copy.previousPage}
-                  </span>
-                )}
-
-                {visiblePages(community.page, community.totalPages).map((entry, index) => (
-                  entry === "ellipsis" ? (
-                    <span key={`ellipsis-${index}`} className={layout.pageEllipsis} aria-hidden="true">…</span>
-                  ) : (
-                    <Link
-                      key={entry}
-                      href={pageHref(entry)}
-                      className={layout.pageNum}
-                      aria-current={entry === community.page ? "page" : undefined}
-                    >
-                      {entry}
-                    </Link>
-                  )
-                ))}
-
-                {community.page < community.totalPages ? (
-                  <Link className={layout.pageBtn} href={pageHref(community.page + 1)}>
-                    {copy.nextPage}<Icon name="chevronRight" size={14} />
-                  </Link>
-                ) : (
-                  <span className={`${layout.pageBtn} ${layout.pageBtnDisabled}`} aria-disabled="true">
-                    {copy.nextPage}<Icon name="chevronRight" size={14} />
-                  </span>
-                )}
-              </div>
-            </nav>
-          )}
+          <StudioPagination
+            page={community.page}
+            totalPages={community.totalPages}
+            total={community.total}
+            pageSize={community.pageSize}
+            itemCount={community.items.length}
+          />
         </section>
       )}
     </div>

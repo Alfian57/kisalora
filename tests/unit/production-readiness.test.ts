@@ -36,7 +36,11 @@ import {
   getMetricsScrapeToken,
 } from "@/lib/config";
 import { sendAuthMail } from "@/lib/auth/mail";
+import { resetCacheMetricsForTests } from "@/lib/cache/metrics";
+import { resetRedisStateForTests, setRedisClientForTests } from "@/lib/cache/redis";
 import { GET as getMetrics, resetMetricsCacheForTests } from "@/app/api/internal/metrics/route";
+import { GET as getReadyz } from "@/app/readyz/route";
+import { FakeRedis } from "../helpers/fake-redis";
 
 const VALID_SECRET = "a".repeat(48);
 const VALID_METRICS_TOKEN = "m".repeat(48);
@@ -61,12 +65,15 @@ describe("production readiness: SMTP auth, upload limits, and internal metrics",
   beforeEach(() => {
     vi.clearAllMocks();
     resetMetricsCacheForTests();
+    resetCacheMetricsForTests();
+    resetRedisStateForTests();
     mailMocks.createTransport.mockReturnValue({ sendMail: mailMocks.sendMail });
     mailMocks.sendMail.mockResolvedValue({ messageId: "msg-1" });
     storageMocks.checkHealth.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
+    resetRedisStateForTests();
     vi.unstubAllEnvs();
   });
 
@@ -212,8 +219,40 @@ describe("production readiness: SMTP auth, upload limits, and internal metrics",
     const body = await okRes.text();
     expect(body).toContain("kisalora_up 1");
     expect(body).toContain("kisalora_ready 1");
+    expect(body).toContain("kisalora_redis_up 0");
+    expect(body).toContain("kisalora_redis_circuit_open 0");
     expect(body).toContain("kisalora_storage_health_ok 1");
     expect(body).toContain("kisalora_credit_invariant_ok 1");
     expect(body).toContain('kisalora_pgboss_jobs{queue="generation",state="active"} 2');
+  });
+
+  it("reports Redis health in /readyz (fail-open degraded by default, 503 only when REDIS_REQUIRED=true)", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("KISALORA_ENV", "development");
+    vi.stubEnv("APP_URL", "http://localhost:3000");
+    vi.stubEnv("BETTER_AUTH_SECRET", VALID_SECRET);
+    vi.stubEnv("CACHE_BACKEND", "redis");
+    vi.stubEnv("REDIS_URL", "redis://127.0.0.1:6379/0");
+
+    const fakeRedis = new FakeRedis();
+    setRedisClientForTests(fakeRedis);
+    dbMocks.execute.mockResolvedValue({ rows: [{ "?column?": 1 }] });
+
+    const upRes = await getReadyz();
+    expect(upRes.status).toBe(200);
+    expect(await upRes.json()).toEqual({ status: "ready", cache: "up" });
+
+    // Simulate Redis outage with REDIS_REQUIRED=false (default fail-open)
+    fakeRedis.setDown(true);
+    vi.stubEnv("REDIS_REQUIRED", "false");
+    const degradedRes = await getReadyz();
+    expect(degradedRes.status).toBe(200);
+    expect(await degradedRes.json()).toEqual({ status: "ready", cache: "degraded" });
+
+    // Opt-in strict mode returns 503 when Redis is down
+    vi.stubEnv("REDIS_REQUIRED", "true");
+    const downRes = await getReadyz();
+    expect(downRes.status).toBe(503);
+    expect(await downRes.json()).toEqual({ status: "unavailable", cache: "down" });
   });
 });

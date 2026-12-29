@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import { aspectRatios, type Clip, type Composition } from "@/modules/timeline/composition";
@@ -111,15 +112,23 @@ export function Preview({ data, media, change, patch, canEdit, player, active, s
         <CanvasOverlay screenRef={screenRef} data={data} media={media} player={player}
           active={active} canEdit={canEdit} select={select} patch={patch} onDoubleClick={toggleFullscreen}
           safeGuide={safeGuide} previewZoom={previewZoom} />
-        {!data.clips.length && <div className={styles.empty}>
-          <Icon name="timeline" size={30} />
-          <strong>{canEdit ? t("emptyTitle") : t("readOnly")}</strong>
-          <p>{canEdit ? t("emptyHelp") : emptyHelp}</p>
-          {canEdit && <div className={styles.row}>
-            <Tool name="folder" label={t("media")} onClick={openMedia} text />
-            {boardReady && <Tool name="layers" label={t("build")} onClick={build} text />}
-          </div>}
-        </div>}
+        {!data.clips.length && (
+          <div className={styles.empty}>
+            <StudioHubEmpty
+              embedded
+              headingLevel={3}
+              icon="timeline"
+              title={canEdit ? t("emptyTitle") : t("readOnly")}
+              description={canEdit ? t("emptyHelp") : emptyHelp}
+              action={canEdit ? (
+                <div className={styles.row}>
+                  <Tool name="folder" label={t("media")} onClick={openMedia} text />
+                  {boardReady && <Tool name="layers" label={t("build")} onClick={build} text />}
+                </div>
+              ) : undefined}
+            />
+          </div>
+        )}
         {loading && <span className={styles.loading} role="status">{t("pending")}</span>}
         {failed && <button className={styles.failure} onClick={() => { player.pause(); setRetry(retry + 1); }}>
           {t("previewError")} {t("retry")}

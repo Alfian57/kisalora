@@ -132,8 +132,8 @@ export function AdminCreateTemplateDialog({ sourceUniverses, onClose, onCreated 
                 onChange={(e) => setLanguage(e.target.value)}
                 disabled={busy}
               >
-                <option value="en">English (en)</option>
-                <option value="id">Bahasa Indonesia (id)</option>
+                <option value="en">{t("langEn")}</option>
+                <option value="id">{t("langId")}</option>
               </select>
             </label>
           )}

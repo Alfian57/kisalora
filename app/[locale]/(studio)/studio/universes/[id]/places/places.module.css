@@ -144,7 +144,7 @@
 .tagWrap {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px 12px;
 }
 
 .placeTypeLabel {
@@ -160,12 +160,9 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 7px;
-  border-radius: 5px;
-  font-size: 11.5px;
-  background: var(--studio-bg);
-  border: 1px solid var(--studio-border);
-  color: var(--studio-text);
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--studio-green);
 }
 
 .tagRemoveBtn {

@@ -7,6 +7,8 @@ import {
   type ProviderEndpointConfig,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { cachedRead, invalidateCacheTags } from "@/lib/cache/cache-service";
+import { CacheTag } from "@/lib/cache/tags";
 import {
   getAlibabaDefaultEnvConfig,
   getVertexDefaultEnvConfig,
@@ -244,27 +246,72 @@ function mergeWithEnvDefaults(
   };
 }
 
+type SerializedProviderConfig = Omit<EffectiveProviderConfig, "lastHealthCheckedAt" | "updatedAt"> & {
+  lastHealthCheckedAt: string | null;
+  updatedAt: string;
+};
+
+function serializeProviderConfig(cfg: EffectiveProviderConfig): SerializedProviderConfig {
+  return {
+    ...cfg,
+    lastHealthCheckedAt: cfg.lastHealthCheckedAt ? cfg.lastHealthCheckedAt.toISOString() : null,
+    updatedAt: cfg.updatedAt.toISOString(),
+  };
+}
+
+function hydrateProviderConfig(raw: SerializedProviderConfig): EffectiveProviderConfig {
+  return {
+    ...raw,
+    lastHealthCheckedAt: raw.lastHealthCheckedAt ? new Date(raw.lastHealthCheckedAt) : null,
+    updatedAt: new Date(raw.updatedAt),
+  };
+}
+
 export async function getEffectiveProviderConfig(
   db: Database | Transaction,
   provider: ActiveAiProvider,
 ): Promise<EffectiveProviderConfig> {
-  const [row] = await db
-    .select()
-    .from(aiProviderConfigs)
-    .where(eq(aiProviderConfigs.provider, provider))
-    .limit(1);
-  return mergeWithEnvDefaults(provider, row);
+  const cached = await cachedRead({
+    namespace: "ai-provider-cfg",
+    key: provider,
+    tags: [CacheTag.aiProviders, CacheTag.aiProvider(provider)],
+    ttlSeconds: 300,
+    staleSeconds: 120,
+    l1TtlSeconds: 10,
+    loader: async () => {
+      const [row] = await db
+        .select()
+        .from(aiProviderConfigs)
+        .where(eq(aiProviderConfigs.provider, provider))
+        .limit(1);
+      return serializeProviderConfig(mergeWithEnvDefaults(provider, row));
+    },
+  });
+  return hydrateProviderConfig(cached);
 }
 
 export async function listEffectiveProviderConfigs(
   db: Database | Transaction,
 ): Promise<EffectiveProviderConfig[]> {
-  const rows = await db
-    .select()
-    .from(aiProviderConfigs)
-    .orderBy(asc(aiProviderConfigs.provider));
-  const byProvider = new Map(rows.map((r) => [r.provider, r]));
-  return activeAiProviders.map((provider) => mergeWithEnvDefaults(provider, byProvider.get(provider)));
+  const cached = await cachedRead({
+    namespace: "ai-provider-cfg",
+    key: "all",
+    tags: [CacheTag.aiProviders],
+    ttlSeconds: 300,
+    staleSeconds: 120,
+    l1TtlSeconds: 10,
+    loader: async () => {
+      const rows = await db
+        .select()
+        .from(aiProviderConfigs)
+        .orderBy(asc(aiProviderConfigs.provider));
+      const byProvider = new Map(rows.map((r) => [r.provider, r]));
+      return activeAiProviders.map((provider) =>
+        serializeProviderConfig(mergeWithEnvDefaults(provider, byProvider.get(provider))),
+      );
+    },
+  });
+  return cached.map(hydrateProviderConfig);
 }
 
 export function validateProviderEndpointPatch(
@@ -407,6 +454,7 @@ export async function updateProviderConfig(
     return after;
   });
 
+  await invalidateCacheTags([CacheTag.aiProviders, CacheTag.aiProvider(provider), CacheTag.aiModels]);
   return saved;
 }
 
@@ -455,6 +503,7 @@ export async function recordProviderHealthCheck(
       });
     }
   });
+  await invalidateCacheTags([CacheTag.aiProviders, CacheTag.aiProvider(provider)]);
 }
 
 /** Deterministic UUID per provider for audit_logs.entity_id (uuid NOT NULL). */

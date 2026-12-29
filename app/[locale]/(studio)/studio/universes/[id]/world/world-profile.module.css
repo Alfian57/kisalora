@@ -105,18 +105,15 @@
 .tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px 12px;
 }
 
 .tag {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 9px;
-  border-radius: 999px;
   font-size: 12px;
-  background: var(--studio-active);
-  border: 1px solid #355845;
+  font-weight: 550;
   color: var(--studio-green);
 }
 

@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
 import { StudioHubEmpty } from "./studio-hub-ui";
 import { BrowseGallery } from "@/app/browse-gallery";
 import { BrowseLayoutToggle } from "@/app/browse-layout-toggle";
@@ -30,7 +31,7 @@ type ProjectHubProps = Omit<ProjectHubPageData, "resume"> & {
   templates: AvailableTemplates;
 };
 
-export function ProjectHub({ projects, folders, counts, total, resume, nextCursor, view, studioCopy, portfolioCopy, portfolio, templates }: ProjectHubProps) {
+export function ProjectHub({ projects, folders, counts, total, page, totalPages, limit, resume, view, studioCopy, portfolioCopy, portfolio, templates }: ProjectHubProps) {
   const t = useTranslations("hub");
   const st = useTranslations("studio");
   const { params, push, replace } = useBrowseUrl();
@@ -51,7 +52,7 @@ export function ProjectHub({ projects, folders, counts, total, resume, nextCurso
 
   useEffect(() => {
     function find(event: KeyboardEvent) {
-      if (event.key.toLowerCase() === "k" && (event.ctrlKey || event.metaKey) && !document.querySelector("dialog[open]")) {
+      if (event.key.toLowerCase() === "k" && (event.ctrlKey || event.metaKey) && !document.querySelector("dialog[open], [data-guided-tour]")) {
         event.preventDefault();
         search.current?.focus();
       }
@@ -113,11 +114,13 @@ export function ProjectHub({ projects, folders, counts, total, resume, nextCurso
           action={query ? <button className={styles.clearSearch} type="button" onClick={() => { setSearchReset((value) => value + 1); replace({ q: null }, true); }}>{t("clear")}</button> : undefined}
         />
       )}
-      {nextCursor && (
-        <div className={styles.pagination}>
-          <button type="button" onClick={() => push({ cursor: nextCursor })}>{t("more")}</button>
-        </div>
-      )}
+      <StudioPagination
+        page={page}
+        totalPages={totalPages}
+        total={total}
+        pageSize={limit}
+        itemCount={projects.length}
+      />
       {action && <FolderDialog current={action} folders={folders} close={() => setAction(null)} />}
       {saveTemplate && <SaveTemplateDialog key={saveTemplate.id} target={saveTemplate} onClose={() => setSaveTemplate(null)} />}
       {publishTarget && (

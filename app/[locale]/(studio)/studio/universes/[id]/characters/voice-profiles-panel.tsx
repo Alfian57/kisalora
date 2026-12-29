@@ -5,8 +5,10 @@ import { useState } from "react";
 import { Icon } from "@/app/studio-icon";
 import { FieldCaption } from "@/app/form-fields";
 import { StudioActionDialog } from "@/app/studio-action-dialog";
+import { StudioPagination } from "@/app/studio-pagination";
+import { useClientPagination } from "@/app/use-client-pagination";
 import { ConfirmationDialog } from "@/app/confirmation-button";
-import { StudioHubEmpty } from "../../hub/studio-hub-ui";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { useTranslations } from "next-intl";
 import dialogStyles from "@/app/dialog.module.css";
 import css from "./voice-profiles.module.css";
@@ -64,6 +66,7 @@ export function VoiceProfilesPanel({
   const [previewCode, setPreviewCode] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pagedProfiles = useClientPagination(initialProfiles, 10, "voicePage");
 
   async function handleCreate(event: React.FormEvent) {
     event.preventDefault();
@@ -201,8 +204,9 @@ export function VoiceProfilesPanel({
         {initialProfiles.length === 0 ? (
           <StudioHubEmpty embedded headingLevel={3} icon="audio" title={copy.title} description={copy.empty} />
         ) : (
-          <ul className={css.list}>
-            {initialProfiles.map((profile) => {
+          <>
+            <ul className={css.list}>
+              {pagedProfiles.items.map((profile) => {
               const active = profile.versions.find((version) => version.id === profile.activeVersionId) ?? profile.versions[0];
               const unapproved = profile.versions.find((version) => !version.approvedAt);
               const linkedIds = new Set(profile.characters.map((character) => character.id));
@@ -243,7 +247,18 @@ export function VoiceProfilesPanel({
                 </li>
               );
             })}
-          </ul>
+            </ul>
+            <StudioPagination
+              local
+              compact
+              paramName="voicePage"
+              page={pagedProfiles.pagination.page}
+              totalPages={pagedProfiles.pagination.totalPages}
+              total={pagedProfiles.pagination.total}
+              pageSize={pagedProfiles.pagination.pageSize}
+              itemCount={pagedProfiles.items.length}
+            />
+          </>
         )}
         {previewCode && !createOpen && <audio controls autoPlay src={`/api/v1/voice-profiles/samples/${encodeURIComponent(previewCode)}`} />}
         {error && !createOpen && !versionDraft && <p role="alert" className={dialogStyles.error}>{error}</p>}

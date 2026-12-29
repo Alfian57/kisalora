@@ -2,9 +2,9 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { getDatabase } from "@/db/client";
+import { parsePageParam } from "@/lib/pagination";
 import { mediaIndex } from "@/modules/asset/service";
-import { getGenerationWorkspaceStatus } from "@/modules/generation/service";
-import { listUniverseGenerationJobs } from "@/modules/generation/scene-generator";
+import { getGenerationWorkspaceStatus, listJobs } from "@/modules/generation/service";
 import { listReferences } from "@/modules/story/references";
 import { listCharacterRelationships } from "@/modules/story/relationships";
 import { listStories } from "@/modules/story/service";
@@ -25,14 +25,15 @@ export default async function AiStudioPage({
   if (role !== "owner") notFound();
   const editable = !universe.archivedAt;
 
-  const [status, refs, world, relationships, stories, assets, jobs] = await Promise.all([
+  const jobsPage = parsePageParam(search.jobsPage, 1);
+  const [status, refs, world, relationships, stories, assets, jobsPageResult] = await Promise.all([
     getGenerationWorkspaceStatus(getDatabase(), ownerId, id),
     listReferences(ownerId, id),
     listWorldRecords(ownerId, id),
     listCharacterRelationships(ownerId, id),
     listStories(ownerId, id),
     mediaIndex(ownerId, id),
-    listUniverseGenerationJobs(ownerId, id, 20),
+    listJobs(getDatabase(), ownerId, { universeId: id, page: jobsPage, limit: 12 }),
   ]);
   const creativeConfig = normalizeCreativeConfig(universe.creativeConfig);
 
@@ -137,7 +138,7 @@ export default async function AiStudioPage({
     label: (story.season ? `S${story.season} E${story.episode} · ` : "") + story.title,
   }));
 
-  const initialJobs = jobs.map((job) => ({
+  const initialJobs = jobsPageResult.items.map((job) => ({
     id: job.id,
     status: job.status,
     modelCode: job.modelCode,
@@ -171,6 +172,12 @@ export default async function AiStudioPage({
         videos={videos}
         audios={audios}
         initialJobs={initialJobs}
+        initialJobsPagination={{
+          page: jobsPageResult.page,
+          totalPages: jobsPageResult.totalPages,
+          total: jobsPageResult.total,
+          limit: jobsPageResult.limit,
+        }}
       />
     </Suspense>
   );

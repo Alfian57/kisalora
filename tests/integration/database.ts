@@ -10,6 +10,8 @@ import { vi } from "vitest";
 import { z } from "zod";
 import { connectDatabase, type Database } from "@/db/connect";
 import { mockSubscriptions, plans, universes, user } from "@/db/schema";
+import { clearLocalCacheForTests } from "@/lib/cache/cache-service";
+import { closeRedis, resetRedisStateForTests } from "@/lib/cache/redis";
 import { plansCatalog, type PlanCode } from "@/modules/plans/catalog";
 
 const connectionString = process.env.TEST_DATABASE_URL
@@ -28,11 +30,17 @@ export async function startTestDatabase(upgrade = false) {
   vi.stubEnv("STORAGE_ROOT", root);
   const admin = new Pool({ connectionString });
   const databaseName = `integration_${randomUUID().replaceAll("-", "")}`;
+  clearLocalCacheForTests();
+  resetRedisStateForTests();
+  vi.stubEnv("REDIS_KEY_PREFIX", `kisalora:test:${databaseName}`);
   await admin.query(`CREATE DATABASE ${databaseName}`);
   base.pathname = `/${databaseName}`;
   const { db, pool } = connectDatabase(6, base.href);
 
   async function close() {
+    clearLocalCacheForTests();
+    await closeRedis().catch(() => undefined);
+    resetRedisStateForTests();
     await pool.end();
     try {
       await admin.query(`DROP DATABASE ${databaseName} WITH (FORCE)`);

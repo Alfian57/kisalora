@@ -6,6 +6,8 @@ import { promisify } from "node:util";
 import { and, asc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { Database } from "@/db/connect";
 import { assetDependencies, renderJobs, storedImages, universes } from "@/db/schema";
+import { invalidateCacheTags } from "@/lib/cache/cache-service";
+import { CacheTag } from "@/lib/cache/tags";
 import { renderSourceIds } from "./manifest";
 import { renderComposition } from "./render-composition";
 import { assetFiles, commitStagedAsset, deleteAssetObject } from "@/modules/asset/storage";
@@ -126,6 +128,7 @@ export async function processNextRender(db: Database) {
     } catch {
       // Best-effort cleanup of exhausted poison-pill artifacts
     }
+    await invalidateCacheTags([CacheTag.universeAnalytics(claim.universeId)]).catch(() => undefined);
     return true;
   }
   let paths: Awaited<ReturnType<typeof assetFiles>> | undefined;
@@ -172,6 +175,7 @@ export async function processNextRender(db: Database) {
     await fail(db, claim).catch(() => console.error("[render] Failed render needs storage reconciliation.", { jobId: claim.id }));
   } finally {
     if (paths) await rm(paths.temporary, { force: true }).catch(() => undefined);
+    await invalidateCacheTags([CacheTag.universeAnalytics(claim.universeId)]).catch(() => undefined);
   }
   return true;
 }

@@ -9,13 +9,15 @@ compose services:
   web          Next.js standalone or next start, internal 3000
   worker       same code/image; separate node worker entrypoint
   postgres     persistent PGDATA, internal only
+  redis        redis:7.4-alpine, internal only, auth required, allkeys-lru, no disk persistence
   smtp         private submission, persistent outbound queue, TCP 25 egress
 ```
 - Use multi-stage Dockerfile, non-root user for app, lock dependencies, Sharp/FFmpeg/FFprobe only in images needing them. Separate worker command, resource limits; worker max one local render initially.
 - Shared host bind mount /srv/kisalora/storage into web/worker, read-only into Nginx for internal media. PostgreSQL volume independent; /srv/kisalora/backups is optional local staging only. Restrictive host ownership, disk reserved headroom; temporary on same filesystem for atomic rename. Do not mount entire host into containers.
 - Nginx: HTTPS certificate/renewal, HTTP→HTTPS, forwarded proto/address, proxy body limit plus app exact upload limits, disable proxy buffering where streaming/SSE required, verified timeouts, access logs redacted; internal media location only. No direct public storage URL. Support Range.
 - Env files on VPS with mode 0600; use secrets management as needed; no secrets baked into image or GitHub log. Backups of secrets handled encrypted separately from code, access restricted.
-- Health: /healthz liveness minimal; /readyz readiness DB/config/storage, independent provider status; worker heartbeat. Maintenance mode blocks new writes/generations with explicit retry message. Graceful drain/checkpoint, restart policy, log rotation.
+- Health: /healthz liveness minimal; /readyz readiness DB/config/storage plus Redis cache status (`up`, `degraded`, `disabled`, or `down` 503 when `REDIS_REQUIRED=true`), independent provider status; worker heartbeat. Maintenance mode blocks new writes/generations with explicit retry message. Graceful drain/checkpoint, restart policy, log rotation.
+- Redis (`redis:7.4-alpine`): strictly ephemeral volatile cache (`--save "" --appendonly no --maxmemory-policy allkeys-lru`), bound to internal Docker network only with `REDIS_PASSWORD` and dangerous commands (`FLUSHALL`, `FLUSHDB`, `CONFIG`, `DEBUG`, `KEYS`) disabled. Because every cached entry is safely rebuildable from PostgreSQL (and Better Auth retains `storeSessionInDatabase: true`), Redis is intentionally excluded from backup/restore snapshots; the worker flushes buffered portfolio view counts to PostgreSQL every 60s and on graceful shutdown.
 
 ## Studio deployment and transactional email
 
@@ -28,10 +30,10 @@ Create `/srv/kisalora/secrets/dkim` as a protected directory. In production set 
 Create distinct random 12–128-character passwords in the protected files named by `SEED_CREATOR_SECRET_FILE` and `SEED_ADMIN_SECRET_FILE`. Keep the files readable by UID 1000 in the seed container and inaccessible to unrelated users. On a new database, the seed service creates the verified user `kykyrizky57@gmail.com` and admin `alfiangadingsaputra@gmail.com`. Both must rotate the initial password after sign-in. Keep staging and production password files separate.
 
 ```bash
-docker compose --env-file env/.env.production -f compose.deploy.yaml up -d --wait postgres smtp
+docker compose --env-file env/.env.production -f compose.deploy.yaml up -d --wait postgres redis smtp
 docker compose --env-file env/.env.production -f compose.deploy.yaml run --rm migrate
 docker compose --env-file env/.env.production -f compose.deploy.yaml run --rm seed
-docker compose --env-file env/.env.production -f compose.deploy.yaml up -d --wait web nginx
+docker compose --env-file env/.env.production -f compose.deploy.yaml up -d --wait web worker nginx
 ```
 
 For a database with the legacy seed accounts, take a backup and place their current passwords in the two seed secret files. Run `docker compose --env-file env/.env.production -f compose.deploy.yaml run --rm seed bun run db:seed:prod --replace-legacy` while the web service is stopped for maintenance. The transaction checks the current credentials, expected roles, and address conflicts, then moves the legacy users to the new addresses with their IDs and data intact. Existing sessions, links for password reset, and social login links tied to the previous identity are revoked. Sign in with the current password to rotate it.
@@ -100,4 +102,4 @@ Zero-dependency structured JSON logs (`lib/logger.ts`, compatible with both web 
 Budget provisional fixed $31–62/mo, not actual quote. Disk expansion before saturation, offsite host cost scales; VPS 160GB is starting target not SLA. Use measured load tests and utilization, capacity ledger; don't sell indefinite capacity unsupported.
 
 ### Worker resilience
-`workers/index.ts` runs decoupled loops whenever `generationAvailable() || paymentAvailable()`: (1) heartbeat written only when pg-boss is healthy and not pending restart, (2) generation recovery/dispatch with `42P01`/`3F000` missing-schema detection and bounded pg-boss re-bootstrap (up to 5 restarts) when AI is enabled, (3) an independent render loop so heavy FFmpeg encodes cannot starve heartbeats or generation dispatch, (4) async ZIP `export_jobs` processing, (5) periodic billing/drip/referral/Dodo reconciliation, and (6) 60-minute storage housekeeping (`modules/asset/housekeeping.ts`). Generation queues use `expireInSeconds: 1800`, `max: 5`, `schedule: false`, and sanitized error logging.
+`workers/index.ts` runs decoupled loops whenever `generationAvailable() || paymentAvailable()`: (1) heartbeat written only when pg-boss is healthy and not pending restart, (2) generation recovery/dispatch with `42P01`/`3F000` missing-schema detection and bounded pg-boss re-bootstrap (up to 5 restarts) when AI is enabled, (3) an independent render loop so heavy FFmpeg encodes cannot starve heartbeats or generation dispatch, (4) async ZIP `export_jobs` processing, (5) periodic 60-second flush of Redis-buffered portfolio view counts to PostgreSQL (plus final flush and clean `closeRedis()` on shutdown), (6) periodic billing/drip/referral/Dodo reconciliation, and (7) 60-minute storage housekeeping (`modules/asset/housekeeping.ts`). Generation queues use `expireInSeconds: 1800`, `max: 5`, `schedule: false`, and sanitized error logging.

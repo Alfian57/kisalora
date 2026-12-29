@@ -69,6 +69,7 @@ export function StudioRoot({ account, sidebar, children, modal }: {
   const [tourState, setTourState] = useState<UserTourState>(() => ({ ...(account.tourState ?? {}) }));
   const inProject = root === "studio" && page === "universes" && Boolean(project) && project !== "new";
   const inStudioHub = root === "studio" && (!page || hubSegments.has(page));
+  const onPrimaryHub = root === "studio" && !page;
 
   const replayTour = useCallback((tourId: TourId) => {
     setReplaySignals((prev) => ({ ...prev, [tourId]: (prev[tourId] ?? 0) + 1 }));
@@ -97,7 +98,7 @@ export function StudioRoot({ account, sidebar, children, modal }: {
                   {inStudioHub && (
                     <GuidedTour
                       tourId="studio"
-                      autoStart={!account.restricted && !tourState.studio}
+                      autoStart={onPrimaryHub && !account.restricted && !tourState.studio}
                       blocked={Boolean(account.restricted || modal)}
                       replaySignal={replaySignals.studio ?? 0}
                       onFinished={(action) => markTourDone("studio", action)}

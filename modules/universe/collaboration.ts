@@ -5,6 +5,8 @@ import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import { universeInvitations, universeMembers, universes, user } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { invalidateCacheTags } from "@/lib/cache/cache-service";
+import { CacheTag } from "@/lib/cache/tags";
 import { userAvatarUrl } from "@/modules/asset/avatar";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { getUniverse } from "./service";
@@ -132,7 +134,7 @@ export async function revokeInvitation(ownerId: string, universeId: string, invi
 export async function removeCollaborator(ownerId: string, universeId: string, memberId: string) {
   const project = await getUniverse(ownerId, universeId);
   if (project.ownerUserId !== ownerId || memberId === ownerId) throw notFound();
-  return getDatabase().transaction(async (tx) => {
+  const result = await getDatabase().transaction(async (tx) => {
     const [locked] = await tx.select({ id: universes.id }).from(universes)
       .where(eq(universes.id, universeId)).for("update");
     if (!locked) throw notFound();
@@ -142,12 +144,14 @@ export async function removeCollaborator(ownerId: string, universeId: string, me
     if (!removed) throw notFound();
     return { userId: removed.userId, removed: true };
   });
+  await invalidateCacheTags([CacheTag.universeAnalytics(universeId)]).catch(() => undefined);
+  return result;
 }
 
 export async function acceptInvitation(userId: string, token: string) {
   const digest = tokenDigest(z.string().min(32).max(128).parse(token));
   try {
-    return await getDatabase().transaction(async (tx) => {
+    const result = await getDatabase().transaction(async (tx) => {
       const [account] = await tx.select({ id: user.id, email: user.email, emailVerified: user.emailVerified }).from(user)
         .where(eq(user.id, userId)).for("update");
       if (!account?.emailVerified) throw new ApiError(403, "EMAIL_UNVERIFIED", "errors.verifyEmail");
@@ -179,6 +183,8 @@ export async function acceptInvitation(userId: string, token: string) {
       if (!accepted) throw notFound();
       return { universeId: accepted.universeId, role: accepted.role };
     });
+    await invalidateCacheTags([CacheTag.universeAnalytics(result.universeId)]).catch(() => undefined);
+    return result;
   } catch (error) {
     if (uniqueViolation(error)) throw new ApiError(409, "CONFLICT", "errors.conflict");
     throw error;

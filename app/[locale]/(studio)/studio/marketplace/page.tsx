@@ -4,7 +4,7 @@ import { expireAndReadCredit } from "@/modules/credit/ledger";
 import { getLocale, getMessages } from "next-intl/server";
 import { requireAccount } from "@/lib/auth/session";
 import {
-  listMarketplaceListings,
+  listMarketplaceListingsPage,
   listUserMarketplaceData,
 } from "@/modules/marketplace/service";
 import { MarketplaceStudio } from "./marketplace-studio";
@@ -20,8 +20,10 @@ export default async function StudioMarketplacePage({ searchParams }: PageProps<
   const search = typeof query.q === "string" ? query.q.trim().slice(0, 120) : "";
   const requestedPage = typeof query.page === "string" ? Number.parseInt(query.page, 10) : 1;
   const page = listingId.success ? 1 : Math.max(1, Math.min(10000, requestedPage || 1));
-  const [rows, mine, balance] = await Promise.all([
-    tab === "browse" ? listMarketplaceListings({ page, ...(listingId.success ? { listingId: listingId.data } : { q: search }) }, account.id) : [],
+  const [browsePage, mine, balance] = await Promise.all([
+    tab === "browse"
+      ? listMarketplaceListingsPage({ page, limit: 24, ...(listingId.success ? { listingId: listingId.data } : { q: search }) }, account.id)
+      : { items: [], total: 0, page: 1, totalPages: 1, limit: 24 },
     listUserMarketplaceData(account.id),
     getDatabase().transaction((tx) => expireAndReadCredit(tx, account.id, new Date())),
   ]);
@@ -31,14 +33,16 @@ export default async function StudioMarketplacePage({ searchParams }: PageProps<
     <MarketplaceStudio
       copy={copy}
       locale={locale}
-      listings={rows.slice(0, 60)}
+      listings={browsePage.items}
       eligibleCredits={eligibleCredits}
       personalTemplates={mine.personalTemplates}
       myListings={mine.myListings}
       tab={tab}
       search={search}
-      page={page}
-      hasNextPage={rows.length > 60}
+      page={browsePage.page}
+      totalPages={browsePage.totalPages}
+      total={browsePage.total}
+      pageSize={browsePage.limit}
       focusedListing={listingId.success}
     />
   );

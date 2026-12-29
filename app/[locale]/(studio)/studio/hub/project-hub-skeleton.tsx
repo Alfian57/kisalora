@@ -1,11 +1,11 @@
 import { ContentSkeleton, SkeletonBlock } from "@/app/content-skeleton";
 import styles from "./hub.module.css";
 
-export function ProjectHubSkeleton({ label }: { label: string }) {
+export function ProjectHubSkeleton({ label, showHero = true }: { label: string; showHero?: boolean }) {
   return (
     <ContentSkeleton className={styles.loading} label={label}>
       <div className={styles.loadingMain}>
-        <SkeletonBlock className={styles.loadingHero} />
+        {showHero && <SkeletonBlock className={styles.loadingHero} />}
         <div className={styles.loadingHeading}>
           <SkeletonBlock className={styles.loadingTitle} />
           <SkeletonBlock className={styles.loadingAction} />

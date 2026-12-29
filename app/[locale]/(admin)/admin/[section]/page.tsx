@@ -4,24 +4,25 @@ import { Suspense } from "react";
 import { z } from "zod";
 import { listAdminAccounts, readAdminAccount } from "@/modules/admin/operations";
 import { requireAdminAccount } from "@/lib/auth/session";
+import { parsePageParam } from "@/lib/pagination";
 import { ContentSkeleton, SkeletonBlock } from "@/app/content-skeleton";
 import { listModelVersions } from "@/modules/admin/models";
 import { listConfigAuditLogs } from "@/modules/admin/audit";
 import { listPlanVersions } from "@/modules/admin/plans";
-import { listOpenBillingReviews } from "@/modules/admin/overview";
+import { listOpenBillingReviewsPage } from "@/modules/admin/overview";
 import { getSupportChatSettings } from "@/modules/support/settings";
 import { getSupportChatMetrics, listSupportChatSessions, supportChatLogFilterSchema } from "@/modules/support/monitoring";
 import { adminTicketFilterSchema } from "@/modules/support/ticket-contracts";
 import { getAdminTicketDetail, getAdminTicketMetrics, listAdminTickets } from "@/modules/support/tickets";
-import { listAdminVouchers, listVoucherRedemptionLogs } from "@/modules/billing/vouchers";
+import { listAdminVouchers, listVoucherRedemptionLogsPage } from "@/modules/billing/vouchers";
 import { listTopUpPacks } from "@/modules/billing/topups";
 import { listCreditResetSchedules } from "@/modules/credit/reset-scheduler";
 import { getAdminAnalytics, type AnalyticsRange } from "@/modules/admin/analytics";
 import { getAdminAiProvidersOverview } from "@/modules/admin/ai-providers";
 import { getDatabase } from "@/db/client";
 import { getPaymentProviderMode, paymentAvailable } from "@/lib/config";
-import { listPendingMarketplaceModeration } from "@/modules/marketplace/service";
-import { portfolioModerationQueue } from "@/modules/portfolio/service";
+import { listPendingMarketplaceModerationPage } from "@/modules/marketplace/service";
+import { portfolioModerationQueuePage } from "@/modules/portfolio/service";
 import { listAdminSourceUniverses, listAdminTemplates } from "@/modules/universe/templates";
 import { AccountLookup } from "../account-lookup";
 import { AdminAccountDetail } from "../account-detail";
@@ -46,9 +47,13 @@ export const instant = false;
 
 const VALID_ANALYTICS_RANGES = new Set<AnalyticsRange>(["7d", "30d", "90d", "365d", "all"]);
 
+function singleParam(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
 export default async function AdminSectionPage({ params, searchParams }: {
   params: Promise<{ section: string }>;
-  searchParams: Promise<{ account?: string | string[]; marketplacePage?: string; marketplaceStatus?: string; range?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const [{ section }, locale, { admin, portfolio, marketplace }] = await Promise.all([params, getLocale(), getMessages()]);
   const account = await requireAdminAccount(locale);
@@ -57,8 +62,9 @@ export default async function AdminSectionPage({ params, searchParams }: {
   switch (section) {
     case "analytics": {
       const search = await searchParams;
-      const requestedRange = search.range && VALID_ANALYTICS_RANGES.has(search.range as AnalyticsRange)
-        ? (search.range as AnalyticsRange)
+      const rawRange = singleParam(search.range);
+      const requestedRange = rawRange && VALID_ANALYTICS_RANGES.has(rawRange as AnalyticsRange)
+        ? (rawRange as AnalyticsRange)
         : "30d";
       const initialReport = await getAdminAnalytics(requestedRange);
       return (
@@ -71,16 +77,21 @@ export default async function AdminSectionPage({ params, searchParams }: {
       );
     }
     case "accounts": {
-      const { account: requested } = await searchParams;
+      const search = await searchParams;
+      const requested = search.account;
       const parsed = z.uuid().safeParse(requested);
       const selected = parsed.success ? await readAdminAccount(parsed.data) : null;
       if (!selected) {
+        const rawQ = (singleParam(search.q) ?? "").trim();
+        const validQ = rawQ.length >= 2 ? rawQ.slice(0, 120) : undefined;
+        const page = parsePageParam(search.page, 1);
         return (
           <AccountLookup
             copy={admin}
             locale={locale}
             unavailable={requested !== undefined}
-            initialPage={await listAdminAccounts()}
+            initialQuery={validQ ?? ""}
+            initialPage={await listAdminAccounts({ q: validQ, page })}
           />
         );
       }
@@ -158,9 +169,18 @@ export default async function AdminSectionPage({ params, searchParams }: {
       return <ModelSettings copy={admin} models={models} supportChat={supportChat} />;
     }
     case "tickets": {
+      const search = await searchParams;
+      const parsedFilters = adminTicketFilterSchema.safeParse({
+        status: singleParam(search.status),
+        priority: singleParam(search.priority),
+        category: singleParam(search.category),
+        q: singleParam(search.q),
+        page: parsePageParam(search.page, 1),
+      });
+      const filters = parsedFilters.success ? parsedFilters.data : adminTicketFilterSchema.parse({ page: 1 });
       const [metrics, initial] = await Promise.all([
         getAdminTicketMetrics(),
-        listAdminTickets(adminTicketFilterSchema.parse({})),
+        listAdminTickets(filters),
       ]);
       const initialDetail = initial.items[0]
         ? await getAdminTicketDetail(initial.items[0].id)
@@ -172,38 +192,76 @@ export default async function AdminSectionPage({ params, searchParams }: {
           initialDetail={initialDetail}
           initialItems={initial.items}
           initialMetrics={metrics}
-          initialNextCursor={initial.nextCursor}
+          initialPagination={{
+            page: initial.page,
+            totalPages: initial.totalPages,
+            total: initial.total,
+            limit: initial.limit,
+          }}
           locale={locale}
           title={admin.ticketsTitle}
         />
       );
     }
     case "support-chat": {
+      const search = await searchParams;
+      const parsedFilters = supportChatLogFilterSchema.safeParse({
+        status: singleParam(search.status),
+        actorType: singleParam(search.actorType),
+        locale: singleParam(search.locale),
+        q: singleParam(search.q),
+        page: parsePageParam(search.page, 1),
+      });
+      const filters = parsedFilters.success ? parsedFilters.data : supportChatLogFilterSchema.parse({ page: 1 });
       const [metrics, initial] = await Promise.all([
         getSupportChatMetrics(),
-        listSupportChatSessions(supportChatLogFilterSchema.parse({})),
+        listSupportChatSessions(filters),
       ]);
       return (
         <SupportChatMonitor
           description={admin.supportChatMonitorDescription}
           initialItems={initial.items}
           initialMetrics={metrics}
-          initialNextCursor={initial.nextCursor}
+          initialPagination={{
+            page: initial.page,
+            totalPages: initial.totalPages,
+            total: initial.total,
+            limit: initial.limit,
+          }}
           locale={locale}
           title={admin.supportChatMonitorTitle}
         />
       );
     }
     case "vouchers": {
+      const search = await searchParams;
       const db = getDatabase();
-      const [initialVouchers, initialLogs] = await Promise.all([
+      const isLogsTab = singleParam(search.tab) === "logs";
+      const logPage = isLogsTab ? parsePageParam(search.page, 1) : 1;
+      const logStatusRaw = singleParam(search.status);
+      const logStatus = logStatusRaw === "RESERVED" || logStatusRaw === "REDEEMED" || logStatusRaw === "RELEASED" || logStatusRaw === "REFUNDED"
+        ? logStatusRaw
+        : undefined;
+      const logQuery = isLogsTab ? singleParam(search.q)?.trim() || undefined : undefined;
+      const [initialVouchers, initialLogsPage] = await Promise.all([
         listAdminVouchers(db),
-        listVoucherRedemptionLogs(db, { limit: 100 }),
+        listVoucherRedemptionLogsPage(db, {
+          query: logQuery,
+          status: logStatus,
+          page: logPage,
+          limit: 25,
+        }),
       ]);
       return (
         <VouchersConsole
           initialVouchers={initialVouchers}
-          initialLogs={initialLogs}
+          initialLogs={initialLogsPage.items}
+          initialLogsPagination={{
+            page: initialLogsPage.page,
+            totalPages: initialLogsPage.totalPages,
+            total: initialLogsPage.total,
+            limit: initialLogsPage.limit,
+          }}
           locale={locale}
           title={admin.vouchersTitle}
           description={admin.vouchersDescription}
@@ -211,11 +269,20 @@ export default async function AdminSectionPage({ params, searchParams }: {
       );
     }
     case "audit-logs": {
-      const initial = await listConfigAuditLogs({ limit: 25 });
+      const search = await searchParams;
+      const page = parsePageParam(search.page, 1);
+      const entityType = singleParam(search.entityType) || undefined;
+      const q = singleParam(search.q) || undefined;
+      const initial = await listConfigAuditLogs({ entityType, q, page, limit: 25 });
       return (
         <AuditLogsConsole
           initialItems={initial.items}
-          initialNextCursor={initial.nextCursor}
+          initialPagination={{
+            page: initial.page,
+            totalPages: initial.totalPages,
+            total: initial.total,
+            limit: initial.limit,
+          }}
           locale={locale}
           title={admin.auditLogsTitle}
           description={admin.auditLogsDescription}
@@ -223,24 +290,35 @@ export default async function AdminSectionPage({ params, searchParams }: {
       );
     }
     case "billing-reviews": {
+      const search = await searchParams;
+      const page = parsePageParam(search.page, 1);
       const paymentMode = getPaymentProviderMode();
       const canReconcile = paymentAvailable() && (paymentMode === "test" || paymentMode === "live");
+      const reviewsPage = await listOpenBillingReviewsPage(account.role, { page, limit: 20 });
       return (
         <BillingReviews
           canReconcile={canReconcile}
           copy={admin}
           locale={locale}
-          reviews={await listOpenBillingReviews(account.role)}
+          reviews={reviewsPage.items}
+          pagination={{
+            page: reviewsPage.page,
+            totalPages: reviewsPage.totalPages,
+            total: reviewsPage.total,
+            limit: reviewsPage.limit,
+          }}
         />
       );
     }
     case "moderation": {
       const search = await searchParams;
-      const marketplacePage = Math.max(1, Math.min(10000, Number.parseInt(search.marketplacePage ?? "1", 10) || 1));
-      const pendingOnly = search.marketplaceStatus !== "all";
-      const [{ comments, reports }, marketplaceQueue] = await Promise.all([
-        portfolioModerationQueue(account.role),
-        listPendingMarketplaceModeration(marketplacePage, pendingOnly, true),
+      const commentsPage = parsePageParam(search.page, 1);
+      const reportsPage = parsePageParam(search.reportsPage, 1);
+      const marketplacePage = parsePageParam(search.marketplacePage, 1);
+      const pendingOnly = singleParam(search.marketplaceStatus) !== "all";
+      const [portfolioQueue, marketplaceQueue] = await Promise.all([
+        portfolioModerationQueuePage({ commentsPage, reportsPage, limit: 20 }),
+        listPendingMarketplaceModerationPage(marketplacePage, pendingOnly, 24),
       ]);
       return (
         <div className={styles.pageStack}>
@@ -268,17 +346,23 @@ export default async function AdminSectionPage({ params, searchParams }: {
             <PortfolioModeration
               locale={locale}
               admin={admin}
-              comments={comments.map((item) => ({ ...item, createdAt: item.createdAt.toISOString() }))}
-              reports={reports.map((item) => ({ ...item, createdAt: item.createdAt.toISOString() }))}
+              comments={portfolioQueue.comments.map((item) => ({ ...item, createdAt: item.createdAt.toISOString() }))}
+              commentsPagination={portfolioQueue.commentsPagination}
+              reports={portfolioQueue.reports.map((item) => ({ ...item, createdAt: item.createdAt.toISOString() }))}
+              reportsPagination={portfolioQueue.reportsPagination}
               copy={portfolio}
             />
           </Suspense>
           <MarketplaceModeration
             copy={marketplace}
-            items={marketplaceQueue.slice(0, 50)}
-            marketplacePage={marketplacePage}
+            items={marketplaceQueue.items}
+            pagination={{
+              page: marketplaceQueue.page,
+              totalPages: marketplaceQueue.totalPages,
+              total: marketplaceQueue.total,
+              limit: marketplaceQueue.limit,
+            }}
             pendingOnly={pendingOnly}
-            hasMore={marketplaceQueue.length > 50}
           />
         </div>
       );

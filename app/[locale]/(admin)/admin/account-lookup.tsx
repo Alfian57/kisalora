@@ -1,40 +1,61 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
+import { useBrowseUrl } from "@/app/browse-url";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
+import { ListRowsSkeleton } from "@/app/studio-skeletons";
 import { Tooltip } from "@/app/studio-tooltip";
 import { UserAvatar } from "@/app/user-avatar";
 import type { Locale } from "@/i18n/routing";
+import { parsePageParam } from "@/lib/pagination";
 import type messages from "@/messages/en.json";
-import workspace from "@/app/workspace.module.css";
 import { AdminEmpty, AdminHeading, AdminStatus } from "./admin-ui";
 import styles from "./admin.module.css";
 
 type Copy = typeof messages.admin;
 const directoryResponse = z.object({
-  data: z.array(z.object({ id: z.uuid(), name: z.string(), email: z.string(), emailVerified: z.boolean() })).max(20),
-  meta: z.object({ nextCursor: z.uuid().nullable() }),
+  data: z.array(z.object({ id: z.uuid(), name: z.string(), email: z.string(), emailVerified: z.boolean() })).max(100),
+  meta: z.object({
+    nextCursor: z.uuid().nullable(),
+    total: z.number().int().optional(),
+    page: z.number().int().optional(),
+    totalPages: z.number().int().optional(),
+    limit: z.number().int().optional(),
+  }),
 });
-type Page = { items: z.infer<typeof directoryResponse>["data"]; nextCursor: string | null };
-type Browse = Page & { term: string; cursors: (string | null)[] };
+type Page = {
+  items: z.infer<typeof directoryResponse>["data"];
+  nextCursor: string | null;
+  total: number;
+  page: number;
+  totalPages: number;
+  limit: number;
+};
 
-export function AccountLookup({ initialPage, copy, locale, unavailable }: {
+export function AccountLookup({ initialPage, initialQuery = "", copy, locale, unavailable }: {
   initialPage: Page;
+  initialQuery?: string;
   copy: Copy;
   locale: Locale;
   unavailable?: boolean;
 }) {
-  const [query, setQuery] = useState("");
-  const [browse, setBrowse] = useState<Browse>({ ...initialPage, term: "", cursors: [null] });
+  const { params, pushLocal } = useBrowseUrl();
+  const urlTerm = (params.get("q") ?? "").trim();
+  const effectiveUrlTerm = urlTerm.length >= 2 ? urlTerm.slice(0, 120) : "";
+  const urlPage = parsePageParam(params.get("page"), initialPage.page);
+
+  const [query, setQuery] = useState(effectiveUrlTerm || initialQuery);
+  const [browse, setBrowse] = useState<Page & { term: string }>({ ...initialPage, term: initialQuery });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const request = useRef<AbortController | null>(null);
-  const number = new Intl.NumberFormat(locale);
   const searchInput = useRef<HTMLInputElement>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
   const focusResults = useRef(false);
+  const loadedKey = useRef(`${initialQuery}:${initialPage.page}`);
 
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
@@ -44,8 +65,8 @@ export function AccountLookup({ initialPage, copy, locale, unavailable }: {
     }
   }, [browse]);
 
-  async function load(term: string, cursors: Browse["cursors"]) {
-    if (request.current) return;
+  const load = useCallback(async (term: string, targetPage: number, focusHeading = false) => {
+    request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
@@ -54,32 +75,51 @@ export function AccountLookup({ initialPage, copy, locale, unavailable }: {
       const response = await fetch("/api/v1/admin/accounts/directory", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ q: term || undefined, cursor: cursors.at(-1) ?? undefined }),
+        body: JSON.stringify({ q: term || undefined, page: targetPage, limit: initialPage.limit }),
         signal: controller.signal,
       });
       if (!response.ok) throw new Error();
       const { data, meta } = directoryResponse.parse(await response.json());
       if (controller.signal.aborted) return;
-      focusResults.current = true;
-      setBrowse({ items: data, nextCursor: meta.nextCursor, term, cursors });
+      loadedKey.current = `${term}:${meta.page ?? targetPage}`;
+      focusResults.current = focusHeading;
+      setBrowse({
+        items: data,
+        nextCursor: meta.nextCursor,
+        total: meta.total ?? data.length,
+        page: meta.page ?? targetPage,
+        totalPages: meta.totalPages ?? 1,
+        limit: meta.limit ?? initialPage.limit,
+        term,
+      });
       setQuery(term);
     } catch {
       if (!controller.signal.aborted) setError(copy.directoryLoadFailed);
     } finally {
-      request.current = null;
+      if (request.current === controller) request.current = null;
       if (!controller.signal.aborted) setBusy(false);
     }
-  }
+  }, [copy.directoryLoadFailed, initialPage.limit]);
+
+  useEffect(() => {
+    const nextKey = `${effectiveUrlTerm}:${urlPage}`;
+    if (nextKey === loadedKey.current) return;
+    void load(effectiveUrlTerm, urlPage);
+  }, [effectiveUrlTerm, urlPage, load]);
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const term = query.trim();
-    if (term.length === 0 || term.length >= 2) void load(term, [null]);
+    if (term.length === 0 || term.length >= 2) {
+      pushLocal({ q: term || null }, true);
+      void load(term, 1, true);
+    }
   }
 
   function clearSearch() {
-    if (browse.term) {
-      void load("", [null]);
+    if (browse.term || effectiveUrlTerm) {
+      pushLocal({ q: null }, true);
+      void load("", 1, true);
     } else {
       setQuery("");
       searchInput.current?.focus();
@@ -131,10 +171,11 @@ export function AccountLookup({ initialPage, copy, locale, unavailable }: {
             )}
           </form>
         </header>
-        {busy && <p className={styles.muted} role="status">{copy.working}</p>}
         {error && <p className={styles.error} role="alert">{error}</p>}
-        {browse.items.length ? (
-          <ul className={styles.resultList} aria-busy={busy}>
+        {busy ? (
+          <ListRowsSkeleton label={copy.working} rows={6} />
+        ) : browse.items.length ? (
+          <ul className={styles.resultList}>
             {browse.items.map((account) => (
               <li key={account.id}>
                 <Link className={styles.accountRow} prefetch={false} href={`/${locale}/admin/accounts?account=${account.id}`}>
@@ -156,7 +197,7 @@ export function AccountLookup({ initialPage, copy, locale, unavailable }: {
           <AdminEmpty
             icon={browse.term ? "search" : "users"}
             title={
-              browse.cursors.length > 1
+              browse.page > 1
                 ? copy.emptyAccountPage
                 : browse.term
                   ? copy.noAccounts
@@ -164,31 +205,15 @@ export function AccountLookup({ initialPage, copy, locale, unavailable }: {
             }
           />
         )}
-        {(browse.cursors.length > 1 || browse.nextCursor) && (
-          <nav className={styles.directoryPagination} aria-label={copy.accountPagination}>
-            <button
-              className={workspace.secondary}
-              type="button"
-              disabled={busy || browse.cursors.length <= 1}
-              onClick={() => void load(browse.term, browse.cursors.slice(0, -1))}
-            >
-              {copy.previousAccountPage}
-            </button>
-            <span className={styles.muted}>
-              {copy.accountPageNumber.replace("{page}", number.format(browse.cursors.length))}
-            </span>
-            <button
-              className={workspace.secondary}
-              type="button"
-              disabled={busy || !browse.nextCursor}
-              onClick={() => {
-                if (browse.nextCursor) void load(browse.term, [...browse.cursors, browse.nextCursor]);
-              }}
-            >
-              {copy.nextAccountPage}
-            </button>
-          </nav>
-        )}
+        <StudioPagination
+          local
+          page={browse.page}
+          totalPages={browse.totalPages}
+          total={browse.total}
+          pageSize={browse.limit}
+          itemCount={browse.items.length}
+          onPageChange={(nextPage) => void load(browse.term, nextPage, true)}
+        />
       </section>
     </div>
   );

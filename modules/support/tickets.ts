@@ -58,24 +58,35 @@ function mapUserSummary(row: typeof supportTickets.$inferSelect): UserTicketSumm
 export async function listUserTickets(
   userId: string,
   filters: z.infer<typeof userTicketFilterSchema>,
-): Promise<{ items: UserTicketSummary[]; nextCursor: string | null }> {
+): Promise<{ items: UserTicketSummary[]; nextCursor: string | null; total: number; page: number; totalPages: number; limit: number }> {
   const db = getDatabase();
   const pattern = filters.q ? `%${escapeLike(filters.q)}%` : null;
+  const baseWhere = and(
+    eq(supportTickets.userId, userId),
+    filters.status !== "all" ? eq(supportTickets.status, filters.status) : undefined,
+    pattern
+      ? or(
+          ilike(supportTickets.ticketNumber, pattern),
+          ilike(supportTickets.subject, pattern),
+        )
+      : undefined,
+  );
+  const [{ value: total = 0 } = { value: 0 }] = await db
+    .select({ value: sql<number>`count(*)::int` })
+    .from(supportTickets)
+    .where(baseWhere);
+  const totalPages = Math.max(1, Math.ceil(total / filters.limit));
+  const useCursor = Boolean(filters.cursor && !filters.page);
+  const currentPage = useCursor ? 1 : Math.min(Math.max(1, filters.page ?? 1), totalPages);
+  const offset = useCursor ? 0 : (currentPage - 1) * filters.limit;
 
   const rows = await db
     .select()
     .from(supportTickets)
     .where(
       and(
-        eq(supportTickets.userId, userId),
-        filters.status !== "all" ? eq(supportTickets.status, filters.status) : undefined,
-        pattern
-          ? or(
-              ilike(supportTickets.ticketNumber, pattern),
-              ilike(supportTickets.subject, pattern),
-            )
-          : undefined,
-        filters.cursor
+        baseWhere,
+        useCursor && filters.cursor
           ? sql`(${supportTickets.lastMessageAt}, ${supportTickets.id}) < (
               SELECT last_message_at, id FROM support_tickets WHERE id = ${filters.cursor} AND user_id = ${userId}
             )`
@@ -83,12 +94,17 @@ export async function listUserTickets(
       ),
     )
     .orderBy(desc(supportTickets.lastMessageAt), desc(supportTickets.id))
-    .limit(filters.limit + 1);
+    .limit(filters.limit + 1)
+    .offset(offset);
 
   const items = rows.slice(0, filters.limit).map(mapUserSummary);
   return {
     items,
     nextCursor: rows.length > filters.limit ? items.at(-1)?.id ?? null : null,
+    total,
+    page: currentPage,
+    totalPages,
+    limit: filters.limit,
   };
 }
 
@@ -315,7 +331,7 @@ export async function getAdminTicketMetrics(): Promise<AdminTicketMetrics> {
 
 export async function listAdminTickets(
   filters: z.infer<typeof adminTicketFilterSchema>,
-): Promise<{ items: AdminTicketSummary[]; nextCursor: string | null }> {
+): Promise<{ items: AdminTicketSummary[]; nextCursor: string | null; total: number; page: number; totalPages: number; limit: number }> {
   const db = getDatabase();
   const creator = alias(user, "ticket_creator");
   const assignee = alias(user, "ticket_assignee");
@@ -327,6 +343,29 @@ export async function listAdminTickets(
       : filters.status === "active"
         ? inArray(supportTickets.status, activeStatuses)
         : eq(supportTickets.status, filters.status);
+
+  const baseWhere = and(
+    statusCondition,
+    filters.priority !== "all" ? eq(supportTickets.priority, filters.priority) : undefined,
+    filters.category !== "all" ? eq(supportTickets.category, filters.category) : undefined,
+    pattern
+      ? or(
+          ilike(supportTickets.ticketNumber, pattern),
+          ilike(supportTickets.subject, pattern),
+          ilike(creator.name, pattern),
+          ilike(creator.email, pattern),
+        )
+      : undefined,
+  );
+  const [{ value: total = 0 } = { value: 0 }] = await db
+    .select({ value: sql<number>`count(*)::int` })
+    .from(supportTickets)
+    .leftJoin(creator, eq(creator.id, supportTickets.userId))
+    .where(baseWhere);
+  const totalPages = Math.max(1, Math.ceil(total / filters.limit));
+  const useCursor = Boolean(filters.cursor && !filters.page);
+  const currentPage = useCursor ? 1 : Math.min(Math.max(1, filters.page ?? 1), totalPages);
+  const offset = useCursor ? 0 : (currentPage - 1) * filters.limit;
 
   const rows = await db
     .select({
@@ -340,18 +379,8 @@ export async function listAdminTickets(
     .leftJoin(assignee, eq(assignee.id, supportTickets.assignedAdminId))
     .where(
       and(
-        statusCondition,
-        filters.priority !== "all" ? eq(supportTickets.priority, filters.priority) : undefined,
-        filters.category !== "all" ? eq(supportTickets.category, filters.category) : undefined,
-        pattern
-          ? or(
-              ilike(supportTickets.ticketNumber, pattern),
-              ilike(supportTickets.subject, pattern),
-              ilike(creator.name, pattern),
-              ilike(creator.email, pattern),
-            )
-          : undefined,
-        filters.cursor
+        baseWhere,
+        useCursor && filters.cursor
           ? sql`(${supportTickets.lastMessageAt}, ${supportTickets.id}) < (
               SELECT last_message_at, id FROM support_tickets WHERE id = ${filters.cursor}
             )`
@@ -359,7 +388,8 @@ export async function listAdminTickets(
       ),
     )
     .orderBy(desc(supportTickets.lastMessageAt), desc(supportTickets.id))
-    .limit(filters.limit + 1);
+    .limit(filters.limit + 1)
+    .offset(offset);
 
   const items: AdminTicketSummary[] = rows.slice(0, filters.limit).map((row) => ({
     ...mapUserSummary(row.ticket),
@@ -373,6 +403,10 @@ export async function listAdminTickets(
   return {
     items,
     nextCursor: rows.length > filters.limit ? items.at(-1)?.id ?? null : null,
+    total,
+    page: currentPage,
+    totalPages,
+    limit: filters.limit,
   };
 }
 

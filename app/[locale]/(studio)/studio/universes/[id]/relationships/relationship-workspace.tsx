@@ -9,7 +9,7 @@ import { useTranslations } from "next-intl";
 import { ConfirmationDialog } from "@/app/confirmation-button";
 import { Icon } from "@/app/studio-icon";
 import { notifySuccess } from "@/lib/ui/toast";
-import { StudioHubEmpty } from "../../hub/studio-hub-ui";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import type { EntityHistoryEntry } from "@/modules/history/entity-history";
 import type { GraphPositionRecord, RelationshipMapHistorySnapshot } from "@/modules/history/graph-asset-history";
 import {
@@ -77,7 +77,6 @@ export function RelationshipWorkspace({
   const [dialogSeed, setDialogSeed] = useState<RelationshipDraftSeed | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<RelationshipItem | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState("");
   const [layoutStatus, setLayoutStatus] = useState<"" | "saving" | "saved">("");
   const [fitSignal, setFitSignal] = useState(0);
   const [historyEntries, setHistoryEntries] = useState<EntityHistoryEntry<RelationshipMapHistorySnapshot>[]>([]);
@@ -226,14 +225,12 @@ export function RelationshipWorkspace({
   async function confirmDelete() {
     if (!deleteTarget || deleting) return;
     setDeleting(true);
-    setDeleteError("");
     try {
       const response = await fetch(`/api/v1/universes/${universeId}/relationships/${deleteTarget.id}`, {
         method: "DELETE",
       });
       if (!response.ok) {
-        setDeleteError(t("saveFailed"));
-        return;
+        return t("saveFailed");
       }
       setRelationships((prev) => prev.filter((row) => row.id !== deleteTarget.id));
       if (selection.kind === "edge" && selection.id === deleteTarget.id) {
@@ -244,7 +241,7 @@ export function RelationshipWorkspace({
       void loadHistory();
       router.refresh();
     } catch {
-      setDeleteError(t("saveFailed"));
+      return t("saveFailed");
     } finally {
       setDeleting(false);
     }
@@ -380,6 +377,7 @@ export function RelationshipWorkspace({
         right={[
           {
             id: "inspector",
+            tourId: "relationships-inspector",
             title: t("overviewHeading"),
             icon: "sliders",
             defaultWidth: 360,
@@ -388,7 +386,7 @@ export function RelationshipWorkspace({
             defaultHeightRatio: 0.58,
             padded: false,
             content: (
-              <div data-tour="relationships-inspector" style={{ height: "100%" }}>
+              <div style={{ height: "100%" }}>
                 <RelationshipPanel
                   universeId={universeId}
                   path={path}
@@ -403,18 +401,19 @@ export function RelationshipWorkspace({
                   onSelectEdge={(id) => setSelection({ kind: "edge", id })}
                   onSelectNode={(id) => setSelection({ kind: "node", id })}
                   onEdgeUpdated={(updated) => handleSaved(updated, false)}
-                  onDeleteEdge={(edge) => { setDeleteError(""); setDeleteTarget(edge); }}
+                  onDeleteEdge={(edge) => setDeleteTarget(edge)}
                 />
               </div>
             ),
           },
           {
             id: "history",
+            tourId: "relationships-history",
             title: pt("historyPanel"),
             icon: "history",
             padded: true,
             content: (
-              <div data-tour="relationships-history">
+              <div>
                 <EntityHistoryPanel
                   compact
                   contextLabel={pt("relationshipsMapHistoryLabel")}
@@ -471,7 +470,6 @@ export function RelationshipWorkspace({
           })}
           label={t("delete")}
           cancelLabel={t("cancel")}
-          error={deleteError || undefined}
           onClose={() => setDeleteTarget(null)}
           onConfirm={confirmDelete}
         />

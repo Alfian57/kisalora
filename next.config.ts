@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 
@@ -28,6 +29,7 @@ const nextConfig: NextConfig = {
   distDir: process.env.KISALORA_ENV === "test" ? ".next-test" : ".next",
   devIndicators: process.env.KISALORA_ENV === "test" ? false : undefined,
   output: process.env.KISALORA_STANDALONE === "1" ? "standalone" : undefined,
+  serverExternalPackages: ["ioredis"],
   experimental: {
     agentFeedback: true,
     globalNotFound: true,
@@ -35,6 +37,21 @@ const nextConfig: NextConfig = {
   },
   cacheComponents: true,
   partialPrefetching: true,
+  cacheHandlers: {
+    remote: path.resolve("./lib/cache/next-cache-handler.cjs"),
+  },
+  cacheLife: {
+    catalog: {
+      stale: 300,
+      revalidate: 300,
+      expire: 900,
+    },
+    publicShowcase: {
+      stale: 60,
+      revalidate: 120,
+      expire: 600,
+    },
+  },
   async headers() {
     const isStaging = process.env.KISALORA_ENV?.trim().toLowerCase() === "staging";
     return [

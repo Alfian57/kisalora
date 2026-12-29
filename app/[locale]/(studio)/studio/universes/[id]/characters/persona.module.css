@@ -277,26 +277,20 @@
 .tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px 12px;
 }
 
 .tag {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 9px;
-  border-radius: 999px;
   font-size: 12px;
-  font-weight: 500;
-  border: 1px solid var(--studio-border);
-  background: var(--studio-raised);
+  font-weight: 550;
   color: var(--studio-text);
 }
 
 .tag[data-tone="green"] {
-  border-color: #3a604b;
-  background: #1a2d24;
-  color: #b5dfc4;
+  color: var(--studio-green);
 }
 
 .tag[data-tone="gold"] {

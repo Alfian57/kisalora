@@ -1,15 +1,17 @@
 # Technical Architecture: Full-stack Next.js
 
 ## Architecture decisions
-Modular monolith; one repository, one PostgreSQL database, two app processes (web and worker, both running by default in `compose.deploy.yaml`) on a single VPS. Nginx terminates HTTPS and serves private media in local storage mode via `X-Accel-Redirect` (`/_private_media/` and `/_private_exports/`). Storage supports two **strictly mutually exclusive** runtime backends selected via `STORAGE_BACKEND`: `local` (shared persistent host bind mount, never initializes S3) or `s3` (S3-compatible bucket via AWS SDK v3 with authorized app streaming + `206 Range`, never reads/writes permanent files under `STORAGE_ROOT/{users,templates,exports}`). Zero-dependency structured JSON logging (`lib/logger.ts`) redacts secrets and PII across both web and worker processes. No separate backend project, Redis, microservices, GPU hosting, or Kubernetes for MVP. Node.js runtime (not static-only or Edge) for routes needing FS, PG, video processing, payment signatures.
+Modular monolith; one repository, one PostgreSQL database, one internal-only ephemeral Redis 7.4 cache (`allkeys-lru`, no disk persistence), and two app processes (web and worker, both running by default in `compose.deploy.yaml`) on a single VPS. Nginx terminates HTTPS and serves private media in local storage mode via `X-Accel-Redirect` (`/_private_media/` and `/_private_exports/`). Storage supports two **strictly mutually exclusive** runtime backends selected via `STORAGE_BACKEND`: `local` (shared persistent host bind mount, never initializes S3) or `s3` (S3-compatible bucket via AWS SDK v3 with authorized app streaming + `206 Range`, never reads/writes permanent files under `STORAGE_ROOT/{users,templates,exports}`). Redis accelerates read-heavy catalogs/public pages/project analytics, Next.js 16 `'use cache: remote'` (`lib/cache/next-cache-handler.cjs`), Better Auth `secondaryStorage` (with `storeSessionInDatabase: true`), atomic Lua fixed-window rate limiting, encrypted Vertex OAuth2 token sharing, and buffered portfolio view increments — all guarded by a fail-open circuit breaker so transient Redis outages gracefully fall back to PostgreSQL/L1 memory without blocking core flows. Credits, reservations, checkout/webhooks, decrypted provider API keys, and private media streams are strictly never cached in Redis. Zero-dependency structured JSON logging (`lib/logger.ts`) redacts secrets (including `redis://`/`rediss://` URLs) and PII across both web and worker processes. No separate backend project, microservices, GPU hosting, or Kubernetes for MVP. Node.js runtime (not static-only or Edge) for routes needing FS, PG, video processing, payment signatures.
 
 ```mermaid
 flowchart TD
   U[Browser EN/ID] --> NG[Nginx TLS reverse proxy]
   NG --> WEB[Next.js App Router web + REST handlers]
   WEB --> PG[(PostgreSQL + pg-boss)]
+  WEB -.->|ephemeral fail-open cache & rate-limit| RD[(Redis 7.4 volatile)]
   WEB --> FS[(Persistent local filesystem)]
   PG --> W[Node.js background worker]
+  W -.->|tag invalidation, OAuth2 token, view flush| RD
   W --> FS
   W --> PG
   W --> F[Multi-Provider AI: ElevenLabs + Vertex AI + Alibaba Model Studio]
@@ -23,7 +25,7 @@ flowchart TD
 ```
 
 ## Stack (initial)
-Next.js App Router / strict TypeScript / Node.js LTS (pin compatible version, e.g. Node 22.12+ if relevant for installed pg-boss version); Bun with committed `bun.lock`; Tailwind CSS v4, shadcn/ui, Lucide, next/font; next-intl; TanStack Query for remote query cache/client mutations; Zustand only UI/editor state; React Hook Form + Zod; PostgreSQL 17, Drizzle ORM + migrations; Better Auth; pg-boss; local stream filesystem or S3-compatible storage; Sharp, FFmpeg/FFprobe; native `fetch` + `google-auth-library` (for Vertex AI OAuth2/ADC/WIF); Dodo Payments adapter; Nodemailer SMTP with Mailpit for dev/test and Postfix for production; Vitest, Playwright, ESLint, Docker Compose, Nginx, GitHub Actions + GHCR.
+Next.js App Router / strict TypeScript / Node.js LTS (pin compatible version, e.g. Node 22.12+ if relevant for installed pg-boss version); Bun with committed `bun.lock`; Tailwind CSS v4, shadcn/ui, Lucide, next/font; next-intl; TanStack Query for remote query cache/client mutations; Zustand only UI/editor state; React Hook Form + Zod; PostgreSQL 17, Drizzle ORM + migrations; Redis 7.4 + `ioredis` (ephemeral cache, Next.js remote `cacheHandlers`, atomic Lua rate limiting, Better Auth `secondaryStorage`); Better Auth; pg-boss; local stream filesystem or S3-compatible storage; Sharp, FFmpeg/FFprobe; native `fetch` + `google-auth-library` (for Vertex AI OAuth2/ADC/WIF); Dodo Payments adapter; Nodemailer SMTP with Mailpit for dev/test and Postfix for production; Vitest, Playwright, ESLint, Docker Compose, Nginx, GitHub Actions + GHCR.
 
 ## Repository layout
 ```text
@@ -38,7 +40,7 @@ app/
   api/webhooks/...
 components/{ui,layout,shared}/
 modules/{account,admin,ai,asset,billing,credit,export,generation,history,marketplace,mcp,plans,portfolio,referral,render,story,support,teams,timeline,universe,voice,world}/
-lib/{auth,net,ui,api-error.ts,config.ts,http.ts,logger.ts,maintenance.ts,rate-limit.ts,seo.ts}
+lib/{auth,cache,crypto,net,ui,api-error.ts,config.ts,http.ts,logger.ts,maintenance.ts,rate-limit.ts,seo.ts}
 db/{schema,migrations,seeders}/
 workers/
 stores/
@@ -70,6 +72,10 @@ Use server-side validated config (Zod), fail fast on missing production settings
 NODE_ENV=development
 APP_URL=http://localhost:3000
 DATABASE_URL=
+CACHE_BACKEND=redis
+REDIS_URL=
+REDIS_KEY_PREFIX=kisalora:dev:v1
+REDIS_REQUIRED=false
 BETTER_AUTH_SECRET=
 SECRETS_ENCRYPTION_KEY=
 GOOGLE_CLIENT_ID=

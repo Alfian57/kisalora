@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useBrowseUrl } from "@/app/browse-url";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
+import { AnalyticsPanelsSkeleton } from "@/app/studio-skeletons";
+import { useClientPagination } from "@/app/use-client-pagination";
 import workspace from "@/app/workspace.module.css";
 import { formatAppDateTime } from "@/lib/time/jakarta";
 import type { AdminAnalyticsReport, AnalyticsRange } from "@/modules/admin/analytics";
@@ -47,6 +50,9 @@ export function AdminAnalyticsDashboard({
   const [report, setReport] = useState<AdminAnalyticsReport>(initialReport);
   const [loading, setLoading] = useState(false);
   const loadedRangeRef = useRef<AnalyticsRange>(initialReport.range);
+  const pagedOnboarding = useClientPagination(report.recentOnboarding, 15, "page");
+  const pagedVouchers = useClientPagination(report.voucherPerformance, 15, "page");
+  const pagedModels = useClientPagination(report.aiModels, 15, "page");
 
   useEffect(() => {
     if (range === loadedRangeRef.current) return;
@@ -123,7 +129,7 @@ export function AdminAnalyticsDashboard({
               type="button"
               role="tab"
               aria-selected={tab === item.id}
-              onClick={() => pushLocal({ tab: item.id === "overview" ? null : item.id })}
+              onClick={() => pushLocal({ tab: item.id === "overview" ? null : item.id }, true)}
             >
               {item.label}
             </button>
@@ -137,7 +143,7 @@ export function AdminAnalyticsDashboard({
               type="button"
               aria-pressed={range === r}
               disabled={loading}
-              onClick={() => pushLocal({ range: r === "30d" ? null : r })}
+              onClick={() => pushLocal({ range: r === "30d" ? null : r }, true)}
             >
               {r.toUpperCase()}
             </button>
@@ -145,7 +151,9 @@ export function AdminAnalyticsDashboard({
         </div>
       </div>
 
-      {tab === "overview" && (
+      {loading ? (
+        <AnalyticsPanelsSkeleton label={isId ? "Memuat analitik…" : "Loading analytics…"} />
+      ) : tab === "overview" && (
         <div className={styles.sectionStack}>
           <section className={`${workspace.panel} ${styles.panelCard}`}>
             <h2 className={styles.sectionTitle}>
@@ -181,7 +189,7 @@ export function AdminAnalyticsDashboard({
         </div>
       )}
 
-      {tab === "acquisition" && (
+      {!loading && tab === "acquisition" && (
         <div className={styles.sectionStack}>
           <section className={`${workspace.panel} ${styles.panelCard}`}>
             <h2 className={styles.sectionTitle}>
@@ -223,42 +231,52 @@ export function AdminAnalyticsDashboard({
           <section className={styles.sectionStack}>
             <h3 className={styles.sectionTitle}>{isId ? "Respon Survei Onboarding Terbaru" : "Recent Onboarding Responses"}</h3>
             {report.recentOnboarding.length ? (
-              <div className={styles.tableCard}>
-                <table>
-                  <thead>
-                    <tr>
-                      <th scope="col">{isId ? "Waktu (UTC+7)" : "Completed (UTC+7)"}</th>
-                      <th scope="col">{isId ? "Pengguna" : "User"}</th>
-                      <th scope="col">{isId ? "Sumber" : "Source"}</th>
-                      <th scope="col">{isId ? "Peran" : "Role"}</th>
-                      <th scope="col">{isId ? "Pengalaman" : "Experience"}</th>
-                      <th scope="col">{isId ? "Format" : "Format"}</th>
-                      <th scope="col">{isId ? "Tim" : "Team"}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report.recentOnboarding.map((row) => (
-                      <tr key={row.userId}>
-                        <td className={styles.tableDate}>{formatAppDateTime(row.completedAt, fmtLocale)}</td>
-                        <td>
-                          <div className={styles.tableUserCell}>
-                            <strong>{row.name}</strong>
-                            <span className={styles.tableSubtext}>{row.email}</span>
-                          </div>
-                        </td>
-                        <td>
-                          {row.discoverySource}
-                          {row.discoverySourceDetail ? ` — ${row.discoverySourceDetail}` : ""}
-                        </td>
-                        <td>{row.creatorRole}</td>
-                        <td>{row.experienceLevel}</td>
-                        <td>{row.primaryFormat}</td>
-                        <td>{row.teamSize}</td>
+              <>
+                <div className={styles.tableCard}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th scope="col">{isId ? "Waktu (UTC+7)" : "Completed (UTC+7)"}</th>
+                        <th scope="col">{isId ? "Pengguna" : "User"}</th>
+                        <th scope="col">{isId ? "Sumber" : "Source"}</th>
+                        <th scope="col">{isId ? "Peran" : "Role"}</th>
+                        <th scope="col">{isId ? "Pengalaman" : "Experience"}</th>
+                        <th scope="col">{isId ? "Format" : "Format"}</th>
+                        <th scope="col">{isId ? "Tim" : "Team"}</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {pagedOnboarding.items.map((row) => (
+                        <tr key={row.userId}>
+                          <td className={styles.tableDate}>{formatAppDateTime(row.completedAt, fmtLocale)}</td>
+                          <td>
+                            <div className={styles.tableUserCell}>
+                              <strong>{row.name}</strong>
+                              <span className={styles.tableSubtext}>{row.email}</span>
+                            </div>
+                          </td>
+                          <td>
+                            {row.discoverySource}
+                            {row.discoverySourceDetail ? ` — ${row.discoverySourceDetail}` : ""}
+                          </td>
+                          <td>{row.creatorRole}</td>
+                          <td>{row.experienceLevel}</td>
+                          <td>{row.primaryFormat}</td>
+                          <td>{row.teamSize}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <StudioPagination
+                  local
+                  page={pagedOnboarding.pagination.page}
+                  totalPages={pagedOnboarding.pagination.totalPages}
+                  total={pagedOnboarding.pagination.total}
+                  pageSize={pagedOnboarding.pagination.pageSize}
+                  itemCount={pagedOnboarding.items.length}
+                />
+              </>
             ) : (
               <AdminEmpty icon="users" title={isId ? "Belum ada respon onboarding" : "No onboarding responses yet"} />
             )}
@@ -266,40 +284,50 @@ export function AdminAnalyticsDashboard({
         </div>
       )}
 
-      {tab === "monetization" && (
+      {!loading && tab === "monetization" && (
         <div className={styles.sectionStack}>
           <section className={styles.sectionStack}>
             <h2 className={styles.sectionTitle}>{isId ? "Performa Voucher" : "Voucher Performance"}</h2>
             {report.voucherPerformance.length ? (
-              <div className={styles.tableCard}>
-                <table>
-                  <thead>
-                    <tr>
-                      <th scope="col">{isId ? "Kode" : "Code"}</th>
-                      <th scope="col">{isId ? "Nama" : "Campaign"}</th>
-                      <th scope="col" className={styles.tableAmount}>{isId ? "Klaim" : "Claims"}</th>
-                      <th scope="col" className={styles.tableAmount}>{isId ? "Total Diskon" : "Total Discount"}</th>
-                      <th scope="col" className={styles.tableAmount}>{isId ? "Pendapatan Bersih" : "Net Revenue"}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report.voucherPerformance.map((v) => (
-                      <tr key={v.code}>
-                        <td>
-                          <span className={styles.inlineActionRow}>
-                            <span className={styles.tableMono}>{v.code}</span>
-                            {v.isFreePlanVoucher && <AdminStatus tone="warning">100% Free</AdminStatus>}
-                          </span>
-                        </td>
-                        <td>{v.name}</td>
-                        <td className={styles.tableAmount}>{v.claims}</td>
-                        <td className={styles.tableAmount}>${v.discountUsd.toFixed(2)}</td>
-                        <td className={styles.tableAmount}>${v.netRevenueUsd.toFixed(2)}</td>
+              <>
+                <div className={styles.tableCard}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th scope="col">{isId ? "Kode" : "Code"}</th>
+                        <th scope="col">{isId ? "Nama" : "Campaign"}</th>
+                        <th scope="col" className={styles.tableAmount}>{isId ? "Klaim" : "Claims"}</th>
+                        <th scope="col" className={styles.tableAmount}>{isId ? "Total Diskon" : "Total Discount"}</th>
+                        <th scope="col" className={styles.tableAmount}>{isId ? "Pendapatan Bersih" : "Net Revenue"}</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {pagedVouchers.items.map((v) => (
+                        <tr key={v.code}>
+                          <td>
+                            <span className={styles.inlineActionRow}>
+                              <span className={styles.tableMono}>{v.code}</span>
+                              {v.isFreePlanVoucher && <AdminStatus tone="warning">100% Free</AdminStatus>}
+                            </span>
+                          </td>
+                          <td>{v.name}</td>
+                          <td className={styles.tableAmount}>{v.claims}</td>
+                          <td className={styles.tableAmount}>${v.discountUsd.toFixed(2)}</td>
+                          <td className={styles.tableAmount}>${v.netRevenueUsd.toFixed(2)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <StudioPagination
+                  local
+                  page={pagedVouchers.pagination.page}
+                  totalPages={pagedVouchers.pagination.totalPages}
+                  total={pagedVouchers.pagination.total}
+                  pageSize={pagedVouchers.pagination.pageSize}
+                  itemCount={pagedVouchers.items.length}
+                />
+              </>
             ) : (
               <AdminEmpty icon="tag" title={isId ? "Belum ada klaim voucher" : "No voucher redemptions yet"} />
             )}
@@ -323,7 +351,7 @@ export function AdminAnalyticsDashboard({
         </div>
       )}
 
-      {tab === "ai" && (
+      {!loading && tab === "ai" && (
         <div className={styles.sectionStack}>
           <section className={`${workspace.panel} ${styles.panelCard}`}>
             <h2 className={styles.sectionTitle}>{isId ? "Penggunaan AI per Kategori" : "AI Usage by Kind"}</h2>
@@ -349,32 +377,42 @@ export function AdminAnalyticsDashboard({
           <section className={styles.sectionStack}>
             <h3 className={styles.sectionTitle}>{isId ? "Ekonomi per Model AI" : "AI Model Unit Economics"}</h3>
             {report.aiModels.length ? (
-              <div className={styles.tableCard}>
-                <table>
-                  <thead>
-                    <tr>
-                      <th scope="col">Model</th>
-                      <th scope="col">{isId ? "Jenis" : "Kind"}</th>
-                      <th scope="col" className={styles.tableAmount}>Jobs</th>
-                      <th scope="col" className={styles.tableAmount}>{isId ? "Gagal %" : "Fail %"}</th>
-                      <th scope="col" className={styles.tableAmount}>{isId ? "Kredit" : "Credits"}</th>
-                      <th scope="col" className={styles.tableAmount}>{isId ? "Est. Biaya" : "Est. Cost"}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report.aiModels.map((m) => (
-                      <tr key={m.modelCode}>
-                        <td><span className={styles.tableMono}>{m.modelCode}</span></td>
-                        <td>{m.kind}</td>
-                        <td className={styles.tableAmount}>{m.jobs}</td>
-                        <td className={styles.tableAmount}>{m.failureRatePct}%</td>
-                        <td className={styles.tableAmount}>{m.creditsSpent}</td>
-                        <td className={styles.tableAmount}>${m.estimatedCostUsd.toFixed(4)}</td>
+              <>
+                <div className={styles.tableCard}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th scope="col">Model</th>
+                        <th scope="col">{isId ? "Jenis" : "Kind"}</th>
+                        <th scope="col" className={styles.tableAmount}>Jobs</th>
+                        <th scope="col" className={styles.tableAmount}>{isId ? "Gagal %" : "Fail %"}</th>
+                        <th scope="col" className={styles.tableAmount}>{isId ? "Kredit" : "Credits"}</th>
+                        <th scope="col" className={styles.tableAmount}>{isId ? "Est. Biaya" : "Est. Cost"}</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {pagedModels.items.map((m) => (
+                        <tr key={m.modelCode}>
+                          <td><span className={styles.tableMono}>{m.modelCode}</span></td>
+                          <td>{m.kind}</td>
+                          <td className={styles.tableAmount}>{m.jobs}</td>
+                          <td className={styles.tableAmount}>{m.failureRatePct}%</td>
+                          <td className={styles.tableAmount}>{m.creditsSpent}</td>
+                          <td className={styles.tableAmount}>${m.estimatedCostUsd.toFixed(4)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <StudioPagination
+                  local
+                  page={pagedModels.pagination.page}
+                  totalPages={pagedModels.pagination.totalPages}
+                  total={pagedModels.pagination.total}
+                  pageSize={pagedModels.pagination.pageSize}
+                  itemCount={pagedModels.items.length}
+                />
+              </>
             ) : (
               <AdminEmpty icon="sliders" title={isId ? "Belum ada data penggunaan model" : "No model usage data yet"} />
             )}

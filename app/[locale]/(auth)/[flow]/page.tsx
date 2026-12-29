@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { Suspense } from "react";
-import { PageLoading } from "@/app/loading-state";
+import { AuthCardSkeleton } from "@/app/studio-skeletons";
 import { ContentSkeleton, SkeletonBlock } from "@/app/content-skeleton";
 import { Icon } from "@/app/studio-icon";
 import { homePath, routing } from "@/i18n/routing";
@@ -133,7 +133,7 @@ async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[f
 
 export default async function AuthPage(props: PageProps<"/[locale]/[flow]">) {
   const t = await getTranslations("auth");
-  return <Suspense fallback={<PageLoading label={t("loading")} />}>
+  return <Suspense fallback={<AuthCardSkeleton label={t("loading")} />}>
     <AuthPageContent {...props} />
   </Suspense>;
 }

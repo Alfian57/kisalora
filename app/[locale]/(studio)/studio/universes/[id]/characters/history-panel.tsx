@@ -5,7 +5,8 @@ import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ConfirmationDialog } from "@/app/confirmation-button";
 import { Icon, type IconName } from "@/app/studio-icon";
-import { StudioHubEmpty } from "../../hub/studio-hub-ui";
+import { HistoryTimelineSkeleton } from "@/app/studio-skeletons";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { CharacterHistoryChangeType } from "@/db/schema";
 import type { CharacterHistoryEntry } from "@/modules/story/character-history";
@@ -90,7 +91,7 @@ export function CharacterHistoryPanel({
       <p className={css.historyIntro}>{t("historySubtitle")}</p>
 
       {loading ? (
-        <StudioHubEmpty embedded headingLevel={3} icon="history" title={t("loading")} />
+        <HistoryTimelineSkeleton label={t("loading")} rows={5} />
       ) : !entries.length ? (
         <StudioHubEmpty
           embedded

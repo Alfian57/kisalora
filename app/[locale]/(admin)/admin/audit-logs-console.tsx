@@ -4,8 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BrowseSearchInput } from "@/app/browse-search-input";
 import { useBrowseUrl, useLocalBrowseSearch } from "@/app/browse-url";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
+import { TableRowsSkeleton } from "@/app/studio-skeletons";
 import { Tooltip } from "@/app/studio-tooltip";
 import workspace from "@/app/workspace.module.css";
+import { parsePageParam } from "@/lib/pagination";
 import { AdminEmpty, AdminHeading } from "./admin-ui";
 import styles from "./admin.module.css";
 
@@ -57,13 +60,13 @@ function AuditDetailsInline({ row }: { row: AuditLogRow }) {
 
 export function AuditLogsConsole({
   initialItems,
-  initialNextCursor,
+  initialPagination,
   locale,
   title,
   description,
 }: {
   initialItems: AuditLogRow[];
-  initialNextCursor: string | null;
+  initialPagination: { page: number; totalPages: number; total: number; limit: number };
   locale: string;
   title: string;
   description: string;
@@ -71,42 +74,50 @@ export function AuditLogsConsole({
   const isId = locale === "id";
   const { params, pushLocal } = useBrowseUrl();
   const entityType = params.get("entityType") ?? "";
+  const page = parsePageParam(params.get("page"), initialPagination.page);
   const { query: q, onSearch } = useLocalBrowseSearch("q");
 
   const [items, setItems] = useState(initialItems);
-  const [nextCursor, setNextCursor] = useState(initialNextCursor);
+  const [pagination, setPagination] = useState(initialPagination);
   const [busy, setBusy] = useState(false);
   const mountedFilterRef = useRef(false);
 
   const fetchLogs = useCallback(async (opts: {
     entityType: string;
     q: string;
-    cursor?: string | null;
-    append?: boolean;
+    page: number;
   }) => {
     setBusy(true);
     try {
       const searchParams = new URLSearchParams();
       if (opts.entityType) searchParams.set("entityType", opts.entityType);
       if (opts.q.trim()) searchParams.set("q", opts.q.trim());
-      if (opts.cursor) searchParams.set("cursor", opts.cursor);
+      searchParams.set("page", String(opts.page));
+      searchParams.set("limit", String(initialPagination.limit));
       const res = await fetch(`/api/v1/admin/audit-logs?${searchParams.toString()}`, { cache: "no-store" });
       if (!res.ok) return;
-      const json = (await res.json()) as { data: { items: AuditLogRow[]; nextCursor: string | null } };
-      setItems((prev) => (opts.append ? [...prev, ...json.data.items] : json.data.items));
-      setNextCursor(json.data.nextCursor);
+      const json = (await res.json()) as {
+        data: { items: AuditLogRow[]; total: number; page: number; totalPages: number; limit: number };
+      };
+      setItems(json.data.items);
+      setPagination({
+        page: json.data.page,
+        totalPages: json.data.totalPages,
+        total: json.data.total,
+        limit: json.data.limit,
+      });
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [initialPagination.limit]);
 
   useEffect(() => {
     if (!mountedFilterRef.current) {
       mountedFilterRef.current = true;
-      if (!entityType && !q) return;
+      return;
     }
-    void fetchLogs({ entityType, q, append: false });
-  }, [entityType, fetchLogs, q]);
+    void fetchLogs({ entityType, q, page });
+  }, [entityType, fetchLogs, page, q]);
 
   const fmt = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 
@@ -118,7 +129,7 @@ export function AuditLogsConsole({
         <select
           aria-label={isId ? "Kategori entitas" : "Entity type"}
           value={entityType}
-          onChange={(e) => pushLocal({ entityType: e.target.value || null })}
+          onChange={(e) => pushLocal({ entityType: e.target.value || null }, true)}
         >
           <option value="">{isId ? "Semua kategori" : "All categories"}</option>
           <option value="plan">plan</option>
@@ -151,14 +162,16 @@ export function AuditLogsConsole({
             className={styles.iconActionBtn}
             aria-label={isId ? "Muat ulang log" : "Refresh logs"}
             disabled={busy}
-            onClick={() => void fetchLogs({ entityType, q, append: false })}
+            onClick={() => void fetchLogs({ entityType, q, page })}
           >
             <Icon name="refresh" size={15} />
           </button>
         </Tooltip>
       </div>
 
-      {items.length ? (
+      {busy ? (
+        <TableRowsSkeleton label={isId ? "Memuat log perubahan…" : "Loading change logs…"} cols={5} rows={8} />
+      ) : items.length ? (
         <div className={styles.tableCard}>
           <table>
             <thead>
@@ -187,18 +200,14 @@ export function AuditLogsConsole({
         <AdminEmpty icon="clock" title={isId ? "Belum ada log perubahan" : "No change logs yet"} />
       )}
 
-      {nextCursor && (
-        <div className={styles.formActions}>
-          <button
-            type="button"
-            className={workspace.secondary}
-            disabled={busy}
-            onClick={() => void fetchLogs({ entityType, q, cursor: nextCursor, append: true })}
-          >
-            {busy ? (isId ? "Memuat..." : "Loading...") : (isId ? "Muat lebih banyak" : "Load more")}
-          </button>
-        </div>
-      )}
+      <StudioPagination
+        local
+        page={pagination.page}
+        totalPages={pagination.totalPages}
+        total={pagination.total}
+        pageSize={pagination.limit}
+        itemCount={items.length}
+      />
     </div>
   );
 }

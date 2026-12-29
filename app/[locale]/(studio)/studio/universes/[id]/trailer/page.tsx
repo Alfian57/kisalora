@@ -1,7 +1,8 @@
 import { getTranslations } from "next-intl/server";
+import { parsePageParam } from "@/lib/pagination";
 import { mediaIndex } from "@/modules/asset/service";
 import { listStories } from "@/modules/story/service";
-import { listUniverseTrailers } from "@/modules/trailer/service";
+import { listUniverseTrailersPage } from "@/modules/trailer/service";
 import { ownedUniverse } from "../owned-universe";
 import { TrailerStudio } from "./trailer-studio";
 
@@ -9,13 +10,15 @@ export const instant = false;
 
 export default async function TrailerStudioPage({
   params,
+  searchParams,
 }: PageProps<"/[locale]/studio/universes/[id]/trailer">) {
-  const [{ id }, t] = await Promise.all([params, getTranslations("trailer")]);
+  const [{ id }, search, t] = await Promise.all([params, searchParams, getTranslations("trailer")]);
   const { ownerId, role, universe, path } = await ownedUniverse(id);
   const editable = role !== "reviewer" && !universe.archivedAt;
+  const page = parsePageParam(search.page, 1);
 
-  const [trailers, assets, stories] = await Promise.all([
-    listUniverseTrailers(ownerId, id),
+  const [trailersPage, assets, stories] = await Promise.all([
+    listUniverseTrailersPage(ownerId, id, { page, limit: 10 }),
     mediaIndex(ownerId, id),
     listStories(ownerId, id),
   ]);
@@ -32,7 +35,13 @@ export default async function TrailerStudioPage({
       visualCount={visualCount}
       audioCount={audioCount}
       stories={stories.map((s) => ({ id: s.id, title: s.title }))}
-      initialTrailers={trailers}
+      initialTrailers={trailersPage.items}
+      pagination={{
+        page: trailersPage.page,
+        totalPages: trailersPage.totalPages,
+        total: trailersPage.total,
+        limit: trailersPage.limit,
+      }}
       heading={t("title")}
     />
   );

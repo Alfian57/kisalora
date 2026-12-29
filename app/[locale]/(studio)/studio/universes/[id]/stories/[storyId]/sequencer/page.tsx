@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { getDatabase } from "@/db/client";
 import { getGenerationProviderMode } from "@/lib/config";
 import { ApiError } from "@/lib/http";
+import { parsePageParam } from "@/lib/pagination";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { readStoryboard } from "@/modules/story/service";
 import { getProjectPreferences } from "@/modules/universe/hub";
@@ -35,7 +36,8 @@ export default async function SequencerPage({ params, searchParams }:
     : mode === "audio" ? "audio" : undefined;
   const q = typeof search.q === "string" ? search.q.slice(0, 120) : undefined;
   const cursor = typeof search.cursor === "string" && universeId.safeParse(search.cursor).success ? search.cursor : undefined;
-  const page = await listMedia(ownerId, storyId, cursor, { q, type });
+  const mediaPage = parsePageParam(search.page, 1);
+  const page = await listMedia(ownerId, storyId, cursor, { q, type, page: mediaPage });
   if (story.universeId !== id) notFound();
   const ids = new Set(timeline.composition.clips.flatMap((clip) => clip.assetId ? [clip.assetId] : []));
   const scenes = story.scenes.map((scene) => ({
@@ -74,6 +76,7 @@ export default async function SequencerPage({ params, searchParams }:
       mode={mode === "audio" || mode === "export" ? mode : "edit"} resume={resume}
       canEdit={limits.sequencer && role !== "reviewer" && !universe.archivedAt} owner={role === "owner"}
       archived={!!universe.archivedAt} items={[...page.items, ...linked]} poolIds={page.items.map((item) => item.id)} nextCursor={page.nextCursor}
+      mediaPage={page.page} mediaTotalPages={page.totalPages} mediaTotal={page.total} mediaLimit={page.limit}
       limits={{
         sequencer: limits.sequencer,
         maxRenderSeconds: limits.maxRenderSeconds,

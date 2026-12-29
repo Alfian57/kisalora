@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { ConfirmationDialog } from "@/app/confirmation-button";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
+import { useClientPagination } from "@/app/use-client-pagination";
 import type messages from "@/messages/en.json";
 import css from "./teams-studio.module.css";
 import { TeamWorkspaceCard } from "./team-workspace-card";
@@ -46,6 +48,7 @@ export function TeamsStudio({
   const [generatedToken, setGeneratedToken] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const pagedTeams = useClientPagination(teams, 6);
 
   async function handleCreateTeam(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -226,7 +229,7 @@ export function TeamsStudio({
         <StudioHubEmpty icon="users" title={copy.emptyTitle} description={copy.empty} />
       ) : (
         <section className={css.teamSection} aria-label={copy.title}>
-          {teams.map((team) => {
+          {pagedTeams.items.map((team) => {
             const assignable = ownedUniverses.filter((universe) => universe.organizationId !== team.id);
             const selectedAssign = assignable.some((item) => item.id === assignUniverseByTeam[team.id])
               ? assignUniverseByTeam[team.id]
@@ -257,6 +260,14 @@ export function TeamsStudio({
               onInvite={() => handleInvite(team.id)}
             />;
           })}
+          <StudioPagination
+            local
+            page={pagedTeams.pagination.page}
+            totalPages={pagedTeams.pagination.totalPages}
+            total={pagedTeams.pagination.total}
+            pageSize={pagedTeams.pagination.pageSize}
+            itemCount={pagedTeams.items.length}
+          />
         </section>
       )}
     </div>

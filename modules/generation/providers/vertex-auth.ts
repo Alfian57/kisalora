@@ -6,7 +6,14 @@ import {
 import type { Database } from "@/db/connect";
 import type { ProviderCredentialMetadata, ProviderCredentialType } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
-import { sanitizeProviderErrorMessage } from "@/lib/crypto/secrets";
+import { cacheDeleteRaw, cacheGetRaw, cacheSetRaw } from "@/lib/cache/cache-service";
+import { isRedisBackendActive } from "@/lib/cache/redis";
+import {
+  decryptSecret,
+  encryptSecret,
+  isSecretsEncryptionConfigured,
+  sanitizeProviderErrorMessage,
+} from "@/lib/crypto/secrets";
 import {
   buildVertexApiBaseUrl,
   getEffectiveProviderConfig,
@@ -20,6 +27,7 @@ import {
 
 const CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform";
 const TOKEN_REFRESH_MARGIN_MS = 5 * 60_000;
+const VERTEX_TOKEN_CACHE_NS = "secret:vertex-token";
 
 type CachedToken = {
   accessToken: string;
@@ -28,14 +36,40 @@ type CachedToken = {
 };
 
 const tokenCache = new Map<string, CachedToken>();
+const knownTokenKeys = new Set<string>();
 
-export function invalidateVertexTokenCache(keyId?: string | null): void {
+function vertexTokenPurpose(cacheKey: string): string {
+  return `vertex-oauth-token-v1:${cacheKey}`;
+}
+
+export async function invalidateVertexTokenCacheAsync(keyId?: string | null): Promise<void> {
   if (keyId === undefined) {
+    const keysToDelete = new Set<string>([...tokenCache.keys(), ...knownTokenKeys, "adc-server"]);
     tokenCache.clear();
+    knownTokenKeys.clear();
+    await Promise.allSettled([...keysToDelete].map((k) => cacheDeleteRaw(VERTEX_TOKEN_CACHE_NS, k)));
     return;
   }
   const cacheKey = keyId ?? "adc-server";
   tokenCache.delete(cacheKey);
+  knownTokenKeys.delete(cacheKey);
+  await cacheDeleteRaw(VERTEX_TOKEN_CACHE_NS, cacheKey).catch(() => undefined);
+}
+
+export function invalidateVertexTokenCache(keyId?: string | null): void {
+  if (keyId === undefined) {
+    const keysToDelete = new Set<string>([...tokenCache.keys(), ...knownTokenKeys, "adc-server"]);
+    tokenCache.clear();
+    knownTokenKeys.clear();
+    for (const k of keysToDelete) {
+      void cacheDeleteRaw(VERTEX_TOKEN_CACHE_NS, k).catch(() => undefined);
+    }
+    return;
+  }
+  const cacheKey = keyId ?? "adc-server";
+  tokenCache.delete(cacheKey);
+  knownTokenKeys.delete(cacheKey);
+  void cacheDeleteRaw(VERTEX_TOKEN_CACHE_NS, cacheKey).catch(() => undefined);
 }
 
 async function mintAccessTokenFromJson(
@@ -95,7 +129,7 @@ async function mintAccessTokenFromAdc(): Promise<{
   return { accessToken, projectId, expiresAtMs: expiryDate };
 }
 
-async function getCachedToken(
+export async function resolveCachedVertexToken(
   cacheKey: string,
   loader: () => Promise<{ accessToken: string; projectId: string | null; expiresAtMs: number }>,
 ): Promise<{ accessToken: string; projectId: string | null }> {
@@ -104,9 +138,62 @@ async function getCachedToken(
   if (cached && cached.expiresAtMs - TOKEN_REFRESH_MARGIN_MS > now) {
     return { accessToken: cached.accessToken, projectId: cached.projectId };
   }
+
+  // L2 encrypted Redis lookup (NEVER stores plaintext access tokens)
+  const canUseEncryptedRedis = isRedisBackendActive() && isSecretsEncryptionConfigured();
+  if (canUseEncryptedRedis) {
+    const ciphertext = await cacheGetRaw(VERTEX_TOKEN_CACHE_NS, cacheKey);
+    if (ciphertext) {
+      try {
+        const plaintext = decryptSecret(ciphertext, vertexTokenPurpose(cacheKey));
+        if (plaintext) {
+          const parsed = JSON.parse(plaintext) as Partial<CachedToken>;
+          if (
+            typeof parsed.accessToken === "string"
+            && parsed.accessToken.length > 0
+            && typeof parsed.expiresAtMs === "number"
+            && parsed.expiresAtMs - TOKEN_REFRESH_MARGIN_MS > now
+          ) {
+            const restored: CachedToken = {
+              accessToken: parsed.accessToken,
+              projectId: typeof parsed.projectId === "string" ? parsed.projectId : null,
+              expiresAtMs: parsed.expiresAtMs,
+            };
+            tokenCache.set(cacheKey, restored);
+            knownTokenKeys.add(cacheKey);
+            return { accessToken: restored.accessToken, projectId: restored.projectId };
+          }
+        }
+      } catch {
+        // Ignore corrupted/rotated ciphertext and mint fresh token
+      }
+    }
+  }
+
   const minted = await loader();
   tokenCache.set(cacheKey, minted);
+  knownTokenKeys.add(cacheKey);
+
+  if (canUseEncryptedRedis) {
+    const ttlSeconds = Math.floor((minted.expiresAtMs - TOKEN_REFRESH_MARGIN_MS - now) / 1_000);
+    if (ttlSeconds >= 30) {
+      try {
+        const encrypted = encryptSecret(JSON.stringify(minted), vertexTokenPurpose(cacheKey));
+        await cacheSetRaw(VERTEX_TOKEN_CACHE_NS, cacheKey, encrypted, ttlSeconds);
+      } catch {
+        // Fail open: L1 cache still holds the freshly minted token
+      }
+    }
+  }
+
   return { accessToken: minted.accessToken, projectId: minted.projectId };
+}
+
+async function getCachedToken(
+  cacheKey: string,
+  loader: () => Promise<{ accessToken: string; projectId: string | null; expiresAtMs: number }>,
+): Promise<{ accessToken: string; projectId: string | null }> {
+  return resolveCachedVertexToken(cacheKey, loader);
 }
 
 export type VertexAuthContext = {

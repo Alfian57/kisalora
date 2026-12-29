@@ -16,6 +16,7 @@ export function GET(request: Request) {
       actorType: url.searchParams.get("actorType") ?? undefined,
       q: url.searchParams.get("q") ?? undefined,
       cursor: url.searchParams.get("cursor") ?? undefined,
+      page: url.searchParams.get("page") ?? undefined,
       limit: url.searchParams.get("limit") ?? undefined,
     });
     const [metrics, list] = await Promise.all([

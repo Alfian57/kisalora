@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { getFormatter, getTranslations } from "next-intl/server";
+import { getFormatter, getMessages, getTranslations } from "next-intl/server";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { Icon } from "@/app/studio-icon";
 import { timecode } from "@/modules/timeline/editing";
 import { getUniverseAnalytics, type ShotStatusKey } from "@/modules/universe/analytics";
@@ -43,9 +44,11 @@ function formatDuration(ms: number) {
 }
 
 export default async function UniversePage({ params }: PageProps<"/[locale]/studio/universes/[id]">) {
-  const [{ id, locale }, at, pt, format] = await Promise.all([
-    params, getTranslations("analytics"), getTranslations("production"), getFormatter(),
+  const [{ id, locale }, at, pt, format, messages] = await Promise.all([
+    params, getTranslations("analytics"), getTranslations("production"), getFormatter(), getMessages(),
   ]);
+  const generationStatuses: Record<string, string> = messages.generation.status;
+  const renderStatuses: Record<string, string> = messages.renderExport.status;
   const { ownerId, universe, path } = await ownedUniverse(id);
   const data = await getUniverseAnalytics(ownerId, id);
   const { totals, limits, media, episodes, jobs } = data;
@@ -455,13 +458,13 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
                 </span>
               </div>
             ) : (
-              <div className={styles.activityBoxEmpty}>
-                <Icon name="film" size={18} className={styles.activityBoxEmptyIcon} />
-                <div>
-                  <strong>{at("noRendersTitle")}</strong>
-                  <p>{at("noRendersYet")}</p>
-                </div>
-              </div>
+              <StudioHubEmpty
+                embedded
+                headingLevel={3}
+                icon="film"
+                title={at("noRendersTitle")}
+                description={at("noRendersYet")}
+              />
             )}
           </div>
           <div className={styles.activityBox}>
@@ -484,13 +487,13 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
                 </span>
               </div>
             ) : (
-              <div className={styles.activityBoxEmpty}>
-                <Icon name="sparkles" size={18} className={styles.activityBoxEmptyIcon} />
-                <div>
-                  <strong>{at("noGenerationsTitle")}</strong>
-                  <p>{at("noGenerationsYet")}</p>
-                </div>
-              </div>
+              <StudioHubEmpty
+                embedded
+                headingLevel={3}
+                icon="sparkles"
+                title={at("noGenerationsTitle")}
+                description={at("noGenerationsYet")}
+              />
             )}
           </div>
         </div>
@@ -505,12 +508,15 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
                   : item.status === "FAILED" || item.status === "CANCELLED"
                     ? styles.statusTextErr
                     : styles.statusTextActive;
+                const statusLabel = item.kind === "render"
+                  ? (renderStatuses[item.status] ?? generationStatuses[item.status] ?? item.status)
+                  : (generationStatuses[item.status] ?? renderStatuses[item.status] ?? item.status);
                 return (
                   <li key={`${item.kind}-${item.id}`}>
                     <span className={styles.statusItem}>
                       <strong>{item.kind === "render" ? at("jobKindRender") : at("jobKindGeneration")}</strong>
                       <span className={styles.metaSep} aria-hidden="true">·</span>
-                      <span className={`${styles.inlineMetric} ${statusClass}`}>{item.status}</span>
+                      <span className={`${styles.inlineMetric} ${statusClass}`}>{statusLabel}</span>
                     </span>
                     <small className={styles.kpiSub}>
                       {format.dateTime(new Date(item.createdAt), { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" })} (UTC+7)

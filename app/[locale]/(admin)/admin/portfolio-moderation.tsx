@@ -8,6 +8,7 @@ import type messages from "@/messages/en.json";
 import { requestError } from "../../(studio)/studio/studio-actions";
 import workspace from "@/app/workspace.module.css";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
 import { notifySuccess } from "@/lib/ui/toast";
 import { AdminEmpty, AdminStatus } from "./admin-ui";
 import styles from "./admin.module.css";
@@ -20,16 +21,28 @@ type Action = "approved" | "rejected" | "reviewed" | "dismissed";
 
 type Queue = "comments" | "reports";
 
-export function PortfolioModeration({ comments, reports, copy, locale, admin }: {
+type QueuePagination = { page: number; pageSize: number; total: number; totalPages: number };
+
+export function PortfolioModeration({
+  comments,
+  commentsPagination,
+  reports,
+  reportsPagination,
+  copy,
+  locale,
+  admin,
+}: {
   comments: CommentItem[];
+  commentsPagination: QueuePagination;
   reports: ReportItem[];
+  reportsPagination: QueuePagination;
   copy: Copy;
   admin: typeof messages.admin;
   locale: Locale;
 }) {
   const { params, pushLocal } = useBrowseUrl();
   const requested = params.get("tab");
-  const [defaultQueue] = useState<Queue>(!comments.length && reports.length ? "reports" : "comments");
+  const [defaultQueue] = useState<Queue>(!commentsPagination.total && reportsPagination.total ? "reports" : "comments");
   const active: Queue = requested === "comments" || requested === "reports"
     ? requested
     : defaultQueue;
@@ -43,6 +56,8 @@ export function PortfolioModeration({ comments, reports, copy, locale, admin }: 
       label: admin.moderationComments,
       icon: "script",
       items: comments,
+      pagination: commentsPagination,
+      paramName: "page",
       empty: admin.noPendingComments,
       emptyDescription: admin.noPendingCommentsDescription,
     },
@@ -51,6 +66,8 @@ export function PortfolioModeration({ comments, reports, copy, locale, admin }: 
       label: admin.moderationReports,
       icon: "warning",
       items: reports,
+      pagination: reportsPagination,
+      paramName: "reportsPage",
       empty: admin.noPendingReports,
       emptyDescription: admin.noPendingReportsDescription,
     },
@@ -71,7 +88,7 @@ export function PortfolioModeration({ comments, reports, copy, locale, admin }: 
   return (
     <section className={styles.sectionStack}>
       <div className={styles.reviewTabs} role="tablist" aria-label={admin.navModeration}>
-        {tabs.map(({ id, label, icon, items }) => (
+        {tabs.map(({ id, label, icon, pagination }) => (
           <button
             key={id}
             ref={id === "comments" ? commentsTab : reportsTab}
@@ -86,12 +103,12 @@ export function PortfolioModeration({ comments, reports, copy, locale, admin }: 
           >
             <Icon name={icon} size={15} />
             <span>{label}</span>
-            <span className={styles.reviewTabCount}>{count.format(items.length)}</span>
+            <span className={styles.reviewTabCount}>{count.format(pagination.total)}</span>
           </button>
         ))}
       </div>
 
-      {tabs.map(({ id, icon, items, empty, emptyDescription }) => (
+      {tabs.map(({ id, icon, items, pagination, paramName, empty, emptyDescription }) => (
         <div
           key={id}
           id={`${uid}-${id}-items`}
@@ -101,11 +118,21 @@ export function PortfolioModeration({ comments, reports, copy, locale, admin }: 
           hidden={active !== id}
         >
           {items.length ? (
-            <div className={styles.reviewList}>
-              {items.map((item) => (
-                <ModerationCard key={item.id} item={item} copy={copy} admin={admin} locale={locale} />
-              ))}
-            </div>
+            <>
+              <div className={styles.reviewList}>
+                {items.map((item) => (
+                  <ModerationCard key={item.id} item={item} copy={copy} admin={admin} locale={locale} />
+                ))}
+              </div>
+              <StudioPagination
+                paramName={paramName}
+                page={pagination.page}
+                totalPages={pagination.totalPages}
+                total={pagination.total}
+                pageSize={pagination.pageSize}
+                itemCount={items.length}
+              />
+            </>
           ) : (
             <AdminEmpty icon={icon} title={empty} description={emptyDescription} />
           )}

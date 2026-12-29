@@ -4,13 +4,14 @@ import { getDatabase } from "@/db/client";
 import { requireAccount } from "@/lib/auth/session";
 import { portableOmission } from "@/modules/export/portable-coverage";
 import { z } from "zod";
-import { listExportJobs } from "@/modules/export/jobs";
+import { listExportJobsPage } from "@/modules/export/jobs";
 import { jobView, pageInput } from "@/modules/generation/contracts";
 import { listJobs } from "@/modules/generation/service";
 import { listRenderHistory } from "@/modules/render/service";
 import { listOwnedProjectLabels } from "@/modules/universe/service";
 import styles from "@/app/workspace.module.css";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
 import { GenerationJobCard, RenderJobCard } from "./job-list";
 import jobsStyles from "./jobs.module.css";
 import hub from "../hub/studio-hub-ui.module.css";
@@ -27,23 +28,23 @@ export default async function JobsPage({ searchParams }: PageProps<"/[locale]/st
   const render = view === "render";
   const exportsView = view === "exports";
   const db = getDatabase();
-  const [generation, renders, exportList] = await Promise.all([
+  const [generation, renders, exportPage] = await Promise.all([
     view === "generation" ? listJobs(db, account.id, page) : undefined,
     render ? listRenderHistory(db, account.id, page) : undefined,
-    exportsView ? listExportJobs(db, account.id) : undefined,
+    exportsView ? listExportJobsPage(db, account.id, { page: page.page ?? 1, limit: page.limit }) : undefined,
   ]);
+  const exportList = exportPage?.items;
   const items = renders?.items ?? generation?.items ?? [];
   const projects = await listOwnedProjectLabels(account.id, [...new Set(items.map(({ universeId }) => universeId))]);
   const byProject = new Map(projects.map((project) => [project.id, { name: project.name, archived: Boolean(project.archivedAt) }]));
   const base = `/${locale}/studio/jobs`;
   const copyJobs = copy.jobsPage;
   const copyExports = copy.exportQueue;
-  const nextCursor = renders?.nextCursor ?? generation?.nextCursor;
-  function href(targetView: "generation" | "render" | "exports", cursor?: string) {
+  const activePageData = exportsView ? exportPage : render ? renders : generation;
+  function href(targetView: "generation" | "render" | "exports") {
     const params = new URLSearchParams();
     if (targetView !== "generation") params.set("view", targetView);
     if (page.limit !== 20) params.set("limit", String(page.limit));
-    if (cursor) params.set("cursor", cursor);
     return params.size ? `${base}?${params}` : base;
   }
 
@@ -108,6 +109,15 @@ export default async function JobsPage({ searchParams }: PageProps<"/[locale]/st
               </article>
             );
           })}
+        {exportPage && (
+          <StudioPagination
+            page={exportPage.page}
+            totalPages={exportPage.totalPages}
+            total={exportPage.total}
+            pageSize={exportPage.limit}
+            itemCount={exportPage.items.length}
+          />
+        )}
         </div>
       ) : (
         <StudioHubEmpty icon="download" title={copyExports.emptyTitle} description={copyExports.emptyHint} />
@@ -132,10 +142,15 @@ export default async function JobsPage({ searchParams }: PageProps<"/[locale]/st
             height={job.height} hasRetry={job.hasRetry} latestHref={href("render")} project={byProject.get(job.universeId)}
             copy={copy.renderExport} ui={copyJobs} locale={locale} />)}
         </div>}
-        {(page.cursor || nextCursor) && <nav className={jobsStyles.pagination} aria-label={copyJobs.historyNavigation}>
-          {page.cursor && <Link className={styles.secondary} href={href(render ? "render" : "generation")}>{copyJobs.latest}</Link>}
-          {nextCursor && <Link className={styles.secondary} href={href(render ? "render" : "generation", nextCursor)}>{copy.generation.more}</Link>}
-        </nav>}
+        {activePageData && (
+          <StudioPagination
+            page={activePageData.page}
+            totalPages={activePageData.totalPages}
+            total={activePageData.total}
+            pageSize={activePageData.limit}
+            itemCount={items.length}
+          />
+        )}
       </>
     )}
   </div>;

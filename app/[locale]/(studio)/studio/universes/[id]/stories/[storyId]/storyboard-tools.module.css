@@ -1,0 +1,368 @@
+/* Shared styles for Storyboard production tools, cards, and dialogs */
+
+.panelStack {
+  margin-top: 16px;
+  display: grid;
+  gap: 12px;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.rowCompact {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.rowEnd {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.gridTight {
+  display: grid;
+  gap: 6px;
+}
+
+.gridMed {
+  display: grid;
+  gap: 10px;
+}
+
+.errorText {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--studio-danger);
+}
+
+.statusText {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--studio-muted);
+}
+
+.okText {
+  color: var(--studio-green);
+}
+
+.warnText {
+  color: var(--studio-accent);
+}
+
+.dangerText {
+  color: var(--studio-danger);
+}
+
+.mutedText {
+  color: var(--studio-muted);
+}
+
+.checkLabel {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--studio-text);
+  cursor: pointer;
+}
+
+.checkLabelFull {
+  width: 100%;
+}
+
+.fieldCol {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.reportBlock {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.reportBlock p {
+  margin: 0;
+}
+
+.reportList {
+  margin: 0;
+  padding-inline-start: 18px;
+  display: grid;
+  gap: 4px;
+}
+
+.auditBox {
+  margin-top: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--studio-accent) 35%, var(--studio-border));
+  background: var(--studio-bg);
+  display: grid;
+  gap: 5px;
+}
+
+.auditTitle {
+  color: var(--studio-accent);
+  font-size: 12.5px;
+}
+
+.auditTiers {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.auditSummary {
+  color: var(--studio-text);
+  font-size: 12px;
+}
+
+.dialogueRow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+/* Shot Preview Actions Bar */
+.previewActionsBox {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-panel);
+}
+
+.previewActionsTitle {
+  font-size: 12.5px;
+  color: var(--studio-accent);
+}
+
+.previewReadyNote {
+  font-size: 12px;
+  color: var(--studio-green);
+  font-weight: 600;
+}
+
+/* Scene Bridge Card */
+.bridgeDanger {
+  border-color: color-mix(in srgb, var(--studio-danger) 48%, var(--studio-border));
+}
+
+.bridgeScore {
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.bridgeSubtitle {
+  margin: 4px 0 8px;
+  font-size: 13px;
+  color: var(--studio-muted);
+}
+
+.bridgeIssueList {
+  margin: 0 0 10px;
+  padding-inline-start: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.bridgeSmoothNote {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--studio-green);
+}
+
+.bridgeGrammarGroup {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.bridgeSelect {
+  font-size: 12px;
+  padding: 5px 8px;
+}
+
+/* Scene Animatic Player */
+.animaticBody {
+  margin-top: 10px;
+}
+
+.animaticViewport {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #101214;
+  border: 1px solid var(--studio-border);
+}
+
+.animaticMedia {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.animaticImage {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  will-change: transform;
+}
+
+.animaticWireframe {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  text-align: center;
+  background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--studio-active) 85%, #0e1412), #101214);
+  will-change: transform;
+}
+
+.animaticWireframeInner {
+  max-width: 480px;
+}
+
+.animaticWireframeMeta {
+  font-size: 11.5px;
+  color: var(--studio-accent);
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+}
+
+.animaticWireframeTitle {
+  margin: 6px 0;
+  color: var(--studio-text);
+  font-size: 18px;
+}
+
+.animaticWireframeAction {
+  margin: 0;
+  color: var(--studio-green);
+  font-size: 13px;
+}
+
+.animaticHud {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgb(16 18 20 / 0.82);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.animaticHudSource {
+  color: var(--studio-accent);
+}
+
+.animaticHudCamera {
+  color: var(--studio-text);
+}
+
+.animaticCaption {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgb(16 18 20 / 0.86);
+  color: var(--studio-text);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.speedSelect {
+  width: auto;
+  min-width: 68px;
+}
+
+.animaticTime {
+  font-size: 12px;
+  color: var(--studio-muted);
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Sketch to Shots Dialog */
+.sketchFields {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 8px;
+}
+
+@media (max-width: 680px) {
+  .sketchFields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.sketchHint {
+  color: var(--studio-green);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.sketchSummary {
+  color: var(--studio-accent);
+  font-size: 12px;
+}
+
+.sketchShotCard {
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-bg);
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+}
+
+.sketchShotHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.sketchShotMeta {
+  color: var(--studio-muted);
+}
+
+.sketchShotBlocking {
+  color: var(--studio-green);
+}
+
+/* Spatial Map Drawer */
+.spatialCanvas {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  border: 1px solid var(--studio-border);
+  cursor: crosshair;
+  touch-action: none;
+}

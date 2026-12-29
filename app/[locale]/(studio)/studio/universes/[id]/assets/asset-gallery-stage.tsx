@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { Suspense, useMemo, useState, type FormEvent, type MouseEvent } from "react";
 import { useTranslations } from "next-intl";
+import { BrowseGallery } from "@/app/browse-gallery";
 import { BrowseLink } from "@/app/browse-link";
 import { BrowseLayoutToggle } from "@/app/browse-layout-toggle";
 import { useBrowseUrl } from "@/app/browse-url";
@@ -11,6 +12,7 @@ import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { StudioActionDialog } from "@/app/studio-action-dialog";
+import { StudioPagination } from "@/app/studio-pagination";
 import { Tooltip } from "@/app/studio-tooltip";
 import dialogStyles from "@/app/dialog.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
@@ -38,18 +40,6 @@ export type AssetPaginationInfo = {
   total: number;
   limit: number;
 };
-
-function buildPageRange(current: number, total: number): Array<number | "ellipsis"> {
-  if (total <= 7) return Array.from({ length: total }, (_, idx) => idx + 1);
-  const pages: Array<number | "ellipsis"> = [1];
-  const start = Math.max(2, current - 1);
-  const end = Math.min(total - 1, current + 1);
-  if (start > 2) pages.push("ellipsis");
-  for (let p = start; p <= end; p += 1) pages.push(p);
-  if (end < total - 1) pages.push("ellipsis");
-  pages.push(total);
-  return pages;
-}
 
 export function AssetGalleryStage({
   universeId,
@@ -105,13 +95,6 @@ export function AssetGalleryStage({
   const [moveOpen, setMoveOpen] = useState(false);
   const [folderDraft, setFolderDraft] = useState("");
   const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
-  const [pageInput, setPageInput] = useState(String(pagination.page));
-  const [prevPage, setPrevPage] = useState(pagination.page);
-
-  if (pagination.page !== prevPage) {
-    setPrevPage(pagination.page);
-    setPageInput(String(pagination.page));
-  }
 
   if (itemIdsKey !== prevItemIdsKey) {
     setPrevItemIdsKey(itemIdsKey);
@@ -243,27 +226,6 @@ export function AssetGalleryStage({
     void runBulk("move", folderDraft);
   }
 
-  function goToPage(target: number) {
-    const clamped = Math.min(Math.max(1, Math.trunc(target)), pagination.totalPages);
-    setPageInput(String(clamped));
-    if (clamped === pagination.page) return;
-    push({
-      page: clamped === 1 ? null : String(clamped),
-      cursor: null,
-      asset: null,
-    }, false);
-  }
-
-  function handleJumpSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const parsed = Number.parseInt(pageInput.trim(), 10);
-    if (Number.isNaN(parsed)) {
-      setPageInput(String(pagination.page));
-      return;
-    }
-    goToPage(parsed);
-  }
-
   function handleSelectClick(event: MouseEvent<HTMLButtonElement>, id: string) {
     event.preventDefault();
     event.stopPropagation();
@@ -319,8 +281,7 @@ export function AssetGalleryStage({
             ))}
             <button
               type="button"
-              className={css.bulkBtn}
-              style={{ minHeight: 26, padding: "2px 9px", fontSize: 11.5 }}
+              className={css.resetFiltersBtn}
               onClick={() => push({ source: null, tag: null, approved: null, asset: null }, true)}
             >
               {copy.resetFilters}
@@ -423,7 +384,10 @@ export function AssetGalleryStage({
           </div>
         )}
 
-        <div className={`${prodCss.gallery} ${list ? css.galleryList : ""} ${selectedIds.length > 0 ? css.gallerySelecting : ""}`}>
+        <BrowseGallery
+          list={list}
+          className={`${css.assetGallery} ${selectedIds.length > 0 ? css.gallerySelecting : ""}`}
+        >
           {items.map((row) => {
             const isSelected = selectedSet.has(row.id);
             return (
@@ -485,7 +449,7 @@ export function AssetGalleryStage({
               </div>
             );
           })}
-        </div>
+        </BrowseGallery>
 
         {!items.length && (
           <StudioHubEmpty
@@ -504,80 +468,14 @@ export function AssetGalleryStage({
           />
         )}
 
-        {pagination.total > 0 && (
-          <nav className={css.paginationBar} aria-label={tAssets("pageOf", { page: pagination.page, total: pagination.totalPages })}>
-            <span className={css.paginationSummary}>
-              {tAssets("showingRange", {
-                from: (pagination.page - 1) * pagination.limit + 1,
-                to: Math.min(pagination.total, (pagination.page - 1) * pagination.limit + items.length),
-                total: pagination.total,
-              })}
-            </span>
-
-            {pagination.totalPages > 1 && (
-              <div className={css.paginationControls}>
-                <Tooltip content={copy.previous} side="top">
-                  <button
-                    type="button"
-                    className={css.pageBtn}
-                    disabled={pagination.page <= 1}
-                    aria-label={copy.previous}
-                    onClick={() => goToPage(pagination.page - 1)}
-                  >
-                    <Icon name="chevronLeft" size={14} />
-                  </button>
-                </Tooltip>
-
-                <div className={css.pageNumbers}>
-                  {buildPageRange(pagination.page, pagination.totalPages).map((entry, idx) => (
-                    entry === "ellipsis" ? (
-                      <span key={`ellipsis-${idx}`} className={css.pageEllipsis} aria-hidden="true">…</span>
-                    ) : (
-                      <button
-                        key={entry}
-                        type="button"
-                        className={entry === pagination.page ? css.pageBtnActive : css.pageBtn}
-                        aria-current={entry === pagination.page ? "page" : undefined}
-                        onClick={() => goToPage(entry)}
-                      >
-                        {entry}
-                      </button>
-                    )
-                  ))}
-                </div>
-
-                <Tooltip content={copy.next} side="top">
-                  <button
-                    type="button"
-                    className={css.pageBtn}
-                    disabled={pagination.page >= pagination.totalPages}
-                    aria-label={copy.next}
-                    onClick={() => goToPage(pagination.page + 1)}
-                  >
-                    <Icon name="chevronRight" size={14} />
-                  </button>
-                </Tooltip>
-
-                <form className={css.pageJumpForm} onSubmit={handleJumpSubmit}>
-                  <span className={css.pageJumpLabel}>{copy.jumpToPage}</span>
-                  <input placeholder={String(pagination.page)}
-                    type="number"
-                    min={1}
-                    max={pagination.totalPages}
-                    value={pageInput}
-                    aria-label={copy.jumpToPage}
-                    className={css.pageJumpInput}
-                    onChange={(e) => setPageInput(e.target.value)}
-                  />
-                  <span className={css.pageJumpTotal}>/ {pagination.totalPages}</span>
-                  <button type="submit" className={css.pageJumpBtn}>
-                    {copy.go}
-                  </button>
-                </form>
-              </div>
-            )}
-          </nav>
-        )}
+        <StudioPagination
+          page={pagination.page}
+          totalPages={pagination.totalPages}
+          total={pagination.total}
+          pageSize={pagination.limit}
+          itemCount={items.length}
+          clearParams={["asset"]}
+        />
       </div>
 
       <AssetPreviewDialog

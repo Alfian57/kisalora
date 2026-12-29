@@ -19,6 +19,8 @@ import {
   universes,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { cacheGetRaw, cacheSetRaw } from "@/lib/cache/cache-service";
+import { hashCachePart } from "@/lib/cache/tags";
 import { materializeAsset } from "@/modules/asset/storage";
 import { sampleVideoQuality, type VideoQualityIssue } from "./video-quality";
 import { getAssetStorage, userMediaObjectKey } from "@/modules/asset/storage-adapter";
@@ -224,15 +226,41 @@ async function readAssetBuffer(ownerUserId: string, universeId: string, assetId:
 }
 
 type CachedVisionEntry = {
-  expiresAt: number;
   overallScore: number | null;
   paletteScore: number;
   lightingScore: number;
   recommendations: string[];
 };
-const visionResultCache = new Map<string, CachedVisionEntry>();
-const VISION_CACHE_TTL_MS = 15 * 60_000;
+const VISION_CACHE_NS = "ai-vision";
+const VISION_CACHE_TTL_SECONDS = 15 * 60;
 const MAX_VISION_REFS = 3;
+
+async function readCachedVisionResult(cacheKey: string): Promise<CachedVisionEntry | null> {
+  const raw = await cacheGetRaw(VISION_CACHE_NS, hashCachePart(cacheKey));
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<CachedVisionEntry>;
+    if (
+      typeof parsed.paletteScore === "number"
+      && typeof parsed.lightingScore === "number"
+      && Array.isArray(parsed.recommendations)
+    ) {
+      return {
+        overallScore: typeof parsed.overallScore === "number" ? parsed.overallScore : null,
+        paletteScore: parsed.paletteScore,
+        lightingScore: parsed.lightingScore,
+        recommendations: parsed.recommendations.filter((r): r is string => typeof r === "string"),
+      };
+    }
+  } catch {
+    // Ignore malformed cached payload
+  }
+  return null;
+}
+
+async function writeCachedVisionResult(cacheKey: string, entry: CachedVisionEntry): Promise<void> {
+  await cacheSetRaw(VISION_CACHE_NS, hashCachePart(cacheKey), JSON.stringify(entry), VISION_CACHE_TTL_SECONDS);
+}
 
 export async function analyzeShotVisualConsistency(
   actorId: string,
@@ -410,8 +438,8 @@ export async function analyzeShotVisualConsistency(
   if (allowLiveVision) {
     const selectedVisionRefs = comparisons.slice(0, MAX_VISION_REFS);
     const cacheKey = `${shotAssetId}:${selectedVisionRefs.map((c) => c.referenceAssetId).sort().join(",")}`;
-    const cached = visionResultCache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) {
+    const cached = await readCachedVisionResult(cacheKey);
+    if (cached) {
       finalOverall = cached.overallScore;
       finalPalette = cached.paletteScore;
       finalLighting = cached.lightingScore;
@@ -539,9 +567,7 @@ export async function analyzeShotVisualConsistency(
           });
         }
 
-        if (visionResultCache.size > 200) visionResultCache.clear();
-        visionResultCache.set(cacheKey, {
-          expiresAt: Date.now() + VISION_CACHE_TTL_MS,
+        await writeCachedVisionResult(cacheKey, {
           overallScore: finalOverall,
           paletteScore: finalPalette,
           lightingScore: finalLighting,

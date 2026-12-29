@@ -141,7 +141,16 @@ export async function listRenderJobs(db: Database, ownerId: string, storyId?: st
   )).orderBy(desc(renderJobs.createdAt), desc(renderJobs.id)).limit(50);
 }
 
-export async function listRenderHistory(db: Database, ownerId: string, page: { cursor?: string; limit: number }) {
+export async function listRenderHistory(db: Database, ownerId: string, page: { cursor?: string; page?: number; limit: number }) {
+  const [{ value: total = 0 } = { value: 0 }] = await db
+    .select({ value: count() })
+    .from(renderJobs)
+    .where(eq(renderJobs.ownerUserId, ownerId));
+  const totalPages = Math.max(1, Math.ceil(total / page.limit));
+  const useCursor = Boolean(page.cursor && !page.page);
+  const currentPage = useCursor ? 1 : Math.min(Math.max(1, page.page ?? 1), totalPages);
+  const offset = useCursor ? 0 : (currentPage - 1) * page.limit;
+
   const rows = await db.select({
     ...publicFields,
     outputReadyAt: storedImages.readyAt,
@@ -154,12 +163,19 @@ export async function listRenderHistory(db: Database, ownerId: string, page: { c
     .leftJoin(storedImages, eq(storedImages.id, renderJobs.outputAssetId))
     .leftJoin(stories, and(sql`${stories.id}::text = ${renderJobs.manifest}->>'storyId'`,
       eq(stories.universeId, renderJobs.universeId), isNull(stories.deletedAt)))
-    .where(and(eq(renderJobs.ownerUserId, ownerId), page.cursor ? sql`
+    .where(and(eq(renderJobs.ownerUserId, ownerId), useCursor && page.cursor ? sql`
       (${renderJobs.createdAt}, ${renderJobs.id}) < (
         select created_at, id from render_jobs where owner_user_id = ${ownerId} and id = ${page.cursor}
       )
     ` : undefined))
-    .orderBy(desc(renderJobs.createdAt), desc(renderJobs.id)).limit(page.limit + 1);
+    .orderBy(desc(renderJobs.createdAt), desc(renderJobs.id)).limit(page.limit + 1).offset(offset);
   const items = rows.slice(0, page.limit);
-  return { items, nextCursor: rows.length > page.limit ? items.at(-1)?.id ?? null : null };
+  return {
+    items,
+    nextCursor: rows.length > page.limit ? items.at(-1)?.id ?? null : null,
+    total,
+    page: currentPage,
+    totalPages,
+    limit: page.limit,
+  };
 }

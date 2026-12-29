@@ -8,7 +8,9 @@ import { useBrowseUrl, useLocalBrowseSearch } from "@/app/browse-url";
 import { FieldCaption } from "@/app/form-fields";
 import { StudioActionDialog } from "@/app/studio-action-dialog";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
 import { Tooltip } from "@/app/studio-tooltip";
+import { useClientPagination } from "@/app/use-client-pagination";
 import dialogStyles from "@/app/dialog.module.css";
 import ui from "@/app/workspace.module.css";
 import { notifySuccess } from "@/lib/ui/toast";
@@ -94,6 +96,7 @@ export function AdminTemplatesConsole({ initialTemplates, sourceUniverses }: {
 
   const publishedCount = templates.filter((item) => item.published).length;
   const draftCount = templates.length - publishedCount;
+  const pagedVisible = useClientPagination(visible, 12);
 
   return (
     <div className={adminStyles.pageStack}>
@@ -110,15 +113,15 @@ export function AdminTemplatesConsole({ initialTemplates, sourceUniverses }: {
       {templates.length > 0 && (
         <div className={`${ui.panel} ${adminStyles.filterBar}`}>
           <div className={adminStyles.reviewTabs} role="tablist" aria-label={admin("templatesTitle")}>
-            <button type="button" role="tab" aria-selected={statusFilter === "all"} onClick={() => pushLocal({ status: null })}>
+            <button type="button" role="tab" aria-selected={statusFilter === "all"} onClick={() => pushLocal({ status: null }, true)}>
               <span>{isId ? "Semua" : "All"}</span>
               <span className={adminStyles.reviewTabCount}>{templates.length}</span>
             </button>
-            <button type="button" role="tab" aria-selected={statusFilter === "published"} onClick={() => pushLocal({ status: "published" })}>
+            <button type="button" role="tab" aria-selected={statusFilter === "published"} onClick={() => pushLocal({ status: "published" }, true)}>
               <span>{t("published")}</span>
               <span className={adminStyles.reviewTabCount}>{publishedCount}</span>
             </button>
-            <button type="button" role="tab" aria-selected={statusFilter === "draft"} onClick={() => pushLocal({ status: "draft" })}>
+            <button type="button" role="tab" aria-selected={statusFilter === "draft"} onClick={() => pushLocal({ status: "draft" }, true)}>
               <span>{t("draft")}</span>
               <span className={adminStyles.reviewTabCount}>{draftCount}</span>
             </button>
@@ -138,8 +141,9 @@ export function AdminTemplatesConsole({ initialTemplates, sourceUniverses }: {
       {error && <p className={dialogStyles.error} role="alert">{error}</p>}
 
       {visible.length ? (
-        <div className={adminStyles.templateGrid}>
-          {visible.map((item) => (
+        <>
+          <div className={adminStyles.templateGrid}>
+            {pagedVisible.items.map((item) => (
             <article key={item.id} className={adminStyles.templateCard}>
               <div className={adminStyles.templateCardTop}>
                 <h3>{item.name}</h3>
@@ -199,7 +203,16 @@ export function AdminTemplatesConsole({ initialTemplates, sourceUniverses }: {
               </div>
             </article>
           ))}
-        </div>
+          </div>
+          <StudioPagination
+            local
+            page={pagedVisible.pagination.page}
+            totalPages={pagedVisible.pagination.totalPages}
+            total={pagedVisible.pagination.total}
+            pageSize={pagedVisible.pagination.pageSize}
+            itemCount={pagedVisible.items.length}
+          />
+        </>
       ) : (
         <AdminEmpty
           icon={query ? "search" : "folder"}

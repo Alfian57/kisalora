@@ -90,16 +90,16 @@ export function WorkspaceBar({ base, brandLabel, name, avatarUrl, accountLabel, 
     </div>
     {children}
     {tools}
-    <Dropdown label={`${locale.toUpperCase()} — ${studio("locale")}`} align="end" className={styles.languagePicker}
-      summary={<span className={styles.languageSummary}><Icon name="globe" size={15} /><span>{locale.toUpperCase()}</span></span>}>
-      {routing.locales.map((language) => <a key={language} href={localePath(pathname, language)} lang={language}
-        aria-current={language === locale ? "page" : undefined} aria-disabled={switching || language === locale}
-        onClick={(event) => void changeLanguage(event, language)}>
-        <span>{studio(language === "en" ? "english" : "indonesian")}</span>
-        {locale === language && <Icon name="check" size={15} />}
-      </a>)}
-    </Dropdown>
-    <div data-tour="studio-account-menu">
+    <div className={styles.accountCluster} data-tour="studio-account-menu">
+      <Dropdown label={`${locale.toUpperCase()} — ${studio("locale")}`} align="end" className={styles.languagePicker}
+        summary={<span className={styles.languageSummary}><Icon name="globe" size={15} /><span>{locale.toUpperCase()}</span></span>}>
+        {routing.locales.map((language) => <a key={language} href={localePath(pathname, language)} lang={language}
+          aria-current={language === locale ? "page" : undefined} aria-disabled={switching || language === locale}
+          onClick={(event) => void changeLanguage(event, language)}>
+          <span>{studio(language === "en" ? "english" : "indonesian")}</span>
+          {locale === language && <Icon name="check" size={15} />}
+        </a>)}
+      </Dropdown>
       <Dropdown label={t("account")} align="end" summary={<UserAvatar name={name} avatarUrl={avatarUrl} size={30} className={styles.avatar} />}>
         <div className={styles.accountName}><strong>{name}</strong>{accountLabel && <span>{accountLabel}</span>}</div>
         {accountLinks}

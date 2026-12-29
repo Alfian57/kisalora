@@ -3,7 +3,7 @@ import { getDatabase } from "@/db/client";
 import { requireApiAdminAccount } from "@/lib/auth/session";
 import { apiResponse } from "@/lib/http";
 import { formatAppDateTime } from "@/lib/time/jakarta";
-import { listVoucherRedemptionLogs } from "@/modules/billing/vouchers";
+import { listVoucherRedemptionLogs, listVoucherRedemptionLogsPage } from "@/modules/billing/vouchers";
 
 const querySchema = z.object({
   code: z.string().trim().max(32).optional(),
@@ -12,6 +12,7 @@ const querySchema = z.object({
   mode: z.enum(["mock", "test", "live"]).optional(),
   from: z.iso.datetime().optional(),
   to: z.iso.datetime().optional(),
+  page: z.coerce.number().int().min(1).max(10_000).optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),
   format: z.enum(["json", "csv"]).optional(),
 });
@@ -112,8 +113,21 @@ export async function GET(request: Request) {
       mode: url.searchParams.get("mode") || undefined,
       from: url.searchParams.get("from") || undefined,
       to: url.searchParams.get("to") || undefined,
+      page: url.searchParams.get("page") || undefined,
       limit: url.searchParams.get("limit") || undefined,
     });
+    if (params.page !== undefined) {
+      return listVoucherRedemptionLogsPage(getDatabase(), {
+        voucherCode: params.code,
+        query: params.q,
+        status: params.status,
+        paymentMode: params.mode,
+        from: params.from ? new Date(params.from) : undefined,
+        to: params.to ? new Date(params.to) : undefined,
+        page: params.page,
+        limit: params.limit ?? 25,
+      });
+    }
     const items = await listVoucherRedemptionLogs(getDatabase(), {
       voucherCode: params.code,
       query: params.q,

@@ -1,12 +1,14 @@
 "use client";
 
-import { FieldCaption } from "@/app/form-fields";
 import { useRouter } from "next/navigation";
 import { useLocale } from "next-intl";
-import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
+import { useRef, useState, type PointerEvent } from "react";
+import { FieldCaption } from "@/app/form-fields";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
+import dialogStyles from "@/app/dialog.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import prodCss from "../production.module.css";
+import css from "./inpaint-mask-dialog.module.css";
 
 const MASK_W = 768;
 const MASK_H = 432;
@@ -24,7 +26,6 @@ export function InpaintMaskDialog({
 }) {
   const isId = useLocale() === "id";
   const router = useRouter();
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const [brushSize, setBrushSize] = useState(28);
@@ -34,16 +35,6 @@ export function InpaintMaskDialog({
   const [prompt, setPrompt] = useState("");
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    const el = dialogRef.current;
-    if (!el) return;
-    if (open) {
-      if (!el.open) el.showModal();
-    } else if (el.open) {
-      el.close();
-    }
-  }, [open]);
 
   function clearMask() {
     const ctx = canvasRef.current?.getContext("2d");
@@ -104,40 +95,32 @@ export function InpaintMaskDialog({
   }
 
   return (
-    <WorkspaceDialog
-      ref={dialogRef}
+    <StudioActionDialog
+      open={open}
       size="xl"
+      busy={busy}
       title={`${isId ? "Mask Inpaint Lokal:" : "Localized Mask Inpaint:"} ${assetName}`}
       onClose={onClose}
     >
-      <div style={{ display: "grid", gap: 10 }}>
-        <small style={{ color: "#8EC4A0" }}>
+      <div className={css.body}>
+        <small className={css.hint}>
           {isId
             ? "Usapkan kuas putih HANYA pada area yang ingin diperbaiki/dibersihkan. Area di luar mask tetap utuh (aturan 1-Pass Edit)."
             : "Paint white ONLY over the noisy/unwanted region to replace. Everything outside the mask stays intact (1-Pass Edit rule)."}
         </small>
 
-        <div
-          style={{
-            position: "relative",
-            width: "100%",
-            aspectRatio: "16 / 9",
-            borderRadius: 8,
-            overflow: "hidden",
-            background: "#101214",
-            border: "1px solid rgba(223, 190, 120, 0.35)",
-          }}
-        >
+        <div className={css.stage}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={`/api/v1/assets/${assetId}/content`}
             alt={assetName}
-            style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none" }}
+            className={css.previewImg}
           />
           <canvas
             ref={canvasRef}
             width={MASK_W}
             height={MASK_H}
+            className={css.canvas}
             onPointerDown={(e) => {
               setDrawing(true);
               drawAt(e);
@@ -147,19 +130,11 @@ export function InpaintMaskDialog({
             }}
             onPointerUp={() => setDrawing(false)}
             onPointerLeave={() => setDrawing(false)}
-            style={{
-              position: "absolute",
-              inset: 0,
-              width: "100%",
-              height: "100%",
-              cursor: "crosshair",
-              touchAction: "none",
-            }}
           />
         </div>
 
-        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 12.5 }}>
-          <label style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+        <div className={css.controls}>
+          <label className={css.controlGroup}>
             <FieldCaption required>Model</FieldCaption>
             <select required value={modelCode} disabled={busy} onChange={(e) => setModelCode(e.target.value as typeof modelCode)}>
               <option value="image-nano-banana-3">
@@ -170,7 +145,7 @@ export function InpaintMaskDialog({
               </option>
             </select>
           </label>
-          <label style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+          <label className={css.controlGroup}>
             <span>{isId ? "Ukuran Kuas" : "Brush Size"}</span>
             <input type="range" min={10} max={72} value={brushSize} onChange={(e) => setBrushSize(Number(e.target.value))} />
           </label>
@@ -181,24 +156,25 @@ export function InpaintMaskDialog({
 
         <label className="studioField">
           <FieldCaption required>{isId ? "Instruksi perbaikan" : "Inpaint instruction"}</FieldCaption>
-          <input required
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          maxLength={1500}
-          placeholder={
-            isId
-              ? "Instruksi perbaikan area mask (mis. hapus objek acak dan cocokkan lantai batu asli)..."
-              : "Inpaint instruction for masked area (e.g. remove artifact and match original stone floor)..."
-          }
-        />
+          <input
+            required
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            maxLength={1500}
+            placeholder={
+              isId
+                ? "Instruksi perbaikan area mask (mis. hapus objek acak dan cocokkan lantai batu asli)..."
+                : "Inpaint instruction for masked area (e.g. remove artifact and match original stone floor)..."
+            }
+          />
         </label>
 
-        <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12 }}>
+        <label className={css.consentRow}>
           <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
           <span>{isId ? "Setuju pemrosesan AI eksternal (Vertex AI / Alibaba Model Studio jika live mode aktif)" : "Accept external AI processing (Vertex AI / Alibaba Model Studio when live mode is active)"}</span>
         </label>
 
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+        <div className={dialogStyles.actions}>
           <button type="button" className={prodCss.btn} onClick={onClose}>
             {isId ? "Batal" : "Cancel"}
           </button>
@@ -212,6 +188,6 @@ export function InpaintMaskDialog({
           </button>
         </div>
       </div>
-    </WorkspaceDialog>
+    </StudioActionDialog>
   );
 }

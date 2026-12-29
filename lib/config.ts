@@ -4,12 +4,24 @@ import { isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 
 const databaseUrl = z.url({ protocol: /^postgres(?:ql)?$/ });
+const redisUrlSchema = z.url({ protocol: /^rediss?$/ });
 const optional = z.string().trim().min(1).optional();
 const generationModeInput = z.enum(["off", "mock", "live", "elevenlabs"]);
 export type GenerationProviderMode = "off" | "mock" | "live";
 const paymentMode = z.enum(["off", "mock", "test", "live"]);
 const storageBackend = z.enum(["local", "s3"]);
+const cacheBackendSchema = z.enum(["redis", "memory", "off"]);
+export type CacheBackend = z.infer<typeof cacheBackendSchema>;
 const logLevelSchema = z.enum(["debug", "info", "warn", "error", "silent"]);
+
+export type RedisCacheConfig = {
+  backend: CacheBackend;
+  url: string | undefined;
+  keyPrefix: string;
+  required: boolean;
+  connectTimeoutMs: number;
+  commandTimeoutMs: number;
+};
 
 export type LiveAiProvider = "elevenlabs" | "vertex" | "alibaba";
 
@@ -96,6 +108,41 @@ export function getDatabaseUrl() {
     throw new Error("Set DATABASE_URL to a PostgreSQL connection URL.");
   }
   return parsed.data;
+}
+
+function parseBoundedInt(raw: string | undefined, fallback: number, min: number, max: number): number {
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
+}
+
+export function getCacheConfig(): RedisCacheConfig {
+  const rawUrl = readEnv("REDIS_URL");
+  const defaultBackend: CacheBackend = rawUrl ? "redis" : "memory";
+  const backend = cacheBackendSchema.parse(readEnv("CACHE_BACKEND")?.toLowerCase() ?? defaultBackend);
+
+  let url: string | undefined;
+  if (backend === "redis") {
+    const parsed = redisUrlSchema.safeParse(rawUrl);
+    if (!parsed.success) {
+      throw new Error("Set REDIS_URL to a valid redis:// or rediss:// URL when CACHE_BACKEND=redis.");
+    }
+    const parsedUrl = new URL(parsed.data);
+    const isLoopback = ["localhost", "127.0.0.1", "[::1]", "::1"].includes(parsedUrl.hostname);
+    if (process.env.NODE_ENV === "production" && !isLoopback && !parsedUrl.password) {
+      throw new Error("REDIS_URL must include authentication credentials in production.");
+    }
+    url = parsed.data;
+  }
+
+  const deployment = deploymentName();
+  const keyPrefix = (readEnv("REDIS_KEY_PREFIX") ?? `kisalora:${deployment}:v1`).replace(/:+$/, "");
+  const required = readEnv("REDIS_REQUIRED") === "true";
+  const connectTimeoutMs = parseBoundedInt(readEnv("REDIS_CONNECT_TIMEOUT_MS"), 2_000, 250, 15_000);
+  const commandTimeoutMs = parseBoundedInt(readEnv("REDIS_COMMAND_TIMEOUT_MS"), 300, 50, 5_000);
+
+  return { backend, url, keyPrefix, required, connectTimeoutMs, commandTimeoutMs };
 }
 
 export function getStorageBackend() {

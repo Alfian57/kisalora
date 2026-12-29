@@ -5,8 +5,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BrowseSearchInput } from "@/app/browse-search-input";
 import { useBrowseUrl, useLocalBrowseSearch } from "@/app/browse-url";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
+import { ListRowsSkeleton } from "@/app/studio-skeletons";
 import { Tooltip } from "@/app/studio-tooltip";
 import workspace from "@/app/workspace.module.css";
+import { parsePageParam } from "@/lib/pagination";
 import type {
   AdminSupportSessionItem,
   AdminSupportSessionTranscript,
@@ -19,14 +22,14 @@ import styles from "./admin.module.css";
 export function SupportChatMonitor({
   initialMetrics,
   initialItems,
-  initialNextCursor,
+  initialPagination,
   locale,
   title,
   description,
 }: {
   initialMetrics: SupportChatMetrics;
   initialItems: AdminSupportSessionItem[];
-  initialNextCursor: string | null;
+  initialPagination: { page: number; totalPages: number; total: number; limit: number };
   locale: string;
   title: string;
   description: string;
@@ -36,11 +39,12 @@ export function SupportChatMonitor({
   const status = params.get("status") ?? "all";
   const actorType = params.get("actorType") ?? "all";
   const lang = params.get("locale") ?? "all";
+  const page = parsePageParam(params.get("page"), initialPagination.page);
   const { query: q, onSearch } = useLocalBrowseSearch("q");
 
   const [metrics, setMetrics] = useState(initialMetrics);
   const [items, setItems] = useState(initialItems);
-  const [nextCursor, setNextCursor] = useState(initialNextCursor);
+  const [pagination, setPagination] = useState(initialPagination);
   const [busy, setBusy] = useState(false);
 
   const [selectedId, setSelectedId] = useState<string | null>(params.get("session"));
@@ -61,8 +65,7 @@ export function SupportChatMonitor({
     actorType: string;
     lang: string;
     q: string;
-    cursor?: string | null;
-    append?: boolean;
+    page: number;
   }) => {
     setBusy(true);
     try {
@@ -71,29 +74,42 @@ export function SupportChatMonitor({
       if (opts.actorType !== "all") searchParams.set("actorType", opts.actorType);
       if (opts.lang !== "all") searchParams.set("locale", opts.lang);
       if (opts.q.trim()) searchParams.set("q", opts.q.trim());
-      if (opts.cursor) searchParams.set("cursor", opts.cursor);
+      searchParams.set("page", String(opts.page));
+      searchParams.set("limit", String(initialPagination.limit));
       const res = await fetch(`/api/v1/admin/support-chat/logs?${searchParams.toString()}`, {
         cache: "no-store",
       });
       if (!res.ok) return;
       const json = (await res.json()) as {
-        data: { metrics: SupportChatMetrics; items: AdminSupportSessionItem[]; nextCursor: string | null };
+        data: {
+          metrics: SupportChatMetrics;
+          items: AdminSupportSessionItem[];
+          total: number;
+          page: number;
+          totalPages: number;
+          limit: number;
+        };
       };
       setMetrics(json.data.metrics);
-      setItems((prev) => (opts.append ? [...prev, ...json.data.items] : json.data.items));
-      setNextCursor(json.data.nextCursor);
+      setItems(json.data.items);
+      setPagination({
+        page: json.data.page,
+        totalPages: json.data.totalPages,
+        total: json.data.total,
+        limit: json.data.limit,
+      });
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [initialPagination.limit]);
 
   useEffect(() => {
     if (!mountedFilterRef.current) {
       mountedFilterRef.current = true;
-      if (status === "all" && actorType === "all" && lang === "all" && !q) return;
+      return;
     }
-    void fetchSessions({ status, actorType, lang, q, append: false });
-  }, [actorType, fetchSessions, lang, q, status]);
+    void fetchSessions({ status, actorType, lang, q, page });
+  }, [actorType, fetchSessions, lang, page, q, status]);
 
   const openSession = useCallback(async (sessionId: string, syncUrl = true) => {
     const req = ++transcriptRequest.current;
@@ -175,7 +191,7 @@ export function SupportChatMonitor({
         <select
           aria-label={isId ? "Status respons" : "Response status"}
           value={status}
-          onChange={(e) => pushLocal({ status: e.target.value === "all" ? null : e.target.value })}
+          onChange={(e) => pushLocal({ status: e.target.value === "all" ? null : e.target.value }, true)}
         >
           <option value="all">{isId ? "Semua status" : "All statuses"}</option>
           <option value="answered">{isId ? "Terjawab" : "Answered"}</option>
@@ -189,7 +205,7 @@ export function SupportChatMonitor({
         <select
           aria-label={isId ? "Tipe pengunjung" : "Visitor type"}
           value={actorType}
-          onChange={(e) => pushLocal({ actorType: e.target.value === "all" ? null : e.target.value })}
+          onChange={(e) => pushLocal({ actorType: e.target.value === "all" ? null : e.target.value }, true)}
         >
           <option value="all">{isId ? "Semua pengguna" : "All visitors"}</option>
           <option value="authenticated">{isId ? "Pengguna login" : "Signed-in users"}</option>
@@ -199,7 +215,7 @@ export function SupportChatMonitor({
         <select
           aria-label={isId ? "Bahasa" : "Language"}
           value={lang}
-          onChange={(e) => pushLocal({ locale: e.target.value === "all" ? null : e.target.value })}
+          onChange={(e) => pushLocal({ locale: e.target.value === "all" ? null : e.target.value }, true)}
         >
           <option value="all">{isId ? "Semua bahasa" : "All languages"}</option>
           <option value="id">Indonesia (ID)</option>
@@ -222,7 +238,7 @@ export function SupportChatMonitor({
             className={styles.iconActionBtn}
             aria-label={isId ? "Muat ulang sesi" : "Refresh sessions"}
             disabled={busy}
-            onClick={() => void fetchSessions({ status, actorType, lang, q, append: false })}
+            onClick={() => void fetchSessions({ status, actorType, lang, q, page })}
           >
             <Icon name="refresh" size={15} />
           </button>
@@ -231,7 +247,9 @@ export function SupportChatMonitor({
 
       <div className={styles.chatMonitorGrid}>
         <section className={styles.chatSessionList} aria-label={isId ? "Daftar sesi chat" : "Chat sessions"}>
-          {items.length ? (
+          {busy ? (
+            <ListRowsSkeleton label={isId ? "Memuat sesi chat…" : "Loading chat sessions…"} rows={5} compact />
+          ) : items.length ? (
             <>
               {items.map((item) => {
                 const actor = item.userEmail
@@ -268,16 +286,15 @@ export function SupportChatMonitor({
                   </button>
                 );
               })}
-              {nextCursor && (
-                <button
-                  type="button"
-                  className={workspace.secondary}
-                  disabled={busy}
-                  onClick={() => void fetchSessions({ status, actorType, lang, q, cursor: nextCursor, append: true })}
-                >
-                  {busy ? (isId ? "Memuat..." : "Loading...") : (isId ? "Muat sesi lainnya" : "Load more sessions")}
-                </button>
-              )}
+              <StudioPagination
+                compact
+                local
+                page={pagination.page}
+                totalPages={pagination.totalPages}
+                total={pagination.total}
+                pageSize={pagination.limit}
+                itemCount={items.length}
+              />
             </>
           ) : (
             <AdminEmpty

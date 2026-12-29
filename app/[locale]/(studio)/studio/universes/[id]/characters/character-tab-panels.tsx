@@ -19,7 +19,7 @@ import {
 } from "../ai/reference-gallery-picker";
 import { Still, type Option } from "../creative-ui";
 import { EntityConnectionsPanel } from "../entity-connections-panel";
-import { StudioHubEmpty } from "../../hub/studio-hub-ui";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import type { Person, Usage } from "../reference-data";
 import prodCss from "../production.module.css";
 import css from "./character-tabs.module.css";

@@ -96,6 +96,33 @@ export async function listOpenBillingReviews(role: string) {
     .where(isNull(billingReviews.resolvedAt)).orderBy(desc(billingReviews.createdAt)).limit(30);
 }
 
+export async function listOpenBillingReviewsPage(role: string, options: { page?: number; limit?: number } = {}) {
+  if (role !== "admin") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+  const db = getDatabase();
+  const limit = Math.min(Math.max(options.limit ?? 20, 1), 100);
+  const where = isNull(billingReviews.resolvedAt);
+  const [{ value: total = 0 } = { value: 0 }] = await db
+    .select({ value: sql<number>`count(*)::int` })
+    .from(billingReviews)
+    .where(where);
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const currentPage = Math.min(Math.max(1, options.page ?? 1), totalPages);
+  const items = await db.select({
+    id: billingReviews.id, ownerUserId: billingReviews.ownerUserId, email: user.email,
+    intentId: checkoutIntents.id, providerPaymentId: billingReviews.providerPaymentId,
+    reasonCode: billingReviews.reasonCode,
+    kind: checkoutIntents.kind, code: checkoutIntents.code,
+    priceCents: checkoutIntents.priceCents, currency: checkoutIntents.currency, providerMode: billingReviews.paymentMode,
+    createdAt: billingReviews.createdAt,
+  }).from(billingReviews).innerJoin(user, eq(user.id, billingReviews.ownerUserId))
+    .leftJoin(checkoutIntents, eq(checkoutIntents.id, billingReviews.intentId))
+    .where(where)
+    .orderBy(desc(billingReviews.createdAt), desc(billingReviews.id))
+    .limit(limit)
+    .offset((currentPage - 1) * limit);
+  return { items, total, page: currentPage, totalPages, limit };
+}
+
 export async function adminOperations(role: string) {
   if (role !== "admin") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
   const db = getDatabase();

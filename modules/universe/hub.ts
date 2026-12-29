@@ -18,6 +18,7 @@ export const projectHubQuery = z.object({
   sort: z.enum(["recent", "last", "byName", "newest"]).default("recent"),
   layout: z.enum(["grid", "list"]).default("grid"),
   cursor: z.uuid().optional(),
+  page: z.coerce.number().int().min(1).max(10_000).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(24),
 });
 export type ProjectHubQuery = z.output<typeof projectHubQuery>;
@@ -219,8 +220,13 @@ export async function getProjectHubPage(userId: string, query: ProjectHubQuery, 
     foldersPromise, countsPromise, totalPromise, resumePromise,
   ]);
 
+  const totalPages = Math.max(1, Math.ceil(total / query.limit));
+  const useCursor = Boolean(query.cursor && !query.page);
+  const currentPage = useCursor ? 1 : Math.min(Math.max(1, query.page ?? 1), totalPages);
+  const offset = useCursor ? 0 : (currentPage - 1) * query.limit;
+
   let cursorWhere = undefined;
-  if (query.cursor) {
+  if (useCursor && query.cursor) {
     const [anchor] = await projectSummary(userId).where(and(where, eq(universes.id, query.cursor))).limit(1);
     if (anchor) {
       if (query.sort === "byName") {
@@ -238,15 +244,17 @@ export async function getProjectHubPage(userId: string, query: ProjectHubQuery, 
   }
   const lastOpenedSort = sql<Date>`coalesce(${universePreferences.lastOpenedAt}, 'epoch'::timestamptz)`;
   const ordered = projectSummary(userId).where(and(where, cursorWhere));
-  const rows = await (query.sort === "byName"
+  const sorted = query.sort === "byName"
     ? ordered.orderBy(asc(universes.name), asc(universes.id))
     : query.sort === "newest" ? ordered.orderBy(desc(universes.createdAt), desc(universes.id))
       : query.sort === "last" ? ordered.orderBy(desc(lastOpenedSort), desc(universes.id))
-        : ordered.orderBy(desc(projectUpdatedAt), desc(universes.id))).limit(query.limit + 1);
+        : ordered.orderBy(desc(projectUpdatedAt), desc(universes.id));
+  const rows = await sorted.limit(query.limit + 1).offset(offset);
   const projects = rows.slice(0, query.limit);
   const [all, favorites, shared, archived] = counts;
   return {
     folders, projects, resume: resume ?? null, total,
+    page: currentPage, totalPages, limit: query.limit,
     counts: { all, favorites, shared, archived },
     nextCursor: rows.length > query.limit ? projects.at(-1)?.id ?? null : null,
   };

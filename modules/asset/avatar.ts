@@ -7,6 +7,8 @@ import sharp from "sharp";
 import type { Database } from "@/db/connect";
 import { creatorProfiles, organizationMembers, universeMembers, universes, user } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { invalidateCacheTags } from "@/lib/cache/cache-service";
+import { CacheTag } from "@/lib/cache/tags";
 import { getStorageBackend } from "@/lib/config";
 import { assertSafePublicHttpsUrl } from "@/lib/net/ssrf";
 import {
@@ -192,6 +194,15 @@ async function storeNormalizedAvatarBuffer(db: Database, userId: string, raw: Bu
     await storage.delete(userAvatarObjectKey(normalizedUserId, oldId)).catch(() => undefined);
   }
 
+  const [profile] = await db
+    .select({ slug: creatorProfiles.slug })
+    .from(creatorProfiles)
+    .where(eq(creatorProfiles.ownerUserId, normalizedUserId))
+    .limit(1);
+  if (profile?.slug) {
+    await invalidateCacheTags([CacheTag.portfolioCreator(profile.slug)], { revalidateNext: true }).catch(() => undefined);
+  }
+
   return {
     avatarId,
     avatarUrl: `/api/v1/users/${encodeURIComponent(normalizedUserId)}/avatar?v=${encodeURIComponent(avatarId)}`,
@@ -251,6 +262,14 @@ export async function deleteUserAvatar(db: Database, userId: string) {
   const oldId = parseAvatarId(previousImage);
   if (oldId) {
     await getAssetStorage().delete(userAvatarObjectKey(normalizedUserId, oldId)).catch(() => undefined);
+  }
+  const [profile] = await db
+    .select({ slug: creatorProfiles.slug })
+    .from(creatorProfiles)
+    .where(eq(creatorProfiles.ownerUserId, normalizedUserId))
+    .limit(1);
+  if (profile?.slug) {
+    await invalidateCacheTags([CacheTag.portfolioCreator(profile.slug)], { revalidateNext: true }).catch(() => undefined);
   }
   return { deleted: true, avatarUrl: userAvatarUrl(normalizedUserId, nextImage) };
 }

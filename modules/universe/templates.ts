@@ -4,6 +4,8 @@ import { and, count, desc, eq, isNull } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import { auditLogs, marketplaceListings, marketplacePurchases, projectTemplates, universes, user } from "@/db/schema";
 import { ApiError } from "@/lib/http";
+import { cachedRead, invalidateCacheTags } from "@/lib/cache/cache-service";
+import { CacheTag } from "@/lib/cache/tags";
 import { copyUniverseAssetToTemplate, removeTemplateStorage } from "@/modules/asset/storage";
 import {
   type AdminCreateTemplateInput,
@@ -64,9 +66,28 @@ function toSummary(row: {
 const missing = () => new ApiError(404, "NOT_FOUND", "errors.notFound");
 const conflict = () => new ApiError(409, "REVISION_CONFLICT", "errors.revisionConflict");
 
+async function listCachedGlobalTemplates(): Promise<TemplateSummary[]> {
+  return cachedRead({
+    namespace: "templates",
+    key: "global-published",
+    tags: [CacheTag.globalTemplates],
+    ttlSeconds: 1_800,
+    staleSeconds: 600,
+    l1TtlSeconds: 15,
+    loader: async () => {
+      const rows = await getDatabase()
+        .select(summaryFields)
+        .from(projectTemplates)
+        .where(and(eq(projectTemplates.scope, "global"), eq(projectTemplates.published, true)))
+        .orderBy(desc(projectTemplates.updatedAt), desc(projectTemplates.id));
+      return rows.map(toSummary);
+    },
+  });
+}
+
 export async function listAvailableTemplates(userId: string) {
   const db = getDatabase();
-  const [personalRows, purchasedRows, globalRows] = await Promise.all([
+  const [personalRows, purchasedRows, globalTemplates] = await Promise.all([
     db.select(summaryFields).from(projectTemplates)
       .where(and(eq(projectTemplates.scope, "personal"), eq(projectTemplates.ownerUserId, userId)))
       .orderBy(desc(projectTemplates.updatedAt), desc(projectTemplates.id)),
@@ -76,15 +97,13 @@ export async function listAvailableTemplates(userId: string) {
       .innerJoin(projectTemplates, eq(projectTemplates.id, marketplaceListings.templateId))
       .where(eq(marketplacePurchases.buyerUserId, userId))
       .orderBy(desc(marketplacePurchases.createdAt)),
-    db.select(summaryFields).from(projectTemplates)
-      .where(and(eq(projectTemplates.scope, "global"), eq(projectTemplates.published, true)))
-      .orderBy(desc(projectTemplates.updatedAt), desc(projectTemplates.id)),
+    listCachedGlobalTemplates(),
   ]);
   const seen = new Set(personalRows.map((r) => r.id));
   const combinedPersonal = [...personalRows, ...purchasedRows.filter((r) => !seen.has(r.id))];
   return {
     personal: combinedPersonal.map((row) => ({ ...toSummary(row), canEdit: seen.has(row.id) })),
-    global: globalRows.map(toSummary),
+    global: globalTemplates,
   };
 }
 
@@ -297,6 +316,9 @@ export async function createGlobalTemplate(
       });
 
       return toSummary(created);
+    }).then(async (summary) => {
+      await invalidateCacheTags([CacheTag.globalTemplates]);
+      return summary;
     });
   } catch (error) {
     if (copiedMedia) await removeTemplateStorage(templateId).catch(() => undefined);
@@ -310,7 +332,7 @@ export async function updateGlobalTemplate(
   input: AdminUpdateTemplateInput,
 ): Promise<TemplateSummary> {
   const { revision, ...changes } = input;
-  return getDatabase().transaction(async (tx) => {
+  const updated = await getDatabase().transaction(async (tx) => {
     const [existing] = await tx.select({ revision: projectTemplates.revision })
       .from(projectTemplates)
       .where(and(eq(projectTemplates.id, templateId), eq(projectTemplates.scope, "global")))
@@ -318,7 +340,7 @@ export async function updateGlobalTemplate(
     if (!existing) throw missing();
     if (existing.revision !== revision) throw conflict();
 
-    const [updated] = await tx.update(projectTemplates).set({
+    const [row] = await tx.update(projectTemplates).set({
       ...changes,
       revision: revision + 1,
       updatedAt: new Date(),
@@ -328,12 +350,14 @@ export async function updateGlobalTemplate(
       actorUserId: adminId,
       action: "template.global.updated",
       entityType: "project_template",
-      entityId: updated.id,
-      details: { name: updated.name, published: updated.published, revision: updated.revision },
+      entityId: row.id,
+      details: { name: row.name, published: row.published, revision: row.revision },
     });
 
-    return toSummary(updated);
+    return toSummary(row);
   });
+  await invalidateCacheTags([CacheTag.globalTemplates]);
+  return updated;
 }
 
 export async function deleteGlobalTemplate(adminId: string, templateId: string) {
@@ -354,5 +378,6 @@ export async function deleteGlobalTemplate(adminId: string, templateId: string) 
   });
 
   await removeTemplateStorage(templateId).catch(() => undefined);
+  await invalidateCacheTags([CacheTag.globalTemplates]);
   return { id: deleted.id, deleted: true as const };
 }

@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { z } from "zod";
-import { PageLoading } from "@/app/loading-state";
+import { HubPageSkeleton } from "@/app/studio-skeletons";
 import { requireAccount } from "@/lib/auth/session";
 import { listPublishedPortfolios, readPortfolioWorkspace } from "@/modules/portfolio/service";
 import { PortfolioWorkspace } from "./portfolio-controls";
@@ -46,7 +46,7 @@ export const instant = false;
 export default async function PortfolioSettingsPage({ searchParams }: { searchParams: SearchParams }) {
   const t = await getTranslations("portfolio");
   return (
-    <Suspense fallback={<PageLoading label={t("loading")} />}>
+    <Suspense fallback={<HubPageSkeleton label={t("loading")} variant="profile" tabs={2} />}>
       <PortfolioSettingsContent searchParams={searchParams} />
     </Suspense>
   );

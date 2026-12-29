@@ -2,7 +2,7 @@ import { Suspense, type ReactNode } from "react";
 import { NextIntlClientProvider } from "next-intl";
 import { getMessages, getTranslations } from "next-intl/server";
 import { BrowseUrlProvider } from "@/app/browse-url";
-import { PageLoading } from "@/app/loading-state";
+import { AppShellSkeleton, HubPageSkeleton } from "@/app/studio-skeletons";
 import { getDatabase } from "@/db/client";
 import type { Locale } from "@/i18n/routing";
 import { accountCanChangePassword, type getAccount } from "@/lib/auth/session";
@@ -23,7 +23,7 @@ export async function CreatorPageShell({
   children,
 }: {
   locale: Locale;
-  path: string;
+  path: "" | `/${string}`;
   isOwner: boolean;
   account: Awaited<ReturnType<typeof getAccount>>;
   children: ReactNode;
@@ -70,7 +70,7 @@ export async function CreatorPageShell({
         </a>
         <NextIntlClientProvider locale={locale} messages={studioMessages}>
           <div className={chrome.studio} data-studio="">
-            <Suspense fallback={<PageLoading label={messages.studio.loading} />}>
+            <Suspense fallback={<AppShellSkeleton label={messages.studio.loading} variant="studio" />}>
               <StudioRoot account={studioAccount} sidebar={sidebar}>
                 <div className={css.studioPage} id="main-content" tabIndex={-1}>
                   {children}
@@ -91,7 +91,7 @@ export async function CreatorPageShell({
       <LandingHeader path={path} />
       <NextIntlClientProvider locale={locale} messages={{ dialogs: messages.dialogs }}>
         <div className={`${chrome.studio} ${css.publicShell}`} data-studio="">
-          <Suspense fallback={<PageLoading label={messages.studio.loading} />}>
+          <Suspense fallback={<HubPageSkeleton label={messages.studio.loading} variant="profile" tabs={2} />}>
             <BrowseUrlProvider>
               <main className={css.publicPage} id="main-content" tabIndex={-1}>
                 {children}

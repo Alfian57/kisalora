@@ -173,6 +173,7 @@ export function AssetColumns({
     <ResizableColumns
       storageKey="assets"
       left={{
+        tourId: "assets-library",
         title: leftTitle,
         icon: "folder",
         defaultWidth: 252,
@@ -202,6 +203,7 @@ export function AssetColumns({
           draftLabel={draftLabel}
         />
       }
+      rightStackTourId="assets-inspector"
       right={[
         {
           id: "inspector",
@@ -212,7 +214,7 @@ export function AssetColumns({
           maxWidth: 540,
           defaultHeightRatio: 0.6,
           content: (
-            <div className={css.stack} data-tour="assets-inspector">
+            <div className={css.stack}>
               {shownAsset ? (
                 <>
                   {previewEntry && (

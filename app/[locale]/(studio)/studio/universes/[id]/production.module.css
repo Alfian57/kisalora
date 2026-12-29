@@ -16,10 +16,16 @@
   color-scheme: dark;
 }
 .loadingWorkspace { min-height: var(--studio-height); background: var(--studio-bg); color: var(--studio-text); }
-.loadingTools { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 8px 14px; background: var(--studio-panel); border-bottom: 1px solid var(--studio-border); }
+.loadingTools { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 16px; background: var(--studio-panel); border-bottom: 1px solid var(--studio-border); }
 .loadingHeading { width: min(13rem, 42%); height: 21px; margin-inline-end: auto; }
 .loadingAction { width: 86px; height: 34px; }
-.loadingColumns { display: grid; grid-template-columns: clamp(192px, 16vw, 282px) minmax(0, 1fr) clamp(302px, 23vw, 416px); min-height: calc(var(--studio-height) - 50px); }
+.loadingColumns { display: grid; grid-template-columns: clamp(192px, 16vw, 282px) minmax(0, 1fr) clamp(302px, 23vw, 416px); min-height: calc(var(--studio-height) - 52px); }
+.loadingColumnsTwo { display: grid; grid-template-columns: clamp(192px, 16vw, 282px) minmax(0, 1fr); min-height: calc(var(--studio-height) - 52px); }
+.loadingColumnsCanvas { display: grid; grid-template-columns: minmax(0, 1fr) clamp(302px, 24vw, 420px); min-height: calc(var(--studio-height) - 52px); }
+.loadingAssetGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; }
+.loadingAssetCard { display: grid; gap: 8px; padding: 10px; border-radius: 8px; background: var(--studio-panel); border: 1px solid var(--studio-border); }
+.loadingAssetThumb { width: 100%; aspect-ratio: 16 / 10; border-radius: 6px; }
+.loadingCanvas { width: 100%; min-height: 460px; height: 100%; border-radius: 10px; }
 .loadingBrowser, .loadingInspector { display: grid; align-content: start; gap: 10px; padding: 14px 10px; background: var(--studio-panel); }
 .loadingBrowser { border-inline-end: 1px solid var(--studio-border); }
 .loadingInspector { border-inline-start: 1px solid var(--studio-border); padding: 16px; }
@@ -234,11 +240,26 @@
 .pair { grid-template-columns: repeat(auto-fit, minmax(min(100%, 124px), 1fr)); }
 .gallery { grid-template-columns: repeat(auto-fill, minmax(min(100%, 152px), 1fr)); }
 .cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 16px; }
+.storiesBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.storiesBar > :first-child {
+  flex: 1 1 240px;
+  max-width: 360px;
+}
 .episodeGrid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 390px));
   gap: 16px;
   align-content: start;
+}
+.episodeGrid[data-list="true"] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
 }
 .episodeCard {
   display: flex;
@@ -249,6 +270,27 @@
   background: var(--pane);
   border: var(--line);
   transition: border-color .15s, transform .15s;
+}
+.episodeGrid[data-list="true"] .episodeCard {
+  display: grid;
+  grid-template-columns: minmax(120px, 180px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+}
+.episodeGrid[data-list="true"] .episodeActions {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+  justify-content: flex-end;
+}
+@media (max-width: 760px) {
+  .episodeGrid[data-list="true"] .episodeCard {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .episodeGrid[data-list="true"] .episodeActions {
+    justify-content: flex-start;
+  }
 }
 .episodeCard:hover {
   border-color: color-mix(in srgb, var(--sun) 45%, var(--studio-border));

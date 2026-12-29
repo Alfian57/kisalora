@@ -8,9 +8,13 @@ import { useBrowseUrl, useLocalBrowseSearch } from "@/app/browse-url";
 import { FieldCaption } from "@/app/form-fields";
 import { StudioActionDialog } from "@/app/studio-action-dialog";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
+import { TableRowsSkeleton } from "@/app/studio-skeletons";
 import { Tooltip } from "@/app/studio-tooltip";
+import { useClientPagination } from "@/app/use-client-pagination";
 import dialogStyles from "@/app/dialog.module.css";
 import workspace from "@/app/workspace.module.css";
+import { parsePageParam } from "@/lib/pagination";
 import { formatAppDateTime, parseJakartaDateTime } from "@/lib/time/jakarta";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { adminRequest } from "./admin-api";
@@ -74,12 +78,14 @@ export type VoucherLogRow = {
 export function VouchersConsole({
   initialVouchers,
   initialLogs = [],
+  initialLogsPagination,
   locale,
   title,
   description,
 }: {
   initialVouchers: AdminVoucherItem[];
   initialLogs?: VoucherLogRow[];
+  initialLogsPagination?: { page: number; totalPages: number; total: number; limit: number };
   locale: string;
   title: string;
   description: string;
@@ -90,42 +96,60 @@ export function VouchersConsole({
   const { params, pushLocal } = useBrowseUrl();
   const activeTab: "vouchers" | "logs" = params.get("tab") === "logs" ? "logs" : "vouchers";
   const logStatus = params.get("status") ?? "";
+  const urlPage = parsePageParam(params.get("page"), initialLogsPagination?.page ?? 1);
   const { query: logQuery, onSearch: onLogSearch } = useLocalBrowseSearch("q");
 
   const [vouchers, setVouchers] = useState(initialVouchers);
   const [logs, setLogs] = useState<VoucherLogRow[]>(initialLogs);
+  const [logsPagination, setLogsPagination] = useState(
+    initialLogsPagination ?? { page: 1, totalPages: 1, total: initialLogs.length, limit: 25 },
+  );
   const [loadingLogs, setLoadingLogs] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [editingDodo, setEditingDodo] = useState<AdminVoucherItem | null>(null);
   const [editingDodoValue, setEditingDodoValue] = useState("");
   const [savingDodo, setSavingDodo] = useState(false);
   const initializedLogsRef = useRef(false);
+  const pagedVouchers = useClientPagination(vouchers, 15, "page");
 
-  const refreshLogs = useCallback(async (q: string, st: string) => {
+  const refreshLogs = useCallback(async (q: string, st: string, targetPage: number) => {
     setLoadingLogs(true);
     try {
       const qs = new URLSearchParams();
       if (q.trim()) qs.set("q", q.trim());
       if (st) qs.set("status", st);
+      qs.set("page", String(targetPage));
+      qs.set("limit", String(initialLogsPagination?.limit ?? 25));
       const res = await fetch(`/api/v1/admin/vouchers/logs?${qs.toString()}`, { cache: "no-store" });
       if (res.ok) {
-        const json = (await res.json()) as { data?: { items: VoucherLogRow[] } };
-        if (json.data?.items) setLogs(json.data.items);
+        const json = (await res.json()) as {
+          data?: { items: VoucherLogRow[]; total?: number; page?: number; totalPages?: number; limit?: number };
+        };
+        if (json.data?.items) {
+          setLogs(json.data.items);
+          if (typeof json.data.total === "number" && typeof json.data.totalPages === "number") {
+            setLogsPagination({
+              page: json.data.page ?? targetPage,
+              totalPages: json.data.totalPages,
+              total: json.data.total,
+              limit: json.data.limit ?? (initialLogsPagination?.limit ?? 25),
+            });
+          }
+        }
       }
     } finally {
       setLoadingLogs(false);
     }
-  }, []);
+  }, [initialLogsPagination?.limit]);
 
   useEffect(() => {
     if (activeTab !== "logs") return;
-    if (!initializedLogsRef.current && !logQuery && !logStatus) {
+    if (!initializedLogsRef.current) {
       initializedLogsRef.current = true;
       return;
     }
-    initializedLogsRef.current = true;
-    void refreshLogs(logQuery, logStatus);
-  }, [activeTab, logQuery, logStatus, refreshLogs]);
+    void refreshLogs(logQuery, logStatus, urlPage);
+  }, [activeTab, logQuery, logStatus, urlPage, refreshLogs]);
 
   async function toggleActive(item: AdminVoucherItem) {
     try {
@@ -190,7 +214,7 @@ export function VouchersConsole({
           type="button"
           role="tab"
           aria-selected={activeTab === "vouchers"}
-          onClick={() => pushLocal({ tab: null, q: null, status: null })}
+          onClick={() => pushLocal({ tab: null, q: null, status: null }, true)}
         >
           <span>{isId ? "Kelola Voucher" : "Manage Vouchers"}</span>
           <span className={styles.reviewTabCount}>{vouchers.length}</span>
@@ -199,10 +223,10 @@ export function VouchersConsole({
           type="button"
           role="tab"
           aria-selected={activeTab === "logs"}
-          onClick={() => pushLocal({ tab: "logs" })}
+          onClick={() => pushLocal({ tab: "logs" }, true)}
         >
           <span>{isId ? "Log Klaim Voucher" : "Voucher Claim Logs"}</span>
-          <span className={styles.reviewTabCount}>{logs.length}</span>
+          <span className={styles.reviewTabCount}>{logsPagination.total}</span>
         </button>
       </div>
 
@@ -222,7 +246,7 @@ export function VouchersConsole({
             <select
               aria-label={isId ? "Filter status klaim" : "Filter claim status"}
               value={logStatus}
-              onChange={(e) => pushLocal({ status: e.target.value || null })}
+              onChange={(e) => pushLocal({ status: e.target.value || null }, true)}
             >
               <option value="">{isId ? "Semua status" : "All statuses"}</option>
               <option value="REDEEMED">REDEEMED</option>
@@ -237,7 +261,7 @@ export function VouchersConsole({
                 className={styles.iconActionBtn}
                 aria-label={isId ? "Muat ulang log" : "Refresh logs"}
                 disabled={loadingLogs}
-                onClick={() => void refreshLogs(logQuery, logStatus)}
+                onClick={() => void refreshLogs(logQuery, logStatus, urlPage)}
               >
                 <Icon name="refresh" size={15} />
               </button>
@@ -248,7 +272,9 @@ export function VouchersConsole({
             </a>
           </div>
 
-          {logs.length === 0 ? (
+          {loadingLogs ? (
+            <TableRowsSkeleton label={isId ? "Memuat log klaim voucher…" : "Loading voucher claim logs…"} cols={8} rows={6} />
+          ) : logs.length === 0 ? (
             <AdminEmpty
               icon="clock"
               title={isId ? "Belum ada log klaim voucher" : "No voucher claim logs yet"}
@@ -302,11 +328,19 @@ export function VouchersConsole({
               </table>
             </div>
           )}
+          <StudioPagination
+            local
+            page={logsPagination.page}
+            totalPages={logsPagination.totalPages}
+            total={logsPagination.total}
+            pageSize={logsPagination.limit}
+            itemCount={logs.length}
+          />
         </section>
       ) : vouchers.length ? (
         <section className={styles.sectionStack} aria-label={isId ? "Daftar voucher" : "Voucher list"}>
           <div className={styles.modelList}>
-            {vouchers.map((v) => {
+            {pagedVouchers.items.map((v) => {
               const summary = v.isFreePlanVoucher
                 ? "100% FREE ($0.00 + $0 tax)"
                 : v.discountType === "fixed"
@@ -387,6 +421,14 @@ export function VouchersConsole({
               );
             })}
           </div>
+          <StudioPagination
+            local
+            page={pagedVouchers.pagination.page}
+            totalPages={pagedVouchers.pagination.totalPages}
+            total={pagedVouchers.pagination.total}
+            pageSize={pagedVouchers.pagination.pageSize}
+            itemCount={pagedVouchers.items.length}
+          />
         </section>
       ) : (
         <AdminEmpty

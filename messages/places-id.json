@@ -137,5 +137,31 @@
     "restricted": "Terbatas",
     "blocked": "Terputus",
     "hidden": "Tersembunyi"
+  },
+  "golden3Title": "3 Aturan Emas Lokasi & Smoke Test",
+  "golden3LightOk": "Cahaya Logis",
+  "golden3LightUnset": "Cahaya belum diisi",
+  "golden3AnchorOk": "Jangkar Spasial",
+  "golden3AnchorUnset": "Jangkar belum diisi",
+  "golden3AnchorLabel": "Jangkar",
+  "golden3LightLabel": "Cahaya",
+  "smokeConsent": "Setuju pemrosesan AI eksternal",
+  "smokeTooltip": "Uji konsistensi lokasi 720p (29 cr)",
+  "smokeButton": "Uji Konsistensi Pre-Prod",
+  "smokeQueueing": "Menjalankan Uji...",
+  "smokeQueued": "Uji Konsistensi Pre-Prod (720p · 29 cr) masuk antrean!",
+  "smokeFailed": "Gagal menjalankan Uji Konsistensi Pre-Prod.",
+  "smokeConsentRequired": "Centang persetujuan pemrosesan AI terlebih dahulu.",
+  "perspectiveModes": {
+    "three_quarter": "Sudut 3/4",
+    "front_back": "Tampak Depan & Belakang",
+    "wide": "Wide Establishing"
+  },
+  "environmentStates": {
+    "base": "Normal / Awal",
+    "damaged": "Rusak / Pasca Pertempuran",
+    "night": "Malam / Pencahayaan Gelap",
+    "weather_shift": "Perubahan Cuaca / Badai",
+    "custom": "Kustom"
   }
 }

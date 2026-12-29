@@ -15,7 +15,7 @@ export const instant = false;
 
 export default async function CharactersPage({ params, searchParams }: PageProps<"/[locale]/studio/universes/[id]/characters">) {
   const [{ id }, search, t, messages] = await Promise.all([params, searchParams, getTranslations("studio"), getMessages()]);
-  const query = characterBrowseQuery.safeParse({ q: search.q, cursor: search.cursor });
+  const query = characterBrowseQuery.safeParse({ q: search.q, cursor: search.cursor, page: search.page });
   const validQuery = query.success ? query.data : characterBrowseQuery.parse({});
   const {
     ownerId, refs, path, usage, isOwner, editable, images, stories, plan, provider,
@@ -51,7 +51,9 @@ export default async function CharactersPage({ params, searchParams }: PageProps
         {...{ id, path, usage, isOwner, editable, images, stories }}
         people={refs.characters}
         browserIds={page.ids}
-        nextCursor={page.nextCursor}
+        browserPage={page.page}
+        browserTotalPages={page.totalPages}
+        browserLimit={page.limit}
         browserTotal={page.total}
         slots={[...referenceSlots]}
         initial={initialCharacterId}

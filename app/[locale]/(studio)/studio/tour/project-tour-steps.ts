@@ -120,10 +120,11 @@ export const featurePageTourSteps = {
     {
       id: "ai-tabs",
       selector: "[data-tour='ai-tabs']",
+      placement: "bottom",
       titleEn: "Choose AI Creation Mode",
       titleId: "Pilih Mode Generasi AI",
-      bodyEn: "Switch between Image & Concept, AI Video, Scene Generator (LLM storyboard blueprint), and Voice & Narration.",
-      bodyId: "Beralih antara Gambar & Konsep, AI Video, Scene Generator (blueprint storyboard LLM), serta Suara & Narasi.",
+      bodyEn: "Switch between Image & Concept, AI Video, Scene Generator (LLM storyboard blueprint), Voice & Narration, and Audio Lab.",
+      bodyId: "Beralih antara Gambar & Konsep, AI Video, Scene Generator (blueprint storyboard LLM), Suara & Narasi, serta Audio Lab.",
     },
     {
       id: "ai-context",
@@ -154,10 +155,11 @@ export const featurePageTourSteps = {
     {
       id: "characters-list",
       selector: "[data-tour='characters-list']",
+      placement: "right",
       titleEn: "Character Roster & Search",
       titleId: "Daftar & Pencarian Karakter",
-      bodyEn: "Browse all characters, search by name or role, and click + to create a new character.",
-      bodyId: "Jelajahi seluruh karakter, cari berdasarkan nama atau peran, dan klik + untuk menambah karakter baru.",
+      bodyEn: "Browse all characters, search by name or role, and select any character to inspect or edit.",
+      bodyId: "Jelajahi seluruh karakter, cari berdasarkan nama atau peran, lalu pilih karakter untuk melihat atau menyuntingnya.",
     },
     {
       id: "characters-ai",
@@ -308,8 +310,8 @@ export const featurePageTourSteps = {
       selector: "[data-tour='assets-gallery']",
       titleEn: "Search, Multi-Select, Preview & Pagination",
       titleId: "Cari, Pilih Banyak, Pratinjau & Halaman",
-      bodyEn: "Filter by media type, search titles, hover any card to multi-select (for ZIP download, bulk approve, move folder, or archive), open large media previews, and jump directly to any page.",
-      bodyId: "Saring tipe media, cari judul, centang banyak kartu (untuk unduh ZIP, setujui massal, pindah folder, atau arsipkan), buka pratinjau besar, serta lompat ke halaman mana saja.",
+      bodyEn: "Filter by media type, search titles, hover any card to multi-select (for ZIP download, bulk approve, move folder, or archive), open large media previews, and browse pages cleanly.",
+      bodyId: "Saring tipe media, cari judul, centang banyak kartu (untuk unduh ZIP, setujui massal, pindah folder, atau arsipkan), buka pratinjau besar, serta navigasi halaman dengan mudah.",
     },
     {
       id: "assets-inspector",

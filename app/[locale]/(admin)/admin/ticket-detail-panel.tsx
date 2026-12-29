@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
+import { ChatThreadSkeleton } from "@/app/studio-skeletons";
 import workspace from "@/app/workspace.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import {
@@ -86,7 +87,7 @@ export function AdminTicketDetailPanel({
   if (loading) {
     return (
       <section className={`${workspace.panel} ${css.detailShell}`}>
-        <AdminEmpty icon="ticket" title={isId ? "Memuat tiket..." : "Loading ticket..."} compact />
+        <ChatThreadSkeleton label={isId ? "Memuat tiket..." : "Loading ticket..."} messages={3} />
       </section>
     );
   }

@@ -12,10 +12,11 @@ import dialogs from "@/app/dialog.module.css";
 import type messages from "@/messages/en.json";
 import { notifyError } from "@/lib/ui/toast";
 import { requestError } from "../../../studio-actions";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
 import { ModelPicker, type SelectableAiModel } from "../ai/model-picker";
 import { ReferenceGalleryPicker } from "../ai/reference-gallery-picker";
 import { QuotePreFlightPanel } from "./quote-preflight-panel";
+import genCss from "./generate-image.module.css";
 
 const quoteResponse = z.object({ data: z.object({
   quoteId: z.uuid(), expiresAt: z.string(), creditAmount: z.number(),
@@ -99,7 +100,6 @@ export function GenerateImage({
   const studio = useTranslations("production");
   const router = useRouter();
   const t = useTranslations("dialogs");
-  const quoteDialog = useRef<HTMLDialogElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const [quote, setQuote] = useState<(Quote & { key: string }) | null>(null);
   const [quoteError, setQuoteError] = useState("");
@@ -156,11 +156,6 @@ export function GenerateImage({
     window.addEventListener("kisalora:upgrade-shot-production", onUpgrade);
     return () => window.removeEventListener("kisalora:upgrade-shot-production", onUpgrade);
   }, [shotId, availableModels, images]);
-
-  useEffect(() => {
-    const dialog = quoteDialog.current;
-    if (quote && dialog && !dialog.open) dialog.showModal();
-  }, [quote]);
 
   function resetQuote() {
     setQuote(null);
@@ -237,7 +232,7 @@ export function GenerateImage({
         }
         return;
       }
-      quoteDialog.current?.close();
+      resetQuote();
       if (!shotId) router.push(jobsPath);
       router.refresh();
     } catch {
@@ -300,7 +295,7 @@ export function GenerateImage({
           }}
         />
         {kind !== "audio" && (
-          <div style={{ display: "grid", gridTemplateColumns: kind === "video" ? "1fr 1fr" : "1fr", gap: 10 }}>
+          <div className={`${genCss.paramGrid} ${kind === "video" ? genCss.paramGridTwo : ""}`}>
             <label><FieldCaption>{isId ? "Rasio Aspek" : "Aspect Ratio"}</FieldCaption>
               <select disabled={busy} value={aspectRatio} onChange={(e) => { setAspectRatio(e.target.value as AspectRatio); setQuote(null); }}>
                 <option value="16:9">16:9 (Widescreen)</option>
@@ -313,14 +308,13 @@ export function GenerateImage({
             {kind === "video" && !needsAudioReference && (
               <label><FieldCaption>{isId ? "Durasi Video" : "Video Duration"}</FieldCaption>
                 {durationSpec?.mode === "enum" && durationSpec.allowedSeconds?.length ? (
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", paddingTop: 4 }}>
+                  <div className={genCss.durationRow}>
                     {durationSpec.allowedSeconds.map((sec) => (
                       <button
                         key={sec}
                         type="button"
-                        className={styles.secondary}
+                        className={`${styles.secondary} ${durationSeconds === sec ? genCss.durationBtnActive : ""}`}
                         aria-pressed={durationSeconds === sec}
-                        style={durationSeconds === sec ? { background: "var(--studio-active)", borderColor: "#3a604b", color: "var(--studio-green)" } : undefined}
                         disabled={busy}
                         onClick={() => { setDurationSeconds(sec); setQuote(null); }}
                       >
@@ -380,7 +374,7 @@ export function GenerateImage({
         </label>
         {kind !== "audio" && (
           <details>
-            <summary style={{ cursor: "pointer", fontSize: 12.5, opacity: 0.85 }}>
+            <summary className={genCss.negativeSummary}>
               <FieldCaption>{isId ? "Prompt negatif" : "Negative prompt"}</FieldCaption>
             </summary>
             <textarea
@@ -390,14 +384,14 @@ export function GenerateImage({
               placeholder={isId ? "Hal yang dihindari: wajah berubah, kostum salah, buram..." : "Things to avoid: face drift, wrong outfit, blur..."}
               value={negativePrompt}
               onChange={(event) => { setQuote(null); setNegativePrompt(event.target.value); }}
-              style={{ marginTop: 6 }}
+              className={genCss.negativeInput}
             />
           </details>
         )}
         {(kind === "video" || (kind === "image" && images.length > 0)) && (
           <>
             {previousTailFrameId && (
-              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <div className={genCss.relayRow}>
                 <button
                   type="button"
                   className={styles.secondary}
@@ -466,7 +460,7 @@ export function GenerateImage({
         </div>
         {busy && !quote && <p role="status">{copy.working}</p>}
       </form>
-      <WorkspaceDialog ref={quoteDialog} title={copy.confirm} busy={busy} onClose={resetQuote}>
+      <StudioActionDialog open={Boolean(quote)} title={copy.confirm} busy={busy} onClose={resetQuote}>
         {quote && (
           <>
             <dl className={dialogs.stats}>
@@ -502,7 +496,7 @@ export function GenerateImage({
         )}
         {quoteError && <p className={dialogs.error} role="alert">{quoteError}</p>}
         <div className={dialogs.actions}>
-          <button autoFocus className={styles.secondary} disabled={busy} type="button" onClick={() => quoteDialog.current?.close()}>
+          <button autoFocus className={styles.secondary} disabled={busy} type="button" onClick={resetQuote}>
             {t("cancel")}
           </button>
           <button className={styles.primary} disabled={busy || !quote?.canGenerate || (needsAcknowledgment && !acknowledged)}
@@ -510,7 +504,7 @@ export function GenerateImage({
             {busy ? copy.working : copy.confirm}
           </button>
         </div>
-      </WorkspaceDialog>
+      </StudioActionDialog>
     </section>
   );
 }

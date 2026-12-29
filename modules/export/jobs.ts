@@ -194,6 +194,32 @@ export async function listExportJobs(db: Database, ownerId: string, universeId?:
     .limit(30);
 }
 
+export async function listExportJobsPage(
+  db: Database,
+  ownerId: string,
+  options: { universeId?: string; page?: number; limit?: number } = {},
+) {
+  const limit = Math.min(Math.max(options.limit ?? 20, 1), 100);
+  const where = and(
+    eq(exportJobs.ownerUserId, ownerId),
+    options.universeId ? eq(exportJobs.universeId, options.universeId) : undefined,
+  );
+  const [{ value: total = 0 } = { value: 0 }] = await db
+    .select({ value: sql<number>`count(*)::int` })
+    .from(exportJobs)
+    .where(where);
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const currentPage = Math.min(Math.max(1, options.page ?? 1), totalPages);
+  const items = await db
+    .select()
+    .from(exportJobs)
+    .where(where)
+    .orderBy(desc(exportJobs.createdAt), desc(exportJobs.id))
+    .limit(limit)
+    .offset((currentPage - 1) * limit);
+  return { items, total, page: currentPage, totalPages, limit };
+}
+
 export async function getExportJob(db: Database, ownerId: string, jobId: string) {
   const [job] = await db
     .select()

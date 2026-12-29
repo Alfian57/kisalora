@@ -9,6 +9,7 @@ import { requestError } from "../../../../studio-actions";
 import type { Scene, Shot } from "./shot-form";
 import cardCss from "../../studio-cards.module.css";
 import css from "../../production.module.css";
+import toolCss from "./storyboard-tools.module.css";
 
 function cameraTransform(shot: Shot, progress: number): string {
   const p = Math.max(0, Math.min(1, progress));
@@ -216,17 +217,8 @@ export function SceneAnimaticPlayer({
       </div>
 
       {open && (
-        <div className={css.stack} style={{ marginTop: 10 }}>
-          <div
-            style={{
-              position: "relative",
-              aspectRatio: "16 / 9",
-              overflow: "hidden",
-              borderRadius: 10,
-              background: "#101214",
-              border: "1px solid rgba(223, 190, 120, 0.24)",
-            }}
-          >
+        <div className={`${css.stack} ${toolCss.animaticBody}`}>
+          <div className={toolCss.animaticViewport}>
             {videoId ? (
               <video
                 key={videoId}
@@ -235,97 +227,47 @@ export function SceneAnimaticPlayer({
                 muted={muted}
                 playsInline
                 controls
-                style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                className={toolCss.animaticMedia}
               />
             ) : imageId ? (
               /* eslint-disable-next-line @next/next/no-img-element */
               <img
                 src={`/api/v1/assets/${imageId}/content`}
                 alt={activeShot.title}
+                className={toolCss.animaticImage}
                 style={{
-                  width: "100%",
-                  height: "100%",
-                  objectFit: "cover",
                   transform: cameraTransform(activeShot, progress),
                   transition: playing ? "none" : "transform 0.25s ease",
-                  willChange: "transform",
                 }}
               />
             ) : (
               <div
+                className={toolCss.animaticWireframe}
                 style={{
-                  width: "100%",
-                  height: "100%",
-                  display: "grid",
-                  placeItems: "center",
-                  padding: 20,
-                  textAlign: "center",
-                  background: "radial-gradient(circle at 50% 35%, rgba(16, 37, 31, 0.9), #101214)",
                   transform: cameraTransform(activeShot, progress),
-                  willChange: "transform",
                 }}
               >
-                <div style={{ maxWidth: 480 }}>
-                  <span style={{ fontSize: 11.5, color: "#DFBE78", letterSpacing: "0.06em" }}>
+                <div className={toolCss.animaticWireframeInner}>
+                  <span className={toolCss.animaticWireframeMeta}>
                     {`SHOT ${safeIndex + 1}/${shots.length} · ${(shotDurationMs / 1000).toFixed(1)}s`}
                   </span>
-                  <h3 style={{ margin: "6px 0", color: "#F1EFE7", fontSize: 18 }}>{activeShot.title}</h3>
-                  <p style={{ margin: 0, color: "#8EC4A0", fontSize: 13 }}>{activeShot.action}</p>
+                  <h3 className={toolCss.animaticWireframeTitle}>{activeShot.title}</h3>
+                  <p className={toolCss.animaticWireframeAction}>{activeShot.action}</p>
                 </div>
               </div>
             )}
 
-            <div
-              style={{
-                position: "absolute",
-                top: 10,
-                left: 10,
-                display: "flex",
-                gap: 6,
-                flexWrap: "wrap",
-              }}
-            >
-              <span
-                style={{
-                  fontSize: 11,
-                  padding: "2px 7px",
-                  borderRadius: 4,
-                  background: "rgba(16, 18, 20, 0.84)",
-                  color: "#DFBE78",
-                }}
-              >
-                {sourceBadge}
-              </span>
+            <div className={toolCss.animaticHud}>
+              <span className={toolCss.animaticHudSource}>{sourceBadge}</span>
               {(activeShot.production.cameraAngle || activeShot.production.cameraMovement) && (
-                <span
-                  style={{
-                    fontSize: 11,
-                    padding: "2px 7px",
-                    borderRadius: 4,
-                    background: "rgba(16, 37, 31, 0.86)",
-                    color: "#F1EFE7",
-                  }}
-                >
+                <span className={toolCss.animaticHudCamera}>
                   {[activeShot.production.cameraAngle, activeShot.production.cameraMovement].filter(Boolean).join(" · ")}
                 </span>
               )}
             </div>
 
             {activeDialogue && (
-              <div
-                style={{
-                  position: "absolute",
-                  left: 12,
-                  right: 12,
-                  bottom: 12,
-                  padding: "6px 10px",
-                  borderRadius: 8,
-                  background: "rgba(16, 18, 20, 0.86)",
-                  color: "#F1EFE7",
-                  fontSize: 12.5,
-                  textAlign: "center",
-                }}
-              >
+              <div className={toolCss.animaticCaption}>
                 <strong>{`${activeDialogue.speaker}: `}</strong>
                 {activeDialogue.text}
               </div>
@@ -334,7 +276,7 @@ export function SceneAnimaticPlayer({
 
           <audio ref={audioRef} hidden />
 
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <div className={toolCss.row}>
             <button
               type="button"
               className={css.primary}
@@ -378,22 +320,22 @@ export function SceneAnimaticPlayer({
               aria-label={isId ? "Kecepatan putar" : "Playback speed"}
               value={speed}
               onChange={(e) => setSpeed(Number(e.target.value) || 1)}
-              style={{ width: "auto", minWidth: 68 }}
+              className={toolCss.speedSelect}
             >
               <option value={0.75}>0.75x</option>
               <option value={1}>1x</option>
               <option value={1.25}>1.25x</option>
             </select>
-            <span style={{ fontSize: 12, color: "var(--studio-muted)", marginLeft: "auto" }}>
+            <span className={toolCss.animaticTime}>
               {`${safeIndex + 1}/${shots.length} · ${(elapsedMs / 1000).toFixed(1)}s / ${(shotDurationMs / 1000).toFixed(1)}s`}
             </span>
           </div>
 
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+          <div className={toolCss.rowCompact}>
             {editable && canGenerate && (
               <>
                 {provider === "live" && (
-                  <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, width: "100%" }}>
+                  <label className={`${toolCss.checkLabel} ${toolCss.checkLabelFull}`}>
                     <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
                     <span>{isId ? "Setuju pemrosesan AI eksternal untuk preview ini" : "Accept external AI processing for this preview"}</span>
                   </label>

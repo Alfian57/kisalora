@@ -515,24 +515,40 @@ export async function readCheckout(db: Database, ownerId: string, id: string) {
   });
 }
 
-export async function billingActivity(db: Database, ownerId: string) {
+export async function billingActivity(
+  db: Database,
+  ownerId: string,
+  options: { page?: number; limit?: number } = {},
+) {
+  const limit = Math.min(Math.max(options.limit ?? 15, 1), 100);
   const mode = getPaymentProviderMode();
   if (mode === "off") {
-    return { purchases: [], subscription: null, scheduledPlan: null, scheduledBillingInterval: null };
+    return {
+      purchases: [],
+      purchasesPagination: { page: 1, pageSize: limit, total: 0, totalPages: 1 },
+      subscription: null,
+      scheduledPlan: null,
+      scheduledBillingInterval: null,
+    };
   }
   return db.transaction(async (tx) => {
-    const [purchases, subscription] = await Promise.all([
-      tx.select().from(checkoutIntents).where(and(
-        eq(checkoutIntents.ownerUserId, ownerId), eq(checkoutIntents.paymentMode, mode),
-      ))
-        .orderBy(desc(checkoutIntents.createdAt), desc(checkoutIntents.id)).limit(20),
+    const where = and(eq(checkoutIntents.ownerUserId, ownerId), eq(checkoutIntents.paymentMode, mode));
+    const [[{ value: total = 0 } = { value: 0 }], subscription] = await Promise.all([
+      tx.select({ value: sql<number>`count(*)::int` }).from(checkoutIntents).where(where),
       accountSubscription(tx, ownerId),
     ]);
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const currentPage = Math.min(Math.max(1, options.page ?? 1), totalPages);
+    const purchases = await tx.select().from(checkoutIntents).where(where)
+      .orderBy(desc(checkoutIntents.createdAt), desc(checkoutIntents.id))
+      .limit(limit)
+      .offset((currentPage - 1) * limit);
     const [scheduled] = subscription?.scheduledPlanId
       ? await tx.select({ code: plans.code }).from(plans).where(eq(plans.id, subscription.scheduledPlanId))
       : [];
     return {
       purchases: purchases.map(publicIntent),
+      purchasesPagination: { page: currentPage, pageSize: limit, total, totalPages },
       subscription,
       scheduledPlan: scheduled?.code ?? null,
       scheduledBillingInterval: subscription?.scheduledBillingInterval ?? null,

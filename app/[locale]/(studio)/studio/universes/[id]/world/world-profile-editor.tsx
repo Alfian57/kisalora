@@ -3,7 +3,7 @@
 import { FieldCaption } from "@/app/form-fields";
 import { useCallback, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import { notifySuccess } from "@/lib/ui/toast";
@@ -43,6 +43,7 @@ export function WorldProfileEditor({
   recordId, kind, creativeConfig, initialProfile, revision, people, places, stories, otherRecords, onSaved, onCancel,
 }: EditorProps) {
   const t = useTranslations("worldDetails");
+  const removeTagLabel = useLocale() === "id" ? "Hapus tag" : "Remove tag";
   const router = useRouter();
   const [draft, setDraft] = useState<NormalizedWorldProfile>(() => {
     const categoryDef = creativeConfig?.worldCategories.find((c) => c.slug === kind);
@@ -212,7 +213,7 @@ export function WorldProfileEditor({
               {draft.tags.map((tag) => (
                 <li key={tag} className={`${personaCss.traitListItem} ${personaCss.traitEditItem}`} data-tone="green">
                   <span className={personaCss.traitItemText}>{tag}</span>
-                  <Tooltip content={t("remove")} wrapDisabled>
+                  <Tooltip content={removeTagLabel} wrapDisabled>
                     <button
                       type="button"
                       className={personaCss.traitRemoveBtn}

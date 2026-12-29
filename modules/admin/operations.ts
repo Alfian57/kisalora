@@ -58,18 +58,34 @@ export async function suggestAccounts(term: string) {
     .limit(6);
 }
 
-export async function listAdminAccounts({ q, cursor }: { q?: string; cursor?: string } = {}) {
+export async function listAdminAccounts({ q, cursor, page, limit = 20 }: { q?: string; cursor?: string; page?: number; limit?: number } = {}) {
   const db = getDatabase();
+  const safeLimit = Math.min(Math.max(limit, 1), 100);
   const match = q ? matchAccount(q) : undefined;
-  const beforeCursor = cursor ? sql`(${user.createdAt}, ${user.id}) < (
+  const [{ value: total = 0 } = { value: 0 }] = await db
+    .select({ value: sql<number>`count(*)::int` })
+    .from(user)
+    .where(match);
+  const totalPages = Math.max(1, Math.ceil(total / safeLimit));
+  const useCursor = Boolean(cursor && !page);
+  const currentPage = useCursor ? 1 : Math.min(Math.max(1, page ?? 1), totalPages);
+  const offset = useCursor ? 0 : (currentPage - 1) * safeLimit;
+  const beforeCursor = useCursor && cursor ? sql`(${user.createdAt}, ${user.id}) < (
     select ${user.createdAt}, ${user.id} from ${user}
     where ${and(eq(user.id, cursor), match)}
   )` : undefined;
   const rows = await db.select({ ...accountIdentity, emailVerified: user.emailVerified })
     .from(user).where(and(match, beforeCursor))
-    .orderBy(desc(user.createdAt), desc(user.id)).limit(21);
-  const items = rows.slice(0, 20);
-  return { items, nextCursor: rows.length > 20 ? items.at(-1)?.id ?? null : null };
+    .orderBy(desc(user.createdAt), desc(user.id)).limit(safeLimit + 1).offset(offset);
+  const items = rows.slice(0, safeLimit);
+  return {
+    items,
+    nextCursor: rows.length > safeLimit ? items.at(-1)?.id ?? null : null,
+    total,
+    page: currentPage,
+    totalPages,
+    limit: safeLimit,
+  };
 }
 
 export async function lookupAccounts(query: string) {
@@ -143,6 +159,40 @@ export async function listAccountCreditLedger(ownerId: string) {
     .from(creditLedger).innerJoin(creditGrants, eq(creditGrants.id, creditLedger.grantId))
     .where(and(eq(creditLedger.ownerUserId, ownerId), eq(creditGrants.mode, paymentMode())))
     .orderBy(desc(creditLedger.createdAt), desc(creditLedger.id)).limit(50);
+}
+
+export async function listAccountCreditLedgerPage(
+  ownerId: string,
+  options: { page?: number; limit?: number } = {},
+) {
+  const db = getDatabase();
+  const [account] = await db.select({ id: user.id }).from(user).where(eq(user.id, ownerId)).limit(1);
+  if (!account) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+  const limit = Math.min(Math.max(options.limit ?? 20, 1), 100);
+  const where = and(eq(creditLedger.ownerUserId, ownerId), eq(creditGrants.mode, paymentMode()));
+  const [{ value: total = 0 } = { value: 0 }] = await db
+    .select({ value: sql<number>`count(*)::int` })
+    .from(creditLedger)
+    .innerJoin(creditGrants, eq(creditGrants.id, creditLedger.grantId))
+    .where(where);
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const currentPage = Math.min(Math.max(1, options.page ?? 1), totalPages);
+  const items = await db
+    .select({
+      id: creditLedger.id,
+      source: creditGrants.source,
+      type: creditLedger.type,
+      availableDelta: creditLedger.availableDelta,
+      reservedDelta: creditLedger.reservedDelta,
+      createdAt: creditLedger.createdAt,
+    })
+    .from(creditLedger)
+    .innerJoin(creditGrants, eq(creditGrants.id, creditLedger.grantId))
+    .where(where)
+    .orderBy(desc(creditLedger.createdAt), desc(creditLedger.id))
+    .limit(limit)
+    .offset((currentPage - 1) * limit);
+  return { items, total, page: currentPage, totalPages, limit };
 }
 
 export async function adjustCredits(actorId: string, ownerId: string, input: z.infer<typeof creditAdjustmentInput>) {

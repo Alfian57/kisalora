@@ -10,7 +10,9 @@ import { getDatabase } from "@/db/client";
 import { account, rateLimit, session, user as authUser, verification } from "@/db/schema";
 import { routing } from "@/i18n/routing";
 import { getAuthConfig } from "@/lib/config";
+import { isRedisBackendActive } from "@/lib/cache/redis";
 import { createLogger } from "@/lib/logger";
+import { createBetterAuthRedisStorage } from "./better-auth-storage";
 import { resolveClientIp } from "@/lib/net/client-ip";
 import { importExternalUserAvatar, pickRandomDefaultAvatar } from "@/modules/asset/avatar";
 import { decodeReferralCookie, REFERRAL_COOKIE_NAME } from "@/modules/referral/cookie";
@@ -21,6 +23,7 @@ const log = createLogger("auth");
 
 function createAuth() {
   const settings = getAuthConfig();
+  const useRedisSecondary = isRedisBackendActive();
 
   function queuePasswordReset(email: string, url: string, request?: Request) {
     after(async () => {
@@ -44,6 +47,14 @@ function createAuth() {
       schema: { account, rateLimit, session, user: authUser, verification },
       transaction: true,
     }),
+    ...(useRedisSecondary
+      ? {
+          secondaryStorage: createBetterAuthRedisStorage(),
+          session: {
+            storeSessionInDatabase: true,
+          },
+        }
+      : {}),
     advanced: {
       useSecureCookies: settings.production,
       database: { generateId: "uuid" },
@@ -162,7 +173,7 @@ function createAuth() {
     },
     rateLimit: {
       enabled: settings.production,
-      storage: "database",
+      storage: useRedisSecondary ? "secondary-storage" : "database",
       customRules: {
         "/sign-in/email": { window: 60, max: 10 },
         "/sign-up/email": { window: 60, max: 5 },

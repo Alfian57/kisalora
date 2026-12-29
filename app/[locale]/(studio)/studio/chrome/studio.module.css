@@ -254,13 +254,19 @@
   background: var(--studio-accent);
 }
 .primary:hover { background: #edd093; }
+.accountCluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
 .tourReplay {
   display: inline-grid;
   place-items: center;
   width: 30px;
   height: 30px;
   border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--studio-line) 90%, transparent);
+  border: 1px solid var(--studio-border);
   background: transparent;
   color: var(--studio-muted);
   font-size: 0.85rem;

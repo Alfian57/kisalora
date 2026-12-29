@@ -58,7 +58,7 @@ export function useWorkspaceEvents(timeline: TimelineState, player: Player, comm
     });
   });
   const shortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.altKey || document.querySelector("dialog[open]")
+    if (event.defaultPrevented || event.altKey || document.querySelector("dialog[open], [data-guided-tour]")
       || (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable], [role="separator"]'))) return;
     const key = event.key.toLowerCase();
     const mod = event.metaKey || event.ctrlKey;

@@ -7,7 +7,9 @@ import { ConfirmationDialog } from "@/app/confirmation-button";
 import { FieldCaption } from "@/app/form-fields";
 import { StudioActionDialog } from "@/app/studio-action-dialog";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
 import { Tooltip } from "@/app/studio-tooltip";
+import { useClientPagination } from "@/app/use-client-pagination";
 import dialogStyles from "@/app/dialog.module.css";
 import workspace from "@/app/workspace.module.css";
 import { formatAppDateTime } from "@/lib/time/jakarta";
@@ -66,6 +68,7 @@ export function CreditResetsConsole({
   const [confirmRun, setConfirmRun] = useState<CreditResetScheduleView | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<CreditResetScheduleView | null>(null);
   const [runningId, setRunningId] = useState<string | null>(null);
+  const pagedSchedules = useClientPagination(schedules, 10);
 
   async function reload() {
     const res = await fetch("/api/v1/admin/credit-resets", { cache: "no-store" });
@@ -157,8 +160,9 @@ export function CreditResetsConsole({
           }
         />
       ) : (
-        <div className={styles.modelList}>
-          {schedules.map((s) => (
+        <>
+          <div className={styles.modelList}>
+            {pagedSchedules.items.map((s) => (
             <article key={s.id} className={`${workspace.panel} ${styles.voucherCard}`}>
               <header className={styles.voucherHeader}>
                 <div className={styles.voucherIdentity}>
@@ -231,7 +235,16 @@ export function CreditResetsConsole({
               )}
             </article>
           ))}
-        </div>
+          </div>
+          <StudioPagination
+            local
+            page={pagedSchedules.pagination.page}
+            totalPages={pagedSchedules.pagination.totalPages}
+            total={pagedSchedules.pagination.total}
+            pageSize={pagedSchedules.pagination.pageSize}
+            itemCount={pagedSchedules.items.length}
+          />
+        </>
       )}
 
       <CreateResetScheduleDialog

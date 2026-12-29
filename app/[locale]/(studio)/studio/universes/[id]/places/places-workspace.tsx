@@ -7,7 +7,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { ConfirmationDialog } from "@/app/confirmation-button";
 import { Icon } from "@/app/studio-icon";
-import { StudioHubEmpty } from "../../hub/studio-hub-ui";
+import { StudioPagination } from "@/app/studio-pagination";
+import { useClientPagination } from "@/app/use-client-pagination";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { EntityHistoryEntry, LocationHistorySnapshot } from "@/modules/history/entity-history";
 import type { GraphPositionRecord, PlaceMapHistorySnapshot } from "@/modules/history/graph-asset-history";
@@ -149,7 +151,6 @@ export function PlacesWorkspace({
   const [connSeed, setConnSeed] = useState<ConnectionDraftSeed | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<LocationConnectionItem | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState("");
   const [layoutStatus, setLayoutStatus] = useState<"" | "saving" | "saved">("");
   const [fitSignal, setFitSignal] = useState(0);
   const [mapHistory, setMapHistory] = useState<EntityHistoryEntry<PlaceMapHistorySnapshot>[]>([]);
@@ -377,12 +378,10 @@ export function PlacesWorkspace({
   async function confirmDeleteConnection() {
     if (!deleteTarget || deleting) return;
     setDeleting(true);
-    setDeleteError("");
     try {
       const res = await fetch(`/api/v1/universes/${universeId}/place-connections/${deleteTarget.id}`, { method: "DELETE" });
       if (!res.ok) {
-        setDeleteError(t("saveFailed"));
-        return;
+        return t("saveFailed");
       }
       setConnections((prev) => prev.filter((row) => row.id !== deleteTarget.id));
       if (selection.kind === "edge" && selection.id === deleteTarget.id) setSelection({ kind: "none" });
@@ -391,13 +390,14 @@ export function PlacesWorkspace({
       void loadMapHistory();
       router.refresh();
     } catch {
-      setDeleteError(t("saveFailed"));
+      return t("saveFailed");
     } finally {
       setDeleting(false);
     }
   }
 
   const hasFilters = Boolean(search.trim()) || typeFilter !== "all" || categoryFilter !== "all" || storyFilter !== "all";
+  const pagedPlaces = useClientPagination(visiblePlaces, 12);
 
   return (
     <section className={relCss.workspace}>
@@ -547,7 +547,7 @@ export function PlacesWorkspace({
               ) : (
                 <div className={css.listStage}>
                   <div className={css.placeGrid}>
-                    {visiblePlaces.map((pl) => (
+                    {pagedPlaces.items.map((pl) => (
                       <button
                         key={pl.id}
                         type="button"
@@ -575,6 +575,14 @@ export function PlacesWorkspace({
                       </button>
                     ))}
                   </div>
+                  <StudioPagination
+                    local
+                    page={pagedPlaces.pagination.page}
+                    totalPages={pagedPlaces.pagination.totalPages}
+                    total={pagedPlaces.pagination.total}
+                    pageSize={pagedPlaces.pagination.pageSize}
+                    itemCount={pagedPlaces.items.length}
+                  />
                 </div>
               )}
             </div>
@@ -582,6 +590,7 @@ export function PlacesWorkspace({
           right={[
             {
               id: "inspector",
+              tourId: "places-inspector",
               title: t("overviewHeading"),
               icon: "sliders",
               defaultWidth: 360,
@@ -590,7 +599,7 @@ export function PlacesWorkspace({
               defaultHeightRatio: 0.58,
               padded: false,
               content: (
-                <div data-tour="places-inspector" style={{ height: "100%" }}>
+                <div style={{ height: "100%" }}>
                   <PlacePanel
                     universeId={universeId}
                     provider={provider}
@@ -615,18 +624,19 @@ export function PlacesWorkspace({
                       targetLocationId: conn.targetLocationId,
                       editing: conn,
                     })}
-                    onDeleteConnection={(conn) => { setDeleteError(""); setDeleteTarget(conn); }}
+                    onDeleteConnection={(conn) => setDeleteTarget(conn)}
                   />
                 </div>
               ),
             },
             {
               id: "history",
+              tourId: "places-history",
               title: pt("historyPanel"),
               icon: "history",
               padded: true,
               content: (
-                <div data-tour="places-history">
+                <div>
                   {selectedPlace ? (
                     <EntityHistoryPanel
                       key={`loc-${selectedPlace.id}`}
@@ -718,7 +728,6 @@ export function PlacesWorkspace({
           })}
           label={t("deleteConnection")}
           cancelLabel={t("cancel")}
-          error={deleteError || undefined}
           onClose={() => setDeleteTarget(null)}
           onConfirm={confirmDeleteConnection}
         />

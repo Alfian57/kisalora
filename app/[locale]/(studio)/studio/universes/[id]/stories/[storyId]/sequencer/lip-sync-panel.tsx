@@ -7,6 +7,7 @@ import type { ContinuityWarning } from "@/modules/story/production";
 import { LipSyncWarnings } from "@/app/lip-sync-warnings";
 import { useTranslations } from "next-intl";
 import styles from "@/app/workspace.module.css";
+import toolCss from "./sequencer-tools.module.css";
 
 type MediaOption = { id: string; name: string };
 
@@ -116,12 +117,13 @@ export function SequencerLipSyncPanel({
   }
 
   return (
-    <details className={styles.panel} style={{ marginTop: "0.75rem" }}>
-      <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: "0.86rem" }}>{t("buttonLabel")}</summary>
-      <div style={{ display: "grid", gap: "0.5rem", marginTop: "0.6rem" }}>
-        <label style={{ display: "grid", gap: "0.2rem", fontSize: "0.8rem" }}>
+    <details className={`${styles.panel} ${toolCss.lipSyncDetails}`}>
+      <summary className={toolCss.lipSyncSummary}>{t("buttonLabel")}</summary>
+      <div className={toolCss.lipSyncBody}>
+        <label className={toolCss.lipSyncField}>
           <FieldCaption required>{t("videoLabel")}</FieldCaption>
-          <select required
+          <select
+            required
             className={styles.input}
             value={effectiveVideoId}
             onChange={(e) => {
@@ -132,9 +134,10 @@ export function SequencerLipSyncPanel({
             {videos.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
           </select>
         </label>
-        <label style={{ display: "grid", gap: "0.2rem", fontSize: "0.8rem" }}>
+        <label className={toolCss.lipSyncField}>
           <FieldCaption required>{t("audioLabel")}</FieldCaption>
-          <select required
+          <select
+            required
             className={styles.input}
             value={effectiveAudioId}
             onChange={(e) => {
@@ -146,7 +149,7 @@ export function SequencerLipSyncPanel({
           </select>
         </label>
         {providerMode === "live" && (
-          <label style={{ display: "flex", gap: "0.4rem", alignItems: "center", fontSize: "0.78rem" }}>
+          <label className={toolCss.lipSyncConsent}>
             <input type="checkbox" checked={providerConsent} onChange={(e) => setProviderConsent(e.target.checked)} />
             <span>{t("providerConsentLabel")}</span>
           </label>
@@ -160,7 +163,7 @@ export function SequencerLipSyncPanel({
           {t("quoteButton")}
         </button>
         {quote && (
-          <div style={{ display: "grid", gap: "0.4rem", fontSize: "0.8rem" }}>
+          <div className={toolCss.lipSyncQuote}>
             <span>{t("quoteSummary", { credits: quote.creditAmount, available: quote.availableCredits })}</span>
             <LipSyncWarnings warnings={quote.warnings ?? []} checked={acknowledgedQuoteId === quote.quoteId}
               onChange={(checked) => setAcknowledgedQuoteId(checked ? quote.quoteId : null)} />
@@ -174,7 +177,7 @@ export function SequencerLipSyncPanel({
             </button>
           </div>
         )}
-        {notice ? <p role="status" style={{ margin: 0, fontSize: "0.78rem" }}>{notice}</p> : null}
+        {notice ? <p role="status" className={toolCss.lipSyncNotice}>{notice}</p> : null}
       </div>
     </details>
   );

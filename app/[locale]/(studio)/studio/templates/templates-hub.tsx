@@ -2,9 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
+import { useClientPagination } from "@/app/use-client-pagination";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import dialogStyles from "@/app/dialog.module.css";
 import ui from "@/app/workspace.module.css";
@@ -24,6 +26,11 @@ type CreateSelection =
   | { kind: "blank" }
   | { kind: "verdant" }
   | { kind: "custom"; template: TemplateSummary };
+
+type OfficialEntry =
+  | { kind: "blank"; key: string }
+  | { kind: "verdant"; key: string }
+  | { kind: "custom"; key: string; template: TemplateSummary };
 
 const builtinTemplateCategorySet = new Set<string>(templateCategories);
 
@@ -79,6 +86,20 @@ export function TemplatesHub({ initial, studioCopy, locale, portableImportCopy }
   }
 
   const allAvailable: AvailableTemplates = { personal, global: initial.global };
+  const officialEntries = useMemo<OfficialEntry[]>(
+    () => [
+      { kind: "blank", key: "builtin-blank" },
+      { kind: "verdant", key: "builtin-verdant" },
+      ...initial.global.map((template): OfficialEntry => ({
+        kind: "custom",
+        key: template.id,
+        template,
+      })),
+    ],
+    [initial.global],
+  );
+  const personalPage = useClientPagination(personal, 9, "myPage");
+  const officialPage = useClientPagination(officialEntries, 9, "page");
 
   return (
     <div className={css.page}>
@@ -102,9 +123,101 @@ export function TemplatesHub({ initial, studioCopy, locale, portableImportCopy }
           <h2>{t("myTemplates")} <span className={css.countMuted}>· {personal.length}</span></h2>
         </div>
         {personal.length ? (
-          <div className={css.grid}>
-            {personal.map((item) => (
-              <article key={item.id} className={css.card}>
+          <>
+            <div className={css.grid}>
+              {personalPage.items.map((item) => (
+                <article key={item.id} className={css.card}>
+                  <div className={css.cardBody}>
+                    <div className={css.cardTop}>
+                      <h3>{item.name}</h3>
+                      <span className={css.categoryTag}>{categoryLabel(t, item.category)}</span>
+                    </div>
+                    {item.description && <p className={css.desc}>{item.description}</p>}
+                    <p className={css.statsLine}>
+                      {[
+                        t("statsCharacters", { count: item.stats.characters }),
+                        t("statsRelationships", { count: item.stats.relationships }),
+                        t("statsWorld", { count: item.stats.locations + item.stats.worldRecords }),
+                        t("statsStories", { count: item.stats.stories }),
+                        t("statsAssets", { count: item.stats.assets }),
+                      ].join(" · ")}
+                    </p>
+                  </div>
+                  <div className={css.cardActions}>
+                    {item.canEdit !== false && <><button type="button" className={css.iconBtn} onClick={() => setEditing(item)}>
+                      <Icon name="edit" size={14} />{t("edit")}
+                    </button>
+                    <button type="button" className={`${css.iconBtn} ${css.dangerBtn}`} onClick={() => { setError(""); setDeleting(item); }}>
+                      <Icon name="trash" size={14} />{t("delete")}
+                    </button>
+                    </>}
+                    <button type="button" className={ui.primary} onClick={() => setCreatePick({ kind: "custom", template: item })}>
+                      <Icon name="plus" size={15} />{t("useTemplate")}
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+            <StudioPagination
+              local
+              paramName="myPage"
+              page={personalPage.pagination.page}
+              totalPages={personalPage.pagination.totalPages}
+              total={personalPage.pagination.total}
+              pageSize={personalPage.pagination.pageSize}
+              itemCount={personalPage.items.length}
+            />
+          </>
+        ) : (
+          <StudioHubEmpty icon="copy" headingLevel={3} title={t("emptyPersonalTitle")} description={t("emptyPersonalBody")} />
+        )}
+      </section>
+
+      <section className={css.section}>
+        <div className={css.sectionHeader}>
+          <h2>{t("officialTemplates")} <span className={css.countMuted}>· {officialEntries.length}</span></h2>
+        </div>
+        <div className={css.grid}>
+          {officialPage.items.map((entry) => {
+            if (entry.kind === "blank") {
+              return (
+                <article key={entry.key} className={css.card}>
+                  <div className={css.cardBody}>
+                    <div className={css.cardTop}>
+                      <h3>{t("blankTitle")}</h3>
+                      <span className={css.builtInLabel}>{t("builtInGroup")}</span>
+                    </div>
+                    <p className={css.desc}>{t("blankDescription")}</p>
+                  </div>
+                  <div className={css.cardActions}>
+                    <button type="button" className={ui.primary} onClick={() => setCreatePick({ kind: "blank" })}>
+                      <Icon name="plus" size={15} />{t("useTemplate")}
+                    </button>
+                  </div>
+                </article>
+              );
+            }
+            if (entry.kind === "verdant") {
+              return (
+                <article key={entry.key} className={css.card}>
+                  <div className={css.cardBody}>
+                    <div className={css.cardTop}>
+                      <h3>{t("verdantTitle")}</h3>
+                      <span className={css.builtInLabel}>{t("builtInGroup")}</span>
+                    </div>
+                    <p className={css.desc}>{t("verdantDescription")}</p>
+                  </div>
+                  <div className={css.cardActions}>
+                    <button type="button" className={ui.primary} onClick={() => setCreatePick({ kind: "verdant" })}>
+                      <Icon name="plus" size={15} />{t("useTemplate")}
+                    </button>
+                  </div>
+                </article>
+              );
+            }
+            const item = entry.template;
+            return (
+              <article key={entry.key} className={css.card}>
                 <div className={css.cardBody}>
                   <div className={css.cardTop}>
                     <h3>{item.name}</h3>
@@ -114,7 +227,6 @@ export function TemplatesHub({ initial, studioCopy, locale, portableImportCopy }
                   <p className={css.statsLine}>
                     {[
                       t("statsCharacters", { count: item.stats.characters }),
-                      t("statsRelationships", { count: item.stats.relationships }),
                       t("statsWorld", { count: item.stats.locations + item.stats.worldRecords }),
                       t("statsStories", { count: item.stats.stories }),
                       t("statsAssets", { count: item.stats.assets }),
@@ -122,85 +234,23 @@ export function TemplatesHub({ initial, studioCopy, locale, portableImportCopy }
                   </p>
                 </div>
                 <div className={css.cardActions}>
-                  {item.canEdit !== false && <><button type="button" className={css.iconBtn} onClick={() => setEditing(item)}>
-                    <Icon name="edit" size={14} />{t("edit")}
-                  </button>
-                  <button type="button" className={`${css.iconBtn} ${css.dangerBtn}`} onClick={() => { setError(""); setDeleting(item); }}>
-                    <Icon name="trash" size={14} />{t("delete")}
-                  </button>
-                  </>}
                   <button type="button" className={ui.primary} onClick={() => setCreatePick({ kind: "custom", template: item })}>
                     <Icon name="plus" size={15} />{t("useTemplate")}
                   </button>
                 </div>
               </article>
-            ))}
-          </div>
-        ) : (
-          <StudioHubEmpty icon="copy" headingLevel={3} title={t("emptyPersonalTitle")} description={t("emptyPersonalBody")} />
-        )}
-      </section>
-
-      <section className={css.section}>
-        <div className={css.sectionHeader}>
-          <h2>{t("officialTemplates")} <span className={css.countMuted}>· {initial.global.length + 2}</span></h2>
+            );
+          })}
         </div>
-        <div className={css.grid}>
-          <article className={css.card}>
-            <div className={css.cardBody}>
-              <div className={css.cardTop}>
-                <h3>{t("blankTitle")}</h3>
-                <span className={css.builtInLabel}>{t("builtInGroup")}</span>
-              </div>
-              <p className={css.desc}>{t("blankDescription")}</p>
-            </div>
-            <div className={css.cardActions}>
-              <button type="button" className={ui.primary} onClick={() => setCreatePick({ kind: "blank" })}>
-                <Icon name="plus" size={15} />{t("useTemplate")}
-              </button>
-            </div>
-          </article>
-
-          <article className={css.card}>
-            <div className={css.cardBody}>
-              <div className={css.cardTop}>
-                <h3>{t("verdantTitle")}</h3>
-                <span className={css.builtInLabel}>{t("builtInGroup")}</span>
-              </div>
-              <p className={css.desc}>{t("verdantDescription")}</p>
-            </div>
-            <div className={css.cardActions}>
-              <button type="button" className={ui.primary} onClick={() => setCreatePick({ kind: "verdant" })}>
-                <Icon name="plus" size={15} />{t("useTemplate")}
-              </button>
-            </div>
-          </article>
-
-          {initial.global.map((item) => (
-            <article key={item.id} className={css.card}>
-              <div className={css.cardBody}>
-                <div className={css.cardTop}>
-                  <h3>{item.name}</h3>
-                  <span className={css.categoryTag}>{categoryLabel(t, item.category)}</span>
-                </div>
-                {item.description && <p className={css.desc}>{item.description}</p>}
-                <p className={css.statsLine}>
-                  {[
-                    t("statsCharacters", { count: item.stats.characters }),
-                    t("statsWorld", { count: item.stats.locations + item.stats.worldRecords }),
-                    t("statsStories", { count: item.stats.stories }),
-                    t("statsAssets", { count: item.stats.assets }),
-                  ].join(" · ")}
-                </p>
-              </div>
-              <div className={css.cardActions}>
-                <button type="button" className={ui.primary} onClick={() => setCreatePick({ kind: "custom", template: item })}>
-                  <Icon name="plus" size={15} />{t("useTemplate")}
-                </button>
-              </div>
-            </article>
-          ))}
-        </div>
+        <StudioPagination
+          local
+          paramName="page"
+          page={officialPage.pagination.page}
+          totalPages={officialPage.pagination.totalPages}
+          total={officialPage.pagination.total}
+          pageSize={officialPage.pagination.pageSize}
+          itemCount={officialPage.items.length}
+        />
       </section>
 
       {createPick && (

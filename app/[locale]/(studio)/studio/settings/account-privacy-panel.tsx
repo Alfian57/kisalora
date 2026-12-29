@@ -7,6 +7,8 @@ import dialogStyles from "@/app/dialog.module.css";
 import { FieldCaption } from "@/app/form-fields";
 import { PasswordInput } from "@/app/password-input";
 import { StudioActionDialog } from "@/app/studio-action-dialog";
+import { StudioPagination } from "@/app/studio-pagination";
+import { useClientPagination } from "@/app/use-client-pagination";
 import styles from "@/app/workspace.module.css";
 import type messages from "@/messages/en.json";
 import { StudioHubEmpty } from "../hub/studio-hub-ui";
@@ -41,6 +43,7 @@ export function AccountPrivacyPanel({
 
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [exportsList, setExportsList] = useState<ExportItem[]>(initialExports);
+  const pagedExports = useClientPagination(exportsList, 5);
   const [exportBusy, setExportBusy] = useState(false);
   const [exportNotice, setExportNotice] = useState<{ text: string; tone?: "danger" } | null>(null);
 
@@ -133,28 +136,38 @@ export function AccountPrivacyPanel({
         )}
 
         {exportsList.length > 0 ? (
-          <ul className={css.exportList}>
-            {exportsList.map((item) => (
-              <li key={item.id} className={css.exportRow}>
-                <div className={css.exportInfo}>
-                  <span className={css.exportName}>{item.fileName ?? item.id.slice(0, 8)}</span>
-                  <time className={css.exportDate} dateTime={item.createdAt}>
-                    {dateFmt.format(new Date(item.createdAt))}
-                  </time>
-                </div>
-                <div className={css.exportRight}>
-                  <span className={css.exportStatus} data-status={item.status}>
-                    {statusLabels[item.status] ?? item.status}
-                  </span>
-                  {item.status === "COMPLETED" && (
-                    <a href={`/api/v1/exports/${item.id}/download`} className={styles.secondary}>
-                      {copy.exportDownload}
-                    </a>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul className={css.exportList}>
+              {pagedExports.items.map((item) => (
+                <li key={item.id} className={css.exportRow}>
+                  <div className={css.exportInfo}>
+                    <span className={css.exportName}>{item.fileName ?? item.id.slice(0, 8)}</span>
+                    <time className={css.exportDate} dateTime={item.createdAt}>
+                      {dateFmt.format(new Date(item.createdAt))}
+                    </time>
+                  </div>
+                  <div className={css.exportRight}>
+                    <span className={css.exportStatus} data-status={item.status}>
+                      {statusLabels[item.status] ?? item.status}
+                    </span>
+                    {item.status === "COMPLETED" && (
+                      <a href={`/api/v1/exports/${item.id}/download`} className={styles.secondary}>
+                        {copy.exportDownload}
+                      </a>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <StudioPagination
+              local
+              page={pagedExports.pagination.page}
+              totalPages={pagedExports.pagination.totalPages}
+              total={pagedExports.pagination.total}
+              pageSize={pagedExports.pagination.pageSize}
+              itemCount={pagedExports.items.length}
+            />
+          </>
         ) : (
           <StudioHubEmpty embedded headingLevel={3} icon="download" title={copy.exportEmpty} />
         )}

@@ -1,6 +1,8 @@
 import { and, eq, notInArray } from "drizzle-orm";
 import type { Database } from "@/db/connect";
 import { generationModelCatalog, type PriceDriftStatus } from "@/db/schema";
+import { invalidateCacheTags } from "@/lib/cache/cache-service";
+import { CacheTag } from "@/lib/cache/tags";
 import {
   allModelCodes,
   MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT,
@@ -105,6 +107,10 @@ export async function syncProviderModelCatalog(db: Database, now = new Date()) {
       .where(eq(generationModelCatalog.id, existing.id));
     syncedCount += 1;
     updatedCount += 1;
+  }
+
+  if (updatedCount > 0) {
+    await invalidateCacheTags([CacheTag.aiModels]);
   }
 
   return {

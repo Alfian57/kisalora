@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { Icon, type IconName } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import type { ConnectedEntityLink, EntityConnectionsBundle } from "@/modules/universe/connections";
-import { StudioHubEmpty } from "../hub/studio-hub-ui";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { Still } from "./creative-ui";
 import { EntityPeekDrawer } from "./entity-peek-drawer";
 import styles from "./entity-connections.module.css";

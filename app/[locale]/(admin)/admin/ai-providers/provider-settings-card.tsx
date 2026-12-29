@@ -285,7 +285,7 @@ export function ProviderSettingsCard({
         {provider === "elevenlabs" && (
           <>
             <label>
-              <FieldCaption required>Data Residency</FieldCaption>
+              <FieldCaption required>{isId ? "Residensi Data" : "Data Residency"}</FieldCaption>
               <select disabled={saving} value={dataResidency} onChange={(e) => setDataResidency(e.target.value as typeof dataResidency)}>
                 {ELEVENLABS_RESIDENCIES.map((r) => <option key={r} value={r}>{r.toUpperCase()}</option>)}
               </select>

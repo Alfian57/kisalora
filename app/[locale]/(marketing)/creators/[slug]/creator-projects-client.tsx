@@ -6,7 +6,9 @@ import { useBrowseUrl } from "@/app/browse-url";
 import dialogStyles from "@/app/dialog.module.css";
 import { Icon } from "@/app/studio-icon";
 import { StudioActionDialog } from "@/app/studio-action-dialog";
+import { StudioPagination } from "@/app/studio-pagination";
 import { Tooltip } from "@/app/studio-tooltip";
+import { useClientPagination } from "@/app/use-client-pagination";
 import styles from "@/app/workspace.module.css";
 import { DEFAULT_PROJECT_THUMBNAIL_URL } from "@/modules/asset/defaults";
 import { StudioHubEmpty } from "../../../(studio)/studio/hub/studio-hub-ui";
@@ -72,6 +74,7 @@ export function CreatorProjectsClient({
   copy: CreatorProjectsCopy;
 }) {
   const { params, pushLocal } = useBrowseUrl();
+  const pagedEntries = useClientPagination(entries, 12, "page");
   const [selectedMediaState, setSelectedMediaState] = useState<{ slug: string; index: number }>({
     slug: "",
     index: 0,
@@ -124,7 +127,7 @@ export function CreatorProjectsClient({
   return (
     <>
       <div className={css.projectGrid}>
-        {entries.map((entry) => {
+        {pagedEntries.items.map((entry) => {
           const showcaseHref = `/${locale}/creators/${profileSlug}/${entry.slug}`;
           return (
             <article
@@ -209,6 +212,16 @@ export function CreatorProjectsClient({
           );
         })}
       </div>
+
+      <StudioPagination
+        local
+        paramName="page"
+        page={pagedEntries.pagination.page}
+        totalPages={pagedEntries.pagination.totalPages}
+        total={pagedEntries.pagination.total}
+        pageSize={pagedEntries.pagination.pageSize}
+        itemCount={pagedEntries.items.length}
+      />
 
       <StudioActionDialog
         open={Boolean(activeEntry)}

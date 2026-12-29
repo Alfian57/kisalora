@@ -275,6 +275,7 @@ export const supportChatLogFilterSchema = z.object({
   actorType: z.enum(["all", "authenticated", "guest"]).default("all"),
   q: z.string().trim().max(120).optional(),
   cursor: z.uuid().optional(),
+  page: z.coerce.number().int().min(1).max(10_000).optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 
@@ -377,9 +378,47 @@ export type AdminSupportSessionItem = {
 
 export async function listSupportChatSessions(
   filters: SupportChatLogFilters,
-): Promise<{ items: AdminSupportSessionItem[]; nextCursor: string | null }> {
+): Promise<{ items: AdminSupportSessionItem[]; nextCursor: string | null; total: number; page: number; totalPages: number; limit: number }> {
   const db = getDatabase();
   const pattern = filters.q ? `%${filters.q.replace(/[\\%_]/g, "\\$&")}%` : null;
+  const baseWhere = and(
+    filters.locale !== "all" ? eq(supportChatSessions.locale, filters.locale) : undefined,
+    filters.actorType === "authenticated"
+      ? isNotNull(supportChatSessions.userId)
+      : filters.actorType === "guest"
+        ? isNull(supportChatSessions.userId)
+        : undefined,
+    filters.status !== "all"
+      ? sql`EXISTS (
+          SELECT 1 FROM support_chat_messages sm
+          WHERE sm.session_id = ${supportChatSessions.id}
+            AND sm.role = 'assistant'
+            AND sm.status = ${filters.status}
+        )`
+      : undefined,
+    pattern
+      ? or(
+          ilike(user.name, pattern),
+          ilike(user.email, pattern),
+          ilike(supportChatSessions.visitorHash, pattern),
+          ilike(supportChatSessions.lastModelUsed, pattern),
+          sql`EXISTS (
+            SELECT 1 FROM support_chat_messages sm
+            WHERE sm.session_id = ${supportChatSessions.id}
+              AND sm.content ILIKE ${pattern}
+          )`,
+        )
+      : undefined,
+  );
+  const [{ value: total = 0 } = { value: 0 }] = await db
+    .select({ value: sql<number>`count(*)::int` })
+    .from(supportChatSessions)
+    .leftJoin(user, eq(user.id, supportChatSessions.userId))
+    .where(baseWhere);
+  const totalPages = Math.max(1, Math.ceil(total / filters.limit));
+  const useCursor = Boolean(filters.cursor && !filters.page);
+  const currentPage = useCursor ? 1 : Math.min(Math.max(1, filters.page ?? 1), totalPages);
+  const offset = useCursor ? 0 : (currentPage - 1) * filters.limit;
 
   const rows = await db
     .select({
@@ -411,34 +450,8 @@ export async function listSupportChatSessions(
     .leftJoin(user, eq(user.id, supportChatSessions.userId))
     .where(
       and(
-        filters.locale !== "all" ? eq(supportChatSessions.locale, filters.locale) : undefined,
-        filters.actorType === "authenticated"
-          ? isNotNull(supportChatSessions.userId)
-          : filters.actorType === "guest"
-            ? isNull(supportChatSessions.userId)
-            : undefined,
-        filters.status !== "all"
-          ? sql`EXISTS (
-              SELECT 1 FROM support_chat_messages sm
-              WHERE sm.session_id = ${supportChatSessions.id}
-                AND sm.role = 'assistant'
-                AND sm.status = ${filters.status}
-            )`
-          : undefined,
-        pattern
-          ? or(
-              ilike(user.name, pattern),
-              ilike(user.email, pattern),
-              ilike(supportChatSessions.visitorHash, pattern),
-              ilike(supportChatSessions.lastModelUsed, pattern),
-              sql`EXISTS (
-                SELECT 1 FROM support_chat_messages sm
-                WHERE sm.session_id = ${supportChatSessions.id}
-                  AND sm.content ILIKE ${pattern}
-              )`,
-            )
-          : undefined,
-        filters.cursor
+        baseWhere,
+        useCursor && filters.cursor
           ? sql`(${supportChatSessions.lastMessageAt}, ${supportChatSessions.id}) < (
               SELECT last_message_at, id FROM support_chat_sessions WHERE id = ${filters.cursor}
             )`
@@ -446,7 +459,8 @@ export async function listSupportChatSessions(
       ),
     )
     .orderBy(desc(supportChatSessions.lastMessageAt), desc(supportChatSessions.id))
-    .limit(filters.limit + 1);
+    .limit(filters.limit + 1)
+    .offset(offset);
 
   const items: AdminSupportSessionItem[] = rows.slice(0, filters.limit).map((r) => ({
     id: r.id,
@@ -467,6 +481,10 @@ export async function listSupportChatSessions(
   return {
     items,
     nextCursor: rows.length > filters.limit ? items.at(-1)?.id ?? null : null,
+    total,
+    page: currentPage,
+    totalPages,
+    limit: filters.limit,
   };
 }
 

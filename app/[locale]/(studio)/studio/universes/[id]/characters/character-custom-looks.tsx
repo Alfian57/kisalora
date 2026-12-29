@@ -5,13 +5,14 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ConfirmationDialog } from "@/app/confirmation-button";
 import { Icon } from "@/app/studio-icon";
-import { StudioHubEmpty } from "../../hub/studio-hub-ui";
+import { QuoteBreakdownSkeleton } from "@/app/studio-skeletons";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { Tooltip } from "@/app/studio-tooltip";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
 import dialogStyles from "@/app/dialog.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { CustomTaxonomyItem } from "@/modules/universe/creative-config";
-import { CardField, StudioEmptyState } from "../studio-cards";
+import { CardField } from "../studio-cards";
 import { ReferenceGalleryPicker } from "../ai/reference-gallery-picker";
 import { useCharacterQuotePreview } from "./use-character-quote-preview";
 import prodCss from "../production.module.css";
@@ -70,7 +71,6 @@ export function CharacterCustomLooks({
     | null
   >(null);
   const [consentAccepted, setConsentAccepted] = useState(false);
-  const confirmDialogRef = useRef<HTMLDialogElement>(null);
   const { loading: quoteLoading, preview: quotePreview } = useCharacterQuotePreview(
     universeId,
     Boolean(pendingLook),
@@ -80,7 +80,6 @@ export function CharacterCustomLooks({
 
   // Create dialog state
   const [createOpen, setCreateOpen] = useState(false);
-  const createDialogRef = useRef<HTMLDialogElement>(null);
   const [newKind, setNewKind] = useState<CustomLookItem["kind"]>("wardrobe");
   const [newName, setNewName] = useState("");
   const [newNotes, setNewNotes] = useState("");
@@ -101,26 +100,6 @@ export function CharacterCustomLooks({
     setPrevLooks(looks);
     setItems(looks);
   }
-
-  useEffect(() => {
-    const el = createDialogRef.current;
-    if (!el) return;
-    if (createOpen) {
-      if (!el.open) el.showModal();
-    } else if (el.open) {
-      el.close();
-    }
-  }, [createOpen]);
-
-  useEffect(() => {
-    const dialog = confirmDialogRef.current;
-    if (!dialog) return;
-    if (pendingLook) {
-      if (!dialog.open) dialog.showModal();
-    } else if (dialog.open) {
-      dialog.close();
-    }
-  }, [pendingLook]);
 
   useEffect(() => {
     const timers = pollTimers.current;
@@ -452,7 +431,6 @@ export function CharacterCustomLooks({
       ) : (
         <div className={css.slotGrid}>
           {items.map((look, index) => {
-            const isEditing = editingIndex === index;
             const isGenerating = Boolean(generatingMap[index]);
             const noteText = look.notes?.trim() || "";
 
@@ -474,15 +452,15 @@ export function CharacterCustomLooks({
                   )}
                   {editable && (
                     <div className={css.lookOverlayActions}>
-                      <Tooltip content={isEditing ? t("close") : t("edit")} wrapDisabled>
+                      <Tooltip content={t("edit")} wrapDisabled>
                         <button
                           type="button"
                           className={css.lookIconBtn}
                           disabled={busy || isGenerating}
-                          aria-label={isEditing ? t("close") : t("edit")}
-                          onClick={() => (isEditing ? setEditingIndex(null) : startEdit(index))}
+                          aria-label={t("edit")}
+                          onClick={() => startEdit(index)}
                         >
-                          <Icon name={isEditing ? "close" : "edit"} size={13} />
+                          <Icon name="edit" size={13} />
                         </button>
                       </Tooltip>
                       <Tooltip content={t("customLooksDelete")} wrapDisabled>
@@ -508,90 +486,37 @@ export function CharacterCustomLooks({
                 </div>
 
                 <div className={css.slotBody}>
-                  {isEditing ? (
-                    <form className={css.lookInlineForm} onSubmit={(e) => void handleEditSubmit(e, index)}>
-                      <CardField
-                        title={t("kind")}
-                        value={editKind}
-                        controlled
-                        onChange={(val) => setEditKind(val || "wardrobe")}
-                        options={kindOptions}
-                        required
-                        disabled={busy}
-                      />
-                      <CardField
-                        title={c("name")}
-                        value={editName}
-                        controlled
-                        onChange={setEditName}
-                        max={120}
-                        required
-                        disabled={busy}
-                      />
-                      <ReferenceGalleryPicker
-                        label={c("image")}
-                        images={galleryOptions}
-                        selectedIds={editReferenceIds}
-                        max={6}
-                        compact
-                        disabled={busy}
-                        onChange={setEditReferenceIds}
-                      />
-                      <CardField
-                        title={t("notes")}
-                        value={editNotes}
-                        controlled
-                        onChange={setEditNotes}
-                        multiline
-                        rows={2}
-                        max={400}
-                        disabled={busy}
-                      />
-                      <div className={cardCss.footerActions}>
-                        <button type="button" className={prodCss.btn} onClick={() => setEditingIndex(null)} disabled={busy}>
-                          {pt("cancel")}
-                        </button>
-                        <button type="submit" className={prodCss.primary} disabled={busy || !editName.trim()}>
-                          <Icon name="save" size={13} />
-                          {t("save")}
-                        </button>
-                      </div>
-                    </form>
-                  ) : (
-                    <>
-                      <div className={css.slotHead}>
-                        <Tooltip content={look.name}>
-                          <strong className={css.slotTitle}>{look.name}</strong>
-                        </Tooltip>
-                        <small className={css.slotHint}>{resolveKindLabel(look.kind)}</small>
-                      </div>
+                  <div className={css.slotHead}>
+                    <Tooltip content={look.name}>
+                      <strong className={css.slotTitle}>{look.name}</strong>
+                    </Tooltip>
+                    <small className={css.slotHint}>{resolveKindLabel(look.kind)}</small>
+                  </div>
 
-                      {noteText && (
-                        <Tooltip content={noteText}>
-                          <div className={css.slotNotesWrap} tabIndex={0}>
-                            <div className={css.slotNotes}>
-                              <span className={css.slotNotesText}>{noteText}</span>
-                            </div>
-                          </div>
-                        </Tooltip>
-                      )}
-
-                      {editable && aiAllowed && (
-                        <div className={css.slotActions}>
-                          <button
-                            type="button"
-                            className={`${prodCss.btn} ${css.slotActionBtn}`}
-                            disabled={isGenerating || busy}
-                            onClick={() => void generateLook(index)}
-                          >
-                            <Icon name="sparkles" size={13} />
-                            {isGenerating
-                              ? isId ? "Generating..." : "Generating..."
-                              : isId ? "Generate Tampilan" : "Generate Look"}
-                          </button>
+                  {noteText && (
+                    <Tooltip content={noteText}>
+                      <div className={css.slotNotesWrap} tabIndex={0}>
+                        <div className={css.slotNotes}>
+                          <span className={css.slotNotesText}>{noteText}</span>
                         </div>
-                      )}
-                    </>
+                      </div>
+                    </Tooltip>
+                  )}
+
+                  {editable && aiAllowed && (
+                    <div className={css.slotActions}>
+                      <button
+                        type="button"
+                        className={`${prodCss.btn} ${css.slotActionBtn}`}
+                        disabled={isGenerating || busy}
+                        onClick={() => void generateLook(index)}
+                      >
+                        <Icon name="sparkles" size={13} />
+                        {isGenerating
+                          ? isId ? "Generating..." : "Generating..."
+                          : isId ? "Generate Tampilan" : "Generate Look"}
+                      </button>
+                    </div>
                   )}
                 </div>
               </article>
@@ -600,15 +525,15 @@ export function CharacterCustomLooks({
         </div>
       )}
 
-      <WorkspaceDialog
-        ref={createDialogRef}
+      <StudioActionDialog
+        open={createOpen}
         wide
         busy={busy}
         title={t("addLook")}
         description={t("customLooksDialogHint")}
         onClose={() => setCreateOpen(false)}
       >
-        <form className={cardCss.panelStack} onSubmit={(e) => void handleCreateSubmit(e)} style={{ marginTop: 10 }}>
+        <form className={`${cardCss.panelStack} ${css.lookDialogForm}`} onSubmit={(e) => void handleCreateSubmit(e)}>
           <div className={dialogStyles.cols2}>
             <CardField
               title={t("kind")}
@@ -664,7 +589,71 @@ export function CharacterCustomLooks({
             </button>
           </div>
         </form>
-      </WorkspaceDialog>
+      </StudioActionDialog>
+
+      <StudioActionDialog
+        open={editingIndex !== null}
+        wide
+        busy={busy}
+        title={t("edit")}
+        onClose={() => setEditingIndex(null)}
+      >
+        {editingIndex !== null && (
+          <form className={`${cardCss.panelStack} ${css.lookDialogForm}`} onSubmit={(e) => void handleEditSubmit(e, editingIndex)}>
+            <div className={dialogStyles.cols2}>
+              <CardField
+                title={t("kind")}
+                value={editKind}
+                controlled
+                onChange={(val) => setEditKind(val || "wardrobe")}
+                options={kindOptions}
+                required
+                disabled={busy}
+              />
+              <CardField
+                title={c("name")}
+                value={editName}
+                controlled
+                onChange={setEditName}
+                max={120}
+                required
+                disabled={busy}
+                placeholder={t("customLookNamePlaceholder")}
+              />
+            </div>
+            <div className={dialogStyles.cols2}>
+              <CardField
+                title={t("notes")}
+                value={editNotes}
+                controlled
+                onChange={setEditNotes}
+                multiline
+                rows={4}
+                max={400}
+                disabled={busy}
+                placeholder={t("customLookNotesPlaceholder")}
+              />
+              <ReferenceGalleryPicker
+                label={c("image")}
+                images={galleryOptions}
+                selectedIds={editReferenceIds}
+                max={6}
+                disabled={busy}
+                onChange={setEditReferenceIds}
+              />
+            </div>
+            <div className={cardCss.footerActions}>
+              <button type="button" className={prodCss.btn} onClick={() => setEditingIndex(null)} disabled={busy}>
+                {pt("cancel")}
+              </button>
+              <button type="submit" className={prodCss.primary} disabled={busy || !editName.trim()}>
+                <Icon name="save" size={14} />
+                {t("save")}
+              </button>
+            </div>
+          </form>
+        )}
+      </StudioActionDialog>
 
       {deleteIndex !== null && items[deleteIndex] && (
         <ConfirmationDialog
@@ -678,12 +667,12 @@ export function CharacterCustomLooks({
         />
       )}
 
-      <WorkspaceDialog
-        ref={confirmDialogRef}
+      <StudioActionDialog
+        open={Boolean(pendingLook)}
         title={isId ? "Konfirmasi Generate Tampilan" : "Confirm Look Generation"}
         onClose={() => setPendingLook(null)}
       >
-        <p style={{ margin: 0 }}>
+        <p className={css.quoteIntro}>
           {pendingLook?.kind === "sheet"
             ? (isId
                 ? `Akan menggabungkan ${pendingLook.indices.length} tampilan ke dalam 1 gambar Lookbook Sheet 2K lalu memotong otomatis (0 kredit).`
@@ -695,34 +684,34 @@ export function CharacterCustomLooks({
               : null}
         </p>
         {quoteLoading && (
-          <p style={{ margin: "10px 0 0", opacity: 0.75 }}>
-            {isId ? "Menghitung estimasi kredit…" : "Calculating credit estimate…"}
-          </p>
+          <div className={css.quoteSkeletonWrap}>
+            <QuoteBreakdownSkeleton label={isId ? "Menghitung estimasi kredit…" : "Calculating credit estimate…"} />
+          </div>
         )}
         {!quoteLoading && quotePreview && (
-          <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 12px", margin: "12px 0 0", fontSize: "0.9rem" }}>
-            <dt style={{ opacity: 0.75 }}>{isId ? "Model" : "Model"}</dt>
-            <dd style={{ margin: 0 }}>{quotePreview.modelName}</dd>
-            <dt style={{ opacity: 0.75 }}>{isId ? "Biaya kredit" : "Credit cost"}</dt>
-            <dd style={{ margin: 0 }}>{quotePreview.totalCredits} {isId ? "kredit" : "credits"}</dd>
-            <dt style={{ opacity: 0.75 }}>{isId ? "Saldo tersedia" : "Available balance"}</dt>
-            <dd style={{ margin: 0 }}>{quotePreview.availableCredits} {isId ? "kredit" : "credits"}</dd>
-            <dt style={{ opacity: 0.75 }}>{isId ? "Sisa setelah ini" : "Remaining after"}</dt>
-            <dd style={{ margin: 0 }}>{quotePreview.remainingCredits} {isId ? "kredit" : "credits"}</dd>
+          <dl className={css.quoteBreakdown}>
+            <dt>{isId ? "Model" : "Model"}</dt>
+            <dd>{quotePreview.modelName}</dd>
+            <dt>{isId ? "Biaya kredit" : "Credit cost"}</dt>
+            <dd>{quotePreview.totalCredits} {isId ? "kredit" : "credits"}</dd>
+            <dt>{isId ? "Saldo tersedia" : "Available balance"}</dt>
+            <dd>{quotePreview.availableCredits} {isId ? "kredit" : "credits"}</dd>
+            <dt>{isId ? "Sisa setelah ini" : "Remaining after"}</dt>
+            <dd>{quotePreview.remainingCredits} {isId ? "kredit" : "credits"}</dd>
           </dl>
         )}
         {!quoteLoading && quotePreview?.insufficient && (
-          <p role="alert" style={{ margin: "10px 0 0", color: "var(--studio-danger)" }}>
+          <p role="alert" className={css.quoteError}>
             {isId ? "Saldo kredit tidak mencukupi untuk aksi ini." : "Insufficient credits for this generation."}
           </p>
         )}
         {provider === "mock" && (
-          <p role="note" style={{ margin: "10px 0 0", opacity: 0.85 }}>
+          <p role="note" className={css.quoteNote}>
             {isId ? "Mode mock aktif — hasil bersifat simulasi deterministik." : "Mock mode active — output is a deterministic simulation."}
           </p>
         )}
         {provider === "live" && (
-          <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 12 }}>
+          <label className={css.quoteConsent}>
             <input
               type="checkbox"
               checked={consentAccepted}
@@ -735,7 +724,7 @@ export function CharacterCustomLooks({
             </span>
           </label>
         )}
-        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 16 }}>
+        <div className={css.dialogFooter}>
           <button type="button" className={prodCss.btn} onClick={() => setPendingLook(null)}>
             {isId ? "Batal" : "Cancel"}
           </button>
@@ -748,7 +737,7 @@ export function CharacterCustomLooks({
             {isId ? "Lanjutkan Generate" : "Confirm & Generate"}
           </button>
         </div>
-      </WorkspaceDialog>
+      </StudioActionDialog>
     </div>
   );
 }

@@ -37,9 +37,9 @@ export function CreatorProfileTabs({
   function selectTab(next: CreatorTab) {
     if (next === activeTab) return;
     if (next === "community") {
-      pushLocal({ tab: "community", project: null });
+      pushLocal({ tab: "community", project: null }, true);
     } else {
-      pushLocal({ tab: null });
+      pushLocal({ tab: null }, true);
     }
   }
 

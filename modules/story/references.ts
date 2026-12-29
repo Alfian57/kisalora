@@ -80,7 +80,12 @@ export async function listReferences(ownerId: string, universeId: string) {
   };
 }
 
-export const characterBrowseQuery = z.object({ q: z.string().trim().max(120).default(""), cursor: z.uuid().optional(), limit: z.coerce.number().int().min(1).max(100).default(24) });
+export const characterBrowseQuery = z.object({
+  q: z.string().trim().max(120).default(""),
+  cursor: z.uuid().optional(),
+  page: z.coerce.number().int().min(1).max(10_000).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(24),
+});
 export type CharacterBrowseQuery = z.output<typeof characterBrowseQuery>;
 
 export async function browseCharacterPage(ownerId: string, universeId: string, query: CharacterBrowseQuery) {
@@ -93,15 +98,28 @@ export async function browseCharacterPage(ownerId: string, universeId: string, q
     ? or(ilike(characters.name, `%${term}%`), ilike(latestIdentity, `%${term}%`), ilike(latestRole, `%${term}%`)) : undefined);
   const totalRows = await db.select({ value: count() }).from(characters)
     .innerJoin(universes, eq(characters.universeId, universes.id)).where(where);
-  const cursorWhere = query.cursor ? sql`(${characters.createdAt}, ${characters.id}) > (
+  const total = totalRows[0]?.value ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / query.limit));
+  const useCursor = Boolean(query.cursor && !query.page);
+  const currentPage = useCursor ? 1 : Math.min(Math.max(1, query.page ?? 1), totalPages);
+  const offset = useCursor ? 0 : (currentPage - 1) * query.limit;
+
+  const cursorWhere = useCursor && query.cursor ? sql`(${characters.createdAt}, ${characters.id}) > (
     select cursor_character.created_at, cursor_character.id from characters cursor_character
     where cursor_character.id = ${query.cursor} and cursor_character.universe_id = ${universeId}
     limit 1
   )` : undefined;
   const rows = await db.select({ id: characters.id }).from(characters).innerJoin(universes, eq(characters.universeId, universes.id))
-    .where(and(where, cursorWhere)).orderBy(asc(characters.createdAt), asc(characters.id)).limit(query.limit + 1);
+    .where(and(where, cursorWhere)).orderBy(asc(characters.createdAt), asc(characters.id)).limit(query.limit + 1).offset(offset);
   const page = rows.slice(0, query.limit);
-  return { ids: page.map((row) => row.id), total: totalRows[0]?.value ?? 0, nextCursor: rows.length > query.limit ? page.at(-1)?.id ?? null : null };
+  return {
+    ids: page.map((row) => row.id),
+    total,
+    page: currentPage,
+    totalPages,
+    limit: query.limit,
+    nextCursor: rows.length > query.limit ? page.at(-1)?.id ?? null : null,
+  };
 }
 
 function referenceVersion(value: { id: string; version: number; revision: number; approvedAt: Date | null }) {

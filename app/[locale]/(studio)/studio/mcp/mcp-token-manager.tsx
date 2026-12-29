@@ -5,8 +5,10 @@ import { z } from "zod";
 import { ConfirmationDialog } from "@/app/confirmation-button";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
 import { Tooltip } from "@/app/studio-tooltip";
 import { StudioActionDialog } from "@/app/studio-action-dialog";
+import { useClientPagination } from "@/app/use-client-pagination";
 import dialogStyles from "@/app/dialog.module.css";
 import workspace from "@/app/workspace.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
@@ -172,6 +174,7 @@ export function McpTokenManager({
   }
 
   const activeCount = tokens.filter(isTokenActive).length;
+  const pagedTokens = useClientPagination(tokens, 10);
 
   return (
     <section id="mcp-token-manager" className={css.tokenSection} aria-labelledby="mcp-tokens-heading">
@@ -254,8 +257,9 @@ export function McpTokenManager({
         {tokens.length === 0 ? (
           <StudioHubEmpty headingLevel={3} icon="lock" title={isId ? "Belum ada token" : "No tokens yet"} description={isId ? "Buat token untuk memberikan akses kepada AI agent." : "Create a token to give an AI agent access."} />
         ) : (
-          <div className={css.tokenList}>
-            {tokens.map((t) => {
+          <>
+            <div className={css.tokenList}>
+              {pagedTokens.items.map((t) => {
               const active = isTokenActive(t);
               const isSelected = active && selectedTokenId === t.id;
               return (
@@ -345,7 +349,16 @@ export function McpTokenManager({
                 </article>
               );
             })}
-          </div>
+            </div>
+            <StudioPagination
+              local
+              page={pagedTokens.pagination.page}
+              totalPages={pagedTokens.pagination.totalPages}
+              total={pagedTokens.pagination.total}
+              pageSize={pagedTokens.pagination.pageSize}
+              itemCount={pagedTokens.items.length}
+            />
+          </>
         )}
       </div>
 

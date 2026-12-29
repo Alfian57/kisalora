@@ -6,6 +6,8 @@ import { listAdminAccounts } from "@/modules/admin/operations";
 const directoryInput = z.strictObject({
   q: z.string().trim().min(2).max(120).optional(),
   cursor: z.uuid().optional(),
+  page: z.coerce.number().int().min(1).max(10_000).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 
 export function POST(request: Request) {

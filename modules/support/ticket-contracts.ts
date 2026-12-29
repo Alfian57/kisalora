@@ -36,6 +36,7 @@ export const userTicketFilterSchema = z.object({
   status: z.enum(["all", ...supportTicketStatuses]).default("all"),
   q: z.string().trim().max(120).optional(),
   cursor: z.uuid().optional(),
+  page: z.coerce.number().int().min(1).max(10_000).optional(),
   limit: z.coerce.number().int().min(1).max(50).default(25),
 });
 
@@ -45,6 +46,7 @@ export const adminTicketFilterSchema = z.object({
   category: z.enum(["all", ...supportTicketCategories]).default("all"),
   q: z.string().trim().max(120).optional(),
   cursor: z.uuid().optional(),
+  page: z.coerce.number().int().min(1).max(10_000).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });
 
