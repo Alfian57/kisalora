@@ -35,27 +35,31 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Enforce main-only deployment guard
+        env:
+          CONFIRM_INPUT: ${{ inputs.confirm }}
         run: |
           set -euo pipefail
           if [[ "${GITHUB_REF}" != "refs/heads/main" ]]; then
             echo "::error::Production deployment is strictly restricted to branch 'main'. Current ref: ${GITHUB_REF}"
             exit 1
           fi
-          if [[ "${{ inputs.confirm }}" != "DEPLOY" ]]; then
+          if [[ "${CONFIRM_INPUT}" != "DEPLOY" ]]; then
             echo "::error::Confirmation input must equal DEPLOY."
             exit 1
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Resolve and verify commit SHA belongs to main
         id: target
+        env:
+          IMAGE_SHA_INPUT: ${{ inputs.image_sha }}
         run: |
           set -euo pipefail
-          SHA="${{ inputs.image_sha }}"
+          SHA="${IMAGE_SHA_INPUT}"
           if [[ -z "$SHA" ]]; then
             SHA="${GITHUB_SHA}"
           fi
@@ -84,9 +88,14 @@ jobs:
           done
 
       - name: Install cloudflared when Zero-Public-SSH tunnel mode is configured
-        if: ${{ secrets.KISALORA_CF_SSH_HOSTNAME != '' }}
+        env:
+          CF_SSH_HOSTNAME: ${{ secrets.KISALORA_CF_SSH_HOSTNAME }}
         run: |
           set -euo pipefail
+          if [[ -z "${CF_SSH_HOSTNAME:-}" ]]; then
+            echo "Zero-Public-SSH tunnel mode not configured; skipping cloudflared installation."
+            exit 0
+          fi
           curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared
           chmod +x /usr/local/bin/cloudflared
           cloudflared --version
@@ -106,6 +115,10 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
+          if [[ -z "${SSH_KEY:-}" || -z "${SSH_KNOWN_HOSTS:-}" ]]; then
+            echo "::error::KISALORA_DEPLOY_SSH_KEY and KISALORA_DEPLOY_KNOWN_HOSTS must be configured."
+            exit 1
+          fi
           printf '%s\n' "$SSH_KEY" > "$RUNNER_TEMP/deploy_key"
           printf '%s\n' "$SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
           chmod 600 "$RUNNER_TEMP/deploy_key" "$RUNNER_TEMP/known_hosts"
@@ -116,6 +129,10 @@ jobs:
           fi
 
           if [[ -n "${CF_SSH_HOSTNAME:-}" ]]; then
+            if [[ -z "${CF_ACCESS_CLIENT_ID:-}" || -z "${CF_ACCESS_CLIENT_SECRET:-}" ]]; then
+              echo "::error::CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET must be set when KISALORA_CF_SSH_HOSTNAME is configured."
+              exit 1
+            fi
             ssh -F /dev/null \
               -i "$RUNNER_TEMP/deploy_key" \
               -o BatchMode=yes \

@@ -12,8 +12,10 @@ test("create a project, upload media, download a private project ZIP, add dialog
   const copy = locale === "en" ? en : id;
   const dialogueCopy = copy.dialogue;
   async function dismissNotifications() {
-    for (const dismiss of await page.getByRole("button", { name: copy.notifications.dismiss, exact: true }).all()) {
-      await dismiss.click();
+    const dismissButtons = page.getByRole("button", { name: copy.notifications.dismiss, exact: true });
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      if ((await dismissButtons.count()) === 0) break;
+      await dismissButtons.first().click({ timeout: 2_000 }).catch(() => undefined);
     }
   }
   const owner = await createVerifiedUser({ locale, skipWelcomeSample: true });
