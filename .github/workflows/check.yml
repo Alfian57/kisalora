@@ -58,6 +58,16 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 12
+      redis:
+        image: redis:7.4-alpine
+        command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru --save "" --appendonly no
+        ports:
+          - 16379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -68,7 +78,12 @@ jobs:
           bun-version: 1.4.5
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
       - run: bun install --frozen-lockfile
-      - run: cp env/.env.test.example env/.env.test
+      - name: Prepare test environment
+        run: |
+          cp env/.env.test.example env/.env.test
+          AUTH_SECRET="$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")"
+          ENC_KEY="$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")"
+          sed -i "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=${AUTH_SECRET}/; s/^SECRETS_ENCRYPTION_KEY=.*/SECRETS_ENCRYPTION_KEY=${ENC_KEY}/" env/.env.test
       - run: bun run test:coverage:integration
 
   e2e:
@@ -101,6 +116,16 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 12
+      redis:
+        image: redis:7.4-alpine
+        command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru --save "" --appendonly no
+        ports:
+          - 16379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -119,7 +144,8 @@ jobs:
         run: |
           cp env/.env.test.example env/.env.test
           SECRET="$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")"
-          sed -i "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=${SECRET}/; s/127.0.0.1:55432/127.0.0.1:15432/g" env/.env.test
+          ENC_KEY="$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")"
+          sed -i "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=${SECRET}/; s/^SECRETS_ENCRYPTION_KEY=.*/SECRETS_ENCRYPTION_KEY=${ENC_KEY}/; s/127.0.0.1:55432/127.0.0.1:15432/g" env/.env.test
           mkdir -p .local/test-storage
           STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run db:migrate
           STORAGE_ROOT="$PWD/.local/test-storage" bun run db:seed:test
@@ -179,6 +205,16 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 12
+      redis:
+        image: redis:7.4-alpine
+        command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru --save "" --appendonly no
+        ports:
+          - 16379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -197,7 +233,8 @@ jobs:
         run: |
           cp env/.env.test.example env/.env.test
           SECRET="$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")"
-          sed -i "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=${SECRET}/; s/127.0.0.1:55432/127.0.0.1:15432/g" env/.env.test
+          ENC_KEY="$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")"
+          sed -i "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=${SECRET}/; s/^SECRETS_ENCRYPTION_KEY=.*/SECRETS_ENCRYPTION_KEY=${ENC_KEY}/; s/127.0.0.1:55432/127.0.0.1:15432/g" env/.env.test
           mkdir -p .local/test-storage
           STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run db:migrate
           STORAGE_ROOT="$PWD/.local/test-storage" bun run db:seed:test
@@ -241,6 +278,16 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 12
+      redis:
+        image: redis:7.4-alpine
+        command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru --save "" --appendonly no
+        ports:
+          - 16379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -260,7 +307,8 @@ jobs:
         run: |
           cp env/.env.test.example env/.env.test
           SECRET="$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")"
-          sed -i "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=${SECRET}/; s/127.0.0.1:55432/127.0.0.1:15432/g" env/.env.test
+          ENC_KEY="$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")"
+          sed -i "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=${SECRET}/; s/^SECRETS_ENCRYPTION_KEY=.*/SECRETS_ENCRYPTION_KEY=${ENC_KEY}/; s/127.0.0.1:55432/127.0.0.1:15432/g" env/.env.test
           mkdir -p .local/test-storage
           STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run db:migrate
           STORAGE_ROOT="$PWD/.local/test-storage" bun run db:seed:test

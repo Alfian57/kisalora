@@ -154,8 +154,11 @@ test.describe("Studio Power Suite — Tooltips, SEO, Watermark Export, CapCut + 
 
       // Create an episode and open the CapCut-class Sequencer as Explorer
       await page.goto(`${universeUrl}/stories`);
-      await page.locator('input[name="title"]').fill("Pilot Cut");
-      await page.locator('form button[type="submit"]').first().click();
+      await page.getByRole("button", { name: copy.creative.createStory, exact: true }).first().click();
+      const storyDialog = page.getByRole("dialog", { name: copy.creative.createStory });
+      await expect(storyDialog).toBeVisible();
+      await storyDialog.locator('input[name="title"]').fill("Pilot Cut");
+      await storyDialog.locator('form button[type="submit"]').first().click();
       const seqLink = page.locator('a[href$="/sequencer"]').first();
       await expect(seqLink).toBeVisible();
       await seqLink.click();

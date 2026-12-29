@@ -82,6 +82,7 @@ test.describe("P0 Jobs history & Portfolio privacy/moderation", () => {
       await expect(anonPage.getByText("Safe public preview 0")).toBeVisible();
       await expect(anonPage.locator("body")).not.toContainText("Portfolio Project");
       await expect(anonPage.locator("[data-tour='studio-account-menu']")).toHaveCount(0);
+      await anonPage.getByRole("tab", { name: new RegExp(copy.portfolio.communityTitle) }).click();
       await expect(anonPage.locator(`a[href*='/${locale}/sign-in?callbackURL=']`).first()).toBeVisible();
       await anonCtx.close();
 

@@ -55,6 +55,9 @@ function createAuth() {
           session: {
             storeSessionInDatabase: true,
           },
+          verification: {
+            storeInDatabase: true,
+          },
         }
       : {}),
     advanced: {

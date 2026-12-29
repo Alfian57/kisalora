@@ -33,7 +33,12 @@ const modelCapabilitiesSchema = z.object({
   supportsNegativePrompt: z.boolean().optional(),
   language: z.enum(["en", "id"]).optional(),
   resolutionPricing: z.record(z.string(), z.object({ credits: z.number(), costMicroUsd: z.number() })).optional(),
-  videoRateByResolution: z.record(z.string(), z.object({ silentPerSec: z.number(), audioPerSec: z.number().optional() })).optional(),
+  videoRateByResolution: z.record(z.string(), z.object({
+    creditsPerSecond: z.number(),
+    costMicroUsdPerSecond: z.number(),
+    audioCreditsPerSecond: z.number().optional(),
+    audioCostMicroUsdPerSecond: z.number().optional(),
+  })).optional(),
 }).passthrough();
 
 const modelSchema = z.object({
