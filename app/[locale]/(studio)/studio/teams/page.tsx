@@ -17,7 +17,7 @@ export default async function TeamsPage() {
       .select({ id: universes.id, name: universes.name, organizationId: universes.organizationId, organizationName: organizations.name })
       .from(universes)
       .leftJoin(organizations, eq(organizations.id, universes.organizationId))
-      .where(and(eq(universes.ownerUserId, account.id), isNull(universes.deletedAt))),
+      .where(and(eq(universes.ownerUserId, account.id), isNull(universes.deletedAt), isNull(universes.archivedAt))),
   ]);
 
   return (

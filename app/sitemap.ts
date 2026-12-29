@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { and, desc, eq, isNull, max } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import { creatorProfiles, portfolioEntries, universes } from "@/db/schema";
+import { notActivelyBanned } from "@/modules/account/moderation";
 import { routing } from "@/i18n/routing";
 import { getSiteOrigin, STATIC_MARKETING_PATHS } from "@/lib/seo";
 
@@ -39,6 +40,7 @@ async function listPublicCreatorSlugs(): Promise<PublicCreatorSitemapRow[]> {
           eq(portfolioEntries.published, true),
           isNull(universes.deletedAt),
           isNull(universes.archivedAt),
+          notActivelyBanned(creatorProfiles.ownerUserId),
         ),
       )
       .groupBy(creatorProfiles.id, creatorProfiles.slug, creatorProfiles.updatedAt)

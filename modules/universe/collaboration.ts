@@ -131,9 +131,41 @@ export async function revokeInvitation(ownerId: string, universeId: string, invi
   return { id: revoked.id, revoked: true };
 }
 
-export async function removeCollaborator(ownerId: string, universeId: string, memberId: string) {
+export const updateCollaboratorRoleInput = z.strictObject({
+  role: z.enum(["editor", "reviewer"]),
+});
+
+export async function updateCollaboratorRole(
+  ownerId: string,
+  universeId: string,
+  memberId: string,
+  value: unknown,
+) {
+  const input = updateCollaboratorRoleInput.parse(value);
   const project = await getUniverse(ownerId, universeId);
-  if (project.ownerUserId !== ownerId || memberId === ownerId) throw notFound();
+  if (project.ownerUserId !== ownerId || project.archivedAt || memberId === ownerId) throw notFound();
+  return getDatabase().transaction(async (tx) => {
+    const [locked] = await tx
+      .select({ id: universes.id, archivedAt: universes.archivedAt })
+      .from(universes)
+      .where(eq(universes.id, universeId))
+      .for("update");
+    if (!locked || locked.archivedAt) throw notFound();
+    const [updated] = await tx
+      .update(universeMembers)
+      .set({ role: input.role })
+      .where(and(eq(universeMembers.universeId, universeId), eq(universeMembers.userId, memberId)))
+      .returning({ userId: universeMembers.userId, role: universeMembers.role });
+    if (!updated) throw notFound();
+    return updated;
+  });
+}
+
+export async function removeCollaborator(actorId: string, universeId: string, memberId: string) {
+  const project = await getUniverse(actorId, universeId);
+  const isOwnerRemovingOther = project.ownerUserId === actorId && memberId !== actorId;
+  const isSelfLeave = actorId === memberId && project.ownerUserId !== actorId;
+  if (!isOwnerRemovingOther && !isSelfLeave) throw notFound();
   const result = await getDatabase().transaction(async (tx) => {
     const [locked] = await tx.select({ id: universes.id }).from(universes)
       .where(eq(universes.id, universeId)).for("update");

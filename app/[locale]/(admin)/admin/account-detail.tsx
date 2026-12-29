@@ -15,6 +15,7 @@ import { AccountLedger } from "./account-ledger";
 import type { AdminAccount } from "./admin-types";
 import type { listAccountBanHistory } from "@/modules/account/moderation";
 import { AccountModerationDialog } from "./account-moderation-action";
+import { useAdminReauth } from "./use-admin-reauth";
 import styles from "./admin.module.css";
 import workspace from "@/app/workspace.module.css";
 import type messages from "@/messages/en.json";
@@ -22,8 +23,31 @@ import type messages from "@/messages/en.json";
 type Copy = typeof messages.admin;
 
 type BanHistory = Awaited<ReturnType<typeof listAccountBanHistory>>;
+type AccountReferral = {
+  id: string;
+  role: "referrer" | "referee";
+  counterpartyId: string;
+  counterpartyEmail: string | null;
+  status: string;
+  holdReason: string | null;
+  codeUsed: string;
+  credits: number;
+  createdAt: string;
+};
 
-export function AdminAccountDetail({ account, copy, locale, banHistory }: { account: AdminAccount; copy: Copy; locale: Locale; banHistory: BanHistory }) {
+export function AdminAccountDetail({
+  account,
+  copy,
+  locale,
+  banHistory,
+  referrals = [],
+}: {
+  account: AdminAccount;
+  copy: Copy;
+  locale: Locale;
+  banHistory: BanHistory;
+  referrals?: AccountReferral[];
+}) {
   const router = useRouter();
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { title.current?.focus(); }, []);
@@ -41,8 +65,80 @@ export function AdminAccountDetail({ account, copy, locale, banHistory }: { acco
         )}
       />
       <AccountCard account={account} copy={copy} locale={locale} refresh={() => router.refresh()} />
+      <AccountReferralsSection copy={copy} locale={locale} referrals={referrals} />
       <AccountBanHistory account={account} copy={copy} locale={locale} history={banHistory} refresh={() => router.refresh()} />
     </div>
+  );
+}
+
+function AccountReferralsSection({
+  copy,
+  locale,
+  referrals,
+}: {
+  copy: Copy;
+  locale: Locale;
+  referrals: AccountReferral[];
+}) {
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
+  return (
+    <section className={styles.sectionStack} aria-label={copy.accountReferralsHeading}>
+      <div className={styles.directoryHeader}>
+        <h2 className={styles.sectionTitle}>{copy.accountReferralsHeading}</h2>
+        <Link href={`/${locale}/admin/referrals`} className={workspace.secondary}>
+          {copy.referralManageLink}
+        </Link>
+      </div>
+      {referrals.length ? (
+        <div className={styles.tableCard} role="region" aria-label={copy.accountReferralsHeading} tabIndex={0}>
+          <table className={styles.accountTable}>
+            <thead>
+              <tr>
+                <th scope="col">{copy.createdAt}</th>
+                <th scope="col">{copy.accountRole}</th>
+                <th scope="col">{copy.referralCode}</th>
+                <th scope="col">{copy.referralReferee}</th>
+                <th scope="col">{copy.accountModeration.status}</th>
+                <th scope="col">{copy.referralCredits}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {referrals.map((row) => (
+                <tr key={row.id}>
+                  <td className={styles.tableDate}>{date.format(new Date(row.createdAt))}</td>
+                  <td>{row.role === "referrer" ? copy.referralRoleReferrer : copy.referralRoleReferee}</td>
+                  <td><code>{row.codeUsed}</code></td>
+                  <td>
+                    <Link href={`/${locale}/admin/accounts?account=${row.counterpartyId}`}>
+                      {row.counterpartyEmail ?? row.counterpartyId}
+                    </Link>
+                  </td>
+                  <td>
+                    <AdminStatus
+                      tone={
+                        row.status === "REWARDED"
+                          ? "success"
+                          : row.status === "HOLD_REVIEW" || row.status === "PENDING_MATURATION"
+                            ? "warning"
+                            : row.status === "REJECTED" || row.status === "CLAWED_BACK"
+                              ? "danger"
+                              : "neutral"
+                      }
+                    >
+                      {row.status}
+                    </AdminStatus>
+                    {row.holdReason && <span className={styles.tableSubtext}>{row.holdReason}</span>}
+                  </td>
+                  <td>+{row.credits}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className={styles.muted}>{copy.accountReferralsEmpty}</p>
+      )}
+    </section>
   );
 }
 
@@ -85,6 +181,7 @@ function AccountCard({ account, copy, locale, refresh }: {
   const requests = useRef(new Map<string, string>());
   const adjustmentForm = useRef<HTMLFormElement>(null);
   const [ledgerRevision, setLedgerRevision] = useState(0);
+  const { handleReauthError, reauthDialog } = useAdminReauth(locale === "id");
   const number = new Intl.NumberFormat(locale);
   const quantity = formatAdminQuantity(locale, copy.quantity);
   const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Jakarta" });
@@ -118,7 +215,8 @@ function AccountCard({ account, copy, locale, refresh }: {
       setLedgerRevision((revision) => revision + 1);
       adjustmentForm.current?.reset();
       refresh();
-    } catch {
+    } catch (err) {
+      if (handleReauthError(err, async () => { await grantCredits({ credits, reason }); })) return;
       return copy.requestFailed;
     }
   }
@@ -216,6 +314,7 @@ function AccountCard({ account, copy, locale, refresh }: {
           onClose={() => setAdjustment(null)}
         />
       )}
+      {reauthDialog}
     </div>
   );
 }

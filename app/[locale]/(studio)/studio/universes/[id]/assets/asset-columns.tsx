@@ -62,6 +62,8 @@ export function AssetColumns({
   parents,
   copy,
   editable,
+  isOwner = false,
+  provider = "mock",
 }: {
   universeId: string;
   leftTitle: string;
@@ -86,6 +88,8 @@ export function AssetColumns({
   parents: { id: string; name: string }[];
   copy: typeof messages.assets;
   editable: boolean;
+  isOwner?: boolean;
+  provider?: "mock" | "live";
 }) {
   const router = useRouter();
   const t = useTranslations("production");
@@ -195,6 +199,8 @@ export function AssetColumns({
           folders={folders}
           archivedView={archivedView}
           editable={editable}
+          isOwner={isOwner}
+          provider={provider}
           pagination={pagination}
           copy={copy}
           loadingLabel={loadingLabel}

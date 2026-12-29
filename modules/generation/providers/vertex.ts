@@ -55,6 +55,72 @@ const vertexGenerateContentResponseSchema = z.object({
     .optional(),
 });
 
+const SAFETY_FINISH_REASONS = new Set([
+  "SAFETY",
+  "RECITATION",
+  "BLOCKLIST",
+  "PROHIBITED_CONTENT",
+  "SPII",
+  "IMAGE_SAFETY",
+]);
+
+export function resolveVertexLocationForModel(modelId: string, configuredLocation: string): string {
+  const lower = modelId.toLowerCase();
+  if (
+    lower.startsWith("gemini-nano-banana-")
+    || lower.startsWith("gemini-4")
+    || lower.startsWith("gemini-3.5")
+    || lower.startsWith("gemini-omni")
+    || lower.includes("-omni-")
+  ) {
+    return "global";
+  }
+  return configuredLocation || "global";
+}
+
+function parseVertexGenerateContentResponse(raw: unknown, context: string) {
+  if (raw && typeof raw === "object") {
+    const rec = raw as {
+      promptFeedback?: { blockReason?: string; blockReasonMessage?: string };
+      candidates?: Array<{ finishReason?: string }>;
+    };
+    const promptBlock = rec.promptFeedback?.blockReason;
+    if (promptBlock && promptBlock !== "BLOCK_REASON_UNSPECIFIED") {
+      throw new ProviderApiError({
+        provider: "vertex",
+        message: rec.promptFeedback?.blockReasonMessage || `${context} was blocked by safety filters (${promptBlock}).`,
+        status: 422,
+        code: "CONTENT_POLICY_BLOCKED",
+        category: "BAD_REQUEST",
+        shouldFailover: false,
+      });
+    }
+    const finishReason = rec.candidates?.[0]?.finishReason;
+    if (finishReason && SAFETY_FINISH_REASONS.has(finishReason)) {
+      throw new ProviderApiError({
+        provider: "vertex",
+        message: `${context} was stopped by safety filters (${finishReason}).`,
+        status: 422,
+        code: "CONTENT_POLICY_BLOCKED",
+        category: "BAD_REQUEST",
+        shouldFailover: false,
+      });
+    }
+  }
+  const parsed = vertexGenerateContentResponseSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new ProviderApiError({
+      provider: "vertex",
+      message: `${context} returned an empty or invalid response payload.`,
+      status: 502,
+      code: "VERTEX_INVALID_RESPONSE",
+      category: "PROVIDER_OUTAGE",
+      shouldFailover: true,
+    });
+  }
+  return parsed.data;
+}
+
 async function throwVertexHttpError(response: Response, context: string, keyId: string | null): Promise<never> {
   if (response.status === 401) {
     invalidateVertexTokenCache(keyId);
@@ -125,8 +191,9 @@ export async function completeVertexLlm(
     });
 
   const { result } = await executeWithVertexAuth(db, async (ctx) => {
-    const baseUrl = buildVertexApiBaseUrl(ctx.location);
-    const url = `${baseUrl}/v1/projects/${encodeURIComponent(ctx.projectId)}/locations/${encodeURIComponent(ctx.location)}/publishers/google/models/${encodeURIComponent(modelId)}:generateContent`;
+    const location = resolveVertexLocationForModel(modelId, ctx.location);
+    const baseUrl = buildVertexApiBaseUrl(location);
+    const url = `${baseUrl}/v1/projects/${encodeURIComponent(ctx.projectId)}/locations/${encodeURIComponent(location)}/publishers/google/models/${encodeURIComponent(modelId)}:generateContent`;
 
     const response = await fetch(url, {
       method: "POST",
@@ -151,7 +218,7 @@ export async function completeVertexLlm(
       await throwVertexHttpError(response, `Vertex Gemini LLM (${modelId})`, ctx.keyId);
     }
 
-    const parsed = vertexGenerateContentResponseSchema.parse(await response.json());
+    const parsed = parseVertexGenerateContentResponse(await response.json(), `Vertex Gemini LLM (${modelId})`);
     const text = parsed.candidates[0]!.content.parts
       .map((part) => part.text ?? "")
       .join("")
@@ -253,8 +320,9 @@ export const vertexMediaAdapter: MediaProviderAdapter = {
 
         parts.push({ text: promptText });
 
-        const baseUrl = buildVertexApiBaseUrl(ctx.location);
-        const url = `${baseUrl}/v1/projects/${encodeURIComponent(ctx.projectId)}/locations/${encodeURIComponent(ctx.location)}/publishers/google/models/${encodeURIComponent(modelId)}:generateContent`;
+        const location = resolveVertexLocationForModel(modelId, ctx.location);
+        const baseUrl = buildVertexApiBaseUrl(location);
+        const url = `${baseUrl}/v1/projects/${encodeURIComponent(ctx.projectId)}/locations/${encodeURIComponent(location)}/publishers/google/models/${encodeURIComponent(modelId)}:generateContent`;
 
         const response = await fetch(url, {
           method: "POST",
@@ -279,7 +347,7 @@ export const vertexMediaAdapter: MediaProviderAdapter = {
           await throwVertexHttpError(response, `Vertex Image (${modelId})`, ctx.keyId);
         }
 
-        const parsed = vertexGenerateContentResponseSchema.parse(await response.json());
+        const parsed = parseVertexGenerateContentResponse(await response.json(), `Vertex Image (${modelId})`);
         const imagePart = parsed.candidates[0]!.content.parts.find(
           (p) => p.inlineData && p.inlineData.mimeType.startsWith("image/"),
         );
@@ -336,8 +404,9 @@ export const vertexMediaAdapter: MediaProviderAdapter = {
         }
         parts.push({ text: input.parameters.prompt ?? "" });
 
-        const baseUrl = buildVertexApiBaseUrl(ctx.location);
-        const url = `${baseUrl}/v1/projects/${encodeURIComponent(ctx.projectId)}/locations/${encodeURIComponent(ctx.location)}/publishers/google/models/${encodeURIComponent(modelId)}:generateContent`;
+        const location = resolveVertexLocationForModel(modelId, ctx.location);
+        const baseUrl = buildVertexApiBaseUrl(location);
+        const url = `${baseUrl}/v1/projects/${encodeURIComponent(ctx.projectId)}/locations/${encodeURIComponent(location)}/publishers/google/models/${encodeURIComponent(modelId)}:generateContent`;
 
         const response = await fetch(url, {
           method: "POST",
@@ -351,6 +420,7 @@ export const vertexMediaAdapter: MediaProviderAdapter = {
             generationConfig: {
               responseModalities: ["VIDEO", "AUDIO"],
               videoConfig: {
+                task: input.references.length > 0 || input.endReference ? "IMAGE_TO_VIDEO" : "TEXT_TO_VIDEO",
                 aspectRatio: input.parameters.aspectRatio ?? "16:9",
                 durationSeconds,
                 resolution: normalizeVeoResolution(input.parameters.resolution ?? capabilities.resolution),
@@ -363,7 +433,7 @@ export const vertexMediaAdapter: MediaProviderAdapter = {
           await throwVertexHttpError(response, `Vertex Gemini Omni (${modelId})`, ctx.keyId);
         }
 
-        const parsed = vertexGenerateContentResponseSchema.parse(await response.json());
+        const parsed = parseVertexGenerateContentResponse(await response.json(), `Vertex Gemini Omni (${modelId})`);
         const videoPart = parsed.candidates[0]!.content.parts.find(
           (p) => p.inlineData && p.inlineData.mimeType.startsWith("video/"),
         );

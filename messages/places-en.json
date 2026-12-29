@@ -163,5 +163,12 @@
     "night": "Night / Low-Key",
     "weather_shift": "Weather Shift / Storm",
     "custom": "Custom"
-  }
+  },
+  "deletePlace": "Delete place",
+  "deletePlaceTitle": "Delete this place?",
+  "deletePlaceBody": "Permanently delete \"{name}\" and its map connections? Places used by active scenes cannot be deleted.",
+  "placeDeleted": "Place deleted.",
+  "locationInUseError": "Unlink this place from active scenes before deleting.",
+  "approvePlace": "Approve draft",
+  "placeApproved": "Place version approved."
 }

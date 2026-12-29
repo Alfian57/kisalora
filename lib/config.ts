@@ -241,47 +241,12 @@ export function getElevenLabsWebhookSecret(): string | undefined {
 
 export function getProviderMediaHostSuffixes(provider: LiveAiProvider): string[] {
   if (provider === "elevenlabs") {
-    const custom = readEnv("ELEVENLABS_MEDIA_HOST_SUFFIXES");
-    if (custom) {
-      return custom.split(",").map((entry) => entry.trim().toLowerCase()).filter(Boolean);
-    }
     return ["elevenlabs.io", "storage.googleapis.com"];
   }
   if (provider === "vertex") {
-    const custom = readEnv("VERTEX_MEDIA_HOST_SUFFIXES");
-    if (custom) {
-      return custom.split(",").map((entry) => entry.trim().toLowerCase()).filter(Boolean);
-    }
     return ["storage.googleapis.com", "aiplatform.googleapis.com"];
   }
-  const custom = readEnv("ALIBABA_MEDIA_HOST_SUFFIXES");
-  if (custom) {
-    return custom.split(",").map((entry) => entry.trim().toLowerCase()).filter(Boolean);
-  }
   return ["oss-accelerate.aliyuncs.com", "aliyuncs.com"];
-}
-
-export function getElevenLabsMediaHostSuffixes(): string[] {
-  return getProviderMediaHostSuffixes("elevenlabs");
-}
-
-export function getVertexDefaultEnvConfig() {
-  return {
-    projectId: readEnv("VERTEX_AI_PROJECT_ID") ?? readEnv("GOOGLE_CLOUD_PROJECT"),
-    location: readEnv("VERTEX_AI_LOCATION") ?? "global",
-    videoLocation: readEnv("VERTEX_AI_VIDEO_LOCATION") ?? "us-central1",
-    videoStorageUri: readEnv("VERTEX_AI_VIDEO_STORAGE_URI"),
-    credentialsPath: readEnv("GOOGLE_APPLICATION_CREDENTIALS"),
-  };
-}
-
-export function getAlibabaDefaultEnvConfig() {
-  return {
-    region: readEnv("ALIBABA_MODEL_STUDIO_REGION") ?? "ap-southeast-1",
-    workspaceId: readEnv("ALIBABA_MODEL_STUDIO_WORKSPACE_ID"),
-    endpointMode: (readEnv("ALIBABA_MODEL_STUDIO_ENDPOINT_MODE") as "dashscope_intl" | "workspace_maas" | undefined)
-      ?? (readEnv("ALIBABA_MODEL_STUDIO_WORKSPACE_ID") ? "workspace_maas" : "dashscope_intl"),
-  };
 }
 
 export function getLogLevel() {

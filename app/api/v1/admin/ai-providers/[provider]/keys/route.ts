@@ -9,7 +9,7 @@ import {
   serializeProviderKey,
 } from "@/modules/admin/ai-providers";
 import { addProviderKey, listProviderKeys } from "@/modules/generation/providers/key-pool";
-import { invalidateVertexTokenCache } from "@/modules/generation/providers/vertex-auth";
+import { invalidateVertexTokenCacheAsync } from "@/modules/generation/providers/vertex-auth";
 
 const createProviderKeySchema = z.strictObject({
   label: z.string().trim().min(2).max(80),
@@ -48,7 +48,7 @@ export function POST(
       const body = createProviderKeySchema.parse(await readJson(request, 131_072));
       const key = await addProviderKey(getDatabase(), adminId, provider, body);
       if (provider === "vertex") {
-        invalidateVertexTokenCache();
+        await invalidateVertexTokenCacheAsync();
       }
       return { key: serializeProviderKey(key) };
     },

@@ -771,6 +771,7 @@ export async function createQuote(
         || (audioReferenceId && !mergedCapabilities.supportsAudioInput)
         || (extraAudioRefIds.length > 0 && !mergedCapabilities.supportsAudioInput)
         || (mergedCapabilities.requiresAudioInput && !audioReferenceId)
+        || (mergedCapabilities.operation === "dubbing" && !audioReferenceId && !videoReferenceId)
         || (videoReferenceId && !mergedCapabilities.requiresVideoInput && !mergedCapabilities.supportsVideoReference)
         || (extraVideoRefIds.length > 0 && !mergedCapabilities.supportsVideoReference)
         || (inpaintMaskAssetId && !mergedCapabilities.supportsMaskInpaint)) {
@@ -1227,6 +1228,7 @@ const jobFields = {
   assetId: storedImages.id,
   approvedAt: storedImages.approvedAt,
   reservationState: creditReservations.state,
+  generatedVoiceId: sql<string | null>`${generationJobs.result}->>'generatedVoiceId'`,
 };
 
 type JobRow = { assetId: string | null; creditAmount: number; reservationState: string | null; providerMode: string };

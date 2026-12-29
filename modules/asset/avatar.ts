@@ -7,11 +7,12 @@ import sharp from "sharp";
 import type { Database } from "@/db/connect";
 import { creatorProfiles, organizationMembers, universeMembers, universes, user } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { notActivelyBanned } from "@/modules/account/ban-predicate";
 import { syncBetterAuthUserSessions } from "@/lib/auth/better-auth-storage";
 import { invalidateCacheTags } from "@/lib/cache/cache-service";
 import { CacheTag } from "@/lib/cache/tags";
 import { shouldUseLocalAccelRedirect } from "@/lib/config";
-import { assertSafePublicHttpsUrl } from "@/lib/net/ssrf";
+import { fetchSafePublicHttps } from "@/lib/net/ssrf";
 import {
   DEFAULT_ADMIN_AVATAR_KEY,
   DEFAULT_USER_AVATAR_KEYS,
@@ -228,11 +229,12 @@ export async function uploadUserAvatar(db: Database, userId: string, request: Re
  * Enforces HTTPS + DNS SSRF validation against googleusercontent.com and byte cap.
  */
 export async function importExternalUserAvatar(db: Database, userId: string, imageUrl: string) {
-  const parsed = await assertSafePublicHttpsUrl(imageUrl, ["googleusercontent.com"]);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000);
   try {
-    const res = await fetch(parsed.toString(), { signal: controller.signal, redirect: "error" });
+    const res = await fetchSafePublicHttps(imageUrl, ["googleusercontent.com"], {
+      signal: controller.signal,
+    });
     if (!res.ok) return null;
     const len = Number(res.headers.get("content-length"));
     if (Number.isFinite(len) && len > MAX_AVATAR_UPLOAD_BYTES) return null;
@@ -302,7 +304,11 @@ export async function canReadUserAvatar(
   const [publicProfile] = await db
     .select({ id: creatorProfiles.id })
     .from(creatorProfiles)
-    .where(and(eq(creatorProfiles.ownerUserId, normalizedTargetId), eq(creatorProfiles.isPublic, true)))
+    .where(and(
+      eq(creatorProfiles.ownerUserId, normalizedTargetId),
+      eq(creatorProfiles.isPublic, true),
+      notActivelyBanned(creatorProfiles.ownerUserId),
+    ))
     .limit(1);
   if (publicProfile) return true;
 

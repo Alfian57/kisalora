@@ -1,5 +1,5 @@
 import "server-only";
-import { and, count, eq, gte, inArray, isNull } from "drizzle-orm";
+import { and, count, eq, gte, inArray, isNotNull, isNull } from "drizzle-orm";
 import sharp from "sharp";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
@@ -121,24 +121,27 @@ export async function generateCharacterCastingFunnel(
 ) {
   const input = faceFunnelInputSchema.parse(rawInput);
   const db = getDatabase();
-  const masterStyleAssetId = await editUniverseContent(actorId, universeId, async (tx) => {
+  const masterStyleAsset = await editUniverseContent(actorId, universeId, async (tx, _limits, projectOwnerId) => {
     const [row] = await tx
       .select({ creativeConfig: universes.creativeConfig })
       .from(universes)
       .where(eq(universes.id, universeId))
       .limit(1);
-    return row?.creativeConfig?.masterStyleAssetId ?? null;
+    return { assetId: row?.creativeConfig?.masterStyleAssetId ?? null, ownerUserId: projectOwnerId };
   });
   const referenceVersionIds: string[] = [];
-  if (masterStyleAssetId) {
+  if (masterStyleAsset.assetId) {
     const [styleAsset] = await db
       .select({ id: storedImages.id })
       .from(storedImages)
       .where(
         and(
-          eq(storedImages.id, masterStyleAssetId),
+          eq(storedImages.id, masterStyleAsset.assetId),
           eq(storedImages.universeId, universeId),
+          eq(storedImages.ownerUserId, masterStyleAsset.ownerUserId),
           eq(storedImages.assetType, "image"),
+          isNotNull(storedImages.readyAt),
+          isNotNull(storedImages.approvedAt),
           isNull(storedImages.archivedAt),
         ),
       )
@@ -212,17 +215,17 @@ export async function generateSupportingCastLineup(
 ) {
   const input = supportingLineupInputSchema.parse(rawInput);
   const db = getDatabase();
-  const masterStyleAssetId = await editUniverseContent(actorId, universeId, async (tx) => {
+  const masterStyleAsset = await editUniverseContent(actorId, universeId, async (tx, _limits, projectOwnerId) => {
     const [row] = await tx
       .select({ creativeConfig: universes.creativeConfig })
       .from(universes)
       .where(eq(universes.id, universeId))
       .limit(1);
-    return row?.creativeConfig?.masterStyleAssetId ?? null;
+    return { assetId: row?.creativeConfig?.masterStyleAssetId ?? null, ownerUserId: projectOwnerId };
   });
 
   const candidateRefIds = [
-    masterStyleAssetId,
+    masterStyleAsset.assetId,
     input.leaderReferenceAssetId,
   ].filter((id): id is string => Boolean(id));
 
@@ -235,7 +238,10 @@ export async function generateSupportingCastLineup(
         and(
           eq(storedImages.id, refId),
           eq(storedImages.universeId, universeId),
+          eq(storedImages.ownerUserId, masterStyleAsset.ownerUserId),
           eq(storedImages.assetType, "image"),
+          isNotNull(storedImages.readyAt),
+          isNotNull(storedImages.approvedAt),
           isNull(storedImages.archivedAt),
         ),
       )
@@ -430,7 +436,7 @@ export async function translateStoryboardSketchToShots(
       .where(
         and(
           eq(aiProviderSpendLedger.ownerUserId, story.ownerUserId),
-          inArray(aiProviderSpendLedger.feature, ["expand_prompt", "sketch_to_shots"]),
+          inArray(aiProviderSpendLedger.feature, ["expand_prompt", "sketch_to_shots", "visual_consistency"]),
           inArray(aiProviderSpendLedger.status, ["RESERVED", "COMMITTED"]),
           gte(aiProviderSpendLedger.createdAt, periodStart),
         ),

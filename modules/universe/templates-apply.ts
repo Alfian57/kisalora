@@ -50,7 +50,7 @@ export async function instantiateTemplate(
   snapshot: ProjectTemplateSnapshot,
   limits: PlanLimits,
   written: string[],
-): Promise<string | null> {
+): Promise<{ coverAssetId: string | null; masterStyleAssetId: string | null }> {
   // 1. Validate plan count limits upfront
   if (snapshot.characters.length > 0) enforceCount(snapshot.characters.length - 1, limits.characters);
   if (snapshot.locations.length > 0) enforceCount(snapshot.locations.length - 1, limits.locations);
@@ -161,6 +161,7 @@ export async function instantiateTemplate(
       const newVerId = charVerMap.get(ver.id)!;
       const remappedProfile = {
         ...ver.profile,
+        videoIdAssetId: remapOpt(assetMap, ver.profile.videoIdAssetId),
         referenceImageIds: remapIds(assetMap, ver.profile.referenceImageIds),
         gallery: ver.profile.gallery?.map((look) => ({
           ...look,
@@ -400,10 +401,13 @@ export async function instantiateTemplate(
               }),
               pictureId: pic,
               videoId: vid,
+              previewPictureId: remapOpt(assetMap, sh.production.previewPictureId),
+              previewVideoId: remapOpt(assetMap, sh.production.previewVideoId),
               takeIds: sh.production.takeIds?.flatMap((id) => {
                 const mapped = assetMap.get(id);
                 return mapped ? [mapped] : [];
               }),
+              videoReferenceIds: remapIds(assetMap, sh.production.videoReferenceIds),
               status: sh.production.status === "approved" && !pic && !vid ? "draft" : sh.production.status,
             };
           })(),
@@ -444,5 +448,8 @@ export async function instantiateTemplate(
     }
   }
 
-  return remapOpt(assetMap, snapshot.coverAssetId);
+  return {
+    coverAssetId: remapOpt(assetMap, snapshot.coverAssetId),
+    masterStyleAssetId: remapOpt(assetMap, snapshot.creativeConfig?.masterStyleAssetId),
+  };
 }

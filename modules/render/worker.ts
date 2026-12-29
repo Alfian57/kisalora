@@ -154,7 +154,25 @@ export async function processNextRender(db: Database) {
     if (sourceRows.length !== ids.length) throw new Error("Render sources changed before processing.");
     const assets = new Map(sourceRows.map((asset) => [asset.id, asset]));
     const jobTimeoutMs = Math.max(renderTimeoutMs, Math.min(2 * 60 * 60_000, manifest.durationMs * 4));
-    await renderComposition(manifest, assets, paths.temporary, jobTimeoutMs);
+    const leaseHeartbeat = setInterval(() => {
+      void db
+        .update(renderJobs)
+        .set({ updatedAt: new Date() })
+        .where(
+          and(
+            eq(renderJobs.id, claim.id),
+            eq(renderJobs.status, "PROCESSING"),
+            eq(renderJobs.attempt, claim.attempt!),
+          ),
+        )
+        .catch(() => undefined);
+    }, 5 * 60_000);
+    leaseHeartbeat.unref?.();
+    try {
+      await renderComposition(manifest, assets, paths.temporary, jobTimeoutMs);
+    } finally {
+      clearInterval(leaseHeartbeat);
+    }
     const metadata = await probe(paths.temporary);
     if (metadata.width !== manifest.width || metadata.height !== manifest.height
       || Math.abs(metadata.durationMs - manifest.durationMs) > 1500) throw new Error("Rendered output does not match its timeline.");

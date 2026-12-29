@@ -2,7 +2,21 @@ import "server-only";
 import { rm } from "node:fs/promises";
 import { and, count, desc, eq, ilike, inArray, isNotNull, isNull, lt, notExists, or, sql } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
-import { assetDependencies, characters, characterVersions, characterReferenceSlots, generationJobs, generationQuotes, referenceSlots, renderJobs, storedImages, stories, storyTimelines, timelineCheckpoints, universes } from "@/db/schema";
+import {
+  assetDependencies,
+  characterReferenceSlots,
+  characters,
+  characterVersions,
+  generationJobs,
+  generationQuotes,
+  referenceSlots,
+  renderJobs,
+  storedImages,
+  stories,
+  storyTimelines,
+  timelineCheckpoints,
+  universes,
+} from "@/db/schema";
 import type { AssetMetadata, AssetQuery, BulkAssetCommand } from "./library";
 import { ApiError } from "@/lib/http";
 import { shouldUseLocalAccelRedirect } from "@/lib/config";
@@ -16,6 +30,9 @@ import {
 import { reserveImageBytes } from "./capacity";
 import { enforceAccountCapacity } from "@/modules/plans/entitlements";
 import { mediaReservationSize, receiveMedia } from "./receive-media";
+import { purgeArchivedAssetInternal, purgeArchivedAssetTx } from "./purge";
+
+export { purgeArchivedAssetInternal };
 
 const safeFields = {
   id: storedImages.id,
@@ -43,14 +60,16 @@ export async function listImages(ownerId: string, universeId: string) {
   const project = await getUniverse(ownerId, universeId);
   return getDatabase().select(safeFields).from(storedImages)
     .where(and(eq(storedImages.ownerUserId, project.ownerUserId), eq(storedImages.universeId, universeId),
-      eq(storedImages.assetType, "image"), isNotNull(storedImages.readyAt), isNull(storedImages.archivedAt)))
+      eq(storedImages.assetType, "image"), isNotNull(storedImages.readyAt), isNull(storedImages.archivedAt),
+      sql`NOT (${storedImages.tags} @> '["inpaint-mask"]'::jsonb)`))
     .orderBy(desc(storedImages.createdAt), desc(storedImages.id)).limit(100);
 }
 
 export async function listAssets(ownerId: string, universeId: string) {
   const project = await getUniverse(ownerId, universeId);
   return getDatabase().select(safeFields).from(storedImages)
-    .where(and(eq(storedImages.ownerUserId, project.ownerUserId), eq(storedImages.universeId, universeId), isNotNull(storedImages.readyAt), isNull(storedImages.archivedAt)))
+    .where(and(eq(storedImages.ownerUserId, project.ownerUserId), eq(storedImages.universeId, universeId), isNotNull(storedImages.readyAt), isNull(storedImages.archivedAt),
+      sql`NOT (${storedImages.tags} @> '["inpaint-mask"]'::jsonb)`))
     .orderBy(desc(storedImages.createdAt), desc(storedImages.id)).limit(100);
 }
 
@@ -123,9 +142,12 @@ export async function browseAssets(ownerId: string, universeId: string, query: A
     query.archived ? isNotNull(storedImages.archivedAt) : isNull(storedImages.archivedAt),
     query.folder !== undefined ? eq(storedImages.folder, query.folder) : undefined,
     query.type ? eq(storedImages.assetType, query.type) : undefined,
+    query.audioCategory ? eq(storedImages.audioCategory, query.audioCategory) : undefined,
     query.source ? eq(storedImages.renderSource, query.source) : undefined,
     query.approved === "yes" ? isNotNull(storedImages.approvedAt) : query.approved === "no" ? isNull(storedImages.approvedAt) : undefined,
-    query.tag ? sql`${storedImages.tags} @> ${JSON.stringify([query.tag])}::jsonb` : undefined,
+    query.tag
+      ? sql`${storedImages.tags} @> ${JSON.stringify([query.tag])}::jsonb`
+      : sql`NOT (${storedImages.tags} @> '["inpaint-mask"]'::jsonb)`,
     query.q ? or(ilike(storedImages.title, pattern), ilike(storedImages.originalName, pattern), ilike(storedImages.originProvider, pattern)) : undefined,
   );
   const db = getDatabase();
@@ -212,7 +234,8 @@ export async function organizeAsset(ownerId: string, assetId: string, metadata: 
 }
 
 export async function bulkOrganizeAssets(actorId: string, universeId: string, command: BulkAssetCommand) {
-  return editUniverseContent(actorId, universeId, async (tx, _limits, projectOwnerId) => {
+  const objectsToDelete: Array<{ ownerUserId: string; universeId: string; assetType: "image" | "audio" | "video"; id: string }> = [];
+  const result = await editUniverseContent(actorId, universeId, async (tx, _limits, projectOwnerId) => {
     const rows = await tx.select(safeFields).from(storedImages).where(and(
       eq(storedImages.universeId, universeId),
       eq(storedImages.ownerUserId, projectOwnerId),
@@ -294,6 +317,27 @@ export async function bulkOrganizeAssets(actorId: string, universeId: string, co
           summary: row.title || row.originalName || "",
         });
         updatedIds.push(row.id);
+      } else if (command.action === "delete") {
+        if (!row.archivedAt) {
+          skipped += 1;
+          continue;
+        }
+        const purged = await purgeArchivedAssetTx(tx, {
+          id: row.id,
+          universeId,
+          ownerUserId: projectOwnerId,
+        });
+        if (!purged) {
+          blockedIds.push(row.id);
+          continue;
+        }
+        objectsToDelete.push({
+          ownerUserId: projectOwnerId,
+          universeId,
+          assetType: row.assetType,
+          id: row.id,
+        });
+        updatedIds.push(row.id);
       }
     }
 
@@ -305,9 +349,39 @@ export async function bulkOrganizeAssets(actorId: string, universeId: string, co
       blockedIds,
     };
   });
+
+  if (objectsToDelete.length > 0) {
+    await Promise.allSettled(
+      objectsToDelete.map((obj) => deleteAssetObject(obj.ownerUserId, obj.universeId, obj.assetType, obj.id)),
+    );
+  }
+  return result;
 }
 
 type DbTransaction = Parameters<Parameters<typeof editUniverseContent>[2]>[0];
+
+export async function deleteArchivedAsset(actorId: string, assetId: string) {
+  const file = await getAsset(actorId, assetId);
+  await editUniverseContent(actorId, file.universeId, async (tx, _limits, projectOwnerId) => {
+    const [locked] = await tx
+      .select({ id: storedImages.id, archivedAt: storedImages.archivedAt })
+      .from(storedImages)
+      .where(and(eq(storedImages.id, assetId), eq(storedImages.ownerUserId, projectOwnerId)))
+      .for("update");
+    if (!locked) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    if (!locked.archivedAt) throw new ApiError(409, "ASSET_NOT_ARCHIVED", "errors.conflict");
+    const purged = await purgeArchivedAssetTx(tx, {
+      id: assetId,
+      universeId: file.universeId,
+      ownerUserId: projectOwnerId,
+    });
+    if (!purged) {
+      throw new ApiError(409, "ASSET_IN_USE", "errors.conflict");
+    }
+  });
+  await deleteAssetObject(file.storageOwnerId, file.universeId, file.assetType, file.id).catch(() => undefined);
+  return { id: file.id, deleted: true as const };
+}
 
 async function cleanupOverdueUploads(tx: DbTransaction, ownerId: string) {
   const cutoff = new Date(Date.now() - 30 * 60_000);
@@ -340,11 +414,13 @@ export async function uploadImage(ownerId: string, universeId: string, request: 
   const id = await reserveImage(ownerId, universeId, reserved);
   let paths: Awaited<ReturnType<typeof imageFiles>> | undefined;
   let committed = false;
+  let objectCommitted = false;
 
   try {
     paths = await imageFiles(ownerId, universeId, id, true);
     const image = await receiveImage(request, paths.temporary, reserved);
     await commitStagedAsset(ownerId, universeId, "image", id, paths.temporary, image.bytes, image.sha256, image.mime);
+    objectCommitted = true;
     const result = await editUniverseContent(ownerId, universeId, async (tx) => {
       const [file] = await tx.update(storedImages).set({ ...image, readyAt: new Date() })
         .where(and(eq(storedImages.id, id), isNull(storedImages.readyAt))).returning(safeFields);
@@ -364,7 +440,7 @@ export async function uploadImage(ownerId: string, universeId: string, request: 
       try {
         const [released] = await getDatabase().delete(storedImages)
           .where(and(eq(storedImages.id, id), isNull(storedImages.readyAt))).returning({ id: storedImages.id });
-        if (released) await deleteAssetObject(ownerId, universeId, "image", id).catch(() => undefined);
+        if (released || objectCommitted) await deleteAssetObject(ownerId, universeId, "image", id).catch(() => undefined);
       } catch {
         console.error("[storage] Image reservation requires recovery.");
       }
@@ -385,10 +461,12 @@ export async function uploadMedia(ownerId: string, universeId: string, request: 
   });
   let paths: Awaited<ReturnType<typeof assetFiles>> | undefined;
   let committed = false;
+  let objectCommitted = false;
   try {
     paths = await assetFiles(ownerId, universeId, type, id, true);
     const media = await receiveMedia(request, paths.temporary, reserved, type);
     await commitStagedAsset(ownerId, universeId, type, id, paths.temporary, media.bytes, media.sha256, media.mime);
+    objectCommitted = true;
     const saved = await editUniverseContent(ownerId, universeId, async (tx) => {
       const [file] = await tx.update(storedImages).set({ ...media, readyAt: new Date() })
         .where(and(eq(storedImages.id, id), isNull(storedImages.readyAt))).returning(safeFields);
@@ -408,7 +486,7 @@ export async function uploadMedia(ownerId: string, universeId: string, request: 
       try {
         const [released] = await getDatabase().delete(storedImages)
           .where(and(eq(storedImages.id, id), isNull(storedImages.readyAt))).returning({ id: storedImages.id });
-        if (released) await deleteAssetObject(ownerId, universeId, type, id).catch(() => undefined);
+        if (released || objectCommitted) await deleteAssetObject(ownerId, universeId, type, id).catch(() => undefined);
       } catch {
         console.error("[storage] Media reservation requires recovery.");
       }
@@ -432,17 +510,22 @@ async function getAsset(ownerId: string, id: string) {
 export async function approveImage(ownerId: string, id: string) {
   const file = await getAsset(ownerId, id);
   return editUniverseContent(ownerId, file.universeId, async (tx) => {
+    const [currentRow] = await tx
+      .select({ id: storedImages.id, archivedAt: storedImages.archivedAt })
+      .from(storedImages)
+      .where(eq(storedImages.id, id))
+      .for("update");
+    if (!currentRow || currentRow.archivedAt) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
     await ensureAssetBaseline(tx, id, ownerId);
     const updated = await tx.update(storedImages).set({ approvedAt: new Date() }).where(and(
-      eq(storedImages.id, id), isNull(storedImages.approvedAt),
+      eq(storedImages.id, id), isNull(storedImages.approvedAt), isNull(storedImages.archivedAt),
     )).returning({ id: storedImages.id });
-    if (file.archivedAt) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
     if (file.assetType === "video" || file.assetType === "image") {
       await tx.update(storedImages).set({ approvedAt: new Date() }).where(and(
         eq(storedImages.parentAssetId, id), eq(storedImages.universeId, file.universeId),
         eq(storedImages.renderSource, "extract"), isNotNull(storedImages.readyAt), isNull(storedImages.archivedAt)));
     }
-    if (file.generationJobId && file.assetType === "image" && updated.length > 0) {
+    if (file.generationJobId && (file.assetType === "image" || file.assetType === "video") && updated.length > 0) {
       const [job] = await tx.select({ parameters: generationQuotes.parameters }).from(generationJobs)
         .innerJoin(generationQuotes, eq(generationJobs.quoteId, generationQuotes.id))
         .where(and(eq(generationJobs.id, file.generationJobId), eq(generationJobs.universeId, file.universeId), eq(generationJobs.status, "COMPLETED")));
@@ -452,25 +535,39 @@ export async function approveImage(ownerId: string, id: string) {
           imageId: characterVersions.imageId, profile: characterVersions.profile, revision: characterVersions.revision }).from(characterVersions)
           .innerJoin(characters, eq(characterVersions.characterId, characters.id))
           .where(and(eq(characterVersions.id, params.characterVersionId), eq(characters.universeId, file.universeId)));
-        const normalizedTargetSlot =
-          params.targetSlot === "masterSheetClassic" ? "masterSheet" : params.targetSlot;
-        const slot = referenceSlots.find((value) => value === normalizedTargetSlot);
-        if (version && slot) {
-          await tx.insert(characterReferenceSlots).values({ versionId: version.id, slot, assetId: id, notes: "" })
-            .onConflictDoUpdate({ target: [characterReferenceSlots.versionId, characterReferenceSlots.slot], set: { assetId: id } });
-          if (!version.imageId && slot === "masterSheet") {
-            await tx.update(characterVersions).set({ imageId: id }).where(eq(characterVersions.id, version.id));
-          }
-          await recordCharacterSnapshot(tx, { characterId: version.characterId, actorUserId: ownerId,
-            changeType: "gallery_updated", summary: slot, versionId: version.id });
-        } else if (version && typeof params.customLookIndex === "number" && params.characterRevision === version.revision) {
-          const gallery = version.profile?.gallery ?? [];
-          if (gallery[params.customLookIndex]) {
-            const next = gallery.map((item, index) => index === params.customLookIndex ? { ...item, imageId: id } : item);
-            await tx.update(characterVersions).set({ profile: { ...version.profile, gallery: next }, revision: version.revision + 1 })
-              .where(eq(characterVersions.id, version.id));
+        if (file.assetType === "video" && version && params.targetSlot === "characterVideoId") {
+          await tx
+            .update(characterVersions)
+            .set({ profile: { ...(version.profile ?? {}), videoIdAssetId: id }, revision: version.revision + 1 })
+            .where(eq(characterVersions.id, version.id));
+          await recordCharacterSnapshot(tx, {
+            characterId: version.characterId,
+            actorUserId: ownerId,
+            changeType: "profile_edited",
+            summary: "characterVideoId",
+            versionId: version.id,
+          });
+        } else if (file.assetType === "image") {
+          const normalizedTargetSlot =
+            params.targetSlot === "masterSheetClassic" ? "masterSheet" : params.targetSlot;
+          const slot = referenceSlots.find((value) => value === normalizedTargetSlot);
+          if (version && slot) {
+            await tx.insert(characterReferenceSlots).values({ versionId: version.id, slot, assetId: id, notes: "" })
+              .onConflictDoUpdate({ target: [characterReferenceSlots.versionId, characterReferenceSlots.slot], set: { assetId: id } });
+            if (!version.imageId && slot === "masterSheet") {
+              await tx.update(characterVersions).set({ imageId: id }).where(eq(characterVersions.id, version.id));
+            }
             await recordCharacterSnapshot(tx, { characterId: version.characterId, actorUserId: ownerId,
-              changeType: "gallery_updated", summary: gallery[params.customLookIndex].name, versionId: version.id });
+              changeType: "gallery_updated", summary: slot, versionId: version.id });
+          } else if (version && typeof params.customLookIndex === "number" && params.characterRevision === version.revision) {
+            const gallery = version.profile?.gallery ?? [];
+            if (gallery[params.customLookIndex]) {
+              const next = gallery.map((item, index) => index === params.customLookIndex ? { ...item, imageId: id } : item);
+              await tx.update(characterVersions).set({ profile: { ...version.profile, gallery: next }, revision: version.revision + 1 })
+                .where(eq(characterVersions.id, version.id));
+              await recordCharacterSnapshot(tx, { characterId: version.characterId, actorUserId: ownerId,
+                changeType: "gallery_updated", summary: gallery[params.customLookIndex].name, versionId: version.id });
+            }
           }
         }
       }

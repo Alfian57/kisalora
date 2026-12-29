@@ -1,10 +1,10 @@
-import { accountMutation } from "@/lib/auth/api";
+import { accountSelfServiceMutation } from "@/lib/auth/api";
 import { readJson } from "@/lib/http";
 import { enforceDbRateLimit } from "@/lib/rate-limit";
 import { deleteAccountInput, deleteUserAccount } from "@/modules/account/privacy";
 
 export function POST(request: Request) {
-  return accountMutation(request, async (ownerId) => {
+  return accountSelfServiceMutation(request, async (ownerId) => {
     await enforceDbRateLimit({
       key: `account-delete:${ownerId}`,
       max: 5,

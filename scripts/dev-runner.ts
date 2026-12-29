@@ -13,7 +13,6 @@ const mode: Mode = modeArg;
 
 const stagingEnv: NodeJS.ProcessEnv = {
   ...process.env,
-  TZ: "Asia/Jakarta",
   KISALORA_ENV: "staging",
   APP_URL: "http://localhost:3000",
   AI_PROVIDER_MODE: "mock",
@@ -51,7 +50,7 @@ function startService(label: string, colorCode: string, command: string, args: s
 }
 
 async function main() {
-  const runtimeEnv = mode === "start" ? stagingEnv : { ...process.env, TZ: "Asia/Jakarta" };
+  const runtimeEnv = mode === "start" ? stagingEnv : { ...process.env };
 
   await runStep("bun", ["run", "dev:setup"]);
   await runStep("bun", ["run", "worker:build"]);

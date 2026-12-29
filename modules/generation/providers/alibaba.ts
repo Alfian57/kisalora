@@ -261,6 +261,7 @@ export const alibabaMediaAdapter: MediaProviderAdapter = {
           ...(input.parameters.seed !== undefined ? { seed: input.parameters.seed } : {}),
         };
 
+        const isWanImageAsync = modelId.startsWith("wan2.7-image");
         const response = await fetch(
           `${baseUrl}/api/v1/services/aigc/multimodal-generation/generation`,
           {
@@ -269,6 +270,7 @@ export const alibabaMediaAdapter: MediaProviderAdapter = {
             headers: {
               "Content-Type": "application/json",
               Authorization: `Bearer ${apiKey}`,
+              ...(isWanImageAsync ? { "X-DashScope-Async": "enable" } : {}),
             },
             body: JSON.stringify({
               model: modelId,
@@ -495,7 +497,10 @@ export const alibabaMediaAdapter: MediaProviderAdapter = {
           };
           const status = data.output?.task_status?.toUpperCase();
           if (status === "SUCCEEDED") {
-            const url = data.output?.video_url || data.output?.results?.[0]?.url;
+            const url =
+              data.output?.video_url
+              || data.output?.results?.[0]?.url
+              || extractAlibabaImageUrl(data as Record<string, unknown>);
             if (!url) {
               throw new ProviderApiError({
                 provider: "alibaba",

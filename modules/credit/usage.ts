@@ -11,8 +11,10 @@ export async function readUsage(db: Database, ownerId: string, now = new Date())
     const plan = await readEffectivePlan(tx, ownerId, now);
     const [{ projectCount }] = await tx.select({ projectCount: count() }).from(universes)
       .where(and(eq(universes.ownerUserId, ownerId), isNull(universes.deletedAt)));
-    const [{ storageBytes, reservedStorageBytes }] = await tx.select({
+    const [{ storageBytes, activeStorageBytes, archivedStorageBytes, reservedStorageBytes }] = await tx.select({
       storageBytes: sql<number>`coalesce(sum(${storedImages.bytes}) FILTER (WHERE ${storedImages.readyAt} IS NOT NULL), 0)`.mapWith(Number),
+      activeStorageBytes: sql<number>`coalesce(sum(${storedImages.bytes}) FILTER (WHERE ${storedImages.readyAt} IS NOT NULL AND ${storedImages.archivedAt} IS NULL), 0)`.mapWith(Number),
+      archivedStorageBytes: sql<number>`coalesce(sum(${storedImages.bytes}) FILTER (WHERE ${storedImages.readyAt} IS NOT NULL AND ${storedImages.archivedAt} IS NOT NULL), 0)`.mapWith(Number),
       reservedStorageBytes: sql<number>`coalesce(sum(${storedImages.bytes}) FILTER (WHERE ${storedImages.readyAt} IS NULL), 0)`.mapWith(Number),
     }).from(storedImages)
       .innerJoin(universes, eq(universes.id, storedImages.universeId))
@@ -29,7 +31,7 @@ export async function readUsage(db: Database, ownerId: string, now = new Date())
       plan: plan.code, periodStart: plan.periodStart, periodEnd: plan.periodEnd,
       cancelAtPeriodEnd: plan.cancelAtPeriodEnd, available, reserved,
       projectCount, projectLimit: plan.limits.universes,
-      storageBytes, reservedStorageBytes, storageLimitBytes: plan.limits.storageBytes,
+      storageBytes, activeStorageBytes, archivedStorageBytes, reservedStorageBytes, storageLimitBytes: plan.limits.storageBytes,
       mock, underReview: Boolean(review),
     };
   });

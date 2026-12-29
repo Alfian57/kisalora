@@ -9,9 +9,11 @@ import { MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT } from "@/modules/generatio
 import { resolvePlanPriceCents } from "@/modules/plans/catalog";
 import { paidPlans, topUpCodes, topUps, type TopUpCode } from "./contracts";
 import { dodoClient, syncVoucherToDodoDiscount, validateDodoDiscount } from "./dodo-provider";
-import { resolveTopUpPack } from "./topups";
+import { listTopUpPacks, resolveTopUpPack } from "./topups";
 
-export const PERMANENT_VOUCHER_CODE = "KISALORA10";
+import { PERMANENT_VOUCHER_CODE, permanentVoucherSeed } from "./voucher-seed";
+
+export { PERMANENT_VOUCHER_CODE, permanentVoucherSeed };
 
 const PAYMENT_FEE_BPS = 750; // 7.5% conservative Dodo MoR + international/FX reserve
 const PAYMENT_FEE_FIXED_CENTS = 45; // $0.45 / transaction
@@ -131,6 +133,7 @@ export type MarginCheckItem = {
 export function evaluateVoucherMargin(
   voucher: VoucherRule,
   planCatalog: Array<{ code: string; priceCents: number; annualPriceCents?: number; credits: number }>,
+  topUpCatalog?: Array<{ code: string; priceCents: number; credits: number }>,
 ): { safe: boolean; lowestContributionCents: number; lowestContributionPct: number; items: MarginCheckItem[] } {
   const items: MarginCheckItem[] = [];
   const candidates: Array<{ kind: "subscription" | "topup"; code: string; priceCents: number; credits: number; variableReserveCents: number }> = [];
@@ -163,14 +166,18 @@ export function evaluateVoucherMargin(
   }
 
   if (voucher.appliesTo === "all" || voucher.appliesTo === "topup") {
-    for (const code of topUpCodes) {
-      const pack = topUps[code];
-      if (voucher.allowedPlanCodes && voucher.allowedPlanCodes.length > 0 && !voucher.allowedPlanCodes.includes(code)) {
+    const resolvedTopUps = topUpCatalog ?? topUpCodes.map((code) => ({
+      code,
+      priceCents: topUps[code].priceCents,
+      credits: topUps[code].credits,
+    }));
+    for (const pack of resolvedTopUps) {
+      if (voucher.allowedPlanCodes && voucher.allowedPlanCodes.length > 0 && !voucher.allowedPlanCodes.includes(pack.code)) {
         continue;
       }
       candidates.push({
         kind: "topup",
-        code,
+        code: pack.code,
         priceCents: pack.priceCents,
         credits: pack.credits,
         variableReserveCents: 25,
@@ -209,26 +216,6 @@ export function evaluateVoucherMargin(
     items,
   };
 }
-
-export const permanentVoucherSeed = {
-  code: PERMANENT_VOUCHER_CODE,
-  name: "Kisalora Welcome Forever (10% Off)",
-  description: "Permanent 10% discount up to $3.00 cap per order across subscriptions and credit top-ups. Engineered for positive contribution margin.",
-  discountType: "percentage_capped" as const,
-  percentBps: 1000,
-  fixedAmountCents: null,
-  maxDiscountCents: 300,
-  minPurchaseCents: 0,
-  appliesTo: "all" as const,
-  allowedPlanCodes: null,
-  startsAt: null,
-  expiresAt: null,
-  maxTotalUses: null,
-  maxUsesPerUser: null,
-  recurringCycles: null,
-  firstPurchaseOnly: false,
-  active: true,
-};
 
 async function resolveItemPrice(
   tx: Transaction | Database,
@@ -634,12 +621,15 @@ export async function listAdminVouchers(db: Database) {
       .groupBy(voucherRedemptions.voucherId, voucherRedemptions.status),
   ]);
 
-  const planSummaries = activePlans.map((p) => ({
-    code: p.code,
-    priceCents: p.priceCents,
-    annualPriceCents: p.annualPriceCents,
-    credits: p.limits.credits,
-  }));
+  const [planSummaries, topUpCatalog] = [
+    activePlans.map((p) => ({
+      code: p.code,
+      priceCents: p.priceCents,
+      annualPriceCents: p.annualPriceCents,
+      credits: p.limits.credits,
+    })),
+    await listTopUpPacks(db),
+  ];
 
   return rows.map((row) => {
     const redeemed = usageRows.find((u) => u.voucherId === row.id && u.status === "REDEEMED");
@@ -655,6 +645,7 @@ export async function listAdminVouchers(db: Database) {
         allowedPlanCodes: row.allowedPlanCodes,
       },
       planSummaries,
+      topUpCatalog,
     );
     return {
       ...row,
@@ -684,10 +675,21 @@ export async function createAdminVoucher(db: Database, actorId: string, raw: Vou
         }
       : {}),
   });
-  const activePlans = await db
-    .select({ code: plans.code, priceCents: plans.priceCents, annualPriceCents: plans.annualPriceCents, limits: plans.limits })
-    .from(plans)
-    .where(eq(plans.active, true));
+  const [existingDuplicate] = await db
+    .select({ id: vouchers.id })
+    .from(vouchers)
+    .where(eq(vouchers.code, input.code))
+    .limit(1);
+  if (existingDuplicate) {
+    throw new ApiError(409, "VOUCHER_CODE_EXISTS", "admin.voucherCodeExists");
+  }
+  const [activePlans, topUpCatalog] = await Promise.all([
+    db
+      .select({ code: plans.code, priceCents: plans.priceCents, annualPriceCents: plans.annualPriceCents, limits: plans.limits })
+      .from(plans)
+      .where(eq(plans.active, true)),
+    listTopUpPacks(db),
+  ]);
   const margin = evaluateVoucherMargin(
     {
       discountType: input.discountType,
@@ -700,6 +702,7 @@ export async function createAdminVoucher(db: Database, actorId: string, raw: Vou
       isFreePlanVoucher: input.isFreePlanVoucher,
     },
     activePlans.map((p) => ({ code: p.code, priceCents: p.priceCents, annualPriceCents: p.annualPriceCents, credits: p.limits.credits })),
+    topUpCatalog,
   );
   if (!margin.safe && !input.confirmLowMargin && !input.isFreePlanVoucher) {
     throw new ApiError(422, "VOUCHER_MARGIN_UNSAFE", "admin.voucherMarginUnsafe");
@@ -835,6 +838,47 @@ export async function updateAdminVoucher(db: Database, actorId: string, id: stri
     confirmLowMargin: raw.confirmLowMargin,
   });
 
+  // Validate duplicate code & margin locally BEFORE mutating external Dodo discounts.
+  if (preMerged.code !== preExisting.code) {
+    const [preDuplicate] = await db
+      .select({ id: vouchers.id })
+      .from(vouchers)
+      .where(eq(vouchers.code, preMerged.code))
+      .limit(1);
+    if (preDuplicate) throw new ApiError(409, "VOUCHER_CODE_EXISTS", "admin.voucherCodeExists");
+  }
+  const [preActivePlans, preTopUpCatalog] = await Promise.all([
+    db
+      .select({ code: plans.code, priceCents: plans.priceCents, annualPriceCents: plans.annualPriceCents, limits: plans.limits })
+      .from(plans)
+      .where(eq(plans.active, true)),
+    listTopUpPacks(db),
+  ]);
+  const preMargin = evaluateVoucherMargin(
+    {
+      discountType: preMerged.discountType,
+      percentBps: preMerged.percentBps ?? null,
+      fixedAmountCents: preMerged.fixedAmountCents ?? null,
+      maxDiscountCents: preMerged.maxDiscountCents ?? null,
+      minPurchaseCents: preMerged.minPurchaseCents,
+      appliesTo: preMerged.appliesTo,
+      allowedPlanCodes: preMerged.allowedPlanCodes ?? null,
+    },
+    preActivePlans.map((p) => ({ code: p.code, priceCents: p.priceCents, annualPriceCents: p.annualPriceCents, credits: p.limits.credits })),
+    preTopUpCatalog,
+  );
+  const preMarginFieldsChanged =
+    preMerged.discountType !== preExisting.discountType
+    || (preMerged.percentBps ?? null) !== (preExisting.percentBps ?? null)
+    || (preMerged.fixedAmountCents ?? null) !== (preExisting.fixedAmountCents ?? null)
+    || (preMerged.maxDiscountCents ?? null) !== (preExisting.maxDiscountCents ?? null)
+    || preMerged.minPurchaseCents !== preExisting.minPurchaseCents
+    || preMerged.appliesTo !== preExisting.appliesTo
+    || JSON.stringify(preMerged.allowedPlanCodes ?? null) !== JSON.stringify(preExisting.allowedPlanCodes ?? null);
+  if (preMerged.active && (!preExisting.active || preMarginFieldsChanged) && !preMargin.safe && !preMerged.confirmLowMargin && !preMerged.isFreePlanVoucher) {
+    throw new ApiError(422, "VOUCHER_MARGIN_UNSAFE", "admin.voucherMarginUnsafe");
+  }
+
   let verifiedDodoCode = preMerged.dodoDiscountCode ?? null;
   let verifiedDodoId = preMerged.dodoDiscountId ?? null;
   let dodoSyncedAt: Date | null = preExisting.dodoSyncedAt ?? null;
@@ -950,6 +994,7 @@ export async function updateAdminVoucher(db: Database, actorId: string, id: stri
         allowedPlanCodes: merged.allowedPlanCodes ?? null,
       },
       activePlans.map((p) => ({ code: p.code, priceCents: p.priceCents, annualPriceCents: p.annualPriceCents, credits: p.limits.credits })),
+      await listTopUpPacks(tx),
     );
     const marginFieldsChanged =
       merged.discountType !== existing.discountType

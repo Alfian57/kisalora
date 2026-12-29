@@ -385,11 +385,51 @@ describe("ElevenLabs Creator HTTP adapter contracts", () => {
     expect((await readFile(outPath)).toString("utf8")).toBe("ID3convertedvoiceoutput");
   });
 
-  it("routes Music Stem Separation with requested stem_variation_id", async () => {
+  it("routes Music Stem Separation with requested stem_variation_id and extracts ZIP stems (BUG-005)", async () => {
     const dir = await makeTempDir();
     const audPath = join(dir, "song.mp3");
-    const outPath = join(dir, "stems.zip");
+    const outPath = join(dir, "stems.mp3");
     await writeFile(audPath, Buffer.from("ID3songdata"));
+
+    const buildStoreZip = (files: Array<{ name: string; data: Buffer }>) => {
+      const locals: Buffer[] = [];
+      const centrals: Buffer[] = [];
+      let offset = 0;
+      for (const f of files) {
+        const nameBuf = Buffer.from(f.name, "utf8");
+        const local = Buffer.alloc(30);
+        local.writeUInt32LE(0x04034b50, 0);
+        local.writeUInt16LE(20, 4);
+        local.writeUInt32LE(f.data.length, 18);
+        local.writeUInt32LE(f.data.length, 22);
+        local.writeUInt16LE(nameBuf.length, 26);
+        locals.push(local, nameBuf, f.data);
+
+        const central = Buffer.alloc(46);
+        central.writeUInt32LE(0x02014b50, 0);
+        central.writeUInt16LE(20, 4);
+        central.writeUInt16LE(20, 6);
+        central.writeUInt32LE(f.data.length, 20);
+        central.writeUInt32LE(f.data.length, 24);
+        central.writeUInt16LE(nameBuf.length, 28);
+        central.writeUInt32LE(offset, 42);
+        centrals.push(central, nameBuf);
+        offset += local.length + nameBuf.length + f.data.length;
+      }
+      const cBuf = Buffer.concat(centrals);
+      const eocd = Buffer.alloc(22);
+      eocd.writeUInt32LE(0x06054b50, 0);
+      eocd.writeUInt16LE(files.length, 10);
+      eocd.writeUInt16LE(files.length, 12);
+      eocd.writeUInt32LE(cBuf.length, 12);
+      eocd.writeUInt32LE(offset, 16);
+      return Buffer.concat([...locals, cBuf, eocd]);
+    };
+
+    const zipPayload = buildStoreZip([
+      { name: "vocals.mp3", data: Buffer.from("ID3vocals-track") },
+      { name: "instrumental.mp3", data: Buffer.from("ID3inst-track") },
+    ]);
 
     let calledUrl = "";
     let receivedVariation = "";
@@ -400,7 +440,7 @@ describe("ElevenLabs Creator HTTP adapter contracts", () => {
         if (init?.body instanceof FormData) {
           receivedVariation = String(init.body.get("stem_variation_id") ?? "");
         }
-        return new Response(Buffer.from("PK\x03\x04mockzip"), { status: 200 });
+        return new Response(zipPayload, { status: 200, headers: { "Content-Type": "application/zip" } });
       }),
     );
 
@@ -421,5 +461,7 @@ describe("ElevenLabs Creator HTTP adapter contracts", () => {
     expect(outcome).toMatchObject({ kind: "direct_file" });
     expect(calledUrl).toContain("https://api.elevenlabs.io/v1/music/stem-separation");
     expect(receivedVariation).toBe("two_stems_v1");
+    expect((await readFile(outPath)).toString("utf8")).toBe("ID3vocals-track");
+    expect(outcome.kind === "direct_file" && outcome.additionalStems?.some((s) => /instrumental/i.test(s.label))).toBe(true);
   });
 });

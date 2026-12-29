@@ -98,6 +98,7 @@ export function ProfileEditor({
   person,
   creativeConfig,
   images,
+  videos = [],
   stories,
   slots,
   done,
@@ -108,6 +109,7 @@ export function ProfileEditor({
   person?: Person;
   creativeConfig?: NormalizedCreativeConfig;
   images: Option[];
+  videos?: Option[];
   people?: Option[];
   stories: Option[];
   slots: Slot[];
@@ -182,6 +184,9 @@ export function ProfileEditor({
         ...Object.fromEntries(profileFields.map((key) => [key, read(data, key)])),
         biography: read(data, "biography"),
         referenceImageIds: referenceIds,
+        videoIdAssetId: data.has("videoIdAssetId")
+          ? (read(data, "videoIdAssetId") || null)
+          : (p.videoIdAssetId ?? null),
         voiceProfileCode: read(data, "voiceProfileCode") || "default",
         voiceProfileVersion: Number(data.get("voiceProfileVersion")) || 1,
         states: values(data, "state", ["storyId", "knowledge", "emotion", "condition", "outfit"]),
@@ -351,6 +356,12 @@ export function ProfileEditor({
               max={6}
               disabled={saving}
             />
+            {videos.length > 0 && renderField({
+              title: "Character Video ID",
+              name: "videoIdAssetId",
+              value: p.videoIdAssetId ?? "",
+              options: videos,
+            })}
           </section>
         </>
       ) : (
@@ -396,6 +407,9 @@ export function ProfileEditor({
             max={6}
             disabled={saving}
           />
+          {videos.length > 0 && (
+            <Field title="Character Video ID" name="videoIdAssetId" value={p.videoIdAssetId ?? ""} options={videos} />
+          )}
         </>
       )}
 

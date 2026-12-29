@@ -219,6 +219,10 @@
     "sourceAudio": "Source Audio",
     "noVideoHint": "Upload or generate a video in Media Assets first.",
     "noAudioHint": "Upload or generate an audio file in Media Assets first.",
+    "speakerVoicesHeading": "Speaker Voice Assignment",
+    "speakerVoicesHint": "Choose a curated voice or project voice profile for each speaker line.",
+    "projectVoicesGroup": "Project Voice Profiles",
+    "curatedVoicesGroup": "Curated ElevenLabs Voices",
     "tools": {
       "sfx": "Sound Effects v3",
       "music": "AI Music v2.5",

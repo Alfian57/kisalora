@@ -3,8 +3,12 @@
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { ConfirmationDialog } from "@/app/confirmation-button";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { DEFAULT_PROJECT_THUMBNAIL_URL } from "@/modules/asset/defaults";
 import type { ProjectSummary } from "@/modules/universe/hub";
 import { studioPath } from "@/modules/universe/preferences";
@@ -44,10 +48,35 @@ export function ProjectTile({ project, move, onSaveTemplate, portfolioEntry, por
   const pt = useTranslations("portfolio");
   const studio = useTranslations("studio");
   const format = useFormatter();
+  const router = useRouter();
   const base = `/${useLocale()}/studio`;
   const path = `${base}/universes/${project.id}`;
   const { save, busy } = usePreferences();
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const { id, name, shots, favorite, archivedAt, owned, updatedAt } = project;
+  const canLeave = !owned && Boolean(project.directMember);
+
+  async function confirmLeaveProject() {
+    if (leaving) return;
+    setLeaving(true);
+    try {
+      const response = await fetch(`/api/v1/universes/${encodeURIComponent(id)}/collaborators/me`, {
+        method: "DELETE",
+      });
+      if (!response.ok) {
+        notifyError(t("leaveProjectFailed"));
+        return;
+      }
+      setLeaveOpen(false);
+      notifySuccess(t("leaveProjectDone"));
+      router.refresh();
+    } catch {
+      notifyError(t("leaveProjectFailed"));
+    } finally {
+      setLeaving(false);
+    }
+  }
   const active = !archivedAt;
   const label = t(favorite ? "unfavorite" : "favorite", { name });
   const cover = <><Cover project={project} />
@@ -89,8 +118,20 @@ export function ProjectTile({ project, move, onSaveTemplate, portfolioEntry, por
           {owned && <UniverseStateButton action="archive" destination={base} failed={studio("unavailable")} id={id} label={studio("archive")} />}
           {owned && <UniverseStateButton action="delete" confirmation={{ message: studio("confirmTrash"), subject: name }}
             destination={base} failed={studio("unavailable")} id={id} label={studio("trash")} />}
+          {canLeave && <button type="button" onClick={() => setLeaveOpen(true)}><Icon name="logout" />{t("leaveProject")}</button>}
         </Dropdown>}
       </div>
+      {canLeave && leaveOpen && (
+        <ConfirmationDialog
+          title={t("leaveProject")}
+          message={t("leaveProjectConfirm")}
+          subject={name}
+          label={t("leaveProject")}
+          destructive
+          onClose={() => setLeaveOpen(false)}
+          onConfirm={() => confirmLeaveProject()}
+        />
+      )}
       <p className={styles.cardLine}>
         {!owned && <span>{studio("sharedProject")}</span>}
         {folder && <Tooltip content={folder} side="top"><span><Icon name="folder" size={13} />{folder}</span></Tooltip>}

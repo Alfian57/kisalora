@@ -46,6 +46,11 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
   const current = selected ?? library.items[0];
   const provenance = current ? await getAssetProvenance(ownerId, id, current.id).catch(() => null) : null;
   const active = assets.filter((row) => !row.archivedAt);
+  const archivedAssets = assets.filter((row) => Boolean(row.archivedAt));
+  const activeBytes = active.reduce((sum, row) => sum + row.bytes, 0);
+  const archivedBytes = archivedAssets.reduce((sum, row) => sum + row.bytes, 0);
+  const fmtMb = (bytes: number) =>
+    format.number(bytes / 1e6, { style: "unit", unit: "megabyte", maximumFractionDigits: 2 });
   const folders = [...new Set(active.map((row) => row.folder).filter(Boolean))].sort();
   const name = (row: Pick<Asset, "id" | "title" | "originalName">) => row.title || row.originalName || row.id;
   function href(changes: Record<string, string | null>) {
@@ -171,9 +176,12 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
                 </BrowseLink>
               ))}
               <BrowseLink className={css.item} changes={{ archived: "1", asset: null, folder: null }} resetCursor aria-current={!!filter.archived || undefined}>
-                <Icon name="archive" size={16} />{a.archived}
+                <Icon name="archive" size={16} />{a.archived}<small className={css.end}>{archivedAssets.length}</small>
               </BrowseLink>
             </nav>
+            <p className={css.muted} style={{ fontSize: "0.78rem", margin: 0 }}>
+              {a.storageBreakdown.replace("{active}", fmtMb(activeBytes)).replace("{archived}", fmtMb(archivedBytes))}
+            </p>
           </div>
         }
         galleryItems={galleryItems}
@@ -281,6 +289,8 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
         parents={parents}
         copy={a}
         editable={editable}
+        isOwner={owner}
+        provider={aiProvider}
       />
     </section>
   );

@@ -2,6 +2,7 @@ import "server-only";
 import { and, count, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import {
+  dialogueLines,
   scenes,
   shots,
   storedImages,
@@ -12,6 +13,7 @@ import {
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { enforceCount } from "@/modules/plans/entitlements";
+import { compositionSchema } from "@/modules/timeline/composition";
 import { editUniverseContent, universeAccessCondition } from "@/modules/universe/service";
 import {
   TRAILER_PRESET_MAP,
@@ -33,7 +35,8 @@ export async function listUniverseTrailers(ownerId: string, universeId: string) 
     .select({
       id: trailerGenerations.id,
       universeId: trailerGenerations.universeId,
-      storyId: trailerGenerations.storyId,
+      rawStoryId: trailerGenerations.storyId,
+      activeStoryId: stories.id,
       title: trailerGenerations.title,
       mode: trailerGenerations.mode,
       preset: trailerGenerations.preset,
@@ -43,13 +46,15 @@ export async function listUniverseTrailers(ownerId: string, universeId: string) 
       storyTitle: stories.title,
     })
     .from(trailerGenerations)
-    .leftJoin(stories, eq(stories.id, trailerGenerations.storyId))
+    .leftJoin(stories, and(eq(stories.id, trailerGenerations.storyId), isNull(stories.deletedAt)))
     .where(eq(trailerGenerations.universeId, universeId))
     .orderBy(desc(trailerGenerations.createdAt))
     .limit(20);
 
-  return rows.map((r) => ({
+  return rows.map(({ rawStoryId, activeStoryId, ...r }) => ({
     ...r,
+    storyId: activeStoryId ?? null,
+    storyDeleted: Boolean(rawStoryId && !activeStoryId),
     status: "READY",
     createdAt: r.createdAt.toISOString(),
   }));
@@ -80,7 +85,8 @@ export async function listUniverseTrailersPage(
     .select({
       id: trailerGenerations.id,
       universeId: trailerGenerations.universeId,
-      storyId: trailerGenerations.storyId,
+      rawStoryId: trailerGenerations.storyId,
+      activeStoryId: stories.id,
       title: trailerGenerations.title,
       mode: trailerGenerations.mode,
       preset: trailerGenerations.preset,
@@ -90,15 +96,17 @@ export async function listUniverseTrailersPage(
       storyTitle: stories.title,
     })
     .from(trailerGenerations)
-    .leftJoin(stories, eq(stories.id, trailerGenerations.storyId))
+    .leftJoin(stories, and(eq(stories.id, trailerGenerations.storyId), isNull(stories.deletedAt)))
     .where(eq(trailerGenerations.universeId, universeId))
     .orderBy(desc(trailerGenerations.createdAt), desc(trailerGenerations.id))
     .limit(limit)
     .offset((currentPage - 1) * limit);
 
   return {
-    items: rows.map((r) => ({
+    items: rows.map(({ rawStoryId, activeStoryId, ...r }) => ({
       ...r,
+      storyId: activeStoryId ?? null,
+      storyDeleted: Boolean(rawStoryId && !activeStoryId),
       status: "READY",
       createdAt: r.createdAt.toISOString(),
     })),
@@ -107,6 +115,21 @@ export async function listUniverseTrailersPage(
     totalPages,
     limit,
   };
+}
+
+export async function deleteUniverseTrailer(
+  actorId: string,
+  universeId: string,
+  trailerId: string,
+) {
+  return editUniverseContent(actorId, universeId, async (tx) => {
+    const [deleted] = await tx
+      .delete(trailerGenerations)
+      .where(and(eq(trailerGenerations.id, trailerId), eq(trailerGenerations.universeId, universeId)))
+      .returning({ id: trailerGenerations.id });
+    if (!deleted) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    return { id: deleted.id, deleted: true as const };
+  });
 }
 
 export async function generateUniverseTrailer(
@@ -136,13 +159,68 @@ export async function generateUniverseTrailer(
       .where(and(eq(stories.universeId, universeId), isNull(stories.deletedAt)));
     enforceCount(usedStories, limits.stories);
 
+    let sourceStory: { id: string; title: string; synopsis: string } | null = null;
+    const sourceSceneSummaries: string[] = [];
+    const prioritizedAssetIds = new Set<string>();
+    if (input.sourceStoryId) {
+      const [foundStory] = await tx
+        .select({ id: stories.id, title: stories.title, synopsis: stories.synopsis })
+        .from(stories)
+        .where(and(eq(stories.id, input.sourceStoryId), eq(stories.universeId, universeId), isNull(stories.deletedAt)))
+        .limit(1);
+      if (!foundStory) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+      sourceStory = foundStory;
+
+      const storyScenes = await tx
+        .select({ id: scenes.id, title: scenes.title, summary: scenes.summary })
+        .from(scenes)
+        .where(and(eq(scenes.storyId, foundStory.id), isNull(scenes.deletedAt)))
+        .orderBy(scenes.position);
+      for (const sc of storyScenes) {
+        const snippet = [sc.title, sc.summary].filter(Boolean).join(": ").trim();
+        if (snippet) sourceSceneSummaries.push(snippet.slice(0, 160));
+      }
+      if (storyScenes.length > 0) {
+        const storyShots = await tx
+          .select({ production: shots.production, tailFrameAssetId: shots.tailFrameAssetId })
+          .from(shots)
+          .where(and(inArray(shots.sceneId, storyScenes.map((s) => s.id)), isNull(shots.deletedAt)));
+        for (const sh of storyShots) {
+          if (sh.production?.videoId) prioritizedAssetIds.add(sh.production.videoId);
+          if (sh.production?.pictureId) prioritizedAssetIds.add(sh.production.pictureId);
+          if (sh.production?.previewVideoId) prioritizedAssetIds.add(sh.production.previewVideoId);
+          if (sh.production?.previewPictureId) prioritizedAssetIds.add(sh.production.previewPictureId);
+          for (const takeId of sh.production?.takeIds ?? []) prioritizedAssetIds.add(takeId);
+          if (sh.tailFrameAssetId) prioritizedAssetIds.add(sh.tailFrameAssetId);
+        }
+      }
+      const [storyDial, storyTl] = await Promise.all([
+        tx
+          .select({ audioId: dialogueLines.audioId })
+          .from(dialogueLines)
+          .where(and(eq(dialogueLines.storyId, foundStory.id), isNotNull(dialogueLines.audioId))),
+        tx
+          .select({ composition: storyTimelines.composition })
+          .from(storyTimelines)
+          .where(eq(storyTimelines.storyId, foundStory.id))
+          .limit(1),
+      ]);
+      for (const dl of storyDial) {
+        if (dl.audioId) prioritizedAssetIds.add(dl.audioId);
+      }
+      for (const clip of storyTl[0]?.composition?.clips ?? []) {
+        if (clip.assetId) prioritizedAssetIds.add(clip.assetId);
+      }
+    }
+
     const preset = TRAILER_PRESET_MAP.get(input.preset) ?? TRAILER_PRESET_MAP.get("higgsfield_hype")!;
     const effectiveDurationSec = input.autoMode ? preset.defaultDurationSec : input.targetDurationSec;
     const effectiveAspectRatio = input.autoMode ? preset.defaultAspectRatio : input.aspectRatio;
+    const subjectLabel = sourceStory?.title || universe.name;
     const trailerTitle = input.title?.trim()
       || (input.language === "id"
-        ? `[Trailer] ${universe.name} — ${preset.labelId}`
-        : `[Trailer] ${universe.name} — ${preset.labelEn}`);
+        ? `[Trailer] ${subjectLabel} — ${preset.labelId}`
+        : `[Trailer] ${subjectLabel} — ${preset.labelEn}`);
 
     const beats = designTrailerBeats({
       universeName: universe.name,
@@ -153,9 +231,13 @@ export async function generateUniverseTrailer(
       tagline: input.tagline,
       ctaText: input.ctaText,
       language: input.language,
+      sourceStoryTitle: sourceStory?.title,
+      sourceStorySynopsis: sourceStory?.synopsis,
+      sourceSceneSummaries,
     });
 
-    // Gather existing ready visual & audio assets for fast-cut remixing
+    // Gather existing ready visual & audio assets for fast-cut remixing,
+    // prioritizing assets belonging to sourceStoryId when selected.
     const mediaQuery = await tx
       .select({
         id: storedImages.id,
@@ -172,14 +254,16 @@ export async function generateUniverseTrailer(
         input.selectedAssetIds?.length ? inArray(storedImages.id, input.selectedAssetIds) : undefined,
       ))
       .orderBy(desc(storedImages.createdAt))
-      .limit(40);
+      .limit(60);
 
-    const normalizedMedia: TrailerMediaSource[] = mediaQuery.map((a) => ({
-      id: a.id,
-      assetType: a.assetType,
-      durationMs: a.durationMs,
-      originalName: a.originalName ?? "media",
-    }));
+    const normalizedMedia: TrailerMediaSource[] = mediaQuery
+      .map((a) => ({
+        id: a.id,
+        assetType: a.assetType,
+        durationMs: a.durationMs,
+        originalName: a.originalName ?? "media",
+      }))
+      .sort((a, b) => Number(prioritizedAssetIds.has(b.id)) - Number(prioritizedAssetIds.has(a.id)));
     const visualAssets: TrailerMediaSource[] = normalizedMedia.filter(
       (a) => a.assetType === "video" || a.assetType === "image",
     );
@@ -241,15 +325,17 @@ export async function generateUniverseTrailer(
     }
 
     // Assemble an immediately editable & exportable Sequencer timeline!
-    const composition = assembleTrailerComposition({
-      beats: cappedBeats,
-      aspectRatio: effectiveAspectRatio,
-      preset: input.preset,
-      visualAssets: input.mode === "remix_existing" ? visualAssets : [],
-      audioAssets: input.mode === "remix_existing" ? audioAssets : [],
-      includeKineticTitles: input.includeKineticTitles,
-      shotIds: createdShotIds,
-    });
+    const composition = compositionSchema.parse(
+      assembleTrailerComposition({
+        beats: cappedBeats,
+        aspectRatio: effectiveAspectRatio,
+        preset: input.preset,
+        visualAssets: input.mode === "remix_existing" ? visualAssets : [],
+        audioAssets: input.mode === "remix_existing" ? audioAssets : [],
+        includeKineticTitles: input.includeKineticTitles,
+        shotIds: createdShotIds,
+      }),
+    );
 
     await tx.insert(storyTimelines).values({
       storyId: story!.id,

@@ -42,6 +42,7 @@ type PanelProps = {
   provider?: "mock" | "live";
   path: string;
   editable: boolean;
+  isOwner?: boolean;
   creativeConfig: NormalizedCreativeConfig;
   connectionsByPlace: Record<string, EntityConnections>;
   places: PlaceNodeItem[];
@@ -56,6 +57,8 @@ type PanelProps = {
   onSelectEdge: (id: string) => void;
   onSelectNode: (id: string) => void;
   onPlaceUpdated: (place: PlaceNodeItem) => void;
+  onApprovePlace?: (place: PlaceNodeItem) => void;
+  onDeletePlace?: (place: PlaceNodeItem) => void;
   onEditConnection: (conn: LocationConnectionItem) => void;
   onDeleteConnection: (conn: LocationConnectionItem) => void;
 };
@@ -70,10 +73,10 @@ const builtinEnvStateSet = new Set<string>(environmentStateValues);
 
 export function PlacePanel({
   universeId, provider = "mock",
-  path, editable, creativeConfig, connectionsByPlace, places, connections, filteredConnections,
+  path, editable, isOwner = false, creativeConfig, connectionsByPlace, places, connections, filteredConnections,
   characters, stories, images, selection,
   locationPreview, onExitLocationPreview,
-  onSelectEdge, onSelectNode, onPlaceUpdated, onEditConnection, onDeleteConnection,
+  onSelectEdge, onSelectNode, onPlaceUpdated, onApprovePlace, onDeletePlace, onEditConnection, onDeleteConnection,
 }: PanelProps) {
   const t = useTranslations("places");
   const pt = useTranslations("production");
@@ -258,17 +261,43 @@ export function PlacePanel({
               </div>
             </div>
             {canEdit && (
-              <Tooltip content={editingNode ? pt("close") : t("editPlace")}>
-                <button
-                  type="button"
-                  className={cardCss.iconEditBtn}
-                  data-active={editingNode || undefined}
-                  aria-label={editingNode ? pt("close") : t("editPlace")}
-                  onClick={() => setEditingNode((v) => !v)}
-                >
-                  <Icon name={editingNode ? "close" : "edit"} size={14} />
-                </button>
-              </Tooltip>
+              <div style={{ display: "flex", gap: 6 }}>
+                {!selectedNode.approved && onApprovePlace && (
+                  <Tooltip content={t("approvePlace")}>
+                    <button
+                      type="button"
+                      className={cardCss.iconEditBtn}
+                      aria-label={t("approvePlace")}
+                      onClick={() => onApprovePlace(selectedNode)}
+                    >
+                      <Icon name="check" size={14} />
+                    </button>
+                  </Tooltip>
+                )}
+                <Tooltip content={editingNode ? pt("close") : t("editPlace")}>
+                  <button
+                    type="button"
+                    className={cardCss.iconEditBtn}
+                    data-active={editingNode || undefined}
+                    aria-label={editingNode ? pt("close") : t("editPlace")}
+                    onClick={() => setEditingNode((v) => !v)}
+                  >
+                    <Icon name={editingNode ? "close" : "edit"} size={14} />
+                  </button>
+                </Tooltip>
+                {onDeletePlace && (
+                  <Tooltip content={t("deletePlace")}>
+                    <button
+                      type="button"
+                      className={cardCss.iconEditBtn}
+                      aria-label={t("deletePlace")}
+                      onClick={() => onDeletePlace(selectedNode)}
+                    >
+                      <Icon name="trash" size={14} />
+                    </button>
+                  </Tooltip>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -405,7 +434,7 @@ export function PlacePanel({
               {selectedNode.details?.motivatedLightSource && (
                 <p>{`${t("golden3LightLabel")}: ${selectedNode.details.motivatedLightSource}`}</p>
               )}
-              {canEdit && universeId && (
+              {canEdit && isOwner && universeId && (
                 <div className={placeCss.smokeActions}>
                   {provider === "live" && (
                     <label className={placeCss.smokeConsent}>

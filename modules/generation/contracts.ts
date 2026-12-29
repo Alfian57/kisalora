@@ -243,7 +243,7 @@ const generationParameters = z
     lyricsText: z.string().trim().max(3000).optional(),
     dialogueInputs: z.array(z.strictObject({
       text: z.string().trim().min(1).max(1000),
-      voiceId: z.string().trim().min(1).max(80),
+      voiceId: z.string().trim().min(1).max(80).default("default"),
       speaker: z.string().trim().max(80).optional(),
     })).min(1).max(20).optional(),
     targetLanguage: z.string().trim().min(2).max(16).optional(),
@@ -330,6 +330,7 @@ export const quoteInput = z
       const audioTextOk = !audioTextRequired
         || (op === "tts" ? Boolean(input.parameters.text) : Boolean(input.parameters.text || input.parameters.prompt));
       const dialogueOk = op !== "dialogue" || Boolean(input.parameters.dialogueInputs?.length || input.parameters.text);
+      const dubbingOk = op !== "dubbing" || Boolean(input.parameters.audioReferenceId || input.parameters.videoReferenceId);
       const voiceDesignOk = op !== "voice_design" || Boolean(input.parameters.voiceDescription || input.parameters.prompt || input.parameters.text);
       const langOk = !input.parameters.language
         || (model.kind === "audio" && (!model.capabilities.language || input.parameters.language === model.capabilities.language));
@@ -346,6 +347,7 @@ export const quoteInput = z
         && audioRefOk
         && audioTextOk
         && dialogueOk
+        && dubbingOk
         && voiceDesignOk
         && (model.kind === "audio" || !input.parameters.text)
         && langOk
@@ -403,4 +405,5 @@ export const jobView = z.object({
   updatedAt: z.string(),
   assetId: z.uuid().nullable(),
   provider: jobProviderEnum,
+  generatedVoiceId: z.string().nullable().optional(),
 });

@@ -5,7 +5,7 @@ import { listMedia } from "@/modules/timeline/media";
 
 const query = z.object({
   cursor: z.uuid().optional(),
-  page: z.coerce.number().int().min(1).max(10_000).optional(),
+  page: z.coerce.number().int().min(1).max(1000).optional(),
   q: z.string().trim().max(120).optional(),
   type: z.enum(["image", "video", "audio"]).optional(),
   ids: z.array(z.uuid()).max(48),

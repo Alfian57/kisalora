@@ -65,6 +65,7 @@ type Props = {
   images: Array<{ id: string; title: string }>;
   videos?: Array<{ id: string; title: string }>;
   audios?: Array<{ id: string; title: string }>;
+  voiceOptions?: Array<{ id: string; label: string; group: "project" | "curated" }>;
   initialJobs: JobFeedItem[];
   initialJobsPagination: { page: number; totalPages: number; total: number; limit: number };
 };
@@ -90,6 +91,7 @@ export function AiStudioWorkspace({
   images,
   videos = [],
   audios = [],
+  voiceOptions = [],
   initialJobs,
   initialJobsPagination,
 }: Props) {
@@ -307,6 +309,7 @@ export function AiStudioWorkspace({
                 editable={editable}
                 videos={videos}
                 audios={audios}
+                voiceOptions={voiceOptions}
                 onJobCreated={() => { void refreshQueue(); }}
               />
             )}

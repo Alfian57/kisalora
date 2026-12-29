@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import { auditLogs, creatorProfiles, portfolioComments, portfolioEntries, portfolioReports, storedImages, universes, user } from "@/db/schema";
 import { userAvatarUrl } from "@/modules/asset/avatar";
+import { notActivelyBanned } from "@/modules/account/moderation";
 import { ApiError } from "@/lib/api-error";
 import { cachedRead, invalidateCacheTags } from "@/lib/cache/cache-service";
 import { incrementPortfolioViewBuffer, readPortfolioViewDeltas } from "@/lib/cache/portfolio-views";
@@ -379,7 +380,12 @@ export async function publicPortfolio(slug: string, viewerId?: string) {
         ownerImage: user.image,
       }).from(creatorProfiles)
         .leftJoin(user, eq(user.id, creatorProfiles.ownerUserId))
-        .where(and(eq(creatorProfiles.slug, slug), eq(creatorProfiles.isPublic, true))).limit(1);
+        .where(and(
+          eq(creatorProfiles.slug, normalizedSlug),
+          eq(creatorProfiles.isPublic, true),
+          isNull(user.deletedAt),
+          notActivelyBanned(creatorProfiles.ownerUserId),
+        )).limit(1);
       if (!profile) return null;
 
       const [entries, comments] = await Promise.all([
@@ -552,12 +558,14 @@ export async function publicPortfolioEntry(creatorSlug: string, projectSlug: str
         .innerJoin(universes, eq(portfolioEntries.universeId, universes.id))
         .leftJoin(user, eq(user.id, creatorProfiles.ownerUserId))
         .where(and(
-          eq(creatorProfiles.slug, creatorSlug),
+          eq(creatorProfiles.slug, normalizedCreator),
           eq(creatorProfiles.isPublic, true),
-          eq(portfolioEntries.slug, projectSlug),
+          eq(portfolioEntries.slug, normalizedProject),
           eq(portfolioEntries.published, true),
           isNull(universes.deletedAt),
           isNull(universes.archivedAt),
+          isNull(user.deletedAt),
+          notActivelyBanned(creatorProfiles.ownerUserId),
         ))
         .limit(1);
       if (!row) return null;
@@ -714,6 +722,8 @@ export async function publicPortfolioEntry(creatorSlug: string, projectSlug: str
  * Private unpublished assets NEVER pass this check.
  */
 export async function readPublicPortfolioMedia(creatorSlug: string, entrySlug: string, assetId: string) {
+  const normalizedCreator = creatorSlug.trim().toLowerCase();
+  const normalizedEntry = entrySlug.trim().toLowerCase();
   const db = getDatabase();
   const [entry] = await db
     .select({
@@ -726,12 +736,13 @@ export async function readPublicPortfolioMedia(creatorSlug: string, entrySlug: s
     .innerJoin(creatorProfiles, eq(portfolioEntries.profileId, creatorProfiles.id))
     .innerJoin(universes, eq(portfolioEntries.universeId, universes.id))
     .where(and(
-      eq(creatorProfiles.slug, creatorSlug),
+      eq(creatorProfiles.slug, normalizedCreator),
       eq(creatorProfiles.isPublic, true),
-      eq(portfolioEntries.slug, entrySlug),
+      eq(portfolioEntries.slug, normalizedEntry),
       eq(portfolioEntries.published, true),
       isNull(universes.deletedAt),
       isNull(universes.archivedAt),
+      notActivelyBanned(creatorProfiles.ownerUserId),
     ))
     .limit(1);
   if (!entry) return null;
@@ -765,8 +776,13 @@ export async function readPublicPortfolioMedia(creatorSlug: string, entrySlug: s
 }
 
 async function visibleProfile(slug: string) {
+  const normalizedSlug = slug.trim().toLowerCase();
   const [profile] = await getDatabase().select({ id: creatorProfiles.id, ownerUserId: creatorProfiles.ownerUserId }).from(creatorProfiles)
-    .where(and(eq(creatorProfiles.slug, slug), eq(creatorProfiles.isPublic, true))).limit(1);
+    .where(and(
+      eq(creatorProfiles.slug, normalizedSlug),
+      eq(creatorProfiles.isPublic, true),
+      notActivelyBanned(creatorProfiles.ownerUserId),
+    )).limit(1);
   if (!profile) throw unavailable();
   return profile;
 }
@@ -938,6 +954,7 @@ export async function listPublishedPortfolios({
     eq(creatorProfiles.isPublic, true),
     isNull(universes.deletedAt),
     isNull(universes.archivedAt),
+    notActivelyBanned(creatorProfiles.ownerUserId),
     excludeOwn ? ne(creatorProfiles.ownerUserId, viewerId) : undefined,
     category?.trim() ? eq(portfolioEntries.category, category.trim()) : undefined,
     escaped ? or(

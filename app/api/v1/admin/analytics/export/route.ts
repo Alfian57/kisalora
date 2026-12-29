@@ -60,10 +60,10 @@ export async function GET(request: Request) {
         "cache-control": "no-store",
       },
     });
-  } catch {
+  } catch (error) {
     return apiResponse(async () => {
       await requireApiAdminAccount();
-      return { ok: false };
+      throw error;
     });
   }
 }

@@ -352,15 +352,17 @@ function TicketResults({
                   </div>
 
                   {detail.status === "closed" ? (
-                    <button
-                      type="button"
-                      className={workspace.secondary}
-                      disabled={updatingStatus}
-                      onClick={() => void handleStatusAction("reopen")}
-                    >
-                      <Icon name="refresh" size={14} />
-                      <span>{t("reopenTicket")}</span>
-                    </button>
+                    detail.canReopen !== false ? (
+                      <button
+                        type="button"
+                        className={workspace.secondary}
+                        disabled={updatingStatus}
+                        onClick={() => void handleStatusAction("reopen")}
+                      >
+                        <Icon name="refresh" size={14} />
+                        <span>{t("reopenTicket")}</span>
+                      </button>
+                    ) : null
                   ) : (
                     <button
                       type="button"
@@ -392,7 +394,13 @@ function TicketResults({
                 </div>
 
                 {detail.status === "closed" ? (
-                  <p className={css.closedBanner}>{t("closedNotice")}</p>
+                  <p className={css.closedBanner}>
+                    {detail.reopenBlockedReason === "locked_by_admin"
+                      ? t("closedLockedNotice")
+                      : detail.reopenBlockedReason === "window_expired"
+                        ? t("reopenWindowExpiredNotice")
+                        : t("closedNotice")}
+                  </p>
                 ) : (
                   <form className={css.replyForm} onSubmit={handleReply}>
                     <label className="studioField">

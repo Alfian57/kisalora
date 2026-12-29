@@ -1,11 +1,12 @@
 import { readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { and, desc, eq, isNotNull, lte } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lte } from "drizzle-orm";
 import type { Database } from "@/db/connect";
-import { appSettings, exportJobs, storedImages, user } from "@/db/schema";
+import { appSettings, exportJobs, storedImages, universes, user } from "@/db/schema";
 import { getScratchDir, getStorageBackend } from "@/lib/config";
 import { createLogger } from "@/lib/logger";
 import { parseAvatarId } from "./avatar";
+import { purgeArchivedAssetInternal } from "./purge";
 import { getAssetStorage, userMediaObjectKey, type ListedStorageObject } from "./storage-adapter";
 
 const log = createLogger("storage-housekeeping");
@@ -27,6 +28,7 @@ async function collectKeys(prefix: string, limit: number): Promise<ListedStorage
 export const STORAGE_HEALTH_SETTING_KEY = "storage_health_status";
 const TEMP_MAX_AGE_MS = 2 * 3_600_000;
 const ORPHAN_EXPORT_MAX_AGE_MS = 24 * 3_600_000;
+const ARCHIVED_ASSET_PURGE_MS = 30 * 24 * 3_600_000;
 const INTEGRITY_SAMPLE_LIMIT = 50;
 
 export type StorageHousekeepingReport = {
@@ -35,6 +37,7 @@ export type StorageHousekeepingReport = {
   cleanedTempEntries: number;
   expiredExports: number;
   deletedOrphanExports: number;
+  purgedArchivedAssets: number;
   checkedAssets: number;
   missingAssets: number;
   orphanKeysDetected: number;
@@ -100,7 +103,35 @@ export async function runStorageHousekeeping(
     expiredExports += 1;
   }
 
-  // 2. Sample recent READY stored_images to verify existence in the active backend.
+  // 1b. Auto-purge unreferenced assets archived for more than 30 days.
+  const archiveCutoff = new Date(nowMs - ARCHIVED_ASSET_PURGE_MS);
+  const expiredArchived = await db
+    .select({
+      id: storedImages.id,
+      ownerUserId: storedImages.ownerUserId,
+      universeId: storedImages.universeId,
+      assetType: storedImages.assetType,
+    })
+    .from(storedImages)
+    .innerJoin(universes, and(eq(universes.id, storedImages.universeId), isNull(universes.deletedAt)))
+    .where(and(isNotNull(storedImages.readyAt), isNotNull(storedImages.archivedAt), lte(storedImages.archivedAt, archiveCutoff)))
+    .limit(100);
+
+  let purgedArchivedAssets = 0;
+  for (const archivedRow of expiredArchived) {
+    try {
+      if (await purgeArchivedAssetInternal(db, archivedRow)) {
+        purgedArchivedAssets += 1;
+      }
+    } catch (err) {
+      log.warn("Failed auto-purging expired archived asset", {
+        assetId: archivedRow.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  // 2. Sample recent READY stored_images (excluding tombstoned deleted universes) to verify existence in the active backend.
   const sampleAssets = await db
     .select({
       id: storedImages.id,
@@ -109,6 +140,7 @@ export async function runStorageHousekeeping(
       assetType: storedImages.assetType,
     })
     .from(storedImages)
+    .innerJoin(universes, and(eq(universes.id, storedImages.universeId), isNull(universes.deletedAt)))
     .where(isNotNull(storedImages.readyAt))
     .orderBy(desc(storedImages.readyAt))
     .limit(INTEGRITY_SAMPLE_LIMIT);
@@ -146,9 +178,30 @@ export async function runStorageHousekeeping(
   }
 
   if (userAssetObjects.length > 0) {
+    const candidateAssetIds: string[] = [];
+    const candidateUserIds: string[] = [];
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    for (const obj of userAssetObjects) {
+      const parts = obj.key.split("/");
+      if (parts.length === 4 && parts[2] === "avatars" && uuidPattern.test(parts[1] ?? "")) {
+        candidateUserIds.push(parts[1]!);
+      } else if (parts.length === 5 && uuidPattern.test(parts[4] ?? "")) {
+        candidateAssetIds.push(parts[4]!);
+      }
+    }
     const [dbAssets, dbAvatars] = await Promise.all([
-      db.select({ id: storedImages.id }).from(storedImages),
-      db.select({ image: user.image }).from(user).where(isNotNull(user.image)),
+      candidateAssetIds.length > 0
+        ? db
+            .select({ id: storedImages.id })
+            .from(storedImages)
+            .where(inArray(storedImages.id, [...new Set(candidateAssetIds)]))
+        : Promise.resolve([]),
+      candidateUserIds.length > 0
+        ? db
+            .select({ image: user.image })
+            .from(user)
+            .where(and(inArray(user.id, [...new Set(candidateUserIds)]), isNotNull(user.image)))
+        : Promise.resolve([]),
     ]);
     const knownAssetIds = new Set(dbAssets.map((row) => row.id));
     const knownAvatarFiles = new Set(
@@ -173,6 +226,7 @@ export async function runStorageHousekeeping(
     cleanedTempEntries,
     expiredExports,
     deletedOrphanExports,
+    purgedArchivedAssets,
     checkedAssets: sampleAssets.length,
     missingAssets,
     orphanKeysDetected,

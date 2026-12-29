@@ -20,6 +20,7 @@ type TeamItem = {
   myRole: string;
   members: Array<{ userId: string; name: string; email: string; role: string }>;
   universes: Array<{ id: string; name: string }>;
+  invitations?: Array<{ id: string; email: string; role: string; expiresAt: string; createdAt: string }>;
 };
 
 export function TeamWorkspaceCard({
@@ -32,6 +33,10 @@ export function TeamWorkspaceCard({
   inviteRole,
   busy,
   onRemoveMember,
+  onUpdateTeam,
+  onDeleteTeam,
+  onRevokeInvitation,
+  onUpdateMemberRole,
   onUnlinkProject,
   onAssignSelection,
   onAssignProject,
@@ -48,6 +53,10 @@ export function TeamWorkspaceCard({
   inviteRole: "admin" | "editor" | "reviewer";
   busy: boolean;
   onRemoveMember: (memberId: string) => Promise<string | void>;
+  onUpdateTeam: (payload: { name: string; description: string }) => Promise<string | void>;
+  onDeleteTeam: () => Promise<string | void>;
+  onRevokeInvitation: (invitationId: string) => Promise<string | void>;
+  onUpdateMemberRole: (memberId: string, role: "admin" | "editor" | "reviewer") => void;
   onUnlinkProject: (universeId: string) => void;
   onAssignSelection: (universeId: string) => void;
   onAssignProject: (universe: UniverseItem) => Promise<string | void>;
@@ -56,10 +65,14 @@ export function TeamWorkspaceCard({
   onInvite: () => Promise<string | void>;
 }) {
   const t = useTranslations("dialogs");
-  const [dialog, setDialog] = useState<"invite" | "assign" | null>(null);
+  const [dialog, setDialog] = useState<"invite" | "assign" | "edit" | null>(null);
+  const [editName, setEditName] = useState(team.name);
+  const [editDesc, setEditDesc] = useState(team.description);
   const [error, setError] = useState<string | null>(null);
   const canManage = team.myRole === "owner" || team.myRole === "admin";
+  const isOwner = team.myRole === "owner";
   const assignable = ownedUniverses.filter((universe) => universe.organizationId !== team.id);
+  const pendingInvitations = team.invitations ?? [];
   const roleLabels: Record<string, string> = {
     owner: copy.roleOwner,
     admin: copy.roleAdmin,
@@ -67,8 +80,12 @@ export function TeamWorkspaceCard({
     reviewer: copy.roleReviewer,
   };
 
-  function openDialog(mode: "invite" | "assign") {
+  function openDialog(mode: "invite" | "assign" | "edit") {
     setError(null);
+    if (mode === "edit") {
+      setEditName(team.name);
+      setEditDesc(team.description);
+    }
     setDialog(mode);
   }
 
@@ -77,7 +94,14 @@ export function TeamWorkspaceCard({
     if (busy) return;
     setError(null);
     const project = assignable.find((universe) => universe.id === selectedAssign);
-    const result = dialog === "invite" ? await onInvite() : project ? await onAssignProject(project) : copy.errorGeneric;
+    const result =
+      dialog === "invite"
+        ? await onInvite()
+        : dialog === "edit"
+          ? await onUpdateTeam({ name: editName.trim(), description: editDesc.trim() })
+          : project
+            ? await onAssignProject(project)
+            : copy.errorGeneric;
     if (result) setError(result);
     else setDialog(null);
   }
@@ -91,6 +115,22 @@ export function TeamWorkspaceCard({
           {team.description && <p>{team.description}</p>}
         </div>
         <span className={css.roleText}>{roleLabels[team.myRole] ?? team.myRole}</span>
+        {canManage && (
+          <button type="button" className={css.secondaryButton} disabled={busy} onClick={() => openDialog("edit")}>
+            {copy.editTeamButton}
+          </button>
+        )}
+        {isOwner && (
+          <ConfirmationButton
+            className={css.textButton}
+            disabled={busy}
+            destructive
+            label={copy.deleteTeamButton}
+            message={copy.deleteTeamConfirm}
+            subject={team.name}
+            onConfirm={onDeleteTeam}
+          />
+        )}
       </header>
 
       <div className={css.teamSections}>
@@ -102,24 +142,67 @@ export function TeamWorkspaceCard({
             </button>}
           </div>
           <ul className={css.memberList}>
-            {team.members.map((member) => (
-              <li key={member.userId} className={css.memberRow}>
-                <UserAvatar name={member.name} size={32} />
-                <div className={css.memberIdentity}>
-                  <strong>{member.name}</strong>
-                  <span>{member.email}</span>
-                </div>
-                <span className={css.memberRole}>{roleLabels[member.role] ?? member.role}</span>
-                {member.role !== "owner" && (canManage || member.userId === currentUserId) && (
-                  <ConfirmationButton className={css.textButton} disabled={busy} destructive
-                    label={member.userId === currentUserId ? copy.leaveTeam : copy.removeMember}
-                    message={member.userId === currentUserId ? copy.leaveConfirm : copy.removeConfirm}
-                    subject={member.userId === currentUserId ? team.name : member.name}
-                    onConfirm={() => onRemoveMember(member.userId)} />
-                )}
-              </li>
-            ))}
+            {team.members.map((member) => {
+              const canEditRole =
+                member.role !== "owner"
+                && member.userId !== currentUserId
+                && (isOwner || (team.myRole === "admin" && member.role !== "admin"));
+              return (
+                <li key={member.userId} className={css.memberRow}>
+                  <UserAvatar name={member.name} size={32} />
+                  <div className={css.memberIdentity}>
+                    <strong>{member.name}</strong>
+                    <span>{member.email}</span>
+                  </div>
+                  {canEditRole ? (
+                    <select
+                      aria-label={`${copy.changeRoleLabel}: ${member.name}`}
+                      value={member.role}
+                      disabled={busy}
+                      onChange={(e) => onUpdateMemberRole(member.userId, e.target.value as "admin" | "editor" | "reviewer")}
+                    >
+                      {isOwner && <option value="admin">{copy.roleAdmin}</option>}
+                      <option value="editor">{copy.roleEditor}</option>
+                      <option value="reviewer">{copy.roleReviewer}</option>
+                    </select>
+                  ) : (
+                    <span className={css.memberRole}>{roleLabels[member.role] ?? member.role}</span>
+                  )}
+                  {member.role !== "owner" && (canManage || member.userId === currentUserId) && (
+                    <ConfirmationButton className={css.textButton} disabled={busy} destructive
+                      label={member.userId === currentUserId ? copy.leaveTeam : copy.removeMember}
+                      message={member.userId === currentUserId ? copy.leaveConfirm : copy.removeConfirm}
+                      subject={member.userId === currentUserId ? team.name : member.name}
+                      onConfirm={() => onRemoveMember(member.userId)} />
+                  )}
+                </li>
+              );
+            })}
           </ul>
+          {canManage && pendingInvitations.length > 0 && (
+            <div className={css.teamBlock}>
+              <h4>{copy.pendingInvitesHeading} <span>{pendingInvitations.length}</span></h4>
+              <ul className={css.memberList}>
+                {pendingInvitations.map((inv) => (
+                  <li key={inv.id} className={css.memberRow}>
+                    <div className={css.memberIdentity}>
+                      <strong>{inv.email}</strong>
+                      <span>{roleLabels[inv.role] ?? inv.role}</span>
+                    </div>
+                    <ConfirmationButton
+                      className={css.textButton}
+                      disabled={busy}
+                      destructive
+                      label={copy.revokeInviteButton}
+                      message={copy.revokeInviteConfirm}
+                      subject={inv.email}
+                      onConfirm={() => onRevokeInvitation(inv.id)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </section>
 
         <section className={css.teamBlock} aria-labelledby={`projects-${team.id}`}>
@@ -151,7 +234,13 @@ export function TeamWorkspaceCard({
       <StudioActionDialog
         open={dialog !== null}
         onClose={() => { setDialog(null); setError(null); }}
-        title={dialog === "invite" ? copy.inviteTitle : copy.assignProjectButton}
+        title={
+          dialog === "invite"
+            ? copy.inviteTitle
+            : dialog === "edit"
+              ? copy.editTeamTitle
+              : copy.assignProjectButton
+        }
         busy={busy}
       >
         <form className={css.dialogForm} onSubmit={submit}>
@@ -168,6 +257,15 @@ export function TeamWorkspaceCard({
                 <option value="admin">{copy.roleAdmin}</option>
               </select>
             </label>
+          </> : dialog === "edit" ? <>
+            <label className={css.field}>
+              <FieldCaption required>{copy.nameLabel}</FieldCaption>
+              <input required minLength={2} maxLength={100} value={editName} onChange={(e) => setEditName(e.target.value)} disabled={busy} />
+            </label>
+            <label className={css.field}>
+              <FieldCaption>{copy.descriptionLabel}</FieldCaption>
+              <textarea rows={3} maxLength={500} value={editDesc} onChange={(e) => setEditDesc(e.target.value)} disabled={busy} />
+            </label>
           </> : (
             <label className={css.field}>
               <FieldCaption required>{copy.assignProjectLabel}</FieldCaption>
@@ -180,8 +278,18 @@ export function TeamWorkspaceCard({
           {error && <p className={dialogStyles.error} role="alert">{error}</p>}
           <div className={dialogStyles.actions}>
             <button type="button" className={css.secondaryButton} disabled={busy} onClick={() => setDialog(null)}>{t("cancel")}</button>
-            <button type="submit" className={css.primaryButton} disabled={busy || !(dialog === "invite" ? inviteEmail.trim() : selectedAssign)}>
-              {busy ? t("working") : dialog === "invite" ? copy.inviteButton : copy.assignProjectButton}
+            <button
+              type="submit"
+              className={css.primaryButton}
+              disabled={busy || !(dialog === "invite" ? inviteEmail.trim() : dialog === "edit" ? editName.trim().length >= 2 : selectedAssign)}
+            >
+              {busy
+                ? t("working")
+                : dialog === "invite"
+                  ? copy.inviteButton
+                  : dialog === "edit"
+                    ? copy.saveTeamButton
+                    : copy.assignProjectButton}
             </button>
           </div>
         </form>

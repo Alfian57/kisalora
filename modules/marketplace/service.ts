@@ -13,6 +13,7 @@ import {
   user,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { getActiveAccountBan, notActivelyBanned } from "@/modules/account/moderation";
 import { cachedRead, invalidateCacheTags } from "@/lib/cache/cache-service";
 import { CacheTag, hashCachePart } from "@/lib/cache/tags";
 import { expireAndReadCredit, grantCredit, lockVerifiedOwner } from "@/modules/credit/ledger";
@@ -92,6 +93,8 @@ export async function listMarketplaceListings(
     .where(
       and(
         eq(marketplaceListings.status, "APPROVED"),
+        isNull(user.deletedAt),
+        notActivelyBanned(marketplaceListings.sellerUserId),
         filters?.listingId ? eq(marketplaceListings.id, filters.listingId) : undefined,
         filters?.category ? eq(marketplaceListings.category, filters.category) : undefined,
         filters?.genre ? eq(marketplaceListings.genre, filters.genre) : undefined,
@@ -173,6 +176,8 @@ export async function listMarketplaceListingsPage(
       const pattern = qTerm ? `%${qTerm.replace(/[\\%_]/g, "\\$&")}%` : null;
       const where = and(
         eq(marketplaceListings.status, "APPROVED"),
+        isNull(user.deletedAt),
+        notActivelyBanned(marketplaceListings.sellerUserId),
         filters?.listingId ? eq(marketplaceListings.id, filters.listingId) : undefined,
         filters?.category ? eq(marketplaceListings.category, filters.category) : undefined,
         filters?.genre ? eq(marketplaceListings.genre, filters.genre) : undefined,
@@ -360,7 +365,10 @@ export async function updateMarketplaceListing(
   if (!existing) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
   const nextStatus = input.status ?? (
-    input.title || input.summary || input.category !== undefined || input.priceCredits !== undefined
+    input.title !== undefined
+      || input.summary !== undefined
+      || input.category !== undefined
+      || input.priceCredits !== undefined
       ? "PENDING_REVIEW"
       : existing.status
   );
@@ -371,6 +379,7 @@ export async function updateMarketplaceListing(
       ...(input.summary !== undefined ? { summary: input.summary } : {}),
       ...(input.category !== undefined ? { category: input.category } : {}),
       ...(input.priceCredits !== undefined ? { priceCredits: input.priceCredits } : {}),
+      ...(nextStatus === "PENDING_REVIEW" ? { moderationNote: null } : {}),
       status: nextStatus,
       updatedAt: now,
     })
@@ -519,6 +528,9 @@ export async function purchaseMarketplaceListing(
     }
     if (listing.sellerUserId === buyerId) {
       throw new ApiError(409, "SELF_PURCHASE_FORBIDDEN", "errors.validation");
+    }
+    if (await getActiveAccountBan(listing.sellerUserId, tx, now)) {
+      throw new ApiError(404, "NOT_FOUND", "errors.notFound");
     }
 
     // Lock buyer & seller in deterministic UUID order to prevent deadlocks

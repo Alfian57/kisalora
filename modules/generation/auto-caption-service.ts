@@ -28,6 +28,31 @@ export async function quoteAutoCaption(ownerId: string, storyId: string, input: 
   const provider = getGenerationProviderMode() === "live" ? "elevenlabs" as const : "mock" as const;
   const registry = getModelRegistryEntry("audio-scribe");
   const now = new Date();
+
+  // Read timeline & probe media audio tracks outside the user FOR UPDATE transaction.
+  const [preStory] = await db.select({ universeId: stories.universeId, ownerId: universes.ownerUserId,
+    archivedAt: universes.archivedAt }).from(stories).innerJoin(universes, eq(stories.universeId, universes.id))
+    .where(and(eq(stories.id, storyId), isNull(stories.deletedAt), isNull(universes.deletedAt)));
+  if (!preStory) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+  if (preStory.ownerId !== ownerId || preStory.archivedAt) throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+  const [preTimeline] = await db.select().from(storyTimelines).where(eq(storyTimelines.storyId, storyId));
+  const preParsed = compositionSchema.safeParse(preTimeline?.composition);
+  let probedComposition = preParsed.success ? preParsed.data : null;
+  if (probedComposition) {
+    const ids = [...new Set(selectTargetAudioClips(probedComposition, input).clips.flatMap((clip) => clip.assetId ? [clip.assetId] : []))];
+    const assets = ids.length ? await db.select(assetFields).from(storedImages).where(and(
+      inArray(storedImages.id, ids), eq(storedImages.ownerUserId, ownerId), eq(storedImages.universeId, preStory.universeId),
+      isNotNull(storedImages.readyAt), isNull(storedImages.archivedAt))) : [];
+    const folder = await mkdtemp(join(tmpdir(), "kisalora-caption-probe-"));
+    try {
+      const audible = new Set<string>();
+      for (const asset of assets) {
+        if (await hasAudio(asset, folder)) audible.add(asset.id);
+      }
+      probedComposition = { ...probedComposition, clips: probedComposition.clips.filter((clip) => clip.assetId && audible.has(clip.assetId)) };
+    } finally { await rm(folder, { recursive: true, force: true }); }
+  }
+
   return db.transaction(async (tx) => {
     await lockVerifiedOwner(tx, ownerId);
     const [{ recent }] = await tx.select({ recent: count() }).from(generationQuotes)
@@ -42,23 +67,8 @@ export async function quoteAutoCaption(ownerId: string, storyId: string, input: 
     const [model] = await tx.select().from(generationModelCatalog).where(and(
       eq(generationModelCatalog.code, "audio-scribe"), eq(generationModelCatalog.active, true), eq(generationModelCatalog.enabled, true)));
     if (!model) throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
-    const [timeline] = await tx.select().from(storyTimelines).where(eq(storyTimelines.storyId, storyId));
-    const parsed = compositionSchema.safeParse(timeline?.composition);
-    let composition = parsed.success ? parsed.data : null;
-    if (composition) {
-      const ids = [...new Set(selectTargetAudioClips(composition, input).clips.flatMap((clip) => clip.assetId ? [clip.assetId] : []))];
-      const assets = ids.length ? await tx.select(assetFields).from(storedImages).where(and(
-        inArray(storedImages.id, ids), eq(storedImages.ownerUserId, ownerId), eq(storedImages.universeId, story.universeId),
-        isNotNull(storedImages.readyAt), isNull(storedImages.archivedAt))) : [];
-      const folder = await mkdtemp(join(tmpdir(), "kisalora-caption-probe-"));
-      try {
-        const audible = new Set<string>();
-        for (const asset of assets) {
-          if (await hasAudio(asset, folder)) audible.add(asset.id);
-        }
-        composition = { ...composition, clips: composition.clips.filter((clip) => clip.assetId && audible.has(clip.assetId)) };
-      } finally { await rm(folder, { recursive: true, force: true }); }
-    }
+    const timeline = preTimeline;
+    const composition = probedComposition;
     const selection = composition ? selectTargetAudioClips(composition, input) : { clips: [], durationMs: 0, rangeStartMs: 0, rangeEndMs: 0 };
     const credits = Math.max(1, Math.ceil(selection.durationMs / 60000)) * model.credits;
     const balance = await expireAndReadCredit(tx, ownerId, now);
@@ -118,8 +128,23 @@ export async function generateAutoCaptions(ownerId: string, storyId: string, inp
   const quote = await quoteAutoCaption(ownerId, storyId, input);
   if (!quote.quoteId) throw new ApiError(403, quote.reason === "insufficient_credits" ? "INSUFFICIENT_CREDITS" : "PLAN_LIMIT_REACHED", "errors.planLimit");
   const job = await enqueueCaption(ownerId, storyId, quote.quoteId, randomUUID());
+  const db = getDatabase();
   const { processGeneration } = await import("./worker");
-  await processGeneration(getDatabase(), job.jobId);
-  const [row] = await getDatabase().select({ result: generationJobs.result }).from(generationJobs).where(eq(generationJobs.id, job.jobId));
-  return captionResultSchema.parse(row?.result);
+  await processGeneration(db, job.jobId);
+  let row: { status: string; result: unknown } | undefined;
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    [row] = await db
+      .select({ status: generationJobs.status, result: generationJobs.result })
+      .from(generationJobs)
+      .where(eq(generationJobs.id, job.jobId))
+      .limit(1);
+    if (!row || row.status === "COMPLETED" || row.status === "FAILED" || row.status === "CANCELLED") break;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  const parsed = captionResultSchema.safeParse(row?.result);
+  if (!row || row.status !== "COMPLETED" || !parsed.success) {
+    throw new ApiError(502, "GENERATION_FAILED", "errors.unavailable");
+  }
+  return parsed.data;
 }

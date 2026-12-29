@@ -468,7 +468,7 @@ describe("Growth v2 & ElevenLabs Platform Integration", () => {
     );
     expect(explorerRender.status).toBe("QUEUED");
     expect(explorerRender.watermark).toBe(true);
-    expect(explorerRender.height).toBe(1280); // 9:16 portrait 720x1280!
+    expect(explorerRender.height).toBe(720); // BUG-039: qualityHeight tier (portrait 9:16 exports 720x1280)
 
     // 3. Opt-in public portfolio media sharing allows A & B, blocks unpublished C!
     const slug = `creator-${randomUUID().slice(0, 8)}`;

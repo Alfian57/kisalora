@@ -11,6 +11,7 @@ import {
   deleteAssetObject,
   materializeAsset,
 } from "@/modules/asset/storage";
+import { lockVerifiedOwner } from "@/modules/credit/ledger";
 import { enforceAccountCapacity, readEffectivePlan } from "@/modules/plans/entitlements";
 
 export type CollageResultBuffer = {
@@ -165,6 +166,8 @@ export async function buildAndPersistReferenceCollage(
   const label = input.title?.trim() || `Smart Reference Collage (${orderedIds.length} refs)`;
 
   return db.transaction(async (tx) => {
+    await lockVerifiedOwner(tx, ownerId);
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(382414034)`);
     const { limits } = await readEffectivePlan(tx, ownerId, now);
     const [{ usage }] = await tx
       .select({

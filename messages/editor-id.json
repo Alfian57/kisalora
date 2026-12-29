@@ -138,6 +138,8 @@
   "processing": "Merender",
   "completed": "Siap",
   "failed": "Render gagal",
+  "cancelRender": "Batalkan render",
+  "renderCancelled": "Render dibatalkan.",
   "renderLimit": "Periksa batas render dan penyimpanan paketmu.",
   "retryNetwork": "Respons server terputus. Coba ulang permintaan ini untuk memeriksa statusnya dengan aman.",
   "pending": "Memproses…",
@@ -500,5 +502,7 @@
   "chromaEnabled": "Chroma key aktif",
   "shuttleKeys": "Putar mundur / berhenti / maju",
   "jumpMarkers": "Penanda sebelumnya / berikutnya",
-  "loopRangeKeys": "Atur rentang loop In / Out"
+  "loopRangeKeys": "Atur rentang loop In / Out",
+  "autoCaptionApply": "Terapkan caption",
+  "autoCaptionProviderConsent": "Izinkan pemrosesan audio oleh provider AI"
 }

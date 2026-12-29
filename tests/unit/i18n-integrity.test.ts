@@ -79,7 +79,6 @@ describe("i18n message bundle integrity", () => {
       "Codex CLI",
       "Antigravity",
       "Dodo Payments",
-      "fal.ai",
       "JSON",
       "MP4",
       "PNG",

@@ -219,6 +219,10 @@
     "sourceAudio": "Audio Sumber",
     "noVideoHint": "Unggah atau generate video di Aset Media terlebih dahulu.",
     "noAudioHint": "Unggah atau generate file audio di Aset Media terlebih dahulu.",
+    "speakerVoicesHeading": "Pilihan Suara per Pembicara",
+    "speakerVoicesHint": "Pilih suara bawaan atau profil suara proyek untuk setiap pembicara.",
+    "projectVoicesGroup": "Profil Suara Proyek",
+    "curatedVoicesGroup": "Suara Pilihan ElevenLabs",
     "tools": {
       "sfx": "Efek Suara v3",
       "music": "Musik AI v2.5",

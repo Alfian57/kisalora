@@ -4,9 +4,10 @@ import { z } from "zod";
 import type { Database } from "@/db/connect";
 import { generationJobs, generationOutbox, generationQuotes } from "@/db/schema";
 import { getElevenLabsWebhookSecret } from "@/lib/config";
+import { cacheSetRaw } from "@/lib/cache/cache-service";
 
 export const ELEVENLABS_WEBHOOK_MAX_BYTES = 1_048_576; // 1 MB
-const REPLAY_TOLERANCE_SECONDS = 300; // 5 minutes
+const REPLAY_TOLERANCE_SECONDS = 1800; // 30 minutes (official ElevenLabs spec)
 
 export function parseElevenLabsSignatureHeader(headerValue: string | null): { timestamp: number; signatureHex: string } | null {
   if (!headerValue) return null;
@@ -51,11 +52,15 @@ const webhookPayloadSchema = z.object({
     id: z.string().max(160).optional(),
     generation_id: z.string().max(160).optional(),
     lipsync_id: z.string().max(160).optional(),
+    dubbing_id: z.string().max(160).optional(),
+    project_id: z.string().max(160).optional(),
     status: z.string().max(48).optional(),
   }).optional(),
   id: z.string().max(160).optional(),
   generation_id: z.string().max(160).optional(),
   lipsync_id: z.string().max(160).optional(),
+  dubbing_id: z.string().max(160).optional(),
+  project_id: z.string().max(160).optional(),
 });
 
 export async function processElevenLabsWebhook(db: Database, rawBody: Uint8Array, now = new Date()) {
@@ -72,26 +77,43 @@ export async function processElevenLabsWebhook(db: Database, rawBody: Uint8Array
     parsed.data.data?.id
     || parsed.data.data?.generation_id
     || parsed.data.data?.lipsync_id
+    || parsed.data.data?.dubbing_id
+    || parsed.data.data?.project_id
     || parsed.data.id
     || parsed.data.generation_id
-    || parsed.data.lipsync_id;
+    || parsed.data.lipsync_id
+    || parsed.data.dubbing_id
+    || parsed.data.project_id;
   if (!requestId) return { accepted: true as const, accelerated: false };
 
-  return db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`elevenlabs-webhook:${requestId}`}))`);
     const [job] = await tx
-      .select({ id: generationJobs.id, status: generationJobs.status })
+      .select({
+        id: generationJobs.id,
+        status: generationJobs.status,
+        providerState: generationJobs.providerState,
+      })
       .from(generationJobs)
       .innerJoin(generationQuotes, eq(generationQuotes.id, generationJobs.quoteId))
       .where(and(eq(generationJobs.providerRequestId, requestId), eq(generationQuotes.providerMode, "elevenlabs")))
       .limit(1);
-    if (!job || job.status !== "QUEUED") {
-      return { accepted: true as const, accelerated: false };
+    const eligible =
+      job
+      && (job.status === "QUEUED" || (job.status === "PROCESSING" && job.providerState === "SUBMITTED"));
+    if (!eligible) {
+      return { accepted: true as const, accelerated: false as const };
     }
     await tx
       .update(generationOutbox)
       .set({ publishedAt: null, notBefore: now })
       .where(eq(generationOutbox.jobId, job.id));
-    return { accepted: true as const, accelerated: true, jobId: job.id };
+    return { accepted: true as const, accelerated: true as const, jobId: job.id };
   });
+
+  if (outcome.accelerated) {
+    // Best-effort wake hint so an active waitForAsyncResult polling loop checks immediately without stealing leaseUntil.
+    await cacheSetRaw("elevenlabs-webhook-wake", requestId, "1", 120).catch(() => undefined);
+  }
+  return outcome;
 }

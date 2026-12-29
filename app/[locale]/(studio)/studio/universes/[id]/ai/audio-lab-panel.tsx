@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { z } from "zod";
 import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
@@ -26,6 +26,9 @@ type AudioToolId =
   | "dubbing";
 
 type MediaOption = { id: string; title: string };
+type VoiceOption = { id: string; label: string; group: "project" | "curated" };
+
+const DEFAULT_SPEAKER_VOICES = ["Rachel", "Adam", "Bella", "Antoni", "Elli", "Josh", "Charlotte", "Sam"] as const;
 
 const TOOL_MODEL_MAP: Record<AudioToolId, string> = {
   tts: "voice-v3",
@@ -60,6 +63,7 @@ export function AudioLabPanel({
   editable,
   videos,
   audios,
+  voiceOptions = [],
   onJobCreated,
 }: {
   universeId: string;
@@ -70,6 +74,7 @@ export function AudioLabPanel({
   editable: boolean;
   videos: MediaOption[];
   audios: MediaOption[];
+  voiceOptions?: VoiceOption[];
   onJobCreated?: (jobId: string) => void;
 }) {
   const locale = useLocale();
@@ -98,6 +103,35 @@ export function AudioLabPanel({
       ? "Kael: Kita tidak punya banyak waktu lagi.\nLyra: Kalau begitu kita mulai sekarang juga!"
       : "Kael: We are running out of time.\nLyra: Then let's move right now!",
   );
+  const [speakerVoices, setSpeakerVoices] = useState<Record<string, string>>({});
+  const effectiveVoiceOptions: VoiceOption[] = useMemo(
+    () =>
+      voiceOptions.length > 0
+        ? voiceOptions
+        : DEFAULT_SPEAKER_VOICES.map((v) => ({ id: v, label: v, group: "curated" as const })),
+    [voiceOptions],
+  );
+  const detectedSpeakers = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const rawLine of dialogueScript.split("\n")) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      const idx = line.indexOf(":");
+      const speaker = (idx > 0 ? line.slice(0, idx).trim() : "Narrator").slice(0, 80);
+      const key = speaker.toLowerCase();
+      if (!seen.has(key)) seen.set(key, speaker);
+      if (seen.size >= 12) break;
+    }
+    return Array.from(seen.entries()).map(([key, label], index) => ({
+      key,
+      label,
+      defaultVoice:
+        effectiveVoiceOptions[index % effectiveVoiceOptions.length]?.id
+        ?? DEFAULT_SPEAKER_VOICES[index % DEFAULT_SPEAKER_VOICES.length]!,
+    }));
+  }, [dialogueScript, effectiveVoiceOptions]);
+  const projectVoices = useMemo(() => effectiveVoiceOptions.filter((v) => v.group === "project"), [effectiveVoiceOptions]);
+  const curatedVoices = useMemo(() => effectiveVoiceOptions.filter((v) => v.group === "curated"), [effectiveVoiceOptions]);
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [autoBusy, setAutoBusy] = useState(false);
@@ -155,6 +189,7 @@ export function AudioLabPanel({
       return { ...base, text: prompt.trim(), language };
     }
     if (tool === "dialogue") {
+      const voiceBySpeaker = new Map<string, string>();
       const turns = dialogueScript
         .split("\n")
         .map((line) => line.trim())
@@ -162,15 +197,23 @@ export function AudioLabPanel({
         .slice(0, 12)
         .map((line) => {
           const idx = line.indexOf(":");
-          const speaker = idx > 0 ? line.slice(0, idx).trim() : "Narrator";
-          const text = idx > 0 ? line.slice(idx + 1).trim() : line;
-          return { speaker: speaker.slice(0, 80), text: text.slice(0, 600) };
+          const speaker = (idx > 0 ? line.slice(0, idx).trim() : "Narrator").slice(0, 80);
+          const text = (idx > 0 ? line.slice(idx + 1).trim() : line).slice(0, 600);
+          const speakerKey = speaker.toLowerCase();
+          let voiceId = speakerVoices[speakerKey] || voiceBySpeaker.get(speakerKey);
+          if (!voiceId) {
+            voiceId =
+              effectiveVoiceOptions[voiceBySpeaker.size % effectiveVoiceOptions.length]?.id
+              ?? DEFAULT_SPEAKER_VOICES[voiceBySpeaker.size % DEFAULT_SPEAKER_VOICES.length]!;
+          }
+          voiceBySpeaker.set(speakerKey, voiceId);
+          return { speaker, voiceId, text };
         })
         .filter((turn) => turn.text.length > 0);
       return { ...base, text: dialogueScript.trim(), language, dialogueInputs: turns };
     }
     if (tool === "sfx") {
-      return { ...base, prompt: prompt.trim(), durationSeconds: Math.max(1, Math.min(22, durationSec)), loop: loopSfx };
+      return { ...base, prompt: prompt.trim(), durationSeconds: Math.max(1, Math.min(30, durationSec)), loop: loopSfx };
     }
     if (tool === "music") {
       return { ...base, prompt: prompt.trim(), durationSeconds: Math.max(10, Math.min(180, durationSec)), forceInstrumental: instrumental };
@@ -297,17 +340,51 @@ export function AudioLabPanel({
       </div>
 
       {tool === "dialogue" ? (
-        <label className={css.field}>
-          <FieldCaption required>{t("audioLab.dialogueLabel")}</FieldCaption>
-          <textarea placeholder={isId ? "Karakter: Halo, apa kabar?" : "Character: Hello, how are you?"}
-            required
-            rows={5}
-            maxLength={3500}
-            value={dialogueScript}
-            disabled={busy}
-            onChange={(e) => { setDialogueScript(e.target.value); setQuote(null); }}
-          />
-        </label>
+        <>
+          <label className={css.field}>
+            <FieldCaption required>{t("audioLab.dialogueLabel")}</FieldCaption>
+            <textarea placeholder={isId ? "Karakter: Halo, apa kabar?" : "Character: Hello, how are you?"}
+              required
+              rows={5}
+              maxLength={3500}
+              value={dialogueScript}
+              disabled={busy}
+              onChange={(e) => { setDialogueScript(e.target.value); setQuote(null); }}
+            />
+          </label>
+          {detectedSpeakers.length > 0 && (
+            <fieldset className={css.field}>
+              <legend>{t("audioLab.speakerVoicesHeading")}</legend>
+              <small className={css.muted}>{t("audioLab.speakerVoicesHint")}</small>
+              <div className={css.fieldRow}>
+                {detectedSpeakers.map((sp) => (
+                  <label key={sp.key} className={css.field}>
+                    <FieldCaption>{sp.label}</FieldCaption>
+                    <select
+                      aria-label={`${t("audioLab.speakerVoicesHeading")}: ${sp.label}`}
+                      value={speakerVoices[sp.key] ?? sp.defaultVoice}
+                      disabled={busy}
+                      onChange={(e) => {
+                        const chosen = e.target.value;
+                        setSpeakerVoices((prev) => ({ ...prev, [sp.key]: chosen }));
+                        setQuote(null);
+                      }}
+                    >
+                      {projectVoices.length > 0 && (
+                        <optgroup label={t("audioLab.projectVoicesGroup")}>
+                          {projectVoices.map((v) => <option key={`p:${v.id}`} value={v.id}>{v.label}</option>)}
+                        </optgroup>
+                      )}
+                      <optgroup label={t("audioLab.curatedVoicesGroup")}>
+                        {curatedVoices.map((v) => <option key={`c:${v.id}`} value={v.id}>{v.label}</option>)}
+                      </optgroup>
+                    </select>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+        </>
       ) : (
         <label className={css.field}>
           <FieldCaption required={!needsAudio && !needsVideo}>{t("audioLab.promptLabel")}</FieldCaption>
@@ -335,7 +412,7 @@ export function AudioLabPanel({
             <input placeholder={tool === "sfx" ? "6" : "30"}
               type="number"
               min={tool === "sfx" ? 1 : 10}
-              max={tool === "sfx" ? 22 : 180}
+              max={tool === "sfx" ? 30 : 180}
               value={durationSec}
               disabled={busy}
               onChange={(e) => { setDurationSec(Number(e.target.value) || 8); setQuote(null); }}

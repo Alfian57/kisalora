@@ -61,12 +61,19 @@ export function designTrailerBeats(input: {
   tagline: string;
   ctaText: string;
   language: "en" | "id";
+  sourceStoryTitle?: string;
+  sourceStorySynopsis?: string;
+  sourceSceneSummaries?: string[];
 }): TrailerBeat[] {
   const profile = TRAILER_PRESET_MAP.get(input.preset) ?? TRAILER_PRESET_MAP.get("higgsfield_hype")!;
   const targetMs = Math.max(8_000, Math.min(60_000, input.targetDurationSec * 1000));
-  const headlines = defaultHeadlines(input.universeName, input.tagline, input.ctaText, input.language);
+  const focusTitle = input.sourceStoryTitle?.trim() || input.universeName;
+  const headlines = defaultHeadlines(focusTitle, input.tagline, input.ctaText, input.language);
   const isId = input.language === "id";
-  const baseDesc = input.universeDescription.trim() || input.universeName;
+  const baseDesc =
+    [input.sourceStorySynopsis?.trim(), input.universeDescription.trim()].filter(Boolean).join(" — ")
+    || focusTitle;
+  const sceneSnippets = (input.sourceSceneSummaries ?? []).map((s) => s.trim()).filter(Boolean);
 
   const beats: TrailerBeat[] = [];
   let elapsed = 0;
@@ -117,19 +124,22 @@ export function designTrailerBeats(input: {
         ? `${headlines[4]!} · ${headlines[5]!}`
         : headlines[Math.min(headlines.length - 2, 1 + (idx % 3))]!;
 
+    const sceneHint = sceneSnippets.length > 0 ? sceneSnippets[idx % sceneSnippets.length]! : "";
+    const beatContext = sceneHint ? `${sceneHint}. ${baseDesc.slice(0, 180)}` : baseDesc.slice(0, 240);
+
     const phaseDesc = isId
       ? {
-          hook: `Hook visual pembuka tajam di ${input.universeName}`,
-          escalation: `Potongan ritmis memuncak menampilkan aksi & atmosfer ${input.universeName}`,
+          hook: `Hook visual pembuka tajam di ${focusTitle}`,
+          escalation: `Potongan ritmis memuncak menampilkan aksi & atmosfer ${focusTitle}`,
           drop: `Hentakan visual cepat (beat drop) dengan sudut ${cam.angle.replaceAll("_", " ")}`,
-          montage: `Montase cepat beruntun menyoroti momen terbaik ${input.universeName}`,
+          montage: `Montase cepat beruntun menyoroti momen terbaik ${focusTitle}`,
           cta: `Klimaks akhir & kartu judul tegas: ${headline}`,
         }[phase]
       : {
-          hook: `Thumb-stopping opening visual hook in ${input.universeName}`,
-          escalation: `Rhythmic escalating cut showcasing momentum & atmosphere of ${input.universeName}`,
+          hook: `Thumb-stopping opening visual hook in ${focusTitle}`,
+          escalation: `Rhythmic escalating cut showcasing momentum & atmosphere of ${focusTitle}`,
           drop: `High-impact beat-drop cut with ${cam.angle.replaceAll("_", " ")} energy`,
-          montage: `Rapid-fire highlight montage cutting across peak moments of ${input.universeName}`,
+          montage: `Rapid-fire highlight montage cutting across peak moments of ${focusTitle}`,
           cta: `Explosive payoff frame & bold end card: ${headline}`,
         }[phase];
 
@@ -138,12 +148,12 @@ export function designTrailerBeats(input: {
       phase,
       durationMs,
       headline,
-      action: `${phaseDesc}. ${baseDesc.slice(0, 240)}`,
+      action: `${phaseDesc}. ${beatContext}`,
       cameraAngle: cam.angle,
       cameraMovement: cam.movement,
       cameraLens: cam.lens,
       cameraLabel: `${cam.angle.replaceAll("_", " ")} · ${cam.movement.replaceAll("_", " ")}`,
-      visualPrompt: `High-impact commercial trailer frame, ${cam.summary}, ${phaseDesc}, dramatic rim lighting, razor-sharp contrast, modern cinema grade.`,
+      visualPrompt: `High-impact commercial trailer frame, ${cam.summary}, ${phaseDesc}${sceneHint ? `, ${sceneHint.slice(0, 140)}` : ""}, dramatic rim lighting, razor-sharp contrast, modern cinema grade.`,
     });
 
     elapsed += durationMs;
@@ -185,13 +195,14 @@ export function assembleTrailerComposition(input: {
       clip.shotId = input.shotIds?.[i] ?? null;
 
       // For videos longer than the rapid beat, pick a dynamic highlight offset instead of always 0ms!
-      if (asset.assetType === "video" && asset.durationMs && asset.durationMs > beat.durationMs + 400) {
-        const stride = Math.floor((asset.durationMs - beat.durationMs) / Math.max(1, Math.min(4, input.beats.length)));
-        clip.sourceMs = Math.max(0, Math.min(asset.durationMs - beat.durationMs, (i * stride) % Math.max(1, asset.durationMs - beat.durationMs)));
-        clip.speed = beat.phase === "drop" || beat.phase === "montage" ? 1.15 : 1;
-        // Clamp duration so sourceMs + speed*duration <= asset.durationMs
-        const maxDur = Math.floor((asset.durationMs - clip.sourceMs) / clip.speed);
-        if (maxDur < clip.durationMs) {
+      if (asset.assetType === "video" && asset.durationMs) {
+        if (asset.durationMs > beat.durationMs + 400) {
+          const stride = Math.floor((asset.durationMs - beat.durationMs) / Math.max(1, Math.min(4, input.beats.length)));
+          clip.sourceMs = Math.max(0, Math.min(asset.durationMs - beat.durationMs, (i * stride) % Math.max(1, asset.durationMs - beat.durationMs)));
+          clip.speed = beat.phase === "drop" || beat.phase === "montage" ? 1.15 : 1;
+        }
+        // Always ensure sourceMs + ceil(durationMs * speed) <= asset.durationMs
+        if (clip.sourceMs + Math.ceil(clip.durationMs * clip.speed) > asset.durationMs) {
           clip.speed = 1;
           clip.sourceMs = 0;
           clip.durationMs = Math.max(300, Math.min(beat.durationMs, asset.durationMs));
@@ -229,13 +240,13 @@ export function assembleTrailerComposition(input: {
     );
     if (showTitle) {
       const titleClip = createClip("T1", cursorMs, beat.durationMs, null, beat.headline);
-      titleClip.y = beat.phase === "cta" ? 0.5 : 0.72;
+      titleClip.y = beat.phase === "cta" ? 0 : 0.28;
       titleClip.textStyle = {
         ...titleClip.textStyle,
-        size: beat.phase === "cta" ? 64 : 52,
+        size: beat.phase === "cta" ? 0.095 : 0.068,
         color: beat.phase === "cta" ? profile.accentColor : "#F1EFE7",
         strokeColor: "#101214",
-        strokeWidth: 4,
+        strokeWidth: 0.08,
         bgColor: "#101214",
         bgOpacity: 0.65,
         textAnim: "wordPop",

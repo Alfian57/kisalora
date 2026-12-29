@@ -109,17 +109,24 @@ if [[ "${KISALORA_COMPOSE_CONTROL:-1}" == "1" ]]; then
 fi
 
 if [[ "${KISALORA_BACKUP_DB_MODE:-compose}" == "compose" ]]; then
-  compose_control exec -T postgres sh -ec 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$stage/database.dump"
+  if [[ "${KISALORA_COMPOSE_CONTROL:-1}" != "1" ]]; then
+    printf 'KISALORA_BACKUP_DB_MODE=compose requires KISALORA_COMPOSE_CONTROL=1 (use url mode otherwise).\n' >&2
+    exit 1
+  fi
+  compose_control exec -T postgres sh -ec 'pg_dump -Fc --no-owner --no-privileges -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$stage/database.dump"
+  [[ -s "$stage/database.dump" ]] || { printf 'Database dump is empty.\n' >&2; exit 1; }
   cat "$stage/database.dump" | compose_control exec -T postgres pg_restore --list - >/dev/null
 elif [[ "${KISALORA_BACKUP_DB_MODE}" == "url" ]]; then
   : "${DATABASE_URL:?Set DATABASE_URL for local database backup mode.}"
   pg_dump --format=custom --no-owner --no-privileges --dbname="$DATABASE_URL" --file="$stage/database.dump"
+  [[ -s "$stage/database.dump" ]] || { printf 'Database dump is empty.\n' >&2; exit 1; }
   pg_restore --list "$stage/database.dump" >/dev/null
 else
   printf 'KISALORA_BACKUP_DB_MODE must be compose or url.\n' >&2
   exit 1
 fi
 
+backup_paths=("$stage")
 if [[ "$storage_backend" == "local" ]]; then
   if find "$STORAGE_ROOT/users" -type l -print -quit | grep -q .; then
     printf 'Symlinks are not allowed in persistent user media.\n' >&2
@@ -129,6 +136,18 @@ if [[ "$storage_backend" == "local" ]]; then
     cd "$STORAGE_ROOT/users"
     find . -type f -print0 | sort -z | xargs -0 -r sha256sum
   ) > "$stage/storage.sha256"
+  backup_paths+=("$STORAGE_ROOT/users")
+  if [[ -d "$STORAGE_ROOT/templates" ]]; then
+    if find "$STORAGE_ROOT/templates" -type l -print -quit | grep -q .; then
+      printf 'Symlinks are not allowed in persistent template media.\n' >&2
+      exit 1
+    fi
+    (
+      cd "$STORAGE_ROOT/templates"
+      find . -type f -print0 | sort -z | xargs -0 -r sha256sum
+    ) > "$stage/templates.sha256"
+    backup_paths+=("$STORAGE_ROOT/templates")
+  fi
 else
   : > "$stage/storage.sha256"
 fi
@@ -148,9 +167,9 @@ app_sha="${KISALORA_RELEASE_SHA:-unknown}"
 chmod 0600 "$stage"/*
 
 if [[ "$storage_backend" == "local" ]]; then
-  restic backup "$stage" "$STORAGE_ROOT/users" --tag kisalora-coherent --tag "$run_id"
+  restic backup "${backup_paths[@]}" --tag kisalora-coherent --tag "$run_id"
 else
-  restic backup "$stage" --tag kisalora-coherent --tag kisalora-s3 --tag "$run_id"
+  restic backup "${backup_paths[@]}" --tag kisalora-coherent --tag kisalora-s3 --tag "$run_id"
 fi
 restic snapshots --tag "$run_id" | grep -F "$run_id" >/dev/null
 restic check --read-data-subset=1%

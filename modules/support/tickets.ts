@@ -3,7 +3,8 @@ import { randomBytes } from "node:crypto";
 import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { getDatabase } from "@/db/client";
-import { supportTicketMessages, supportTickets, user } from "@/db/schema";
+import type { Database, Transaction } from "@/db/connect";
+import { auditLogs, supportTicketMessages, supportTickets, user } from "@/db/schema";
 import { ApiError } from "@/lib/http";
 import { recordConfigAudit } from "@/modules/admin/audit";
 import {
@@ -25,7 +26,42 @@ import {
 import type { z } from "zod";
 
 const MAX_ACTIVE_TICKETS_PER_USER = 20;
+export const TICKET_REOPEN_WINDOW_DAYS = 14;
+const TICKET_REOPEN_WINDOW_MS = TICKET_REOPEN_WINDOW_DAYS * 86_400_000;
 const activeStatuses: SupportTicketStatus[] = ["open", "in_progress", "waiting_user"];
+
+async function isTicketLockedByAdmin(dbOrTx: Database | Transaction, ticketId: string): Promise<boolean> {
+  const [latest] = await dbOrTx
+    .select({ details: auditLogs.details })
+    .from(auditLogs)
+    .where(
+      and(
+        eq(auditLogs.entityType, "support_ticket"),
+        eq(auditLogs.entityId, ticketId),
+        sql`${auditLogs.details} ? 'lockedByAdmin'`,
+      ),
+    )
+    .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
+    .limit(1);
+  return latest?.details?.lockedByAdmin === true;
+}
+
+export function evaluateTicketReopenState(
+  ticket: { status: SupportTicketStatus; closedAt: Date | null },
+  lockedByAdmin: boolean,
+  now = new Date(),
+): { canReopen: boolean; reopenBlockedReason: "locked_by_admin" | "window_expired" | null } {
+  if (ticket.status !== "closed") {
+    return { canReopen: false, reopenBlockedReason: null };
+  }
+  if (lockedByAdmin) {
+    return { canReopen: false, reopenBlockedReason: "locked_by_admin" };
+  }
+  if (ticket.closedAt && now.getTime() - ticket.closedAt.getTime() > TICKET_REOPEN_WINDOW_MS) {
+    return { canReopen: false, reopenBlockedReason: "window_expired" };
+  }
+  return { canReopen: true, reopenBlockedReason: null };
+}
 
 function generateTicketNumber(): string {
   const now = new Date();
@@ -120,24 +156,28 @@ export async function getUserTicketDetail(userId: string, ticketId: string): Pro
     throw new ApiError(404, "NOT_FOUND", "errors.notFound");
   }
 
-  const rows = await db
-    .select({
-      id: supportTicketMessages.id,
-      authorRole: supportTicketMessages.authorRole,
-      authorName: user.name,
-      body: supportTicketMessages.body,
-      internalNote: supportTicketMessages.internalNote,
-      createdAt: supportTicketMessages.createdAt,
-    })
-    .from(supportTicketMessages)
-    .leftJoin(user, eq(user.id, supportTicketMessages.authorUserId))
-    .where(
-      and(
-        eq(supportTicketMessages.ticketId, ticket.id),
-        eq(supportTicketMessages.internalNote, false),
-      ),
-    )
-    .orderBy(asc(supportTicketMessages.createdAt), asc(supportTicketMessages.id));
+  const [rows, lockedByAdmin] = await Promise.all([
+    db
+      .select({
+        id: supportTicketMessages.id,
+        authorRole: supportTicketMessages.authorRole,
+        authorName: user.name,
+        body: supportTicketMessages.body,
+        internalNote: supportTicketMessages.internalNote,
+        createdAt: supportTicketMessages.createdAt,
+      })
+      .from(supportTicketMessages)
+      .leftJoin(user, eq(user.id, supportTicketMessages.authorUserId))
+      .where(
+        and(
+          eq(supportTicketMessages.ticketId, ticket.id),
+          eq(supportTicketMessages.internalNote, false),
+        ),
+      )
+      .orderBy(asc(supportTicketMessages.createdAt), asc(supportTicketMessages.id))
+      .limit(200),
+    isTicketLockedByAdmin(db, ticket.id),
+  ]);
 
   const messages: TicketMessageDto[] = rows.map((row) => ({
     id: row.id,
@@ -147,10 +187,12 @@ export async function getUserTicketDetail(userId: string, ticketId: string): Pro
     internalNote: false,
     createdAt: row.createdAt.toISOString(),
   }));
+  const reopenState = evaluateTicketReopenState(ticket, lockedByAdmin);
 
   return {
     ...mapUserSummary(ticket),
     messages,
+    ...reopenState,
   };
 }
 
@@ -221,6 +263,9 @@ export async function replyToUserTicket(
     if (ticket.status === "closed") {
       throw new ApiError(409, "TICKET_CLOSED", "errors.conflict");
     }
+    if (ticket.messageCount >= 200) {
+      throw new ApiError(429, "TICKET_MESSAGE_LIMIT", "errors.rateLimited");
+    }
 
     const now = new Date();
     const nextStatus: SupportTicketStatus =
@@ -280,6 +325,16 @@ export async function updateUserTicketStatus(
         })
         .where(eq(supportTickets.id, ticket.id));
     } else {
+      if (ticket.status === "closed") {
+        const lockedByAdmin = await isTicketLockedByAdmin(tx, ticket.id);
+        const reopenState = evaluateTicketReopenState(ticket, lockedByAdmin, now);
+        if (!reopenState.canReopen) {
+          if (reopenState.reopenBlockedReason === "locked_by_admin") {
+            throw new ApiError(403, "TICKET_LOCKED_BY_ADMIN", "errors.forbidden");
+          }
+          throw new ApiError(409, "TICKET_REOPEN_WINDOW_EXPIRED", "errors.conflict");
+        }
+      }
       if (!activeStatuses.includes(ticket.status)) {
         const [{ activeCount }] = await tx
           .select({ activeCount: sql<number>`count(*)::int` })
@@ -432,19 +487,23 @@ export async function getAdminTicketDetail(ticketId: string): Promise<AdminTicke
     throw new ApiError(404, "NOT_FOUND", "errors.notFound");
   }
 
-  const msgRows = await db
-    .select({
-      id: supportTicketMessages.id,
-      authorRole: supportTicketMessages.authorRole,
-      authorName: user.name,
-      body: supportTicketMessages.body,
-      internalNote: supportTicketMessages.internalNote,
-      createdAt: supportTicketMessages.createdAt,
-    })
-    .from(supportTicketMessages)
-    .leftJoin(user, eq(user.id, supportTicketMessages.authorUserId))
-    .where(eq(supportTicketMessages.ticketId, ticketId))
-    .orderBy(asc(supportTicketMessages.createdAt), asc(supportTicketMessages.id));
+  const [msgRows, lockedByAdmin] = await Promise.all([
+    db
+      .select({
+        id: supportTicketMessages.id,
+        authorRole: supportTicketMessages.authorRole,
+        authorName: user.name,
+        body: supportTicketMessages.body,
+        internalNote: supportTicketMessages.internalNote,
+        createdAt: supportTicketMessages.createdAt,
+      })
+      .from(supportTicketMessages)
+      .leftJoin(user, eq(user.id, supportTicketMessages.authorUserId))
+      .where(eq(supportTicketMessages.ticketId, ticketId))
+      .orderBy(asc(supportTicketMessages.createdAt), asc(supportTicketMessages.id))
+      .limit(200),
+    isTicketLockedByAdmin(db, ticketId),
+  ]);
 
   return {
     ...mapUserSummary(row.ticket),
@@ -453,6 +512,7 @@ export async function getAdminTicketDetail(ticketId: string): Promise<AdminTicke
     userEmail: row.userEmail,
     assignedAdminId: row.ticket.assignedAdminId,
     assignedAdminName: row.assignedAdminName,
+    lockedByAdmin,
     messages: msgRows.map((msg) => ({
       id: msg.id,
       authorRole: msg.authorRole,
@@ -511,6 +571,15 @@ export async function updateAdminTicket(
       })
       .where(eq(supportTickets.id, ticket.id));
 
+    const nextLocked =
+      patch.lockReopen !== undefined
+        ? patch.lockReopen
+        : patch.status === "closed"
+          ? true
+          : patch.status !== undefined
+            ? false
+            : undefined;
+
     await recordConfigAudit(tx, {
       actorUserId: adminUserId,
       action: "support_ticket.updated",
@@ -526,6 +595,7 @@ export async function updateAdminTicket(
         priority: nextPriority,
         assignedAdminId: nextAssignedAdminId,
       },
+      ...(nextLocked !== undefined ? { extra: { lockedByAdmin: nextLocked } } : {}),
       summary: `${ticket.ticketNumber}: ${ticket.status} -> ${nextStatus}`,
     });
   });
@@ -581,7 +651,15 @@ export async function replyToAdminTicket(
       });
     } else {
       const nextStatus: SupportTicketStatus =
-        input.nextStatus ?? (ticket.status === "open" || ticket.status === "in_progress" ? "waiting_user" : ticket.status);
+        input.nextStatus
+        ?? (
+          ticket.status === "open"
+          || ticket.status === "in_progress"
+          || ticket.status === "resolved"
+          || ticket.status === "closed"
+            ? "waiting_user"
+            : ticket.status
+        );
 
       await tx
         .update(supportTickets)
@@ -603,6 +681,7 @@ export async function replyToAdminTicket(
         entityType: "support_ticket",
         entityId: ticket.id,
         after: { status: nextStatus },
+        extra: { lockedByAdmin: nextStatus === "closed" },
         summary: `Replied to ${ticket.ticketNumber} (${nextStatus})`,
       });
     }

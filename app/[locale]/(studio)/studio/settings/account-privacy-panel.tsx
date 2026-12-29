@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import dialogStyles from "@/app/dialog.module.css";
@@ -28,10 +28,14 @@ export function AccountPrivacyPanel({
   copy,
   locale,
   initialExports,
+  activePaidPlan = null,
+  soldListingsCount = 0,
 }: {
   copy: PrivacyCopy;
   locale: string;
   initialExports: ExportItem[];
+  activePaidPlan?: string | null;
+  soldListingsCount?: number;
 }) {
   const isId = locale === "id";
   const router = useRouter();
@@ -49,8 +53,57 @@ export function AccountPrivacyPanel({
 
   const [password, setPassword] = useState("");
   const [confirmText, setConfirmText] = useState("");
+  const [ackSubscriptionCancel, setAckSubscriptionCancel] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [cancellingExportId, setCancellingExportId] = useState<string | null>(null);
+
+  const hasActiveExport = exportsList.some((item) => item.status === "QUEUED" || item.status === "PROCESSING");
+
+  useEffect(() => {
+    if (!hasActiveExport) return;
+    let active = true;
+    const poll = async () => {
+      try {
+        const res = await fetch("/api/v1/account/export", { cache: "no-store" });
+        if (!res.ok || !active) return;
+        const json = (await res.json()) as { data?: { items?: ExportItem[] } };
+        if (active && Array.isArray(json.data?.items)) {
+          setExportsList(json.data.items);
+        }
+      } catch {
+        // Keep polling while active exports remain
+      }
+    };
+    const timer = window.setInterval(() => void poll(), 3000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [hasActiveExport]);
+
+  async function handleCancelExport(jobId: string) {
+    if (cancellingExportId) return;
+    setCancellingExportId(jobId);
+    setExportNotice(null);
+    try {
+      const response = await fetch(`/api/v1/exports/${encodeURIComponent(jobId)}/cancel`, {
+        method: "POST",
+      });
+      if (!response.ok) {
+        setExportNotice({ text: copy.errorGeneric, tone: "danger" });
+        return;
+      }
+      setExportsList((prev) =>
+        prev.map((item) => (item.id === jobId ? { ...item, status: "EXPIRED" } : item)),
+      );
+      setExportNotice({ text: copy.exportCancelled });
+    } catch {
+      setExportNotice({ text: copy.errorGeneric, tone: "danger" });
+    } finally {
+      setCancellingExportId(null);
+    }
+  }
 
   async function handleRequestExport() {
     setExportBusy(true);
@@ -86,6 +139,10 @@ export function AccountPrivacyPanel({
       setDeleteError(copy.confirmPhraseLabel);
       return;
     }
+    if (activePaidPlan && !ackSubscriptionCancel) {
+      setDeleteError(copy.activeSubscriptionConfirm);
+      return;
+    }
     setDeleteBusy(true);
     setDeleteError(null);
     try {
@@ -95,6 +152,7 @@ export function AccountPrivacyPanel({
         body: JSON.stringify({
           confirmationText: "DELETE MY ACCOUNT",
           ...(password ? { password } : {}),
+          ...(activePaidPlan ? { acknowledgeSubscriptionCancellation: true } : {}),
         }),
       });
       if (!response.ok) {
@@ -150,6 +208,16 @@ export function AccountPrivacyPanel({
                     <span className={css.exportStatus} data-status={item.status}>
                       {statusLabels[item.status] ?? item.status}
                     </span>
+                    {(item.status === "QUEUED" || item.status === "PROCESSING") && (
+                      <button
+                        type="button"
+                        className={styles.secondary}
+                        disabled={cancellingExportId === item.id}
+                        onClick={() => void handleCancelExport(item.id)}
+                      >
+                        {copy.cancelExport}
+                      </button>
+                    )}
                     {item.status === "COMPLETED" && (
                       <a href={`/api/v1/exports/${item.id}/download`} className={styles.secondary}>
                         {copy.exportDownload}
@@ -202,10 +270,21 @@ export function AccountPrivacyPanel({
           setDeleteOpen(false);
           setPassword("");
           setConfirmText("");
+          setAckSubscriptionCancel(false);
           setDeleteError(null);
         }}
       >
         <form onSubmit={handleDeleteAccount} className={css.dialogForm}>
+          {activePaidPlan && (
+            <p role="status" className={css.statusNotice} data-tone="danger">
+              {copy.activeSubscriptionWarning.replace("{plan}", activePaidPlan)}
+            </p>
+          )}
+          {soldListingsCount > 0 && (
+            <p role="status" className={css.statusNotice}>
+              {copy.soldListingsWarning.replace("{count}", String(soldListingsCount))}
+            </p>
+          )}
           <label className="studioField">
             <FieldCaption>{copy.passwordLabel}</FieldCaption>
             <PasswordInput
@@ -231,6 +310,17 @@ export function AccountPrivacyPanel({
               required
             />
           </label>
+          {activePaidPlan && (
+            <label style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+              <input
+                type="checkbox"
+                checked={ackSubscriptionCancel}
+                disabled={deleteBusy}
+                onChange={(e) => setAckSubscriptionCancel(e.target.checked)}
+              />
+              <span>{copy.activeSubscriptionConfirm}</span>
+            </label>
+          )}
           {deleteError && <p role="alert" className={dialogStyles.error}>{deleteError}</p>}
           <div className={dialogStyles.actions}>
             <button type="button" className={styles.secondary} disabled={deleteBusy} onClick={() => setDeleteOpen(false)}>
@@ -239,7 +329,11 @@ export function AccountPrivacyPanel({
             <button
               type="submit"
               className={`${styles.primary} ${dialogStyles.destructive}`}
-              disabled={deleteBusy || confirmText.trim() !== "DELETE MY ACCOUNT"}
+              disabled={
+                deleteBusy
+                || confirmText.trim() !== "DELETE MY ACCOUNT"
+                || (Boolean(activePaidPlan) && !ackSubscriptionCancel)
+              }
             >
               {deleteBusy ? copy.deleting : copy.deleteButton}
             </button>

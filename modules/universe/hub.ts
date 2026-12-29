@@ -124,6 +124,7 @@ function projectSummary(userId: string) {
     id: universes.id, name: universes.name, genre: universes.genre, description: universes.description,
     archivedAt: universes.archivedAt, deletedAt: universes.deletedAt, createdAt: universes.createdAt,
     owned: sql<boolean>`${universes.ownerUserId} = ${userId}`,
+    directMember: sql<boolean>`exists (select 1 from universe_members um where um.universe_id = ${universes.id} and um.user_id = ${userId})`,
     folderId: universePreferences.folderId, favorite: universePreferences.favorite,
     lastMode: universePreferences.lastMode, lastOpenedAt: universePreferences.lastOpenedAt,
     playheadMs: universePreferences.playheadMs, lastStoryId: stories.id, lastStoryName: stories.title,

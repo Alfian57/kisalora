@@ -780,6 +780,25 @@ export async function generateCharacterVideoId(
     .join(" ")
     .slice(0, 1800);
 
+  const fullKey = !input.quoteOnly && input.idempotencyKey
+    ? buildScopedIdempotencyKey("charvidid", [
+        input.versionId,
+        modelCode,
+        input.idempotencyKey,
+      ])
+    : null;
+  if (fullKey) {
+    const existingBeforeQuote = await findExistingIdempotentJob(db, ownerId, fullKey);
+    if (existingBeforeQuote) {
+      return {
+        jobId: existingBeforeQuote.jobId,
+        status: existingBeforeQuote.status,
+        creditsReserved: existingBeforeQuote.creditsReserved,
+        modelCode: existingBeforeQuote.modelCode,
+      };
+    }
+  }
+
   const quote = await createQuote(db, ownerId, {
     universeId: entry.universeId,
     modelCode,
@@ -804,25 +823,16 @@ export async function generateCharacterVideoId(
     return { quote, modelCode, referenceAssetId: validRef.id };
   }
 
-  const fullKey = buildScopedIdempotencyKey("charvidid", [
+  const resolvedKey = fullKey ?? buildScopedIdempotencyKey("charvidid", [
     input.versionId,
     modelCode,
-    input.idempotencyKey ?? quote.quoteId,
+    quote.quoteId,
   ]);
-  const existingJob = await findExistingIdempotentJob(db, ownerId, fullKey);
-  if (existingJob) {
-    return {
-      jobId: existingJob.jobId,
-      status: existingJob.status,
-      creditsReserved: existingJob.creditsReserved,
-      modelCode: existingJob.modelCode,
-    };
-  }
   const job = await submitJob(
     db,
     ownerId,
     { quoteId: quote.quoteId, acknowledgedWarningIds: quote.warnings.map((w) => w.id) },
-    fullKey,
+    resolvedKey,
   );
   return {
     jobId: job.jobId,

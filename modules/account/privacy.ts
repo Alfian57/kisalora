@@ -17,6 +17,8 @@ import {
   mockSubscriptions,
   organizationMembers,
   organizations,
+  plans,
+  portfolioEntries,
   projectTemplates,
   renderJobs,
   session,
@@ -26,6 +28,8 @@ import {
   verification,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { invalidateCacheTags } from "@/lib/cache/cache-service";
+import { CacheTag } from "@/lib/cache/tags";
 import { getPaymentProviderMode, paymentAvailable } from "@/lib/config";
 import { createLogger } from "@/lib/logger";
 import { removeTemplateStorage, removeUserAllStorage } from "@/modules/asset/storage";
@@ -38,6 +42,7 @@ const log = createLogger("account-privacy");
 export const deleteAccountInput = z.strictObject({
   confirmationText: z.literal("DELETE MY ACCOUNT"),
   password: z.string().min(1).max(200).optional(),
+  acknowledgeSubscriptionCancellation: z.boolean().optional(),
 });
 
 export async function requestAccountDataExport(ownerId: string, idempotencyKey: string) {
@@ -125,11 +130,21 @@ export async function deleteUserAccount(
       providerSubscriptionId: mockSubscriptions.providerSubscriptionId,
       endedAt: mockSubscriptions.endedAt,
       cancelAtPeriodEnd: mockSubscriptions.cancelAtPeriodEnd,
+      planCode: plans.code,
     })
     .from(mockSubscriptions)
+    .innerJoin(plans, eq(plans.id, mockSubscriptions.planId))
     .where(and(eq(mockSubscriptions.ownerUserId, ownerId), isNull(mockSubscriptions.endedAt)));
 
+  const hasActivePaidSubscription = activeSubs.some(
+    (sub) => sub.planCode !== "explorer" && !sub.cancelAtPeriodEnd,
+  );
+  if (hasActivePaidSubscription && input.acknowledgeSubscriptionCancellation !== true) {
+    throw new ApiError(409, "SUBSCRIPTION_CANCELLATION_ACK_REQUIRED", "errors.conflict");
+  }
+
   const currentPayMode = getPaymentProviderMode();
+  const failedRemoteCancels: Array<{ subscriptionId: string; paymentMode: "test" | "live"; error: string }> = [];
   for (const sub of activeSubs) {
     if (
       sub.providerSubscriptionId
@@ -143,16 +158,37 @@ export async function deleteUserAccount(
           cancel_at_next_billing_date: true,
         });
       } catch (err) {
+        const message = err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200);
+        failedRemoteCancels.push({
+          subscriptionId: sub.providerSubscriptionId,
+          paymentMode: sub.paymentMode,
+          error: message,
+        });
         log.warn("Could not schedule remote Dodo subscription cancel during account deletion", {
           ownerId,
-          error: err instanceof Error ? err.message : String(err),
+          subscriptionId: sub.providerSubscriptionId,
+          error: message,
         });
       }
     }
   }
 
   // Step 3: Transactional DB scrub preserving append-only ledger, intents, audit logs, and buyer-purchased marketplace templates.
-  const removableTemplateIds = await db.transaction(async (tx) => {
+  const cleanupInfo = await db.transaction(async (tx) => {
+    const [existingProfile] = await tx
+      .select({ id: creatorProfiles.id, slug: creatorProfiles.slug })
+      .from(creatorProfiles)
+      .where(eq(creatorProfiles.ownerUserId, ownerId))
+      .limit(1);
+    const entrySlugs = existingProfile
+      ? (
+          await tx
+            .select({ slug: portfolioEntries.slug })
+            .from(portfolioEntries)
+            .where(eq(portfolioEntries.profileId, existingProfile.id))
+        ).map((e) => e.slug)
+      : [];
+
     const ownedTemplates = await tx
       .select({ id: projectTemplates.id })
       .from(projectTemplates)
@@ -161,12 +197,14 @@ export async function deleteUserAccount(
     const personalTemplateIds = ownedTemplates.map((t) => t.id);
 
     // Lock seller's marketplace listings FOR UPDATE so no concurrent purchase can commit before delete/unpublish.
+    let hadListings = false;
     if (personalTemplateIds.length > 0) {
-      await tx
+      const lockedListings = await tx
         .select({ id: marketplaceListings.id })
         .from(marketplaceListings)
         .where(inArray(marketplaceListings.templateId, personalTemplateIds))
         .for("update");
+      hadListings = lockedListings.length > 0;
     }
     const purchasedTemplateIds = personalTemplateIds.length > 0
       ? new Set(
@@ -210,6 +248,17 @@ export async function deleteUserAccount(
       .set({ cancelAtPeriodEnd: true, updatedAt: now })
       .where(and(eq(mockSubscriptions.ownerUserId, ownerId), isNull(mockSubscriptions.endedAt)));
 
+    if (failedRemoteCancels.length > 0) {
+      await tx.insert(billingReviews).values(
+        failedRemoteCancels.map((fc) => ({
+          ownerUserId: ownerId,
+          providerPaymentId: fc.subscriptionId.slice(0, 80),
+          paymentMode: fc.paymentMode,
+          reasonCode: "ACCOUNT_DELETE_CANCEL_FAILED",
+        })),
+      ).onConflictDoNothing();
+    }
+
     await tx
       .update(universes)
       .set({ deletedAt: now, updatedAt: now })
@@ -220,9 +269,11 @@ export async function deleteUserAccount(
         .update(marketplaceListings)
         .set({ status: "UNPUBLISHED", updatedAt: now })
         .where(inArray(marketplaceListings.templateId, preserved));
+      // Keep scope='personal' and ownerUserId referencing the anonymized "Deleted User" row
+      // to satisfy project_templates_scope_owner_check without leaking paid templates into Admin Global Templates.
       await tx
         .update(projectTemplates)
-        .set({ ownerUserId: null, published: false, updatedAt: now })
+        .set({ published: false, updatedAt: now })
         .where(inArray(projectTemplates.id, preserved));
     }
     if (removable.length > 0) {
@@ -260,17 +311,42 @@ export async function deleteUserAccount(
       action: "account.deleted",
       entityType: "user",
       entityId: ownerId,
-      details: { anonymized: true },
+      details: {
+        anonymized: true,
+        ...(failedRemoteCancels.length > 0
+          ? { failedRemoteCancels: failedRemoteCancels.map((fc) => fc.subscriptionId).join(",") }
+          : {}),
+      },
     });
 
-    return removable;
+    return {
+      removable,
+      profileSlug: existingProfile?.slug ?? null,
+      entrySlugs,
+      hadListings,
+    };
   });
 
   // Step 4: Purge user media, export archives, and unpurchased personal template objects in the active backend ONLY (local OR s3).
   await Promise.allSettled([
     removeUserAllStorage(ownerId),
-    ...removableTemplateIds.map((tplId) => removeTemplateStorage(tplId)),
+    ...cleanupInfo.removable.map((tplId) => removeTemplateStorage(tplId)),
   ]);
+
+  // Step 5: Invalidate public portfolio & marketplace caches so deleted profiles/listings stop serving immediately.
+  const tagsToInvalidate: string[] = [];
+  if (cleanupInfo.profileSlug) {
+    tagsToInvalidate.push(CacheTag.portfolioCreator(cleanupInfo.profileSlug));
+    for (const entrySlug of cleanupInfo.entrySlugs) {
+      tagsToInvalidate.push(CacheTag.portfolioEntry(cleanupInfo.profileSlug, entrySlug));
+    }
+  }
+  if (cleanupInfo.hadListings) {
+    tagsToInvalidate.push(CacheTag.marketplace);
+  }
+  if (tagsToInvalidate.length > 0) {
+    await invalidateCacheTags(tagsToInvalidate, { revalidateNext: true }).catch(() => undefined);
+  }
 
   log.info("Account deleted and anonymized", { ownerId });
   return { deleted: true };

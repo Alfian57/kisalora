@@ -58,6 +58,13 @@ export type MediaGenerationInput = {
   extraAudioReferences?: ReferenceFileInput[];
 };
 
+export type ExtractedStemFile = {
+  label: string;
+  tempPath: string;
+  ext: string;
+  bytes: number;
+};
+
 export type MediaExecutionOutcome =
   | {
       kind: "async_submitted";
@@ -73,6 +80,7 @@ export type MediaExecutionOutcome =
       keyId: string | null;
       bytesWritten: number;
       extraMeta?: Record<string, unknown>;
+      additionalStems?: ExtractedStemFile[];
     }
   | {
       kind: "url";

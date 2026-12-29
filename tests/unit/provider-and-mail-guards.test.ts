@@ -27,7 +27,6 @@ import type { getAuthConfig } from "@/lib/config";
 type AuthSettings = ReturnType<typeof getAuthConfig>;
 
 const ENV_KEYS = [
-  "ELEVENLABS_API_KEY",
   "DODO_PAYMENTS_API_KEY_TEST",
   "DODO_PAYMENTS_WEBHOOK_KEY_TEST",
   "DODO_PAYMENTS_API_KEY_LIVE",

@@ -22,6 +22,7 @@ type TeamItem = {
   myRole: string;
   members: Array<{ userId: string; name: string; email: string; role: string }>;
   universes: Array<{ id: string; name: string }>;
+  invitations?: Array<{ id: string; email: string; role: string; expiresAt: string; createdAt: string }>;
 };
 
 export function TeamsStudio({
@@ -144,6 +145,81 @@ export function TeamsStudio({
     }
   }
 
+  async function handleUpdateTeam(orgId: string, payload: { name: string; description: string }) {
+    if (busy) return copy.errorGeneric;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const response = await fetch(`/api/v1/teams/${orgId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok) return copy.errorGeneric;
+      notifySuccess(copy.teamUpdatedNotice);
+      router.refresh();
+    } catch {
+      return copy.errorGeneric;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDeleteTeam(orgId: string) {
+    if (busy) return copy.errorGeneric;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const response = await fetch(`/api/v1/teams/${orgId}`, { method: "DELETE" });
+      if (!response.ok) return copy.errorGeneric;
+      notifySuccess(copy.teamDeletedNotice);
+      router.refresh();
+    } catch {
+      return copy.errorGeneric;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRevokeInvitation(orgId: string, invitationId: string) {
+    if (busy) return copy.errorGeneric;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const response = await fetch(`/api/v1/teams/${orgId}/invitations/${invitationId}`, { method: "DELETE" });
+      if (!response.ok) return copy.errorGeneric;
+      notifySuccess(copy.inviteRevokedNotice);
+      router.refresh();
+    } catch {
+      return copy.errorGeneric;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleUpdateMemberRole(orgId: string, memberId: string, role: "admin" | "editor" | "reviewer") {
+    if (busy) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const response = await fetch(`/api/v1/teams/${orgId}/members/${memberId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ role }),
+      });
+      if (!response.ok) {
+        notifyError(copy.errorGeneric);
+        return;
+      }
+      notifySuccess(copy.roleUpdatedNotice);
+      router.refresh();
+    } catch {
+      notifyError(copy.errorGeneric);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleAssignUniverse(universeId: string, organizationId: string | null) {
     if (!universeId || busy) return copy.errorGeneric;
     setBusy(true);
@@ -245,6 +321,10 @@ export function TeamsStudio({
               inviteRole={inviteRoleByTeam[team.id] ?? "editor"}
               busy={busy}
               onRemoveMember={(memberId) => handleRemoveMember(team.id, memberId)}
+              onUpdateTeam={(payload) => handleUpdateTeam(team.id, payload)}
+              onDeleteTeam={() => handleDeleteTeam(team.id)}
+              onRevokeInvitation={(invitationId) => handleRevokeInvitation(team.id, invitationId)}
+              onUpdateMemberRole={(memberId, role) => void handleUpdateMemberRole(team.id, memberId, role)}
               onUnlinkProject={(universeId) => void handleAssignUniverse(universeId, null)}
               onAssignSelection={(universeId) => setAssignUniverseByTeam((previous) => ({ ...previous, [team.id]: universeId }))}
               onAssignProject={async (project) => {

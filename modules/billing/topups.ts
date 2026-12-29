@@ -67,6 +67,7 @@ export async function listTopUpPacks(db: Database | Transaction, options?: { inc
 export async function resolveTopUpPack(
   tx: Database | Transaction,
   code: TopUpCode,
+  options?: { includeInactive?: boolean },
 ): Promise<TopUpPackView> {
   const [row] = await tx
     .select()
@@ -78,7 +79,7 @@ export async function resolveTopUpPack(
     if (idx < 0) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
     return fallbackPack(code, idx);
   }
-  if (!row.active) {
+  if (!row.active && !options?.includeInactive) {
     throw new ApiError(404, "NOT_FOUND", "errors.notFound");
   }
   return {
@@ -103,7 +104,7 @@ export async function updateAdminTopUpPack(
   const input = updateTopUpPackInput.parse(raw);
   const now = new Date();
   return db.transaction(async (tx) => {
-    const existing = await resolveTopUpPack(tx, code).catch(() => fallbackPack(code, topUpCodes.indexOf(code)));
+    const existing = await resolveTopUpPack(tx, code, { includeInactive: true });
     const next = {
       code,
       name: input.name ?? existing.name,

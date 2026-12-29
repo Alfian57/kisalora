@@ -346,5 +346,27 @@
   "cameraModes": {
     "auto": "Otomatis (Sutradara Pintar)",
     "manual": "Pilih Manual"
-  }
+  },
+  "versionLabel": "Versi",
+  "activeVersionBadge": "Aktif",
+  "setActiveVersion": "Jadikan Aktif",
+  "versionActivated": "Versi aktif diperbarui.",
+  "newVersion": "Versi Baru",
+  "newVersionTitle": "Buat versi karakter",
+  "versionLabelInput": "Label versi (opsional)",
+  "versionLabelPlaceholder": "mis. Zirah Musim 2, Timeskip",
+  "versionCreated": "Versi karakter dibuat.",
+  "renameVersion": "Ubah Nama",
+  "renameVersionTitle": "Ubah nama versi",
+  "versionRenamed": "Nama versi diperbarui.",
+  "deleteVersion": "Hapus versi",
+  "deleteVersionConfirm": "Hapus versi karakter ini? Versi yang masih dipakai di shot aktif tidak dapat dihapus.",
+  "versionDeleted": "Versi dihapus.",
+  "approveDraftVersion": "Setujui Draf",
+  "versionApproved": "Versi disetujui.",
+  "deleteCharacter": "Hapus karakter",
+  "deleteCharacterConfirm": "Hapus permanen karakter ini beserta seluruh versinya? Karakter yang masih dipakai di shot aktif tidak dapat dihapus.",
+  "characterDeleted": "Karakter dihapus.",
+  "characterInUseError": "Lepaskan karakter ini dari shot aktif terlebih dahulu sebelum menghapus.",
+  "versionActionFailed": "Gagal menjalankan aksi versi."
 }

@@ -626,25 +626,19 @@ export async function deleteProviderKey(
   });
 }
 
-function getEnvFallbackKey(provider: ActiveAiProvider): string | undefined {
-  if (provider === "elevenlabs") return process.env.ELEVENLABS_API_KEY?.trim() || undefined;
-  if (provider === "alibaba") {
-    return (
-      process.env.ALIBABA_MODEL_STUDIO_API_KEY?.trim()
-      || process.env.DASHSCOPE_API_KEY?.trim()
-      || undefined
-    );
-  }
-  return undefined;
-}
-
 export async function hasConfiguredProviderCredential(
   db: Database,
   provider: ActiveAiProvider,
 ): Promise<boolean> {
-  if (getEnvFallbackKey(provider)) return true;
-  if (provider === "vertex" && (process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim() || process.env.VERTEX_AI_PROJECT_ID?.trim())) {
-    // Also check DB pool below if authMode is db_pool; for general readiness, ADC/env counts when not db_only.
+  if (
+    provider === "vertex"
+    && (
+      process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim()
+      || process.env.GOOGLE_CLOUD_PROJECT?.trim()
+      || process.env.K_SERVICE?.trim()
+    )
+  ) {
+    // Also check DB pool below if authMode is db_pool; for general readiness, server ADC counts when not db_only.
     const cfg = await getEffectiveProviderConfig(db, "vertex");
     if (cfg.endpointConfig.authMode !== "db_pool") return true;
   }
@@ -823,19 +817,8 @@ export async function executeWithProviderKey<T>(
     return { result, keyId: pinned.id };
   }
 
-  // Env fallback when no DB pool keys are enabled for this provider.
   if (enabledKeys.length === 0) {
-    const envKey = getEnvFallbackKey(provider);
-    if (!envKey) {
-      throw new ApiError(503, "PROVIDER_NOT_CONFIGURED", "errors.unavailable");
-    }
-    const result = await operation({
-      secret: envKey,
-      keyId: null,
-      credentialType: "api_key",
-      metadata: {},
-    });
-    return { result, keyId: null };
+    throw new ApiError(503, "PROVIDER_NOT_CONFIGURED", "errors.unavailable");
   }
 
   // Order keys starting from active pointer, deprioritizing keys still in cooldown.

@@ -296,10 +296,25 @@ export async function enqueueScene(ownerId: string, storyId: string, quoteId: st
 export async function previewGeneratedScene(ownerId: string, storyId: string, input: SceneGeneratePreviewRawInput) {
   const quote = await quoteGeneratedScene(ownerId, storyId, input);
   const accepted = await enqueueScene(ownerId, storyId, quote.quoteId, randomUUID());
+  const db = getDatabase();
   const { processGeneration } = await import("./worker");
-  await processGeneration(getDatabase(), accepted.jobId);
-  const [job] = await getDatabase().select({ result: generationJobs.result }).from(generationJobs).where(eq(generationJobs.id, accepted.jobId));
-  return { ...sceneResultSchema.parse(job?.result), jobId: accepted.jobId };
+  await processGeneration(db, accepted.jobId);
+  let job: { status: string; result: unknown } | undefined;
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    [job] = await db
+      .select({ status: generationJobs.status, result: generationJobs.result })
+      .from(generationJobs)
+      .where(eq(generationJobs.id, accepted.jobId))
+      .limit(1);
+    if (!job || job.status === "COMPLETED" || job.status === "FAILED" || job.status === "CANCELLED") break;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  const parsed = sceneResultSchema.safeParse(job?.result);
+  if (!job || job.status !== "COMPLETED" || !parsed.success) {
+    throw new ApiError(502, "GENERATION_FAILED", "errors.unavailable");
+  }
+  return { ...parsed.data, jobId: accepted.jobId };
 }
 
 export async function commitGeneratedScene(

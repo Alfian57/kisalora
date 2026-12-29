@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const knownSource = z.enum(["upload", "mock", "elevenlabs", "vertex", "alibaba", "render"]);
+const knownSource = z.enum(["upload", "mock", "elevenlabs", "vertex", "alibaba", "render", "extract"]);
 export const assetQuery = z.object({
   folder: z.string().trim().max(80).optional(),
   q: z.string().trim().max(120).default(""),
@@ -38,6 +38,7 @@ export const bulkAssetCommand = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("restore"), ids: bulkAssetIds }),
   z.strictObject({ action: z.literal("approve"), ids: bulkAssetIds }),
   z.strictObject({ action: z.literal("move"), ids: bulkAssetIds, folder: z.string().trim().max(80) }),
+  z.strictObject({ action: z.literal("delete"), ids: bulkAssetIds }),
 ]);
 export type BulkAssetCommand = z.output<typeof bulkAssetCommand>;
 

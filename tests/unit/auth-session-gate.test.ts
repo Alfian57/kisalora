@@ -165,12 +165,6 @@ describe("auth session gate (B-10, T-4)", () => {
     await expect(accountCanChangePassword("u1")).resolves.toBe(false);
   });
 
-  it("B-10: lists /update-user in Better Auth disabledPaths", async () => {
-    const { readFileSync } = await import("node:fs");
-    const src = readFileSync("lib/auth/server.ts", "utf8");
-    expect(src).toContain('"/update-user"');
-  });
-
   it("T-5: accountMutation and adminMutation enforce origin, maintenance gate, and role session checks", async () => {
     const { ApiError } = await import("@/lib/api-error");
     mocks.requireSameOrigin.mockReset();

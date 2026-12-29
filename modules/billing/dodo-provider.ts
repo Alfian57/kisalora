@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import DodoPayments from "dodopayments";
 import { z } from "zod";
 import { ApiError } from "@/lib/api-error";
@@ -22,18 +23,32 @@ export function dodoBusinessId(mode: DodoMode): string | null {
   return process.env[`DODO_BUSINESS_ID_${mode.toUpperCase()}`]?.trim() || null;
 }
 
+const cachedDodoClients = new Map<string, DodoPayments>();
+
 export function dodoClient(mode = dodoMode(), options?: { requireWebhookKey?: boolean }) {
+  const apiKey = requiredEnv(`DODO_PAYMENTS_API_KEY_${mode.toUpperCase()}`);
   const webhookEnv = `DODO_PAYMENTS_WEBHOOK_KEY_${mode.toUpperCase()}`;
   const webhookKey = options?.requireWebhookKey
     ? requiredEnv(webhookEnv)
     : (process.env[webhookEnv]?.trim() || undefined);
-  return new DodoPayments({
-    bearerToken: requiredEnv(`DODO_PAYMENTS_API_KEY_${mode.toUpperCase()}`),
+  const keyHash = createHash("sha256")
+    .update(`${mode}:${apiKey}:${webhookKey ?? ""}`, "utf8")
+    .digest("hex");
+  const existing = cachedDodoClients.get(keyHash);
+  if (existing) return existing;
+  const client = new DodoPayments({
+    bearerToken: apiKey,
     ...(webhookKey ? { webhookKey } : {}),
     environment: mode === "test" ? "test_mode" : "live_mode",
     maxRetries: 1,
     timeout: 15_000,
   });
+  if (cachedDodoClients.size >= 8) {
+    const oldest = cachedDodoClients.keys().next().value;
+    if (oldest) cachedDodoClients.delete(oldest);
+  }
+  cachedDodoClients.set(keyHash, client);
+  return client;
 }
 
 export function productCode(
@@ -243,7 +258,7 @@ export async function syncVoucherToDodoDiscount(
       }]
     : undefined;
 
-  const payload = {
+  const createPayload = {
     code: input.code.trim().toUpperCase(),
     name: input.name.trim().slice(0, 120),
     type: dodoType,
@@ -258,27 +273,50 @@ export async function syncVoucherToDodoDiscount(
     ...(input.restrictedProductIds && input.restrictedProductIds.length > 0 ? { restricted_to: input.restrictedProductIds } : {}),
   };
 
+  // On PATCH /discounts/{id}, explicitly send null / [] to clear previously set optional constraints.
+  const updatePayload = {
+    code: input.code.trim().toUpperCase(),
+    name: input.name.trim().slice(0, 120),
+    type: dodoType,
+    amount,
+    customer_eligibility: input.firstPurchaseOnly ? ("first_time" as const) : ("any" as const),
+    currency_options: currencyOptions ?? [],
+    usage_limit: input.maxTotalUses ?? null,
+    per_customer_usage_limit: input.maxUsesPerUser ?? null,
+    subscription_cycles: input.recurringCycles ?? null,
+    starts_at: input.startsAt ? input.startsAt.toISOString() : null,
+    expires_at: input.expiresAt ? input.expiresAt.toISOString() : null,
+    restricted_to: input.restrictedProductIds && input.restrictedProductIds.length > 0 ? input.restrictedProductIds : [],
+  };
+
   if (input.existingDiscountId) {
     const updated = await client.discounts.update(
       input.existingDiscountId,
-      payload as Parameters<DodoPayments["discounts"]["update"]>[1],
+      updatePayload as Parameters<DodoPayments["discounts"]["update"]>[1],
     );
     return { discountId: updated.discount_id, code: updated.code };
   }
 
+  let existingByCode: Awaited<ReturnType<DodoPayments["discounts"]["retrieveByCode"]>> | null = null;
   try {
-    const existingByCode = await client.discounts.retrieveByCode(payload.code);
+    existingByCode = await client.discounts.retrieveByCode(createPayload.code);
+  } catch (error) {
+    const isNotFound = error instanceof DodoPayments.APIError && error.status === 404;
+    if (!isNotFound) throw error;
+  }
+
+  if (existingByCode) {
     const updated = await client.discounts.update(
       existingByCode.discount_id,
-      payload as Parameters<DodoPayments["discounts"]["update"]>[1],
+      updatePayload as Parameters<DodoPayments["discounts"]["update"]>[1],
     );
     return { discountId: updated.discount_id, code: updated.code };
-  } catch {
-    const created = await client.discounts.create(
-      payload as Parameters<DodoPayments["discounts"]["create"]>[0],
-    );
-    return { discountId: created.discount_id, code: created.code };
   }
+
+  const created = await client.discounts.create(
+    createPayload as Parameters<DodoPayments["discounts"]["create"]>[0],
+  );
+  return { discountId: created.discount_id, code: created.code };
 }
 
 export function dodoHostedUrl(value: string) {

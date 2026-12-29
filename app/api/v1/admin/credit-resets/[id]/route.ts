@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
-import { adminMutation } from "@/lib/auth/api";
+import { adminSensitiveMutation } from "@/lib/auth/api";
 import { readJson } from "@/lib/http";
 import {
   creditResetScheduleInput,
@@ -14,7 +14,7 @@ export function PATCH(
   request: Request,
   context: RouteContext<"/api/v1/admin/credit-resets/[id]">,
 ) {
-  return adminMutation(request, async (actorId) => {
+  return adminSensitiveMutation(request, async (actorId) => {
     const id = z.uuid().parse((await context.params).id);
     const body = patchSchema.parse(await readJson(request));
     return updateCreditResetSchedule(getDatabase(), actorId, id, body);
@@ -25,7 +25,7 @@ export function DELETE(
   request: Request,
   context: RouteContext<"/api/v1/admin/credit-resets/[id]">,
 ) {
-  return adminMutation(request, async (actorId) => {
+  return adminSensitiveMutation(request, async (actorId) => {
     const id = z.uuid().parse((await context.params).id);
     return deleteCreditResetSchedule(getDatabase(), actorId, id);
   });

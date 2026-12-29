@@ -237,8 +237,22 @@ export async function executeCreditResetSchedule(
     .limit(1);
   if (!schedule) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
-  const runKey = options?.runKeyOverride
+  const baseRunKey = options?.runKeyOverride
     ?? `sched:${schedule.id}:${schedule.nextRunAt ? schedule.nextRunAt.toISOString() : now.toISOString()}`;
+
+  let existingFailedRun = false;
+  let runKey = baseRunKey;
+  if (!options?.runKeyOverride) {
+    const [prior] = await db
+      .select({ id: creditResetRuns.id, status: creditResetRuns.status })
+      .from(creditResetRuns)
+      .where(eq(creditResetRuns.runKey, baseRunKey))
+      .limit(1);
+    if (prior && prior.status === "FAILED") {
+      existingFailedRun = true;
+      runKey = `${baseRunKey}:retry:${now.getTime()}`;
+    }
+  }
 
   const [createdRun] = await db
     .insert(creditResetRuns)
@@ -267,6 +281,7 @@ export async function executeCreditResetSchedule(
   let eligibleUsers = 0;
   let replenishedUsers = 0;
   let totalCreditsGranted = 0;
+  let failedUsers = 0;
 
   try {
     const verifiedUsers = await db
@@ -276,31 +291,43 @@ export async function executeCreditResetSchedule(
       .orderBy(asc(user.createdAt));
 
     for (const account of verifiedUsers) {
-      const outcome = await db.transaction(async (tx) => {
-        await lockVerifiedOwner(tx, account.id);
-        const effective = await readEffectivePlan(tx, account.id, now);
-        if (targetPlans && !targetPlans.has(effective.code)) {
-          return { eligible: false as const, planCode: effective.code, granted: 0 };
-        }
-        const balances = await expireAndReadCredit(tx, account.id, now);
-        // Compute ONLY the user's plan-bucket available balance (TOPUP/REFERRAL/MARKETPLACE stay untouched!)
-        const planBucketAvailable = balances.grants
-          .filter((g) => PLAN_BUCKET_SOURCES.has(g.source))
-          .reduce((sum, g) => sum + g.available, 0);
-        const planQuota = effective.limits.credits;
-        const delta = Math.max(0, planQuota - planBucketAvailable);
-        if (delta > 0) {
-          await grantCredit(
-            tx,
-            account.id,
-            "BONUS_RESET",
-            `credit-reset:${createdRun.id}:${account.id}`,
-            delta,
-            expiresAt,
-          );
-        }
-        return { eligible: true as const, planCode: effective.code, granted: delta };
-      });
+      let outcome: { eligible: boolean; planCode: PlanCode; granted: number };
+      try {
+        outcome = await db.transaction(async (tx) => {
+          await lockVerifiedOwner(tx, account.id);
+          const effective = await readEffectivePlan(tx, account.id, now);
+          if (targetPlans && !targetPlans.has(effective.code)) {
+            return { eligible: false as const, planCode: effective.code, granted: 0 };
+          }
+          const balances = await expireAndReadCredit(tx, account.id, now);
+          // Compute ONLY the user's plan-bucket available balance (TOPUP/REFERRAL/MARKETPLACE stay untouched!)
+          const planBucketAvailable = balances.grants
+            .filter((g) => PLAN_BUCKET_SOURCES.has(g.source))
+            .reduce((sum, g) => sum + g.available, 0);
+          const planQuota = effective.limits.credits;
+          const delta = Math.max(0, planQuota - planBucketAvailable);
+          if (delta > 0) {
+            await grantCredit(
+              tx,
+              account.id,
+              "BONUS_RESET",
+              `credit-reset:${createdRun.id}:${account.id}`,
+              delta,
+              expiresAt,
+            );
+          }
+          return { eligible: true as const, planCode: effective.code, granted: delta };
+        });
+      } catch (userError) {
+        failedUsers += 1;
+        log.warn("Skipped user during credit reset schedule", {
+          scheduleId: schedule.id,
+          runId: createdRun.id,
+          userId: account.id,
+          error: userError instanceof Error ? userError.message.slice(0, 200) : String(userError).slice(0, 200),
+        });
+        continue;
+      }
 
       if (outcome.eligible) {
         eligibleUsers += 1;
@@ -319,7 +346,13 @@ export async function executeCreditResetSchedule(
               planName: outcome.planCode.charAt(0).toUpperCase() + outcome.planCode.slice(1),
               creditsAdded: outcome.granted,
               expiresAt,
-            }).catch(() => undefined);
+            }).catch((mailErr) => {
+              log.warn("Failed to send bonus credit reset email", {
+                scheduleId: schedule.id,
+                userId: account.id,
+                error: mailErr instanceof Error ? mailErr.message.slice(0, 200) : String(mailErr).slice(0, 200),
+              });
+            });
           }
         }
       }
@@ -339,6 +372,9 @@ export async function executeCreditResetSchedule(
         replenishedUsers,
         totalCreditsGranted,
         breakdownByPlan: breakdown,
+        errorMessage: failedUsers > 0
+          ? `${failedUsers} account(s) skipped due to per-user errors.`
+          : (existingFailedRun ? "Recovered from previous failed run." : null),
         completedAt,
       })
       .where(eq(creditResetRuns.id, createdRun.id))
@@ -369,37 +405,82 @@ export async function executeCreditResetSchedule(
         completedAt: new Date(),
       })
       .where(eq(creditResetRuns.id, createdRun.id));
+    if (schedule.scheduleType !== "once") {
+      const nextRetryAt = computeNextRunAt(schedule, new Date());
+      await db
+        .update(creditResetSchedules)
+        .set({ nextRunAt: nextRetryAt, updatedAt: new Date() })
+        .where(eq(creditResetSchedules.id, schedule.id))
+        .catch(() => undefined);
+    }
     throw error;
   }
 }
 
+type PoolLikeClient = {
+  query: (text: string) => Promise<{ rows?: Array<{ acquired?: boolean }> }>;
+  release: (err?: Error | boolean) => void;
+};
+
+type PoolLikeDb = {
+  $client?: {
+    connect?: () => Promise<PoolLikeClient>;
+  };
+};
+
+async function runDueSchedulesLocked(db: Database, now: Date): Promise<number> {
+  const due = await db
+    .select({ id: creditResetSchedules.id, nextRunAt: creditResetSchedules.nextRunAt })
+    .from(creditResetSchedules)
+    .where(and(eq(creditResetSchedules.active, true), lte(creditResetSchedules.nextRunAt, now)))
+    .orderBy(asc(creditResetSchedules.nextRunAt))
+    .limit(10);
+
+  let executed = 0;
+  for (const sched of due) {
+    try {
+      await executeCreditResetSchedule(db, sched.id, { now });
+      executed += 1;
+    } catch (err) {
+      log.error("Scheduled credit reset failed", {
+        scheduleId: sched.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+  return executed;
+}
+
 export async function processDueCreditResetSchedules(db: Database, now = new Date()): Promise<number> {
-  // Advisory lock prevents concurrent duplicate schedule polling across multiple worker processes
+  const pool = (db as unknown as PoolLikeDb).$client;
+  if (typeof pool?.connect === "function") {
+    const lockClient = await pool.connect();
+    let acquired = false;
+    let destroyClient = false;
+    try {
+      const lockRes = await lockClient.query("SELECT pg_try_advisory_lock(781234912) AS acquired");
+      acquired = Boolean(lockRes.rows?.[0]?.acquired);
+      if (!acquired) return 0;
+      return await runDueSchedulesLocked(db, now);
+    } finally {
+      if (acquired) {
+        try {
+          await lockClient.query("SELECT pg_advisory_unlock(781234912)");
+        } catch {
+          destroyClient = true;
+        }
+      }
+      lockClient.release(destroyClient);
+    }
+  }
+
+  // Fallback for mocked databases without a pool.connect() handle
   const lockRow = await db.execute(sql`SELECT pg_try_advisory_lock(781234912) AS acquired`);
   const acquired = Boolean((lockRow.rows?.[0] as { acquired?: boolean } | undefined)?.acquired);
   if (!acquired) return 0;
 
   try {
-    const due = await db
-      .select({ id: creditResetSchedules.id, nextRunAt: creditResetSchedules.nextRunAt })
-      .from(creditResetSchedules)
-      .where(and(eq(creditResetSchedules.active, true), lte(creditResetSchedules.nextRunAt, now)))
-      .orderBy(asc(creditResetSchedules.nextRunAt))
-      .limit(10);
-
-    let executed = 0;
-    for (const sched of due) {
-      try {
-        await executeCreditResetSchedule(db, sched.id, { now });
-        executed += 1;
-      } catch (err) {
-        log.error("Scheduled credit reset failed", {
-          scheduleId: sched.id,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
-    }
-    return executed;
+    return await runDueSchedulesLocked(db, now);
   } finally {
     await db.execute(sql`SELECT pg_advisory_unlock(781234912)`).catch(() => undefined);
   }

@@ -70,6 +70,7 @@ export async function checkCharacter(tx: Transaction, universeId: string, _id: s
         ...Object.values(slots ?? {}),
         ...(profile?.gallery ?? []).flatMap((item) => [item.imageId, ...(item.referenceImageIds ?? [])]),
       ],
+      video: [profile?.videoIdAssetId],
     },
   });
 }
@@ -98,8 +99,28 @@ export async function checkProduction(tx: Transaction, universeId: string, shot:
   if (production.status === "approved" && !production.pictureId && !production.videoId) throw invalidReference();
   await checkLinks(tx, universeId, {
     characters: props.map((prop) => prop.ownerId),
-    media: { image: [production.pictureId], video: [production.videoId], visual: production.takeIds },
+    media: {
+      image: [production.pictureId],
+      video: [production.videoId, ...(production.videoReferenceIds ?? [])],
+      visual: production.takeIds,
+    },
   });
+  const previewRefs: Array<{ id: string; kind: "image" | "video" }> = [];
+  if (production.previewPictureId) previewRefs.push({ id: production.previewPictureId, kind: "image" });
+  if (production.previewVideoId) previewRefs.push({ id: production.previewVideoId, kind: "video" });
+  if (previewRefs.length > 0) {
+    const previewIds = [...new Set(previewRefs.map((r) => r.id))];
+    const rows = await tx.select({ id: storedImages.id, kind: storedImages.assetType }).from(storedImages).where(and(
+      eq(storedImages.universeId, universeId),
+      inArray(storedImages.id, previewIds),
+      isNotNull(storedImages.readyAt),
+      isNull(storedImages.archivedAt),
+    ));
+    const kindById = new Map(rows.map((r) => [r.id, r.kind]));
+    for (const ref of previewRefs) {
+      if (kindById.get(ref.id) !== ref.kind) throw invalidReference();
+    }
+  }
 }
 
 export async function checkEpisode(tx: Transaction, universeId: string, input: {

@@ -30,6 +30,8 @@ export async function referenceData(id: string) {
     stories: stories.map((s) => ({ value: s.id, label: (s.season ? `S${s.season} E${s.episode} · ` : "") + s.title })),
     images: assets.filter((asset) => asset.approvedAt && !asset.archivedAt && asset.assetType === "image")
       .map((asset) => ({ value: asset.id, label: asset.title || asset.originalName || asset.id })),
+    videos: assets.filter((asset) => asset.approvedAt && !asset.archivedAt && asset.assetType === "video")
+      .map((asset) => ({ value: asset.id, label: asset.title || asset.originalName || asset.id })),
   };
 }
 

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
-import { adminMutation } from "@/lib/auth/api";
+import { adminSensitiveMutation } from "@/lib/auth/api";
 import { requireApiAdminAccount } from "@/lib/auth/session";
 import { apiResponse, readJson } from "@/lib/http";
 import { topUpCodes } from "@/modules/billing/contracts";
@@ -19,7 +19,7 @@ export function GET() {
 }
 
 export function PATCH(request: Request) {
-  return adminMutation(request, async (actorId) => {
+  return adminSensitiveMutation(request, async (actorId) => {
     const { code, ...patch } = adminPatchSchema.parse(await readJson(request));
     return updateAdminTopUpPack(getDatabase(), actorId, code, patch);
   });

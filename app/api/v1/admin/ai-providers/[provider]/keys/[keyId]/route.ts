@@ -8,7 +8,7 @@ import {
   serializeProviderKey,
 } from "@/modules/admin/ai-providers";
 import { deleteProviderKey, updateProviderKey } from "@/modules/generation/providers/key-pool";
-import { invalidateVertexTokenCache } from "@/modules/generation/providers/vertex-auth";
+import { invalidateVertexTokenCacheAsync } from "@/modules/generation/providers/vertex-auth";
 
 const updateProviderKeySchema = z.strictObject({
   label: z.string().trim().min(2).max(80).optional(),
@@ -35,7 +35,7 @@ export function PATCH(
     const body = updateProviderKeySchema.parse(await readJson(request, 131_072));
     const key = await updateProviderKey(getDatabase(), adminId, provider, keyId, body);
     if (provider === "vertex") {
-      invalidateVertexTokenCache(keyId);
+      await invalidateVertexTokenCacheAsync(keyId);
     }
     return { key: serializeProviderKey(key) };
   });
@@ -56,7 +56,7 @@ export function DELETE(
     });
     const result = await deleteProviderKey(getDatabase(), adminId, provider, keyId);
     if (provider === "vertex") {
-      invalidateVertexTokenCache(keyId);
+      await invalidateVertexTokenCacheAsync(keyId);
     }
     return result;
   });

@@ -9,14 +9,11 @@ import {
 import { ApiError } from "@/lib/api-error";
 import { cachedRead, invalidateCacheTags } from "@/lib/cache/cache-service";
 import { CacheTag } from "@/lib/cache/tags";
-import {
-  getAlibabaDefaultEnvConfig,
-  getVertexDefaultEnvConfig,
-  isElevenLabsWebhookEnabled,
-} from "@/lib/config";
+import { isElevenLabsWebhookEnabled } from "@/lib/config";
 import { sanitizeProviderErrorMessage } from "@/lib/crypto/secrets";
 import { recordConfigAudit } from "@/modules/admin/audit-writer";
 import { activeAiProviders, type ActiveAiProvider } from "@/modules/generation/model-registry";
+import { ProviderApiError } from "./key-pool";
 
 export const VERTEX_ALLOWED_LOCATIONS = [
   "global",
@@ -145,43 +142,27 @@ export function defaultProviderSeed(provider: ActiveAiProvider): {
   endpointConfig: ProviderEndpointConfig;
 } {
   if (provider === "vertex") {
-    const env = getVertexDefaultEnvConfig();
-    const location = (VERTEX_ALLOWED_LOCATIONS as readonly string[]).includes(env.location)
-      ? env.location
-      : "global";
-    const videoLocation = (VERTEX_ALLOWED_VIDEO_LOCATIONS as readonly string[]).includes(env.videoLocation)
-      ? env.videoLocation
-      : "us-central1";
     return {
       provider: "vertex",
       enabled: true,
       billingMode: "postpaid",
-      region: location,
+      region: "global",
       endpointConfig: {
         authMode: "auto",
-        ...(env.projectId ? { projectId: env.projectId } : {}),
-        location,
-        videoLocation,
-        ...(env.videoStorageUri ? { videoStorageUri: env.videoStorageUri } : {}),
+        location: "global",
+        videoLocation: "us-central1",
       },
     };
   }
   if (provider === "alibaba") {
-    const env = getAlibabaDefaultEnvConfig();
-    const region = (ALIBABA_ALLOWED_REGIONS as readonly string[]).includes(env.region)
-      ? env.region
-      : "ap-southeast-1";
     return {
       provider: "alibaba",
       enabled: true,
       billingMode: "postpaid",
-      region,
+      region: "ap-southeast-1",
       endpointConfig: {
-        region,
-        endpointMode: env.endpointMode === "workspace_maas" && env.workspaceId
-          ? "workspace_maas"
-          : "dashscope_intl",
-        ...(env.workspaceId ? { workspaceId: env.workspaceId } : {}),
+        region: "ap-southeast-1",
+        endpointMode: "dashscope_intl",
       },
     };
   }
@@ -208,18 +189,12 @@ function mergeWithEnvDefaults(
     ...(row?.endpointConfig ?? {}),
   };
 
-  // Strip empty strings cleanly so env fallback works when admin clears an override.
   if (provider === "vertex") {
-    const env = getVertexDefaultEnvConfig();
-    if (!mergedEndpoint.projectId && env.projectId) mergedEndpoint.projectId = env.projectId;
-    if (!mergedEndpoint.videoStorageUri && env.videoStorageUri) mergedEndpoint.videoStorageUri = env.videoStorageUri;
     if (!mergedEndpoint.location) mergedEndpoint.location = seed.endpointConfig.location ?? "global";
     if (!mergedEndpoint.videoLocation) mergedEndpoint.videoLocation = seed.endpointConfig.videoLocation ?? "us-central1";
     if (!mergedEndpoint.authMode) mergedEndpoint.authMode = "auto";
   } else if (provider === "alibaba") {
-    const env = getAlibabaDefaultEnvConfig();
     if (!mergedEndpoint.region) mergedEndpoint.region = seed.region;
-    if (!mergedEndpoint.workspaceId && env.workspaceId) mergedEndpoint.workspaceId = env.workspaceId;
     if (!mergedEndpoint.endpointMode) {
       mergedEndpoint.endpointMode = mergedEndpoint.workspaceId ? "workspace_maas" : "dashscope_intl";
     }
@@ -267,10 +242,23 @@ function hydrateProviderConfig(raw: SerializedProviderConfig): EffectiveProvider
   };
 }
 
+function isTransactionHandle(db: Database | Transaction): boolean {
+  return typeof (db as unknown as { rollback?: unknown }).rollback === "function";
+}
+
 export async function getEffectiveProviderConfig(
   db: Database | Transaction,
   provider: ActiveAiProvider,
 ): Promise<EffectiveProviderConfig> {
+  // Never capture a scoped Drizzle Transaction handle inside SWR background refresh or singleflight.
+  if (isTransactionHandle(db)) {
+    const [row] = await db
+      .select()
+      .from(aiProviderConfigs)
+      .where(eq(aiProviderConfigs.provider, provider))
+      .limit(1);
+    return mergeWithEnvDefaults(provider, row);
+  }
   const cached = await cachedRead({
     namespace: "ai-provider-cfg",
     key: provider,
@@ -293,6 +281,16 @@ export async function getEffectiveProviderConfig(
 export async function listEffectiveProviderConfigs(
   db: Database | Transaction,
 ): Promise<EffectiveProviderConfig[]> {
+  if (isTransactionHandle(db)) {
+    const rows = await db
+      .select()
+      .from(aiProviderConfigs)
+      .orderBy(asc(aiProviderConfigs.provider));
+    const byProvider = new Map(rows.map((r) => [r.provider, r]));
+    return activeAiProviders.map((provider) =>
+      mergeWithEnvDefaults(provider, byProvider.get(provider)),
+    );
+  }
   const cached = await cachedRead({
     namespace: "ai-provider-cfg",
     key: "all",
@@ -344,7 +342,12 @@ export function validateProviderEndpointPatch(
       if (parsed.workspaceId === "") delete next.workspaceId;
       else next.workspaceId = parsed.workspaceId;
     }
-    if (parsed.endpointMode !== undefined) {
+    if (next.region === "eu-central-1") {
+      if (!next.workspaceId) {
+        throw new ApiError(400, "WORKSPACE_ID_REQUIRED", "errors.validation");
+      }
+      next.endpointMode = "workspace_maas";
+    } else if (parsed.endpointMode !== undefined) {
       if (parsed.endpointMode === "workspace_maas" && !next.workspaceId) {
         throw new ApiError(400, "WORKSPACE_ID_REQUIRED", "errors.validation");
       }
@@ -532,6 +535,16 @@ export function buildAlibabaApiBaseUrl(config: ProviderEndpointConfig): string {
     && alibabaWorkspaceIdSchema.safeParse(config.workspaceId).success
   ) {
     return `https://${config.workspaceId}.${region}.maas.aliyuncs.com`;
+  }
+  if (region === "eu-central-1") {
+    throw new ProviderApiError({
+      provider: "alibaba",
+      message: "Alibaba eu-central-1 requires a valid Workspace ID (workspace_maas).",
+      status: 503,
+      code: "WORKSPACE_ID_REQUIRED",
+      category: "MODEL_PERMISSION",
+      shouldFailover: false,
+    });
   }
   if (region === "us-east-1") return "https://dashscope-us.aliyuncs.com";
   return "https://dashscope-intl.aliyuncs.com";

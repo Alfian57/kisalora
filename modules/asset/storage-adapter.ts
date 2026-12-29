@@ -407,9 +407,9 @@ function localStorageBackend(): AssetStorage {
   };
 }
 
-let cachedS3: { signature: string; client: S3Client } | undefined;
+let cachedS3: { signature: string; client: S3Client; singleAttemptClient: S3Client } | undefined;
 
-function getS3Client(config: ReturnType<typeof getS3StorageConfig>): S3Client {
+function getS3Clients(config: ReturnType<typeof getS3StorageConfig>): { client: S3Client; singleAttemptClient: S3Client } {
   const signature = JSON.stringify([
     config.endpoint ?? "",
     config.region,
@@ -419,20 +419,28 @@ function getS3Client(config: ReturnType<typeof getS3StorageConfig>): S3Client {
     config.forcePathStyle,
   ]);
   if (!cachedS3 || cachedS3.signature !== signature) {
+    const sharedOptions = {
+      region: config.region,
+      endpoint: config.endpoint,
+      forcePathStyle: config.forcePathStyle,
+      credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
+      requestChecksumCalculation: "WHEN_REQUIRED" as const,
+      responseChecksumValidation: "WHEN_REQUIRED" as const,
+      requestHandler: {
+        connectionTimeout: 10_000,
+        socketTimeout: 60_000,
+        requestTimeout: 120_000,
+        throwOnRequestTimeout: true,
+      },
+    };
     cachedS3 = {
       signature,
-      client: new S3Client({
-        region: config.region,
-        endpoint: config.endpoint,
-        forcePathStyle: config.forcePathStyle,
-        credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
-        maxAttempts: 3,
-        requestChecksumCalculation: "WHEN_REQUIRED",
-        responseChecksumValidation: "WHEN_REQUIRED",
-      }),
+      client: new S3Client({ ...sharedOptions, maxAttempts: 3 }),
+      // Non-rewindable streams must never be blindly retried by the SDK.
+      singleAttemptClient: new S3Client({ ...sharedOptions, maxAttempts: 1 }),
     };
   }
-  return cachedS3.client;
+  return { client: cachedS3.client, singleAttemptClient: cachedS3.singleAttemptClient };
 }
 
 function isMissingObject(error: unknown) {
@@ -451,14 +459,14 @@ function isMissingObject(error: unknown) {
 
 function s3StorageBackend(): AssetStorage {
   const config = getS3StorageConfig();
-  const s3 = getS3Client(config);
+  const { client: s3, singleAttemptClient: s3Single } = getS3Clients(config);
   const { bucket } = config;
 
   return {
     backend: "s3",
     async put(key, source, size, sha256, contentType) {
       const canonical = canonicalObjectKey(key);
-      await s3.send(new PutObjectCommand({
+      await s3Single.send(new PutObjectCommand({
         Bucket: bucket,
         Key: canonical,
         Body: source,
@@ -468,7 +476,29 @@ function s3StorageBackend(): AssetStorage {
       }));
     },
     async putFile(key, localPath, size, sha256, contentType) {
-      await this.put(key, createReadStream(localPath), size, sha256, contentType);
+      const canonical = canonicalObjectKey(key);
+      let lastError: unknown;
+      for (let attempt = 1; attempt <= 3; attempt += 1) {
+        const stream = createReadStream(localPath);
+        try {
+          await s3Single.send(new PutObjectCommand({
+            Bucket: bucket,
+            Key: canonical,
+            Body: stream,
+            ContentLength: size,
+            ...(contentType ? { ContentType: contentType } : {}),
+            Metadata: { sha256 },
+          }));
+          return;
+        } catch (error) {
+          stream.destroy();
+          lastError = error;
+          if (attempt < 3) {
+            await new Promise((resolveDelay) => setTimeout(resolveDelay, attempt * 150));
+          }
+        }
+      }
+      throw lastError;
     },
     async putBuffer(key, buffer, contentType) {
       const sha256 = createHash("sha256").update(buffer).digest("hex");
@@ -524,11 +554,19 @@ function s3StorageBackend(): AssetStorage {
           .map((item) => item.Key)
           .filter((k): k is string => Boolean(k));
         if (keys.length > 0) {
-          await s3.send(new DeleteObjectsCommand({
+          const delResult = await s3.send(new DeleteObjectsCommand({
             Bucket: bucket,
             Delete: { Objects: keys.map((Key) => ({ Key })), Quiet: true },
           }));
-          deleted += keys.length;
+          const errors = delResult.Errors ?? [];
+          deleted += keys.length - errors.length;
+          if (errors.length > 0) {
+            const sample = errors
+              .slice(0, 5)
+              .map((err) => `${err.Key ?? "?"}:${err.Code ?? "ERR"}`)
+              .join(", ");
+            throw new Error(`Object storage deletePrefix failed for ${errors.length} object(s): ${sample}`);
+          }
         }
         if (!page.IsTruncated || !page.NextContinuationToken) break;
         continuationToken = page.NextContinuationToken;
@@ -631,7 +669,7 @@ export async function copyLocalAssetToS3(
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(source)) hash.update(chunk);
   if (hash.digest("hex") !== expectedSha256) throw new Error("Local migration source checksum did not match.");
-  await getAssetStorage().put(key, createReadStream(source), expectedBytes, expectedSha256);
+  await getAssetStorage().putFile(key, source, expectedBytes, expectedSha256);
 }
 
 export async function verifyStoredAsset(key: string, expectedBytes: number, expectedSha256: string) {

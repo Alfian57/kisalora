@@ -74,7 +74,7 @@ describe("ElevenLabs HMAC-SHA256 Webhook Verification", () => {
     const tampered = Buffer.from(JSON.stringify({ id: "flow_req_123", status: "failed" }), "utf8");
     expect(verifyElevenLabsWebhookSignature(tampered, header, secret, nowSeconds)).toBe(false);
 
-    expect(verifyElevenLabsWebhookSignature(rawBody, header, secret, nowSeconds + 305)).toBe(false);
+    expect(verifyElevenLabsWebhookSignature(rawBody, header, secret, nowSeconds + 1805)).toBe(false);
     expect(verifyElevenLabsWebhookSignature(rawBody, header, "wrong_secret", nowSeconds)).toBe(false);
   });
 });

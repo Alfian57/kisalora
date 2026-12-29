@@ -88,6 +88,7 @@ export function ExportDialog({ project, timeline, history, close, media }: {
   const [custom, setCustom] = useState<TimeRange>({ startMs: 0, endMs: max === null ? duration : Math.min(duration, max * 1000) });
   const [height, setHeight] = useState(limits.maxRenderHeight || 720);
   const [busy, setBusy] = useState(false);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const range = scope === "whole" ? { startMs: 0, endMs: duration }
     : scope === "section" ? scenes.find((scene) => scene.id === sceneId)?.range ?? custom : custom;
@@ -100,6 +101,24 @@ export function ExportDialog({ project, timeline, history, close, media }: {
   const [w, h] = data.aspectRatio.split(":").map(Number);
   const outWidth = w < h ? height : 2 * Math.round(height * w / h / 2);
   const outHeight = w < h ? 2 * Math.round(height * h / w / 2) : height;
+
+  async function cancelJob(jobId: string) {
+    if (cancellingId) return;
+    setCancellingId(jobId);
+    setError("");
+    try {
+      const response = await fetch(`${endpoint}/${encodeURIComponent(jobId)}/cancel`, { method: "POST" });
+      if (!response.ok) {
+        setError(t("error"));
+        return;
+      }
+      history.refresh();
+    } catch {
+      setError(t("retryNetwork"));
+    } finally {
+      setCancellingId(null);
+    }
+  }
 
   async function submit(retryJobId?: string) {
     if (busy) return;
@@ -209,6 +228,15 @@ export function ExportDialog({ project, timeline, history, close, media }: {
                 </strong>
                 <span>{formatAppDateTime(job.createdAt, locale === "id" ? "id" : "en")} · {timecode(job.range.endMs - job.range.startMs)}</span>
               </div>
+              {(job.status === "QUEUED" || job.status === "PROCESSING") && (
+                <Tool
+                  text
+                  disabled={cancellingId === job.id}
+                  name="close"
+                  label={t("cancelRender")}
+                  onClick={() => void cancelJob(job.id)}
+                />
+              )}
               {job.status === "COMPLETED" && <a href={contentUrl(job.outputAssetId) + "?download"}>
                 <Icon name="download" />{t("download")}
               </a>}

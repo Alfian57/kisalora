@@ -9,6 +9,7 @@ export interface RedisPipelineLike {
   incr(key: string): this;
   hset(key: string, field: string, value: string): this;
   set(key: string, value: string, mode?: "EX" | "PX", duration?: number): this;
+  expire?(key: string, seconds: number): this;
   del(...keys: string[]): this;
   exec(): Promise<Array<[Error | null, unknown]> | null>;
 }

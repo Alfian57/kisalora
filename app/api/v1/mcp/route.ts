@@ -72,6 +72,21 @@ export async function GET() {
   });
 }
 
-export async function DELETE() {
-  return new NextResponse(null, { status: 204, headers: BASE_HEADERS });
+export async function DELETE(request: Request) {
+  try {
+    checkOriginIfPresent(request);
+    await authenticateMcpBearer(request.headers.get("authorization"));
+    return new NextResponse(null, { status: 204, headers: BASE_HEADERS });
+  } catch (error) {
+    if (error instanceof ApiError) {
+      return NextResponse.json(jsonRpcError(null, -32001, error.code), {
+        status: error.status,
+        headers: BASE_HEADERS,
+      });
+    }
+    return NextResponse.json(jsonRpcError(null, -32603, "Internal error"), {
+      status: 500,
+      headers: BASE_HEADERS,
+    });
+  }
 }

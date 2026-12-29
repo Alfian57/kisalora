@@ -11,8 +11,9 @@ export type PortableOmission = z.infer<typeof portableOmission>;
 const singleAssetFields = new Set([
   "assetId", "imageId", "referenceId", "pictureId", "videoId", "audioId", "coverAssetId",
   "tailFrameAssetId", "endFrameAssetId", "sampleAssetId", "parentAssetId",
+  "masterStyleAssetId", "previewPictureId", "previewVideoId", "videoIdAssetId",
 ]);
-const arrayAssetFields = new Set(["takeIds", "referenceImageIds"]);
+const arrayAssetFields = new Set(["takeIds", "referenceImageIds", "videoReferenceIds"]);
 
 /** Collect the reference locations in the portable creative data, including timeline clips. */
 export function portableAssetReferences(project: unknown) {

@@ -138,6 +138,8 @@
   "processing": "Rendering",
   "completed": "Ready",
   "failed": "Render failed",
+  "cancelRender": "Cancel render",
+  "renderCancelled": "Render cancelled.",
   "renderLimit": "Check your plan’s render and storage limits.",
   "retryNetwork": "The server response was interrupted. Retry this request to check its status safely.",
   "pending": "Working…",
@@ -500,5 +502,7 @@
   "chromaEnabled": "Chroma key active",
   "shuttleKeys": "Shuttle reverse / stop / forward",
   "jumpMarkers": "Previous / next marker",
-  "loopRangeKeys": "Set loop In / Out"
+  "loopRangeKeys": "Set loop In / Out",
+  "autoCaptionApply": "Apply captions",
+  "autoCaptionProviderConsent": "Allow audio processing by AI provider"
 }

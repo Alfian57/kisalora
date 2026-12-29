@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import type messages from "@/messages/en.json";
+import { ConfirmationDialog } from "@/app/confirmation-button";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
@@ -24,6 +25,30 @@ export function AssetMetadata({ asset, copy, parents, editable = true, onMutated
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+
+  async function deletePermanent() {
+    if (busy || !asset.archived) return;
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/v1/assets/${encodeURIComponent(asset.id)}`, {
+        method: "DELETE",
+      });
+      if (!response.ok) {
+        const code = await requestError(response);
+        notifyError(code === "ASSET_IN_USE" ? copy.deletePermanentInUse : copy.deletePermanentFailed);
+        return;
+      }
+      setDeleteOpen(false);
+      notifySuccess(copy.deletePermanentDone);
+      onMutated?.();
+      router.refresh();
+    } catch {
+      notifyError(copy.deletePermanentFailed);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function update(payload: object, closeOnDone = false) {
     setBusy(true);
@@ -86,6 +111,19 @@ export function AssetMetadata({ asset, copy, parents, editable = true, onMutated
                 <Icon name={asset.archived ? "history" : "archive"} size={14} />
               </button>
             </Tooltip>
+            {asset.archived && (
+              <Tooltip content={copy.deletePermanent} side="top">
+                <button
+                  type="button"
+                  className={cardCss.iconEditBtn}
+                  disabled={busy}
+                  aria-label={copy.deletePermanent}
+                  onClick={() => setDeleteOpen(true)}
+                >
+                  <Icon name="trash" size={14} />
+                </button>
+              </Tooltip>
+            )}
             <Tooltip content={editing ? t("close") : t("edit")} side="top">
               <button
                 type="button"
@@ -152,6 +190,17 @@ export function AssetMetadata({ asset, copy, parents, editable = true, onMutated
             </div>
           )}
         </div>
+      )}
+      {deleteOpen && (
+        <ConfirmationDialog
+          title={copy.deletePermanent}
+          message={copy.deletePermanentSingleBody}
+          subject={asset.title || asset.id}
+          label={copy.deletePermanent}
+          destructive
+          onClose={() => setDeleteOpen(false)}
+          onConfirm={() => deletePermanent()}
+        />
       )}
     </section>
   );

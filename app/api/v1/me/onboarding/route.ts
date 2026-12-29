@@ -79,7 +79,6 @@ export function POST(request: Request) {
         .select({
           locale: user.locale,
           completed: user.onboardingCompletedAt,
-          sampleSeeded: user.sampleProjectSeededAt,
         })
         .from(user)
         .where(eq(user.id, ownerId));
@@ -148,8 +147,6 @@ export function POST(request: Request) {
           ...(input.goal ? { onboardingGoal: input.goal } : {}),
           ...(input.locale ? { locale: input.locale } : {}),
           onboardingCompletedAt: account?.completed ?? now,
-          // Fix: only stamp sampleProjectSeededAt when user actually seeded the sample project
-          ...(input.starterAction === "sample" ? { sampleProjectSeededAt: account?.sampleSeeded ?? now } : {}),
           updatedAt: now,
         })
         .where(eq(user.id, ownerId))

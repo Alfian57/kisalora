@@ -17,7 +17,7 @@ export const PUBLIC_OR_ALTERNATE_AUTH_ROUTES: Record<string, string> = {
   "POST app/api/v1/auth/email-verification/verify/route.ts": "continuation cookie auth (pre-verification)",
   "POST app/api/v1/mcp/route.ts": "bearer MCP token auth",
   "GET app/api/v1/mcp/route.ts": "returns 405 Allow: POST, DELETE",
-  "DELETE app/api/v1/mcp/route.ts": "stateless MCP no-op returning 204",
+  "DELETE app/api/v1/mcp/route.ts": "bearer MCP token auth + origin check returning 204",
   "GET app/api/v1/support/chat/route.ts": "guest-accessible support chat",
   "POST app/api/v1/support/chat/route.ts": "guest-accessible support chat",
   "DELETE app/api/v1/support/chat/route.ts": "guest-accessible support chat",

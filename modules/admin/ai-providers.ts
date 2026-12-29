@@ -125,15 +125,7 @@ export async function getAdminAiProvidersOverview(
       .filter((k) => k.provider === cfg.provider)
       .map(serializeProviderKey);
     const counts = countByProvider.get(cfg.provider);
-    const hasEnvFallback =
-      cfg.provider === "elevenlabs"
-        ? Boolean(process.env.ELEVENLABS_API_KEY?.trim())
-        : cfg.provider === "alibaba"
-          ? Boolean(
-              process.env.ALIBABA_MODEL_STUDIO_API_KEY?.trim()
-              || process.env.DASHSCOPE_API_KEY?.trim(),
-            )
-          : adcHint.configured;
+    const hasEnvFallback = cfg.provider === "vertex" ? adcHint.configured : false;
 
     return {
       provider: cfg.provider,
@@ -237,7 +229,7 @@ export async function runAdminProviderKeyCheck(
             }
           : {
               creditsCheckedAt: now,
-              lastErrorCode: checkRes.status.slice(0, 64),
+              lastErrorCode: checkRes.status.slice(0, 48),
               lastErrorMessage: sanitizedError,
               lastErrorAt: now,
               updatedAt: now,

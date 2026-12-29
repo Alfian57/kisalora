@@ -3,7 +3,7 @@ import { and, asc, count, desc, eq, inArray, isNotNull, isNull, notInArray, or, 
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import {
-  characterReferenceSlots, characterRelationships, characterVersions, characters, dialogueLines, generationJobs, generationQuotes,
+  characterReferenceSlots, characterRelationships, characterVersions, characters, dialogueLines, exportJobs, generationJobs, generationQuotes,
   locationConnections, locationVersions, locations, organizationMembers, portfolioEntries, projectFolders, projectTemplates, renderJobs, scenes, shots, storedImages,
   stories, storyAcknowledgments, storyTimelines, timelineCheckpoints, universeInvitations, universeMembers,
   universePreferences, universes, user, worldRecordVersions, worldRecords,
@@ -53,6 +53,7 @@ export async function listUniverses(ownerId: string, query: z.infer<typeof unive
   const rows = await db.select(fields).from(universes).where(and(
     universeAccessCondition(ownerId),
     isNull(universes.deletedAt),
+    query.archived === false ? isNull(universes.archivedAt) : undefined,
     query.cursor
       ? sql`(${universes.createdAt}, ${universes.id}) < (
           SELECT created_at, id FROM universes WHERE id = ${query.cursor} AND deleted_at IS NULL AND (
@@ -91,20 +92,23 @@ export async function requireUniverseOwner(actorId: string, id: string) {
 export async function getUniverseRole(actorId: string, id: string) {
   const project = await getUniverse(actorId, id);
   if (project.ownerUserId === actorId) return "owner" as const;
-  const [membership] = await getDatabase().select({ role: universeMembers.role }).from(universeMembers).where(and(
-    eq(universeMembers.universeId, id), eq(universeMembers.userId, actorId),
-  )).limit(1);
-  if (membership) return membership.role;
-  if (project.organizationId) {
-    const [orgMember] = await getDatabase()
-      .select({ role: organizationMembers.role })
-      .from(organizationMembers)
-      .where(and(eq(organizationMembers.organizationId, project.organizationId), eq(organizationMembers.userId, actorId)))
-      .limit(1);
-    if (orgMember) {
-      return orgMember.role === "reviewer" ? ("reviewer" as const) : ("editor" as const);
-    }
-  }
+  const [[membership], [orgMember]] = await Promise.all([
+    getDatabase().select({ role: universeMembers.role }).from(universeMembers).where(and(
+      eq(universeMembers.universeId, id), eq(universeMembers.userId, actorId),
+    )).limit(1),
+    project.organizationId
+      ? getDatabase()
+          .select({ role: organizationMembers.role })
+          .from(organizationMembers)
+          .where(and(eq(organizationMembers.organizationId, project.organizationId), eq(organizationMembers.userId, actorId)))
+          .limit(1)
+      : Promise.resolve([]),
+  ]);
+  // Match editUniverseContent SQL OR precedence: either direct or org edit access grants "editor".
+  const directCanEdit = membership?.role === "editor";
+  const orgCanEdit = Boolean(orgMember && orgMember.role !== "reviewer");
+  if (directCanEdit || orgCanEdit) return "editor" as const;
+  if (membership || orgMember) return "reviewer" as const;
   throw missing();
 }
 
@@ -154,11 +158,11 @@ export async function createUniverse(ownerId: string, input: z.infer<typeof univ
           ),
         )).limit(1);
         if (!selectedTemplate) throw missing();
-        const coverAssetId = await instantiateTemplate(
+        const { coverAssetId, masterStyleAssetId } = await instantiateTemplate(
           tx, ownerId, entry.id, selectedTemplate.id, selectedTemplate.snapshot, limits, written,
         );
         const templateCreative = !creativeConfig && !themePreset && selectedTemplate.snapshot.creativeConfig
-          ? selectedTemplate.snapshot.creativeConfig
+          ? { ...selectedTemplate.snapshot.creativeConfig, masterStyleAssetId }
           : undefined;
         if (coverAssetId || templateCreative) {
           const patch: Partial<typeof universes.$inferInsert> = {};
@@ -239,6 +243,15 @@ export async function updateUniverse(ownerId: string, id: string, input: z.infer
         isNotNull(storedImages.readyAt), isNull(storedImages.archivedAt),
       )).for("share");
       if (!cover) throw missing();
+    }
+    const masterStyleId = changes.creativeConfig?.masterStyleAssetId;
+    if (masterStyleId) {
+      const [styleAsset] = await tx.select({ id: storedImages.id }).from(storedImages).where(and(
+        eq(storedImages.id, masterStyleId), eq(storedImages.ownerUserId, ownerId),
+        eq(storedImages.universeId, id), eq(storedImages.assetType, "image"),
+        isNotNull(storedImages.readyAt), isNull(storedImages.archivedAt),
+      )).for("share");
+      if (!styleAsset) throw missing();
     }
     const [updated] = await tx.update(universes).set({
       ...changes, updatedAt: new Date(), revision: revision + 1,
@@ -371,6 +384,9 @@ export async function deleteUniverse(ownerId: string, id: string) {
     }
 
     await tx.update(storedImages).set({ parentAssetId: null }).where(eq(storedImages.universeId, id));
+
+    await tx.update(exportJobs).set({ status: "EXPIRED", storageKey: null, updatedAt: now })
+      .where(eq(exportJobs.universeId, id));
 
     const [{ genJobs }] = await tx.select({ genJobs: count() }).from(generationJobs).where(eq(generationJobs.universeId, id));
     const [{ genQuotes }] = await tx.select({ genQuotes: count() }).from(generationQuotes).where(eq(generationQuotes.universeId, id));

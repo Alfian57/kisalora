@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import type { Database, Transaction } from "@/db/connect";
 import { renderJobs, storedImages, stories, universes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
@@ -29,7 +29,7 @@ const publicFields = {
   outputAssetId: renderJobs.outputAssetId, createdAt: renderJobs.createdAt, updatedAt: renderJobs.updatedAt,
   storyId: sql<string | null>`${renderJobs.manifest}->>'storyId'`.as("story_id"),
   revision: sql<number | null>`(${renderJobs.manifest}->>'revision')::integer`.as("revision"),
-  height: sql<number>`(${renderJobs.manifest}->>'height')::integer`.as("height"),
+  height: sql<number>`coalesce((${renderJobs.manifest}->>'qualityHeight')::integer, least((${renderJobs.manifest}->>'width')::integer, (${renderJobs.manifest}->>'height')::integer), (${renderJobs.manifest}->>'height')::integer)`.as("height"),
   watermark: sql<boolean>`coalesce((${renderJobs.manifest}->>'watermark')::boolean, false)`.as("watermark"),
   range: sql<{ startMs: number; endMs: number } | null>`${renderJobs.manifest}->'range'`.as("range"),
   retryJobId: sql<string | null>`${renderJobs.manifest}->>'retryJobId'`.as("retry_job_id"),
@@ -133,6 +133,48 @@ export async function readRenderJob(db: Database, ownerId: string, id: string) {
     ));
   if (!job) throw notFound();
   return job;
+}
+
+export async function cancelRenderJob(db: Database, ownerId: string, id: string, now = new Date()) {
+  return db.transaction(async (tx) => {
+    await lockVerifiedOwner(tx, ownerId);
+    const [locked] = await tx
+      .select({
+        id: renderJobs.id,
+        status: renderJobs.status,
+        outputAssetId: renderJobs.outputAssetId,
+      })
+      .from(renderJobs)
+      .where(and(eq(renderJobs.id, id), eq(renderJobs.ownerUserId, ownerId)))
+      .for("update");
+    if (!locked) throw notFound();
+    if (locked.status === "COMPLETED") {
+      throw new ApiError(409, "INVALID_JOB_STATE", "errors.conflict");
+    }
+    if (locked.status === "QUEUED" || locked.status === "PROCESSING") {
+      await tx
+        .update(renderJobs)
+        .set({
+          status: "FAILED",
+          errorCode: "CANCELLED",
+          attempt: null,
+          updatedAt: now,
+        })
+        .where(and(eq(renderJobs.id, id), inArray(renderJobs.status, ["QUEUED", "PROCESSING"])));
+      // Release reserved storage placeholder while keeping the NOT NULL outputAssetId FK valid.
+      await tx
+        .update(storedImages)
+        .set({ bytes: 1 })
+        .where(and(eq(storedImages.id, locked.outputAssetId), isNull(storedImages.readyAt)));
+    }
+    const [updated] = await tx
+      .select({ ...publicFields, outputReadyAt: storedImages.readyAt })
+      .from(renderJobs)
+      .leftJoin(storedImages, eq(storedImages.id, renderJobs.outputAssetId))
+      .where(and(eq(renderJobs.id, id), eq(renderJobs.ownerUserId, ownerId)))
+      .limit(1);
+    return updated!;
+  });
 }
 
 export async function listRenderJobs(db: Database, ownerId: string, storyId?: string | null) {

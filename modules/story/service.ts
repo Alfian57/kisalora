@@ -95,7 +95,8 @@ export async function getStory(ownerId: string, id: string) {
 export async function createStory(ownerId: string, universeId: string, input: z.infer<typeof storyInput>) {
   const { projectLanguage } = await getUniverse(ownerId, universeId);
   return editUniverseContent(ownerId, universeId, async (tx, limits) => {
-    const [{ used }] = await tx.select({ used: count() }).from(stories).where(eq(stories.universeId, universeId));
+    const [{ used }] = await tx.select({ used: count() }).from(stories)
+      .where(and(eq(stories.universeId, universeId), isNull(stories.deletedAt)));
     enforceCount(used, limits.stories);
     await checkEpisode(tx, universeId, input);
     const [story] = await tx.insert(stories).values({ ...input, universeId, language: projectLanguage }).returning();
@@ -123,7 +124,7 @@ export async function createScene(ownerId: string, storyId: string, rawInput: z.
       .where(and(eq(stories.id, storyId), isNull(stories.deletedAt)));
     if (!parent) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
     const [{ used, position }] = await tx.select({
-      used: count(),
+      used: sql<number>`count(*) FILTER (WHERE ${scenes.deletedAt} IS NULL)`.mapWith(Number),
       position: max(scenes.position),
     }).from(scenes).where(eq(scenes.storyId, storyId));
     enforceCount(used, limits.scenes);
@@ -153,7 +154,7 @@ export async function createShot(ownerId: string, sceneId: string, input: z.infe
       .where(and(eq(scenes.id, sceneId), isNull(scenes.deletedAt), isNull(stories.deletedAt)));
     if (!parent) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
     const [{ used, position }] = await tx.select({
-      used: count(),
+      used: sql<number>`count(*) FILTER (WHERE ${shots.deletedAt} IS NULL)`.mapWith(Number),
       position: max(shots.position),
     }).from(shots).where(eq(shots.sceneId, sceneId));
     enforceCount(used, limits.shots);

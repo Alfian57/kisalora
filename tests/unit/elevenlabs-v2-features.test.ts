@@ -164,7 +164,7 @@ describe("ElevenLabs v2 migration, crypto, webhook & brand alignment", () => {
     const sig = createHmac("sha256", secret).update(`${now}.${body}`, "utf8").digest("hex");
 
     expect(verifyElevenLabsWebhookSignature(body, `t=${now},v0=${sig}`, secret, now)).toBe(true);
-    expect(verifyElevenLabsWebhookSignature(body, `t=${now},v0=${sig}`, secret, now + 301)).toBe(false);
+    expect(verifyElevenLabsWebhookSignature(body, `t=${now},v0=${sig}`, secret, now + 1801)).toBe(false);
     expect(verifyElevenLabsWebhookSignature(`${body} `, `t=${now},v0=${sig}`, secret, now)).toBe(false);
     expect(verifyElevenLabsWebhookSignature(body, "invalid-header", secret, now)).toBe(false);
   });

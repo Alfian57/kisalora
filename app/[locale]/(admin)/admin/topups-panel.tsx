@@ -13,6 +13,7 @@ import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { TopUpPackView } from "@/modules/billing/topups";
 import { adminRequest } from "./admin-api";
 import { AdminEmpty, AdminStatus } from "./admin-ui";
+import { useAdminReauth } from "./use-admin-reauth";
 import styles from "./admin.module.css";
 
 export function AdminTopUpsPanel({
@@ -28,34 +29,37 @@ export function AdminTopUpsPanel({
   const [editing, setEditing] = useState<TopUpPackView | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const { handleReauthError, reauthDialog } = useAdminReauth(isId);
 
-  async function savePack(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function savePack(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
     if (!editing || saving) return;
     setSaving(true);
     setError("");
+    const snapshot = editing;
     try {
       await adminRequest(
         "/api/v1/admin/topups",
         {
           method: "PATCH",
           body: JSON.stringify({
-            code: editing.code,
-            name: editing.name.trim(),
-            credits: editing.credits,
-            priceCents: editing.priceCents,
-            active: editing.active,
-            dodoProductIdTest: editing.dodoProductIdTest?.trim() || null,
-            dodoProductIdLive: editing.dodoProductIdLive?.trim() || null,
+            code: snapshot.code,
+            name: snapshot.name.trim(),
+            credits: snapshot.credits,
+            priceCents: snapshot.priceCents,
+            active: snapshot.active,
+            dodoProductIdTest: snapshot.dodoProductIdTest?.trim() || null,
+            dodoProductIdLive: snapshot.dodoProductIdLive?.trim() || null,
           }),
         },
         z.unknown(),
       );
-      setPacks((prev) => prev.map((item) => (item.code === editing.code ? editing : item)));
-      notifySuccess(isId ? `Paket top-up ${editing.code} diperbarui.` : `Top-up pack ${editing.code} updated.`);
+      setPacks((prev) => prev.map((item) => (item.code === snapshot.code ? snapshot : item)));
+      notifySuccess(isId ? `Paket top-up ${snapshot.code} diperbarui.` : `Top-up pack ${snapshot.code} updated.`);
       setEditing(null);
       router.refresh();
-    } catch {
+    } catch (err) {
+      if (handleReauthError(err, () => savePack())) return;
       const msg = isId ? "Gagal menyimpan paket top-up." : "Failed to save top-up pack.";
       setError(msg);
       notifyError(msg);
@@ -234,6 +238,7 @@ export function AdminTopUpsPanel({
           </form>
         )}
       </StudioActionDialog>
+      {reauthDialog}
     </section>
   );
 }

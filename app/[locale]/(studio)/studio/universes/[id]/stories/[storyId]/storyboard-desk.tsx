@@ -17,6 +17,7 @@ import { SceneContextStrip } from "../../entity-connections-panel";
 import { EntityHistoryPanel } from "../../entity-history-panel";
 import { HistoryPreviewBanner, StudioEmptyState } from "../../studio-cards";
 import { ResizableColumns } from "../../resizable-panels";
+import { ContinuityAuditDialog } from "./continuity-audit-dialog";
 import { GrayboxPrevisStudio } from "./graybox-previs-studio";
 import { SceneAnimaticPlayer } from "./scene-animatic-player";
 import { SceneBridgeCard } from "./scene-bridge-card";
@@ -91,6 +92,7 @@ export function StoryboardDesk({
   const [spatialMapOpen, setSpatialMapOpen] = useState(false);
   const [previsOpen, setPrevisOpen] = useState(false);
   const [sketchOpen, setSketchOpen] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(false);
   const [historyEntries, setHistoryEntries] = useState<EntityHistoryEntry<StoryHistorySnapshot>[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [previewEntry, setPreviewEntry] = useState<EntityHistoryEntry<StoryHistorySnapshot> | null>(null);
@@ -336,22 +338,28 @@ export function StoryboardDesk({
             ) : (
               <div className={css.stack}>
                 <ScriptSupervisorBoard storyId={story.id} />
-                {editable && (
-                  <div className={css.row}>
-                    <button type="button" className={css.tab} onClick={() => setSpatialMapOpen(true)}>
-                      <Icon name="mapPin" size={14} />
-                      {isId ? "Denah Spasial 2D" : "2D Spatial Map"}
-                    </button>
-                    <button type="button" className={css.tab} onClick={() => setPrevisOpen(true)}>
-                      <Icon name="film" size={14} />
-                      {isId ? "Previs 3D Gray-Box" : "3D Gray-Box Previs"}
-                    </button>
-                    <button type="button" className={css.tab} onClick={() => setSketchOpen(true)}>
-                      <Icon name="sparkles" size={14} />
-                      {isId ? "Sketsa ke Shot" : "Sketch to Shots"}
-                    </button>
-                  </div>
-                )}
+                <div className={css.row}>
+                  <button type="button" className={css.tab} onClick={() => setAuditOpen(true)}>
+                    <Icon name="check" size={14} />
+                    {isId ? "Audit Kontinuitas" : "Continuity Audit"}
+                  </button>
+                  {editable && (
+                    <>
+                      <button type="button" className={css.tab} onClick={() => setSpatialMapOpen(true)}>
+                        <Icon name="mapPin" size={14} />
+                        {isId ? "Denah Spasial 2D" : "2D Spatial Map"}
+                      </button>
+                      <button type="button" className={css.tab} onClick={() => setPrevisOpen(true)}>
+                        <Icon name="film" size={14} />
+                        {isId ? "Previs 3D Gray-Box" : "3D Gray-Box Previs"}
+                      </button>
+                      <button type="button" className={css.tab} onClick={() => setSketchOpen(true)}>
+                        <Icon name="sparkles" size={14} />
+                        {isId ? "Sketsa ke Shot" : "Sketch to Shots"}
+                      </button>
+                    </>
+                  )}
+                </div>
                 {scene && sceneContext && <SceneContextStrip {...sceneContext} />}
                 {scene && bridgeDiagnosis && (
                   <SceneBridgeCard
@@ -529,6 +537,12 @@ export function StoryboardDesk({
         storyId={story.id}
         sceneId={scene?.id}
         onClose={() => setSketchOpen(false)}
+      />
+
+      <ContinuityAuditDialog
+        open={auditOpen}
+        storyId={story.id}
+        onClose={() => setAuditOpen(false)}
       />
     </section>
   );

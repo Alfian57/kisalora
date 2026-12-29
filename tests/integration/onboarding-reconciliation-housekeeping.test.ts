@@ -40,7 +40,7 @@ vi.mock("@/db/client", () => ({
   },
 }));
 
-describe("Admin Reconciliation, Fal ED25519 Webhook, Housekeeping, Welcome Cap & Decision 3A", () => {
+describe("Admin Reconciliation, ElevenLabs Webhook, Housekeeping, Welcome Cap & Decision 3A", () => {
   let setup: Awaited<ReturnType<typeof startTestDatabase>>;
 
   beforeAll(async () => {
@@ -69,7 +69,7 @@ describe("Admin Reconciliation, Fal ED25519 Webhook, Housekeeping, Welcome Cap &
     await setup.close();
   });
 
-  it("allows admin to release or recover RECONCILIATION generation jobs and accepts signed Fal webhooks", async () => {
+  it("allows admin to release or recover RECONCILIATION generation jobs and accepts signed ElevenLabs webhooks", async () => {
     const [admin] = await setup.db
       .insert(user)
       .values({ name: "Ops Admin", email: `admin-${randomUUID()}@example.test`, emailVerified: true, role: "admin" })
@@ -102,7 +102,7 @@ describe("Admin Reconciliation, Fal ED25519 Webhook, Housekeeping, Welcome Cap &
         status: "RECONCILIATION",
         providerState: "UNKNOWN",
         providerRequestId: reqId,
-        providerEndpoint: "elevenlabs/flows/image/gemini-3.1-flash-lite-image",
+        providerEndpoint: "elevenlabs/v1/text-to-image/default",
         errorCode: "PROVIDER_RESULT_REQUIRES_RECONCILIATION",
       })
       .where(eq(generationJobs.id, accepted.jobId));

@@ -36,7 +36,7 @@ export async function getSeedAccountPasswords(
 
 const seeds = [
   { email: "kykyrizky57@gmail.com", name: "Gading", role: "user" as const },
-  { email: "alfiangadingsaputra@gmail.com", name: "Admin", role: "admin" as const },
+  { email: "kisalorastudio@gmail.com", name: "Admin", role: "admin" as const },
 ];
 
 export type SeededAccount = {

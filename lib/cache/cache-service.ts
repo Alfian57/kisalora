@@ -272,10 +272,17 @@ export async function invalidateCacheTags(
   const loc = local();
   const tagSet = new Set(uniqueTags);
 
-  // 1. Immediate local L1 eviction + local version bump
+  // 1. Immediate local L1 eviction + local version bump (bounded LRU cap prevents unbounded growth)
   for (const tag of uniqueTags) {
-    loc.tagVersions.set(tag, (loc.tagVersions.get(tag) ?? 0) + 1);
+    const nextVersion = (loc.tagVersions.get(tag) ?? 0) + 1;
+    if (loc.tagVersions.has(tag)) loc.tagVersions.delete(tag);
+    loc.tagVersions.set(tag, nextVersion);
     recordCacheInvalidation(tag);
+  }
+  while (loc.tagVersions.size > 4096) {
+    const oldestTag = loc.tagVersions.keys().next().value;
+    if (oldestTag === undefined) break;
+    loc.tagVersions.delete(oldestTag);
   }
   for (const [key, entry] of loc.l1.entries()) {
     if (entry.tags.some((t) => tagSet.has(t))) {
@@ -292,10 +299,14 @@ export async function invalidateCacheTags(
 
     await runRedisCommand(async (client) => {
       const pipeline = client.pipeline();
+      const tagTtlSeconds = 7 * 86_400;
       for (const tag of uniqueTags) {
-        pipeline.incr(buildCacheKey(cfg.keyPrefix, "tag", "ver", tag));
+        const verKey = buildCacheKey(cfg.keyPrefix, "tag", "ver", tag);
+        pipeline.incr(verKey);
+        pipeline.expire?.(verKey, tagTtlSeconds);
         pipeline.hset(nextTagsHashKey, tag, nextTimestampValue);
       }
+      pipeline.expire?.(nextTagsHashKey, tagTtlSeconds);
       await pipeline.exec();
       return true;
     });

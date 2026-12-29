@@ -9,6 +9,7 @@ import {
   scenes,
   dialogueLines,
   stories,
+  storedImages,
   universes,
   voiceProfilePaces,
   voiceProfilePitches,
@@ -16,7 +17,12 @@ import {
   voiceProfileVersions,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
-import { isKnownElevenLabsVoice } from "@/modules/generation/providers/elevenlabs";
+import { getGenerationProviderMode } from "@/lib/config";
+import {
+  createElevenLabsVoiceFromPreview,
+  ELEVENLABS_VOICE_NAME_TO_ID,
+  isKnownElevenLabsVoice,
+} from "@/modules/generation/providers/elevenlabs";
 import { buildScopedIdempotencyKey, findExistingIdempotentJob } from "@/modules/generation/character-slot";
 import { createQuote, submitJob } from "@/modules/generation/service";
 import { editUniverseContent, getUniverse } from "@/modules/universe/service";
@@ -131,12 +137,12 @@ export async function designVoiceFromCharacterPersona(
 
   const [ver] = row.activeVersionId
     ? await db
-        .select({ profile: characterVersions.profile })
+        .select({ id: characterVersions.id, profile: characterVersions.profile })
         .from(characterVersions)
         .where(eq(characterVersions.id, row.activeVersionId))
         .limit(1)
     : await db
-        .select({ profile: characterVersions.profile })
+        .select({ id: characterVersions.id, profile: characterVersions.profile })
         .from(characterVersions)
         .where(eq(characterVersions.characterId, characterId))
         .orderBy(desc(characterVersions.version))
@@ -187,6 +193,7 @@ export async function designVoiceFromCharacterPersona(
     providerProcessingAccepted: input.providerProcessingAccepted,
     parameters: {
       feature: "character",
+      ...(ver?.id ? { characterVersionId: ver.id } : {}),
       voiceDescription,
       sampleText,
       audioCategory: "voice",
@@ -228,6 +235,7 @@ export async function bindDesignedVoiceToCharacter(
   characterId: string,
   input: {
     providerVoiceId: string;
+    sampleAssetId?: string | null;
     language?: "en" | "id";
     vibeNotes?: string;
   },
@@ -240,8 +248,45 @@ export async function bindDesignedVoiceToCharacter(
     .where(and(eq(characters.id, characterId), eq(universes.ownerUserId, ownerId), isNull(universes.deletedAt)))
     .limit(1);
   if (!ch) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
-  if (!isKnownElevenLabsVoice(input.providerVoiceId)) {
+  const rawVoiceId = input.providerVoiceId.trim();
+  if (!isKnownElevenLabsVoice(rawVoiceId)) {
     throw new ApiError(422, "UNSUPPORTED_VOICE", "errors.validation");
+  }
+
+  let sampleAssetId: string | null = null;
+  if (input.sampleAssetId) {
+    const [asset] = await db
+      .select({ id: storedImages.id })
+      .from(storedImages)
+      .where(
+        and(
+          eq(storedImages.id, input.sampleAssetId),
+          eq(storedImages.universeId, ch.universeId),
+          eq(storedImages.assetType, "audio"),
+          isNotNull(storedImages.readyAt),
+          isNull(storedImages.archivedAt),
+        ),
+      )
+      .limit(1);
+    if (!asset) throw new ApiError(422, "INVALID_REFERENCE", "errors.validation");
+    sampleAssetId = asset.id;
+  }
+
+  // In live mode, promote temporary ElevenLabs preview IDs from /v1/text-to-voice/design
+  // into a permanent ElevenLabs voice via POST /v1/text-to-voice before persisting.
+  const isCuratedOrPreset =
+    rawVoiceId.toLowerCase() === "default"
+    || Boolean(ELEVENLABS_VOICE_NAME_TO_ID[rawVoiceId.toLowerCase()])
+    || Boolean(findCuratedVoice(rawVoiceId))
+    || rawVoiceId.startsWith("mockvoice");
+  let resolvedProviderVoiceId = rawVoiceId;
+  if (getGenerationProviderMode() === "live" && !isCuratedOrPreset) {
+    const promoted = await createElevenLabsVoiceFromPreview(db, {
+      name: `${ch.name} (Kisalora)`.slice(0, 100),
+      description: input.vibeNotes?.trim() || `${ch.name} custom character voice from Kisalora Studio.`,
+      generatedVoiceId: rawVoiceId,
+    });
+    resolvedProviderVoiceId = promoted.voiceId;
   }
 
   const now = new Date();
@@ -288,12 +333,13 @@ export async function bindDesignedVoiceToCharacter(
       .values({
         profileId,
         version: nextVersion,
-        providerVoiceId: input.providerVoiceId.trim(),
+        providerVoiceId: resolvedProviderVoiceId,
         language: input.language ?? "en",
         style: "cinematic",
         pace: "normal",
         pitch: "normal",
         notes: (input.vibeNotes ?? "").slice(0, 1000),
+        sampleAssetId,
         approvedAt: now,
         createdAt: now,
       })
@@ -314,7 +360,8 @@ export async function bindDesignedVoiceToCharacter(
       code,
       versionId: versionRow!.id,
       version: versionRow!.version,
-      providerVoiceId: input.providerVoiceId.trim(),
+      providerVoiceId: resolvedProviderVoiceId,
+      sampleAssetId,
     };
   });
 }

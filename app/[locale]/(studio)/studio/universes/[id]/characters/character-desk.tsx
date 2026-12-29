@@ -19,6 +19,7 @@ import type { Person, Usage } from "../reference-data";
 import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { AiPromptDialog } from "../ai/ai-prompt-drawer";
 import { CharacterReferenceSheet } from "./character-reference-sheet";
+import { CharacterVersionBar } from "./character-version-bar";
 import {
   CharacterEmptyState,
   CharacterRelationshipsTab,
@@ -52,7 +53,7 @@ const tabIcons: Record<CharacterTab, IconName> = {
 };
 
 type Desk = {
-  id: string; path: string; usage: Usage; isOwner?: boolean; editable: boolean; images: Option[]; stories: Option[];
+  id: string; path: string; usage: Usage; isOwner?: boolean; editable: boolean; images: Option[]; videos?: Option[]; stories: Option[];
   planCode: string; limits: PlanLimits; provider: "mock" | "live";
   creativeConfig: NormalizedCreativeConfig;
   universeRevision: number;
@@ -64,7 +65,7 @@ type Desk = {
 };
 
 export function CharacterDesk({
-  id, path, usage, isOwner = false, editable, images, stories, planCode, limits, provider,
+  id, path, usage, isOwner = false, editable, images, videos = [], stories, planCode, limits, provider,
   creativeConfig, universeRevision, connectionsByCharacter,
   people, relationships, browserIds, browserTotal, browserPage, browserTotalPages, browserLimit, slots,
   initial, initialVersion, initialTab, initialHistory,
@@ -417,6 +418,20 @@ export function CharacterDesk({
             )}
           </div>
 
+          {!activePreview && person && (
+            <CharacterVersionBar
+              person={person}
+              versions={versions}
+              editable={editable}
+              onSelectVersion={(versionId) => choose(person.id, versionId)}
+              onDeletedCharacter={() => {
+                const remaining = latest.find((row) => row.id !== person.id);
+                pushLocal({ character: remaining?.id ?? null, version: null });
+              }}
+              onMutated={() => void refreshHistory(person.id)}
+            />
+          )}
+
           <div className={tabCss.tabBar} role="tablist" aria-label={c("characters")}>
             {characterTabs.map((key) => {
               const count = tabCounts[key];
@@ -446,6 +461,7 @@ export function CharacterDesk({
                 editable={canEditNow}
                 editing={editingProfile && canEditNow}
                 images={images}
+                videos={videos}
                 stories={stories}
                 slots={slots}
                 onEditingChange={setEditingProfile}

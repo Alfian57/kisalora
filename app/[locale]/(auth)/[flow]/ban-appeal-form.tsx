@@ -11,6 +11,7 @@ import type messages from "@/messages/en.json";
 import { banAppealSchema, type ActiveBan, type BanAppeal } from "@/modules/account/moderation-contracts";
 import workspace from "@/app/workspace.module.css";
 import { AuthFeedback } from "./auth-feedback";
+import { BanSelfService } from "./ban-self-service";
 import styles from "./auth.module.css";
 
 const auth = createAuthClient();
@@ -88,6 +89,7 @@ export function BanAppealForm({ ban, active, appeal: initialAppeal, copy, locale
     {error && <AuthFeedback tone="error">{error}</AuthFeedback>}
     {active ? <button className={`${workspace.secondary} ${styles.action}`} type="button" disabled={!hydrated || busy} onClick={() => router.refresh()}>{copy.check}</button>
       : <button className={`${workspace.primary} ${styles.action}`} type="button" disabled={!hydrated} onClick={() => router.replace(`/${locale}/studio`)}>{copy.continue}</button>}
+    {active && <BanSelfService copy={copy} locale={locale} disabled={!hydrated || busy} />}
     <button className={`${workspace.secondary} ${styles.action}`} type="button" disabled={!hydrated || busy} onClick={signOut}>{copy.signOut}</button>
   </div>;
 }

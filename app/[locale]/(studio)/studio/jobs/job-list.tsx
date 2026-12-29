@@ -24,6 +24,7 @@ const renderView = z.object({
   outputAssetId: z.uuid(),
   updatedAt: z.iso.datetime(),
   outputReadyAt: z.iso.datetime().nullable(),
+  errorCode: z.string().nullable().optional(),
   watermark: z.boolean().default(false),
 });
 const renderResponse = z.object({ data: renderView });
@@ -84,6 +85,7 @@ export function GenerationJobCard({ initial, project, copy, ui, locale }: {
 }) {
   const [cancelling, setCancelling] = useState(false);
   const [cannotCancel, setCannotCancel] = useState(false);
+  const [copiedVoiceId, setCopiedVoiceId] = useState(false);
   const endpoint = `/api/v1/generation/jobs/${initial.id}`;
   const { job, setJob, error } = useJobStatus({ initial, schema: generationResponse, endpoint, active: generationActive,
     stopped: cancelling, copy: ui });
@@ -136,6 +138,26 @@ export function GenerationJobCard({ initial, project, copy, ui, locale }: {
               : "LLM"}
     </p>
     {job.creditsReserved > 0 && <p>{copy.reserved} · {new Intl.NumberFormat(locale).format(job.creditsReserved)}</p>}
+    {job.generatedVoiceId && (
+      <p className={styles.cardText}>
+        {ui.generatedVoiceId}: <code>{job.generatedVoiceId}</code>{" "}
+        <button
+          type="button"
+          className={styles.secondary}
+          onClick={() => {
+            void navigator.clipboard?.writeText(job.generatedVoiceId!).then(() => {
+              setCopiedVoiceId(true);
+              window.setTimeout(() => setCopiedVoiceId(false), 2000);
+            });
+          }}
+        >
+          {copiedVoiceId ? ui.voiceIdCopied : ui.copyVoiceId}
+        </button>
+      </p>
+    )}
+    {job.modelCode === "audio-voice-design" && hasResult && job.assetId && (
+      <audio controls preload="none" src={`/api/v1/assets/${job.assetId}/content`} />
+    )}
     {job.status === "FAILED" && <p>{copy.released}</p>}
     {job.status === "CANCELLED" && <p>{ui.cancelled}</p>}
     {job.status === "RECONCILIATION" && <p>{copy.review}</p>}
@@ -158,11 +180,28 @@ export function RenderJobCard({ initial, universeId, storyId, height, hasRetry, 
 }) {
   const router = useRouter();
   const [retried, setRetried] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const endpoint = "/api/v1/render/jobs";
-  const { job, error } = useJobStatus({ initial, schema: renderResponse, endpoint: `${endpoint}/${initial.id}`, active: renderActive, copy: ui });
+  const { job, setJob, error } = useJobStatus({ initial, schema: renderResponse, endpoint: `${endpoint}/${initial.id}`, active: renderActive, stopped: cancelling, copy: ui });
   const base = `/${locale}/studio/universes/${universeId}`;
+  const active = renderActive(job);
   const ready = Boolean(project && job.status === "COMPLETED" && job.outputReadyAt);
   const canRetry = job.status === "FAILED" && Boolean(project && !project.archived) && !hasRetry && !retried && canRetryStory;
+
+  async function cancelRender() {
+    if (!renderActive(job) || cancelling) return;
+    setCancelling(true);
+    try {
+      const response = await fetch(`${endpoint}/${job.id}/cancel`, { method: "POST" });
+      if (!response.ok) return copy.failed;
+      setJob(renderResponse.parse(await response.json()).data);
+      router.refresh();
+    } catch {
+      return copy.failed;
+    } finally {
+      setCancelling(false);
+    }
+  }
 
   async function retry() {
     try {
@@ -188,9 +227,11 @@ export function RenderJobCard({ initial, universeId, storyId, height, hasRetry, 
     ? `MP4 · ${height}p · ${copy.watermarked}`
     : `MP4 · ${height}p`;
 
-  return <JobCard title={title} project={project} status={copy.status[job.status]} active={renderActive(job)}
+  return <JobCard title={title} project={project} status={copy.status[job.status]} active={active}
     icon="film" statusCode={job.status} locale={locale} updatedAt={job.updatedAt} ui={ui} error={error}
     actions={project && <>
+      {active && <ConfirmationButton className={styles.secondary} disabled={cancelling} label={ui.cancelRender}
+        message={ui.cancelRenderMessage} subject={project.name} onConfirm={cancelRender} />}
       {storyId && <Link className={styles.secondary} href={studioPath(base, "export", storyId)}>{ui.openTimeline}</Link>}
       {!storyId && <Link className={styles.secondary} href={`${base}/assets${ready ? `?asset=${job.outputAssetId}` : ""}`}>{ui.openProjectAssets}</Link>}
       {ready && <a className={styles.secondary} href={`/api/v1/assets/${job.outputAssetId}/content?download`}>
@@ -198,7 +239,7 @@ export function RenderJobCard({ initial, universeId, storyId, height, hasRetry, 
       </a>}
       {canRetry && <ConfirmationButton className={styles.secondary} label={ui.retry} message={ui.retryMessage} onConfirm={retry} />}
     </>}>
-    {job.status === "FAILED" && <p>{copy.failed}</p>}
+    {job.status === "FAILED" && <p>{job.errorCode === "CANCELLED" ? ui.renderCancelled : copy.failed}</p>}
     {job.status === "COMPLETED" && !ready && <p className={styles.cardText}>{ui.outputUnavailable}</p>}
     {retried && <p role="status">{ui.renderQueued}</p>}
   </JobCard>;

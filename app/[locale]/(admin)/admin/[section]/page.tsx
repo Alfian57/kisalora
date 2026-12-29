@@ -27,6 +27,7 @@ import { getDatabase } from "@/db/client";
 import { getPaymentProviderMode, paymentAvailable } from "@/lib/config";
 import { listPendingMarketplaceModerationPage } from "@/modules/marketplace/service";
 import { portfolioModerationQueuePage } from "@/modules/portfolio/service";
+import { listAccountReferrals, listAdminFlaggedReferrals } from "@/modules/referral/service";
 import { listAdminSourceUniverses, listAdminTemplates } from "@/modules/universe/templates";
 import { AccountLookup } from "../account-lookup";
 import { AdminAccountDetail } from "../account-detail";
@@ -47,6 +48,7 @@ import { AdminAnalyticsDashboard } from "../analytics-dashboard";
 import { AiProvidersConsole } from "../ai-providers/ai-providers-console";
 import { CreditResetsConsole } from "../credit-resets-console";
 import { AdminTopUpsPanel } from "../topups-panel";
+import { AdminReferralsConsole } from "../referrals-console";
 
 export const instant = false;
 
@@ -110,12 +112,17 @@ export default async function AdminSectionPage({ params, searchParams }: {
           </div>
         );
       }
+      const [banHistory, accountReferrals] = await Promise.all([
+        listAccountBanHistory(selected.id),
+        listAccountReferrals(getDatabase(), selected.id),
+      ]);
       return (
         <AdminAccountDetail
           key={selected.id}
           locale={locale}
           copy={admin}
-          banHistory={await listAccountBanHistory(selected.id)}
+          banHistory={banHistory}
+          referrals={accountReferrals}
           account={{
             ...selected,
             createdAt: selected.createdAt.toISOString(),
@@ -324,6 +331,34 @@ export default async function AdminSectionPage({ params, searchParams }: {
             total: reviewsPage.total,
             limit: reviewsPage.limit,
           }}
+        />
+      );
+    }
+    case "referrals": {
+      const search = await searchParams;
+      const activeTab = singleParam(search.status) === "all" ? "all" : "flagged";
+      const rows = await listAdminFlaggedReferrals(getDatabase(), { status: activeTab });
+      return (
+        <AdminReferralsConsole
+          locale={locale}
+          copy={admin}
+          activeTab={activeTab}
+          referrals={rows.map((row) => ({
+            id: row.id,
+            status: row.status,
+            holdReason: row.holdReason,
+            codeUsed: row.codeUsed,
+            paymentMode: row.paymentMode,
+            referrerCredits: row.referrerCredits,
+            refereeCredits: row.refereeCredits,
+            referrerUserId: row.referrerUserId,
+            referrerEmail: row.referrerEmail,
+            referrerName: row.referrerName,
+            refereeUserId: row.refereeUserId,
+            refereeEmail: row.refereeEmail,
+            refereeName: row.refereeName,
+            createdAt: row.createdAt.toISOString(),
+          }))}
         />
       );
     }

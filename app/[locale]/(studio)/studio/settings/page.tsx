@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { and, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, gt, isNull } from "drizzle-orm";
 import { getLocale, getMessages } from "next-intl/server";
 import styles from "@/app/workspace.module.css";
 import { getDatabase } from "@/db/client";
-import { exportJobs } from "@/db/schema";
+import { exportJobs, marketplaceListings, mockSubscriptions, plans } from "@/db/schema";
 import { requireAccount } from "@/lib/auth/session";
 import { userAvatarUrl } from "@/modules/asset/avatar";
 import { listMcpTokens, type McpTokenSummary } from "@/modules/mcp/tokens";
@@ -26,9 +26,10 @@ export default async function SettingsPage() {
   ]);
   const isId = locale === "id";
   const account = await requireAccount(locale);
-  const [tokens, accountExports] = await Promise.all([
+  const db = getDatabase();
+  const [tokens, accountExports, activeSubs, [soldListings]] = await Promise.all([
     listMcpTokens(account.id),
-    getDatabase()
+    db
       .select({
         id: exportJobs.id,
         status: exportJobs.status,
@@ -40,7 +41,21 @@ export default async function SettingsPage() {
       .where(and(eq(exportJobs.ownerUserId, account.id), eq(exportJobs.kind, "account_export")))
       .orderBy(desc(exportJobs.createdAt))
       .limit(50),
+    db
+      .select({
+        planCode: plans.code,
+        cancelAtPeriodEnd: mockSubscriptions.cancelAtPeriodEnd,
+      })
+      .from(mockSubscriptions)
+      .innerJoin(plans, eq(plans.id, mockSubscriptions.planId))
+      .where(and(eq(mockSubscriptions.ownerUserId, account.id), isNull(mockSubscriptions.endedAt))),
+    db
+      .select({ total: count() })
+      .from(marketplaceListings)
+      .where(and(eq(marketplaceListings.sellerUserId, account.id), gt(marketplaceListings.purchaseCount, 0))),
   ]);
+  const activePaidSub = activeSubs.find((sub) => sub.planCode !== "explorer" && !sub.cancelAtPeriodEnd) ?? null;
+  const soldListingsCount = Number(soldListings?.total ?? 0);
   const activeTokens = countActiveTokens(tokens);
 
   return (
@@ -100,6 +115,8 @@ export default async function SettingsPage() {
         <AccountPrivacyPanel
           copy={accountPrivacy}
           locale={locale}
+          activePaidPlan={activePaidSub?.planCode ?? null}
+          soldListingsCount={soldListingsCount}
           initialExports={accountExports.map((row) => ({
             ...row,
             createdAt: row.createdAt.toISOString(),

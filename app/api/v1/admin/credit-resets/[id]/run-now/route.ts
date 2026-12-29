@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
-import { adminMutation } from "@/lib/auth/api";
+import { adminSensitiveMutation } from "@/lib/auth/api";
 import { enforceDbRateLimit } from "@/lib/rate-limit";
 import { recordConfigAudit } from "@/modules/admin/audit-writer";
 import { executeCreditResetSchedule } from "@/modules/credit/reset-scheduler";
@@ -9,7 +9,7 @@ export function POST(
   request: Request,
   context: RouteContext<"/api/v1/admin/credit-resets/[id]/run-now">,
 ) {
-  return adminMutation(request, async (actorId) => {
+  return adminSensitiveMutation(request, async (actorId) => {
     await enforceDbRateLimit({
       key: `admin:credit-reset:run:${actorId}`,
       max: 10,

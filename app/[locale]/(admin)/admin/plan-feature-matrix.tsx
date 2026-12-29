@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { z } from "zod";
 import { Icon } from "@/app/studio-icon";
@@ -15,6 +15,7 @@ import type messages from "@/messages/en.json";
 import workspace from "@/app/workspace.module.css";
 import { adminRequest } from "./admin-api";
 import type { AdminPlanVersion } from "./admin-types";
+import { useAdminReauth } from "./use-admin-reauth";
 import styles from "./admin.module.css";
 
 type Copy = typeof messages.admin;
@@ -26,6 +27,8 @@ const featureGroups: ReadonlyArray<{ labelKey: "planAiGroup" | "planProductionGr
 
 export function PlanFeatureMatrix({ plans, copy }: { plans: AdminPlanVersion[]; copy: Copy }) {
   const router = useRouter();
+  const isId = useParams()?.locale === "id";
+  const { handleReauthError, reauthDialog } = useAdminReauth(isId);
   const [drafts, setDrafts] = useState<Record<string, PlanLimits>>(() =>
     Object.fromEntries(plans.map((plan) => [plan.id, plan.limits])),
   );
@@ -70,7 +73,8 @@ export function PlanFeatureMatrix({ plans, copy }: { plans: AdminPlanVersion[]; 
       setDirtyIds(new Set());
       notifySuccess(copy.featureMatrixSaved);
       router.refresh();
-    } catch {
+    } catch (err) {
+      if (handleReauthError(err, saveAll)) return;
       setError(copy.requestFailed);
     } finally {
       setBusy(false);
@@ -135,6 +139,7 @@ export function PlanFeatureMatrix({ plans, copy }: { plans: AdminPlanVersion[]; 
           </tbody>
         </table>
       </div>
+      {reauthDialog}
     </section>
   );
 }

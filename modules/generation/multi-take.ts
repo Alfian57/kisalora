@@ -2,7 +2,7 @@ import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { rm, writeFile } from "node:fs/promises";
 import { and, count, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
-import sharp from "sharp";
+import sharp, { type Metadata } from "sharp";
 import type { Database } from "@/db/connect";
 import {
   generationJobs,
@@ -13,6 +13,7 @@ import {
   universes,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { lockVerifiedOwner } from "@/modules/credit/ledger";
 import {
   commitStagedAsset,
   createScratchFilePath,
@@ -325,6 +326,7 @@ export async function queueAssetMaskInpaint(
         isNotNull(storedImages.approvedAt),
         isNull(storedImages.archivedAt),
         isNull(universes.deletedAt),
+        isNull(universes.archivedAt),
       ),
     )
     .limit(1);
@@ -336,15 +338,40 @@ export async function queueAssetMaskInpaint(
     throw new ApiError(422, "VALIDATION_ERROR", "errors.validation");
   }
   // Normalize mask safely via Sharp into clean PNG matching source aspect
-  const normalizedMask = await sharp(rawMask, { limitInputPixels: 24_000_000 })
-    .ensureAlpha()
-    .png()
-    .toBuffer();
-  const maskMeta = await sharp(normalizedMask).metadata();
+  let normalizedMask: Buffer;
+  let maskMeta: Metadata;
+  try {
+    normalizedMask = await sharp(rawMask, { limitInputPixels: 24_000_000 })
+      .ensureAlpha()
+      .png()
+      .toBuffer();
+    maskMeta = await sharp(normalizedMask).metadata();
+  } catch {
+    throw new ApiError(422, "INVALID_IMAGE", "errors.invalidImage");
+  }
   const maskHash = createHash("sha256").update(normalizedMask).digest("hex");
-  const now = new Date();
 
+  const fullKey = buildScopedIdempotencyKey("inpaint", [
+    assetId,
+    chosenModelCode,
+    maskHash.slice(0, 16),
+    idempotencyKey,
+  ]);
+  const existing = await findExistingIdempotentJob(db, ownerId, fullKey);
+  if (existing) {
+    return {
+      jobId: existing.jobId,
+      status: existing.status,
+      creditsReserved: existing.creditsReserved,
+      modelCode: existing.modelCode,
+      maskAssetId: null,
+    };
+  }
+
+  const now = new Date();
   const maskAssetId = await db.transaction(async (tx) => {
+    await lockVerifiedOwner(tx, ownerId);
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(382414034)`);
     const { limits } = await readEffectivePlan(tx, ownerId, now);
     const [{ usage }] = await tx
       .select({
@@ -403,52 +430,41 @@ export async function queueAssetMaskInpaint(
     return id;
   });
 
-  const fullKey = buildScopedIdempotencyKey("inpaint", [
-    assetId,
-    chosenModelCode,
-    maskHash.slice(0, 16),
-    idempotencyKey,
-  ]);
-  const existing = await findExistingIdempotentJob(db, ownerId, fullKey);
-  if (existing) {
+  try {
+    const quote = await createQuote(db, ownerId, {
+      universeId: source.universeId,
+      modelCode: chosenModelCode,
+      kind: "image",
+      referenceSelection: "manual",
+      referenceVersionIds: [source.id],
+      providerProcessingAccepted: input.providerProcessingAccepted,
+      parameters: {
+        feature: "general",
+        inpaintMaskAssetId: maskAssetId,
+        aspectRatio: "16:9",
+        prompt: `Localized mask inpaint edit: ${input.prompt.trim()}. Preserve every unmasked pixel, lighting angle, and texture seamlessly.`.slice(0, 2000),
+        title: `${(source.title || "Asset").slice(0, 96)} (Inpainted)`,
+        folder: source.folder || "AI Studio",
+      },
+    });
+
+    const job = await submitJob(
+      db,
+      ownerId,
+      { quoteId: quote.quoteId, acknowledgedWarningIds: quote.warnings.map((w) => w.id) },
+      fullKey,
+    );
+
     return {
-      jobId: existing.jobId,
-      status: existing.status,
-      creditsReserved: existing.creditsReserved,
-      modelCode: existing.modelCode,
+      jobId: job.jobId,
+      status: job.status,
+      creditsReserved: job.creditsReserved,
+      modelCode: chosenModelCode,
       maskAssetId,
     };
+  } catch (error) {
+    await deleteAssetObject(ownerId, source.universeId, "image", maskAssetId).catch(() => undefined);
+    await db.delete(storedImages).where(eq(storedImages.id, maskAssetId)).catch(() => undefined);
+    throw error;
   }
-
-  const quote = await createQuote(db, ownerId, {
-    universeId: source.universeId,
-    modelCode: chosenModelCode,
-    kind: "image",
-    referenceSelection: "manual",
-    referenceVersionIds: [source.id],
-    providerProcessingAccepted: input.providerProcessingAccepted,
-    parameters: {
-      feature: "general",
-      inpaintMaskAssetId: maskAssetId,
-      aspectRatio: "16:9",
-      prompt: `Localized mask inpaint edit: ${input.prompt.trim()}. Preserve every unmasked pixel, lighting angle, and texture seamlessly.`.slice(0, 2000),
-      title: `${(source.title || "Asset").slice(0, 96)} (Inpainted)`,
-      folder: source.folder || "AI Studio",
-    },
-  });
-
-  const job = await submitJob(
-    db,
-    ownerId,
-    { quoteId: quote.quoteId, acknowledgedWarningIds: quote.warnings.map((w) => w.id) },
-    fullKey,
-  );
-
-  return {
-    jobId: job.jobId,
-    status: job.status,
-    creditsReserved: job.creditsReserved,
-    modelCode: chosenModelCode,
-    maskAssetId,
-  };
 }

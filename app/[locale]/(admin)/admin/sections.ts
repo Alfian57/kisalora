@@ -24,6 +24,7 @@ export const adminSections = [
   { segment: "credit-resets", group: "catalog", label: "navCreditResets", title: "creditResetsTitle", icon: "refresh" },
   { segment: "templates", group: "catalog", label: "navTemplates", title: "templatesTitle", icon: "copy" },
   { segment: "billing-reviews", group: "catalog", label: "navBilling", title: "billingTitle", icon: "wallet" },
+  { segment: "referrals", group: "catalog", label: "navReferrals", title: "referralsTitle", icon: "users" },
   { segment: "tickets", group: "support", label: "navTickets", title: "ticketsTitle", icon: "ticket" },
   { segment: "support-chat", group: "support", label: "navSupportChat", title: "supportChatMonitorTitle", icon: "chat" },
   { segment: "moderation", group: "support", label: "navModeration", title: "moderationTitle", icon: "list" },

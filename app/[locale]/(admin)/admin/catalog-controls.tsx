@@ -20,6 +20,7 @@ import type { AdminPlanVersion } from "./admin-types";
 import type { PlanLimits } from "@/modules/plans/catalog";
 import { PlanFeatureMatrix } from "./plan-feature-matrix";
 import { PlanLimitsFields, PlanLimitsSummary } from "./plan-limits-fields";
+import { useAdminReauth } from "./use-admin-reauth";
 import styles from "./admin.module.css";
 import workspace from "@/app/workspace.module.css";
 
@@ -87,6 +88,8 @@ export function PlanCatalogControls({ catalog, copy }: { catalog: PlanCatalog; c
 
 function PlanDraftForm({ active, copy, initial }: { active: AdminPlanVersion[]; copy: Copy; initial: AdminPlanVersion }) {
   const router = useRouter();
+  const locale = useLocale();
+  const { handleReauthError, reauthDialog } = useAdminReauth(locale === "id");
   const trigger = useRef<HTMLButtonElement>(null);
   const submitting = useRef(false);
   const [open, setOpen] = useState(false);
@@ -99,8 +102,8 @@ function PlanDraftForm({ active, copy, initial }: { active: AdminPlanVersion[]; 
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
 
-  async function createVersion(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function createVersion(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
     if (submitting.current) return;
     submitting.current = true;
     setBusy(true);
@@ -122,7 +125,8 @@ function PlanDraftForm({ active, copy, initial }: { active: AdminPlanVersion[]; 
       setOpen(false);
       notifySuccess(copy.planVersionCreated);
       router.refresh();
-    } catch {
+    } catch (err) {
+      if (handleReauthError(err, () => createVersion())) return;
       setStatus(copy.requestFailed);
     } finally {
       submitting.current = false;
@@ -221,6 +225,7 @@ function PlanDraftForm({ active, copy, initial }: { active: AdminPlanVersion[]; 
           </div>
         </form>
       </StudioActionDialog>
+      {reauthDialog}
     </>
   );
 }
@@ -228,6 +233,7 @@ function PlanDraftForm({ active, copy, initial }: { active: AdminPlanVersion[]; 
 function PlanVersion({ copy, mode, plan }: { copy: Copy; mode: string; plan: AdminPlanVersion }) {
   const router = useRouter();
   const locale = useLocale();
+  const { handleReauthError, reauthDialog } = useAdminReauth(locale === "id");
   const isId = locale === "id";
   const money = new Intl.NumberFormat(locale, { style: "currency", currency: plan.currency, currencyDisplay: "code" });
   const quantity = formatAdminQuantity(locale, copy.quantity);
@@ -255,7 +261,8 @@ function PlanVersion({ copy, mode, plan }: { copy: Copy; mode: string; plan: Adm
       }, z.object({ id: z.uuid() }));
       notifySuccess(copy.active);
       router.refresh();
-    } catch {
+    } catch (err) {
+      if (handleReauthError(err, async () => { await activate(); })) return;
       return copy.requestFailed;
     } finally {
       setBusy(false);
@@ -346,6 +353,7 @@ function PlanVersion({ copy, mode, plan }: { copy: Copy; mode: string; plan: Adm
           </div>
         )}
       </div>
+      {reauthDialog}
     </article>
   );
 }
@@ -375,9 +383,10 @@ function PlanDodoMappingDialog({
   const [annualProductId, setAnnualProductId] = useState("");
   const [busyInterval, setBusyInterval] = useState<"month" | "year" | null>(null);
   const [error, setError] = useState("");
+  const { handleReauthError, reauthDialog } = useAdminReauth(isId);
 
-  async function mapProduct(event: FormEvent<HTMLFormElement>, billingInterval: "month" | "year") {
-    event.preventDefault();
+  async function mapProduct(event: FormEvent<HTMLFormElement> | null, billingInterval: "month" | "year") {
+    event?.preventDefault();
     if (busyInterval) return;
     const product = (billingInterval === "year" ? annualProductId : monthlyProductId).trim();
     if (!product) return;
@@ -392,7 +401,8 @@ function PlanDodoMappingDialog({
       if (billingInterval === "year") setAnnualProductId("");
       else setMonthlyProductId("");
       router.refresh();
-    } catch {
+    } catch (err) {
+      if (handleReauthError(err, () => mapProduct(null, billingInterval))) return;
       setError(copy.requestFailed);
     } finally {
       setBusyInterval(null);
@@ -494,6 +504,7 @@ function PlanDodoMappingDialog({
           {error && <p className={styles.error} role="alert">{error}</p>}
         </div>
       </StudioActionDialog>
+      {reauthDialog}
     </div>
   );
 }
@@ -501,6 +512,7 @@ function PlanDodoMappingDialog({
 function PlanFeaturesEditDialog({ copy, plan }: { copy: Copy; plan: AdminPlanVersion }) {
   const router = useRouter();
   const locale = useLocale();
+  const { handleReauthError, reauthDialog } = useAdminReauth(locale === "id");
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [limits, setLimits] = useState<PlanLimits>(plan.limits);
@@ -513,8 +525,8 @@ function PlanFeaturesEditDialog({ copy, plan }: { copy: Copy; plan: AdminPlanVer
     setOpen(true);
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function submit(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
     if (busy) return;
     setBusy(true);
     setError("");
@@ -527,7 +539,8 @@ function PlanFeaturesEditDialog({ copy, plan }: { copy: Copy; plan: AdminPlanVer
       setOpen(false);
       notifySuccess(copy.planFeaturesSaved);
       router.refresh();
-    } catch {
+    } catch (err) {
+      if (handleReauthError(err, () => submit())) return;
       setError(copy.requestFailed);
     } finally {
       setBusy(false);
@@ -572,6 +585,7 @@ function PlanFeaturesEditDialog({ copy, plan }: { copy: Copy; plan: AdminPlanVer
           </div>
         </form>
       </StudioActionDialog>
+      {reauthDialog}
     </>
   );
 }

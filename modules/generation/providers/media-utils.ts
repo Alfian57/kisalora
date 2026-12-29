@@ -23,8 +23,23 @@ export async function readSafeFileBuffer(
       });
     }
     const buf = Buffer.allocUnsafe(info.size);
-    const { bytesRead } = await handle.read(buf, 0, info.size, 0);
-    return buf.subarray(0, bytesRead);
+    let offset = 0;
+    while (offset < info.size) {
+      const { bytesRead } = await handle.read(buf, offset, info.size - offset, offset);
+      if (bytesRead === 0) break;
+      offset += bytesRead;
+    }
+    if (offset !== info.size) {
+      throw new ProviderApiError({
+        provider,
+        message: "Reference media file ended unexpectedly while reading.",
+        status: 422,
+        code: "REFERENCE_UNREADABLE",
+        category: "BAD_REQUEST",
+        shouldFailover: false,
+      });
+    }
+    return buf;
   } finally {
     await handle.close();
   }

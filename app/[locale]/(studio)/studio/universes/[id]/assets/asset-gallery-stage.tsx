@@ -54,6 +54,8 @@ export function AssetGalleryStage({
   folders,
   archivedView,
   editable,
+  isOwner = false,
+  provider = "mock",
   pagination,
   copy,
   loadingLabel,
@@ -73,6 +75,8 @@ export function AssetGalleryStage({
   folders: string[];
   archivedView: boolean;
   editable: boolean;
+  isOwner?: boolean;
+  provider?: "mock" | "live";
   pagination: AssetPaginationInfo;
   copy: typeof messages.assets;
   loadingLabel: string;
@@ -91,10 +95,11 @@ export function AssetGalleryStage({
   const [prevItemIdsKey, setPrevItemIdsKey] = useState(itemIdsKey);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [lastSelectedId, setLastSelectedId] = useState<string | null>(null);
-  const [busyAction, setBusyAction] = useState<"" | "zip" | "approve" | "archive" | "restore" | "move">("");
+  const [busyAction, setBusyAction] = useState<"" | "zip" | "approve" | "archive" | "restore" | "move" | "delete" | "collage">("");
   const [moveOpen, setMoveOpen] = useState(false);
   const [folderDraft, setFolderDraft] = useState("");
   const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
 
   if (itemIdsKey !== prevItemIdsKey) {
     setPrevItemIdsKey(itemIdsKey);
@@ -106,6 +111,16 @@ export function AssetGalleryStage({
   const selectedItems = useMemo(() => items.filter((item) => selectedSet.has(item.id)), [items, selectedSet]);
   const allSelected = items.length > 0 && selectedIds.length === items.length;
   const hasDraftSelected = selectedItems.some((item) => !item.approved && !item.archived);
+  const collageCandidateIds = useMemo(
+    () =>
+      selectedItems
+        .filter((item) => item.assetType === "image" && item.approved && !item.archived)
+        .map((item) => item.id),
+    [selectedItems],
+  );
+  const canBuildCollage =
+    isOwner && editable && !archivedView && collageCandidateIds.length >= 2 && collageCandidateIds.length <= 4
+    && collageCandidateIds.length === selectedItems.length;
 
   const previewItems = useMemo(() => {
     if (currentPreviewItem && !items.some((item) => item.id === currentPreviewItem.id)) {
@@ -174,8 +189,32 @@ export function AssetGalleryStage({
     }
   }
 
+  async function buildCollage() {
+    if (!canBuildCollage || busyAction) return;
+    setBusyAction("collage");
+    try {
+      const res = await fetch(`/api/v1/universes/${encodeURIComponent(universeId)}/collage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ assetIds: collageCandidateIds }),
+      });
+      if (!res.ok) {
+        notifyError(copy.collageFailed);
+        return;
+      }
+      notifySuccess(copy.collageCreated);
+      setSelectedIds([]);
+      setLastSelectedId(null);
+      router.refresh();
+    } catch {
+      notifyError(copy.collageFailed);
+    } finally {
+      setBusyAction("");
+    }
+  }
+
   async function runBulk(
-    action: "approve" | "archive" | "restore" | "move",
+    action: "approve" | "archive" | "restore" | "move" | "delete",
     folder?: string,
   ) {
     if (!selectedIds.length || busyAction) return;
@@ -190,7 +229,7 @@ export function AssetGalleryStage({
         body: JSON.stringify(payload),
       });
       if (!res.ok) {
-        notifyError(copy.bulkFailed);
+        notifyError(action === "delete" ? copy.deletePermanentFailed : copy.bulkFailed);
         return;
       }
       const json = (await res.json()) as {
@@ -199,9 +238,9 @@ export function AssetGalleryStage({
       const updated = json.data?.updated ?? 0;
       const blocked = json.data?.blockedIds?.length ?? 0;
 
-      if (action === "archive" && blocked > 0 && updated === 0) {
-        notifyError(copy.bulkAllBlocked);
-      } else if (action === "archive" && blocked > 0) {
+      if ((action === "archive" || action === "delete") && blocked > 0 && updated === 0) {
+        notifyError(action === "delete" ? copy.deletePermanentInUse : copy.bulkAllBlocked);
+      } else if ((action === "archive" || action === "delete") && blocked > 0) {
         notifySuccess(tAssets("bulkPartialBlocked", { updated, blocked }));
       } else if (updated === 0) {
         notifySuccess(copy.bulkNoneChanged);
@@ -210,6 +249,7 @@ export function AssetGalleryStage({
       }
 
       setArchiveConfirmOpen(false);
+      setDeleteConfirmOpen(false);
       setMoveOpen(false);
       setSelectedIds([]);
       setLastSelectedId(null);
@@ -344,16 +384,39 @@ export function AssetGalleryStage({
                 </button>
               )}
 
-              {editable && (archivedView ? (
+              {canBuildCollage && (
                 <button
                   type="button"
                   className={css.bulkBtn}
                   disabled={Boolean(busyAction)}
-                  onClick={() => void runBulk("restore")}
+                  onClick={() => void buildCollage()}
                 >
-                  <Icon name="history" size={14} />
-                  <span>{copy.restoreAll}</span>
+                  <Icon name="grid" size={14} />
+                  <span>{busyAction === "collage" ? copy.buildingCollage : copy.buildCollage}</span>
                 </button>
+              )}
+
+              {editable && (archivedView ? (
+                <>
+                  <button
+                    type="button"
+                    className={css.bulkBtn}
+                    disabled={Boolean(busyAction)}
+                    onClick={() => void runBulk("restore")}
+                  >
+                    <Icon name="history" size={14} />
+                    <span>{copy.restoreAll}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={css.bulkBtnDanger}
+                    disabled={Boolean(busyAction)}
+                    onClick={() => setDeleteConfirmOpen(true)}
+                  >
+                    <Icon name="trash" size={14} />
+                    <span>{copy.deletePermanentAll}</span>
+                  </button>
+                </>
               ) : (
                 <button
                   type="button"
@@ -486,6 +549,8 @@ export function AssetGalleryStage({
         copy={copy}
         approvedLabel={approvedLabel}
         draftLabel={draftLabel}
+        canInpaint={isOwner && editable}
+        provider={provider}
         onClose={() => onPreviewIdChange(null)}
         onNavigate={(nextId) => onPreviewIdChange(nextId)}
         onToggleSelect={(id) => toggleOne(id)}
@@ -569,6 +634,34 @@ export function AssetGalleryStage({
           >
             <Icon name="archive" size={14} />
             {copy.archiveAll}
+          </button>
+        </div>
+      </StudioActionDialog>
+
+      <StudioActionDialog
+        open={deleteConfirmOpen}
+        busy={busyAction === "delete"}
+        title={tAssets("deletePermanentTitle", { count: selectedIds.length })}
+        description={copy.deletePermanentBody}
+        onClose={() => setDeleteConfirmOpen(false)}
+      >
+        <div className={dialogStyles.actions}>
+          <button
+            type="button"
+            className={prodCss.btn}
+            disabled={busyAction === "delete"}
+            onClick={() => setDeleteConfirmOpen(false)}
+          >
+            {dCopy("cancel")}
+          </button>
+          <button
+            type="button"
+            className={dialogStyles.destructive}
+            disabled={busyAction === "delete"}
+            onClick={() => void runBulk("delete")}
+          >
+            <Icon name="trash" size={14} />
+            {copy.deletePermanentAll}
           </button>
         </div>
       </StudioActionDialog>

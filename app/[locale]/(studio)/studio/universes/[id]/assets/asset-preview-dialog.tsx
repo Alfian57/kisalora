@@ -31,6 +31,8 @@ export function AssetPreviewDialog({
   copy,
   approvedLabel,
   draftLabel,
+  canInpaint = false,
+  provider = "mock",
   onClose,
   onNavigate,
   onToggleSelect,
@@ -42,6 +44,8 @@ export function AssetPreviewDialog({
   copy: typeof messages.assets;
   approvedLabel: string;
   draftLabel: string;
+  canInpaint?: boolean;
+  provider?: "mock" | "live";
   onClose: () => void;
   onNavigate: (nextId: string) => void;
   onToggleSelect: (id: string) => void;
@@ -237,7 +241,7 @@ export function AssetPreviewDialog({
         </div>
 
         <div className={css.previewFootGroup}>
-          {item.assetType === "image" && !item.archived && (
+          {canInpaint && item.assetType === "image" && item.approved && !item.archived && (
             <button
               type="button"
               className={css.bulkBtn}
@@ -257,11 +261,12 @@ export function AssetPreviewDialog({
           </a>
         </div>
       </footer>
-      {inpaintOpen && item.assetType === "image" && (
+      {inpaintOpen && canInpaint && item.assetType === "image" && item.approved && !item.archived && (
         <InpaintMaskDialog
           open={inpaintOpen}
           assetId={item.id}
           assetName={item.name}
+          provider={provider}
           onClose={() => setInpaintOpen(false)}
         />
       )}

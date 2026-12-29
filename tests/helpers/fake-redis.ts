@@ -261,6 +261,18 @@ export class FakeRedis implements RedisLike {
         );
         return pipe;
       },
+      expire: (key, seconds) => {
+        ops.push(async () => {
+          this.assertUp();
+          const entry = this.strings.get(key);
+          if (entry) {
+            entry.expiresAt = this.now() + seconds * 1_000;
+            return 1;
+          }
+          return 0;
+        });
+        return pipe;
+      },
       del: (...keys) => {
         ops.push(() => this.del(...keys));
         return pipe;

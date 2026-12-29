@@ -28,6 +28,7 @@ import {
   findExistingIdempotentJob,
   selectCharacterImageModel,
 } from "./character-slot";
+import { getModelRegistryEntry, resolveEffectiveDurationSeconds } from "./model-registry";
 import { resolveElevenLabsVoiceId } from "./providers/elevenlabs";
 import { createQuote, listModels, submitJob } from "./service";
 import {
@@ -488,13 +489,25 @@ export async function promoteShotPreviewToProduction(
   }
 
   return editUniverseContent(ownerId, shotMeta.universeId, async (tx) => {
+    const [currentShot] = await tx
+      .select({ id: shots.id, production: shots.production })
+      .from(shots)
+      .where(and(eq(shots.id, shotMeta.shotId), isNull(shots.deletedAt)))
+      .for("update");
+    if (!currentShot) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    const liveAssetId =
+      kind === "picture" ? currentShot.production?.previewPictureId : currentShot.production?.previewVideoId;
+    if (!liveAssetId) {
+      throw new ApiError(422, "PREVIEW_NOT_FOUND", "errors.validation");
+    }
+
     const expectedType = kind === "picture" ? "image" : "video";
     const [asset] = await tx
       .select({ id: storedImages.id, approvedAt: storedImages.approvedAt })
       .from(storedImages)
       .where(
         and(
-          eq(storedImages.id, targetAssetId),
+          eq(storedImages.id, liveAssetId),
           eq(storedImages.universeId, shotMeta.universeId),
           eq(storedImages.assetType, expectedType),
           isNotNull(storedImages.readyAt),
@@ -512,7 +525,7 @@ export async function promoteShotPreviewToProduction(
         .where(eq(storedImages.id, asset.id));
     }
 
-    const existingTakeIds = shotMeta.production?.takeIds ?? [];
+    const existingTakeIds = currentShot.production?.takeIds ?? [];
     const nextTakeIds = existingTakeIds.includes(asset.id)
       ? existingTakeIds
       : [...existingTakeIds, asset.id].slice(0, 16);
@@ -521,10 +534,11 @@ export async function promoteShotPreviewToProduction(
       .update(shots)
       .set({
         production: {
-          ...(shotMeta.production ?? {}),
+          ...(currentShot.production ?? {}),
           ...(kind === "picture" ? { pictureId: asset.id } : { videoId: asset.id }),
           takeIds: nextTakeIds,
         },
+        revision: sql`${shots.revision} + 1`,
       })
       .where(eq(shots.id, shotMeta.shotId));
 
@@ -968,6 +982,9 @@ export async function runPreProductionConsistencyTest(
     }
   }
 
+  const previewModel = getModelRegistryEntry("video-preview-4s");
+  const maxPreviewRefs = previewModel?.capabilities.maxReferences ?? 1;
+
   let approvedRefs: string[] = [];
   if (refCandidates.length > 0) {
     const valid = await db
@@ -985,10 +1002,13 @@ export async function runPreProductionConsistencyTest(
         ),
       );
     const validSet = new Set(valid.map((v) => v.id));
-    approvedRefs = refCandidates.filter((id) => validSet.has(id)).slice(0, 2);
+    approvedRefs = refCandidates.filter((id) => validSet.has(id)).slice(0, maxPreviewRefs);
   }
 
-  const durationSeconds = Math.min(6, Math.max(4, Math.round(input.durationSeconds ?? 4)));
+  const requestedDuration = Math.min(6, Math.max(4, Math.round(input.durationSeconds ?? 4)));
+  const durationSeconds = previewModel
+    ? resolveEffectiveDurationSeconds(previewModel.capabilities, requestedDuration)
+    : requestedDuration;
   const subject = charName || "the lead character";
   const setting = locName || "the primary location";
   const prompt = [
@@ -1001,6 +1021,27 @@ export async function runPreProductionConsistencyTest(
     .filter(Boolean)
     .join(" ")
     .slice(0, 1600);
+
+  const fullKey = !input.quoteOnly && idempotencyKey
+    ? buildScopedIdempotencyKey("constest", [
+        universeId,
+        input.characterVersionId ?? "none",
+        input.locationVersionId ?? "none",
+        idempotencyKey,
+      ])
+    : null;
+  if (fullKey) {
+    const existingBeforeQuote = await findExistingIdempotentJob(db, ownerId, fullKey);
+    if (existingBeforeQuote) {
+      return {
+        jobId: existingBeforeQuote.jobId,
+        status: existingBeforeQuote.status,
+        creditsReserved: existingBeforeQuote.creditsReserved,
+        modelCode: existingBeforeQuote.modelCode,
+        referenceCount: approvedRefs.length,
+      };
+    }
+  }
 
   const folder = project.projectLanguage === "id" ? "Uji Konsistensi" : "Consistency Tests";
   const quote = await createQuote(db, ownerId, {
@@ -1028,27 +1069,17 @@ export async function runPreProductionConsistencyTest(
     return { quote, modelCode: "video-preview-4s", referenceIds: approvedRefs };
   }
 
-  const fullKey = buildScopedIdempotencyKey("constest", [
+  const resolvedKey = fullKey ?? buildScopedIdempotencyKey("constest", [
     universeId,
     input.characterVersionId ?? "none",
     input.locationVersionId ?? "none",
-    idempotencyKey ?? quote.quoteId,
+    quote.quoteId,
   ]);
-  const existing = await findExistingIdempotentJob(db, ownerId, fullKey);
-  if (existing) {
-    return {
-      jobId: existing.jobId,
-      status: existing.status,
-      creditsReserved: existing.creditsReserved,
-      modelCode: existing.modelCode,
-      referenceCount: approvedRefs.length,
-    };
-  }
   const job = await submitJob(
     db,
     ownerId,
     { quoteId: quote.quoteId, acknowledgedWarningIds: quote.warnings.map((w) => w.id) },
-    fullKey,
+    resolvedKey,
   );
   return {
     jobId: job.jobId,

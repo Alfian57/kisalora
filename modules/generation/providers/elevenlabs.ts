@@ -1,6 +1,8 @@
 import { writeFile } from "node:fs/promises";
 import type { Database } from "@/db/connect";
+import { cacheGetRaw } from "@/lib/cache/cache-service";
 import { getProviderMediaHostSuffixes } from "@/lib/config";
+import { readZipArchive } from "@/modules/export/zip-reader";
 import { findCuratedVoice } from "@/modules/voice/catalog";
 import {
   getModelRegistryEntry,
@@ -16,6 +18,7 @@ import {
 } from "./key-pool";
 import { readSafeFileBuffer } from "./media-utils";
 import type {
+  ExtractedStemFile,
   MediaAsyncPollResult,
   MediaExecutionOutcome,
   MediaGenerationInput,
@@ -24,8 +27,7 @@ import type {
 
 export type ModelCode = string;
 
-const DEFAULT_ELEVENLABS_VOICE_ID = () =>
-  process.env.ELEVENLABS_DEFAULT_VOICE_ID?.trim() || "21m00Tcm4TlvDq8ikWAM";
+const DEFAULT_ELEVENLABS_VOICE_ID = "21m00Tcm4TlvDq8ikWAM";
 
 export const ELEVENLABS_VOICE_NAME_TO_ID: Record<string, string> = {
   rachel: "21m00Tcm4TlvDq8ikWAM",
@@ -43,7 +45,7 @@ export const ELEVENLABS_VOICE_NAME_TO_ID: Record<string, string> = {
 
 export function resolveElevenLabsVoiceId(raw?: string | null): string {
   const value = raw?.trim();
-  if (!value || value.toLowerCase() === "default") return DEFAULT_ELEVENLABS_VOICE_ID();
+  if (!value || value.toLowerCase() === "default") return DEFAULT_ELEVENLABS_VOICE_ID;
   const mapped = ELEVENLABS_VOICE_NAME_TO_ID[value.toLowerCase()];
   if (mapped) return mapped;
   const curated = findCuratedVoice(value);
@@ -51,7 +53,57 @@ export function resolveElevenLabsVoiceId(raw?: string | null): string {
     return ELEVENLABS_VOICE_NAME_TO_ID[curated.code] ?? curated.providerVoiceId;
   }
   if (/^[A-Za-z0-9]{16,36}$/.test(value)) return value;
-  return DEFAULT_ELEVENLABS_VOICE_ID();
+  return DEFAULT_ELEVENLABS_VOICE_ID;
+}
+
+const DEFAULT_DIALOGUE_VOICES = [
+  "Rachel",
+  "Adam",
+  "Bella",
+  "Antoni",
+  "Elli",
+  "Josh",
+  "Charlotte",
+  "Sam",
+] as const;
+
+export function resolveDialogueVoiceInputs(
+  lines: ReadonlyArray<{ text: string; voiceId?: string | null; speaker?: string }>,
+  fallbackVoice?: string | null,
+): Array<{ text: string; voiceId: string; speaker?: string }> {
+  const speakerVoices = new Map<string, string>();
+  let fallbackIndex = 0;
+  return lines.map((line) => {
+    const rawVoice = line.voiceId?.trim();
+    const explicit = rawVoice && rawVoice.toLowerCase() !== "default" ? rawVoice : null;
+    const speakerKey = line.speaker?.trim().toLowerCase();
+    let chosenVoice: string;
+    if (explicit) {
+      chosenVoice = explicit;
+      if (speakerKey && !speakerVoices.has(speakerKey)) {
+        speakerVoices.set(speakerKey, explicit);
+      }
+    } else if (speakerKey) {
+      const existing = speakerVoices.get(speakerKey);
+      if (existing) {
+        chosenVoice = existing;
+      } else {
+        chosenVoice = DEFAULT_DIALOGUE_VOICES[speakerVoices.size % DEFAULT_DIALOGUE_VOICES.length]!;
+        speakerVoices.set(speakerKey, chosenVoice);
+      }
+    } else {
+      chosenVoice =
+        fallbackVoice && fallbackVoice.trim().toLowerCase() !== "default"
+          ? fallbackVoice.trim()
+          : DEFAULT_DIALOGUE_VOICES[fallbackIndex % DEFAULT_DIALOGUE_VOICES.length]!;
+      fallbackIndex += 1;
+    }
+    return {
+      text: line.text,
+      voiceId: resolveElevenLabsVoiceId(chosenVoice),
+      ...(line.speaker ? { speaker: line.speaker } : {}),
+    };
+  });
 }
 
 export function isKnownElevenLabsVoice(value: string): boolean {
@@ -231,7 +283,8 @@ export const elevenLabsMediaAdapter: MediaProviderAdapter = {
         const src = input.audioReference ?? input.videoReference!;
         const buf = await readSafeFileBuffer(src.path, 50_000_000, "elevenlabs");
         const form = new FormData();
-        form.append("file", new Blob([new Uint8Array(buf)], { type: src.mime }), "source.mp3");
+        const dubFilename = src.mime.startsWith("video/") ? "source.mp4" : "source.mp3";
+        form.append("file", new Blob([new Uint8Array(buf)], { type: src.mime }), dubFilename);
         form.append("target_lang", targetLanguage);
         if (input.parameters.sourceLanguage) form.append("source_lang", input.parameters.sourceLanguage);
         form.append("mode", "automatic");
@@ -261,6 +314,7 @@ export const elevenLabsMediaAdapter: MediaProviderAdapter = {
     const { result, keyId } = await executeWithProviderKey(db, "elevenlabs", async ({ secret: apiKey }) => {
       let audioBytes: Buffer;
       let extraMeta: Record<string, unknown> | undefined;
+      let additionalStems: ExtractedStemFile[] | undefined;
 
       if (operation === "tts") {
         const voiceId = resolveElevenLabsVoiceId(input.parameters.voiceProfileCode);
@@ -288,12 +342,15 @@ export const elevenLabsMediaAdapter: MediaProviderAdapter = {
         audioBytes = Buffer.from(await res.arrayBuffer());
       } else if (operation === "dialogue") {
         const dialogueModel = providerModelId || "eleven_v3";
-        const inputs = (input.parameters.dialogueInputs?.length
-          ? input.parameters.dialogueInputs
-          : [{ text: input.parameters.text ?? input.parameters.prompt ?? "", voiceId: input.parameters.voiceProfileCode ?? "Rachel" }]
-        ).map((line) => ({
+        const resolvedLines = resolveDialogueVoiceInputs(
+          input.parameters.dialogueInputs?.length
+            ? input.parameters.dialogueInputs
+            : [{ text: input.parameters.text ?? input.parameters.prompt ?? "", voiceId: input.parameters.voiceProfileCode ?? "Rachel" }],
+          input.parameters.voiceProfileCode,
+        );
+        const inputs = resolvedLines.map((line) => ({
           text: sanitizeTtsText(line.text, dialogueModel),
-          voice_id: resolveElevenLabsVoiceId(line.voiceId),
+          voice_id: line.voiceId,
         }));
         const res = await fetch(`${baseUrl}/v1/text-to-dialogue?output_format=mp3_44100_128`, {
           method: "POST",
@@ -391,7 +448,83 @@ export const elevenLabsMediaAdapter: MediaProviderAdapter = {
           signal: AbortSignal.timeout(180_000),
         });
         if (!res.ok) await parseErrorAndThrow(res, "ElevenLabs Stem Separation");
-        audioBytes = Buffer.from(await res.arrayBuffer());
+        const rawPayload = Buffer.from(await res.arrayBuffer());
+        const isZip =
+          Boolean(res.headers.get("content-type")?.toLowerCase().includes("zip"))
+          || (
+            rawPayload.length >= 4
+            && rawPayload[0] === 0x50
+            && rawPayload[1] === 0x4b
+            && rawPayload[2] === 0x03
+            && rawPayload[3] === 0x04
+          );
+        if (isZip) {
+          let entries;
+          try {
+            entries = readZipArchive(rawPayload, {
+              maxEntries: 16,
+              maxTotalUncompressedBytes: 150_000_000,
+              maxEntryBytes: 60_000_000,
+            });
+          } catch (zipErr) {
+            throw new ProviderApiError({
+              provider: "elevenlabs",
+              message: `ElevenLabs stem separation returned an invalid ZIP archive: ${zipErr instanceof Error ? zipErr.message : String(zipErr)}`,
+              status: 502,
+              code: "ELEVENLABS_INVALID_RESPONSE",
+              category: "PROVIDER_OUTAGE",
+              shouldFailover: false,
+            });
+          }
+          const audioExtPattern = /\.(mp3|wav|flac|ogg|m4a)$/i;
+          const stemEntries = [...entries.values()]
+            .filter((entry) => audioExtPattern.test(entry.path) && entry.data.length > 0)
+            .sort((a, b) => {
+              const aVocals = /vocals?/i.test(a.path) ? 0 : 1;
+              const bVocals = /vocals?/i.test(b.path) ? 0 : 1;
+              if (aVocals !== bVocals) return aVocals - bVocals;
+              return a.path.localeCompare(b.path);
+            });
+          if (stemEntries.length === 0) {
+            throw new ProviderApiError({
+              provider: "elevenlabs",
+              message: "ElevenLabs stem separation ZIP contained no audio stems.",
+              status: 502,
+              code: "ELEVENLABS_EMPTY_OUTPUT",
+              category: "PROVIDER_OUTAGE",
+              shouldFailover: false,
+            });
+          }
+          const primary = stemEntries[0]!;
+          const stemMeta = (entryPath: string) => {
+            const base = entryPath.split("/").pop() ?? entryPath;
+            const dot = base.lastIndexOf(".");
+            const rawLabel = dot > 0 ? base.slice(0, dot) : base;
+            const ext = dot > 0 ? base.slice(dot + 1).toLowerCase() : "mp3";
+            return {
+              label: rawLabel.replace(/[_-]+/g, " ").trim().slice(0, 60) || "Stem",
+              ext,
+            };
+          };
+          const primaryMeta = stemMeta(primary.path);
+          audioBytes = primary.data;
+          const extras: ExtractedStemFile[] = [];
+          for (let i = 1; i < stemEntries.length; i += 1) {
+            const extraEntry = stemEntries[i]!;
+            const info = stemMeta(extraEntry.path);
+            const stemPath = `${directOutputPath}.stem-${i}`;
+            await writeFile(stemPath, extraEntry.data, { flag: "wx", mode: 0o640 });
+            extras.push({ label: info.label, tempPath: stemPath, ext: info.ext, bytes: extraEntry.data.length });
+          }
+          if (extras.length > 0) additionalStems = extras;
+          extraMeta = {
+            primaryStemLabel: primaryMeta.label,
+            stemCount: stemEntries.length,
+            stemLabels: [primaryMeta.label, ...extras.map((s) => s.label)],
+          };
+        } else {
+          audioBytes = rawPayload;
+        }
       } else if (operation === "audio_isolation") {
         if (!input.audioReference) {
           throw new ProviderApiError({
@@ -446,7 +579,10 @@ export const elevenLabsMediaAdapter: MediaProviderAdapter = {
         if (!res.ok) await parseErrorAndThrow(res, "ElevenLabs Voice Changer");
         audioBytes = Buffer.from(await res.arrayBuffer());
       } else if (operation === "voice_design") {
-        const voiceDescription = input.parameters.voiceDescription || input.parameters.prompt || input.parameters.text || "";
+        const rawDesc = (input.parameters.voiceDescription || input.parameters.prompt || input.parameters.text || "").trim();
+        const voiceDescription = rawDesc.length >= 20
+          ? rawDesc.slice(0, 1000)
+          : `${rawDesc || "Expressive character"} — natural cinematic acting voice with clear diction.`.slice(0, 1000);
         const sampleText =
           input.parameters.sampleText
           || "Welcome to Kisalora Studio, where every world begins with a story and every character speaks with a distinct voice.";
@@ -499,7 +635,7 @@ export const elevenLabsMediaAdapter: MediaProviderAdapter = {
         });
       }
       await writeFile(directOutputPath, audioBytes, { flag: "wx", mode: 0o640 });
-      return { bytesWritten: audioBytes.length, extraMeta };
+      return { bytesWritten: audioBytes.length, extraMeta, additionalStems };
     });
 
     return {
@@ -508,6 +644,7 @@ export const elevenLabsMediaAdapter: MediaProviderAdapter = {
       keyId,
       bytesWritten: result.bytesWritten,
       extraMeta: result.extraMeta,
+      ...(result.additionalStems?.length ? { additionalStems: result.additionalStems } : {}),
     };
   },
 
@@ -633,7 +770,15 @@ export const elevenLabsMediaAdapter: MediaProviderAdapter = {
         }
       }
 
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      // Poll sleep in 250ms steps so a Redis webhook wake hint cuts latency immediately.
+      const sleepUntil = Date.now() + delayMs;
+      while (Date.now() < sleepUntil) {
+        const wake = await cacheGetRaw("elevenlabs-webhook-wake", requestId).catch(() => null);
+        if (wake) break;
+        const remaining = sleepUntil - Date.now();
+        if (remaining <= 0) break;
+        await new Promise((resolve) => setTimeout(resolve, Math.min(250, remaining)));
+      }
       delayMs = Math.min(10_000, Math.round(delayMs * 1.4));
     }
 
@@ -710,6 +855,46 @@ export async function transcribeElevenLabsScribe(
     text: (result.text ?? "").trim(),
     words,
   };
+}
+
+export async function createElevenLabsVoiceFromPreview(
+  db: Database,
+  input: { name: string; description: string; generatedVoiceId: string },
+): Promise<{ voiceId: string }> {
+  const config = await getEffectiveProviderConfig(db, "elevenlabs");
+  const baseUrl = buildElevenLabsApiBaseUrl(config.endpointConfig);
+  const voiceName = input.name.trim().slice(0, 100) || "Kisalora Character Voice";
+  const rawDesc = input.description.trim();
+  const voiceDescription = rawDesc.length >= 20
+    ? rawDesc.slice(0, 1000)
+    : `${rawDesc || voiceName} — custom cinematic character voice created in Kisalora Studio.`.slice(0, 1000);
+
+  const { result } = await executeWithProviderKey(db, "elevenlabs", async ({ secret: apiKey }) => {
+    const res = await fetch(`${baseUrl}/v1/text-to-voice`, {
+      method: "POST",
+      headers: { "xi-api-key": apiKey, "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        voice_name: voiceName,
+        voice_description: voiceDescription,
+        generated_voice_id: input.generatedVoiceId.trim(),
+      }),
+      signal: AbortSignal.timeout(45_000),
+    });
+    if (!res.ok) await parseErrorAndThrow(res, "ElevenLabs Create Voice From Preview");
+    const json = (await res.json()) as { voice_id?: string };
+    if (!json.voice_id?.trim()) {
+      throw new ProviderApiError({
+        provider: "elevenlabs",
+        message: "Missing voice_id from ElevenLabs create-voice-from-preview.",
+        status: 502,
+        code: "ELEVENLABS_INVALID_RESPONSE",
+        category: "PROVIDER_OUTAGE",
+        shouldFailover: false,
+      });
+    }
+    return json.voice_id.trim();
+  });
+  return { voiceId: result };
 }
 
 export async function testElevenLabsConnection(db: Database): Promise<{

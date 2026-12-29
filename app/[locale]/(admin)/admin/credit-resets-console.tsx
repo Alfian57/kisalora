@@ -17,6 +17,7 @@ import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { planCodes, type PlanCode } from "@/modules/plans/catalog";
 import { adminRequest } from "./admin-api";
 import { AdminEmpty, AdminHeading, AdminStatus } from "./admin-ui";
+import { useAdminReauth } from "./use-admin-reauth";
 import styles from "./admin.module.css";
 
 export type CreditResetRunView = {
@@ -69,6 +70,7 @@ export function CreditResetsConsole({
   const [confirmDelete, setConfirmDelete] = useState<CreditResetScheduleView | null>(null);
   const [runningId, setRunningId] = useState<string | null>(null);
   const pagedSchedules = useClientPagination(schedules, 10);
+  const { handleReauthError, reauthDialog } = useAdminReauth(isId);
 
   async function reload() {
     const res = await fetch("/api/v1/admin/credit-resets", { cache: "no-store" });
@@ -99,7 +101,8 @@ export function CreditResetsConsole({
           : `Reset completed: ${res.run.replenishedUsers} users replenished (+${res.run.totalCreditsGranted} credits).`,
       );
       router.refresh();
-    } catch {
+    } catch (err) {
+      if (handleReauthError(err, async () => { await runNow(scheduleId); })) return;
       return isId ? "Gagal menjalankan reset kredit." : "Failed to execute credit reset.";
     } finally {
       setRunningId(null);
@@ -115,7 +118,8 @@ export function CreditResetsConsole({
       );
       await reload();
       notifySuccess(isId ? "Status jadwal diperbarui." : "Schedule updated.");
-    } catch {
+    } catch (err) {
+      if (handleReauthError(err, () => toggleActive(item))) return;
       notifyError(isId ? "Gagal memperbarui jadwal." : "Failed to update schedule.");
     }
   }
@@ -125,7 +129,8 @@ export function CreditResetsConsole({
       await adminRequest(`/api/v1/admin/credit-resets/${id}`, { method: "DELETE" }, z.unknown());
       setSchedules((prev) => prev.filter((s) => s.id !== id));
       notifySuccess(isId ? "Jadwal dihapus." : "Schedule deleted.");
-    } catch {
+    } catch (err) {
+      if (handleReauthError(err, async () => { await removeSchedule(id); })) return;
       return isId ? "Gagal menghapus jadwal." : "Failed to delete schedule.";
     }
   }
@@ -286,6 +291,7 @@ export function CreditResetsConsole({
           onClose={() => setConfirmDelete(null)}
         />
       )}
+      {reauthDialog}
     </div>
   );
 }
@@ -313,13 +319,14 @@ function CreateResetScheduleDialog({
   const [sendEmailNotice, setSendEmailNotice] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const { handleReauthError, reauthDialog } = useAdminReauth(isId);
 
   function togglePlan(code: PlanCode) {
     setSelectedPlans((prev) => (prev.includes(code) ? prev.filter((p) => p !== code) : [...prev, code]));
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function submit(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
     if (busy || !name.trim()) return;
     setBusy(true);
     setError("");
@@ -353,7 +360,8 @@ function CreateResetScheduleDialog({
           : "Bonus credit reset schedule created (Asia/Jakarta UTC+7).",
       );
       await onCreated();
-    } catch {
+    } catch (err) {
+      if (handleReauthError(err, () => submit())) return;
       const msg = isId ? "Gagal membuat jadwal reset kredit." : "Failed to create credit reset schedule.";
       setError(msg);
       notifyError(msg);
@@ -363,6 +371,7 @@ function CreateResetScheduleDialog({
   }
 
   return (
+    <>
     <StudioActionDialog
       open={open}
       wide
@@ -464,5 +473,7 @@ function CreateResetScheduleDialog({
         </div>
       </form>
     </StudioActionDialog>
+    {reauthDialog}
+    </>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { z } from "zod";
+import { listEnvelopeSchema } from "@/lib/api-envelope";
 import { captionResultSchema } from "@/modules/generation/caption-contracts";
 import { timelineInput, type Snapshot } from "@/modules/timeline/contracts";
 import { FieldCaption } from "@/app/form-fields";
@@ -13,7 +14,7 @@ import { type Clip, type Composition } from "@/modules/timeline/composition";
 import { fits, locked, replaceCaptionsInRange } from "@/modules/timeline/editing";
 import { captionClipsToSrt, cuesToCaptionClips, parseSubtitles } from "@/modules/timeline/srt";
 import type { TextPreset } from "@/modules/timeline/text";
-import { RequestError, requestData } from "./requests";
+import { RequestError, requestData, requestEnvelope } from "./requests";
 import { Tool } from "./controls";
 import styles from "./editor.module.css";
 
@@ -29,6 +30,9 @@ const quoteResponseSchema = z.object({
 
 const generationAccepted = z.object({ jobId: z.uuid() });
 const captionJob = z.object({ status: z.string(), result: captionResultSchema.nullable() });
+const captionJobListEnvelope = listEnvelopeSchema(
+  z.object({ id: z.uuid(), feature: z.string().nullable(), status: z.string() }),
+);
 const CAPTION_PRESETS: readonly TextPreset[] = ["karaoke", "subtitle", "lowerThird", "badge"];
 const CAPTION_LANGUAGES = ["auto", "en", "id", "ja", "ko", "es", "fr"] as const;
 
@@ -113,11 +117,16 @@ export function CaptionTools({
   useEffect(() => {
     if (!owner || !aiAutoCaption) return;
     let active = true;
-    void fetch(`/api/v1/generation/jobs?storyId=${storyId}`).then((response) => response.json()).then((json: unknown) => {
-      const parsed = z.object({ data: z.object({ items: z.array(z.object({ id: z.uuid(), feature: z.string().nullable(), status: z.string() })) }) }).safeParse(json);
-      const latest = parsed.success ? parsed.data.data.items.find((item) => item.feature === "auto-caption" && ["QUEUED", "PROCESSING", "SAVING", "COMPLETED"].includes(item.status)) : null;
-      if (active && latest) setJobId(latest.id);
-    }).catch(() => undefined);
+    void requestEnvelope(`/api/v1/generation/jobs?storyId=${encodeURIComponent(storyId)}`, captionJobListEnvelope)
+      .then((envelope) => {
+        if (!active) return;
+        const captionJobs = envelope.data.filter((item) => item.feature === "auto-caption");
+        const inFlight = captionJobs.find((item) => ["QUEUED", "PROCESSING", "SAVING"].includes(item.status));
+        const completed = captionJobs.find((item) => item.status === "COMPLETED");
+        const target = inFlight ?? completed;
+        if (target) setJobId(target.id);
+      })
+      .catch(() => undefined);
     return () => { active = false; };
   }, [storyId, owner, aiAutoCaption]);
 
@@ -130,6 +139,9 @@ export function CaptionTools({
         if (!active) return;
         if (job.status === "COMPLETED" && job.result) {
           setResult(job.result);
+          setBusy(false);
+          window.clearInterval(timer);
+        } else if (job.status === "COMPLETED") {
           setBusy(false);
           window.clearInterval(timer);
         } else if (["FAILED", "CANCELLED", "RECONCILIATION"].includes(job.status)) {
@@ -272,10 +284,10 @@ export function CaptionTools({
         </strong>
 
         {result && result.appliedRevision === undefined && <button type="button" className={styles.primary} disabled={busy || !canEdit}
-          onClick={() => void applyResult()}>{locale === "id" ? "Terapkan caption" : "Apply captions"} ({result.captions.length})</button>}
+          onClick={() => void applyResult()}>{t("autoCaptionApply")} ({result.captions.length})</button>}
         {activeQuote?.provider === "elevenlabs" && <label className={styles.row}>
           <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
-          {locale === "id" ? "Izinkan pemrosesan audio oleh provider AI" : "Allow audio processing by AI provider"}
+          {t("autoCaptionProviderConsent")}
         </label>}
         {!aiAutoCaption ? (
           <div className={styles.upgradeCallout}>

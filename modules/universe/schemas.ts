@@ -40,4 +40,5 @@ export const universeId = z.uuid();
 export const universeListQuery = z.object({
   cursor: z.uuid().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
+  archived: z.coerce.boolean().optional(),
 });

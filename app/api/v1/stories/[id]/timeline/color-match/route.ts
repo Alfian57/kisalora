@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { accountMutation } from "@/lib/auth/api";
 import { readJson } from "@/lib/http";
+import { enforceDbRateLimit } from "@/lib/rate-limit";
 import { filterPresets } from "@/modules/timeline/color";
 import { applyTimelineColorMatch } from "@/modules/timeline/color-match";
 import { universeId } from "@/modules/universe/schemas";
@@ -19,6 +20,11 @@ export function POST(
   context: RouteContext<"/api/v1/stories/[id]/timeline/color-match">,
 ) {
   return accountMutation(request, async (actorId) => {
+    await enforceDbRateLimit({
+      key: `timeline:color-match:${actorId}`,
+      max: 20,
+      windowSeconds: 300,
+    });
     const storyId = universeId.parse((await context.params).id);
     const body = colorMatchInput.parse(await readJson(request));
     return applyTimelineColorMatch(actorId, storyId, body);

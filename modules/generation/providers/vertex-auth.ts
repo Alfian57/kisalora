@@ -7,7 +7,8 @@ import type { Database } from "@/db/connect";
 import type { ProviderCredentialMetadata, ProviderCredentialType } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { cacheDeleteRaw, cacheGetRaw, cacheSetRaw } from "@/lib/cache/cache-service";
-import { isRedisBackendActive } from "@/lib/cache/redis";
+import { isRedisBackendActive, getRedisClient } from "@/lib/cache/redis";
+import { buildCacheKey } from "@/lib/cache/tags";
 import {
   decryptSecret,
   encryptSecret,
@@ -28,11 +29,15 @@ import {
 const CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform";
 const TOKEN_REFRESH_MARGIN_MS = 5 * 60_000;
 const VERTEX_TOKEN_CACHE_NS = "secret:vertex-token";
+const VERTEX_TOKEN_EPOCH_KEY = "_epoch";
+const VERTEX_L1_RECHECK_MS = 60_000;
 
 type CachedToken = {
   accessToken: string;
   projectId: string | null;
   expiresAtMs: number;
+  verifiedAtMs?: number;
+  epoch?: string | null;
 };
 
 const tokenCache = new Map<string, CachedToken>();
@@ -42,11 +47,40 @@ function vertexTokenPurpose(cacheKey: string): string {
   return `vertex-oauth-token-v1:${cacheKey}`;
 }
 
+function vertexMetaHashKey(): string {
+  const prefix = process.env.REDIS_KEY_PREFIX?.trim() || "kisalora:v1";
+  return buildCacheKey(prefix, "secret", "vertex-meta");
+}
+
+async function readRemoteVertexEpoch(): Promise<string | null> {
+  if (!isRedisBackendActive()) return null;
+  const client = await getRedisClient();
+  if (!client) return null;
+  try {
+    const [val] = await client.hmget(vertexMetaHashKey(), VERTEX_TOKEN_EPOCH_KEY);
+    return val ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function bumpRemoteVertexEpoch(): Promise<void> {
+  if (!isRedisBackendActive()) return;
+  const client = await getRedisClient();
+  if (!client) return;
+  try {
+    await client.hincrby(vertexMetaHashKey(), VERTEX_TOKEN_EPOCH_KEY, 1);
+  } catch {
+    // fail-open
+  }
+}
+
 export async function invalidateVertexTokenCacheAsync(keyId?: string | null): Promise<void> {
   if (keyId === undefined) {
     const keysToDelete = new Set<string>([...tokenCache.keys(), ...knownTokenKeys, "adc-server"]);
     tokenCache.clear();
     knownTokenKeys.clear();
+    await bumpRemoteVertexEpoch();
     await Promise.allSettled([...keysToDelete].map((k) => cacheDeleteRaw(VERTEX_TOKEN_CACHE_NS, k)));
     return;
   }
@@ -61,6 +95,7 @@ export function invalidateVertexTokenCache(keyId?: string | null): void {
     const keysToDelete = new Set<string>([...tokenCache.keys(), ...knownTokenKeys, "adc-server"]);
     tokenCache.clear();
     knownTokenKeys.clear();
+    void bumpRemoteVertexEpoch();
     for (const k of keysToDelete) {
       void cacheDeleteRaw(VERTEX_TOKEN_CACHE_NS, k).catch(() => undefined);
     }
@@ -129,56 +164,78 @@ async function mintAccessTokenFromAdc(): Promise<{
   return { accessToken, projectId, expiresAtMs: expiryDate };
 }
 
-export async function resolveCachedVertexToken(
+async function resolveCachedVertexTokenWithMeta(
   cacheKey: string,
   loader: () => Promise<{ accessToken: string; projectId: string | null; expiresAtMs: number }>,
-): Promise<{ accessToken: string; projectId: string | null }> {
+  options?: { forceRefresh?: boolean },
+): Promise<{ accessToken: string; projectId: string | null; fromCache: boolean }> {
   const now = Date.now();
-  const cached = tokenCache.get(cacheKey);
-  if (cached && cached.expiresAtMs - TOKEN_REFRESH_MARGIN_MS > now) {
-    return { accessToken: cached.accessToken, projectId: cached.projectId };
-  }
-
-  // L2 encrypted Redis lookup (NEVER stores plaintext access tokens)
   const canUseEncryptedRedis = isRedisBackendActive() && isSecretsEncryptionConfigured();
-  if (canUseEncryptedRedis) {
-    const ciphertext = await cacheGetRaw(VERTEX_TOKEN_CACHE_NS, cacheKey);
-    if (ciphertext) {
-      try {
-        const plaintext = decryptSecret(ciphertext, vertexTokenPurpose(cacheKey));
-        if (plaintext) {
-          const parsed = JSON.parse(plaintext) as Partial<CachedToken>;
-          if (
-            typeof parsed.accessToken === "string"
-            && parsed.accessToken.length > 0
-            && typeof parsed.expiresAtMs === "number"
-            && parsed.expiresAtMs - TOKEN_REFRESH_MARGIN_MS > now
-          ) {
-            const restored: CachedToken = {
-              accessToken: parsed.accessToken,
-              projectId: typeof parsed.projectId === "string" ? parsed.projectId : null,
-              expiresAtMs: parsed.expiresAtMs,
-            };
-            tokenCache.set(cacheKey, restored);
-            knownTokenKeys.add(cacheKey);
-            return { accessToken: restored.accessToken, projectId: restored.projectId };
+  const remoteEpoch = !options?.forceRefresh && isRedisBackendActive() ? await readRemoteVertexEpoch() : null;
+
+  if (!options?.forceRefresh) {
+    const cached = tokenCache.get(cacheKey);
+    const epochMatches = !isRedisBackendActive() || (cached?.epoch ?? null) === remoteEpoch;
+    const withinL1Window = !isRedisBackendActive() || now - (cached?.verifiedAtMs ?? 0) < VERTEX_L1_RECHECK_MS;
+    if (cached && epochMatches && withinL1Window && cached.expiresAtMs - TOKEN_REFRESH_MARGIN_MS > now) {
+      return { accessToken: cached.accessToken, projectId: cached.projectId, fromCache: true };
+    }
+    if (cached && !epochMatches) {
+      tokenCache.delete(cacheKey);
+    }
+
+    // L2 encrypted Redis lookup (NEVER stores plaintext access tokens)
+    if (canUseEncryptedRedis) {
+      const ciphertext = await cacheGetRaw(VERTEX_TOKEN_CACHE_NS, cacheKey);
+      if (ciphertext) {
+        try {
+          const plaintext = decryptSecret(ciphertext, vertexTokenPurpose(cacheKey));
+          if (plaintext) {
+            const parsed = JSON.parse(plaintext) as Partial<CachedToken>;
+            if (
+              typeof parsed.accessToken === "string"
+              && parsed.accessToken.length > 0
+              && typeof parsed.expiresAtMs === "number"
+              && parsed.expiresAtMs - TOKEN_REFRESH_MARGIN_MS > now
+              && ((parsed.epoch ?? null) === remoteEpoch)
+            ) {
+              const restored: CachedToken = {
+                accessToken: parsed.accessToken,
+                projectId: typeof parsed.projectId === "string" ? parsed.projectId : null,
+                expiresAtMs: parsed.expiresAtMs,
+                verifiedAtMs: now,
+                epoch: remoteEpoch,
+              };
+              tokenCache.set(cacheKey, restored);
+              knownTokenKeys.add(cacheKey);
+              return { accessToken: restored.accessToken, projectId: restored.projectId, fromCache: true };
+            }
           }
+        } catch {
+          // Ignore corrupted/rotated ciphertext and mint fresh token
         }
-      } catch {
-        // Ignore corrupted/rotated ciphertext and mint fresh token
       }
     }
   }
 
   const minted = await loader();
-  tokenCache.set(cacheKey, minted);
+  const epochAfterMint = isRedisBackendActive() ? await readRemoteVertexEpoch() : null;
+  const cachedRecord: CachedToken = {
+    ...minted,
+    verifiedAtMs: now,
+    epoch: epochAfterMint,
+  };
+  tokenCache.set(cacheKey, cachedRecord);
   knownTokenKeys.add(cacheKey);
 
   if (canUseEncryptedRedis) {
     const ttlSeconds = Math.floor((minted.expiresAtMs - TOKEN_REFRESH_MARGIN_MS - now) / 1_000);
     if (ttlSeconds >= 30) {
       try {
-        const encrypted = encryptSecret(JSON.stringify(minted), vertexTokenPurpose(cacheKey));
+        const encrypted = encryptSecret(
+          JSON.stringify({ accessToken: minted.accessToken, projectId: minted.projectId, expiresAtMs: minted.expiresAtMs, epoch: epochAfterMint }),
+          vertexTokenPurpose(cacheKey),
+        );
         await cacheSetRaw(VERTEX_TOKEN_CACHE_NS, cacheKey, encrypted, ttlSeconds);
       } catch {
         // Fail open: L1 cache still holds the freshly minted token
@@ -186,14 +243,44 @@ export async function resolveCachedVertexToken(
     }
   }
 
-  return { accessToken: minted.accessToken, projectId: minted.projectId };
+  return { accessToken: minted.accessToken, projectId: minted.projectId, fromCache: false };
 }
 
-async function getCachedToken(
+export async function resolveCachedVertexToken(
   cacheKey: string,
   loader: () => Promise<{ accessToken: string; projectId: string | null; expiresAtMs: number }>,
 ): Promise<{ accessToken: string; projectId: string | null }> {
-  return resolveCachedVertexToken(cacheKey, loader);
+  const { accessToken, projectId } = await resolveCachedVertexTokenWithMeta(cacheKey, loader);
+  return { accessToken, projectId };
+}
+
+function isVertexUnauthorizedError(error: unknown): boolean {
+  return (
+    typeof error === "object"
+    && error !== null
+    && "provider" in error
+    && (error as { provider?: unknown }).provider === "vertex"
+    && "status" in error
+    && (error as { status?: unknown }).status === 401
+  );
+}
+
+async function runWithVertex401Retry<T>(
+  cacheKey: string,
+  loader: () => Promise<{ accessToken: string; projectId: string | null; expiresAtMs: number }>,
+  invoke: (token: { accessToken: string; projectId: string | null }) => Promise<T>,
+): Promise<T> {
+  const token = await resolveCachedVertexTokenWithMeta(cacheKey, loader);
+  try {
+    return await invoke({ accessToken: token.accessToken, projectId: token.projectId });
+  } catch (error) {
+    if (!token.fromCache || !isVertexUnauthorizedError(error)) {
+      throw error;
+    }
+    await invalidateVertexTokenCacheAsync(cacheKey);
+    const refreshed = await resolveCachedVertexTokenWithMeta(cacheKey, loader, { forceRefresh: true });
+    return invoke({ accessToken: refreshed.accessToken, projectId: refreshed.projectId });
+  }
 }
 
 export type VertexAuthContext = {
@@ -215,7 +302,6 @@ function resolveProjectId(
     config.endpointConfig.projectId?.trim()
     || metadata?.projectId?.trim()
     || tokenProjectId?.trim()
-    || process.env.VERTEX_AI_PROJECT_ID?.trim()
     || process.env.GOOGLE_CLOUD_PROJECT?.trim();
   if (!projectId) {
     throw new ApiError(503, "VERTEX_PROJECT_ID_MISSING", "errors.unavailable");
@@ -250,19 +336,23 @@ export async function executeWithVertexAuth<T>(
       db,
       "vertex",
       async (cred) => {
-        const token = await getCachedToken(cred.keyId ?? "vertex-pinned", () =>
-          mintAccessTokenFromJson(cred.credentialType, cred.secret),
+        const cacheKey = cred.keyId ?? "vertex-pinned";
+        return runWithVertex401Retry(
+          cacheKey,
+          () => mintAccessTokenFromJson(cred.credentialType, cred.secret),
+          (token) => {
+            const projectId = resolveProjectId(config, token.projectId, cred.metadata);
+            return operation({
+              accessToken: token.accessToken,
+              projectId,
+              location,
+              videoLocation,
+              videoStorageUri,
+              keyId: cred.keyId,
+              authSource: "db_pool",
+            });
+          },
         );
-        const projectId = resolveProjectId(config, token.projectId, cred.metadata);
-        return operation({
-          accessToken: token.accessToken,
-          projectId,
-          location,
-          videoLocation,
-          videoStorageUri,
-          keyId: cred.keyId,
-          authSource: "db_pool",
-        });
       },
       { preferredKeyId: options.preferredKeyId },
     );
@@ -274,34 +364,43 @@ export async function executeWithVertexAuth<T>(
 
   if (authMode === "db_pool" || (authMode === "auto" && dbKeys.length > 0)) {
     return executeWithProviderKey(db, "vertex", async (cred) => {
-      const token = await getCachedToken(cred.keyId ?? "vertex-db", () =>
-        mintAccessTokenFromJson(cred.credentialType, cred.secret),
+      const cacheKey = cred.keyId ?? "vertex-db";
+      return runWithVertex401Retry(
+        cacheKey,
+        () => mintAccessTokenFromJson(cred.credentialType, cred.secret),
+        (token) => {
+          const projectId = resolveProjectId(config, token.projectId, cred.metadata);
+          return operation({
+            accessToken: token.accessToken,
+            projectId,
+            location,
+            videoLocation,
+            videoStorageUri,
+            keyId: cred.keyId,
+            authSource: "db_pool",
+          });
+        },
       );
-      const projectId = resolveProjectId(config, token.projectId, cred.metadata);
+    });
+  }
+
+  // Server-side ADC / WIF / GOOGLE_APPLICATION_CREDENTIALS
+  const result = await runWithVertex401Retry(
+    "adc-server",
+    mintAccessTokenFromAdc,
+    (token) => {
+      const projectId = resolveProjectId(config, token.projectId);
       return operation({
         accessToken: token.accessToken,
         projectId,
         location,
         videoLocation,
         videoStorageUri,
-        keyId: cred.keyId,
-        authSource: "db_pool",
+        keyId: null,
+        authSource: "adc_env",
       });
-    });
-  }
-
-  // Server-side ADC / WIF / GOOGLE_APPLICATION_CREDENTIALS
-  const token = await getCachedToken("adc-server", mintAccessTokenFromAdc);
-  const projectId = resolveProjectId(config, token.projectId);
-  const result = await operation({
-    accessToken: token.accessToken,
-    projectId,
-    location,
-    videoLocation,
-    videoStorageUri,
-    keyId: null,
-    authSource: "adc_env",
-  });
+    },
+  );
   return { result, keyId: null };
 }
 
@@ -352,7 +451,7 @@ export async function testVertexConnection(
     }
 
     const baseUrl = buildVertexApiBaseUrl(location);
-    const probeUrl = `${baseUrl}/v1/projects/${encodeURIComponent(projectId)}/locations/${encodeURIComponent(location)}/publishers/google/models/gemini-3.5-flash-lite`;
+    const probeUrl = `${baseUrl}/v1/projects/${encodeURIComponent(projectId)}/locations/${encodeURIComponent(location)}/models?pageSize=1`;
     const response = await fetch(probeUrl, {
       method: "GET",
       headers: {
@@ -362,8 +461,7 @@ export async function testVertexConnection(
       signal: AbortSignal.timeout(15_000),
     });
 
-    if (response.ok || response.status === 404) {
-      // 200 or 404 (publisher metadata lookup without inference) proves valid IAM OAuth2 token & Vertex AI endpoint reachability.
+    if (response.ok) {
       return {
         ok: true,
         authSource,
@@ -402,7 +500,7 @@ export function detectServerAdcHint(): {
   if (process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim()) {
     return { configured: true, source: "credentials_file" };
   }
-  if (process.env.K_SERVICE || process.env.GOOGLE_CLOUD_PROJECT || process.env.VERTEX_AI_PROJECT_ID) {
+  if (process.env.K_SERVICE || process.env.GOOGLE_CLOUD_PROJECT) {
     return { configured: true, source: "gcp_env" };
   }
   return { configured: false, source: "none" };

@@ -4,16 +4,17 @@ import { and, count, desc, eq, gt, isNull, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database, Transaction } from "@/db/connect";
 import {
-  billingReviews, checkoutIntents, creditGrants, creditLedger, mockPaymentEvents, mockSubscriptions,
+  auditLogs, billingReviews, checkoutIntents, creditGrants, creditLedger, mockPaymentEvents, mockSubscriptions,
   paymentWebhookEvents, paymentWebhookFailures, planProductMappings, plans, user, vouchers,
   type BillingInterval,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { getAuthConfig, getPaymentProviderMode, paymentAvailable, simulationEnabled } from "@/lib/config";
-import { expireAndReadCredit, grantCredit, lockVerifiedOwner } from "@/modules/credit/ledger";
+import { createLogger } from "@/lib/logger";
+import { expireAndReadCredit, grantCredit, lockAccountOwner, lockVerifiedOwner } from "@/modules/credit/ledger";
 import { planLimits, resolvePlanPriceCents, type PlanCode } from "@/modules/plans/catalog";
 import { clawbackReferralOnRefund, qualifyReferralOnPaidCheckout } from "@/modules/referral/service";
-import { type BillingReviewReasonCode, type checkoutInput, type paymentAction } from "./contracts";
+import { type BillingReviewReasonCode, type checkoutInput, type paymentAction, type TopUpCode } from "./contracts";
 import { resolveTopUpPack } from "./topups";
 import { calculateVoucherDiscount, reserveVoucherForCheckout, settleVoucherRedemption, validateVoucherForPurchase } from "./vouchers";
 import {
@@ -83,6 +84,31 @@ export async function planProductId(
   }
   throw new ApiError(503, "PLAN_PRODUCT_UNVERIFIED", "errors.unavailable");
 }
+
+function optionalTopUpProductCode(code: string, mode: DodoMode): string | undefined {
+  try {
+    return productCode("topup", code, mode);
+  } catch {
+    return undefined;
+  }
+}
+
+export async function topUpProductId(
+  tx: Transaction,
+  code: string,
+  mode: DodoMode,
+  options?: { allowMissing?: boolean },
+) {
+  const pack = await resolveTopUpPack(tx, code as TopUpCode, { includeInactive: true }).catch(() => null);
+  const dbId = pack
+    ? (mode === "test" ? pack.dodoProductIdTest : pack.dodoProductIdLive)?.trim()
+    : undefined;
+  if (dbId) return dbId;
+  if (options?.allowMissing) return optionalTopUpProductCode(code, mode);
+  return productCode("topup", code, mode);
+}
+
+const log = createLogger("billing-service");
 
 export async function planForProduct(
   tx: Transaction,
@@ -321,7 +347,9 @@ export async function createProviderCheckout(
       return {
         intent: previous,
         account,
-        productId: plan ? await planProductId(tx, plan, mode, previous.billingInterval) : undefined,
+        productId: plan
+          ? await planProductId(tx, plan, mode, previous.billingInterval)
+          : await topUpProductId(tx, previous.code, mode, { allowMissing: true }),
         dodoDiscountCode: voucherRow?.dodoDiscountCode ?? null,
         dodoDiscountSpec,
       };
@@ -393,7 +421,8 @@ export async function createProviderCheckout(
     if (!account) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
     const resolvedProductId = plan
       ? await planProductId(tx, plan, mode, billingInterval)
-      : (mode === "test" ? topUpPack?.dodoProductIdTest : topUpPack?.dodoProductIdLive) ?? undefined;
+      : (mode === "test" ? topUpPack?.dodoProductIdTest?.trim() : topUpPack?.dodoProductIdLive?.trim())
+        || optionalTopUpProductCode(input.code, mode);
     const dodoDiscountSpec: LocalVoucherDodoSpec | null = appliedVoucher
       ? {
           discountType: appliedVoucher.voucher.discountType,
@@ -1317,7 +1346,7 @@ export async function holdRefundedCredits(
     eq(creditGrants.providerPaymentId, paymentId), eq(creditGrants.mode, mode),
   ));
   if (!grant) throw new ApiError(503, "PAYMENT_RECONCILIATION_REQUIRED", "errors.unavailable");
-  await lockVerifiedOwner(tx, grant.ownerUserId);
+  await lockAccountOwner(tx, grant.ownerUserId);
   await tx.update(creditGrants).set({ revokedAt: now }).where(and(
     eq(creditGrants.id, grant.id), isNull(creditGrants.revokedAt),
   ));
@@ -1435,7 +1464,7 @@ export async function fulfillVerifiedDodoPaymentTx(
         .limit(1))[0]
     : undefined;
   if (intentPeek) {
-    await lockVerifiedOwner(tx, intentPeek.ownerUserId);
+    await lockAccountOwner(tx, intentPeek.ownerUserId);
   }
 
   const intent = intentPeek
@@ -1450,7 +1479,7 @@ export async function fulfillVerifiedDodoPaymentTx(
       const [plan] = await tx.select().from(plans).where(eq(plans.id, intent.planId)).limit(1);
       expectedProduct = plan ? await planProductId(tx, plan, mode, intent.billingInterval) : null;
     } else {
-      expectedProduct = productCode("topup", intent.code, mode);
+      expectedProduct = (await topUpProductId(tx, intent.code, mode)) ?? null;
     }
     const sessionMatches = intent.providerSessionId
       ? payment.checkout_session_id === intent.providerSessionId
@@ -1589,7 +1618,7 @@ export async function fulfillVerifiedDodoPaymentTx(
       throw new ApiError(503, "PAYMENT_RECONCILIATION_REQUIRED", "errors.unavailable");
     }
     if (!intentPeek || intentPeek.ownerUserId !== subPeek.ownerUserId) {
-      await lockVerifiedOwner(tx, subPeek.ownerUserId);
+      await lockAccountOwner(tx, subPeek.ownerUserId);
     }
     const [subscription] = await tx.select().from(mockSubscriptions).where(and(
       eq(mockSubscriptions.ownerUserId, subPeek.ownerUserId),
@@ -1619,10 +1648,30 @@ export async function fulfillVerifiedDodoPaymentTx(
     const period = providerPeriod(payment, subscriptionId, resolved.remoteSubscription);
     const isAnnual = mappedInterval === "year";
     const firstGrantExpiry = isAnnual ? minDate(nextMonth(period.start), period.end) : period.end;
+    const renewalSourceEvent = `dodo:${mode}:period:${subscriptionId}:${period.start.toISOString()}`;
     const grantId = await grantCredit(tx, subscription.ownerUserId, "SUBSCRIPTION",
-      `dodo:${mode}:period:${subscriptionId}:${period.start.toISOString()}`,
+      renewalSourceEvent,
       planLimits.parse(plan.limits).credits, firstGrantExpiry, mode, payment.payment_id);
-    if (grantId && period.start >= subscription.periodStart) {
+    if (!grantId) {
+      const [existingGrant] = await tx
+        .select({ id: creditGrants.id, providerPaymentId: creditGrants.providerPaymentId })
+        .from(creditGrants)
+        .where(and(
+          eq(creditGrants.ownerUserId, subscription.ownerUserId),
+          eq(creditGrants.sourceEvent, renewalSourceEvent),
+        ))
+        .limit(1);
+      if (existingGrant && existingGrant.providerPaymentId === payment.payment_id) {
+        return { duplicate: true, grantId: existingGrant.id, intentId: intent?.id ?? null };
+      }
+      throw new ReconciliationMismatchError({
+        ownerUserId: subscription.ownerUserId,
+        intentId: intent?.id ?? null,
+        providerPaymentId: payment.payment_id,
+        reasonCode: "SUBSCRIPTION_CONFLICT",
+      });
+    }
+    if (period.start >= subscription.periodStart) {
       const nextEventAt =
         eventTimestamp && (!subscription.lastProviderEventAt || eventTimestamp > subscription.lastProviderEventAt)
           ? eventTimestamp
@@ -1696,7 +1745,8 @@ export async function applyDodoSubscriptionEventTx(
     | "subscription.unpaused"
     | "subscription.reactivated"
     | "subscription.failed"
-    | "subscription.renewed",
+    | "subscription.renewed"
+    | "subscription.payment_method_inactive",
   subData: DodoSubscriptionEventData,
   eventTimestamp: Date | null,
   now = new Date(),
@@ -1709,13 +1759,13 @@ export async function applyDodoSubscriptionEventTx(
       eq(mockSubscriptions.paymentMode, mode),
     )).limit(1);
   if (!subPeek) {
-    if (eventType === "subscription.failed" || options?.allowMissing) {
+    if (eventType === "subscription.failed" || eventType === "subscription.payment_method_inactive" || options?.allowMissing) {
       return { applied: false, stale: false };
     }
     throw new ApiError(503, "PAYMENT_RECONCILIATION_REQUIRED", "errors.unavailable");
   }
 
-  await lockVerifiedOwner(tx, subPeek.ownerUserId);
+  await lockAccountOwner(tx, subPeek.ownerUserId);
   const [subscription] = await tx.select().from(mockSubscriptions).where(and(
     eq(mockSubscriptions.ownerUserId, subPeek.ownerUserId),
     eq(mockSubscriptions.paymentMode, mode),
@@ -1832,6 +1882,15 @@ export async function applyDodoSubscriptionEventTx(
       ...basePatch,
       providerStatus: normalizeProviderStatus(subData.status) ?? "active",
     }).where(whereClause);
+  } else if (eventType === "subscription.payment_method_inactive") {
+    await tx.update(mockSubscriptions).set(basePatch).where(whereClause);
+    await tx.insert(auditLogs).values({
+      actorUserId: subscription.ownerUserId,
+      action: "billing.payment_method_inactive",
+      entityType: "subscription",
+      entityId: subscription.ownerUserId,
+      details: { subscriptionId: subData.subscription_id, paymentMode: mode },
+    });
   } else if (eventType === "subscription.plan_changed") {
     const mappedNext = subData.product_id ? await planForProduct(tx, mode, subData.product_id) : null;
     if (!mappedNext) {
@@ -1913,7 +1972,7 @@ export async function processDodoWebhook(db: Database, rawBody: string, headers:
             return { received: true, duplicate: true };
           }
         }
-      } else if (event.type === "payment.cancelled") {
+      } else if (event.type === "payment.cancelled" || event.type === "payment.failed") {
         const intentIdParsed = z.uuid().safeParse(event.data.metadata?.kisalora_intent_id);
         if (intentIdParsed.success) {
           const [peek] = await tx.select({
@@ -1928,7 +1987,7 @@ export async function processDodoWebhook(db: Database, rawBody: string, headers:
             || !event.data.checkout_session_id
             || peek.providerSessionId === event.data.checkout_session_id;
           if (peek && sessionMatches) {
-            await lockVerifiedOwner(tx, peek.ownerUserId);
+            await lockAccountOwner(tx, peek.ownerUserId);
             const [cancelled] = await tx.update(checkoutIntents).set({
               status: "CANCELLED",
               updatedAt: new Date(),
@@ -1939,6 +1998,43 @@ export async function processDodoWebhook(db: Database, rawBody: string, headers:
             )).returning({ id: checkoutIntents.id });
             if (cancelled) {
               await settleVoucherRedemption(tx, cancelled.id, "RELEASED");
+            }
+          }
+        }
+      } else if (
+        (event as { type: string }).type === "checkout_session.expired"
+        || (event as { type: string }).type === "checkout_session.blocked"
+      ) {
+        const sessionEventType = (event as { type: string }).type;
+        const sessionData = (event as { data?: { checkout_session_id?: string | null; session_id?: string | null; domain?: string | null; message?: string | null } }).data;
+        const sessionId = sessionData?.checkout_session_id || sessionData?.session_id;
+        if (sessionId) {
+          const [peek] = await tx.select({
+            id: checkoutIntents.id,
+            ownerUserId: checkoutIntents.ownerUserId,
+          })
+            .from(checkoutIntents)
+            .where(and(eq(checkoutIntents.providerSessionId, sessionId), eq(checkoutIntents.paymentMode, mode)))
+            .limit(1);
+          if (peek) {
+            await lockAccountOwner(tx, peek.ownerUserId);
+            const [cancelled] = await tx.update(checkoutIntents).set({
+              status: "CANCELLED",
+              updatedAt: new Date(),
+            }).where(and(
+              eq(checkoutIntents.id, peek.id),
+              eq(checkoutIntents.paymentMode, mode),
+              eq(checkoutIntents.status, "PENDING"),
+            )).returning({ id: checkoutIntents.id });
+            if (cancelled) {
+              await settleVoucherRedemption(tx, cancelled.id, "RELEASED");
+            }
+            if (sessionEventType === "checkout_session.blocked") {
+              log.warn("Dodo live checkout session blocked", {
+                intentId: peek.id,
+                sessionId,
+                domain: sessionData?.domain ?? null,
+              });
             }
           }
         }
@@ -1955,6 +2051,22 @@ export async function processDodoWebhook(db: Database, rawBody: string, headers:
         await holdRefundedCredits(tx, event.data.payment_id, mode, new Date(), { reasonCode: "DISPUTE_ACCEPTED" });
       } else if (event.type === "dispute.expired") {
         await holdRefundedCredits(tx, event.data.payment_id, mode, new Date(), { reasonCode: "DISPUTE_EXPIRED" });
+      } else if (event.type === "dispute.won" || event.type === "dispute.cancelled") {
+        const paymentId = event.data.payment_id;
+        const [grantRow] = await tx
+          .select({ ownerUserId: creditGrants.ownerUserId })
+          .from(creditGrants)
+          .where(and(eq(creditGrants.providerPaymentId, paymentId), eq(creditGrants.mode, mode)))
+          .limit(1);
+        if (grantRow) {
+          await tx.insert(auditLogs).values({
+            actorUserId: grantRow.ownerUserId,
+            action: "billing.dispute_resolved",
+            entityType: "payment",
+            entityId: grantRow.ownerUserId,
+            details: { eventType: event.type, paymentId, paymentMode: mode },
+          });
+        }
       } else if (
         event.type === "subscription.active"
         || event.type === "subscription.updated"
@@ -1967,6 +2079,7 @@ export async function processDodoWebhook(db: Database, rawBody: string, headers:
         || event.type === "subscription.unpaused"
         || event.type === "subscription.failed"
         || event.type === "subscription.renewed"
+        || event.type === "subscription.payment_method_inactive"
         || (event as { type: string }).type === "subscription.reactivated"
       ) {
         const subEventType = (event as { type: string }).type as Parameters<typeof applyDodoSubscriptionEventTx>[2];
@@ -2028,57 +2141,64 @@ export async function processAnnualCreditDrips(db: Database, now = new Date()): 
 
   let dripped = 0;
   for (const candidate of candidates) {
-    const granted = await db.transaction(async (tx) => {
-      await lockVerifiedOwner(tx, candidate.ownerUserId);
-      const [sub] = await tx
-        .select()
-        .from(mockSubscriptions)
-        .where(and(
-          eq(mockSubscriptions.ownerUserId, candidate.ownerUserId),
-          eq(mockSubscriptions.paymentMode, candidate.paymentMode),
-        ))
-        .for("update");
-      if (
-        !sub
-        || sub.billingInterval !== "year"
-        || sub.endedAt
-        || !sub.nextCreditDripAt
-        || sub.nextCreditDripAt > now
-        || sub.periodEnd <= now
-        || sub.creditCyclesGranted >= 12
-      ) {
-        return false;
-      }
-      const [openReview] = await tx
-        .select({ id: billingReviews.id })
-        .from(billingReviews)
-        .where(and(eq(billingReviews.ownerUserId, sub.ownerUserId), isNull(billingReviews.resolvedAt)))
-        .limit(1);
-      if (openReview) return false;
+    try {
+      const granted = await db.transaction(async (tx) => {
+        await lockAccountOwner(tx, candidate.ownerUserId);
+        const [sub] = await tx
+          .select()
+          .from(mockSubscriptions)
+          .where(and(
+            eq(mockSubscriptions.ownerUserId, candidate.ownerUserId),
+            eq(mockSubscriptions.paymentMode, candidate.paymentMode),
+          ))
+          .for("update");
+        if (
+          !sub
+          || sub.billingInterval !== "year"
+          || sub.endedAt
+          || !sub.nextCreditDripAt
+          || sub.nextCreditDripAt > now
+          || sub.periodEnd <= now
+          || sub.creditCyclesGranted >= 12
+        ) {
+          return false;
+        }
+        const [openReview] = await tx
+          .select({ id: billingReviews.id })
+          .from(billingReviews)
+          .where(and(eq(billingReviews.ownerUserId, sub.ownerUserId), isNull(billingReviews.resolvedAt)))
+          .limit(1);
+        if (openReview) return false;
 
-      const [plan] = await tx.select().from(plans).where(eq(plans.id, sub.planId)).limit(1);
-      if (!plan) return false;
-      const credits = planLimits.parse(plan.limits).credits;
-      const nextCycle = sub.creditCyclesGranted + 1;
-      const cycleStart = sub.nextCreditDripAt;
-      const cycleEnd = minDate(nextMonth(cycleStart), sub.periodEnd);
-      const mode = sub.paymentMode === "test" || sub.paymentMode === "live" ? sub.paymentMode : "mock";
-      const sourceEvent = `annual_drip:${mode}:${sub.ownerUserId}:${sub.periodStart.toISOString()}:cycle:${nextCycle}`;
-      await grantCredit(tx, sub.ownerUserId, "SUBSCRIPTION", sourceEvent, credits, cycleEnd, mode);
-      await tx
-        .update(mockSubscriptions)
-        .set({
-          creditCyclesGranted: nextCycle,
-          nextCreditDripAt: nextCycle < 12 && cycleEnd < sub.periodEnd ? cycleEnd : null,
-          updatedAt: now,
-        })
-        .where(and(
-          eq(mockSubscriptions.ownerUserId, sub.ownerUserId),
-          eq(mockSubscriptions.paymentMode, sub.paymentMode),
-        ));
-      return true;
-    });
-    if (granted) dripped += 1;
+        const [plan] = await tx.select().from(plans).where(eq(plans.id, sub.planId)).limit(1);
+        if (!plan) return false;
+        const credits = planLimits.parse(plan.limits).credits;
+        const nextCycle = sub.creditCyclesGranted + 1;
+        const cycleStart = sub.nextCreditDripAt;
+        const cycleEnd = minDate(nextMonth(cycleStart), sub.periodEnd);
+        const mode = sub.paymentMode === "test" || sub.paymentMode === "live" ? sub.paymentMode : "mock";
+        const sourceEvent = `annual_drip:${mode}:${sub.ownerUserId}:${sub.periodStart.toISOString()}:cycle:${nextCycle}`;
+        await grantCredit(tx, sub.ownerUserId, "SUBSCRIPTION", sourceEvent, credits, cycleEnd, mode);
+        await tx
+          .update(mockSubscriptions)
+          .set({
+            creditCyclesGranted: nextCycle,
+            nextCreditDripAt: nextCycle < 12 && cycleEnd < sub.periodEnd ? cycleEnd : null,
+            updatedAt: now,
+          })
+          .where(and(
+            eq(mockSubscriptions.ownerUserId, sub.ownerUserId),
+            eq(mockSubscriptions.paymentMode, sub.paymentMode),
+          ));
+        return true;
+      });
+      if (granted) dripped += 1;
+    } catch (err) {
+      log.error("Annual credit drip failed for subscriber", {
+        ownerUserId: candidate.ownerUserId,
+        error: err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200),
+      });
+    }
   }
   return dripped;
 }

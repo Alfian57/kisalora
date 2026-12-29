@@ -95,6 +95,28 @@ export function CollaborationControls({
     }
   }
 
+  async function updateMemberRole(memberId: string, role: "editor" | "reviewer") {
+    if (archived || busy) return;
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/v1/universes/${universeId}/collaborators/${memberId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role }),
+      });
+      if (!response.ok) {
+        notifyError(copy.failed);
+        return;
+      }
+      notifySuccess(copy.saved);
+      router.refresh();
+    } catch {
+      notifyError(copy.failed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function remove(path: string, invitationId?: string) {
     try {
       const response = await fetch(path, { method: "DELETE" });
@@ -191,9 +213,21 @@ export function CollaborationControls({
                   </div>
                 </div>
                 <div className={css.memberActions}>
-                  <span className={`${css.roleText} ${member.role === "editor" ? css.roleEditor : ""}`}>
-                    {member.role === "editor" ? copy.editor : copy.reviewer}
-                  </span>
+                  {archived ? (
+                    <span className={`${css.roleText} ${member.role === "editor" ? css.roleEditor : ""}`}>
+                      {member.role === "editor" ? copy.editor : copy.reviewer}
+                    </span>
+                  ) : (
+                    <select
+                      aria-label={`${copy.role}: ${member.name}`}
+                      value={member.role}
+                      disabled={busy}
+                      onChange={(e) => void updateMemberRole(member.userId, e.target.value as "editor" | "reviewer")}
+                    >
+                      <option value="editor">{copy.editor}</option>
+                      <option value="reviewer">{copy.reviewer}</option>
+                    </select>
+                  )}
                   <ConfirmationButton
                     className={styles.secondary}
                     label={copy.remove}

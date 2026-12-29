@@ -7,7 +7,7 @@ import { storedImages, stories, universes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { materializeAsset } from "@/modules/asset/storage";
 import { extractImageVisualStats } from "@/modules/story/visual-consistency";
-import { universeAccessCondition } from "@/modules/universe/service";
+import { editUniverseContent } from "@/modules/universe/service";
 import { defaultColorAdjust, type ColorAdjust, type FilterPreset } from "./color";
 import { readTimeline, saveTimeline } from "./service";
 
@@ -122,13 +122,20 @@ export async function applyTimelineColorMatch(
   },
 ) {
   const db = getDatabase();
-  const [storyRow] = await db
-    .select({ universeId: stories.universeId, ownerUserId: universes.ownerUserId })
+  const [storyMeta] = await db
+    .select({ universeId: stories.universeId })
     .from(stories)
     .innerJoin(universes, eq(universes.id, stories.universeId))
-    .where(and(eq(stories.id, storyId), isNull(stories.deletedAt), isNull(universes.deletedAt), universeAccessCondition(actorId)))
+    .where(and(eq(stories.id, storyId), isNull(stories.deletedAt), isNull(universes.deletedAt)))
     .limit(1);
-  if (!storyRow) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+  if (!storyMeta) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+
+  // Fail-fast authorization: reject reviewers, strangers, archived universes, and plans without sequencer before Sharp/FFmpeg.
+  const ownerUserId = await editUniverseContent(actorId, storyMeta.universeId, async (_tx, limits, ownerId) => {
+    if (!limits.sequencer) throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+    return ownerId;
+  }, false);
+  const storyRow = { universeId: storyMeta.universeId, ownerUserId };
 
   const timeline = await readTimeline(actorId, storyId);
   if (timeline.revision !== input.revision) {
@@ -180,6 +187,7 @@ export async function applyTimelineColorMatch(
       and(
         inArray(storedImages.id, assetIds),
         eq(storedImages.universeId, storyRow.universeId),
+        eq(storedImages.ownerUserId, storyRow.ownerUserId),
         isNotNull(storedImages.readyAt),
         isNull(storedImages.archivedAt),
       ),

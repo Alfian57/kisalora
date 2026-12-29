@@ -1,9 +1,7 @@
 import Link from "next/link";
-import { getLocale, getMessages, getFormatter } from "next-intl/server";
+import { getLocale, getMessages } from "next-intl/server";
 import { getDatabase } from "@/db/client";
 import { requireAccount } from "@/lib/auth/session";
-import { portableOmission } from "@/modules/export/portable-coverage";
-import { z } from "zod";
 import { listExportJobsPage } from "@/modules/export/jobs";
 import { jobView, pageInput } from "@/modules/generation/contracts";
 import { listJobs } from "@/modules/generation/service";
@@ -12,6 +10,7 @@ import { listOwnedProjectLabels } from "@/modules/universe/service";
 import styles from "@/app/workspace.module.css";
 import { Icon } from "@/app/studio-icon";
 import { StudioPagination } from "@/app/studio-pagination";
+import { ExportJobCard } from "./export-job-card";
 import { GenerationJobCard, RenderJobCard } from "./job-list";
 import jobsStyles from "./jobs.module.css";
 import hub from "../hub/studio-hub-ui.module.css";
@@ -20,7 +19,7 @@ import { StudioHubHeader, StudioHubEmpty } from "../hub/studio-hub-ui";
 export const instant = false;
 
 export default async function JobsPage({ searchParams }: PageProps<"/[locale]/studio/jobs">) {
-  const [locale, copy, query, format] = await Promise.all([getLocale(), getMessages(), searchParams, getFormatter()]);
+  const [locale, copy, query] = await Promise.all([getLocale(), getMessages(), searchParams]);
   const account = await requireAccount(locale);
   const parsed = pageInput.safeParse(query);
   const page = parsed.success ? parsed.data : { limit: 20 };
@@ -64,51 +63,26 @@ export default async function JobsPage({ searchParams }: PageProps<"/[locale]/st
     {exportsView ? (
       exportList && exportList.length > 0 ? (
         <div className={jobsStyles.list}>
-          {exportList.map((job) => {
-            const expired = job.status === "EXPIRED" || Boolean(job.expiresAt && job.expiresAt <= new Date());
-            const omissions = z.array(portableOmission).safeParse(job.spec.omissions);
-            const partial = omissions.success && omissions.data.length > 0;
-            const kindLabel = job.kind === "portable_pack"
-              ? copyExports.kindPortable
-              : job.kind === "assets_zip"
-                ? copyExports.kindAssets
-                : copyExports.kindAccount;
-            const status = expired ? "EXPIRED" : job.status;
-            return (
-              <article key={job.id} className={jobsStyles.card}>
-                <div className={jobsStyles.head}>
-                  <div className={jobsStyles.identity}>
-                    <Icon name="download" size={20} className={jobsStyles.jobIcon} />
-                    <div>
-                      <h2 className={jobsStyles.cardTitle}>{kindLabel}</h2>
-                      <p className={jobsStyles.updated}>{job.fileName ?? job.id.slice(0, 8)}</p>
-                    </div>
-                  </div>
-                  <span className={jobsStyles.status} data-status={status}>
-                    {status === "EXPIRED" ? copyExports.expiredStatus : copy.generation.status[status]}
-                  </span>
-                </div>
-                <div className={jobsStyles.details}>
-                  {job.bytes ? <p>{Math.max(1, Math.round(job.bytes / 1024)).toLocaleString(locale)} KB</p> : null}
-                  {job.expiresAt && <p>{copyExports.expiresLabel} · {format.dateTime(job.expiresAt, { dateStyle: "medium", timeStyle: "short" })}</p>}
-                  {job.errorCode && <p className={jobsStyles.errorText}>{job.errorCode}</p>}
-                  {partial && <details className={jobsStyles.omissions}>
-                    <summary>{copyExports.partialTitle} ({omissions.data.length})</summary>
-                    <ul>{omissions.data.map((item) => <li key={item.assetId}>{item.title} · {copyExports.omissionReasons[item.reason]}</li>)}</ul>
-                  </details>}
-                </div>
-                {(expired || job.status === "FAILED" || job.status === "COMPLETED") && (
-                  <div className={jobsStyles.actions}>
-                    {(expired || job.status === "FAILED") && <Link className={styles.secondary} href={job.universeId
-                      ? `/${locale}/studio/universes/${job.universeId}/assets` : `/${locale}/studio/settings`}>{copyExports.recreate}</Link>}
-                    {job.status === "COMPLETED" && !expired && <a className={styles.primary} href={`/api/v1/exports/${job.id}/download`}>
-                      <Icon name="download" size={15} />{copyExports.downloadAction}
-                    </a>}
-                  </div>
-                )}
-              </article>
-            );
-          })}
+          {exportList.map((job) => (
+            <ExportJobCard
+              key={`${job.id}:${job.updatedAt.toISOString()}`}
+              initial={{
+                id: job.id,
+                kind: job.kind,
+                status: job.status,
+                universeId: job.universeId,
+                fileName: job.fileName,
+                bytes: job.bytes,
+                errorCode: job.errorCode,
+                expiresAt: job.expiresAt?.toISOString() ?? null,
+                spec: job.spec,
+              }}
+              locale={locale}
+              copyExports={copyExports}
+              generationStatuses={copy.generation.status}
+              ui={copyJobs}
+            />
+          ))}
         {exportPage && (
           <StudioPagination
             page={exportPage.page}
@@ -137,7 +111,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/[locale]/st
             project={byProject.get(job.universeId)} copy={copy.generation} ui={copyJobs} locale={locale} />)}
           {renders?.items.map((job) => <RenderJobCard key={`${job.id}:${job.updatedAt.toISOString()}:${job.hasRetry}`}
             initial={{ id: job.id, status: job.status, outputAssetId: job.outputAssetId, updatedAt: job.updatedAt.toISOString(),
-              outputReadyAt: job.outputReadyAt?.toISOString() ?? null, watermark: Boolean(job.watermark) }}
+              outputReadyAt: job.outputReadyAt?.toISOString() ?? null, errorCode: job.errorCode, watermark: Boolean(job.watermark) }}
             universeId={job.universeId} storyId={job.storyAvailable ? job.storyId : null} canRetryStory={!job.storyId || job.storyAvailable}
             height={job.height} hasRetry={job.hasRetry} latestHref={href("render")} project={byProject.get(job.universeId)}
             copy={copy.renderExport} ui={copyJobs} locale={locale} />)}

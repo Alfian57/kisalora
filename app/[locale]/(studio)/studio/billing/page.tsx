@@ -163,7 +163,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
                 />
               </div>
               <span className={css.kpiMeta}>
-                {t("reservedStorage")}: {formatSize(usage.reservedStorageBytes)}
+                {t("activeStorage")}: {formatSize(usage.activeStorageBytes)} · {t("archivedStorage")}: {formatSize(usage.archivedStorageBytes)} · {t("reservedStorage")}: {formatSize(usage.reservedStorageBytes)}
               </span>
             </dd>
           </div>

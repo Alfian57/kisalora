@@ -1,16 +1,15 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, count, eq, gte, inArray, isNotNull, isNull } from "drizzle-orm";
 import sharp from "sharp";
 import { getDatabase } from "@/db/client";
 import {
+  aiProviderSpendLedger,
   characterReferenceSlots,
   characterVersions,
   characters,
   locations,
   generationQuotes,
-  generationJobs,
   locationVersions,
   scenes,
   shots,
@@ -36,6 +35,7 @@ import { getModelRegistryEntry } from "@/modules/generation/model-registry";
 import { getEffectiveProviderConfig } from "@/modules/generation/providers/config-store";
 import { extractJsonObject, generateLlmCompletion, getLlmProviderMode } from "@/modules/generation/providers/llm";
 import type { LlmImageInput } from "@/modules/generation/providers/types";
+import { resolveCurrentMonthlyWindow } from "@/modules/plans/catalog";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { getUniverseRole, universeAccessCondition } from "@/modules/universe/service";
 
@@ -274,6 +274,7 @@ export async function analyzeShotVisualConsistency(
       scene: scenes,
       universeId: stories.universeId,
       ownerUserId: universes.ownerUserId,
+      archivedAt: universes.archivedAt,
     })
     .from(shots)
     .innerJoin(scenes, eq(scenes.id, shots.sceneId))
@@ -414,15 +415,19 @@ export async function analyzeShotVisualConsistency(
 
   // Only allow live paid Vertex AI Vision LLM when:
   // (1) explicit provider consent is provided,
-  // (2) actor has owner/editor role (never read-only reviewer),
-  // (3) the universe's effective plan includes advancedContinuity (Creator/Studio), and
-  // (4) Vertex AI provider is enabled in dynamic provider settings.
+  // (2) universe is not archived and actor is the owner (protecting owner's AI budget),
+  // (3) the universe's effective plan includes advancedContinuity (Creator/Studio),
+  // (4) monthlyLlmCalls quota has not been exhausted, and
+  // (5) Vertex AI provider is enabled in dynamic provider settings.
   const canInvokeLiveVision = shotBuf !== sampledFrame
     && llmMode === "live"
+    && !row.archivedAt
     && comparisons.length > 0
     && options?.providerProcessingAccepted === true;
   let allowLiveVision = false;
   let vertexMaxJobMicroUsd: number | null = null;
+  let ownerPeriodStart: Date | null = null;
+  let monthlyLlmLimit = 0;
   if (canInvokeLiveVision) {
     const [role, effective, vertexCfg] = await Promise.all([
       getUniverseRole(actorId, row.universeId),
@@ -430,9 +435,11 @@ export async function analyzeShotVisualConsistency(
       getEffectiveProviderConfig(db, "vertex"),
     ]);
     vertexMaxJobMicroUsd = vertexCfg.maxJobMicroUsd;
+    ownerPeriodStart = effective.periodStart;
+    monthlyLlmLimit = effective.limits.monthlyLlmCalls;
     allowLiveVision =
       vertexCfg.enabled
-      && (role === "owner" || role === "editor")
+      && role === "owner"
       && Boolean(effective.limits.advancedContinuity);
   }
   if (allowLiveVision) {
@@ -446,7 +453,6 @@ export async function analyzeShotVisualConsistency(
       finalRecs = cached.recommendations;
       mode = "vision_llm";
     } else {
-      let budgetJobId: string | null = null;
       let spendId: string | null = null;
       let actualMicroUsd: number | undefined;
       let succeeded = false;
@@ -461,38 +467,36 @@ export async function analyzeShotVisualConsistency(
         const reserved = await db.transaction(async (tx) => {
           await lockVerifiedOwner(tx, row.ownerUserId);
           const now = new Date();
-          const [quote] = await tx.insert(generationQuotes).values({
-            ownerUserId: row.ownerUserId,
-            universeId: row.universeId,
-            shotId,
-            modelCode: "llm-gemini-flash",
-            modelVersion: 1,
-            kind: "llm",
-            providerMode: "vertex",
-            providerConsentVersion: "ai-providers-v2",
-            parameters: { feature: "visual-consistency" },
-            prompt: "Visual consistency assessment",
-            credits: 1,
-            estimatedStorageBytes: 1,
-            estimatedProviderCost: cost,
-            expiresAt: now,
-          }).returning({ id: generationQuotes.id });
-          const [job] = await tx.insert(generationJobs).values({
-            ownerUserId: row.ownerUserId,
-            universeId: row.universeId,
-            quoteId: quote.id,
-            idempotencyKey: randomUUID(),
-            status: "PROCESSING",
-            provider: "vertex",
-            modelCode: "llm-gemini-flash",
-            modelVersion: 1,
-            estimatedPriceMicroUsd: cost,
-            providerBudget: cost,
-            leaseUntil: new Date(now.getTime() + 60000),
-          }).returning({ id: generationJobs.id });
+          const periodStart = resolveCurrentMonthlyWindow(ownerPeriodStart ?? now, now).start;
+          const [[{ quoteLlm }], [{ directLlm }]] = await Promise.all([
+            tx
+              .select({ quoteLlm: count() })
+              .from(generationQuotes)
+              .where(
+                and(
+                  eq(generationQuotes.ownerUserId, row.ownerUserId),
+                  eq(generationQuotes.kind, "llm"),
+                  gte(generationQuotes.createdAt, periodStart),
+                ),
+              ),
+            tx
+              .select({ directLlm: count() })
+              .from(aiProviderSpendLedger)
+              .where(
+                and(
+                  eq(aiProviderSpendLedger.ownerUserId, row.ownerUserId),
+                  inArray(aiProviderSpendLedger.feature, ["expand_prompt", "sketch_to_shots", "visual_consistency"]),
+                  inArray(aiProviderSpendLedger.status, ["RESERVED", "COMMITTED"]),
+                  gte(aiProviderSpendLedger.createdAt, periodStart),
+                ),
+              ),
+          ]);
+          if (Number(quoteLlm) + Number(directLlm) >= monthlyLlmLimit) {
+            throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+          }
           const spend = await reserveProviderSpend(tx, {
             provider: "vertex",
-            jobId: job.id,
+            jobId: null,
             ownerUserId: row.ownerUserId,
             feature: "visual_consistency",
             modelCode: "llm-gemini-flash",
@@ -500,9 +504,8 @@ export async function analyzeShotVisualConsistency(
             estimatedMicroUsd: cost,
             now,
           });
-          return { jobId: job.id, spendId: spend.spendId };
+          return { spendId: spend.spendId };
         });
-        budgetJobId = reserved.jobId;
         spendId = reserved.spendId;
 
         const encodeImage = async (buffer: Buffer): Promise<LlmImageInput> => ({
@@ -573,21 +576,14 @@ export async function analyzeShotVisualConsistency(
           lightingScore: finalLighting,
           recommendations: finalRecs,
         });
-      } catch {
+      } catch (err) {
         if (spendId && !succeeded) {
           await releaseProviderSpendById(db, spendId).catch(() => undefined);
         }
-        finalRecs = [...recommendations, "Vision review unavailable; review character identity manually."];
-      } finally {
-        if (budgetJobId) {
-          await db.update(generationJobs).set({
-            status: succeeded ? "COMPLETED" : "FAILED",
-            providerState: succeeded ? "SUCCEEDED" : "UNKNOWN",
-            ...(actualMicroUsd !== undefined ? { actualPriceMicroUsd: actualMicroUsd } : {}),
-            leaseUntil: null,
-            updatedAt: new Date(),
-          }).where(eq(generationJobs.id, budgetJobId));
+        if (err instanceof ApiError && err.code === "PLAN_LIMIT_REACHED") {
+          throw err;
         }
+        finalRecs = [...recommendations, "Vision review unavailable; review character identity manually."];
       }
     }
   }

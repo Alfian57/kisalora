@@ -1,15 +1,29 @@
 import "server-only";
-import { and, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import type { Database, Transaction } from "@/db/connect";
-import { accountBanAppeals, accountBans, user } from "@/db/schema";
+import {
+  accountBanAppeals,
+  accountBans,
+  billingReviews,
+  creatorProfiles,
+  exportJobs,
+  generationJobs,
+  mockSubscriptions,
+  renderJobs,
+  user,
+} from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { invalidateCacheTags } from "@/lib/cache/cache-service";
+import { CacheTag } from "@/lib/cache/tags";
 import { recordConfigAudit } from "@/modules/admin/audit-writer";
+import { dodoClient } from "@/modules/billing/dodo-provider";
+import { releaseGeneration } from "@/modules/generation/service";
 import type { AccountBanInput, ActiveBan, AdminBanAppeal, BanAppeal, BanAppealDecisionInput, BanAppealInput } from "./moderation-contracts";
 
-export function activeBanPredicate(now: Date) {
-  return and(isNull(accountBans.liftedAt), or(isNull(accountBans.expiresAt), gt(accountBans.expiresAt, now)));
-}
+import { activeBanPredicate, findActiveAccountBan, notActivelyBanned } from "./ban-predicate";
+
+export { activeBanPredicate, notActivelyBanned };
 
 function banDto(row: Pick<typeof accountBans.$inferSelect, "id" | "reason" | "createdAt" | "expiresAt">): ActiveBan {
   return { id: row.id, reason: row.reason, createdAt: row.createdAt.toISOString(), expiresAt: row.expiresAt?.toISOString() ?? null };
@@ -25,9 +39,7 @@ function isActive(ban: typeof accountBans.$inferSelect, now: Date) {
 }
 
 export async function getActiveAccountBan(userId: string, db: Database | Transaction = getDatabase(), now = new Date()): Promise<ActiveBan | null> {
-  const [ban] = await db.select().from(accountBans)
-    .where(and(eq(accountBans.userId, userId), activeBanPredicate(now))).limit(1);
-  return ban ? banDto(ban) : null;
+  return findActiveAccountBan(db, userId, now);
 }
 
 export async function getAccountBanContext(userId: string, includeLatest = false) {
@@ -63,9 +75,54 @@ async function closePendingAppeal(tx: Transaction, banId: string, now: Date, act
 }
 
 export async function changeAccountBan(actorId: string, userId: string, input: AccountBanInput) {
-  return getDatabase().transaction(async (tx) => {
+  const db = getDatabase();
+  const isPermanentBan = input.action === "ban" && input.durationDays === null;
+
+  // Cancel remote Dodo recurring billing before committing a permanent ban so banned
+  // customers are not silently rebilled.
+  const failedRemoteCancels: Array<{ subscriptionId: string; paymentMode: "test" | "live" }> = [];
+  if (isPermanentBan) {
+    const activeRemoteSubs = await db
+      .select({
+        paymentMode: mockSubscriptions.paymentMode,
+        providerSubscriptionId: mockSubscriptions.providerSubscriptionId,
+        cancelAtPeriodEnd: mockSubscriptions.cancelAtPeriodEnd,
+      })
+      .from(mockSubscriptions)
+      .where(
+        and(
+          eq(mockSubscriptions.ownerUserId, userId),
+          isNull(mockSubscriptions.endedAt),
+          isNotNull(mockSubscriptions.providerSubscriptionId),
+        ),
+      );
+    for (const sub of activeRemoteSubs) {
+      if (sub.cancelAtPeriodEnd || !sub.providerSubscriptionId) continue;
+      if (sub.paymentMode !== "test" && sub.paymentMode !== "live") continue;
+      try {
+        await dodoClient(sub.paymentMode).subscriptions.update(sub.providerSubscriptionId, {
+          cancel_at_next_billing_date: true,
+        });
+      } catch {
+        failedRemoteCancels.push({
+          subscriptionId: sub.providerSubscriptionId,
+          paymentMode: sub.paymentMode,
+        });
+      }
+    }
+  }
+
+  let creatorSlug: string | null = null;
+  const result = await db.transaction(async (tx) => {
     await lockCustomer(tx, userId);
     const now = new Date();
+    const [profile] = await tx
+      .select({ slug: creatorProfiles.slug })
+      .from(creatorProfiles)
+      .where(eq(creatorProfiles.ownerUserId, userId))
+      .limit(1);
+    creatorSlug = profile?.slug ?? null;
+
     const [current] = await tx.select().from(accountBans)
       .where(and(eq(accountBans.userId, userId), isNull(accountBans.liftedAt))).for("update");
     const active = current && isActive(current, now);
@@ -77,6 +134,53 @@ export async function changeAccountBan(actorId: string, userId: string, input: A
       }
       const expiresAt = input.durationDays === null ? null : new Date(now.getTime() + input.durationDays * 86_400_000);
       const [ban] = await tx.insert(accountBans).values({ userId, bannedBy: actorId, reason: input.reason, createdAt: now, expiresAt }).returning();
+
+      if (isPermanentBan) {
+        const activeGenJobs = await tx
+          .select({ id: generationJobs.id })
+          .from(generationJobs)
+          .where(
+            and(
+              eq(generationJobs.ownerUserId, userId),
+              inArray(generationJobs.status, ["QUEUED", "PROCESSING", "SAVING"]),
+            ),
+          );
+        for (const job of activeGenJobs) {
+          await releaseGeneration(tx, userId, job.id, "CANCELLED", now, "ACCOUNT_BANNED");
+        }
+        await tx
+          .update(renderJobs)
+          .set({ status: "FAILED", errorCode: "ACCOUNT_BANNED", attempt: null, updatedAt: now })
+          .where(and(eq(renderJobs.ownerUserId, userId), inArray(renderJobs.status, ["QUEUED", "PROCESSING"])));
+        await tx
+          .update(exportJobs)
+          .set({ status: "EXPIRED", errorCode: "ACCOUNT_BANNED", attemptToken: null, storageKey: null, updatedAt: now })
+          .where(
+            and(
+              eq(exportJobs.ownerUserId, userId),
+              ne(exportJobs.kind, "account_export"),
+              inArray(exportJobs.status, ["QUEUED", "PROCESSING"]),
+            ),
+          );
+        await tx
+          .update(mockSubscriptions)
+          .set({ cancelAtPeriodEnd: true, updatedAt: now })
+          .where(and(eq(mockSubscriptions.ownerUserId, userId), isNull(mockSubscriptions.endedAt)));
+        if (failedRemoteCancels.length > 0) {
+          await tx
+            .insert(billingReviews)
+            .values(
+              failedRemoteCancels.map((fc) => ({
+                ownerUserId: userId,
+                providerPaymentId: fc.subscriptionId.slice(0, 80),
+                paymentMode: fc.paymentMode,
+                reasonCode: "ACCOUNT_BAN_CANCEL_FAILED",
+              })),
+            )
+            .onConflictDoNothing();
+        }
+      }
+
       await recordConfigAudit(tx, { actorUserId: actorId, action: "account.banned", entityType: "account", entityId: userId,
         extra: { banId: ban.id, expiresAt: expiresAt?.toISOString() ?? null } });
       return { ban: banDto(ban) };
@@ -88,6 +192,13 @@ export async function changeAccountBan(actorId: string, userId: string, input: A
       extra: { banId: current.id } });
     return { ban: null };
   });
+
+  const tagsToInvalidate = [
+    CacheTag.marketplace,
+    ...(creatorSlug ? [CacheTag.portfolioCreator(creatorSlug)] : []),
+  ];
+  await invalidateCacheTags(tagsToInvalidate, { revalidateNext: true }).catch(() => undefined);
+  return result;
 }
 
 export async function submitBanAppeal(userId: string, input: BanAppealInput) {
@@ -141,7 +252,20 @@ export async function reviewBanAppeal(actorId: string, appealId: string, input: 
     }
     await recordConfigAudit(tx, { actorUserId: actorId, action: `account.appeal.${input.decision}`, entityType: "account", entityId: target.userId,
       extra: { banId: ban.id, appealId } });
-    return appealDto(updated);
+    return { dto: appealDto(updated), targetUserId: target.userId, lifted: input.decision === "accepted" };
+  }).then(async ({ dto, targetUserId, lifted }) => {
+    if (lifted) {
+      const [profile] = await getDatabase()
+        .select({ slug: creatorProfiles.slug })
+        .from(creatorProfiles)
+        .where(eq(creatorProfiles.ownerUserId, targetUserId))
+        .limit(1);
+      await invalidateCacheTags(
+        [CacheTag.marketplace, ...(profile?.slug ? [CacheTag.portfolioCreator(profile.slug)] : [])],
+        { revalidateNext: true },
+      ).catch(() => undefined);
+    }
+    return dto;
   });
 }
 

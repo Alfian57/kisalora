@@ -66,7 +66,7 @@ const PUBLIC_OR_ALTERNATE_AUTH_ROUTES: Record<string, string> = {
   // MCP stateless transport explicitly rejects SSE GET with 405 Method Not Allowed.
   "GET app/api/v1/mcp/route.ts": "returns 405 Allow: POST, DELETE",
   // MCP stateless transport session termination no-op returning 204.
-  "DELETE app/api/v1/mcp/route.ts": "stateless MCP no-op returning 204",
+  "DELETE app/api/v1/mcp/route.ts": "bearer MCP token auth + origin check returning 204",
   // Guest-accessible support chat widget (uses optional session + signed cookie).
   "GET app/api/v1/support/chat/route.ts": "guest-accessible support chat",
   "POST app/api/v1/support/chat/route.ts": "guest-accessible support chat",

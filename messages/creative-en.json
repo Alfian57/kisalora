@@ -346,5 +346,27 @@
   "cameraModes": {
     "auto": "Automatic (Smart Director)",
     "manual": "Manual Preset"
-  }
+  },
+  "versionLabel": "Version",
+  "activeVersionBadge": "Active",
+  "setActiveVersion": "Set Active",
+  "versionActivated": "Active version updated.",
+  "newVersion": "New Version",
+  "newVersionTitle": "Create character version",
+  "versionLabelInput": "Version label (optional)",
+  "versionLabelPlaceholder": "e.g. Season 2 armor, Timeskip",
+  "versionCreated": "Character version created.",
+  "renameVersion": "Rename",
+  "renameVersionTitle": "Rename version",
+  "versionRenamed": "Version renamed.",
+  "deleteVersion": "Delete version",
+  "deleteVersionConfirm": "Delete this character version? Versions linked to active shots cannot be deleted.",
+  "versionDeleted": "Version deleted.",
+  "approveDraftVersion": "Approve Draft",
+  "versionApproved": "Version approved.",
+  "deleteCharacter": "Delete character",
+  "deleteCharacterConfirm": "Permanently delete this character and its versions? Characters used by active shots cannot be deleted.",
+  "characterDeleted": "Character deleted.",
+  "characterInUseError": "Unlink this character from active shots before deleting.",
+  "versionActionFailed": "Could not complete version action."
 }

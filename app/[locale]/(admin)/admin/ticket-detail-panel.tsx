@@ -112,6 +112,7 @@ export function AdminTicketDetailPanel({
     status?: SupportTicketStatus;
     priority?: SupportTicketPriority;
     assign?: "me" | "unassign";
+    lockReopen?: boolean;
   }) {
     if (!ticket || busyPatch) return;
     setBusyPatch(true);
@@ -196,6 +197,11 @@ export function AdminTicketDetailPanel({
           <AdminStatus tone={ticketPriorityTone(ticket.priority)}>
             {ticketPriorityLabel(ticket.priority, isId)}
           </AdminStatus>
+          {ticket.status === "closed" && ticket.lockedByAdmin && (
+            <AdminStatus tone="warning">
+              {isId ? "Buka Ulang Terkunci" : "Reopen Locked"}
+            </AdminStatus>
+          )}
         </div>
       </header>
 
@@ -244,6 +250,19 @@ export function AdminTicketDetailPanel({
                   ? isId ? `Ambil alih (${ticket.assignedAdminName})` : `Take over (${ticket.assignedAdminName})`
                   : isId ? "Tangani saya" : "Assign to me"}
             </button>
+            {ticket.status === "closed" && (
+              <button
+                type="button"
+                className={workspace.secondary}
+                disabled={busyPatch}
+                onClick={() => void patchTicket({ lockReopen: !ticket.lockedByAdmin })}
+              >
+                <Icon name="lock" size={14} />
+                {ticket.lockedByAdmin
+                  ? isId ? "Izinkan Buka Ulang" : "Allow Reopen"
+                  : isId ? "Kunci Buka Ulang" : "Lock Reopen"}
+              </button>
+            )}
           </div>
         </div>
       </div>

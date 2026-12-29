@@ -2,13 +2,27 @@ import "server-only";
 import { apiResponse, requireSameOrigin } from "@/lib/http";
 import { assertWritesEnabled } from "@/lib/maintenance";
 import { requireAdminReauth } from "./admin-reauth";
-import { requireApiAccount, requireApiAdminAccount } from "./session";
+import { requireApiAccount, requireApiAdminAccount, requireApiAppealAccount } from "./session";
 
 export function accountMutation<T>(request: Request, run: (ownerId: string) => Promise<T>, status = 200) {
   return apiResponse(async () => {
     requireSameOrigin(request);
     await assertWritesEnabled();
     const { id } = await requireApiAccount();
+    return run(id);
+  }, status);
+}
+
+/**
+ * Guard for billing cancellation, billing portal, and GDPR export/delete routes:
+ * preserves CSRF, maintenance, role, verified-email, and password-change checks
+ * while allowing banned users to manage subscriptions and exercise GDPR rights.
+ */
+export function accountSelfServiceMutation<T>(request: Request, run: (ownerId: string) => Promise<T>, status = 200) {
+  return apiResponse(async () => {
+    requireSameOrigin(request);
+    await assertWritesEnabled();
+    const { id } = await requireApiAppealAccount();
     return run(id);
   }, status);
 }

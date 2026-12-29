@@ -71,8 +71,20 @@ const result = await runWorkerRuntime({
   runCreditResetSchedules: () => processDueCreditResetSchedules(db),
   flushCaches: () => flushBufferedPortfolioViews(db),
   runPeriodicBillingAndSync: async () => {
-    await processAnnualCreditDrips(db);
-    await processMaturedReferrals(db);
+    try {
+      await processAnnualCreditDrips(db);
+    } catch (err) {
+      log.error("Periodic annual credit drip failed", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    try {
+      await processMaturedReferrals(db);
+    } catch (err) {
+      log.error("Periodic referral maturation failed", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
     const paymentMode = getPaymentProviderMode();
     if (paymentAvailable() && (paymentMode === "test" || paymentMode === "live")) {
       try {
@@ -84,7 +96,13 @@ const result = await runWorkerRuntime({
       }
     }
     if (getGenerationProviderMode() === "live") {
-      await syncProviderModelCatalog(db);
+      try {
+        await syncProviderModelCatalog(db);
+      } catch (err) {
+        log.error("Periodic provider model catalog sync failed", {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
     try {
       await runStorageHousekeeping(db);

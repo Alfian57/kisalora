@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { accountMutation } from "@/lib/auth/api";
 import { readJson } from "@/lib/http";
+import { idempotencyKey as idempotencyKeySchema } from "@/modules/generation/contracts";
 import {
   castingFunnelRequestSchema,
   generateCharacterCastingFunnel,
@@ -15,7 +16,8 @@ export function POST(
   return accountMutation(request, async (actorId) => {
     const id = universeId.parse((await context.params).id);
     const body = castingFunnelRequestSchema.parse(await readJson(request, 65_536));
-    const idempotencyKey = request.headers.get("idempotency-key")?.trim() || randomUUID();
+    const rawKey = request.headers.get("idempotency-key");
+    const idempotencyKey = rawKey !== null ? idempotencyKeySchema.parse(rawKey.trim()) : randomUUID();
 
     if (body.mode === "face_funnel") {
       return generateCharacterCastingFunnel(actorId, id, body, idempotencyKey);

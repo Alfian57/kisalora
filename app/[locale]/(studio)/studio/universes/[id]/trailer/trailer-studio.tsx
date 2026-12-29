@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
+import { ConfirmationButton } from "@/app/confirmation-button";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import { StudioPagination } from "@/app/studio-pagination";
@@ -23,8 +24,10 @@ import trailer from "./trailer-studio.module.css";
 
 type TrailerRow = {
   id: string;
+  title?: string;
   storyId: string | null;
   storyTitle: string | null;
+  storyDeleted?: boolean;
   mode: string;
   preset: string;
   aspectRatio: string;
@@ -121,6 +124,26 @@ export function TrailerStudio({
       notifyError(t("generateFailed"));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleDelete(trailerId: string) {
+    if (!editable) return;
+    try {
+      const res = await fetch(
+        `/api/v1/universes/${encodeURIComponent(universeId)}/trailer/${encodeURIComponent(trailerId)}`,
+        { method: "DELETE" },
+      );
+      if (!res.ok) {
+        notifyError(t("deleteFailed"));
+        return t("deleteFailed");
+      }
+      setTrailers((prev) => prev.filter((item) => item.id !== trailerId));
+      notifySuccess(t("deleteSuccess"));
+      router.refresh();
+    } catch {
+      notifyError(t("deleteFailed"));
+      return t("deleteFailed");
     }
   }
 
@@ -271,22 +294,36 @@ export function TrailerStudio({
                 {trailers.map((item) => (
                   <article key={item.id} className={trailer.historyItem}>
                     <div className={css.row}>
-                      <strong>{item.storyTitle ?? item.preset}</strong>
+                      <strong>{item.storyTitle ?? item.title ?? item.preset}</strong>
                       <span className={`${css.muted} ${trailer.historyMeta}`}>
                         {item.aspectRatio} · {item.targetDurationSec}s
                       </span>
                     </div>
                     <small className={css.muted}>{formatAppDateTime(item.createdAt, isId ? "id" : "en")}</small>
-                    {item.storyId && (
-                      <div className={`${css.row} ${trailer.historyActions}`}>
-                        <Link className={css.btn} href={studioPath(path, "edit", item.storyId)}>
-                          <Icon name="scissors" size={13} />{t("openInSequencer")}
-                        </Link>
-                        <Link className={css.btn} href={studioPath(path, "storyboard", item.storyId)}>
-                          <Icon name="storyboard" size={13} />{t("openStoryboard")}
-                        </Link>
-                      </div>
+                    {item.storyDeleted && (
+                      <small className={css.muted} role="status">{t("storyDeletedBadge")}</small>
                     )}
+                    <div className={`${css.row} ${trailer.historyActions}`}>
+                      {item.storyId && !item.storyDeleted && (
+                        <>
+                          <Link className={css.btn} href={studioPath(path, "edit", item.storyId)}>
+                            <Icon name="scissors" size={13} />{t("openInSequencer")}
+                          </Link>
+                          <Link className={css.btn} href={studioPath(path, "storyboard", item.storyId)}>
+                            <Icon name="storyboard" size={13} />{t("openStoryboard")}
+                          </Link>
+                        </>
+                      )}
+                      {editable && (
+                        <ConfirmationButton
+                          className={css.btn}
+                          label={t("deleteHistory")}
+                          message={t("deleteHistoryConfirm")}
+                          subject={item.storyTitle ?? item.title ?? item.preset}
+                          onConfirm={() => handleDelete(item.id)}
+                        />
+                      )}
+                    </div>
                   </article>
                 ))}
               </div>

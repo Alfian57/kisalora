@@ -406,7 +406,7 @@ describe("security, ownership, and media gaps", () => {
 
         expect(archivedImage.equals(bytes)).toBe(true);
         const parsedManifest = JSON.parse(manifestText) as { schemaVersion: number; project: { universe: { id: string } } };
-        expect(parsedManifest.schemaVersion).toBe(1);
+        expect(parsedManifest.schemaVersion).toBe(2);
         expect(parsedManifest.project.universe.id).toBe(owner.project.id);
 
         for (const text of [manifestText, promptText]) {

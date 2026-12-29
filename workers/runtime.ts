@@ -139,19 +139,24 @@ export async function runWorkerRuntime<TBoss extends WorkerBossHandle>(
     }
   }
 
-  let boss = await deps.startBoss(markFatalBossError);
-  bossHealthy = true;
-  logger.log(
-    boss
-      ? "[generation] Media generation worker ready."
-      : "[worker] Background worker ready (AI generation disabled; billing, render, export, and housekeeping active).",
-  );
-
-  const heartbeatTask = runHeartbeatLoop();
-  const renderTask = runRenderLoop();
-  const exportTask = runExportLoop();
+  let boss: TBoss | null = null;
+  let heartbeatTask: Promise<void> | null = null;
+  let renderTask: Promise<void> | null = null;
+  let exportTask: Promise<void> | null = null;
 
   try {
+    boss = await deps.startBoss(markFatalBossError);
+    bossHealthy = true;
+    logger.log(
+      boss
+        ? "[generation] Media generation worker ready."
+        : "[worker] Background worker ready (AI generation disabled; billing, render, export, and housekeeping active).",
+    );
+
+    heartbeatTask = runHeartbeatLoop();
+    renderTask = runRenderLoop();
+    exportTask = runExportLoop();
+
     while (!lifecycleStop.signal.aborted) {
       if (boss && bossNeedsRestart) {
         bossHealthy = false;
@@ -231,7 +236,7 @@ export async function runWorkerRuntime<TBoss extends WorkerBossHandle>(
     bossHealthy = false;
     lifecycleStop.abort();
     deps.stopSignal.removeEventListener("abort", onExternalAbort);
-    await Promise.allSettled([heartbeatTask, renderTask, exportTask]);
+    await Promise.allSettled([heartbeatTask, renderTask, exportTask].filter(Boolean));
     if (boss) {
       await boss.stop({ graceful: true, timeout: gracefulStopTimeoutMs }).catch(() => undefined);
     }

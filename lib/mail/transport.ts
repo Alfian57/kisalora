@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createTransport, type Transporter } from "nodemailer";
@@ -16,8 +16,12 @@ let cachedTransporter: Transporter | null = null;
 
 function getPooledTransporter(mail: SmtpConfig): Transporter {
   const secure = mail.secure ?? mail.port === 465;
-  const key = `${mail.host}:${mail.port}:${secure}:${mail.user ?? ""}:${mail.requireTls ?? ""}`;
+  const passDigest = mail.pass ? createHash("sha256").update(mail.pass).digest("hex").slice(0, 16) : "";
+  const key = `${mail.host}:${mail.port}:${secure}:${mail.user ?? ""}:${passDigest}:${mail.requireTls ?? ""}`;
   if (cachedTransporter && cachedPoolKey === key) return cachedTransporter;
+  if (cachedTransporter) {
+    cachedTransporter.close?.();
+  }
 
   const transportOptions: Parameters<typeof createTransport>[0] = {
     pool: true,

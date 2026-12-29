@@ -1,5 +1,7 @@
 import { lookup as dnsLookup } from "node:dns/promises";
+import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
+import { Readable } from "node:stream";
 
 function parseIpv4(ip: string): number[] | null {
   const parts = ip.split(".");
@@ -71,11 +73,11 @@ export type DnsResolver = (hostname: string) => Promise<Array<{ address: string 
 
 const defaultResolver: DnsResolver = (hostname) => dnsLookup(hostname, { all: true });
 
-export async function assertSafePublicHttpsUrl(
+async function resolveSafePublicHttpsUrl(
   rawUrl: string,
   allowedHostSuffixes: readonly string[],
   resolveDns: DnsResolver = defaultResolver,
-): Promise<URL> {
+): Promise<{ parsed: URL; addresses: Array<{ address: string }> }> {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
@@ -109,5 +111,100 @@ export async function assertSafePublicHttpsUrl(
       throw new Error("External URL resolved to a private or reserved network address.");
     }
   }
+  return { parsed, addresses };
+}
+
+export async function assertSafePublicHttpsUrl(
+  rawUrl: string,
+  allowedHostSuffixes: readonly string[],
+  resolveDns: DnsResolver = defaultResolver,
+): Promise<URL> {
+  const { parsed } = await resolveSafePublicHttpsUrl(rawUrl, allowedHostSuffixes, resolveDns);
   return parsed;
+}
+
+const NULL_BODY_STATUSES = new Set([204, 205, 304]);
+
+export async function fetchSafePublicHttps(
+  rawUrl: string,
+  allowedHostSuffixes: readonly string[],
+  options?: {
+    headers?: Record<string, string>;
+    signal?: AbortSignal;
+    resolveDns?: DnsResolver;
+    maxRedirects?: number;
+  },
+): Promise<Response> {
+  const resolveDns = options?.resolveDns ?? defaultResolver;
+  const maxRedirects = options?.maxRedirects ?? 0;
+  let currentUrl = rawUrl;
+
+  for (let attempt = 0; attempt <= maxRedirects; attempt += 1) {
+    const { parsed, addresses } = await resolveSafePublicHttpsUrl(currentUrl, allowedHostSuffixes, resolveDns);
+    const pinned = addresses[0];
+    if (!pinned || isPrivateOrReservedIp(pinned.address)) {
+      throw new Error("External URL resolved to a private or reserved network address.");
+    }
+    const family = isIP(pinned.address);
+    const response = await new Promise<{ status: number; headers: Headers; stream: Readable }>((resolve, reject) => {
+      const req = httpsRequest(
+        {
+          protocol: "https:",
+          hostname: parsed.hostname,
+          port: parsed.port ? Number(parsed.port) : 443,
+          path: `${parsed.pathname}${parsed.search}`,
+          method: "GET",
+          servername: parsed.hostname,
+          headers: options?.headers,
+          signal: options?.signal,
+          lookup: (_host, lookupOpts, cb) => {
+            if (typeof lookupOpts === "object" && lookupOpts && "all" in lookupOpts && lookupOpts.all) {
+              cb(null, [{ address: pinned.address, family }]);
+            } else {
+              cb(null, pinned.address, family);
+            }
+          },
+        },
+        (res) => {
+          const headers = new Headers();
+          for (const [k, v] of Object.entries(res.headers)) {
+            if (Array.isArray(v)) {
+              for (const item of v) headers.append(k, item);
+            } else if (v !== undefined) {
+              headers.set(k, v);
+            }
+          }
+          resolve({ status: res.statusCode ?? 502, headers, stream: res });
+        },
+      );
+      req.on("error", reject);
+      req.end();
+    });
+
+    if (response.status >= 300 && response.status < 400 && response.status !== 304) {
+      response.stream.resume();
+      const location = response.headers.get("location");
+      if (attempt >= maxRedirects || !location) {
+        throw new Error("External URL redirect is not permitted.");
+      }
+      currentUrl = new URL(location, parsed).toString();
+      continue;
+    }
+
+    if (NULL_BODY_STATUSES.has(response.status)) {
+      response.stream.resume();
+      return new Response(null, {
+        status: response.status,
+        headers: response.headers,
+      });
+    }
+
+    const body = Readable.toWeb(response.stream) as ReadableStream<Uint8Array>;
+    return new Response(body, {
+      status: response.status,
+      headers: response.headers,
+    });
+  }
+
+  throw new Error("External URL exceeded maximum redirects.");
 }

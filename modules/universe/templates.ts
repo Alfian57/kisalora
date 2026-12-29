@@ -7,6 +7,8 @@ import { ApiError } from "@/lib/http";
 import { cachedRead, invalidateCacheTags } from "@/lib/cache/cache-service";
 import { CacheTag } from "@/lib/cache/tags";
 import { copyUniverseAssetToTemplate, removeTemplateStorage } from "@/modules/asset/storage";
+import { lockVerifiedOwner } from "@/modules/credit/ledger";
+import { enforceAccountCapacity, readEffectivePlan } from "@/modules/plans/entitlements";
 import {
   type AdminCreateTemplateInput,
   type AdminUpdateTemplateInput,
@@ -113,6 +115,8 @@ export async function saveUniverseAsTemplate(ownerId: string, input: SaveTemplat
 
   try {
     return await getDatabase().transaction(async (tx) => {
+      await lockVerifiedOwner(tx, ownerId);
+
       const [project] = await tx.select({ id: universes.id, ownerUserId: universes.ownerUserId })
         .from(universes)
         .where(and(
@@ -132,9 +136,14 @@ export async function saveUniverseAsTemplate(ownerId: string, input: SaveTemplat
       const captured = await captureUniverseSnapshot(tx, input.universeId, input.includeMedia);
       if (!captured) throw missing();
 
+      if (captured.mediaToCopy.length > 0) {
+        const { limits } = await readEffectivePlan(tx, ownerId, new Date());
+        await enforceAccountCapacity(tx, ownerId, limits);
+      }
+
       for (const media of captured.mediaToCopy) {
-        await copyUniverseAssetToTemplate(ownerId, input.universeId, templateId, media.assetType, media.id);
         copiedMedia = true;
+        await copyUniverseAssetToTemplate(ownerId, input.universeId, templateId, media.assetType, media.id);
       }
 
       const [created] = await tx.insert(projectTemplates).values({
@@ -202,7 +211,7 @@ export async function deletePersonalTemplate(ownerId: string, templateId: string
     if (!tpl) throw missing();
 
     // Lock any marketplace listings pointing at this template to serialize against concurrent purchases
-    await tx
+    const listings = await tx
       .select({ id: marketplaceListings.id })
       .from(marketplaceListings)
       .where(eq(marketplaceListings.templateId, templateId))
@@ -218,10 +227,13 @@ export async function deletePersonalTemplate(ownerId: string, templateId: string
     }
 
     await tx.delete(projectTemplates).where(eq(projectTemplates.id, templateId));
-    return tpl.id;
+    return { id: tpl.id, hadListing: listings.length > 0 };
   });
-  await removeTemplateStorage(deletedId).catch(() => undefined);
-  return { id: deletedId, deleted: true as const };
+  await removeTemplateStorage(deletedId.id).catch(() => undefined);
+  if (deletedId.hadListing) {
+    await invalidateCacheTags([CacheTag.marketplace], { revalidateNext: true }).catch(() => undefined);
+  }
+  return { id: deletedId.id, deleted: true as const };
 }
 
 export async function listAdminTemplates() {

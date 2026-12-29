@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { z } from "zod";
 import { BrowseSearchInput } from "@/app/browse-search-input";
 import { useBrowseUrl, useLocalBrowseSearch } from "@/app/browse-url";
+import { ConfirmationDialog } from "@/app/confirmation-button";
 import { FieldCaption } from "@/app/form-fields";
 import { StudioActionDialog } from "@/app/studio-action-dialog";
 import { Icon } from "@/app/studio-icon";
@@ -19,6 +20,7 @@ import { formatAppDateTime, parseJakartaDateTime } from "@/lib/time/jakarta";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { adminRequest } from "./admin-api";
 import { AdminEmpty, AdminHeading, AdminStatus } from "./admin-ui";
+import { useAdminReauth } from "./use-admin-reauth";
 import styles from "./admin.module.css";
 
 const adminVoucherSchema = z.object({
@@ -109,6 +111,7 @@ export function VouchersConsole({
   const [editingDodo, setEditingDodo] = useState<AdminVoucherItem | null>(null);
   const [editingDodoValue, setEditingDodoValue] = useState("");
   const [savingDodo, setSavingDodo] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<AdminVoucherItem | null>(null);
   const initializedLogsRef = useRef(false);
   const pagedVouchers = useClientPagination(vouchers, 15, "page");
 
@@ -151,6 +154,8 @@ export function VouchersConsole({
     void refreshLogs(logQuery, logStatus, urlPage);
   }, [activeTab, logQuery, logStatus, urlPage, refreshLogs]);
 
+  const { handleReauthError, reauthDialog } = useAdminReauth(isId);
+
   async function toggleActive(item: AdminVoucherItem) {
     try {
       await adminRequest(
@@ -161,31 +166,49 @@ export function VouchersConsole({
       setVouchers((prev) => prev.map((v) => (v.id === item.id ? { ...v, active: !v.active } : v)));
       notifySuccess(isId ? "Status voucher diperbarui." : "Voucher status updated.");
       router.refresh();
-    } catch {
+    } catch (err) {
+      if (handleReauthError(err, () => toggleActive(item))) return;
       notifyError(isId ? "Gagal memperbarui voucher." : "Failed to update voucher.");
     }
   }
 
-  async function saveDodoCode(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function confirmDeleteVoucher(target: AdminVoucherItem) {
+    try {
+      await adminRequest(`/api/v1/admin/vouchers/${target.id}`, { method: "DELETE" }, z.unknown());
+      setVouchers((prev) => prev.filter((v) => v.id !== target.id));
+      setDeleteTarget(null);
+      notifySuccess(isId ? "Voucher dihapus." : "Voucher deleted.");
+      router.refresh();
+    } catch (err) {
+      if (handleReauthError(err, async () => { await confirmDeleteVoucher(target); })) return;
+      const msg = isId ? "Gagal menghapus voucher." : "Failed to delete voucher.";
+      notifyError(msg);
+      return msg;
+    }
+  }
+
+  async function saveDodoCode(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
     if (!editingDodo || savingDodo) return;
     setSavingDodo(true);
+    const target = editingDodo;
     const normalized = editingDodoValue.trim() || null;
     try {
       const updated = await adminRequest(
-        `/api/v1/admin/vouchers/${editingDodo.id}`,
+        `/api/v1/admin/vouchers/${target.id}`,
         { method: "PATCH", body: JSON.stringify({ dodoDiscountCode: normalized, autoSyncDodo: false }) },
         z.object({ dodoDiscountCode: z.string().nullable().optional(), dodoDiscountId: z.string().nullable().optional() }),
       );
       setVouchers((prev) => prev.map((v) => (
-        v.id === editingDodo.id
+        v.id === target.id
           ? { ...v, dodoDiscountCode: updated.dodoDiscountCode ?? normalized, dodoDiscountId: updated.dodoDiscountId ?? null }
           : v
       )));
       setEditingDodo(null);
       notifySuccess(isId ? "Kode diskon Dodo terverifikasi & diperbarui." : "Dodo discount code verified & updated.");
       router.refresh();
-    } catch {
+    } catch (err) {
+      if (handleReauthError(err, () => saveDodoCode())) return;
       notifyError(isId ? "Kode diskon Dodo tidak valid." : "Dodo discount code is invalid or mismatched.");
     } finally {
       setSavingDodo(false);
@@ -374,6 +397,15 @@ export function VouchersConsole({
                       <button type="button" className={workspace.secondary} onClick={() => void toggleActive(v)}>
                         {v.active ? (isId ? "Nonaktifkan" : "Disable") : (isId ? "Aktifkan" : "Enable")}
                       </button>
+                      <button
+                        type="button"
+                        className={workspace.secondary}
+                        aria-label={`${isId ? "Hapus voucher" : "Delete voucher"} ${v.code}`}
+                        onClick={() => setDeleteTarget(v)}
+                      >
+                        <Icon name="trash" size={14} />
+                        {isId ? "Hapus" : "Delete"}
+                      </button>
                     </div>
                   </header>
 
@@ -480,6 +512,21 @@ export function VouchersConsole({
           </form>
         )}
       </StudioActionDialog>
+      {deleteTarget && (
+        <ConfirmationDialog
+          title={isId ? "Hapus Voucher?" : "Delete Voucher?"}
+          message={
+            isId
+              ? `Hapus permanen voucher ${deleteTarget.code} (${deleteTarget.name})?`
+              : `Permanently delete voucher ${deleteTarget.code} (${deleteTarget.name})?`
+          }
+          label={isId ? "Hapus Voucher" : "Delete Voucher"}
+          cancelLabel={isId ? "Batal" : "Cancel"}
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={() => confirmDeleteVoucher(deleteTarget)}
+        />
+      )}
+      {reauthDialog}
     </div>
   );
 }
@@ -512,9 +559,10 @@ function CreateVoucherDialog({
   const [dodoDiscountCode, setDodoDiscountCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const { handleReauthError, reauthDialog } = useAdminReauth(isId);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function submit(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
     if (busy) return;
     setBusy(true);
     setError("");
@@ -547,7 +595,8 @@ function CreateVoucherDialog({
       setIsFreePlanVoucher(false);
       notifySuccess(isId ? "Voucher berhasil dibuat." : "Voucher created.");
       onCreated(fresh.items);
-    } catch {
+    } catch (err) {
+      if (handleReauthError(err, () => submit())) return;
       const msg = isId
         ? "Gagal membuat voucher. Periksa input atau batas margin minimum."
         : "Failed to create voucher. Check fields or minimum profit margin guardrail.";
@@ -559,6 +608,7 @@ function CreateVoucherDialog({
   }
 
   return (
+    <>
     <StudioActionDialog
       open={open}
       wide
@@ -703,5 +753,7 @@ function CreateVoucherDialog({
         </div>
       </form>
     </StudioActionDialog>
+    {reauthDialog}
+    </>
   );
 }

@@ -13,6 +13,7 @@ import type messages from "@/messages/en.json";
 import type { listOpenBillingReviews } from "@/modules/admin/overview";
 import { AdminEmpty, AdminHeading, AdminNumberInput, AdminStatus } from "./admin-ui";
 import { adminRequest } from "./admin-api";
+import { useAdminReauth } from "./use-admin-reauth";
 import styles from "./admin.module.css";
 import workspace from "@/app/workspace.module.css";
 
@@ -117,6 +118,7 @@ function ReviewCard({ copy, review, locale }: { copy: Copy; review: Review; loca
   const [decision, setDecision] = useState<Decision | null>(null);
   const [status, setStatus] = useState("");
   const requests = useRef(new Map<string, string>());
+  const { handleReauthError, reauthDialog } = useAdminReauth(locale === "id");
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -149,7 +151,8 @@ function ReviewCard({ copy, review, locale }: { copy: Copy; review: Review; loca
       notifySuccess(copy.reviewSaved);
       requests.current.delete(key);
       router.refresh();
-    } catch {
+    } catch (err) {
+      if (handleReauthError(err, async () => { await resolve({ resolution: res, note, credits }); })) return;
       return copy.reviewConflict;
     }
   }
@@ -258,6 +261,7 @@ function ReviewCard({ copy, review, locale }: { copy: Copy; review: Review; loca
           onClose={() => setDecision(null)}
         />
       )}
+      {reauthDialog}
     </article>
   );
 }

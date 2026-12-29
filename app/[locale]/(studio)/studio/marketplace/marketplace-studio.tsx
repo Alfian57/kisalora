@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
-import { ConfirmationDialog } from "@/app/confirmation-button";
+import { ConfirmationButton, ConfirmationDialog } from "@/app/confirmation-button";
 import type messages from "@/messages/en.json";
 import css from "./marketplace-studio.module.css";
+import { MarketplaceEditDialog, type EditableListing } from "./marketplace-edit-dialog";
 import { MarketplacePublishDialog } from "./marketplace-publish-dialog";
 import { BrowseLink } from "@/app/browse-link";
 import { BrowseSearchInput } from "@/app/browse-search-input";
@@ -39,7 +40,10 @@ type PersonalTemplate = {
 type MyListing = {
   id: string;
   title: string;
+  summary: string;
+  category: string;
   status: string;
+  moderationNote?: string | null;
   priceCredits: number;
   purchaseCount: number;
 };
@@ -92,8 +96,54 @@ export function MarketplaceStudio({
     push({ q: null, listing: null }, true);
   }
   const [purchase, setPurchase] = useState<PublicListing | null>(null);
+  const [editingListing, setEditingListing] = useState<EditableListing | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  async function handleListingStatus(listingId: string, status: "UNPUBLISHED" | "PENDING_REVIEW") {
+    if (busyId) return;
+    setBusyId(listingId);
+    setStatusMessage(null);
+    try {
+      const response = await fetch(`/api/v1/marketplace/listings/${encodeURIComponent(listingId)}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (!response.ok) {
+        setStatusMessage(copy.errorGeneric);
+        return;
+      }
+      setStatusMessage(copy.listingUpdatedNotice);
+      router.refresh();
+    } catch {
+      setStatusMessage(copy.errorGeneric);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleDeleteListing(listingId: string) {
+    if (busyId) return copy.errorGeneric;
+    setBusyId(listingId);
+    setStatusMessage(null);
+    try {
+      const response = await fetch(`/api/v1/marketplace/listings/${encodeURIComponent(listingId)}`, {
+        method: "DELETE",
+      });
+      if (!response.ok) {
+        setStatusMessage(copy.errorGeneric);
+        return copy.errorGeneric;
+      }
+      setStatusMessage(copy.listingDeletedNotice);
+      router.refresh();
+    } catch {
+      setStatusMessage(copy.errorGeneric);
+      return copy.errorGeneric;
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   async function handlePurchase(item: PublicListing) {
     const listingId = item.id;
@@ -234,13 +284,74 @@ export function MarketplaceStudio({
                       <strong>{item.title}</strong>
                       <span className={css.listingStatus} data-status={item.status}>{listingStatusLabel(item.status, copy)}</span>
                     </div>
+                    {item.moderationNote && (
+                      <p className={css.notice} role="status">
+                        {copy.moderationNoteLabel}: {item.moderationNote}
+                      </p>
+                    )}
                     <div className={css.myListingStats}>
                       <span>{item.priceCredits === 0 ? copy.freeLabel : `${item.priceCredits} ${copy.creditsUnit}`}</span>
                       <span>{copy.purchaseCountLabel}: {item.purchaseCount}</span>
                     </div>
+                    <div className={css.myListingStats}>
+                      <button
+                        type="button"
+                        className={css.secondaryButton}
+                        disabled={Boolean(busyId)}
+                        onClick={() => setEditingListing({
+                          id: item.id,
+                          title: item.title,
+                          summary: item.summary,
+                          category: item.category,
+                          priceCredits: item.priceCredits,
+                        })}
+                      >
+                        {copy.editListingAction}
+                      </button>
+                      {item.status === "APPROVED" && (
+                        <button
+                          type="button"
+                          className={css.secondaryButton}
+                          disabled={Boolean(busyId)}
+                          onClick={() => void handleListingStatus(item.id, "UNPUBLISHED")}
+                        >
+                          {copy.unpublishAction}
+                        </button>
+                      )}
+                      {(item.status === "REJECTED" || item.status === "UNPUBLISHED") && (
+                        <button
+                          type="button"
+                          className={css.primaryButton}
+                          disabled={Boolean(busyId)}
+                          onClick={() => void handleListingStatus(item.id, "PENDING_REVIEW")}
+                        >
+                          {copy.resubmitAction}
+                        </button>
+                      )}
+                      {item.purchaseCount === 0 && (
+                        <ConfirmationButton
+                          className={css.secondaryButton}
+                          disabled={Boolean(busyId)}
+                          destructive
+                          label={copy.deleteListingAction}
+                          message={copy.deleteListingConfirm}
+                          subject={item.title}
+                          onConfirm={() => handleDeleteListing(item.id)}
+                        />
+                      )}
+                    </div>
                   </article>
                 ))}
               </div>
+              <MarketplaceEditDialog
+                listing={editingListing}
+                copy={copy}
+                onClose={() => setEditingListing(null)}
+                onSaved={() => {
+                  setStatusMessage(copy.listingUpdatedNotice);
+                  router.refresh();
+                }}
+              />
               <StudioPagination
                 local
                 page={minePagination.page}

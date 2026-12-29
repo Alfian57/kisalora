@@ -17,6 +17,7 @@ export function CharacterProfileTab({
   editable,
   editing,
   images,
+  videos = [],
   stories,
   slots,
   onEditingChange,
@@ -28,6 +29,7 @@ export function CharacterProfileTab({
   editable: boolean;
   editing: boolean;
   images: Option[];
+  videos?: Option[];
   stories: Option[];
   slots: Slot[];
   onEditingChange: (next: boolean) => void;
@@ -44,6 +46,7 @@ export function CharacterProfileTab({
           person={person}
           creativeConfig={creativeConfig}
           images={images}
+          videos={videos}
           stories={stories}
           slots={slots}
           centerMode

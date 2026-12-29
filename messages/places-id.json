@@ -163,5 +163,12 @@
     "night": "Malam / Pencahayaan Gelap",
     "weather_shift": "Perubahan Cuaca / Badai",
     "custom": "Kustom"
-  }
+  },
+  "deletePlace": "Hapus tempat",
+  "deletePlaceTitle": "Hapus tempat ini?",
+  "deletePlaceBody": "Hapus permanen \"{name}\" beserta koneksi petanya? Tempat yang masih dipakai di adegan aktif tidak dapat dihapus.",
+  "placeDeleted": "Tempat dihapus.",
+  "locationInUseError": "Lepaskan tempat ini dari adegan aktif terlebih dahulu sebelum menghapus.",
+  "approvePlace": "Setujui draf",
+  "placeApproved": "Versi tempat disetujui."
 }

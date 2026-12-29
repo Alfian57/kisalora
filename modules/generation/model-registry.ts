@@ -1127,8 +1127,8 @@ export const modelRegistry: readonly ModelRegistryEntry[] = [
       audioCategory: "dub",
       minReferences: 0,
       maxReferences: 0,
-      requiresAudioInput: true,
       supportsAudioInput: true,
+      supportsVideoReference: true,
       hiddenFromGenericPicker: true,
       creditsPerMinute: 85,
       maxInputChars: 500,
@@ -1285,10 +1285,6 @@ export function groupModelsByKind<T extends { kind: ModelKind }>(models: readonl
     groups[model.kind].push(model);
   }
   return groups;
-}
-
-export function isModelCode(value: string): boolean {
-  return modelRegistryByCode.has(value);
 }
 
 export function getModelRegistryEntry(code: string): ModelRegistryEntry | undefined {

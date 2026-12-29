@@ -3,7 +3,7 @@
 import { FieldCaption } from "@/app/form-fields";
 import { useRouter } from "next/navigation";
 import { useLocale } from "next-intl";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Icon } from "@/app/studio-icon";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
@@ -56,7 +56,50 @@ export function CharacterDirectorTools({
   // Persona voice design state (No voice cloning per owner decision A3)
   const [vibePrompt, setVibePrompt] = useState("");
   const [designedJobSummary, setDesignedJobSummary] = useState("");
+  const [designedJobId, setDesignedJobId] = useState<string | null>(null);
+  const [designedJobStatus, setDesignedJobStatus] = useState<string>("");
+  const [designedAssetId, setDesignedAssetId] = useState<string | null>(null);
+  const [designedVoiceId, setDesignedVoiceId] = useState<string | null>(null);
   const [providerVoiceIdInput, setProviderVoiceIdInput] = useState("");
+
+  useEffect(() => {
+    if (!designedJobId) return;
+    let active = true;
+    async function pollDesignedVoice() {
+      try {
+        const res = await fetch(`/api/v1/generation/jobs/${encodeURIComponent(designedJobId!)}`, { cache: "no-store" });
+        if (!res.ok || !active) return;
+        const json = (await res.json()) as {
+          data?: {
+            status?: string;
+            assetId?: string | null;
+            generatedVoiceId?: string | null;
+            result?: { generatedVoiceId?: string | null } | null;
+          };
+        };
+        const status = json.data?.status ?? "";
+        if (!active) return;
+        setDesignedJobStatus(status);
+        if (json.data?.assetId) setDesignedAssetId(json.data.assetId);
+        const voiceId = json.data?.generatedVoiceId ?? json.data?.result?.generatedVoiceId ?? null;
+        if (voiceId) {
+          setDesignedVoiceId(voiceId);
+          setProviderVoiceIdInput((prev) => prev || voiceId);
+        }
+        if (["COMPLETED", "FAILED", "CANCELLED", "RECONCILIATION"].includes(status)) {
+          window.clearInterval(timer);
+        }
+      } catch {
+        // Retry until terminal
+      }
+    }
+    const timer = window.setInterval(() => void pollDesignedVoice(), 2000);
+    void pollDesignedVoice();
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [designedJobId]);
 
   const isMasterAnchor = Boolean(
     masterAssetId && creativeConfig?.masterStyleAssetId === masterAssetId,
@@ -201,8 +244,12 @@ export function CharacterDirectorTools({
         return;
       }
       const json = (await res.json()) as {
-        data?: { jobId?: string; voiceDescription?: string; creditsReserved?: number };
+        data?: { jobId?: string; status?: string; voiceDescription?: string; creditsReserved?: number };
       };
+      setDesignedAssetId(null);
+      setDesignedVoiceId(null);
+      setDesignedJobStatus(json.data?.status ?? "QUEUED");
+      if (json.data?.jobId) setDesignedJobId(json.data.jobId);
       setDesignedJobSummary(
         json.data?.voiceDescription
           ? `${isId ? "Antrean Desain Suara" : "Voice Design Queued"} (${json.data.creditsReserved ?? 0} cr): ${json.data.voiceDescription}`
@@ -217,7 +264,7 @@ export function CharacterDirectorTools({
     }
   }
 
-  async function bindVoice(generatedVoiceId: string) {
+  async function bindVoice(generatedVoiceId: string, sampleAssetId?: string | null) {
     if (!characterId || busy) return;
     setBusy(`bind:${generatedVoiceId}`);
     try {
@@ -227,6 +274,7 @@ export function CharacterDirectorTools({
         body: JSON.stringify({
           action: "bind",
           providerVoiceId: generatedVoiceId,
+          ...(sampleAssetId ? { sampleAssetId } : {}),
           vibeNotes: vibePrompt.trim() || `${characterName} persona voice`,
         }),
       });
@@ -408,6 +456,29 @@ export function CharacterDirectorTools({
             </button>
           </div>
           {designedJobSummary && <small className={css.directorNote}>{designedJobSummary}</small>}
+          {designedJobId && (
+            <div className={css.directorNote}>
+              <small>
+                {isId ? "Status Pratinjau" : "Preview Status"}: <strong>{designedJobStatus || "QUEUED"}</strong>
+              </small>
+              {designedAssetId && designedJobStatus === "COMPLETED" && (
+                <audio controls preload="none" src={`/api/v1/assets/${designedAssetId}/content`} />
+              )}
+              {designedVoiceId && designedJobStatus === "COMPLETED" && (
+                <div className={css.directorBindRow}>
+                  <code>{designedVoiceId}</code>
+                  <button
+                    type="button"
+                    className={prodCss.primary}
+                    disabled={Boolean(busy)}
+                    onClick={() => void bindVoice(designedVoiceId, designedAssetId)}
+                  >
+                    {isId ? "Kunci Suara Ini (1-Klik)" : "Bind This Voice (1-Click)"}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           <div className={css.directorBindRow}>
             <label className={`studioField ${css.directorBindField}`}>
               <FieldCaption required>{isId ? "ID suara" : "Voice ID"}</FieldCaption>
@@ -421,7 +492,7 @@ export function CharacterDirectorTools({
               type="button"
               className={prodCss.btn}
               disabled={Boolean(busy) || !providerVoiceIdInput.trim()}
-              onClick={() => void bindVoice(providerVoiceIdInput.trim())}
+              onClick={() => void bindVoice(providerVoiceIdInput.trim(), designedAssetId)}
             >
               {isId ? "Kunci Voice ID ke Karakter" : "Bind Voice ID to Character"}
             </button>
@@ -436,6 +507,18 @@ export function CharacterDirectorTools({
               ? "Buat klip referensi 2-panel (kiri: close-up berbicara, kanan: full-body turnaround) untuk mengunci wajah, gestur & suara pada video referensi HappyWan."
               : "Generate a 2-panel Video ID clip (left: speaking close-up, right: full-body turnaround) to lock identity & gestures for HappyWan multi-reference video."}
           </small>
+          {videoIdAssetId && (
+            <div className={css.directorNote}>
+              <small>{isId ? "Video ID Aktif Terpasang" : "Active Bound Video ID"}</small>
+              <video
+                controls
+                playsInline
+                preload="metadata"
+                src={`/api/v1/assets/${videoIdAssetId}/content`}
+                style={{ width: "100%", maxWidth: 360, borderRadius: 8 }}
+              />
+            </div>
+          )}
           <div>
             <button type="button" className={prodCss.primary} disabled={Boolean(busy)} onClick={() => void generateVideoId()}>
               {busy === "videoId" ? (isId ? "Mengantrekan..." : "Queueing...") : (isId ? "Generate Character Video ID (5d)" : "Generate Character Video ID (5s)")}

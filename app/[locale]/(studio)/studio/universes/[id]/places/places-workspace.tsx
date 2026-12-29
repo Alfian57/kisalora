@@ -150,6 +150,7 @@ export function PlacesWorkspace({
   const [placeDialog, setPlaceDialog] = useState<{ open: boolean; editing: PlaceNodeItem | null }>({ open: false, editing: null });
   const [connSeed, setConnSeed] = useState<ConnectionDraftSeed | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<LocationConnectionItem | null>(null);
+  const [deletePlaceTarget, setDeletePlaceTarget] = useState<PlaceNodeItem | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [layoutStatus, setLayoutStatus] = useState<"" | "saving" | "saved">("");
   const [fitSignal, setFitSignal] = useState(0);
@@ -373,6 +374,53 @@ export function PlacesWorkspace({
     notifySuccess(t("connectionSaved"));
     void loadMapHistory();
     router.refresh();
+  }
+
+  async function handleApprovePlace(place: PlaceNodeItem) {
+    try {
+      const res = await fetch(`/api/v1/location-versions/${encodeURIComponent(place.versionId)}/approve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ revision: place.versionRevision }),
+      });
+      if (!res.ok) {
+        notifyError(t("saveFailed"));
+        return;
+      }
+      setPlaces((prev) => prev.map((row) => (
+        row.id === place.id ? { ...row, approved: true, versionRevision: row.versionRevision + 1 } : row
+      )));
+      notifySuccess(t("placeApproved"));
+      router.refresh();
+    } catch {
+      notifyError(t("saveFailed"));
+    }
+  }
+
+  async function confirmDeletePlace() {
+    if (!deletePlaceTarget || deleting) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/v1/locations/${encodeURIComponent(deletePlaceTarget.id)}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const json = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
+        return json?.error?.code === "LOCATION_IN_USE" ? t("locationInUseError") : t("saveFailed");
+      }
+      const deletedId = deletePlaceTarget.id;
+      setPlaces((prev) => prev.filter((row) => row.id !== deletedId));
+      setConnections((prev) => prev.filter((row) => row.sourceLocationId !== deletedId && row.targetLocationId !== deletedId));
+      if (selection.kind === "node" && selection.id === deletedId) setSelection({ kind: "none" });
+      setDeletePlaceTarget(null);
+      notifySuccess(t("placeDeleted"));
+      void loadMapHistory();
+      router.refresh();
+    } catch {
+      return t("saveFailed");
+    } finally {
+      setDeleting(false);
+    }
   }
 
   async function confirmDeleteConnection() {
@@ -605,6 +653,7 @@ export function PlacesWorkspace({
                     provider={provider}
                     path={path}
                     editable={effectiveEditable}
+                    isOwner={isOwner}
                     creativeConfig={creativeConfig}
                     connectionsByPlace={connectionsByPlace}
                     places={places}
@@ -619,6 +668,8 @@ export function PlacesWorkspace({
                     onSelectEdge={(id) => setSelection({ kind: "edge", id })}
                     onSelectNode={(id) => setSelection({ kind: "node", id })}
                     onPlaceUpdated={(updated) => handlePlaceSaved(updated, false)}
+                    onApprovePlace={(place) => void handleApprovePlace(place)}
+                    onDeletePlace={(place) => setDeletePlaceTarget(place)}
                     onEditConnection={(conn) => setConnSeed({
                       sourceLocationId: conn.sourceLocationId,
                       targetLocationId: conn.targetLocationId,
@@ -730,6 +781,17 @@ export function PlacesWorkspace({
           cancelLabel={t("cancel")}
           onClose={() => setDeleteTarget(null)}
           onConfirm={confirmDeleteConnection}
+        />
+      )}
+
+      {deletePlaceTarget && (
+        <ConfirmationDialog
+          title={t("deletePlaceTitle")}
+          message={t("deletePlaceBody", { name: deletePlaceTarget.name })}
+          label={t("deletePlace")}
+          cancelLabel={t("cancel")}
+          onClose={() => setDeletePlaceTarget(null)}
+          onConfirm={confirmDeletePlace}
         />
       )}
 

@@ -199,14 +199,12 @@ export function ProviderCredentialsCard({
           </p>
         </div>
         <div className={styles.statusGroup}>
-          <AdminStatus tone={hasEnvFallback ? "success" : "neutral"}>
+          <AdminStatus tone={isVertex ? (hasEnvFallback ? "success" : "neutral") : (keys.length > 0 ? "success" : "neutral")}>
             {isVertex
               ? (adcHint?.configured
                   ? `Server ADC/WIF: ${adcHint.source}`
                   : (isId ? "Server ADC tidak terdeteksi" : "No server ADC"))
-              : (hasEnvFallback
-                  ? (isId ? "Env fallback aktif" : "Env fallback set")
-                  : (isId ? "Hanya DB pool" : "DB pool only"))}
+              : (isId ? "Pool DB terenkripsi" : "Encrypted DB pool")}
           </AdminStatus>
           <button
             type="button"

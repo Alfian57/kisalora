@@ -7,7 +7,7 @@ import {
   updateProviderConfig,
   updateProviderConfigInput,
 } from "@/modules/generation/providers/config-store";
-import { invalidateVertexTokenCache } from "@/modules/generation/providers/vertex-auth";
+import { invalidateVertexTokenCacheAsync } from "@/modules/generation/providers/vertex-auth";
 
 export function PATCH(
   request: Request,
@@ -23,7 +23,7 @@ export function PATCH(
     const body = updateProviderConfigInput.parse(await readJson(request, 16_384));
     const updated = await updateProviderConfig(getDatabase(), adminId, provider, body);
     if (provider === "vertex") {
-      invalidateVertexTokenCache();
+      await invalidateVertexTokenCacheAsync();
     }
     return {
       ...updated,

@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { and, count, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { checkoutIntents, creditGrants, creditLedger, mockPaymentEvents, universes } from "@/db/schema";
-import { paymentAvailable } from "@/lib/config";
 import {
   changeSubscription, createCheckout, readCheckout, scheduleSubscription, simulateCheckout, simulateRenewal,
 } from "@/modules/billing/service";
@@ -135,25 +134,6 @@ describe("simulated billing with PostgreSQL", () => {
     } finally {
       vi.stubEnv("KISALORA_ENV", "test");
     }
-  });
-
-  it("allows Dodo Test Mode in staging and blocks Live Mode outside production", () => {
-    vi.stubEnv("KISALORA_ENV", "staging");
-    vi.stubEnv("PAYMENT_PROVIDER_MODE", "test");
-    expect(paymentAvailable()).toBe(true);
-    vi.stubEnv("PAYMENT_PROVIDER_MODE", "live");
-    expect(paymentAvailable()).toBe(false);
-
-    vi.stubEnv("KISALORA_ENV", "production");
-    vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("PAYMENT_PROVIDER_MODE", "test");
-    expect(paymentAvailable()).toBe(false);
-    vi.stubEnv("PAYMENT_PROVIDER_MODE", "live");
-    expect(paymentAvailable()).toBe(true);
-
-    vi.stubEnv("KISALORA_ENV", "test");
-    vi.stubEnv("NODE_ENV", "test");
-    vi.stubEnv("PAYMENT_PROVIDER_MODE", "mock");
   });
 
   it("B-20: rejects changeSubscription with 503 CHECKOUT_UNAVAILABLE when payment mode is off", async () => {

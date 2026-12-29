@@ -9,6 +9,7 @@ import { listReferences } from "@/modules/story/references";
 import { listCharacterRelationships } from "@/modules/story/relationships";
 import { listStories } from "@/modules/story/service";
 import { normalizeCreativeConfig } from "@/modules/universe/creative-config";
+import { listVoiceProfiles } from "@/modules/voice/service";
 import { listWorldRecords } from "@/modules/world/service";
 import { ownedUniverse } from "../owned-universe";
 import { CreativeWorkspaceSkeleton } from "../workspace-skeleton";
@@ -26,7 +27,7 @@ export default async function AiStudioPage({
   const editable = !universe.archivedAt;
 
   const jobsPage = parsePageParam(search.jobsPage, 1);
-  const [status, refs, world, relationships, stories, assets, jobsPageResult] = await Promise.all([
+  const [status, refs, world, relationships, stories, assets, jobsPageResult, voiceData] = await Promise.all([
     getGenerationWorkspaceStatus(getDatabase(), ownerId, id),
     listReferences(ownerId, id),
     listWorldRecords(ownerId, id),
@@ -34,7 +35,21 @@ export default async function AiStudioPage({
     listStories(ownerId, id),
     mediaIndex(ownerId, id),
     listJobs(getDatabase(), ownerId, { universeId: id, page: jobsPage, limit: 12 }),
+    listVoiceProfiles(ownerId, id),
   ]);
+  const voiceOptions: Array<{ id: string; label: string; group: "project" | "curated" }> = [
+    ...voiceData.items.flatMap((profile) => {
+      const activeVer =
+        profile.versions.find((v) => v.id === profile.activeVersionId) ?? profile.versions[0];
+      if (!activeVer) return [];
+      return [{ id: activeVer.providerVoiceId, label: `${profile.name} (${activeVer.providerVoiceId})`, group: "project" as const }];
+    }),
+    ...voiceData.catalog.map((preset) => ({
+      id: preset.providerVoiceId,
+      label: `${preset.name} · ${preset.tone}`,
+      group: "curated" as const,
+    })),
+  ];
   const creativeConfig = normalizeCreativeConfig(universe.creativeConfig);
 
   const selectedCharVersions = new Map<string, typeof refs.characters[number]>();
@@ -171,6 +186,7 @@ export default async function AiStudioPage({
         images={images}
         videos={videos}
         audios={audios}
+        voiceOptions={voiceOptions}
         initialJobs={initialJobs}
         initialJobsPagination={{
           page: jobsPageResult.page,

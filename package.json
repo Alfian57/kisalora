@@ -10,7 +10,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
-    "worker:build": "bun build --target=node --format=esm --packages=external --entry-naming=index.mjs --outdir=build/worker workers/index.ts",
+    "worker:build": "bun build --target=node --format=esm --packages=external --entry-naming=index.mjs --outdir=build/worker workers/index.ts && bun -e \"if((await Bun.file('build/worker/index.mjs').text()).includes('server-only')){console.error('Error: build/worker/index.mjs must not reference server-only'); process.exit(1);}\"",
     "worker:dev": "bun run worker:build && node --env-file=env/.env.development build/worker/index.mjs",
     "test:unit": "vitest run --config vitest.unit.config.mts",
     "test:coverage:unit": "vitest run --config vitest.unit.config.mts --coverage",

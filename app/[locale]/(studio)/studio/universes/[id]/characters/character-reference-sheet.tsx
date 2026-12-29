@@ -89,7 +89,7 @@ export function CharacterReferenceSheet({
   const [accessoryDraft, setAccessoryDraft] = useState("");
   const [pickingSlot, setPickingSlot] = useState<"" | "masterSheet" | "accessoriesSheet">("");
   const [pendingAction, setPendingAction] = useState<
-    { slot: "masterSheet" | "accessoriesSheet"; label: string; idempotencyKey: string } | null
+    { slot: "masterSheet" | "accessoriesSheet" | "referenceKit"; label: string; idempotencyKey: string } | null
   >(null);
   const [consentAccepted, setConsentAccepted] = useState(false);
   const pollTimers = useRef<Map<string, number>>(new Map());
@@ -136,7 +136,11 @@ export function CharacterReferenceSheet({
   const { loading: quoteLoading, preview: quotePreview } = useCharacterQuotePreview(
     universeId,
     Boolean(pendingAction),
-    pendingAction ? 1 : 0,
+    pendingAction
+      ? pendingAction.slot === "referenceKit"
+        ? Math.max(1, 2 - filledConsolidated)
+        : 1
+      : 0,
     Boolean(masterEntry?.assetId) || images.length > 0,
   );
 
@@ -279,12 +283,86 @@ export function CharacterReferenceSheet({
     setAccessoryDraft("");
   }
 
-  function requestGeneration(slot: "masterSheet" | "accessoriesSheet") {
-    if (!editable || generatingSlots[slot]) return;
+  async function executeReferenceKit(label: string, idempotencyKey: string, accepted: boolean) {
+    if (!editable || generatingSlots.masterSheet || generatingSlots.accessoriesSheet) return;
+    if (provider === "live" && !accepted) return;
+    const missingSlots: Array<"masterSheet" | "accessoriesSheet"> = [];
+    if (!masterEntry?.assetId) missingSlots.push("masterSheet");
+    if (!accessoriesEntry?.assetId) missingSlots.push("accessoriesSheet");
+    if (!missingSlots.length) return;
+    setGeneratingSlots((prev) => {
+      const next = { ...prev };
+      for (const s of missingSlots) next[s] = "starting";
+      return next;
+    });
+    try {
+      const res = await fetch(`/api/v1/character-versions/${encodeURIComponent(versionId)}/reference-kit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+        body: JSON.stringify({
+          slots: missingSlots,
+          includeAccessories: missingSlots.includes("accessoriesSheet"),
+          ...(accessoryItems.length > 0 ? { accessoryItems } : {}),
+          ...(provider === "live" && accepted ? { providerProcessingAccepted: true as const } : {}),
+        }),
+      });
+      if (!res.ok) {
+        setGeneratingSlots((prev) => {
+          const next = { ...prev };
+          for (const s of missingSlots) delete next[s];
+          return next;
+        });
+        notifyError(isId ? `Gagal menjadwalkan ${label}.` : `Failed to queue ${label}.`);
+        return;
+      }
+      const json = (await res.json()) as {
+        data: {
+          queued: Array<{ slot: string; jobId: string; creditsReserved: number }>;
+          failed: Array<{ slot: string; code: string }>;
+          pendingSlots: string[];
+        };
+      };
+      setGeneratingSlots((prev) => {
+        const next = { ...prev };
+        for (const s of missingSlots) delete next[s];
+        for (const q of json.data.queued) next[q.slot] = q.jobId;
+        return next;
+      });
+      for (const q of json.data.queued) {
+        const slotLabel = q.slot === "masterSheet"
+          ? (isId ? "Master Character Sheet" : "Master Character Sheet")
+          : (isId ? "Accessories Sheet" : "Accessories Sheet");
+        scheduleJobPoll(q.slot, q.jobId, slotLabel);
+      }
+      if (json.data.queued.length > 0) {
+        notifySuccess(
+          isId
+            ? `${json.data.queued.length} lembar referensi masuk antrean.`
+            : `${json.data.queued.length} reference sheet(s) queued.`,
+        );
+      } else if (json.data.failed.length > 0) {
+        notifyError(isId ? `Gagal menjadwalkan ${label}.` : `Failed to queue ${label}.`);
+      }
+    } catch {
+      setGeneratingSlots((prev) => {
+        const next = { ...prev };
+        for (const s of missingSlots) delete next[s];
+        return next;
+      });
+      notifyError(isId ? `Gagal menjadwalkan ${label}.` : `Failed to queue ${label}.`);
+    }
+  }
+
+  function requestGeneration(slot: "masterSheet" | "accessoriesSheet" | "referenceKit") {
+    if (!editable) return;
+    if (slot !== "referenceKit" && generatingSlots[slot]) return;
+    if (slot === "referenceKit" && (generatingSlots.masterSheet || generatingSlots.accessoriesSheet)) return;
     const label =
-      slot === "masterSheet"
-        ? (isId ? "Master Character Sheet (1 Gambar)" : "Master Character Sheet (1 Image)")
-        : (isId ? "Consolidated Accessories Sheet (1 Foto)" : "Consolidated Accessories Sheet (1 Photo)");
+      slot === "referenceKit"
+        ? (isId ? "Reference Kit Lengkap (Master + Aksesoris)" : "Full Reference Kit (Master + Accessories)")
+        : slot === "masterSheet"
+          ? (isId ? "Master Character Sheet (1 Gambar)" : "Master Character Sheet (1 Image)")
+          : (isId ? "Consolidated Accessories Sheet (1 Foto)" : "Consolidated Accessories Sheet (1 Photo)");
     setConsentAccepted(false);
     setPendingAction({ slot, label, idempotencyKey: crypto.randomUUID() });
   }
@@ -294,6 +372,10 @@ export function CharacterReferenceSheet({
     if (provider === "live" && !consentAccepted) return;
     const action = pendingAction;
     setPendingAction(null);
+    if (action.slot === "referenceKit") {
+      void executeReferenceKit(action.label, action.idempotencyKey, consentAccepted);
+      return;
+    }
     void executeSlotGeneration(action.slot, action.label, action.idempotencyKey, consentAccepted);
   }
 
@@ -311,6 +393,17 @@ export function CharacterReferenceSheet({
           </small>
         </div>
         <div className={css.sectionHeaderRight}>
+          {editable && aiAllowed && filledConsolidated < 2 && (
+            <button
+              type="button"
+              className={prodCss.btn}
+              disabled={Boolean(generatingSlots.masterSheet || generatingSlots.accessoriesSheet)}
+              onClick={() => requestGeneration("referenceKit")}
+            >
+              <Icon name="sparkles" size={14} />
+              {isId ? "Generate Reference Kit" : "Generate Reference Kit"}
+            </button>
+          )}
           <span className={css.countPill}>{`${filledConsolidated} / 2`}</span>
         </div>
       </div>
@@ -560,14 +653,26 @@ export function CharacterReferenceSheet({
             {candidates.map((candidate) => (
               <article key={candidate.id} className={css.slotCard}>
                 <div className={css.slotFrame}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={`/api/v1/assets/${candidate.assetId}/content`}
-                    alt={candidate.targetSlot ?? (isId ? "Kandidat referensi" : "Reference candidate")}
-                  />
+                  {candidate.targetSlot === "characterVideoId" ? (
+                    <video
+                      controls
+                      playsInline
+                      preload="metadata"
+                      src={`/api/v1/assets/${candidate.assetId}/content`}
+                      style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                    />
+                  ) : (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={`/api/v1/assets/${candidate.assetId}/content`}
+                      alt={candidate.targetSlot ?? (isId ? "Kandidat referensi" : "Reference candidate")}
+                    />
+                  )}
                 </div>
                 <button type="button" className={prodCss.btn} onClick={() => void approveCandidate(candidate.assetId)}>
-                  {isId ? "Setujui referensi" : "Approve reference"}
+                  {candidate.targetSlot === "characterVideoId"
+                    ? (isId ? "Setujui & Pasang Video ID" : "Approve & Bind Video ID")
+                    : (isId ? "Setujui referensi" : "Approve reference")}
                 </button>
               </article>
             ))}
