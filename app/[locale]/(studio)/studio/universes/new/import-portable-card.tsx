@@ -13,7 +13,7 @@ import { portableOmission } from "@/modules/export/portable-coverage";
 import type messages from "@/messages/en.json";
 import styles from "./import-portable.module.css";
 
-const previewShape = z.object({ data: z.object({ omissions: z.array(portableOmission), legacy: z.boolean(), archiveKey: z.string() }) });
+const previewShape = z.object({ data: z.object({ omissions: z.array(portableOmission), archiveKey: z.string() }) });
 type Preview = z.infer<typeof previewShape>["data"];
 type ImportCopy = typeof messages.portableImport;
 
@@ -78,7 +78,7 @@ export function ImportPortableCard({
         }
         const { data } = previewShape.parse(await inspected.json());
         form.delete("preview");
-        if (data.legacy || data.omissions.length) {
+        if (data.omissions.length) {
           setPreview(data);
           return;
         }
@@ -140,7 +140,6 @@ export function ImportPortableCard({
       </label>
       {preview && (
         <div className={inDialog ? styles.preview : undefined} aria-live="polite">
-          {preview.legacy && <p className={inDialog ? styles.warning : undefined}>{copy.legacyWarning}</p>}
           {preview.omissions.length > 0 && <>
             <p className={inDialog ? styles.warning : undefined}>{copy.partialWarning}</p>
             <ul className={inDialog ? styles.omissions : undefined}>

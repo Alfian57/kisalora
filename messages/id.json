@@ -1976,7 +1976,6 @@
     "errorGeneric": "Gagal memulai pekerjaan ekspor."
   },
   "portableImport": {
-    "legacyWarning": "Arsip lama ini mungkin tidak memuat relasi, slot referensi, dan data persetujuan versi.",
     "partialWarning": "Sebagian media atau referensi tidak ada dalam arsip ini. Proyek hasil impor mungkin memiliki celah.",
     "acknowledgePartial": "Saya memahami keterbatasan arsip ini dan ingin mengimpornya.",
     "title": "Impor Paket Proyek Portabel (.zip)",

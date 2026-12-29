@@ -7,9 +7,10 @@ import sharp from "sharp";
 import type { Database } from "@/db/connect";
 import { creatorProfiles, organizationMembers, universeMembers, universes, user } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { syncBetterAuthUserSessions } from "@/lib/auth/better-auth-storage";
 import { invalidateCacheTags } from "@/lib/cache/cache-service";
 import { CacheTag } from "@/lib/cache/tags";
-import { getStorageBackend } from "@/lib/config";
+import { shouldUseLocalAccelRedirect } from "@/lib/config";
 import { assertSafePublicHttpsUrl } from "@/lib/net/ssrf";
 import {
   DEFAULT_ADMIN_AVATAR_KEY,
@@ -171,6 +172,8 @@ async function storeNormalizedAvatarBuffer(db: Database, userId: string, raw: Bu
   await storage.putBuffer(objectKey, output, "image/webp");
 
   let previousImage: string | null = null;
+  const nextImage = `${AVATAR_PREFIX}${avatarId}`;
+  const updatedAt = new Date();
   try {
     await db.transaction(async (tx) => {
       const [previous] = await tx
@@ -181,13 +184,18 @@ async function storeNormalizedAvatarBuffer(db: Database, userId: string, raw: Bu
       previousImage = previous?.image ?? null;
       await tx
         .update(user)
-        .set({ image: `${AVATAR_PREFIX}${avatarId}`, updatedAt: new Date() })
+        .set({ image: nextImage, updatedAt })
         .where(eq(user.id, normalizedUserId));
     });
   } catch (error) {
     await storage.delete(objectKey).catch(() => undefined);
     throw error;
   }
+
+  await syncBetterAuthUserSessions(normalizedUserId, {
+    image: nextImage,
+    updatedAt: updatedAt.toISOString(),
+  }).catch(() => undefined);
 
   const oldId = parseAvatarId(previousImage);
   if (oldId && oldId !== avatarId) {
@@ -243,6 +251,7 @@ export async function deleteUserAvatar(db: Database, userId: string) {
   let previousImage: string | null = null;
   let nextImage: string | null = null;
 
+  const updatedAt = new Date();
   await db.transaction(async (tx) => {
     const [previous] = await tx
       .select({ image: user.image, role: user.role })
@@ -255,9 +264,16 @@ export async function deleteUserAvatar(db: Database, userId: string) {
     nextImage = pickRandomDefaultAvatar(role, previousImage);
     await tx
       .update(user)
-      .set({ image: nextImage, updatedAt: new Date() })
+      .set({ image: nextImage, updatedAt })
       .where(eq(user.id, normalizedUserId));
   });
+
+  if (nextImage !== null) {
+    await syncBetterAuthUserSessions(normalizedUserId, {
+      image: nextImage,
+      updatedAt: updatedAt.toISOString(),
+    }).catch(() => undefined);
+  }
 
   const oldId = parseAvatarId(previousImage);
   if (oldId) {
@@ -376,7 +392,7 @@ export async function serveUserAvatar(
     "X-Content-Type-Options": "nosniff",
   });
 
-  if (getStorageBackend() === "local" && process.env.NODE_ENV === "production" && process.env.KISALORA_ENV !== "test") {
+  if (shouldUseLocalAccelRedirect()) {
     headers.set("X-Accel-Redirect", `/_private_media/${normalizedTargetId}/avatars/${avatarId}.webp`);
     return new Response(null, { headers });
   }

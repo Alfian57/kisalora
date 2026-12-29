@@ -33,6 +33,7 @@ export function PasswordInput({ hideLabel, showLabel, showToggle = true, visible
           aria-label={label}
           aria-pressed={visible}
           className="passwordToggle"
+          disabled={props.disabled}
           onClick={toggle}
           type="button"
         >

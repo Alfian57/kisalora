@@ -79,7 +79,7 @@ describe("character slot generation model selection, idempotency, and authorizat
     await expect(
       generateCharacterReferenceSlot(setup.db, collab!.id, {
         versionId: char.versionId,
-        slot: "front",
+        slot: "masterSheet",
         idempotencyKey: randomUUID(),
       }),
     ).rejects.toMatchObject({ status: 404 });
@@ -89,12 +89,12 @@ describe("character slot generation model selection, idempotency, and authorizat
     expect(idemKey).toHaveLength(128);
     const first = await generateCharacterReferenceSlot(setup.db, owner.id, {
       versionId: char.versionId,
-      slot: "front",
+      slot: "masterSheet",
       idempotencyKey: idemKey,
     });
     const second = await generateCharacterReferenceSlot(setup.db, owner.id, {
       versionId: char.versionId,
-      slot: "front",
+      slot: "masterSheet",
       idempotencyKey: idemKey,
     });
     expect(second.jobId).toBe(first.jobId);

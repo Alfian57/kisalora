@@ -188,13 +188,11 @@ describe("Cheap Scene Preview, Consolidated Sheets & 10-Point Token Efficiency E
         appearance: "Silver braid",
         profile: {},
         persona: {},
-        imageId: "legacy-anchor",
+        imageId: "portrait-anchor",
         relationships: [],
         slots: [
           { slot: "masterSheet", assetId: "master-1", notes: "" },
           { slot: "accessoriesSheet", assetId: "acc-1", notes: "" },
-          { slot: "front", assetId: "front-1", notes: "" },
-          { slot: "back", assetId: "back-1", notes: "" },
         ],
       },
     ];
@@ -217,8 +215,8 @@ describe("Cheap Scene Preview, Consolidated Sheets & 10-Point Token Efficiency E
     });
     expect(accessoryCast.assetIds).toEqual(["master-1", "acc-1"]);
 
-    // Legacy fallback without masterSheet caps to 1 angle slot per character
-    const legacyCast = castReferencesForShot({
+    // Portrait fallback when a character has no masterSheet yet
+    const portraitFallback = castReferencesForShot({
       directionText: "Bima turns around from behind",
       characters: [
         {
@@ -231,19 +229,14 @@ describe("Cheap Scene Preview, Consolidated Sheets & 10-Point Token Efficiency E
           persona: {},
           imageId: "bima-anchor",
           relationships: [],
-          slots: [
-            { slot: "front", assetId: "bima-front", notes: "" },
-            { slot: "back", assetId: "bima-back", notes: "" },
-            { slot: "sideLeft", assetId: "bima-left", notes: "" },
-          ],
+          slots: [],
         },
       ],
       locations: [],
       props: [],
       maxReferences: 4,
     });
-    expect(legacyCast.assetIds).toHaveLength(1);
-    expect(legacyCast.assetIds[0]).toBe("bima-back");
+    expect(portraitFallback.assetIds).toEqual(["bima-anchor"]);
   });
 
   it("downscales oversized reference images in-memory via Sharp to WebP q88 (<=1536px regular, <=2048px sheets)", async () => {

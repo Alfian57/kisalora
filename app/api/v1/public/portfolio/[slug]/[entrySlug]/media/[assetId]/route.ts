@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { getStorageBackend } from "@/lib/config";
+import { shouldUseLocalAccelRedirect } from "@/lib/config";
 import { internalAssetKey, openDevelopmentAsset } from "@/modules/asset/storage";
 import { readPublicPortfolioMedia } from "@/modules/portfolio/service";
 
@@ -48,7 +48,7 @@ async function handle(
     "X-Content-Type-Options": "nosniff",
   });
 
-  if (getStorageBackend() === "local" && process.env.NODE_ENV === "production" && process.env.KISALORA_ENV !== "test") {
+  if (shouldUseLocalAccelRedirect()) {
     headers.set("X-Accel-Redirect", `/_private_media/${internalAssetKey(file.storageOwnerId, file.universeId, file.assetType, file.id)}`);
     return new Response(null, { headers });
   }

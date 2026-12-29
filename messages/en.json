@@ -1976,7 +1976,6 @@
     "errorGeneric": "Could not start export job."
   },
   "portableImport": {
-    "legacyWarning": "This older archive may lack relationships, reference slots, and version approval data.",
     "partialWarning": "Some media or references are missing from this archive. The imported project may have gaps.",
     "acknowledgePartial": "I understand the limitations of this archive and want to import it.",
     "title": "Import Portable Project Pack (.zip)",

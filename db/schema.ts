@@ -705,16 +705,6 @@ export const storedImages = pgTable("stored_images", {
 export const referenceSlots = [
   "masterSheet",
   "accessoriesSheet",
-  "front",
-  "back",
-  "sideLeft",
-  "sideRight",
-  "threeQuarter",
-  "faceDetail",
-  "bodyDetail",
-  "outfitDetail",
-  "expression",
-  "pose",
 ] as const;
 export const characterReferenceSlots = pgTable("character_reference_slots", {
   versionId: uuid("character_version_id").notNull().references(() => characterVersions.id),

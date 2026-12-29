@@ -6,7 +6,7 @@ import { z } from "zod";
 const databaseUrl = z.url({ protocol: /^postgres(?:ql)?$/ });
 const redisUrlSchema = z.url({ protocol: /^rediss?$/ });
 const optional = z.string().trim().min(1).optional();
-const generationModeInput = z.enum(["off", "mock", "live", "elevenlabs"]);
+const generationModeInput = z.enum(["off", "mock", "live"]);
 export type GenerationProviderMode = "off" | "mock" | "live";
 const paymentMode = z.enum(["off", "mock", "test", "live"]);
 const storageBackend = z.enum(["local", "s3"]);
@@ -25,8 +25,6 @@ export type RedisCacheConfig = {
 
 export type LiveAiProvider = "elevenlabs" | "vertex" | "alibaba";
 
-let warnedLegacyElevenLabsMode = false;
-
 function readEnv(name: string) {
   return process.env[name]?.trim() || undefined;
 }
@@ -43,15 +41,7 @@ export function getDeploymentName() {
 export function getGenerationProviderMode(): GenerationProviderMode {
   const deployment = deploymentName();
   const fallback = deployment === "development" || deployment === "test" ? "mock" : "off";
-  const parsed = generationModeInput.parse(readEnv("AI_PROVIDER_MODE") ?? fallback);
-  if (parsed === "elevenlabs") {
-    if (!warnedLegacyElevenLabsMode) {
-      warnedLegacyElevenLabsMode = true;
-      console.warn("[config] AI_PROVIDER_MODE=elevenlabs is deprecated; treating as AI_PROVIDER_MODE=live.");
-    }
-    return "live";
-  }
-  return parsed;
+  return generationModeInput.parse(readEnv("AI_PROVIDER_MODE") ?? fallback);
 }
 
 export function getPaymentProviderMode() {
@@ -147,6 +137,35 @@ export function getCacheConfig(): RedisCacheConfig {
 
 export function getStorageBackend() {
   return storageBackend.parse(readEnv("STORAGE_BACKEND") ?? "local");
+}
+
+/**
+ * Returns true when local private media/exports should be delegated to Nginx via `X-Accel-Redirect`.
+ * Disabled for S3 storage, non-production builds, tests, explicit opt-out (`LOCAL_MEDIA_ACCEL_REDIRECT=false`),
+ * and local loopback staging previews (e.g. `bun run start:all` running `next start` without Nginx).
+ */
+export function shouldUseLocalAccelRedirect(): boolean {
+  if (getStorageBackend() !== "local") return false;
+  if (process.env.NODE_ENV !== "production") return false;
+  const deployment = deploymentName();
+  if (deployment === "test") return false;
+  const explicit = readEnv("LOCAL_MEDIA_ACCEL_REDIRECT")?.toLowerCase();
+  if (explicit === "false" || explicit === "0" || explicit === "off") return false;
+  if (explicit === "true" || explicit === "1" || explicit === "on") return true;
+  if (deployment === "staging") {
+    const appUrl = readEnv("APP_URL");
+    if (appUrl) {
+      try {
+        const parsed = new URL(appUrl);
+        if (parsed.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]", "::1"].includes(parsed.hostname)) {
+          return false;
+        }
+      } catch {
+        // Fall through to default true
+      }
+    }
+  }
+  return true;
 }
 
 export function getStorageRoot() {

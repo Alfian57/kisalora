@@ -70,33 +70,13 @@ export async function findExistingIdempotentJob(db: Database, ownerId: string, f
 export type ReferenceSlot = (typeof referenceSlots)[number];
 
 const slotReferencePriority: Record<ReferenceSlot, readonly ReferenceSlot[]> = {
-  masterSheet: ["front", "threeQuarter", "faceDetail"],
-  accessoriesSheet: ["masterSheet", "front", "outfitDetail"],
-  front: ["masterSheet", "threeQuarter", "faceDetail", "bodyDetail", "sideLeft"],
-  back: ["masterSheet", "front", "sideLeft", "sideRight", "outfitDetail"],
-  sideLeft: ["masterSheet", "front", "threeQuarter", "faceDetail", "back"],
-  sideRight: ["masterSheet", "front", "sideLeft", "threeQuarter", "faceDetail"],
-  threeQuarter: ["masterSheet", "front", "faceDetail", "bodyDetail", "sideLeft"],
-  faceDetail: ["masterSheet", "front", "threeQuarter", "bodyDetail", "expression"],
-  bodyDetail: ["masterSheet", "front", "outfitDetail", "threeQuarter", "sideLeft"],
-  outfitDetail: ["masterSheet", "front", "bodyDetail", "back", "threeQuarter"],
-  expression: ["masterSheet", "faceDetail", "front", "threeQuarter", "bodyDetail"],
-  pose: ["masterSheet", "front", "outfitDetail", "threeQuarter", "sideLeft"],
+  masterSheet: [],
+  accessoriesSheet: ["masterSheet"],
 };
 
 const slotTitleMap: Record<ReferenceSlot, string> = {
   masterSheet: "Master Turnaround Sheet",
   accessoriesSheet: "Accessories & Details Sheet",
-  front: "Front View",
-  back: "Back View",
-  sideLeft: "Left Side",
-  sideRight: "Right Side",
-  threeQuarter: "3/4 Angle",
-  faceDetail: "Face Details",
-  bodyDetail: "Body Details",
-  outfitDetail: "Outfit & Props",
-  expression: "Expressions",
-  pose: "Action Pose",
 };
 
 export function selectCharacterImageModel(
@@ -189,7 +169,6 @@ export async function generateCharacterReferenceSlot(
   ]);
 
   const bySlot = new Map(existingSlots.map((row) => [row.slot, row.assetId]));
-  const isConsolidatedSheet = input.slot === "masterSheet" || input.slot === "accessoriesSheet";
   const candidateIds: string[] = [];
   const pushCandidate = (assetId?: string | null) => {
     if (assetId && !candidateIds.includes(assetId)) candidateIds.push(assetId);
@@ -202,11 +181,6 @@ export async function generateCharacterReferenceSlot(
   // Master Style-Anchor Propagation: inherit Universe Master Style Anchor when creating a fresh character sheet
   if (candidateIds.length === 0 && creative.masterStyleAssetId) {
     pushCandidate(creative.masterStyleAssetId);
-  }
-  if (!isConsolidatedSheet) {
-    for (const row of existingSlots) {
-      if (row.slot !== input.slot) pushCandidate(row.assetId);
-    }
   }
 
   let approvedRefs: string[] = [];
@@ -255,15 +229,14 @@ export async function generateCharacterReferenceSlot(
     effective.limits.allowedModelCodes,
     approvedRefs.length,
     input.modelCode,
-    isConsolidatedSheet,
+    true,
   );
   const preferredModel = chosen.code;
 
   const registry = getModelRegistryEntry(preferredModel);
   const maxRefs = registry?.capabilities.maxReferences ?? 0;
   // Token-efficient single-reference lock: consolidated sheets send at most 1 reference!
-  const refLimit = isConsolidatedSheet ? 1 : Math.min(maxRefs, 3);
-  const referenceVersionIds = maxRefs > 0 ? approvedRefs.slice(0, Math.min(maxRefs, refLimit)) : [];
+  const referenceVersionIds = maxRefs > 0 ? approvedRefs.slice(0, 1) : [];
 
   const mergedAccessoryItems = [
     ...new Set(
@@ -362,7 +335,7 @@ export async function generateCharacterReferenceSlot(
       ...(mergedAccessoryItems.length && input.slot === "accessoriesSheet"
         ? { accessoryItems: mergedAccessoryItems }
         : {}),
-      aspectRatio: isConsolidatedSheet ? "16:9" : "3:4",
+      aspectRatio: "16:9",
       title: `${entry.characterName} · ${slotTitleMap[input.slot]}`.slice(0, 120),
       folder: defaultCharacterFolder(entry.projectLanguage),
     },
@@ -458,9 +431,8 @@ export async function generateCharacterCustomLook(
     pushCandidate(userRefId);
   }
   if (targetLook.imageId) pushCandidate(targetLook.imageId);
-  for (const preferred of ["masterSheet", "front", "threeQuarter", "faceDetail", "outfitDetail"] as const) {
-    pushCandidate(bySlot.get(preferred));
-  }
+  pushCandidate(bySlot.get("masterSheet"));
+  pushCandidate(bySlot.get("accessoriesSheet"));
   pushCandidate(entry.anchorImageId);
 
   let approvedRefs: string[] = [];
@@ -610,7 +582,7 @@ export async function generateCharacterLookbookSheet(
 
   const bySlot = new Map(existingSlots.map((row) => [row.slot, row.assetId]));
   const primaryCandidate =
-    bySlot.get("masterSheet") ?? bySlot.get("front") ?? entry.anchorImageId ?? existingSlots[0]?.assetId;
+    bySlot.get("masterSheet") ?? entry.anchorImageId ?? existingSlots[0]?.assetId;
 
   let approvedRefs: string[] = [];
   if (primaryCandidate) {
@@ -774,7 +746,7 @@ export async function generateCharacterVideoId(
     .from(characterReferenceSlots)
     .where(eq(characterReferenceSlots.versionId, input.versionId));
   const bySlot = new Map(existingSlots.map((s) => [s.slot, s.assetId]));
-  const startCandidate = bySlot.get("masterSheet") ?? bySlot.get("front") ?? entry.anchorImageId;
+  const startCandidate = bySlot.get("masterSheet") ?? entry.anchorImageId;
   if (!startCandidate) {
     throw new ApiError(422, "INVALID_REFERENCE", "errors.invalidReference");
   }

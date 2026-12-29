@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { getTranslations } from "next-intl/server";
-import { AppShellSkeleton } from "@/app/studio-skeletons";
+import { PageLoading } from "@/app/loading-state";
 import { normalizeCreativeConfig } from "@/modules/universe/creative-config";
 import { projectOptions } from "@/modules/universe/overview";
 import { ProjectWorkspace } from "../../chrome/project-workspace";
@@ -33,7 +33,7 @@ async function Project({ children, params }: LayoutProps<"/[locale]/studio/unive
 
 export default async function ProjectLayout(props: LayoutProps<"/[locale]/studio/universes/[id]">) {
   const t = await getTranslations("studio");
-  return <Suspense fallback={<AppShellSkeleton label={t("loading")} variant="project" />}>
+  return <Suspense fallback={<PageLoading label={t("loading")} />}>
     <Project {...props} />
   </Suspense>;
 }

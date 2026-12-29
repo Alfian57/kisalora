@@ -13,7 +13,7 @@ import { routing } from "@/i18n/routing";
 import { getAuthConfig } from "@/lib/config";
 import { isRedisBackendActive } from "@/lib/cache/redis";
 import { createLogger } from "@/lib/logger";
-import { createBetterAuthRedisStorage } from "./better-auth-storage";
+import { createBetterAuthRedisStorage, syncBetterAuthUserSessions } from "./better-auth-storage";
 import { resolveClientIp } from "@/lib/net/client-ip";
 import { importExternalUserAvatar, pickRandomDefaultAvatar } from "@/modules/asset/avatar";
 import { decodeReferralCookie, REFERRAL_COOKIE_NAME } from "@/modules/referral/cookie";
@@ -95,8 +95,13 @@ function createAuth() {
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: ({ user, url }, request) => queuePasswordReset(user.email, url, request),
       onPasswordReset: async ({ user }) => {
-        await getDatabase().update(authUser).set({ mustChangePassword: false, updatedAt: new Date() })
+        const updatedAt = new Date();
+        await getDatabase().update(authUser).set({ mustChangePassword: false, updatedAt })
           .where(eq(authUser.id, user.id));
+        await syncBetterAuthUserSessions(user.id, {
+          mustChangePassword: false,
+          updatedAt: updatedAt.toISOString(),
+        });
       },
     },
     emailVerification: {
@@ -146,11 +151,17 @@ function createAuth() {
                 if (!imported) {
                   // Replace raw external URL with a random built-in default avatar so Kisalora never hotlinks third-party URLs
                   const fallbackRole = createdUser.role === "admin" ? "admin" : "user";
+                  const fallbackImage = pickRandomDefaultAvatar(fallbackRole);
+                  const updatedAt = new Date();
                   await getDatabase()
                     .update(authUser)
-                    .set({ image: pickRandomDefaultAvatar(fallbackRole), updatedAt: new Date() })
+                    .set({ image: fallbackImage, updatedAt })
                     .where(eq(authUser.id, createdUser.id))
                     .catch(() => undefined);
+                  await syncBetterAuthUserSessions(createdUser.id, {
+                    image: fallbackImage,
+                    updatedAt: updatedAt.toISOString(),
+                  }).catch(() => undefined);
                 }
               });
             }

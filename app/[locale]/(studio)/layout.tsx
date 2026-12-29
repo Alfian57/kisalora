@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages } from "next-intl/server";
 import { Suspense, type ReactNode } from "react";
-import { AppShellSkeleton } from "@/app/studio-skeletons";
+import { PageLoading } from "@/app/loading-state";
 import { eq } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import { user } from "@/db/schema";
@@ -70,7 +70,7 @@ export default async function StudioLayout({ children }: { children: ReactNode }
         assets, generation, storyEditor, dialogue, characterKit, world, renderExport, passwordChange, portfolio,
         relationships, persona, templates, places, worldDetails, analytics, aiStudio, tickets, universeUx,
         marketplace, teams, lipSync, trailer }}>
-        <Suspense fallback={<AppShellSkeleton label={studio.loading} variant="studio" />}>
+        <Suspense fallback={<PageLoading label={studio.loading} />}>
           <AccountWorkspace>{children}</AccountWorkspace>
         </Suspense>
       </NextIntlClientProvider>

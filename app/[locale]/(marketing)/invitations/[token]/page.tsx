@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { getLocale, getTranslations } from "next-intl/server";
-import { CenteredCardSkeleton } from "@/app/studio-skeletons";
+import { PageLoading } from "@/app/loading-state";
 import { getAccount } from "@/lib/auth/session";
 import styles from "@/app/workspace.module.css";
 import { InvitationAcceptance } from "@/app/[locale]/(studio)/studio/universes/[id]/collaboration-controls";
@@ -30,7 +30,7 @@ async function InvitationContent({ params, locale, t }: {
 
 export default async function InvitationPage(props: PageProps<"/[locale]/invitations/[token]">) {
   const [locale, t] = await Promise.all([getLocale(), getTranslations("collaboration")]);
-  return <Suspense fallback={<CenteredCardSkeleton label={t("loading")} />}>
+  return <Suspense fallback={<PageLoading label={t("loading")} />}>
     <InvitationContent locale={locale} params={props.params} t={t} />
   </Suspense>;
 }

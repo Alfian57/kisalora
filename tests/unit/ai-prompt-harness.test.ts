@@ -60,7 +60,7 @@ describe("prompt harness", () => {
             profile: {},
             persona: {},
             imageId: null,
-            slots: [{ slot: "front", assetId: "00000000-0000-0000-0000-000000000004", notes: "Neutral pose" }],
+            slots: [{ slot: "masterSheet", assetId: "00000000-0000-0000-0000-000000000004", notes: "Neutral pose" }],
             relationships: [],
           },
         ],

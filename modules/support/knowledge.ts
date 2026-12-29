@@ -275,9 +275,9 @@ function staticFeatureChunks(): SupportChunk[] {
     },
     {
       id: "feature:refs:en",
-      title: "Multi-Angle Character Reference Sheets",
+      title: "Consolidated Character Reference Sheets",
       source: "Character Consistency",
-      text: "Each character supports 10 reference slots (front, back, sideLeft, sideRight, threeQuarter, faceDetail, bodyDetail, outfitDetail, expression, pose) with notes so AI generations stay visually consistent across shots and episodes.",
+      text: "Each character uses 2 consolidated 16:9 reference sheets—a Master Sheet (face close-up plus headless front/back outfit turnaround) and an Accessories Sheet (flat-lay signature props and details)—saving credits and vision tokens while keeping AI generations consistent across shots and episodes.",
       href: "/en/studio",
       locale: "en",
       topic: "characters",
@@ -285,9 +285,9 @@ function staticFeatureChunks(): SupportChunk[] {
     },
     {
       id: "feature:refs:id",
-      title: "Referensi Multi-Sudut Karakter",
+      title: "Lembar Referensi Karakter Terpadu",
       source: "Konsistensi Karakter",
-      text: "Setiap karakter mendukung 10 slot referensi (depan, belakang, samping kiri/kanan, tiga perempat, detail wajah, detail tubuh, detail kostum, ekspresi, dan pose) lengkap dengan catatan agar hasil gambar dan video AI tetap konsisten di tiap adegan.",
+      text: "Setiap karakter menggunakan 2 lembar referensi terpadu 16:9—Master Sheet (close-up wajah ditambah tampak depan & belakang kostum) dan Accessories Sheet (foto flat-lay seluruh properti & detail)—agar jauh lebih hemat kredit dan token sekaligus menjaga konsistensi hasil gambar dan video AI di tiap adegan.",
       href: "/id/studio",
       locale: "id",
       topic: "characters",

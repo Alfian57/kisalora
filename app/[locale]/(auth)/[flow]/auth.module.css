@@ -199,7 +199,7 @@
 
 .form :global(.passwordControl) > :global(.passwordInput) { padding-inline-end: 3.5rem; }
 .form :global(.passwordToggle) { inset-block: .125rem; border-radius: .625rem; }
-.form :global(.passwordToggle):hover { background: var(--studio-raised); }
+.form :global(.passwordToggle):hover:not(:disabled) { background: transparent; color: var(--studio-text); }
 
 .forgotLink {
   justify-self: end;

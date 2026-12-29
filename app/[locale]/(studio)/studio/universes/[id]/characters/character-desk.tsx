@@ -481,7 +481,6 @@ export function CharacterDesk({
                 versionId={displayPerson.versionId}
                 editable={canEditNow}
                 aiAllowed={canEditNow && isOwner}
-                fullReferenceKit={limits.fullReferenceKit}
                 provider={provider}
                 customLookKinds={creativeConfig.customLookKinds}
                 slots={displayPerson.slots.map((s) => ({

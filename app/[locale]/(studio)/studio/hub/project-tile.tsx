@@ -17,7 +17,7 @@ import type { PortfolioPublishTarget } from "./portfolio-publish-dialog";
 import styles from "./hub.module.css";
 
 export function Cover({ project }: { project: ProjectSummary }) {
-  if (project.coverAssetId && !project.isSeededVerdantProject) {
+  if (project.coverAssetId) {
     return <Image fill unoptimized src={`/api/v1/assets/${project.coverAssetId}/content`} alt="" />;
   }
   return <span className={styles.emptyCover} aria-hidden="true">
@@ -123,7 +123,7 @@ export function ContinueProject({ project, onCreateProject }: {
   const position = [Math.floor(ms / 3_600_000), Math.floor(ms / 60_000) % 60, Math.floor(ms / 1000) % 60]
     .map((n) => String(n).padStart(2, "0")).join(":");
   const hasCursor = !!project?.lastStoryId && ["edit", "audio", "export"].includes(project.lastMode ?? "") && ms > 0;
-  const cover = project?.coverAssetId && !project.isSeededVerdantProject
+  const cover = project?.coverAssetId
     ? `/api/v1/assets/${project.coverAssetId}/content`
     : project
       ? DEFAULT_PROJECT_THUMBNAIL_URL

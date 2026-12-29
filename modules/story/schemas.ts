@@ -7,16 +7,6 @@ const title = z.string().trim().min(1).max(120);
 export const characterSlotEnum = z.enum([
   "masterSheet",
   "accessoriesSheet",
-  "front",
-  "back",
-  "sideLeft",
-  "sideRight",
-  "threeQuarter",
-  "faceDetail",
-  "bodyDetail",
-  "outfitDetail",
-  "expression",
-  "pose",
 ]);
 
 export const characterVersionInput = z.strictObject({

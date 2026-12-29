@@ -42,11 +42,6 @@ export const importedCharacterVersionSchema = z.object({
 });
 
 const importedCharacterSchema = z.object({
-  versionId: z.string().optional(),
-  version: z.number().int().positive().optional(),
-  profile: characterProfile.optional(),
-  approvedAt: approvalDate,
-  label: z.string().max(80).optional(),
   activeVersionId: z.string().nullable().optional(),
   voiceProfileId: z.string().nullable().optional(),
   persona: characterPersonaSchema.partial().optional(),
@@ -55,9 +50,6 @@ const importedCharacterSchema = z.object({
   id: z.string().optional(),
   name: z.string().trim().min(1).max(120),
   versions: z.array(importedCharacterVersionSchema).max(20).optional(),
-  identity: z.string().optional(),
-  appearance: z.string().optional(),
-  imageId: z.string().nullable().optional(),
 });
 
 export const importedLocationVersionSchema = z.object({
@@ -69,18 +61,12 @@ export const importedLocationVersionSchema = z.object({
 });
 
 const importedLocationSchema = z.object({
-  versionId: z.string().optional(),
-  version: z.number().int().positive().optional(),
-  details: locationDetails.optional(),
-  approvedAt: approvalDate,
   placeProfile: placeProfileSchema.partial().optional(),
   mapX: z.number().int().nullable().optional(),
   mapY: z.number().int().nullable().optional(),
   id: z.string().optional(),
   name: z.string().trim().min(1).max(120),
   versions: z.array(importedLocationVersionSchema).max(20).optional(),
-  description: z.string().optional(),
-  imageId: z.string().nullable().optional(),
 });
 
 export const recordDetails = recordInput.omit({ kind: true, title: true, description: true, referenceId: true }).partial().extend({
@@ -203,8 +189,8 @@ const importedVoiceProfileSchema = z.object({
 });
 
 export const portableManifestSchema = z.object({
-  schemaVersion: z.union([z.literal(1), z.literal(2)]),
-  complete: z.boolean().optional(),
+  schemaVersion: z.literal(2),
+  complete: z.boolean(),
   omissions: z.array(portableOmission).optional(),
   project: z.object({
     universe: z.object({
@@ -217,10 +203,6 @@ export const portableManifestSchema = z.object({
     }),
     characters: z.array(importedCharacterSchema).max(100).optional(),
     locations: z.array(importedLocationSchema).max(100).optional(),
-    references: z.object({
-      characters: z.array(importedCharacterSchema).max(100).optional(),
-      locations: z.array(importedLocationSchema).max(100).optional(),
-    }).optional(),
     world: z.array(importedWorldRecordSchema).max(100).optional(),
     voiceProfiles: z.array(importedVoiceProfileSchema).max(50).optional(),
     stories: z.array(importedStorySchema).max(50).optional(),

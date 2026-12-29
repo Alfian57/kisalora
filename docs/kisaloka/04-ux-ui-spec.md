@@ -46,7 +46,22 @@ Actual feature availability follows roadmap; unavailable routes should not prete
 
 ## Loading states
 
-Route loading uses a full-screen charcoal Studio surface with a small transparent emblem, a localized status, and a thin indeterminate progress bar. The loader enters the browser’s top layer after hydration. A section such as landing pricing or the authentication form uses a compact status and progress bar within its own space. Reduced-motion mode displays a stationary progress indicator.
+Kisalora strictly separates **full-screen branded loading screens** from **dynamic component skeletons**:
+
+1. **Full-screen loading screens (`PageLoading` in `app/loading-state.tsx`)**:
+   - Uses a full-viewport charcoal Studio surface (`#101214`) with the transparent gold Kisalora portal emblem (`48×48`), a localized `role="status"` label, and a thin indeterminate gold progress bar (stationary in `prefers-reduced-motion: reduce`). After hydration it upgrades to the browser’s native `<dialog>` top layer.
+   - **Mandatory wherever no persistent app shell is mounted yet, or for a full-screen cover** — **never replace these with skeletons**:
+     - Landing page opening-scene cover (`HeroVideo` in `app/[locale]/(marketing)/hero-video.tsx` when desktop autoplay waits >200 ms, dismissed on playback, error, cancellation, or after 2.2 s).
+     - Root locale route transitions (`app/[locale]/loading.tsx`).
+     - Persistent app/workspace shell entry boundaries before chrome mounts (`app/[locale]/(studio)/layout.tsx`, `app/[locale]/(studio)/studio/universes/[id]/layout.tsx`, `app/[locale]/(admin)/admin/layout.tsx`).
+     - Standalone full-viewport routes outside persistent Studio/Admin chrome (`app/[locale]/(auth)/[flow]/page.tsx` outer `<Suspense>`, `app/[locale]/onboarding/layout.tsx` and `loading.tsx`, `app/[locale]/(marketing)/invitations/[token]/page.tsx`, `app/[locale]/(marketing)/marketplace/loading.tsx`, `app/[locale]/(marketing)/creators/[slug]/loading.tsx`, `app/[locale]/(marketing)/creators/[slug]/[projectSlug]/loading.tsx`, and `app/[locale]/(marketing)/creators/[slug]/creator-shell.tsx`).
+
+2. **Dynamic component & in-shell content skeletons (`ContentSkeleton` in `app/content-skeleton.tsx`, `app/studio-skeletons.tsx`, and feature skeletons)**:
+   - **Only** used for dynamic components and content regions inside an **already-rendered page or persistent shell**:
+     - In-page dynamic sections (landing header account action, landing dynamic plan catalog/pricing, inner auth form fields inside the rendered split auth layout, admin moderation queue).
+     - Client-fetched dynamic widgets (tables, lists, search results, chat threads, analytics panels, credit quote breakdowns, history timelines, media previews, model dropdown triggers, sequencer media bin and export list).
+     - In-shell `<main>` route transitions inside an already-mounted `<StudioRoot>`, `<ProjectWorkspace>`, or `<AdminShell>`, keeping the real navbar and sidebar visible.
+   - **Guardrail**: Do not introduce full-screen shell or auth-screen skeletons (e.g., `AppShellSkeleton`, `AuthCardSkeleton`) in place of `PageLoading`.
 
 ## Landing page layout
 

@@ -293,17 +293,6 @@ export function McpTokenManager({
                             ? "Tanpa batas"
                             : "No expiry"}
                       </span>
-                      {active && !t.tokenValue && (
-                        <Tooltip
-                          content={isId ? "Token lama" : "Legacy token"}
-                          description={isId ? "Buat token baru agar bisa dipakai pada setup." : "Create a new token to use it in setup."}
-                          side="top"
-                        >
-                          <button type="button" className={css.infoButton} aria-label={isId ? "Info token lama" : "Legacy token info"}>
-                            <Icon name="info" size={14} />
-                          </button>
-                        </Tooltip>
-                      )}
                     </p>
                   </div>
 

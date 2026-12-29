@@ -56,27 +56,26 @@ export type CameraAngleMeta = {
   labelEn: string;
   labelId: string;
   promptPhrase: string;
-  preferredTurnaroundSlot: "front" | "back" | "sideLeft" | "threeQuarter" | "faceDetail" | "pose";
 };
 
 export const CAMERA_ANGLE_CATALOG: readonly CameraAngleMeta[] = [
-  { code: "eye_level", labelEn: "Eye Level", labelId: "Sejajar Mata", promptPhrase: "eye-level cinematic framing", preferredTurnaroundSlot: "front" },
-  { code: "low_angle", labelEn: "Low Angle (Heroic)", labelId: "Sudut Bawah (Heroik)", promptPhrase: "dramatic low-angle upward shot", preferredTurnaroundSlot: "pose" },
-  { code: "high_angle", labelEn: "High Angle", labelId: "Sudut Atas", promptPhrase: "high-angle downward camera perspective", preferredTurnaroundSlot: "threeQuarter" },
-  { code: "birds_eye", labelEn: "Bird's Eye / Top-Down", labelId: "Tampak Atas (Bird's Eye)", promptPhrase: "overhead bird's-eye top-down aerial shot", preferredTurnaroundSlot: "pose" },
-  { code: "worms_eye", labelEn: "Worm's Eye (Extreme Low)", labelId: "Sudut Sangat Rendah", promptPhrase: "extreme worm's-eye ground-level upward perspective", preferredTurnaroundSlot: "pose" },
-  { code: "dutch_angle", labelEn: "Dutch Angle (Tilted)", labelId: "Sudut Miring (Dutch Angle)", promptPhrase: "tilted Dutch-angle dynamic tension shot", preferredTurnaroundSlot: "threeQuarter" },
-  { code: "over_the_shoulder", labelEn: "Over-the-Shoulder (OTS)", labelId: "Dari Atas Bahu (OTS)", promptPhrase: "over-the-shoulder dialogue framing", preferredTurnaroundSlot: "back" },
-  { code: "pov", labelEn: "First-Person POV", labelId: "Sudut Pandang Orang Pertama (POV)", promptPhrase: "immersive first-person POV camera", preferredTurnaroundSlot: "front" },
-  { code: "close_up", labelEn: "Close-Up (Face)", labelId: "Close-Up (Wajah)", promptPhrase: "intimate close-up portrait framing", preferredTurnaroundSlot: "faceDetail" },
-  { code: "extreme_close_up", labelEn: "Extreme Close-Up (ECU)", labelId: "Extreme Close-Up (Detail)", promptPhrase: "intense extreme close-up macro detail shot", preferredTurnaroundSlot: "faceDetail" },
-  { code: "medium_shot", labelEn: "Medium Shot (Waist-Up)", labelId: "Medium Shot (Pinggang ke Atas)", promptPhrase: "balanced medium waist-up cinematic shot", preferredTurnaroundSlot: "threeQuarter" },
-  { code: "medium_close_up", labelEn: "Medium Close-Up (Chest-Up)", labelId: "Medium Close-Up (Dada ke Atas)", promptPhrase: "expressive medium close-up chest-up framing", preferredTurnaroundSlot: "front" },
-  { code: "wide_shot", labelEn: "Wide Shot (Full Body)", labelId: "Wide Shot (Seluruh Tubuh)", promptPhrase: "expansive wide full-body environmental shot", preferredTurnaroundSlot: "pose" },
-  { code: "extreme_wide", labelEn: "Extreme Wide (Epic Scale)", labelId: "Extreme Wide (Skala Epik)", promptPhrase: "sweeping extreme wide landscape establishing shot", preferredTurnaroundSlot: "pose" },
-  { code: "establishing", labelEn: "Establishing Shot", labelId: "Establishing Shot (Pembuka Lokasi)", promptPhrase: "cinematic establishing shot introducing the setting", preferredTurnaroundSlot: "pose" },
-  { code: "tracking_side", labelEn: "Side Tracking Profile", labelId: "Tracking Samping (Profil)", promptPhrase: "lateral side-profile tracking camera shot", preferredTurnaroundSlot: "sideLeft" },
-  { code: "two_shot", labelEn: "Two-Shot (Interaction)", labelId: "Two-Shot (Interaksi Dua Karakter)", promptPhrase: "balanced cinematic two-shot capturing both characters", preferredTurnaroundSlot: "threeQuarter" },
+  { code: "eye_level", labelEn: "Eye Level", labelId: "Sejajar Mata", promptPhrase: "eye-level cinematic framing" },
+  { code: "low_angle", labelEn: "Low Angle (Heroic)", labelId: "Sudut Bawah (Heroik)", promptPhrase: "dramatic low-angle upward shot" },
+  { code: "high_angle", labelEn: "High Angle", labelId: "Sudut Atas", promptPhrase: "high-angle downward camera perspective" },
+  { code: "birds_eye", labelEn: "Bird's Eye / Top-Down", labelId: "Tampak Atas (Bird's Eye)", promptPhrase: "overhead bird's-eye top-down aerial shot" },
+  { code: "worms_eye", labelEn: "Worm's Eye (Extreme Low)", labelId: "Sudut Sangat Rendah", promptPhrase: "extreme worm's-eye ground-level upward perspective" },
+  { code: "dutch_angle", labelEn: "Dutch Angle (Tilted)", labelId: "Sudut Miring (Dutch Angle)", promptPhrase: "tilted Dutch-angle dynamic tension shot" },
+  { code: "over_the_shoulder", labelEn: "Over-the-Shoulder (OTS)", labelId: "Dari Atas Bahu (OTS)", promptPhrase: "over-the-shoulder dialogue framing" },
+  { code: "pov", labelEn: "First-Person POV", labelId: "Sudut Pandang Orang Pertama (POV)", promptPhrase: "immersive first-person POV camera" },
+  { code: "close_up", labelEn: "Close-Up (Face)", labelId: "Close-Up (Wajah)", promptPhrase: "intimate close-up portrait framing" },
+  { code: "extreme_close_up", labelEn: "Extreme Close-Up (ECU)", labelId: "Extreme Close-Up (Detail)", promptPhrase: "intense extreme close-up macro detail shot" },
+  { code: "medium_shot", labelEn: "Medium Shot (Waist-Up)", labelId: "Medium Shot (Pinggang ke Atas)", promptPhrase: "balanced medium waist-up cinematic shot" },
+  { code: "medium_close_up", labelEn: "Medium Close-Up (Chest-Up)", labelId: "Medium Close-Up (Dada ke Atas)", promptPhrase: "expressive medium close-up chest-up framing" },
+  { code: "wide_shot", labelEn: "Wide Shot (Full Body)", labelId: "Wide Shot (Seluruh Tubuh)", promptPhrase: "expansive wide full-body environmental shot" },
+  { code: "extreme_wide", labelEn: "Extreme Wide (Epic Scale)", labelId: "Extreme Wide (Skala Epik)", promptPhrase: "sweeping extreme wide landscape establishing shot" },
+  { code: "establishing", labelEn: "Establishing Shot", labelId: "Establishing Shot (Pembuka Lokasi)", promptPhrase: "cinematic establishing shot introducing the setting" },
+  { code: "tracking_side", labelEn: "Side Tracking Profile", labelId: "Tracking Samping (Profil)", promptPhrase: "lateral side-profile tracking camera shot" },
+  { code: "two_shot", labelEn: "Two-Shot (Interaction)", labelId: "Two-Shot (Interaksi Dua Karakter)", promptPhrase: "balanced cinematic two-shot capturing both characters" },
 ] as const;
 
 export const CAMERA_ANGLE_MAP = new Map<CameraAnglePreset, CameraAngleMeta>(

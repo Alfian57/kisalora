@@ -121,16 +121,15 @@ function inspectPortableArchive(zipBuffer: Buffer) {
       omissions.push({ assetId, title: assetId, reason: "missing", references });
     }
   }
-  if (manifest.schemaVersion === 2 && (manifest.complete === undefined
-    || (manifest.complete && omissions.length) || (!manifest.complete && !omissions.length))) {
+  if ((manifest.complete && omissions.length) || (!manifest.complete && !omissions.length)) {
     throw new ApiError(400, "INVALID_MANIFEST", "errors.validation");
   }
-  return { entries, manifest, omissions, legacy: manifest.schemaVersion === 1 };
+  return { entries, manifest, omissions };
 }
 
 export function previewPortableImport(zipBuffer: Buffer) {
-  const { omissions, legacy } = inspectPortableArchive(zipBuffer);
-  return { omissions, legacy, archiveKey: createHash("sha256").update(zipBuffer).digest("hex") };
+  const { omissions } = inspectPortableArchive(zipBuffer);
+  return { omissions, archiveKey: createHash("sha256").update(zipBuffer).digest("hex") };
 }
 
 export async function importPortableProjectZip(
@@ -138,24 +137,9 @@ export async function importPortableProjectZip(
   zipBuffer: Buffer,
   options?: { nameOverride?: string; acknowledgedArchiveKey?: string },
 ) {
-  const { entries, manifest, omissions, legacy } = inspectPortableArchive(zipBuffer);
-  const legacyCharacters = Map.groupBy(manifest.project.references?.characters ?? [], (row) => row.id ?? randomUUID());
-  const charList = manifest.project.characters ?? Array.from(legacyCharacters.values(), (group) => ({
-    ...group[0],
-    versions: group.flatMap((row, index) => row.versions ?? [{
-      id: row.versionId, version: row.version ?? index + 1, profile: row.profile,
-      label: row.label, identity: row.identity ?? row.name, appearance: row.appearance,
-      imageId: row.imageId, approvedAt: row.approvedAt,
-    }]),
-  }));
-  const legacyLocations = Map.groupBy(manifest.project.references?.locations ?? [], (row) => row.id ?? randomUUID());
-  const locList = manifest.project.locations ?? Array.from(legacyLocations.values(), (group) => ({
-    ...group[0],
-    versions: group.flatMap((row, index) => row.versions ?? [{
-      id: row.versionId, version: row.version ?? index + 1, description: row.description ?? row.name,
-      details: row.details, imageId: row.imageId, approvedAt: row.approvedAt,
-    }]),
-  }));
+  const { entries, manifest, omissions } = inspectPortableArchive(zipBuffer);
+  const charList = manifest.project.characters ?? [];
+  const locList = manifest.project.locations ?? [];
   const storyList = manifest.project.stories ?? [];
   const worldList = manifest.project.world ?? [];
   const voiceList = manifest.project.voiceProfiles ?? [];
@@ -219,7 +203,7 @@ export async function importPortableProjectZip(
     });
   }
 
-  if ((legacy || omissions.length) && options?.acknowledgedArchiveKey !== createHash("sha256").update(zipBuffer).digest("hex")) {
+  if (omissions.length && options?.acknowledgedArchiveKey !== createHash("sha256").update(zipBuffer).digest("hex")) {
     throw new ApiError(409, "IMPORT_REVIEW_REQUIRED", "errors.validation");
   }
   const totalImportBytes = preparedMedia.reduce((sum, m) => sum + m.data.length, 0);
@@ -454,7 +438,7 @@ export async function importPortableProjectZip(
           .returning();
         const versions: z.infer<typeof importedCharacterVersionSchema>[] = ch.versions?.length
           ? ch.versions
-          : [{ version: 1, identity: ch.identity ?? ch.name, appearance: ch.appearance ?? "", imageId: ch.imageId ?? null }];
+          : [{ version: 1, identity: ch.name, appearance: "", imageId: null }];
         let lastVerId: string | null = null;
         for (const [idx, ver] of versions.entries()) {
           const [createdVer] = await tx
@@ -490,7 +474,7 @@ export async function importPortableProjectZip(
           .returning();
         const versions: z.infer<typeof importedLocationVersionSchema>[] = loc.versions?.length
           ? loc.versions
-          : [{ version: 1, description: loc.description ?? loc.name, imageId: loc.imageId ?? null }];
+          : [{ version: 1, description: loc.name, imageId: null }];
         for (const [idx, ver] of versions.entries()) {
           const [createdVer] = await tx
             .insert(locationVersions)

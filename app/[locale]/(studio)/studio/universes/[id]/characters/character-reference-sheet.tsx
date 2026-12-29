@@ -15,19 +15,6 @@ import { useCharacterQuotePreview } from "./use-character-quote-preview";
 import prodCss from "../production.module.css";
 import css from "./character-tabs.module.css";
 
-const legacySlotNames = new Set([
-  "front",
-  "back",
-  "sideLeft",
-  "sideRight",
-  "threeQuarter",
-  "faceDetail",
-  "bodyDetail",
-  "outfitDetail",
-  "expression",
-  "pose",
-]);
-
 type SlotItem = {
   slot: string;
   assetId: string;
@@ -74,7 +61,6 @@ export function CharacterReferenceSheet({
   versionId: string;
   editable: boolean;
   aiAllowed?: boolean;
-  fullReferenceKit?: boolean;
   provider: "mock" | "live";
   customLookKinds?: CustomTaxonomyItem[];
   slots: SlotItem[];
@@ -145,7 +131,6 @@ export function CharacterReferenceSheet({
   const bySlot = new Map(slots.map((s) => [s.slot, s]));
   const masterEntry = bySlot.get("masterSheet");
   const accessoriesEntry = bySlot.get("accessoriesSheet");
-  const legacyEntries = slots.filter((s) => legacySlotNames.has(s.slot) && Boolean(s.assetId));
   const filledConsolidated = Number(Boolean(masterEntry?.assetId)) + Number(Boolean(accessoriesEntry?.assetId));
 
   const { loading: quoteLoading, preview: quotePreview } = useCharacterQuotePreview(
@@ -567,30 +552,6 @@ export function CharacterReferenceSheet({
           </div>
         </article>
       </div>
-
-      {!masterEntry?.assetId && legacyEntries.length > 0 && (
-        <div role="note" className={css.legacyNote}>
-          <small className={css.legacyNoteText}>
-            {isId
-              ? `${legacyEntries.length} sudut referensi lama tersimpan dan tetap kompatibel. Anda dapat membuat Master Sheet 1 gambar kapan saja untuk lebih hemat token.`
-              : `${legacyEntries.length} legacy angle references are preserved and still compatible. Generate a 1-image Master Sheet anytime to save tokens.`}
-          </small>
-          <div className={css.legacyStrip}>
-            {legacyEntries.map((item) => (
-              <a
-                key={item.slot}
-                href={`/api/v1/assets/${item.assetId}/content`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={css.legacyThumb}
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={`/api/v1/assets/${item.assetId}/content`} alt={item.slot} />
-              </a>
-            ))}
-          </div>
-        </div>
-      )}
 
       {candidates.length > 0 && (
         <section>

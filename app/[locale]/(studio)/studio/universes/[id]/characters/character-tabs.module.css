@@ -622,41 +622,6 @@
   flex: 1;
 }
 
-.legacyNote {
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--studio-accent) 32%, var(--studio-border));
-  background: var(--studio-panel);
-  display: grid;
-  gap: 8px;
-}
-
-.legacyNoteText {
-  color: var(--studio-accent);
-  font-size: 12px;
-}
-
-.legacyStrip {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-}
-
-.legacyThumb {
-  width: 64px;
-  height: 64px;
-  flex-shrink: 0;
-  border-radius: 6px;
-  overflow: hidden;
-  border: 1px solid var(--studio-border);
-}
-
-.legacyThumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
 .quoteIntro {
   margin: 0;
   font-size: 13px;

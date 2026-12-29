@@ -1,7 +1,7 @@
 import { getTranslations } from "next-intl/server";
-import { CenteredCardSkeleton } from "@/app/studio-skeletons";
+import { PageLoading } from "@/app/loading-state";
 
 export default async function OnboardingLoading() {
   const t = await getTranslations("studio");
-  return <CenteredCardSkeleton label={t("loading")} wide />;
+  return <PageLoading label={t("loading")} />;
 }

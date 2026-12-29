@@ -13,7 +13,6 @@ import { averageSpeedOfCurve, defaultSpeedCurve, hasActiveSpeedCurve, sliceSpeed
 import { captionWordSchema, defaultTextStyle, textStyleSchema } from "./text";
 
 export const trackIds = ["T2", "T1", "C1", "V4", "V3", "V2", "V1", "A1", "A2", "A3", "A4"] as const;
-const legacyTrackIds = new Set(["C1", "V4", "V3", "V2", "V1", "A1", "A2", "A3", "A4"]);
 export const aspectRatios = ["16:9", "9:16", "1:1", "4:5", "4:3", "21:9"] as const;
 export type TimelineAspectRatio = (typeof aspectRatios)[number];
 export const blendModes = [
@@ -93,22 +92,6 @@ const trackSchema = z.strictObject({
   gain,
 });
 
-function normalizeLegacyTracks(value: unknown): unknown {
-  if (!Array.isArray(value) || value.length !== legacyTrackIds.size) return value;
-  const seen = new Set<string>();
-  for (const entry of value) {
-    if (!entry || typeof entry !== "object" || typeof (entry as { id?: unknown }).id !== "string") return value;
-    const id = (entry as { id: string }).id;
-    if (!legacyTrackIds.has(id) || seen.has(id)) return value;
-    seen.add(id);
-  }
-  return [
-    { id: "T2", locked: false, hidden: false, muted: false, solo: false, gain: 1 },
-    { id: "T1", locked: false, hidden: false, muted: false, solo: false, gain: 1 },
-    ...value,
-  ];
-}
-
 export const clipSchema = z.strictObject({
   id: z.uuid(),
   trackId: z.enum(trackIds),
@@ -186,7 +169,7 @@ export const compositionSchema = z.strictObject({
   markers: z.array(markerSchema).max(200).default([]),
   plannedEndMs: time.optional(),
   loopRange: loopRangeSchema.nullable().default(null),
-  tracks: z.preprocess(normalizeLegacyTracks, z.array(trackSchema).length(trackIds.length)),
+  tracks: z.array(trackSchema).length(trackIds.length),
   clips: z.array(clipSchema).max(MAX_CLIPS),
 }).refine(({ tracks, clips }) => {
   if (new Set(tracks.map((track) => track.id)).size !== trackIds.length

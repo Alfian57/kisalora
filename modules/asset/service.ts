@@ -5,7 +5,7 @@ import { getDatabase } from "@/db/client";
 import { assetDependencies, characters, characterVersions, characterReferenceSlots, generationJobs, generationQuotes, referenceSlots, renderJobs, storedImages, stories, storyTimelines, timelineCheckpoints, universes } from "@/db/schema";
 import type { AssetMetadata, AssetQuery, BulkAssetCommand } from "./library";
 import { ApiError } from "@/lib/http";
-import { getStorageBackend } from "@/lib/config";
+import { shouldUseLocalAccelRedirect } from "@/lib/config";
 import { editUniverseContent, getUniverse, requireUniverseOwner, universeAccessCondition } from "@/modules/universe/service";
 import { recordCharacterSnapshot } from "@/modules/history/snapshots";
 import { ensureAssetBaseline, recordAssetSnapshot } from "@/modules/history/graph-asset-history";
@@ -458,7 +458,7 @@ export async function approveImage(ownerId: string, id: string) {
         if (version && slot) {
           await tx.insert(characterReferenceSlots).values({ versionId: version.id, slot, assetId: id, notes: "" })
             .onConflictDoUpdate({ target: [characterReferenceSlots.versionId, characterReferenceSlots.slot], set: { assetId: id } });
-          if (!version.imageId && (slot === "masterSheet" || slot === "front")) {
+          if (!version.imageId && slot === "masterSheet") {
             await tx.update(characterVersions).set({ imageId: id }).where(eq(characterVersions.id, version.id));
           }
           await recordCharacterSnapshot(tx, { characterId: version.characterId, actorUserId: ownerId,
@@ -511,7 +511,7 @@ export async function serveAsset(
     "Content-Disposition": `${download ? "attachment" : "inline"}; filename*=UTF-8''${name}`,
     "X-Content-Type-Options": "nosniff",
   });
-  if (getStorageBackend() === "local" && process.env.NODE_ENV === "production" && process.env.KISALORA_ENV !== "test") {
+  if (shouldUseLocalAccelRedirect()) {
     headers.set("X-Accel-Redirect", `/_private_media/${internalAssetKey(file.storageOwnerId, file.universeId, file.assetType, file.id)}`);
     return new Response(null, { headers });
   }

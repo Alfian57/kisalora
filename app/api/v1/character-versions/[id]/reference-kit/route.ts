@@ -12,7 +12,7 @@ import { universeId } from "@/modules/universe/schemas";
 
 const kitInput = z.strictObject({
   modelCode: z.string().trim().min(1).max(40).default("image-wan-standard"),
-  slots: z.array(z.enum(referenceSlots)).min(1).max(10).default(["masterSheet"]),
+  slots: z.array(z.enum(referenceSlots)).min(1).max(referenceSlots.length).default(["masterSheet"]),
   includeAccessories: z.boolean().optional(),
   accessoryItems: z.array(z.string().trim().min(1).max(120)).max(12).optional(),
   providerProcessingAccepted: z.literal(true).optional(),
@@ -73,22 +73,8 @@ export async function POST(
       };
     }
 
-    // Consolidated 1-image masterSheet & accessoriesSheet are available to ALL plans (including Explorer).
-    // Legacy multi-angle kits (>2 separate legacy slots) keep the fullReferenceKit gate.
-    const hasLegacyBulkRequest =
-      targetSlots.some((s) => s !== "masterSheet" && s !== "accessoriesSheet") && targetSlots.length > 2;
-    if (hasLegacyBulkRequest && !limits.fullReferenceKit) {
-      throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
-    }
-
-    const hasPrimaryAnchor = Boolean(
-      existingSet.has("masterSheet") || existingSet.has("front") || entry.anchorImageId,
-    );
-    const anchorSlot = targetSlots.includes("masterSheet")
-      ? ("masterSheet" as const)
-      : targetSlots.includes("front")
-        ? ("front" as const)
-        : null;
+    const hasPrimaryAnchor = Boolean(existingSet.has("masterSheet") || entry.anchorImageId);
+    const anchorSlot = targetSlots.includes("masterSheet") ? ("masterSheet" as const) : null;
     const anchorFirst = !hasPrimaryAnchor && anchorSlot !== null && targetSlots.length > 1;
 
     const [{ activeJobCount }] = await db

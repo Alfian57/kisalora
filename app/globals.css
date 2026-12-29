@@ -283,9 +283,10 @@ select:has(> option[value=""]:checked) {
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  transition: color 140ms ease;
 }
 
-.passwordToggle:hover {
-  background: rgb(142 196 160 / 0.12);
+.passwordToggle:hover:not(:disabled) {
+  background: transparent;
   color: var(--text-strong);
 }

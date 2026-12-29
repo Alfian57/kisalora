@@ -2,6 +2,12 @@ import type { CSSProperties } from "react";
 import { ContentSkeleton, SkeletonBlock } from "@/app/content-skeleton";
 import css from "./studio-skeletons.module.css";
 
+/**
+ * Dynamic component and in-shell content skeletons only.
+ * Never use skeletons for full-screen/root/shell/standalone route loading screens
+ * or the landing hero cover; use `PageLoading` from `@/app/loading-state` instead.
+ * See `docs/kisaloka/04-ux-ui-spec.md#loading-states`.
+ */
 export type HubSkeletonVariant =
   | "cards"
   | "list"
@@ -11,98 +17,6 @@ export type HubSkeletonVariant =
   | "billing"
   | "dashboard"
   | "profile";
-
-export function AppShellSkeleton({
-  label,
-  variant = "studio",
-}: {
-  label: string;
-  variant?: "studio" | "project" | "admin" | "minimal" | "creator";
-}) {
-  if (variant === "minimal") {
-    return (
-      <ContentSkeleton className={css.shellMinimal} label={label}>
-        <div className={`${css.centeredCard} ${css.centeredCardWide}`}>
-          <SkeletonBlock className={css.titleLg} />
-          <SkeletonBlock className={css.subtitle} />
-          <div className={css.cardGrid}>
-            {Array.from({ length: 3 }, (_, idx) => (
-              <div className={css.card} key={idx}>
-                <SkeletonBlock className={css.lineWide} />
-                <SkeletonBlock className={css.lineMid} />
-                <SkeletonBlock className={css.lineShort} />
-              </div>
-            ))}
-          </div>
-        </div>
-      </ContentSkeleton>
-    );
-  }
-
-  const showSidebar = variant === "studio" || variant === "project" || variant === "admin";
-  return (
-    <ContentSkeleton className={css.shell} label={label}>
-      <div className={css.topbar}>
-        <SkeletonBlock className={css.brandMark} />
-        <span className={css.topSpacer} />
-        <SkeletonBlock className={css.topPill} />
-        <SkeletonBlock className={css.topAvatar} />
-      </div>
-
-      {showSidebar ? (
-        <div className={variant === "project" ? css.shellBodyProject : css.shellBody}>
-          <div className={css.sidebar}>
-            <SkeletonBlock className={css.sidebarSection} />
-            {Array.from({ length: 7 }, (_, idx) => (
-              <SkeletonBlock className={css.sidebarItem} key={idx} />
-            ))}
-            <SkeletonBlock className={css.sidebarSection} />
-            {Array.from({ length: 3 }, (_, idx) => (
-              <SkeletonBlock className={css.sidebarItem} key={`sub-${idx}`} />
-            ))}
-          </div>
-          <div className={css.shellContent}>
-            <div className={css.hubHeader}>
-              <div className={css.hubHeaderText}>
-                <SkeletonBlock className={css.titleLg} />
-                <SkeletonBlock className={css.subtitle} />
-              </div>
-              <SkeletonBlock className={css.actionBtn} />
-            </div>
-            <div className={css.cardGrid}>
-              {Array.from({ length: 6 }, (_, idx) => (
-                <div className={css.card} key={idx}>
-                  <SkeletonBlock className={css.cardMedia} />
-                  <SkeletonBlock className={css.lineWide} />
-                  <SkeletonBlock className={css.lineMid} />
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className={css.hubPage}>
-          <div className={css.profileBanner}>
-            <SkeletonBlock className={css.profileAvatarLg} />
-            <div className={css.hubHeaderText}>
-              <SkeletonBlock className={css.titleLg} />
-              <SkeletonBlock className={css.subtitle} />
-            </div>
-          </div>
-          <div className={css.cardGrid}>
-            {Array.from({ length: 6 }, (_, idx) => (
-              <div className={css.card} key={idx}>
-                <SkeletonBlock className={css.cardMedia} />
-                <SkeletonBlock className={css.lineWide} />
-                <SkeletonBlock className={css.lineMid} />
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </ContentSkeleton>
-  );
-}
 
 export function HubPageSkeleton({
   label,
@@ -341,26 +255,6 @@ export function SequencerWorkspaceSkeleton({ label }: { label: string }) {
         {Array.from({ length: 4 }, (_, idx) => (
           <SkeletonBlock className={css.seqTrack} key={idx} />
         ))}
-      </div>
-    </ContentSkeleton>
-  );
-}
-
-export function AuthCardSkeleton({ label }: { label: string }) {
-  return (
-    <ContentSkeleton className={css.centeredWrap} label={label}>
-      <div className={css.centeredCard}>
-        <SkeletonBlock className={css.titleMd} />
-        <SkeletonBlock className={css.subtitle} />
-        <div className={css.fieldBlock}>
-          <SkeletonBlock className={css.fieldLabel} />
-          <SkeletonBlock className={css.fieldInput} />
-        </div>
-        <div className={css.fieldBlock}>
-          <SkeletonBlock className={css.fieldLabel} />
-          <SkeletonBlock className={css.fieldInput} />
-        </div>
-        <SkeletonBlock className={css.fieldInput} />
       </div>
     </ContentSkeleton>
   );

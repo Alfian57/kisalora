@@ -939,7 +939,6 @@ export async function runPreProductionConsistencyTest(
       .where(eq(characterReferenceSlots.versionId, input.characterVersionId));
     const bestCharRef =
       slots.find((s) => s.slot === "masterSheet")?.assetId
-      ?? slots.find((s) => s.slot === "front")?.assetId
       ?? ch.anchorImageId;
     if (bestCharRef) refCandidates.push(bestCharRef);
   }

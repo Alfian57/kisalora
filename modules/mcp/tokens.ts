@@ -41,7 +41,7 @@ export type McpTokenSummary = {
 export type McpSetupTokenItem = McpTokenSummary & {
   /**
    * Decrypted personal token value for the authenticated owner's Studio MCP setup auto-fill.
-   * Always null for revoked, expired, or legacy pre-encryption tokens.
+   * Always null for revoked or expired tokens.
    */
   tokenValue: string | null;
 };

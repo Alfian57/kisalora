@@ -291,6 +291,8 @@ ON CONFLICT ("code") DO NOTHING;
 --> statement-breakpoint
 UPDATE "vouchers" SET "is_public_promo" = true WHERE "code" = 'KISALORA10';
 --> statement-breakpoint
+DELETE FROM "character_reference_slots" WHERE "slot" NOT IN ('masterSheet', 'accessoriesSheet');
+--> statement-breakpoint
 ALTER TABLE "character_reference_slots" DROP CONSTRAINT IF EXISTS "character_reference_slots_slot_check";
 --> statement-breakpoint
-ALTER TABLE "character_reference_slots" ADD CONSTRAINT "character_reference_slots_slot_check" CHECK ("slot" IN ('masterSheet', 'accessoriesSheet', 'front', 'back', 'sideLeft', 'sideRight', 'threeQuarter', 'faceDetail', 'bodyDetail', 'outfitDetail', 'expression', 'pose'));
+ALTER TABLE "character_reference_slots" ADD CONSTRAINT "character_reference_slots_slot_check" CHECK ("slot" IN ('masterSheet', 'accessoriesSheet'));

@@ -88,43 +88,14 @@ export async function seedVerdant(
     const refs = media.characterRefs[item.key];
     const refNotes = indonesian
       ? {
-          front: `Tampak depan penuh ${item.name} dalam pose berdiri netral untuk acuan proporsi dan kostum.`,
-          back: `Tampak belakang penuh ${item.name} untuk konsistensi jubah, tali tas, dan potongan rambut.`,
-          sideLeft: `Profil samping kiri ${item.name} untuk menjaga siluet wajah dan aksesori.`,
-          sideRight: `Profil samping kanan ${item.name} menjaga keseimbangan proporsi tubuh dan detail sisi kanan.`,
-          threeQuarter: `Sudut putar 45 derajat ${item.name} menampilkan kedalaman wajah dan lapisan busana.`,
-          faceDetail: `Close-up wajah ${item.name} menonjolkan mata, rambut, tekstur kulit, dan ciri khas wajah.`,
-          bodyDetail: `Detail postur, tangan, dan ciri fisik utama ${item.name} untuk konsistensi anatomi.`,
-          outfitDetail: `Detail tekstur kain, gesper, liontin, dan properti utama yang selalu dikenakan ${item.name}.`,
-          expression: `Variasi ekspresi emosi ${item.name} (tenang, fokus, terkejut, hangat) dengan struktur wajah identik.`,
-          pose: `Pose aksi khas ${item.name} memperlihatkan gerak dinamis busana dan properti utama.`,
+          masterSheet: `Lembar referensi induk 3-panel ${item.name} (close-up wajah HD + tampak depan & belakang kostum tanpa kepala) di latar abu-abu netral.`,
+          accessoriesSheet: `Foto flat-lay seluruh aksesoris, properti khas, dan detail bahan ${item.name} dalam 1 lembar referensi.`,
         }
       : {
-          front: `Full-body front turnaround of ${item.name} in a neutral pose for proportions and silhouette consistency.`,
-          back: `Full-body back turnaround of ${item.name} keeping cloak drape, straps, and hair volume consistent.`,
-          sideLeft: `Left side profile turnaround of ${item.name} preserving facial profile and carried gear.`,
-          sideRight: `Right side profile turnaround of ${item.name} balancing body proportions and right-side gear.`,
-          threeQuarter: `Three-quarter 45-degree turnaround of ${item.name} capturing facial depth and layered garments.`,
-          faceDetail: `Close-up face study of ${item.name} detailing eyes, hair strands, skin texture, and facial features.`,
-          bodyDetail: `Proportion and posture reference of ${item.name}'s hands, build, and physical details.`,
-          outfitDetail: `Close-up material and prop reference of ${item.name}'s clasp, fabrics, and signature accessories.`,
-          expression: `Four-expression sheet of ${item.name} keeping identical facial structure across key emotions.`,
-          pose: `Signature dynamic action pose of ${item.name} showcasing garment motion and iconic props.`,
+          masterSheet: `Consolidated 3-panel headless Master Sheet for ${item.name} (hi-res face close-up + front & back outfit turnaround) on a neutral gray backdrop.`,
+          accessoriesSheet: `Consolidated flat-lay reference sheet of all signature accessories, props, and material details for ${item.name}.`,
         };
-    const slotEntries = (
-      [
-        "front",
-        "back",
-        "sideLeft",
-        "sideRight",
-        "threeQuarter",
-        "faceDetail",
-        "bodyDetail",
-        "outfitDetail",
-        "expression",
-        "pose",
-      ] as const
-    ).flatMap((slot) => {
+    const slotEntries = (["masterSheet", "accessoriesSheet"] as const).flatMap((slot) => {
       const assetId = refs[slot];
       return assetId ? [{ versionId: versionRow.id, slot, assetId, notes: refNotes[slot] }] : [];
     });

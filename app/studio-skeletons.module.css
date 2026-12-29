@@ -1,66 +1,8 @@
-/* Shared layout-matched skeletons for Kisalora Studio, Workspace, Admin, Auth & Public */
-
-.shell {
-  min-height: 100dvh;
-  display: grid;
-  grid-template-rows: 52px minmax(0, 1fr);
-  background: var(--studio-bg, #16191a);
-  color: var(--studio-text, #f3efe4);
-}
-
-.shellMinimal {
-  min-height: 100dvh;
-  display: grid;
-  place-items: center;
-  padding: 2rem 1.25rem;
-  background: var(--studio-bg, #16191a);
-}
-
-.topbar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 0 18px;
-  background: var(--studio-panel, #1e2324);
-  border-bottom: 1px solid var(--studio-border, rgba(243, 239, 228, 0.1));
-}
+/* Shared layout-matched dynamic component and in-shell content skeletons.
+   Full-screen loading screens live in app/loading-state.tsx (PageLoading). */
 
 .brandMark { width: 124px; height: 22px; }
 .topSpacer { flex: 1; }
-.topPill { width: 88px; height: 28px; border-radius: 6px; }
-.topAvatar { width: 32px; height: 32px; border-radius: 999px; }
-
-.shellBody {
-  display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
-  min-height: 0;
-}
-
-.shellBodyProject {
-  display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  min-height: 0;
-}
-
-.sidebar {
-  display: grid;
-  align-content: start;
-  gap: 10px;
-  padding: 16px 12px;
-  background: var(--studio-panel, #1e2324);
-  border-inline-end: 1px solid var(--studio-border, rgba(243, 239, 228, 0.1));
-}
-
-.sidebarSection { width: 48%; height: 12px; margin-top: 8px; }
-.sidebarItem { width: 100%; height: 34px; border-radius: 7px; }
-
-.shellContent {
-  padding: clamp(18px, 2.2vw, 32px);
-  display: grid;
-  align-content: start;
-  gap: 20px;
-  min-width: 0;
-}
 
 /* Hub / Admin / Subpage skeletons */
 .hubPage {
@@ -313,7 +255,7 @@
 
 .seqTrack { width: 100%; height: 34px; border-radius: 6px; }
 
-/* Centered cards (Auth, Onboarding, Checkout, Invitation) */
+/* Centered cards inside an already-mounted shell (New Universe, Checkout) */
 .centeredWrap {
   min-height: 70dvh;
   display: grid;
@@ -435,15 +377,12 @@
 .profileAvatarLg { width: 64px; height: 64px; border-radius: 999px; flex: none; }
 
 @media (max-width: 900px) {
-  .shellBody,
-  .shellBodyProject,
   .splitGrid,
   .seqMain,
   .twoCol,
   .fieldGrid2 {
     grid-template-columns: minmax(0, 1fr);
   }
-  .sidebar,
   .seqPane,
   .seqPaneRight {
     display: none;

@@ -1,6 +1,6 @@
 import type { SecondaryStorage } from "better-auth";
 import { recordCacheOutcome } from "@/lib/cache/metrics";
-import { getCacheConfigSafe, runRedisCommand } from "@/lib/cache/redis";
+import { getCacheConfigSafe, isRedisBackendActive, runRedisCommand } from "@/lib/cache/redis";
 import { buildCacheKey } from "@/lib/cache/tags";
 
 const GET_AND_DELETE_LUA = `
@@ -103,4 +103,112 @@ export function createBetterAuthRedisStorage(): SecondaryStorage {
       return incrementFallbackCounter(key, seconds);
     },
   };
+}
+
+type CachedSessionRef = {
+  token: string;
+  expiresAt: number;
+};
+
+type CachedSessionPayload = {
+  session: { expiresAt: string | number; [key: string]: unknown };
+  user: Record<string, unknown>;
+};
+
+function parseSessionRefs(raw: string | null): CachedSessionRef[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const refs: CachedSessionRef[] = [];
+    for (const item of parsed) {
+      if (
+        item
+        && typeof item === "object"
+        && "token" in item
+        && "expiresAt" in item
+        && typeof item.token === "string"
+        && item.token.length > 0
+        && typeof item.expiresAt === "number"
+        && Number.isFinite(item.expiresAt)
+      ) {
+        refs.push({ token: item.token, expiresAt: item.expiresAt });
+      }
+    }
+    return refs;
+  } catch {
+    return [];
+  }
+}
+
+function parseSessionPayload(raw: string | null): CachedSessionPayload | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || !("session" in parsed) || !("user" in parsed)) {
+      return null;
+    }
+    const { session, user } = parsed as { session: unknown; user: unknown };
+    if (!session || typeof session !== "object" || Array.isArray(session)) return null;
+    if (!user || typeof user !== "object" || Array.isArray(user)) return null;
+    const expiresAt = (session as Record<string, unknown>).expiresAt;
+    if (typeof expiresAt !== "string" && typeof expiresAt !== "number") return null;
+    return {
+      session: session as CachedSessionPayload["session"],
+      user: user as Record<string, unknown>,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Keeps Better Auth's Redis secondaryStorage session snapshots coherent after
+ * direct Drizzle updates to `user` fields (e.g. `mustChangePassword`, `name`,
+ * `locale`, `image`) that bypass Better Auth's internalAdapter.updateUser.
+ */
+export async function syncBetterAuthUserSessions(
+  userId: string,
+  userPatch: Record<string, unknown>,
+  options?: { extraTokens?: readonly string[] },
+): Promise<void> {
+  if (!isRedisBackendActive()) return;
+
+  const listRaw = await runRedisCommand((client) =>
+    client.get(authKey(`active-sessions-${userId}`)),
+  );
+  const now = Date.now();
+  const tokens = new Set<string>();
+  for (const ref of parseSessionRefs(listRaw)) {
+    if (ref.expiresAt > now) tokens.add(ref.token);
+  }
+  for (const token of options?.extraTokens ?? []) {
+    if (token) tokens.add(token);
+  }
+  if (tokens.size === 0) return;
+
+  await Promise.all(
+    Array.from(tokens, async (token) => {
+      const fullKey = authKey(token);
+      const cachedRaw = await runRedisCommand((client) => client.get(fullKey));
+      const payload = parseSessionPayload(cachedRaw);
+      if (!payload || payload.user.id !== userId) return;
+
+      const expiresMs = new Date(payload.session.expiresAt).getTime();
+      const ttlSeconds = Math.ceil((expiresMs - Date.now()) / 1_000);
+      if (!Number.isFinite(ttlSeconds) || ttlSeconds <= 0) {
+        await runRedisCommand((client) => client.del(fullKey));
+        return;
+      }
+
+      const nextValue = JSON.stringify({
+        session: payload.session,
+        user: {
+          ...payload.user,
+          ...userPatch,
+        },
+      });
+      await runRedisCommand((client) => client.set(fullKey, nextValue, "EX", ttlSeconds));
+    }),
+  );
 }

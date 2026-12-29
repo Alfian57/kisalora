@@ -41,7 +41,7 @@ import {
   type ExportJobKind,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
-import { getImportPortableMaxBytes, getStorageBackend } from "@/lib/config";
+import { getImportPortableMaxBytes, getStorageBackend, shouldUseLocalAccelRedirect } from "@/lib/config";
 import { createLogger } from "@/lib/logger";
 import { createScratchFilePath } from "@/modules/asset/storage";
 import {
@@ -812,11 +812,7 @@ export async function openExportJobDownload(db: Database, ownerId: string, jobId
     throw new ApiError(404, "NOT_FOUND", "errors.notFound");
   }
 
-  if (
-    process.env.NODE_ENV === "production"
-    && process.env.KISALORA_ENV !== "test"
-    && getStorageBackend() === "local"
-  ) {
+  if (shouldUseLocalAccelRedirect()) {
     const relativeExport = job.storageKey.replace(/^exports\//, "");
     return new Response(null, {
       status: 200,

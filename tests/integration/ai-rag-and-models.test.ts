@@ -192,8 +192,8 @@ describe("grouped AI models, RAG grounding, and multi-angle character refs", () 
       .returning({ id: characterVersions.id });
 
     await setup.db.insert(characterReferenceSlots).values([
-      { versionId: ver!.id, slot: "front", assetId: asset!.id, notes: "Neutral A-pose front view" },
-      { versionId: ver!.id, slot: "bodyDetail", assetId: asset!.id, notes: "Crescent scar on left wrist" },
+      { versionId: ver!.id, slot: "masterSheet", assetId: asset!.id, notes: "3-panel headless turnaround" },
+      { versionId: ver!.id, slot: "accessoriesSheet", assetId: asset!.id, notes: "Crescent scar on left wrist" },
     ]);
 
     const rag = await retrieveUniverseContext(setup.db, {
@@ -208,13 +208,13 @@ describe("grouped AI models, RAG grounding, and multi-angle character refs", () 
     const compiled = compilePromptWithHarness({
       feature: "character",
       kind: "image",
-      targetSlot: "back",
-      userPrompt: "Back view in mist",
+      targetSlot: "masterSheet",
+      userPrompt: "Master sheet in studio",
       context: rag,
     });
     expect(compiled.compiledPrompt).toContain("Lyra Vance");
     expect(compiled.compiledPrompt).toContain("Crescent scar on left wrist");
-    expect(compiled.compiledPrompt).toContain("rear back view turnaround");
+    expect(compiled.compiledPrompt).toContain("3-Panel Headless-Body");
   });
 
   it("prefers the approved shot keyframe and stops automatic relay at three recorded video generations", async () => {

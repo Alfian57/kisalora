@@ -772,7 +772,7 @@ describe("API v1 table-driven authorization matrix (owner, editor, reviewer, str
       call: () =>
         refGenerateRoute.POST(
           jsonRequest(`/api/v1/character-versions/${ids.characterVersionId}/references/generate`, {
-            body: { slot: "front" },
+            body: { slot: "masterSheet" },
             headers: { "Idempotency-Key": `matrix-ref-${randomUUID()}` },
           }),
           paramsCtx({ id: ids.characterVersionId }),

@@ -136,7 +136,7 @@ export default async function LandingPage() {
                 </a>
               </div>
             </div>
-            <HeroVideo />
+            <HeroVideo loadingLabel={t("hero.loadingVideo")} />
           </div>
         </section>
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-error";
-import { createBetterAuthRedisStorage } from "@/lib/auth/better-auth-storage";
+import { createBetterAuthRedisStorage, syncBetterAuthUserSessions } from "@/lib/auth/better-auth-storage";
 import { resetCacheMetricsForTests } from "@/lib/cache/metrics";
 import { resetRedisStateForTests, setRedisClientForTests } from "@/lib/cache/redis";
 import { FakeRedis } from "../helpers/fake-redis";
@@ -99,5 +99,58 @@ describe("Redis atomic Lua rate limiter & Better Auth secondaryStorage", () => {
     fakeRedis.setDown(true);
     expect(await storage.increment!("rl:down:ip", 60)).toBe(1);
     expect(await storage.increment!("rl:down:ip", 60)).toBe(2);
+  });
+
+  it("syncs cached Better Auth session user snapshots after direct user updates without touching other users", async () => {
+    const storage = createBetterAuthRedisStorage();
+    const futureExpiry = new Date(Date.now() + 3_600_000).toISOString();
+    const futureExpiryMs = new Date(futureExpiry).getTime();
+
+    await storage.set(
+      "active-sessions-user-1",
+      JSON.stringify([{ token: "tok-indexed", expiresAt: futureExpiryMs }]),
+      3600,
+    );
+    await storage.set(
+      "tok-indexed",
+      JSON.stringify({
+        session: { id: "s1", token: "tok-indexed", userId: "user-1", expiresAt: futureExpiry },
+        user: { id: "user-1", email: "seed@example.test", mustChangePassword: true, role: "user" },
+      }),
+      3600,
+    );
+    await storage.set(
+      "tok-rotated",
+      JSON.stringify({
+        session: { id: "s2", token: "tok-rotated", userId: "user-1", expiresAt: futureExpiry },
+        user: { id: "user-1", email: "seed@example.test", mustChangePassword: true, role: "user" },
+      }),
+      3600,
+    );
+    await storage.set(
+      "tok-other-user",
+      JSON.stringify({
+        session: { id: "s3", token: "tok-other-user", userId: "user-2", expiresAt: futureExpiry },
+        user: { id: "user-2", email: "other@example.test", mustChangePassword: true, role: "user" },
+      }),
+      3600,
+    );
+
+    await syncBetterAuthUserSessions(
+      "user-1",
+      { mustChangePassword: false },
+      { extraTokens: ["tok-rotated", "tok-other-user"] },
+    );
+
+    const indexedRaw = await storage.get("tok-indexed");
+    const rotatedRaw = await storage.get("tok-rotated");
+    const otherRaw = await storage.get("tok-other-user");
+    const indexed = JSON.parse(typeof indexedRaw === "string" ? indexedRaw : "") as { user: { mustChangePassword: boolean } };
+    const rotated = JSON.parse(typeof rotatedRaw === "string" ? rotatedRaw : "") as { user: { mustChangePassword: boolean } };
+    const other = JSON.parse(typeof otherRaw === "string" ? otherRaw : "") as { user: { mustChangePassword: boolean } };
+
+    expect(indexed.user.mustChangePassword).toBe(false);
+    expect(rotated.user.mustChangePassword).toBe(false);
+    expect(other.user.mustChangePassword).toBe(true);
   });
 });

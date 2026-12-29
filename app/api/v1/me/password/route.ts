@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import { user } from "@/db/schema";
+import { syncBetterAuthUserSessions } from "@/lib/auth/better-auth-storage";
 import { getAccount } from "@/lib/auth/session";
 import { getAuth } from "@/lib/auth/server";
 import { ApiError, apiResponse, readJson, requireSameOrigin } from "@/lib/http";
@@ -37,11 +38,33 @@ export function POST(request: Request) {
       throw new ApiError(authResponse.status, "PASSWORD_CHANGE_FAILED", "passwordChange.failed");
     }
 
+    const updatedAt = new Date();
     const [updated] = await getDatabase().update(user).set({
       mustChangePassword: false,
-      updatedAt: new Date(),
+      updatedAt,
     }).where(eq(user.id, account.id)).returning({ id: user.id });
     if (!updated) throw new Error("The account could not be updated after password rotation.");
+
+    let rotatedToken: string | null = null;
+    try {
+      const authPayload: unknown = await authResponse.clone().json();
+      if (
+        authPayload
+        && typeof authPayload === "object"
+        && "token" in authPayload
+        && typeof authPayload.token === "string"
+        && authPayload.token.length > 0
+      ) {
+        rotatedToken = authPayload.token;
+      }
+    } catch {
+      // Active-sessions index still covers secondaryStorage sync.
+    }
+    await syncBetterAuthUserSessions(
+      account.id,
+      { mustChangePassword: false, updatedAt: updatedAt.toISOString() },
+      { extraTokens: rotatedToken ? [rotatedToken] : undefined },
+    );
 
     return { changed: true };
   }).then((response) => {

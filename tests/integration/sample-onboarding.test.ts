@@ -67,12 +67,12 @@ describe("welcome sample project onboarding", () => {
       storyboardMs: 47_000,
       timelineMs: 47_000,
     });
-    expect(analytics.media.byType.image.count).toBe(43);
+    expect(analytics.media.byType.image.count).toBe(19);
     expect(analytics.media.byType.video.count).toBe(8);
     expect(analytics.media.byType.audio.count).toBe(2);
 
     const refSlots = await setup.db.select().from(characterReferenceSlots);
-    expect(refSlots).toHaveLength(30);
+    expect(refSlots).toHaveLength(6);
     expect(refSlots.every((slot) => slot.notes.trim().length > 0)).toBe(true);
 
     // Verify Editor timeline passes full source validation across V1, T1, C1, A1, and A2 (2-layer audio + J-Cut)

@@ -19,6 +19,7 @@ const stagingEnv: NodeJS.ProcessEnv = {
   AI_PROVIDER_MODE: "mock",
   PAYMENT_PROVIDER_MODE: "mock",
   STORAGE_ROOT: path.resolve(process.cwd(), ".local/storage"),
+  LOCAL_MEDIA_ACCEL_REDIRECT: "false",
   MAIL_TRANSPORT: "smtp",
 };
 

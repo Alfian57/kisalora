@@ -59,16 +59,6 @@ const slotDirectives: Record<string, string> = {
     "2-panel split-screen Character Video ID reference on a clean neutral #808080 gray backdrop: Left panel shows close-up of the character speaking naturally with authentic facial micro-expressions and lip movement; Right panel shows full-body character silently turning 180 degrees with signature posture and natural cloth sway; stable studio lighting",
   propMechanicsVideo:
     "Clean neutral studio macro demonstration clip showing the prop's exact physical mechanism in smooth slow-to-normal motion (Contact -> Draw -> Release), stable rigid geometry, zero morphing or hand fusion",
-  front: "full-body front view turnaround, neutral standing A-pose, facing directly forward, clear facial features, balanced lighting, plain studio backdrop",
-  back: "full-body rear back view turnaround matching the exact silhouette, hair length, outerwear, back accessories, and outfit seams from the front reference, plain studio backdrop",
-  sideLeft: "full-body left side profile turnaround view, exact height proportions, posture, nose/chin silhouette, and side outfit layering matching front reference, plain studio backdrop",
-  sideRight: "full-body right side profile turnaround view, exact height proportions, posture, and side accessories matching front reference, plain studio backdrop",
-  threeQuarter: "three-quarter 45-degree character turnaround portrait, expressive natural posture, preserving face and outfit continuity",
-  faceDetail: "extreme close-up face study and micro-detail sheet, eyes, eyebrows, skin texture, hair strands, scars or freckles, ear jewelry, exact likeness consistency",
-  bodyDetail: "anatomical proportion and body detail reference sheet, hands, footwear, posture notes, distinctive scars/marks/tattoos, consistent build",
-  outfitDetail: "wardrobe, fabric texture, fastenings, accessories, and signature item close-up detail sheet matching canonical appearance",
-  expression: "character expression sheet showing calm, determined, surprised, and warm emotions with identical facial structure",
-  pose: "dynamic signature action pose maintaining exact face, body proportions, and outfit continuity",
 };
 
 const defaultVisualHarnessByFeature: Record<PromptFeature, string> = {
