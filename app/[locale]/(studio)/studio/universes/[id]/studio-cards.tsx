@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import { useTranslations } from "next-intl";
 import { Icon, type IconName } from "@/app/studio-icon";
+import { FieldCaption } from "@/app/form-fields";
 import { Tooltip } from "@/app/studio-tooltip";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import type { Option } from "./creative-ui";
 import type { Usage } from "./reference-data";
 import prodCss from "./production.module.css";
@@ -70,12 +72,11 @@ export function CardField({
   return (
     <label className={css.editFieldCard} data-tone={tone !== "default" ? tone : undefined}>
       <span className={css.editFieldLabel}>
-        <span>{title}</span>
-        {required && <span className={css.editFieldReq} aria-hidden="true">*</span>}
+        <FieldCaption required={required}>{title}</FieldCaption>
       </span>
       {options ? (
         <select name={name} required={required} disabled={disabled} className={css.editFieldSelect} {...valProps}>
-          <option value="" disabled={required}>{c("noReference")}</option>
+          <option value="" disabled={required}>{required ? c("selectPlaceholder", { field: title.toLocaleLowerCase() }) : c("noReference")}</option>
           {options.map((row) => <option key={row.value} value={row.value}>{row.label}</option>)}
         </select>
       ) : multiline ? (
@@ -123,22 +124,28 @@ export function StudioEmptyState({
   title,
   body,
   stage = false,
+  embedded = false,
+  headingLevel = 3,
   actions,
 }: {
   icon: IconName;
   title: string;
-  body: string;
+  body?: string;
   stage?: boolean;
+  embedded?: boolean;
+  headingLevel?: 2 | 3;
   actions?: ReactNode;
 }) {
   return (
-    <div className={stage ? `${css.emptyState} ${css.emptyStateStage}` : css.emptyState}>
-      <span className={css.emptyIcon}>
-        <Icon name={icon} size={22} />
-      </span>
-      <h3>{title}</h3>
-      <p>{body}</p>
-      {actions && <div className={css.emptyActions}>{actions}</div>}
+    <div className={stage && !embedded ? css.emptyStageWrap : undefined}>
+      <StudioHubEmpty
+        icon={icon}
+        title={title}
+        description={body}
+        action={actions}
+        embedded={embedded}
+        headingLevel={headingLevel}
+      />
     </div>
   );
 }
@@ -222,7 +229,6 @@ export function ScrollToSaveFab({
         >
           <Icon name="save" size={15} />
           <span>{label ?? t("save")}</span>
-          <Icon name="chevronDown" size={14} />
         </button>
       </Tooltip>
     </div>
@@ -267,9 +273,6 @@ export function UsageListTab({
             <small className={css.usageMeta}>
               {row.story} · {row.scene}
             </small>
-          </span>
-          <span className={css.usageArrow}>
-            <Icon name="arrowRight" size={16} />
           </span>
         </Link>
       ))}

@@ -31,6 +31,13 @@ const validLocaleRootSegments = new Set<string>([
   ...authFlows,
 ]);
 
+function isSecureCookieOrigin(request: NextRequest): boolean {
+  const appUrl = process.env.APP_URL?.trim() ?? "";
+  if (appUrl.startsWith("https://")) return true;
+  if (appUrl.startsWith("http://")) return false;
+  return request.nextUrl.protocol === "https:";
+}
+
 function attachReferralCookie(request: NextRequest, response: NextResponse) {
   const refParam = request.nextUrl.searchParams.get("ref");
   if (!refParam) return;
@@ -41,7 +48,7 @@ function attachReferralCookie(request: NextRequest, response: NextResponse) {
     maxAge: REFERRAL_COOKIE_MAX_AGE_SECONDS,
     path: "/",
     sameSite: "lax",
-    secure: request.nextUrl.protocol === "https:",
+    secure: isSecureCookieOrigin(request),
   });
 }
 
@@ -79,39 +86,46 @@ export async function proxy(request: NextRequest) {
   let isHiddenCreatorProfile = false;
   if (
     hasLocale(routing.locales, locale)
-    && segments.length === 3
+    && (segments.length === 3 || segments.length === 4)
     && segments[1] === "creators"
     && process.env.DATABASE_URL
   ) {
-    const slug = decodeURIComponent(segments[2]).trim().toLowerCase();
+    let slug: string | null = null;
     try {
-      const [visible] = await getDatabase()
-        .select({ id: creatorProfiles.id })
-        .from(creatorProfiles)
-        .where(and(eq(creatorProfiles.slug, slug), eq(creatorProfiles.isPublic, true)))
-        .limit(1);
-      isHiddenCreatorProfile = !visible;
+      slug = decodeURIComponent(segments[2]).trim().toLowerCase();
     } catch {
-      isHiddenCreatorProfile = false;
+      isHiddenCreatorProfile = true;
+    }
+    if (slug) {
+      try {
+        const [visible] = await getDatabase()
+          .select({ id: creatorProfiles.id })
+          .from(creatorProfiles)
+          .where(and(eq(creatorProfiles.slug, slug), eq(creatorProfiles.isPublic, true)))
+          .limit(1);
+        isHiddenCreatorProfile = !visible;
+      } catch {
+        isHiddenCreatorProfile = false;
+      }
     }
   }
 
+  // An explicit 404 response also avoids the streamed 200 status on unknown locale routes.
   let response: NextResponse;
-  if (isHiddenCreatorProfile && hasLocale(routing.locales, locale)) {
+  if ((isHiddenCreatorProfile || isUnknownSingleSegment) && hasLocale(routing.locales, locale)) {
     const copy = getErrorCopy(locale, "404");
     response = new NextResponse(`<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${copy.statusLabel} · Kisalora</title><style>
-      body{font:1rem system-ui,sans-serif;margin:0;background:#101714;color:#f5eedb;display:grid;min-height:100vh;place-items:center;padding:1rem;box-sizing:border-box}
-      main{max-width:36rem;background:#18241e;border:1px solid #6e6848;border-radius:1rem;padding:clamp(1.5rem,5vw,3rem)} img{width:36px;height:36px;vertical-align:middle} a{color:#e9c571} h1{font-size:2rem} p{line-height:1.6}
-      nav{display:flex;gap:1.5rem;flex-wrap:wrap}
-      </style></head><body><main><img src="/brand/kisalora-emblem-transparent.png" alt=""> Kisalora <p>${copy.kicker}</p><h1>${copy.title}</h1><p>${copy.description}</p><nav><a href="/${locale}">${copy.primaryAction}</a><a href="/${locale}/support">${copy.secondaryAction}</a></nav></main></body></html>`, {
+      *{box-sizing:border-box}body{font:1rem system-ui,sans-serif;margin:0;background:radial-gradient(ellipse at 12% 48%,rgb(34 64 49 / .36),transparent 57%),radial-gradient(ellipse at 96% 100%,rgb(223 190 120 / .05),transparent 48%),#111415;color:#f1efe7}
+      main{min-height:100dvh;display:grid;grid-template-rows:auto 1fr auto;gap:2rem;padding:clamp(1.5rem,5vw,4rem) clamp(1.5rem,7vw,7rem)}
+      header,section,footer{width:min(100%,72rem);margin-inline:auto}header a{display:inline-flex;align-items:center;gap:.6rem;color:#f1efe7;font:600 1.7rem Georgia,serif;text-decoration:none}img{width:34px;height:34px}
+      section{align-self:center;display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);align-items:center;gap:clamp(2rem,6vw,6rem);padding-block:3rem}
+      .number{margin:0;text-align:center;font:500 clamp(7rem,18vw,17rem)/.85 Georgia,serif;font-variant-numeric:oldstyle-nums;letter-spacing:-.065em;color:#dfbe78}
+      .details{display:grid;gap:1.4rem;padding-inline-start:clamp(1.5rem,4vw,4rem);border-inline-start:1px solid #dfbe7833}h1{margin:0;max-width:18ch;font-size:clamp(2rem,4vw,3.25rem);line-height:1.14;letter-spacing:-.045em}p{margin:0;line-height:1.75;color:#a9b2b4;max-width:46ch}
+      nav{display:flex;gap:.7rem 1.2rem;flex-wrap:wrap;align-items:center}nav a{font-size:.875rem;font-weight:650;color:#a9b2b4;text-decoration:none;display:inline-flex;align-items:center;min-height:2.8rem}nav a:first-child{padding:.7rem 1.1rem;border-radius:.5rem;background:#dfbe78;color:#111415}footer a{font-size:.8rem;color:#a9b2b4;text-decoration:none}a:focus-visible{outline:2px solid #dfbe78;outline-offset:4px}
+      @media(max-width:760px){section{grid-template-columns:minmax(0,1fr);gap:2rem;padding-block:1.5rem}.number{text-align:start;font-size:clamp(7rem,30vw,11rem)}.details{border:0;padding-inline-start:0}}
+      </style></head><body><main><header><a href="/${locale}"><img src="/brand/kisalora-emblem-transparent.png" alt="">Kisalora</a></header><section aria-labelledby="not-found-title"><p class="number">404</p><div class="details"><h1 id="not-found-title">${copy.title}</h1><p>${copy.description}</p><nav><a href="/${locale}">${copy.primaryAction} →</a><a href="/${locale}/support">${copy.secondaryAction}</a><a href="/${locale}/studio">${copy.studioAction}</a></nav></div></section><footer></footer></main></body></html>`, {
       status: 404, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store" },
     });
-  } else if (isUnknownSingleSegment) {
-    const rewriteUrl = request.nextUrl.clone();
-    rewriteUrl.pathname = `/${locale}/not-found-page`;
-    rewriteUrl.search = "";
-    response = NextResponse.rewrite(rewriteUrl, { status: 404 });
-    response.headers.set("Cache-Control", "private, no-store");
   } else {
     const requestHeaders = new Headers(request.headers);
     requestHeaders.delete("x-kisalora-studio-destination");
@@ -130,7 +144,7 @@ export async function proxy(request: NextRequest) {
       maxAge: 60 * 60 * 24 * 365,
       path: "/",
       sameSite: "lax",
-      secure: request.nextUrl.protocol === "https:",
+      secure: isSecureCookieOrigin(request),
     });
   }
 

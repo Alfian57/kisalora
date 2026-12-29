@@ -1,5 +1,6 @@
 "use client";
 
+import { useBrowseUrl } from "@/app/browse-url";
 import { useState, type FormEvent } from "react";
 import { z } from "zod";
 import { FieldCaption } from "@/app/form-fields";
@@ -80,7 +81,8 @@ export function McpAccessPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [revealedToken, setRevealedToken] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<ClientTab>("claude");
+  const { params, pushLocal } = useBrowseUrl();
+  const activeTab: ClientTab = params.get("agent") === "codex" ? "codex" : params.get("agent") === "antigravity" ? "antigravity" : "claude";
 
   const endpoint = `${origin.replace(/\/$/, "")}/api/v1/mcp`;
   const displayToken = revealedToken ?? "ksl_YOUR_TOKEN_HERE";
@@ -283,7 +285,7 @@ export function McpAccessPanel({
               role="tab"
               aria-selected={activeTab === tab}
               className={activeTab === tab ? styles.primary : styles.secondary}
-              onClick={() => setActiveTab(tab)}
+              onClick={() => pushLocal({ agent: tab })}
             >
               {tab === "claude" ? "Claude Code" : tab === "codex" ? "Codex CLI" : "Antigravity"}
             </button>

@@ -15,7 +15,7 @@ export function PasswordInput({ hideLabel, showLabel, showToggle = true, visible
   const [localVisible, setLocalVisible] = useState(false);
   const visible = controlledVisible ?? localVisible;
   const label = visible ? hideLabel : showLabel;
-  const input = <input {...props} className={`passwordInput${props.className ? ` ${props.className}` : ""}`} type={visible ? "text" : "password"} />;
+  const input = <input {...props} placeholder={props.placeholder ?? "••••••••"} className={`passwordInput${props.className ? ` ${props.className}` : ""}`} type={visible ? "text" : "password"} />;
 
   function toggle() {
     const next = !visible;
@@ -33,6 +33,7 @@ export function PasswordInput({ hideLabel, showLabel, showToggle = true, visible
           aria-label={label}
           aria-pressed={visible}
           className="passwordToggle"
+          disabled={props.disabled}
           onClick={toggle}
           type="button"
         >

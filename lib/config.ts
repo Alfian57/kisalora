@@ -1,13 +1,29 @@
+import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 
 const databaseUrl = z.url({ protocol: /^postgres(?:ql)?$/ });
+const redisUrlSchema = z.url({ protocol: /^rediss?$/ });
 const optional = z.string().trim().min(1).optional();
-const generationMode = z.enum(["off", "mock", "fal"]);
+const generationModeInput = z.enum(["off", "mock", "live"]);
+export type GenerationProviderMode = "off" | "mock" | "live";
 const paymentMode = z.enum(["off", "mock", "test", "live"]);
 const storageBackend = z.enum(["local", "s3"]);
+const cacheBackendSchema = z.enum(["redis", "memory", "off"]);
+export type CacheBackend = z.infer<typeof cacheBackendSchema>;
 const logLevelSchema = z.enum(["debug", "info", "warn", "error", "silent"]);
+
+export type RedisCacheConfig = {
+  backend: CacheBackend;
+  url: string | undefined;
+  keyPrefix: string;
+  required: boolean;
+  connectTimeoutMs: number;
+  commandTimeoutMs: number;
+};
+
+export type LiveAiProvider = "elevenlabs" | "vertex" | "alibaba";
 
 function readEnv(name: string) {
   return process.env[name]?.trim() || undefined;
@@ -18,10 +34,14 @@ function deploymentName() {
     ?? (process.env.NODE_ENV === "production" ? "production" : "development");
 }
 
-export function getGenerationProviderMode() {
+export function getDeploymentName() {
+  return deploymentName();
+}
+
+export function getGenerationProviderMode(): GenerationProviderMode {
   const deployment = deploymentName();
   const fallback = deployment === "development" || deployment === "test" ? "mock" : "off";
-  return generationMode.parse(readEnv("AI_PROVIDER_MODE") ?? fallback);
+  return generationModeInput.parse(readEnv("AI_PROVIDER_MODE") ?? fallback);
 }
 
 export function getPaymentProviderMode() {
@@ -45,7 +65,7 @@ export function generationAvailable() {
     ?? (process.env.NODE_ENV === "production" ? "production" : "development");
   if (process.env.NODE_ENV === "production" && deployment === "development") return false;
   const mode = getGenerationProviderMode();
-  if (deployment === "production") return process.env.NODE_ENV === "production" && mode === "fal";
+  if (deployment === "production") return process.env.NODE_ENV === "production" && mode === "live";
   return ["development", "staging", "test"].includes(deployment) && mode !== "off";
 }
 
@@ -59,6 +79,19 @@ export function paymentAvailable() {
   return ["development", "test"].includes(deployment) && (mode === "mock" || mode === "test");
 }
 
+export function getSecretsEncryptionKey(): string {
+  const inline = readEnv("SECRETS_ENCRYPTION_KEY");
+  if (inline && inline.length >= 32) return inline;
+
+  const keyFile = readEnv("SECRETS_ENCRYPTION_KEY_FILE");
+  if (keyFile) {
+    const content = readFileSync(/* turbopackIgnore: true */ keyFile, "utf8").trim();
+    if (content.length >= 32) return content;
+  }
+
+  throw new Error("Set SECRETS_ENCRYPTION_KEY (or SECRETS_ENCRYPTION_KEY_FILE) with at least 32 characters.");
+}
+
 export function getDatabaseUrl() {
   const parsed = databaseUrl.safeParse(readEnv("DATABASE_URL"));
   if (!parsed.success) {
@@ -67,8 +100,72 @@ export function getDatabaseUrl() {
   return parsed.data;
 }
 
+function parseBoundedInt(raw: string | undefined, fallback: number, min: number, max: number): number {
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
+}
+
+export function getCacheConfig(): RedisCacheConfig {
+  const rawUrl = readEnv("REDIS_URL");
+  const defaultBackend: CacheBackend = rawUrl ? "redis" : "memory";
+  const backend = cacheBackendSchema.parse(readEnv("CACHE_BACKEND")?.toLowerCase() ?? defaultBackend);
+
+  let url: string | undefined;
+  if (backend === "redis") {
+    const parsed = redisUrlSchema.safeParse(rawUrl);
+    if (!parsed.success) {
+      throw new Error("Set REDIS_URL to a valid redis:// or rediss:// URL when CACHE_BACKEND=redis.");
+    }
+    const parsedUrl = new URL(parsed.data);
+    const isLoopback = ["localhost", "127.0.0.1", "[::1]", "::1"].includes(parsedUrl.hostname);
+    if (process.env.NODE_ENV === "production" && !isLoopback && !parsedUrl.password) {
+      throw new Error("REDIS_URL must include authentication credentials in production.");
+    }
+    url = parsed.data;
+  }
+
+  const deployment = deploymentName();
+  const keyPrefix = (readEnv("REDIS_KEY_PREFIX") ?? `kisalora:${deployment}:v1`).replace(/:+$/, "");
+  const required = readEnv("REDIS_REQUIRED") === "true";
+  const connectTimeoutMs = parseBoundedInt(readEnv("REDIS_CONNECT_TIMEOUT_MS"), 2_000, 250, 15_000);
+  const commandTimeoutMs = parseBoundedInt(readEnv("REDIS_COMMAND_TIMEOUT_MS"), 300, 50, 5_000);
+
+  return { backend, url, keyPrefix, required, connectTimeoutMs, commandTimeoutMs };
+}
+
 export function getStorageBackend() {
   return storageBackend.parse(readEnv("STORAGE_BACKEND") ?? "local");
+}
+
+/**
+ * Returns true when local private media/exports should be delegated to Nginx via `X-Accel-Redirect`.
+ * Disabled for S3 storage, non-production builds, tests, explicit opt-out (`LOCAL_MEDIA_ACCEL_REDIRECT=false`),
+ * and local loopback staging previews (e.g. `bun run start:all` running `next start` without Nginx).
+ */
+export function shouldUseLocalAccelRedirect(): boolean {
+  if (getStorageBackend() !== "local") return false;
+  if (process.env.NODE_ENV !== "production") return false;
+  const deployment = deploymentName();
+  if (deployment === "test") return false;
+  const explicit = readEnv("LOCAL_MEDIA_ACCEL_REDIRECT")?.toLowerCase();
+  if (explicit === "false" || explicit === "0" || explicit === "off") return false;
+  if (explicit === "true" || explicit === "1" || explicit === "on") return true;
+  if (deployment === "staging") {
+    const appUrl = readEnv("APP_URL");
+    if (appUrl) {
+      try {
+        const parsed = new URL(appUrl);
+        if (parsed.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]", "::1"].includes(parsed.hostname)) {
+          return false;
+        }
+      } catch {
+        // Fall through to default true
+      }
+    }
+  }
+  return true;
 }
 
 export function getStorageRoot() {
@@ -117,7 +214,6 @@ export function getStorageDiskThresholds(): {
 }
 
 export function getImportPortableMaxBytes(): number {
-  // Keep portable projects importable through the production Cloudflare upload ceiling.
   return 95_000_000;
 }
 
@@ -135,8 +231,22 @@ export function getWelcomeDailyGrantCap(): number {
   return parsed;
 }
 
-export function isFalWebhookEnabled(): boolean {
-  return readEnv("FAL_WEBHOOK_ENABLED") === "true";
+export function isElevenLabsWebhookEnabled(): boolean {
+  return readEnv("ELEVENLABS_WEBHOOK_ENABLED") === "true";
+}
+
+export function getElevenLabsWebhookSecret(): string | undefined {
+  return readEnv("ELEVENLABS_WEBHOOK_SECRET");
+}
+
+export function getProviderMediaHostSuffixes(provider: LiveAiProvider): string[] {
+  if (provider === "elevenlabs") {
+    return ["elevenlabs.io", "storage.googleapis.com"];
+  }
+  if (provider === "vertex") {
+    return ["storage.googleapis.com", "aiplatform.googleapis.com"];
+  }
+  return ["oss-accelerate.aliyuncs.com", "aliyuncs.com"];
 }
 
 export function getLogLevel() {
@@ -206,7 +316,6 @@ export function getAuthConfig() {
 
   const settings = parsed.data;
   const url = new URL(settings.url);
-  // Keep the HTTP exception limited to loopback-only built staging/test previews.
   const localLoopbackPreview = (settings.deployment === "staging" || settings.deployment === "test")
     && url.protocol === "http:"
     && ["localhost", "127.0.0.1", "[::1]", "::1"].includes(url.hostname);

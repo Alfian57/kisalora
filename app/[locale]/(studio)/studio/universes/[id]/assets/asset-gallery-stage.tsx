@@ -1,20 +1,23 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Suspense, useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { Suspense, useMemo, useState, type FormEvent, type MouseEvent } from "react";
 import { useTranslations } from "next-intl";
+import { BrowseGallery } from "@/app/browse-gallery";
+import { BrowseLink } from "@/app/browse-link";
+import { BrowseLayoutToggle } from "@/app/browse-layout-toggle";
 import { useBrowseUrl } from "@/app/browse-url";
 import { ContentSkeleton, SkeletonBlock } from "@/app/content-skeleton";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
+import { StudioPagination } from "@/app/studio-pagination";
 import { Tooltip } from "@/app/studio-tooltip";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
 import dialogStyles from "@/app/dialog.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type messages from "@/messages/en.json";
 import { Still } from "../creative-ui";
-import { StudioEmptyState } from "../studio-cards";
 import { AssetPreviewDialog, type PreviewAssetItem } from "./asset-preview-dialog";
 import { AssetSearch } from "./asset-search";
 import prodCss from "../production.module.css";
@@ -23,7 +26,6 @@ import css from "./assets.module.css";
 export type AssetTypeTab = {
   key: string;
   label: string;
-  href: string;
   active: boolean;
 };
 
@@ -39,18 +41,6 @@ export type AssetPaginationInfo = {
   limit: number;
 };
 
-function buildPageRange(current: number, total: number): Array<number | "ellipsis"> {
-  if (total <= 7) return Array.from({ length: total }, (_, idx) => idx + 1);
-  const pages: Array<number | "ellipsis"> = [1];
-  const start = Math.max(2, current - 1);
-  const end = Math.min(total - 1, current + 1);
-  if (start > 2) pages.push("ellipsis");
-  for (let p = start; p <= end; p += 1) pages.push(p);
-  if (end < total - 1) pages.push("ellipsis");
-  pages.push(total);
-  return pages;
-}
-
 export function AssetGalleryStage({
   universeId,
   items,
@@ -64,6 +54,8 @@ export function AssetGalleryStage({
   folders,
   archivedView,
   editable,
+  isOwner = false,
+  provider = "mock",
   pagination,
   copy,
   loadingLabel,
@@ -83,6 +75,8 @@ export function AssetGalleryStage({
   folders: string[];
   archivedView: boolean;
   editable: boolean;
+  isOwner?: boolean;
+  provider?: "mock" | "live";
   pagination: AssetPaginationInfo;
   copy: typeof messages.assets;
   loadingLabel: string;
@@ -94,26 +88,18 @@ export function AssetGalleryStage({
   const tAssets = useTranslations("assets");
   const tProd = useTranslations("production");
   const dCopy = useTranslations("dialogs");
-  const { push } = useBrowseUrl();
+  const { params, push } = useBrowseUrl();
+  const list = params.get("layout") === "list";
 
   const itemIdsKey = items.map((item) => item.id).join(",");
   const [prevItemIdsKey, setPrevItemIdsKey] = useState(itemIdsKey);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [lastSelectedId, setLastSelectedId] = useState<string | null>(null);
-  const [busyAction, setBusyAction] = useState<"" | "zip" | "approve" | "archive" | "restore" | "move">("");
+  const [busyAction, setBusyAction] = useState<"" | "zip" | "approve" | "archive" | "restore" | "move" | "delete" | "collage">("");
   const [moveOpen, setMoveOpen] = useState(false);
   const [folderDraft, setFolderDraft] = useState("");
   const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
-  const [pageInput, setPageInput] = useState(String(pagination.page));
-  const [prevPage, setPrevPage] = useState(pagination.page);
-
-  const moveDialogRef = useRef<HTMLDialogElement>(null);
-  const archiveDialogRef = useRef<HTMLDialogElement>(null);
-
-  if (pagination.page !== prevPage) {
-    setPrevPage(pagination.page);
-    setPageInput(String(pagination.page));
-  }
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
 
   if (itemIdsKey !== prevItemIdsKey) {
     setPrevItemIdsKey(itemIdsKey);
@@ -121,30 +107,20 @@ export function AssetGalleryStage({
     setSelectedIds((prev) => prev.filter((id) => valid.has(id)));
   }
 
-  useEffect(() => {
-    const el = moveDialogRef.current;
-    if (!el) return;
-    if (moveOpen) {
-      if (!el.open) el.showModal();
-    } else if (el.open) {
-      el.close();
-    }
-  }, [moveOpen]);
-
-  useEffect(() => {
-    const el = archiveDialogRef.current;
-    if (!el) return;
-    if (archiveConfirmOpen) {
-      if (!el.open) el.showModal();
-    } else if (el.open) {
-      el.close();
-    }
-  }, [archiveConfirmOpen]);
-
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const selectedItems = useMemo(() => items.filter((item) => selectedSet.has(item.id)), [items, selectedSet]);
   const allSelected = items.length > 0 && selectedIds.length === items.length;
   const hasDraftSelected = selectedItems.some((item) => !item.approved && !item.archived);
+  const collageCandidateIds = useMemo(
+    () =>
+      selectedItems
+        .filter((item) => item.assetType === "image" && item.approved && !item.archived)
+        .map((item) => item.id),
+    [selectedItems],
+  );
+  const canBuildCollage =
+    isOwner && editable && !archivedView && collageCandidateIds.length >= 2 && collageCandidateIds.length <= 4
+    && collageCandidateIds.length === selectedItems.length;
 
   const previewItems = useMemo(() => {
     if (currentPreviewItem && !items.some((item) => item.id === currentPreviewItem.id)) {
@@ -213,8 +189,32 @@ export function AssetGalleryStage({
     }
   }
 
+  async function buildCollage() {
+    if (!canBuildCollage || busyAction) return;
+    setBusyAction("collage");
+    try {
+      const res = await fetch(`/api/v1/universes/${encodeURIComponent(universeId)}/collage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ assetIds: collageCandidateIds }),
+      });
+      if (!res.ok) {
+        notifyError(copy.collageFailed);
+        return;
+      }
+      notifySuccess(copy.collageCreated);
+      setSelectedIds([]);
+      setLastSelectedId(null);
+      router.refresh();
+    } catch {
+      notifyError(copy.collageFailed);
+    } finally {
+      setBusyAction("");
+    }
+  }
+
   async function runBulk(
-    action: "approve" | "archive" | "restore" | "move",
+    action: "approve" | "archive" | "restore" | "move" | "delete",
     folder?: string,
   ) {
     if (!selectedIds.length || busyAction) return;
@@ -229,7 +229,7 @@ export function AssetGalleryStage({
         body: JSON.stringify(payload),
       });
       if (!res.ok) {
-        notifyError(copy.bulkFailed);
+        notifyError(action === "delete" ? copy.deletePermanentFailed : copy.bulkFailed);
         return;
       }
       const json = (await res.json()) as {
@@ -238,9 +238,9 @@ export function AssetGalleryStage({
       const updated = json.data?.updated ?? 0;
       const blocked = json.data?.blockedIds?.length ?? 0;
 
-      if (action === "archive" && blocked > 0 && updated === 0) {
-        notifyError(copy.bulkAllBlocked);
-      } else if (action === "archive" && blocked > 0) {
+      if ((action === "archive" || action === "delete") && blocked > 0 && updated === 0) {
+        notifyError(action === "delete" ? copy.deletePermanentInUse : copy.bulkAllBlocked);
+      } else if ((action === "archive" || action === "delete") && blocked > 0) {
         notifySuccess(tAssets("bulkPartialBlocked", { updated, blocked }));
       } else if (updated === 0) {
         notifySuccess(copy.bulkNoneChanged);
@@ -249,6 +249,7 @@ export function AssetGalleryStage({
       }
 
       setArchiveConfirmOpen(false);
+      setDeleteConfirmOpen(false);
       setMoveOpen(false);
       setSelectedIds([]);
       setLastSelectedId(null);
@@ -265,27 +266,6 @@ export function AssetGalleryStage({
     void runBulk("move", folderDraft);
   }
 
-  function goToPage(target: number) {
-    const clamped = Math.min(Math.max(1, Math.trunc(target)), pagination.totalPages);
-    setPageInput(String(clamped));
-    if (clamped === pagination.page) return;
-    push({
-      page: clamped === 1 ? null : String(clamped),
-      cursor: null,
-      asset: null,
-    }, false);
-  }
-
-  function handleJumpSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const parsed = Number.parseInt(pageInput.trim(), 10);
-    if (Number.isNaN(parsed)) {
-      setPageInput(String(pagination.page));
-      return;
-    }
-    goToPage(parsed);
-  }
-
   function handleSelectClick(event: MouseEvent<HTMLButtonElement>, id: string) {
     event.preventDefault();
     event.stopPropagation();
@@ -298,14 +278,15 @@ export function AssetGalleryStage({
         <div className={css.centerToolbar}>
           <nav className={prodCss.tabs} aria-label={copy.mediaType}>
             {typeTabs.map((tab) => (
-              <Link
+              <BrowseLink
                 key={tab.key}
                 className={prodCss.tab}
-                href={tab.href}
+                changes={{ type: tab.key === "all" ? null : tab.key, audioCategory: null, asset: null }}
+                resetCursor
                 aria-current={tab.active || undefined}
               >
                 {tab.label}
-              </Link>
+              </BrowseLink>
             ))}
           </nav>
 
@@ -318,6 +299,7 @@ export function AssetGalleryStage({
           >
             <AssetSearch initial={searchInitial} label={copy.search} placeholder={copy.searchPlaceholder} />
           </Suspense>
+          <BrowseLayoutToggle />
         </div>
 
         {activeFilters.length > 0 && (
@@ -325,20 +307,21 @@ export function AssetGalleryStage({
             {activeFilters.map((chip) => (
               <span key={chip.key} className={css.filterChip}>
                 <span>{chip.label}</span>
-                <button
-                  type="button"
-                  className={css.filterChipBtn}
-                  aria-label={copy.resetFilters}
-                  onClick={() => push({ [chip.key]: null, asset: null }, true)}
-                >
-                  <Icon name="close" size={12} />
-                </button>
+                <Tooltip content={copy.resetFilters} side="top">
+                  <button
+                    type="button"
+                    className={css.filterChipBtn}
+                    aria-label={copy.resetFilters}
+                    onClick={() => push({ [chip.key]: null, asset: null }, true)}
+                  >
+                    <Icon name="close" size={12} />
+                  </button>
+                </Tooltip>
               </span>
             ))}
             <button
               type="button"
-              className={css.bulkBtn}
-              style={{ minHeight: 26, padding: "2px 9px", fontSize: 11.5 }}
+              className={css.resetFiltersBtn}
               onClick={() => push({ source: null, tag: null, approved: null, asset: null }, true)}
             >
               {copy.resetFilters}
@@ -401,16 +384,39 @@ export function AssetGalleryStage({
                 </button>
               )}
 
-              {editable && (archivedView ? (
+              {canBuildCollage && (
                 <button
                   type="button"
                   className={css.bulkBtn}
                   disabled={Boolean(busyAction)}
-                  onClick={() => void runBulk("restore")}
+                  onClick={() => void buildCollage()}
                 >
-                  <Icon name="history" size={14} />
-                  <span>{copy.restoreAll}</span>
+                  <Icon name="grid" size={14} />
+                  <span>{busyAction === "collage" ? copy.buildingCollage : copy.buildCollage}</span>
                 </button>
+              )}
+
+              {editable && (archivedView ? (
+                <>
+                  <button
+                    type="button"
+                    className={css.bulkBtn}
+                    disabled={Boolean(busyAction)}
+                    onClick={() => void runBulk("restore")}
+                  >
+                    <Icon name="history" size={14} />
+                    <span>{copy.restoreAll}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={css.bulkBtnDanger}
+                    disabled={Boolean(busyAction)}
+                    onClick={() => setDeleteConfirmOpen(true)}
+                  >
+                    <Icon name="trash" size={14} />
+                    <span>{copy.deletePermanentAll}</span>
+                  </button>
+                </>
               ) : (
                 <button
                   type="button"
@@ -441,7 +447,10 @@ export function AssetGalleryStage({
           </div>
         )}
 
-        <div className={`${prodCss.gallery} ${selectedIds.length > 0 ? css.gallerySelecting : ""}`}>
+        <BrowseGallery
+          list={list}
+          className={`${css.assetGallery} ${selectedIds.length > 0 ? css.gallerySelecting : ""}`}
+        >
           {items.map((row) => {
             const isSelected = selectedSet.has(row.id);
             return (
@@ -477,9 +486,9 @@ export function AssetGalleryStage({
                   </button>
                 </Tooltip>
 
-                <Link
+                <BrowseLink
                   className={prodCss.tile}
-                  href={row.detailHref}
+                  changes={{ asset: row.id }}
                   aria-current={currentAssetId === row.id || undefined}
                   prefetch={false}
                 >
@@ -491,98 +500,45 @@ export function AssetGalleryStage({
                     ) : (
                       <Icon name="audio" size={34} />
                     )}
-                    <span className={prodCss.badge}>
-                      {copy[row.assetType]}
-                      {row.durationLabel ? ` · ${row.durationLabel}` : ""}
-                    </span>
+
                   </span>
                   <strong className={prodCss.ellipsis}>{row.name}</strong>
-                  <small>
-                    {row.mock ? `${generationMockLabel} · ` : ""}
+                  <small className={css.assetMeta}>
+                    {copy[row.assetType]}{row.durationLabel ? ` · ${row.durationLabel}` : ""} ·
+                    {row.mock ? ` ${generationMockLabel} · ` : " "}
                     {row.approved ? approvedLabel : draftLabel}
                   </small>
-                </Link>
+                </BrowseLink>
               </div>
             );
           })}
-        </div>
+        </BrowseGallery>
 
-        {!items.length && <StudioEmptyState icon="layers" title={copy.title} body={copy.noResults} stage />}
-
-        {pagination.total > 0 && (
-          <nav className={css.paginationBar} aria-label={tAssets("pageOf", { page: pagination.page, total: pagination.totalPages })}>
-            <span className={css.paginationSummary}>
-              {tAssets("showingRange", {
-                from: (pagination.page - 1) * pagination.limit + 1,
-                to: Math.min(pagination.total, (pagination.page - 1) * pagination.limit + items.length),
-                total: pagination.total,
-              })}
-            </span>
-
-            {pagination.totalPages > 1 && (
-              <div className={css.paginationControls}>
-                <Tooltip content={copy.previous} side="top">
-                  <button
-                    type="button"
-                    className={css.pageBtn}
-                    disabled={pagination.page <= 1}
-                    aria-label={copy.previous}
-                    onClick={() => goToPage(pagination.page - 1)}
-                  >
-                    <Icon name="chevronLeft" size={14} />
-                  </button>
-                </Tooltip>
-
-                <div className={css.pageNumbers}>
-                  {buildPageRange(pagination.page, pagination.totalPages).map((entry, idx) => (
-                    entry === "ellipsis" ? (
-                      <span key={`ellipsis-${idx}`} className={css.pageEllipsis} aria-hidden="true">…</span>
-                    ) : (
-                      <button
-                        key={entry}
-                        type="button"
-                        className={entry === pagination.page ? css.pageBtnActive : css.pageBtn}
-                        aria-current={entry === pagination.page ? "page" : undefined}
-                        onClick={() => goToPage(entry)}
-                      >
-                        {entry}
-                      </button>
-                    )
-                  ))}
-                </div>
-
-                <Tooltip content={copy.next} side="top">
-                  <button
-                    type="button"
-                    className={css.pageBtn}
-                    disabled={pagination.page >= pagination.totalPages}
-                    aria-label={copy.next}
-                    onClick={() => goToPage(pagination.page + 1)}
-                  >
-                    <Icon name="chevronRight" size={14} />
-                  </button>
-                </Tooltip>
-
-                <form className={css.pageJumpForm} onSubmit={handleJumpSubmit}>
-                  <span className={css.pageJumpLabel}>{copy.jumpToPage}</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={pagination.totalPages}
-                    value={pageInput}
-                    aria-label={copy.jumpToPage}
-                    className={css.pageJumpInput}
-                    onChange={(e) => setPageInput(e.target.value)}
-                  />
-                  <span className={css.pageJumpTotal}>/ {pagination.totalPages}</span>
-                  <button type="submit" className={css.pageJumpBtn}>
-                    {copy.go}
-                  </button>
-                </form>
-              </div>
-            )}
-          </nav>
+        {!items.length && (
+          <StudioHubEmpty
+            icon="search"
+            title={copy.title}
+            description={copy.noResults}
+            action={activeFilters.length > 0 || Boolean(params.get("q")) ? (
+              <button
+                type="button"
+                className={prodCss.btn}
+                onClick={() => push({ q: null, source: null, tag: null, approved: null, asset: null }, true)}
+              >
+                {copy.resetFilters}
+              </button>
+            ) : undefined}
+          />
         )}
+
+        <StudioPagination
+          page={pagination.page}
+          totalPages={pagination.totalPages}
+          total={pagination.total}
+          pageSize={pagination.limit}
+          itemCount={items.length}
+          clearParams={["asset"]}
+        />
       </div>
 
       <AssetPreviewDialog
@@ -593,13 +549,15 @@ export function AssetGalleryStage({
         copy={copy}
         approvedLabel={approvedLabel}
         draftLabel={draftLabel}
+        canInpaint={isOwner && editable}
+        provider={provider}
         onClose={() => onPreviewIdChange(null)}
         onNavigate={(nextId) => onPreviewIdChange(nextId)}
         onToggleSelect={(id) => toggleOne(id)}
       />
 
-      <WorkspaceDialog
-        ref={moveDialogRef}
+      <StudioActionDialog
+        open={moveOpen}
         busy={busyAction === "move"}
         title={tAssets("moveFolderTitle", { count: selectedIds.length })}
         description={copy.moveFolderHint}
@@ -650,10 +608,10 @@ export function AssetGalleryStage({
             </button>
           </div>
         </form>
-      </WorkspaceDialog>
+      </StudioActionDialog>
 
-      <WorkspaceDialog
-        ref={archiveDialogRef}
+      <StudioActionDialog
+        open={archiveConfirmOpen}
         busy={busyAction === "archive"}
         title={tAssets("archiveConfirmTitle", { count: selectedIds.length })}
         description={copy.archiveConfirmBody}
@@ -678,7 +636,35 @@ export function AssetGalleryStage({
             {copy.archiveAll}
           </button>
         </div>
-      </WorkspaceDialog>
+      </StudioActionDialog>
+
+      <StudioActionDialog
+        open={deleteConfirmOpen}
+        busy={busyAction === "delete"}
+        title={tAssets("deletePermanentTitle", { count: selectedIds.length })}
+        description={copy.deletePermanentBody}
+        onClose={() => setDeleteConfirmOpen(false)}
+      >
+        <div className={dialogStyles.actions}>
+          <button
+            type="button"
+            className={prodCss.btn}
+            disabled={busyAction === "delete"}
+            onClick={() => setDeleteConfirmOpen(false)}
+          >
+            {dCopy("cancel")}
+          </button>
+          <button
+            type="button"
+            className={dialogStyles.destructive}
+            disabled={busyAction === "delete"}
+            onClick={() => void runBulk("delete")}
+          >
+            <Icon name="trash" size={14} />
+            {copy.deletePermanentAll}
+          </button>
+        </div>
+      </StudioActionDialog>
     </div>
   );
 }

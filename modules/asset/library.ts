@@ -1,11 +1,12 @@
 import { z } from "zod";
 
-const knownSource = z.enum(["upload", "mock", "fal", "render"]);
+const knownSource = z.enum(["upload", "mock", "elevenlabs", "vertex", "alibaba", "render", "extract"]);
 export const assetQuery = z.object({
   folder: z.string().trim().max(80).optional(),
   q: z.string().trim().max(120).default(""),
   tag: z.string().trim().max(32).default(""),
   type: z.enum(["image", "audio", "video"]).optional(),
+  audioCategory: z.enum(["voice", "sfx", "music", "dialogue", "dub", "isolated", "voice_change", "stems"]).optional(),
   source: knownSource.optional(),
   approved: z.enum(["yes", "no"]).optional(),
   archived: z.enum(["1"]).optional(),
@@ -37,6 +38,7 @@ export const bulkAssetCommand = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("restore"), ids: bulkAssetIds }),
   z.strictObject({ action: z.literal("approve"), ids: bulkAssetIds }),
   z.strictObject({ action: z.literal("move"), ids: bulkAssetIds, folder: z.string().trim().max(80) }),
+  z.strictObject({ action: z.literal("delete"), ids: bulkAssetIds }),
 ]);
 export type BulkAssetCommand = z.output<typeof bulkAssetCommand>;
 

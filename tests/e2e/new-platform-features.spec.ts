@@ -3,8 +3,8 @@ import en from "@/messages/en.json";
 import id from "@/messages/id.json";
 import { createVerifiedUser, deleteFixtureUsers, projectLocale } from "./fixtures";
 
-test.describe("New Platform Features E2E: Onboarding, Settings Privacy, Exports, Marketplace, Teams & Project Pass", () => {
-  test("verifies onboarding artworks & goal save, settings data export, jobs exports tab, marketplace, teams, and billing pass/currency UI", async ({ page }, info) => {
+test.describe("New Platform Features E2E: Onboarding, Settings Privacy, Exports, Marketplace & Teams", () => {
+  test("verifies onboarding artworks & goal save, settings data export, jobs exports tab, marketplace, teams, and billing currency UI", async ({ page }, info) => {
     const locale = projectLocale(info);
     const copy = locale === "id" ? id : en;
     const owner = await createVerifiedUser({
@@ -30,16 +30,11 @@ test.describe("New Platform Features E2E: Onboarding, Settings Privacy, Exports,
       await page.getByPlaceholder(copy.onboardingPage.projectNamePlaceholder).fill("E2E Emerald World");
       await page.getByRole("button", { name: copy.onboardingPage.continueButton }).click();
       await expect(page).toHaveURL(new RegExp(`/${locale}/studio/universes/`));
-      const universeUrl = new URL(page.url()).pathname;
-
-      // 1b. Project Settings includes One-Project Pass panel
-      await page.goto(`${universeUrl}/settings`);
-      await expect(page.getByRole("heading", { name: copy.projectPass.title })).toBeVisible();
 
       // 2. Settings: Self-Service Account Data Export & Account Deletion UI
       await page.goto(`/${locale}/studio/settings`);
-      await expect(page.getByRole("heading", { name: copy.accountPrivacy.exportTitle })).toBeVisible();
-      await expect(page.getByRole("heading", { name: copy.accountPrivacy.deleteTitle })).toBeVisible();
+      await expect(page.getByRole("heading", { name: copy.accountPrivacy.exportTitle, exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: copy.accountPrivacy.deleteTitle, exact: true })).toBeVisible();
       await page.getByRole("button", { name: copy.accountPrivacy.exportButton }).click();
       await expect(page.locator("main")).toContainText(copy.accountPrivacy.exportRequested);
 
@@ -60,20 +55,22 @@ test.describe("New Platform Features E2E: Onboarding, Settings Privacy, Exports,
       // 6. Team Workspaces: create team & verify it appears
       await page.goto(`/${locale}/studio/teams`);
       await expect(page.getByRole("heading", { name: copy.teams.title, exact: true })).toBeVisible();
-      await page.getByLabel(copy.teams.nameLabel).fill("E2E Studio Crew");
-      await page.getByRole("button", { name: copy.teams.createButton }).click();
+      await page.getByRole("button", { name: copy.teams.createButton }).first().click();
+      const teamDialog = page.getByRole("dialog");
+      await expect(teamDialog).toBeVisible();
+      await teamDialog.getByLabel(copy.teams.nameLabel).fill("E2E Studio Crew");
+      await teamDialog.getByRole("button", { name: copy.teams.createButton }).click();
       await expect(page.getByRole("heading", { name: "E2E Studio Crew" })).toBeVisible();
 
-      // 7. Billing page displays Regional Currency Selector & One-Project Pass panel
+      // 7. Billing page displays Regional Currency Selector
       await page.goto(`/${locale}/studio/billing`);
       const billingCurrency = page.getByRole("combobox", { name: copy.currencySelector.label });
       await expect(billingCurrency).toBeVisible();
       await billingCurrency.selectOption("IDR");
-      await expect(page.getByRole("heading", { name: copy.projectPass.title })).toBeVisible();
 
-      // 8. Public landing pricing section also displays Regional Currency Selector
+      // 8. Public landing pricing section renders cleanly (currency selector lives in Studio Billing)
       await page.goto(`/${locale}#pricing`);
-      await expect(page.getByRole("combobox", { name: copy.currencySelector.label })).toBeVisible();
+      await expect(page.locator("#pricing")).toBeVisible();
     } finally {
       await deleteFixtureUsers([owner.id]);
     }

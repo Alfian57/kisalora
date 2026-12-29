@@ -2,15 +2,15 @@ import { randomUUID } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import { exportJobs } from "@/db/schema";
-import { accountMutation } from "@/lib/auth/api";
-import { requireApiAccount } from "@/lib/auth/session";
+import { accountSelfServiceMutation } from "@/lib/auth/api";
+import { requireApiAppealAccount } from "@/lib/auth/session";
 import { apiResponse } from "@/lib/http";
 import { requestAccountDataExport } from "@/modules/account/privacy";
 import { idempotencyKey } from "@/modules/generation/contracts";
 
 export function GET() {
   return apiResponse(async () => {
-    const { id } = await requireApiAccount();
+    const { id } = await requireApiAppealAccount();
     const items = await getDatabase()
       .select()
       .from(exportJobs)
@@ -22,7 +22,7 @@ export function GET() {
 }
 
 export function POST(request: Request) {
-  return accountMutation(
+  return accountSelfServiceMutation(
     request,
     async (ownerId) => {
       const rawKey = request.headers.get("idempotency-key")?.trim() || `account-export-${randomUUID()}`;

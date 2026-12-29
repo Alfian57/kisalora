@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
+import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import {
@@ -47,7 +48,9 @@ export function TaxonomyListEditor({
         <p className={styles.hint}>{hint}</p>
         {items.map((item, idx) => (
           <div key={item.slug} className={styles.taxRow}>
-            <input
+            <label className="studioField">
+              <FieldCaption required>{t("labelField")}</FieldCaption>
+              <input required placeholder={t("labelField")}
               value={item.label}
               maxLength={60}
               aria-label={t("labelField")}
@@ -57,7 +60,10 @@ export function TaxonomyListEditor({
                 onChange(next);
               }}
             />
-            <input
+            </label>
+            <label className="studioField">
+              <FieldCaption required>{t("slugField")}</FieldCaption>
+              <input required placeholder={t("slugField")}
               value={item.slug}
               maxLength={48}
               aria-label={t("slugField")}
@@ -67,6 +73,7 @@ export function TaxonomyListEditor({
                 onChange(next);
               }}
             />
+            </label>
             <div className={styles.rowActions}>
               <Tooltip content={t("remove")}>
                 <button
@@ -82,7 +89,9 @@ export function TaxonomyListEditor({
           </div>
         ))}
         <div className={styles.taxRow}>
-          <input
+          <label className="studioField">
+            <FieldCaption>{t("labelField")}</FieldCaption>
+            <input
             value={draft}
             maxLength={60}
             placeholder={placeholder}
@@ -95,6 +104,7 @@ export function TaxonomyListEditor({
               }
             }}
           />
+          </label>
           <span />
           <button type="button" className={styles.ghostBtn} disabled={!draft.trim() || items.length >= 24} onClick={addItem}>
             <Icon name="plus" size={14} />
@@ -144,7 +154,9 @@ export function WorldCategoriesEditor({
         {items.map((cat, idx) => (
           <div key={cat.slug} className={styles.worldCatCard}>
             <div className={styles.taxRow}>
-              <input
+              <label className="studioField">
+                <FieldCaption required>{t("labelField")}</FieldCaption>
+                <input required placeholder={t("labelField")}
                 value={cat.label}
                 maxLength={60}
                 aria-label={t("labelField")}
@@ -154,7 +166,10 @@ export function WorldCategoriesEditor({
                   onChange(next);
                 }}
               />
-              <input
+              </label>
+              <label className="studioField">
+                <FieldCaption>{t("worldSectionsLabel")}</FieldCaption>
+                <input
                 value={cat.sections.map((s) => s.label).join(", ")}
                 placeholder={t("worldSectionsPlaceholder")}
                 aria-label={t("worldSectionsLabel")}
@@ -170,6 +185,7 @@ export function WorldCategoriesEditor({
                   onChange(next);
                 }}
               />
+              </label>
               <Tooltip content={t("remove")}>
                 <button
                   type="button"
@@ -184,20 +200,26 @@ export function WorldCategoriesEditor({
           </div>
         ))}
         <div className={styles.taxRow}>
-          <input
+          <label className="studioField">
+            <FieldCaption>{t("labelField")}</FieldCaption>
+            <input
             value={name}
             maxLength={60}
             placeholder={t("worldCategoryPlaceholder")}
             aria-label={t("worldCategoryPlaceholder")}
             onChange={(e) => setName(e.target.value)}
           />
-          <input
+          </label>
+          <label className="studioField">
+            <FieldCaption>{t("worldSectionsLabel")}</FieldCaption>
+            <input
             value={sectionsRaw}
             maxLength={240}
             placeholder={t("worldSectionsPlaceholder")}
             aria-label={t("worldSectionsLabel")}
             onChange={(e) => setSectionsRaw(e.target.value)}
           />
+          </label>
           <button type="button" className={styles.ghostBtn} disabled={!name.trim() || items.length >= 24} onClick={addCategory}>
             <Icon name="plus" size={14} />
             {t("addCategory")}
@@ -254,7 +276,7 @@ export function CharacterFieldsEditor({
         </label>
         {!hideSpecies && (
           <label className={styles.field}>
-            <span>{t("speciesRenameLabel")}</span>
+            <FieldCaption>{t("speciesRenameLabel")}</FieldCaption>
             <input
               value={speciesLabel}
               maxLength={60}
@@ -265,7 +287,9 @@ export function CharacterFieldsEditor({
         )}
         {customFields.map((field, idx) => (
           <div key={field.id} className={styles.taxRow}>
-            <input
+            <label className="studioField">
+              <FieldCaption required>{t("labelField")}</FieldCaption>
+              <input required placeholder={t("labelField")}
               value={field.label}
               maxLength={60}
               aria-label={t("labelField")}
@@ -275,7 +299,10 @@ export function CharacterFieldsEditor({
                 onChange({ hideSpecies, speciesLabel, customFields: next });
               }}
             />
-            <input
+            </label>
+            <label className="studioField">
+              <FieldCaption>{t("placeholderField")}</FieldCaption>
+              <input
               value={field.placeholder}
               maxLength={120}
               placeholder={t("placeholderField")}
@@ -286,6 +313,7 @@ export function CharacterFieldsEditor({
                 onChange({ hideSpecies, speciesLabel, customFields: next });
               }}
             />
+            </label>
             <Tooltip content={t("remove")}>
               <button
                 type="button"
@@ -303,20 +331,26 @@ export function CharacterFieldsEditor({
           </div>
         ))}
         <div className={styles.taxRow}>
-          <input
+          <label className="studioField">
+            <FieldCaption>{t("labelField")}</FieldCaption>
+            <input
             value={label}
             maxLength={60}
             placeholder={t("customFieldPlaceholder")}
             aria-label={t("customFieldPlaceholder")}
             onChange={(e) => setLabel(e.target.value)}
           />
-          <input
+          </label>
+          <label className="studioField">
+            <FieldCaption>{t("placeholderField")}</FieldCaption>
+            <input
             value={placeholder}
             maxLength={120}
             placeholder={t("placeholderField")}
             aria-label={t("placeholderField")}
             onChange={(e) => setPlaceholder(e.target.value)}
           />
+          </label>
           <button type="button" className={styles.ghostBtn} disabled={!label.trim() || customFields.length >= 20} onClick={addField}>
             <Icon name="plus" size={14} />
             {t("addField")}

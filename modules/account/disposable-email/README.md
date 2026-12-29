@@ -1,0 +1,3 @@
+# Disposable email domain data
+
+`domains.txt` is the standard, non-strict snapshot from [disposable/disposable-email-domains](https://github.com/disposable/disposable-email-domains/tree/127ddebcae0614fc26197121f14a4fb174e91653). The upstream MIT license is included here. Use the standard list to avoid blocking ordinary freemail and forwarding providers. Refresh this snapshot from a reviewed upstream revision, preserving the new revision and license in this directory. The server loads it lazily and performs all lookups locally. Next's auth-route file trace includes the data and license in standalone output.

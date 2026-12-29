@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "@/app/studio-icon";
+import { InlineTriggerSkeleton } from "@/app/studio-skeletons";
 import { getModelBrand } from "@/modules/generation/model-brand";
 import css from "./model-select-dropdown.module.css";
 
@@ -42,6 +43,7 @@ export function ModelSelectDropdown({
   onChange,
   disabled = false,
   loading = false,
+  compact = false,
   loadingText = "Loading...",
   emptyText = "No models available",
 }: {
@@ -51,6 +53,7 @@ export function ModelSelectDropdown({
   onChange: (code: string) => void;
   disabled?: boolean;
   loading?: boolean;
+  compact?: boolean;
   loadingText?: string;
   emptyText?: string;
 }) {
@@ -121,11 +124,20 @@ export function ModelSelectDropdown({
     }
   }
 
+  if (loading) {
+    return (
+      <div ref={rootRef} className={css.root}>
+        <InlineTriggerSkeleton label={loadingText} />
+      </div>
+    );
+  }
+
   return (
     <div ref={rootRef} className={css.root}>
       <button
         type="button"
         className={css.trigger}
+        data-compact={compact || undefined}
         disabled={disabled || loading || options.length === 0}
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -140,13 +152,14 @@ export function ModelSelectDropdown({
               code={selected.code}
               endpoint={selected.endpoint}
               displayName={selected.displayName}
+              size={compact ? 16 : 16}
             />
           )}
           <span className={css.triggerMeta}>
             <span className={css.triggerName}>
               {loading ? loadingText : selected ? selected.displayName : emptyText}
             </span>
-            {!loading && selected?.subtitle && (
+            {!compact && !loading && selected?.subtitle && (
               <span className={css.triggerSub}>{selected.subtitle}</span>
             )}
           </span>

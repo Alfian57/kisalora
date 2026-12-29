@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import { cacheLife, cacheTag } from "next/cache";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { ContentSkeleton, SkeletonBlock } from "@/app/content-skeleton";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { homePath } from "@/i18n/routing";
+import { CacheTag } from "@/lib/cache/tags";
 import {
   JsonLd,
   SEO_COPY,
@@ -134,7 +136,7 @@ export default async function LandingPage() {
                 </a>
               </div>
             </div>
-            <HeroVideo loadingLabel={t("hero.loadingVideo")} locale={locale} />
+            <HeroVideo loadingLabel={t("hero.loadingVideo")} />
           </div>
         </section>
 
@@ -169,9 +171,16 @@ export default async function LandingPage() {
   );
 }
 
+async function readRemotePlanCatalog() {
+  "use cache: remote";
+  cacheLife("catalog");
+  cacheTag(CacheTag.plans);
+  return activePlanCatalog();
+}
+
 async function DynamicPlanSections() {
   await connection();
-  const catalog = await activePlanCatalog();
+  const catalog = await readRemotePlanCatalog();
   return <>
     <SubscriptionComparison catalog={catalog} />
     <PricingSection catalog={catalog} />

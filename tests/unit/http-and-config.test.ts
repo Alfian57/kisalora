@@ -12,6 +12,7 @@ import {
   getS3StorageConfig,
   getStorageBackend,
   paymentAvailable,
+  shouldUseLocalAccelRedirect,
   simulationEnabled,
 } from "@/lib/config";
 import {
@@ -398,18 +399,25 @@ describe("lib/config provider availability", () => {
     vi.stubEnv("PAYMENT_PROVIDER_MODE", "live");
     expect(paymentAvailable()).toBe(false);
 
-    // Production requires NODE_ENV=production and live/fal modes
+    // Production requires NODE_ENV=production and live mode
     vi.stubEnv("KISALORA_ENV", "production");
     vi.stubEnv("AI_PROVIDER_MODE", "mock");
     vi.stubEnv("PAYMENT_PROVIDER_MODE", "mock");
     expect(generationAvailable()).toBe(false);
     expect(paymentAvailable()).toBe(false);
 
-    vi.stubEnv("AI_PROVIDER_MODE", "fal");
+    vi.stubEnv("AI_PROVIDER_MODE", "live");
     vi.stubEnv("PAYMENT_PROVIDER_MODE", "live");
     expect(generationAvailable()).toBe(true);
     expect(paymentAvailable()).toBe(true);
 
+    vi.stubEnv("AI_PROVIDER_MODE", "elevenlabs");
+    expect(() => generationAvailable()).toThrow();
+
+    vi.stubEnv("AI_PROVIDER_MODE", "fal");
+    expect(() => generationAvailable()).toThrow();
+
+    vi.stubEnv("AI_PROVIDER_MODE", "live");
     vi.stubEnv("NODE_ENV", "development");
     expect(generationAvailable()).toBe(false);
     expect(paymentAvailable()).toBe(false);
@@ -432,6 +440,29 @@ describe("lib/config provider availability", () => {
 });
 
 describe("lib/config storage", () => {
+  it("resolves X-Accel-Redirect delegation for production vs local staging previews", () => {
+    clearEnv("STORAGE_BACKEND");
+    clearEnv("LOCAL_MEDIA_ACCEL_REDIRECT");
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("KISALORA_ENV", "production");
+    vi.stubEnv("APP_URL", "https://kisalora.com");
+    expect(shouldUseLocalAccelRedirect()).toBe(true);
+
+    vi.stubEnv("KISALORA_ENV", "staging");
+    vi.stubEnv("APP_URL", "http://localhost:3000");
+    expect(shouldUseLocalAccelRedirect()).toBe(false);
+
+    vi.stubEnv("APP_URL", "https://staging.kisalora.com");
+    expect(shouldUseLocalAccelRedirect()).toBe(true);
+
+    vi.stubEnv("LOCAL_MEDIA_ACCEL_REDIRECT", "false");
+    expect(shouldUseLocalAccelRedirect()).toBe(false);
+
+    clearEnv("LOCAL_MEDIA_ACCEL_REDIRECT");
+    vi.stubEnv("STORAGE_BACKEND", "s3");
+    expect(shouldUseLocalAccelRedirect()).toBe(false);
+  });
+
   it("validates storage backend values", () => {
     clearEnv("STORAGE_BACKEND");
     expect(getStorageBackend()).toBe("local");

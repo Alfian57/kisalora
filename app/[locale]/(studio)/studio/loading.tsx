@@ -1,7 +1,7 @@
 import { getTranslations } from "next-intl/server";
-import { PageLoading } from "@/app/loading-state";
+import { ProjectHubSkeleton } from "./hub/project-hub-skeleton";
 
 export default async function StudioLoading() {
   const t = await getTranslations("studio");
-  return <PageLoading label={t("loading")} />;
+  return <ProjectHubSkeleton label={t("loading")} />;
 }

@@ -2,25 +2,39 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import { emailOTP } from "better-auth/plugins/email-otp";
+import { hasLocale } from "next-intl";
 import { cookies, headers } from "next/headers";
 import { after } from "next/server";
 import { getDatabase } from "@/db/client";
 import { account, rateLimit, session, user as authUser, verification } from "@/db/schema";
+import { routing } from "@/i18n/routing";
 import { getAuthConfig } from "@/lib/config";
+import { isRedisBackendActive } from "@/lib/cache/redis";
+import { createLogger } from "@/lib/logger";
+import { createBetterAuthRedisStorage, syncBetterAuthUserSessions } from "./better-auth-storage";
+import { resolveClientIp } from "@/lib/net/client-ip";
+import { importExternalUserAvatar, pickRandomDefaultAvatar } from "@/modules/asset/avatar";
 import { decodeReferralCookie, REFERRAL_COOKIE_NAME } from "@/modules/referral/cookie";
 import { attributeReferralOnSignup } from "@/modules/referral/service";
+import { getRegistrationPolicy, isDisposableEmail } from "@/modules/account/registration-policy";
 import { sendAuthMail } from "./mail";
+
+const log = createLogger("auth");
 
 function createAuth() {
   const settings = getAuthConfig();
+  const useRedisSecondary = isRedisBackendActive();
 
   function queuePasswordReset(email: string, url: string, request?: Request) {
     after(async () => {
       try {
         await sendAuthMail(settings, "reset", email, url, request);
-      } catch {
-        console.error("[auth] Transactional email delivery failed.");
+      } catch (err) {
+        log.error("Transactional password reset email delivery failed", {
+          error: err instanceof Error ? err.message.slice(0, 160) : String(err).slice(0, 160),
+        });
       }
     });
     return Promise.resolve();
@@ -35,12 +49,29 @@ function createAuth() {
       schema: { account, rateLimit, session, user: authUser, verification },
       transaction: true,
     }),
+    ...(useRedisSecondary
+      ? {
+          secondaryStorage: createBetterAuthRedisStorage(),
+          session: {
+            storeSessionInDatabase: true,
+          },
+          verification: {
+            storeInDatabase: true,
+          },
+        }
+      : {}),
     advanced: {
       useSecureCookies: settings.production,
       database: { generateId: "uuid" },
       ipAddress: {
-        ipAddressHeaders: ["x-real-ip"],
+        ipAddressHeaders: ["cf-connecting-ip", "x-real-ip"],
         disableIpTracking: !settings.production,
+      },
+    },
+    account: {
+      accountLinking: {
+        enabled: true,
+        trustedProviders: ["google"],
       },
     },
     trustedOrigins: [settings.url],
@@ -67,8 +98,13 @@ function createAuth() {
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: ({ user, url }, request) => queuePasswordReset(user.email, url, request),
       onPasswordReset: async ({ user }) => {
-        await getDatabase().update(authUser).set({ mustChangePassword: false, updatedAt: new Date() })
+        const updatedAt = new Date();
+        await getDatabase().update(authUser).set({ mustChangePassword: false, updatedAt })
           .where(eq(authUser.id, user.id));
+        await syncBetterAuthUserSessions(user.id, {
+          mustChangePassword: false,
+          updatedAt: updatedAt.toISOString(),
+        });
       },
     },
     emailVerification: {
@@ -84,19 +120,63 @@ function createAuth() {
       },
     },
     socialProviders: settings.googleClientId && settings.googleClientSecret
-      ? { google: { clientId: settings.googleClientId, clientSecret: settings.googleClientSecret } }
+      ? {
+          google: {
+            clientId: settings.googleClientId,
+            clientSecret: settings.googleClientSecret,
+            prompt: "select_account",
+          },
+        }
       : {},
     databaseHooks: {
       user: {
         create: {
+          before: async (draftUser) => {
+            if (isDisposableEmail(draftUser.email, await getRegistrationPolicy())) {
+              throw APIError.from("BAD_REQUEST", { code: "DISPOSABLE_EMAIL_FORBIDDEN", message: "Disposable email addresses cannot be used to register." });
+            }
+            const role = draftUser.role === "admin" ? "admin" : "user";
+            const image = draftUser.image || pickRandomDefaultAvatar(role);
+            try {
+              const [cookieStore, headerStore] = await Promise.all([cookies(), headers()]);
+              const candidate = headerStore.get("x-kisalora-locale") ?? cookieStore.get("NEXT_LOCALE")?.value;
+              const locale = hasLocale(routing.locales, candidate) ? candidate : routing.defaultLocale;
+              return { data: { ...draftUser, locale, image } };
+            } catch {
+              return { data: { ...draftUser, image } };
+            }
+          },
           after: async (createdUser) => {
+            // 1. Best-effort safe import of Google OAuth avatar into private WebP storage
+            if (typeof createdUser.image === "string" && createdUser.image.startsWith("https://")) {
+              after(async () => {
+                const imported = await importExternalUserAvatar(getDatabase(), createdUser.id, createdUser.image!).catch(() => null);
+                if (!imported) {
+                  // Replace raw external URL with a random built-in default avatar so Kisalora never hotlinks third-party URLs
+                  const fallbackRole = createdUser.role === "admin" ? "admin" : "user";
+                  const fallbackImage = pickRandomDefaultAvatar(fallbackRole);
+                  const updatedAt = new Date();
+                  await getDatabase()
+                    .update(authUser)
+                    .set({ image: fallbackImage, updatedAt })
+                    .where(eq(authUser.id, createdUser.id))
+                    .catch(() => undefined);
+                  await syncBetterAuthUserSessions(createdUser.id, {
+                    image: fallbackImage,
+                    updatedAt: updatedAt.toISOString(),
+                  }).catch(() => undefined);
+                }
+              });
+            }
+
+            // 2. Referral attribution from header or signed cookie (works across both Email & Google OAuth!)
             try {
               const [cookieStore, headerStore] = await Promise.all([cookies(), headers()]);
               const headerRef = headerStore.get("x-kisalora-ref")?.trim();
               const cookieRef = decodeReferralCookie(cookieStore.get(REFERRAL_COOKIE_NAME)?.value);
               const referralCode = headerRef || cookieRef;
               if (!referralCode) return;
-              const ip = headerStore.get("x-real-ip") ?? headerStore.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+              const ip = resolveClientIp(headerStore);
               await attributeReferralOnSignup(getDatabase(), {
                 refereeUserId: createdUser.id,
                 refereeEmail: createdUser.email,
@@ -112,7 +192,7 @@ function createAuth() {
     },
     rateLimit: {
       enabled: settings.production,
-      storage: "database",
+      storage: useRedisSecondary ? "secondary-storage" : "database",
       customRules: {
         "/sign-in/email": { window: 60, max: 10 },
         "/sign-up/email": { window: 60, max: 5 },

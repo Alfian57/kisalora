@@ -1,8 +1,8 @@
-import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { redactLogValue } from "@/lib/logger";
 import { assertSafePublicHttpsUrl, isPrivateOrReservedIp } from "@/lib/net/ssrf";
-import { verifyFalWebhookSignature } from "@/modules/generation/fal-webhook";
+import { verifyElevenLabsWebhookSignature } from "@/modules/generation/elevenlabs-webhook";
 
 describe("SSRF DNS & IP Guard", () => {
   it("classifies private, loopback, link-local, metadata, CGNAT, and IPv6 ULA addresses as unsafe", () => {
@@ -20,6 +20,8 @@ describe("SSRF DNS & IP Guard", () => {
       "fe80::1",
       "::ffff:127.0.0.1",
       "::ffff:169.254.169.254",
+      "::ffff:7f00:0001",
+      "64:ff9b::10.0.0.1",
     ];
     for (const ip of blocked) {
       expect(isPrivateOrReservedIp(ip), `Expected ${ip} to be blocked`).toBe(true);
@@ -33,83 +35,75 @@ describe("SSRF DNS & IP Guard", () => {
 
   it("allows trusted public HTTPS URLs and blocks DNS rebinding to private IPs", async () => {
     const publicDns = async () => [{ address: "34.120.1.5" }];
-    const ok = await assertSafePublicHttpsUrl("https://v3.fal.media/files/output.mp4", ["fal.media"], publicDns);
-    expect(ok.hostname).toBe("v3.fal.media");
+    const ok = await assertSafePublicHttpsUrl("https://api.elevenlabs.io/v1/flows/output.mp4", ["elevenlabs.io"], publicDns);
+    expect(ok.hostname).toBe("api.elevenlabs.io");
 
     // Rebinding to cloud metadata IP must fail
     const evilDns = async () => [{ address: "34.120.1.5" }, { address: "169.254.169.254" }];
     await expect(
-      assertSafePublicHttpsUrl("https://v3.fal.media/files/output.mp4", ["fal.media"], evilDns),
+      assertSafePublicHttpsUrl("https://api.elevenlabs.io/v1/flows/output.mp4", ["elevenlabs.io"], evilDns),
     ).rejects.toThrow(/private or reserved/i);
 
     // Non-HTTPS, untrusted host, raw IP, embedded credentials must fail
     await expect(
-      assertSafePublicHttpsUrl("http://v3.fal.media/files/output.mp4", ["fal.media"], publicDns),
+      assertSafePublicHttpsUrl("http://api.elevenlabs.io/v1/flows/output.mp4", ["elevenlabs.io"], publicDns),
     ).rejects.toThrow(/HTTPS/i);
     await expect(
-      assertSafePublicHttpsUrl("https://evil.example.com/files/output.mp4", ["fal.media"], publicDns),
+      assertSafePublicHttpsUrl("https://evil.example.com/v1/flows/output.mp4", ["elevenlabs.io"], publicDns),
     ).rejects.toThrow(/allowlist/i);
     await expect(
-      assertSafePublicHttpsUrl("https://34.120.1.5/files/output.mp4", ["34.120.1.5"], publicDns),
+      assertSafePublicHttpsUrl("https://34.120.1.5/v1/flows/output.mp4", ["34.120.1.5"], publicDns),
     ).rejects.toThrow(/not permitted/i);
     await expect(
-      assertSafePublicHttpsUrl("https://user:pass@v3.fal.media/files/output.mp4", ["fal.media"], publicDns),
+      assertSafePublicHttpsUrl("https://user:pass@api.elevenlabs.io/v1/flows/output.mp4", ["elevenlabs.io"], publicDns),
     ).rejects.toThrow(/credentials/i);
   });
 });
 
-describe("Fal.ai ED25519 Webhook Verification", () => {
-  it("verifies valid signatures and rejects tampered body, wrong key, or expired timestamp", async () => {
-    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
-    const other = generateKeyPairSync("ed25519");
-    const rawBody = Buffer.from(JSON.stringify({ request_id: "req-123", status: "OK" }), "utf8");
+describe("ElevenLabs HMAC-SHA256 Webhook Verification", () => {
+  it("verifies valid signatures and rejects tampered body, wrong secret, or expired timestamp", () => {
+    const secret = "el_whsec_test_secret_12345";
+    const rawBody = Buffer.from(JSON.stringify({ id: "flow_req_123", status: "completed" }), "utf8");
     const nowSeconds = 1_800_000_000;
     const timestamp = String(nowSeconds);
-    const bodyHash = createHash("sha256").update(rawBody).digest("hex");
-    const canonical = Buffer.from(["req-123", "user-456", timestamp, bodyHash].join("\n"), "utf8");
-    const signatureHex = sign(null, canonical, privateKey).toString("hex");
+    const mac = createHmac("sha256", secret).update(`${timestamp}.${rawBody.toString("utf8")}`, "utf8").digest("hex");
+    const header = `t=${timestamp},v0=${mac}`;
 
-    const headers = { requestId: "req-123", userId: "user-456", timestamp, signatureHex };
-    const loadKeys = async () => [publicKey];
+    expect(verifyElevenLabsWebhookSignature(rawBody, header, secret, nowSeconds)).toBe(true);
 
-    expect(await verifyFalWebhookSignature(rawBody, headers, { nowSeconds, loadKeys })).toBe(true);
+    const tampered = Buffer.from(JSON.stringify({ id: "flow_req_123", status: "failed" }), "utf8");
+    expect(verifyElevenLabsWebhookSignature(tampered, header, secret, nowSeconds)).toBe(false);
 
-    // Tampered body
-    const tampered = Buffer.from(JSON.stringify({ request_id: "req-123", status: "ERROR" }), "utf8");
-    expect(await verifyFalWebhookSignature(tampered, headers, { nowSeconds, loadKeys })).toBe(false);
-
-    // Replay window expired (>300s)
-    expect(await verifyFalWebhookSignature(rawBody, headers, { nowSeconds: nowSeconds + 305, loadKeys })).toBe(false);
-
-    // Wrong public key
-    expect(
-      await verifyFalWebhookSignature(rawBody, headers, { nowSeconds, loadKeys: async () => [other.publicKey] }),
-    ).toBe(false);
+    expect(verifyElevenLabsWebhookSignature(rawBody, header, secret, nowSeconds + 1805)).toBe(false);
+    expect(verifyElevenLabsWebhookSignature(rawBody, header, "wrong_secret", nowSeconds)).toBe(false);
   });
 });
 
 describe("Structured Logger PII & Secret Redaction", () => {
-  it("redacts secret keys, Bearer/Dodo/MCP tokens, and email addresses recursively", () => {
+  it("redacts secret keys, Bearer/Dodo/ElevenLabs/MCP tokens, and email addresses recursively", () => {
     const redacted = redactLogValue({
       password: "super-secret-password",
       authorization: "Bearer abc.def.ghi",
       nested: {
         webhookKey: "whsec_live_1234567890",
+        elevenlabsKey: "sk_1234567890abcdef1234567890abcdef",
         mcp: "ksl_secret_token_value",
         email: "creator@example.com",
         safeCount: 42,
       },
-      message: "Contact alice@example.com with whsec_test_99999",
+      message: "Contact alice@example.com with whsec_test_99999 and sk_abcdef1234567890abcdef12",
     }) as Record<string, unknown>;
 
     expect(redacted.password).toBe("[REDACTED]");
     expect(redacted.authorization).toBe("[REDACTED]");
     const nested = redacted.nested as Record<string, unknown>;
     expect(nested.webhookKey).toBe("[REDACTED]");
+    expect(nested.elevenlabsKey).toBe("[REDACTED]");
     expect(nested.mcp).toBe("[REDACTED]");
     expect(nested.email).toBe("[REDACTED]");
     expect(nested.safeCount).toBe(42);
     expect(String(redacted.message)).not.toContain("alice@example.com");
     expect(String(redacted.message)).not.toContain("whsec_test_99999");
+    expect(String(redacted.message)).not.toContain("sk_abcdef1234567890abcdef12");
   });
 });

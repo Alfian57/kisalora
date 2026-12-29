@@ -58,6 +58,8 @@ restore_exit() {
   exit "$result"
 }
 trap restore_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 write_restore_status running
 if [[ -e "$RESTORE_ROOT" ]]; then
   [[ -d "$RESTORE_ROOT" ]] || { printf 'RESTORE_ROOT must be a directory.\n' >&2; exit 1; }
@@ -73,8 +75,9 @@ flock -n 9 || { printf 'Another restore operation is running.\n' >&2; exit 1; }
 restic restore "$RESTORE_SNAPSHOT_ID" --target "$RESTORE_ROOT"
 restored_backups="$RESTORE_ROOT${KISALORA_BACKUP_ROOT%/}"
 restored_storage="$RESTORE_ROOT${STORAGE_ROOT%/}/users"
-[[ -d "$restored_backups" && -d "$restored_storage" ]] || {
-  printf 'Snapshot is missing the expected database staging or media paths.\n' >&2; exit 1;
+restored_templates="$RESTORE_ROOT${STORAGE_ROOT%/}/templates"
+[[ -d "$restored_backups" ]] || {
+  printf 'Snapshot is missing the expected database staging path.\n' >&2; exit 1;
 }
 mapfile -t manifests < <(find "$restored_backups" -mindepth 2 -maxdepth 2 -type f -name manifest.env -print)
 [[ "${#manifests[@]}" == 1 ]] || { printf 'Expected one coherent backup manifest in this snapshot.\n' >&2; exit 1; }
@@ -82,35 +85,55 @@ manifest="${manifests[0]}"
 stage="$(dirname "$manifest")"
 dump="$stage/database.dump"
 [[ -f "$dump" && -f "$stage/storage.sha256" ]] || { printf 'Snapshot is missing a required backup component.\n' >&2; exit 1; }
+storage_backend="$(awk -F= '$1 == "storageBackend" { print $2 }' "$manifest")"
+storage_backend="${storage_backend:-local}"
 expected_dump_hash="$(awk -F= '$1 == "databaseDumpSha256" { print $2 }' "$manifest")"
 [[ "$expected_dump_hash" =~ ^[a-f0-9]{64}$ ]] || { printf 'Backup manifest has an invalid database checksum.\n' >&2; exit 1; }
 printf '%s  %s\n' "$expected_dump_hash" "$dump" | sha256sum --check --status || {
   printf 'Database dump checksum failed.\n' >&2; exit 1;
 }
 pg_restore --list "$dump" >/dev/null
-(cd "$restored_storage" && sha256sum --check "$stage/storage.sha256")
+if [[ "$storage_backend" == "local" ]]; then
+  [[ -d "$restored_storage" ]] || {
+    printf 'Snapshot is missing the expected local media path.\n' >&2; exit 1;
+  }
+  if [[ -s "$stage/storage.sha256" ]]; then
+    (cd "$restored_storage" && sha256sum --check "$stage/storage.sha256")
+  fi
+  if [[ -s "$stage/templates.sha256" ]]; then
+    [[ -d "$restored_templates" ]] || {
+      printf 'Snapshot is missing the expected template media path.\n' >&2; exit 1;
+    }
+    (cd "$restored_templates" && sha256sum --check "$stage/templates.sha256")
+  fi
+fi
 
 table_count="$(psql -X -A -t -v ON_ERROR_STOP=1 "$RESTORE_DATABASE_URL" \
   -c "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')")"
 [[ "$table_count" == "0" ]] || { printf 'Restore database is not empty; no database objects were changed.\n' >&2; exit 1; }
 pg_restore --no-owner --no-privileges --exit-on-error --dbname="$RESTORE_DATABASE_URL" "$dump"
 
-asset_manifest="$RESTORE_ROOT/.restored-assets.tsv"
-psql -X -A -t -F $'\t' -v ON_ERROR_STOP=1 "$RESTORE_DATABASE_URL" -c \
-  "SELECT owner_user_id, universe_id, CASE asset_type WHEN 'image' THEN 'images' WHEN 'audio' THEN 'audio' ELSE 'videos' END, id, sha256 FROM stored_images WHERE ready_at IS NOT NULL ORDER BY owner_user_id, universe_id, id" \
-  > "$asset_manifest"
-while IFS=$'\t' read -r owner_id universe_id asset_dir asset_id expected_hash; do
-  [[ "$owner_id" =~ ^[a-f0-9-]{36}$ && "$universe_id" =~ ^[a-f0-9-]{36}$ && "$asset_id" =~ ^[a-f0-9-]{36}$ && "$expected_hash" =~ ^[a-f0-9]{64}$ ]] || {
-    printf 'Restored asset metadata contains an invalid key or checksum.\n' >&2; exit 1;
-  }
-  asset_file="$restored_storage/$owner_id/$universe_id/$asset_dir/$asset_id"
-  [[ -f "$asset_file" && ! -L "$asset_file" ]] || {
-    printf 'A database asset is missing from restored storage: %s\n' "$asset_id" >&2; exit 1;
-  }
-  actual_hash="$(sha256sum "$asset_file" | awk '{print $1}')"
-  [[ "$actual_hash" == "$expected_hash" ]] || { printf 'Asset checksum failed: %s\n' "$asset_id" >&2; exit 1; }
-done < "$asset_manifest"
-rm -f "$asset_manifest"
+if [[ "$storage_backend" == "local" ]]; then
+  asset_manifest="$RESTORE_ROOT/.restored-assets.tsv"
+  psql -X -A -t -F $'\t' -v ON_ERROR_STOP=1 "$RESTORE_DATABASE_URL" -c \
+    "SELECT si.owner_user_id, si.universe_id, CASE si.asset_type WHEN 'image' THEN 'images' WHEN 'audio' THEN 'audio' ELSE 'videos' END, si.id, si.sha256 FROM stored_images si INNER JOIN universes u ON u.id = si.universe_id AND u.deleted_at IS NULL WHERE si.ready_at IS NOT NULL ORDER BY si.owner_user_id, si.universe_id, si.id" \
+    > "$asset_manifest"
+  while IFS=$'\t' read -r owner_id universe_id asset_dir asset_id expected_hash; do
+    [[ "$owner_id" =~ ^[a-f0-9-]{36}$ && "$universe_id" =~ ^[a-f0-9-]{36}$ && "$asset_id" =~ ^[a-f0-9-]{36}$ && "$expected_hash" =~ ^[a-f0-9]{64}$ ]] || {
+      printf 'Restored asset metadata contains an invalid key or checksum.\n' >&2; exit 1;
+    }
+    asset_file="$restored_storage/$owner_id/$universe_id/$asset_dir/$asset_id"
+    [[ -f "$asset_file" && ! -L "$asset_file" ]] || {
+      printf 'A database asset is missing from restored storage: %s\n' "$asset_id" >&2; exit 1;
+    }
+    actual_hash="$(sha256sum "$asset_file" | awk '{print $1}')"
+    [[ "$actual_hash" == "$expected_hash" ]] || { printf 'Asset checksum failed: %s\n' "$asset_id" >&2; exit 1; }
+  done < "$asset_manifest"
+  rm -f "$asset_manifest"
+else
+  s3_bucket="$(awk -F= '$1 == "s3Bucket" { print $2 }' "$manifest")"
+  printf 'S3 backup snapshot verified (database restored & checksums valid; external bucket=%s).\n' "${s3_bucket:-unknown}"
+fi
 
 invalid_reservations="$(psql -X -A -t -v ON_ERROR_STOP=1 "$RESTORE_DATABASE_URL" -c \
   "SELECT count(*) FROM credit_reservations WHERE state <> 'RESERVED' AND settled_at IS NULL")"

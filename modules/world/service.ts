@@ -27,29 +27,51 @@ export async function listWorldRecords(ownerId: string, universeId: string) {
   }));
 }
 
-export const worldBrowseQuery = z.object({ q: z.string().trim().max(120).default(""), cursor: z.string().regex(/^[lr]_[0-9a-f-]{36}$/i).optional(), limit: z.coerce.number().int().min(1).max(100).default(24) });
+export const worldBrowseQuery = z.object({
+  q: z.string().trim().max(120).default(""),
+  kind: z.string().trim().max(48).optional(),
+  cursor: z.string().regex(/^[lr]_[0-9a-f-]{36}$/i).optional(),
+  page: z.coerce.number().int().min(1).max(10_000).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(24),
+});
 export type WorldBrowseQuery = z.output<typeof worldBrowseQuery>;
 
 export async function browseWorldPage(ownerId: string, universeId: string, query: WorldBrowseQuery) {
   const db = getDatabase();
   await getUniverse(ownerId, universeId);
   const term = query.q.replace(/[\\%_]/g, "\\$&");
+  const activeKind = query.kind?.trim() || undefined;
+  const includeLocations = !activeKind || activeKind === "location";
+  const includeRecords = !activeKind || activeKind !== "location";
   const locationTitle = sql<string>`coalesce((select lv.description from location_versions lv where lv.location_id = ${locations.id} order by lv.version_no desc limit 1), '')`;
   const recordTitle = sql<string>`coalesce((select rv.title from world_record_versions rv where rv.record_id = ${worldRecords.id} order by rv.version_number desc limit 1), '')`;
   const locationWhere = and(eq(locations.universeId, universeId), universeAccessCondition(ownerId), isNull(universes.deletedAt),
     query.q ? or(ilike(locations.name, `%${term}%`), ilike(locationTitle, `%${term}%`)) : undefined);
   const recordWhere = and(eq(worldRecords.universeId, universeId), universeAccessCondition(ownerId), isNull(universes.deletedAt),
     query.q ? ilike(recordTitle, `%${term}%`) : undefined);
+  const filteredRecordWhere = activeKind && activeKind !== "location"
+    ? and(recordWhere, eq(worldRecords.kind, activeKind))
+    : recordWhere;
   const [locationCountRows, recordCountRows] = await Promise.all([
     db.select({ value: count() }).from(locations).innerJoin(universes, eq(locations.universeId, universes.id)).where(locationWhere),
     db.select({ kind: worldRecords.kind, value: count() }).from(worldRecords).innerJoin(universes, eq(worldRecords.universeId, universes.id))
       .where(recordWhere).groupBy(worldRecords.kind),
   ]);
-  const total = (locationCountRows[0]?.value ?? 0) + recordCountRows.reduce((sum, row) => sum + row.value, 0);
+  const locationCount = locationCountRows[0]?.value ?? 0;
   const counts = Object.fromEntries(recordCountRows.map((row) => [row.kind, row.value]));
-  const l = query.cursor?.startsWith("l_");
+  const total = (includeLocations ? locationCount : 0)
+    + (includeRecords
+      ? (activeKind ? (counts[activeKind] ?? 0) : recordCountRows.reduce((sum, row) => sum + row.value, 0))
+      : 0);
+  const totalPages = Math.max(1, Math.ceil(total / query.limit));
+  const useCursor = Boolean(query.cursor && !query.page);
+  const currentPage = useCursor ? 1 : Math.min(Math.max(1, query.page ?? 1), totalPages);
+  const offset = useCursor ? 0 : (currentPage - 1) * query.limit;
+  const fetchLimit = offset + query.limit + 1;
+
+  const l = useCursor && query.cursor?.startsWith("l_");
   const rank = l ? 0 : 1;
-  const anchorId = query.cursor?.slice(2);
+  const anchorId = useCursor ? query.cursor?.slice(2) : undefined;
   const cursorCreatedAt = !anchorId ? undefined : l
     ? sql`(select cursor_location.created_at from locations cursor_location where cursor_location.id = ${anchorId}
         and cursor_location.universe_id = ${universeId} limit 1)`
@@ -59,23 +81,28 @@ export async function browseWorldPage(ownerId: string, universeId: string, query
     : sql`(${createdAt} > ${cursorCreatedAt} or (${createdAt} = ${cursorCreatedAt} and
       (${id} > ${anchorId} or (${id} = ${anchorId} and ${sourceRank} > ${rank}))))`;
   const [locationRows, recordRows] = await Promise.all([
-    db.select({ id: locations.id, kind: sql<"location">`'location'`, name: locations.name, image: sql<string | null>`(
-      select lv.image_id from location_versions lv where lv.location_id = ${locations.id} order by lv.version_no desc limit 1)`,
-      archivedAt: sql<Date | null>`null`, createdAt: sql<string>`(extract(epoch from ${locations.createdAt}) * 1000000)::bigint`,
-    }).from(locations).innerJoin(universes, eq(locations.universeId, universes.id))
-      .where(and(locationWhere, after(locations.createdAt, locations.id, 0))).orderBy(asc(locations.createdAt), asc(locations.id)).limit(query.limit + 1),
-    db.select({ id: worldRecords.id, kind: worldRecords.kind, name: recordTitle,
-      image: sql<string | null>`(select rv.reference_id from world_record_versions rv where rv.record_id = ${worldRecords.id} order by rv.version_number desc limit 1)`,
-      archivedAt: worldRecords.archivedAt, createdAt: sql<string>`(extract(epoch from ${worldRecords.createdAt}) * 1000000)::bigint`,
-    }).from(worldRecords).innerJoin(universes, eq(worldRecords.universeId, universes.id))
-      .where(and(recordWhere, after(worldRecords.createdAt, worldRecords.id, 1))).orderBy(asc(worldRecords.createdAt), asc(worldRecords.id)).limit(query.limit + 1),
+    includeLocations
+      ? db.select({ id: locations.id, kind: sql<"location">`'location'`, name: locations.name, image: sql<string | null>`(
+        select lv.image_id from location_versions lv where lv.location_id = ${locations.id} order by lv.version_no desc limit 1)`,
+        archivedAt: sql<Date | null>`null`, createdAt: sql<string>`(extract(epoch from ${locations.createdAt}) * 1000000)::bigint`,
+      }).from(locations).innerJoin(universes, eq(locations.universeId, universes.id))
+        .where(and(locationWhere, after(locations.createdAt, locations.id, 0))).orderBy(asc(locations.createdAt), asc(locations.id)).limit(fetchLimit)
+      : Promise.resolve([]),
+    includeRecords
+      ? db.select({ id: worldRecords.id, kind: worldRecords.kind, name: recordTitle,
+        image: sql<string | null>`(select rv.reference_id from world_record_versions rv where rv.record_id = ${worldRecords.id} order by rv.version_number desc limit 1)`,
+        archivedAt: worldRecords.archivedAt, createdAt: sql<string>`(extract(epoch from ${worldRecords.createdAt}) * 1000000)::bigint`,
+      }).from(worldRecords).innerJoin(universes, eq(worldRecords.universeId, universes.id))
+        .where(and(filteredRecordWhere, after(worldRecords.createdAt, worldRecords.id, 1))).orderBy(asc(worldRecords.createdAt), asc(worldRecords.id)).limit(fetchLimit)
+      : Promise.resolve([]),
   ]);
-  const rows = [...locationRows, ...recordRows].sort((a, b) => {
+  const sorted = [...locationRows, ...recordRows].sort((a, b) => {
     const left = BigInt(a.createdAt);
     const right = BigInt(b.createdAt);
     return (left < right ? -1 : left > right ? 1 : 0)
       || a.id.localeCompare(b.id) || (a.kind === "location" ? -1 : b.kind === "location" ? 1 : 0);
-  }).slice(0, query.limit + 1);
+  });
+  const rows = sorted.slice(offset, offset + query.limit + 1);
   const page = rows.slice(0, query.limit);
   const last = page.at(-1);
   const nextCursor = rows.length > query.limit && last ? `${last.kind === "location" ? "l" : "r"}_${last.id}` : null;
@@ -86,6 +113,9 @@ export async function browseWorldPage(ownerId: string, universeId: string, query
       return rest as Omit<typeof row, "createdAt">;
     }),
     total,
+    page: currentPage,
+    totalPages,
+    limit: query.limit,
     counts: { location: locationCountRows[0]?.value ?? 0, ...counts },
     nextCursor,
   };

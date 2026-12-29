@@ -39,7 +39,10 @@ export type WorkerRuntimeDeps<TBoss extends WorkerBossHandle> = {
   processRender: () => Promise<boolean>;
   processExport?: () => Promise<boolean>;
   pruneRateLimits?: () => Promise<number>;
+  runCreditResetSchedules?: () => Promise<number>;
   runPeriodicBillingAndSync?: () => Promise<void>;
+  flushCaches?: () => Promise<unknown>;
+  closeCache?: () => Promise<void>;
   closePool: () => Promise<void>;
   stopSignal: AbortSignal;
   heartbeatIntervalMs?: number;
@@ -76,7 +79,9 @@ export async function runWorkerRuntime<TBoss extends WorkerBossHandle>(
   let totalRestarts = 0;
   let exitCode = 0;
   let lastPruneAt = 0;
+  let lastCreditResetCheckAt = 0;
   let lastPeriodicSyncAt = 0;
+  let lastCacheFlushAt = 0;
 
   function markFatalBossError(error: unknown) {
     logger.error("[generation] Fatal pg-boss schema error detected.", extractErrorInfo(error));
@@ -134,19 +139,24 @@ export async function runWorkerRuntime<TBoss extends WorkerBossHandle>(
     }
   }
 
-  let boss = await deps.startBoss(markFatalBossError);
-  bossHealthy = true;
-  logger.log(
-    boss
-      ? "[generation] Media generation worker ready."
-      : "[worker] Background worker ready (AI generation disabled; billing, render, export, and housekeeping active).",
-  );
-
-  const heartbeatTask = runHeartbeatLoop();
-  const renderTask = runRenderLoop();
-  const exportTask = runExportLoop();
+  let boss: TBoss | null = null;
+  let heartbeatTask: Promise<void> | null = null;
+  let renderTask: Promise<void> | null = null;
+  let exportTask: Promise<void> | null = null;
 
   try {
+    boss = await deps.startBoss(markFatalBossError);
+    bossHealthy = true;
+    logger.log(
+      boss
+        ? "[generation] Media generation worker ready."
+        : "[worker] Background worker ready (AI generation disabled; billing, render, export, and housekeeping active).",
+    );
+
+    heartbeatTask = runHeartbeatLoop();
+    renderTask = runRenderLoop();
+    exportTask = runExportLoop();
+
     while (!lifecycleStop.signal.aborted) {
       if (boss && bossNeedsRestart) {
         bossHealthy = false;
@@ -194,10 +204,22 @@ export async function runWorkerRuntime<TBoss extends WorkerBossHandle>(
             logger.warn("[worker] Rate limit pruning failed.", extractErrorInfo(err));
           });
         }
+        if (deps.runCreditResetSchedules && Date.now() - lastCreditResetCheckAt >= 60_000) {
+          lastCreditResetCheckAt = Date.now();
+          await deps.runCreditResetSchedules().catch((err) => {
+            logger.warn("[worker] Scheduled credit reset check failed.", extractErrorInfo(err));
+          });
+        }
+        if (deps.flushCaches && Date.now() - lastCacheFlushAt >= 60_000) {
+          lastCacheFlushAt = Date.now();
+          await deps.flushCaches().catch((err) => {
+            logger.warn("[worker] Periodic cache flush failed.", extractErrorInfo(err));
+          });
+        }
         if (deps.runPeriodicBillingAndSync && Date.now() - lastPeriodicSyncAt >= 60 * 60_000) {
           lastPeriodicSyncAt = Date.now();
           await deps.runPeriodicBillingAndSync().catch((err) => {
-            logger.warn("[worker] Periodic billing/referral/fal/housekeeping sync failed.", extractErrorInfo(err));
+            logger.warn("[worker] Periodic billing/referral/elevenlabs/housekeeping sync failed.", extractErrorInfo(err));
           });
         }
         bossRestarts = 0;
@@ -214,9 +236,19 @@ export async function runWorkerRuntime<TBoss extends WorkerBossHandle>(
     bossHealthy = false;
     lifecycleStop.abort();
     deps.stopSignal.removeEventListener("abort", onExternalAbort);
-    await Promise.allSettled([heartbeatTask, renderTask, exportTask]);
+    await Promise.allSettled([heartbeatTask, renderTask, exportTask].filter(Boolean));
     if (boss) {
       await boss.stop({ graceful: true, timeout: gracefulStopTimeoutMs }).catch(() => undefined);
+    }
+    if (deps.flushCaches) {
+      await deps.flushCaches().catch((err) => {
+        logger.warn("[worker] Final cache flush failed during shutdown.", extractErrorInfo(err));
+      });
+    }
+    if (deps.closeCache) {
+      await deps.closeCache().catch((err) => {
+        logger.warn("[worker] Redis client shutdown failed.", extractErrorInfo(err));
+      });
     }
     await deps.closePool();
   }

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
+import { Tooltip } from "@/app/studio-tooltip";
 import { FieldCaption } from "@/app/form-fields";
 import { isTitleTrack, type Clip } from "@/modules/timeline/composition";
 import {
@@ -59,9 +60,11 @@ export function TextInspector({ clip, patch, onApplyStyleToAllCaptions }: {
               {fontFamilies.map((font) => <option key={font} value={font}>{t(`font_${font}`)}</option>)}
             </select>
           </label>
-          <button type="button" aria-pressed={style.bold} onClick={() => setStyle({ bold: !style.bold })}>
-            <strong>B</strong>
-          </button>
+          <Tooltip content="Bold">
+            <button type="button" aria-label="Bold" aria-pressed={style.bold} onClick={() => setStyle({ bold: !style.bold })}>
+              <strong>B</strong>
+            </button>
+          </Tooltip>
         </div>
         <div className={styles.presetRow}>
           {textAligns.map((align) => (

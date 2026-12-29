@@ -1,5 +1,5 @@
 import type DodoPayments from "dodopayments";
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import type { Database } from "@/db/connect";
 import {
   appSettings, billingReviews, checkoutIntents, creditGrants, mockSubscriptions,
@@ -321,7 +321,7 @@ export async function reconcileDodoBilling(
     }
   }
 
-  // 3. Reconcile missed refunds/disputes on recent unrevoked one-time TOPUP & PROJECT_PASS grants (90-day dispute window)
+  // 3. Reconcile missed refunds/disputes on recent unrevoked one-time TOPUP grants (90-day dispute window)
   const topupLookback = new Date(now.getTime() - 90 * 86_400_000);
   const topupGrants = await db
     .select({
@@ -330,7 +330,7 @@ export async function reconcileDodoBilling(
     .from(creditGrants)
     .where(and(
       eq(creditGrants.mode, mode),
-      inArray(creditGrants.source, ["TOPUP", "PROJECT_PASS"]),
+      eq(creditGrants.source, "TOPUP"),
       isNotNull(creditGrants.providerPaymentId),
       isNull(creditGrants.revokedAt),
       gte(creditGrants.createdAt, topupLookback),

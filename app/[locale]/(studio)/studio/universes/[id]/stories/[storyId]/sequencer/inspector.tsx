@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import { FieldCaption } from "@/app/form-fields";
 import {
   isTextTrack, isTitleTrack, MAX_DURATION_MS, sourceSpanMs, trackIds,
@@ -129,16 +130,18 @@ export function TrackSolo({ track, patchTrack, disabled }: {
 }) {
   const t = useTranslations("editor");
   return (
-    <button
-      type="button"
-      className={styles.soloBtn}
-      disabled={disabled}
-      aria-pressed={Boolean(track.solo)}
-      aria-label={t(track.solo ? "unsoloTrack" : "soloTrack", { track: track.id })}
-      onClick={() => patchTrack(track, { solo: !track.solo })}
-    >
-      S
-    </button>
+    <Tooltip content={t(track.solo ? "unsoloTrack" : "soloTrack", { track: track.id })}>
+      <button
+        type="button"
+        className={styles.soloBtn}
+        disabled={disabled}
+        aria-pressed={Boolean(track.solo)}
+        aria-label={t(track.solo ? "unsoloTrack" : "soloTrack", { track: track.id })}
+        onClick={() => patchTrack(track, { solo: !track.solo })}
+      >
+        S
+      </button>
+    </Tooltip>
   );
 }
 
@@ -156,6 +159,7 @@ function ClipDetails({
   setTab: (tab: InspectorTab) => void;
 }) {
   const t = useTranslations("editor");
+  const isId = useLocale() === "id";
   const source = media.get(clip.assetId ?? "");
   const track = onTrack(data, clip.trackId);
   const trackIndex = track.findIndex((item) => item.id === clip.id);
@@ -260,6 +264,18 @@ function ClipDetails({
               value={clip.durationMs / 1000} change={(value) => set({ durationMs: Math.round(value * 1000) })} />
             {source?.durationMs && <NumberField label={t("source")} max={maxSourceSec}
               value={clip.sourceMs / 1000} change={(value) => set({ sourceMs: Math.round(value * 1000) })} />}
+            {isVisual && !isAdjustment && (
+              <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+                <FieldCaption>{isId ? "Ritme Adaptive FPS" : "Adaptive FPS Rhythm"}</FieldCaption>
+                <select
+                  value={clip.fpsEffect ?? "normal"}
+                  onChange={(e) => set({ fpsEffect: e.target.value as "normal" | "on_twos" })}
+                >
+                  <option value="normal">{isId ? "On Ones (Normal / Aksi)" : "On Ones (Normal / Action)"}</option>
+                  <option value="on_twos">{isId ? "On Twos (12fps · Dialog / Anime)" : "On Twos (12fps · Quiet / Anime)"}</option>
+                </select>
+              </label>
+            )}
             <div className={styles.swatchRow}>
               <span>{t("clipColorLabel")}</span>
               <button type="button" aria-pressed={!clip.labelColor} onClick={() => set({ labelColor: null })}>{t("none")}</button>

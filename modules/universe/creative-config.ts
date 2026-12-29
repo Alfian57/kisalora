@@ -98,6 +98,11 @@ export const universeCreativeConfigSchema = z.strictObject({
   connectionStatuses: z.array(customTaxonomyItemSchema).max(16).default([]),
   sceneTones: z.array(customTaxonomyItemSchema).max(24).default([]),
   sceneStateFields: z.array(customWorldSectionTemplateSchema).max(12).default([]),
+  masterStyleAssetId: z.uuid().nullable().default(null),
+  filmmakingDefaults: z.strictObject({
+    headlessSheetDefault: z.boolean().default(true),
+    organicRealismDefault: z.boolean().default(true),
+  }).default({ headlessSheetDefault: true, organicRealismDefault: true }),
 });
 
 export type UniverseCreativeConfig = z.input<typeof universeCreativeConfigSchema>;

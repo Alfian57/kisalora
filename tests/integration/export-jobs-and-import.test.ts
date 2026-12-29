@@ -97,7 +97,7 @@ describe("Async Export Jobs & Portable Project Pack ZIP Round-Trip Import Integr
     }).returning();
     await setup.db.update(characters).set({ activeVersionId: active!.id, persona: { summary: "Archivist persona" } }).where(eq(characters.id, charRow!.id));
     await setup.db.insert(characterVersions).values({ characterId: charRow!.id, version: 2, identity: "Draft archivist" });
-    await setup.db.insert(characterReferenceSlots).values({ versionId: active!.id, slot: "front", assetId, notes: "Full body" });
+    await setup.db.insert(characterReferenceSlots).values({ versionId: active!.id, slot: "masterSheet", assetId, notes: "Consolidated master sheet" });
     const [prop] = await setup.db.insert(worldRecords).values({ universeId: project.id, kind: "prop", activeVersion: 1 }).returning();
     const [propVersion] = await setup.db.insert(worldRecordVersions).values({ recordId: prop!.id, version: 1, title: "Seal", approvedAt: new Date() }).returning();
     const [locRow] = await setup.db
@@ -192,7 +192,7 @@ describe("Async Export Jobs & Portable Project Pack ZIP Round-Trip Import Integr
     expect(newChars[0]?.activeVersionId).toBe(newActive.id);
     expect(newVersions.find((version) => version.version === 2)?.approvedAt).toBeNull();
     const [slot] = await setup.db.select().from(characterReferenceSlots).where(eq(characterReferenceSlots.versionId, newActive.id));
-    expect(slot).toMatchObject({ assetId: newAssets[0]!.id, slot: "front" });
+    expect(slot).toMatchObject({ assetId: newAssets[0]!.id, slot: "masterSheet" });
     const [newStory] = await setup.db.select().from(stories).where(eq(stories.universeId, imported.universe.id));
     expect(newStory).toMatchObject({ season: 1, episode: 2 });
     const [newScene] = await setup.db.select().from(scenes).where(eq(scenes.storyId, newStory!.id));
@@ -210,7 +210,8 @@ describe("Async Export Jobs & Portable Project Pack ZIP Round-Trip Import Integr
     const spoofZip = await new Promise<Buffer>((resolveZip, rejectZip) => {
       const zf = new yazl.ZipFile();
       const spoofManifest = {
-        schemaVersion: 1,
+        schemaVersion: 2,
+        complete: true,
         project: { universe: { name: "Spoof Audio Test", description: "", genre: "", projectLanguage: "en" } },
         assets: [{
           id: randomUUID(),
@@ -230,8 +231,8 @@ describe("Async Export Jobs & Portable Project Pack ZIP Round-Trip Import Integr
       zf.outputStream.on("end", () => resolveZip(Buffer.concat(chunks)));
     });
     await expect(importPortableProjectZip(account.id, spoofZip)).rejects.toMatchObject({
-      status: 400,
-      code: "INVALID_MEDIA",
+      status: 415,
+      code: "UNSUPPORTED_MEDIA",
     });
   });
   it("requires explicit agreement to export and import a partial project with missing media", async () => {
@@ -262,7 +263,7 @@ describe("Async Export Jobs & Portable Project Pack ZIP Round-Trip Import Integr
     const { account, project } = await fixture(setup.db);
     await grantPlan(setup.db, account.id, "creator");
     await setup.db.transaction(async (tx) => {
-      const { limits } = await readEffectivePlan(tx, account.id, new Date(), project.id);
+      const { limits } = await readEffectivePlan(tx, account.id);
       await seedVerdant(tx, account.id, project.id, "id", limits, []);
     });
     const preview = await previewPortableExport(setup.db, account.id, project.id);
@@ -276,7 +277,7 @@ describe("Async Export Jobs & Portable Project Pack ZIP Round-Trip Import Integr
     const slots = await setup.db.select().from(characterReferenceSlots)
       .innerJoin(characterVersions, eq(characterReferenceSlots.versionId, characterVersions.id))
       .innerJoin(characters, eq(characterVersions.characterId, characters.id)).where(eq(characters.universeId, id));
-    expect(slots).toHaveLength(30);
+    expect(slots).toHaveLength(6);
     expect(await setup.db.select().from(characterRelationships).where(eq(characterRelationships.universeId, id))).toHaveLength(3);
     expect(await setup.db.select().from(locationConnections).where(eq(locationConnections.universeId, id))).toHaveLength(2);
     const [story] = await setup.db.select().from(stories).where(eq(stories.universeId, id));

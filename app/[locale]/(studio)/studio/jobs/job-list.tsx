@@ -8,6 +8,7 @@ import { ConfirmationButton } from "@/app/confirmation-button";
 import { Icon } from "@/app/studio-icon";
 import styles from "@/app/workspace.module.css";
 import type { Locale } from "@/i18n/routing";
+import { formatAppDateTime } from "@/lib/time/jakarta";
 import type messages from "@/messages/en.json";
 import { jobView, terminalStatuses } from "@/modules/generation/contracts";
 import { getModelRegistryEntry } from "@/modules/generation/model-registry";
@@ -23,6 +24,7 @@ const renderView = z.object({
   outputAssetId: z.uuid(),
   updatedAt: z.iso.datetime(),
   outputReadyAt: z.iso.datetime().nullable(),
+  errorCode: z.string().nullable().optional(),
   watermark: z.boolean().default(false),
 });
 const renderResponse = z.object({ data: renderView });
@@ -40,11 +42,13 @@ function renderActive(job: RenderJob) {
   return job.status === "QUEUED" || job.status === "PROCESSING";
 }
 
-function JobCard({ title, project, status, active, updatedAt, locale, ui, error, children, actions }: {
+function JobCard({ title, project, status, statusCode, active, icon, updatedAt, locale, ui, error, children, actions }: {
   title: string;
   project?: Project;
   status: string;
+  statusCode: string;
   active: boolean;
+  icon: "sparkles" | "film";
   updatedAt: string;
   locale: Locale;
   ui: JobCopy;
@@ -52,20 +56,21 @@ function JobCard({ title, project, status, active, updatedAt, locale, ui, error,
   children?: ReactNode;
   actions?: ReactNode;
 }) {
-  const time = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
-  return <article className={`${styles.panel} ${jobsStyles.card}`}>
+  return <article className={jobsStyles.card}>
     <header className={jobsStyles.head}>
-      <div>
-        <h2 className={styles.cardTitle}>{title}</h2>
-        <p className={styles.cardText}>{project?.name ?? ui.unavailableProject}</p>
+      <div className={jobsStyles.identity}>
+        <Icon name={icon} size={20} className={jobsStyles.jobIcon} />
+        <div>
+          <h2 className={jobsStyles.cardTitle}>{title}</h2>
+          <p className={jobsStyles.updated}>{project?.name ?? ui.unavailableProject}</p>
+        </div>
       </div>
-      <span className={jobsStyles.status} data-active={active} role="status">
-        <span className={jobsStyles.statusDot} aria-hidden="true" />
-        <span>{status}</span>
-      </span>
+      <span className={jobsStyles.status} data-status={statusCode} data-active={active} role="status">{status}</span>
     </header>
-    <p className={jobsStyles.updated}>{ui.updated} · <time dateTime={updatedAt}>{time.format(new Date(updatedAt))} UTC</time></p>
-    {children}
+    <div className={jobsStyles.details}>
+      <p>{ui.updated} · <time dateTime={updatedAt}>{formatAppDateTime(updatedAt, locale)}</time></p>
+      {children}
+    </div>
     {error && <p className={styles.error} role="alert">{error}</p>}
     {actions && <div className={jobsStyles.actions}>{actions}</div>}
   </article>;
@@ -80,6 +85,7 @@ export function GenerationJobCard({ initial, project, copy, ui, locale }: {
 }) {
   const [cancelling, setCancelling] = useState(false);
   const [cannotCancel, setCannotCancel] = useState(false);
+  const [copiedVoiceId, setCopiedVoiceId] = useState(false);
   const endpoint = `/api/v1/generation/jobs/${initial.id}`;
   const { job, setJob, error } = useJobStatus({ initial, schema: generationResponse, endpoint, active: generationActive,
     stopped: cancelling, copy: ui });
@@ -112,7 +118,7 @@ export function GenerationJobCard({ initial, project, copy, ui, locale }: {
   const canCancel = (job.status === "QUEUED" || job.status === "PROCESSING") && !job.cancelRequestedAt;
   const hasResult = Boolean(project && job.assetId && job.status === "COMPLETED");
   return <JobCard title={title} project={project} status={active && job.cancelRequestedAt ? copy.cancelRequested : copy.status[job.status]}
-    active={active} updatedAt={job.updatedAt} locale={locale} ui={ui} error={error}
+    icon="sparkles" statusCode={job.status} active={active} updatedAt={job.updatedAt} locale={locale} ui={ui} error={error}
     actions={(canCancel || hasResult) && <>
       {canCancel && <ConfirmationButton className={styles.secondary} disabled={cancelling || cannotCancel} label={copy.cancel}
         message={ui.cancelMessage} subject={project?.name} onConfirm={cancel} />}
@@ -120,8 +126,38 @@ export function GenerationJobCard({ initial, project, copy, ui, locale }: {
         {copy.openAssets}
       </Link>}
     </>}>
-    <p className={styles.cardText}>{ui.provider} · {job.provider === "mock" ? copy.mock : job.provider === "fal" ? copy.providerFal : job.provider === "openrouter" ? "OpenRouter" : "LLM"}</p>
+    <p className={styles.cardText}>
+      {ui.provider} · {job.provider === "mock"
+        ? copy.mock
+        : job.provider === "elevenlabs"
+          ? copy.providerElevenLabs
+          : job.provider === "vertex"
+            ? "Vertex AI"
+            : job.provider === "alibaba"
+              ? "Alibaba Model Studio"
+              : "LLM"}
+    </p>
     {job.creditsReserved > 0 && <p>{copy.reserved} · {new Intl.NumberFormat(locale).format(job.creditsReserved)}</p>}
+    {job.generatedVoiceId && (
+      <p className={styles.cardText}>
+        {ui.generatedVoiceId}: <code>{job.generatedVoiceId}</code>{" "}
+        <button
+          type="button"
+          className={styles.secondary}
+          onClick={() => {
+            void navigator.clipboard?.writeText(job.generatedVoiceId!).then(() => {
+              setCopiedVoiceId(true);
+              window.setTimeout(() => setCopiedVoiceId(false), 2000);
+            });
+          }}
+        >
+          {copiedVoiceId ? ui.voiceIdCopied : ui.copyVoiceId}
+        </button>
+      </p>
+    )}
+    {job.modelCode === "audio-voice-design" && hasResult && job.assetId && (
+      <audio controls preload="none" src={`/api/v1/assets/${job.assetId}/content`} />
+    )}
     {job.status === "FAILED" && <p>{copy.released}</p>}
     {job.status === "CANCELLED" && <p>{ui.cancelled}</p>}
     {job.status === "RECONCILIATION" && <p>{copy.review}</p>}
@@ -144,11 +180,28 @@ export function RenderJobCard({ initial, universeId, storyId, height, hasRetry, 
 }) {
   const router = useRouter();
   const [retried, setRetried] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const endpoint = "/api/v1/render/jobs";
-  const { job, error } = useJobStatus({ initial, schema: renderResponse, endpoint: `${endpoint}/${initial.id}`, active: renderActive, copy: ui });
+  const { job, setJob, error } = useJobStatus({ initial, schema: renderResponse, endpoint: `${endpoint}/${initial.id}`, active: renderActive, stopped: cancelling, copy: ui });
   const base = `/${locale}/studio/universes/${universeId}`;
+  const active = renderActive(job);
   const ready = Boolean(project && job.status === "COMPLETED" && job.outputReadyAt);
   const canRetry = job.status === "FAILED" && Boolean(project && !project.archived) && !hasRetry && !retried && canRetryStory;
+
+  async function cancelRender() {
+    if (!renderActive(job) || cancelling) return;
+    setCancelling(true);
+    try {
+      const response = await fetch(`${endpoint}/${job.id}/cancel`, { method: "POST" });
+      if (!response.ok) return copy.failed;
+      setJob(renderResponse.parse(await response.json()).data);
+      router.refresh();
+    } catch {
+      return copy.failed;
+    } finally {
+      setCancelling(false);
+    }
+  }
 
   async function retry() {
     try {
@@ -174,9 +227,11 @@ export function RenderJobCard({ initial, universeId, storyId, height, hasRetry, 
     ? `MP4 · ${height}p · ${copy.watermarked}`
     : `MP4 · ${height}p`;
 
-  return <JobCard title={title} project={project} status={copy.status[job.status]} active={renderActive(job)}
-    locale={locale} updatedAt={job.updatedAt} ui={ui} error={error}
+  return <JobCard title={title} project={project} status={copy.status[job.status]} active={active}
+    icon="film" statusCode={job.status} locale={locale} updatedAt={job.updatedAt} ui={ui} error={error}
     actions={project && <>
+      {active && <ConfirmationButton className={styles.secondary} disabled={cancelling} label={ui.cancelRender}
+        message={ui.cancelRenderMessage} subject={project.name} onConfirm={cancelRender} />}
       {storyId && <Link className={styles.secondary} href={studioPath(base, "export", storyId)}>{ui.openTimeline}</Link>}
       {!storyId && <Link className={styles.secondary} href={`${base}/assets${ready ? `?asset=${job.outputAssetId}` : ""}`}>{ui.openProjectAssets}</Link>}
       {ready && <a className={styles.secondary} href={`/api/v1/assets/${job.outputAssetId}/content?download`}>
@@ -184,7 +239,7 @@ export function RenderJobCard({ initial, universeId, storyId, height, hasRetry, 
       </a>}
       {canRetry && <ConfirmationButton className={styles.secondary} label={ui.retry} message={ui.retryMessage} onConfirm={retry} />}
     </>}>
-    {job.status === "FAILED" && <p>{copy.failed}</p>}
+    {job.status === "FAILED" && <p>{job.errorCode === "CANCELLED" ? ui.renderCancelled : copy.failed}</p>}
     {job.status === "COMPLETED" && !ready && <p className={styles.cardText}>{ui.outputUnavailable}</p>}
     {retried && <p role="status">{ui.renderQueued}</p>}
   </JobCard>;

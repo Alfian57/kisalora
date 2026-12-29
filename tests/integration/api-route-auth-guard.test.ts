@@ -66,13 +66,18 @@ const PUBLIC_OR_ALTERNATE_AUTH_ROUTES: Record<string, string> = {
   // MCP stateless transport explicitly rejects SSE GET with 405 Method Not Allowed.
   "GET app/api/v1/mcp/route.ts": "returns 405 Allow: POST, DELETE",
   // MCP stateless transport session termination no-op returning 204.
-  "DELETE app/api/v1/mcp/route.ts": "stateless MCP no-op returning 204",
+  "DELETE app/api/v1/mcp/route.ts": "bearer MCP token auth + origin check returning 204",
   // Guest-accessible support chat widget (uses optional session + signed cookie).
   "GET app/api/v1/support/chat/route.ts": "guest-accessible support chat",
   "POST app/api/v1/support/chat/route.ts": "guest-accessible support chat",
   "DELETE app/api/v1/support/chat/route.ts": "guest-accessible support chat",
   // Serves avatar only if creator profile is public (returns 404 for private profiles when signed out).
   "GET app/api/v1/users/[id]/avatar/route.ts": "public for published creator profiles; private returns 404",
+  // Public opt-in portfolio showcase media (unpublished private universe assets return 404).
+  "GET app/api/v1/public/portfolio/[slug]/[entrySlug]/media/[assetId]/route.ts": "public opt-in portfolio showcase media; unpublished returns 404",
+  "HEAD app/api/v1/public/portfolio/[slug]/[entrySlug]/media/[assetId]/route.ts": "public opt-in portfolio showcase media; unpublished returns 404",
+  // Pre-signup referral code cookie stash so Google OAuth signup preserves ?ref= codes.
+  "POST app/api/v1/referrals/stash/route.ts": "pre-signup referral code cookie stash for OAuth redirects",
 };
 
 function discoverRouteFiles(dir: string): string[] {

@@ -9,7 +9,7 @@ export function FieldCaption({ children, required, informational = false }: {
     <span className="fieldCaption">
       {children}
       {!informational && (required
-        ? <span aria-hidden="true" className="fieldRequired">*</span>
+        ? <span aria-hidden="true" className="fieldRequired" />
         : <span aria-hidden="true" className="fieldOptional" />)}
     </span>
   );

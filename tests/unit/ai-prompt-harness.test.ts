@@ -21,14 +21,14 @@ describe("grouped AI model registry and entitlements", () => {
     const studio = plansCatalog.find((p) => p.code === "studio")!.limits;
 
     expect(isModelAllowedForPlan(explorer, "image-draft")).toBe(true);
-    expect(isModelAllowedForPlan(explorer, "video-seedance-lite-5s")).toBe(true);
-    expect(isModelAllowedForPlan(explorer, "llm-deepseek-v3")).toBe(true);
-    expect(isModelAllowedForPlan(explorer, "video-premium-10s")).toBe(false);
-    expect(isModelAllowedForPlan(explorer, "image-premium")).toBe(false);
+    expect(isModelAllowedForPlan(explorer, "video-preview-4s")).toBe(true);
+    expect(isModelAllowedForPlan(explorer, "llm-qwen-flash")).toBe(true);
+    expect(isModelAllowedForPlan(explorer, "video-veo-pro-8s")).toBe(false);
+    expect(isModelAllowedForPlan(explorer, "image-wan-pro")).toBe(false);
 
-    expect(isModelAllowedForPlan(studio, "video-premium-10s")).toBe(true);
+    expect(isModelAllowedForPlan(studio, "video-veo-pro-8s")).toBe(true);
     expect(requiredPlanForModel("image-draft")).toBe("explorer");
-    expect(requiredPlanForModel("video-premium-10s")).not.toBe("explorer");
+    expect(requiredPlanForModel("video-veo-pro-8s")).toBe("studio");
   });
 });
 
@@ -60,7 +60,7 @@ describe("prompt harness", () => {
             profile: {},
             persona: {},
             imageId: null,
-            slots: [{ slot: "front", assetId: "00000000-0000-0000-0000-000000000004", notes: "Neutral pose" }],
+            slots: [{ slot: "masterSheet", assetId: "00000000-0000-0000-0000-000000000004", notes: "Neutral pose" }],
             relationships: [],
           },
         ],

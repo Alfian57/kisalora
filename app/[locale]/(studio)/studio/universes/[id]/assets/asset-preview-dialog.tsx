@@ -1,12 +1,13 @@
 "use client";
 
-import Link from "next/link";
+import { BrowseLink } from "@/app/browse-link";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import type messages from "@/messages/en.json";
+import { InpaintMaskDialog } from "./inpaint-mask-dialog";
 import css from "./assets.module.css";
 
 export type PreviewAssetItem = {
@@ -30,6 +31,8 @@ export function AssetPreviewDialog({
   copy,
   approvedLabel,
   draftLabel,
+  canInpaint = false,
+  provider = "mock",
   onClose,
   onNavigate,
   onToggleSelect,
@@ -41,18 +44,23 @@ export function AssetPreviewDialog({
   copy: typeof messages.assets;
   approvedLabel: string;
   draftLabel: string;
+  canInpaint?: boolean;
+  provider?: "mock" | "live";
   onClose: () => void;
   onNavigate: (nextId: string) => void;
   onToggleSelect: (id: string) => void;
 }) {
+  const isId = useLocale() === "id";
   const dCopy = useTranslations("dialogs");
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [zoomed, setZoomed] = useState(false);
+  const [inpaintOpen, setInpaintOpen] = useState(false);
   const [prevActiveId, setPrevActiveId] = useState(activeId);
 
   if (activeId !== prevActiveId) {
     setPrevActiveId(activeId);
     setZoomed(false);
+    setInpaintOpen(false);
   }
 
   const index = activeId ? items.findIndex((item) => item.id === activeId) : -1;
@@ -211,7 +219,7 @@ export function AssetPreviewDialog({
         <div className={css.previewFootGroup}>
           <button
             type="button"
-            className={isSelected ? css.bulkBtnPrimary : css.bulkBtn}
+            className={isSelected ? css.bulkBtnActive : css.bulkBtn}
             aria-pressed={isSelected}
             onClick={() => onToggleSelect(item.id)}
           >
@@ -219,8 +227,8 @@ export function AssetPreviewDialog({
             <span>{isSelected ? copy.selected : copy.selectItem}</span>
           </button>
           {item.id !== currentInspectorId && (
-            <Link
-              href={item.detailHref}
+            <BrowseLink
+              changes={{ asset: item.id }}
               prefetch={false}
               className={css.bulkBtn}
               style={{ textDecoration: "none" }}
@@ -228,11 +236,21 @@ export function AssetPreviewDialog({
             >
               <Icon name="sliders" size={14} />
               <span>{copy.viewDetails}</span>
-            </Link>
+            </BrowseLink>
           )}
         </div>
 
         <div className={css.previewFootGroup}>
+          {canInpaint && item.assetType === "image" && item.approved && !item.archived && (
+            <button
+              type="button"
+              className={css.bulkBtn}
+              onClick={() => setInpaintOpen(true)}
+            >
+              <Icon name="sparkles" size={14} />
+              <span>{isId ? "Mask Inpaint" : "Mask Inpaint"}</span>
+            </button>
+          )}
           <a
             href={`${src}?download`}
             className={css.bulkBtn}
@@ -243,6 +261,15 @@ export function AssetPreviewDialog({
           </a>
         </div>
       </footer>
+      {inpaintOpen && canInpaint && item.assetType === "image" && item.approved && !item.archived && (
+        <InpaintMaskDialog
+          open={inpaintOpen}
+          assetId={item.id}
+          assetName={item.name}
+          provider={provider}
+          onClose={() => setInpaintOpen(false)}
+        />
+      )}
     </dialog>,
     document.body,
   );

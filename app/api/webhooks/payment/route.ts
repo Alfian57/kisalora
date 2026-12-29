@@ -3,6 +3,8 @@ import { ApiError } from "@/lib/api-error";
 import { getPaymentProviderMode, paymentAvailable } from "@/lib/config";
 import { apiResponse } from "@/lib/http";
 import { assertWritesEnabled } from "@/lib/maintenance";
+import { resolveClientIp } from "@/lib/net/client-ip";
+import { enforceDbRateLimit } from "@/lib/rate-limit";
 import { processDodoWebhook } from "@/modules/billing/service";
 
 const maximumWebhookBytes = 1_000_000;
@@ -44,6 +46,12 @@ export async function POST(request: Request) {
   if (!paymentAvailable() || (mode !== "test" && mode !== "live")) return new Response(null, { status: 404 });
   return apiResponse(async () => {
     await assertWritesEnabled();
+    const ip = resolveClientIp(request.headers) ?? "unknown";
+    await enforceDbRateLimit({
+      key: `webhook:dodo:${ip}`,
+      max: 120,
+      windowSeconds: 60,
+    });
     return processDodoWebhook(getDatabase(), await readWebhookBody(request), request.headers);
   });
 }

@@ -14,8 +14,8 @@ import css from "./production.module.css";
 export type Option = { value: string; label: string };
 export const mediaPath = (id: string) => `/api/v1/assets/${id}/content`;
 
-export function Still({ id, alt, icon = "image" }: { id?: string | null; alt: string; icon?: IconName }) {
-  return id ? <Image src={mediaPath(id)} alt={alt} fill unoptimized /> : <Icon name={icon} size={26} />;
+export function Still({ id, alt, icon = "image", size = 24 }: { id?: string | null; alt: string; icon?: IconName; size?: number }) {
+  return id ? <Image src={mediaPath(id)} alt={alt} fill unoptimized /> : <Icon name={icon} size={size} />;
 }
 
 export function Field({ name, title, value, max = 400, multiline, required, number, options, disabled, pattern }: {
@@ -28,7 +28,7 @@ export function Field({ name, title, value, max = 400, multiline, required, numb
   return <label>
     <FieldCaption required={required}>{title}</FieldCaption>
     {options ? <select {...attrs}>
-      <option value="" disabled={required}>{t("noReference")}</option>
+      <option value="" disabled={required}>{required ? t("selectPlaceholder", { field: title.toLocaleLowerCase() }) : t("noReference")}</option>
       {options.map((row) => <option key={row.value} value={row.value}>{row.label}</option>)}
     </select> : multiline ? <textarea rows={3} maxLength={max} placeholder={placeholder} {...attrs} />
       : number !== undefined ? <input type="number" min={number} max={max} placeholder={placeholder} {...attrs} />

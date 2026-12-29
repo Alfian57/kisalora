@@ -7,6 +7,7 @@ import styles from "@/app/workspace.module.css";
 import { getDatabase } from "@/db/client";
 import { requireAccount } from "@/lib/auth/session";
 import { ApiError } from "@/lib/api-error";
+import { formatAppDateTime } from "@/lib/time/jakarta";
 import { checkoutStates } from "@/modules/billing/contracts";
 import { readCheckout } from "@/modules/billing/service";
 import { localizedPrice } from "@/modules/plans/pricing-display";
@@ -17,7 +18,7 @@ import { BillingAction } from "../../billing-actions";
 export const instant = false;
 
 export default async function CheckoutPage({ params }: PageProps<"/[locale]/studio/billing/checkout/[id]">) {
-  const [locale, { billing: copy, projectPass }, t, pricing, format, { id }] = await Promise.all([
+  const [locale, { billing: copy }, t, pricing, format, { id }] = await Promise.all([
     getLocale(),
     getMessages(),
     getTranslations("billing"),
@@ -34,7 +35,7 @@ export default async function CheckoutPage({ params }: PageProps<"/[locale]/stud
     throw error;
   });
   const state = z.enum(checkoutStates).parse(intent.status);
-  const name = checkoutName(intent, { projectPass: projectPass.title, plan: pricing, pack: (code) => t(`packs.${code}`) });
+  const name = checkoutName(intent, { plan: pricing, pack: (code) => t(`packs.${code}`) });
   const expired = state === "PENDING" && intent.expiresAt <= new Date();
   const statusKey = expired ? "EXPIRED" : state;
   const statusLabel = expired ? copy.expired : t(`status.${state}`);
@@ -73,8 +74,7 @@ export default async function CheckoutPage({ params }: PageProps<"/[locale]/stud
         <header className={css.checkoutHead}>
           <div className={css.checkoutTopMeta}>
             <span className={css.statusIndicator} data-status={statusKey} role="status">
-              <span className={css.statusDot} aria-hidden="true" />
-              <span>{statusLabel}</span>
+              {statusLabel}
             </span>
             <span className={css.checkoutOrderId}>#{intent.id.slice(0, 8)}</span>
           </div>
@@ -106,7 +106,7 @@ export default async function CheckoutPage({ params }: PageProps<"/[locale]/stud
           </div>
           <div className={css.summaryRow}>
             <dt>{isId ? "Dibuat" : "Created"}</dt>
-            <dd>{format.dateTime(intent.createdAt, { dateStyle: "medium", timeStyle: "short" })}</dd>
+            <dd>{formatAppDateTime(intent.createdAt, isId ? "id" : "en")}</dd>
           </div>
           {hasDiscount && (
             <>
@@ -118,9 +118,26 @@ export default async function CheckoutPage({ params }: PageProps<"/[locale]/stud
                 <dt>Voucher ({intent.voucherCode})</dt>
                 <dd>-{formatUsd(intent.discountCents)}</dd>
               </div>
+              {intent.priceCents === 0 && (
+                <div className={css.summaryRow}>
+                  <dt>{isId ? "Pajak eksternal" : "External tax"}</dt>
+                  <dd>{formatUsd(0)}</dd>
+                </div>
+              )}
             </>
           )}
         </dl>
+
+        {intent.kind === "subscription" && intent.priceCents === 0 && state === "PENDING" && (
+          <p className={css.reviewBanner} role="note">
+            <Icon name="lock" size={16} />
+            <span>
+              {isId
+                ? "Tagihan hari ini $0,00 (tanpa pajak eksternal). Metode pembayaran tetap wajib didaftarkan untuk mengaktifkan langganan dan perpanjangan otomatis bulan berikutnya."
+                : "$0.00 due today (zero external tax). A valid payment method is still required to activate your subscription and enable automatic billing on the next cycle."}
+            </span>
+          </p>
+        )}
 
         {hasActions && (
           <div className={css.checkoutActions}>
@@ -137,8 +154,10 @@ export default async function CheckoutPage({ params }: PageProps<"/[locale]/stud
               <BillingAction
                 copy={copy}
                 path={path}
-                body={{ action: "confirm" }}
-                label={copy.pay}
+                body={{ action: "confirm", paymentMethodConfirmed: true }}
+                label={intent.kind === "subscription" && intent.priceCents === 0
+                  ? (isId ? "Simpan Metode Pembayaran & Aktifkan ($0)" : "Save Payment Method & Activate ($0)")
+                  : copy.pay}
                 variant="primary"
               />
             )}

@@ -7,7 +7,6 @@ import {
   billingReviews,
   characters,
   characterVersions,
-  projectPasses,
   projectTemplates,
   scenes,
   shots,
@@ -17,8 +16,6 @@ import {
   user,
 } from "@/db/schema";
 import { commitAssetBuffer } from "@/modules/asset/storage";
-import { createProjectPassCheckout, listActiveProjectPasses } from "@/modules/billing/project-pass";
-import { simulateCheckout } from "@/modules/billing/service";
 import { expireAndReadCredit, grantCredit } from "@/modules/credit/ledger";
 import {
   deleteMarketplaceListing,
@@ -52,7 +49,7 @@ vi.mock("@/db/client", () => ({
   },
 }));
 
-describe("Phase 4 Integration: Marketplace, One-Project Pass, Visual Consistency & Team Workspaces", () => {
+describe("Phase 4 Integration: Marketplace, Visual Consistency & Team Workspaces", () => {
   let setup: Awaited<ReturnType<typeof startTestDatabase>>;
 
   beforeAll(async () => {
@@ -196,58 +193,6 @@ describe("Phase 4 Integration: Marketplace, One-Project Pass, Visual Consistency
     await expect(
       purchaseMarketplaceListing(frozenBuyer.account.id, listing.id, `frozen-${randomUUID()}`),
     ).rejects.toMatchObject({ status: 403, code: "BILLING_REVIEW" });
-  });
-
-  it("elevates ONLY the target universe to Creator capabilities via One-Project Pass", async () => {
-    const { account, project: universeA } = await fixture(setup.db);
-    const [universeB] = await setup.db
-      .insert(universes)
-      .values({ ownerUserId: account.id, name: "Unboosted Project", projectLanguage: "en" })
-      .returning();
-
-    const passRes = await createProjectPassCheckout(
-      setup.db,
-      account.id,
-      { universeId: universeA.id, locale: "en" },
-      `pass-${randomUUID()}`,
-    );
-    expect(passRes.status).toBe("PAID");
-    expect(passRes.credits).toBe(300);
-
-    const activePasses = await listActiveProjectPasses(setup.db, account.id);
-    expect(activePasses).toHaveLength(1);
-    expect(activePasses[0]?.universeId).toBe(universeA.id);
-
-    await setup.db.transaction(async (tx) => {
-      const planA = await readEffectivePlan(tx, account.id, new Date(), universeA.id);
-      const planB = await readEffectivePlan(tx, account.id, new Date(), universeB!.id);
-
-      expect(planA.projectPassActive).toBe(true);
-      expect(planA.limits.maxRenderHeight).toBe(1080);
-      expect(planA.limits.renderWatermark).toBe(false);
-      expect(planA.limits.aiAutoCaption).toBe(true);
-
-      expect(planB.projectPassActive).toBe(false);
-      expect(planB.limits.maxRenderHeight).toBe(720);
-      expect(planB.limits.renderWatermark).toBe(true);
-      expect(planB.limits.aiAutoCaption).toBe(false);
-    });
-
-    // Refund immediately revokes the One-Project Pass & restores base Explorer limits
-    await simulateCheckout(setup.db, account.id, passRes.intentId, "refund");
-    const [revokedRow] = await setup.db
-      .select()
-      .from(projectPasses)
-      .where(eq(projectPasses.checkoutIntentId, passRes.intentId));
-    expect(revokedRow?.revokedAt).not.toBeNull();
-    expect(await listActiveProjectPasses(setup.db, account.id)).toHaveLength(0);
-
-    await setup.db.transaction(async (tx) => {
-      const planAfterRefund = await readEffectivePlan(tx, account.id, new Date(), universeA.id);
-      expect(planAfterRefund.projectPassActive).toBe(false);
-      expect(planAfterRefund.limits.renderWatermark).toBe(true);
-      expect(planAfterRefund.limits.aiAutoCaption).toBe(false);
-    });
   });
 
   it("runs deterministic Visual AI Consistency Analysis on shot vs character reference image", async () => {

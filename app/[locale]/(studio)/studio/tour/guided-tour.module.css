@@ -1,38 +1,54 @@
 .overlay {
   position: fixed;
   inset: 0;
-  z-index: 950;
+  z-index: 10050;
   pointer-events: auto;
 }
 
 .backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(5, 11, 9, 0.72);
+  background: rgba(5, 11, 9, 0.74);
   pointer-events: auto;
+}
+
+.maskSvg {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
 .highlight {
   position: fixed;
-  border-radius: 10px;
-  box-shadow: 0 0 0 9999px rgba(5, 11, 9, 0.74), 0 0 0 2px #d4af37, 0 0 24px rgba(212, 175, 55, 0.45);
+  box-sizing: border-box;
+  border: 2px solid var(--studio-accent, #d6b56e);
+  box-shadow: 0 0 0 1px rgba(6, 12, 9, 0.78), 0 0 20px rgba(214, 181, 110, 0.38);
   pointer-events: none;
-  transition: top 0.2s ease, left 0.2s ease, width 0.2s ease, height 0.2s ease;
+}
+
+.highlight[data-stepping="true"] {
+  transition: top 0.16s ease, left 0.16s ease, width 0.16s ease, height 0.16s ease;
 }
 
 .card {
   position: fixed;
-  z-index: 960;
+  z-index: 10060;
   width: min(368px, calc(100vw - 24px));
   background: #11201a;
   color: #f6f2e9;
-  border: 1px solid rgba(212, 175, 55, 0.55);
+  border: 1px solid rgba(214, 181, 110, 0.55);
   border-radius: 12px;
   padding: 15px 16px;
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.56);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.58);
   display: grid;
   gap: 10px;
-  transition: top 0.18s ease, left 0.18s ease;
+  outline: none;
+}
+
+.card[data-stepping="true"] {
+  transition: top 0.16s ease, left 0.16s ease;
 }
 
 .cardHeader {
@@ -54,7 +70,7 @@
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: #d4af37;
+  color: var(--studio-accent, #d6b56e);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -83,8 +99,8 @@
 }
 
 .closeBtn:hover {
-  border-color: rgba(212, 175, 55, 0.65);
-  color: #d4af37;
+  border-color: rgba(214, 181, 110, 0.65);
+  color: var(--studio-accent, #d6b56e);
 }
 
 .title {
@@ -124,12 +140,12 @@
 }
 
 .dot:hover {
-  background: rgba(212, 175, 55, 0.6);
+  background: rgba(214, 181, 110, 0.6);
 }
 
 .dotActive {
   width: 18px;
-  background: #d4af37;
+  background: var(--studio-accent, #d6b56e);
 }
 
 .actions {
@@ -162,9 +178,9 @@
 }
 
 .btnPrimary {
-  background: #d4af37;
+  background: var(--studio-accent, #d6b56e);
   color: #0b1612;
-  border-color: #d4af37;
+  border-color: var(--studio-accent, #d6b56e);
   font-weight: 600;
 }
 
@@ -178,27 +194,9 @@
   text-decoration: underline;
 }
 
-.replayBtn {
-  border-radius: 999px;
-  width: 30px;
-  height: 30px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid rgba(212, 175, 55, 0.45);
-  background: rgba(17, 32, 26, 0.85);
-  color: #f6f2e9;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-@media (max-width: 600px) {
-  .card {
-    left: 12px !important;
-    right: 12px !important;
-    bottom: 12px !important;
-    top: auto !important;
-    width: auto;
+@media (prefers-reduced-motion: reduce) {
+  .highlight[data-stepping="true"],
+  .card[data-stepping="true"] {
+    transition: none;
   }
 }

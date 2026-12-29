@@ -8,8 +8,8 @@
 
 .settingsPage {
   margin: 0 auto;
-  width: min(1040px, 100%);
-  padding: clamp(18px, 2.6vw, 34px) clamp(16px, 2.6vw, 38px) 64px;
+  width: min(1480px, 100%);
+  padding: clamp(18px, 2.4vw, 32px) clamp(16px, 2.6vw, 38px) 64px;
   display: grid;
   gap: 18px;
 }
@@ -133,24 +133,16 @@
   gap: 6px;
 }
 
-.statusDot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--studio-muted);
-  flex: none;
+.statusTextOk {
+  color: var(--studio-green);
 }
 
-.statusDotOk {
-  background: var(--studio-green);
+.statusTextActive {
+  color: var(--studio-accent);
 }
 
-.statusDotActive {
-  background: var(--studio-accent);
-}
-
-.statusDotErr {
-  background: var(--studio-danger, #e07668);
+.statusTextErr {
+  color: var(--studio-danger, #e07668);
 }
 
 .pipelineStrip {
@@ -199,7 +191,6 @@
   padding: 10px 12px;
   border-radius: 8px;
   border: 1px solid var(--studio-border);
-  border-left: 3px solid var(--studio-border);
   background: var(--studio-bg);
   color: var(--studio-text);
   text-decoration: none;
@@ -207,13 +198,12 @@
 }
 
 .pipelineStep:hover {
-  border-color: color-mix(in srgb, var(--studio-accent) 55%, var(--studio-border));
-  border-left-color: var(--studio-accent);
-  background: #1a1f21;
+  border-color: #3a604b;
+  background: var(--studio-active);
 }
 
 .pipelineStepDone {
-  border-left-color: var(--studio-green);
+  border-color: color-mix(in srgb, var(--studio-green) 42%, var(--studio-border));
 }
 
 .pipelineStepNum {
@@ -340,14 +330,7 @@
   gap: 8px;
 }
 
-.kpiIcon {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  background: #1d2d25;
-  border: 1px solid #324a3e;
+.kpiIconPlain {
   color: var(--studio-green);
   flex: none;
 }
@@ -823,14 +806,7 @@
 }
 
 .activityBoxEmptyIcon {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
   flex: none;
-  border-radius: 8px;
-  background: #1a2420;
-  border: 1px solid #2d4237;
   color: var(--studio-green);
 }
 
@@ -896,9 +872,6 @@
   place-items: center;
   width: 46px;
   height: 46px;
-  border-radius: 12px;
-  background: #1a2420;
-  border: 1px solid #2d4237;
   color: var(--studio-green);
   margin-bottom: 2px;
 }
@@ -906,7 +879,6 @@
 .emptyStateCompact .emptyIcon {
   width: 38px;
   height: 38px;
-  border-radius: 10px;
 }
 
 .emptyState strong {

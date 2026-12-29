@@ -34,15 +34,17 @@ import { assertApprovedReference } from "@/modules/story/references";
 import { getStory } from "@/modules/story/service";
 import { editUniverseContent } from "@/modules/universe/service";
 import { llmBudgetQuote } from "./budget";
+import { getEffectiveProviderConfig } from "./providers/config-store";
 import { submitJob } from "./service";
 import { sceneTaskSchema, type GroundedContext } from "./scene-task";
 import { getModelRegistryEntry } from "./model-registry";
 import { getLlmProviderMode } from "./providers/llm";
 import {
+  sceneGeneratePreviewInput,
   sceneResultSchema,
   type SceneResult,
   type SceneGenerateCommitInput,
-  type SceneGeneratePreviewInput,
+  type SceneGeneratePreviewRawInput,
 } from "./scene-contracts";
 
 async function storyStamp(tx: Transaction, storyId: string) {
@@ -60,8 +62,9 @@ async function storyStamp(tx: Transaction, storyId: string) {
 export async function quoteGeneratedScene(
   ownerId: string,
   storyId: string,
-  input: SceneGeneratePreviewInput,
+  rawInput: SceneGeneratePreviewRawInput,
 ) {
+  const input = sceneGeneratePreviewInput.parse(rawInput);
   if (!generationAvailable()) {
     throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
   }
@@ -94,7 +97,7 @@ export async function quoteGeneratedScene(
     const [{ recent }] = await tx.select({ recent: count() }).from(generationQuotes)
       .where(and(eq(generationQuotes.ownerUserId, ownerId), gt(generationQuotes.createdAt, new Date(now.getTime() - 60000))));
     if (recent >= 30) throw new ApiError(429, "RATE_LIMITED", "errors.rateLimited", 60);
-    const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now, story.universeId);
+    const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now);
     await enforceAccountCapacity(tx, ownerId, limits);
     if (!limits.aiSceneGenerator || !isModelAllowedForPlan(limits, input.modelCode)) {
       throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
@@ -247,11 +250,26 @@ export async function quoteGeneratedScene(
       storyStamp: stamp, endpoint: catalogModel.endpoint || registry.endpoint,
       remainingSceneSlots: Math.max(0, limits.scenes - usedScenes), maxShotsPerScene: limits.shots,
     });
-    const providerCost = llmMode === "mock" ? null : llmBudgetQuote(catalogModel.estimatedCostMicroUsd ?? registry.estimatedCostMicroUsd, 2);
+    const targetProvider = catalogModel.provider || registry.provider;
+    const providerMode = llmMode === "live" ? targetProvider : "mock";
+    let providerCost: number | null = null;
+    if (llmMode === "live") {
+      if (targetProvider !== "vertex" && targetProvider !== "alibaba") {
+        throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
+      }
+      const providerCfg = await getEffectiveProviderConfig(tx, targetProvider);
+      if (!providerCfg.enabled) throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+      providerCost = llmBudgetQuote(
+        catalogModel.estimatedCostMicroUsd ?? registry.estimatedCostMicroUsd,
+        2,
+        targetProvider,
+        providerCfg.maxJobMicroUsd,
+      );
+    }
     const [quote] = await tx.insert(generationQuotes).values({
       ownerUserId: ownerId, universeId: story.universeId, modelCode: input.modelCode,
-      modelVersion: catalogModel.version, kind: "llm", providerMode: llmMode,
-      providerConsentVersion: llmMode === "mock" ? null : "llm-processing-v1",
+      modelVersion: catalogModel.version, kind: "llm", providerMode,
+      providerConsentVersion: llmMode === "mock" ? null : "ai-providers-v2",
       parameters: { prompt: input.prompt, feature: "scene", language: input.language, storyId },
       taskInput: task, contextDigest: stamp, prompt: compiled.compiledPrompt,
       compiledPrompt: compiled.compiledPrompt, negativePrompt: compiled.negativePrompt,
@@ -260,7 +278,7 @@ export async function quoteGeneratedScene(
       expiresAt: new Date(now.getTime() + 300_000), createdAt: now,
     }).returning({ id: generationQuotes.id });
     return { quoteId: quote.id, creditAmount: catalogModel.credits, availableCredits: balance.available,
-      canGenerate: balance.available >= catalogModel.credits, provider: llmMode,
+      canGenerate: balance.available >= catalogModel.credits, provider: providerMode,
       shotCount: normalizedInput.shotCount };
   });
 }
@@ -275,13 +293,28 @@ export async function enqueueScene(ownerId: string, storyId: string, quoteId: st
 }
 
 // Kept for server-side callers that require the completed blueprint in a single operation.
-export async function previewGeneratedScene(ownerId: string, storyId: string, input: SceneGeneratePreviewInput) {
+export async function previewGeneratedScene(ownerId: string, storyId: string, input: SceneGeneratePreviewRawInput) {
   const quote = await quoteGeneratedScene(ownerId, storyId, input);
   const accepted = await enqueueScene(ownerId, storyId, quote.quoteId, randomUUID());
+  const db = getDatabase();
   const { processGeneration } = await import("./worker");
-  await processGeneration(getDatabase(), accepted.jobId);
-  const [job] = await getDatabase().select({ result: generationJobs.result }).from(generationJobs).where(eq(generationJobs.id, accepted.jobId));
-  return { ...sceneResultSchema.parse(job?.result), jobId: accepted.jobId };
+  await processGeneration(db, accepted.jobId);
+  let job: { status: string; result: unknown } | undefined;
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    [job] = await db
+      .select({ status: generationJobs.status, result: generationJobs.result })
+      .from(generationJobs)
+      .where(eq(generationJobs.id, accepted.jobId))
+      .limit(1);
+    if (!job || job.status === "COMPLETED" || job.status === "FAILED" || job.status === "CANCELLED") break;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  const parsed = sceneResultSchema.safeParse(job?.result);
+  if (!job || job.status !== "COMPLETED" || !parsed.success) {
+    throw new ApiError(502, "GENERATION_FAILED", "errors.unavailable");
+  }
+  return { ...parsed.data, jobId: accepted.jobId };
 }
 
 export async function commitGeneratedScene(
@@ -367,6 +400,8 @@ export async function commitGeneratedScene(
       title: blueprint.title,
       summary: blueprint.summary,
       locationVersionId: blueprint.locationVersionId,
+      cameraAngleMode: blueprint.cameraAngleMode ?? "auto",
+      cameraAngle: blueprint.cameraAngle ?? null,
       before: inheritedBefore,
       after: blueprint.after,
       transition: blueprint.transition,
@@ -386,7 +421,15 @@ export async function commitGeneratedScene(
         camera: shot.camera,
         durationMs: clampedDurationMs,
         characterVersionId: shot.characterVersionId,
-        production: { status: "draft", screenDirection: shot.screenDirection, castVersionIds: [...new Set((shot.castVersionIds ?? []).filter((id) => id !== shot.characterVersionId))] },
+        production: {
+          status: "draft",
+          cameraAngleMode: blueprint.cameraAngleMode ?? "auto",
+          cameraAngle: shot.cameraAngle ?? blueprint.cameraAngle ?? undefined,
+          cameraMovement: shot.cameraMovement ?? undefined,
+          cameraLens: shot.cameraLens ?? undefined,
+          screenDirection: shot.screenDirection,
+          castVersionIds: [...new Set((shot.castVersionIds ?? []).filter((id) => id !== shot.characterVersionId))],
+        },
       }).returning({ id: shots.id });
       createdShotIds.push(createdShot.id);
 

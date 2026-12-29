@@ -20,7 +20,7 @@ export function AssetsAiTrigger({
   path: string;
   planCode: string;
   limits: PlanLimits;
-  provider: "mock" | "fal";
+  provider: "mock" | "live";
   editable: boolean;
   images: Array<{ id: string; title: string }>;
 }) {

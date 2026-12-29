@@ -1,11 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
-import type { Result } from "@fal-ai/client";
 import type DodoPayments from "dodopayments";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import dodoPaymentFixture from "../fixtures/providers/dodo-payment-succeeded.json";
-import falAudioFixture from "../fixtures/providers/fal-audio-result.json";
-import falImageFixture from "../fixtures/providers/fal-image-result.json";
-import falVideoFixture from "../fixtures/providers/fal-video-result.json";
 import {
   checkoutReturnUrl,
   dodoHostedUrl,
@@ -14,29 +10,11 @@ import {
   validateDodoDiscount,
   validateDodoProduct,
 } from "@/modules/billing/dodo-provider";
+import { modelRegistry } from "@/modules/generation/model-registry";
 
-const falMocks = vi.hoisted(() => ({
-  subscribeToStatus: vi.fn(async () => undefined),
-  result: vi.fn<() => Promise<Result<unknown>>>(),
-}));
-
-vi.mock("@fal-ai/client", () => ({
-  createFalClient: () => ({
-    queue: {
-      subscribeToStatus: falMocks.subscribeToStatus,
-      result: falMocks.result,
-    },
-    storage: { upload: vi.fn() },
-  }),
-}));
-
-import { waitForFalResult } from "@/modules/generation/providers/fal";
-
-describe("provider SDK contract tests (Dodo Payments & fal.ai)", () => {
+describe("provider SDK contract tests (Dodo Payments & ElevenLabs)", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
-    falMocks.result.mockReset();
-    falMocks.subscribeToStatus.mockClear();
   });
 
   it("unwraps Dodo payment.succeeded fixture through real unwrapDodoWebhook and matches SDK read fields", () => {
@@ -301,25 +279,16 @@ describe("provider SDK contract tests (Dodo Payments & fal.ai)", () => {
     }
   });
 
-  it.each([
-    { label: "image", fixture: falImageFixture, expectedUrl: "https://v3.fal.media/files/example/output.png" },
-    { label: "video", fixture: falVideoFixture, expectedUrl: "https://v3.fal.media/files/example/output.mp4" },
-    { label: "audio", fixture: falAudioFixture, expectedUrl: "https://v3.fal.media/files/example/output.mp3" },
-  ])("parses fal.ai $label Result fixture via waitForFalResult", async ({ fixture, expectedUrl }) => {
-    vi.stubEnv("FAL_KEY", "test-fal-key");
-    falMocks.result.mockResolvedValueOnce(fixture satisfies Result<unknown>);
-    await expect(waitForFalResult("fal-ai/test-endpoint", fixture.requestId)).resolves.toBe(expectedUrl);
-    expect(falMocks.subscribeToStatus).toHaveBeenCalledWith(
-      "fal-ai/test-endpoint",
-      expect.objectContaining({ requestId: fixture.requestId, mode: "polling" }),
-    );
-  });
-
-  it("rejects fal.ai results missing a media output URL", async () => {
-    vi.stubEnv("FAL_KEY", "test-fal-key");
-    falMocks.result.mockResolvedValueOnce({ requestId: "req_empty", data: {} });
-    await expect(waitForFalResult("fal-ai/test-endpoint", "req_empty")).rejects.toThrow(
-      "fal.ai result did not include an output file.",
-    );
+  it("registers all image, video, and audio media models across Vertex AI, Alibaba Model Studio, and ElevenLabs with zero fal.ai or OpenRouter references", () => {
+    const mediaModels = modelRegistry.filter((m) => m.kind !== "llm");
+    const allowedMediaProviders = new Set(["elevenlabs", "vertex", "alibaba"]);
+    expect(mediaModels.length).toBe(27);
+    for (const model of mediaModels) {
+      expect(allowedMediaProviders.has(model.provider)).toBe(true);
+      expect(model.endpoint.startsWith(`${model.provider}/`)).toBe(true);
+      expect(model.endpoint).not.toContain("fal-ai/");
+      expect(model.endpoint).not.toContain("openrouter");
+      expect(model.capabilities.operation).toBeTruthy();
+    }
   });
 });

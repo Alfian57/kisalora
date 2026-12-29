@@ -13,6 +13,7 @@ export function GET(request: Request) {
       category: url.searchParams.get("category") ?? undefined,
       q: url.searchParams.get("q") ?? undefined,
       cursor: url.searchParams.get("cursor") ?? undefined,
+      page: url.searchParams.get("page") ?? undefined,
       limit: url.searchParams.get("limit") ?? undefined,
     });
     const [metrics, list] = await Promise.all([

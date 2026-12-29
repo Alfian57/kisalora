@@ -114,6 +114,7 @@
 }
 
 .thumb {
+  position: relative;
   display: grid;
   place-items: center;
   width: 34px;
@@ -123,7 +124,12 @@
   border-radius: 7px;
   border: 1px solid var(--studio-border);
   background: var(--studio-panel);
-  color: var(--studio-muted);
+  color: var(--studio-green);
+}
+
+.thumb[data-empty="true"] {
+  border: 0;
+  background: transparent;
 }
 
 .meta {
@@ -171,11 +177,17 @@
   gap: 4px;
 }
 
+.contextHeaderActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .iconBtn {
   display: inline-grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
@@ -205,6 +217,9 @@
 }
 
 .peekVisual {
+  position: relative;
+  display: grid;
+  place-items: center;
   width: 68px;
   height: 68px;
   flex: none;
@@ -212,6 +227,12 @@
   border-radius: 10px;
   border: 1px solid var(--studio-border);
   background: var(--studio-bg);
+  color: var(--studio-green);
+}
+
+.peekVisual[data-empty="true"] {
+  border: 0;
+  background: transparent;
 }
 
 .peekMeta {

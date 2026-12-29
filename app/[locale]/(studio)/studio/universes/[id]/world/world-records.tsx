@@ -1,14 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
+import { StudioPagination } from "@/app/studio-pagination";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { Tooltip } from "@/app/studio-tooltip";
 import { FieldCaption } from "@/app/form-fields";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { useBrowseUrl } from "@/app/browse-url";
 import { BrowseSearchInput } from "@/app/browse-search-input";
+import dialogStyles from "@/app/dialog.module.css";
+import workspace from "@/app/workspace.module.css";
 import { recordKinds } from "@/modules/world/contracts";
 import type { EntityHistoryEntry, LocationHistorySnapshot, WorldRecordHistorySnapshot } from "@/modules/history/entity-history";
 import type { EntityConnections } from "@/modules/universe/connections";
@@ -29,13 +34,14 @@ import tabCss from "../characters/character-tabs.module.css";
 
 type Props = {
   id: string; path: string; usage: Usage; isOwner?: boolean; editable: boolean; images: Option[]; stories: Option[];
-  plan: { code: string; limits: PlanLimits }; provider: "mock" | "fal";
+  plan: { code: string; limits: PlanLimits }; provider: "mock" | "live";
   creativeConfig: NormalizedCreativeConfig;
   connectionsByWorld: Record<string, EntityConnections>;
   connectionsByPlace: Record<string, EntityConnections>;
   people: Option[]; locations: Place[]; records: Entry[]; initial: string;
   browserItems: { id: string; kind: Kind; name: string; image: string | null; archivedAt: Date | null }[];
-  browserCounts: Partial<Record<Kind, number>>; browserTotal: number; nextCursor: string | null;
+  browserCounts: Partial<Record<Kind, number>>; browserTotal: number;
+  browserPage: number; browserTotalPages: number; browserLimit: number;
 };
 
 type WorldTab = "details" | "profile" | "usage";
@@ -46,9 +52,10 @@ export function WorldRecords({
   id, path, usage, isOwner = false, editable, images, stories, plan, provider,
   creativeConfig, connectionsByWorld, connectionsByPlace,
   people, locations, records, initial,
-  browserItems, browserCounts, browserTotal, nextCursor,
+  browserItems, browserCounts, browserTotal, browserPage, browserTotalPages, browserLimit,
 }: Props) {
   const router = useRouter();
+  const isId = useLocale() === "id";
   const t = useTranslations("production");
   const c = useTranslations("creative");
   const w = useTranslations("world");
@@ -57,9 +64,11 @@ export function WorldRecords({
   const ai = useTranslations("aiStudio");
 
   const [aiOpen, setAiOpen] = useState(false);
+  const [propsSheetBusy, setPropsSheetBusy] = useState(false);
+  const [propsSheetOpen, setPropsSheetOpen] = useState(false);
+  const [propsSheetConsent, setPropsSheetConsent] = useState(false);
   const [createKind, setCreateKind] = useState<Kind | null>(null);
   const [customKindDraft, setCustomKindDraft] = useState("");
-  const createDialogRef = useRef<HTMLDialogElement>(null);
 
   const customCats = creativeConfig.worldCategories;
   const allKinds: Kind[] = Array.from(
@@ -77,15 +86,42 @@ export function WorldRecords({
     return kind.replace(/[-_]+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
   };
 
-  useEffect(() => {
-    const el = createDialogRef.current;
-    if (!el) return;
-    if (createKind) {
-      if (!el.open) el.showModal();
-    } else if (el.open) {
-      el.close();
+  const activeProps = records.filter((rec) => rec.kind === "prop" && !rec.archivedAt);
+
+  async function submitWorldPropsSheet() {
+    if (propsSheetBusy || activeProps.length < 2) return;
+    if (provider === "live" && !propsSheetConsent) return;
+    setPropsSheetBusy(true);
+    try {
+      const res = await fetch(`/api/v1/universes/${encodeURIComponent(id)}/props-sheet`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        body: JSON.stringify(
+          provider === "live" ? { providerProcessingAccepted: true } : {},
+        ),
+      });
+      if (!res.ok) {
+        notifyError(isId ? "Gagal menjadwalkan Props Sheet." : "Failed to queue Props Sheet.");
+        return;
+      }
+      const json = (await res.json()) as { data?: { creditsReserved?: number; propIds?: string[] } };
+      notifySuccess(
+        isId
+          ? `Props Sheet 1 gambar (${json.data?.propIds?.length ?? Math.min(activeProps.length, 8)} prop · ${json.data?.creditsReserved ?? 8} kredit) masuk antrean!`
+          : `1-image Props Sheet (${json.data?.propIds?.length ?? Math.min(activeProps.length, 8)} props · ${json.data?.creditsReserved ?? 8} credits) queued!`,
+      );
+      setPropsSheetOpen(false);
+      router.refresh();
+    } catch {
+      notifyError(isId ? "Gagal menjadwalkan Props Sheet." : "Failed to queue Props Sheet.");
+    } finally {
+      setPropsSheetBusy(false);
     }
-  }, [createKind]);
+  }
+
   const [editingDetails, setEditingDetails] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
   const [historyEntries, setHistoryEntries] = useState<EntityHistoryEntry<WorldRecordHistorySnapshot | LocationHistorySnapshot>[]>([]);
@@ -93,9 +129,14 @@ export function WorldRecords({
   const [previewEntry, setPreviewEntry] = useState<EntityHistoryEntry<WorldRecordHistorySnapshot | LocationHistorySnapshot> | null>(null);
 
   const places = Array.from(new Map(locations.map((row) => [row.id, row])).values());
-  const { params, push, replace } = useBrowseUrl();
+  const { params, push, replace, pushLocal } = useBrowseUrl();
   const query = params.get("q") ?? "";
+  const activeKind = params.get("kind") ?? "";
   const updateSearch = useCallback((value: string) => replace({ q: value || null }, true), [replace]);
+  const updateKind = useCallback((value: string) => push({ kind: value || null }, true), [push]);
+  const allKindsTotal = Object.values(browserCounts).reduce<number>((sum, n) => sum + (n ?? 0), 0);
+  const visibleKinds = activeKind ? allKinds.filter((key) => key === activeKind) : allKinds;
+  const hasFilter = Boolean(query || activeKind);
 
   const items = [
     ...places.map((row) => ({ id: row.id, kind: "location" as const, name: row.name, image: row.imageId, archivedAt: null })),
@@ -134,8 +175,8 @@ export function WorldRecords({
   const setTab = useCallback((next: WorldTab) => {
     setEditingDetails(false);
     setEditingProfile(false);
-    push({ tab: next === "details" ? null : next, view: null });
-  }, [push]);
+    pushLocal({ tab: next === "details" ? null : next, view: null });
+  }, [pushLocal]);
 
   const loadHistory = useCallback(async () => {
     if (!historyEndpoint) {
@@ -240,10 +281,10 @@ export function WorldRecords({
     setPreviewEntry(null);
     setEditingDetails(false);
     setEditingProfile(false);
-    if (locations.some((row) => row.id === key || row.versionId === key)) push({ location: key, record: null, view: null });
-    else if (records.some((row) => row.id === key || row.versions.some((v) => v.id === key))) push({ record: key, location: null, view: null });
-    else if (createKind === "location") push({ location: key, record: null, view: null });
-    else push({ record: key, location: null, view: null });
+    if (locations.some((row) => row.id === key || row.versionId === key)) pushLocal({ location: key, record: null, view: null });
+    else if (records.some((row) => row.id === key || row.versions.some((v) => v.id === key))) pushLocal({ record: key, location: null, view: null });
+    else if (createKind === "location") pushLocal({ location: key, record: null, view: null });
+    else pushLocal({ record: key, location: null, view: null });
     setCreateKind(null);
   }
 
@@ -272,12 +313,34 @@ export function WorldRecords({
           type="button"
           className={css.tab}
           aria-pressed={chronology}
-          onClick={() => push({ view: chronology ? null : "timeline" })}
+          onClick={() => pushLocal({ view: chronology ? null : "timeline" })}
         >
           <Icon name="history" size={15} />
           {t("timeline")}
         </button>
         <span className={css.grow} />
+        {editable && isOwner && activeProps.length >= 2 && (
+          <button
+            type="button"
+            className={css.tab}
+            disabled={propsSheetBusy}
+            onClick={() => {
+              setPropsSheetConsent(false);
+              setPropsSheetOpen(true);
+            }}
+          >
+            <Icon name="grid" size={14} />
+            {isId
+              ? `1 Foto Semua Prop (${Math.min(activeProps.length, 8)})`
+              : `1-Photo All Props (${Math.min(activeProps.length, 8)})`}
+          </button>
+        )}
+        {editable && (
+          <button type="button" className={css.btn} onClick={() => setCreateKind("location")}>
+            <Icon name="plus" size={15} />
+            {w("create")}
+          </button>
+        )}
         {editable && isOwner && (
           <button type="button" className={css.primary} onClick={() => setAiOpen(true)}>
             <Icon name="sparkles" size={15} />
@@ -289,17 +352,30 @@ export function WorldRecords({
       <ResizableColumns
         storageKey="world"
         left={{
+          tourId: "world-list",
           title: w("title"),
           icon: "globe",
           defaultWidth: 256,
           minWidth: 190,
           maxWidth: 420,
           content: (
-            <div className={css.tight} data-tour="world-list">
+            <div className={css.tight}>
               <BrowseSearchInput query={query} onSearch={updateSearch} placeholder={t("search")} label={t("search")} />
-              {allKinds.map((key) => {
+              <select
+                aria-label={t("kind")}
+                value={activeKind}
+                onChange={(e) => updateKind(e.target.value)}
+              >
+                <option value="">{`${t("all")} (${allKindsTotal})`}</option>
+                {allKinds.map((key) => (
+                  <option key={key} value={key}>
+                    {`${labelForKind(key)} (${browserCounts[key] ?? 0})`}
+                  </option>
+                ))}
+              </select>
+              {visibleKinds.map((key) => {
                 const rows = browserItems.filter((item) => item.kind === key);
-                if (!rows.length && query) return null;
+                if (!rows.length && (hasFilter || browserTotal === 0)) return null;
                 const kindTitle = labelForKind(key);
                 return (
                   <div key={key}>
@@ -327,8 +403,8 @@ export function WorldRecords({
                           onClick={() => choose(row.id)}
                           aria-current={row.id === activeEntityId || undefined}
                         >
-                          <span className={css.avatar}>
-                            <Still id={row.image} alt="" icon={row.kind === "location" ? "mapPin" : "book"} />
+                          <span className={css.avatar} data-empty={!row.image || undefined}>
+                            <Still id={row.image} alt="" icon={row.kind === "location" ? "mapPin" : "book"} size={18} />
                           </span>
                           <span className={css.ellipsis}>
                             <strong>{row.name}</strong>
@@ -340,12 +416,30 @@ export function WorldRecords({
                   </div>
                 );
               })}
-              {query && browserTotal === 0 && <small>{t("noItems")}</small>}
-              {nextCursor && (
-                <button type="button" className={css.btn} onClick={() => push({ cursor: nextCursor })}>
-                  {h("more")}
-                </button>
+              {browserTotal === 0 && (
+                <StudioHubEmpty
+                  embedded
+                  headingLevel={3}
+                  icon={hasFilter ? "search" : "globe"}
+                  title={hasFilter ? t("noItems") : w("title")}
+                  description={hasFilter ? undefined : c("locationsIntro")}
+                  action={hasFilter ? (
+                    <button type="button" className={css.btn} onClick={() => push({ q: null, kind: null }, true)}>{h("clear")}</button>
+                  ) : editable ? (
+                    <button type="button" className={css.primary} onClick={() => setCreateKind(activeKind || "location")}>
+                      <Icon name="plus" size={14} />{w("create")}
+                    </button>
+                  ) : undefined}
+                />
               )}
+              <StudioPagination
+                compact
+                page={browserPage}
+                totalPages={browserTotalPages}
+                total={browserTotal}
+                pageSize={browserLimit}
+                itemCount={browserItems.length}
+              />
             </div>
           ),
         }}
@@ -554,13 +648,14 @@ export function WorldRecords({
           </div>
         }
         right={{
+          tourId: "world-history",
           title: t("historyPanel"),
           icon: "history",
           defaultWidth: 336,
           minWidth: 250,
           maxWidth: 480,
           content: (
-            <div data-tour="world-history">
+            <div>
               {activeEntityId && historyEndpoint ? (
                 <EntityHistoryPanel
                   entries={historyEntries}
@@ -581,15 +676,15 @@ export function WorldRecords({
                   }}
                 />
               ) : (
-                <StudioEmptyState icon="history" title={t("historyEmptyTitle")} body={t("historyEmptyBody")} />
+                <StudioHubEmpty embedded headingLevel={3} icon="history" title={t("historyEmptyTitle")} description={t("historyEmptyBody")} />
               )}
             </div>
           ),
         }}
       />
 
-      <WorkspaceDialog
-        ref={createDialogRef}
+      <StudioActionDialog
+        open={Boolean(createKind)}
         size="xl"
         title={createKind ? `${w("create")} · ${labelForKind(createKind)}` : w("create")}
         onClose={() => { setCreateKind(null); setCustomKindDraft(""); }}
@@ -600,7 +695,7 @@ export function WorldRecords({
             id={id}
             kind={createKind === "__custom__" ? (sanitizeSlug(customKindDraft) || "lore") : createKind}
             kindField={
-              <div style={{ display: "grid", gap: 6 }}>
+              <div className={css.tight}>
                 <label>
                   <FieldCaption required>{t("kind")}</FieldCaption>
                   <select
@@ -609,18 +704,21 @@ export function WorldRecords({
                     onChange={(e) => setCreateKind(e.target.value)}
                   >
                     {allKinds.map((key) => <option value={key} key={key}>{labelForKind(key)}</option>)}
-                    <option value="__custom__">+ {wd("customCategoryOption")}</option>
+                    <option value="__custom__">{wd("customCategoryOption")}</option>
                   </select>
                 </label>
                 {createKind === "__custom__" && (
-                  <input
-                    value={customKindDraft}
-                    maxLength={48}
-                    required
-                    placeholder={wd("customCategoryPlaceholder")}
-                    aria-label={wd("customCategoryOption")}
-                    onChange={(e) => setCustomKindDraft(e.target.value)}
-                  />
+                  <label className="studioField">
+                    <FieldCaption required>{wd("customCategoryOption")}</FieldCaption>
+                    <input
+                      value={customKindDraft}
+                      maxLength={48}
+                      required
+                      placeholder={wd("customCategoryPlaceholder")}
+                      aria-label={wd("customCategoryOption")}
+                      onChange={(e) => setCustomKindDraft(e.target.value)}
+                    />
+                  </label>
                 )}
               </div>
             }
@@ -638,7 +736,49 @@ export function WorldRecords({
             }}
           />
         )}
-      </WorkspaceDialog>
+      </StudioActionDialog>
+
+      <StudioActionDialog
+        open={propsSheetOpen}
+        title={isId ? "Generate 1 Foto Semua Prop" : "Generate 1-Photo Props Sheet"}
+        busy={propsSheetBusy}
+        onClose={() => setPropsSheetOpen(false)}
+      >
+        <div className={css.stack}>
+          <p className={css.muted}>
+            {isId
+              ? `Menggabungkan hingga ${Math.min(activeProps.length, 8)} prop ke dalam 1 gambar 16:9 2K (~7 kredit) lalu memotong otomatis untuk setiap prop di 0 kredit.`
+              : `Combines up to ${Math.min(activeProps.length, 8)} props into ONE 16:9 2K flat-lay sheet (~7 credits) and auto-slices each prop at 0 credits.`}
+          </p>
+          {provider === "live" && (
+            <label className={workspace.checkRow}>
+              <input
+                type="checkbox"
+                checked={propsSheetConsent}
+                onChange={(e) => setPropsSheetConsent(e.target.checked)}
+              />
+              <span>
+                {isId
+                  ? "Saya menyetujui prompt diproses oleh penyedia AI eksternal (Vertex AI / Alibaba Model Studio)."
+                  : "I agree to send the prompt to the external AI provider (Vertex AI / Alibaba Model Studio) for processing."}
+              </span>
+            </label>
+          )}
+          <div className={dialogStyles.actions}>
+            <button type="button" className={css.btn} onClick={() => setPropsSheetOpen(false)} disabled={propsSheetBusy}>
+              {isId ? "Batal" : "Cancel"}
+            </button>
+            <button
+              type="button"
+              className={css.primary}
+              disabled={propsSheetBusy || (provider === "live" && !propsSheetConsent)}
+              onClick={() => void submitWorldPropsSheet()}
+            >
+              {propsSheetBusy ? (isId ? "Mengantrekan..." : "Queueing...") : (isId ? "Generate Props Sheet" : "Generate Props Sheet")}
+            </button>
+          </div>
+        </div>
+      </StudioActionDialog>
 
       {editable && isOwner && (
         <AiPromptDialog

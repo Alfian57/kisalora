@@ -140,7 +140,7 @@ describe("Scene-to-Scene Continuity Engine & Sequencer Bridge", () => {
     expect(inherited.overriddenKeys).toContain("time");
   });
 
-  it("casts angle-matched character turnaround slots and prioritizes previous tail frame first", () => {
+  it("casts consolidated master/accessories character sheets and prioritizes previous tail frame first", () => {
     const character = {
       id: "c1",
       versionId: "cv1",
@@ -151,10 +151,8 @@ describe("Scene-to-Scene Continuity Engine & Sequencer Bridge", () => {
       persona: {},
       imageId: "portrait-id",
       slots: [
-        { slot: "front", assetId: "slot-front", notes: "" },
-        { slot: "back", assetId: "slot-back", notes: "" },
-        { slot: "faceDetail", assetId: "slot-face", notes: "" },
-        { slot: "outfitDetail", assetId: "slot-outfit", notes: "" },
+        { slot: "masterSheet", assetId: "slot-master", notes: "" },
+        { slot: "accessoriesSheet", assetId: "slot-accessories", notes: "" },
       ],
       relationships: [],
     };
@@ -168,17 +166,17 @@ describe("Scene-to-Scene Continuity Engine & Sequencer Bridge", () => {
       props: [],
     });
     expect(enteringCast.assetIds[0]).toBe("tail-prev-shot");
-    expect(enteringCast.assetIds).toContain("slot-back");
+    expect(enteringCast.assetIds).toContain("slot-master");
     expect(enteringCast.assetIds).toContain("loc-img");
 
-    const closeupCast = castReferencesForShot({
-      directionText: "Extreme close-up on Aria's emotional expression and eyes",
-      maxReferences: 2,
+    const accessoryCast = castReferencesForShot({
+      directionText: "Close-up of Aria holding her glowing pendant and lantern",
+      maxReferences: 3,
       characters: [character],
       locations: [],
       props: [],
     });
-    expect(closeupCast.assetIds[0]).toBe("slot-face");
+    expect(accessoryCast.assetIds).toEqual(["slot-master", "slot-accessories"]);
   });
 
   it("assembles storyboard holding tailFrameAssetId (not Frame 0), adding J-Cut pre-lap, fades, and markers", () => {

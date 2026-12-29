@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import en from "@/messages/en.json";
+import hubEn from "@/messages/hub-en.json";
+import hubId from "@/messages/hub-id.json";
 import id from "@/messages/id.json";
 import { createVerifiedUser, deleteFixtureUsers, projectLocale } from "./fixtures";
 
@@ -71,7 +73,8 @@ test.describe("P0 Forced password rotation, menu password change, and sign-out",
       await page.getByRole("button", { name: copy.auth.pages["sign-in"].submit }).click();
       await expect(page).toHaveURL(new RegExp(`/${locale}/studio`));
 
-      const accountMenu = page.locator("[data-tour='studio-account-menu'] summary").first();
+      const hubCopy = locale === "en" ? hubEn : hubId;
+      const accountMenu = page.locator(`[data-tour='studio-account-menu'] summary[aria-label="${hubCopy.account}"]`).first();
       await accountMenu.click();
       await expect(page.getByRole("button", { name: copy.passwordChange.change })).toBeVisible();
       await page.getByRole("button", { name: copy.studio.signOut }).click();
@@ -138,7 +141,8 @@ test.describe("P0 Forced password rotation, menu password change, and sign-out",
       await page.goto(`/${locale}/studio`);
       await expect(page).toHaveURL(new RegExp(`/${locale}/studio$`));
 
-      const accountMenu = page.locator("[data-tour='studio-account-menu'] summary").first();
+      const hubCopy = locale === "en" ? hubEn : hubId;
+      const accountMenu = page.locator(`[data-tour='studio-account-menu'] summary[aria-label="${hubCopy.account}"]`).first();
       await expect(accountMenu).toBeVisible();
       await accountMenu.click();
       await expect(page.getByRole("button", { name: copy.studio.signOut })).toBeVisible();

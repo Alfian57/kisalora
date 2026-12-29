@@ -26,6 +26,7 @@ import { EffectsPanel } from "./effects-panel";
 import { ExportDialog, useJobs } from "./export";
 import { Inspector, type InspectorPanelMode, type InspectorTab } from "./inspector";
 import { useLayout, Workspace } from "./layout-controls";
+import { SequencerFilmmakingTools } from "./sequencer-filmmaking-tools";
 import { SequencerLipSyncPanel } from "./lip-sync-panel";
 import { MediaBin } from "./media-bin";
 import { MediaBinSkeleton } from "./media-bin-skeleton";
@@ -561,12 +562,27 @@ export function Editor(project: EditorProps) {
                           onAssetApproved={addGeneratedToTimeline}
                         />
                         {effectiveCanEdit && project.owner && (
-                          <SequencerLipSyncPanel
-                            universeId={project.projectId}
-                            videos={videoMedia}
-                            audios={audioMedia}
-                            providerMode={project.aiProvider}
-                          />
+                          <>
+                            <SequencerLipSyncPanel
+                              universeId={project.projectId}
+                              videos={videoMedia}
+                              audios={audioMedia}
+                              providerMode={project.aiProvider}
+                            />
+                            <SequencerFilmmakingTools
+                              universeId={project.projectId}
+                              storyId={project.storyId}
+                              revision={timeline.revision}
+                              clips={effectiveData.clips}
+                              activeClip={active}
+                              providerMode={project.aiProvider}
+                              flush={timeline.flush}
+                              onTimelineUpdated={(next) => {
+                                timeline.restore(next);
+                                player.configure(next.composition, media);
+                              }}
+                            />
+                          </>
                         )}
                       </div>}
           </div>

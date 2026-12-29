@@ -130,6 +130,7 @@ export async function captureUniverseSnapshot(
       identity: ver.identity,
       profile: {
         ...ver.profile,
+        videoIdAssetId: keepAsset(ver.profile.videoIdAssetId),
         referenceImageIds: keepAssets(ver.profile.referenceImageIds),
         gallery: ver.profile.gallery?.map((look) => ({
           ...look,
@@ -289,7 +290,10 @@ export async function captureUniverseSnapshot(
               ...sh.production,
               pictureId: pic,
               videoId: vid,
-              takeIds: sh.production.takeIds?.filter((id) => validAssetIds.has(id)),
+              previewPictureId: keepAsset(sh.production.previewPictureId),
+              previewVideoId: keepAsset(sh.production.previewVideoId),
+              takeIds: keepAssets(sh.production.takeIds),
+              videoReferenceIds: keepAssets(sh.production.videoReferenceIds),
               status: sh.production.status === "approved" && !pic && !vid ? "draft" : sh.production.status,
             };
           })(),
@@ -312,7 +316,10 @@ export async function captureUniverseSnapshot(
   const snapshot: ProjectTemplateSnapshot = {
     schemaVersion: 1,
     coverAssetId: keepAsset(project.coverAssetId),
-    creativeConfig: normalizeCreativeConfig(project.creativeConfig),
+    creativeConfig: (() => {
+      const normalized = normalizeCreativeConfig(project.creativeConfig);
+      return { ...normalized, masterStyleAssetId: keepAsset(normalized.masterStyleAssetId) };
+    })(),
     assets,
     characters: snapshotCharacters,
     characterRelationships: relationshipRows.map((rel) => ({

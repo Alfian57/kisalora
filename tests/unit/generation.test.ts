@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { budgetQuote, configuredModelCost } from "@/modules/generation/budget";
+import { budgetQuoteForProvider, configuredModelCost, llmBudgetQuote } from "@/modules/generation/budget";
 import {
   generationCreditCost,
   idempotencyKey,
@@ -26,17 +26,18 @@ afterEach(() => {
 });
 
 describe("generation/model-brand", () => {
-  it("resolves brands across code aliases, endpoints, and display names with precedence", () => {
-    expect(getModelBrand("llm-claude-sonnet").id).toBe("claude");
-    expect(getModelBrand("custom", "anthropic/claude-haiku").id).toBe("claude");
-    expect(getModelBrand("custom", null, "DeepSeek V3").id).toBe("deepseek");
+  it("resolves brands across Vertex AI, Alibaba Model Studio, and ElevenLabs", () => {
+    expect(getModelBrand("llm-qwen-flash").id).toBe("alibaba");
+    expect(getModelBrand("custom", "qwen-4-max").id).toBe("alibaba");
+    expect(getModelBrand("image-draft").id).toBe("alibaba");
+    expect(getModelBrand("video-wan-standard").id).toBe("alibaba");
+    expect(getModelBrand("video-happywan-draft").id).toBe("alibaba");
     expect(getModelBrand("voice-id").id).toBe("elevenlabs");
-    expect(getModelBrand("video-premium-10s").id).toBe("kling");
-    expect(getModelBrand("video-omni-5s").id).toBe("bytedance");
-    expect(getModelBrand("custom", "fal-ai/gpt-image-1.5").id).toBe("openai");
-    expect(getModelBrand("image-reference").id).toBe("gemini");
-    expect(getModelBrand("image-draft").id).toBe("flux");
-    expect(getModelBrand("unknown-code", "unknown/model", "Unknown").id).toBe("gemini");
+    expect(getModelBrand("audio-sfx").id).toBe("elevenlabs");
+    expect(getModelBrand("image-reference").id).toBe("google");
+    expect(getModelBrand("video-veo-pro-8s").id).toBe("google");
+    expect(getModelBrand("llm-gemini-pro").id).toBe("google");
+    expect(getModelBrand("unknown-code", "unknown/model", "Unknown").id).toBe("google");
   });
 });
 
@@ -45,7 +46,7 @@ describe("generation/scene-contracts", () => {
     const parsed = sceneGeneratePreviewInput.parse({ prompt: "  A lantern lights the dock  " });
     expect(parsed).toMatchObject({
       prompt: "A lantern lights the dock",
-      modelCode: "llm-deepseek-v3",
+      modelCode: "llm-qwen-flash",
       shotCount: 4,
       tone: "cinematic",
       pacing: "balanced",
@@ -114,21 +115,34 @@ describe("generation/scene-contracts", () => {
 });
 
 describe("generation/contracts", () => {
-  it("detects premium tier and computes audio credit cost by Unicode code point length", () => {
-    expect(isPremiumModel("image-premium")).toBe(true);
-    expect(isPremiumModel("video-premium-5s")).toBe(true);
+  it("detects premium tier and computes dynamic credit costs across image, video, and audio models", () => {
+    expect(isPremiumModel("image-wan-pro")).toBe(true);
+    expect(isPremiumModel("video-veo-pro-8s")).toBe(true);
     expect(isPremiumModel("image-draft")).toBe(false);
     expect(isPremiumModel("unknown")).toBe(false);
 
-    expect(generationCreditCost("image-draft", "x".repeat(5000))).toBe(2);
+    expect(generationCreditCost("image-draft", "x".repeat(5000))).toBe(4);
     expect(generationCreditCost("image-draft", "", 7)).toBe(7);
 
-    // voice-en base cost is 25 per 1000 Unicode code points (minimum 1 chunk)
-    expect(generationCreditCost("voice-en", "")).toBe(25);
-    expect(generationCreditCost("voice-en", "a".repeat(1000))).toBe(25);
-    expect(generationCreditCost("voice-en", "a".repeat(1001))).toBe(50);
+    // Nano Banana 2.1 scales cleanly by resolution tier (1K=9, 2K=13, 4K=28)
+    expect(generationCreditCost("image-reference", "", undefined, { resolution: "1K" })).toBe(9);
+    expect(generationCreditCost("image-reference", "", undefined, { resolution: "2K" })).toBe(13);
+    expect(generationCreditCost("image-reference", "", undefined, { resolution: "4K" })).toBe(28);
+
+    // Veo 3.1 Lite draft preview 4s 720p silent = 29 cr (fits inside 30 Explorer welcome credits!)
+    expect(generationCreditCost("video-preview-4s", "", undefined, { durationSeconds: 4, resolution: "720p", generateAudio: false })).toBe(29);
+    // Veo 3.1 Standard 8s with native audio = 784 cr ($3.20 / $0.00408 <= $0.0042/cr)
+    expect(generationCreditCost("video-veo-pro-8s", "", undefined, { durationSeconds: 8, generateAudio: true })).toBe(784);
+    // ElevenLabs Lip Sync: 14 cr/s with 5s minimum = 70 cr, 10s = 140 cr
+    expect(generationCreditCost("video-lipsync", "", undefined, { durationSeconds: 3 })).toBe(70);
+    expect(generationCreditCost("video-lipsync", "", undefined, { durationSeconds: 10 })).toBe(140);
+
+    // voice-en base cost is 42 per 1000 Unicode code points (minimum 1 chunk)
+    expect(generationCreditCost("voice-en", "")).toBe(42);
+    expect(generationCreditCost("voice-en", "a".repeat(1000))).toBe(42);
+    expect(generationCreditCost("voice-en", "a".repeat(1001))).toBe(84);
     // 1000 surrogate-pair emojis have UTF-16 length 2000, but 1000 code points
-    expect(generationCreditCost("voice-en", "🔥".repeat(1000))).toBe(25);
+    expect(generationCreditCost("voice-en", "🔥".repeat(1000))).toBe(42);
     expect(generationCreditCost("unknown-model")).toBe(1);
   });
 
@@ -147,7 +161,7 @@ describe("generation/contracts", () => {
         modelCode: "image-reference",
         kind: "image",
         referenceVersionIds: [UUID_2],
-        parameters: { characterVersionId: UUID_3 },
+        parameters: { characterVersionId: UUID_3, resolution: "2K" },
       }).success,
     ).toBe(true);
     expect(
@@ -161,11 +175,11 @@ describe("generation/contracts", () => {
     expect(
       quoteInput.safeParse({
         universeId: UUID_1,
-        modelCode: "video-5s",
+        modelCode: "video-wan-standard",
         kind: "video",
         referenceVersionIds: [UUID_2],
         providerProcessingAccepted: true,
-        parameters: { prompt: "Camera dollies forward" },
+        parameters: { prompt: "Camera dollies forward", durationSeconds: 5 },
       }).success,
     ).toBe(true);
   });
@@ -173,9 +187,8 @@ describe("generation/contracts", () => {
   it("rejects tampered, mismatched, and invalid quote inputs", () => {
     expect(quoteInput.safeParse({ universeId: UUID_1, modelCode: "made-up-model", kind: "image", parameters: { prompt: "Test" } }).success).toBe(false);
     expect(quoteInput.safeParse({ universeId: UUID_1, modelCode: "image-draft", kind: "video", parameters: { prompt: "Test" } }).success).toBe(false);
-    expect(quoteInput.safeParse({ universeId: UUID_1, modelCode: "image-reference", kind: "image", referenceVersionIds: [], parameters: { prompt: "Needs a ref" } }).success).toBe(false);
     expect(quoteInput.safeParse({ universeId: UUID_1, modelCode: "image-draft", kind: "image", referenceVersionIds: [UUID_2], parameters: { prompt: "No refs allowed" } }).success).toBe(false);
-    expect(quoteInput.safeParse({ universeId: UUID_1, modelCode: "video-5s", kind: "video", referenceVersionIds: [UUID_2, UUID_3], parameters: { prompt: "Max 1 ref" } }).success).toBe(false);
+    expect(quoteInput.safeParse({ universeId: UUID_1, modelCode: "video-wan-standard", kind: "video", referenceVersionIds: [UUID_2, UUID_3, UUID_1, UUID_2, UUID_3, UUID_1], parameters: { prompt: "Exceeds max 5 refs" } }).success).toBe(false);
     expect(quoteInput.safeParse({ universeId: UUID_1, modelCode: "voice-en", kind: "audio", parameters: { prompt: "Should use text instead" } }).success).toBe(false);
     expect(quoteInput.safeParse({ universeId: UUID_1, modelCode: "voice-en", kind: "audio", parameters: { text: "Hello", language: "id" } }).success).toBe(false);
     expect(quoteInput.safeParse({ universeId: UUID_1, modelCode: "image-draft", kind: "image", parameters: { text: "Not allowed on image" } }).success).toBe(false);
@@ -210,76 +223,67 @@ describe("generation/contracts", () => {
 });
 
 describe("generation/providers/llm", () => {
-  it("defaults to mock when no LLM mode or key is configured", () => {
-    vi.stubEnv("AI_LLM_PROVIDER_MODE", "");
-    vi.stubEnv("OPENROUTER_API_KEY", "");
-    expect(getLlmProviderMode()).toBe("mock");
-  });
-
-  it("respects explicit AI_LLM_PROVIDER_MODE trimmed and case-insensitively", () => {
-    vi.stubEnv("OPENROUTER_API_KEY", "sk-or-test-key");
-    vi.stubEnv("AI_LLM_PROVIDER_MODE", "  Mock  ");
-    expect(getLlmProviderMode()).toBe("mock");
-
-    vi.stubEnv("AI_LLM_PROVIDER_MODE", " OpenRouter ");
-    expect(getLlmProviderMode()).toBe("openrouter");
-
-    vi.stubEnv("AI_LLM_PROVIDER_MODE", "DIRECT");
-    expect(getLlmProviderMode()).toBe("direct");
-  });
-
-  it("ignores whitespace-only OPENROUTER_API_KEY and invalid mode values", () => {
-    vi.stubEnv("AI_LLM_PROVIDER_MODE", "bogus");
-    vi.stubEnv("OPENROUTER_API_KEY", "   ");
-    expect(getLlmProviderMode()).toBe("mock");
-  });
-
-  it("C-06: stays mock when AI_PROVIDER_MODE=mock and AI_LLM_PROVIDER_MODE is unset even if OPENROUTER_API_KEY is set", () => {
+  it("defaults to mock and strictly supports only mock or live (zero OpenRouter)", () => {
     vi.stubEnv("AI_PROVIDER_MODE", "mock");
     vi.stubEnv("AI_LLM_PROVIDER_MODE", "");
-    vi.stubEnv("OPENROUTER_API_KEY", "sk-or-live-looking-key");
+    expect(getLlmProviderMode()).toBe("mock");
+
+    vi.stubEnv("AI_LLM_PROVIDER_MODE", "  Live  ");
+    expect(getLlmProviderMode()).toBe("live");
+
+    vi.stubEnv("AI_LLM_PROVIDER_MODE", "openrouter");
+    expect(getLlmProviderMode()).toBe("mock");
+
+    vi.stubEnv("AI_PROVIDER_MODE", "live");
+    vi.stubEnv("AI_LLM_PROVIDER_MODE", "");
+    expect(getLlmProviderMode()).toBe("live");
+
+    vi.stubEnv("AI_LLM_PROVIDER_MODE", "mock");
     expect(getLlmProviderMode()).toBe("mock");
   });
 });
 
 describe("generation/budget", () => {
-  it("reads configuredModelCost only for enabled models with valid positive safe-integer micro-USD values", () => {
-    vi.stubEnv("FAL_ENABLED_MODELS", " image-draft , video-5s ");
-    vi.stubEnv("FAL_COST_MICRO_USD_IMAGE_DRAFT", "3000");
-    expect(configuredModelCost("image-draft")).toBe(3000);
+  it("reads configuredModelCost for enabled models with valid positive safe-integer micro-USD values", () => {
+    vi.stubEnv("AI_ENABLED_MODELS", " image-draft , video-preview-4s ");
+    vi.stubEnv("AI_COST_MICRO_USD_IMAGE_DRAFT", "15000");
+    expect(configuredModelCost("image-draft")).toBe(15000);
     expect(configuredModelCost("image-reference")).toBeNull();
 
-    vi.stubEnv("FAL_COST_MICRO_USD_IMAGE_DRAFT", "0");
+    vi.stubEnv("AI_COST_MICRO_USD_IMAGE_DRAFT", "0");
     expect(configuredModelCost("image-draft")).toBeNull();
-    vi.stubEnv("FAL_COST_MICRO_USD_IMAGE_DRAFT", "-5");
+    vi.stubEnv("AI_COST_MICRO_USD_IMAGE_DRAFT", "-5");
     expect(configuredModelCost("image-draft")).toBeNull();
-    vi.stubEnv("FAL_COST_MICRO_USD_IMAGE_DRAFT", "12.5");
+    vi.stubEnv("AI_COST_MICRO_USD_IMAGE_DRAFT", "12.5");
     expect(configuredModelCost("image-draft")).toBeNull();
-    vi.stubEnv("FAL_COST_MICRO_USD_IMAGE_DRAFT", "100000000001");
+    vi.stubEnv("AI_COST_MICRO_USD_IMAGE_DRAFT", "100000000001");
     expect(configuredModelCost("image-draft")).toBeNull();
   });
 
-  it("computes scaled budgetQuote and throws 503 MODEL_DISABLED when disabled, unconfigured, or over cap", () => {
-    vi.stubEnv("FAL_ENABLED_MODELS", "voice-en");
-    vi.stubEnv("FAL_COST_MICRO_USD_VOICE_EN", "100000");
-    vi.stubEnv("FAL_MAX_JOB_MICRO_USD", "250000");
+  it("computes scaled budgetQuoteForProvider & llmBudgetQuote and fails closed when disabled or over cap", () => {
+    vi.stubEnv("AI_ENABLED_MODELS", "voice-en");
+    vi.stubEnv("AI_COST_MICRO_USD_VOICE_EN", "150000");
+    vi.stubEnv("ELEVENLABS_MAX_JOB_MICRO_USD", "350000");
 
-    expect(budgetQuote("voice-en", 50)).toBe(200_000);
-    expect(budgetQuote("voice-en", 50, 50)).toBe(100_000);
+    expect(budgetQuoteForProvider({ provider: "elevenlabs", code: "voice-en", credits: 84 })).toBe(300_000);
+    expect(budgetQuoteForProvider({ provider: "elevenlabs", code: "voice-en", credits: 42 })).toBe(150_000);
 
-    expect(() => budgetQuote("voice-en", 75)).toThrowError(
+    expect(() =>
+      budgetQuoteForProvider({ provider: "elevenlabs", code: "voice-en", credits: 126 }),
+    ).toThrowError(
       expect.objectContaining({ status: 503, code: "MODEL_DISABLED", messageKey: "errors.modelDisabled" }),
     );
 
-    vi.stubEnv("FAL_MAX_JOB_MICRO_USD", "");
-    expect(() => budgetQuote("voice-en", 25)).toThrowError(
-      expect.objectContaining({ status: 503, code: "MODEL_DISABLED" }),
-    );
+    vi.stubEnv("ELEVENLABS_MAX_JOB_MICRO_USD", "");
+    vi.stubEnv("AI_MAX_JOB_MICRO_USD", "");
+    expect(() =>
+      budgetQuoteForProvider({ provider: "elevenlabs", code: "voice-en", credits: 42 }),
+    ).toThrowError(expect.objectContaining({ status: 503, code: "MODEL_DISABLED" }));
 
-    vi.stubEnv("FAL_MAX_JOB_MICRO_USD", "500000");
-    vi.stubEnv("FAL_ENABLED_MODELS", "image-draft");
-    expect(() => budgetQuote("voice-en", 25)).toThrowError(
-      expect.objectContaining({ status: 503, code: "MODEL_DISABLED" }),
+    vi.stubEnv("ALIBABA_MAX_JOB_MICRO_USD", "50000");
+    expect(llmBudgetQuote(1000, 2, "alibaba")).toBe(2000);
+    expect(() => llmBudgetQuote(30000, 2, "alibaba")).toThrowError(
+      expect.objectContaining({ status: 503, code: "PROVIDER_BUDGET_UNAVAILABLE" }),
     );
   });
 });

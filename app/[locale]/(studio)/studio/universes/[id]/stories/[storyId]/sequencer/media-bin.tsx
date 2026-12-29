@@ -1,7 +1,10 @@
 import Image from "next/image";
 import { useCallback, useRef, useState, type ChangeEvent } from "react";
 import { useTranslations } from "next-intl";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
+import { MediaPreviewSkeleton } from "@/app/studio-skeletons";
 import { Tooltip } from "@/app/studio-tooltip";
 import { BrowseSearchInput } from "@/app/browse-search-input";
 import { notifyError } from "@/lib/ui/toast";
@@ -27,11 +30,7 @@ type MediaBinProps = {
   receive: (items: Media[], prepend?: boolean) => void; boardReady: boolean;
 };
 
-export function MediaBin(props: MediaBinProps) {
-  return <MediaBinState key={props.project.poolIds.join("\0")} {...props} />;
-}
-
-function MediaBinState({ project, media, add, build, receive, boardReady }: MediaBinProps) {
+export function MediaBin({ project, media, add, build, receive, boardReady }: MediaBinProps) {
   const t = useTranslations("editor");
   const { params, push, replace } = useBrowseUrl();
   const rawType = params.get("type");
@@ -40,14 +39,16 @@ function MediaBinState({ project, media, add, build, receive, boardReady }: Medi
   const query = params.get("q") ?? "";
   const updateSearch = useCallback((value: string) => replace({ q: value || null }, true), [replace]);
   const [poolIds, setPoolIds] = useState(project.poolIds);
+  const poolKey = project.poolIds.join("\0");
+  const [previousPoolKey, setPreviousPoolKey] = useState(poolKey);
+  if (poolKey !== previousPoolKey) {
+    setPreviousPoolKey(poolKey);
+    setPoolIds(project.poolIds);
+  }
   const [busy, setBusy] = useState(false);
   const [lane, setLane] = useState(1);
   const file = useRef<HTMLInputElement>(null);
   const items = poolIds.map((id) => media.get(id)).filter((item): item is Media => !!item);
-
-  async function more() {
-    if (project.nextCursor) push({ cursor: project.nextCursor });
-  }
 
   async function upload(event: ChangeEvent<HTMLInputElement>) {
     const selected = event.currentTarget.files?.[0];
@@ -105,6 +106,11 @@ function MediaBinState({ project, media, add, build, receive, boardReady }: Medi
       </div>
       <div className={styles.libraryScroll}>
         <div className={styles.mediaGrid}>
+          {busy && (
+            <div className={styles.loadingMediaCard}>
+              <MediaPreviewSkeleton kind="video" label={t("pending")} />
+            </div>
+          )}
           {items.map((item) => (
             <Tooltip key={item.id} content={item.name} wrapDisabled>
               <button draggable={project.canEdit}
@@ -124,15 +130,23 @@ function MediaBinState({ project, media, add, build, receive, boardReady }: Medi
             </Tooltip>
           ))}
         </div>
-        {!items.length && <p>{t("libraryEmpty")}</p>}
-        {project.nextCursor && <Tool name="chevronDown" text disabled={busy} onClick={more} label={t("loadMore")} />}
-        {busy && <p role="status">{t("pending")}</p>}
+        {!items.length && (
+          <StudioHubEmpty embedded headingLevel={3} icon="folder" title={t("mediaPool")} description={t("libraryEmpty")} />
+        )}
+        <StudioPagination
+          compact
+          page={project.mediaPage}
+          totalPages={project.mediaTotalPages}
+          total={project.mediaTotal}
+          pageSize={project.mediaLimit}
+          itemCount={items.length}
+        />
       </div>
       <footer>
         {boardReady ? <Tool name="storyboard" text disabled={!project.canEdit} label={t("build")} onClick={build} />
           : <Tooltip content={t("noShots")}>
             <a href={studioPath(project.path, "storyboard", project.storyId)}>
-              <Icon name="storyboard" />{t("board")}<Icon name="arrowRight" size={14} />
+              <Icon name="storyboard" />{t("board")}
             </a>
           </Tooltip>}
       </footer>

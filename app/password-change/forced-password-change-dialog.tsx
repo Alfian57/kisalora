@@ -50,7 +50,7 @@ function PasswordChangeDialog({ copy, required = false, onClose }: {
 
   return <WorkspaceDialog busy={busy} ref={dialog} onClose={onClose} required={required}
     title={required ? copy.title : copy.change} description={required ? copy.description : copy.optionalDescription}>
-    <PasswordChangeForm busy={busy} setBusy={setBusy} copy={copy} onSuccess={changed}
+    <PasswordChangeForm busy={busy} setBusy={setBusy} copy={copy} onSuccess={changed} keepBusyOnSuccess={required}
       cancel={required ? undefined : () => dialog.current?.close()} />
   </WorkspaceDialog>;
 }

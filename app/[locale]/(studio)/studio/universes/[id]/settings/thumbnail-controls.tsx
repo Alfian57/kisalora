@@ -1,12 +1,13 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { Tooltip } from "@/app/studio-tooltip";
 import { useState } from "react";
+import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import {
   ASPECT_PRESETS,
   clampOutputDimensions,
-  DEFAULT_THUMBNAIL_TRANSFORM,
   dimensionsForAspect,
   getAspectRatio,
   MAX_OUTPUT_DIM,
@@ -28,20 +29,6 @@ type ControlsProps = {
 export function ThumbnailControls({ value, disabled, onChange }: ControlsProps) {
   const t = useTranslations("analytics.thumbnail");
   const [tab, setTab] = useState<ControlTab>("crop");
-
-  const hasCropEdit =
-    value.aspect !== DEFAULT_THUMBNAIL_TRANSFORM.aspect ||
-    value.rotate90 !== 0 ||
-    value.straighten !== 0 ||
-    value.flipH ||
-    value.flipV;
-  const hasResizeEdit =
-    value.outputWidth !== DEFAULT_THUMBNAIL_TRANSFORM.outputWidth ||
-    value.outputHeight !== DEFAULT_THUMBNAIL_TRANSFORM.outputHeight ||
-    value.format !== DEFAULT_THUMBNAIL_TRANSFORM.format ||
-    value.quality !== DEFAULT_THUMBNAIL_TRANSFORM.quality;
-  const hasAdjustEdit =
-    value.brightness !== 100 || value.contrast !== 100 || value.saturation !== 100;
 
   function setAspect(aspect: AspectPreset) {
     onChange((prev) => {
@@ -124,7 +111,6 @@ export function ThumbnailControls({ value, disabled, onChange }: ControlsProps) 
         >
           <Icon name="crop" size={13} />
           <span>{t("tabCrop")}</span>
-          {hasCropEdit && <i className={css.tabDot} aria-hidden="true" />}
         </button>
         <button
           type="button"
@@ -136,7 +122,6 @@ export function ThumbnailControls({ value, disabled, onChange }: ControlsProps) 
         >
           <Icon name="expand" size={13} />
           <span>{t("tabResize")}</span>
-          {hasResizeEdit && <i className={css.tabDot} aria-hidden="true" />}
         </button>
         <button
           type="button"
@@ -148,7 +133,6 @@ export function ThumbnailControls({ value, disabled, onChange }: ControlsProps) 
         >
           <Icon name="sliders" size={13} />
           <span>{t("tabAdjust")}</span>
-          {hasAdjustEdit && <i className={css.tabDot} aria-hidden="true" />}
         </button>
       </div>
 
@@ -180,36 +164,42 @@ export function ThumbnailControls({ value, disabled, onChange }: ControlsProps) 
               <small>{value.rotate90 + value.straighten}°</small>
             </div>
             <div className={css.iconBtnRow}>
-              <button type="button" disabled={disabled} className={css.toolBtn} onClick={() => rotateBy(-90)} title={t("rotateLeft")} aria-label={t("rotateLeft")}>
-                <Icon name="rotateCcw" size={14} /><span>-90°</span>
-              </button>
-              <button type="button" disabled={disabled} className={css.toolBtn} onClick={() => rotateBy(90)} title={t("rotateRight")} aria-label={t("rotateRight")}>
-                <Icon name="rotateCw" size={14} /><span>+90°</span>
-              </button>
-              <button
-                type="button"
-                disabled={disabled}
-                className={css.toolBtn}
-                data-active={value.flipH || undefined}
-                onClick={() => onChange((p) => ({ ...p, flipH: !p.flipH }))}
-                title={t("flipHorizontal")}
-                aria-label={t("flipHorizontal")}
-                aria-pressed={value.flipH}
-              >
-                <Icon name="flipH" size={15} />
-              </button>
-              <button
-                type="button"
-                disabled={disabled}
-                className={css.toolBtn}
-                data-active={value.flipV || undefined}
-                onClick={() => onChange((p) => ({ ...p, flipV: !p.flipV }))}
-                title={t("flipVertical")}
-                aria-label={t("flipVertical")}
-                aria-pressed={value.flipV}
-              >
-                <Icon name="flipV" size={15} />
-              </button>
+              <Tooltip content={t("rotateLeft")} wrapDisabled>
+                <button type="button" disabled={disabled} className={css.toolBtn} onClick={() => rotateBy(-90)} aria-label={t("rotateLeft")}>
+                  <Icon name="rotateCcw" size={14} /><span>-90°</span>
+                </button>
+              </Tooltip>
+              <Tooltip content={t("rotateRight")} wrapDisabled>
+                <button type="button" disabled={disabled} className={css.toolBtn} onClick={() => rotateBy(90)} aria-label={t("rotateRight")}>
+                  <Icon name="rotateCw" size={14} /><span>+90°</span>
+                </button>
+              </Tooltip>
+              <Tooltip content={t("flipHorizontal")} wrapDisabled>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  className={css.toolBtn}
+                  data-active={value.flipH || undefined}
+                  onClick={() => onChange((p) => ({ ...p, flipH: !p.flipH }))}
+                  aria-label={t("flipHorizontal")}
+                  aria-pressed={value.flipH}
+                >
+                  <Icon name="flipH" size={15} />
+                </button>
+              </Tooltip>
+              <Tooltip content={t("flipVertical")} wrapDisabled>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  className={css.toolBtn}
+                  data-active={value.flipV || undefined}
+                  onClick={() => onChange((p) => ({ ...p, flipV: !p.flipV }))}
+                  aria-label={t("flipVertical")}
+                  aria-pressed={value.flipV}
+                >
+                  <Icon name="flipV" size={15} />
+                </button>
+              </Tooltip>
             </div>
             <label className={css.sliderRow}>
               <div className={css.sliderLabel}>
@@ -241,22 +231,23 @@ export function ThumbnailControls({ value, disabled, onChange }: ControlsProps) 
         <section className={css.controlGroup}>
           <div className={css.groupHead}>
             <span><Icon name="expand" size={13} />{t("resizeSection")}</span>
-            <button
-              type="button"
-              disabled={disabled}
-              className={css.lockBtn}
-              data-active={value.lockAspect || undefined}
-              onClick={() => onChange((p) => ({
-                ...p,
-                lockAspect: !p.lockAspect,
-                aspect: p.lockAspect ? "free" : p.aspect,
-              }))}
-              title={t("lockAspect")}
-              aria-label={t("lockAspect")}
-              aria-pressed={value.lockAspect}
-            >
-              <Icon name={value.lockAspect ? "lock" : "unlock"} size={13} />
-            </button>
+            <Tooltip content={t("lockAspect")} wrapDisabled>
+              <button
+                type="button"
+                disabled={disabled}
+                className={css.lockBtn}
+                data-active={value.lockAspect || undefined}
+                onClick={() => onChange((p) => ({
+                  ...p,
+                  lockAspect: !p.lockAspect,
+                  aspect: p.lockAspect ? "free" : p.aspect,
+                }))}
+                aria-label={t("lockAspect")}
+                aria-pressed={value.lockAspect}
+              >
+                <Icon name={value.lockAspect ? "lock" : "unlock"} size={13} />
+              </button>
+            </Tooltip>
           </div>
           <div className={css.presetGrid}>
             <button type="button" disabled={disabled} className={css.chip} onClick={() => applySizePreset(1600, 900, "16:9")}>
@@ -271,9 +262,10 @@ export function ThumbnailControls({ value, disabled, onChange }: ControlsProps) 
           </div>
           <div className={css.dimGrid}>
             <label className={css.field}>
-              <span>{t("widthLabel")}</span>
-              <input
+              <FieldCaption required>{t("widthLabel")}</FieldCaption>
+              <input required
                 type="number"
+                placeholder={String(MIN_OUTPUT_DIM)}
                 min={MIN_OUTPUT_DIM}
                 max={MAX_OUTPUT_DIM}
                 step={1}
@@ -283,9 +275,10 @@ export function ThumbnailControls({ value, disabled, onChange }: ControlsProps) 
               />
             </label>
             <label className={css.field}>
-              <span>{t("heightLabel")}</span>
-              <input
+              <FieldCaption required>{t("heightLabel")}</FieldCaption>
+              <input required
                 type="number"
+                placeholder={String(MIN_OUTPUT_DIM)}
                 min={MIN_OUTPUT_DIM}
                 max={MAX_OUTPUT_DIM}
                 step={1}
@@ -297,8 +290,8 @@ export function ThumbnailControls({ value, disabled, onChange }: ControlsProps) 
           </div>
           <div className={css.formatGrid}>
             <label className={css.field}>
-              <span>{t("formatLabel")}</span>
-              <select
+              <FieldCaption required>{t("formatLabel")}</FieldCaption>
+              <select required
                 disabled={disabled}
                 value={value.format}
                 onChange={(e) => {

@@ -12,7 +12,7 @@
   gap: 5px;
   min-height: 28px;
   padding: 0 10px;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: 5px;
   background: transparent;
   color: var(--studio-muted);
@@ -22,6 +22,7 @@
 
 .viewBtn[aria-pressed="true"] {
   background: var(--studio-active);
+  border-color: color-mix(in srgb, var(--studio-green) 42%, var(--studio-active));
   color: var(--studio-green);
 }
 
@@ -58,7 +59,8 @@
 }
 
 .placeCard[data-selected="true"] {
-  border-color: var(--studio-accent);
+  border-color: #3a604b;
+  background: color-mix(in srgb, var(--studio-active) 55%, var(--studio-panel));
 }
 
 .placeCardMedia {
@@ -72,6 +74,11 @@
   background: #141b18;
   color: var(--studio-green);
   border: 1px solid #2b3a33;
+}
+
+.placeCardMedia[data-empty="true"] {
+  background: transparent;
+  border: 0;
 }
 
 .placeCardMedia img {
@@ -137,7 +144,7 @@
 .tagWrap {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px 12px;
 }
 
 .placeTypeLabel {
@@ -153,33 +160,62 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 7px;
-  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--studio-green);
+}
+
+.tagRemoveBtn {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+}
+
+.goldenRuleRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 12px;
+}
+
+.goldenRuleOk {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--studio-green);
+  font-weight: 600;
+}
+
+.goldenRuleMuted {
+  color: var(--studio-muted);
+}
+
+.goldenRuleMeta {
+  color: var(--studio-muted);
   font-size: 11.5px;
-  background: var(--studio-bg);
-  border: 1px solid var(--studio-border);
-  border-left: 2px solid var(--studio-green);
-  color: var(--studio-text);
+}
+
+.smokeActions {
+  display: grid;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.smokeConsent {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+}
+
+.inlineMuted {
+  color: var(--studio-muted);
 }
 
 .tagInputRow {
   display: flex;
   gap: 6px;
-}
-
-.secretCard {
-  display: grid;
-  gap: 6px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: #1f1c16;
-  border: 1px solid #594a2d;
-}
-
-.secretCard span {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--studio-accent);
 }

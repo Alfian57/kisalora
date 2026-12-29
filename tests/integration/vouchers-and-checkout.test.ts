@@ -14,6 +14,7 @@ import {
   updateAdminVoucher,
   voucherInput,
 } from "@/modules/billing/vouchers";
+import { listTopUpPacks, resolveTopUpPack, updateAdminTopUpPack } from "@/modules/billing/topups";
 import { startTestDatabase } from "./database";
 
 vi.mock("server-only", () => ({}));
@@ -57,16 +58,16 @@ describe("vouchers, profitability guardrail, and redemption lifecycle", () => {
       kind: "subscription",
       itemCode: "studio",
     });
-    expect(subPreview.discountCents).toBe(300); // 10% of $79 = $7.90, capped at $3.00
-    expect(subPreview.finalPriceCents).toBe(7600);
+    expect(subPreview.discountCents).toBe(300); // 10% of $79.99 = $8.00, capped at $3.00
+    expect(subPreview.finalPriceCents).toBe(7699);
 
     const starterPreview = await previewVoucher(setup.db, userId, {
       code: "kisalora10",
       kind: "subscription",
       itemCode: "starter",
     });
-    expect(starterPreview.discountCents).toBe(120); // 10% of $12 = $1.20
-    expect(starterPreview.finalPriceCents).toBe(1080);
+    expect(starterPreview.discountCents).toBe(130); // 10% of $12.99 = $1.30
+    expect(starterPreview.finalPriceCents).toBe(1169);
 
     const topupPreview = await previewVoucher(setup.db, userId, {
       code: PERMANENT_VOUCHER_CODE,
@@ -299,7 +300,7 @@ describe("vouchers, profitability guardrail, and redemption lifecycle", () => {
         kind: "subscription",
         itemCode: "starter",
       });
-      expect(preview.finalPriceCents).toBe(1080);
+      expect(preview.finalPriceCents).toBe(1169);
     } finally {
       vi.unstubAllEnvs();
     }
@@ -331,5 +332,30 @@ describe("vouchers, profitability guardrail, and redemption lifecycle", () => {
     await expect(
       updateAdminVoucher(setup.db, adminId, lowMargin.id, { code: PERMANENT_VOUCHER_CODE }),
     ).rejects.toMatchObject({ status: 409, code: "VOUCHER_CODE_EXISTS" });
+  });
+
+  it("BUG-035 & BUG-036: re-enables inactive custom DB top-up pack without overwriting custom fields and resolves DB margin", async () => {
+    const updated = await updateAdminTopUpPack(setup.db, adminId, "small", {
+      name: "Custom Small Pack",
+      credits: 120,
+      priceCents: 999,
+      dodoProductIdTest: "pdt_custom_small_test",
+      active: false,
+    });
+    expect(updated.active).toBe(false);
+    expect(updated.credits).toBe(120);
+
+    // Public list excludes inactive; includeInactive returns it
+    expect((await listTopUpPacks(setup.db)).some((p) => p.code === "small")).toBe(false);
+    expect((await listTopUpPacks(setup.db, { includeInactive: true })).some((p) => p.code === "small")).toBe(true);
+    await expect(resolveTopUpPack(setup.db, "small")).rejects.toMatchObject({ status: 404 });
+
+    // Re-enabling must preserve custom name, credits, priceCents, and dodoProductIdTest
+    const reenabled = await updateAdminTopUpPack(setup.db, adminId, "small", { active: true });
+    expect(reenabled.active).toBe(true);
+    expect(reenabled.name).toBe("Custom Small Pack");
+    expect(reenabled.credits).toBe(120);
+    expect(reenabled.priceCents).toBe(999);
+    expect(reenabled.dodoProductIdTest).toBe("pdt_custom_small_test");
   });
 });

@@ -4,6 +4,8 @@ import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import { generationModelCatalog } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { invalidateCacheTags } from "@/lib/cache/cache-service";
+import { CacheTag } from "@/lib/cache/tags";
 import { MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT, getModelRegistryEntry } from "@/modules/generation/model-registry";
 import { recordConfigAudit } from "./audit";
 
@@ -27,7 +29,7 @@ export async function listModelVersions() {
       ...row,
       displayName: row.displayName || registry?.displayName || row.code,
       kind: row.kind || registry?.kind || "image",
-      provider: row.provider || registry?.provider || "fal",
+      provider: row.provider || registry?.provider || "elevenlabs",
       endpoint: row.endpoint || registry?.endpoint || "",
       tier: row.tier || registry?.tier || "standard",
       estimatedCostMicroUsd: costMicroUsd,
@@ -42,7 +44,7 @@ export async function updateModel(actorId: string, code: string, input: z.infer<
   const registry = getModelRegistryEntry(code);
   if (!registry) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
   const db = getDatabase();
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const [current] = await tx
       .select()
       .from(generationModelCatalog)
@@ -82,7 +84,7 @@ export async function updateModel(actorId: string, code: string, input: z.infer<
         endpoint: current.endpoint || registry.endpoint,
         tier: current.tier || registry.tier,
         estimatedCostMicroUsd: nextCost,
-        capabilities: current.capabilities ?? registry.capabilities,
+        capabilities: { ...(current.capabilities ?? registry.capabilities), syncSource: "admin_override" },
         sortOrder: current.sortOrder ?? registry.sortOrder,
         updatedBy: actorId,
       })
@@ -117,4 +119,6 @@ export async function updateModel(actorId: string, code: string, input: z.infer<
       estimatedCostMicroUsd: nextCost,
     };
   });
+  await invalidateCacheTags([CacheTag.aiModels]);
+  return result;
 }

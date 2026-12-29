@@ -9,6 +9,7 @@ import {
   scenes,
   dialogueLines,
   stories,
+  storedImages,
   universes,
   voiceProfilePaces,
   voiceProfilePitches,
@@ -16,7 +17,13 @@ import {
   voiceProfileVersions,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
-import { isKnownElevenLabsVoice } from "@/modules/generation/providers/fal";
+import { getGenerationProviderMode } from "@/lib/config";
+import {
+  createElevenLabsVoiceFromPreview,
+  ELEVENLABS_VOICE_NAME_TO_ID,
+  isKnownElevenLabsVoice,
+} from "@/modules/generation/providers/elevenlabs";
+import { buildScopedIdempotencyKey, findExistingIdempotentJob } from "@/modules/generation/character-slot";
 import { createQuote, submitJob } from "@/modules/generation/service";
 import { editUniverseContent, getUniverse } from "@/modules/universe/service";
 import { castIds } from "@/modules/story/production";
@@ -61,6 +68,303 @@ export const generateDialogueAudioInput = z.strictObject({
   voiceProfileId: z.uuid().optional(),
   quoteOnly: z.literal(true).optional(),
 });
+
+export function buildPersonaVoiceDescription(input: {
+  characterName: string;
+  age?: string;
+  role?: string;
+  personality?: string;
+  speech?: string;
+  charisma?: string;
+  voiceDirection?: string;
+  archetype?: string;
+  customVibe?: string;
+}): string {
+  const parts = [
+    input.customVibe?.trim(),
+    input.voiceDirection?.trim(),
+    input.age ? `Age profile: ${input.age}` : "",
+    input.role ? `Role: ${input.role}` : "",
+    input.personality ? `Personality vibe: ${input.personality}` : "",
+    input.speech ? `Speech cadence: ${input.speech}` : "",
+    input.charisma ? `Presence: ${input.charisma}` : "",
+    input.archetype ? `Archetype: ${input.archetype}` : "",
+  ].filter(Boolean);
+  const combined = parts.length
+    ? `${parts.join(". ")}. Natural cinematic acting voice with clear diction, emotional authenticity, and studio proximity.`
+    : `Expressive cinematic narrative voice for ${input.characterName}, natural warm timbre, grounded pacing, clear diction.`;
+  return combined.slice(0, 950);
+}
+
+/**
+ * Vibe/Persona-Based Voice Design: generates a custom ElevenLabs voice from the character's
+ * personality/speech vibe (POST /v1/text-to-voice/design) rather than robotic pitch/speed sliders.
+ */
+export async function designVoiceFromCharacterPersona(
+  ownerId: string,
+  characterId: string,
+  input: {
+    customVibe?: string;
+    sampleText?: string;
+    language?: "en" | "id";
+    quoteOnly?: boolean;
+    providerProcessingAccepted?: true;
+  },
+  idempotencyKey?: string,
+) {
+  const db = getDatabase();
+  const [row] = await db
+    .select({
+      characterId: characters.id,
+      universeId: characters.universeId,
+      name: characters.name,
+      persona: characters.persona,
+      activeVersionId: characters.activeVersionId,
+      projectLanguage: universes.projectLanguage,
+    })
+    .from(characters)
+    .innerJoin(universes, eq(universes.id, characters.universeId))
+    .where(
+      and(
+        eq(characters.id, characterId),
+        eq(universes.ownerUserId, ownerId),
+        isNull(universes.deletedAt),
+        isNull(universes.archivedAt),
+      ),
+    )
+    .limit(1);
+  if (!row) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+
+  const [ver] = row.activeVersionId
+    ? await db
+        .select({ id: characterVersions.id, profile: characterVersions.profile })
+        .from(characterVersions)
+        .where(eq(characterVersions.id, row.activeVersionId))
+        .limit(1)
+    : await db
+        .select({ id: characterVersions.id, profile: characterVersions.profile })
+        .from(characterVersions)
+        .where(eq(characterVersions.characterId, characterId))
+        .orderBy(desc(characterVersions.version))
+        .limit(1);
+
+  const profile = ver?.profile ?? {};
+  const persona = (row.persona ?? {}) as Record<string, unknown>;
+  const voiceDescription = buildPersonaVoiceDescription({
+    characterName: row.name,
+    age: profile.age,
+    role: profile.role,
+    personality: profile.personality,
+    speech: profile.speech,
+    charisma: profile.charisma,
+    voiceDirection: profile.voiceDirection,
+    archetype: typeof persona.archetype === "string" ? persona.archetype : undefined,
+    customVibe: input.customVibe,
+  });
+
+  const lang = input.language ?? (row.projectLanguage.toLowerCase().startsWith("id") ? "id" : "en");
+  const sampleText = (
+    input.sampleText?.trim()
+    || (lang === "id"
+      ? `Namaku ${row.name}. Jika kita ingin keluar dari tempat ini sebelum fajar, dengarkan rencanaku baik-baik.`
+      : `My name is ${row.name}. If we want to make it past the ridge before dawn, listen closely to the plan.`)
+  ).slice(0, 480);
+
+  if (!input.quoteOnly && idempotencyKey) {
+    const fullKey = buildScopedIdempotencyKey("voicedesign", [characterId, voiceDescription.slice(0, 48), idempotencyKey]);
+    const existing = await findExistingIdempotentJob(db, ownerId, fullKey);
+    if (existing) {
+      return {
+        jobId: existing.jobId,
+        status: existing.status,
+        creditsReserved: existing.creditsReserved,
+        modelCode: existing.modelCode,
+        voiceDescription,
+      };
+    }
+  }
+
+  const quote = await createQuote(db, ownerId, {
+    universeId: row.universeId,
+    modelCode: "audio-voice-design",
+    kind: "audio",
+    referenceSelection: "manual",
+    referenceVersionIds: [],
+    providerProcessingAccepted: input.providerProcessingAccepted,
+    parameters: {
+      feature: "character",
+      ...(ver?.id ? { characterVersionId: ver.id } : {}),
+      voiceDescription,
+      sampleText,
+      audioCategory: "voice",
+      title: `${row.name} · Designed Voice Preview`.slice(0, 120),
+      folder: lang === "id" ? "Suara Karakter AI" : "AI Character Voices",
+    },
+  });
+
+  if (input.quoteOnly) {
+    return { quote, voiceDescription, sampleText };
+  }
+
+  const fullKey = buildScopedIdempotencyKey("voicedesign", [
+    characterId,
+    voiceDescription.slice(0, 48),
+    idempotencyKey ?? quote.quoteId,
+  ]);
+  const job = await submitJob(
+    db,
+    ownerId,
+    { quoteId: quote.quoteId, acknowledgedWarningIds: [] },
+    fullKey,
+  );
+  return {
+    jobId: job.jobId,
+    status: job.status,
+    creditsReserved: job.creditsReserved,
+    modelCode: "audio-voice-design",
+    voiceDescription,
+  };
+}
+
+/**
+ * Binds an ElevenLabs generated_voice_id (from audio-voice-design) onto a character's
+ * canonical voiceProfile + approved version so all future dialogue stays voice-locked.
+ */
+export async function bindDesignedVoiceToCharacter(
+  ownerId: string,
+  characterId: string,
+  input: {
+    providerVoiceId: string;
+    sampleAssetId?: string | null;
+    language?: "en" | "id";
+    vibeNotes?: string;
+  },
+) {
+  const db = getDatabase();
+  const [ch] = await db
+    .select({ id: characters.id, universeId: characters.universeId, name: characters.name })
+    .from(characters)
+    .innerJoin(universes, eq(universes.id, characters.universeId))
+    .where(and(eq(characters.id, characterId), eq(universes.ownerUserId, ownerId), isNull(universes.deletedAt)))
+    .limit(1);
+  if (!ch) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+  const rawVoiceId = input.providerVoiceId.trim();
+  if (!isKnownElevenLabsVoice(rawVoiceId)) {
+    throw new ApiError(422, "UNSUPPORTED_VOICE", "errors.validation");
+  }
+
+  let sampleAssetId: string | null = null;
+  if (input.sampleAssetId) {
+    const [asset] = await db
+      .select({ id: storedImages.id })
+      .from(storedImages)
+      .where(
+        and(
+          eq(storedImages.id, input.sampleAssetId),
+          eq(storedImages.universeId, ch.universeId),
+          eq(storedImages.assetType, "audio"),
+          isNotNull(storedImages.readyAt),
+          isNull(storedImages.archivedAt),
+        ),
+      )
+      .limit(1);
+    if (!asset) throw new ApiError(422, "INVALID_REFERENCE", "errors.validation");
+    sampleAssetId = asset.id;
+  }
+
+  // In live mode, promote temporary ElevenLabs preview IDs from /v1/text-to-voice/design
+  // into a permanent ElevenLabs voice via POST /v1/text-to-voice before persisting.
+  const isCuratedOrPreset =
+    rawVoiceId.toLowerCase() === "default"
+    || Boolean(ELEVENLABS_VOICE_NAME_TO_ID[rawVoiceId.toLowerCase()])
+    || Boolean(findCuratedVoice(rawVoiceId))
+    || rawVoiceId.startsWith("mockvoice");
+  let resolvedProviderVoiceId = rawVoiceId;
+  if (getGenerationProviderMode() === "live" && !isCuratedOrPreset) {
+    const promoted = await createElevenLabsVoiceFromPreview(db, {
+      name: `${ch.name} (Kisalora)`.slice(0, 100),
+      description: input.vibeNotes?.trim() || `${ch.name} custom character voice from Kisalora Studio.`,
+      generatedVoiceId: rawVoiceId,
+    });
+    resolvedProviderVoiceId = promoted.voiceId;
+  }
+
+  const now = new Date();
+  const safeSlug = ch.name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 40) || "character";
+  const code = `${safeSlug}_designed_${ch.id.slice(0, 6)}`;
+
+  return editUniverseContent(ownerId, ch.universeId, async (tx) => {
+    const [existing] = await tx
+      .select({ id: voiceProfiles.id })
+      .from(voiceProfiles)
+      .where(and(eq(voiceProfiles.universeId, ch.universeId), eq(voiceProfiles.code, code)))
+      .limit(1);
+
+    let profileId = existing?.id;
+    let nextVersion = 1;
+    if (!profileId) {
+      const [created] = await tx
+        .insert(voiceProfiles)
+        .values({
+          universeId: ch.universeId,
+          name: `${ch.name} (Designed Voice)`.slice(0, 100),
+          code,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning({ id: voiceProfiles.id });
+      profileId = created!.id;
+    } else {
+      const [latest] = await tx
+        .select({ version: voiceProfileVersions.version })
+        .from(voiceProfileVersions)
+        .where(eq(voiceProfileVersions.profileId, profileId))
+        .orderBy(desc(voiceProfileVersions.version))
+        .limit(1);
+      nextVersion = (latest?.version ?? 0) + 1;
+    }
+
+    const [versionRow] = await tx
+      .insert(voiceProfileVersions)
+      .values({
+        profileId,
+        version: nextVersion,
+        providerVoiceId: resolvedProviderVoiceId,
+        language: input.language ?? "en",
+        style: "cinematic",
+        pace: "normal",
+        pitch: "normal",
+        notes: (input.vibeNotes ?? "").slice(0, 1000),
+        sampleAssetId,
+        approvedAt: now,
+        createdAt: now,
+      })
+      .returning({ id: voiceProfileVersions.id, version: voiceProfileVersions.version });
+
+    await tx
+      .update(voiceProfiles)
+      .set({ activeVersionId: versionRow!.id, updatedAt: now })
+      .where(eq(voiceProfiles.id, profileId));
+
+    await tx
+      .update(characters)
+      .set({ voiceProfileId: profileId })
+      .where(eq(characters.id, ch.id));
+
+    return {
+      profileId,
+      code,
+      versionId: versionRow!.id,
+      version: versionRow!.version,
+      providerVoiceId: resolvedProviderVoiceId,
+      sampleAssetId,
+    };
+  });
+}
 
 function resolveCuratedProviderVoice(raw: string): string {
   const match = findCuratedVoice(raw);

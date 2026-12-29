@@ -1,5 +1,6 @@
 import { Suspense } from "react";
-import Link from "next/link";
+import { BrowseLink } from "@/app/browse-link";
+import { SkeletonBlock } from "@/app/content-skeleton";
 import { getFormatter, getMessages, getTranslations } from "next-intl/server";
 import { Icon } from "@/app/studio-icon";
 import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
@@ -38,13 +39,18 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
   const filter = parsed.success ? parsed.data : assetQuery.parse({});
   const selectedId = universeId.safeParse(query.asset);
   const [assets, plan, library, selected, usage] = await Promise.all([
-    mediaIndex(ownerId, id), getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId, new Date(), id)),
+    mediaIndex(ownerId, id), getDatabase().transaction((tx) => readEffectivePlan(tx, universe.ownerUserId)),
     browseAssets(ownerId, id, filter), selectedId.success ? assetDetails(ownerId, id, selectedId.data) : undefined,
     productionUsage(ownerId, id),
   ]);
   const current = selected ?? library.items[0];
   const provenance = current ? await getAssetProvenance(ownerId, id, current.id).catch(() => null) : null;
   const active = assets.filter((row) => !row.archivedAt);
+  const archivedAssets = assets.filter((row) => Boolean(row.archivedAt));
+  const activeBytes = active.reduce((sum, row) => sum + row.bytes, 0);
+  const archivedBytes = archivedAssets.reduce((sum, row) => sum + row.bytes, 0);
+  const fmtMb = (bytes: number) =>
+    format.number(bytes / 1e6, { style: "unit", unit: "megabyte", maximumFractionDigits: 2 });
   const folders = [...new Set(active.map((row) => row.folder).filter(Boolean))].sort();
   const name = (row: Pick<Asset, "id" | "title" | "originalName">) => row.title || row.originalName || row.id;
   function href(changes: Record<string, string | null>) {
@@ -76,7 +82,7 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
 
   const src = current && `/api/v1/assets/${current.id}/content`;
   const approvedImages = active.filter((row) => row.assetType === "image" && row.approvedAt).map((row) => ({ id: row.id, title: name(row) }));
-  const aiProvider = getGenerationProviderMode() === "fal" ? "fal" as const : "mock" as const;
+  const aiProvider = getGenerationProviderMode() === "live" ? "live" as const : "mock" as const;
   const metaLine = current ? formatMetaLine(current) : "";
   const parents = current
     ? assets
@@ -89,14 +95,15 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
   const typeTabs = ([undefined, "image", "video", "audio"] as const).map((type) => ({
     key: type ?? "all",
     label: type ? a[type] : a.all,
-    href: href({ type: type ?? null, cursor: null, page: null, asset: null }),
     active: filter.type === type,
   }));
 
   const sourceLabels: Record<string, string> = {
     upload: a.upload,
     mock: copy.generation.mock,
-    fal: "fal.ai",
+    elevenlabs: "ElevenLabs",
+    vertex: "Vertex AI",
+    alibaba: "Alibaba Model Studio",
     render: "MP4",
   };
   const activeFilters: ActiveAssetFilter[] = [
@@ -112,7 +119,14 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
         <h1>{a.title}</h1>
         <span className={css.grow} />
         <div className={css.row} data-tour="assets-actions">
-          <Suspense fallback={<div style={{ minHeight: 42, minWidth: 168 }} aria-hidden="true" />}>
+          <Suspense
+            fallback={(
+              <div className={css.row} aria-hidden="true">
+                <SkeletonBlock className={css.loadingAction} />
+                <SkeletonBlock className={css.loadingAction} />
+              </div>
+            )}
+          >
             <AssetHeaderDialogs
               universeId={id}
               canUpload={owner}
@@ -145,25 +159,29 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
         universeId={id}
         leftTitle={t("library")}
         leftContent={
-          <div className={css.stack} data-tour="assets-library">
+          <div className={css.stack}>
             <nav className={css.rail}>
-              <Link className={css.item} href={href({ folder: null, asset: null, cursor: null, page: null, archived: null })} aria-current={!filter.folder && !filter.archived || undefined}>
+              <BrowseLink className={css.item} changes={{ folder: null, asset: null, archived: null }} resetCursor aria-current={!filter.folder && !filter.archived || undefined}>
                 <Icon name="grid" size={16} />{a.all}<small className={css.end}>{active.length}</small>
-              </Link>
+              </BrowseLink>
               {folders.map((folder) => (
-                <Link
+                <BrowseLink
                   key={folder}
                   className={css.item}
-                  href={href({ folder, asset: null, cursor: null, page: null, archived: null })}
+                  changes={{ folder, asset: null, archived: null }}
+                  resetCursor
                   aria-current={filter.folder === folder || undefined}
                 >
                   <Icon name="folder" size={16} />{folder}
-                </Link>
+                </BrowseLink>
               ))}
-              <Link className={css.item} href={href({ archived: "1", asset: null, cursor: null, page: null, folder: null })} aria-current={!!filter.archived || undefined}>
-                <Icon name="archive" size={16} />{a.archived}
-              </Link>
+              <BrowseLink className={css.item} changes={{ archived: "1", asset: null, folder: null }} resetCursor aria-current={!!filter.archived || undefined}>
+                <Icon name="archive" size={16} />{a.archived}<small className={css.end}>{archivedAssets.length}</small>
+              </BrowseLink>
             </nav>
+            <p className={css.muted} style={{ fontSize: "0.78rem", margin: 0 }}>
+              {a.storageBreakdown.replace("{active}", fmtMb(activeBytes)).replace("{archived}", fmtMb(archivedBytes))}
+            </p>
           </div>
         }
         galleryItems={galleryItems}
@@ -229,9 +247,9 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
                         <div>
                           <span>{copy.lipSync.provenanceUpstream}: </span>
                           {provenance.upstream.map((u) => (
-                            <Link key={u.id} href={href({ asset: u.assetId })} style={{ marginRight: "0.5rem" }}>
+                            <BrowseLink key={u.id} changes={{ asset: u.assetId }} style={{ marginRight: "0.5rem" }}>
                               {u.title || u.assetId.slice(0, 8)} ({u.relation})
-                            </Link>
+                            </BrowseLink>
                           ))}
                         </div>
                       )}
@@ -239,9 +257,9 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
                         <div>
                           <span>{copy.lipSync.provenanceDownstream}: </span>
                           {provenance.downstream.map((d) => (
-                            <Link key={d.id} href={href({ asset: d.assetId })} style={{ marginRight: "0.5rem" }}>
+                            <BrowseLink key={d.id} changes={{ asset: d.assetId }} style={{ marginRight: "0.5rem" }}>
                               {d.title || d.assetId.slice(0, 8)} ({d.relation})
-                            </Link>
+                            </BrowseLink>
                           ))}
                         </div>
                       )}
@@ -271,6 +289,8 @@ export default async function AssetsPage({ params, searchParams }: PageProps<"/[
         parents={parents}
         copy={a}
         editable={editable}
+        isOwner={owner}
+        provider={aiProvider}
       />
     </section>
   );

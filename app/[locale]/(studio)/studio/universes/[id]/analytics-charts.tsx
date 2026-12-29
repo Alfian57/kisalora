@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Icon, type IconName } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import styles from "./overview.module.css";
 
 export type DonutSlice = {
@@ -23,13 +24,13 @@ export function ChartEmptyState({
   compact?: boolean;
 }) {
   return (
-    <div className={`${styles.emptyState}${compact ? ` ${styles.emptyStateCompact}` : ""}`}>
-      <span className={styles.emptyIcon} aria-hidden="true">
-        <Icon name={icon} size={compact ? 20 : 24} />
-      </span>
-      <strong>{title}</strong>
-      {description && <p>{description}</p>}
-    </div>
+    <StudioHubEmpty
+      embedded={compact}
+      headingLevel={3}
+      icon={icon}
+      title={title}
+      description={description}
+    />
   );
 }
 
@@ -127,13 +128,9 @@ export function KpiCard({
   const body = (
     <>
       <div className={styles.kpiTop}>
-        <span className={styles.kpiIcon}><Icon name={icon} size={16} /></span>
+        <Icon name={icon} size={16} className={styles.kpiIconPlain} />
         <span className={styles.kpiLabel}>{label}</span>
-        {quota ? (
-          <span className={styles.kpiQuota}>{quota}</span>
-        ) : href ? (
-          <span className={styles.kpiArrow} aria-hidden="true">↗</span>
-        ) : null}
+        {quota && <span className={styles.kpiQuota}>{quota}</span>}
       </div>
       <strong className={styles.kpiValue}>
         {value}

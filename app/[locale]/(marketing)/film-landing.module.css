@@ -796,12 +796,9 @@
 }
 
 .billingSaveBadge {
-  padding: 0.12rem 0.45rem;
-  border-radius: 999px;
-  background: rgb(223 190 120 / 0.16);
   color: var(--landing-accent);
-  font-size: 0.7rem;
-  font-weight: 700;
+  font-size: 0.72rem;
+  font-weight: 600;
 }
 
 .planBadgeMuted {
@@ -1524,16 +1521,4 @@
   .shot:first-child {
     scroll-margin-block-start: 0.625rem;
   }
-}
-
-.playbackControl {
-  position: absolute;
-  z-index: 3;
-  inset: auto 1rem 1.25rem auto;
-  border: 1px solid #d6b56e;
-  border-radius: .5rem;
-  background: rgb(16 18 20 / 88%);
-  color: #f4ead4;
-  padding: .5rem .8rem;
-  cursor: pointer;
 }

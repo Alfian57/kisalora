@@ -1,39 +1,73 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
+import { useBrowseUrl } from "@/app/browse-url";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
+import { TableRowsSkeleton } from "@/app/studio-skeletons";
+import { Tooltip } from "@/app/studio-tooltip";
 import { UserAvatar } from "@/app/user-avatar";
+import { useHydrated } from "@/app/use-hydrated";
 import type { Locale } from "@/i18n/routing";
+import { parsePageParam } from "@/lib/pagination";
 import type messages from "@/messages/en.json";
-import workspace from "@/app/workspace.module.css";
-import { AdminEmpty, AdminHeading, AdminStatus } from "./admin-ui";
+import { AdminEmpty, AdminStatus } from "./admin-ui";
+import { accountStatusFilterSchema } from "@/modules/account/moderation-contracts";
+import { AccountRowActions, AccountModerationDialog, type AccountModerationTarget } from "./account-moderation-action";
 import styles from "./admin.module.css";
 
 type Copy = typeof messages.admin;
 const directoryResponse = z.object({
-  data: z.array(z.object({ id: z.uuid(), name: z.string(), email: z.string(), emailVerified: z.boolean() })).max(20),
-  meta: z.object({ nextCursor: z.uuid().nullable() }),
+  data: z.array(z.object({ id: z.uuid(), name: z.string(), email: z.string(), emailVerified: z.boolean(),
+    role: z.enum(["user", "admin"]), plan: z.string(), avatarUrl: z.string().nullable(), createdAt: z.iso.datetime(),
+    banId: z.uuid().nullable(), banExpiresAt: z.iso.datetime().nullable(), deletedAt: z.iso.datetime().nullable(),
+  })).max(100),
+  meta: z.object({
+    nextCursor: z.uuid().nullable(),
+    total: z.number().int().optional(),
+    page: z.number().int().optional(),
+    totalPages: z.number().int().optional(),
+    limit: z.number().int().optional(),
+  }),
 });
-type Page = { items: z.infer<typeof directoryResponse>["data"]; nextCursor: string | null };
-type Browse = Page & { term: string; cursors: (string | null)[] };
+type Page = {
+  items: z.infer<typeof directoryResponse>["data"];
+  nextCursor: string | null;
+  total: number;
+  page: number;
+  totalPages: number;
+  limit: number;
+};
 
-export function AccountLookup({ initialPage, copy, locale, unavailable }: {
+export function AccountLookup({ initialPage, initialQuery = "", initialStatus = "all", copy, locale, unavailable }: {
   initialPage: Page;
+  initialQuery?: string;
+  initialStatus?: z.infer<typeof accountStatusFilterSchema>;
   copy: Copy;
   locale: Locale;
   unavailable?: boolean;
 }) {
-  const [query, setQuery] = useState("");
-  const [browse, setBrowse] = useState<Browse>({ ...initialPage, term: "", cursors: [null] });
+  const { params, pushLocal } = useBrowseUrl();
+  const hydrated = useHydrated();
+  const urlPage = parsePageParam(params.get("page"), 1);
+  const status = accountStatusFilterSchema.safeParse(params.get("status")).data ?? "all";
+
+  const [query, setQuery] = useState(initialQuery);
+  const searchTerm = useRef(initialQuery);
+  const [browse, setBrowse] = useState<Page & { term: string }>({ ...initialPage, term: initialQuery });
+  const [selected, setSelected] = useState<AccountModerationTarget | null>(null);
+  const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const request = useRef<AbortController | null>(null);
-  const number = new Intl.NumberFormat(locale);
   const searchInput = useRef<HTMLInputElement>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
   const focusResults = useRef(false);
+  const loadedKey = useRef(`${initialQuery}:${initialPage.page}:${initialStatus}`);
+  const moderation = copy.accountModeration;
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "Asia/Jakarta" });
 
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
@@ -43,91 +77,175 @@ export function AccountLookup({ initialPage, copy, locale, unavailable }: {
     }
   }, [browse]);
 
-  async function load(term: string, cursors: Browse["cursors"]) {
-    if (request.current) return;
+  const load = useCallback(async (term: string, targetPage: number, desiredStatus: z.infer<typeof accountStatusFilterSchema>, focusHeading = false) => {
+    request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
+    loadedKey.current = `${term}:${targetPage}:${desiredStatus}`;
     setBusy(true);
     setError("");
     try {
       const response = await fetch("/api/v1/admin/accounts/directory", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ q: term || undefined, cursor: cursors.at(-1) ?? undefined }),
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ q: term || undefined, page: targetPage, limit: initialPage.limit, status: desiredStatus }),
         signal: controller.signal,
       });
       if (!response.ok) throw new Error();
       const { data, meta } = directoryResponse.parse(await response.json());
       if (controller.signal.aborted) return;
-      focusResults.current = true;
-      setBrowse({ items: data, nextCursor: meta.nextCursor, term, cursors });
+      loadedKey.current = `${term}:${targetPage}:${desiredStatus}`;
+      focusResults.current = focusHeading;
+      setBrowse({
+        items: data,
+        nextCursor: meta.nextCursor,
+        total: meta.total ?? data.length,
+        page: meta.page ?? targetPage,
+        totalPages: meta.totalPages ?? 1,
+        limit: meta.limit ?? initialPage.limit,
+        term,
+      });
       setQuery(term);
     } catch {
       if (!controller.signal.aborted) setError(copy.directoryLoadFailed);
     } finally {
-      request.current = null;
+      if (request.current === controller) request.current = null;
       if (!controller.signal.aborted) setBusy(false);
     }
-  }
+  }, [copy.directoryLoadFailed, initialPage.limit]);
+
+  useEffect(() => {
+    const nextKey = `${searchTerm.current}:${urlPage}:${status}`;
+    if (nextKey === loadedKey.current) return;
+    void load(searchTerm.current, urlPage, status);
+  }, [urlPage, status, load]);
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const term = query.trim();
-    if (term.length === 0 || term.length >= 2) void load(term, [null]);
+    if (term.length === 0 || term.length >= 2) {
+      searchTerm.current = term;
+      pushLocal({ q: null }, true);
+      void load(term, 1, status, true);
+    }
   }
 
   function clearSearch() {
-    if (browse.term) {
-      void load("", [null]);
+    if (browse.term || searchTerm.current) {
+      searchTerm.current = "";
+      pushLocal({ q: null }, true);
+      void load("", 1, status, true);
     } else {
       setQuery("");
       searchInput.current?.focus();
     }
   }
 
-  return <div className={styles.pageStack}>
-    <AdminHeading icon="users" title={copy.lookupTitle} description={copy.accountDescription} />
-    {unavailable && <p className={styles.notice} role="status">{copy.accountUnavailable}</p>}
-    <section aria-labelledby="account-directory-heading" className={styles.sectionStack}>
-      <header className={styles.directoryHeader}>
-        <h2 className={styles.sectionTitle} id="account-directory-heading" tabIndex={-1} ref={resultHeading}>
-          {browse.term ? copy.searchResults : copy.accountDirectory}
-        </h2>
-        <form className={styles.directorySearch} role="search" aria-label={copy.lookupTitle} onSubmit={search}>
-          <input aria-label={copy.searchLabel} autoComplete="off" disabled={busy} maxLength={120}
-            onChange={(event) => setQuery(event.target.value)} placeholder={copy.searchPlaceholder} ref={searchInput}
-            type="search" value={query} />
-          <button aria-label={copy.search} className={styles.directorySearchSubmit} disabled={busy || query.trim().length === 1}
-            type="submit"><Icon name="search" size={17} /></button>
-          {(query || browse.term) && <button aria-label={copy.clearAccountSearch} disabled={busy}
-            onClick={clearSearch} type="button"><Icon name="close" size={16} /></button>}
-        </form>
-      </header>
-      {busy && <p className={styles.muted} role="status">{copy.working}</p>}
-      {error && <p className={styles.error} role="alert">{error}</p>}
-      {browse.items.length ? <ul className={styles.resultList} aria-busy={busy}>
-        {browse.items.map((account) => <li key={account.id}>
-          <Link className={styles.accountRow} prefetch={false} href={`/${locale}/admin/accounts?account=${account.id}`}>
-            <UserAvatar name={account.name || account.email} size={34} />
-            <span className={styles.rowIdentity}><strong>{account.name || account.email}</strong>{account.name && <small>{account.email}</small>}</span>
-            <span className={styles.rowStatus}>
-              <AdminStatus tone={account.emailVerified ? "success" : "neutral"}>
-                {account.emailVerified ? copy.verified : copy.unverified}
-              </AdminStatus>
-            </span>
-            <Icon name="chevronRight" size={17} />
-          </Link>
-        </li>)}
-      </ul> : <AdminEmpty icon={browse.term ? "search" : "folder"} title={browse.cursors.length > 1
-        ? copy.emptyAccountPage : browse.term ? copy.noAccounts : copy.noRegisteredAccounts} />}
-      {(browse.cursors.length > 1 || browse.nextCursor) && <nav className={styles.directoryPagination} aria-label={copy.accountPagination}>
-        <button className={workspace.secondary} type="button" disabled={busy || browse.cursors.length <= 1}
-          onClick={() => void load(browse.term, browse.cursors.slice(0, -1))}>{copy.previousAccountPage}</button>
-        <span className={styles.muted}>{copy.accountPageNumber.replace("{page}", number.format(browse.cursors.length))}</span>
-        <button className={workspace.secondary} type="button" disabled={busy || !browse.nextCursor}
-          onClick={() => { if (browse.nextCursor) void load(browse.term, [...browse.cursors, browse.nextCursor]); }}>
-          {copy.nextAccountPage}
-        </button>
-      </nav>}
-    </section>
-  </div>;
+  return (
+    <div className={styles.pageStack}>
+      {unavailable && <p className={styles.notice} role="status">{copy.accountUnavailable}</p>}
+      <section aria-labelledby="account-directory-heading" className={styles.sectionStack}>
+        <header className={styles.directoryHeader}>
+          <h2 className={styles.sectionTitle} id="account-directory-heading" tabIndex={-1} ref={resultHeading}>
+            {browse.term ? copy.searchResults : copy.accountDirectory}
+          </h2>
+          <div className={styles.directoryControls}>
+          <select className={styles.accountStatusFilter} aria-label={moderation.status} value={status} disabled={!hydrated || busy} onChange={(event) => {
+            const next = accountStatusFilterSchema.parse(event.target.value);
+            pushLocal({ status: next === "all" ? null : next }, true);
+            void load(browse.term, 1, next, true);
+          }}>
+            <option value="all">{moderation.allStatuses}</option><option value="active">{moderation.active}</option><option value="banned">{moderation.banned}</option><option value="deleted">{moderation.deleted}</option>
+          </select>
+          <form className={styles.directorySearch} role="search" aria-label={copy.lookupTitle} method="post" onSubmit={search}>
+            <input
+              aria-label={copy.searchLabel}
+              autoComplete="off"
+              disabled={!hydrated || busy}
+              maxLength={120}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={copy.searchPlaceholder}
+              ref={searchInput}
+              type="search"
+              value={query}
+            />
+            <Tooltip content={copy.search} side="bottom">
+              <button
+                aria-label={copy.search}
+                className={styles.directorySearchSubmit}
+                disabled={!hydrated || busy || query.trim().length === 1}
+                type="submit"
+              >
+                <Icon name="search" size={16} />
+              </button>
+            </Tooltip>
+            {(query || browse.term) && (
+              <Tooltip content={copy.clearAccountSearch} side="bottom">
+                <button
+                  aria-label={copy.clearAccountSearch}
+                  disabled={!hydrated || busy}
+                  onClick={clearSearch}
+                  type="button"
+                >
+                  <Icon name="close" size={15} />
+                </button>
+              </Tooltip>
+            )}
+          </form>
+          </div>
+        </header>
+        {saved && <p className={styles.status} role="status">{moderation.saved}</p>}
+        {error && <p className={styles.error} role="alert">{error}</p>}
+        {busy ? (
+          <TableRowsSkeleton label={copy.working} rows={6} cols={7} />
+        ) : browse.items.length ? (
+          <div className={styles.tableCard} role="region" tabIndex={0} aria-label={copy.accountDirectory}>
+            <table className={`${styles.accountTable} ${styles.accountDirectoryTable}`}>
+              <thead><tr>
+                <th scope="col">{moderation.account}</th><th scope="col">{copy.accountRole}</th><th scope="col">{copy.plan}</th>
+                <th scope="col">{copy.emailStatus}</th><th scope="col">{moderation.status}</th><th scope="col">{copy.createdAt}</th><th scope="col">{moderation.actions}</th>
+              </tr></thead>
+              <tbody>{browse.items.map((account) => <tr key={account.id}>
+                <td><Link className={styles.accountTableIdentity} prefetch={false} href={`/${locale}/admin/accounts?account=${account.id}`}>
+                  <UserAvatar name={account.name || account.email} avatarUrl={account.avatarUrl} size={36} />
+                  <span className={styles.accountTableLink}><strong>{account.name || account.email}</strong><small>{account.email}</small></span>
+                </Link></td>
+                <td>{account.role === "admin" ? copy.roleAdmin : copy.roleUser}</td>
+                <td className={styles.capitalizeText}>{account.plan}</td>
+                <td><AdminStatus tone={account.emailVerified ? "success" : "neutral"}>{account.emailVerified ? copy.verified : copy.unverified}</AdminStatus></td>
+                <td><AdminStatus tone={account.deletedAt ? "neutral" : account.banId ? "danger" : "success"}>{account.deletedAt ? moderation.deleted : account.banId ? moderation.banned : moderation.active}</AdminStatus>
+                  {account.banId && <small className={styles.tableSubtext}>{account.banExpiresAt ? moderation.until.replace("{date}", date.format(new Date(account.banExpiresAt))) : moderation.permanent}</small>}
+                </td>
+                <td className={styles.tableDate}><time dateTime={account.createdAt}>{date.format(new Date(account.createdAt))}</time></td>
+                <td className={styles.tableActionsCell}><AccountRowActions target={account} copy={moderation} locale={locale} openAccount={copy.openAccount}
+                  disabled={!hydrated} canModerate={account.role === "user" && !account.deletedAt} onModerate={() => setSelected(account)} /></td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+        ) : (
+          <AdminEmpty
+            icon={browse.term ? "search" : "users"}
+            title={
+              browse.page > 1
+                ? copy.emptyAccountPage
+                : browse.term
+                  ? copy.noAccounts
+                  : copy.noRegisteredAccounts
+            }
+          />
+        )}
+        <StudioPagination
+          local
+          page={browse.page}
+          totalPages={browse.totalPages}
+          total={browse.total}
+          pageSize={browse.limit}
+          itemCount={browse.items.length}
+          onPageChange={(nextPage) => void load(browse.term, nextPage, status, true)}
+        />
+      </section>
+      {selected && <AccountModerationDialog target={selected} copy={moderation} locale={locale} requestFailed={copy.requestFailed} onClose={() => setSelected(null)}
+        onSuccess={() => { setSaved(true); void load(browse.term, browse.page, status, true); }} />}
+    </div>
+  );
 }

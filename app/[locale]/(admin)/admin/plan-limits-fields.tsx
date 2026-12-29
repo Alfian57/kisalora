@@ -1,13 +1,12 @@
 "use client";
 
 import { useLocale } from "next-intl";
-import { useRef, type ChangeEvent } from "react";
+import { useRef, useState, type ChangeEvent } from "react";
 import { FieldCaption } from "@/app/form-fields";
 import { ModelBrandLogo } from "@/app/model-select-dropdown";
 import { Icon } from "@/app/studio-icon";
-import { Tooltip } from "@/app/studio-tooltip";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
 import workspace from "@/app/workspace.module.css";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
 import { modelKinds, modelRegistry } from "@/modules/generation/model-registry";
 import type { PlanLimits } from "@/modules/plans/catalog";
 import type messages from "@/messages/en.json";
@@ -56,14 +55,14 @@ export function PlanLimitsFields({ limits, onChange, copy }: {
   }
 
   return (
-    <div style={{ display: "grid", gap: 16 }}>
+    <div className={styles.planLimitsStack}>
       <div className={styles.planColumns}>
         {groups.map(({ title, fields }) => (
           <fieldset key={title} className={styles.limitsEditor}>
             <legend>{copy[title]}</legend>
             <div className={styles.limitFields}>
               {fields.map((field) => (
-                <LimitField key={field} field={field} limits={limits} onChange={onChange} copy={copy} />
+                <LimitField key={field} field={field} limits={limits} onChange={onChange} copy={copy} isId={isId} />
               ))}
             </div>
           </fieldset>
@@ -72,15 +71,15 @@ export function PlanLimitsFields({ limits, onChange, copy }: {
 
       <fieldset className={styles.limitsEditor}>
         <legend>{isId ? "Model AI yang Diizinkan per Paket" : "Allowed AI Models per Plan"}</legend>
-        <div style={{ display: "grid", gap: 12 }}>
+        <div className={styles.allowedModelsGroups}>
           {modelKinds.map((kind) => {
             const items = modelRegistry.filter((m) => m.kind === kind);
             return (
-              <div key={kind} style={{ display: "grid", gap: 6 }}>
-                <strong style={{ fontSize: 12, textTransform: "uppercase", opacity: 0.78 }}>{kind}</strong>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 8 }}>
+              <div key={kind} className={styles.allowedModelKind}>
+                <strong className={styles.allowedModelKindTitle}>{kind}</strong>
+                <div className={styles.allowedModelGrid}>
                   {items.map((model) => (
-                    <label key={model.code} className={styles.checkbox} style={{ fontSize: 12, alignItems: "center", gap: 8 }}>
+                    <label key={model.code} className={`${styles.checkbox} ${styles.allowedModelCheck}`}>
                       <input
                         type="checkbox"
                         checked={selectedModels.has(model.code)}
@@ -100,57 +99,101 @@ export function PlanLimitsFields({ limits, onChange, copy }: {
   );
 }
 
-function LimitField({ field, limits, onChange, copy: admin }: {
+function LimitField({ field, limits, onChange, copy: admin, isId }: {
   field: keyof PlanLimits;
   limits: PlanLimits;
   onChange: (limits: PlanLimits) => void;
   copy: Copy;
+  isId: boolean;
 }) {
   const copy = admin.planLimits;
-  if (field === "maxRenderHeight") return <label>
-    <FieldCaption required>{copy.maxRenderHeight}</FieldCaption>
-    <select onChange={(event) => {
-      const value = Number(event.target.value);
-      onChange({ ...limits, maxRenderHeight: value === 720 ? 720 : value === 1080 ? 1080 : 0 });
-    }} value={limits.maxRenderHeight}>
-      <option value={0}>{copy.renderDisabled}</option>
-      <option value={720}>{copy.render720}</option>
-      <option value={1080}>{copy.render1080}</option>
-    </select>
-  </label>;
+  if (field === "maxRenderHeight") {
+    return (
+      <label>
+        <FieldCaption required>{copy.maxRenderHeight}</FieldCaption>
+        <select
+          onChange={(event) => {
+            const value = Number(event.target.value);
+            onChange({ ...limits, maxRenderHeight: value === 720 ? 720 : value === 1080 ? 1080 : 0 });
+          }}
+          value={limits.maxRenderHeight}
+        >
+          <option value={0}>{copy.renderDisabled}</option>
+          <option value={720}>{copy.render720}</option>
+          <option value={1080}>{copy.render1080}</option>
+        </select>
+      </label>
+    );
+  }
 
-  if (field === "creditPeriod") return <label>
-    <FieldCaption required>{copy.creditPeriod}</FieldCaption>
-    <select onChange={(event) => onChange({ ...limits, creditPeriod: event.target.value === "once" ? "once" : "month" })}
-      value={limits.creditPeriod}>
-      <option value="once">{copy.once}</option>
-      <option value="month">{copy.month}</option>
-    </select>
-  </label>;
+  if (field === "creditPeriod") {
+    return (
+      <label>
+        <FieldCaption required>{copy.creditPeriod}</FieldCaption>
+        <select
+          onChange={(event) => onChange({ ...limits, creditPeriod: event.target.value === "once" ? "once" : "month" })}
+          value={limits.creditPeriod}
+        >
+          <option value="once">{copy.once}</option>
+          <option value="month">{copy.month}</option>
+        </select>
+      </label>
+    );
+  }
 
   const value = limits[field];
-  if (typeof value === "boolean") return <label className={styles.checkbox}>
-    <input checked={value} onChange={(event) => onChange({ ...limits, [field]: event.target.checked })} type="checkbox" />
-    {copy[field as keyof typeof copy] ?? field}
-  </label>;
+  if (typeof value === "boolean") {
+    return (
+      <label className={styles.checkbox}>
+        <input checked={value} onChange={(event) => onChange({ ...limits, [field]: event.target.checked })} type="checkbox" />
+        {copy[field as keyof typeof copy] ?? field}
+      </label>
+    );
+  }
+
+  if (field === "renders" || field === "maxRenderSeconds") {
+    const isUnlimited = value === null;
+    const max = field === "maxRenderSeconds" ? 14_400 : 1_000_000;
+    return (
+      <label>
+        <FieldCaption>{fieldTitle(field, admin)}</FieldCaption>
+        <input
+          type="number"
+          min={0}
+          max={max}
+          placeholder={isId ? "Tanpa batas" : "Unlimited"}
+          value={isUnlimited ? "" : Number(value)}
+          onChange={(event) => {
+            const raw = event.target.value.trim();
+            onChange({ ...limits, [field]: raw === "" ? null : Number(raw) });
+          }}
+        />
+      </label>
+    );
+  }
 
   if (typeof value !== "number") return null;
-  const max = field === "storageBytes" ? 1_000_000_000_000 : field === "jobs" ? 1_000 : field === "maxRenderSeconds" ? 3_600 : 1_000_000;
-  const unit = field === "storageBytes" ? admin.byteUnit : field === "credits" ? admin.creditUnit
-    : field === "maxRenderSeconds" ? admin.secondUnit : undefined;
+  const max = field === "storageBytes" ? 1_000_000_000_000 : field === "jobs" ? 1_000 : 1_000_000;
+  const unit = field === "storageBytes" ? admin.byteUnit : field === "credits" ? admin.creditUnit : undefined;
   const input = {
-    max, min: 0, required: true, value,
+    max,
+    min: 0,
+    required: true,
+    placeholder: "0",
+    value,
     onChange: (event: ChangeEvent<HTMLInputElement>) => onChange({ ...limits, [field]: Number(event.target.value) }),
   };
-  return <label>
-    <FieldCaption required>{fieldTitle(field, admin)}</FieldCaption>
-    {unit ? <AdminNumberInput unit={unit} {...input} /> : <input type="number" {...input} />}
-  </label>;
+  return (
+    <label>
+      <FieldCaption required>{fieldTitle(field, admin)}</FieldCaption>
+      {unit ? <AdminNumberInput unit={unit} {...input} /> : <input type="number" {...input} />}
+    </label>
+  );
 }
 
 export function PlanLimitsSummary({ limits, copy, plan }: { limits: PlanLimits; copy: Copy; plan: string }) {
   const trigger = useRef<HTMLButtonElement>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
   const locale = useLocale();
   const quantity = formatAdminQuantity(locale, copy.quantity);
   const bytes = formatAdminStorage(locale);
@@ -158,6 +201,9 @@ export function PlanLimitsSummary({ limits, copy, plan }: { limits: PlanLimits; 
 
   function display(field: keyof PlanLimits) {
     const value = limits[field];
+    if ((field === "renders" || field === "maxRenderSeconds") && value === null) {
+      return locale === "id" ? "Tanpa batas" : "Unlimited";
+    }
     if (field === "maxRenderHeight") return value === 720 ? labels.render720 : value === 1080 ? labels.render1080 : labels.renderDisabled;
     if (typeof value === "boolean") return value ? labels.enabled : labels.disabled;
     if (typeof value === "number") {
@@ -170,36 +216,52 @@ export function PlanLimitsSummary({ limits, copy, plan }: { limits: PlanLimits; 
     return value === "month" ? labels.month : labels.once;
   }
 
-  return <>
-    <button ref={trigger} className={workspace.secondary} aria-haspopup="dialog" aria-label={copy.viewPlanLimits}
-      onClick={() => dialog.current?.showModal()} type="button">
-      <Icon name="list" size={14} />{locale === "id" ? "Lihat batas" : "Limits"}
-    </button>
-    <WorkspaceDialog ref={dialog} wide className={styles.planDialog} title={labels.title} description={plan} onClose={() => trigger.current?.focus()}
-      headerAction={
-        <Tooltip content={copy.closePlanDialog} side="bottom">
-          <button autoFocus className={styles.drawerClose} type="button"
-            aria-label={copy.closePlanDialog} onClick={() => dialog.current?.close()}><Icon name="close" /></button>
-        </Tooltip>
-      }>
-      <div className={`${styles.planColumns} ${styles.planSummary}`}>
-        {groups.map(({ title, fields }) => <section key={title} className={styles.limitsEditor}>
-          <h3>{copy[title]}</h3>
-          <dl className={styles.limitValues}>
-            {fields.map((field) => <div key={field}><dt>{fieldTitle(field, copy)}</dt><dd>{display(field)}</dd></div>)}
-          </dl>
-        </section>)}
-        <section className={`${styles.limitsEditor} ${styles.fullRow}`}>
-          <h3>{locale === "id" ? "Model AI yang Diizinkan" : "Allowed AI Models"}</h3>
-          {limits.allowedModelCodes?.length ? (
-            <ul className={styles.modelChipList}>
-              {limits.allowedModelCodes.map((code) => <li key={code}>{code}</li>)}
-            </ul>
-          ) : (
-            <p className={styles.muted}>—</p>
-          )}
-        </section>
-      </div>
-    </WorkspaceDialog>
-  </>;
+  return (
+    <>
+      <button
+        ref={trigger}
+        className={workspace.secondary}
+        aria-haspopup="dialog"
+        aria-label={copy.viewPlanLimits}
+        onClick={() => setOpen(true)}
+        type="button"
+      >
+        <Icon name="list" size={14} />{locale === "id" ? "Lihat batas" : "Limits"}
+      </button>
+      <StudioActionDialog
+        open={open}
+        size="xl"
+        className={styles.planDialog}
+        title={labels.title}
+        description={plan}
+        onClose={() => {
+          setOpen(false);
+          trigger.current?.focus();
+        }}
+      >
+        <div className={`${styles.planColumns} ${styles.planSummary}`}>
+          {groups.map(({ title, fields }) => (
+            <section key={title} className={styles.limitsEditor}>
+              <h3>{copy[title]}</h3>
+              <dl className={styles.limitValues}>
+                {fields.map((field) => (
+                  <div key={field}><dt>{fieldTitle(field, copy)}</dt><dd>{display(field)}</dd></div>
+                ))}
+              </dl>
+            </section>
+          ))}
+          <section className={`${styles.limitsEditor} ${styles.fullRow}`}>
+            <h3>{locale === "id" ? "Model AI yang Diizinkan" : "Allowed AI Models"}</h3>
+            {limits.allowedModelCodes?.length ? (
+              <ul className={styles.modelChipList}>
+                {limits.allowedModelCodes.map((code) => <li key={code}>{code}</li>)}
+              </ul>
+            ) : (
+              <p className={styles.mutedBlock}>—</p>
+            )}
+          </section>
+        </div>
+      </StudioActionDialog>
+    </>
+  );
 }

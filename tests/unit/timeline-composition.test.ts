@@ -229,18 +229,18 @@ describe("timeline composition", () => {
     expect(validateSources({ ...emptyComposition(), clips: [createClip("A1", 0, 1000, video.id)] }, [video])).toBe(false);
   });
 
-  it("normalizes legacy 9-track compositions and validates T1/T2 styled title clips", () => {
+  it("rejects legacy 9-track compositions and validates 11-track T1/T2 styled title clips", () => {
     const legacyTracks = ["C1", "V4", "V3", "V2", "V1", "A1", "A2", "A3", "A4"].map((id) => ({
       id, locked: false, hidden: false, muted: false, gain: 1,
     }));
-    const upgraded = compositionSchema.parse({ aspectRatio: "16:9", tracks: legacyTracks, clips: [] });
-    expect(upgraded.tracks.map(({ id }) => id)).toEqual(["T2", "T1", "C1", "V4", "V3", "V2", "V1", "A1", "A2", "A3", "A4"]);
+    expect(compositionSchema.safeParse({ aspectRatio: "16:9", tracks: legacyTracks, clips: [] }).success).toBe(false);
 
+    const base = emptyComposition();
     const title = createClip("T1", 0, 3000, null, "Prologue");
     title.textStyle = { ...title.textStyle, font: "serif", color: "#f6f4ed", bgColor: "#17251c", bgOpacity: 0.9, preset: "title" };
-    expect(compositionSchema.safeParse({ ...upgraded, clips: [title] }).success).toBe(true);
-    expect(validateSources({ ...upgraded, clips: [title] }, [])).toBe(true);
-    expect(compositionSchema.safeParse({ ...upgraded, clips: [{ ...title, assetId: crypto.randomUUID() }] }).success).toBe(false);
+    expect(compositionSchema.safeParse({ ...base, clips: [title] }).success).toBe(true);
+    expect(validateSources({ ...base, clips: [title] }, [])).toBe(true);
+    expect(compositionSchema.safeParse({ ...base, clips: [{ ...title, assetId: crypto.randomUUID() }] }).success).toBe(false);
   });
 
   it("computes deterministic RGBA color grading matrices for presets and adjustments", () => {

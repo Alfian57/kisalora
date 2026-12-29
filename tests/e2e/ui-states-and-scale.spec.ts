@@ -69,13 +69,13 @@ test.describe("UI data states: empty, error recovery, and large datasets", () =>
       const firstPageItems = await page.locator("main article, main tbody tr, main li").count();
       expect(firstPageItems).toBeGreaterThan(0);
 
-      const nextPageLink = page.locator("main a[href*='cursor=']").first();
+      const nextPageLink = page.locator("main a[href*='page=2']").first();
       await expect(nextPageLink).toBeVisible();
       const firstHref = await nextPageLink.getAttribute("href");
       const firstTextBefore = (await page.locator("main").innerText()).slice(0, 400);
       await nextPageLink.click();
-      await expect(page).toHaveURL(/cursor=/);
-      expect(firstHref).toContain("cursor=");
+      await expect(page).toHaveURL(/page=2/);
+      expect(firstHref).toContain("page=2");
       const secondTextAfter = (await page.locator("main").innerText()).slice(0, 400);
       expect(secondTextAfter).not.toBe(firstTextBefore);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

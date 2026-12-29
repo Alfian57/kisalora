@@ -118,7 +118,7 @@ const execFile = promisify(execFileCallback);
       submitJob(db, account.id, { quoteId, acknowledgedWarningIds: [] }, randomUUID())));
     expect(out.filter((result) => result.status === "fulfilled")).toHaveLength(3);
     expect(out.filter((result) => result.status === "rejected")).toMatchObject([{ reason: { code: "INSUFFICIENT_CREDITS" } }]);
-    expect(await readUsage(db, account.id)).toMatchObject({ available: 0, reserved: 30 });
+    expect(await readUsage(db, account.id)).toMatchObject({ available: 3, reserved: 27 });
     for (const result of out) {
       if (result.status === "fulfilled") await requestCancellation(db, account.id, result.value.jobId);
     }
@@ -154,7 +154,7 @@ const execFile = promisify(execFileCallback);
       eq(creditLedger.jobId, jobId), eq(creditLedger.type, "COMMIT"),
     ));
     expect(total).toBe(1);
-    expect(await readUsage(db, account.id)).toMatchObject({ available: 28, reserved: 0, reservedStorageBytes: 0 });
+    expect(await readUsage(db, account.id)).toMatchObject({ available: 26, reserved: 0, reservedStorageBytes: 0 });
   });
 
   it("releases both reservations after a terminal storage failure", async () => {
@@ -184,25 +184,25 @@ const execFile = promisify(execFileCallback);
       periodStart: new Date(Date.now() - 60_000), periodEnd: new Date(Date.now() + 60_000),
     });
     await db.insert(creditGrants).values({
-      ownerUserId: account.id, source: "TOPUP", mode: "mock", sourceEvent: `manual:${account.id}`, totalCredits: 50,
+      ownerUserId: account.id, source: "TOPUP", mode: "mock", sourceEvent: `manual:${account.id}`, totalCredits: 150,
     }).returning().then(async ([grant]) => {
       await db.insert(creditLedger).values({
         ownerUserId: account.id, grantId: grant.id, eventKey: `grant:${grant.id}`,
-        type: "GRANT", availableDelta: 50, reservedDelta: 0,
+        type: "GRANT", availableDelta: 150, reservedDelta: 0,
       });
     });
     const referenceId = await reference(account.id, project.id);
     const referencePaths = await imageFiles(account.id, project.id, referenceId, true);
     await writeFile(referencePaths.original, await renderMockImage("Ancient archive reference"));
     const frameQuote = await createQuote(db, account.id, quoteInput.parse({
-      universeId: project.id, kind: "video", modelCode: "video-5s",
+      universeId: project.id, kind: "video", modelCode: "video-wan-standard",
       parameters: { prompt: "Slowly reveal the hidden library", endReferenceId: referenceId }, referenceVersionIds: [referenceId],
     }));
     expect(frameQuote.warnings.some((warning) => warning.code === "framePair")).toBe(true);
     await expect(submitJob(db, account.id, { quoteId: frameQuote.quoteId, acknowledgedWarningIds: [] }, randomUUID()))
       .rejects.toMatchObject({ code: "CONTINUITY_WARNING" });
     const quote = await createQuote(db, account.id, quoteInput.parse({
-      universeId: project.id, kind: "video", modelCode: "video-5s",
+      universeId: project.id, kind: "video", modelCode: "video-wan-standard",
       parameters: { prompt: "Slowly reveal the hidden library" }, referenceVersionIds: [referenceId],
     }));
     const job = await submitJob(db, account.id, { quoteId: quote.quoteId, acknowledgedWarningIds: [] }, randomUUID());
@@ -217,12 +217,20 @@ const execFile = promisify(execFileCallback);
     expect(stdout).toContain("mp4");
     expect(JSON.parse(stdout).streams.some((stream: { codec_type: string }) => stream.codec_type === "audio")).toBe(false);
     expect(Number(JSON.parse(stdout).format.duration)).toBeGreaterThan(4.8);
-    expect(await readUsage(db, account.id)).toMatchObject({ available: 30, reserved: 0, reservedStorageBytes: 0 });
+    expect(await readUsage(db, account.id)).toMatchObject({ available: 55, reserved: 0, reservedStorageBytes: 0 });
   });
 
   it("generates a labeled mock audio preview for both supported voice locales", async () => {
     const { db } = setup;
     const { account, project } = await fixture(db);
+    await db.insert(creditGrants).values({
+      ownerUserId: account.id, source: "TOPUP", mode: "mock", sourceEvent: `manual-voice:${account.id}`, totalCredits: 50,
+    }).returning().then(async ([grant]) => {
+      await db.insert(creditLedger).values({
+        ownerUserId: account.id, grantId: grant.id, eventKey: `grant:${grant.id}`,
+        type: "GRANT", availableDelta: 50, reservedDelta: 0,
+      });
+    });
     const quote = await createQuote(db, account.id, quoteInput.parse({
       universeId: project.id, kind: "audio", modelCode: "voice-id",
       parameters: { text: "Selamat datang di Arsip Hijau.", language: "id" }, referenceVersionIds: [],
@@ -237,35 +245,38 @@ const execFile = promisify(execFileCallback);
     expect(asset).toMatchObject({ assetType: "audio", renderSource: "mock", mime: "audio/mpeg" });
     const { stdout } = await execFile("ffprobe", ["-v", "error", "-show_entries", "stream=codec_name", "-of", "json", paths.original]);
     expect(stdout).toContain("mp3");
-    expect(await readUsage(db, account.id)).toMatchObject({ available: 5, reserved: 0, reservedStorageBytes: 0 });
+    expect(await readUsage(db, account.id)).toMatchObject({ available: 38, reserved: 0, reservedStorageBytes: 0 });
   });
 
-  it("requires consent for fal processing and holds ambiguous provider submissions for review", async () => {
+  it("requires consent for live provider processing and holds ambiguous provider submissions for review", async () => {
     const { db } = setup;
     const { account, project } = await fixture(db);
-    vi.stubEnv("AI_PROVIDER_MODE", "fal");
-    vi.stubEnv("FAL_ENABLED_MODELS", "image-draft");
-    vi.stubEnv("FAL_COST_MICRO_USD_IMAGE_DRAFT", "3000");
-    vi.stubEnv("FAL_MAX_JOB_MICRO_USD", "5000");
-    vi.stubEnv("FAL_DAILY_BUDGET_MICRO_USD", "5000");
-    vi.stubEnv("FAL_MONTHLY_BUDGET_MICRO_USD", "10000");
-    const input = {
-      universeId: project.id, modelCode: "image-draft" as const, kind: "image" as const,
-      parameters: { prompt }, referenceVersionIds: [],
-    };
-    await expect(createQuote(db, account.id, quoteInput.parse(input)))
-      .rejects.toMatchObject({ code: "PROVIDER_CONSENT_REQUIRED" });
-    const quote = await createQuote(db, account.id, quoteInput.parse({ ...input, providerProcessingAccepted: true }));
-    const job = await submitJob(db, account.id, { quoteId: quote.quoteId, acknowledgedWarningIds: [] }, randomUUID());
-    await db.update(generationJobs).set({
-      providerState: "SUBMITTING", attempts: 1, leaseUntil: new Date(Date.now() - 1000),
-    }).where(eq(generationJobs.id, job.jobId));
-    await processGeneration(db, job.jobId);
-    expect(await getJob(db, account.id, job.jobId)).toMatchObject({
-      status: "RECONCILIATION", provider: "fal", creditsReserved: quote.creditAmount,
-    });
-    expect(await readUsage(db, account.id)).toMatchObject({ available: 30 - quote.creditAmount, reserved: quote.creditAmount });
-    vi.stubEnv("AI_PROVIDER_MODE", "mock");
+    try {
+      vi.stubEnv("AI_PROVIDER_MODE", "live");
+      vi.stubEnv("AI_ENABLED_MODELS", "image-draft");
+      vi.stubEnv("AI_COST_MICRO_USD_IMAGE_DRAFT", "15000");
+      vi.stubEnv("ALIBABA_MAX_JOB_MICRO_USD", "50000");
+      vi.stubEnv("ALIBABA_DAILY_BUDGET_MICRO_USD", "500000");
+      vi.stubEnv("ALIBABA_MONTHLY_BUDGET_MICRO_USD", "5000000");
+      const input = {
+        universeId: project.id, modelCode: "image-draft" as const, kind: "image" as const,
+        parameters: { prompt }, referenceVersionIds: [],
+      };
+      await expect(createQuote(db, account.id, quoteInput.parse(input)))
+        .rejects.toMatchObject({ code: "PROVIDER_CONSENT_REQUIRED" });
+      const quote = await createQuote(db, account.id, quoteInput.parse({ ...input, providerProcessingAccepted: true }));
+      const job = await submitJob(db, account.id, { quoteId: quote.quoteId, acknowledgedWarningIds: [] }, randomUUID());
+      await db.update(generationJobs).set({
+        providerState: "SUBMITTING", attempts: 1, leaseUntil: new Date(Date.now() - 1000),
+      }).where(eq(generationJobs.id, job.jobId));
+      await processGeneration(db, job.jobId);
+      expect(await getJob(db, account.id, job.jobId)).toMatchObject({
+        status: "RECONCILIATION", provider: "alibaba", creditsReserved: quote.creditAmount,
+      });
+      expect(await readUsage(db, account.id)).toMatchObject({ available: 30 - quote.creditAmount, reserved: quote.creditAmount });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("renders a saved timeline range to MP4 and reuses an idempotent request", async () => {

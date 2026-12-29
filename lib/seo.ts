@@ -218,6 +218,8 @@ export const ROBOTS_DISALLOW_PATHS = [
   "/id/forgot-password",
   "/en/reset-password",
   "/id/reset-password",
+  "/en/account-banned",
+  "/id/account-banned",
 ] as const;
 
 export function buildPublicRobots(

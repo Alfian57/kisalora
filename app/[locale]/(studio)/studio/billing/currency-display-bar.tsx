@@ -1,53 +1,54 @@
 "use client";
 
-import { useState } from "react";
+import { useId } from "react";
+import { useBrowseUrl } from "@/app/browse-url";
+import { Icon } from "@/app/studio-icon";
+import { Tooltip } from "@/app/studio-tooltip";
 import type messages from "@/messages/en.json";
 import {
   displayCurrencyForLocale,
-  formatRegionalPrice,
   supportedDisplayCurrencies,
-  type DisplayCurrency,
 } from "@/modules/plans/pricing-display";
-import styles from "@/app/workspace.module.css";
+import css from "./billing.module.css";
 
 type CurrencyCopy = typeof messages.currencySelector;
 
 export function CurrencyDisplayBar({
   copy,
   locale,
-  plans,
+  infoLabel,
 }: {
   copy: CurrencyCopy;
   locale: string;
-  plans: Array<{ code: string; label: string; priceCents: number }>;
+  infoLabel: string;
 }) {
-  const [currency, setCurrency] = useState<DisplayCurrency>(() => displayCurrencyForLocale(locale));
+  const selectId = useId();
+  const { params, pushLocal } = useBrowseUrl();
+  const currency = supportedDisplayCurrencies.find((code) => code === params.get("currency")) ?? displayCurrencyForLocale(locale);
 
   return (
-    <section className={styles.panel} style={{ display: "grid", gap: "0.6rem" }} aria-label={copy.label}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
-        <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.88rem" }}>
-          <span>{copy.label}</span>
-          <select
-            className={styles.input}
-            value={currency}
-            onChange={(event) => setCurrency(event.target.value as DisplayCurrency)}
-            style={{ width: "auto" }}
-          >
-            {supportedDisplayCurrencies.map((code) => (
-              <option key={code} value={code}>{code}</option>
-            ))}
-          </select>
-        </label>
-        <small style={{ opacity: 0.75 }}>{copy.disclosure}</small>
+    <div className={css.currencyControl}>
+      <label className={css.currencyLabel} htmlFor={selectId}>
+        {copy.label}
+      </label>
+      <div className={css.currencySelectWrap}>
+        <select
+          id={selectId}
+          aria-label={copy.label}
+          className={css.currencySelect}
+          value={currency}
+          onChange={(event) => pushLocal({ currency: event.target.value })}
+        >
+          {supportedDisplayCurrencies.map((code) => (
+            <option key={code} value={code}>{code}</option>
+          ))}
+        </select>
+        <Tooltip content={copy.disclosure} side="top">
+          <button type="button" className={css.infoBtn} aria-label={infoLabel}>
+            <Icon name="info" size={15} />
+          </button>
+        </Tooltip>
       </div>
-      <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", fontSize: "0.88rem" }}>
-        {plans.map((plan) => (
-          <span key={plan.code}>
-            <strong>{plan.label} ({copy.regularMonthly}):</strong> {formatRegionalPrice(plan.priceCents, currency, locale).formatted}
-          </span>
-        ))}
-      </div>
-    </section>
+    </div>
   );
 }

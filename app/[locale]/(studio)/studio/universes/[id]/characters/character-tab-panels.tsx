@@ -19,6 +19,7 @@ import {
 } from "../ai/reference-gallery-picker";
 import { Still, type Option } from "../creative-ui";
 import { EntityConnectionsPanel } from "../entity-connections-panel";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import type { Person, Usage } from "../reference-data";
 import prodCss from "../production.module.css";
 import css from "./character-tabs.module.css";
@@ -48,13 +49,14 @@ export function CharacterEmptyState({
   actions?: ReactNode;
 }) {
   return (
-    <div className={stage ? `${css.emptyState} ${css.emptyStateStage}` : css.emptyState}>
-      <span className={css.emptyIcon}>
-        <Icon name={icon} size={22} />
-      </span>
-      <h3>{title}</h3>
-      <p>{body}</p>
-      {actions && <div className={css.emptyActions}>{actions}</div>}
+    <div className={stage ? css.emptyStateStage : undefined}>
+      <StudioHubEmpty
+        headingLevel={3}
+        icon={icon}
+        title={title}
+        description={body}
+        action={actions}
+      />
     </div>
   );
 }
@@ -254,8 +256,8 @@ export function CharacterRelationshipsTab({
         onClick={() => onSelectCharacter(row.id)}
         aria-current={row.id === person.id || undefined}
       >
-        <span className={prodCss.avatar}>
-          <Still id={row.imageId} alt="" icon="user" />
+        <span className={prodCss.avatar} data-empty={!row.imageId || undefined}>
+          <Still id={row.imageId} alt="" icon="user" size={18} />
         </span>
         {row.name}
       </button>
@@ -384,7 +386,6 @@ export function CharacterStatesTab({
                     <Icon name="film" size={16} />
                     <span>{storyLabel(storyId)}</span>
                   </Link>
-                  <Icon name="arrowRight" size={15} className={css.stateHeaderArrow} />
                 </div>
 
                 {arcSteps.length > 0 && (
@@ -479,9 +480,6 @@ export function CharacterUsageTab({
                 <small className={css.usageMeta}>
                   {row.story} · {row.scene}
                 </small>
-              </span>
-              <span className={css.usageArrow}>
-                <Icon name="arrowRight" size={16} />
               </span>
             </Link>
           ))}

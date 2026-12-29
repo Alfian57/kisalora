@@ -149,22 +149,29 @@ describe("time-based business logic and calendar boundaries", () => {
   });
 
   it("resets PostgreSQL rate limit windows at the exact window boundary", async () => {
+    const prevCacheBackend = process.env.CACHE_BACKEND;
+    process.env.CACHE_BACKEND = "memory";
     vi.useFakeTimers();
     const start = new Date("2026-02-28T23:59:30.000Z");
     vi.setSystemTime(start);
     const key = `time-rl:${randomUUID()}`;
 
-    await enforceDbRateLimit({ key, max: 2, windowSeconds: 60 });
-    await enforceDbRateLimit({ key, max: 2, windowSeconds: 60 });
+    try {
+      await enforceDbRateLimit({ key, max: 2, windowSeconds: 60 });
+      await enforceDbRateLimit({ key, max: 2, windowSeconds: 60 });
 
-    // 1ms before reset (Mar 1 00:00:29.999Z): still blocked
-    vi.setSystemTime(new Date(start.getTime() + 59_999));
-    await expect(enforceDbRateLimit({ key, max: 2, windowSeconds: 60 }))
-      .rejects.toMatchObject({ status: 429, code: "RATE_LIMITED", retryAfter: 1 });
+      // 1ms before reset (Mar 1 00:00:29.999Z): still blocked
+      vi.setSystemTime(new Date(start.getTime() + 59_999));
+      await expect(enforceDbRateLimit({ key, max: 2, windowSeconds: 60 }))
+        .rejects.toMatchObject({ status: 429, code: "RATE_LIMITED", retryAfter: 1 });
 
-    // Exact window reset (Mar 1 00:00:30.000Z): allowed again
-    vi.setSystemTime(new Date(start.getTime() + 60_000));
-    await expect(enforceDbRateLimit({ key, max: 2, windowSeconds: 60 })).resolves.toBeUndefined();
+      // Exact window reset (Mar 1 00:00:30.000Z): allowed again
+      vi.setSystemTime(new Date(start.getTime() + 60_000));
+      await expect(enforceDbRateLimit({ key, max: 2, windowSeconds: 60 })).resolves.toBeUndefined();
+    } finally {
+      if (prevCacheBackend === undefined) delete process.env.CACHE_BACKEND;
+      else process.env.CACHE_BACKEND = prevCacheBackend;
+    }
   });
 
   it("expires collaboration invitations at the exact 7-day mark using fake timers", async () => {

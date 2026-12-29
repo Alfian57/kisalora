@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useLocale } from "next-intl";
 import { z } from "zod";
+import { FieldCaption } from "@/app/form-fields";
 import { ModelSelectDropdown, type ModelSelectOption } from "@/app/model-select-dropdown";
 import { Icon } from "@/app/studio-icon";
 import type { ModelKind } from "@/modules/generation/model-registry";
@@ -31,6 +32,13 @@ const modelCapabilitiesSchema = z.object({
   supportedAspectRatios: z.array(z.enum(["1:1", "16:9", "9:16", "4:3", "3:4"])).optional(),
   supportsNegativePrompt: z.boolean().optional(),
   language: z.enum(["en", "id"]).optional(),
+  resolutionPricing: z.record(z.string(), z.object({ credits: z.number(), costMicroUsd: z.number() })).optional(),
+  videoRateByResolution: z.record(z.string(), z.object({
+    creditsPerSecond: z.number(),
+    costMicroUsdPerSecond: z.number(),
+    audioCreditsPerSecond: z.number().optional(),
+    audioCostMicroUsdPerSecond: z.number().optional(),
+  })).optional(),
 }).passthrough();
 
 const modelSchema = z.object({
@@ -114,7 +122,10 @@ export function ModelPicker({
   }, [kind, onModelsLoaded, universeId, allowAudioInput]);
 
   const filtered = useMemo(
-    () => models.filter((m) => m.code !== "audio-whisper" && (!languageFilter || !m.language || m.language === languageFilter)),
+    () => models.filter((m) =>
+      m.code !== "audio-scribe"
+      && !m.capabilities?.hiddenFromGenericPicker
+      && (!languageFilter || !m.language || m.language === languageFilter)),
     [models, languageFilter],
   );
 
@@ -160,7 +171,7 @@ export function ModelPicker({
       subParts.push(`${model.durationSeconds}s`);
     }
     if (model.capabilities?.endFrameParam) {
-      subParts.push(isId ? "start→end frame" : "start→end frame");
+      subParts.push(isId ? "start–end frame" : "start–end frame");
     }
     if (model.maxReferences && model.maxReferences > 0) {
       subParts.push(isId ? `maks ${model.maxReferences} ref` : `up to ${model.maxReferences} refs`);
@@ -181,7 +192,7 @@ export function ModelPicker({
   return (
     <div className={css.field}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-        <span style={{ fontSize: 12, fontWeight: 600 }}>{groupTitle}</span>
+        <FieldCaption required>{groupTitle}</FieldCaption>
         {selected && (
           <small className={css.muted}>
             {selected.credits} {isId ? "kredit" : "credits"} · {selected.tier}

@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { useBrowseUrl } from "@/app/browse-url";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
 import dialogStyles from "@/app/dialog.module.css";
 import type messages from "@/messages/en.json";
 import { MediaUpload } from "./media-upload";
@@ -42,30 +42,8 @@ export function AssetHeaderDialogs({
   const [source, setSource] = useState(filter.source);
   const [tag, setTag] = useState(filter.tag);
   const [approved, setApproved] = useState(filter.approved);
-  const filterRef = useRef<HTMLDialogElement>(null);
-  const uploadRef = useRef<HTMLDialogElement>(null);
 
   const activeFilterCount = [filter.source, filter.tag, filter.approved].filter(Boolean).length;
-
-  useEffect(() => {
-    const el = filterRef.current;
-    if (!el) return;
-    if (filterOpen) {
-      if (!el.open) el.showModal();
-    } else if (el.open) {
-      el.close();
-    }
-  }, [filterOpen]);
-
-  useEffect(() => {
-    const el = uploadRef.current;
-    if (!el) return;
-    if (uploadOpen) {
-      if (!el.open) el.showModal();
-    } else if (el.open) {
-      el.close();
-    }
-  }, [uploadOpen]);
 
   function openFilterDialog() {
     setSource(filter.source);
@@ -103,18 +81,20 @@ export function AssetHeaderDialogs({
       <button
         type="button"
         className={css.headerBtn}
+        aria-haspopup="dialog"
         data-active={activeFilterCount > 0 || undefined}
         onClick={openFilterDialog}
       >
         <Icon name="filter" size={14} />
         <span>{copy.filterButton}</span>
-        {activeFilterCount > 0 && <span className={css.filterBadge}>{activeFilterCount}</span>}
+        {activeFilterCount > 0 && <span className={css.filterCount}>{activeFilterCount}</span>}
       </button>
 
       {canUpload && (
         <button
           type="button"
           className={css.headerBtn}
+          aria-haspopup="dialog"
           onClick={() => setUploadOpen(true)}
         >
           <Icon name="upload" size={14} />
@@ -122,8 +102,8 @@ export function AssetHeaderDialogs({
         </button>
       )}
 
-      <WorkspaceDialog
-        ref={filterRef}
+      <StudioActionDialog
+        open={filterOpen}
         size="wide"
         title={copy.filterDialogTitle}
         onClose={() => setFilterOpen(false)}
@@ -136,7 +116,9 @@ export function AssetHeaderDialogs({
                 <option value="">{copy.all}</option>
                 <option value="upload">{copy.upload}</option>
                 <option value="mock">{generationMockLabel}</option>
-                <option value="fal">fal.ai</option>
+                <option value="elevenlabs">ElevenLabs</option>
+                <option value="vertex">Vertex AI</option>
+                <option value="alibaba">{copy.sourceAlibaba}</option>
                 <option value="render">MP4</option>
               </select>
             </label>
@@ -174,11 +156,11 @@ export function AssetHeaderDialogs({
             </button>
           </div>
         </form>
-      </WorkspaceDialog>
+      </StudioActionDialog>
 
       {canUpload && (
-        <WorkspaceDialog
-          ref={uploadRef}
+        <StudioActionDialog
+          open={uploadOpen}
           title={copy.uploadDialogTitle}
           description={copy.description}
           onClose={() => setUploadOpen(false)}
@@ -190,7 +172,7 @@ export function AssetHeaderDialogs({
             onCancel={() => setUploadOpen(false)}
             onUploaded={() => setUploadOpen(false)}
           />
-        </WorkspaceDialog>
+        </StudioActionDialog>
       )}
     </>
   );

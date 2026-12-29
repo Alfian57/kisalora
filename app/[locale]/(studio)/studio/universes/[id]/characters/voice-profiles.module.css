@@ -1,0 +1,17 @@
+.panel { margin: 16px; }
+.panel summary { cursor: pointer; font-size: 15px; font-weight: 650; }
+.body { display: grid; gap: 14px; margin-block-start: 14px; }
+.header, .actions, .links { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.header { justify-content: space-between; }
+.identity { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.muted { color: var(--studio-muted); font-size: 12.5px; line-height: 1.5; margin: 0; }
+.list { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.row { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--studio-border); background: var(--studio-bg); border-radius: 8px; }
+.links select { max-width: 18rem; }
+.linked { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
+.textButton { border: 0; background: transparent; color: var(--studio-muted); padding: 4px; font-size: 12px; }
+.textButton:hover { color: var(--studio-text); }
+.empty { display: grid; place-items: center; text-align: center; padding: 20px; gap: 8px; color: var(--studio-muted); }
+.empty svg { color: var(--studio-green); }
+.empty p { margin: 0; font-size: 13px; }
+.body audio { max-width: 100%; }

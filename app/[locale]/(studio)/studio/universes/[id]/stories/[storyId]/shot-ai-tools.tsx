@@ -1,5 +1,6 @@
 "use client";
 
+import { FieldCaption } from "@/app/form-fields";
 import { useState } from "react";
 import { useInputQuote } from "@/lib/ui/use-input-quote";
 import type { ContinuityWarning } from "@/modules/story/production";
@@ -8,6 +9,7 @@ import { useLocale } from "next-intl";
 import type messages from "@/messages/en.json";
 import type { VisualConsistencyReport } from "@/modules/story/visual-consistency";
 import styles from "@/app/workspace.module.css";
+import toolCss from "./storyboard-tools.module.css";
 
 type ShotToolsCopy = {
   visualConsistency: typeof messages.visualConsistency;
@@ -39,7 +41,7 @@ export function ShotAiTools({
   videoClips: Array<{ value: string; label: string }>;
   audioClips: Array<{ value: string; label: string }>;
   canGenerate: boolean;
-  providerMode: "mock" | "fal";
+  providerMode: "mock" | "live";
   copy: ShotToolsCopy;
 }) {
   const locale = useLocale();
@@ -50,9 +52,9 @@ export function ShotAiTools({
 
   const [videoRefId, setVideoRefId] = useState(videoClips[0]?.value ?? "");
   const [audioRefId, setAudioRefId] = useState(audioClips[0]?.value ?? "");
-  const [falConsent, setFalConsent] = useState(false);
+  const [providerConsent, setProviderConsent] = useState(false);
   const [lipQuote, setLipQuote] = useInputQuote<LipSyncQuote>(JSON.stringify({
-    universeId, shotId, videoRefId, audioRefId, providerMode, falConsent, canGenerate,
+    universeId, shotId, videoRefId, audioRefId, providerMode, providerConsent, canGenerate,
     availableVideo: videoClips.some((clip) => clip.value === videoRefId),
     availableAudio: audioClips.some((clip) => clip.value === audioRefId),
   }));
@@ -64,7 +66,7 @@ export function ShotAiTools({
   const [ttsBusyId, setTtsBusyId] = useState<string | null>(null);
   const [ttsNotice, setTtsNotice] = useState<string | null>(null);
 
-  const consentSatisfied = providerMode !== "fal" || falConsent;
+  const consentSatisfied = providerMode !== "live" || providerConsent;
 
   async function runVisualCheck() {
     setVcBusy(true);
@@ -90,7 +92,7 @@ export function ShotAiTools({
 
   async function runDialogueTts(dialogueId: string) {
     if (!consentSatisfied) {
-      setTtsNotice(copy.lipSync.falConsentLabel);
+      setTtsNotice(copy.lipSync.providerConsentLabel);
       return;
     }
     setTtsBusyId(dialogueId);
@@ -102,7 +104,7 @@ export function ShotAiTools({
           "content-type": "application/json",
           "idempotency-key": `dlg-tts-${dialogueId}-${crypto.randomUUID()}`,
         },
-        body: JSON.stringify(providerMode === "fal" ? { providerProcessingAccepted: true } : {}),
+        body: JSON.stringify(providerMode === "live" ? { providerProcessingAccepted: true } : {}),
       });
       const failure = response.ok ? null : await response.json().catch(() => null) as { error?: { code?: string } } | null;
       setTtsNotice(response.ok ? copy.voiceProfiles.dialogueQueued
@@ -117,7 +119,7 @@ export function ShotAiTools({
   async function requestLipSyncQuote() {
     if (lipBusy || !videoClips.some((clip) => clip.value === videoRefId) || !audioClips.some((clip) => clip.value === audioRefId)) return;
     if (!consentSatisfied) {
-      setLipNotice(copy.lipSync.falConsentLabel);
+      setLipNotice(copy.lipSync.providerConsentLabel);
       return;
     }
     setLipBusy(true);
@@ -132,7 +134,7 @@ export function ShotAiTools({
           shotId,
           modelCode: "video-lipsync",
           kind: "video",
-          ...(providerMode === "fal" ? { providerProcessingAccepted: true } : {}),
+          ...(providerMode === "live" ? { providerProcessingAccepted: true } : {}),
           parameters: {
             videoReferenceId: videoRefId,
             audioReferenceId: audioRefId,
@@ -185,52 +187,72 @@ export function ShotAiTools({
   }
 
   return (
-    <section className={styles.panel} style={{ marginTop: "1rem", display: "grid", gap: "0.85rem" }}>
-      <div style={{ display: "flex", gap: "0.65rem", flexWrap: "wrap", alignItems: "center" }}>
-        <label><input type="checkbox" checked={visionConsent} disabled={vcBusy} onChange={(event) => setVisionConsent(event.target.checked)} />
-          {locale === "id" ? "Izinkan analisis visual AI eksternal" : "Allow external AI visual analysis"}
+    <section className={`${styles.panel} ${toolCss.panelStack}`}>
+      <div className={toolCss.row}>
+        <label className={toolCss.checkLabel}>
+          <input type="checkbox" checked={visionConsent} disabled={vcBusy} onChange={(event) => setVisionConsent(event.target.checked)} />
+          <span>{locale === "id" ? "Izinkan analisis visual AI eksternal" : "Allow external AI visual analysis"}</span>
         </label>
         <button type="button" className={styles.secondary} disabled={vcBusy} onClick={() => void runVisualCheck()}>
           {vcBusy ? copy.visualConsistency.running : copy.visualConsistency.buttonLabel}
         </button>
       </div>
 
-      {vcError ? <p role="alert" style={{ margin: 0, fontSize: "0.85rem", color: "#e06c75" }}>{vcError}</p> : null}
+      {vcError ? <p role="alert" className={toolCss.errorText}>{vcError}</p> : null}
       {vcReport ? (
-        <div style={{ display: "grid", gap: "0.35rem", fontSize: "0.86rem" }}>
+        <div className={toolCss.reportBlock}>
           <div>
             <strong>{copy.visualConsistency.overallScore}:</strong> {vcReport.overallScore === null ? "—" : `${vcReport.overallScore}/100`} ·{" "}
             <strong>{copy.visualConsistency.paletteScore}:</strong> {vcReport.paletteScore ?? "—"} ·{" "}
             <strong>{copy.visualConsistency.lightingScore}:</strong> {vcReport.lightingScore ?? "—"} ({copy.visualConsistency.modeLabel}: {vcReport.mode})
           </div>
-          {!vcReport.identityEvaluated && <p style={{ margin: 0 }}>{locale === "id"
+          {!vcReport.identityEvaluated && <p>{locale === "id"
             ? "Identitas karakter memerlukan tinjauan visual." : "Character identity requires visual review."}</p>}
           {vcReport.videoQuality && <div>
             <p>{copy.visualConsistency.videoStatus[vcReport.videoQuality.status]}</p>
             <ul>{vcReport.videoQuality.issues.map((issue) => <li key={issue}>{copy.visualConsistency.videoIssues[issue]}</li>)}</ul>
             <p>{copy.visualConsistency.manualReview}</p>
           </div>}
-          <ul style={{ margin: 0, paddingLeft: "1.1rem" }}>
+          <ul className={toolCss.reportList}>
             {vcReport.recommendations.map((rec, i) => <li key={i}>{rec}</li>)}
           </ul>
+          {vcReport.slopAudit && (
+            <div className={toolCss.auditBox}>
+              <strong className={toolCss.auditTitle}>
+                {locale === "id" ? "Audit 3-Tier AI Slop (Perbaiki dari Bawah ke Atas)" : "Bottom-Up 3-Tier AI Slop Audit"}
+              </strong>
+              <div className={toolCss.auditTiers}>
+                <span className={vcReport.slopAudit.tier1Integrity.passed ? toolCss.okText : toolCss.dangerText}>
+                  {`${vcReport.slopAudit.tier1Integrity.passed ? "✓" : "✕"} ${locale === "id" ? "Tier 1 Integritas" : "Tier 1 Integrity"}`}
+                </span>
+                <span className={vcReport.slopAudit.tier2Logic.passed ? toolCss.okText : toolCss.warnText}>
+                  {`${vcReport.slopAudit.tier2Logic.passed ? "✓" : "✕"} ${locale === "id" ? "Tier 2 Logika" : "Tier 2 Logic"}`}
+                </span>
+                <span className={vcReport.slopAudit.tier3Cinema.passed ? toolCss.okText : toolCss.warnText}>
+                  {`${vcReport.slopAudit.tier3Cinema.passed ? "✓" : "✕"} ${locale === "id" ? "Tier 3 Sinema" : "Tier 3 Cinema"}`}
+                </span>
+              </div>
+              <small className={toolCss.auditSummary}>{vcReport.slopAudit.fixFirstSummary}</small>
+            </div>
+          )}
         </div>
       ) : null}
 
-      {canGenerate && providerMode === "fal" && (dialogueLines.length > 0 || (videoClips.length > 0 && audioClips.length > 0)) && (
-        <label style={{ display: "flex", gap: "0.45rem", alignItems: "center", fontSize: "0.84rem" }}>
+      {canGenerate && providerMode === "live" && (dialogueLines.length > 0 || (videoClips.length > 0 && audioClips.length > 0)) && (
+        <label className={toolCss.checkLabel}>
           <input
             type="checkbox"
-            checked={falConsent}
-            onChange={(event) => setFalConsent(event.target.checked)}
+            checked={providerConsent}
+            onChange={(event) => setProviderConsent(event.target.checked)}
           />
-          <span>{copy.lipSync.falConsentLabel}</span>
+          <span>{copy.lipSync.providerConsentLabel}</span>
         </label>
       )}
 
       {canGenerate && dialogueLines.length > 0 && (
-        <div style={{ display: "grid", gap: "0.4rem" }}>
+        <div className={toolCss.gridTight}>
           {dialogueLines.map((line) => (
-            <div key={line.id} style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap", fontSize: "0.85rem" }}>
+            <div key={line.id} className={toolCss.dialogueRow}>
               <span><strong>{line.speaker}:</strong> {line.text.slice(0, 60)}</span>
               <button
                 type="button"
@@ -242,16 +264,17 @@ export function ShotAiTools({
               </button>
             </div>
           ))}
-          {ttsNotice ? <p role="status" style={{ margin: 0, fontSize: "0.84rem" }}>{ttsNotice}</p> : null}
+          {ttsNotice ? <p role="status" className={toolCss.statusText}>{ttsNotice}</p> : null}
         </div>
       )}
 
       {canGenerate && videoClips.length > 0 && audioClips.length > 0 && (
-        <div style={{ display: "grid", gap: "0.5rem" }}>
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "flex-end" }}>
-            <label style={{ display: "grid", gap: "0.2rem", fontSize: "0.82rem" }}>
-              <span>{copy.lipSync.videoLabel}</span>
+        <div className={toolCss.gridTight}>
+          <div className={toolCss.rowEnd}>
+            <label className={toolCss.fieldCol}>
+              <FieldCaption required>{copy.lipSync.videoLabel}</FieldCaption>
               <select
+                required
                 className={styles.input}
                 value={videoRefId}
                 onChange={(e) => {
@@ -262,9 +285,10 @@ export function ShotAiTools({
                 {videoClips.map((clip) => <option key={clip.value} value={clip.value}>{clip.label}</option>)}
               </select>
             </label>
-            <label style={{ display: "grid", gap: "0.2rem", fontSize: "0.82rem" }}>
-              <span>{copy.lipSync.audioLabel}</span>
+            <label className={toolCss.fieldCol}>
+              <FieldCaption required>{copy.lipSync.audioLabel}</FieldCaption>
               <select
+                required
                 className={styles.input}
                 value={audioRefId}
                 onChange={(e) => {
@@ -286,7 +310,7 @@ export function ShotAiTools({
           </div>
 
           {lipQuote && (
-            <div style={{ display: "flex", gap: "0.65rem", alignItems: "center", flexWrap: "wrap", fontSize: "0.84rem" }}>
+            <div className={toolCss.row}>
               <span>
                 {copy.lipSync.quoteSummary
                   .replace("{credits}", String(lipQuote.creditAmount))
@@ -304,7 +328,7 @@ export function ShotAiTools({
               </button>
             </div>
           )}
-          {lipNotice ? <p role="status" style={{ margin: 0, fontSize: "0.84rem" }}>{lipNotice}</p> : null}
+          {lipNotice ? <p role="status" className={toolCss.statusText}>{lipNotice}</p> : null}
         </div>
       )}
     </section>

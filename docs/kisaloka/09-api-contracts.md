@@ -81,6 +81,11 @@ Pagination cursor + limit default 20 max 100; filters validated and scoped; stab
 | GET,POST | /universes/:id/voice-profiles | licensed voice selection |
 | GET,POST | /scenes/:id/dialogues | dialogue list/create |
 | PATCH,DELETE | /dialogues/:id | edit/reorder line |
+| POST | /character-versions/:id/looks/sheet | generate 1-image 2K Character Lookbook Sheet (2–4 alternate looks) + 0-cr Sharp slice |
+| POST | /scenes/:id/preview-sheet | generate 1-image 2K Storyboard Contact Sheet (up to 6 shots) + 0-cr Sharp slice into `previewPictureId` |
+| POST | /scenes/:id/dialogue-batch | batch all spoken lines of a scene into 1 ElevenLabs `audio-dialogue` job |
+| POST | /shots/:id/draft-preview | generate 720p 4s Draft Motion Preview (`video-preview-4s`, 29 cr) or promote preview to final (0 cr) |
+| POST | /universes/:id/props-sheet | generate 1-image 2K World Props Consolidated Sheet (2–8 props) + 0-cr Sharp slice |
 | GET | /ai/models | enabled allowed models & capability/credit rules, no keys |
 | POST | /generation/quote | exact server quote + warnings |
 | POST | /generation/jobs | reserve, enqueue, 202 |
@@ -111,10 +116,23 @@ Pagination cursor + limit default 20 max 100; filters validated and scoped; stab
 | POST | /admin/plans/:id/activate | activate a verified version for new checkout requests |
 | GET | /admin/models | admin-only versioned generation settings |
 | PATCH | /admin/models/:code | publish an enabled/credit-cost model version + audit |
+| POST | /admin/models/sync | rate-limited multi-provider catalog sync (33 models) + audit |
+| GET,POST | /admin/reauth | check or verify admin password step-up re-auth (15-min HTTP-only cookie) |
+| POST | /admin/accounts/:id/ban | `{action:"ban",reason,durationDays:number\|null}` or `{action:"unban",banId,reason}`. Returns the current ban or null and requires step-up |
+| GET | /admin/accounts/appeals?page=&limit= | paginated appeal queue, active pending appeals first |
+| PATCH | /admin/accounts/appeals/:appealId | `{decision:"accepted"\|"rejected",note}`. Accepting atomically lifts the active ban and requires step-up |
+| GET,PATCH | /admin/accounts/registration-policy | `{blockDisposableEmails:boolean,allowedDomains:string[]}`. PATCH requires step-up |
+| GET,POST | /account/ban-appeal | authenticated verified customer, including banned customers. GET returns the current or latest ban and appeal. POST `{banId,message}` creates one appeal for active own ban |
+| GET | /admin/ai-providers | 3-provider status, dynamic allowlisted config, masked credentials & USD spend summary |
+| PATCH | /admin/ai-providers/:provider | step-up protected dynamic provider config, region/workspace/authMode & budget caps + audit |
+| POST | /admin/ai-providers/:provider/test-connection | free read-only provider connection & auth check + audit |
+| GET,POST | /admin/ai-providers/:provider/keys | list masked keys or add encrypted API key / Vertex SA/WIF JSON (step-up protected) + audit |
+| PATCH,DELETE | /admin/ai-providers/:provider/keys/:keyId | rotate, prioritize, toggle, clear cooldown, or delete encrypted credential (step-up protected) + audit |
+| POST | /admin/ai-providers/:provider/keys/:keyId/check | on-demand per-key credit/health verification + audit |
 | PATCH | /admin/billing-reviews/:id | reconcile a payment exception, optionally granting audited compensation |
 | GET,PATCH | /admin/portfolio | read the moderation queue and record an audited decision |
 
-Auth handler /api/auth/[...all] managed by Better Auth; only safe configured callbacks. Webhooks /api/webhooks/fal and /api/webhooks/payment: raw body bounded, verify signatures/replay rules as documented, durable insert/inbox, idempotent processing; no user cookie requirement on signed integrations. Health /healthz and /readyz minimal safe outputs; do not leak config.
+Auth handler /api/auth/[...all] managed by Better Auth; only safe configured callbacks. Webhooks `/api/webhooks/elevenlabs` and `/api/webhooks/payment`: raw body bounded, verify HMAC-SHA256 signatures/replay rules as documented, durable insert/inbox, idempotent processing; no user cookie requirement on signed integrations. Health /healthz and /readyz minimal safe outputs; do not leak config.
 
 `POST /api/v1/me/password` accepts `{currentPassword,newPassword}` from a verified same-origin session. New passwords must be 12–128 characters; a successful change revokes other sessions and clears the forced-rotation flag. Password reset also clears that flag. This endpoint remains available while other authenticated APIs are gated.
 
@@ -122,7 +140,7 @@ Both email-verification operations require a same-origin request and a 30-minute
 
 The current manual studio accepts a single multipart `file` per upload. It stores JPEG, PNG, and WebP originals as immutable images. The initial logical asset and its single immutable version share an ID. `GET /assets/:id/content?download` serves the original as an attachment. Storyboard project exports return JSON with `schemaVersion`, project structure, reference metadata, and per-shot prompts. Download the originals separately.
 
-The current generation catalog exposes `image-draft`, `image-reference`, `video-5s`, `video-10s`, `voice-en`, and `voice-id`. A quote accepts a prompt or TTS text and at most one approved private image version from the same universe. Video requires that reference; voice accepts English or Indonesian text. `providerProcessingAccepted: true` is required when Fal is enabled. Mock and Fal results share the persistent job status contract: `QUEUED`, `PROCESSING`, `SAVING`, `COMPLETED`, `FAILED`, `CANCELLED`, or `RECONCILIATION`. Mock files are local outputs and are marked as mock media.
+The active generation catalog exposes 33 models across ElevenLabs Creator (audio + lip-sync), Google Vertex AI (Nano Banana image, Veo 3.1 / Gemini Omni video, Gemini LLM/Vision), and Alibaba Cloud Model Studio (Z-Image, Wan 2.7, Qwen-Image, HappyWan, Qwen LLM). `providerProcessingAccepted: true` is required when live AI mode (`AI_PROVIDER_MODE=live` / `AI_LLM_PROVIDER_MODE=live`) is enabled. Mock and live results share the persistent job status contract: `QUEUED`, `PROCESSING`, `SAVING`, `COMPLETED`, `FAILED`, `CANCELLED`, or `RECONCILIATION`. Mock files are local outputs and are marked as mock media.
 
 `POST /billing/checkout` accepts a server-known subscription tier or top-up code and an `Idempotency-Key`. In mock mode, `GET /billing/checkout/:id` reads the owner's intent; `POST /billing/checkout/:id/simulate` accepts `confirm`, `cancel`, or `refund`; and `/billing/simulate-renewal` applies a simulated renewal once the stored period ends. In Dodo Test or Live mode, checkout creates a hosted Dodo session after retrieving and validating the configured product and price. Only a verified payment webhook settles credits; the return URL does not. Test mode is allowed in development/staging; live mode is accepted only by a built production deployment configured for production. The UI labels test transactions and hides mock confirmation/refund controls for Dodo intents.
 
@@ -130,7 +148,7 @@ The Dodo adapter processes successful payments, refunds, disputes, plan changes,
 
 Global account suggestions accept a same-origin JSON request with `q` (2–120 characters after trimming). `POST /api/v1/admin/accounts/search` returns up to six case-insensitive matches in `data`, each with `id`, `name`, and `email`. It is a read-only operation. Query text stays in the request body and the response uses `Cache-Control: private, no-store`. A selected account opens its Admin detail by UUID, with the usual authorization before the server reads its details.
 
-The account directory accepts a same-origin JSON object with optional `q` (2–120 characters after trimming) and a `cursor` account UUID. Results contain `id`, `name`, `email`, and `emailVerified` in `data`, with `nextCursor` and `hasMore` in `meta`. Each page returns up to 20 accounts in descending creation time and ID order. Keyword matching is case-insensitive and treats wildcard characters as text. A cursor whose row is absent or excluded by the active search returns an empty page. The endpoint is private, read-only, and admin-only.
+The account directory accepts a same-origin JSON object with optional `q` (2–120 characters after trimming), `status` (`all`, `active`, `banned`, `deleted`), a `page` number or `cursor` account UUID, and `limit` (1–100, default 20). Results contain `id`, `name`, `email`, `emailVerified`, `role`, `plan`, `avatarUrl`, `createdAt`, `deletedAt`, `banId`, and `banExpiresAt` in `data`. Pagination includes `nextCursor`, `hasMore`, `total`, `page`, `totalPages`, and `limit`. Accounts sort by descending creation time and ID. Keyword matching is case-insensitive and treats wildcard characters as text. A cursor whose row is absent or excluded by the active search returns an empty page. The endpoint is private, read-only, and admin-only. Directory search text is submitted in the request body.
 
 Admin routes require an authenticated admin role. Regular Studio routes redirect admins to the localized admin dashboard, and regular `/api/v1` account authorization rejects admin sessions. `/admin/overview` summarizes accepted events and verified webhook processing failures; a failure is recorded only after signature validation and stores the provider event ID, mode, safe error code, attempt count and timestamp, never the raw body. Plan versions retain every entitlement field and subscriptions remain linked to their original plan row. In Dodo Test or Live mode, a draft paid version cannot activate until its Dodo product is retrieved and verified against that version's exact monthly USD price; activation checks the product again. Product mappings are immutable per plan version and payment mode. Existing v1 plans retain their configured environment product mapping for current subscriptions.
 
@@ -204,15 +222,14 @@ POST /generation/jobs with Idempotency-Key header (unique per operation) and bod
 - `POST /api/v1/universes/import-portable` — full portable project ZIP import (zip-slip/zip-bomb guards, Sharp + `ffprobe` validation, disk/storage quota checks, full entity & timeline ID remapping).
 - `GET /api/v1/universes/:id/assets/:assetId/provenance` — upstream/downstream `asset_dependencies` lineage.
 - `POST /api/v1/admin/generation-jobs/:id/resolve` — admin audited `release` or `recover` action for `RECONCILIATION` AI jobs.
-- `POST /api/webhooks/fal` — Fal ED25519 JWKS-verified webhook receiver (gated by `FAL_WEBHOOK_ENABLED=true`, 5-min replay window, incremental 1 MB cap, IP rate limit).
+- `POST /api/webhooks/elevenlabs` — ElevenLabs HMAC-SHA256 verified webhook receiver (`elevenlabs-signature`, gated by `ELEVENLABS_WEBHOOK_ENABLED=true`, 5-min replay window, incremental 1 MB cap, DB IP rate limit).
 - `GET /api/v1/marketplace` (public), `GET/POST /api/v1/marketplace/listings`, `PATCH/DELETE /api/v1/marketplace/listings/:id`, `POST /api/v1/marketplace/listings/:id/purchase`, `GET /api/v1/admin/marketplace`, `PATCH /api/v1/admin/marketplace/:id` — Creator Marketplace browse, publish, moderation, and idempotent 80/20 purchase.
-- `GET/POST /api/v1/billing/project-pass` — list active One-Project Passes or create a `$14 USD` / 30-day single-universe checkout intent (`mock` or Dodo).
 - `POST /api/v1/shots/:id/visual-consistency` — deterministic Sharp visual consistency scoring + optional consent/role/plan-gated OpenRouter vision augmentation.
 - `GET/POST /api/v1/teams`, `GET/PATCH/DELETE /api/v1/teams/:id`, `POST /api/v1/teams/:id/invitations`, `POST /api/v1/teams/invitations/accept`, `DELETE /api/v1/teams/:id/members/:memberId`, `PATCH /api/v1/universes/:id/team` — Organization / Team Workspaces CRUD, hashed invitations, seat-cap enforcement, and project linking.
 
 ### Audit portability and job filtering
 
-Portable project export jobs expose a preflight on `GET /api/v1/universes/{id}/exports/jobs?preview=portable_pack`, returning included media count, omitted media/references, and a confirmation key. A partial export POST supplies that key as `partialKey`; the worker checks the omissions again before writing its archive. Version 2 manifest imports use the same 95 MB/200-entry limits. The multipart import endpoint accepts `preview=true` and, for a partial or legacy archive, an `acknowledgedArchiveKey` from the preview response. Generation job lists accept an optional `universeId` filter applied before pagination. A private project restore uses `POST /api/v1/universes/{id}/restore?private=true` to unpublish its portfolio preview in the restore transaction.
+Portable project export jobs expose a preflight on `GET /api/v1/universes/{id}/exports/jobs?preview=portable_pack`, returning included media count, omitted media/references, and a confirmation key. A partial export POST supplies that key as `partialKey`; the worker checks the omissions again before writing its archive. Version 2 manifest imports use the same 95 MB/200-entry limits. The multipart import endpoint accepts `preview=true` and, for a partial archive with omissions, an `acknowledgedArchiveKey` from the preview response. Generation job lists accept an optional `universeId` filter applied before pagination. A private project restore uses `POST /api/v1/universes/{id}/restore?private=true` to unpublish its portfolio preview in the restore transaction.
 
 ### Structured generation jobs
 - `POST /api/v1/stories/:id/generate-scene/quote` accepts the scene request and returns the quote ID, price, balance and effective shot count.
@@ -226,4 +243,19 @@ Portable project export jobs expose a preflight on `GET /api/v1/universes/{id}/e
 
 Generation quotes return continuity and media-specific warnings in the existing `warnings` array. The job submission requires all pending warning IDs from that quote in `acknowledgedWarningIds`. A quote for a saved dialogue also expires when its dialogue revision changes. `POST /api/v1/dialogue/:id/generate-audio` accepts optional `quoteOnly: true` to preview the resolved voice, timing warnings and credit cost; the returned quote can be submitted through the existing generation jobs endpoint. The existing direct generation operation remains available for lines without pending warnings.
 
-Shot production accepts optional `screenDirection` using the existing five screen-direction values. The scene state accepts optional weather and lighting fields, and generated shot blueprints may include screen direction. Timeline compositions accept optional `plannedEndMs` to preserve an uncovered storyboard ending. Story continuity audits also return `shotTransitions` with advisory issue codes for adjacent shots. Visual consistency reports may include `videoQuality` with sampling status and advisory issue codes.
+Shot production accepts optional `screenDirection` using the existing five screen-direction values, plus optional `cameraAngleMode` (`auto` | `manual`), `cameraAngle`, `cameraMovement`, and `cameraLens`. Scenes likewise accept `cameraAngleMode` and `cameraAngle`. The scene state accepts optional weather and lighting fields, and generated shot blueprints may include screen direction and camera direction. Timeline compositions accept optional `plannedEndMs` to preserve an uncovered storyboard ending. Story continuity audits also return `shotTransitions` with advisory issue codes for adjacent shots. Visual consistency reports may include `videoQuality` with sampling status and advisory issue codes.
+
+## Newly Implemented ElevenLabs v2, Growth & Admin Endpoints
+- **ElevenLabs Multi-Key Management**: `GET/POST /api/v1/admin/elevenlabs-keys`, `PATCH/DELETE /api/v1/admin/elevenlabs-keys/:id`, `POST /api/v1/admin/elevenlabs-keys/:id/check-credits` (manual on-demand per-key credit balance lookup via `GET /v1/user/subscription`).
+- **Vouchers, Free Plan Vouchers & Claim Logs**: `GET /api/v1/admin/vouchers/logs` (filterable by `voucherId`, `code`, `status`, `search`, plus `format=csv` export); `POST /api/v1/admin/vouchers` & `PATCH /api/v1/admin/vouchers/:id` support `isFreePlanVoucher` and automatic Dodo Discounts API sync.
+- **Credit Top-Ups & Bonus Credit Resets**: `GET/POST /api/v1/billing/topups` (all plans including Explorer), `GET/PATCH /api/v1/admin/topups`, `GET/POST /api/v1/admin/credit-resets`, `PATCH/DELETE /api/v1/admin/credit-resets/:id`, `POST /api/v1/admin/credit-resets/:id/run-now`.
+- **Admin Analytics & Onboarding Monitoring**: `GET /api/v1/admin/analytics?range=7d|30d|90d|365d|all`, `GET /api/v1/admin/analytics/export?dataset=onboarding|revenue&range=...`, `GET/POST /api/v1/me/onboarding` (persists marketing discovery survey in `user_onboarding_responses`).
+- **Smart Auto & Trailer Studio**: `POST /api/v1/universes/:id/smart-auto`, `GET/POST /api/v1/universes/:id/trailer` (Higgsfield-style fast-cut trailer/ad composer).
+- **Public Portfolio Opt-In Media & Google OAuth Referrals**: `GET/POST/DELETE /api/v1/universes/:id/portfolio`, `GET/HEAD /api/v1/public/portfolio/:slug/:entrySlug/media/:assetId` (authorized public streaming only for assets explicitly published in a public portfolio entry, `X-Accel-Redirect` in production), `POST /api/v1/referrals/stash` (HMAC-signed cookie preserving referral codes across Google OAuth redirects).
+
+## Long-Form Filmmaking Pipeline Endpoints (Phases 1–3)
+- **Model Prompt Skill & Character Video ID**: `POST /api/v1/generation/expand-prompt`, `POST /api/v1/character-versions/:id/video-id`.
+- **Script Supervisor & Pre-Prod Consistency Smoke Test**: `GET /api/v1/stories/:id/script-supervisor`, `POST /api/v1/universes/:id/consistency-test`.
+- **Smart Collage, Mask Inpainting & Multi-Take/Auto-Chunk**: `POST /api/v1/universes/:id/collage` (0-cr Sharp multi-reference packing), `POST /api/v1/assets/:id/inpaint` (`gpt-image-2` localized mask inpainting), `POST /api/v1/shots/:id/takes-batch` (`mode: "multi_take" | "auto_chunk"`).
+- **Persona Voice Design & Automated Post-Production**: `POST /api/v1/characters/:id/design-voice` (`action: "design" | "bind"` via ElevenLabs Voice Design; excludes instant cloning), `POST /api/v1/stories/:id/timeline/color-match` (0-cr reference-frame color transfer or global LUT), `POST /api/v1/stories/:id/timeline/rough-cut` (0-cr 2s contact-shot trim, silence trim, gap closing, BGM ducking, speed ramp).
+- **Casting Funnel, Supporting Lineup & Sketch-to-LLM**: `POST /api/v1/universes/:id/casting-funnel` (`mode: "face_funnel" | "supporting_lineup"`), `POST /api/v1/stories/:id/sketch-to-shots`.

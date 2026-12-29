@@ -8,8 +8,8 @@ import { worldProfileSchema } from "@/modules/world/world-profile";
 import { portableOmission } from "./portable-coverage";
 
 export const importedAssetMetaSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().nullable().optional(),
+  id: z.string().min(1).max(120),
+  name: z.string().max(180).nullable().optional(),
   title: z.string().max(120).optional(),
   folder: z.string().max(80).optional(),
   tags: z.array(z.string().max(40)).max(20).optional(),
@@ -23,8 +23,8 @@ export const importedAssetMetaSchema = z.object({
   approved: z.boolean().optional(),
   archived: z.boolean().optional(),
   renderSource: z.string().max(16).optional(),
-  parentAssetId: z.string().nullable().optional(),
-  originPrompt: z.string().optional(),
+  parentAssetId: z.string().max(120).nullable().optional(),
+  originPrompt: z.string().max(4000).optional(),
   originProvider: z.string().max(120).optional(),
   path: z.string().min(1).max(240),
 });
@@ -36,17 +36,12 @@ export const importedCharacterVersionSchema = z.object({
   profile: characterProfile.optional(),
   version: z.number().int().positive().default(1),
   label: z.string().max(80).optional(),
-  identity: z.string().default(""),
-  appearance: z.string().optional(),
+  identity: z.string().max(4000).default(""),
+  appearance: z.string().max(4000).optional(),
   imageId: z.string().nullable().optional(),
 });
 
 const importedCharacterSchema = z.object({
-  versionId: z.string().optional(),
-  version: z.number().int().positive().optional(),
-  profile: characterProfile.optional(),
-  approvedAt: approvalDate,
-  label: z.string().max(80).optional(),
   activeVersionId: z.string().nullable().optional(),
   voiceProfileId: z.string().nullable().optional(),
   persona: characterPersonaSchema.partial().optional(),
@@ -55,32 +50,23 @@ const importedCharacterSchema = z.object({
   id: z.string().optional(),
   name: z.string().trim().min(1).max(120),
   versions: z.array(importedCharacterVersionSchema).max(20).optional(),
-  identity: z.string().optional(),
-  appearance: z.string().optional(),
-  imageId: z.string().nullable().optional(),
 });
 
 export const importedLocationVersionSchema = z.object({
   ...versionFields,
   details: locationDetails.optional(),
   version: z.number().int().positive().default(1),
-  description: z.string().default(""),
+  description: z.string().max(4000).default(""),
   imageId: z.string().nullable().optional(),
 });
 
 const importedLocationSchema = z.object({
-  versionId: z.string().optional(),
-  version: z.number().int().positive().optional(),
-  details: locationDetails.optional(),
-  approvedAt: approvalDate,
   placeProfile: placeProfileSchema.partial().optional(),
   mapX: z.number().int().nullable().optional(),
   mapY: z.number().int().nullable().optional(),
   id: z.string().optional(),
   name: z.string().trim().min(1).max(120),
   versions: z.array(importedLocationVersionSchema).max(20).optional(),
-  description: z.string().optional(),
-  imageId: z.string().nullable().optional(),
 });
 
 export const recordDetails = recordInput.omit({ kind: true, title: true, description: true, referenceId: true }).partial().extend({
@@ -98,7 +84,7 @@ const importedWorldRecordSchema = z.object({
       details: recordDetails.optional(),
       version: z.number().int().positive().default(1),
       title: z.string().trim().min(1).max(120),
-      description: z.string().default(""),
+      description: z.string().max(4000).default(""),
       referenceId: z.string().nullable().optional(),
     }),
   ).max(20),
@@ -121,9 +107,9 @@ const importedShotSchema = z.object({
   id: z.string().optional(),
   position: z.number().int().nonnegative().optional(),
   title: z.string().trim().min(1).max(120),
-  action: z.string().default(""),
-  visualPrompt: z.string().optional(),
-  prompt: z.string().optional(),
+  action: z.string().max(4000).default(""),
+  visualPrompt: z.string().max(4000).optional(),
+  prompt: z.string().max(4000).optional(),
   camera: z.string().max(160).optional(),
   durationMs: z.number().int().positive().max(600_000).default(4000),
   characterVersionId: z.string().nullable().optional(),
@@ -203,9 +189,9 @@ const importedVoiceProfileSchema = z.object({
 });
 
 export const portableManifestSchema = z.object({
-  schemaVersion: z.union([z.literal(1), z.literal(2)]),
-  complete: z.boolean().optional(),
-  omissions: z.array(portableOmission).optional(),
+  schemaVersion: z.literal(2),
+  complete: z.boolean(),
+  omissions: z.array(portableOmission).max(200).optional(),
   project: z.object({
     universe: z.object({
       name: z.string().trim().min(1).max(120),
@@ -217,18 +203,14 @@ export const portableManifestSchema = z.object({
     }),
     characters: z.array(importedCharacterSchema).max(100).optional(),
     locations: z.array(importedLocationSchema).max(100).optional(),
-    references: z.object({
-      characters: z.array(importedCharacterSchema).max(100).optional(),
-      locations: z.array(importedLocationSchema).max(100).optional(),
-    }).optional(),
     world: z.array(importedWorldRecordSchema).max(100).optional(),
     voiceProfiles: z.array(importedVoiceProfileSchema).max(50).optional(),
     stories: z.array(importedStorySchema).max(50).optional(),
-    relationships: z.array(z.record(z.string(), z.unknown())).optional(),
-    connections: z.array(z.record(z.string(), z.unknown())).optional(),
+    relationships: z.array(z.record(z.string(), z.unknown())).max(500).optional(),
+    connections: z.array(z.record(z.string(), z.unknown())).max(500).optional(),
     slots: z.array(z.object({
-      versionId: z.string(), slot: z.enum(referenceSlots), assetId: z.string(), notes: z.string().max(500),
-    })).optional(),
+      versionId: z.string().max(120), slot: z.enum(referenceSlots), assetId: z.string().max(120), notes: z.string().max(500),
+    })).max(500).optional(),
   }),
   assets: z.array(importedAssetMetaSchema).max(200).default([]),
 });

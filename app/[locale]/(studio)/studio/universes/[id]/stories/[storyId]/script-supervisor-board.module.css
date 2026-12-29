@@ -1,0 +1,105 @@
+.card {
+  display: grid;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-panel);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.error {
+  margin: 0;
+  color: var(--studio-danger);
+  font-size: 12.5px;
+}
+
+.body {
+  display: grid;
+  gap: 10px;
+}
+
+.metaRow {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 12px;
+}
+
+.statusOk {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--studio-green);
+}
+
+.statusWarn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--studio-accent);
+}
+
+.muted {
+  color: var(--studio-muted);
+}
+
+.auditBox {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--studio-accent) 42%, var(--studio-border));
+  background: color-mix(in srgb, var(--studio-accent) 8%, transparent);
+  font-size: 12px;
+}
+
+.auditBox strong {
+  color: var(--studio-accent);
+}
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.table thead tr {
+  text-align: left;
+  border-bottom: 1px solid var(--studio-border);
+  color: var(--studio-accent);
+}
+
+.table th,
+.table td {
+  padding: 6px 8px;
+  vertical-align: top;
+}
+
+.table tbody tr {
+  border-bottom: 1px solid color-mix(in srgb, var(--studio-border) 55%, transparent);
+}
+
+.sceneCell {
+  font-weight: 600;
+}
+
+.noteOk {
+  color: var(--studio-green);
+}
+
+.noteWarn {
+  color: var(--studio-accent);
+}

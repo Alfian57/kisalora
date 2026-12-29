@@ -28,45 +28,30 @@ export async function extractAndPersistVideoTailFrame(
     now: Date;
   },
 ): Promise<string | null> {
-  const [inserted] = await tx
-    .insert(storedImages)
-    .values({
-      ownerUserId: input.ownerUserId,
-      universeId: input.universeId,
-      assetType: "image",
-      renderSource: "extract",
-      title: `${input.videoTitle.slice(0, 96)} (Last Frame)`,
-      tags: ["tail-frame", "continuity-relay"],
-      folder: input.folder.slice(0, 80),
-      parentAssetId: input.videoAssetId,
-      bytes: 1,
-    })
-    .returning({ id: storedImages.id });
-
-  if (!inserted) return null;
-  const tailId = inserted.id;
-  const tempPath = await createScratchFilePath(`tail-${tailId}-${randomUUID()}.png`);
-
+  // Run inside a SAVEPOINT so any SQL error cannot abort the caller's outer transaction (25P02).
+  let tailId: string | null = null;
+  const tempPath = await createScratchFilePath(`tail-${input.videoAssetId}-${randomUUID()}.png`);
   try {
     await execFile(
-        "ffmpeg",
-        [
-          "-nostdin",
-          "-hide_banner",
-          "-loglevel",
-          "error",
-          "-y",
-          "-sseof",
-          "-0.5",
-          "-i",
-          input.videoPath,
-          "-vf", "reverse",
-          "-frames:v",
-          "1",
-          tempPath,
-        ],
-        { timeout: 25_000, maxBuffer: 256_000 },
-      );
+      "ffmpeg",
+      [
+        "-nostdin",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-sseof",
+        "-0.5",
+        "-i",
+        input.videoPath,
+        "-vf",
+        "reverse",
+        "-frames:v",
+        "1",
+        tempPath,
+      ],
+      { timeout: 25_000, maxBuffer: 256_000 },
+    );
 
     const [fileInfo, meta, rawBytes] = await Promise.all([
       stat(tempPath),
@@ -77,45 +62,66 @@ export async function extractAndPersistVideoTailFrame(
       throw new Error("Extracted tail frame is empty or unreadable.");
     }
     const sha256 = createHash("sha256").update(rawBytes).digest("hex");
-    await commitStagedAsset(
-      input.ownerUserId,
-      input.universeId,
-      "image",
-      tailId,
-      tempPath,
-      fileInfo.size,
-      sha256,
-      "image/png",
-    );
 
-    await tx
-      .update(storedImages)
-      .set({
-        originalName: `tail-frame-${input.videoAssetId}.png`,
-        mime: "image/png",
-        bytes: fileInfo.size,
+    tailId = await tx.transaction(async (sp) => {
+      const [inserted] = await sp
+        .insert(storedImages)
+        .values({
+          ownerUserId: input.ownerUserId,
+          universeId: input.universeId,
+          assetType: "image",
+          renderSource: "extract",
+          title: `${input.videoTitle.slice(0, 96)} (Last Frame)`,
+          tags: ["tail-frame", "continuity-relay"],
+          folder: input.folder.slice(0, 80),
+          parentAssetId: input.videoAssetId,
+          bytes: 1,
+        })
+        .returning({ id: storedImages.id });
+
+      if (!inserted) return null;
+      await commitStagedAsset(
+        input.ownerUserId,
+        input.universeId,
+        "image",
+        inserted.id,
+        tempPath,
+        fileInfo.size,
         sha256,
-        width: meta.width,
-        height: meta.height,
-        readyAt: input.now,
-      })
-      .where(eq(storedImages.id, tailId));
+        "image/png",
+      );
 
-    const { limits } = await readEffectivePlan(tx, input.ownerUserId, input.now, input.universeId);
-    await enforceAccountCapacity(tx, input.ownerUserId, limits);
-    await tx
-      .insert(assetDependencies)
-      .values({
-        universeId: input.universeId,
-        sourceAssetId: input.videoAssetId,
-        targetAssetId: tailId,
-        relation: "video_to_tail_frame",
-      })
-      .onConflictDoNothing();
+      await sp
+        .update(storedImages)
+        .set({
+          originalName: `tail-frame-${input.videoAssetId}.png`,
+          mime: "image/png",
+          bytes: fileInfo.size,
+          sha256,
+          width: meta.width,
+          height: meta.height,
+          readyAt: input.now,
+        })
+        .where(eq(storedImages.id, inserted.id));
+
+      const { limits } = await readEffectivePlan(sp, input.ownerUserId, input.now);
+      await enforceAccountCapacity(sp, input.ownerUserId, limits);
+      await sp
+        .insert(assetDependencies)
+        .values({
+          universeId: input.universeId,
+          sourceAssetId: input.videoAssetId,
+          targetAssetId: inserted.id,
+          relation: "video_to_tail_frame",
+        })
+        .onConflictDoNothing();
+      return inserted.id;
+    });
     return tailId;
   } catch {
-    await deleteAssetObject(input.ownerUserId, input.universeId, "image", tailId).catch(() => undefined);
-    await tx.delete(storedImages).where(eq(storedImages.id, tailId));
+    if (tailId) {
+      await deleteAssetObject(input.ownerUserId, input.universeId, "image", tailId).catch(() => undefined);
+    }
     return null;
   } finally {
     await rm(tempPath, { force: true }).catch(() => undefined);

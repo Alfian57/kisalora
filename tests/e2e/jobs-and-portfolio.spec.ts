@@ -35,10 +35,10 @@ test.describe("P0 Jobs history & Portfolio privacy/moderation", () => {
       await seedBulkJobsAndRenders(owner.id, universeId!, 22);
       await page.goto(`/${locale}/studio/jobs`);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-      const paginationLink = page.locator("main a[href*='cursor=']").first();
+      const paginationLink = page.locator("main a[href*='page=2']").first();
       await expect(paginationLink).toBeVisible();
       await paginationLink.click();
-      await expect(page).toHaveURL(/cursor=/);
+      await expect(page).toHaveURL(/page=2/);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -82,6 +82,7 @@ test.describe("P0 Jobs history & Portfolio privacy/moderation", () => {
       await expect(anonPage.getByText("Safe public preview 0")).toBeVisible();
       await expect(anonPage.locator("body")).not.toContainText("Portfolio Project");
       await expect(anonPage.locator("[data-tour='studio-account-menu']")).toHaveCount(0);
+      await anonPage.getByRole("tab", { name: new RegExp(copy.portfolio.communityTitle) }).click();
       await expect(anonPage.locator(`a[href*='/${locale}/sign-in?callbackURL=']`).first()).toBeVisible();
       await anonCtx.close();
 

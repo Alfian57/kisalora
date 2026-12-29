@@ -8,6 +8,14 @@ import {
   DEFAULT_AVATAR_TRANSFORM,
   normalizeRotation,
 } from "@/app/[locale]/(studio)/studio/settings/avatar-canvas";
+import { pickRandomDefaultAvatar, userAvatarUrl } from "@/modules/asset/avatar";
+import {
+  DEFAULT_ADMIN_AVATAR_KEY,
+  DEFAULT_USER_AVATAR_KEYS,
+  defaultAvatarToken,
+  defaultAvatarUrl,
+  parseDefaultAvatarKey,
+} from "@/modules/asset/defaults";
 
 describe("admin quantity and storage formatters", () => {
   it("formats singular and plural quantities cleanly for EN and ID", () => {
@@ -50,5 +58,29 @@ describe("avatar canvas transform math", () => {
     expect(normalizeRotation(270)).toBe(-90);
     expect(normalizeRotation(-270)).toBe(90);
     expect(computeAvatarCoverScale(1000, 500, 512)).toBeCloseTo(1.024, 3);
+  });
+});
+
+describe("default avatar selection and URL resolution", () => {
+  it("picks from the 10 user variants, avoids repeating the previous default, and uses the admin variant for admins", () => {
+    expect(DEFAULT_USER_AVATAR_KEYS).toHaveLength(10);
+
+    const adminToken = pickRandomDefaultAvatar("admin");
+    expect(adminToken).toBe(defaultAvatarToken(DEFAULT_ADMIN_AVATAR_KEY));
+    expect(userAvatarUrl("00000000-0000-4000-8000-000000000001", adminToken))
+      .toBe(defaultAvatarUrl(DEFAULT_ADMIN_AVATAR_KEY));
+
+    const first = pickRandomDefaultAvatar("user");
+    const firstKey = parseDefaultAvatarKey(first);
+    expect(firstKey).not.toBeNull();
+    expect(DEFAULT_USER_AVATAR_KEYS).toContain(firstKey);
+    expect(userAvatarUrl("00000000-0000-4000-8000-000000000001", first))
+      .toBe(defaultAvatarUrl(firstKey!));
+
+    for (let i = 0; i < 20; i += 1) {
+      const next = pickRandomDefaultAvatar("user", first);
+      expect(next).not.toBe(first);
+      expect(DEFAULT_USER_AVATAR_KEYS).toContain(parseDefaultAvatarKey(next));
+    }
   });
 });

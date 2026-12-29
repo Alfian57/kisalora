@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Icon } from "@/app/studio-icon";
+import { ChatThreadSkeleton } from "@/app/studio-skeletons";
 import workspace from "@/app/workspace.module.css";
 import type { SupportChatMessageStatus } from "@/db/schema";
 import type { AdminSupportSessionTranscript } from "@/modules/support/monitoring";
@@ -47,12 +47,16 @@ export function SupportChatTranscript({
   const fmt = new Intl.DateTimeFormat(locale, {
     dateStyle: "medium",
     timeStyle: "short",
+    timeZone: "Asia/Jakarta",
   });
 
   if (loading) {
     return (
       <section className={`${workspace.panel} ${styles.chatTranscriptPanel}`}>
-        <p className={styles.muted}>{isId ? "Memuat transkrip percakapan..." : "Loading conversation transcript..."}</p>
+        <ChatThreadSkeleton
+          label={isId ? "Memuat transkrip percakapan..." : "Loading conversation transcript..."}
+          messages={4}
+        />
       </section>
     );
   }
@@ -79,33 +83,34 @@ export function SupportChatTranscript({
     : `${isId ? "Tamu" : "Guest"} #${session.visitorHash.slice(0, 8)}`;
 
   return (
-    <section className={`${workspace.panel} ${styles.chatTranscriptPanel}`} aria-label={isId ? "Detail percakapan" : "Conversation detail"}>
+    <section
+      className={`${workspace.panel} ${styles.chatTranscriptPanel}`}
+      aria-label={isId ? "Detail percakapan" : "Conversation detail"}
+    >
       <header className={styles.panelHeader}>
-        <div className={styles.identification}>
-          <span className={styles.itemIcon}>
-            <Icon name={session.userId ? "user" : "globe"} size={17} />
-          </span>
-          <div>
-            <h2 className={workspace.cardTitle}>{actorLabel}</h2>
-            <p className={`${styles.muted} ${styles.itemMetadata}`}>
-              <span>{session.locale.toUpperCase()}</span>
-              <span>{session.messageCount} {isId ? "pesan" : "messages"}</span>
-              <span>{session.lastModelUsed}</span>
-              <span>{fmt.format(new Date(session.lastMessageAt))}</span>
-              {session.archivedAt && (
-                <AdminStatus tone="neutral">{isId ? "Diarsipkan" : "Archived"}</AdminStatus>
-              )}
-              {session.blockedCount > 0 && (
-                <AdminStatus tone="danger">
-                  {session.blockedCount} {isId ? "diblokir" : "blocked"}
-                </AdminStatus>
-              )}
-            </p>
-          </div>
+        <div>
+          <h2 className={`${workspace.cardTitle} ${styles.cardTitleReset}`}>{actorLabel}</h2>
+          <p className={`${styles.muted} ${styles.itemMetadata}`}>
+            <span>{session.locale.toUpperCase()}</span>
+            <span>·</span>
+            <span>{session.messageCount} {isId ? "pesan" : "messages"}</span>
+            <span>·</span>
+            <span>{session.lastModelUsed}</span>
+            <span>·</span>
+            <span>{fmt.format(new Date(session.lastMessageAt))} (UTC+7)</span>
+            {session.archivedAt && (
+              <AdminStatus tone="neutral">{isId ? "Diarsipkan" : "Archived"}</AdminStatus>
+            )}
+            {session.blockedCount > 0 && (
+              <AdminStatus tone="danger">
+                {session.blockedCount} {isId ? "diblokir" : "blocked"}
+              </AdminStatus>
+            )}
+          </p>
         </div>
         {session.userId && (
-          <Link className={styles.chatQuickLink} href={`/${locale}/admin/accounts?account=${session.userId}`}>
-            {isId ? "Lihat akun" : "Inspect account"} ↗
+          <Link className={workspace.secondary} href={`/${locale}/admin/accounts?account=${session.userId}`}>
+            {isId ? "Lihat akun" : "Inspect account"}
           </Link>
         )}
       </header>
@@ -119,7 +124,7 @@ export function SupportChatTranscript({
           >
             <header className={styles.chatBubbleMeta}>
               <strong>{msg.role === "user" ? (isId ? "Pengguna" : "User") : (isId ? "Asisten" : "Assistant")}</strong>
-              <span className={styles.muted}>{fmt.format(new Date(msg.createdAt))}</span>
+              <span className={styles.muted}>{fmt.format(new Date(msg.createdAt))} (UTC+7)</span>
               {msg.role === "assistant" && (
                 <>
                   <AdminStatus tone={statusTone(msg.status)}>{statusLabel(msg.status, isId)}</AdminStatus>

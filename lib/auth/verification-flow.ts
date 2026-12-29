@@ -11,6 +11,7 @@ import { routing, type Locale } from "@/i18n/routing";
 import { getAuthConfig } from "@/lib/config";
 import { ApiError, readJson } from "@/lib/http";
 import { sendAuthMail } from "./mail";
+import { getActiveAccountBan } from "@/modules/account/moderation";
 import { getAuth } from "./server";
 import { releaseVerificationMailCooldown, resendAvailableAt, reserveVerificationMail } from "./verification-limits";
 
@@ -188,7 +189,8 @@ export async function verifyEmailCode(otp: string, request: Request) {
   const localizedDestination = pending.destination.startsWith(`/${pending.locale}/`)
     ? `/${activeLocale}${pending.destination.slice(pending.locale.length + 1)}`
     : pending.destination;
-  const destination = verified?.role === "admin" ? `/${activeLocale}/admin`
+  const ban = verified?.role === "user" ? await getActiveAccountBan(account.id) : null;
+  const destination = ban ? `/${activeLocale}/account-banned` : verified?.role === "admin" ? `/${activeLocale}/admin`
     : verified?.mustChangePassword ? `/${activeLocale}/studio` : localizedDestination;
   return {
     cookies: response.headers.getSetCookie(),

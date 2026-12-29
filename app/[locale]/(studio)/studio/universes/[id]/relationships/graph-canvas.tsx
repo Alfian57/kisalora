@@ -345,7 +345,7 @@ export function GraphCanvas({
               y1={connecting.startY}
               x2={connecting.currentX}
               y2={connecting.currentY}
-              stroke="#e0bf7a"
+              stroke="var(--studio-green)"
               strokeWidth={2.4}
               strokeDasharray="6 5"
             />
@@ -369,7 +369,6 @@ export function GraphCanvas({
                 } as CSSProperties}
                 onClick={(e) => { e.stopPropagation(); onSelectEdge(edge.id); }}
               >
-                <span className={css.edgeDot} />
                 <span className={css.edgePillText}>{edge.label}</span>
               </button>
             </Tooltip>
@@ -400,7 +399,7 @@ export function GraphCanvas({
                 }
               }}
             >
-              <span className={css.nodeAvatar}>
+              <span className={css.nodeAvatar} data-empty={!node.imageId || undefined}>
                 <Still id={node.imageId} alt={node.name} icon="user" />
               </span>
               <div className={css.nodeMeta}>

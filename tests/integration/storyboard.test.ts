@@ -97,7 +97,7 @@ describe("storyboard editing and generation with PostgreSQL", () => {
     const revised = await createQuote(setup.db, account.id, input);
     await expect(submitJob(setup.db, account.id, {
       quoteId: revised.quoteId, acknowledgedWarningIds: revised.warnings.map(({ id }) => id),
-    }, randomUUID())).resolves.toMatchObject({ creditsReserved: 2 });
+    }, randomUUID())).resolves.toMatchObject({ creditsReserved: 4 });
     const acknowledged = await createQuote(setup.db, account.id, input);
     expect(acknowledged.warnings.every((warning) => warning.acknowledged)).toBe(true);
   });

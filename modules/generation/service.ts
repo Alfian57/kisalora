@@ -25,8 +25,9 @@ import {
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
-import { compilePromptWithHarness } from "@/modules/ai/prompt-harness";
+import { compilePromptWithHarness, estimatePromptTokens } from "@/modules/ai/prompt-harness";
 import { retrieveUniverseContext } from "@/modules/ai/rag";
+import { normalizeCreativeConfig } from "@/modules/universe/creative-config";
 import { reserveImageBytes } from "@/modules/asset/capacity";
 import {
   expireAndReadCredit,
@@ -49,12 +50,22 @@ import { castIds, type ContinuityWarning } from "@/modules/story/production";
 import { acknowledgeShotQuote, shotContinuity } from "@/modules/story/continuity";
 import { videoPreflight } from "./video-preflight";
 import { captionTaskSchema } from "./caption-task";
-import { budgetQuote, configuredModelCost, reserveProviderBudget } from "./budget";
-import { cancelFalGeneration } from "./fal-provider";
+import {
+  budgetQuoteForProvider,
+  configuredModelCost,
+  reserveProviderSpend,
+  settleProviderSpendForJob,
+} from "./budget";
 import { getLlmProviderMode } from "./providers/llm";
-import { generationCreditCost,
+import { getEffectiveProviderConfig, listEffectiveProviderConfigs } from "./providers/config-store";
+import { listCachedEnabledModelRows } from "./catalog-cache";
+import { isActiveAiProvider } from "./providers/registry";
+import {
+  generationCreditCost,
+  generationPricingEstimate,
   imageSize,
   isPremiumModel,
+  jobProviderEnum,
   terminalStatuses,
   type GenerationFeature,
   type jobInput,
@@ -66,6 +77,7 @@ import {
   groupModelsByKind,
   planVideoBeatSegments,
   resolveEffectiveDurationSeconds,
+  type ActiveAiProvider,
   type ModelCapabilities,
   type ModelKind,
   type ModelTier,
@@ -200,7 +212,7 @@ export async function getGenerationWorkspaceStatus(
       .limit(1),
     db.transaction(async (tx) => {
       await lockVerifiedOwner(tx, project.ownerUserId);
-      const plan = await readEffectivePlan(tx, project.ownerUserId, now, project.id);
+      const plan = await readEffectivePlan(tx, project.ownerUserId, now);
       if (project.ownerUserId === ownerId) {
         const welcomeAmount = await readWelcomeCreditsAmount(tx);
         await welcomeCredit(tx, ownerId, welcomeAmount);
@@ -243,18 +255,21 @@ export async function getGenerationWorkspaceStatus(
 export async function listModels(db: Database): Promise<PublicModelEntry[]> {
   const mode = getGenerationProviderMode();
   if (!generationAvailable() || mode === "off") return [];
-  const rows = await db
-    .select()
-    .from(generationModelCatalog)
-    .where(and(eq(generationModelCatalog.active, true), eq(generationModelCatalog.enabled, true)))
-    .orderBy(asc(generationModelCatalog.sortOrder), asc(generationModelCatalog.code));
+  const llmMode = getLlmProviderMode();
+  const [rows, providerConfigs] = await Promise.all([
+    listCachedEnabledModelRows(db),
+    listEffectiveProviderConfigs(db),
+  ]);
+  const enabledProviders = new Map(providerConfigs.map((cfg) => [cfg.provider, cfg.enabled]));
 
   return rows.flatMap((row) => {
     const registry = getModelRegistryEntry(row.code);
     if (!registry) return [];
     const kind = (row.kind || registry.kind) as ModelKind;
-    // In fal mode, check FAL_ENABLED_MODELS and allow DB estimatedCostMicroUsd fallback
-    if (mode === "fal" && kind !== "llm" && !configuredModelCost(row.code, row.estimatedCostMicroUsd)) return [];
+    const providerKey = (row.provider || registry.provider) as ActiveAiProvider;
+    const isLiveForKind = kind === "llm" ? llmMode === "live" : mode === "live";
+    if (isLiveForKind && enabledProviders.get(providerKey) === false) return [];
+    if (isLiveForKind && kind !== "llm" && !configuredModelCost(row.code, row.estimatedCostMicroUsd)) return [];
     const capabilities: ModelCapabilities = {
       ...registry.capabilities,
       ...(row.capabilities ?? {}),
@@ -264,7 +279,7 @@ export async function listModels(db: Database): Promise<PublicModelEntry[]> {
     return [
       {
         code: row.code,
-        provider: kind === "llm" ? getLlmProviderMode() : mode,
+        provider: isLiveForKind ? providerKey : "mock",
         version: row.version,
         kind,
         displayName: row.displayName || registry.displayName,
@@ -291,7 +306,7 @@ export async function listModelsForAccount(db: Database, ownerId: string, univer
   const [models, catalogPlans, effective] = await Promise.all([
     listModels(db),
     readActivePlanList(db),
-    db.transaction((tx) => readEffectivePlan(tx, ownerId, new Date(), universeId)),
+    db.transaction((tx) => readEffectivePlan(tx, ownerId)),
   ]);
   const enriched: PublicModelEntry[] = models.map((model) => ({
     ...model,
@@ -403,7 +418,16 @@ export async function createQuote(
     const endReferenceId = input.parameters.endReferenceId ?? null;
     const audioReferenceId = input.parameters.audioReferenceId ?? null;
     const videoReferenceId = input.parameters.videoReferenceId ?? null;
-    const allImageRefIds = endReferenceId ? [...new Set([...uniqueRefIds, endReferenceId])] : uniqueRefIds;
+    const extraVideoRefIds = [...new Set(input.parameters.videoReferenceIds ?? [])];
+    const extraAudioRefIds = [...new Set(input.parameters.audioReferenceIds ?? [])];
+    const inpaintMaskAssetId = input.parameters.inpaintMaskAssetId ?? null;
+    const allImageRefIds = [
+      ...new Set([
+        ...uniqueRefIds,
+        ...(endReferenceId ? [endReferenceId] : []),
+        ...(inpaintMaskAssetId ? [inpaintMaskAssetId] : []),
+      ]),
+    ];
     await requireGenerationProject(
       tx,
       ownerId,
@@ -411,8 +435,40 @@ export async function createQuote(
       allImageRefIds,
       audioReferenceId,
       videoReferenceId,
-      input.modelCode !== "video-lipsync",
+      input.modelCode !== "video-lipsync" && input.kind !== "audio",
     );
+    if (extraVideoRefIds.length > 0) {
+      const foundVideos = await tx
+        .select({ id: storedImages.id })
+        .from(storedImages)
+        .where(
+          and(
+            inArray(storedImages.id, extraVideoRefIds),
+            eq(storedImages.ownerUserId, ownerId),
+            eq(storedImages.universeId, input.universeId),
+            eq(storedImages.assetType, "video"),
+            isNotNull(storedImages.readyAt),
+            isNull(storedImages.archivedAt),
+          ),
+        );
+      if (foundVideos.length !== extraVideoRefIds.length) throw missing();
+    }
+    if (extraAudioRefIds.length > 0) {
+      const foundAudios = await tx
+        .select({ id: storedImages.id })
+        .from(storedImages)
+        .where(
+          and(
+            inArray(storedImages.id, extraAudioRefIds),
+            eq(storedImages.ownerUserId, ownerId),
+            eq(storedImages.universeId, input.universeId),
+            eq(storedImages.assetType, "audio"),
+            isNotNull(storedImages.readyAt),
+            isNull(storedImages.archivedAt),
+          ),
+        );
+      if (foundAudios.length !== extraAudioRefIds.length) throw missing();
+    }
     const dialogueWarnings: ContinuityWarning[] = [];
     if (input.parameters.dialogueId) {
       const [line] = await tx.select({
@@ -473,7 +529,7 @@ export async function createQuote(
       if (!ownedCharVersion) throw missing();
       characterRevision = ownedCharVersion.revision;
     }
-    const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now, input.universeId);
+    const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now);
     await enforceAccountCapacity(tx, ownerId, limits);
     enforceGenerationFeature(limits, input.kind, input.modelCode, input.parameters.feature, input.shotId);
 
@@ -512,8 +568,17 @@ export async function createQuote(
       )
       .limit(1);
     if (!catalogModel) throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
-    if (mode === "fal" && input.kind !== "llm" && input.providerProcessingAccepted !== true) {
-      throw new ApiError(422, "PROVIDER_CONSENT_REQUIRED", "errors.providerConsentRequired");
+    const targetProvider = (catalogModel.provider || registry.provider) as ActiveAiProvider;
+    const isLiveKind = input.kind === "llm" ? getLlmProviderMode() === "live" : mode === "live";
+    const quoteProviderMode: "mock" | ActiveAiProvider = isLiveKind ? targetProvider : "mock";
+    let providerCfgMaxJob: number | null = null;
+    if (isLiveKind) {
+      const providerCfg = await getEffectiveProviderConfig(tx, targetProvider);
+      if (!providerCfg.enabled) throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+      providerCfgMaxJob = providerCfg.maxJobMicroUsd;
+      if (input.kind !== "llm" && input.providerProcessingAccepted !== true) {
+        throw new ApiError(422, "PROVIDER_CONSENT_REQUIRED", "errors.providerConsentRequired");
+      }
     }
 
     const mergedCapabilities: ModelCapabilities = {
@@ -531,20 +596,46 @@ export async function createQuote(
     }
 
     let requestedDurationSeconds = input.parameters.durationSeconds;
-    if (input.modelCode === "video-omni-5s" && audioReferenceId) {
+    let videoReferenceSeconds = 0;
+    if (mergedCapabilities.requiresVideoInput && videoReferenceId) {
+      const [video] = await tx.select({ durationMs: storedImages.durationMs }).from(storedImages)
+        .where(and(eq(storedImages.id, videoReferenceId), eq(storedImages.universeId, input.universeId), eq(storedImages.ownerUserId, ownerId)));
+      if (video?.durationMs) {
+        requestedDurationSeconds = Math.max(mergedCapabilities.minBillableSeconds ?? 5, Math.ceil(video.durationMs / 1000));
+      }
+    } else if (mergedCapabilities.supportsDrivingAudio && audioReferenceId && !requestedDurationSeconds) {
       const [audio] = await tx.select({ durationMs: storedImages.durationMs, mime: storedImages.mime, bytes: storedImages.bytes }).from(storedImages)
         .where(and(eq(storedImages.id, audioReferenceId), eq(storedImages.universeId, input.universeId), eq(storedImages.ownerUserId, ownerId)));
-      if (!audio?.durationMs || audio.durationMs < 4000 || audio.durationMs > (mergedCapabilities.durationSpec?.maxSeconds ?? 15) * 1000) {
+      if (!audio?.durationMs || audio.durationMs < 2000 || audio.durationMs > (mergedCapabilities.durationSpec?.maxSeconds ?? 15) * 1000) {
         throw new ApiError(422, "DIALOGUE_OUT_OF_RANGE", "errors.validation");
       }
-      if (!audio.mime || !["audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav"].includes(audio.mime) || audio.bytes > 15_000_000) {
+      if (!audio.mime || !["audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav"].includes(audio.mime) || audio.bytes > 20_000_000) {
         throw new ApiError(422, "INVALID_REFERENCE", "errors.invalidReference");
       }
       requestedDurationSeconds = Math.ceil(audio.durationMs / 1000);
+    } else if (input.kind === "audio" && (audioReferenceId || videoReferenceId) && !requestedDurationSeconds) {
+      const mediaId = audioReferenceId ?? videoReferenceId!;
+      const [media] = await tx.select({ durationMs: storedImages.durationMs }).from(storedImages)
+        .where(and(eq(storedImages.id, mediaId), eq(storedImages.universeId, input.universeId), eq(storedImages.ownerUserId, ownerId)));
+      if (media?.durationMs) requestedDurationSeconds = Math.max(1, Math.ceil(media.durationMs / 1000));
     }
-    const effectiveDurationSeconds = input.kind === "video" && input.modelCode !== "video-lipsync"
+
+    if (mergedCapabilities.chargesVideoReferenceSeconds && extraVideoRefIds.length > 0) {
+      const refVideos = await tx.select({ durationMs: storedImages.durationMs }).from(storedImages)
+        .where(and(inArray(storedImages.id, extraVideoRefIds), eq(storedImages.universeId, input.universeId), eq(storedImages.ownerUserId, ownerId)));
+      videoReferenceSeconds = refVideos.reduce(
+        (sum, row) => sum + Math.max(1, Math.ceil((row.durationMs ?? 5000) / 1000)),
+        0,
+      );
+    }
+
+    const effectiveDurationSeconds = input.kind === "video" && !mergedCapabilities.requiresVideoInput
       ? resolveEffectiveDurationSeconds(mergedCapabilities, requestedDurationSeconds)
-      : undefined;
+      : input.kind === "video" && mergedCapabilities.requiresVideoInput
+        ? Math.max(mergedCapabilities.minBillableSeconds ?? 5, Math.ceil(requestedDurationSeconds ?? 5))
+        : input.kind === "audio"
+          ? (mergedCapabilities.durationSpec ? resolveEffectiveDurationSeconds(mergedCapabilities, requestedDurationSeconds) : requestedDurationSeconds)
+          : undefined;
     if (input.parameters.generateAudio && (input.kind !== "video" || !mergedCapabilities.supportsNativeAudio)) {
       throw new ApiError(422, "VALIDATION_ERROR", "errors.validation");
     }
@@ -555,7 +646,12 @@ export async function createQuote(
     let recommendedReferences: Array<{ assetId: string; role: string; label: string; reason: string }> = [];
 
     if (input.kind === "audio") {
-      compiledPrompt = input.parameters.text?.trim() ?? "";
+      compiledPrompt =
+        input.parameters.text?.trim()
+        || input.parameters.prompt?.trim()
+        || input.parameters.voiceDescription?.trim()
+        || input.parameters.dialogueInputs?.map((d) => `${d.speaker ? `${d.speaker}: ` : ""}${d.text}`).join(" / ")
+        || `ElevenLabs ${mergedCapabilities.operation ?? "audio"}`;
     } else if (input.modelCode === "video-lipsync") {
       compiledPrompt = input.parameters.prompt?.trim() || "Lip sync source video to dialogue audio";
     } else {
@@ -586,6 +682,43 @@ export async function createQuote(
       if (input.referenceSelection === "auto") {
         uniqueRefIds = rag.recommendedReferenceAssetIds.slice(0, mergedCapabilities.maxReferences ?? 0);
       }
+
+      // Master Style-Anchor Propagation: for place/character/world image generations with remaining ref slots,
+      // inherit the universe's Master Style Anchor so art texture & palette propagate automatically!
+      const [universeMeta] = await tx
+        .select({ creativeConfig: universes.creativeConfig })
+        .from(universes)
+        .where(eq(universes.id, input.universeId))
+        .limit(1);
+      const creativeCfg = normalizeCreativeConfig(universeMeta?.creativeConfig);
+      if (
+        input.kind === "image"
+        && (feature === "place" || feature === "character" || feature === "world")
+        && creativeCfg.masterStyleAssetId
+        && !uniqueRefIds.includes(creativeCfg.masterStyleAssetId)
+        && uniqueRefIds.length < (mergedCapabilities.maxReferences ?? 0)
+        && (input.referenceSelection === "auto" || uniqueRefIds.length === 0)
+      ) {
+        const [validStyleAnchor] = await tx
+          .select({ id: storedImages.id })
+          .from(storedImages)
+          .where(
+            and(
+              eq(storedImages.id, creativeCfg.masterStyleAssetId),
+              eq(storedImages.universeId, input.universeId),
+              eq(storedImages.ownerUserId, ownerId),
+              eq(storedImages.assetType, "image"),
+              isNotNull(storedImages.readyAt),
+              isNotNull(storedImages.approvedAt),
+              isNull(storedImages.archivedAt),
+            ),
+          )
+          .limit(1);
+        if (validStyleAnchor) {
+          uniqueRefIds = [...uniqueRefIds, validStyleAnchor.id];
+        }
+      }
+
       const videoDirection = input.kind === "video" ? [
         `Single continuous shot over ${effectiveDurationSeconds} seconds. Begin the action immediately, maintain natural motion until the end.`,
         input.parameters.generateAudio && context?.dialogue.length
@@ -595,21 +728,36 @@ export async function createQuote(
       if (input.parameters.generateAudio && videoDirection && videoDirection.length > (mergedCapabilities.maxInputChars ?? 2400) - 700) {
         throw new ApiError(422, "DIALOGUE_OUT_OF_RANGE", "errors.validation");
       }
+      const effectiveTargetSlot = input.parameters.locationMultiAngle
+        ? "locationMultiAngle"
+        : input.parameters.grayClayStep === "clay"
+          ? "grayClayLayout"
+          : input.parameters.grayClayStep === "textured"
+            ? "locationTexturedFromClay"
+            : input.parameters.targetSlot;
       const harnessed = compilePromptWithHarness({
         feature,
         kind: input.kind,
+        modelCode: input.modelCode,
         userPrompt: userDirection,
         userNegativePrompt: input.parameters.negativePrompt,
         continuityAnchor: combinedContinuityAnchor || undefined,
-        targetSlot: input.parameters.targetSlot,
+        targetSlot: effectiveTargetSlot,
         context: rag,
         maxLength: mergedCapabilities.maxInputChars ?? 2_400,
         supportsNegativePrompt: mergedCapabilities.supportsNegativePrompt,
         enhanceVisualPromptEn: input.parameters.enhanceVisualPromptEn,
         videoDirection,
         nativeAudio: input.parameters.generateAudio === true,
-        audioDriven: Boolean(audioReferenceId),
+        audioDriven: Boolean(audioReferenceId || extraAudioRefIds.length),
         hasSceneFrame: Boolean(uniqueRefIds[0]),
+        hasVideoReference: Boolean(videoReferenceId || extraVideoRefIds.length),
+        organicRealism: input.parameters.organicRealism ?? creativeCfg.filmmakingDefaults.organicRealismDefault,
+        blocking: context?.shot.production.blocking,
+        microBeats: context?.shot.production.microBeats,
+        flashbackCue: context?.shot.production.flashbackCue,
+        contactShotLead: input.parameters.contactShotLead ?? context?.shot.production.contactShotLead,
+        durationSeconds: effectiveDurationSeconds,
       });
       compiledPrompt = harnessed.compiledPrompt;
       negativePrompt = harnessed.negativePrompt;
@@ -619,11 +767,14 @@ export async function createQuote(
 
     if (uniqueRefIds.length < (mergedCapabilities.minReferences ?? 0)
         || uniqueRefIds.length > (mergedCapabilities.maxReferences ?? 0)
-        || (input.kind === "video" && uniqueRefIds.length > 1)
-        || (endReferenceId && (!mergedCapabilities.endFrameParam || input.kind !== "video" || !uniqueRefIds.length || input.modelCode === "video-omni-5s" || input.modelCode === "video-lipsync"))
+        || (endReferenceId && (!mergedCapabilities.endFrameParam || input.kind !== "video" || !uniqueRefIds.length || mergedCapabilities.requiresVideoInput))
         || (audioReferenceId && !mergedCapabilities.supportsAudioInput)
+        || (extraAudioRefIds.length > 0 && !mergedCapabilities.supportsAudioInput)
         || (mergedCapabilities.requiresAudioInput && !audioReferenceId)
-        || (videoReferenceId && !mergedCapabilities.requiresVideoInput)) {
+        || (mergedCapabilities.operation === "dubbing" && !audioReferenceId && !videoReferenceId)
+        || (videoReferenceId && !mergedCapabilities.requiresVideoInput && !mergedCapabilities.supportsVideoReference)
+        || (extraVideoRefIds.length > 0 && !mergedCapabilities.supportsVideoReference)
+        || (inpaintMaskAssetId && !mergedCapabilities.supportsMaskInpaint)) {
       throw new ApiError(422, "INVALID_REFERENCE", "errors.invalidReference");
     }
     if (input.referenceSelection === "auto") {
@@ -637,7 +788,38 @@ export async function createQuote(
         || namedReferences.find((ref) => ref.id === id)?.name || id, reason: "Selected reference" });
     if (!compiledPrompt) throw new ApiError(422, "VALIDATION_ERROR", "errors.validation");
 
-    const preflightWarnings = [...dialogueWarnings, ...await videoPreflight(tx, {
+    // One-Pass Base-Layer Edit Guard: warn if referencing an image edited >= 2 passes deep
+    const editDepthWarnings: ContinuityWarning[] = [];
+    if (input.kind === "image" && uniqueRefIds.length > 0) {
+      for (const refId of uniqueRefIds.slice(0, 2)) {
+        let cur: string | null = refId;
+        let depth = 0;
+        const seen = new Set<string>([refId]);
+        for (let hop = 0; hop < 6 && cur; hop += 1) {
+          const [r] = await tx
+            .select({ parentAssetId: storedImages.parentAssetId, renderSource: storedImages.renderSource })
+            .from(storedImages)
+            .where(eq(storedImages.id, cur))
+            .limit(1);
+          if (!r?.parentAssetId || seen.has(r.parentAssetId)) break;
+          if (r.renderSource !== "extract") depth += 1;
+          seen.add(r.parentAssetId);
+          cur = r.parentAssetId;
+        }
+        if (depth >= 2) {
+          editDepthWarnings.push({
+            id: createHash("sha256").update(`multipass:${refId}:${depth}`).digest("hex"),
+            code: "multiPassDegradation",
+            before: `edit pass #${depth}`,
+            after: "base layer (pass 0)",
+            acknowledged: false,
+          });
+          break;
+        }
+      }
+    }
+
+    const preflightWarnings = [...dialogueWarnings, ...editDepthWarnings, ...await videoPreflight(tx, {
       ownerId, universeId: input.universeId, kind: input.kind, modelCode: input.modelCode,
       refs: uniqueRefIds, endId: endReferenceId, audioId: audioReferenceId, videoId: videoReferenceId,
       durationSeconds: effectiveDurationSeconds, nativeAudio: input.parameters.generateAudio,
@@ -650,19 +832,37 @@ export async function createQuote(
     const welcomeAmount = await readWelcomeCreditsAmount(tx);
     await welcomeCredit(tx, ownerId, welcomeAmount);
     const balances = await expireAndReadCredit(tx, ownerId, now);
-    const credits = generationCreditCost(input.modelCode, input.parameters.text, catalogModel.credits, {
-      durationSeconds: effectiveDurationSeconds,
-      generateAudio: input.parameters.generateAudio,
-      capabilities: mergedCapabilities,
-    });
+    const pricing = generationPricingEstimate(
+      input.modelCode,
+      input.parameters.text ?? input.parameters.prompt,
+      catalogModel.credits,
+      {
+        durationSeconds: effectiveDurationSeconds,
+        videoReferenceSeconds,
+        resolution: input.parameters.resolution ?? mergedCapabilities.resolution,
+        generateAudio: input.parameters.generateAudio,
+        capabilities: mergedCapabilities,
+        dialogueInputs: input.parameters.dialogueInputs,
+        catalogUnitCostMicroUsd: catalogModel.estimatedCostMicroUsd,
+      },
+    );
+    const credits = pricing.credits;
     const estimatedProviderCost =
-      mode === "fal" && input.kind !== "llm"
-        ? budgetQuote(input.modelCode, credits, catalogModel.credits, catalogModel.estimatedCostMicroUsd)
+      isLiveKind && input.kind !== "llm"
+        ? budgetQuoteForProvider({
+            provider: targetProvider,
+            code: input.modelCode,
+            credits,
+            unitCredits: catalogModel.credits,
+            catalogFallbackMicroUsd: catalogModel.estimatedCostMicroUsd,
+            explicitCostMicroUsd: pricing.estimatedCostMicroUsd,
+            maxJobOverrideMicroUsd: providerCfgMaxJob,
+          })
         : null;
     const purchasedOnly = input.kind === "video" && !limits.standardVideo;
-    // Decision 3A: Explorer 1x/month video-seedance-lite-5s trial may spend welcome credits;
-    // all other video models exclude welcome credits.
-    const excludeWelcome = input.kind === "video" && input.modelCode !== "video-seedance-lite-5s";
+    // Explorer 1x/month draft video trial (models with allowWelcomeCredits=true, e.g. video-preview-4s = 29 cr)
+    // may spend welcome credits; all other video models exclude welcome credits.
+    const excludeWelcome = input.kind === "video" && !mergedCapabilities.allowWelcomeCredits;
     const available = purchasedOnly
       ? balances.grants.filter((grant) => grant.source === "TOPUP").reduce((total, grant) => total + grant.available, 0)
       : excludeWelcome
@@ -670,9 +870,52 @@ export async function createQuote(
         : balances.available;
     if (purchasedOnly && available < credits) throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
 
-    const quoteProviderMode = input.kind === "llm" ? getLlmProviderMode() : mode;
     const estimatedBytes = mergedCapabilities.estimatedBytes ?? 2_500_000;
     const resolvedAspectRatio = input.parameters.aspectRatio ?? context?.defaultAspectRatio;
+
+    // Zero-credit duplicate asset reuse check: detect identical completed & approved asset in this universe
+    let reusableAsset: { id: string; title: string; assetType: string } | null = null;
+    if (input.kind !== "llm" && !input.parameters.seed) {
+      const sortedRefsJson = JSON.stringify([...uniqueRefIds].sort());
+      const existingCandidates = await tx
+        .select({
+          assetId: storedImages.id,
+          title: storedImages.title,
+          originalName: storedImages.originalName,
+          assetType: storedImages.assetType,
+          refIds: generationQuotes.referenceIds,
+          params: generationQuotes.parameters,
+        })
+        .from(storedImages)
+        .innerJoin(generationJobs, eq(generationJobs.id, storedImages.generationJobId))
+        .innerJoin(generationQuotes, eq(generationQuotes.id, generationJobs.quoteId))
+        .where(and(
+          eq(storedImages.universeId, input.universeId),
+          eq(storedImages.ownerUserId, ownerId),
+          isNotNull(storedImages.readyAt),
+          isNotNull(storedImages.approvedAt),
+          isNull(storedImages.archivedAt),
+          eq(generationJobs.status, "COMPLETED"),
+          eq(generationQuotes.modelCode, input.modelCode),
+          eq(generationQuotes.compiledPrompt, compiledPrompt),
+        ))
+        .orderBy(desc(storedImages.createdAt))
+        .limit(5);
+      const exactMatch = existingCandidates.find((row) => {
+        const rowRefs = JSON.stringify([...(row.refIds ?? [])].sort());
+        const sameAspect = (row.params?.aspectRatio ?? null) === (resolvedAspectRatio ?? null);
+        const sameDuration = (row.params?.durationSeconds ?? null) === (effectiveDurationSeconds ?? null);
+        return rowRefs === sortedRefsJson && sameAspect && sameDuration;
+      });
+      if (exactMatch) {
+        reusableAsset = {
+          id: exactMatch.assetId,
+          title: exactMatch.title || exactMatch.originalName || "Approved Asset",
+          assetType: exactMatch.assetType,
+        };
+      }
+    }
+
     const [quote] = await tx
       .insert(generationQuotes)
       .values({
@@ -684,9 +927,10 @@ export async function createQuote(
         modelVersion: catalogModel.version,
         kind: registry.kind,
         providerMode: quoteProviderMode,
-        providerConsentVersion: quoteProviderMode === "fal" ? "fal-processing-v1" : null,
+        providerConsentVersion: quoteProviderMode !== "mock" ? "ai-providers-v2" : null,
         parameters: {
           ...input.parameters,
+          ...(mergedCapabilities.audioCategory ? { audioCategory: mergedCapabilities.audioCategory } : {}),
           characterRevision,
           ...(preflightWarnings.length ? { preflightWarnings } : {}),
           ...(resolvedAspectRatio ? { aspectRatio: resolvedAspectRatio } : {}),
@@ -732,6 +976,12 @@ export async function createQuote(
       durationPlan,
       warnings: [...(context?.warnings ?? []), ...preflightWarnings],
       provider: quoteProviderMode,
+      reusableAsset,
+      tokenMetrics: {
+        estimatedPromptTokens: estimatePromptTokens(compiledPrompt),
+        referenceCount: uniqueRefIds.length,
+        compactMode: true as const,
+      },
     };
   });
 }
@@ -791,16 +1041,36 @@ export async function submitJob(
       ...(registry?.capabilities ?? {}),
       ...(catalogModel?.capabilities ?? {}),
     };
+    const expectedProviderMode =
+      (quote.kind === "llm" ? getLlmProviderMode() === "live" : getGenerationProviderMode() === "live")
+        ? (catalogModel?.provider || registry?.provider || "mock")
+        : "mock";
+    let submitVideoRefSeconds = 0;
+    if (submitCaps.chargesVideoReferenceSeconds && quote.parameters.videoReferenceIds?.length) {
+      const refVideos = await tx.select({ durationMs: storedImages.durationMs }).from(storedImages)
+        .where(and(inArray(storedImages.id, quote.parameters.videoReferenceIds), eq(storedImages.universeId, quote.universeId), eq(storedImages.ownerUserId, ownerId)));
+      submitVideoRefSeconds = refVideos.reduce(
+        (sum, row) => sum + Math.max(1, Math.ceil((row.durationMs ?? 5000) / 1000)),
+        0,
+      );
+    }
+    const recomputedCredits = quote.parameters.feature === "auto-caption"
+      ? Math.max(1, Math.ceil((quote.parameters.durationMs ?? 0) / 60000)) * (catalogModel?.credits ?? 1)
+      : generationCreditCost(quote.modelCode, quote.parameters.text ?? quote.parameters.prompt, catalogModel?.credits, {
+          durationSeconds: quote.durationSeconds ?? quote.parameters.durationSeconds,
+          videoReferenceSeconds: submitVideoRefSeconds,
+          resolution: quote.parameters.resolution ?? submitCaps.resolution,
+          generateAudio: quote.parameters.generateAudio,
+          capabilities: submitCaps,
+          dialogueInputs: quote.parameters.dialogueInputs,
+          catalogUnitCostMicroUsd: catalogModel?.estimatedCostMicroUsd,
+        });
     if (
-      !registry ||
-      !catalogModel ||
-      (quote.parameters.feature === "auto-caption" ? Math.max(1, Math.ceil((quote.parameters.durationMs ?? 0) / 60000)) * catalogModel.credits : generationCreditCost(quote.modelCode, quote.parameters.text, catalogModel.credits, {
-        durationSeconds: quote.durationSeconds ?? quote.parameters.durationSeconds,
-        generateAudio: quote.parameters.generateAudio,
-        capabilities: submitCaps,
-      })) !== quote.credits ||
-      registry.kind !== quote.kind ||
-      quote.providerMode !== (quote.kind === "llm" ? getLlmProviderMode() : getGenerationProviderMode())
+      !registry
+      || !catalogModel
+      || recomputedCredits !== quote.credits
+      || registry.kind !== quote.kind
+      || quote.providerMode !== expectedProviderMode
     ) {
       throw new ApiError(409, "QUOTE_EXPIRED", "errors.quoteExpired");
     }
@@ -823,9 +1093,9 @@ export async function submitJob(
       refIds,
       quote.audioReferenceId,
       quote.videoReferenceId,
-      quote.modelCode !== "video-lipsync",
+      quote.modelCode !== "video-lipsync" && quote.kind !== "audio",
     );
-    const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now, quote.universeId);
+    const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now);
     await enforceAccountCapacity(tx, ownerId, limits);
     enforceGenerationFeature(limits, registry.kind, quote.modelCode, quote.parameters.feature, quote.shotId);
 
@@ -884,10 +1154,13 @@ export async function submitJob(
     if (quote.providerMode !== "mock" && (!providerBudget || providerBudget <= 0)) {
       throw new ApiError(409, "QUOTE_EXPIRED", "errors.quoteExpired");
     }
-    if (providerBudget !== null) await reserveProviderBudget(tx, providerBudget, now, quote.kind === "llm");
     const [job] = await tx
       .insert(generationJobs)
       .values({
+        provider: quote.providerMode,
+        modelCode: quote.modelCode,
+        modelVersion: quote.modelVersion,
+        estimatedPriceMicroUsd: providerBudget,
         providerBudget,
         priority: limits.priorityQueue ? 1 : 0,
         ownerUserId: ownerId,
@@ -898,7 +1171,21 @@ export async function submitJob(
         updatedAt: now,
       })
       .returning({ id: generationJobs.id, status: generationJobs.status });
-    const excludeWelcome = quote.parameters.feature === "auto-caption" || (quote.kind === "video" && quote.modelCode !== "video-seedance-lite-5s");
+    if (providerBudget !== null && isActiveAiProvider(quote.providerMode)) {
+      await reserveProviderSpend(tx, {
+        provider: quote.providerMode,
+        jobId: job.id,
+        ownerUserId: ownerId,
+        feature: quote.parameters.feature ?? quote.kind,
+        modelCode: quote.modelCode,
+        modelVersion: quote.modelVersion,
+        estimatedMicroUsd: providerBudget,
+        now,
+      });
+    }
+    const excludeWelcome =
+      quote.parameters.feature === "auto-caption"
+      || (quote.kind === "video" && !submitCaps.allowWelcomeCredits);
     await reserveCredits(
       tx,
       ownerId,
@@ -941,6 +1228,7 @@ const jobFields = {
   assetId: storedImages.id,
   approvedAt: storedImages.approvedAt,
   reservationState: creditReservations.state,
+  generatedVoiceId: sql<string | null>`${generationJobs.result}->>'generatedVoiceId'`,
 };
 
 type JobRow = { assetId: string | null; creditAmount: number; reservationState: string | null; providerMode: string };
@@ -950,7 +1238,7 @@ function publicJob<T extends JobRow>(row: T) {
   return {
     ...publicFields,
     creditsReserved: reservationState === "RESERVED" ? row.creditAmount : 0,
-    provider: z.enum(["mock", "fal", "openrouter", "direct"]).parse(providerMode),
+    provider: jobProviderEnum.parse(providerMode),
     modelDisplayName: getModelRegistryEntry(
       (publicFields as { modelCode?: string }).modelCode ?? "",
     )?.displayName ?? null,
@@ -977,14 +1265,27 @@ export async function getJob(db: Database, ownerId: string, id: string) {
 }
 
 export async function listJobs(db: Database, ownerId: string, page: z.infer<typeof pageInput>) {
+  const baseWhere = and(
+    eq(generationJobs.ownerUserId, ownerId),
+    page.universeId ? eq(generationJobs.universeId, page.universeId) : undefined,
+    page.characterVersionId ? sql`${generationQuotes.parameters}->>'characterVersionId' = ${page.characterVersionId}` : undefined,
+    page.storyId ? sql`${generationQuotes.parameters}->>'storyId' = ${page.storyId}` : undefined,
+  );
+  const [{ value: total = 0 } = { value: 0 }] = await db
+    .select({ value: count() })
+    .from(generationJobs)
+    .innerJoin(generationQuotes, eq(generationQuotes.id, generationJobs.quoteId))
+    .where(baseWhere);
+  const totalPages = Math.max(1, Math.ceil(total / page.limit));
+  const useCursor = Boolean(page.cursor && !page.page);
+  const currentPage = useCursor ? 1 : Math.min(Math.max(1, page.page ?? 1), totalPages);
+  const offset = useCursor ? 0 : (currentPage - 1) * page.limit;
+
   const items = await selectJobs(db)
     .where(
       and(
-        eq(generationJobs.ownerUserId, ownerId),
-        page.universeId ? eq(generationJobs.universeId, page.universeId) : undefined,
-        page.characterVersionId ? sql`${generationQuotes.parameters}->>'characterVersionId' = ${page.characterVersionId}` : undefined,
-        page.storyId ? sql`${generationQuotes.parameters}->>'storyId' = ${page.storyId}` : undefined,
-        page.cursor
+        baseWhere,
+        useCursor && page.cursor
           ? sql`(${generationJobs.createdAt}, ${generationJobs.id}) < (
               SELECT created_at, id FROM generation_jobs WHERE owner_user_id = ${ownerId} AND id = ${page.cursor}
             )`
@@ -992,10 +1293,15 @@ export async function listJobs(db: Database, ownerId: string, page: z.infer<type
       ),
     )
     .orderBy(desc(generationJobs.createdAt), desc(generationJobs.id))
-    .limit(page.limit + 1);
+    .limit(page.limit + 1)
+    .offset(offset);
   return {
     items: items.slice(0, page.limit).map(publicJob),
     nextCursor: items.length > page.limit ? items[page.limit - 1].id : null,
+    total,
+    page: currentPage,
+    totalPages,
+    limit: page.limit,
   };
 }
 
@@ -1008,6 +1314,7 @@ export async function releaseGeneration(
   errorCode: string | null,
 ) {
   await settleCredits(tx, ownerId, id, "RELEASE", now);
+  await settleProviderSpendForJob(tx, id, "RELEASED", { now });
   await tx.delete(storedImages).where(and(eq(storedImages.generationJobId, id), isNull(storedImages.readyAt)));
   await tx
     .update(generationJobs)
@@ -1016,7 +1323,6 @@ export async function releaseGeneration(
 }
 
 export async function requestCancellation(db: Database, ownerId: string, id: string, now = new Date()) {
-  let providerCancelTarget: { endpoint: string; requestId: string } | null = null;
   await db.transaction(async (tx) => {
     await lockVerifiedOwner(tx, ownerId);
     const [job] = await tx
@@ -1040,14 +1346,7 @@ export async function requestCancellation(db: Database, ownerId: string, id: str
       await releaseGeneration(tx, ownerId, id, "CANCELLED", now, null);
     } else if (!terminalStatuses.has(job.status)) {
       await tx.update(generationJobs).set({ cancelRequestedAt: now, updatedAt: now }).where(eq(generationJobs.id, id));
-      if (job.providerEndpoint && job.providerRequestId && getGenerationProviderMode() === "fal") {
-        providerCancelTarget = { endpoint: job.providerEndpoint, requestId: job.providerRequestId };
-      }
     }
   });
-  if (providerCancelTarget) {
-    const target = providerCancelTarget as { endpoint: string; requestId: string };
-    await cancelFalGeneration(target.endpoint, target.requestId).catch(() => undefined);
-  }
   return getJob(db, ownerId, id);
 }

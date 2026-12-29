@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ConfirmationDialog } from "@/app/confirmation-button";
 import { Icon, type IconName } from "@/app/studio-icon";
+import { HistoryTimelineSkeleton } from "@/app/studio-skeletons";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { EntityHistoryChangeType } from "@/db/schema";
 import type { EntityHistoryEntry } from "@/modules/history/entity-history";
@@ -106,23 +108,20 @@ export function EntityHistoryPanel<TSnapshot = Record<string, unknown>>({
   return (
     <div className={css.historyShell}>
       {contextLabel && (
-        <strong style={{ fontSize: 12, color: "var(--studio-accent)" }}>{contextLabel}</strong>
+        <strong className={css.historyContext}>{contextLabel}</strong>
       )}
       <p className={css.historyIntro}>{t("historySubtitle")}</p>
 
       {loading ? (
-        <div className={css.historyEmpty}>
-          <Icon name="history" size={20} />
-          <p>{t("historyLoading")}</p>
-        </div>
+        <HistoryTimelineSkeleton label={t("historyLoading")} rows={compact ? 3 : 5} />
       ) : !entries.length ? (
-        <div className={css.historyEmpty}>
-          <span className={css.historyEmptyIcon}>
-            <Icon name="history" size={18} />
-          </span>
-          <strong>{t("historyEmptyTitle")}</strong>
-          <p>{t("historyEmptyBody")}</p>
-        </div>
+        <StudioHubEmpty
+          embedded
+          headingLevel={3}
+          icon="history"
+          title={t("historyEmptyTitle")}
+          description={t("historyEmptyBody")}
+        />
       ) : (
         <div className={css.historyTimeline} role="list">
           {entries.map((entry, index) => {
@@ -174,8 +173,7 @@ export function EntityHistoryPanel<TSnapshot = Record<string, unknown>>({
                     <div className={css.historyItemActions}>
                       <button
                         type="button"
-                        className={prodCss.primary}
-                        style={{ flex: "1 1 auto", minHeight: 30, fontSize: 11.5 }}
+                        className={`${prodCss.primary} ${css.historyActionPrimary}`}
                         disabled={busy}
                         onClick={() => setRestoreTarget(entry)}
                       >
@@ -184,8 +182,7 @@ export function EntityHistoryPanel<TSnapshot = Record<string, unknown>>({
                       </button>
                       <button
                         type="button"
-                        className={prodCss.btn}
-                        style={{ minHeight: 30, fontSize: 11.5 }}
+                        className={`${prodCss.btn} ${css.historyActionSecondary}`}
                         disabled={busy}
                         onClick={() => onSelectPreview(null)}
                       >

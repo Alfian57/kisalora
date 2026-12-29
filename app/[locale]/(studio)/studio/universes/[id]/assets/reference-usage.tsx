@@ -15,6 +15,7 @@ export async function ReferenceUsage({ actorId, projectId, assetId, path }: {
   for (const person of refs.characters) {
     if (
       person.imageId === assetId
+      || person.profile.videoIdAssetId === assetId
       || person.profile.referenceImageIds?.includes(assetId)
       || person.slots.some((row) => row.assetId === assetId)
       || person.profile.gallery?.some((row) => row.imageId === assetId || row.referenceImageIds?.includes(assetId))

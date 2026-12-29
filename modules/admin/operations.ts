@@ -1,10 +1,10 @@
 import "server-only";
-import { and, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database, Transaction } from "@/db/connect";
 import { getDatabase } from "@/db/client";
 import {
-  auditLogs, billingReviews, creditGrants, creditLedger, generationJobs, generationOutbox,
+  accountBans, auditLogs, billingReviews, creditGrants, creditLedger, generationJobs, generationOutbox,
   mockSubscriptions, plans, storedImages, user,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
@@ -13,6 +13,8 @@ import { userAvatarUrl } from "@/modules/asset/avatar";
 import { deleteAssetObject } from "@/modules/asset/storage";
 import { grantCredit, lockVerifiedOwner } from "@/modules/credit/ledger";
 import { releaseGeneration } from "@/modules/generation/service";
+import { activeBanPredicate } from "@/modules/account/moderation";
+import { accountStatusFilterSchema } from "@/modules/account/moderation-contracts";
 
 export const creditAdjustmentInput = z.strictObject({
   requestId: z.uuid(),
@@ -42,7 +44,7 @@ async function lockCustomerAccount(tx: Transaction, ownerId: string) {
 
 const accountIdentity = { id: user.id, name: user.name, email: user.email };
 const accountFields = {
-  ...accountIdentity, role: user.role, emailVerified: user.emailVerified, image: user.image, createdAt: user.createdAt,
+  ...accountIdentity, role: user.role, emailVerified: user.emailVerified, image: user.image, createdAt: user.createdAt, deletedAt: user.deletedAt,
 };
 
 function matchAccount(term: string) {
@@ -58,18 +60,46 @@ export async function suggestAccounts(term: string) {
     .limit(6);
 }
 
-export async function listAdminAccounts({ q, cursor }: { q?: string; cursor?: string } = {}) {
+export async function listAdminAccounts({ q, cursor, page, limit = 20, status = "all" }: {
+  q?: string; cursor?: string; page?: number; limit?: number; status?: z.infer<typeof accountStatusFilterSchema>;
+} = {}) {
   const db = getDatabase();
-  const match = q ? matchAccount(q) : undefined;
-  const beforeCursor = cursor ? sql`(${user.createdAt}, ${user.id}) < (
-    select ${user.createdAt}, ${user.id} from ${user}
+  const safeLimit = Math.min(Math.max(limit, 1), 100);
+  const now = new Date();
+  const activeBan = and(eq(accountBans.userId, user.id), activeBanPredicate(now), isNull(user.deletedAt));
+  const statusMatch = status === "banned" ? isNotNull(accountBans.id)
+    : status === "active" ? and(isNull(accountBans.id), isNull(user.deletedAt))
+      : status === "deleted" ? isNotNull(user.deletedAt) : undefined;
+  const nameMatch = q ? matchAccount(q) : undefined;
+  const match = and(nameMatch, statusMatch);
+  const [{ value: total = 0 } = { value: 0 }] = await db
+    .select({ value: sql<number>`count(*)::int` })
+    .from(user).leftJoin(accountBans, activeBan)
+    .where(match);
+  const totalPages = Math.max(1, Math.ceil(total / safeLimit));
+  const useCursor = Boolean(cursor && !page);
+  const currentPage = useCursor ? 1 : Math.min(Math.max(1, page ?? 1), totalPages);
+  const offset = useCursor ? 0 : (currentPage - 1) * safeLimit;
+  const beforeCursor = useCursor && cursor ? sql`(${user.createdAt}, ${user.id}) < (
+    select ${user.createdAt}, ${user.id} from ${user} left join ${accountBans} on ${activeBan}
     where ${and(eq(user.id, cursor), match)}
   )` : undefined;
-  const rows = await db.select({ ...accountIdentity, emailVerified: user.emailVerified })
-    .from(user).where(and(match, beforeCursor))
-    .orderBy(desc(user.createdAt), desc(user.id)).limit(21);
-  const items = rows.slice(0, 20);
-  return { items, nextCursor: rows.length > 20 ? items.at(-1)?.id ?? null : null };
+  const rows = await db.select({ ...accountFields, banId: accountBans.id, banExpiresAt: accountBans.expiresAt })
+    .from(user).leftJoin(accountBans, activeBan).where(and(match, beforeCursor))
+    .orderBy(desc(user.createdAt), desc(user.id)).limit(safeLimit + 1).offset(offset);
+  const accounts = await withAccountUsage(db, rows.slice(0, safeLimit));
+  const items = accounts.map(({ id, name, email, emailVerified, role, plan, avatarUrl, createdAt, deletedAt, banId, banExpiresAt }) => ({
+    id, name, email, emailVerified, role, plan, avatarUrl, createdAt: createdAt.toISOString(), deletedAt: deletedAt?.toISOString() ?? null, banId,
+    banExpiresAt: banExpiresAt?.toISOString() ?? null,
+  }));
+  return {
+    items,
+    nextCursor: rows.length > safeLimit ? items.at(-1)?.id ?? null : null,
+    total,
+    page: currentPage,
+    totalPages,
+    limit: safeLimit,
+  };
 }
 
 export async function lookupAccounts(query: string) {
@@ -89,7 +119,7 @@ export async function readAdminAccount(id: string) {
   return account ?? null;
 }
 
-async function withAccountUsage(db: Database, rows: Pick<typeof user.$inferSelect, keyof typeof accountFields>[]) {
+async function withAccountUsage<T extends Pick<typeof user.$inferSelect, keyof typeof accountFields>>(db: Database, rows: T[]) {
   if (!rows.length) return [];
   const ids = rows.map((row) => row.id);
   const mode = paymentMode();
@@ -143,6 +173,40 @@ export async function listAccountCreditLedger(ownerId: string) {
     .from(creditLedger).innerJoin(creditGrants, eq(creditGrants.id, creditLedger.grantId))
     .where(and(eq(creditLedger.ownerUserId, ownerId), eq(creditGrants.mode, paymentMode())))
     .orderBy(desc(creditLedger.createdAt), desc(creditLedger.id)).limit(50);
+}
+
+export async function listAccountCreditLedgerPage(
+  ownerId: string,
+  options: { page?: number; limit?: number } = {},
+) {
+  const db = getDatabase();
+  const [account] = await db.select({ id: user.id }).from(user).where(eq(user.id, ownerId)).limit(1);
+  if (!account) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+  const limit = Math.min(Math.max(options.limit ?? 20, 1), 100);
+  const where = and(eq(creditLedger.ownerUserId, ownerId), eq(creditGrants.mode, paymentMode()));
+  const [{ value: total = 0 } = { value: 0 }] = await db
+    .select({ value: sql<number>`count(*)::int` })
+    .from(creditLedger)
+    .innerJoin(creditGrants, eq(creditGrants.id, creditLedger.grantId))
+    .where(where);
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const currentPage = Math.min(Math.max(1, options.page ?? 1), totalPages);
+  const items = await db
+    .select({
+      id: creditLedger.id,
+      source: creditGrants.source,
+      type: creditLedger.type,
+      availableDelta: creditLedger.availableDelta,
+      reservedDelta: creditLedger.reservedDelta,
+      createdAt: creditLedger.createdAt,
+    })
+    .from(creditLedger)
+    .innerJoin(creditGrants, eq(creditGrants.id, creditLedger.grantId))
+    .where(where)
+    .orderBy(desc(creditLedger.createdAt), desc(creditLedger.id))
+    .limit(limit)
+    .offset((currentPage - 1) * limit);
+  return { items, total, page: currentPage, totalPages, limit };
 }
 
 export async function adjustCredits(actorId: string, ownerId: string, input: z.infer<typeof creditAdjustmentInput>) {

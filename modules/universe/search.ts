@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, ilike, isNull, or } from "drizzle-orm";
+import { and, desc, eq, ilike, isNotNull, isNull, or } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import {
   characters,
@@ -50,7 +50,7 @@ export async function searchUniverseEntities(
   }
 
   const query = rawQuery.trim();
-  const pattern = query ? `%${query.replaceAll("%", "\\%").replaceAll("_", "\\_")}%` : null;
+  const pattern = query ? `%${query.replace(/[\\%_]/g, "\\$&")}%` : null;
   const basePath = `/${locale}/studio/universes/${universeId}`;
 
   const [charRows, placeRows, worldRows, storyRows, sceneRows, assetRows] = await Promise.all([
@@ -155,6 +155,7 @@ export async function searchUniverseEntities(
       .from(storedImages)
       .where(and(
         eq(storedImages.universeId, universeId),
+        isNotNull(storedImages.readyAt),
         isNull(storedImages.archivedAt),
         pattern
           ? or(ilike(storedImages.title, pattern), ilike(storedImages.originalName, pattern))

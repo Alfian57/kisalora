@@ -1,47 +1,33 @@
 .page {
   display: grid;
-  gap: 1.35rem;
-  max-width: 62rem;
+  gap: 24px;
   padding-block-end: 3rem;
 }
 
-.pageHeader {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.headerText {
-  display: grid;
-  gap: 0.35rem;
-}
-
-.eyebrow {
-  margin: 0;
-  color: var(--studio-accent);
-  font-size: 0.72rem;
-  font-weight: 650;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
-.title {
-  margin: 0;
-  color: var(--studio-text);
-  font-size: clamp(1.5rem, 2.8vw, 2rem);
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 1.15;
-}
-
-.intro {
-  margin: 0;
-  max-inline-size: 46rem;
+.infoButton {
+  display: inline-grid;
+  width: 2rem;
+  height: 2rem;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--studio-border);
+  border-radius: 0.5rem;
+  background: transparent;
   color: var(--studio-muted);
-  font-size: 0.9rem;
-  line-height: 1.55;
+  cursor: pointer;
+}
+
+.infoButton:hover {
+  background: var(--studio-raised);
+  color: var(--studio-text);
+}
+
+.infoButton:focus-visible,
+.inlineIconBtn:focus-visible,
+.tokenRevealBtn:focus-visible {
+  outline: 2px solid var(--studio-accent);
+  outline-offset: 2px;
 }
 
 .card {
@@ -71,28 +57,29 @@
   color: var(--studio-text);
 }
 
-.cardDescription {
-  margin: 0.3rem 0 0;
-  color: var(--studio-muted);
-  font-size: 0.84rem;
-  line-height: 1.5;
-  max-inline-size: 42rem;
-}
-
 .endpointChip {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.5rem;
   max-width: 100%;
-  padding: 0.35rem 0.5rem 0.35rem 0.75rem;
-  border-radius: 0.6rem;
-  border: 1px solid var(--studio-border);
-  background: var(--studio-subtle);
+  padding: 0;
+  min-inline-size: 0;
   font-size: 0.76rem;
   color: var(--studio-muted);
 }
 
+.endpointLabel {
+  flex: none;
+  color: var(--studio-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .endpointChip code {
+  min-width: 0;
+  flex: 1;
   color: var(--studio-accent);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   overflow-wrap: anywhere;
@@ -121,10 +108,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  padding: 0.65rem 0.9rem;
-  border-radius: 0.65rem;
-  border: 1px solid rgb(147 198 164 / 0.24);
-  background: rgb(147 198 164 / 0.06);
+  min-block-size: 2rem;
 }
 
 .tokenActiveMeta {
@@ -143,7 +127,7 @@
 .readyText {
   font-size: 0.82rem;
   font-weight: 600;
-  color: var(--studio-green);
+  color: var(--studio-text);
 }
 
 .activeTokenLabel {
@@ -156,35 +140,32 @@
   font-size: 0.78rem;
 }
 
-.ghostBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  min-height: 2rem;
-  padding: 0.25rem 0.65rem;
-  border-radius: 0.45rem;
+.tokenRevealBtn {
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  flex: none;
+  padding: 0;
   border: 1px solid var(--studio-border);
   background: transparent;
   color: var(--studio-muted);
-  font-size: 0.78rem;
-  font-weight: 600;
   cursor: pointer;
-  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+  border-radius: 0.45rem;
 }
 
-.ghostBtn:hover {
+.tokenRevealBtn:hover {
   border-color: rgb(224 191 122 / 0.4);
   background: var(--studio-raised);
   color: var(--studio-text);
 }
 
 .tokenAlert {
-  display: grid;
-  gap: 0.35rem;
-  padding: 0.8rem 0.95rem;
-  border-radius: 0.65rem;
-  border: 1px solid rgb(224 191 122 / 0.22);
-  background: rgb(224 191 122 / 0.055);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  min-block-size: 2rem;
 }
 
 .tokenAlertHeader {
@@ -205,13 +186,6 @@
   line-height: 1.3;
 }
 
-.tokenAlertText {
-  margin: 0;
-  color: var(--studio-muted);
-  font-size: 0.8rem;
-  line-height: 1.48;
-}
-
 .tokenSelect {
   min-height: 2rem;
   padding: 0.2rem 0.55rem;
@@ -223,20 +197,32 @@
   font-size: 0.8rem;
 }
 
+.tokenSelect:focus-visible,
+.field :is(input, select):focus-visible,
+.scopeOption input:focus-visible {
+  outline: 2px solid var(--studio-accent);
+  outline-offset: 2px;
+}
+
 .agentTabs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.6rem;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--studio-border);
+  border-radius: 0.65rem;
+  background: var(--studio-bg);
 }
 
 .agentTab {
   display: flex;
   align-items: center;
-  gap: 0.7rem;
-  padding: 0.7rem 0.85rem;
-  border-radius: 0.7rem;
-  border: 1px solid var(--studio-border);
-  background: var(--studio-subtle);
+  gap: 0.55rem;
+  justify-content: center;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.45rem;
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--studio-muted);
   text-align: start;
   cursor: pointer;
@@ -249,11 +235,15 @@
   color: var(--studio-text);
 }
 
+.agentTab:focus-visible {
+  outline: 2px solid var(--studio-accent);
+  outline-offset: 2px;
+}
+
 .agentTab[aria-selected="true"] {
-  border-color: var(--studio-accent);
-  background: color-mix(in srgb, var(--studio-active) 58%, var(--studio-panel));
-  color: var(--studio-text);
-  box-shadow: inset 0 0 0 1px rgb(224 191 122 / 0.25);
+  border-color: color-mix(in srgb, var(--studio-accent) 40%, transparent);
+  background: color-mix(in srgb, var(--studio-accent) 10%, var(--studio-bg));
+  color: var(--studio-accent);
 }
 
 .agentTabLogo {
@@ -265,8 +255,8 @@
 }
 
 .agentTabText {
-  display: grid;
-  gap: 1px;
+  display: flex;
+  align-items: center;
   min-width: 0;
 }
 
@@ -274,11 +264,6 @@
   font-size: 0.86rem;
   font-weight: 650;
   color: inherit;
-}
-
-.agentTabText small {
-  font-size: 0.73rem;
-  color: var(--studio-muted);
 }
 
 .codePanel {
@@ -300,10 +285,19 @@
 }
 
 .codePanelTitle {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 0.76rem;
   font-weight: 600;
   color: var(--studio-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.codeActions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.35rem;
 }
 
 .copySnippetBtn {
@@ -335,7 +329,6 @@
 }
 
 .copySnippetBtn:focus-visible,
-.ghostBtn:focus-visible,
 .submitBtn:focus-visible {
   outline: 2px solid var(--studio-accent);
   outline-offset: 2px;
@@ -349,25 +342,6 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.81rem;
   line-height: 1.62;
-}
-
-.codePanelFooter {
-  padding: 0.65rem 1rem;
-  border-top: 1px solid rgb(255 255 255 / 0.06);
-  background: rgb(255 255 255 / 0.015);
-}
-
-.codeHint {
-  margin: 0;
-  color: var(--studio-muted);
-  font-size: 0.79rem;
-  line-height: 1.45;
-}
-
-.formActions {
-  display: flex;
-  justify-content: flex-end;
-  padding-top: 0.15rem;
 }
 
 .submitBtn {
@@ -398,19 +372,17 @@
   cursor: not-allowed;
 }
 
-.countPill {
-  padding: 0.25rem 0.65rem;
-  border-radius: 999px;
-  border: 1px solid var(--studio-border);
-  background: var(--studio-subtle);
+.tokenCount {
   color: var(--studio-muted);
   font-size: 0.76rem;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .tokenForm {
   display: grid;
   gap: 0.9rem;
+  margin-block-start: 0.7rem;
 }
 
 .formGrid {
@@ -444,6 +416,9 @@
 }
 
 .scopeGroup legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
   padding-inline: 0.35rem;
   font-size: 0.78rem;
   color: var(--studio-muted);
@@ -464,29 +439,21 @@
   cursor: pointer;
 }
 
+.scopeOption input {
+  accent-color: var(--studio-accent);
+}
+
 .tokenListWrap {
   display: grid;
   gap: 0.65rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--studio-border);
-}
-
-.subHeading {
-  margin: 0;
-  font-size: 0.92rem;
-  font-weight: 650;
-  color: var(--studio-text);
-}
-
-.emptyNote {
-  margin: 0;
-  color: var(--studio-muted);
-  font-size: 0.84rem;
 }
 
 .tokenList {
   display: grid;
-  gap: 0.55rem;
+  border: 1px solid var(--studio-border);
+  border-radius: 0.75rem;
+  background: var(--studio-panel);
+  overflow: hidden;
 }
 
 .tokenRow {
@@ -496,14 +463,13 @@
   justify-content: space-between;
   gap: 0.75rem;
   padding: 0.75rem 0.9rem;
-  border-radius: 0.65rem;
-  border: 1px solid var(--studio-border);
-  background: var(--studio-subtle);
+  border-inline-start: 2px solid transparent;
+  border-block-end: 1px solid var(--studio-border);
 }
 
 .tokenRow[data-selected="true"] {
-  border-color: rgb(224 191 122 / 0.48);
-  background: color-mix(in srgb, var(--studio-active) 40%, var(--studio-subtle));
+  border-inline-start-color: var(--studio-green);
+  background: color-mix(in srgb, var(--studio-green) 5%, var(--studio-panel));
 }
 
 .tokenInfo {
@@ -529,21 +495,21 @@
   color: var(--studio-muted);
 }
 
-.selectedBadge,
-.revokedBadge {
-  padding: 0.14rem 0.5rem;
-  border-radius: 999px;
+.selectedState,
+.tokenState {
   font-size: 0.7rem;
   font-weight: 600;
 }
 
-.selectedBadge {
-  background: rgb(147 198 164 / 0.15);
+.selectedState {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
   color: var(--studio-green);
 }
 
-.revokedBadge {
-  background: rgb(255 148 134 / 0.14);
+
+.tokenState {
   color: var(--studio-danger);
 }
 
@@ -554,10 +520,6 @@
   gap: 0.3rem 0.75rem;
   font-size: 0.76rem;
   color: var(--studio-muted);
-}
-
-.legacyHint {
-  color: var(--studio-accent);
 }
 
 .tokenActions {
@@ -605,4 +567,30 @@
   .agentTabs {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .endpointChip {
+    inline-size: 100%;
+    justify-content: space-between;
+  }
+}
+
+.tokenHeaderActions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+
+.tokenSection {
+  display: grid;
+  gap: 0.85rem;
+  min-inline-size: 0;
+}
+
+.tokenHint {
+  color: var(--studio-muted);
+  font-size: 0.78rem;
+}
+
+.tokenRow:last-child { border-block-end: 0; }
+
+.card, .codePanel, .tokenListWrap { min-inline-size: 0; }
+
+@media (max-width: 720px) {
+  .agentTab { justify-content: flex-start; }
 }

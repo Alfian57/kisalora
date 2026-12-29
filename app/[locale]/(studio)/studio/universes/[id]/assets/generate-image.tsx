@@ -12,10 +12,11 @@ import dialogs from "@/app/dialog.module.css";
 import type messages from "@/messages/en.json";
 import { notifyError } from "@/lib/ui/toast";
 import { requestError } from "../../../studio-actions";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
 import { ModelPicker, type SelectableAiModel } from "../ai/model-picker";
 import { ReferenceGalleryPicker } from "../ai/reference-gallery-picker";
 import { QuotePreFlightPanel } from "./quote-preflight-panel";
+import genCss from "./generate-image.module.css";
 
 const quoteResponse = z.object({ data: z.object({
   quoteId: z.uuid(), expiresAt: z.string(), creditAmount: z.number(),
@@ -49,6 +50,16 @@ const quoteResponse = z.object({ data: z.object({
     toSceneTitle: z.string(),
     issues: z.array(z.object({ code: z.string(), messageEn: z.string(), messageId: z.string() })),
   }).nullable().optional(),
+  reusableAsset: z.object({
+    id: z.string(),
+    title: z.string(),
+    assetType: z.string(),
+  }).nullable().optional(),
+  tokenMetrics: z.object({
+    estimatedPromptTokens: z.number(),
+    referenceCount: z.number(),
+    compactMode: z.boolean(),
+  }).optional(),
 }) });
 
 type Quote = z.infer<typeof quoteResponse>["data"];
@@ -59,7 +70,7 @@ export type GeneratorOptions = {
   images: { id: string; title: string }[];
   audioReferences?: { id: string; title: string; durationMs: number }[];
   jobsPath: string;
-  provider: "mock" | "fal";
+  provider: "mock" | "live";
   universeId: string;
   premiumAvailable?: boolean;
   shotId?: string;
@@ -89,7 +100,7 @@ export function GenerateImage({
   const studio = useTranslations("production");
   const router = useRouter();
   const t = useTranslations("dialogs");
-  const quoteDialog = useRef<HTMLDialogElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
   const [quote, setQuote] = useState<(Quote & { key: string }) | null>(null);
   const [quoteError, setQuoteError] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
@@ -123,9 +134,28 @@ export function GenerateImage({
   const supportsEndFrame = Boolean(kind === "video" && selectedModel?.capabilities?.endFrameParam && !needsAudioReference);
 
   useEffect(() => {
-    const dialog = quoteDialog.current;
-    if (quote && dialog && !dialog.open) dialog.showModal();
-  }, [quote]);
+    if (!shotId) return;
+    const onUpgrade = (event: Event) => {
+      const detail = (event as CustomEvent<{ shotId?: string; prompt?: string; startFrameId?: string }>).detail;
+      if (!detail || detail.shotId !== shotId) return;
+      setKind("video");
+      setQuote(null);
+      if (detail.prompt) setPrompt(detail.prompt);
+      if (detail.startFrameId && images.some((img) => img.id === detail.startFrameId)) {
+        setAutoReferences(false);
+        setReferences([detail.startFrameId]);
+      }
+      const prodModel =
+        availableModels.find((m) => m.kind === "video" && m.code === "video-wan-standard" && m.allowedByPlan !== false)
+        ?? availableModels.find((m) => m.kind === "video" && m.code === "video-omni-flash" && m.allowedByPlan !== false)
+        ?? availableModels.find((m) => m.kind === "video" && m.code !== "video-preview-4s" && m.allowedByPlan !== false);
+      setSelectedModelCode(prodModel?.code ?? "video-wan-standard");
+      if (prodModel) setSelectedModel(prodModel);
+      sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    };
+    window.addEventListener("kisalora:upgrade-shot-production", onUpgrade);
+    return () => window.removeEventListener("kisalora:upgrade-shot-production", onUpgrade);
+  }, [shotId, availableModels, images]);
 
   function resetQuote() {
     setQuote(null);
@@ -142,10 +172,10 @@ export function GenerateImage({
       const response = await fetch(line ? `/api/v1/dialogue/${line.id}/generate-audio` : "/api/v1/generation/quote", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(line ? { quoteOnly: true, ...(provider === "fal" && providerConsent ? { providerProcessingAccepted: true } : {}) } : {
+        body: JSON.stringify(line ? { quoteOnly: true, ...(provider === "live" && providerConsent ? { providerProcessingAccepted: true } : {}) } : {
           universeId, shotId,
           kind,
-          ...(provider === "fal" && providerConsent ? { providerProcessingAccepted: true } : {}),
+          ...(provider === "live" && providerConsent ? { providerProcessingAccepted: true } : {}),
           parameters: kind === "audio"
             ? { text: prompt, language }
             : {
@@ -202,7 +232,7 @@ export function GenerateImage({
         }
         return;
       }
-      quoteDialog.current?.close();
+      resetQuote();
       if (!shotId) router.push(jobsPath);
       router.refresh();
     } catch {
@@ -224,7 +254,7 @@ export function GenerateImage({
           6,
         );
   return (
-    <section className={`${styles.panel} ${styles.section}`}>
+    <section ref={sectionRef} className={`${styles.panel} ${styles.section}`}>
       <h2 className={styles.cardTitle}>{line ? studio("voiceGenerate") : shotId ? studio("production") : copy.title}</h2>
       <p className={styles.cardText}>{copy.simulation}</p>
       <form className={styles.form} onSubmit={estimate}>
@@ -236,7 +266,7 @@ export function GenerateImage({
             setKind(nextKind);
             setSelectedModelCode(
               nextKind === "audio" ? (language === "id" ? "voice-id" : "voice-en")
-                : nextKind === "video" ? "video-seedance-lite-5s"
+                : nextKind === "video" ? "video-preview-4s"
                   : initialReference ? "image-reference" : "image-draft",
             );
           }}>
@@ -265,7 +295,7 @@ export function GenerateImage({
           }}
         />
         {kind !== "audio" && (
-          <div style={{ display: "grid", gridTemplateColumns: kind === "video" ? "1fr 1fr" : "1fr", gap: 10 }}>
+          <div className={`${genCss.paramGrid} ${kind === "video" ? genCss.paramGridTwo : ""}`}>
             <label><FieldCaption>{isId ? "Rasio Aspek" : "Aspect Ratio"}</FieldCaption>
               <select disabled={busy} value={aspectRatio} onChange={(e) => { setAspectRatio(e.target.value as AspectRatio); setQuote(null); }}>
                 <option value="16:9">16:9 (Widescreen)</option>
@@ -276,14 +306,15 @@ export function GenerateImage({
               </select>
             </label>
             {kind === "video" && !needsAudioReference && (
-              <label><FieldCaption>{isId ? "Durasi Video (dinamis fal.ai)" : "Video Duration (dynamic fal.ai)"}</FieldCaption>
+              <label><FieldCaption>{isId ? "Durasi Video" : "Video Duration"}</FieldCaption>
                 {durationSpec?.mode === "enum" && durationSpec.allowedSeconds?.length ? (
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", paddingTop: 4 }}>
+                  <div className={genCss.durationRow}>
                     {durationSpec.allowedSeconds.map((sec) => (
                       <button
                         key={sec}
                         type="button"
-                        className={durationSeconds === sec ? styles.primary : styles.secondary}
+                        className={`${styles.secondary} ${durationSeconds === sec ? genCss.durationBtnActive : ""}`}
+                        aria-pressed={durationSeconds === sec}
                         disabled={busy}
                         onClick={() => { setDurationSeconds(sec); setQuote(null); }}
                       >
@@ -292,7 +323,7 @@ export function GenerateImage({
                     ))}
                   </div>
                 ) : (
-                  <input
+                  <input placeholder="5"
                     type="number"
                     min={durationSpec?.minSeconds ?? 3}
                     max={maxModelSeconds}
@@ -343,23 +374,24 @@ export function GenerateImage({
         </label>
         {kind !== "audio" && (
           <details>
-            <summary style={{ cursor: "pointer", fontSize: 12.5, opacity: 0.85 }}>
-              {isId ? "Negative Prompt (opsional)" : "Negative Prompt (optional)"}
+            <summary className={genCss.negativeSummary}>
+              <FieldCaption>{isId ? "Prompt negatif" : "Negative prompt"}</FieldCaption>
             </summary>
             <textarea
               disabled={busy}
               maxLength={800}
+              aria-label={isId ? "Prompt negatif" : "Negative prompt"}
               placeholder={isId ? "Hal yang dihindari: wajah berubah, kostum salah, buram..." : "Things to avoid: face drift, wrong outfit, blur..."}
               value={negativePrompt}
               onChange={(event) => { setQuote(null); setNegativePrompt(event.target.value); }}
-              style={{ marginTop: 6 }}
+              className={genCss.negativeInput}
             />
           </details>
         )}
         {(kind === "video" || (kind === "image" && images.length > 0)) && (
           <>
             {previousTailFrameId && (
-              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <div className={genCss.relayRow}>
                 <button
                   type="button"
                   className={styles.secondary}
@@ -399,7 +431,7 @@ export function GenerateImage({
               }}
             />
             {supportsEndFrame && images.length > 0 && (
-              <label><FieldCaption>{isId ? "Frame Akhir (opsional, komposisi kompatibel)" : "End Frame (optional, compatible composition)"}</FieldCaption>
+              <label><FieldCaption>{isId ? "Frame Akhir, komposisi kompatibel" : "End Frame, compatible composition"}</FieldCaption>
                 <select disabled={busy} value={endReferenceId} onChange={(e) => { setEndReferenceId(e.target.value); setQuote(null); }}>
                   <option value="">{isId ? "Tanpa frame akhir (bebas)" : "None (unconstrained ending)"}</option>
                   {images.map((img) => (
@@ -414,7 +446,7 @@ export function GenerateImage({
           {isId ? "Pilih referensi otomatis dari shot dan karakter" : "Automatically select shot and character references"}
         </label>}
         {kind === "audio" && <p className={styles.cardText}>{line ? `${line.voiceProfileCode} · v${line.voiceProfileVersion}` : studio("voiceHelp")}</p>}
-        {provider === "fal" && (
+        {provider === "live" && (
           <label className={styles.checkRow}>
             <input checked={providerConsent} disabled={busy} required type="checkbox" onChange={(event) => {
               setQuote(null);
@@ -428,7 +460,7 @@ export function GenerateImage({
         </div>
         {busy && !quote && <p role="status">{copy.working}</p>}
       </form>
-      <WorkspaceDialog ref={quoteDialog} title={copy.confirm} busy={busy} onClose={resetQuote}>
+      <StudioActionDialog open={Boolean(quote)} title={copy.confirm} busy={busy} onClose={resetQuote}>
         {quote && (
           <>
             <dl className={dialogs.stats}>
@@ -446,6 +478,8 @@ export function GenerateImage({
               bridgeDiagnosis={quote.bridgeDiagnosis}
               durationSeconds={quote.durationSeconds}
               durationPlan={quote.durationPlan}
+              reusableAsset={quote.reusableAsset}
+              tokenMetrics={quote.tokenMetrics}
               promptLabel={studio("prompt")}
             />
             {!quote.canGenerate && <p className={dialogs.error}>{copy.insufficient}</p>}
@@ -462,7 +496,7 @@ export function GenerateImage({
         )}
         {quoteError && <p className={dialogs.error} role="alert">{quoteError}</p>}
         <div className={dialogs.actions}>
-          <button autoFocus className={styles.secondary} disabled={busy} type="button" onClick={() => quoteDialog.current?.close()}>
+          <button autoFocus className={styles.secondary} disabled={busy} type="button" onClick={resetQuote}>
             {t("cancel")}
           </button>
           <button className={styles.primary} disabled={busy || !quote?.canGenerate || (needsAcknowledgment && !acknowledged)}
@@ -470,7 +504,7 @@ export function GenerateImage({
             {busy ? copy.working : copy.confirm}
           </button>
         </div>
-      </WorkspaceDialog>
+      </StudioActionDialog>
     </section>
   );
 }

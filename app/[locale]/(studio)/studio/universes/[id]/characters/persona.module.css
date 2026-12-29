@@ -75,11 +75,12 @@
 }
 
 .archetypeField {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
+  display: grid;
+  align-content: start;
+  gap: 5px;
   width: min(100%, 270px);
-  color: var(--studio-green);
+  color: var(--studio-muted);
+  font-size: 12px;
 }
 
 .archetypeField input {
@@ -91,6 +92,8 @@
 }
 
 .mottoClean {
+  display: grid;
+  gap: 5px;
   margin: 0;
   padding: 13px 16px;
   border-radius: 9px;
@@ -100,6 +103,12 @@
   font-size: 14.5px;
   line-height: 1.6;
   color: #f1e3be;
+}
+
+.mottoClean :global(.fieldCaption) {
+  color: var(--studio-muted);
+  font-size: 12px;
+  font-style: normal;
 }
 
 .mottoInput {
@@ -145,27 +154,6 @@
   color: #e6e3da;
 }
 
-.traitDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex: none;
-  transform: translateY(-1px);
-  background: var(--studio-muted);
-}
-
-.traitListItem[data-tone="green"] .traitDot {
-  background: var(--studio-green);
-}
-
-.traitListItem[data-tone="gold"] .traitDot {
-  background: var(--studio-accent);
-}
-
-.traitListItem[data-tone="amber"] .traitDot {
-  background: #e09172;
-}
-
 .traitEditItem {
   align-items: flex-start;
   padding: 4px 6px;
@@ -175,11 +163,6 @@
 
 .traitEditItem:hover {
   background: rgb(255 255 255 / 0.035);
-}
-
-.traitEditItem .traitDot {
-  margin-top: 7px;
-  transform: none;
 }
 
 .traitItemText {
@@ -294,26 +277,20 @@
 .tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px 12px;
 }
 
 .tag {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 9px;
-  border-radius: 999px;
   font-size: 12px;
-  font-weight: 500;
-  border: 1px solid var(--studio-border);
-  background: var(--studio-raised);
+  font-weight: 550;
   color: var(--studio-text);
 }
 
 .tag[data-tone="green"] {
-  border-color: #3a604b;
-  background: #1a2d24;
-  color: #b5dfc4;
+  color: var(--studio-green);
 }
 
 .tag[data-tone="gold"] {
@@ -552,7 +529,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
   gap: 8px;
-  align-items: center;
+  align-items: end;
 }
 
 .axisEditHead input {
@@ -574,9 +551,9 @@
 .axisAddRow,
 .inlineAdderRow {
   display: grid;
-  grid-template-columns: 1fr 1fr auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
   gap: 8px;
-  align-items: center;
+  align-items: end;
   margin-top: 4px;
 }
 

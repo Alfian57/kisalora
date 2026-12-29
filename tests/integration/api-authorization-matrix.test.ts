@@ -27,6 +27,7 @@ import { createUniverse } from "@/modules/universe/service";
 import { createLocationConnection } from "@/modules/world/places";
 import { locationConnectionInput } from "@/modules/world/place-contracts";
 import { createWorldRecord } from "@/modules/world/service";
+import { ADMIN_REAUTH_COOKIE_NAME, createAdminReauthCookieValue } from "@/lib/auth/admin-reauth";
 import { startTestDatabase } from "./database";
 import { jsonRequest, sessionFromAccount, stubTestOrigin, type MockSessionAccount } from "./http-harness";
 import {
@@ -47,7 +48,15 @@ vi.mock("react", async (importOriginal) => {
 vi.mock("next/headers", () => ({
   headers: async () => new Headers(),
   cookies: async () => ({
-    get: () => undefined,
+    get: (name: string) => {
+      if (name === ADMIN_REAUTH_COOKIE_NAME && state.adminReauth && state.account?.role === "admin") {
+        return {
+          name,
+          value: createAdminReauthCookieValue(state.account.id, `session-${state.account.id}`),
+        };
+      }
+      return undefined;
+    },
     set: () => undefined,
     delete: () => undefined,
     getAll: () => [],
@@ -61,6 +70,7 @@ vi.mock("next/server", async (importOriginal) => {
 const state = vi.hoisted(() => ({
   db: null as Database | null,
   account: null as MockSessionAccount,
+  adminReauth: true,
 }));
 
 vi.mock("@/db/client", () => ({
@@ -752,7 +762,7 @@ describe("API v1 table-driven authorization matrix (owner, editor, reviewer, str
           jsonRequest(`/api/v1/stories/${ids.storyId}/generate-scene/quote`, {
             body: {
               prompt: "Auth matrix scene test",
-              modelCode: "llm-deepseek-v3",
+              modelCode: "llm-qwen-flash",
               shotCount: 2,
               tone: "cinematic",
               pacing: "balanced",
@@ -772,7 +782,7 @@ describe("API v1 table-driven authorization matrix (owner, editor, reviewer, str
       call: () =>
         refGenerateRoute.POST(
           jsonRequest(`/api/v1/character-versions/${ids.characterVersionId}/references/generate`, {
-            body: { slot: "front" },
+            body: { slot: "masterSheet" },
             headers: { "Idempotency-Key": `matrix-ref-${randomUUID()}` },
           }),
           paramsCtx({ id: ids.characterVersionId }),
@@ -1038,6 +1048,38 @@ describe("API v1 table-driven authorization matrix (owner, editor, reviewer, str
       }
     }
     expect(failures, failures.join("\n")).toEqual([]);
+  });
+
+  it("BUG-041: rejects high-risk financial admin mutations with 403 ADMIN_REAUTH_REQUIRED without step-up cookie", async () => {
+    state.adminReauth = false;
+    state.account = roles.admin;
+    try {
+      const creditsRes = await adminCreditsRoute.POST(
+        jsonRequest(`/api/v1/admin/accounts/${roles.owner!.id}/credits`, {
+          body: { credits: 5, reason: "Missing reauth check", requestId: randomUUID(), confirm: true },
+        }),
+        paramsCtx({ id: roles.owner!.id }),
+      );
+      expect(creditsRes.status).toBe(403);
+      const creditsBody = (await creditsRes.json()) as { error?: { code?: string } };
+      expect(creditsBody.error?.code).toBe("ADMIN_REAUTH_REQUIRED");
+
+      const plansRes = await adminPlansRoute.POST(
+        jsonRequest("/api/v1/admin/plans", { body: {} }),
+      );
+      expect(plansRes.status).toBe(403);
+      const plansBody = (await plansRes.json()) as { error?: { code?: string } };
+      expect(plansBody.error?.code).toBe("ADMIN_REAUTH_REQUIRED");
+
+      const vouchersRes = await adminVouchersRoute.POST(
+        jsonRequest("/api/v1/admin/vouchers", { body: {} }),
+      );
+      expect(vouchersRes.status).toBe(403);
+      const vouchersBody = (await vouchersRes.json()) as { error?: { code?: string } };
+      expect(vouchersBody.error?.code).toBe("ADMIN_REAUTH_REQUIRED");
+    } finally {
+      state.adminReauth = true;
+    }
   }, 60_000);
 
   it("enforces strict admin ACL and mustChangePassword gating across admin routes", async () => {
@@ -1053,6 +1095,38 @@ describe("API v1 table-driven authorization matrix (owner, editor, reviewer, str
       }
     }
     expect(failures, failures.join("\n")).toEqual([]);
+  });
+
+  it("BUG-041: rejects high-risk financial admin mutations with 403 ADMIN_REAUTH_REQUIRED without step-up cookie", async () => {
+    state.adminReauth = false;
+    state.account = roles.admin;
+    try {
+      const creditsRes = await adminCreditsRoute.POST(
+        jsonRequest(`/api/v1/admin/accounts/${roles.owner!.id}/credits`, {
+          body: { credits: 5, reason: "Missing reauth check", requestId: randomUUID(), confirm: true },
+        }),
+        paramsCtx({ id: roles.owner!.id }),
+      );
+      expect(creditsRes.status).toBe(403);
+      const creditsBody = (await creditsRes.json()) as { error?: { code?: string } };
+      expect(creditsBody.error?.code).toBe("ADMIN_REAUTH_REQUIRED");
+
+      const plansRes = await adminPlansRoute.POST(
+        jsonRequest("/api/v1/admin/plans", { body: {} }),
+      );
+      expect(plansRes.status).toBe(403);
+      const plansBody = (await plansRes.json()) as { error?: { code?: string } };
+      expect(plansBody.error?.code).toBe("ADMIN_REAUTH_REQUIRED");
+
+      const vouchersRes = await adminVouchersRoute.POST(
+        jsonRequest("/api/v1/admin/vouchers", { body: {} }),
+      );
+      expect(vouchersRes.status).toBe(403);
+      const vouchersBody = (await vouchersRes.json()) as { error?: { code?: string } };
+      expect(vouchersBody.error?.code).toBe("ADMIN_REAUTH_REQUIRED");
+    } finally {
+      state.adminReauth = true;
+    }
   }, 30_000);
 
   it("does not leak owner's universe, tickets, or assets in stranger list endpoints", async () => {
@@ -1100,6 +1174,7 @@ describe("API v1 table-driven authorization matrix (owner, editor, reviewer, str
       paramsCtx({ id: roles.owner!.id }),
     );
     expect(ownerRes.status).toBe(200);
+    await ownerRes.body?.cancel();
 
     state.account = roles.admin;
     const adminRes = await userAvatarRoute.GET(
@@ -1107,6 +1182,7 @@ describe("API v1 table-driven authorization matrix (owner, editor, reviewer, str
       paramsCtx({ id: roles.owner!.id }),
     );
     expect(adminRes.status).toBe(200);
+    await adminRes.body?.cancel();
 
     // Restricted admin (mustChangePassword: true), stranger, and unauthenticated must get 404
     for (const deniedRole of ["restrictedAdmin", "stranger", "unauth"] as const) {
@@ -1116,6 +1192,7 @@ describe("API v1 table-driven authorization matrix (owner, editor, reviewer, str
         paramsCtx({ id: roles.owner!.id }),
       );
       expect(res.status, `avatar as ${deniedRole}`).toBe(404);
+      await res.body?.cancel();
     }
   });
 

@@ -47,5 +47,14 @@ export type MockSessionAccount = {
 } | null;
 
 export function sessionFromAccount(account: MockSessionAccount) {
-  return account ? { user: account } : null;
+  return account
+    ? {
+        user: account,
+        session: {
+          id: `session-${account.id}`,
+          userId: account.id,
+          createdAt: new Date(),
+        },
+      }
+    : null;
 }

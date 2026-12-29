@@ -11,8 +11,10 @@ export async function readUsage(db: Database, ownerId: string, now = new Date())
     const plan = await readEffectivePlan(tx, ownerId, now);
     const [{ projectCount }] = await tx.select({ projectCount: count() }).from(universes)
       .where(and(eq(universes.ownerUserId, ownerId), isNull(universes.deletedAt)));
-    const [{ storageBytes, reservedStorageBytes }] = await tx.select({
+    const [{ storageBytes, activeStorageBytes, archivedStorageBytes, reservedStorageBytes }] = await tx.select({
       storageBytes: sql<number>`coalesce(sum(${storedImages.bytes}) FILTER (WHERE ${storedImages.readyAt} IS NOT NULL), 0)`.mapWith(Number),
+      activeStorageBytes: sql<number>`coalesce(sum(${storedImages.bytes}) FILTER (WHERE ${storedImages.readyAt} IS NOT NULL AND ${storedImages.archivedAt} IS NULL), 0)`.mapWith(Number),
+      archivedStorageBytes: sql<number>`coalesce(sum(${storedImages.bytes}) FILTER (WHERE ${storedImages.readyAt} IS NOT NULL AND ${storedImages.archivedAt} IS NOT NULL), 0)`.mapWith(Number),
       reservedStorageBytes: sql<number>`coalesce(sum(${storedImages.bytes}) FILTER (WHERE ${storedImages.readyAt} IS NULL), 0)`.mapWith(Number),
     }).from(storedImages)
       .innerJoin(universes, eq(universes.id, storedImages.universeId))
@@ -29,24 +31,44 @@ export async function readUsage(db: Database, ownerId: string, now = new Date())
       plan: plan.code, periodStart: plan.periodStart, periodEnd: plan.periodEnd,
       cancelAtPeriodEnd: plan.cancelAtPeriodEnd, available, reserved,
       projectCount, projectLimit: plan.limits.universes,
-      storageBytes, reservedStorageBytes, storageLimitBytes: plan.limits.storageBytes,
+      storageBytes, activeStorageBytes, archivedStorageBytes, reservedStorageBytes, storageLimitBytes: plan.limits.storageBytes,
       mock, underReview: Boolean(review),
     };
   });
 }
 
-export async function readLedger(db: Database, ownerId: string, page: { cursor?: string; limit: number }) {
-  if (!generationAvailable() && !paymentAvailable()) return { items: [], nextCursor: null };
+export async function readLedger(db: Database, ownerId: string, page: { cursor?: string; page?: number; limit: number }) {
+  if (!generationAvailable() && !paymentAvailable()) {
+    return { items: [], nextCursor: null, total: 0, page: 1, totalPages: 1, limit: page.limit };
+  }
   const paymentMode = getPaymentProviderMode() === "off" ? "mock" : getPaymentProviderMode();
+  const baseWhere = and(eq(creditLedger.ownerUserId, ownerId), eq(creditGrants.mode, paymentMode));
+  const [{ value: total = 0 } = { value: 0 }] = await db
+    .select({ value: count() })
+    .from(creditLedger)
+    .innerJoin(creditGrants, eq(creditLedger.grantId, creditGrants.id))
+    .where(baseWhere);
+  const totalPages = Math.max(1, Math.ceil(total / page.limit));
+  const useCursor = Boolean(page.cursor && !page.page);
+  const currentPage = useCursor ? 1 : Math.min(Math.max(1, page.page ?? 1), totalPages);
+  const offset = useCursor ? 0 : (currentPage - 1) * page.limit;
+
   const rows = await db.select({
     id: creditLedger.id, type: creditLedger.type, source: creditGrants.source,
     availableDelta: creditLedger.availableDelta, reservedDelta: creditLedger.reservedDelta,
     createdAt: creditLedger.createdAt,
   }).from(creditLedger).innerJoin(creditGrants, eq(creditLedger.grantId, creditGrants.id)).where(and(
-    eq(creditLedger.ownerUserId, ownerId), eq(creditGrants.mode, paymentMode),
-    page.cursor ? sql`(${creditLedger.createdAt}, ${creditLedger.id}) < (
+    baseWhere,
+    useCursor && page.cursor ? sql`(${creditLedger.createdAt}, ${creditLedger.id}) < (
       SELECT created_at, id FROM credit_ledger WHERE owner_user_id = ${ownerId} AND id = ${page.cursor}
     )` : undefined,
-  )).orderBy(desc(creditLedger.createdAt), desc(creditLedger.id)).limit(page.limit + 1);
-  return { items: rows.slice(0, page.limit), nextCursor: rows.length > page.limit ? rows[page.limit - 1].id : null };
+  )).orderBy(desc(creditLedger.createdAt), desc(creditLedger.id)).limit(page.limit + 1).offset(offset);
+  return {
+    items: rows.slice(0, page.limit),
+    nextCursor: rows.length > page.limit ? rows[page.limit - 1].id : null,
+    total,
+    page: currentPage,
+    totalPages,
+    limit: page.limit,
+  };
 }

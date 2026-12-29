@@ -275,9 +275,9 @@ function staticFeatureChunks(): SupportChunk[] {
     },
     {
       id: "feature:refs:en",
-      title: "Multi-Angle Character Reference Sheets",
+      title: "Consolidated Character Reference Sheets",
       source: "Character Consistency",
-      text: "Each character supports 10 reference slots (front, back, sideLeft, sideRight, threeQuarter, faceDetail, bodyDetail, outfitDetail, expression, pose) with notes so AI generations stay visually consistent across shots and episodes.",
+      text: "Each character uses 2 consolidated 16:9 reference sheets—a Master Sheet (face close-up plus headless front/back outfit turnaround) and an Accessories Sheet (flat-lay signature props and details)—saving credits and vision tokens while keeping AI generations consistent across shots and episodes.",
       href: "/en/studio",
       locale: "en",
       topic: "characters",
@@ -285,9 +285,9 @@ function staticFeatureChunks(): SupportChunk[] {
     },
     {
       id: "feature:refs:id",
-      title: "Referensi Multi-Sudut Karakter",
+      title: "Lembar Referensi Karakter Terpadu",
       source: "Konsistensi Karakter",
-      text: "Setiap karakter mendukung 10 slot referensi (depan, belakang, samping kiri/kanan, tiga perempat, detail wajah, detail tubuh, detail kostum, ekspresi, dan pose) lengkap dengan catatan agar hasil gambar dan video AI tetap konsisten di tiap adegan.",
+      text: "Setiap karakter menggunakan 2 lembar referensi terpadu 16:9—Master Sheet (close-up wajah ditambah tampak depan & belakang kostum) dan Accessories Sheet (foto flat-lay seluruh properti & detail)—agar jauh lebih hemat kredit dan token sekaligus menjaga konsistensi hasil gambar dan video AI di tiap adegan.",
       href: "/id/studio",
       locale: "id",
       topic: "characters",
@@ -392,11 +392,15 @@ async function loadPublicCatalogChunks(): Promise<SupportChunk[]> {
       const priceId = plan.priceCents === 0 ? "Gratis" : `$${(plan.priceCents / 100).toFixed(2)}/bulan`;
       const modelCount = plan.limits.allowedModelCodes?.length ?? 0;
 
-      const renderEn = plan.limits.renders > 0
-        ? `${plan.limits.renders} MP4 exports/month (up to ${plan.limits.maxRenderSeconds}s, ${plan.limits.maxRenderHeight}p, ${plan.limits.renderWatermark ? "with Kisalora watermark" : "watermark-free"})`
+      const renderDurationEn = plan.limits.maxRenderSeconds === null ? "unlimited duration" : `up to ${plan.limits.maxRenderSeconds}s`;
+      const renderDurationId = plan.limits.maxRenderSeconds === null ? "durasi tanpa batas" : `maks ${plan.limits.maxRenderSeconds} dtk`;
+      const renderCountEn = plan.limits.renders === null ? "Unlimited MP4 exports" : `${plan.limits.renders} MP4 exports/month`;
+      const renderCountId = plan.limits.renders === null ? "Ekspor MP4 tanpa batas" : `${plan.limits.renders} ekspor MP4/bulan`;
+      const renderEn = plan.limits.renders !== 0
+        ? `${renderCountEn} (${renderDurationEn}, ${plan.limits.maxRenderHeight}p, ${plan.limits.renderWatermark ? "with Kisalora watermark" : "watermark-free"})`
         : "no MP4 exports";
-      const renderId = plan.limits.renders > 0
-        ? `${plan.limits.renders} ekspor MP4/bulan (maks ${plan.limits.maxRenderSeconds} dtk, ${plan.limits.maxRenderHeight}p, ${plan.limits.renderWatermark ? "dengan watermark Kisalora" : "tanpa watermark"})`
+      const renderId = plan.limits.renders !== 0
+        ? `${renderCountId} (${renderDurationId}, ${plan.limits.maxRenderHeight}p, ${plan.limits.renderWatermark ? "dengan watermark Kisalora" : "tanpa watermark"})`
         : "tanpa ekspor MP4";
       const captionEn = plan.limits.aiAutoCaption ? "AI Auto Caption included" : "AI Auto Caption requires a paid plan";
       const captionId = plan.limits.aiAutoCaption ? "AI Auto Caption tersedia" : "AI Auto Caption khusus paket berbayar";

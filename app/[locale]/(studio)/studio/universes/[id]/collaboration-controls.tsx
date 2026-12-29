@@ -1,12 +1,18 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
+import dialogStyles from "@/app/dialog.module.css";
 import { useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import type messages from "@/messages/en.json";
 import { ConfirmationButton } from "@/app/confirmation-button";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
+import { useClientPagination } from "@/app/use-client-pagination";
 import { UserAvatar } from "@/app/user-avatar";
 import styles from "@/app/workspace.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
@@ -29,6 +35,7 @@ function formatShortDate(locale: string, iso: string) {
 
 export function CollaborationControls({
   universeId,
+  projectName,
   locale,
   owner,
   members,
@@ -37,6 +44,7 @@ export function CollaborationControls({
   archived,
 }: {
   universeId: string;
+  projectName: string;
   locale: string;
   owner?: { name: string; initial: string; label: string; avatarUrl?: string | null };
   members: Member[];
@@ -46,9 +54,13 @@ export function CollaborationControls({
 }) {
   const router = useRouter();
   const inviting = useRef(false);
+  const t = useTranslations("dialogs");
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [inviteLink, setInviteLink] = useState<{ path: string; id: string } | null>(null);
   const [error, setError] = useState("");
+  const pagedMembers = useClientPagination(members, 12, "page");
+  const pagedInvitations = useClientPagination(invitations, 12, "invitePage");
 
   async function invite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -73,11 +85,34 @@ export function CollaborationControls({
       setInviteLink({ path: new URL(data.invitePath, window.location.origin).toString(), id: data.id });
       notifySuccess(copy.inviteCreated);
       formElement.reset();
+      setInviteOpen(false);
       router.refresh();
     } catch {
       setError(copy.failed);
     } finally {
       inviting.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function updateMemberRole(memberId: string, role: "editor" | "reviewer") {
+    if (archived || busy) return;
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/v1/universes/${universeId}/collaborators/${memberId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role }),
+      });
+      if (!response.ok) {
+        notifyError(copy.failed);
+        return;
+      }
+      notifySuccess(copy.saved);
+      router.refresh();
+    } catch {
+      notifyError(copy.failed);
+    } finally {
       setBusy(false);
     }
   }
@@ -105,48 +140,55 @@ export function CollaborationControls({
 
   return (
     <>
+      <header className={css.hero}>
+        <div className={css.heroInfo}>
+          <h1><Icon name="users" size={21} />{copy.title} · {projectName}</h1>
+          <p>{locale === "id" ? "Kelola akses anggota dan undangan proyek." : "Manage project members and invitations."}</p>
+        </div>
+        {!archived && <button type="button" className={styles.primary} aria-haspopup="dialog" onClick={() => { setError(""); setInviteOpen(true); }}>
+          <Icon name="plus" size={15} />{copy.invite}
+        </button>}
+      </header>
       {!archived && (
-        <section className={css.card}>
-          <div className={css.cardHead}>
-            <h2><Icon name="plus" size={17} />{copy.invite}</h2>
-          </div>
-          <form className={css.inviteForm} onSubmit={invite}>
-            <label className={css.field}>
-              <FieldCaption required>{copy.email}</FieldCaption>
-              <input autoComplete="email" maxLength={320} name="email" placeholder={copy.emailPlaceholder} required type="email" />
-            </label>
-            <label className={css.field}>
-              <FieldCaption required>{copy.role}</FieldCaption>
-              <select defaultValue="editor" name="role" required>
-                <option value="editor">{copy.editor}</option>
-                <option value="reviewer">{copy.reviewer}</option>
-              </select>
-            </label>
-            <button className={styles.primary} style={{ minHeight: 38 }} disabled={busy} type="submit">
-              <Icon name="link" size={15} />
-              {busy ? copy.working : copy.invite}
-            </button>
-          </form>
-          {error && <p role="alert" className={css.error}>{error}</p>}
-
-          {inviteLink && (
-            <div className={css.inviteLinkBanner}>
-              <FieldCaption informational>{copy.inviteLink}</FieldCaption>
-              <div className={css.inviteLinkRow}>
-                <input readOnly value={inviteLink.path} aria-label={copy.inviteLink} />
-                <button className={styles.secondary} onClick={() => void copyInvitation(inviteLink.path)} type="button">
-                  <Icon name="copy" size={14} />{copy.copyLink}
-                </button>
-              </div>
+        <StudioActionDialog open={inviteOpen} onClose={() => setInviteOpen(false)} busy={busy} wide title={copy.invite} description={copy.description}>
+          {inviteOpen && <form className={`${styles.form} ${styles.section}`} onSubmit={invite}>
+            <div className={dialogStyles.cols2}>
+              <label>
+                <FieldCaption required>{copy.email}</FieldCaption>
+                <input autoComplete="email" maxLength={320} name="email" placeholder={copy.emailPlaceholder} required type="email" disabled={busy} />
+              </label>
+              <label>
+                <FieldCaption required>{copy.role}</FieldCaption>
+                <select defaultValue="editor" name="role" required disabled={busy}>
+                  <option value="editor">{copy.editor}</option>
+                  <option value="reviewer">{copy.reviewer}</option>
+                </select>
+              </label>
             </div>
-          )}
-        </section>
+            {error && <p role="alert" className={dialogStyles.error}>{error}</p>}
+            <div className={dialogStyles.actions}>
+              <button type="button" className={styles.secondary} disabled={busy} onClick={() => setInviteOpen(false)}>{t("cancel")}</button>
+              <button className={styles.primary} disabled={busy} type="submit"><Icon name="link" size={15} />{busy ? t("working") : copy.invite}</button>
+            </div>
+          </form>}
+        </StudioActionDialog>
+      )}
+
+      {inviteLink && (
+        <div className={css.inviteLinkBanner} role="status">
+          <FieldCaption informational>{copy.inviteLink}</FieldCaption>
+          <div className={css.inviteLinkRow}>
+            <input readOnly value={inviteLink.path} placeholder={copy.inviteLink} aria-label={copy.inviteLink} />
+            <button className={styles.secondary} onClick={() => void copyInvitation(inviteLink.path)} type="button">
+              <Icon name="copy" size={14} />{copy.copyLink}
+            </button>
+          </div>
+        </div>
       )}
 
       <section className={css.card}>
         <div className={css.cardHead}>
-          <h2><Icon name="users" size={17} />{copy.members}</h2>
-          <span className={css.pill}>{(owner ? 1 : 0) + members.length}</span>
+          <h2><Icon name="users" size={17} />{copy.members} <span className={css.count}>{(owner ? 1 : 0) + members.length}</span></h2>
         </div>
         <ul className={css.memberList}>
           {owner && (
@@ -155,13 +197,12 @@ export function CollaborationControls({
                 <UserAvatar name={owner.name} avatarUrl={owner.avatarUrl ?? null} size={36} className={`${css.avatar} ${css.avatarOwner}`} />
                 <div className={css.memberText}>
                   <strong>{owner.name}</strong>
-                  <small>{owner.label}</small>
                 </div>
               </div>
-              <span className={`${css.pill} ${css.pillOwner}`}>{owner.label}</span>
+              <span className={`${css.roleText} ${css.roleOwner}`}>{owner.label}</span>
             </li>
           )}
-          {members.map((member) => {
+          {pagedMembers.items.map((member) => {
             return (
               <li className={css.memberRow} key={member.userId}>
                 <div className={css.memberIdentity}>
@@ -172,9 +213,21 @@ export function CollaborationControls({
                   </div>
                 </div>
                 <div className={css.memberActions}>
-                  <span className={`${css.pill} ${member.role === "editor" ? css.pillEditor : ""}`}>
-                    {member.role === "editor" ? copy.editor : copy.reviewer}
-                  </span>
+                  {archived ? (
+                    <span className={`${css.roleText} ${member.role === "editor" ? css.roleEditor : ""}`}>
+                      {member.role === "editor" ? copy.editor : copy.reviewer}
+                    </span>
+                  ) : (
+                    <select
+                      aria-label={`${copy.role}: ${member.name}`}
+                      value={member.role}
+                      disabled={busy}
+                      onChange={(e) => void updateMemberRole(member.userId, e.target.value as "editor" | "reviewer")}
+                    >
+                      <option value="editor">{copy.editor}</option>
+                      <option value="reviewer">{copy.reviewer}</option>
+                    </select>
+                  )}
                   <ConfirmationButton
                     className={styles.secondary}
                     label={copy.remove}
@@ -188,43 +241,62 @@ export function CollaborationControls({
             );
           })}
         </ul>
-        {!members.length && <p className={css.empty}>{copy.noMembers}</p>}
+        <StudioPagination
+          local
+          paramName="page"
+          page={pagedMembers.pagination.page}
+          totalPages={pagedMembers.pagination.totalPages}
+          total={pagedMembers.pagination.total}
+          pageSize={pagedMembers.pagination.pageSize}
+          itemCount={pagedMembers.items.length}
+        />
+        {!members.length && <StudioHubEmpty embedded headingLevel={3} icon="users" title={copy.members} description={copy.noMembers} />}
       </section>
 
       <section className={css.card}>
         <div className={css.cardHead}>
-          <h2><Icon name="clock" size={17} />{copy.pending}</h2>
-          <span className={css.pill}>{invitations.length}</span>
+          <h2><Icon name="clock" size={17} />{copy.pending} <span className={css.count}>{invitations.length}</span></h2>
         </div>
         {invitations.length ? (
-          <ul className={css.memberList}>
-            {invitations.map((item) => (
-              <li className={css.memberRow} key={item.id}>
-                <div className={css.memberIdentity}>
-                  <span className={css.avatar}><Icon name="link" size={15} /></span>
-                  <div className={css.memberText}>
-                    <strong>{item.email}</strong>
-                    <small>{formatShortDate(locale, item.expiresAt)}</small>
+          <>
+            <ul className={css.memberList}>
+              {pagedInvitations.items.map((item) => (
+                <li className={css.memberRow} key={item.id}>
+                  <div className={css.memberIdentity}>
+                    <Icon name="link" size={18} className={css.plainIcon} />
+                    <div className={css.memberText}>
+                      <strong>{item.email}</strong>
+                      <small>{formatShortDate(locale, item.expiresAt)}</small>
+                    </div>
                   </div>
-                </div>
-                <div className={css.memberActions}>
-                  <span className={`${css.pill} ${item.role === "editor" ? css.pillEditor : ""}`}>
-                    {item.role === "editor" ? copy.editor : copy.reviewer}
-                  </span>
-                  <ConfirmationButton
-                    className={styles.secondary}
-                    label={copy.revoke}
-                    message={copy.revokeConfirm}
-                    subject={item.email}
-                    destructive
-                    onConfirm={() => remove(`/api/v1/universes/${universeId}/collaborators/invitations/${item.id}`, item.id)}
-                  />
-                </div>
-              </li>
-            ))}
-          </ul>
+                  <div className={css.memberActions}>
+                    <span className={`${css.roleText} ${item.role === "editor" ? css.roleEditor : ""}`}>
+                      {item.role === "editor" ? copy.editor : copy.reviewer}
+                    </span>
+                    <ConfirmationButton
+                      className={styles.secondary}
+                      label={copy.revoke}
+                      message={copy.revokeConfirm}
+                      subject={item.email}
+                      destructive
+                      onConfirm={() => remove(`/api/v1/universes/${universeId}/collaborators/invitations/${item.id}`, item.id)}
+                    />
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <StudioPagination
+              local
+              paramName="invitePage"
+              page={pagedInvitations.pagination.page}
+              totalPages={pagedInvitations.pagination.totalPages}
+              total={pagedInvitations.pagination.total}
+              pageSize={pagedInvitations.pagination.pageSize}
+              itemCount={pagedInvitations.items.length}
+            />
+          </>
         ) : (
-          <p className={css.empty}>{copy.noPending}</p>
+          <StudioHubEmpty embedded headingLevel={3} icon="clock" title={copy.pending} description={copy.noPending} />
         )}
       </section>
     </>

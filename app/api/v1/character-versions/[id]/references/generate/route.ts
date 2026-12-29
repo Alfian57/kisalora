@@ -9,6 +9,11 @@ import { universeId } from "@/modules/universe/schemas";
 
 const slotGenerateInput = z.strictObject({
   slot: z.enum(referenceSlots),
+  accessoryItems: z.array(z.string().trim().min(1).max(120)).max(12).optional(),
+  notes: z.string().trim().max(500).optional(),
+  modelCode: z.string().trim().min(1).max(40).optional(),
+  sheetMode: z.enum(["headless_3panel", "classic_turnaround"]).optional(),
+  organicRealism: z.boolean().optional(),
   providerProcessingAccepted: z.literal(true).optional(),
 });
 
@@ -24,6 +29,11 @@ export function POST(
       versionId,
       slot: body.slot,
       idempotencyKey: key,
+      accessoryItems: body.accessoryItems,
+      notes: body.notes,
+      modelCode: body.modelCode,
+      sheetMode: body.sheetMode,
+      organicRealism: body.organicRealism,
       providerProcessingAccepted: body.providerProcessingAccepted,
     });
   }, 202);

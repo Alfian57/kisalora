@@ -16,17 +16,41 @@ export async function apiResponse<T>(run: () => T | Promise<T>, status = 200) {
   return respond(async () => ({ data: await run() }), status);
 }
 
+type ListMeta = {
+  nextCursor: string | null;
+  hasMore: boolean;
+  total?: number;
+  page?: number;
+  totalPages?: number;
+  limit?: number;
+};
+
 export async function apiListResponse<T>(
-  run: () => Promise<{ items: T[]; nextCursor: string | null }>,
+  run: () => Promise<{
+    items: T[];
+    nextCursor: string | null;
+    total?: number;
+    page?: number;
+    totalPages?: number;
+    limit?: number;
+  }>,
 ) {
   return respond(async () => {
-    const { items, nextCursor } = await run();
-    return { data: items, meta: { nextCursor, hasMore: nextCursor !== null } };
+    const { items, nextCursor, total, page, totalPages, limit } = await run();
+    const meta: ListMeta = {
+      nextCursor,
+      hasMore: nextCursor !== null,
+      ...(total !== undefined ? { total } : {}),
+      ...(page !== undefined ? { page } : {}),
+      ...(totalPages !== undefined ? { totalPages } : {}),
+      ...(limit !== undefined ? { limit } : {}),
+    };
+    return { data: items, meta };
   }, 200);
 }
 
 async function respond<T>(
-  run: () => Promise<{ data: T; meta?: { nextCursor: string | null; hasMore: boolean } }>,
+  run: () => Promise<{ data: T; meta?: ListMeta }>,
   status: number,
 ) {
   await connection();

@@ -7,7 +7,7 @@ import { homePath, routing, type Locale } from "@/i18n/routing";
 import { referralRewardTable } from "@/modules/referral/contracts";
 import { lookupActiveReferralCode } from "@/modules/referral/service";
 import emblem from "@/public/brand/kisalora-emblem-transparent.png";
-import styles from "@/app/_components/error-screen.module.css";
+import styles from "./referral-invite.module.css";
 
 export const metadata: Metadata = {
   title: "Creator Invitation",

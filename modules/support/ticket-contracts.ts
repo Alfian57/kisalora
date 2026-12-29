@@ -36,6 +36,7 @@ export const userTicketFilterSchema = z.object({
   status: z.enum(["all", ...supportTicketStatuses]).default("all"),
   q: z.string().trim().max(120).optional(),
   cursor: z.uuid().optional(),
+  page: z.coerce.number().int().min(1).max(10_000).optional(),
   limit: z.coerce.number().int().min(1).max(50).default(25),
 });
 
@@ -45,6 +46,7 @@ export const adminTicketFilterSchema = z.object({
   category: z.enum(["all", ...supportTicketCategories]).default("all"),
   q: z.string().trim().max(120).optional(),
   cursor: z.uuid().optional(),
+  page: z.coerce.number().int().min(1).max(10_000).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });
 
@@ -52,8 +54,13 @@ export const adminUpdateTicketSchema = z.strictObject({
   status: z.enum(supportTicketStatuses).optional(),
   priority: z.enum(supportTicketPriorities).optional(),
   assign: z.enum(["me", "unassign"]).optional(),
+  lockReopen: z.boolean().optional(),
 }).refine(
-  (data) => data.status !== undefined || data.priority !== undefined || data.assign !== undefined,
+  (data) =>
+    data.status !== undefined
+    || data.priority !== undefined
+    || data.assign !== undefined
+    || data.lockReopen !== undefined,
   { message: "At least one update field is required." },
 );
 
@@ -89,6 +96,8 @@ export type UserTicketSummary = {
 
 export type UserTicketDetail = UserTicketSummary & {
   messages: TicketMessageDto[];
+  canReopen?: boolean;
+  reopenBlockedReason?: "locked_by_admin" | "window_expired" | null;
 };
 
 export type AdminTicketSummary = UserTicketSummary & {
@@ -101,6 +110,7 @@ export type AdminTicketSummary = UserTicketSummary & {
 
 export type AdminTicketDetail = AdminTicketSummary & {
   messages: TicketMessageDto[];
+  lockedByAdmin?: boolean;
 };
 
 export type AdminTicketMetrics = {

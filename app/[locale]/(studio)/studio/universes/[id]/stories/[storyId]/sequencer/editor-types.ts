@@ -7,13 +7,15 @@ import type { EditorEpisodeSummary } from "@/modules/timeline/episodes";
 export type EditorProps = {
   projectId: string; storyId: string; storyTitle: string; storyLanguage?: string; actorId: string; path: string;
   episodes: EditorEpisodeSummary[];
-  initial: Timeline; items: Media[]; poolIds: string[]; nextCursor: string | null; scenes: EditorScene[];
+  initial: Timeline; items: Media[]; poolIds: string[]; nextCursor: string | null;
+  mediaPage: number; mediaTotalPages: number; mediaTotal: number; mediaLimit: number;
+  scenes: EditorScene[];
   canEdit: boolean; owner: boolean; archived: boolean;
   limits: {
     sequencer: boolean;
-    maxRenderSeconds: number;
+    maxRenderSeconds: number | null;
     maxRenderHeight: number;
-    renders: number;
+    renders: number | null;
     versions: number;
     stories: number;
     renderWatermark: boolean;
@@ -21,7 +23,7 @@ export type EditorProps = {
   };
   planCode: string;
   aiLimits: PlanLimits;
-  aiProvider: "mock" | "fal";
+  aiProvider: "mock" | "live";
   resume: { playheadMs: number; selectedClipId: string | null };
   mode: "edit" | "export" | "audio";
 };

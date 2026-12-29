@@ -8,6 +8,7 @@ import css from "./resizable-panels.module.css";
 
 export type PanelSlotConfig = {
   id?: string;
+  tourId?: string;
   title: string;
   icon?: IconName;
   content: ReactNode;
@@ -110,12 +111,14 @@ export function ResizableColumns({
   left,
   center,
   right,
+  rightStackTourId,
   className,
 }: {
   storageKey: string;
   left?: PanelSlotConfig;
   center: ReactNode;
   right?: PanelSlotConfig | PanelSlotConfig[];
+  rightStackTourId?: string;
   className?: string;
 }) {
   const t = useTranslations("production");
@@ -237,6 +240,7 @@ export function ResizableColumns({
               type="button"
               className={css.dockRail}
               data-side="left"
+              data-tour={left.tourId}
               aria-label={t("expandPanel", { panel: left.title })}
               onClick={() => patch({ leftCollapsed: false })}
             >
@@ -247,7 +251,7 @@ export function ResizableColumns({
           </Tooltip>
         ) : (
           <>
-            <aside className={css.pane} data-side="left" style={{ width: leftWidth }} aria-label={left.title}>
+            <aside className={css.pane} data-side="left" data-tour={left.tourId} style={{ width: leftWidth }} aria-label={left.title}>
               <div className={css.paneHeader}>
                 <span className={css.paneTitle}>
                   {left.icon && <Icon name={left.icon} size={14} />}
@@ -328,6 +332,7 @@ export function ResizableColumns({
             ref={rightStackRef}
             className={css.paneStack}
             data-side="right"
+            data-tour={rightStackTourId}
             style={{ width: rightWidth }}
           >
             {openRight.map(({ panel, index }, openIdx) => {
@@ -366,6 +371,7 @@ export function ResizableColumns({
                   )}
                   <aside
                     className={css.paneSection}
+                    data-tour={panel.tourId}
                     style={{ flex: `${flexGrow} 1 0` }}
                     aria-label={panel.title}
                   >
@@ -403,6 +409,7 @@ export function ResizableColumns({
               type="button"
               className={css.dockRail}
               data-side="right"
+              data-tour={closedRight[0].panel.tourId ?? rightStackTourId}
               aria-label={t("expandPanel", { panel: closedRight[0].panel.title })}
               onClick={() => setRightCollapsed(closedRight[0].panel, closedRight[0].index, false)}
             >
@@ -412,12 +419,13 @@ export function ResizableColumns({
             </button>
           </Tooltip>
         ) : (
-          <div className={css.dockStack} data-side="right">
+          <div className={css.dockStack} data-side="right" data-tour={rightStackTourId}>
             {closedRight.map(({ panel, index }) => (
               <Tooltip key={panelKey(panel, index)} content={t("expandPanel", { panel: panel.title })} side="left">
                 <button
                   type="button"
                   className={css.dockStackBtn}
+                  data-tour={panel.tourId}
                   aria-label={t("expandPanel", { panel: panel.title })}
                   onClick={() => setRightCollapsed(panel, index, false)}
                 >

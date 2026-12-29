@@ -110,9 +110,10 @@
   font-weight: 650;
 }
 
-.form input,
+.form input:not([type="checkbox"], [type="radio"], [type="range"]),
 .form textarea,
-.form select {
+.form select,
+.input {
   inline-size: 100%;
   min-block-size: 2.75rem;
   padding: 0.5rem 0.75rem;
@@ -309,7 +310,8 @@
 :global([data-studio]) :is(form,fieldset) > button { justify-self: end; }
 :global([data-studio]) .actions { justify-content: flex-end; }
 :global([data-studio]) .form label { min-width: 0; font-size: .825rem; font-weight: 550; }
-:global([data-studio]) .form :is(input,select,textarea):not([type="checkbox"],[type="radio"]) {
+:global([data-studio]) .form :is(input,select,textarea):not([type="checkbox"],[type="radio"],[type="range"]),
+:global([data-studio]) .input {
   min-height: 38px;
   min-width: 0;
   background-color: var(--studio-bg);
@@ -317,7 +319,7 @@
   border-radius: 6px;
   font-size: .875rem;
 }
-:global([data-studio]) .form select { padding-inline-end: 2rem; }
+:global([data-studio]) .form select, :global([data-studio]) select.input { padding-inline-end: 2rem; }
 :global([data-studio]) .form input[type="checkbox"] { accent-color: var(--studio-accent); }
 :global([data-studio]) .form textarea { min-height: 5rem; }
 :global([data-studio]) :is(.primary,.secondary,.danger) {
@@ -344,7 +346,8 @@
 :global([data-studio]) .table td { font-size: .8125rem; }
 @media (pointer: coarse), (max-width: 700px) {
   :global([data-studio]) :is(.primary,.secondary,.danger) { min-height: 44px; }
-  :global([data-studio]) .form :is(input,select,textarea):not([type="checkbox"],[type="radio"]) {
+  :global([data-studio]) .form :is(input,select,textarea):not([type="checkbox"],[type="radio"],[type="range"]),
+  :global([data-studio]) .input {
     min-height: 44px;
     font-size: 1rem;
   }
@@ -357,9 +360,17 @@
   grid-template-areas:
     "name genre"
     "language template"
-    "description description"
+    "description themePreset"
     "form-actions form-actions";
   align-items: start;
+}
+
+.form[data-layout="dialog"]:not([data-theme-preset="visible"]) {
+  grid-template-areas:
+    "name genre"
+    "language template"
+    "description description"
+    "form-actions form-actions";
 }
 
 .form[data-layout="dialog"] > [data-field="name"] { grid-area: name; }
@@ -367,6 +378,12 @@
 .form[data-layout="dialog"] > [data-field="language"] { grid-area: language; }
 .form[data-layout="dialog"] > [data-field="template"] { grid-area: template; }
 .form[data-layout="dialog"] > [data-field="description"] { grid-area: description; }
+.form[data-layout="dialog"] > [data-field="themePreset"] { grid-area: themePreset; }
+.form[data-layout="dialog"] [data-template-select] optgroup,
+.form[data-layout="dialog"] [data-template-select] option {
+  padding-inline-start: 0.75rem;
+  text-indent: 0;
+}
 .form[data-layout="dialog"] > [data-form-actions] {
   grid-area: form-actions;
   display: grid;
@@ -379,6 +396,17 @@
 @media (max-width: 600px) {
   .form[data-layout="dialog"] {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "name"
+      "genre"
+      "language"
+      "template"
+      "description"
+      "themePreset"
+      "form-actions";
+  }
+
+  .form[data-layout="dialog"]:not([data-theme-preset="visible"]) {
     grid-template-areas:
       "name"
       "genre"

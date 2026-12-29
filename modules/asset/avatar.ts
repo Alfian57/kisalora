@@ -1,5 +1,5 @@
 import busboy from "busboy";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import { and, eq } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -7,7 +7,19 @@ import sharp from "sharp";
 import type { Database } from "@/db/connect";
 import { creatorProfiles, organizationMembers, universeMembers, universes, user } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
-import { getStorageBackend } from "@/lib/config";
+import { notActivelyBanned } from "@/modules/account/ban-predicate";
+import { syncBetterAuthUserSessions } from "@/lib/auth/better-auth-storage";
+import { invalidateCacheTags } from "@/lib/cache/cache-service";
+import { CacheTag } from "@/lib/cache/tags";
+import { shouldUseLocalAccelRedirect } from "@/lib/config";
+import { fetchSafePublicHttps } from "@/lib/net/ssrf";
+import {
+  DEFAULT_ADMIN_AVATAR_KEY,
+  DEFAULT_USER_AVATAR_KEYS,
+  defaultAvatarToken,
+  defaultAvatarUrl,
+  parseDefaultAvatarKey,
+} from "./defaults";
 import { getAssetStorage, userAvatarObjectKey } from "./storage-adapter";
 
 const MAX_AVATAR_UPLOAD_BYTES = 5_000_000;
@@ -21,16 +33,41 @@ export function parseAvatarId(image: string | null | undefined): string | null {
   return uuidPattern.test(id) ? id.toLowerCase() : null;
 }
 
+export function pickRandomDefaultAvatar(
+  role: "user" | "admin" = "user",
+  excludeImage?: string | null,
+): string {
+  if (role === "admin") {
+    return defaultAvatarToken(DEFAULT_ADMIN_AVATAR_KEY);
+  }
+  const excludedKey = parseDefaultAvatarKey(excludeImage);
+  const candidates = excludedKey
+    ? DEFAULT_USER_AVATAR_KEYS.filter((key) => key !== excludedKey)
+    : DEFAULT_USER_AVATAR_KEYS;
+  const pool = candidates.length > 0 ? candidates : DEFAULT_USER_AVATAR_KEYS;
+  return defaultAvatarToken(pool[randomInt(pool.length)]!);
+}
+
 export function userAvatarUrl(userId: string, image: string | null | undefined): string | null {
   const avatarId = parseAvatarId(image);
-  if (!avatarId) return null;
-  return `/api/v1/users/${encodeURIComponent(userId.toLowerCase())}/avatar?v=${encodeURIComponent(avatarId)}`;
+  if (avatarId) {
+    return `/api/v1/users/${encodeURIComponent(userId.toLowerCase())}/avatar?v=${encodeURIComponent(avatarId)}`;
+  }
+  const defaultKey = parseDefaultAvatarKey(image);
+  if (defaultKey) {
+    return defaultAvatarUrl(defaultKey);
+  }
+  return null;
 }
 
 async function readMultipartImage(request: Request): Promise<Buffer> {
   const contentType = request.headers.get("content-type") ?? "";
   if (!contentType.toLowerCase().includes("multipart/form-data")) {
     throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "errors.validation");
+  }
+  const declared = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > MAX_AVATAR_UPLOAD_BYTES + 65_536) {
+    throw new ApiError(413, "PAYLOAD_TOO_LARGE", "errors.payloadTooLarge");
   }
   if (!request.body) {
     throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
@@ -112,9 +149,8 @@ async function readMultipartImage(request: Request): Promise<Buffer> {
   });
 }
 
-export async function uploadUserAvatar(db: Database, userId: string, request: Request) {
+async function storeNormalizedAvatarBuffer(db: Database, userId: string, raw: Buffer) {
   const normalizedUserId = userId.toLowerCase();
-  const raw = await readMultipartImage(request);
   let output: Buffer;
   try {
     const meta = await sharp(raw, { limitInputPixels: 24_000_000, failOn: "warning" }).metadata();
@@ -136,21 +172,44 @@ export async function uploadUserAvatar(db: Database, userId: string, request: Re
   const objectKey = userAvatarObjectKey(normalizedUserId, avatarId);
   await storage.putBuffer(objectKey, output, "image/webp");
 
-  let previous: { image: string | null } | undefined;
+  let previousImage: string | null = null;
+  const nextImage = `${AVATAR_PREFIX}${avatarId}`;
+  const updatedAt = new Date();
   try {
-    [previous] = await db.select({ image: user.image }).from(user).where(eq(user.id, normalizedUserId)).limit(1);
-    await db
-      .update(user)
-      .set({ image: `${AVATAR_PREFIX}${avatarId}`, updatedAt: new Date() })
-      .where(eq(user.id, normalizedUserId));
+    await db.transaction(async (tx) => {
+      const [previous] = await tx
+        .select({ image: user.image })
+        .from(user)
+        .where(eq(user.id, normalizedUserId))
+        .for("update");
+      previousImage = previous?.image ?? null;
+      await tx
+        .update(user)
+        .set({ image: nextImage, updatedAt })
+        .where(eq(user.id, normalizedUserId));
+    });
   } catch (error) {
     await storage.delete(objectKey).catch(() => undefined);
     throw error;
   }
 
-  const oldId = parseAvatarId(previous?.image);
+  await syncBetterAuthUserSessions(normalizedUserId, {
+    image: nextImage,
+    updatedAt: updatedAt.toISOString(),
+  }).catch(() => undefined);
+
+  const oldId = parseAvatarId(previousImage);
   if (oldId && oldId !== avatarId) {
     await storage.delete(userAvatarObjectKey(normalizedUserId, oldId)).catch(() => undefined);
+  }
+
+  const [profile] = await db
+    .select({ slug: creatorProfiles.slug })
+    .from(creatorProfiles)
+    .where(eq(creatorProfiles.ownerUserId, normalizedUserId))
+    .limit(1);
+  if (profile?.slug) {
+    await invalidateCacheTags([CacheTag.portfolioCreator(profile.slug)], { revalidateNext: true }).catch(() => undefined);
   }
 
   return {
@@ -160,15 +219,77 @@ export async function uploadUserAvatar(db: Database, userId: string, request: Re
   };
 }
 
+export async function uploadUserAvatar(db: Database, userId: string, request: Request) {
+  const raw = await readMultipartImage(request);
+  return storeNormalizedAvatarBuffer(db, userId, raw);
+}
+
+/**
+ * Safely imports a Google OAuth profile photo into private WebP storage.
+ * Enforces HTTPS + DNS SSRF validation against googleusercontent.com and byte cap.
+ */
+export async function importExternalUserAvatar(db: Database, userId: string, imageUrl: string) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetchSafePublicHttps(imageUrl, ["googleusercontent.com"], {
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const len = Number(res.headers.get("content-length"));
+    if (Number.isFinite(len) && len > MAX_AVATAR_UPLOAD_BYTES) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length === 0 || buf.length > MAX_AVATAR_UPLOAD_BYTES) return null;
+    return await storeNormalizedAvatarBuffer(db, userId, buf);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function deleteUserAvatar(db: Database, userId: string) {
   const normalizedUserId = userId.toLowerCase();
-  const [previous] = await db.select({ image: user.image }).from(user).where(eq(user.id, normalizedUserId)).limit(1);
-  await db.update(user).set({ image: null, updatedAt: new Date() }).where(eq(user.id, normalizedUserId));
-  const oldId = parseAvatarId(previous?.image);
+  let previousImage: string | null = null;
+  let nextImage: string | null = null;
+
+  const updatedAt = new Date();
+  await db.transaction(async (tx) => {
+    const [previous] = await tx
+      .select({ image: user.image, role: user.role })
+      .from(user)
+      .where(eq(user.id, normalizedUserId))
+      .for("update");
+    if (!previous) return;
+    previousImage = previous.image ?? null;
+    const role = previous.role === "admin" ? "admin" : "user";
+    nextImage = pickRandomDefaultAvatar(role, previousImage);
+    await tx
+      .update(user)
+      .set({ image: nextImage, updatedAt })
+      .where(eq(user.id, normalizedUserId));
+  });
+
+  if (nextImage !== null) {
+    await syncBetterAuthUserSessions(normalizedUserId, {
+      image: nextImage,
+      updatedAt: updatedAt.toISOString(),
+    }).catch(() => undefined);
+  }
+
+  const oldId = parseAvatarId(previousImage);
   if (oldId) {
     await getAssetStorage().delete(userAvatarObjectKey(normalizedUserId, oldId)).catch(() => undefined);
   }
-  return { deleted: true, avatarUrl: null };
+  const [profile] = await db
+    .select({ slug: creatorProfiles.slug })
+    .from(creatorProfiles)
+    .where(eq(creatorProfiles.ownerUserId, normalizedUserId))
+    .limit(1);
+  if (profile?.slug) {
+    await invalidateCacheTags([CacheTag.portfolioCreator(profile.slug)], { revalidateNext: true }).catch(() => undefined);
+  }
+  return { deleted: true, avatarUrl: userAvatarUrl(normalizedUserId, nextImage) };
 }
 
 export async function canReadUserAvatar(
@@ -183,7 +304,11 @@ export async function canReadUserAvatar(
   const [publicProfile] = await db
     .select({ id: creatorProfiles.id })
     .from(creatorProfiles)
-    .where(and(eq(creatorProfiles.ownerUserId, normalizedTargetId), eq(creatorProfiles.isPublic, true)))
+    .where(and(
+      eq(creatorProfiles.ownerUserId, normalizedTargetId),
+      eq(creatorProfiles.isPublic, true),
+      notActivelyBanned(creatorProfiles.ownerUserId),
+    ))
     .limit(1);
   if (publicProfile) return true;
 
@@ -273,7 +398,7 @@ export async function serveUserAvatar(
     "X-Content-Type-Options": "nosniff",
   });
 
-  if (getStorageBackend() === "local" && process.env.NODE_ENV === "production" && process.env.KISALORA_ENV !== "test") {
+  if (shouldUseLocalAccelRedirect()) {
     headers.set("X-Accel-Redirect", `/_private_media/${normalizedTargetId}/avatars/${avatarId}.webp`);
     return new Response(null, { headers });
   }

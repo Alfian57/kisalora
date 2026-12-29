@@ -11,7 +11,12 @@ export const instant = false;
 export default async function WorldPage({ params, searchParams }: PageProps<"/[locale]/studio/universes/[id]/world">) {
   const [{ id }, search, t] = await Promise.all([params, searchParams, getTranslations("studio")]);
   const { ownerId, refs, ...desk } = await referenceData(id);
-  const parsed = worldBrowseQuery.safeParse({ q: search.q, cursor: search.cursor });
+  const parsed = worldBrowseQuery.safeParse({
+    q: search.q,
+    kind: search.kind,
+    cursor: search.cursor,
+    page: search.page,
+  });
   const query = parsed.success ? parsed.data : worldBrowseQuery.parse({});
   const [records, page, connections] = await Promise.all([
     listWorldRecords(ownerId, id),
@@ -23,7 +28,6 @@ export default async function WorldPage({ params, searchParams }: PageProps<"/[l
   return (
     <Suspense fallback={<CreativeWorkspaceSkeleton label={t("loading")} />}>
       <WorldRecords
-        key={String(selected ?? "")}
         {...desk}
         id={id}
         records={records}
@@ -35,7 +39,9 @@ export default async function WorldPage({ params, searchParams }: PageProps<"/[l
         browserItems={page.items}
         browserCounts={page.counts}
         browserTotal={page.total}
-        nextCursor={page.nextCursor}
+        browserPage={page.page}
+        browserTotalPages={page.totalPages}
+        browserLimit={page.limit}
       />
     </Suspense>
   );

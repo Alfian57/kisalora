@@ -12,12 +12,13 @@ import workspace from "@/app/workspace.module.css";
 
 type PasswordChangeCopy = typeof messages.passwordChange;
 
-export function PasswordChangeForm({ copy, busy, setBusy, onSuccess, cancel }: {
+export function PasswordChangeForm({ copy, busy, setBusy, onSuccess, cancel, keepBusyOnSuccess = false }: {
   copy: PasswordChangeCopy;
   busy: boolean;
   setBusy: (busy: boolean) => void;
   onSuccess: () => void;
   cancel?: () => void;
+  keepBusyOnSuccess?: boolean;
 }) {
   const id = useId();
   const submitting = useRef(false);
@@ -56,6 +57,7 @@ export function PasswordChangeForm({ copy, busy, setBusy, onSuccess, cancel }: {
 
     submitting.current = true;
     setBusy(true);
+    let succeeded = false;
     try {
       const response = await fetch("/api/v1/me/password", {
         method: "POST",
@@ -66,12 +68,15 @@ export function PasswordChangeForm({ copy, busy, setBusy, onSuccess, cancel }: {
         setError(copy.failed);
         return;
       }
+      succeeded = true;
       onSuccess();
     } catch {
       setError(copy.failed);
     } finally {
-      submitting.current = false;
-      setBusy(false);
+      if (!succeeded || !keepBusyOnSuccess) {
+        submitting.current = false;
+        setBusy(false);
+      }
     }
   }
 

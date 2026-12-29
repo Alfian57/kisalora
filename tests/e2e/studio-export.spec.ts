@@ -39,8 +39,9 @@ test("edit, autosave, and render a custom range for download", async ({ page }, 
 
     await page.goto(`${projectPath}/stories`);
     await page.getByRole("main").getByRole("link", { name: copy.creative.storyboard, exact: true }).click();
+    await expect(page).toHaveURL(/\/stories\/[a-f0-9-]{36}(?:[?#]|$)/);
     await expect(page.getByRole("heading", { name: /The Archive Reveals/ })).toBeVisible();
-    await page.getByRole("link", { name: creative.sequence, exact: true }).click();
+    await page.getByRole("link", { name: creative.sequence, exact: true }).and(page.locator(":visible")).first().click();
     await expect(page.getByRole("region", { name: editor.timeline })).toBeVisible();
 
     const clip = page.getByRole("button", { name: /^V1 · / }).first();
@@ -57,6 +58,7 @@ test("edit, autosave, and render a custom range for download", async ({ page }, 
     await page.getByRole("button", { name: editor.export, exact: true }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel(editor.scope).selectOption("range");
+    await dialog.getByLabel(editor.resolution).selectOption("720");
     await dialog.getByLabel(editor.start).fill("0");
     await dialog.getByLabel(editor.end).fill("3");
     const render = dialog.getByRole("button", { name: editor.render, exact: true });

@@ -11,15 +11,32 @@
   width: 100%;
   min-height: 40px;
   padding: 7px 11px;
-  border-radius: 8px;
-  border: 1px solid #454c50;
-  background: var(--studio-bg, #121618);
-  color: var(--studio-text, #f3efe4);
+  border-radius: 7px;
+  border: 1px solid #42494c;
+  background: var(--studio-bg, #101214);
+  color: var(--studio-text, #f1efe7);
   font: inherit;
   font-size: 13px;
   text-align: start;
   cursor: pointer;
   transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+}
+
+.trigger[data-compact="true"] {
+  min-height: 38px;
+  height: 38px;
+  padding: 0 10px;
+  font-size: 0.85rem;
+}
+
+.trigger[data-compact="true"] .triggerName {
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.trigger[data-compact="true"] .logoBadge {
+  width: 18px;
+  height: 18px;
 }
 
 .trigger:hover:not(:disabled) {
@@ -48,18 +65,14 @@
 .logoBadge {
   display: inline-grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 20px;
+  height: 20px;
   flex: none;
-  border-radius: 6px;
-  background: rgb(255 255 255 / 0.05);
-  border: 1px solid rgb(255 255 255 / 0.09);
-  padding: 3px;
 }
 
 .logoBadge img {
-  width: 16px;
-  height: 16px;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
   display: block;
 }
@@ -145,8 +158,8 @@
 }
 
 .option[aria-selected="true"] {
-  background: color-mix(in srgb, var(--studio-accent, #e0bf7a) 12%, #171c1f);
-  border-color: color-mix(in srgb, var(--studio-accent, #e0bf7a) 42%, transparent);
+  background: var(--studio-active, #20372e);
+  border-color: color-mix(in srgb, var(--studio-green, #93c6a4) 42%, var(--studio-active, #20372e));
 }
 
 .option[aria-disabled="true"] {

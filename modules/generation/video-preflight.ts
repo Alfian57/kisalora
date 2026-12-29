@@ -6,6 +6,7 @@ import { ApiError } from "@/lib/api-error";
 import type { shotContinuity } from "@/modules/story/continuity";
 import { castIds, type ContinuityWarning } from "@/modules/story/production";
 import { estimateSpeechMs, motionRisks, MAX_RELAY_GENERATIONS } from "@/modules/story/video-guardrails";
+import { getModelRegistryEntry } from "./model-registry";
 import { relayDepth } from "./relay-lineage";
 
 type Context = Awaited<ReturnType<typeof shotContinuity>> | null;
@@ -69,10 +70,11 @@ export async function videoPreflight(tx: Transaction, input: {
       a && b && Math.abs(a - b) > 0.15 ? `${start?.width}×${start?.height}` : differentScene ? `${startShot.title} · ${startShot.camera}` : undefined,
       a && b && Math.abs(a - b) > 0.15 ? `${end?.width}×${end?.height}` : differentScene ? `${endShot.title} · ${endShot.camera}` : undefined);
   }
-  if (input.modelCode === "video-lipsync" || input.modelCode === "video-omni-5s") {
+  const modelCaps = getModelRegistryEntry(input.modelCode)?.capabilities;
+  if (modelCaps?.requiresVideoInput || (modelCaps?.avatarMode && input.audioId)) {
     const audio = asset(input.audioId);
     const video = asset(input.videoId);
-    if (input.modelCode === "video-lipsync" && (!audio?.durationMs || !video?.durationMs)) {
+    if (modelCaps.requiresVideoInput && (!audio?.durationMs || !video?.durationMs)) {
       throw new ApiError(422, "INVALID_REFERENCE", "errors.invalidReference");
     }
     if (audio?.durationMs && video?.durationMs && audio.durationMs > video.durationMs + 100) {

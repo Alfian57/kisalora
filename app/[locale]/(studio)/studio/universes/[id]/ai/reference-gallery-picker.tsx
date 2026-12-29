@@ -3,6 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocale } from "next-intl";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
+import { BrowseSearchInput } from "@/app/browse-search-input";
+import { useLocalBrowseSearch } from "@/app/browse-url";
+import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import css from "./reference-gallery-picker.module.css";
@@ -40,7 +44,7 @@ export function ReferenceGalleryPicker({
   const isId = locale === "id";
   const [open, setOpen] = useState(false);
   const [draftIds, setDraftIds] = useState<string[]>(selectedIds);
-  const [query, setQuery] = useState("");
+  const { query, onSearch } = useLocalBrowseSearch("referenceQ");
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   const effectiveMax = Math.max(1, max);
@@ -66,14 +70,19 @@ export function ReferenceGalleryPicker({
     }
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    return () => onSearch("");
+  }, [open, onSearch]);
+
   function openPicker() {
     if (disabled || images.length === 0) return;
     setDraftIds(selectedIds);
-    setQuery("");
     setOpen(true);
   }
 
   function closePicker() {
+    onSearch("");
     setOpen(false);
   }
 
@@ -92,7 +101,7 @@ export function ReferenceGalleryPicker({
 
   function applySelection() {
     onChange(draftIds);
-    setOpen(false);
+    closePicker();
   }
 
   function removeSelected(id: string) {
@@ -147,13 +156,9 @@ export function ReferenceGalleryPicker({
           <div className={css.modalToolbar}>
             <div className={css.searchRow}>
               <Icon name="search" size={14} />
-              <input
-                type="search"
-                value={query}
+              <BrowseSearchInput query={query} onSearch={onSearch}
                 placeholder={isId ? "Cari nama gambar..." : "Search image title..."}
-                aria-label={isId ? "Cari nama gambar" : "Search image title"}
-                onChange={(e) => setQuery(e.target.value)}
-              />
+                label={isId ? "Cari nama gambar" : "Search image title"} />
             </div>
             <div className={css.headerRight}>
               <span className={css.count}>
@@ -169,10 +174,7 @@ export function ReferenceGalleryPicker({
 
           <div className={css.modalBody}>
             {filtered.length === 0 ? (
-              <div className={css.empty}>
-                <Icon name="search" size={20} />
-                <span>{isId ? "Tidak ada gambar yang cocok." : "No matching images."}</span>
-              </div>
+              <StudioHubEmpty embedded headingLevel={3} icon="search" title={isId ? "Tidak ada gambar yang cocok." : "No matching images."} />
             ) : (
               <div className={css.modalGrid} role="group" aria-label={label}>
                 {filtered.map((img) => {
@@ -232,8 +234,7 @@ export function ReferenceGalleryPicker({
     <div className={css.wrapper}>
       <div className={css.header}>
         <span className={css.label}>
-          <span>{label}</span>
-          {required && <span className={css.req} aria-hidden="true">*</span>}
+          <FieldCaption required={required}>{label}</FieldCaption>
         </span>
         <span className={css.headerRight}>
           <span className={css.count}>
@@ -248,12 +249,7 @@ export function ReferenceGalleryPicker({
       </div>
 
       {images.length === 0 ? (
-        <div className={css.empty} style={{ padding: "14px 12px" }}>
-          <Icon name="image" size={18} />
-          <span>
-            {isId ? "Belum ada gambar yang disetujui di Media." : "No approved images in Media yet."}
-          </span>
-        </div>
+        <StudioHubEmpty embedded headingLevel={3} icon="image" title={isId ? "Belum ada gambar yang disetujui di Media." : "No approved images in Media yet."} />
       ) : selectedItems.length === 0 ? (
         <button
           type="button"

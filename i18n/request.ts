@@ -3,6 +3,7 @@ import { locale as routeLocale } from "next/root-params";
 import { hasLocale } from "next-intl";
 import { getRequestConfig } from "next-intl/server";
 import type { Messages } from "next-intl";
+import { APP_TIMEZONE } from "@/lib/time/jakarta";
 import { routing, type Locale } from "./routing";
 
 const loadMessages: Record<Locale, () => Promise<Messages>> = {
@@ -43,6 +44,7 @@ export default getRequestConfig(async ({ locale }) => {
 
   return {
     locale: selectedLocale,
+    timeZone: APP_TIMEZONE,
     messages: await loadMessages[selectedLocale](),
   };
 });

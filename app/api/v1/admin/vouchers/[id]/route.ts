@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
-import { adminMutation } from "@/lib/auth/api";
+import { adminSensitiveMutation } from "@/lib/auth/api";
 import { readJson } from "@/lib/http";
 import { deleteAdminVoucher, updateAdminVoucher } from "@/modules/billing/vouchers";
 
@@ -21,7 +21,10 @@ const patchSchema = z.strictObject({
   maxUsesPerUser: z.number().int().min(1).max(100_000).nullable().optional(),
   recurringCycles: z.number().int().min(1).max(120).nullable().optional(),
   firstPurchaseOnly: z.boolean().optional(),
+  isFreePlanVoucher: z.boolean().optional(),
+  isPublicPromo: z.boolean().optional(),
   active: z.boolean().optional(),
+  autoSyncDodo: z.boolean().optional(),
   dodoDiscountCode: z.string().trim().max(32).nullable().optional(),
   dodoDiscountId: z.string().trim().max(80).nullable().optional(),
   confirmLowMargin: z.boolean().optional(),
@@ -31,7 +34,7 @@ export function PATCH(
   request: Request,
   context: RouteContext<"/api/v1/admin/vouchers/[id]">,
 ) {
-  return adminMutation(request, async (actorId) => {
+  return adminSensitiveMutation(request, async (actorId) => {
     const id = z.uuid().parse((await context.params).id);
     const body = patchSchema.parse(await readJson(request));
     return updateAdminVoucher(getDatabase(), actorId, id, body);
@@ -42,7 +45,7 @@ export function DELETE(
   request: Request,
   context: RouteContext<"/api/v1/admin/vouchers/[id]">,
 ) {
-  return adminMutation(request, async (actorId) => {
+  return adminSensitiveMutation(request, async (actorId) => {
     const id = z.uuid().parse((await context.params).id);
     return deleteAdminVoucher(getDatabase(), actorId, id);
   });

@@ -3,8 +3,13 @@
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { ConfirmationDialog } from "@/app/confirmation-button";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import { DEFAULT_PROJECT_THUMBNAIL_URL } from "@/modules/asset/defaults";
 import type { ProjectSummary } from "@/modules/universe/hub";
 import { studioPath } from "@/modules/universe/preferences";
 import { Dropdown } from "../chrome/dropdown";
@@ -16,11 +21,11 @@ import type { PortfolioPublishTarget } from "./portfolio-publish-dialog";
 import styles from "./hub.module.css";
 
 export function Cover({ project }: { project: ProjectSummary }) {
-  if (project.coverAssetId && !project.isSeededVerdantProject) {
+  if (project.coverAssetId) {
     return <Image fill unoptimized src={`/api/v1/assets/${project.coverAssetId}/content`} alt="" />;
   }
   return <span className={styles.emptyCover} aria-hidden="true">
-    <Image fill src="/studio/project-empty-book.webp" sizes="(max-width: 600px) 100vw, 360px" alt="" />
+    <Image fill src={DEFAULT_PROJECT_THUMBNAIL_URL} sizes="(max-width: 600px) 100vw, 360px" alt="" />
   </span>;
 }
 
@@ -43,10 +48,35 @@ export function ProjectTile({ project, move, onSaveTemplate, portfolioEntry, por
   const pt = useTranslations("portfolio");
   const studio = useTranslations("studio");
   const format = useFormatter();
+  const router = useRouter();
   const base = `/${useLocale()}/studio`;
   const path = `${base}/universes/${project.id}`;
   const { save, busy } = usePreferences();
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const { id, name, shots, favorite, archivedAt, owned, updatedAt } = project;
+  const canLeave = !owned && Boolean(project.directMember);
+
+  async function confirmLeaveProject() {
+    if (leaving) return;
+    setLeaving(true);
+    try {
+      const response = await fetch(`/api/v1/universes/${encodeURIComponent(id)}/collaborators/me`, {
+        method: "DELETE",
+      });
+      if (!response.ok) {
+        notifyError(t("leaveProjectFailed"));
+        return;
+      }
+      setLeaveOpen(false);
+      notifySuccess(t("leaveProjectDone"));
+      router.refresh();
+    } catch {
+      notifyError(t("leaveProjectFailed"));
+    } finally {
+      setLeaving(false);
+    }
+  }
   const active = !archivedAt;
   const label = t(favorite ? "unfavorite" : "favorite", { name });
   const cover = <><Cover project={project} />
@@ -88,8 +118,20 @@ export function ProjectTile({ project, move, onSaveTemplate, portfolioEntry, por
           {owned && <UniverseStateButton action="archive" destination={base} failed={studio("unavailable")} id={id} label={studio("archive")} />}
           {owned && <UniverseStateButton action="delete" confirmation={{ message: studio("confirmTrash"), subject: name }}
             destination={base} failed={studio("unavailable")} id={id} label={studio("trash")} />}
+          {canLeave && <button type="button" onClick={() => setLeaveOpen(true)}><Icon name="logout" />{t("leaveProject")}</button>}
         </Dropdown>}
       </div>
+      {canLeave && leaveOpen && (
+        <ConfirmationDialog
+          title={t("leaveProject")}
+          message={t("leaveProjectConfirm")}
+          subject={name}
+          label={t("leaveProject")}
+          destructive
+          onClose={() => setLeaveOpen(false)}
+          onConfirm={() => confirmLeaveProject()}
+        />
+      )}
       <p className={styles.cardLine}>
         {!owned && <span>{studio("sharedProject")}</span>}
         {folder && <Tooltip content={folder} side="top"><span><Icon name="folder" size={13} />{folder}</span></Tooltip>}
@@ -97,7 +139,7 @@ export function ProjectTile({ project, move, onSaveTemplate, portfolioEntry, por
         <span>{t("characterCount", { count: project.characterCount })}</span>
       </p>
       <time dateTime={updatedAt.toISOString()}>{studio("updated", {
-        date: format.dateTime(updatedAt, { dateStyle: "medium", timeZone: "UTC" }),
+        date: format.dateTime(updatedAt, { dateStyle: "medium", timeZone: "Asia/Jakarta" }),
       })}</time>
       {!active && owned && <div className={styles.cardActions}>
         {portfolioPublic && portfolioEntry?.published && <p>{pt("restorePublicWarning")}</p>}
@@ -122,9 +164,11 @@ export function ContinueProject({ project, onCreateProject }: {
   const position = [Math.floor(ms / 3_600_000), Math.floor(ms / 60_000) % 60, Math.floor(ms / 1000) % 60]
     .map((n) => String(n).padStart(2, "0")).join(":");
   const hasCursor = !!project?.lastStoryId && ["edit", "audio", "export"].includes(project.lastMode ?? "") && ms > 0;
-  const cover = project?.coverAssetId && !project.isSeededVerdantProject
+  const cover = project?.coverAssetId
     ? `/api/v1/assets/${project.coverAssetId}/content`
-    : "/studio/continue-archive.webp";
+    : project
+      ? DEFAULT_PROJECT_THUMBNAIL_URL
+      : "/studio/continue-archive.webp";
   return <section className={styles.feature} data-tour="studio-hero">
     <div className={styles.featureArt} aria-hidden="true">
       <Image fill unoptimized={cover.startsWith("/api/")} src={cover} sizes="(max-width: 600px) 100vw, (max-width: 850px) 62vw, 860px" alt="" />

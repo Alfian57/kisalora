@@ -5,6 +5,8 @@ import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import { universeInvitations, universeMembers, universes, user } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { invalidateCacheTags } from "@/lib/cache/cache-service";
+import { CacheTag } from "@/lib/cache/tags";
 import { userAvatarUrl } from "@/modules/asset/avatar";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { getUniverse } from "./service";
@@ -73,7 +75,7 @@ export async function createInvitation(ownerId: string, universeId: string, valu
       const [projectState] = await tx.select({ ownerUserId: universes.ownerUserId, archivedAt: universes.archivedAt,
         deletedAt: universes.deletedAt }).from(universes).where(eq(universes.id, universeId)).for("update");
       if (!projectState || projectState.ownerUserId !== ownerId || projectState.archivedAt || projectState.deletedAt) throw notFound();
-      const effectivePlan = await readEffectivePlan(tx, ownerId, now, universeId);
+      const effectivePlan = await readEffectivePlan(tx, ownerId, now);
       const maxCollaborators = effectivePlan.limits.collaborators ?? 0;
       if (maxCollaborators <= 0) {
         throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
@@ -129,10 +131,42 @@ export async function revokeInvitation(ownerId: string, universeId: string, invi
   return { id: revoked.id, revoked: true };
 }
 
-export async function removeCollaborator(ownerId: string, universeId: string, memberId: string) {
+export const updateCollaboratorRoleInput = z.strictObject({
+  role: z.enum(["editor", "reviewer"]),
+});
+
+export async function updateCollaboratorRole(
+  ownerId: string,
+  universeId: string,
+  memberId: string,
+  value: unknown,
+) {
+  const input = updateCollaboratorRoleInput.parse(value);
   const project = await getUniverse(ownerId, universeId);
-  if (project.ownerUserId !== ownerId || memberId === ownerId) throw notFound();
+  if (project.ownerUserId !== ownerId || project.archivedAt || memberId === ownerId) throw notFound();
   return getDatabase().transaction(async (tx) => {
+    const [locked] = await tx
+      .select({ id: universes.id, archivedAt: universes.archivedAt })
+      .from(universes)
+      .where(eq(universes.id, universeId))
+      .for("update");
+    if (!locked || locked.archivedAt) throw notFound();
+    const [updated] = await tx
+      .update(universeMembers)
+      .set({ role: input.role })
+      .where(and(eq(universeMembers.universeId, universeId), eq(universeMembers.userId, memberId)))
+      .returning({ userId: universeMembers.userId, role: universeMembers.role });
+    if (!updated) throw notFound();
+    return updated;
+  });
+}
+
+export async function removeCollaborator(actorId: string, universeId: string, memberId: string) {
+  const project = await getUniverse(actorId, universeId);
+  const isOwnerRemovingOther = project.ownerUserId === actorId && memberId !== actorId;
+  const isSelfLeave = actorId === memberId && project.ownerUserId !== actorId;
+  if (!isOwnerRemovingOther && !isSelfLeave) throw notFound();
+  const result = await getDatabase().transaction(async (tx) => {
     const [locked] = await tx.select({ id: universes.id }).from(universes)
       .where(eq(universes.id, universeId)).for("update");
     if (!locked) throw notFound();
@@ -142,12 +176,14 @@ export async function removeCollaborator(ownerId: string, universeId: string, me
     if (!removed) throw notFound();
     return { userId: removed.userId, removed: true };
   });
+  await invalidateCacheTags([CacheTag.universeAnalytics(universeId)]).catch(() => undefined);
+  return result;
 }
 
 export async function acceptInvitation(userId: string, token: string) {
   const digest = tokenDigest(z.string().min(32).max(128).parse(token));
   try {
-    return await getDatabase().transaction(async (tx) => {
+    const result = await getDatabase().transaction(async (tx) => {
       const [account] = await tx.select({ id: user.id, email: user.email, emailVerified: user.emailVerified }).from(user)
         .where(eq(user.id, userId)).for("update");
       if (!account?.emailVerified) throw new ApiError(403, "EMAIL_UNVERIFIED", "errors.verifyEmail");
@@ -161,6 +197,14 @@ export async function acceptInvitation(userId: string, token: string) {
       const [project] = await tx.select({ id: universes.id, archivedAt: universes.archivedAt, deletedAt: universes.deletedAt })
         .from(universes).where(eq(universes.id, invitation.invitation.universeId)).for("update");
       if (!project || project.deletedAt || project.archivedAt) throw notFound();
+      const { limits } = await readEffectivePlan(tx, invitation.ownerUserId);
+      const [{ memberCount }] = await tx
+        .select({ memberCount: count() })
+        .from(universeMembers)
+        .where(eq(universeMembers.universeId, project.id));
+      if (Number(memberCount) >= limits.collaborators) {
+        throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+      }
       await tx.insert(universeMembers).values({
         universeId: invitation.invitation.universeId, userId, role: invitation.invitation.role,
         invitedBy: invitation.invitation.invitedBy,
@@ -171,6 +215,8 @@ export async function acceptInvitation(userId: string, token: string) {
       if (!accepted) throw notFound();
       return { universeId: accepted.universeId, role: accepted.role };
     });
+    await invalidateCacheTags([CacheTag.universeAnalytics(result.universeId)]).catch(() => undefined);
+    return result;
   } catch (error) {
     if (uniqueViolation(error)) throw new ApiError(409, "CONFLICT", "errors.conflict");
     throw error;

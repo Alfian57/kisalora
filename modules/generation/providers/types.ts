@@ -1,4 +1,11 @@
-import type { AspectRatio, ModelKind, ModelProvider } from "../model-registry";
+import type { Database } from "@/db/connect";
+import type {
+  ActiveAiProvider,
+  AspectRatio,
+  ModelCapabilities,
+  ModelKind,
+  ModelProvider,
+} from "../model-registry";
 
 export type ReferenceFileInput = {
   path: string;
@@ -6,51 +13,144 @@ export type ReferenceFileInput = {
   slot?: string;
 };
 
-export type MediaSubmissionInput = {
+export type MediaGenerationInput = {
   jobId: string;
   modelCode: string;
-  endpoint: string;
-  kind: Exclude<ModelKind, "llm">;
+  endpointOverride?: string;
+  capabilitiesOverride?: ModelCapabilities;
   parameters: {
     prompt?: string;
     negativePrompt?: string;
     text?: string;
-    language?: "en" | "id";
+    language?: string;
+    voiceProfileCode?: string;
     aspectRatio?: AspectRatio;
     durationSeconds?: number;
-    voiceProfileCode?: string;
+    resolution?: string;
+    voiceSpeed?: number;
+    voiceStability?: number;
+    voiceSimilarityBoost?: number;
+    voiceStyle?: number;
+    voiceSpeakerBoost?: boolean;
     seed?: number;
     generateAudio?: boolean;
+    loop?: boolean;
+    promptInfluence?: number;
+    forceInstrumental?: boolean;
+    lyricsText?: string;
+    dialogueInputs?: Array<{ text: string; voiceId: string; speaker?: string }>;
+    targetLanguage?: string;
+    sourceLanguage?: string;
+    voiceDescription?: string;
+    sampleText?: string;
+    removeBackgroundNoise?: boolean;
+    targetSlot?: string;
+    sheetLayout?: { cols: number; rows: number };
+    locationMultiAngle?: boolean;
+    stemVariation?: "two_stems_v1" | "six_stems_v1";
   };
   references: ReferenceFileInput[];
+  endReference: ReferenceFileInput | null;
+  audioReference: ReferenceFileInput | null;
+  videoReference: ReferenceFileInput | null;
+  maskReference?: ReferenceFileInput | null;
+  extraVideoReferences?: ReferenceFileInput[];
+  extraAudioReferences?: ReferenceFileInput[];
 };
 
-export type ProviderSubmission = {
-  endpoint: string;
-  requestId: string;
+export type ExtractedStemFile = {
+  label: string;
+  tempPath: string;
+  ext: string;
+  bytes: number;
+};
+
+export type MediaExecutionOutcome =
+  | {
+      kind: "async_submitted";
+      operation: string;
+      requestId: string;
+      endpoint: string;
+      keyId: string | null;
+      targetLanguage?: string;
+    }
+  | {
+      kind: "direct_file";
+      endpoint: string;
+      keyId: string | null;
+      bytesWritten: number;
+      extraMeta?: Record<string, unknown>;
+      additionalStems?: ExtractedStemFile[];
+    }
+  | {
+      kind: "url";
+      url: string;
+      endpoint: string;
+      keyId: string | null;
+      extraMeta?: Record<string, unknown>;
+    };
+
+export type MediaAsyncPollResult =
+  | { kind: "url"; url: string; authBearerToken?: string }
+  | { kind: "direct_file"; bytesWritten: number };
+
+export interface MediaProviderAdapter {
+  readonly provider: ActiveAiProvider;
+  isConfigured(db: Database): Promise<boolean>;
+  allowedMediaHostSuffixes(): string[];
+  submitOrExecute(
+    db: Database,
+    input: MediaGenerationInput,
+    directOutputPath: string,
+  ): Promise<MediaExecutionOutcome>;
+  waitForAsyncResult?(
+    db: Database,
+    operation: string,
+    requestId: string,
+    options: {
+      modelCode: string;
+      capabilities: ModelCapabilities;
+      keyId: string | null;
+      targetLanguage?: string;
+      directOutputPath: string;
+      extendLease?: () => Promise<void>;
+    },
+  ): Promise<MediaAsyncPollResult>;
+}
+
+export type LlmImageInput = {
+  mimeType: string;
+  base64Data: string;
 };
 
 export type LlmMessage = {
   role: "system" | "user" | "assistant";
   content: string;
+  images?: LlmImageInput[];
 };
 
 export type LlmRequest = {
   modelCode: string;
-  endpoint: string;
-  provider: ModelProvider;
+  endpoint?: string;
+  provider?: ModelProvider;
   messages: LlmMessage[];
   maxOutputTokens?: number;
   temperature?: number;
   jsonMode?: boolean;
+  responseSchema?: Record<string, unknown>;
+  /** Database handle for reading dynamic provider configs & encrypted keys. */
+  db?: Database;
 };
 
 export type LlmResponse = {
   text: string;
-  provider: "mock" | "openrouter" | "openai" | "anthropic" | "google" | "deepseek";
+  provider: "mock" | "vertex" | "alibaba";
   model: string;
   usage?: {
     inputTokens?: number;
     outputTokens?: number;
+    cachedTokens?: number;
   };
 };
+
+export type MediaKind = Exclude<ModelKind, "llm">;

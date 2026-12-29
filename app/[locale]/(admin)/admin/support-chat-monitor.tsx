@@ -1,9 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BrowseSearchInput } from "@/app/browse-search-input";
+import { useBrowseUrl, useLocalBrowseSearch } from "@/app/browse-url";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
+import { ListRowsSkeleton } from "@/app/studio-skeletons";
+import { Tooltip } from "@/app/studio-tooltip";
 import workspace from "@/app/workspace.module.css";
+import { parsePageParam } from "@/lib/pagination";
 import type {
   AdminSupportSessionItem,
   AdminSupportSessionTranscript,
@@ -16,97 +22,135 @@ import styles from "./admin.module.css";
 export function SupportChatMonitor({
   initialMetrics,
   initialItems,
-  initialNextCursor,
+  initialPagination,
   locale,
   title,
   description,
 }: {
   initialMetrics: SupportChatMetrics;
   initialItems: AdminSupportSessionItem[];
-  initialNextCursor: string | null;
+  initialPagination: { page: number; totalPages: number; total: number; limit: number };
   locale: string;
   title: string;
   description: string;
 }) {
   const isId = locale === "id";
+  const { params, pushLocal } = useBrowseUrl();
+  const status = params.get("status") ?? "all";
+  const actorType = params.get("actorType") ?? "all";
+  const lang = params.get("locale") ?? "all";
+  const page = parsePageParam(params.get("page"), initialPagination.page);
+  const { query: q, onSearch } = useLocalBrowseSearch("q");
+
   const [metrics, setMetrics] = useState(initialMetrics);
   const [items, setItems] = useState(initialItems);
-  const [nextCursor, setNextCursor] = useState(initialNextCursor);
-  const [status, setStatus] = useState("all");
-  const [actorType, setActorType] = useState("all");
-  const [lang, setLang] = useState("all");
-  const [q, setQ] = useState("");
+  const [pagination, setPagination] = useState(initialPagination);
   const [busy, setBusy] = useState(false);
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(params.get("session"));
   const [transcript, setTranscript] = useState<AdminSupportSessionTranscript | null>(null);
   const [loadingTranscript, setLoadingTranscript] = useState(false);
+  const mountedFilterRef = useRef(false);
+  const loadedSessionRef = useRef<string | null>(null);
+  const transcriptRequest = useRef(0);
 
-  const fmt = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" });
+  const fmt = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Jakarta" });
   const blockRate =
     metrics.totalUserTurns > 0
       ? Math.round((metrics.blockedTurns / metrics.totalUserTurns) * 100)
       : 0;
 
-  async function fetchSessions(opts: { cursor?: string | null; append?: boolean } = {}) {
+  const fetchSessions = useCallback(async (opts: {
+    status: string;
+    actorType: string;
+    lang: string;
+    q: string;
+    page: number;
+  }) => {
     setBusy(true);
     try {
-      const params = new URLSearchParams();
-      if (status !== "all") params.set("status", status);
-      if (actorType !== "all") params.set("actorType", actorType);
-      if (lang !== "all") params.set("locale", lang);
-      if (q.trim()) params.set("q", q.trim());
-      if (opts.cursor) params.set("cursor", opts.cursor);
-      const res = await fetch(`/api/v1/admin/support-chat/logs?${params.toString()}`, {
+      const searchParams = new URLSearchParams();
+      if (opts.status !== "all") searchParams.set("status", opts.status);
+      if (opts.actorType !== "all") searchParams.set("actorType", opts.actorType);
+      if (opts.lang !== "all") searchParams.set("locale", opts.lang);
+      if (opts.q.trim()) searchParams.set("q", opts.q.trim());
+      searchParams.set("page", String(opts.page));
+      searchParams.set("limit", String(initialPagination.limit));
+      const res = await fetch(`/api/v1/admin/support-chat/logs?${searchParams.toString()}`, {
         cache: "no-store",
       });
       if (!res.ok) return;
       const json = (await res.json()) as {
-        data: { metrics: SupportChatMetrics; items: AdminSupportSessionItem[]; nextCursor: string | null };
+        data: {
+          metrics: SupportChatMetrics;
+          items: AdminSupportSessionItem[];
+          total: number;
+          page: number;
+          totalPages: number;
+          limit: number;
+        };
       };
       setMetrics(json.data.metrics);
-      setItems((prev) => (opts.append ? [...prev, ...json.data.items] : json.data.items));
-      setNextCursor(json.data.nextCursor);
+      setItems(json.data.items);
+      setPagination({
+        page: json.data.page,
+        totalPages: json.data.totalPages,
+        total: json.data.total,
+        limit: json.data.limit,
+      });
     } finally {
       setBusy(false);
     }
-  }
+  }, [initialPagination.limit]);
 
-  async function openSession(sessionId: string) {
+  useEffect(() => {
+    if (!mountedFilterRef.current) {
+      mountedFilterRef.current = true;
+      return;
+    }
+    void fetchSessions({ status, actorType, lang, q, page });
+  }, [actorType, fetchSessions, lang, page, q, status]);
+
+  const openSession = useCallback(async (sessionId: string, syncUrl = true) => {
+    const req = ++transcriptRequest.current;
+    loadedSessionRef.current = sessionId;
     setSelectedId(sessionId);
+    if (syncUrl) pushLocal({ session: sessionId });
     setLoadingTranscript(true);
     try {
       const res = await fetch(`/api/v1/admin/support-chat/logs/${encodeURIComponent(sessionId)}`, {
         cache: "no-store",
       });
+      if (req !== transcriptRequest.current) return;
       if (!res.ok) {
         setTranscript(null);
         return;
       }
       const json = (await res.json()) as { data: AdminSupportSessionTranscript };
-      setTranscript(json.data);
+      if (req === transcriptRequest.current) setTranscript(json.data);
     } finally {
-      setLoadingTranscript(false);
+      if (req === transcriptRequest.current) setLoadingTranscript(false);
     }
-  }
+  }, [pushLocal]);
 
-  function handleFilter(event: FormEvent) {
-    event.preventDefault();
-    void fetchSessions({ append: false });
-  }
+  useEffect(() => {
+    const urlSession = params.get("session");
+    if (urlSession && urlSession !== loadedSessionRef.current) {
+      void openSession(urlSession, false);
+    }
+  }, [openSession, params]);
 
   return (
     <div className={styles.pageStack}>
       <AdminHeading
-        icon="chat"
         title={title}
         description={description}
-        action={
+        action={(
           <Link className={workspace.secondary} href={`/${locale}/admin/models`}>
             <Icon name="sliders" size={15} />
             {isId ? "Atur model chat" : "Configure chat model"}
           </Link>
-        }
+        )}
       />
 
       <dl className={styles.metricGrid}>
@@ -143,8 +187,12 @@ export function SupportChatMonitor({
         </div>
       </dl>
 
-      <form className={`${workspace.panel} ${styles.filterBar}`} onSubmit={handleFilter}>
-        <select aria-label={isId ? "Status respons" : "Response status"} value={status} onChange={(e) => setStatus(e.target.value)}>
+      <div className={`${workspace.panel} ${styles.filterBar}`} role="search" aria-label={title}>
+        <select
+          aria-label={isId ? "Status respons" : "Response status"}
+          value={status}
+          onChange={(e) => pushLocal({ status: e.target.value === "all" ? null : e.target.value }, true)}
+        >
           <option value="all">{isId ? "Semua status" : "All statuses"}</option>
           <option value="answered">{isId ? "Terjawab" : "Answered"}</option>
           <option value="blocked_off_topic">{isId ? "Blokir: Coding / Di luar topik" : "Blocked: Off-topic / Coding"}</option>
@@ -154,44 +202,54 @@ export function SupportChatMonitor({
           <option value="rate_limited">{isId ? "Rate limit (429)" : "Rate limited (429)"}</option>
         </select>
 
-        <select aria-label={isId ? "Tipe pengunjung" : "Visitor type"} value={actorType} onChange={(e) => setActorType(e.target.value)}>
+        <select
+          aria-label={isId ? "Tipe pengunjung" : "Visitor type"}
+          value={actorType}
+          onChange={(e) => pushLocal({ actorType: e.target.value === "all" ? null : e.target.value }, true)}
+        >
           <option value="all">{isId ? "Semua pengguna" : "All visitors"}</option>
           <option value="authenticated">{isId ? "Pengguna login" : "Signed-in users"}</option>
           <option value="guest">{isId ? "Tamu" : "Guests"}</option>
         </select>
 
-        <select aria-label={isId ? "Bahasa" : "Language"} value={lang} onChange={(e) => setLang(e.target.value)}>
+        <select
+          aria-label={isId ? "Bahasa" : "Language"}
+          value={lang}
+          onChange={(e) => pushLocal({ locale: e.target.value === "all" ? null : e.target.value }, true)}
+        >
           <option value="all">{isId ? "Semua bahasa" : "All languages"}</option>
           <option value="id">Indonesia (ID)</option>
           <option value="en">English (EN)</option>
         </select>
 
-        <input
-          type="search"
-          placeholder={isId ? "Cari isi chat, email, atau model..." : "Search messages, email, or model..."}
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
+        <div className={styles.searchField}>
+          <Icon name="search" size={15} className={styles.searchFieldIcon} />
+          <BrowseSearchInput
+            query={q}
+            onSearch={onSearch}
+            label={isId ? "Cari sesi chat bantuan" : "Search support chat sessions"}
+            placeholder={isId ? "Cari isi chat, email, atau model..." : "Search messages, email, or model..."}
+          />
+        </div>
 
-        <button type="submit" className={workspace.primary} disabled={busy}>
-          <Icon name="search" size={14} />
-          {isId ? "Filter" : "Filter"}
-        </button>
-
-        <button
-          type="button"
-          className={workspace.secondary}
-          disabled={busy}
-          onClick={() => void fetchSessions({ append: false })}
-        >
-          <Icon name="refresh" size={14} />
-          {isId ? "Muat ulang" : "Refresh"}
-        </button>
-      </form>
+        <Tooltip content={isId ? "Muat ulang sesi" : "Refresh sessions"} side="top">
+          <button
+            type="button"
+            className={styles.iconActionBtn}
+            aria-label={isId ? "Muat ulang sesi" : "Refresh sessions"}
+            disabled={busy}
+            onClick={() => void fetchSessions({ status, actorType, lang, q, page })}
+          >
+            <Icon name="refresh" size={15} />
+          </button>
+        </Tooltip>
+      </div>
 
       <div className={styles.chatMonitorGrid}>
         <section className={styles.chatSessionList} aria-label={isId ? "Daftar sesi chat" : "Chat sessions"}>
-          {items.length ? (
+          {busy ? (
+            <ListRowsSkeleton label={isId ? "Memuat sesi chat…" : "Loading chat sessions…"} rows={5} compact />
+          ) : items.length ? (
             <>
               {items.map((item) => {
                 const actor = item.userEmail
@@ -203,6 +261,7 @@ export function SupportChatMonitor({
                     type="button"
                     className={`${workspace.panel} ${styles.chatSessionItem}`}
                     data-selected={selectedId === item.id ? "true" : undefined}
+                    aria-current={selectedId === item.id ? "true" : undefined}
                     onClick={() => void openSession(item.id)}
                   >
                     <div className={styles.chatSessionTop}>
@@ -227,16 +286,15 @@ export function SupportChatMonitor({
                   </button>
                 );
               })}
-              {nextCursor && (
-                <button
-                  type="button"
-                  className={workspace.secondary}
-                  disabled={busy}
-                  onClick={() => void fetchSessions({ cursor: nextCursor, append: true })}
-                >
-                  {busy ? (isId ? "Memuat..." : "Loading...") : (isId ? "Muat sesi lainnya" : "Load more sessions")}
-                </button>
-              )}
+              <StudioPagination
+                compact
+                local
+                page={pagination.page}
+                totalPages={pagination.totalPages}
+                total={pagination.total}
+                pageSize={pagination.limit}
+                itemCount={items.length}
+              />
             </>
           ) : (
             <AdminEmpty

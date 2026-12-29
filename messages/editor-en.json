@@ -1,4 +1,5 @@
 {
+  "episodeSynopsisPlaceholder": "Summarize what happens in this episode",
   "timeline": "Timeline",
   "media": "Media",
   "inspector": "Inspector",
@@ -137,6 +138,8 @@
   "processing": "Rendering",
   "completed": "Ready",
   "failed": "Render failed",
+  "cancelRender": "Cancel render",
+  "renderCancelled": "Render cancelled.",
   "renderLimit": "Check your plan’s render and storage limits.",
   "retryNetwork": "The server response was interrupted. Retry this request to check its status safely.",
   "pending": "Working…",
@@ -272,7 +275,7 @@
   "episodeTitlePlaceholder": "e.g. Episode 2: The Hidden Gate",
   "episodeSeason": "Season",
   "episodeNumber": "Episode number",
-  "episodeSynopsis": "Synopsis (optional)",
+  "episodeSynopsis": "Synopsis",
   "createAndOpen": "Create & open in Editor",
   "episodeLimitNotice": "Your current plan allows up to {limit} episode(s). Upgrade your plan to add more episodes.",
   "minimizePanel": "Minimize {panel}",
@@ -499,5 +502,7 @@
   "chromaEnabled": "Chroma key active",
   "shuttleKeys": "Shuttle reverse / stop / forward",
   "jumpMarkers": "Previous / next marker",
-  "loopRangeKeys": "Set loop In / Out"
+  "loopRangeKeys": "Set loop In / Out",
+  "autoCaptionApply": "Apply captions",
+  "autoCaptionProviderConsent": "Allow audio processing by AI provider"
 }

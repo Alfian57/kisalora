@@ -1,10 +1,13 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { Icon } from "@/app/studio-icon";
+import { ChatThreadSkeleton } from "@/app/studio-skeletons";
 import { Tooltip } from "@/app/studio-tooltip";
+import emblem from "@/public/brand/kisalora-emblem-transparent.png";
 import { SupportChatMessage } from "./support-chat-message";
 import css from "./support-chat-widget.module.css";
 
@@ -82,6 +85,7 @@ export function SupportChatWidget({ locale }: { locale: string }) {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(true);
   const [messages, setMessages] = useState<ChatMessage[]>(() => [welcomeMessage(isId)]);
   const hydratedRef = useRef(false);
 
@@ -125,7 +129,10 @@ export function SupportChatWidget({ locale }: { locale: string }) {
         }
       })
       .finally(() => {
-        if (active) hydratedRef.current = true;
+        if (active) {
+          hydratedRef.current = true;
+          setLoadingHistory(false);
+        }
       });
 
     return () => {
@@ -291,7 +298,7 @@ export function SupportChatWidget({ locale }: { locale: string }) {
           <header className={css.header}>
             <div className={css.headerIdentity}>
               <span className={css.avatar} aria-hidden="true">
-                <Icon name="chat" size={16} />
+                <Image src={emblem} alt="" width={28} height={28} className={css.avatarLogo} />
               </span>
               <div className={css.headerTitle}>
                 <strong>{isId ? "Bantuan Kisalora" : "Kisalora Support"}</strong>
@@ -329,7 +336,9 @@ export function SupportChatWidget({ locale }: { locale: string }) {
           </header>
 
           <div className={css.messages} aria-live="polite">
-            {messages.map((msg) => (
+            {loadingHistory ? (
+              <ChatThreadSkeleton label={isId ? "Memuat riwayat percakapan…" : "Loading conversation history…"} messages={2} />
+            ) : messages.map((msg) => (
               <div
                 key={msg.id}
                 className={`${css.bubble} ${msg.role === "user" ? css.user : css.assistant}`}

@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { Icon, type IconName } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import type { ConnectedEntityLink, EntityConnectionsBundle } from "@/modules/universe/connections";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { Still } from "./creative-ui";
 import { EntityPeekDrawer } from "./entity-peek-drawer";
 import styles from "./entity-connections.module.css";
@@ -77,7 +78,7 @@ export function EntityConnectionsPanel({
       </div>
 
       {total === 0 ? (
-        <p className={styles.empty}>{t("connectionsEmpty")}</p>
+        <StudioHubEmpty embedded headingLevel={3} icon="link" title={t("connectionsEmpty")} />
       ) : (
         groups.map((group) => (
           <div key={group.key} className={styles.group}>
@@ -97,8 +98,8 @@ export function EntityConnectionsPanel({
                 return (
                   <li key={`${item.entityType}-${item.id}-${item.relationLabel ?? ""}`} className={styles.row}>
                     <Link href={item.href} prefetch={false} className={styles.linkMain}>
-                      <span className={styles.thumb}>
-                        <Still id={item.imageId} alt={item.title} icon={entityIcon[item.entityType]} />
+                      <span className={styles.thumb} data-empty={!item.imageId || undefined}>
+                        <Still id={item.imageId} alt={item.title} icon={entityIcon[item.entityType]} size={18} />
                       </span>
                       <span className={styles.meta}>
                         <span className={styles.titleLine}>
@@ -120,16 +121,6 @@ export function EntityConnectionsPanel({
                         >
                           <Icon name="eye" size={14} />
                         </button>
-                      </Tooltip>
-                      <Tooltip content={t("openFullPage")} side="top">
-                        <Link
-                          href={item.href}
-                          prefetch={false}
-                          className={styles.iconBtn}
-                          aria-label={`${t("openFullPage")}: ${item.title}`}
-                        >
-                          <Icon name="arrowRight" size={14} />
-                        </Link>
                       </Tooltip>
                     </div>
                   </li>
@@ -175,7 +166,7 @@ export function SceneContextStrip({
           <Icon name="compass" size={14} />
           <span>{t("sceneContextTitle")}</span>
         </span>
-        <div className={styles.rowActions} style={{ gap: 8 }}>
+        <div className={styles.contextHeaderActions}>
           {aiHandoffHref && (
             <Tooltip content={t("sendToAi")} side="bottom">
               <Link href={aiHandoffHref} className={styles.aiHandoff}>

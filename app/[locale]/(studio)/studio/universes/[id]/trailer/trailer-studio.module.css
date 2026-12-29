@@ -1,0 +1,22 @@
+.workspace { display: grid; grid-template-rows: auto minmax(0, 1fr); align-content: start; overflow: hidden; }
+.headingGroup h1 { margin: 0; }
+.headingGroup p { margin: 2px 0 0; }
+.mediaSummary { color: var(--studio-muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.layout { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; align-items: start; padding: 16px; overflow: auto; }
+.card { min-width: 0; display: grid; gap: 14px; padding: 16px; }
+.presetGroup { display: grid; gap: 0.5rem; }
+.presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: 8px; }
+.preset { min-height: 40px; border: 1px solid var(--studio-border); border-radius: 8px; padding: 10px; background: var(--studio-bg); color: var(--studio-text); text-align: start; font-size: 13px; cursor: pointer; }
+.preset[aria-pressed="true"] { color: var(--studio-green); border-color: #3a604b; background: var(--studio-active); }
+.preset:hover:not(:disabled):not([aria-pressed="true"]) { border-color: #3a604b; background: var(--studio-raised); }
+.hint { min-height: 1.5em; color: var(--studio-muted); font-size: 12.5px; line-height: 1.5; margin: 0; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: 12px; }
+.toggles { display: flex; gap: 1rem; flex-wrap: wrap; }
+.toggleRow { display: flex; gap: 0.45rem; align-items: center; font-size: 0.88rem; cursor: pointer; }
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
+.historyTitle { margin: 0; font-size: 1rem; }
+.historyList { display: grid; gap: 0.65rem; }
+.historyItem { display: grid; gap: 4px; border: 1px solid var(--studio-border); border-radius: 10px; padding: 0.75rem; background: var(--studio-bg); }
+.historyMeta { margin-inline-start: auto; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.historyActions { margin-top: 0.5rem; }
+@media (max-width: 900px) { .layout { grid-template-columns: minmax(0, 1fr); } }

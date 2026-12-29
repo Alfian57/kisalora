@@ -1,10 +1,13 @@
 import "server-only";
-import { and, asc, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import { appSettings, generationModelCatalog } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { cachedRead, invalidateCacheTags } from "@/lib/cache/cache-service";
+import { CacheTag } from "@/lib/cache/tags";
 import { recordConfigAudit } from "@/modules/admin/audit";
-import { getModelRegistryEntry, type ModelProvider } from "@/modules/generation/model-registry";
+import { listCachedActiveModelRows } from "@/modules/generation/catalog-cache";
+import { getModelRegistryEntry, type ActiveAiProvider } from "@/modules/generation/model-registry";
 import { getLlmProviderMode, type LlmProviderMode } from "@/modules/generation/providers/llm";
 import {
   DEFAULT_SUPPORT_CHAT_SETTING,
@@ -34,11 +37,12 @@ export type SupportChatRuntimeModel =
       temperature: number;
     }
   | {
-      mode: "catalog" | "custom";
+      mode: "catalog";
       modelCode: string;
-      provider: ModelProvider;
+      provider: ActiveAiProvider;
       endpoint: string;
       displayName: string;
+      estimatedCostMicroUsd: number;
       maxOutputTokens: number;
       temperature: number;
     };
@@ -49,33 +53,32 @@ export type SupportChatAdminSummary = {
   llmProviderMode: LlmProviderMode;
 };
 
-const SETTINGS_CACHE_TTL_MS = 15_000;
-let cachedSetting: { at: number; settings: SupportChatSetting; updatedAt: string | null } | null = null;
-
 export function invalidateSupportChatSettingsCache() {
-  cachedSetting = null;
+  void invalidateCacheTags([CacheTag.supportSettings]);
 }
 
 export async function getSupportChatSettings(): Promise<SupportChatAdminSummary> {
   const llmProviderMode = getLlmProviderMode();
-  const now = Date.now();
-  if (cachedSetting && now - cachedSetting.at < SETTINGS_CACHE_TTL_MS) {
-    return {
-      settings: cachedSetting.settings,
-      updatedAt: cachedSetting.updatedAt,
-      llmProviderMode,
-    };
-  }
-
   try {
-    const [row] = await getDatabase()
-      .select({ value: appSettings.value, updatedAt: appSettings.updatedAt })
-      .from(appSettings)
-      .where(eq(appSettings.key, SUPPORT_CHAT_SETTING_KEY));
-    const settings = normalizeSupportChatSetting(row?.value);
-    const updatedAt = row?.updatedAt ? row.updatedAt.toISOString() : null;
-    cachedSetting = { at: now, settings, updatedAt };
-    return { settings, updatedAt, llmProviderMode };
+    const cached = await cachedRead({
+      namespace: "support",
+      key: "settings",
+      tags: [CacheTag.supportSettings],
+      ttlSeconds: 300,
+      staleSeconds: 60,
+      l1TtlSeconds: 15,
+      loader: async () => {
+        const [row] = await getDatabase()
+          .select({ value: appSettings.value, updatedAt: appSettings.updatedAt })
+          .from(appSettings)
+          .where(eq(appSettings.key, SUPPORT_CHAT_SETTING_KEY));
+        return {
+          settings: normalizeSupportChatSetting(row?.value),
+          updatedAt: row?.updatedAt ? row.updatedAt.toISOString() : null,
+        };
+      },
+    });
+    return { ...cached, llmProviderMode };
   } catch {
     return {
       settings: { ...DEFAULT_SUPPORT_CHAT_SETTING },
@@ -86,24 +89,22 @@ export async function getSupportChatSettings(): Promise<SupportChatAdminSummary>
 }
 
 export async function listActiveLlmModels() {
-  const rows = await getDatabase()
-    .select()
-    .from(generationModelCatalog)
-    .where(and(eq(generationModelCatalog.active, true), eq(generationModelCatalog.kind, "llm")))
-    .orderBy(asc(generationModelCatalog.sortOrder), asc(generationModelCatalog.code));
+  const rows = await listCachedActiveModelRows(getDatabase());
 
-  return rows.map((row) => {
-    const registry = getModelRegistryEntry(row.code);
-    return {
-      code: row.code,
-      displayName: row.displayName || registry?.displayName || row.code,
-      provider: row.provider || registry?.provider || "openrouter",
-      endpoint: row.endpoint || registry?.endpoint || "",
-      tier: row.tier || registry?.tier || "draft",
-      enabled: row.enabled,
-      estimatedCostMicroUsd: row.estimatedCostMicroUsd || registry?.estimatedCostMicroUsd || 0,
-    };
-  });
+  return rows
+    .filter((row) => row.kind === "llm" && (row.provider === "vertex" || row.provider === "alibaba"))
+    .map((row) => {
+      const registry = getModelRegistryEntry(row.code);
+      return {
+        code: row.code,
+        displayName: row.displayName || registry?.displayName || row.code,
+        provider: row.provider,
+        endpoint: row.endpoint || registry?.endpoint || "",
+        tier: row.tier || registry?.tier || "draft",
+        enabled: row.enabled,
+        estimatedCostMicroUsd: row.estimatedCostMicroUsd || registry?.estimatedCostMicroUsd || 0,
+      };
+    });
 }
 
 export async function resolveSupportChatRuntimeModel(): Promise<SupportChatRuntimeModel> {
@@ -117,19 +118,7 @@ export async function resolveSupportChatRuntimeModel(): Promise<SupportChatRunti
     };
   }
 
-  if (settings.mode === "custom" && settings.customModelEndpoint) {
-    return {
-      mode: "custom",
-      modelCode: "support-custom",
-      provider: "openrouter",
-      endpoint: settings.customModelEndpoint,
-      displayName: settings.customModelEndpoint,
-      maxOutputTokens: settings.maxOutputTokens,
-      temperature: settings.temperature,
-    };
-  }
-
-  const targetCode = settings.modelCode ?? DEFAULT_SUPPORT_CHAT_SETTING.modelCode ?? "llm-deepseek-v3";
+  const targetCode = settings.modelCode ?? DEFAULT_SUPPORT_CHAT_SETTING.modelCode ?? "llm-qwen-flash";
   try {
     const [catalogRow] = await getDatabase()
       .select()
@@ -141,14 +130,15 @@ export async function resolveSupportChatRuntimeModel(): Promise<SupportChatRunti
           eq(generationModelCatalog.kind, "llm"),
         ),
       );
-    if (catalogRow) {
+    if (catalogRow && (catalogRow.provider === "vertex" || catalogRow.provider === "alibaba")) {
       const reg = getModelRegistryEntry(catalogRow.code);
       return {
         mode: "catalog",
         modelCode: catalogRow.code,
-        provider: catalogRow.provider || reg?.provider || "openrouter",
-        endpoint: catalogRow.endpoint || reg?.endpoint || "deepseek/deepseek-chat-v3",
+        provider: catalogRow.provider,
+        endpoint: catalogRow.endpoint || reg?.endpoint || "qwen-3.8-flash",
         displayName: catalogRow.displayName || reg?.displayName || catalogRow.code,
+        estimatedCostMicroUsd: catalogRow.estimatedCostMicroUsd || reg?.estimatedCostMicroUsd || 1000,
         maxOutputTokens: settings.maxOutputTokens,
         temperature: settings.temperature,
       };
@@ -159,15 +149,16 @@ export async function resolveSupportChatRuntimeModel(): Promise<SupportChatRunti
 
   const fallbackEntry =
     getModelRegistryEntry(targetCode) ??
-    getModelRegistryEntry("llm-deepseek-v3");
+    getModelRegistryEntry("llm-qwen-flash");
   const entry = fallbackEntry && fallbackEntry.kind === "llm" ? fallbackEntry : null;
 
   return {
     mode: "catalog",
-    modelCode: entry?.code ?? "llm-deepseek-v3",
-    provider: entry?.provider ?? "openrouter",
-    endpoint: entry?.endpoint ?? "deepseek/deepseek-chat-v3",
-    displayName: entry?.displayName ?? "DeepSeek V3",
+    modelCode: entry?.code ?? "llm-qwen-flash",
+    provider: entry?.provider ?? "alibaba",
+    endpoint: entry?.endpoint ?? "qwen-3.8-flash",
+    displayName: entry?.displayName ?? "Qwen 3.8 Flash",
+    estimatedCostMicroUsd: entry?.estimatedCostMicroUsd ?? 1000,
     maxOutputTokens: settings.maxOutputTokens,
     temperature: settings.temperature,
   };
@@ -182,9 +173,7 @@ export async function updateSupportChatSettings(
 
   const nextValue: SupportChatSetting = {
     mode: input.mode,
-    modelCode: input.mode === "catalog" ? (input.modelCode ?? null) : (input.modelCode ?? null),
-    customModelEndpoint:
-      input.mode === "custom" ? (input.customModelEndpoint?.trim() ?? null) : null,
+    modelCode: input.mode === "catalog" ? (input.modelCode ?? null) : null,
     maxOutputTokens: input.maxOutputTokens,
     temperature: normalizedTemperature,
   };
@@ -195,7 +184,11 @@ export async function updateSupportChatSettings(
         throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
       }
       const [catalogRow] = await tx
-        .select({ code: generationModelCatalog.code, kind: generationModelCatalog.kind })
+        .select({
+          code: generationModelCatalog.code,
+          kind: generationModelCatalog.kind,
+          provider: generationModelCatalog.provider,
+        })
         .from(generationModelCatalog)
         .where(
           and(
@@ -203,7 +196,11 @@ export async function updateSupportChatSettings(
             eq(generationModelCatalog.active, true),
           ),
         );
-      if (!catalogRow || catalogRow.kind !== "llm") {
+      if (
+        !catalogRow
+        || catalogRow.kind !== "llm"
+        || (catalogRow.provider !== "vertex" && catalogRow.provider !== "alibaba")
+      ) {
         throw new ApiError(400, "INVALID_SUPPORT_MODEL", "errors.validation");
       }
     }
@@ -237,9 +234,7 @@ export async function updateSupportChatSettings(
     const targetLabel =
       nextValue.mode === "rag_only"
         ? "rag_only"
-        : nextValue.mode === "custom"
-          ? `custom:${nextValue.customModelEndpoint}`
-          : `catalog:${nextValue.modelCode}`;
+        : `catalog:${nextValue.modelCode}`;
 
     await recordConfigAudit(tx, {
       actorUserId: actorId,
@@ -257,7 +252,7 @@ export async function updateSupportChatSettings(
     };
   });
 
-  invalidateSupportChatSettingsCache();
+  await invalidateCacheTags([CacheTag.supportSettings]);
   return {
     ...result,
     llmProviderMode: getLlmProviderMode(),

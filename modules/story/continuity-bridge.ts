@@ -356,3 +356,51 @@ export function analyzeSceneTransition(
     suggestedBridgeShot,
   };
 }
+
+export type RuleOfTwoPropFinding = {
+  propVersionId: string;
+  recordId: string;
+  title: string;
+  appearanceCount: number;
+  hasApprovedSheet: boolean;
+  needsPropSheet: boolean;
+};
+
+/**
+ * Rule of 2+ Props Audit: any prop appearing in 2 or more shots across a story
+ * MUST have an approved multi-angle prop sheet to prevent hand-merging and shape morphing.
+ */
+export function auditRuleOfTwoProps(input: {
+  shotPropVersionIds: ReadonlyArray<ReadonlyArray<string>>;
+  propCatalog: ReadonlyArray<{
+    versionId: string;
+    recordId: string;
+    title: string;
+    referenceId: string | null;
+    approvedAt: Date | string | null;
+  }>;
+}): RuleOfTwoPropFinding[] {
+  const counts = new Map<string, number>();
+  for (const propList of input.shotPropVersionIds) {
+    const uniqueInShot = new Set(propList);
+    for (const id of uniqueInShot) {
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+  }
+  const byVersion = new Map(input.propCatalog.map((p) => [p.versionId, p]));
+  const findings: RuleOfTwoPropFinding[] = [];
+  for (const [propVersionId, appearanceCount] of counts.entries()) {
+    if (appearanceCount < 2) continue;
+    const meta = byVersion.get(propVersionId);
+    const hasApprovedSheet = Boolean(meta?.referenceId && meta?.approvedAt);
+    findings.push({
+      propVersionId,
+      recordId: meta?.recordId ?? propVersionId,
+      title: meta?.title ?? "Unnamed Prop",
+      appearanceCount,
+      hasApprovedSheet,
+      needsPropSheet: !hasApprovedSheet,
+    });
+  }
+  return findings.sort((a, b) => Number(b.needsPropSheet) - Number(a.needsPropSheet) || b.appearanceCount - a.appearanceCount);
+}

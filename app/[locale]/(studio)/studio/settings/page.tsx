@@ -1,15 +1,16 @@
 import Link from "next/link";
-import { and, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, gt, isNull } from "drizzle-orm";
 import { getLocale, getMessages } from "next-intl/server";
-import { Icon } from "@/app/studio-icon";
+import styles from "@/app/workspace.module.css";
 import { getDatabase } from "@/db/client";
-import { exportJobs } from "@/db/schema";
+import { exportJobs, marketplaceListings, mockSubscriptions, plans } from "@/db/schema";
 import { requireAccount } from "@/lib/auth/session";
 import { userAvatarUrl } from "@/modules/asset/avatar";
 import { listMcpTokens, type McpTokenSummary } from "@/modules/mcp/tokens";
-import styles from "@/app/workspace.module.css";
+import { StudioHubHeader } from "../hub/studio-hub-ui";
 import { AccountPrivacyPanel } from "./account-privacy-panel";
 import { ProfileForm } from "./profile-form";
+import css from "./settings.module.css";
 
 function countActiveTokens(tokens: McpTokenSummary[]) {
   const now = Date.now();
@@ -25,9 +26,10 @@ export default async function SettingsPage() {
   ]);
   const isId = locale === "id";
   const account = await requireAccount(locale);
-  const [tokens, accountExports] = await Promise.all([
+  const db = getDatabase();
+  const [tokens, accountExports, activeSubs, [soldListings]] = await Promise.all([
     listMcpTokens(account.id),
-    getDatabase()
+    db
       .select({
         id: exportJobs.id,
         status: exportJobs.status,
@@ -38,19 +40,44 @@ export default async function SettingsPage() {
       .from(exportJobs)
       .where(and(eq(exportJobs.ownerUserId, account.id), eq(exportJobs.kind, "account_export")))
       .orderBy(desc(exportJobs.createdAt))
-      .limit(5),
+      .limit(50),
+    db
+      .select({
+        planCode: plans.code,
+        cancelAtPeriodEnd: mockSubscriptions.cancelAtPeriodEnd,
+      })
+      .from(mockSubscriptions)
+      .innerJoin(plans, eq(plans.id, mockSubscriptions.planId))
+      .where(and(eq(mockSubscriptions.ownerUserId, account.id), isNull(mockSubscriptions.endedAt))),
+    db
+      .select({ total: count() })
+      .from(marketplaceListings)
+      .where(and(eq(marketplaceListings.sellerUserId, account.id), gt(marketplaceListings.purchaseCount, 0))),
   ]);
+  const activePaidSub = activeSubs.find((sub) => sub.planCode !== "explorer" && !sub.cancelAtPeriodEnd) ?? null;
+  const soldListingsCount = Number(soldListings?.total ?? 0);
   const activeTokens = countActiveTokens(tokens);
 
   return (
-    <>
-      <h1 className={styles.title}>{copy.settings}</h1>
-      <p className={styles.intro}>{account.email}</p>
-      <div style={{ display: "grid", gap: 20, maxWidth: "48rem" }}>
-        <section className={styles.panel} aria-label={copy.settings}>
+    <div className={css.page}>
+      <StudioHubHeader
+        title={copy.settings}
+        description={isId
+          ? "Kelola profil, bahasa antarmuka, integrasi MCP, dan privasi akunmu."
+          : "Manage your profile, interface language, MCP access, and account privacy."}
+      />
+
+      <div className={css.sections}>
+        <section className={css.card} aria-labelledby="settings-profile-heading">
+          <div className={css.cardHeaderCopy}>
+            <h2 id="settings-profile-heading" className={css.sectionTitle}>
+              {isId ? "Profil" : "Profile"}
+            </h2>
+          </div>
           <ProfileForm
             account={{
               name: account.name,
+              email: account.email,
               locale: account.locale,
               avatarUrl: userAvatarUrl(account.id, account.image),
             }}
@@ -60,36 +87,42 @@ export default async function SettingsPage() {
         </section>
 
         <section
-          className={styles.panel}
-          aria-label={isId ? "Setup MCP & Personal Token" : "MCP Setup & Personal Tokens"}
-          style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 14 }}
+          className={css.card}
+          aria-labelledby="settings-mcp-heading"
         >
-          <div style={{ display: "grid", gap: 4, minWidth: 0, flex: "1 1 18rem" }}>
-            <h2 style={{ margin: 0, fontSize: "1.05rem", display: "flex", alignItems: "center", gap: 8 }}>
-              <Icon name="network" size={18} />
-              <span>{isId ? "Setup MCP & Personal Token" : "MCP Setup & Personal Tokens"}</span>
-            </h2>
-            <p style={{ margin: 0, opacity: 0.8, fontSize: "0.86rem" }}>
-              {isId
-                ? `Hubungkan Claude Code, Codex CLI, atau Antigravity dengan auto-fill personal token (${activeTokens} token aktif).`
-                : `Connect Claude Code, Codex CLI, or Antigravity with automatic personal token fill (${activeTokens} active tokens).`}
-            </p>
+          <div className={css.cardHeader}>
+            <div className={css.cardHeaderCopy}>
+              <h2 id="settings-mcp-heading" className={css.sectionTitle}>
+                {isId ? "Setup MCP & Personal Token" : "MCP Setup & Personal Tokens"}
+              </h2>
+              <p className={css.muted}>
+                {isId
+                  ? "Hubungkan agen AI eksternal ke proyek Kisalora memakai token akses personal."
+                  : "Connect external AI agents to your Kisalora universes with personal access tokens."}
+              </p>
+              <span className={css.tokenStatus} data-active={activeTokens > 0 || undefined}>
+                {isId
+                  ? `${activeTokens} token aktif`
+                  : `${activeTokens} active ${activeTokens === 1 ? "token" : "tokens"}`}
+              </span>
+            </div>
+            <Link className={styles.secondary} href={`/${locale}/studio/mcp`}>
+              {isId ? "Buka Setup MCP" : "Open MCP Setup"}
+            </Link>
           </div>
-          <Link className={styles.primary} href={`/${locale}/studio/mcp`} style={{ minWidth: "10.5rem" }}>
-            <Icon name="network" size={15} />
-            <span>{isId ? "Buka Setup MCP" : "Open MCP Setup"}</span>
-          </Link>
         </section>
 
         <AccountPrivacyPanel
           copy={accountPrivacy}
           locale={locale}
+          activePaidPlan={activePaidSub?.planCode ?? null}
+          soldListingsCount={soldListingsCount}
           initialExports={accountExports.map((row) => ({
             ...row,
             createdAt: row.createdAt.toISOString(),
           }))}
         />
       </div>
-    </>
+    </div>
   );
 }

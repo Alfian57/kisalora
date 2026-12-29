@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import { FieldCaption } from "@/app/form-fields";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
 import dialogStyles from "@/app/dialog.module.css";
 import {
   relationshipCategories,
@@ -43,7 +43,6 @@ const builtinCatSet = new Set<string>(relationshipCategories);
 
 export function RelationshipDialog({ universeId, creativeConfig, characters, stories, seed, onClose, onSaved }: DialogProps) {
   const t = useTranslations("relationships");
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const editing = seed?.editing;
   const catOptions = [
     ...relationshipCategories.map((cat) => ({ value: cat, label: t(`categories.${cat}`) })),
@@ -67,16 +66,6 @@ export function RelationshipDialog({ universeId, creativeConfig, characters, sto
   const [storyLinks, setStoryLinks] = useState<RelationshipStoryLink[]>(editing?.storyLinks ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    const el = dialogRef.current;
-    if (!el) return;
-    if (seed) {
-      if (!el.open) el.showModal();
-    } else if (el.open) {
-      el.close();
-    }
-  }, [seed]);
 
   function swap() {
     setSourceId(targetId);
@@ -149,8 +138,8 @@ export function RelationshipDialog({ universeId, creativeConfig, characters, sto
   }
 
   return (
-    <WorkspaceDialog
-      ref={dialogRef}
+    <StudioActionDialog
+      open={Boolean(seed)}
       wide
       busy={busy}
       title={editing ? t("edit") : t("add")}
@@ -158,21 +147,26 @@ export function RelationshipDialog({ universeId, creativeConfig, characters, sto
     >
       <form className={css.formGrid} onSubmit={handleSubmit}>
         <div className={css.pairPicker}>
-          <div className={css.pairPickerHead}>
-            <FieldCaption required>{t("sourceCharacter")} → {t("targetCharacter")}</FieldCaption>
-            <Tooltip content={t("swapCharacters")} wrapDisabled>
-              <button type="button" className={`${css.btn} ${css.pairSwapBtn}`} onClick={swap} disabled={busy}
-                aria-label={t("swapCharacters")}>
-                <Icon name="swap" size={13} />{t("swapCharacters")}
-              </button>
-            </Tooltip>
+          <div className={css.twoCol}>
+            <label className={css.field}>
+              <FieldCaption required>{t("sourceCharacter")}</FieldCaption>
+              <select required value={sourceId} onChange={(e) => setSourceId(e.target.value)} disabled={busy}>
+                {characters.map((ch) => <option key={ch.id} value={ch.id}>{ch.name}</option>)}
+              </select>
+            </label>
+            <label className={css.field}>
+              <FieldCaption required>{t("targetCharacter")}</FieldCaption>
+              <select required value={targetId} onChange={(e) => setTargetId(e.target.value)} disabled={busy}>
+                {characters.map((ch) => <option key={ch.id} value={ch.id}>{ch.name}</option>)}
+              </select>
+            </label>
           </div>
-          <select required aria-label={t("sourceCharacter")} value={sourceId} onChange={(e) => setSourceId(e.target.value)} disabled={busy}>
-            {characters.map((ch) => <option key={ch.id} value={ch.id}>{ch.name}</option>)}
-          </select>
-          <select required aria-label={t("targetCharacter")} value={targetId} onChange={(e) => setTargetId(e.target.value)} disabled={busy}>
-            {characters.map((ch) => <option key={ch.id} value={ch.id}>{ch.name}</option>)}
-          </select>
+          <div className={css.pairPickerHead}>
+            <span />
+            <button type="button" className={`${css.btn} ${css.pairSwapBtn}`} onClick={swap} disabled={busy}>
+              <Icon name="swap" size={13} />{t("swapCharacters")}
+            </button>
+          </div>
         </div>
 
         <div className={css.twoCol}>
@@ -189,29 +183,33 @@ export function RelationshipDialog({ universeId, creativeConfig, characters, sto
         </div>
 
         <div className={css.twoCol}>
-          <label className={css.field}>
-            <FieldCaption required>{t("category")}</FieldCaption>
-            <select value={category} onChange={(e) => setCategory(e.target.value)} disabled={busy}>
-              {catOptions.map((cat) => (
-                <option key={cat.value} value={cat.value}>{cat.label}</option>
-              ))}
-              <option value="__custom__">+ {t("customCategoryOption")}</option>
-            </select>
+          <div className={css.field}>
+            <label>
+              <FieldCaption required>{t("category")}</FieldCaption>
+              <select required value={category} onChange={(e) => setCategory(e.target.value)} disabled={busy}>
+                {catOptions.map((cat) => (
+                  <option key={cat.value} value={cat.value}>{cat.label}</option>
+                ))}
+                <option value="__custom__">{t("customCategoryOption")}</option>
+              </select>
+            </label>
             {category === "__custom__" && (
-              <input
-                value={customCategory}
-                maxLength={48}
-                required
-                disabled={busy}
-                placeholder={t("customCategoryPlaceholder")}
-                aria-label={t("customCategoryOption")}
-                onChange={(e) => setCustomCategory(e.target.value)}
-              />
+              <label>
+                <FieldCaption required>{t("customCategoryOption")}</FieldCaption>
+                <input
+                  value={customCategory}
+                  maxLength={48}
+                  required
+                  disabled={busy}
+                  placeholder={t("customCategoryPlaceholder")}
+                  onChange={(e) => setCustomCategory(e.target.value)}
+                />
+              </label>
             )}
-          </label>
+          </div>
           <label className={css.field}>
             <FieldCaption required>{t("direction")}</FieldCaption>
-            <select value={direction} onChange={(e) => setDirection(e.target.value as RelationshipDirection)} disabled={busy}>
+            <select required value={direction} onChange={(e) => setDirection(e.target.value as RelationshipDirection)} disabled={busy}>
               {relationshipDirections.map((dir) => (
                 <option key={dir} value={dir}>{t(`directions.${dir}`)}</option>
               ))}
@@ -222,7 +220,7 @@ export function RelationshipDialog({ universeId, creativeConfig, characters, sto
         <div className={css.twoCol}>
           <label className={css.field}>
             <FieldCaption required>{t("status")}</FieldCaption>
-            <select value={status} onChange={(e) => setStatus(e.target.value as RelationshipStatus)} disabled={busy}>
+            <select required value={status} onChange={(e) => setStatus(e.target.value as RelationshipStatus)} disabled={busy}>
               {relationshipStatuses.map((st) => (
                 <option key={st} value={st}>{t(`statuses.${st}`)}</option>
               ))}
@@ -230,7 +228,7 @@ export function RelationshipDialog({ universeId, creativeConfig, characters, sto
           </label>
           <label className={css.field}>
             <FieldCaption required>{t("strength")}</FieldCaption>
-            <select value={String(strength)} onChange={(e) => setStrength(Number(e.target.value))} disabled={busy}>
+            <select required value={String(strength)} onChange={(e) => setStrength(Number(e.target.value))} disabled={busy}>
               {([1, 2, 3, 4, 5] as const).map((level) => (
                 <option key={level} value={level}>{t(`strengthLevels.${level}`)}</option>
               ))}
@@ -248,22 +246,18 @@ export function RelationshipDialog({ universeId, creativeConfig, characters, sto
             placeholder={t("descriptionPlaceholder")}
             disabled={busy}
           />
-          <span className={css.fieldMeta}>
-            <span />
-            <span>{description.length} / 6000</span>
-          </span>
         </label>
 
         <div className={css.sectionBlock}>
           <div className={css.bondRowTop}>
-            <span className={css.sectionLabel}>{t("storyLinks")}</span>
+            <FieldCaption>{t("storyLinks")}</FieldCaption>
             {stories.length > 0 && storyLinks.length < 50 && (
               <button type="button" className={css.btn} onClick={addMoment} disabled={busy}>
                 <Icon name="plus" size={14} />{t("addStoryLink")}
               </button>
             )}
           </div>
-          {!stories.length && <small style={{ color: "var(--studio-muted)" }}>{t("noStories")}</small>}
+          {!stories.length && <small className={css.bondRowSub}>{t("noStories")}</small>}
           {storyLinks.map((link, index) => (
             <div key={index} className={css.storyRow}>
               <select
@@ -281,6 +275,7 @@ export function RelationshipDialog({ universeId, creativeConfig, characters, sto
                 {stories.map((st) => <option key={st.value} value={st.value}>{st.label}</option>)}
               </select>
               <input
+                aria-label={t("momentPlaceholder")}
                 className={css.searchInput}
                 style={{ paddingInlineStart: 10 }}
                 maxLength={600}
@@ -318,6 +313,6 @@ export function RelationshipDialog({ universeId, creativeConfig, characters, sto
           </button>
         </div>
       </form>
-    </WorkspaceDialog>
+    </StudioActionDialog>
   );
 }

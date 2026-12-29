@@ -11,8 +11,10 @@ import type { mediaIndex } from "@/modules/asset/service";
 import type { Person } from "../../reference-data";
 import { GenerateImage, type GeneratorOptions } from "../../assets/generate-image";
 import { CreativeAction } from "../../creative-controls";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { Still } from "../../creative-ui";
 import { FollowTakes, Review } from "./shot-review";
+import { ShotPreviewActions } from "./shot-preview-actions";
 import { TakeSelection } from "./take-selection";
 import { DialogueEditor } from "./dialogue-editor";
 import type { Board, Shot } from "./shot-form";
@@ -34,10 +36,21 @@ export async function ShotStage({ actorId, path, editable, story, shot, people, 
   const [t, ai, copy, check, jobs, voiceProfiles] = await Promise.all([
     getTranslations("production"), getTranslations("aiStudio"), getMessages(), readContinuity(actorId, shot.id), generatedTakes(actorId, story.universeId, shot.id), listVoiceProfiles(actorId, story.universeId),
   ]);
-  const selected = shot.production.videoId ?? shot.production.pictureId;
+  const selected =
+    shot.production.videoId
+    ?? shot.production.pictureId
+    ?? shot.production.previewVideoId
+    ?? shot.production.previewPictureId;
   const preview = media.find((row) => row.id === selected);
   const cast = people.filter((person) => castIds(shot).includes(person.versionId));
-  const takes = new Set([shot.production.pictureId, shot.production.videoId, ...shot.production.takeIds ?? [], ...jobs.map((job) => job.assetId)]);
+  const takes = new Set([
+    shot.production.pictureId,
+    shot.production.videoId,
+    shot.production.previewPictureId,
+    shot.production.previewVideoId,
+    ...shot.production.takeIds ?? [],
+    ...jobs.map((job) => job.assetId),
+  ]);
   const available = media.filter((item) => takes.has(item.id));
   const audio = media.filter((item) => !item.archivedAt && item.approvedAt && item.assetType === "audio").map((item) => ({
     value: item.id, label: item.title || item.originalName || item.id,
@@ -45,7 +58,22 @@ export async function ShotStage({ actorId, path, editable, story, shot, people, 
   const assetPath = studioPath(path, "assets");
   return <div className={css.stack}>
     {!voiceMode && (preview ? <Frame asset={preview} title={shot.title} /> :
-      <Link className={css.viewer} href={assetPath}><span className={css.row}><Icon name="image" />{t("noMedia")}</span></Link>)}
+      <Link className={css.viewer} href={assetPath}>
+        <StudioHubEmpty embedded headingLevel={3} icon="image" title={t("noMedia")} />
+      </Link>)}
+    {!voiceMode && (
+      <ShotPreviewActions
+        shotId={shot.id}
+        shotPrompt={shot.visualPrompt || shot.action || shot.title}
+        pictureId={shot.production.pictureId}
+        videoId={shot.production.videoId}
+        previewPictureId={shot.production.previewPictureId}
+        previewVideoId={shot.production.previewVideoId}
+        editable={editable}
+        canGenerate={Boolean(generator)}
+        provider={generator?.provider ?? "mock"}
+      />
+    )}
     {editable ? <DialogueEditor key={`dialogue-${shot.id}`} lines={shot.dialogue} shotId={shot.id} storyId={story.id} shotTitle={shot.title}
       storyLanguage={story.language} shotDurationMs={shot.durationMs} initialOpen={voiceMode}
       copy={{ ...copy.dialogue, fieldPlaceholder: copy.storyEditor.fieldPlaceholder }} audio={audio} generator={generator}
@@ -54,9 +82,10 @@ export async function ShotStage({ actorId, path, editable, story, shot, people, 
         const active = linked?.versions.find((version) => version.id === linked.activeVersionId && version.approvedAt);
         return { name, code: active && linked ? linked.code : profile.voiceProfileCode ?? "default", version: active?.version ?? profile.voiceProfileVersion ?? 1 };
       })} />
-      : shot.dialogue.map((line) => <section key={line.id} className={css.tight}><p><strong>{line.speaker}</strong> · {line.text}</p>
+      : shot.dialogue.length > 0 ? shot.dialogue.map((line) => <section key={line.id} className={css.tight}><p><strong>{line.speaker}</strong> · {line.text}</p>
         <small>{line.startMs}–{line.endMs} ms · {line.spokenLanguage}</small>
-        {line.audioId && <audio controls preload="none" aria-label={line.speaker} src={`/api/v1/assets/${line.audioId}/content`} />}</section>)}
+        {line.audioId && <audio controls preload="none" aria-label={line.speaker} src={`/api/v1/assets/${line.audioId}/content`} />}</section>)
+      : <StudioHubEmpty embedded headingLevel={3} icon="mic" title={copy.dialogue.title} description={copy.dialogue.empty} />}
     <Review shotId={shot.id} warnings={check.warnings} editable={editable} />
     <details><summary>{t("context")}</summary><p className={css.text}>{check.prompt}</p></details>
     {generator && <GenerateImage {...generator} previousTailFrameId={check.previousTailFrameId ?? undefined} key={`generator-${shot.id}`} />}
@@ -69,7 +98,7 @@ export async function ShotStage({ actorId, path, editable, story, shot, people, 
     {jobs.some((job) => !terminalStatuses.has(job.status)) && <FollowTakes />}
     {jobs.length > 0 && <div className={css.tight}>
       {jobs.slice(-5).reverse().map((job) => <p className={css.muted} key={job.jobId}>
-        {job.code} · {job.provider === "mock" ? copy.generation.mock : copy.generation.providerFal} · {copy.generation.status[job.status]} · {copy.generation.cost} {job.credits}
+        {job.code} · {job.provider === "mock" ? copy.generation.mock : copy.generation.providerElevenLabs} · {copy.generation.status[job.status]} · {copy.generation.cost} {job.credits}
       </p>)}
     </div>}
     {available.length > 0 && <>

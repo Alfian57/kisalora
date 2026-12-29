@@ -1,4 +1,5 @@
 {
+  "relatedRecord": "Entri terkait",
   "title": "Detail Mendalam Dunia",
   "subtitle": "Dapat disunting kapan saja — jelaskan setiap aspek entri dunia secara terstruktur.",
   "edit": "Sunting detail",
@@ -26,7 +27,7 @@
   "addRelation": "Hubungkan entri dunia",
   "relationLabel": "Label hubungan",
   "relationLabelPlaceholder": "mis. Menguasai, Berdiri saat, Menangkal",
-  "relationNotes": "Catatan (opsional)",
+  "relationNotes": "Catatan",
   "conflictError": "Data telah diubah di tempat lain. Muat ulang untuk versi terbaru.",
   "saveFailed": "Gagal menyimpan detail. Coba lagi.",
   "customCategoryOption": "+ Kategori kustom…",

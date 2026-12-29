@@ -1,15 +1,15 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, count, eq, gte, inArray, isNotNull, isNull } from "drizzle-orm";
 import sharp from "sharp";
 import { getDatabase } from "@/db/client";
 import {
+  aiProviderSpendLedger,
+  characterReferenceSlots,
   characterVersions,
   characters,
   locations,
   generationQuotes,
-  generationJobs,
   locationVersions,
   scenes,
   shots,
@@ -18,12 +18,24 @@ import {
   universes,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { cacheGetRaw, cacheSetRaw } from "@/lib/cache/cache-service";
+import { hashCachePart } from "@/lib/cache/tags";
 import { materializeAsset } from "@/modules/asset/storage";
 import { sampleVideoQuality, type VideoQualityIssue } from "./video-quality";
 import { getAssetStorage, userMediaObjectKey } from "@/modules/asset/storage-adapter";
 import { lockVerifiedOwner } from "@/modules/credit/ledger";
-import { llmBudgetQuote, reserveProviderBudget } from "@/modules/generation/budget";
-import { getLlmProviderMode } from "@/modules/generation/providers/llm";
+import {
+  calculateLlmActualMicroUsd,
+  commitProviderSpendById,
+  llmBudgetQuote,
+  releaseProviderSpendById,
+  reserveProviderSpend,
+} from "@/modules/generation/budget";
+import { getModelRegistryEntry } from "@/modules/generation/model-registry";
+import { getEffectiveProviderConfig } from "@/modules/generation/providers/config-store";
+import { extractJsonObject, generateLlmCompletion, getLlmProviderMode } from "@/modules/generation/providers/llm";
+import type { LlmImageInput } from "@/modules/generation/providers/types";
+import { resolveCurrentMonthlyWindow } from "@/modules/plans/catalog";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { getUniverseRole, universeAccessCondition } from "@/modules/universe/service";
 
@@ -34,6 +46,19 @@ export type VisualConsistencyMetric = {
   paletteScore: number;
   lightingScore: number;
   aspectAligned: boolean;
+};
+
+export type SlopTierVerdict = {
+  passed: boolean;
+  issues: string[];
+};
+
+export type ThreeTierSlopAudit = {
+  tier1Integrity: SlopTierVerdict;
+  tier2Logic: SlopTierVerdict;
+  tier3Cinema: SlopTierVerdict;
+  priorityFixTier: 1 | 2 | 3 | null;
+  fixFirstSummary: string;
 };
 
 export type VisualConsistencyReport = {
@@ -47,7 +72,76 @@ export type VisualConsistencyReport = {
   comparisons: VisualConsistencyMetric[];
   recommendations: string[];
   videoQuality?: { status: "sampled" | "mock" | "unavailable"; issues: VideoQualityIssue[] };
+  slopAudit?: ThreeTierSlopAudit;
 };
+
+/**
+ * Bottom-Up 3-Tier AI Slop QA Evaluator:
+ * Tier 1 (Integrity: physics/morph/freeze/snap) -> Tier 2 (Logic: continuity/cast/props) -> Tier 3 (Cinema: lighting/palette/framing).
+ * Enforces fixing the lowest failing tier FIRST before spending credits on aesthetics.
+ */
+export function evaluateThreeTierSlopAudit(input: {
+  videoIssues?: VideoQualityIssue[];
+  continuityIssueMessages?: string[];
+  paletteScore: number | null;
+  lightingScore: number | null;
+  aspectMisaligned?: boolean;
+  overallIdentityScore?: number | null;
+}): ThreeTierSlopAudit {
+  const tier1Issues: string[] = [];
+  for (const issue of input.videoIssues ?? []) {
+    if (issue === "frozenEnding") tier1Issues.push("Frozen ending detected: motion stalled before clip end.");
+    else if (issue === "endFrameSnap") tier1Issues.push("Abrupt end-frame snap/morph detected at clip boundary.");
+  }
+  if (typeof input.overallIdentityScore === "number" && input.overallIdentityScore < 55) {
+    tier1Issues.push(`Severe visual/identity drift detected (${input.overallIdentityScore}/100).`);
+  }
+
+  const tier2Issues = [...(input.continuityIssueMessages ?? [])];
+
+  const tier3Issues: string[] = [];
+  if ((input.videoIssues ?? []).includes("lightingShift")) {
+    tier3Issues.push("Unmotivated lighting shift inside clip.");
+  }
+  if (typeof input.lightingScore === "number" && input.lightingScore < 65) {
+    tier3Issues.push(`Lighting/contrast mismatch against reference (${input.lightingScore}/100).`);
+  }
+  if (typeof input.paletteScore === "number" && input.paletteScore < 65) {
+    tier3Issues.push(`Color palette drift against scene reference (${input.paletteScore}/100); run 0-cr Color Match.`);
+  }
+  if (input.aspectMisaligned) {
+    tier3Issues.push("Aspect ratio framing mismatch against approved reference.");
+  }
+
+  const tier1Integrity: SlopTierVerdict = { passed: tier1Issues.length === 0, issues: tier1Issues };
+  const tier2Logic: SlopTierVerdict = { passed: tier2Issues.length === 0, issues: tier2Issues };
+  const tier3Cinema: SlopTierVerdict = { passed: tier3Issues.length === 0, issues: tier3Issues };
+
+  const priorityFixTier: 1 | 2 | 3 | null = !tier1Integrity.passed
+    ? 1
+    : !tier2Logic.passed
+      ? 2
+      : !tier3Cinema.passed
+        ? 3
+        : null;
+
+  const fixFirstSummary =
+    priorityFixTier === 1
+      ? `Fix Tier 1 (Integrity) first: ${tier1Issues[0]}`
+      : priorityFixTier === 2
+        ? `Fix Tier 2 (Story Logic) before aesthetics: ${tier2Issues[0]}`
+        : priorityFixTier === 3
+          ? `Tier 1 & 2 clean — refine Tier 3 (Cinema): ${tier3Issues[0]}`
+          : "Passes 3-Tier QA (Integrity, Logic & Cinema aligned).";
+
+  return {
+    tier1Integrity,
+    tier2Logic,
+    tier3Cinema,
+    priorityFixTier,
+    fixFirstSummary,
+  };
+}
 
 type ImageStats = {
   meanR: number;
@@ -131,6 +225,43 @@ async function readAssetBuffer(ownerUserId: string, universeId: string, assetId:
   return Buffer.concat(chunks);
 }
 
+type CachedVisionEntry = {
+  overallScore: number | null;
+  paletteScore: number;
+  lightingScore: number;
+  recommendations: string[];
+};
+const VISION_CACHE_NS = "ai-vision";
+const VISION_CACHE_TTL_SECONDS = 15 * 60;
+const MAX_VISION_REFS = 3;
+
+async function readCachedVisionResult(cacheKey: string): Promise<CachedVisionEntry | null> {
+  const raw = await cacheGetRaw(VISION_CACHE_NS, hashCachePart(cacheKey));
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<CachedVisionEntry>;
+    if (
+      typeof parsed.paletteScore === "number"
+      && typeof parsed.lightingScore === "number"
+      && Array.isArray(parsed.recommendations)
+    ) {
+      return {
+        overallScore: typeof parsed.overallScore === "number" ? parsed.overallScore : null,
+        paletteScore: parsed.paletteScore,
+        lightingScore: parsed.lightingScore,
+        recommendations: parsed.recommendations.filter((r): r is string => typeof r === "string"),
+      };
+    }
+  } catch {
+    // Ignore malformed cached payload
+  }
+  return null;
+}
+
+async function writeCachedVisionResult(cacheKey: string, entry: CachedVisionEntry): Promise<void> {
+  await cacheSetRaw(VISION_CACHE_NS, hashCachePart(cacheKey), JSON.stringify(entry), VISION_CACHE_TTL_SECONDS);
+}
+
 export async function analyzeShotVisualConsistency(
   actorId: string,
   shotId: string,
@@ -143,6 +274,7 @@ export async function analyzeShotVisualConsistency(
       scene: scenes,
       universeId: stories.universeId,
       ownerUserId: universes.ownerUserId,
+      archivedAt: universes.archivedAt,
     })
     .from(shots)
     .innerJoin(scenes, eq(scenes.id, shots.sceneId))
@@ -202,11 +334,20 @@ export async function analyzeShotVisualConsistency(
   const refTargets: Array<{ assetId: string; role: "character" | "location"; label: string }> = [];
   const castIds = [...new Set([row.shot.characterVersionId, ...(row.shot.production.castVersionIds ?? [])].filter((id): id is string => Boolean(id)))];
   if (castIds.length) {
-    const cast = await db.select({ imageId: characterVersions.imageId, label: characters.name })
-      .from(characterVersions).innerJoin(characters, eq(characterVersions.characterId, characters.id))
-      .where(and(inArray(characterVersions.id, castIds), eq(characters.universeId, row.universeId), isNotNull(characterVersions.approvedAt)));
-    for (const character of cast) if (character.imageId && character.imageId !== shotAssetId) {
-      refTargets.push({ assetId: character.imageId, role: "character", label: character.label });
+    const [cast, masterSheets] = await Promise.all([
+      db.select({ versionId: characterVersions.id, imageId: characterVersions.imageId, label: characters.name })
+        .from(characterVersions).innerJoin(characters, eq(characterVersions.characterId, characters.id))
+        .where(and(inArray(characterVersions.id, castIds), eq(characters.universeId, row.universeId), isNotNull(characterVersions.approvedAt))),
+      db.select({ versionId: characterReferenceSlots.versionId, assetId: characterReferenceSlots.assetId })
+        .from(characterReferenceSlots)
+        .where(and(inArray(characterReferenceSlots.versionId, castIds), eq(characterReferenceSlots.slot, "masterSheet"))),
+    ]);
+    const masterByVersion = new Map(masterSheets.map((m) => [m.versionId, m.assetId]));
+    for (const character of cast) {
+      const preferredId = masterByVersion.get(character.versionId) ?? character.imageId;
+      if (preferredId && preferredId !== shotAssetId) {
+        refTargets.push({ assetId: preferredId, role: "character", label: character.label });
+      }
     }
   }
   if (row.scene.locationVersionId) {
@@ -272,83 +413,191 @@ export async function analyzeShotVisualConsistency(
   let finalLighting = lightingScore;
   let finalRecs = recommendations;
 
-  // Only allow live paid OpenRouter Vision LLM when:
+  // Only allow live paid Vertex AI Vision LLM when:
   // (1) explicit provider consent is provided,
-  // (2) actor has owner/editor role (never read-only reviewer), and
-  // (3) the universe's effective plan includes advancedContinuity (Creator/Studio or active One-Project Pass).
-  const openRouterKey = process.env.OPENROUTER_API_KEY?.trim();
-  const canInvokeLiveVision = shotBuf !== sampledFrame && llmMode === "openrouter"
-    && Boolean(openRouterKey)
+  // (2) universe is not archived and actor is the owner (protecting owner's AI budget),
+  // (3) the universe's effective plan includes advancedContinuity (Creator/Studio),
+  // (4) monthlyLlmCalls quota has not been exhausted, and
+  // (5) Vertex AI provider is enabled in dynamic provider settings.
+  const canInvokeLiveVision = shotBuf !== sampledFrame
+    && llmMode === "live"
+    && !row.archivedAt
     && comparisons.length > 0
     && options?.providerProcessingAccepted === true;
   let allowLiveVision = false;
+  let vertexMaxJobMicroUsd: number | null = null;
+  let ownerPeriodStart: Date | null = null;
+  let monthlyLlmLimit = 0;
   if (canInvokeLiveVision) {
-    const [role, effective] = await Promise.all([
+    const [role, effective, vertexCfg] = await Promise.all([
       getUniverseRole(actorId, row.universeId),
-      db.transaction((tx) => readEffectivePlan(tx, row.ownerUserId, new Date(), row.universeId)),
+      db.transaction((tx) => readEffectivePlan(tx, row.ownerUserId, new Date())),
+      getEffectiveProviderConfig(db, "vertex"),
     ]);
-    allowLiveVision = (role === "owner" || role === "editor") && Boolean(effective.limits.advancedContinuity);
+    vertexMaxJobMicroUsd = vertexCfg.maxJobMicroUsd;
+    ownerPeriodStart = effective.periodStart;
+    monthlyLlmLimit = effective.limits.monthlyLlmCalls;
+    allowLiveVision =
+      vertexCfg.enabled
+      && role === "owner"
+      && Boolean(effective.limits.advancedContinuity);
   }
-  if (allowLiveVision && openRouterKey) {
-    let budgetJobId: string | null = null;
-    let succeeded = false;
-    try {
-      const visionModel = process.env.OPENROUTER_VISION_MODEL?.trim() || "google/gemini-2.5-flash";
-      const cost = llmBudgetQuote(Number(process.env.AI_VISION_COST_MICRO_USD), 1);
-      budgetJobId = await db.transaction(async (tx) => {
-        await lockVerifiedOwner(tx, row.ownerUserId);
-        const now = new Date();
-        await reserveProviderBudget(tx, cost, now, true);
-        const [quote] = await tx.insert(generationQuotes).values({
-          ownerUserId: row.ownerUserId, universeId: row.universeId, shotId,
-          modelCode: "llm-gemini-flash", modelVersion: 1, kind: "llm", providerMode: "openrouter",
-          providerConsentVersion: "vision-processing-v1", parameters: { feature: "visual-consistency" },
-          prompt: "Visual consistency assessment", credits: 1, estimatedStorageBytes: 1,
-          estimatedProviderCost: cost, expiresAt: now,
-        }).returning({ id: generationQuotes.id });
-        const [job] = await tx.insert(generationJobs).values({
-          ownerUserId: row.ownerUserId, universeId: row.universeId, quoteId: quote.id,
-          idempotencyKey: randomUUID(), status: "PROCESSING", providerBudget: cost,
-          leaseUntil: new Date(now.getTime() + 60000),
-        }).returning({ id: generationJobs.id });
-        return job.id;
-      });
-      const image = async (buffer: Buffer) => ({
-        type: "image_url" as const, image_url: {
-          url: `data:image/jpeg;base64,${(await sharp(buffer).resize(384, 384, { fit: "inside" }).jpeg({ quality: 75 }).toBuffer()).toString("base64")}`,
-        },
-      });
-      const parts = [{ type: "text" as const, text: "Compare the shot with each labeled approved reference: character identity, wardrobe, relevant props, location, palette and lighting. Report uncertain identity instead of guessing. Return JSON {overallScore,paletteScore,lightingScore,identityEvaluated,recommendations}." }, await image(shotBuf)];
-      for (const comparison of comparisons.slice(0, 6)) {
-        const buffer = await readAssetBuffer(row.ownerUserId, row.universeId, comparison.referenceAssetId);
-        if (buffer) parts.push({ type: "text", text: `${comparison.referenceRole}: ${comparison.referenceLabel}` }, await image(buffer));
-      }
-      const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST", headers: { authorization: `Bearer ${openRouterKey}`, "content-type": "application/json" },
-        body: JSON.stringify({ model: visionModel, response_format: { type: "json_object" }, max_tokens: 350,
-          messages: [{ role: "user", content: parts }] }),
-        signal: AbortSignal.timeout(20000),
-      });
-      if (response.ok) {
-        const body = z.object({ choices: z.array(z.object({ message: z.object({ content: z.string() }) })) }).parse(await response.json());
-        const parsed = z.object({ overallScore: z.number().min(0).max(100), paletteScore: z.number().min(0).max(100),
-          lightingScore: z.number().min(0).max(100), identityEvaluated: z.boolean(), recommendations: z.array(z.string().max(500)).max(5),
-        }).parse(JSON.parse(body.choices[0]?.message.content ?? ""));
+  if (allowLiveVision) {
+    const selectedVisionRefs = comparisons.slice(0, MAX_VISION_REFS);
+    const cacheKey = `${shotAssetId}:${selectedVisionRefs.map((c) => c.referenceAssetId).sort().join(",")}`;
+    const cached = await readCachedVisionResult(cacheKey);
+    if (cached) {
+      finalOverall = cached.overallScore;
+      finalPalette = cached.paletteScore;
+      finalLighting = cached.lightingScore;
+      finalRecs = cached.recommendations;
+      mode = "vision_llm";
+    } else {
+      let spendId: string | null = null;
+      let actualMicroUsd: number | undefined;
+      let succeeded = false;
+      try {
+        const visionEntry = getModelRegistryEntry("llm-gemini-flash");
+        const envOverride = Number(process.env.AI_VISION_COST_MICRO_USD);
+        const unitMicroUsd =
+          Number.isFinite(envOverride) && envOverride > 0
+            ? envOverride
+            : (visionEntry?.estimatedCostMicroUsd ?? 6500);
+        const cost = llmBudgetQuote(unitMicroUsd, 1, "vertex", vertexMaxJobMicroUsd);
+        const reserved = await db.transaction(async (tx) => {
+          await lockVerifiedOwner(tx, row.ownerUserId);
+          const now = new Date();
+          const periodStart = resolveCurrentMonthlyWindow(ownerPeriodStart ?? now, now).start;
+          const [[{ quoteLlm }], [{ directLlm }]] = await Promise.all([
+            tx
+              .select({ quoteLlm: count() })
+              .from(generationQuotes)
+              .where(
+                and(
+                  eq(generationQuotes.ownerUserId, row.ownerUserId),
+                  eq(generationQuotes.kind, "llm"),
+                  gte(generationQuotes.createdAt, periodStart),
+                ),
+              ),
+            tx
+              .select({ directLlm: count() })
+              .from(aiProviderSpendLedger)
+              .where(
+                and(
+                  eq(aiProviderSpendLedger.ownerUserId, row.ownerUserId),
+                  inArray(aiProviderSpendLedger.feature, ["expand_prompt", "sketch_to_shots", "visual_consistency"]),
+                  inArray(aiProviderSpendLedger.status, ["RESERVED", "COMMITTED"]),
+                  gte(aiProviderSpendLedger.createdAt, periodStart),
+                ),
+              ),
+          ]);
+          if (Number(quoteLlm) + Number(directLlm) >= monthlyLlmLimit) {
+            throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+          }
+          const spend = await reserveProviderSpend(tx, {
+            provider: "vertex",
+            jobId: null,
+            ownerUserId: row.ownerUserId,
+            feature: "visual_consistency",
+            modelCode: "llm-gemini-flash",
+            modelVersion: 1,
+            estimatedMicroUsd: cost,
+            now,
+          });
+          return { spendId: spend.spendId };
+        });
+        spendId = reserved.spendId;
+
+        const encodeImage = async (buffer: Buffer): Promise<LlmImageInput> => ({
+          mimeType: "image/jpeg",
+          base64Data: (
+            await sharp(buffer).resize(384, 384, { fit: "inside" }).jpeg({ quality: 75 }).toBuffer()
+          ).toString("base64"),
+        });
+
+        const images: LlmImageInput[] = [await encodeImage(shotBuf)];
+        const refDescriptions: string[] = [];
+        for (const comparison of selectedVisionRefs) {
+          const buffer = await readAssetBuffer(row.ownerUserId, row.universeId, comparison.referenceAssetId);
+          if (buffer) {
+            images.push(await encodeImage(buffer));
+            refDescriptions.push(`Image #${images.length}: ${comparison.referenceRole} (${comparison.referenceLabel})`);
+          }
+        }
+
+        const promptText = [
+          "Image #1 is the generated shot. Compare it against each labeled approved reference image:",
+          refDescriptions.join("; "),
+          "Evaluate character identity, wardrobe, relevant props, location, palette, and lighting. Report uncertain identity instead of guessing.",
+          'Return ONLY JSON matching: {"overallScore": number(0-100), "paletteScore": number(0-100), "lightingScore": number(0-100), "identityEvaluated": boolean, "recommendations": string[] (max 5)}.',
+        ].join(" ");
+
+        const completion = await generateLlmCompletion(
+          {
+            db,
+            modelCode: "llm-gemini-flash",
+            provider: "vertex",
+            endpoint: visionEntry?.endpoint ?? "gemini-3.8-flash",
+            jsonMode: true,
+            maxOutputTokens: 350,
+            temperature: 0.1,
+            messages: [{ role: "user", content: promptText, images }],
+          },
+          () => "{}",
+        );
+
+        const parsed = z.object({
+          overallScore: z.number().min(0).max(100),
+          paletteScore: z.number().min(0).max(100),
+          lightingScore: z.number().min(0).max(100),
+          identityEvaluated: z.boolean(),
+          recommendations: z.array(z.string().max(500)).max(5),
+        }).parse(extractJsonObject(completion.text));
+
         finalOverall = parsed.identityEvaluated ? Math.round(parsed.overallScore) : null;
         finalPalette = Math.round(parsed.paletteScore);
         finalLighting = Math.round(parsed.lightingScore);
         finalRecs = parsed.recommendations;
         mode = "vision_llm";
         succeeded = true;
+        actualMicroUsd = calculateLlmActualMicroUsd("llm-gemini-flash", completion.usage);
+
+        if (spendId) {
+          await commitProviderSpendById(db, spendId, {
+            actualMicroUsd,
+            inputTokens: completion.usage?.inputTokens,
+            outputTokens: completion.usage?.outputTokens,
+          });
+        }
+
+        await writeCachedVisionResult(cacheKey, {
+          overallScore: finalOverall,
+          paletteScore: finalPalette,
+          lightingScore: finalLighting,
+          recommendations: finalRecs,
+        });
+      } catch (err) {
+        if (spendId && !succeeded) {
+          await releaseProviderSpendById(db, spendId).catch(() => undefined);
+        }
+        if (err instanceof ApiError && err.code === "PLAN_LIMIT_REACHED") {
+          throw err;
+        }
+        finalRecs = [...recommendations, "Vision review unavailable; review character identity manually."];
       }
-    } catch {
-      finalRecs = [...recommendations, "Vision review unavailable; review character identity manually."];
-    } finally {
-      if (budgetJobId) await db.update(generationJobs).set({ status: succeeded ? "COMPLETED" : "FAILED",
-        providerState: succeeded ? "SUCCEEDED" : "UNKNOWN", leaseUntil: null,
-        updatedAt: new Date() }).where(eq(generationJobs.id, budgetJobId));
     }
   }
+
+  const slopAudit = evaluateThreeTierSlopAudit({
+    videoIssues: videoQuality?.issues ?? [],
+    continuityIssueMessages: comparisons.length === 0
+      ? ["No linked approved character or location reference on this shot."]
+      : [],
+    paletteScore: finalPalette,
+    lightingScore: finalLighting,
+    aspectMisaligned: comparisons.some((c) => !c.aspectAligned),
+    overallIdentityScore: finalOverall,
+  });
 
   return {
     shotId,
@@ -360,6 +609,7 @@ export async function analyzeShotVisualConsistency(
     comparisons,
     recommendations: finalRecs,
     videoQuality,
+    slopAudit,
     identityEvaluated: mode === "vision_llm" && finalOverall !== null,
   };
 }

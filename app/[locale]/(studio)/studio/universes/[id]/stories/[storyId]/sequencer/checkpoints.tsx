@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { z } from "zod";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { FieldCaption } from "@/app/form-fields";
 import { checkpointInfo, timelineInput, type Checkpoint } from "@/modules/timeline/contracts";
 import type { TimelineState } from "./use-timeline";
@@ -71,6 +72,9 @@ export function Checkpoints({ timeline, max, close }: { timeline: TimelineState;
             </button>
           </div>
         </form>
+        {!checkpoints.length && (
+          <StudioHubEmpty embedded headingLevel={3} icon="bookmark" title={t("history")} description={t("checkpointPlaceholder")} />
+        )}
         <ul className={styles.history}>
           {checkpoints.map((checkpoint) => <li key={checkpoint.id}>
             <div><strong>{checkpoint.name}</strong>

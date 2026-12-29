@@ -21,6 +21,12 @@ export async function lockVerifiedOwner(tx: Transaction, ownerId: string) {
   if (!account?.verified) throw new ApiError(401, "UNAUTHENTICATED", "errors.unauthenticated");
 }
 
+export async function lockAccountOwner(tx: Transaction, ownerId: string) {
+  const [account] = await tx.select({ id: user.id }).from(user)
+    .where(eq(user.id, ownerId)).for("update");
+  if (!account) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+}
+
 export type CreditGrantSource =
   | "WELCOME"
   | "SUBSCRIPTION"
@@ -28,7 +34,7 @@ export type CreditGrantSource =
   | "ADJUSTMENT"
   | "REFERRAL"
   | "MARKETPLACE"
-  | "PROJECT_PASS";
+  | "BONUS_RESET";
 
 export async function grantCredit(
   tx: Transaction, ownerId: string, source: CreditGrantSource,

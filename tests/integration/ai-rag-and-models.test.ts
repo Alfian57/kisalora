@@ -117,7 +117,7 @@ describe("grouped AI models, RAG grounding, and multi-angle character refs", () 
     expect(expModels.groups.audio.length).toBeGreaterThanOrEqual(2);
 
     const draft = expModels.models.find((m) => m.code === "image-draft");
-    const premiumVideo = expModels.models.find((m) => m.code === "video-premium-10s");
+    const premiumVideo = expModels.models.find((m) => m.code === "video-veo-pro-8s");
     expect(draft?.allowedByPlan).toBe(true);
     expect(premiumVideo?.allowedByPlan).toBe(false);
 
@@ -126,7 +126,7 @@ describe("grouped AI models, RAG grounding, and multi-angle character refs", () 
       createQuote(setup.db, explorerId, {
         universeId: explorerUniverseId,
         kind: "video",
-        modelCode: "video-premium-10s",
+        modelCode: "video-veo-pro-8s",
         referenceVersionIds: [],
         parameters: { prompt: "Aerial castle flyover", feature: "shot" },
       }),
@@ -192,8 +192,8 @@ describe("grouped AI models, RAG grounding, and multi-angle character refs", () 
       .returning({ id: characterVersions.id });
 
     await setup.db.insert(characterReferenceSlots).values([
-      { versionId: ver!.id, slot: "front", assetId: asset!.id, notes: "Neutral A-pose front view" },
-      { versionId: ver!.id, slot: "bodyDetail", assetId: asset!.id, notes: "Crescent scar on left wrist" },
+      { versionId: ver!.id, slot: "masterSheet", assetId: asset!.id, notes: "3-panel headless turnaround" },
+      { versionId: ver!.id, slot: "accessoriesSheet", assetId: asset!.id, notes: "Crescent scar on left wrist" },
     ]);
 
     const rag = await retrieveUniverseContext(setup.db, {
@@ -208,13 +208,13 @@ describe("grouped AI models, RAG grounding, and multi-angle character refs", () 
     const compiled = compilePromptWithHarness({
       feature: "character",
       kind: "image",
-      targetSlot: "back",
-      userPrompt: "Back view in mist",
+      targetSlot: "masterSheet",
+      userPrompt: "Master sheet in studio",
       context: rag,
     });
     expect(compiled.compiledPrompt).toContain("Lyra Vance");
     expect(compiled.compiledPrompt).toContain("Crescent scar on left wrist");
-    expect(compiled.compiledPrompt).toContain("rear back view turnaround");
+    expect(compiled.compiledPrompt).toContain("3-Panel Headless-Body");
   });
 
   it("prefers the approved shot keyframe and stops automatic relay at three recorded video generations", async () => {
@@ -274,7 +274,7 @@ describe("grouped AI models, RAG grounding, and multi-angle character refs", () 
     ]).returning();
 
     const autoQuote = () => createQuote(db, studioId, {
-      universeId: studioUniverseId, kind: "video", modelCode: "video-5s", shotId: current.id,
+      universeId: studioUniverseId, kind: "video", modelCode: "video-wan-standard", shotId: current.id,
       referenceSelection: "auto", referenceVersionIds: [], parameters: { prompt: "Walk past the gate" },
     });
 
@@ -286,7 +286,7 @@ describe("grouped AI models, RAG grounding, and multi-angle character refs", () 
       .where(eq(shots.id, prior.id));
     expect((await autoQuote()).referenceVersionIds).toEqual([portrait]);
     const explicit = await createQuote(db, studioId, {
-      universeId: studioUniverseId, kind: "video", modelCode: "video-5s", shotId: current.id,
+      universeId: studioUniverseId, kind: "video", modelCode: "video-wan-standard", shotId: current.id,
       referenceVersionIds: [third.tailId], parameters: { prompt: "Walk past the gate" },
     });
     expect(explicit.warnings.map((warning) => warning.code)).toContain("relayDepth");

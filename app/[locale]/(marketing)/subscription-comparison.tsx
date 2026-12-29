@@ -47,7 +47,7 @@ export async function SubscriptionComparison({ catalog }: { catalog: CatalogPlan
     const { amount, options } = localizedPrice(cents, locale);
     return format.number(amount, options);
   };
-  const checkedDate = format.dateTime(new Date(pricingCheckedOn), { dateStyle: "long", timeZone: "UTC" });
+  const checkedDate = format.dateTime(new Date(pricingCheckedOn), { dateStyle: "long", timeZone: "Asia/Jakarta" });
 
   return (
     <section

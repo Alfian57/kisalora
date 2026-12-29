@@ -1,0 +1,6 @@
+.body { display: grid; gap: 14px; margin-block-start: 14px; }
+.stage { width: 100%; aspect-ratio: 16 / 9; background: #808080; border-radius: 8px; overflow: hidden; }
+.controls { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+.range > span { display: flex; justify-content: space-between; align-items: center; }
+.range input[type="range"] { padding: 0; border: 0; background: transparent; }
+@media (max-width: 560px) { .controls { grid-template-columns: minmax(0, 1fr); } }

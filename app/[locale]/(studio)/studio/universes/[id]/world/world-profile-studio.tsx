@@ -114,7 +114,6 @@ export function WorldProfileStudio({
               <ul className={personaCss.traitList}>
                 {profile.tags.map((item) => (
                   <li key={item} className={personaCss.traitListItem} data-tone="green">
-                    <span className={personaCss.traitDot} aria-hidden="true" />
                     <span>{item}</span>
                   </li>
                 ))}

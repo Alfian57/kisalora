@@ -18,6 +18,7 @@ export async function GET(request: Request, ctx: RouteContext<"/api/v1/universes
       "Content-Type": "application/zip",
       "Content-Disposition": `attachment; filename="kisalora-${id}.zip"`,
       "X-Content-Type-Options": "nosniff",
+      "Deprecation": "true",
     } });
   } catch (error) {
     return apiResponse(() => { throw error; });

@@ -1,6 +1,12 @@
 {
   "screenDirection": "Screen direction",
-  "screenDirections": {"neutral": "Neutral / unspecified", "left-to-right": "Left to right", "right-to-left": "Right to left", "toward-camera": "Toward camera", "away-from-camera": "Away from camera"},
+  "screenDirections": {
+    "neutral": "Neutral / unspecified",
+    "left-to-right": "Left to right",
+    "right-to-left": "Right to left",
+    "toward-camera": "Toward camera",
+    "away-from-camera": "Away from camera"
+  },
   "browser": "Browse",
   "inspector": "Inspector",
   "save": "Save changes",
@@ -331,5 +337,36 @@
   "resizePanelHeight": "Resize {panel} height",
   "placesMapHistoryLabel": "Places Map & Connections",
   "relationshipsMapHistoryLabel": "Character Relationship Map",
-  "historyPreviewMapHint": "Read-only preview. Restore to roll the map back to this snapshot."
+  "historyPreviewMapHint": "Read-only preview. Restore to roll the map back to this snapshot.",
+  "cameraAngleMode": "Camera Angle Mode",
+  "cameraAnglePreset": "Camera Angle",
+  "cameraMovementPreset": "Camera Movement",
+  "cameraLensPreset": "Lens Preset",
+  "visualPrompt": "Visual Prompt",
+  "cameraModes": {
+    "auto": "Automatic (Smart Director)",
+    "manual": "Manual Preset"
+  },
+  "versionLabel": "Version",
+  "activeVersionBadge": "Active",
+  "setActiveVersion": "Set Active",
+  "versionActivated": "Active version updated.",
+  "newVersion": "New Version",
+  "newVersionTitle": "Create character version",
+  "versionLabelInput": "Version label (optional)",
+  "versionLabelPlaceholder": "e.g. Season 2 armor, Timeskip",
+  "versionCreated": "Character version created.",
+  "renameVersion": "Rename",
+  "renameVersionTitle": "Rename version",
+  "versionRenamed": "Version renamed.",
+  "deleteVersion": "Delete version",
+  "deleteVersionConfirm": "Delete this character version? Versions linked to active shots cannot be deleted.",
+  "versionDeleted": "Version deleted.",
+  "approveDraftVersion": "Approve Draft",
+  "versionApproved": "Version approved.",
+  "deleteCharacter": "Delete character",
+  "deleteCharacterConfirm": "Permanently delete this character and its versions? Characters used by active shots cannot be deleted.",
+  "characterDeleted": "Character deleted.",
+  "characterInUseError": "Unlink this character from active shots before deleting.",
+  "versionActionFailed": "Could not complete version action."
 }

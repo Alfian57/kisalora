@@ -199,7 +199,7 @@
 
 .form :global(.passwordControl) > :global(.passwordInput) { padding-inline-end: 3.5rem; }
 .form :global(.passwordToggle) { inset-block: .125rem; border-radius: .625rem; }
-.form :global(.passwordToggle):hover { background: var(--studio-raised); }
+.form :global(.passwordToggle):hover:not(:disabled) { background: transparent; color: var(--studio-text); }
 
 .forgotLink {
   justify-self: end;
@@ -329,11 +329,28 @@
   .artDescription { font-size: .8125rem; }
 }
 
-.playbackControl {
-  border: 1px solid #d6b56e;
-  border-radius: .5rem;
-  background: rgb(16 18 20 / 88%);
-  color: #f4ead4;
-  padding: .5rem .8rem;
-  cursor: pointer;
+.banSummary {
+  display: grid;
+  gap: .75rem;
+  margin: 0;
+  padding: 1rem;
+  border: 1px solid var(--studio-border);
+  border-radius: .75rem;
+  background: var(--studio-panel);
+  overflow-wrap: anywhere;
 }
+.banSummary :is(dt, h3) { color: var(--studio-muted); font-size: .8rem; font-weight: 600; margin: 0 0 .25rem; }
+.banSummary :is(dd, p, h2) { margin: 0; white-space: pre-wrap; }
+.banSummary h2, .appealHeading { font-size: 1rem; font-weight: 650; margin: 0; }
+.appealMessage {
+  width: 100%;
+  min-height: 7rem;
+  resize: vertical;
+  padding: .75rem;
+  border: 1px solid var(--studio-border);
+  border-radius: .625rem;
+  background: var(--studio-raised);
+  color: var(--studio-text);
+  font: inherit;
+}
+.appealMessage:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: 2px; }

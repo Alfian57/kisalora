@@ -54,7 +54,8 @@ function selectedMode(section: string, storyId: string, tool: string, mode: stri
   return mode === "script" ? "script" : "storyboard";
 }
 
-function activeProjectTour(section: string | undefined, storyId: string | undefined, tool: string | undefined): TourId {
+function activeProjectTour(section: string | undefined, storyId: string | undefined, tool: string | undefined): TourId | null {
+  if (!section) return "project";
   if (section === "ai") return "ai";
   if (section === "characters") return "characters";
   if (section === "relationships") return "relationships";
@@ -65,7 +66,7 @@ function activeProjectTour(section: string | undefined, storyId: string | undefi
     if (!storyId) return "stories";
     return tool === "sequencer" ? "sequencer" : "storyboard";
   }
-  return "project";
+  return null;
 }
 
 export function ProjectWorkspace({ children, project, projects }: WorkspaceProps) {
@@ -85,13 +86,14 @@ export function ProjectWorkspace({ children, project, projects }: WorkspaceProps
   const activeStoryId = section === "stories" && storyId ? storyId : undefined;
   const team = section === "collaboration";
   const settings = section === "settings";
+  const trailer = section === "trailer";
   const owner = project.role === "owner";
   const canEdit = project.role !== "reviewer" && !project.archived;
   const activeTourId = activeProjectTour(section, storyId, tool);
-  const tourDone = Boolean(tour?.tourState[activeTourId] ?? account.tourState?.[activeTourId]);
+  const tourDone = activeTourId ? Boolean(tour?.tourState[activeTourId] ?? account.tourState?.[activeTourId]) : true;
 
   useEffect(() => {
-    if (project.archived || team || settings || tool === "sequencer" || mode === "overview") return;
+    if (project.archived || team || settings || trailer || tool === "sequencer" || mode === "overview") return;
     // Only a mounted, visited page changes the personal resume target. Next may prefetch links.
     const timer = window.setTimeout(() => {
       void fetch(`/api/v1/universes/${project.id}/preferences`, {
@@ -100,7 +102,7 @@ export function ProjectWorkspace({ children, project, projects }: WorkspaceProps
       }).catch(() => undefined);
     }, 200);
     return () => window.clearTimeout(timer);
-  }, [activeStoryId, mode, project.archived, project.id, settings, team, tool]);
+  }, [activeStoryId, mode, project.archived, project.id, settings, team, tool, trailer]);
 
   const renderNav = (inDrawer: boolean) => (
     <nav aria-label={t("nav")} className={styles.nav}>
@@ -112,7 +114,7 @@ export function ProjectWorkspace({ children, project, projects }: WorkspaceProps
             <div key={group.id} className={styles.navGroup}>
               {inDrawer && <span className={styles.navGroupLabel}>{ux(group.labelKey)}</span>}
               {visibleModes.map((entry) => {
-                const isActive = !team && !settings && (
+                const isActive = !team && !settings && !trailer && (
                   mode === entry || (entry === "stories" && (mode === "script" || mode === "storyboard" || mode === "edit"))
                 );
                 const link = (
@@ -121,7 +123,7 @@ export function ProjectWorkspace({ children, project, projects }: WorkspaceProps
                     href={studioPath(project.path, entry)}
                     prefetch={false}
                     aria-current={isActive ? "page" : undefined}
-                    data-tool={entry}
+                    data-tool={inDrawer ? undefined : entry}
                     onClick={() => drawer.current?.close()}
                     aria-label={t(entry)}
                   >
@@ -135,6 +137,26 @@ export function ProjectWorkspace({ children, project, projects }: WorkspaceProps
                   </Tooltip>
                 );
               })}
+              {group.id === "production" && (() => {
+                const trailerLink = (
+                  <Link
+                    href={`${project.path}/trailer`}
+                    prefetch={false}
+                    aria-current={trailer ? "page" : undefined}
+                    data-tool={inDrawer ? undefined : "trailer"}
+                    onClick={() => drawer.current?.close()}
+                    aria-label={t("trailer")}
+                  >
+                    <Icon size={18} name="timeline" />
+                    <span>{t("trailer")}</span>
+                  </Link>
+                );
+                return inDrawer ? trailerLink : (
+                  <Tooltip content={t("trailer")} description={ux(group.labelKey)} side="right">
+                    {trailerLink}
+                  </Tooltip>
+                );
+              })()}
             </div>
           );
         })}
@@ -143,10 +165,10 @@ export function ProjectWorkspace({ children, project, projects }: WorkspaceProps
         <div className={styles.navFooter}>
           {inDrawer ? (
             <>
-              <Link href={`${project.path}/collaboration`} prefetch={false} data-tool="collaboration"
+              <Link href={`${project.path}/collaboration`} prefetch={false}
                 aria-current={team ? "page" : undefined} aria-label={t("collaboration")}
                 onClick={() => drawer.current?.close()}><Icon name="users" size={17} /><span>{t("collaboration")}</span></Link>
-              <Link href={`${project.path}/settings`} prefetch={false} data-tool="settings"
+              <Link href={`${project.path}/settings`} prefetch={false}
                 aria-current={settings ? "page" : undefined} aria-label={at("settingsNav")}
                 onClick={() => drawer.current?.close()}><Icon name="settings" size={17} /><span>{at("settingsNav")}</span></Link>
             </>
@@ -176,7 +198,8 @@ export function ProjectWorkspace({ children, project, projects }: WorkspaceProps
   return (
     <div style={accentStyle}>
       <StudioBar
-        activeTour={activeTourId}
+        activeTour={activeTourId ?? undefined}
+        showTourButton={Boolean(activeTourId)}
         toggle={
           <Tooltip content={t("nav")} side="bottom">
             <button className={styles.menuToggle} ref={menu} type="button" aria-haspopup="dialog" aria-label={t("nav")}
@@ -218,14 +241,16 @@ export function ProjectWorkspace({ children, project, projects }: WorkspaceProps
         </Link>
         {renderNav(true)}
       </WorkspaceDialog>
-      <GuidedTour
-        key={activeTourId}
-        tourId={activeTourId}
-        autoStart={!account.restricted && !tourDone}
-        blocked={Boolean(account.restricted)}
-        replaySignal={tour?.replaySignals[activeTourId] ?? 0}
-        onFinished={(action) => tour?.markTourDone(activeTourId, action)}
-      />
+      {activeTourId && (
+        <GuidedTour
+          key={`${project.id}:${activeTourId}`}
+          tourId={activeTourId}
+          autoStart={!account.restricted && !tourDone}
+          blocked={Boolean(account.restricted)}
+          replaySignal={tour?.replaySignals[activeTourId] ?? 0}
+          onFinished={(action) => tour?.markTourDone(activeTourId, action)}
+        />
+      )}
     </div>
   );
 }

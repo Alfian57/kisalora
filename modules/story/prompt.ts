@@ -1,6 +1,7 @@
 import { shotScreenDirection } from "@/modules/story/video-guardrails";
 import type { SceneState, WorldDetails, scenes, shots, stories } from "@/db/schema";
 import { compilePromptWithHarness } from "@/modules/ai/prompt-harness";
+import { buildCameraPromptSnippet } from "./camera-angles";
 import type { CharacterProfile, LocationDetails } from "./production";
 
 type CastMember = { name: string; identity: string; appearance: string; profile: CharacterProfile };
@@ -34,7 +35,20 @@ export function buildShotDirectionSummary(
   options?: { effectiveBeforeState?: SceneState; continuityWeave?: string },
 ): string {
   const camera = shot.production;
+  const resolvedMode = camera.cameraAngleMode ?? scene.cameraAngleMode ?? "auto";
+  const resolvedAngle = camera.cameraAngle ?? scene.cameraAngle ?? null;
+  const structuredCamera = buildCameraPromptSnippet({
+    mode: resolvedMode,
+    angle: resolvedAngle,
+    movement: camera.cameraMovement ?? null,
+    lens: camera.cameraLens ?? null,
+    fallbackAutoInput: {
+      action: shot.visualPrompt?.trim() || shot.action,
+      shotIndex: Math.max(0, (shot.position ?? 1) - 1),
+    },
+  });
   const cameraBlock = [
+    structuredCamera,
     shot.camera,
     camera.framing && `framing: ${camera.framing}`,
     camera.lens && `lens: ${camera.lens}`,

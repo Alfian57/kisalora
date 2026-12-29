@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { useTranslations } from "next-intl";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { Tooltip } from "@/app/studio-tooltip";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
 import type messages from "@/messages/en.json";
 import type { EntityHistoryEntry, StoryHistorySnapshot } from "@/modules/history/entity-history";
 import type { SceneTransitionDiagnosis } from "@/modules/story/continuity-bridge";
@@ -16,9 +17,15 @@ import { SceneContextStrip } from "../../entity-connections-panel";
 import { EntityHistoryPanel } from "../../entity-history-panel";
 import { HistoryPreviewBanner, StudioEmptyState } from "../../studio-cards";
 import { ResizableColumns } from "../../resizable-panels";
+import { ContinuityAuditDialog } from "./continuity-audit-dialog";
+import { GrayboxPrevisStudio } from "./graybox-previs-studio";
+import { SceneAnimaticPlayer } from "./scene-animatic-player";
 import { SceneBridgeCard } from "./scene-bridge-card";
+import { ScriptSupervisorBoard } from "./script-supervisor-board";
 import { AddScene, ShotForm, type Board, type Scene, type Shot, type ShotOptions } from "./shot-form";
 import { Script } from "./script";
+import { SketchToShotsDialog } from "./sketch-to-shots-dialog";
+import { SpatialMapDrawer } from "./spatial-map-drawer";
 import { OrderControls } from "./story-actions";
 import { InlineSceneCard, InlineShotCard, InlineStoryCard } from "./storyboard-inline-editors";
 import css from "../../production.module.css";
@@ -44,6 +51,8 @@ export function StoryboardDesk({
   editorCopy,
   toolbarSlot,
   shotStageSlot,
+  animaticCanGenerate = false,
+  providerMode = "mock",
 }: {
   board: Board;
   path: string;
@@ -70,36 +79,21 @@ export function StoryboardDesk({
   editorCopy: EditorCopy;
   toolbarSlot: ReactNode;
   shotStageSlot: ReactNode;
+  animaticCanGenerate?: boolean;
+  providerMode?: "mock" | "live";
 }) {
   const router = useRouter();
+  const isId = useLocale() === "id";
   const t = useTranslations("production");
   const c = useTranslations("creative");
 
   const [createSceneOpen, setCreateSceneOpen] = useState(false);
   const [createShotOpen, setCreateShotOpen] = useState(false);
-  const sceneDialogRef = useRef<HTMLDialogElement>(null);
-  const shotDialogRef = useRef<HTMLDialogElement>(null);
+  const [spatialMapOpen, setSpatialMapOpen] = useState(false);
+  const [previsOpen, setPrevisOpen] = useState(false);
+  const [sketchOpen, setSketchOpen] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(false);
   const [historyEntries, setHistoryEntries] = useState<EntityHistoryEntry<StoryHistorySnapshot>[]>([]);
-
-  useEffect(() => {
-    const el = sceneDialogRef.current;
-    if (!el) return;
-    if (createSceneOpen) {
-      if (!el.open) el.showModal();
-    } else if (el.open) {
-      el.close();
-    }
-  }, [createSceneOpen]);
-
-  useEffect(() => {
-    const el = shotDialogRef.current;
-    if (!el) return;
-    if (createShotOpen) {
-      if (!el.open) el.showModal();
-    } else if (el.open) {
-      el.close();
-    }
-  }, [createShotOpen]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [previewEntry, setPreviewEntry] = useState<EntityHistoryEntry<StoryHistorySnapshot> | null>(null);
 
@@ -141,13 +135,14 @@ export function StoryboardDesk({
       <ResizableColumns
         storageKey="storyboard"
         left={{
+          tourId: "storyboard-list",
           title: `${t("scenes")} (${scenes.length})`,
           icon: "layers",
           defaultWidth: 260,
           minWidth: 190,
           maxWidth: 420,
           content: (
-            <div className={css.stack} data-tour="storyboard-list">
+            <div className={css.stack}>
               <div className={css.row}>
                 <h2 className={css.eyebrow}>{t("scenes")}</h2>
                 {editable && (
@@ -165,6 +160,9 @@ export function StoryboardDesk({
               </div>
 
               <div className={css.rail}>
+                {scenes.length === 0 && (
+                  <StudioHubEmpty embedded headingLevel={3} icon="layers" title={t("scenes")} description={t("noScenes")} />
+                )}
                 {scenes.map((row, i) => (
                   <Link
                     key={row.id}
@@ -211,6 +209,9 @@ export function StoryboardDesk({
                     )}
                   </div>
                   <div className={css.rail}>
+                    {scene.shots.length === 0 && (
+                      <StudioHubEmpty embedded headingLevel={3} icon="film" title={t("shotList")} description={t("noShots")} />
+                    )}
                     {scene.shots.map((row) => (
                       <Link
                         key={row.id}
@@ -220,7 +221,7 @@ export function StoryboardDesk({
                         prefetch={false}
                       >
                         <span className={css.thumb}>
-                          <Still id={row.production.pictureId} alt="" icon="film" />
+                          <Still id={row.production.pictureId ?? row.production.previewPictureId} alt="" icon="film" size={18} />
                         </span>
                         <span className={css.ellipsis}>
                           <strong className={css.ellipsis}>{row.title}</strong>
@@ -307,7 +308,9 @@ export function StoryboardDesk({
                     router.refresh();
                   }}
                 />
-                {editable ? <Script key={`${story.id}-${story.revision}`} story={story} /> : <p className={css.text}>{story.narrative}</p>}
+                {editable ? <Script key={`${story.id}-${story.revision}`} story={story} />
+                  : story.narrative ? <p className={css.text}>{story.narrative}</p>
+                    : <StudioHubEmpty embedded headingLevel={3} icon="book" title={t("script")} description={editorCopy.storyDetails} />}
                 {scenes.map((row, i) => (
                   <section key={row.id} className={cardCss.card}>
                     <Link className={css.accent} href={selected(row.id, undefined, "storyboard")}>
@@ -334,6 +337,29 @@ export function StoryboardDesk({
               </div>
             ) : (
               <div className={css.stack}>
+                <ScriptSupervisorBoard storyId={story.id} />
+                <div className={css.row}>
+                  <button type="button" className={css.tab} onClick={() => setAuditOpen(true)}>
+                    <Icon name="check" size={14} />
+                    {isId ? "Audit Kontinuitas" : "Continuity Audit"}
+                  </button>
+                  {editable && (
+                    <>
+                      <button type="button" className={css.tab} onClick={() => setSpatialMapOpen(true)}>
+                        <Icon name="mapPin" size={14} />
+                        {isId ? "Denah Spasial 2D" : "2D Spatial Map"}
+                      </button>
+                      <button type="button" className={css.tab} onClick={() => setPrevisOpen(true)}>
+                        <Icon name="film" size={14} />
+                        {isId ? "Previs 3D Gray-Box" : "3D Gray-Box Previs"}
+                      </button>
+                      <button type="button" className={css.tab} onClick={() => setSketchOpen(true)}>
+                        <Icon name="sparkles" size={14} />
+                        {isId ? "Sketsa ke Shot" : "Sketch to Shots"}
+                      </button>
+                    </>
+                  )}
+                </div>
                 {scene && sceneContext && <SceneContextStrip {...sceneContext} />}
                 {scene && bridgeDiagnosis && (
                   <SceneBridgeCard
@@ -360,6 +386,22 @@ export function StoryboardDesk({
                   />
                 )}
 
+                {scene && scene.shots.length > 0 && (
+                  <SceneAnimaticPlayer
+                    key={`animatic-${scene.id}-${scene.revision}`}
+                    scene={scene}
+                    editable={editable}
+                    canGenerate={animaticCanGenerate}
+                    provider={providerMode}
+                    sequencerHref={sceneContext?.sequencerHref}
+                    selectedShotId={shot?.id}
+                    onChanged={() => {
+                      void loadHistory();
+                      router.refresh();
+                    }}
+                  />
+                )}
+
                 {shot && scene && (
                   <div className={css.slider}>
                     {scene.shots.map((item, i) => (
@@ -371,10 +413,9 @@ export function StoryboardDesk({
                         aria-current={item.id === shot.id || undefined}
                       >
                         <span className={css.frame}>
-                          <Still id={item.production.pictureId} alt="" icon="film" />
-                          <span className={css.badge}>{item.durationMs / 1000} s</span>
+                          <Still id={item.production.pictureId ?? item.production.previewPictureId} alt="" icon="film" />
                         </span>
-                        <span className={css.ellipsis}>{i + 1} · {item.title}</span>
+                        <span className={css.ellipsis}>{i + 1} · {item.title} · {item.durationMs / 1000} s</span>
                       </Link>
                     ))}
                   </div>
@@ -421,13 +462,14 @@ export function StoryboardDesk({
           </div>
         }
         right={{
+          tourId: "storyboard-history",
           title: t("historyPanel"),
           icon: "history",
           defaultWidth: 336,
           minWidth: 250,
           maxWidth: 480,
           content: (
-            <div data-tour="storyboard-history">
+            <div>
               <EntityHistoryPanel
                 entries={historyEntries}
                 loading={historyLoading}
@@ -445,8 +487,8 @@ export function StoryboardDesk({
         }}
       />
 
-      <WorkspaceDialog
-        ref={sceneDialogRef}
+      <StudioActionDialog
+        open={createSceneOpen}
         wide
         title={c("createScene")}
         onClose={() => setCreateSceneOpen(false)}
@@ -459,10 +501,10 @@ export function StoryboardDesk({
             onCancel={() => setCreateSceneOpen(false)}
           />
         )}
-      </WorkspaceDialog>
+      </StudioActionDialog>
 
-      <WorkspaceDialog
-        ref={shotDialogRef}
+      <StudioActionDialog
+        open={createShotOpen}
         size="xl"
         title={c("createShot")}
         onClose={() => setCreateShotOpen(false)}
@@ -476,7 +518,32 @@ export function StoryboardDesk({
             onCancel={() => setCreateShotOpen(false)}
           />
         )}
-      </WorkspaceDialog>
+      </StudioActionDialog>
+
+      <SpatialMapDrawer
+        open={spatialMapOpen}
+        universeId={story.universeId}
+        onClose={() => setSpatialMapOpen(false)}
+      />
+
+      <GrayboxPrevisStudio
+        open={previsOpen}
+        universeId={story.universeId}
+        onClose={() => setPrevisOpen(false)}
+      />
+
+      <SketchToShotsDialog
+        open={sketchOpen}
+        storyId={story.id}
+        sceneId={scene?.id}
+        onClose={() => setSketchOpen(false)}
+      />
+
+      <ContinuityAuditDialog
+        open={auditOpen}
+        storyId={story.id}
+        onClose={() => setAuditOpen(false)}
+      />
     </section>
   );
 }

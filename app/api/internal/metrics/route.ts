@@ -17,6 +17,9 @@ import {
   systemHeartbeats,
 } from "@/db/schema";
 import { getAuthConfig, getMetricsScrapeToken } from "@/lib/config";
+import { cacheGetRaw, cacheSetRaw } from "@/lib/cache/cache-service";
+import { snapshotCacheMetrics } from "@/lib/cache/metrics";
+import { getCacheConfigSafe, getRedisCircuitSnapshot, isRedisBackendActive, pingRedis } from "@/lib/cache/redis";
 import { isMaintenanceEnabled } from "@/lib/maintenance";
 import { STORAGE_HEALTH_SETTING_KEY } from "@/modules/asset/housekeeping";
 import { getAssetStorage } from "@/modules/asset/storage-adapter";
@@ -196,11 +199,29 @@ async function collectPrometheusText(): Promise<string> {
     ready = 0;
   }
 
-  const backup = await readBackupMetrics();
+  const [backup, redisHealth] = await Promise.all([readBackupMetrics(), pingRedis()]);
+  const cacheCfg = getCacheConfigSafe();
+  if (cacheCfg.backend === "redis" && cacheCfg.url && cacheCfg.required && !redisHealth.ok) {
+    ready = 0;
+  }
 
   lines.push("# HELP kisalora_ready Whether Kisalora readiness checks pass (1=ready, 0=unavailable).");
   lines.push("# TYPE kisalora_ready gauge");
   lines.push(`kisalora_ready ${ready}`);
+
+  lines.push("# HELP kisalora_redis_up Whether the Redis cache connection is healthy (1=up, 0=down/disabled).");
+  lines.push("# TYPE kisalora_redis_up gauge");
+  lines.push(`kisalora_redis_up ${redisHealth.ok ? 1 : 0}`);
+
+  if (redisHealth.memory) {
+    lines.push("# HELP kisalora_redis_used_memory_bytes Redis reported used_memory in bytes.");
+    lines.push("# TYPE kisalora_redis_used_memory_bytes gauge");
+    lines.push(`kisalora_redis_used_memory_bytes ${redisHealth.memory.usedBytes}`);
+
+    lines.push("# HELP kisalora_redis_maxmemory_bytes Redis configured maxmemory limit in bytes.");
+    lines.push("# TYPE kisalora_redis_maxmemory_bytes gauge");
+    lines.push(`kisalora_redis_maxmemory_bytes ${redisHealth.memory.maxBytes}`);
+  }
 
   lines.push("# HELP kisalora_storage_health_ok Whether the configured asset storage backend is healthy (1=ok, 0=error).");
   lines.push("# TYPE kisalora_storage_health_ok gauge");
@@ -280,13 +301,47 @@ export async function GET(request: Request) {
 
   const now = Date.now();
   if (!cachedPayload || cachedPayload.expiresAt <= now) {
-    cachedPayload = {
-      body: await collectPrometheusText(),
-      expiresAt: now + CACHE_TTL_MS,
-    };
+    let sharedBody: string | null = null;
+    if (isRedisBackendActive()) {
+      sharedBody = await cacheGetRaw("ops", "metrics");
+    }
+    if (sharedBody !== null) {
+      cachedPayload = {
+        body: sharedBody,
+        expiresAt: now + CACHE_TTL_MS,
+      };
+    } else {
+      const freshBody = await collectPrometheusText();
+      cachedPayload = {
+        body: freshBody,
+        expiresAt: now + CACHE_TTL_MS,
+      };
+      if (isRedisBackendActive()) {
+        await cacheSetRaw("ops", "metrics", freshBody, Math.ceil(CACHE_TTL_MS / 1_000));
+      }
+    }
   }
 
-  return new Response(cachedPayload.body, {
+  // Append process-local counters fresh per scrape so shared Redis caching never corrupts Prometheus rate().
+  const redisCircuitLocal = getRedisCircuitSnapshot();
+  const cacheMetricsLocal = snapshotCacheMetrics();
+  const localLines = [
+    "# HELP kisalora_redis_circuit_open Whether the Redis fail-open circuit breaker is currently open (1=open, 0=closed/half_open).",
+    "# TYPE kisalora_redis_circuit_open gauge",
+    `kisalora_redis_circuit_open ${redisCircuitLocal.state === "open" ? 1 : 0}`,
+    "# HELP kisalora_cache_requests_total Process-local cache outcomes by namespace and outcome.",
+    "# TYPE kisalora_cache_requests_total counter",
+    ...cacheMetricsLocal.outcomes.map(
+      (item) => `kisalora_cache_requests_total{namespace="${escapeLabelValue(item.namespace)}",outcome="${escapeLabelValue(item.outcome)}"} ${item.count}`,
+    ),
+    "# HELP kisalora_cache_invalidations_total Process-local cache tag invalidations by normalized tag.",
+    "# TYPE kisalora_cache_invalidations_total counter",
+    ...cacheMetricsLocal.invalidations.map(
+      (item) => `kisalora_cache_invalidations_total{tag="${escapeLabelValue(item.tag)}"} ${item.count}`,
+    ),
+  ];
+
+  return new Response(`${cachedPayload.body}${localLines.join("\n")}\n`, {
     status: 200,
     headers: {
       "Content-Type": "text/plain; version=0.0.4; charset=utf-8",

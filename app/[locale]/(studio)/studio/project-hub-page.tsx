@@ -19,7 +19,7 @@ export async function ProjectHubPage({ searchParams, view }: { searchParams: Sea
   if (account.role === "admin") redirect(`/${locale}/admin`);
   if (account.mustChangePassword) {
     if (view !== "all") redirect(`/${locale}/studio`);
-    return <Suspense fallback={<ProjectHubSkeleton label={messages.studio.loading} />}><ProjectHub projects={[]} folders={[]} resume={null} total={0} nextCursor={null}
+    return <Suspense fallback={<ProjectHubSkeleton label={messages.studio.loading} />}><ProjectHub projects={[]} folders={[]} resume={null} total={0} page={1} totalPages={1} limit={24} nextCursor={null}
       counts={{ all: 0, favorites: 0, shared: 0, archived: 0 }} view="all" studioCopy={messages.studio}
       portfolioCopy={messages.portfolio} portfolio={{ profile: null, entries: {} }}
       templates={{ personal: [], global: [] }} /></Suspense>;
@@ -44,7 +44,7 @@ export async function ProjectHubPage({ searchParams, view }: { searchParams: Sea
       { title, preview, published },
     ]),
   );
-  return <Suspense fallback={<ProjectHubSkeleton label={messages.studio.loading} />}><ProjectHub key={`${view}:${query.q}`} {...data} view={view}
+  return <Suspense fallback={<ProjectHubSkeleton label={messages.studio.loading} />}><ProjectHub key={view} {...data} view={view}
     studioCopy={messages.studio} portfolioCopy={messages.portfolio}
     portfolio={{ profile: portfolioWorkspace.profile, entries }}
     templates={templates} /></Suspense>;

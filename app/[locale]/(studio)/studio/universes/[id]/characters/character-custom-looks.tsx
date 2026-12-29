@@ -5,12 +5,14 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ConfirmationDialog } from "@/app/confirmation-button";
 import { Icon } from "@/app/studio-icon";
+import { QuoteBreakdownSkeleton } from "@/app/studio-skeletons";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { Tooltip } from "@/app/studio-tooltip";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
 import dialogStyles from "@/app/dialog.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { CustomTaxonomyItem } from "@/modules/universe/creative-config";
-import { CardField, StudioEmptyState } from "../studio-cards";
+import { CardField } from "../studio-cards";
 import { ReferenceGalleryPicker } from "../ai/reference-gallery-picker";
 import { useCharacterQuotePreview } from "./use-character-quote-preview";
 import prodCss from "../production.module.css";
@@ -44,7 +46,7 @@ export function CharacterCustomLooks({
   versionId: string;
   editable: boolean;
   aiAllowed?: boolean;
-  provider: "mock" | "fal";
+  provider: "mock" | "live";
   customLookKinds?: CustomTaxonomyItem[];
   looks: CustomLookItem[];
   images: Array<{ value: string; label: string }>;
@@ -62,9 +64,13 @@ export function CharacterCustomLooks({
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [deleteIndex, setDeleteIndex] = useState<number | null>(null);
   const [generatingMap, setGeneratingMap] = useState<Record<number, string>>({});
-  const [pendingLook, setPendingLook] = useState<{ index: number; name: string; idempotencyKey: string } | null>(null);
+  const [sheetBusy, setSheetBusy] = useState(false);
+  const [pendingLook, setPendingLook] = useState<
+    | { kind: "single"; index: number; name: string; idempotencyKey: string }
+    | { kind: "sheet"; indices: number[]; idempotencyKey: string }
+    | null
+  >(null);
   const [consentAccepted, setConsentAccepted] = useState(false);
-  const confirmDialogRef = useRef<HTMLDialogElement>(null);
   const { loading: quoteLoading, preview: quotePreview } = useCharacterQuotePreview(
     universeId,
     Boolean(pendingLook),
@@ -74,7 +80,6 @@ export function CharacterCustomLooks({
 
   // Create dialog state
   const [createOpen, setCreateOpen] = useState(false);
-  const createDialogRef = useRef<HTMLDialogElement>(null);
   const [newKind, setNewKind] = useState<CustomLookItem["kind"]>("wardrobe");
   const [newName, setNewName] = useState("");
   const [newNotes, setNewNotes] = useState("");
@@ -95,26 +100,6 @@ export function CharacterCustomLooks({
     setPrevLooks(looks);
     setItems(looks);
   }
-
-  useEffect(() => {
-    const el = createDialogRef.current;
-    if (!el) return;
-    if (createOpen) {
-      if (!el.open) el.showModal();
-    } else if (el.open) {
-      el.close();
-    }
-  }, [createOpen]);
-
-  useEffect(() => {
-    const dialog = confirmDialogRef.current;
-    if (!dialog) return;
-    if (pendingLook) {
-      if (!dialog.open) dialog.showModal();
-    } else if (dialog.open) {
-      dialog.close();
-    }
-  }, [pendingLook]);
 
   useEffect(() => {
     const timers = pollTimers.current;
@@ -274,7 +259,7 @@ export function CharacterCustomLooks({
   async function executeLookGeneration(index: number, idempotencyKey: string, accepted: boolean) {
     const item = items[index];
     if (!editable || !item || generatingMap[index]) return;
-    if (provider === "fal" && !accepted) return;
+    if (provider === "live" && !accepted) return;
     setGeneratingMap((prev) => ({ ...prev, [index]: "starting" }));
     try {
       const res = await fetch(`/api/v1/character-versions/${encodeURIComponent(versionId)}/looks/generate`, {
@@ -282,7 +267,7 @@ export function CharacterCustomLooks({
         headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
         body: JSON.stringify({
           lookIndex: index,
-          ...(provider === "fal" && accepted ? { providerProcessingAccepted: true as const } : {}),
+          ...(provider === "live" && accepted ? { providerProcessingAccepted: true as const } : {}),
         }),
       });
       if (!res.ok) {
@@ -324,15 +309,63 @@ export function CharacterCustomLooks({
     const item = items[index];
     if (!editable || !item || generatingMap[index]) return;
     setConsentAccepted(false);
-    setPendingLook({ index, name: item.name, idempotencyKey: crypto.randomUUID() });
+    setPendingLook({ kind: "single", index, name: item.name, idempotencyKey: crypto.randomUUID() });
+  }
+
+  const missingLookIndices = items
+    .map((item, idx) => ({ item, idx }))
+    .filter(({ item }) => !item.imageId)
+    .map(({ idx }) => idx)
+    .slice(0, 4);
+
+  function requestLookbookSheet() {
+    if (!editable || sheetBusy || missingLookIndices.length < 2) return;
+    setConsentAccepted(false);
+    setPendingLook({ kind: "sheet", indices: missingLookIndices, idempotencyKey: crypto.randomUUID() });
+  }
+
+  async function executeLookbookSheet(indices: number[], idempotencyKey: string, accepted: boolean) {
+    if (!editable || sheetBusy) return;
+    if (provider === "live" && !accepted) return;
+    setSheetBusy(true);
+    try {
+      const res = await fetch(`/api/v1/character-versions/${encodeURIComponent(versionId)}/looks/sheet`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+        body: JSON.stringify({
+          lookIndices: indices,
+          ...(provider === "live" && accepted ? { providerProcessingAccepted: true as const } : {}),
+        }),
+      });
+      if (!res.ok) {
+        notifyError(isId ? "Gagal menjadwalkan Lookbook Sheet." : "Failed to queue Lookbook Sheet.");
+        return;
+      }
+      const json = (await res.json()) as { data: { jobId: string; creditsReserved: number } };
+      notifySuccess(
+        isId
+          ? `Lookbook Sheet 1 gambar (${indices.length} look · ${json.data.creditsReserved} kredit) masuk antrean!`
+          : `1-image Lookbook Sheet (${indices.length} looks · ${json.data.creditsReserved} credits) queued!`,
+      );
+      onMutated?.();
+      router.refresh();
+    } catch {
+      notifyError(isId ? "Gagal menjadwalkan Lookbook Sheet." : "Failed to queue Lookbook Sheet.");
+    } finally {
+      setSheetBusy(false);
+    }
   }
 
   function confirmLookGeneration() {
     if (!pendingLook) return;
-    if (provider === "fal" && !consentAccepted) return;
+    if (provider === "live" && !consentAccepted) return;
     const action = pendingLook;
     setPendingLook(null);
-    void executeLookGeneration(action.index, action.idempotencyKey, consentAccepted);
+    if (action.kind === "sheet") {
+      void executeLookbookSheet(action.indices, action.idempotencyKey, consentAccepted);
+    } else {
+      void executeLookGeneration(action.index, action.idempotencyKey, consentAccepted);
+    }
   }
 
   const kindOptions = [
@@ -358,6 +391,21 @@ export function CharacterCustomLooks({
         </div>
         <div className={css.sectionHeaderRight}>
           <span className={css.countPill}>{items.length} / 48</span>
+          {editable && aiAllowed && missingLookIndices.length >= 2 && (
+            <button
+              type="button"
+              className={prodCss.btn}
+              disabled={sheetBusy || busy}
+              onClick={requestLookbookSheet}
+            >
+              <Icon name="sparkles" size={14} />
+              {sheetBusy
+                ? (isId ? "Mengantrekan..." : "Queueing...")
+                : (isId
+                    ? `Generate 1 Foto Semua Look (${missingLookIndices.length})`
+                    : `1-Photo Lookbook Sheet (${missingLookIndices.length})`)}
+            </button>
+          )}
           {editable && items.length < 48 && (
             <button type="button" className={prodCss.primary} onClick={() => setCreateOpen(true)}>
               <Icon name="plus" size={14} />
@@ -368,11 +416,12 @@ export function CharacterCustomLooks({
       </div>
 
       {items.length === 0 ? (
-        <StudioEmptyState
+        <StudioHubEmpty
           icon="layers"
+          headingLevel={3}
           title={t("customLooksEmptyTitle")}
-          body={t("customLooksEmptyBody")}
-          actions={editable ? (
+          description={t("customLooksEmptyBody")}
+          action={editable ? (
             <button type="button" className={prodCss.primary} onClick={() => setCreateOpen(true)}>
               <Icon name="plus" size={14} />
               {t("addLook")}
@@ -382,7 +431,6 @@ export function CharacterCustomLooks({
       ) : (
         <div className={css.slotGrid}>
           {items.map((look, index) => {
-            const isEditing = editingIndex === index;
             const isGenerating = Boolean(generatingMap[index]);
             const noteText = look.notes?.trim() || "";
 
@@ -398,24 +446,21 @@ export function CharacterCustomLooks({
                     <img src={`/api/v1/assets/${look.imageId}/content`} alt={look.name} />
                   ) : (
                     <div className={css.slotEmptyPlaceholder}>
-                      <span className={css.slotEmptyIcon}>
-                        <Icon name="image" size={18} />
-                      </span>
+                      <Icon name="image" size={22} className={css.slotEmptyIcon} />
                       <span>{t("galleryEmptySlot")}</span>
                     </div>
                   )}
-                  <span className={css.lookKindPill}>{resolveKindLabel(look.kind)}</span>
                   {editable && (
                     <div className={css.lookOverlayActions}>
-                      <Tooltip content={isEditing ? t("close") : t("edit")} wrapDisabled>
+                      <Tooltip content={t("edit")} wrapDisabled>
                         <button
                           type="button"
                           className={css.lookIconBtn}
                           disabled={busy || isGenerating}
-                          aria-label={isEditing ? t("close") : t("edit")}
-                          onClick={() => (isEditing ? setEditingIndex(null) : startEdit(index))}
+                          aria-label={t("edit")}
+                          onClick={() => startEdit(index)}
                         >
-                          <Icon name={isEditing ? "close" : "edit"} size={13} />
+                          <Icon name="edit" size={13} />
                         </button>
                       </Tooltip>
                       <Tooltip content={t("customLooksDelete")} wrapDisabled>
@@ -441,90 +486,37 @@ export function CharacterCustomLooks({
                 </div>
 
                 <div className={css.slotBody}>
-                  {isEditing ? (
-                    <form className={css.lookInlineForm} onSubmit={(e) => void handleEditSubmit(e, index)}>
-                      <CardField
-                        title={t("kind")}
-                        value={editKind}
-                        controlled
-                        onChange={(val) => setEditKind(val || "wardrobe")}
-                        options={kindOptions}
-                        required
-                        disabled={busy}
-                      />
-                      <CardField
-                        title={c("name")}
-                        value={editName}
-                        controlled
-                        onChange={setEditName}
-                        max={120}
-                        required
-                        disabled={busy}
-                      />
-                      <ReferenceGalleryPicker
-                        label={c("image")}
-                        images={galleryOptions}
-                        selectedIds={editReferenceIds}
-                        max={6}
-                        compact
-                        disabled={busy}
-                        onChange={setEditReferenceIds}
-                      />
-                      <CardField
-                        title={t("notes")}
-                        value={editNotes}
-                        controlled
-                        onChange={setEditNotes}
-                        multiline
-                        rows={2}
-                        max={400}
-                        disabled={busy}
-                      />
-                      <div className={cardCss.footerActions}>
-                        <button type="button" className={prodCss.btn} onClick={() => setEditingIndex(null)} disabled={busy}>
-                          {pt("cancel")}
-                        </button>
-                        <button type="submit" className={prodCss.primary} disabled={busy || !editName.trim()}>
-                          <Icon name="save" size={13} />
-                          {t("save")}
-                        </button>
-                      </div>
-                    </form>
-                  ) : (
-                    <>
-                      <div className={css.slotHead}>
-                        <Tooltip content={look.name}>
-                          <strong className={css.slotTitle}>{look.name}</strong>
-                        </Tooltip>
-                        <small className={css.slotHint}>{resolveKindLabel(look.kind)}</small>
-                      </div>
+                  <div className={css.slotHead}>
+                    <Tooltip content={look.name}>
+                      <strong className={css.slotTitle}>{look.name}</strong>
+                    </Tooltip>
+                    <small className={css.slotHint}>{resolveKindLabel(look.kind)}</small>
+                  </div>
 
-                      {noteText && (
-                        <Tooltip content={noteText}>
-                          <div className={css.slotNotesWrap} tabIndex={0}>
-                            <div className={css.slotNotes}>
-                              <span className={css.slotNotesText}>{noteText}</span>
-                            </div>
-                          </div>
-                        </Tooltip>
-                      )}
-
-                      {editable && aiAllowed && (
-                        <div className={css.slotActions}>
-                          <button
-                            type="button"
-                            className={`${prodCss.btn} ${css.slotActionBtn}`}
-                            disabled={isGenerating || busy}
-                            onClick={() => void generateLook(index)}
-                          >
-                            <Icon name="sparkles" size={13} />
-                            {isGenerating
-                              ? isId ? "Generating..." : "Generating..."
-                              : isId ? "Generate Tampilan" : "Generate Look"}
-                          </button>
+                  {noteText && (
+                    <Tooltip content={noteText}>
+                      <div className={css.slotNotesWrap} tabIndex={0}>
+                        <div className={css.slotNotes}>
+                          <span className={css.slotNotesText}>{noteText}</span>
                         </div>
-                      )}
-                    </>
+                      </div>
+                    </Tooltip>
+                  )}
+
+                  {editable && aiAllowed && (
+                    <div className={css.slotActions}>
+                      <button
+                        type="button"
+                        className={`${prodCss.btn} ${css.slotActionBtn}`}
+                        disabled={isGenerating || busy}
+                        onClick={() => void generateLook(index)}
+                      >
+                        <Icon name="sparkles" size={13} />
+                        {isGenerating
+                          ? isId ? "Generating..." : "Generating..."
+                          : isId ? "Generate Tampilan" : "Generate Look"}
+                      </button>
+                    </div>
                   )}
                 </div>
               </article>
@@ -533,15 +525,15 @@ export function CharacterCustomLooks({
         </div>
       )}
 
-      <WorkspaceDialog
-        ref={createDialogRef}
+      <StudioActionDialog
+        open={createOpen}
         wide
         busy={busy}
         title={t("addLook")}
         description={t("customLooksDialogHint")}
         onClose={() => setCreateOpen(false)}
       >
-        <form className={cardCss.panelStack} onSubmit={(e) => void handleCreateSubmit(e)} style={{ marginTop: 10 }}>
+        <form className={`${cardCss.panelStack} ${css.lookDialogForm}`} onSubmit={(e) => void handleCreateSubmit(e)}>
           <div className={dialogStyles.cols2}>
             <CardField
               title={t("kind")}
@@ -597,7 +589,71 @@ export function CharacterCustomLooks({
             </button>
           </div>
         </form>
-      </WorkspaceDialog>
+      </StudioActionDialog>
+
+      <StudioActionDialog
+        open={editingIndex !== null}
+        wide
+        busy={busy}
+        title={t("edit")}
+        onClose={() => setEditingIndex(null)}
+      >
+        {editingIndex !== null && (
+          <form className={`${cardCss.panelStack} ${css.lookDialogForm}`} onSubmit={(e) => void handleEditSubmit(e, editingIndex)}>
+            <div className={dialogStyles.cols2}>
+              <CardField
+                title={t("kind")}
+                value={editKind}
+                controlled
+                onChange={(val) => setEditKind(val || "wardrobe")}
+                options={kindOptions}
+                required
+                disabled={busy}
+              />
+              <CardField
+                title={c("name")}
+                value={editName}
+                controlled
+                onChange={setEditName}
+                max={120}
+                required
+                disabled={busy}
+                placeholder={t("customLookNamePlaceholder")}
+              />
+            </div>
+            <div className={dialogStyles.cols2}>
+              <CardField
+                title={t("notes")}
+                value={editNotes}
+                controlled
+                onChange={setEditNotes}
+                multiline
+                rows={4}
+                max={400}
+                disabled={busy}
+                placeholder={t("customLookNotesPlaceholder")}
+              />
+              <ReferenceGalleryPicker
+                label={c("image")}
+                images={galleryOptions}
+                selectedIds={editReferenceIds}
+                max={6}
+                disabled={busy}
+                onChange={setEditReferenceIds}
+              />
+            </div>
+            <div className={cardCss.footerActions}>
+              <button type="button" className={prodCss.btn} onClick={() => setEditingIndex(null)} disabled={busy}>
+                {pt("cancel")}
+              </button>
+              <button type="submit" className={prodCss.primary} disabled={busy || !editName.trim()}>
+                <Icon name="save" size={14} />
+                {t("save")}
+              </button>
+            </div>
+          </form>
+        )}
+      </StudioActionDialog>
 
       {deleteIndex !== null && items[deleteIndex] && (
         <ConfirmationDialog
@@ -611,47 +667,51 @@ export function CharacterCustomLooks({
         />
       )}
 
-      <WorkspaceDialog
-        ref={confirmDialogRef}
+      <StudioActionDialog
+        open={Boolean(pendingLook)}
         title={isId ? "Konfirmasi Generate Tampilan" : "Confirm Look Generation"}
         onClose={() => setPendingLook(null)}
       >
-        <p style={{ margin: 0 }}>
-          {pendingLook
+        <p className={css.quoteIntro}>
+          {pendingLook?.kind === "sheet"
             ? (isId
-                ? `Akan membuat gambar tampilan "${pendingLook.name}" menggunakan kredit yang tersedia.`
-                : `This will generate the "${pendingLook.name}" look using available credits.`)
-            : null}
+                ? `Akan menggabungkan ${pendingLook.indices.length} tampilan ke dalam 1 gambar Lookbook Sheet 2K lalu memotong otomatis (0 kredit).`
+                : `This will combine ${pendingLook.indices.length} looks into ONE 2K Lookbook Sheet image and auto-slice each panel at 0 credits.`)
+            : pendingLook?.kind === "single"
+              ? (isId
+                  ? `Akan membuat gambar tampilan "${pendingLook.name}" menggunakan kredit yang tersedia.`
+                  : `This will generate the "${pendingLook.name}" look using available credits.`)
+              : null}
         </p>
         {quoteLoading && (
-          <p style={{ margin: "10px 0 0", opacity: 0.75 }}>
-            {isId ? "Menghitung estimasi kredit…" : "Calculating credit estimate…"}
-          </p>
+          <div className={css.quoteSkeletonWrap}>
+            <QuoteBreakdownSkeleton label={isId ? "Menghitung estimasi kredit…" : "Calculating credit estimate…"} />
+          </div>
         )}
         {!quoteLoading && quotePreview && (
-          <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 12px", margin: "12px 0 0", fontSize: "0.9rem" }}>
-            <dt style={{ opacity: 0.75 }}>{isId ? "Model" : "Model"}</dt>
-            <dd style={{ margin: 0 }}>{quotePreview.modelName}</dd>
-            <dt style={{ opacity: 0.75 }}>{isId ? "Biaya kredit" : "Credit cost"}</dt>
-            <dd style={{ margin: 0 }}>{quotePreview.totalCredits} {isId ? "kredit" : "credits"}</dd>
-            <dt style={{ opacity: 0.75 }}>{isId ? "Saldo tersedia" : "Available balance"}</dt>
-            <dd style={{ margin: 0 }}>{quotePreview.availableCredits} {isId ? "kredit" : "credits"}</dd>
-            <dt style={{ opacity: 0.75 }}>{isId ? "Sisa setelah ini" : "Remaining after"}</dt>
-            <dd style={{ margin: 0 }}>{quotePreview.remainingCredits} {isId ? "kredit" : "credits"}</dd>
+          <dl className={css.quoteBreakdown}>
+            <dt>{isId ? "Model" : "Model"}</dt>
+            <dd>{quotePreview.modelName}</dd>
+            <dt>{isId ? "Biaya kredit" : "Credit cost"}</dt>
+            <dd>{quotePreview.totalCredits} {isId ? "kredit" : "credits"}</dd>
+            <dt>{isId ? "Saldo tersedia" : "Available balance"}</dt>
+            <dd>{quotePreview.availableCredits} {isId ? "kredit" : "credits"}</dd>
+            <dt>{isId ? "Sisa setelah ini" : "Remaining after"}</dt>
+            <dd>{quotePreview.remainingCredits} {isId ? "kredit" : "credits"}</dd>
           </dl>
         )}
         {!quoteLoading && quotePreview?.insufficient && (
-          <p role="alert" style={{ margin: "10px 0 0", color: "var(--danger, #c62828)" }}>
+          <p role="alert" className={css.quoteError}>
             {isId ? "Saldo kredit tidak mencukupi untuk aksi ini." : "Insufficient credits for this generation."}
           </p>
         )}
         {provider === "mock" && (
-          <p role="note" style={{ margin: "10px 0 0", opacity: 0.85 }}>
+          <p role="note" className={css.quoteNote}>
             {isId ? "Mode mock aktif — hasil bersifat simulasi deterministik." : "Mock mode active — output is a deterministic simulation."}
           </p>
         )}
-        {provider === "fal" && (
-          <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 12 }}>
+        {provider === "live" && (
+          <label className={css.quoteConsent}>
             <input
               type="checkbox"
               checked={consentAccepted}
@@ -659,25 +719,25 @@ export function CharacterCustomLooks({
             />
             <span>
               {isId
-                ? "Saya menyetujui prompt dan gambar referensi diproses oleh penyedia AI eksternal (fal.ai)."
-                : "I agree to send the prompt and reference images to the external AI provider (fal.ai) for processing."}
+                ? "Saya menyetujui prompt dan gambar referensi diproses oleh penyedia AI eksternal (Vertex AI / Alibaba Model Studio)."
+                : "I agree to send the prompt and reference images to the external AI provider (Vertex AI / Alibaba Model Studio) for processing."}
             </span>
           </label>
         )}
-        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 16 }}>
+        <div className={css.dialogFooter}>
           <button type="button" className={prodCss.btn} onClick={() => setPendingLook(null)}>
             {isId ? "Batal" : "Cancel"}
           </button>
           <button
             type="button"
             className={prodCss.primary}
-            disabled={quoteLoading || Boolean(quotePreview?.insufficient) || (provider === "fal" && !consentAccepted)}
+            disabled={quoteLoading || Boolean(quotePreview?.insufficient) || (provider === "live" && !consentAccepted)}
             onClick={confirmLookGeneration}
           >
             {isId ? "Lanjutkan Generate" : "Confirm & Generate"}
           </button>
         </div>
-      </WorkspaceDialog>
+      </StudioActionDialog>
     </div>
   );
 }

@@ -1,101 +1,82 @@
 import "server-only";
-import { PassThrough, type Readable } from "node:stream";
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
-import { ZipFile } from "yazl";
+import { createReadStream } from "node:fs";
+import { rm } from "node:fs/promises";
+import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import { storedImages } from "@/db/schema";
-import { getImportPortableMaxBytes } from "@/lib/config";
-import { PORTABLE_MAX_ENTRIES } from "./zip-reader";
 import { ApiError } from "@/lib/api-error";
-import { getAssetStorage, userMediaObjectKey } from "@/modules/asset/storage-adapter";
-import { exportUniverse } from "@/modules/story/service";
+import { createScratchFilePath } from "@/modules/asset/storage";
 import { getUniverse } from "@/modules/universe/service";
+import { buildUniverseExportArchive, prepareUniverseExport } from "./jobs";
 
-const extensions: Record<string, string> = {
-  "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
-  "video/mp4": "mp4", "video/webm": "webm", "audio/mpeg": "mp3",
-  "audio/wav": "wav", "audio/mp4": "m4a", "audio/aac": "aac",
-};
-
+/**
+ * Generates a schemaVersion 2 portable archive using the same manifest/coverage
+ * pipeline as async export jobs so sync downloads are guaranteed import-compatible.
+ */
 export async function portableProject(ownerId: string, universeId: string, assetIds: string[]) {
-  const project = await exportUniverse(ownerId, universeId);
   const access = await getUniverse(ownerId, universeId);
-  const assets = assetIds.length ? await getDatabase().select().from(storedImages).where(and(
-    eq(storedImages.ownerUserId, access.ownerUserId), eq(storedImages.universeId, access.id),
-    isNotNull(storedImages.readyAt), inArray(storedImages.id, assetIds),
-  )) : [];
-  if (assets.length !== assetIds.length) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
-  if (assets.reduce((total, asset) => total + asset.bytes, 0) > getImportPortableMaxBytes()) {
-    throw new ApiError(413, "PAYLOAD_TOO_LARGE", "errors.validation");
+  const db = getDatabase();
+  const requested = [...new Set(assetIds)];
+  if (requested.length > 0) {
+    const ownedRows = await db
+      .select({ id: storedImages.id })
+      .from(storedImages)
+      .where(
+        and(
+          eq(storedImages.universeId, access.id),
+          inArray(storedImages.id, requested),
+          isNotNull(storedImages.readyAt),
+          isNull(storedImages.archivedAt),
+        ),
+      );
+    if (ownedRows.length !== requested.length) {
+      throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    }
   }
-
-  const storage = getAssetStorage();
-  const files = await Promise.all(assets.map(async (asset) => {
-    const objectKey = userMediaObjectKey(access.ownerUserId, access.id, asset.assetType, asset.id);
-    if (!(await storage.exists(objectKey))) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
-    return { asset, objectKey, archivePath: `media/${asset.id}.${extensions[asset.mime ?? ""] ?? "bin"}` };
-  }));
-
-  const manifest = Buffer.from(JSON.stringify({
-    schemaVersion: 1, project, assets: files.map(({ asset, archivePath }) => ({
-      id: asset.id, name: asset.originalName, type: asset.assetType, mime: asset.mime, bytes: asset.bytes,
-      sha256: asset.sha256, path: archivePath,
-    })),
-  }, null, 2));
-  const prompts = project.stories.map((story) => {
-    const content = [story.title, ...story.scenes.flatMap((scene) =>
-      [scene.title, ...scene.shots.flatMap((shot) => [
-        `${shot.title}\n${shot.prompt}`,
-        ...shot.dialogue.map((line) => `[${line.startMs}-${line.endMs}ms] ${line.speaker} (${line.spokenLanguage}): ${line.text}`),
-      ])])].join("\n\n");
-    return { data: Buffer.from(content), path: `prompts/${story.id}.txt` };
+  const baseSpec = requested.length > 0 ? { assetIds: requested } : {};
+  const prepared = await prepareUniverseExport(db, {
+    universeId: access.id,
+    kind: "portable_pack",
+    spec: baseSpec,
   });
-  const overhead = (path: string) => 256 + 2 * Buffer.byteLength(path);
-  const bytes = 64 + manifest.length + overhead("manifest.json")
-    + prompts.reduce((sum, prompt) => sum + prompt.data.length + overhead(prompt.path), 0)
-    + files.reduce((sum, file) => sum + file.asset.bytes + overhead(file.archivePath), 0);
-  if (bytes > getImportPortableMaxBytes() || files.length + prompts.length + 1 > PORTABLE_MAX_ENTRIES) {
-    throw new ApiError(413, "PAYLOAD_TOO_LARGE", "errors.validation");
+  const scratchPath = await createScratchFilePath(`portable-sync-${access.id}-${Date.now()}.zip`);
+  try {
+    await buildUniverseExportArchive(
+      db,
+      {
+        universeId: access.id,
+        kind: "portable_pack",
+        spec: { ...baseSpec, partialKey: prepared.partialKey },
+      },
+      scratchPath,
+    );
+  } catch (error) {
+    await rm(scratchPath, { force: true }).catch(() => undefined);
+    throw error;
   }
-  const zip = new ZipFile();
-  const output = new PassThrough();
-  zip.on("error", (error: unknown) => output.destroy(error instanceof Error ? error : new Error("ZIP generation failed.")));
-  zip.outputStream.on("error", (error: Error) => output.destroy(error));
-  zip.outputStream.pipe(output);
-  zip.addBuffer(manifest, "manifest.json", { compress: false });
-  for (const prompt of prompts) zip.addBuffer(prompt.data, prompt.path, { compress: false });
-  let active: Readable | undefined;
-  output.once("close", () => { active?.destroy(); zip.outputStream.unpipe(output); });
-  for (const { asset, objectKey, archivePath } of files) {
-    zip.addReadStreamLazy(archivePath, { compress: false, size: asset.bytes }, (callback) => {
-      void storage.get(objectKey).then((stream) => {
-        if (output.destroyed) {
-          stream.destroy();
-          callback(new Error("The download was closed."), stream);
-          return;
-        }
-        active = stream;
-        stream.once("error", (err) => output.destroy(err));
-        callback(null, stream);
-      }).catch((error: unknown) => {
-        const err = error instanceof Error ? error : new Error("File unavailable.");
-        callback(err, new PassThrough());
-      });
-    });
-  }
-  zip.end();
-  const chunks = output[Symbol.asyncIterator]();
+
+  const nodeStream = createReadStream(scratchPath);
+  const cleanup = () => {
+    void rm(scratchPath, { force: true }).catch(() => undefined);
+  };
   return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      try {
-        const next = await chunks.next();
-        if (next.done) { controller.close(); return; }
-        const chunk = Buffer.isBuffer(next.value) ? next.value : Buffer.from(next.value as Uint8Array);
-        controller.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength));
-      } catch (error) {
-        controller.error(error);
-      }
+    start(controller) {
+      nodeStream.on("data", (chunk: string | Buffer) => {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        controller.enqueue(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
+      });
+      nodeStream.on("end", () => {
+        cleanup();
+        controller.close();
+      });
+      nodeStream.on("error", (err) => {
+        cleanup();
+        controller.error(err);
+      });
     },
-    cancel() { output.destroy(); },
+    cancel() {
+      nodeStream.destroy();
+      cleanup();
+    },
   });
 }

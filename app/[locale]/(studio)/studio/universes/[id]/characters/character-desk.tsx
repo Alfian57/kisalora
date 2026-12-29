@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Icon, type IconName } from "@/app/studio-icon";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
+import { StudioPagination } from "@/app/studio-pagination";
 import { Tooltip } from "@/app/studio-tooltip";
 import { useBrowseUrl } from "@/app/browse-url";
 import { BrowseSearchInput } from "@/app/browse-search-input";
@@ -14,8 +16,10 @@ import type { NormalizedCreativeConfig } from "@/modules/universe/creative-confi
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { Still, useSave, type Option } from "../creative-ui";
 import type { Person, Usage } from "../reference-data";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { AiPromptDialog } from "../ai/ai-prompt-drawer";
 import { CharacterReferenceSheet } from "./character-reference-sheet";
+import { CharacterVersionBar } from "./character-version-bar";
 import {
   CharacterEmptyState,
   CharacterRelationshipsTab,
@@ -49,39 +53,39 @@ const tabIcons: Record<CharacterTab, IconName> = {
 };
 
 type Desk = {
-  id: string; path: string; usage: Usage; isOwner?: boolean; editable: boolean; images: Option[]; stories: Option[];
-  planCode: string; limits: PlanLimits; provider: "mock" | "fal";
+  id: string; path: string; usage: Usage; isOwner?: boolean; editable: boolean; images: Option[]; videos?: Option[]; stories: Option[];
+  planCode: string; limits: PlanLimits; provider: "mock" | "live";
   creativeConfig: NormalizedCreativeConfig;
   universeRevision: number;
   connectionsByCharacter: Record<string, EntityConnections>;
-  people: Person[]; relationships: RelationshipItem[]; browserIds: string[]; browserTotal: number; nextCursor: string | null;
+  people: Person[]; relationships: RelationshipItem[]; browserIds: string[]; browserTotal: number;
+  browserPage: number; browserTotalPages: number; browserLimit: number;
   slots: Slot[]; initial: string; initialVersion: string; initialTab: string;
   initialHistory: CharacterHistoryEntry[];
 };
 
 export function CharacterDesk({
-  id, path, usage, isOwner = false, editable, images, stories, planCode, limits, provider,
+  id, path, usage, isOwner = false, editable, images, videos = [], stories, planCode, limits, provider,
   creativeConfig, universeRevision, connectionsByCharacter,
-  people, relationships, browserIds, browserTotal, nextCursor, slots,
+  people, relationships, browserIds, browserTotal, browserPage, browserTotalPages, browserLimit, slots,
   initial, initialVersion, initialTab, initialHistory,
 }: Desk) {
   const locale = useLocale();
   const c = useTranslations("creative");
   const t = useTranslations("production");
   const pt = useTranslations("persona");
-  const h = useTranslations("hub");
   const ai = useTranslations("aiStudio");
 
   const [aiOpen, setAiOpen] = useState(false);
   const [editingPersona, setEditingPersona] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
 
-  const { params, push, replace } = useBrowseUrl();
+  const { params, pushLocal, replace } = useBrowseUrl();
   const query = params.get("q") ?? "";
   const updateSearch = useCallback((value: string) => replace({ q: value || null }, true), [replace]);
   const selected = (params.get("character") ?? initial) || people[0]?.id;
   const version = params.get("version") ?? initialVersion;
-  const [create, setCreate] = useState(!people.length);
+  const [create, setCreate] = useState(false);
   const rawTab = params.get("tab") ?? initialTab;
   const tab: CharacterTab = characterTabs.includes(rawTab as CharacterTab) ? (rawTab as CharacterTab) : "profile";
 
@@ -93,8 +97,8 @@ export function CharacterDesk({
   const changeTab = useCallback((next: CharacterTab) => {
     if (next !== "persona") setEditingPersona(false);
     if (next !== "profile") setEditingProfile(false);
-    push({ tab: next });
-  }, [push]);
+    pushLocal({ tab: next });
+  }, [pushLocal]);
 
   const { error, save } = useSave();
 
@@ -175,9 +179,9 @@ export function CharacterDesk({
     setEditingProfile(false);
     setPreviewEntry(null);
     if (charId) {
-      push({ character: charId, version: versionId || null });
+      pushLocal({ character: charId, version: versionId || null });
     } else if (versionId) {
-      push({ version: versionId });
+      pushLocal({ version: versionId });
     }
     setCreate(false);
     if (charId) {
@@ -265,6 +269,11 @@ export function CharacterDesk({
     <header className={css.tools}>
       <Icon name="users" /><h1>{c("characters")}</h1><span className={css.muted}>{query ? browserTotal : latest.length}</span>
       <span className={css.grow} />
+      {editable && (
+        <button type="button" className={css.btn} onClick={() => setCreate(true)}>
+          <Icon name="plus" size={15} />{c("createCharacter")}
+        </button>
+      )}
       {editable && isOwner && (
         <button type="button" className={css.primary} data-tour="characters-ai" onClick={() => setAiOpen(true)}>
           <Icon name="sparkles" size={15} />{ai("generateCharacter")}
@@ -274,44 +283,62 @@ export function CharacterDesk({
     <ResizableColumns
       storageKey="characters"
       left={{
+        tourId: "characters-list",
         title: c("characters"),
         icon: "users",
         defaultWidth: 256,
         minWidth: 190,
         maxWidth: 420,
         content: (
-          <div className={css.stack} data-tour="characters-list">
+          <div className={css.stack}>
             <BrowseSearchInput query={query} onSearch={updateSearch} placeholder={t("search")} label={t("search")} />
             <div className={css.rail}>
               {searchResults.map((row) => <button type="button" key={row.id} onClick={() => choose(row.id)}
                 className={css.item} aria-current={!create && row.id === person?.id || undefined}>
-                <span className={css.avatar}><Still id={row.imageId} alt="" icon="user" /></span>
+                <span className={css.avatar} data-empty={!row.imageId || undefined}><Still id={row.imageId} alt="" icon="user" size={18} /></span>
                 <span className={css.ellipsis}><strong className={css.ellipsis}>{row.name}</strong>
                   <small className={css.ellipsis}>{row.profile.role || c("character")}</small></span>
               </button>)}
-              {!latest.length ? <div className={css.browserEmpty}>
-                <Icon name="users" size={24} />
-                <h2>{c("characterListEmptyTitle")}</h2>
-                <p>{c("characterListEmptyBody")}</p>
-                {editable && <button type="button" className={css.primary} onClick={() => setCreate(true)}>
-                  <Icon name="plus" size={15} />{c("createCharacter")}
-                </button>}
-              </div> : !searchResults.length && query && <small className={css.browserNoResults}>{t("noItems")}</small>}
-              {nextCursor && <button type="button" className={css.btn} onClick={() => push({ cursor: nextCursor })}>{h("more")}</button>}
+              {!latest.length ? (
+                <StudioHubEmpty
+                  embedded
+                  headingLevel={3}
+                  icon="users"
+                  title={c("characterListEmptyTitle")}
+                  description={c("characterListEmptyBody")}
+                  action={editable ? (
+                    <button type="button" className={css.primary} onClick={() => setCreate(true)}>
+                      <Icon name="plus" size={15} />{c("createCharacter")}
+                    </button>
+                  ) : undefined}
+                />
+              ) : !searchResults.length && query && (
+                <StudioHubEmpty embedded headingLevel={3} icon="search" title={t("noItems")} />
+              )}
+              <StudioPagination
+                compact
+                page={browserPage}
+                totalPages={browserTotalPages}
+                total={browserTotal}
+                pageSize={browserLimit}
+                itemCount={searchResults.length}
+              />
             </div>
           </div>
         ),
       }}
       center={
         <div className={css.stage} data-tour="characters-stage">
-        {create || !displayPerson ? (
+        {!displayPerson ? (
           <CharacterEmptyState
             stage
             icon="user"
             title={c("createCharacter")}
             body={c("charactersIntro")}
-            actions={person ? (
-              <button type="button" className={css.btn} onClick={() => choose(person.id)}>{person.name}</button>
+            actions={editable ? (
+              <button type="button" className={css.primary} onClick={() => setCreate(true)}>
+                <Icon name="plus" size={15} />{c("createCharacter")}
+              </button>
             ) : undefined}
           />
         ) : <div className={css.stack}>
@@ -391,6 +418,20 @@ export function CharacterDesk({
             )}
           </div>
 
+          {!activePreview && person && (
+            <CharacterVersionBar
+              person={person}
+              versions={versions}
+              editable={editable}
+              onSelectVersion={(versionId) => choose(person.id, versionId)}
+              onDeletedCharacter={() => {
+                const remaining = latest.find((row) => row.id !== person.id);
+                pushLocal({ character: remaining?.id ?? null, version: null });
+              }}
+              onMutated={() => void refreshHistory(person.id)}
+            />
+          )}
+
           <div className={tabCss.tabBar} role="tablist" aria-label={c("characters")}>
             {characterTabs.map((key) => {
               const count = tabCounts[key];
@@ -420,6 +461,7 @@ export function CharacterDesk({
                 editable={canEditNow}
                 editing={editingProfile && canEditNow}
                 images={images}
+                videos={videos}
                 stories={stories}
                 slots={slots}
                 onEditingChange={setEditingProfile}
@@ -447,10 +489,14 @@ export function CharacterDesk({
             {tab === "gallery" && (
               <CharacterReferenceSheet
                 universeId={id}
+                universeRevision={universeRevision}
+                creativeConfig={creativeConfig}
+                characterId={displayPerson.id}
+                characterName={displayPerson.name}
+                videoIdAssetId={p.videoIdAssetId ?? null}
                 versionId={displayPerson.versionId}
                 editable={canEditNow}
                 aiAllowed={canEditNow && isOwner}
-                fullReferenceKit={limits.fullReferenceKit}
                 provider={provider}
                 customLookKinds={creativeConfig.customLookKinds}
                 slots={displayPerson.slots.map((s) => ({
@@ -459,6 +505,8 @@ export function CharacterDesk({
                   notes: "notes" in s && typeof s.notes === "string" ? s.notes : "",
                 }))}
                 looks={p.gallery ?? []}
+                initialAccessoryItems={p.accessoryItems ?? []}
+                initialAccessoriesText={p.accessories ?? ""}
                 images={images}
                 onMutated={() => void refreshHistory(displayPerson.id)}
               />
@@ -493,28 +541,16 @@ export function CharacterDesk({
       </div>
       }
       right={{
-        title: create ? c("createCharacter") : t("historyPanelTitle"),
-        icon: create ? "plus" : "history",
+        tourId: person ? "characters-history" : undefined,
+        title: t("historyPanelTitle"),
+        icon: "history",
         defaultWidth: 340,
         minWidth: 250,
         maxWidth: 500,
         content: (
-          <div className={css.stack} data-tour="characters-history">
+          <div className={css.stack}>
             {error && <p className={css.bad} role="alert">{error}</p>}
-            {create ? (
-              editable && (
-                <ProfileEditor
-                  key="new"
-                  id={id}
-                  creativeConfig={creativeConfig}
-                  people={options}
-                  slots={slots}
-                  stories={stories}
-                  images={images}
-                  done={choose}
-                />
-              )
-            ) : person ? (
+            {person ? (
               <CharacterHistoryPanel
                 characterId={person.id}
                 entries={historyEntries}
@@ -524,11 +560,41 @@ export function CharacterDesk({
                 onSelectPreview={selectPreview}
                 onRestored={() => refreshHistory(person.id)}
               />
-            ) : null}
+            ) : (
+              <StudioHubEmpty
+                embedded
+                headingLevel={3}
+                icon="history"
+                title={t("historyEmptyTitle")}
+                description={t("historyEmptyBody")}
+              />
+            )}
           </div>
         ),
       }}
     />
+    {editable && (
+      <StudioActionDialog
+        open={create}
+        size="xl"
+        title={c("createCharacter")}
+        onClose={() => setCreate(false)}
+      >
+        {create && (
+          <ProfileEditor
+            key="new-character-dialog"
+            id={id}
+            creativeConfig={creativeConfig}
+            people={options}
+            slots={slots}
+            stories={stories}
+            images={images}
+            onCancel={() => setCreate(false)}
+            done={choose}
+          />
+        )}
+      </StudioActionDialog>
+    )}
     {editable && isOwner && (
       <AiPromptDialog
         key={`${person?.versionId ?? "new"}:portrait`}

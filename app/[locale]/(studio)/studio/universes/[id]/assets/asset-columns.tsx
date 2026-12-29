@@ -8,6 +8,7 @@ import { Tooltip } from "@/app/studio-tooltip";
 import type messages from "@/messages/en.json";
 import type { EntityHistoryEntry } from "@/modules/history/entity-history";
 import type { AssetHistorySnapshot } from "@/modules/history/graph-asset-history";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { EntityHistoryPanel } from "../entity-history-panel";
 import { ResizableColumns } from "../resizable-panels";
 import { HistoryPreviewBanner, StudioEmptyState } from "../studio-cards";
@@ -61,6 +62,8 @@ export function AssetColumns({
   parents,
   copy,
   editable,
+  isOwner = false,
+  provider = "mock",
 }: {
   universeId: string;
   leftTitle: string;
@@ -85,6 +88,8 @@ export function AssetColumns({
   parents: { id: string; name: string }[];
   copy: typeof messages.assets;
   editable: boolean;
+  isOwner?: boolean;
+  provider?: "mock" | "live";
 }) {
   const router = useRouter();
   const t = useTranslations("production");
@@ -172,6 +177,7 @@ export function AssetColumns({
     <ResizableColumns
       storageKey="assets"
       left={{
+        tourId: "assets-library",
         title: leftTitle,
         icon: "folder",
         defaultWidth: 252,
@@ -193,6 +199,8 @@ export function AssetColumns({
           folders={folders}
           archivedView={archivedView}
           editable={editable}
+          isOwner={isOwner}
+          provider={provider}
           pagination={pagination}
           copy={copy}
           loadingLabel={loadingLabel}
@@ -201,6 +209,7 @@ export function AssetColumns({
           draftLabel={draftLabel}
         />
       }
+      rightStackTourId="assets-inspector"
       right={[
         {
           id: "inspector",
@@ -211,7 +220,7 @@ export function AssetColumns({
           maxWidth: 540,
           defaultHeightRatio: 0.6,
           content: (
-            <div className={css.stack} data-tour="assets-inspector">
+            <div className={css.stack}>
               {shownAsset ? (
                 <>
                   {previewEntry && (
@@ -271,7 +280,7 @@ export function AssetColumns({
                   {inspectorFooterSlot}
                 </>
               ) : (
-                <p className={css.muted}>{t("noAsset")}</p>
+                <StudioHubEmpty embedded headingLevel={3} icon="image" title={inspectorTitle} description={t("noAsset")} />
               )}
             </div>
           ),

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
+import { FieldCaption } from "@/app/form-fields";
 import { Tooltip } from "@/app/studio-tooltip";
 import { profileFields } from "@/modules/story/production";
 import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
@@ -49,12 +50,11 @@ function CardField({ name, title, value, max = 400, multiline, required, number,
   return (
     <label className={tabCss.editFieldCard}>
       <span className={tabCss.editFieldLabel}>
-        <span>{title}</span>
-        {required && <span className={tabCss.editFieldReq} aria-hidden="true">*</span>}
+        <FieldCaption required={required}>{title}</FieldCaption>
       </span>
       {options ? (
         <select name={name} required={required} defaultValue={value ?? ""} className={tabCss.editFieldSelect}>
-          <option value="" disabled={required}>{t("noReference")}</option>
+          <option value="" disabled={required}>{required ? t("selectPlaceholder", { field: title.toLocaleLowerCase() }) : t("noReference")}</option>
           {options.map((row) => <option key={row.value} value={row.value}>{row.label}</option>)}
         </select>
       ) : multiline ? (
@@ -98,6 +98,7 @@ export function ProfileEditor({
   person,
   creativeConfig,
   images,
+  videos = [],
   stories,
   slots,
   done,
@@ -108,6 +109,7 @@ export function ProfileEditor({
   person?: Person;
   creativeConfig?: NormalizedCreativeConfig;
   images: Option[];
+  videos?: Option[];
   people?: Option[];
   stories: Option[];
   slots: Slot[];
@@ -182,6 +184,9 @@ export function ProfileEditor({
         ...Object.fromEntries(profileFields.map((key) => [key, read(data, key)])),
         biography: read(data, "biography"),
         referenceImageIds: referenceIds,
+        videoIdAssetId: data.has("videoIdAssetId")
+          ? (read(data, "videoIdAssetId") || null)
+          : (p.videoIdAssetId ?? null),
         voiceProfileCode: read(data, "voiceProfileCode") || "default",
         voiceProfileVersion: Number(data.get("voiceProfileVersion")) || 1,
         states: values(data, "state", ["storyId", "knowledge", "emotion", "condition", "outfit"]),
@@ -351,6 +356,12 @@ export function ProfileEditor({
               max={6}
               disabled={saving}
             />
+            {videos.length > 0 && renderField({
+              title: "Character Video ID",
+              name: "videoIdAssetId",
+              value: p.videoIdAssetId ?? "",
+              options: videos,
+            })}
           </section>
         </>
       ) : (
@@ -396,6 +407,9 @@ export function ProfileEditor({
             max={6}
             disabled={saving}
           />
+          {videos.length > 0 && (
+            <Field title="Character Video ID" name="videoIdAssetId" value={p.videoIdAssetId ?? ""} options={videos} />
+          )}
         </>
       )}
 

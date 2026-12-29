@@ -18,6 +18,7 @@ const stagingEnv: NodeJS.ProcessEnv = {
   AI_PROVIDER_MODE: "mock",
   PAYMENT_PROVIDER_MODE: "mock",
   STORAGE_ROOT: path.resolve(process.cwd(), ".local/storage"),
+  LOCAL_MEDIA_ACCEL_REDIRECT: "false",
   MAIL_TRANSPORT: "smtp",
 };
 
@@ -49,7 +50,7 @@ function startService(label: string, colorCode: string, command: string, args: s
 }
 
 async function main() {
-  const runtimeEnv = mode === "start" ? stagingEnv : process.env;
+  const runtimeEnv = mode === "start" ? stagingEnv : { ...process.env };
 
   await runStep("bun", ["run", "dev:setup"]);
   await runStep("bun", ["run", "worker:build"]);

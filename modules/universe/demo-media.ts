@@ -129,40 +129,16 @@ const imageSpecs: readonly MediaFileSpec[] = [
 ];
 
 const referenceSlotKeys = [
-  "front",
-  "back",
-  "sideLeft",
-  "sideRight",
-  "threeQuarter",
-  "faceDetail",
-  "bodyDetail",
-  "outfitDetail",
-  "expression",
-  "pose",
+  "masterSheet",
+  "accessoriesSheet",
 ] as const;
 const referenceSlotFile: Record<(typeof referenceSlotKeys)[number], string> = {
-  front: "front",
-  back: "back",
-  sideLeft: "side-left",
-  sideRight: "side-right",
-  threeQuarter: "three-quarter",
-  faceDetail: "face-detail",
-  bodyDetail: "body-detail",
-  outfitDetail: "outfit-detail",
-  expression: "expression",
-  pose: "pose",
+  masterSheet: "master-sheet",
+  accessoriesSheet: "accessories-sheet",
 };
 const referenceSlotLabels: Record<(typeof referenceSlotKeys)[number], readonly [en: string, id: string]> = {
-  front: ["Front view", "Tampak depan"],
-  back: ["Back view", "Tampak belakang"],
-  sideLeft: ["Left side profile", "Tampak samping kiri"],
-  sideRight: ["Right side profile", "Tampak samping kanan"],
-  threeQuarter: ["3/4 turnaround", "Sudut putar 3/4"],
-  faceDetail: ["Face close-up", "Detail wajah"],
-  bodyDetail: ["Body & posture detail", "Detail tubuh & postur"],
-  outfitDetail: ["Outfit & prop detail", "Detail kostum & properti"],
-  expression: ["Expression sheet", "Lembar ekspresi"],
-  pose: ["Signature action pose", "Pose aksi khas"],
+  masterSheet: ["Master Character Sheet", "Master Character Sheet"],
+  accessoriesSheet: ["Accessories & Props Sheet", "Lembar Aksesoris & Properti"],
 };
 const charRefNames = [
   ["elara", "Elara Vance"],

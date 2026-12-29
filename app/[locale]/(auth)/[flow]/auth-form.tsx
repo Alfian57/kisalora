@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react";
 import type { Locale } from "@/i18n/routing";
 import type messages from "@/messages/en.json";
 import { FieldCaption } from "@/app/form-fields";
+import { useHydrated } from "@/app/use-hydrated";
 import { PasswordInput } from "@/app/password-input";
 import { Icon } from "@/app/studio-icon";
 import workspace from "@/app/workspace.module.css";
@@ -17,19 +18,21 @@ import type { AuthFlow } from "./flows";
 const auth = createAuthClient();
 export function AuthForm({ copy, flow, google, locale }: {
   copy: typeof messages.auth;
-  flow: Exclude<AuthFlow, "verify-email">;
+  flow: Exclude<AuthFlow, "verify-email" | "account-banned">;
   google: boolean;
   locale: Locale;
 }) {
   const router = useRouter();
+  const hydrated = useHydrated();
   const search = useSearchParams();
   const [busy, setBusy] = useState(false);
   const redirectError = flow === "reset-password" ? copy.invalidLink : copy.requestFailed;
-  const [error, setError] = useState(search.has("error") ? redirectError : "");
+  const [error, setError] = useState(search.get("error") === "DISPOSABLE_EMAIL_FORBIDDEN" ? copy.accountBan.disposableEmail : search.has("error") ? redirectError : "");
   const prefix = `/${locale}`;
   const requestedCallback = search.get("callbackURL");
   const callbackURL = requestedCallback?.startsWith(`${prefix}/`) && !requestedCallback.startsWith("//") && !requestedCallback.includes("\\")
     ? requestedCallback : `${prefix}/studio`;
+  const accessURL = `${prefix}/account-banned?${new URLSearchParams({ callbackURL })}`;
   const options = { headers: { "x-kisalora-locale": locale } };
   const resetToken = search.get("token");
   const initialRef = search.get("ref")?.trim().toUpperCase() ?? "";
@@ -58,7 +61,8 @@ export function AuthForm({ copy, flow, google, locale }: {
           },
         };
         const result = await auth.signUp.email({ name, email, password, callbackURL }, signUpOptions);
-        if (result.error) notifyError(copy.requestFailed);
+        if (result.error?.code === "DISPOSABLE_EMAIL_FORBIDDEN") setError(copy.accountBan.disposableEmail);
+        else if (result.error) notifyError(copy.requestFailed);
         else router.push(`${prefix}/verify-email`);
       } else if (flow === "sign-in") {
         const result = await auth.signIn.email({ email, password, callbackURL }, options);
@@ -74,8 +78,7 @@ export function AuthForm({ copy, flow, google, locale }: {
             && "mustChangePassword" in signedInUser
             && signedInUser.mustChangePassword === true;
           const isAdmin = signedInUser !== undefined && "role" in signedInUser && signedInUser.role === "admin";
-          router.push(isAdmin ? `${prefix}/admin` : mustChangePassword ? `${prefix}/studio` : callbackURL);
-          router.refresh();
+          window.location.assign(isAdmin ? `${prefix}/admin` : mustChangePassword ? `${prefix}/account-banned?callbackURL=${encodeURIComponent(`${prefix}/studio`)}` : accessURL);
         }
       } else if (flow === "forgot-password") {
         const result = await auth.requestPasswordReset({ email, redirectTo: `${prefix}/reset-password` }, options);
@@ -97,7 +100,22 @@ export function AuthForm({ copy, flow, google, locale }: {
     setBusy(true);
     setError("");
     try {
-      const result = await auth.signIn.social({ provider: "google", callbackURL }, options);
+      const trimmedRef = referralCode.trim().toUpperCase();
+      if (flow === "sign-up" && trimmedRef) {
+        await fetch("/api/v1/referrals/stash", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code: trimmedRef }),
+        }).catch(() => undefined);
+      }
+      const result = await auth.signIn.social(
+        {
+          provider: "google",
+          callbackURL: accessURL,
+          errorCallbackURL: `${prefix}/${flow}?error=oauth`,
+        },
+        options,
+      );
       if (result.error) notifyError(copy.requestFailed);
     } catch {
       notifyError(copy.requestFailed);
@@ -114,7 +132,7 @@ export function AuthForm({ copy, flow, google, locale }: {
   const passwordRequired = flow === "sign-in" || newPassword;
 
   return (
-    <form className={styles.form} onSubmit={submit}>
+    <form className={styles.form} method="post" onSubmit={submit}>
       {flow === "sign-up" && (
         <label>
           <FieldCaption required>{copy.name}</FieldCaption>
@@ -167,7 +185,7 @@ export function AuthForm({ copy, flow, google, locale }: {
       )}
       {flow === "sign-up" && (
         <label>
-          <FieldCaption>{locale === "id" ? "Kode referral (opsional)" : "Referral code (optional)"}</FieldCaption>
+          <FieldCaption>{locale === "id" ? "Kode referral" : "Referral code"}</FieldCaption>
           <span className={styles.inputControl}>
             <Icon name="star" size={17} />
             <input
@@ -182,13 +200,32 @@ export function AuthForm({ copy, flow, google, locale }: {
         </label>
       )}
       {error && <AuthFeedback tone="error">{error}</AuthFeedback>}
-      <button className={`${workspace.primary} ${styles.action}`} disabled={busy} type="submit">
+      <button className={`${workspace.primary} ${styles.action}`} disabled={!hydrated || busy} type="submit">
         {busy ? copy.working : copy.pages[flow].submit}
       </button>
       {google && (flow === "sign-in" || flow === "sign-up") && (
-        <button className={`${workspace.secondary} ${styles.action}`} disabled={busy} onClick={signInWithGoogle} type="button">
-          {copy.google}
-        </button>
+        <>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", opacity: 0.7, fontSize: "0.82rem" }}>
+            <span style={{ flex: 1, height: 1, background: "currentColor", opacity: 0.25 }} />
+            <span>{copy.orContinueWith}</span>
+            <span style={{ flex: 1, height: 1, background: "currentColor", opacity: 0.25 }} />
+          </div>
+          <button
+            className={`${workspace.secondary} ${styles.action}`}
+            disabled={!hydrated || busy}
+            onClick={signInWithGoogle}
+            type="button"
+            style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "0.55rem" }}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z" />
+              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z" />
+              <path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z" />
+              <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z" />
+            </svg>
+            <span>{flow === "sign-up" ? copy.googleSignUp : copy.google}</span>
+          </button>
+        </>
       )}
     </form>
   );

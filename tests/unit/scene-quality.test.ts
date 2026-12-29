@@ -16,7 +16,7 @@ const input = sceneGeneratePreviewInput.parse({
 });
 const quote = {
   taskInput: { kind: "scene", input, context: studioContext, storyStamp: "current", systemPrompt: "Use canon.",
-    endpoint: "deepseek/deepseek-chat-v3", remainingSceneSlots: 5, maxShotsPerScene: 10 },
+    endpoint: "qwen-3.8-flash", remainingSceneSlots: 5, maxShotsPerScene: 10 },
   modelCode: input.modelCode, providerMode: "mock", compiledPrompt: input.prompt,
   negativePrompt: "", parameters: { storyId: "22222222-2222-4222-8222-222222222222" }, credits: 1,
 };
@@ -26,7 +26,7 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 describe("scene quality and bounded repair", () => {
   it("produces ten distinct beats grounded in all selected cast in mock mode", async () => {
     vi.stubEnv("AI_LLM_PROVIDER_MODE", "mock");
-    const result = await executeSceneTask(quote);
+    const result = await executeSceneTask(undefined, quote);
     expect(result.blueprint.shots).toHaveLength(10);
     expect(evaluateSceneBlueprint(result.blueprint, input, studioContext)).toEqual([]);
     expect(result.blueprint.shots.every((shot) => !shot.dialogue.length)).toBe(true);
@@ -42,10 +42,10 @@ describe("scene quality and bounded repair", () => {
     const call = vi.spyOn(llm, "generateLlmCompletion").mockResolvedValueOnce({
       text: JSON.stringify(invalid), provider: "mock", model: input.modelCode,
     });
-    await expect(executeSceneTask(quote)).resolves.toMatchObject({ provider: "mock" });
+    await expect(executeSceneTask(undefined, quote)).resolves.toMatchObject({ provider: "mock" });
     expect(call).toHaveBeenCalledTimes(2);
     call.mockReset().mockResolvedValue({ text: JSON.stringify(invalid), provider: "mock", model: input.modelCode });
-    await expect(executeSceneTask(quote)).rejects.toMatchObject({ code: "PROVIDER_INVALID_OUTPUT" });
+    await expect(executeSceneTask(undefined, quote)).rejects.toMatchObject({ code: "PROVIDER_INVALID_OUTPUT" });
     expect(call).toHaveBeenCalledTimes(2);
   });
 });

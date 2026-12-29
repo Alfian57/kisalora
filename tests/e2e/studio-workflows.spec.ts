@@ -46,8 +46,11 @@ test.describe("P1 Studio workflows, tours, English project creation, MCP, chatbo
       await expect(chatLauncher).toBeVisible();
       await expect(chatLauncher).toHaveText("");
       await expect(chatLauncher.locator("svg")).toBeVisible();
-      await chatLauncher.hover();
-      await expect(page.locator("[data-support-chat-tooltip]")).toBeVisible();
+      await expect(async () => {
+        await page.mouse.move(0, 0);
+        await chatLauncher.hover();
+        await expect(page.locator("[data-support-chat-tooltip]")).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: 20_000 });
       await chatLauncher.click();
       const chatPanel = page.locator("#kisalora-support-chat");
       await expect(chatPanel).toBeVisible();
@@ -67,8 +70,11 @@ test.describe("P1 Studio workflows, tours, English project creation, MCP, chatbo
       // MCP Setup page: create & revoke personal token (B-26: revoked token hides revoke button)
       await page.goto(`/${locale}/studio/mcp`);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-      await page.getByPlaceholder(/Claude Code/i).fill("E2E Test Agent");
-      await page.getByRole("button", { name: /Create Personal Token|Buat Personal Token/i }).click();
+      await page.getByRole("button", { name: /Create token|Buat token/i }).first().click();
+      const tokenDialog = page.getByRole("dialog");
+      await expect(tokenDialog).toBeVisible();
+      await tokenDialog.getByPlaceholder(/Claude Code/i).fill("E2E Test Agent");
+      await tokenDialog.getByRole("button", { name: /Create token|Buat token/i }).click();
       await expect(page.locator("code").filter({ hasText: /^ksl_/ }).first()).toBeVisible();
       await page.getByRole("button", { name: /Revoke token E2E Test Agent|Cabut token E2E Test Agent|Delete token E2E Test Agent|Hapus token E2E Test Agent/i }).click();
       await page.getByRole("dialog").getByRole("button", { name: /^Revoke$|^Cabut$|^Delete$|^Hapus$/i }).click();

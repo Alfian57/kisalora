@@ -61,9 +61,9 @@
 }
 
 .iconEditBtn[data-active="true"] {
-  border-color: color-mix(in srgb, var(--studio-accent) 60%, transparent);
-  background: color-mix(in srgb, var(--studio-accent) 14%, var(--studio-bg));
-  color: var(--studio-accent);
+  border-color: #3a604b;
+  background: var(--studio-active);
+  color: var(--studio-green);
 }
 
 .traitGrid {
@@ -195,10 +195,6 @@
   color: var(--studio-accent);
 }
 
-.editFieldReq {
-  color: var(--studio-accent);
-}
-
 .editFieldInput {
   border: 0 !important;
   background-color: transparent !important;
@@ -249,56 +245,11 @@
   color: color-mix(in srgb, var(--studio-muted) 72%, transparent);
 }
 
-/* Studio Empty State */
-.emptyState {
+/* Studio Empty State wrapper */
+.emptyStageWrap {
   display: grid;
-  justify-items: center;
   align-content: center;
-  gap: 10px;
-  padding: 36px 24px;
-  border-radius: 11px;
-  border: 1px dashed var(--studio-border);
-  background: var(--studio-panel);
-  text-align: center;
-}
-
-.emptyStateStage {
   min-height: 42vh;
-}
-
-.emptyIcon {
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 12px;
-  background: #1a2420;
-  border: 1px solid #2d4237;
-  color: var(--studio-green);
-  margin-bottom: 2px;
-}
-
-.emptyState h3 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 650;
-  color: var(--studio-text);
-}
-
-.emptyState p {
-  margin: 0;
-  max-width: 48ch;
-  color: var(--studio-muted);
-  font-size: 13px;
-  line-height: 1.6;
-}
-
-.emptyActions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 4px;
 }
 
 /* History Preview Banner */
@@ -402,38 +353,21 @@
   color: var(--studio-muted);
 }
 
-.historyEmpty {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  padding: 26px 14px;
-  border-radius: 10px;
-  border: 1px dashed var(--studio-border);
-  background: var(--studio-bg);
-  text-align: center;
-}
-
-.historyEmptyIcon {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  background: #1a2420;
-  border: 1px solid #2d4237;
+.historyContext {
+  font-size: 12px;
+  font-weight: 700;
   color: var(--studio-green);
 }
 
-.historyEmpty strong {
-  font-size: 13px;
-  color: var(--studio-text);
+.historyActionPrimary {
+  flex: 1 1 auto;
+  min-height: 30px !important;
+  font-size: 11.5px !important;
 }
 
-.historyEmpty p {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--studio-muted);
+.historyActionSecondary {
+  min-height: 30px !important;
+  font-size: 11.5px !important;
 }
 
 .historyTimeline {
@@ -474,9 +408,9 @@
 }
 
 .historyDot[data-selected="true"]:not([data-current="true"]) {
-  border-color: var(--studio-accent);
-  background: #272013;
-  color: var(--studio-accent);
+  border-color: #3a604b;
+  background: var(--studio-active);
+  color: var(--studio-green);
 }
 
 .historyRailLine {
@@ -508,8 +442,8 @@
 }
 
 .historyItem[data-preview="true"] {
-  border-color: color-mix(in srgb, var(--studio-accent) 55%, transparent);
-  background: color-mix(in srgb, var(--studio-accent) 9%, var(--studio-bg));
+  border-color: #3a604b;
+  background: var(--studio-active);
 }
 
 .historySelectBtn {
@@ -543,15 +477,11 @@
 }
 
 .historyItem[data-preview="true"] .historyNum {
-  color: var(--studio-accent);
+  color: var(--studio-green);
 }
 
 .historyPreviewPill {
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: rgb(224 191 122 / 0.14);
-  border: 1px solid #6b5429;
-  color: var(--studio-accent);
+  color: var(--studio-green);
   font-size: 10px;
   font-weight: 700;
 }
@@ -591,10 +521,7 @@
 }
 
 .usageCard {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
+  display: block;
   padding: 13px 15px;
   border-radius: 10px;
   border: 1px solid var(--studio-border);
@@ -605,7 +532,7 @@
 }
 
 .usageCard:hover {
-  border-color: color-mix(in srgb, var(--studio-accent) 42%, var(--studio-border));
+  border-color: #3a604b;
   background: var(--studio-raised);
 }
 
@@ -642,15 +569,4 @@
   color: var(--studio-muted);
   font-size: 12px;
   line-height: 1.45;
-}
-
-.usageArrow {
-  display: inline-grid;
-  place-items: center;
-  color: var(--studio-muted);
-  flex: none;
-}
-
-.usageCard:hover .usageArrow {
-  color: var(--studio-accent);
 }

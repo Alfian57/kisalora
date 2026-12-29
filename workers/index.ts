@@ -9,12 +9,15 @@ import {
   paymentAvailable,
 } from "@/lib/config";
 import { createLogger } from "@/lib/logger";
+import { flushBufferedPortfolioViews } from "@/lib/cache/portfolio-views";
+import { closeRedis } from "@/lib/cache/redis";
 import { isMaintenanceEnabled } from "@/lib/maintenance";
 import { runStorageHousekeeping } from "@/modules/asset/housekeeping";
 import { reconcileDodoBilling } from "@/modules/billing/reconciliation";
 import { processAnnualCreditDrips } from "@/modules/billing/service";
+import { processDueCreditResetSchedules } from "@/modules/credit/reset-scheduler";
 import { processNextExportJob } from "@/modules/export/jobs";
-import { syncFalModelCatalog } from "@/modules/generation/fal-sync";
+import { syncProviderModelCatalog } from "@/modules/generation/catalog-sync";
 import {
   dispatchGeneration,
   recoverGeneration,
@@ -65,9 +68,23 @@ const result = await runWorkerRuntime({
     const pruned = await db.execute(sql`DELETE FROM rate_limits WHERE last_request < ${cutoff}`);
     return pruned.rowCount ?? 0;
   },
+  runCreditResetSchedules: () => processDueCreditResetSchedules(db),
+  flushCaches: () => flushBufferedPortfolioViews(db),
   runPeriodicBillingAndSync: async () => {
-    await processAnnualCreditDrips(db);
-    await processMaturedReferrals(db);
+    try {
+      await processAnnualCreditDrips(db);
+    } catch (err) {
+      log.error("Periodic annual credit drip failed", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    try {
+      await processMaturedReferrals(db);
+    } catch (err) {
+      log.error("Periodic referral maturation failed", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
     const paymentMode = getPaymentProviderMode();
     if (paymentAvailable() && (paymentMode === "test" || paymentMode === "live")) {
       try {
@@ -78,8 +95,14 @@ const result = await runWorkerRuntime({
         });
       }
     }
-    if (getGenerationProviderMode() === "fal") {
-      await syncFalModelCatalog(db);
+    if (getGenerationProviderMode() === "live") {
+      try {
+        await syncProviderModelCatalog(db);
+      } catch (err) {
+        log.error("Periodic provider model catalog sync failed", {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
     try {
       await runStorageHousekeeping(db);
@@ -89,6 +112,7 @@ const result = await runWorkerRuntime({
       });
     }
   },
+  closeCache: () => closeRedis(),
   closePool: () => pool.end(),
   stopSignal: stop.signal,
   logger: workerConsoleLogger,

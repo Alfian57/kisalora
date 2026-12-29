@@ -1,8 +1,7 @@
 import { Suspense } from "react";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
-import { PageLoading } from "@/app/loading-state";
-import { Icon } from "@/app/studio-icon";
+import { HubPageSkeleton } from "@/app/studio-skeletons";
 import type { Locale } from "@/i18n/routing";
 import { listCollaborators } from "@/modules/universe/collaboration";
 import { CollaborationControls } from "../collaboration-controls";
@@ -26,28 +25,8 @@ async function CollaborationContent({ params, locale, t }: {
 
   return (
     <div className={css.page}>
-      <header className={css.header}>
-        <div className={css.hero}>
-          <div className={css.heroInfo}>
-            <h1><Icon name="users" size={21} />{t("title")} · {universe.name}</h1>
-            <p>{t("description")}</p>
-          </div>
-          <div className={css.pills}>
-            <span className={css.pill}>
-              <Icon name="users" size={13} />
-              {1 + collaborators.members.length} {copy.members.toLowerCase()}
-            </span>
-            {collaborators.invitations.length > 0 && (
-              <span className={`${css.pill} ${css.pillOwner}`}>
-                <Icon name="clock" size={13} />
-                {collaborators.invitations.length} {copy.pending.toLowerCase()}
-              </span>
-            )}
-          </div>
-        </div>
-      </header>
-
       <CollaborationControls
+        projectName={universe.name}
         archived={Boolean(universe.archivedAt)}
         copy={copy}
         owner={{ name: collaborators.owner.name, avatarUrl: collaborators.owner.avatarUrl, initial: ownerInitial, label: t("owner") }}
@@ -72,7 +51,7 @@ export const instant = false;
 export default async function CollaborationPage(props: PageProps<"/[locale]/studio/universes/[id]/collaboration">) {
   const [locale, t] = await Promise.all([getLocale(), getTranslations("collaboration")]);
   return (
-    <Suspense fallback={<PageLoading label={t("loading")} />}>
+    <Suspense fallback={<HubPageSkeleton label={t("loading")} variant="list" rows={5} />}>
       <CollaborationContent locale={locale} params={props.params} t={t} />
     </Suspense>
   );

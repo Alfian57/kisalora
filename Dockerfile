@@ -12,7 +12,7 @@ COPY . .
 RUN bun run build
 
 FROM dependencies AS database
-ENV NODE_ENV=production
+ENV NODE_ENV=production TZ=Asia/Jakarta
 COPY tsconfig.json ./
 COPY db ./db
 COPY lib ./lib
@@ -25,18 +25,19 @@ COPY . .
 RUN bun run worker:build
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core fonts-dejavu-extra \
   && rm -rf /var/lib/apt/lists/*
-ENV NODE_ENV=production
+ENV NODE_ENV=production TZ=Asia/Jakarta
 USER node
 CMD ["node", "build/worker/index.mjs"]
 
 FROM node:24-bookworm-slim AS web
 WORKDIR /app
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000 TZ=Asia/Jakarta
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/public ./public
+COPY --from=build --chown=node:node /app/lib/cache/next-cache-handler.cjs ./lib/cache/next-cache-handler.cjs
 USER node
 EXPOSE 3000
 CMD ["node", "server.js"]

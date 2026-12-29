@@ -54,7 +54,7 @@
   "historyPlaceholder": "Who built it, key past events, how it changed over time...",
   "secrets": "Secrets & hidden lore",
   "secretsPlaceholder": "Secret passages, buried truths, or dangers hidden here...",
-  "referenceImage": "Reference image (optional)",
+  "referenceImage": "Reference image",
   "noImage": "No reference image",
   "tags": "Tags",
   "tagPlaceholder": "Type and press Enter",
@@ -68,7 +68,7 @@
   "swapPlaces": "Swap direction",
   "label": "Short label",
   "labelPlaceholder": "e.g. Forest footpath, Secret tunnel, Inside castle",
-  "reverseLabel": "Reverse label (optional)",
+  "reverseLabel": "Reverse label",
   "reverseLabelPlaceholder": "e.g. Leads back to village",
   "category": "Connection type",
   "direction": "Direction",
@@ -137,5 +137,38 @@
     "restricted": "Restricted",
     "blocked": "Blocked",
     "hidden": "Hidden"
-  }
+  },
+  "golden3Title": "Location Golden 3 Rules & Smoke Test",
+  "golden3LightOk": "Motivated Light",
+  "golden3LightUnset": "Light unset",
+  "golden3AnchorOk": "Spatial Anchor",
+  "golden3AnchorUnset": "Anchor unset",
+  "golden3AnchorLabel": "Anchor",
+  "golden3LightLabel": "Light",
+  "smokeConsent": "Accept external AI processing",
+  "smokeTooltip": "Run 720p location consistency test (29 cr)",
+  "smokeButton": "Pre-Prod Consistency Test",
+  "smokeQueueing": "Queueing Smoke Test...",
+  "smokeQueued": "Pre-Prod Consistency Smoke Test (720p · 29 cr) queued!",
+  "smokeFailed": "Failed to run Pre-Prod Consistency Smoke Test.",
+  "smokeConsentRequired": "Check AI provider processing consent first.",
+  "perspectiveModes": {
+    "three_quarter": "3/4 Angle",
+    "front_back": "Front & Back Views",
+    "wide": "Wide Establishing"
+  },
+  "environmentStates": {
+    "base": "Base / Intact",
+    "damaged": "Damaged / Post-Battle",
+    "night": "Night / Low-Key",
+    "weather_shift": "Weather Shift / Storm",
+    "custom": "Custom"
+  },
+  "deletePlace": "Delete place",
+  "deletePlaceTitle": "Delete this place?",
+  "deletePlaceBody": "Permanently delete \"{name}\" and its map connections? Places used by active scenes cannot be deleted.",
+  "placeDeleted": "Place deleted.",
+  "locationInUseError": "Unlink this place from active scenes before deleting.",
+  "approvePlace": "Approve draft",
+  "placeApproved": "Place version approved."
 }

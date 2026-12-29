@@ -141,10 +141,10 @@ describe("security, ownership, and media gaps", () => {
           modelCode: "image-draft",
           kind: "image",
           parameters: {
-            prompt: "Hijack victim front reference slot",
+            prompt: "Hijack victim master reference sheet",
             feature: "character",
             characterVersionId: victimChar.versionId,
-            targetSlot: "front",
+            targetSlot: "masterSheet",
           },
           referenceVersionIds: [],
         }));
@@ -171,7 +171,7 @@ describe("security, ownership, and media gaps", () => {
       expect(slotsAfter).toEqual(slotsBefore);
       expect(historyAfter).toHaveLength(historyBefore.length);
       if (!quoteRejected) {
-        expect(slotsAfter.find((row) => row.slot === "front")).toBeUndefined();
+        expect(slotsAfter.find((row) => row.slot === "masterSheet")).toBeUndefined();
       }
     });
 
@@ -258,17 +258,30 @@ describe("security, ownership, and media gaps", () => {
 
       const previousNodeEnv = process.env.NODE_ENV;
       const previousKisaloraEnv = process.env.KISALORA_ENV;
+      const previousAppUrl = process.env.APP_URL;
+      const previousAccel = process.env.LOCAL_MEDIA_ACCEL_REDIRECT;
       vi.stubEnv("NODE_ENV", "production");
       vi.stubEnv("KISALORA_ENV", "production");
+      vi.stubEnv("LOCAL_MEDIA_ACCEL_REDIRECT", "");
       try {
         const accel = await serveAsset(owner.account.id, asset.id, true, false);
         expect(accel.headers.get("x-accel-redirect"))
           .toBe(`/_private_media/${owner.account.id}/${owner.project.id}/images/${asset.id}`);
         expect(accel.headers.get("content-disposition")).toContain("attachment;");
         expect(await accel.text()).toBe("");
+
+        // Local staging build preview (`bun run start:all`) runs next start without Nginx: must stream real bytes.
+        vi.stubEnv("KISALORA_ENV", "staging");
+        vi.stubEnv("APP_URL", "http://localhost:3000");
+        const localStaging = await serveAsset(owner.account.id, asset.id, false, false);
+        expect(localStaging.status).toBe(200);
+        expect(localStaging.headers.get("x-accel-redirect")).toBeNull();
+        expect(Buffer.from(await localStaging.arrayBuffer()).equals(bytes)).toBe(true);
       } finally {
         vi.stubEnv("NODE_ENV", previousNodeEnv ?? "test");
         vi.stubEnv("KISALORA_ENV", previousKisaloraEnv ?? "test");
+        vi.stubEnv("APP_URL", previousAppUrl ?? "");
+        vi.stubEnv("LOCAL_MEDIA_ACCEL_REDIRECT", previousAccel ?? "");
       }
     });
 
@@ -393,7 +406,7 @@ describe("security, ownership, and media gaps", () => {
 
         expect(archivedImage.equals(bytes)).toBe(true);
         const parsedManifest = JSON.parse(manifestText) as { schemaVersion: number; project: { universe: { id: string } } };
-        expect(parsedManifest.schemaVersion).toBe(1);
+        expect(parsedManifest.schemaVersion).toBe(2);
         expect(parsedManifest.project.universe.id).toBe(owner.project.id);
 
         for (const text of [manifestText, promptText]) {

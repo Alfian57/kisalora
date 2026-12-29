@@ -14,7 +14,6 @@ import wideCard from "@/public/marketing/landing/shot-s01.webp";
 import mediumCard from "@/public/marketing/landing/shot-s02.webp";
 import openingFrame from "@/public/marketing/landing/v01.webp";
 import closingFrame from "@/public/marketing/landing/v03.webp";
-import { CurrencyDisplayBar } from "@/app/[locale]/(studio)/studio/billing/currency-display-bar";
 import styles from "./film-landing.module.css";
 import landingStyles from "./landing.module.css";
 import { PricingCardsClient, type PricingCardData } from "./pricing-cards-client";
@@ -96,7 +95,7 @@ export async function FilmOpening() {
 }
 
 export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
-  const [locale, t, format, { landing, publicInfo, currencySelector }] = await Promise.all([
+  const [locale, t, format, { landing, publicInfo }] = await Promise.all([
     getLocale(), getTranslations("pricing"), getFormatter(), getMessages(),
   ]);
   const { plans } = landing;
@@ -154,8 +153,8 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
         [isId ? "Kolaborator" : "Collaborators", limits.collaborators > 0
           ? `${format.number(limits.collaborators)} ${isId ? "/ dunia" : "/ world"}`
           : (isId ? "Solo" : "Solo")],
-        [isId ? "Model AI" : "AI models", `${countByKind("image")} img · ${countByKind("video")} vid · ${countByKind("llm")} LLM`],
-        [plans.maxExport, limits.renders
+        [isId ? "Model AI" : "AI models", `${countByKind("image")} img · ${countByKind("video")} vid · ${countByKind("audio")} audio · ${countByKind("llm")} LLM`],
+        [plans.maxExport, limits.renders !== 0
           ? `${limits.maxRenderHeight}p · ${formatExportDuration(limits.maxRenderSeconds, locale)}${limits.renderWatermark ? " · Watermark" : ""}`
           : publicInfo.notAvailable],
       ] as const,
@@ -178,18 +177,6 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
           monthlyLabel={isId ? "Bulanan" : "Monthly"}
           saveBadge={isId ? `Hemat ${ANNUAL_DISCOUNT_PERCENT}%` : `Save ${ANNUAL_DISCOUNT_PERCENT}%`}
         />
-
-        <div style={{ marginTop: "1.25rem" }}>
-          <CurrencyDisplayBar
-            copy={currencySelector}
-            locale={locale}
-            plans={catalog.map((plan) => ({
-              code: plan.code,
-              label: t(plan.code),
-              priceCents: plan.priceCents,
-            }))}
-          />
-        </div>
 
         <details className={styles.comparison} suppressHydrationWarning>
           <summary>{publicInfo.comparison}</summary>
@@ -221,6 +208,17 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
                       }
                       if (key === "standardVideo") {
                         return <td key={code}>{value ? publicInfo.yes : plans.notIncluded}</td>;
+                      }
+                      if (key === "renders" || key === "maxRenderSeconds") {
+                        return (
+                          <td key={code}>
+                            {value === null
+                              ? (locale === "id" ? "Tanpa batas" : "Unlimited")
+                              : key === "maxRenderSeconds"
+                                ? formatExportDuration(value as number, locale)
+                                : format.number(value as number)}
+                          </td>
+                        );
                       }
                       return (
                         <td key={code}>

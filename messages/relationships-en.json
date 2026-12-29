@@ -28,7 +28,7 @@
   "swapCharacters": "Swap direction",
   "label": "Short label",
   "labelPlaceholder": "e.g. Father, Mentor, Rival",
-  "reverseLabel": "Reverse label (optional)",
+  "reverseLabel": "Reverse label",
   "reverseLabelPlaceholder": "e.g. Adopted Son, Apprentice",
   "category": "Category",
   "direction": "Direction",

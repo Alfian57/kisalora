@@ -6,6 +6,7 @@ import type { Database } from "@/db/connect";
 import { eq } from "drizzle-orm";
 import { creatorProfiles, mcpTokens, universeMembers, universes, user } from "@/db/schema";
 import { canReadUserAvatar, deleteUserAvatar, serveUserAvatar, uploadUserAvatar } from "@/modules/asset/avatar";
+import { DEFAULT_USER_AVATAR_KEYS, defaultAvatarUrl, parseDefaultAvatarKey } from "@/modules/asset/defaults";
 import { dispatchMcpMessage } from "@/modules/mcp/protocol";
 import { authenticateMcpBearer, createMcpToken, listMcpTokens, revokeMcpToken } from "@/modules/mcp/tokens";
 import { handleSupportChat, supportChatInputSchema } from "@/modules/support/chat-service";
@@ -89,9 +90,21 @@ describe("avatars, guided tour state, MCP tokens/protocol, and support chatbot",
     });
     expect(await canReadUserAvatar(setup.db, null, ownerId)).toBe(true);
 
-    await deleteUserAvatar(setup.db, ownerId);
+    const deleted = await deleteUserAvatar(setup.db, ownerId);
+    expect(existsSync(resolve(setup.root, "users", ownerId, "avatars", `${uploaded.avatarId}.webp`))).toBe(false);
     const [afterDel] = await setup.db.select({ image: user.image }).from(user).where(eq(user.id, ownerId));
-    expect(afterDel?.image).toBeNull();
+    const assignedKey = parseDefaultAvatarKey(afterDel?.image);
+    expect(assignedKey).not.toBeNull();
+    expect(DEFAULT_USER_AVATAR_KEYS).toContain(assignedKey);
+    expect(deleted.avatarUrl).toBe(defaultAvatarUrl(assignedKey!));
+
+    // Removing again re-rolls to another random user default variant
+    const rerolled = await deleteUserAvatar(setup.db, ownerId);
+    const [afterReroll] = await setup.db.select({ image: user.image }).from(user).where(eq(user.id, ownerId));
+    const rerolledKey = parseDefaultAvatarKey(afterReroll?.image);
+    expect(rerolledKey).not.toBeNull();
+    expect(rerolledKey).not.toBe(assignedKey);
+    expect(rerolled.avatarUrl).toBe(defaultAvatarUrl(rerolledKey!));
   });
 
   it("B-33: allows co-collaborators to view each other's avatar and returns 404 when avatar file is missing", async () => {
@@ -244,7 +257,7 @@ describe("avatars, guided tour state, MCP tokens/protocol, and support chatbot",
       code: "RATE_LIMITED",
     });
 
-    // Dynamic admin setting changes resolved runtime model immediately
+    // Dynamic admin setting changes resolved runtime model immediately (Vertex AI & Alibaba)
     await updateSupportChatSettings(adminId, {
       mode: "catalog",
       modelCode: "llm-gemini-flash",
@@ -255,21 +268,24 @@ describe("avatars, guided tour state, MCP tokens/protocol, and support chatbot",
     expect(catalogRuntime).toMatchObject({
       mode: "catalog",
       modelCode: "llm-gemini-flash",
-      endpoint: "google/gemini-2.5-flash",
+      provider: "vertex",
+      endpoint: "vertex/llm/gemini-3.8-flash",
       maxOutputTokens: 380,
       temperature: 0.15,
     });
 
     await updateSupportChatSettings(adminId, {
-      mode: "custom",
-      customModelEndpoint: "google/gemini-2.5-flash-lite",
+      mode: "catalog",
+      modelCode: "llm-qwen-flash",
       maxOutputTokens: 420,
       temperature: 0.1,
     });
-    const customRuntime = await resolveSupportChatRuntimeModel();
-    expect(customRuntime).toMatchObject({
-      mode: "custom",
-      endpoint: "google/gemini-2.5-flash-lite",
+    const qwenRuntime = await resolveSupportChatRuntimeModel();
+    expect(qwenRuntime).toMatchObject({
+      mode: "catalog",
+      modelCode: "llm-qwen-flash",
+      provider: "alibaba",
+      endpoint: "alibaba/llm/qwen3.8-flash",
     });
 
     await updateSupportChatSettings(adminId, {

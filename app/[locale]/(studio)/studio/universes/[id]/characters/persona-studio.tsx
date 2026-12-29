@@ -141,7 +141,6 @@ export function PersonaStudio({
                       <ul className={css.traitList}>
                         {group.items.map((item) => (
                           <li key={item} className={css.traitListItem} data-tone={group.tone}>
-                            <span className={css.traitDot} aria-hidden="true" />
                             <span>{item}</span>
                           </li>
                         ))}

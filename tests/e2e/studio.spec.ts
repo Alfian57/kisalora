@@ -76,8 +76,11 @@ test("create a project, upload media, download a private project ZIP, add dialog
 
     const storyTitle = `Arrival ${randomUUID().slice(0, 8)}`;
     await page.goto(`${projectPath}/stories`);
-    await page.getByRole("textbox", { name: copy.creative.title, exact: true }).fill(storyTitle);
-    await page.getByRole("button", { name: copy.creative.createStory, exact: true }).click();
+    await page.getByRole("button", { name: copy.creative.createStory, exact: true }).first().click();
+    const storyDialog = page.getByRole("dialog", { name: copy.creative.createStory });
+    await expect(storyDialog).toBeVisible();
+    await storyDialog.getByRole("textbox", { name: copy.creative.title, exact: true }).fill(storyTitle);
+    await storyDialog.getByRole("button", { name: copy.creative.createStory, exact: true }).click();
     await dismissNotifications();
     const storyboardLink = page.getByRole("link", { name: copy.creative.storyboard, exact: true });
     await expect(storyboardLink).toBeVisible();
@@ -97,8 +100,7 @@ test("create a project, upload media, download a private project ZIP, add dialog
     await shotDialog.getByRole("textbox", { name: copy.creative.action }).fill("The doors open and Mira steps out.");
     await shotDialog.getByRole("button", { name: copy.creative.createShot, exact: true }).click();
     await dismissNotifications();
-    await page.getByText(dialogueCopy.title).click();
-    await page.getByText(dialogueCopy.addLine, { exact: true }).click();
+    await page.getByRole("button", { name: dialogueCopy.addLine, exact: true }).click();
     await page.getByRole("textbox", { name: dialogueCopy.speaker, exact: true }).fill("Mira");
     await page.getByRole("textbox", { name: dialogueCopy.text, exact: true }).fill("We made it.");
     await page.route(/\/api\/v1\/stories\/[^/]+\/dialogue$/, (route) => route.fulfill({
@@ -109,8 +111,7 @@ test("create a project, upload media, download a private project ZIP, add dialog
     await page.getByRole("button", { name: dialogueCopy.add, exact: true }).click();
     const failureToast = page.locator("[data-sonner-toast]").filter({ hasText: dialogueCopy.failed });
     await expect(failureToast).toBeVisible();
-    await failureToast.getByRole("button", { name: copy.notifications.dismiss }).click();
-    await expect(failureToast).toHaveCount(0);
+    await expect(failureToast).toHaveCount(0, { timeout: 10_000 });
     await page.unroute(/\/api\/v1\/stories\/[^/]+\/dialogue$/);
     await page.getByRole("button", { name: dialogueCopy.add, exact: true }).click();
     const savedToast = page.locator("[data-sonner-toast]").filter({ hasText: dialogueCopy.saved });
@@ -118,10 +119,7 @@ test("create a project, upload media, download a private project ZIP, add dialog
     await savedToast.getByRole("button", { name: copy.notifications.dismiss }).click();
     await page.reload();
     const savedDialogueText = page.locator("p").filter({ hasText: "We made it." }).first();
-    if (!(await savedDialogueText.isVisible())) {
-      await page.locator("summary").filter({ hasText: dialogueCopy.title }).first().click();
-    }
-    await expect(savedDialogueText).toBeAttached();
+    await expect(savedDialogueText).toBeVisible();
     await expect(savedDialogueText).toContainText("We made it.");
 
     await page.goto(`${projectPath}/characters`);

@@ -3,19 +3,21 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { hasLocale } from "next-intl";
-import { routing, type Locale } from "@/i18n/routing";
-import type messages from "@/messages/en.json";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
 import { UserAvatar } from "@/app/user-avatar";
-import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import styles from "@/app/workspace.module.css";
+import { routing, type Locale } from "@/i18n/routing";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import { DEFAULT_ADMIN_AVATAR_KEY, defaultAvatarUrl, isDefaultAvatarUrl } from "@/modules/asset/defaults";
+import type messages from "@/messages/en.json";
 import { AvatarEditorDialog } from "./avatar-editor-dialog";
 import avatarStyles from "./avatar-editor.module.css";
+import css from "./settings.module.css";
 
 export function ProfileForm({ account, copy, locale }: {
-  account: { name: string; locale: string; avatarUrl?: string | null };
+  account: { name: string; email: string; locale: string; avatarUrl?: string | null };
   copy: typeof messages.studio;
   locale: Locale;
 }) {
@@ -51,6 +53,7 @@ export function ProfileForm({ account, copy, locale }: {
 
   async function removeAvatar() {
     if (busy) return;
+    const wasDefault = isDefaultAvatarUrl(avatarUrl);
     setBusy(true);
     try {
       const res = await fetch("/api/v1/me/avatar", { method: "DELETE" });
@@ -58,8 +61,18 @@ export function ProfileForm({ account, copy, locale }: {
         notifyError(isId ? "Gagal menghapus avatar." : "Failed to remove avatar.");
         return;
       }
-      setAvatarUrl(null);
-      notifySuccess(isId ? "Avatar dihapus." : "Avatar removed.");
+      const payload = (await res.json().catch(() => null)) as { data?: { avatarUrl?: string | null } } | null;
+      const nextUrl = typeof payload?.data?.avatarUrl === "string" ? payload.data.avatarUrl : null;
+      setAvatarUrl(nextUrl);
+      notifySuccess(
+        wasDefault
+          ? isId
+            ? "Avatar diganti dengan varian bawaan acak lainnya."
+            : "Avatar switched to another random default variant."
+          : isId
+            ? "Foto profil dihapus dan diganti dengan avatar bawaan acak."
+            : "Profile photo removed and switched to a random default avatar.",
+      );
       router.refresh();
     } catch {
       notifyError(isId ? "Gagal menghapus avatar." : "Failed to remove avatar.");
@@ -102,8 +115,8 @@ export function ProfileForm({ account, copy, locale }: {
   }
 
   return (
-    <div style={{ display: "grid", gap: "1.25rem" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
+    <div className={css.profileBody}>
+      <div className={css.identityRow}>
         <input
           ref={fileInputRef}
           type="file"
@@ -125,9 +138,10 @@ export function ProfileForm({ account, copy, locale }: {
             </span>
           </button>
         </Tooltip>
-        <div style={{ display: "grid", gap: "0.3rem" }}>
+
+        <div className={css.identityCopy}>
           <div className={avatarStyles.avatarMetaRow}>
-            <strong>{isId ? "Foto Profil / Avatar" : "Profile Photo / Avatar"}</strong>
+            <strong className={css.identityName}>{account.name}</strong>
             {avatarUrl && (
               <div className={avatarStyles.avatarIconActions}>
                 <Tooltip content={isId ? "Sesuaikan ulang" : "Re-edit"} side="top">
@@ -141,33 +155,51 @@ export function ProfileForm({ account, copy, locale }: {
                     <Icon name="crop" size={14} />
                   </button>
                 </Tooltip>
-                <Tooltip content={isId ? "Hapus" : "Remove"} side="top">
-                  <button
-                    type="button"
-                    className={`${avatarStyles.avatarIconBtn} ${avatarStyles.avatarIconBtnDanger}`}
-                    disabled={busy}
-                    aria-label={isId ? "Hapus avatar" : "Remove avatar"}
-                    onClick={removeAvatar}
+                {avatarUrl !== defaultAvatarUrl(DEFAULT_ADMIN_AVATAR_KEY) && (
+                  <Tooltip
+                    content={
+                      isDefaultAvatarUrl(avatarUrl)
+                        ? isId
+                          ? "Hapus & acak ulang avatar bawaan"
+                          : "Remove & pick another default avatar"
+                        : isId
+                          ? "Hapus foto profil"
+                          : "Remove profile photo"
+                    }
+                    side="top"
                   >
-                    <Icon name="trash" size={14} />
-                  </button>
-                </Tooltip>
+                    <button
+                      type="button"
+                      className={`${avatarStyles.avatarIconBtn} ${avatarStyles.avatarIconBtnDanger}`}
+                      disabled={busy}
+                      aria-label={isId ? "Hapus avatar" : "Remove avatar"}
+                      onClick={removeAvatar}
+                    >
+                      <Icon name="trash" size={14} />
+                    </button>
+                  </Tooltip>
+                )}
               </div>
             )}
           </div>
-          <small style={{ opacity: 0.72 }}>
+          <span className={css.identityEmail}>{account.email}</span>
+          <span className={css.avatarHint}>
             {isId
-              ? "Klik avatar untuk mengunggah atau mengganti foto. PNG, JPEG, atau WebP (maks 5 MB)."
-              : "Click the avatar to upload or change your photo. PNG, JPEG, or WebP (max 5 MB)."}
-          </small>
+              ? "Foto profil · PNG, JPEG, atau WebP (maks. 5 MB)"
+              : "Profile photo · PNG, JPEG, or WebP (max. 5 MB)"}
+          </span>
         </div>
       </div>
 
-      <form className={styles.form} onSubmit={save}>
-        <label><FieldCaption required>{copy.profileName}</FieldCaption>
+      <div className={css.divider} aria-hidden="true" />
+
+      <form className={`${styles.form} ${css.profileForm}`} onSubmit={save}>
+        <label>
+          <FieldCaption required>{copy.profileName}</FieldCaption>
           <input defaultValue={account.name} maxLength={120} name="name" placeholder={copy.profileNamePlaceholder} required />
         </label>
-        <label><FieldCaption required>{copy.locale}</FieldCaption>
+        <label>
+          <FieldCaption required>{copy.locale}</FieldCaption>
           <select
             name="locale"
             required
@@ -183,8 +215,12 @@ export function ProfileForm({ account, copy, locale }: {
             <option value="id">{copy.indonesian}</option>
           </select>
         </label>
-        {error && <p className={styles.error} role="alert">{error}</p>}
-        <button className={styles.primary} disabled={busy} style={{ minWidth: "10.5rem" }} type="submit">{busy ? copy.working : copy.save}</button>
+        {error && <p className={`${styles.error} ${css.fullRow}`} role="alert">{error}</p>}
+        <div className={css.profileActions}>
+          <button className={styles.primary} disabled={busy} type="submit">
+            {busy ? copy.working : copy.save}
+          </button>
+        </div>
       </form>
 
       {editorSource && (

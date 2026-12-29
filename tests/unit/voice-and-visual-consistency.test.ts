@@ -28,22 +28,26 @@ describe("Voice Catalog, Veo 3.1 Fast, LatentSync Lip Sync, Visual Consistency &
     expect(rachelWav.equals(arnoldWav)).toBe(false);
   });
 
-  it("verifies live-verified Veo 3.1 Fast and LatentSync models stay within API cost ceiling", () => {
+  it("verifies live-verified Vertex Veo 3.1 Fast and ElevenLabs Lip Sync v1 models stay within API cost ceiling", () => {
     const veo = getModelRegistryEntry("video-veo-fast-8s");
     expect(veo).toBeDefined();
-    expect(veo!.endpoint).toBe("fal-ai/veo3.1/fast/image-to-video");
+    expect(veo!.provider).toBe("vertex");
+    expect(veo!.endpoint).toBe("vertex/video/veo-3.1-fast-generate-001");
     expect(veo!.estimatedCostMicroUsd / veo!.credits).toBeLessThanOrEqual(MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT);
-    expect(generationCreditCost("video-veo-fast-8s", "", veo!.credits, { durationSeconds: 4 })).toBe(100);
-    expect(generationCreditCost("video-veo-fast-8s", "", veo!.credits, { durationSeconds: 6 })).toBe(150);
-    expect(generationCreditCost("video-veo-fast-8s", "", veo!.credits, { durationSeconds: 8 })).toBe(200);
+    expect(generationCreditCost("video-veo-fast-8s", "", veo!.credits, { durationSeconds: 4 })).toBe(80);
+    expect(generationCreditCost("video-veo-fast-8s", "", veo!.credits, { durationSeconds: 6 })).toBe(120);
+    expect(generationCreditCost("video-veo-fast-8s", "", veo!.credits, { durationSeconds: 8 })).toBe(160);
     expect(
       generationCreditCost("video-veo-fast-8s", "", veo!.credits, { durationSeconds: 8, generateAudio: true }),
-    ).toBe(300);
+    ).toBe(200);
 
     const lipSync = getModelRegistryEntry("video-lipsync");
     expect(lipSync).toBeDefined();
-    expect(lipSync!.endpoint).toBe("fal-ai/latentsync");
-    expect(lipSync!.credits).toBe(50);
+    expect(lipSync!.provider).toBe("elevenlabs");
+    expect(lipSync!.endpoint).toBe("elevenlabs/lipsync/eleven_lipsync_v1");
+    expect(lipSync!.credits).toBe(70);
+    expect(generationCreditCost("video-lipsync", "", lipSync!.credits, { durationSeconds: 3 })).toBe(70);
+    expect(generationCreditCost("video-lipsync", "", lipSync!.credits, { durationSeconds: 10 })).toBe(140);
     expect(lipSync!.estimatedCostMicroUsd / lipSync!.credits).toBeLessThanOrEqual(
       MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT,
     );

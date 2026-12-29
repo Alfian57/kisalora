@@ -1,17 +1,19 @@
 import "server-only";
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { and, count, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import { mcpTokens, user } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
+import { decryptSecret, encryptSecret, isSecretsEncryptionConfigured } from "@/lib/crypto/secrets";
 import { isMaintenanceEnabled } from "@/lib/maintenance";
 import { enforceDbRateLimit } from "@/lib/rate-limit";
+import { getActiveAccountBan } from "@/modules/account/moderation";
 import { mcpScopes, type McpScope } from "./types";
 
 const MAX_ACTIVE_TOKENS = 10;
 const MCP_REQUESTS_PER_MINUTE = 60;
-const ENCRYPTED_PREFIX = "v1:";
+const MCP_ENCRYPTION_PURPOSE = "mcp-token-v1";
 
 export const createMcpTokenInput = z.strictObject({
   name: z.string().trim().min(2).max(80),
@@ -39,7 +41,7 @@ export type McpTokenSummary = {
 export type McpSetupTokenItem = McpTokenSummary & {
   /**
    * Decrypted personal token value for the authenticated owner's Studio MCP setup auto-fill.
-   * Always null for revoked, expired, or legacy pre-encryption tokens.
+   * Always null for revoked or expired tokens.
    */
   tokenValue: string | null;
 };
@@ -55,39 +57,15 @@ function hashToken(raw: string) {
   return createHash("sha256").update(raw).digest("hex");
 }
 
-function getTokenEncryptionKey(): Buffer | null {
-  const secret = process.env.BETTER_AUTH_SECRET?.trim();
-  if (!secret || secret.length < 16) return null;
-  return createHash("sha256").update(`kisalora:mcp-token-v1:${secret}`).digest();
-}
-
 function encryptMcpToken(rawToken: string): string | null {
-  const key = getTokenEncryptionKey();
-  if (!key) return null;
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
-  const encrypted = Buffer.concat([cipher.update(rawToken, "utf8"), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return `${ENCRYPTED_PREFIX}${iv.toString("base64url")}:${tag.toString("base64url")}:${encrypted.toString("base64url")}`;
+  if (!isSecretsEncryptionConfigured()) return null;
+  return encryptSecret(rawToken, MCP_ENCRYPTION_PURPOSE);
 }
 
 function decryptMcpToken(encoded: string | null | undefined): string | null {
-  if (!encoded || !encoded.startsWith(ENCRYPTED_PREFIX)) return null;
-  const key = getTokenEncryptionKey();
-  if (!key) return null;
-  const parts = encoded.slice(ENCRYPTED_PREFIX.length).split(":");
-  if (parts.length !== 3) return null;
-  try {
-    const iv = Buffer.from(parts[0]!, "base64url");
-    const tag = Buffer.from(parts[1]!, "base64url");
-    const payload = Buffer.from(parts[2]!, "base64url");
-    const decipher = createDecipheriv("aes-256-gcm", key, iv);
-    decipher.setAuthTag(tag);
-    const decrypted = Buffer.concat([decipher.update(payload), decipher.final()]).toString("utf8");
-    return decrypted.startsWith("ksl_") ? decrypted : null;
-  } catch {
-    return null;
-  }
+  if (!encoded || !isSecretsEncryptionConfigured()) return null;
+  const decrypted = decryptSecret(encoded, MCP_ENCRYPTION_PURPOSE);
+  return decrypted && decrypted.startsWith("ksl_") ? decrypted : null;
 }
 
 export function hasMcpScope(ctx: McpAuthContext, required: McpScope) {
@@ -301,6 +279,9 @@ export async function authenticateMcpBearer(authorizationHeader: string | null):
   }
   if (row.mustChangePassword) {
     throw new ApiError(403, "PASSWORD_CHANGE_REQUIRED", "passwordChange.required");
+  }
+  if (await getActiveAccountBan(row.userId, db, now)) {
+    throw new ApiError(403, "ACCOUNT_BANNED", "errors.accountBanned");
   }
 
   const maintenance = await isMaintenanceEnabled();

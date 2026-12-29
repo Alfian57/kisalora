@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
 import dialogStyles from "@/app/dialog.module.css";
 import {
   locationConnectionCategories,
@@ -43,7 +43,6 @@ const builtinCatSet = new Set<string>(locationConnectionCategories);
 
 export function PlaceConnectionDialog({ universeId, creativeConfig, places, stories, seed, onClose, onSaved }: DialogProps) {
   const t = useTranslations("places");
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const editing = seed.editing;
   const catOptions = [
     ...locationConnectionCategories.map((cat) => ({ value: cat, label: t(`categories.${cat}`) })),
@@ -67,11 +66,6 @@ export function PlaceConnectionDialog({ universeId, creativeConfig, places, stor
   const [storyLinks, setStoryLinks] = useState<PlaceStoryLink[]>(editing?.storyLinks ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    const el = dialogRef.current;
-    if (el && !el.open) el.showModal();
-  }, []);
 
   function swap() {
     setSourceId(targetId);
@@ -138,8 +132,8 @@ export function PlaceConnectionDialog({ universeId, creativeConfig, places, stor
   }
 
   return (
-    <WorkspaceDialog
-      ref={dialogRef}
+    <StudioActionDialog
+      open
       wide
       busy={busy}
       title={editing ? t("editConnection") : t("addConnection")}
@@ -147,24 +141,29 @@ export function PlaceConnectionDialog({ universeId, creativeConfig, places, stor
     >
       <form className={css.formGrid} onSubmit={handleSubmit}>
         <div className={css.pairPicker}>
-          <div className={css.pairPickerHead}>
-            <FieldCaption required>{t("sourcePlace")} → {t("targetPlace")}</FieldCaption>
-            <Tooltip content={t("swapPlaces")} wrapDisabled>
-              <button type="button" className={`${css.btn} ${css.pairSwapBtn}`} onClick={swap} disabled={busy}
-                aria-label={t("swapPlaces")}>
-                <Icon name="swap" size={13} />{t("swapPlaces")}
-              </button>
-            </Tooltip>
+          <div className={dialogStyles.cols2}>
+            <label className={css.field}>
+              <FieldCaption required>{t("sourcePlace")}</FieldCaption>
+              <select required value={sourceId} onChange={(e) => setSourceId(e.target.value)} disabled={busy}>
+                {places.map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}
+              </select>
+            </label>
+            <label className={css.field}>
+              <FieldCaption required>{t("targetPlace")}</FieldCaption>
+              <select required value={targetId} onChange={(e) => setTargetId(e.target.value)} disabled={busy}>
+                {places.map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}
+              </select>
+            </label>
           </div>
-          <select required aria-label={t("sourcePlace")} value={sourceId} onChange={(e) => setSourceId(e.target.value)} disabled={busy}>
-            {places.map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}
-          </select>
-          <select required aria-label={t("targetPlace")} value={targetId} onChange={(e) => setTargetId(e.target.value)} disabled={busy}>
-            {places.map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}
-          </select>
+          <div className={css.pairPickerHead}>
+            <span />
+            <button type="button" className={`${css.btn} ${css.pairSwapBtn}`} onClick={swap} disabled={busy}>
+              <Icon name="swap" size={13} />{t("swapPlaces")}
+            </button>
+          </div>
         </div>
 
-        <div className={css.twoCol}>
+        <div className={dialogStyles.cols2}>
           <label className={css.field}>
             <FieldCaption required>{t("label")}</FieldCaption>
             <input required maxLength={80} value={label} onChange={(e) => setLabel(e.target.value)}
@@ -177,30 +176,34 @@ export function PlaceConnectionDialog({ universeId, creativeConfig, places, stor
           </label>
         </div>
 
-        <div className={css.twoCol}>
-          <label className={css.field}>
-            <FieldCaption required>{t("category")}</FieldCaption>
-            <select value={category} onChange={(e) => setCategory(e.target.value)} disabled={busy}>
-              {catOptions.map((cat) => (
-                <option key={cat.value} value={cat.value}>{cat.label}</option>
-              ))}
-              <option value="__custom__">+ {t("customCategoryOption")}</option>
-            </select>
+        <div className={dialogStyles.cols2}>
+          <div className={css.field}>
+            <label>
+              <FieldCaption required>{t("category")}</FieldCaption>
+              <select required value={category} onChange={(e) => setCategory(e.target.value)} disabled={busy}>
+                {catOptions.map((cat) => (
+                  <option key={cat.value} value={cat.value}>{cat.label}</option>
+                ))}
+                <option value="__custom__">{t("customCategoryOption")}</option>
+              </select>
+            </label>
             {category === "__custom__" && (
-              <input
-                value={customCategory}
-                maxLength={48}
-                required
-                disabled={busy}
-                placeholder={t("customCategoryPlaceholder")}
-                aria-label={t("customCategoryOption")}
-                onChange={(e) => setCustomCategory(e.target.value)}
-              />
+              <label>
+                <FieldCaption required>{t("customCategoryOption")}</FieldCaption>
+                <input
+                  value={customCategory}
+                  maxLength={48}
+                  required
+                  disabled={busy}
+                  placeholder={t("customCategoryPlaceholder")}
+                  onChange={(e) => setCustomCategory(e.target.value)}
+                />
+              </label>
             )}
-          </label>
+          </div>
           <label className={css.field}>
             <FieldCaption required>{t("direction")}</FieldCaption>
-            <select value={direction} onChange={(e) => setDirection(e.target.value as LocationConnectionDirection)} disabled={busy}>
+            <select required value={direction} onChange={(e) => setDirection(e.target.value as LocationConnectionDirection)} disabled={busy}>
               {locationConnectionDirections.map((dir) => (
                 <option key={dir} value={dir}>{t(`directions.${dir}`)}</option>
               ))}
@@ -208,10 +211,10 @@ export function PlaceConnectionDialog({ universeId, creativeConfig, places, stor
           </label>
         </div>
 
-        <div className={css.twoCol}>
+        <div className={dialogStyles.cols2}>
           <label className={css.field}>
             <FieldCaption required>{t("status")}</FieldCaption>
-            <select value={status} onChange={(e) => setStatus(e.target.value as LocationConnectionStatus)} disabled={busy}>
+            <select required value={status} onChange={(e) => setStatus(e.target.value as LocationConnectionStatus)} disabled={busy}>
               {locationConnectionStatuses.map((st) => (
                 <option key={st} value={st}>{t(`statuses.${st}`)}</option>
               ))}
@@ -228,22 +231,22 @@ export function PlaceConnectionDialog({ universeId, creativeConfig, places, stor
           <FieldCaption>{t("connectionDescription")}</FieldCaption>
           <textarea rows={4} maxLength={6000} value={description} onChange={(e) => setDescription(e.target.value)}
             placeholder={t("connectionDescriptionPlaceholder")} disabled={busy} />
-          <span className={css.fieldMeta}><span /><span>{description.length} / 6000</span></span>
         </label>
 
         <div className={css.sectionBlock}>
           <div className={css.bondRowTop}>
-            <span className={css.sectionLabel}>{t("storyLinks")}</span>
+            <FieldCaption>{t("storyLinks")}</FieldCaption>
             {stories.length > 0 && storyLinks.length < 50 && (
               <button type="button" className={css.btn} onClick={addMoment} disabled={busy}>
                 <Icon name="plus" size={14} />{t("addStoryLink")}
               </button>
             )}
           </div>
-          {!stories.length && <small style={{ color: "var(--studio-muted)" }}>{t("noStories")}</small>}
+          {!stories.length && <small className={css.bondRowSub}>{t("noStories")}</small>}
           {storyLinks.map((link, index) => (
             <div key={index} className={css.storyRow}>
               <select
+                aria-label={t("storyLinks")}
                 className={css.filterSelect}
                 style={{ maxWidth: "none" }}
                 value={link.storyId}
@@ -253,6 +256,7 @@ export function PlaceConnectionDialog({ universeId, creativeConfig, places, stor
                 {stories.map((st) => <option key={st.value} value={st.value}>{st.label}</option>)}
               </select>
               <input
+                aria-label={t("momentPlaceholder")}
                 className={css.searchInput}
                 style={{ paddingInlineStart: 10 }}
                 maxLength={600}
@@ -282,6 +286,6 @@ export function PlaceConnectionDialog({ universeId, creativeConfig, places, stor
           </button>
         </div>
       </form>
-    </WorkspaceDialog>
+    </StudioActionDialog>
   );
 }

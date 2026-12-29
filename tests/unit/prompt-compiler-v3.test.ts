@@ -77,13 +77,13 @@ describe("Prompt Compiler v3 & Visual Shot Direction Summary", () => {
       feature: "character",
       kind: "image",
       userPrompt: "Aria standing in neutral turnaround pose.",
-      targetSlot: "back",
+      targetSlot: "masterSheet",
       context: richContext,
       maxLength: 1500,
       supportsNegativePrompt: false,
     });
 
-    expect(compiled.compiledPrompt).toContain("back view");
+    expect(compiled.compiledPrompt).toContain("3-Panel Headless-Body");
     expect(compiled.compiledPrompt).toContain("Avoid:");
   });
 

@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { z } from "zod";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { Icon } from "@/app/studio-icon";
+import { ListRowsSkeleton } from "@/app/studio-skeletons";
 import { FieldCaption } from "@/app/form-fields";
+import { formatAppDateTime } from "@/lib/time/jakarta";
 import { RangePreview } from "./range-preview";
 import { formatExportDuration } from "@/modules/plans/pricing-display";
 import { sceneRange, type Media } from "@/modules/timeline/assembly";
@@ -31,6 +34,7 @@ type Job = z.output<typeof jobInfo>;
 
 export function useJobs({ storyId, owner }: EditorProps) {
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const [trigger, setTrigger] = useState(0);
   const active = jobs.find((job) => job.status === "QUEUED" || job.status === "PROCESSING");
@@ -44,11 +48,15 @@ export function useJobs({ storyId, owner }: EditorProps) {
         if (cancelled) return;
         setJobs(list);
         setFailed(false);
+        setLoaded(true);
         if (list.some((job) => job.status === "QUEUED" || job.status === "PROCESSING")) {
           timer = window.setTimeout(refresh, 3000);
         }
       } catch {
-        if (!cancelled) setFailed(true);
+        if (!cancelled) {
+          setFailed(true);
+          setLoaded(true);
+        }
       }
     }
     void refresh();
@@ -59,7 +67,7 @@ export function useJobs({ storyId, owner }: EditorProps) {
     setTrigger((index) => index + 1);
   }
   const status = active ? labels[active.status] : undefined;
-  return { jobs, failed, refresh, status };
+  return { jobs, loading: owner && !loaded, failed, refresh, status };
 }
 
 export function ExportDialog({ project, timeline, history, close, media }: {
@@ -77,19 +85,40 @@ export function ExportDialog({ project, timeline, history, close, media }: {
   });
   const [scope, setScope] = useState("whole");
   const [sceneId, setSceneId] = useState(scenes[0]?.id);
-  const [custom, setCustom] = useState<TimeRange>({ startMs: 0, endMs: Math.min(duration, max * 1000) });
+  const [custom, setCustom] = useState<TimeRange>({ startMs: 0, endMs: max === null ? duration : Math.min(duration, max * 1000) });
   const [height, setHeight] = useState(limits.maxRenderHeight || 720);
   const [busy, setBusy] = useState(false);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const range = scope === "whole" ? { startMs: 0, endMs: duration }
     : scope === "section" ? scenes.find((scene) => scene.id === sceneId)?.range ?? custom : custom;
   const length = range.endMs - range.startMs;
   const invalid = length < 34 || range.endMs > duration || !hasVisibleRange(data, range);
-  const canRender = limits.sequencer && limits.renders > 0;
+  const canRender = limits.sequencer && limits.renders !== 0;
+  const overDuration = max !== null && length > max * 1000;
   const warning = !owner ? t("ownerOnly") : !canRender ? t("upgrade") : project.archived ? t("readOnly")
-    : invalid ? t("invalidRange") : length > max * 1000 ? t("overLimit", { max }) : "";
+    : invalid ? t("invalidRange") : overDuration ? t("overLimit", { max }) : "";
   const [w, h] = data.aspectRatio.split(":").map(Number);
-  const width = 2 * Math.round(height * w / h / 2);
+  const outWidth = w < h ? height : 2 * Math.round(height * w / h / 2);
+  const outHeight = w < h ? 2 * Math.round(height * h / w / 2) : height;
+
+  async function cancelJob(jobId: string) {
+    if (cancellingId) return;
+    setCancellingId(jobId);
+    setError("");
+    try {
+      const response = await fetch(`${endpoint}/${encodeURIComponent(jobId)}/cancel`, { method: "POST" });
+      if (!response.ok) {
+        setError(t("error"));
+        return;
+      }
+      history.refresh();
+    } catch {
+      setError(t("retryNetwork"));
+    } finally {
+      setCancellingId(null);
+    }
+  }
 
   async function submit(retryJobId?: string) {
     if (busy) return;
@@ -153,8 +182,12 @@ export function ExportDialog({ project, timeline, history, close, media }: {
         </>}
         {max === 30 && duration > 30_000 && <button type="button" className={styles.secondary}
           onClick={() => { setCustom({ startMs: 0, endMs: 30_000 }); setScope("range"); }}>{t("firstThirtySeconds")}</button>}
-        <p>{t("limit", { max: formatExportDuration(max, locale), count: limits.renders })}</p>
-        <strong>{width} × {height} · {data.fps ?? 30} fps · {timecode(range.startMs, true, data.fps)} – {timecode(range.endMs, true, data.fps)}</strong>
+        <p>
+          {limits.renders === null
+            ? `${formatExportDuration(max, locale)} · ${locale === "id" ? "Ekspor tanpa batas" : "Unlimited exports"}`
+            : t("limit", { max: formatExportDuration(max, locale), count: limits.renders })}
+        </p>
+        <strong>{outWidth} × {outHeight} · {data.fps ?? 30} fps · {timecode(range.startMs, true, data.fps)} – {timecode(range.endMs, true, data.fps)}</strong>
       </fieldset>}
       {owner && !invalid && (
         <RangePreview
@@ -178,7 +211,13 @@ export function ExportDialog({ project, timeline, history, close, media }: {
         <div className={styles.row}>
           <strong>{t("renders")}</strong><Tool name="refresh" label={t("retry")} onClick={() => history.refresh()} />
         </div>
-        {history.failed ? <p role="alert">{t("error")}</p> : !history.jobs.length && <p>{t("noRenders")}</p>}
+        {history.failed ? <p role="alert">{t("error")}</p>
+          : history.loading && !history.jobs.length ? (
+            <ListRowsSkeleton label={t("pending")} rows={3} compact />
+          )
+          : !history.jobs.length && (
+            <StudioHubEmpty embedded headingLevel={3} icon="download" title={t("renders")} description={t("noRenders")} />
+          )}
         <ul className={styles.history}>
           {history.jobs.map((job) => (
             <li key={job.id}>
@@ -187,8 +226,17 @@ export function ExportDialog({ project, timeline, history, close, media }: {
                   {t(labels[job.status])} · {job.height}p · v{job.revision}
                   {job.watermark ? ` · ${t("watermarked")}` : ""}
                 </strong>
-                <span>{new Date(job.createdAt).toLocaleString(locale)} · {timecode(job.range.endMs - job.range.startMs)}</span>
+                <span>{formatAppDateTime(job.createdAt, locale === "id" ? "id" : "en")} · {timecode(job.range.endMs - job.range.startMs)}</span>
               </div>
+              {(job.status === "QUEUED" || job.status === "PROCESSING") && (
+                <Tool
+                  text
+                  disabled={cancellingId === job.id}
+                  name="close"
+                  label={t("cancelRender")}
+                  onClick={() => void cancelJob(job.id)}
+                />
+              )}
               {job.status === "COMPLETED" && <a href={contentUrl(job.outputAssetId) + "?download"}>
                 <Icon name="download" />{t("download")}
               </a>}

@@ -1,13 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { readFile, rm, stat } from "node:fs/promises";
-import { PassThrough } from "node:stream";
+import { rm, stat } from "node:fs/promises";
+import { PassThrough, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { ZipFile } from "yazl";
 import { z } from "zod";
 import type { Database, Transaction } from "@/db/connect";
 import {
+  accountBanAppeals,
+  accountBans,
   auditLogs,
   characters,
   characterVersions,
@@ -39,7 +41,7 @@ import {
   type ExportJobKind,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
-import { getImportPortableMaxBytes, getStorageBackend } from "@/lib/config";
+import { getImportPortableMaxBytes, getStorageBackend, shouldUseLocalAccelRedirect } from "@/lib/config";
 import { createLogger } from "@/lib/logger";
 import { createScratchFilePath } from "@/modules/asset/storage";
 import {
@@ -49,7 +51,7 @@ import {
 } from "@/modules/asset/storage-adapter";
 
 import { portableManifestSchema } from "./portable-manifest";
-import { PORTABLE_MAX_ENTRIES, readZipArchive } from "./zip-reader";
+import { PORTABLE_MAX_ENTRIES } from "./zip-reader";
 import { portableAssetReferences, type PortableOmission } from "./portable-coverage";
 import { universeAccessCondition } from "@/modules/universe/access";
 
@@ -110,7 +112,25 @@ export async function enqueueExportJob(
     partialKey: input.partialKey ?? null,
   };
 
+  // Pre-validate access & run S3/storage HEAD checks BEFORE opening the owner-locked transaction.
+  if (input.kind !== "account_export") {
+    if (!input.universeId) throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
+    const [preProject] = await db
+      .select({ id: universes.id })
+      .from(universes)
+      .where(and(eq(universes.id, input.universeId), isNull(universes.deletedAt), universeAccessCondition(ownerId)))
+      .limit(1);
+    if (!preProject) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    if (input.kind === "portable_pack") {
+      const prepared = await prepareUniverseExport(db, { universeId: preProject.id, kind: input.kind, spec });
+      if (prepared.omissions.length > 0 && input.partialKey !== prepared.partialKey) {
+        throw new ApiError(409, "PORTABLE_PARTIAL_REQUIRED", "errors.validation");
+      }
+    }
+  }
+
   return db.transaction(async (tx) => {
+    await tx.select({ id: user.id }).from(user).where(eq(user.id, ownerId)).for("update");
     const [existing] = await tx
       .select()
       .from(exportJobs)
@@ -125,30 +145,13 @@ export async function enqueueExportJob(
       return existing;
     }
 
-    if (input.kind !== "account_export") {
-      if (!input.universeId) throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
+    if (input.kind !== "account_export" && input.universeId) {
       const [project] = await tx
-        .select({ id: universes.id, ownerUserId: universes.ownerUserId })
+        .select({ id: universes.id })
         .from(universes)
-        .where(
-          and(
-            eq(universes.id, input.universeId),
-            isNull(universes.deletedAt),
-            or(
-              eq(universes.ownerUserId, ownerId),
-              sql`EXISTS (SELECT 1 FROM universe_members m WHERE m.universe_id = ${universes.id} AND m.user_id = ${ownerId})`,
-              sql`(${universes.organizationId} IS NOT NULL AND EXISTS (SELECT 1 FROM organization_members om WHERE om.organization_id = ${universes.organizationId} AND om.user_id = ${ownerId}))`,
-            ),
-          ),
-        )
+        .where(and(eq(universes.id, input.universeId), isNull(universes.deletedAt), universeAccessCondition(ownerId)))
         .limit(1);
       if (!project) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
-      if (input.kind === "portable_pack") {
-        const prepared = await prepareUniverseExport(tx, { universeId: project.id, kind: input.kind, spec });
-        if (prepared.omissions.length > 0 && input.partialKey !== prepared.partialKey) {
-          throw new ApiError(409, "PORTABLE_PARTIAL_REQUIRED", "errors.validation");
-        }
-      }
     }
 
     const [{ activeCount }] = await tx
@@ -185,6 +188,40 @@ export async function enqueueExportJob(
   });
 }
 
+export async function cancelExportJob(
+  db: Database,
+  ownerId: string,
+  jobId: string,
+  now = new Date(),
+) {
+  return db.transaction(async (tx) => {
+    const [locked] = await tx
+      .select()
+      .from(exportJobs)
+      .where(and(eq(exportJobs.id, jobId), eq(exportJobs.ownerUserId, ownerId)))
+      .for("update");
+    if (!locked) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    if (locked.status === "COMPLETED") {
+      throw new ApiError(409, "INVALID_JOB_STATE", "errors.conflict");
+    }
+    if (locked.status === "FAILED" || locked.status === "EXPIRED") {
+      return locked;
+    }
+    const [updated] = await tx
+      .update(exportJobs)
+      .set({
+        status: "EXPIRED",
+        errorCode: "CANCELLED",
+        attemptToken: null,
+        storageKey: null,
+        updatedAt: now,
+      })
+      .where(and(eq(exportJobs.id, jobId), inArray(exportJobs.status, ["QUEUED", "PROCESSING"])))
+      .returning();
+    return updated ?? locked;
+  });
+}
+
 export async function listExportJobs(db: Database, ownerId: string, universeId?: string) {
   return db
     .select()
@@ -192,6 +229,32 @@ export async function listExportJobs(db: Database, ownerId: string, universeId?:
     .where(and(eq(exportJobs.ownerUserId, ownerId), universeId ? eq(exportJobs.universeId, universeId) : undefined))
     .orderBy(desc(exportJobs.createdAt))
     .limit(30);
+}
+
+export async function listExportJobsPage(
+  db: Database,
+  ownerId: string,
+  options: { universeId?: string; page?: number; limit?: number } = {},
+) {
+  const limit = Math.min(Math.max(options.limit ?? 20, 1), 100);
+  const where = and(
+    eq(exportJobs.ownerUserId, ownerId),
+    options.universeId ? eq(exportJobs.universeId, options.universeId) : undefined,
+  );
+  const [{ value: total = 0 } = { value: 0 }] = await db
+    .select({ value: sql<number>`count(*)::int` })
+    .from(exportJobs)
+    .where(where);
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const currentPage = Math.min(Math.max(1, options.page ?? 1), totalPages);
+  const items = await db
+    .select()
+    .from(exportJobs)
+    .where(where)
+    .orderBy(desc(exportJobs.createdAt), desc(exportJobs.id))
+    .limit(limit)
+    .offset((currentPage - 1) * limit);
+  return { items, total, page: currentPage, totalPages, limit };
 }
 
 export async function getExportJob(db: Database, ownerId: string, jobId: string) {
@@ -235,6 +298,7 @@ async function buildAccountExportArchive(db: Database, ownerId: string, scratchP
     tokens,
     tickets,
     refRows,
+    moderation,
   ] = await Promise.all([
     db
       .select({
@@ -345,6 +409,13 @@ async function buildAccountExportArchive(db: Database, ownerId: string, scratchP
       })
       .from(referrals)
       .where(or(eq(referrals.referrerUserId, ownerId), eq(referrals.refereeUserId, ownerId))),
+    db.select({
+      id: accountBans.id, reason: accountBans.reason, createdAt: accountBans.createdAt,
+      expiresAt: accountBans.expiresAt, liftedAt: accountBans.liftedAt, liftReason: accountBans.liftReason,
+      appeal: { message: accountBanAppeals.message, status: accountBanAppeals.status,
+        createdAt: accountBanAppeals.createdAt, reviewedAt: accountBanAppeals.reviewedAt, decisionNote: accountBanAppeals.decisionNote },
+    }).from(accountBans).leftJoin(accountBanAppeals, eq(accountBanAppeals.banId, accountBans.id))
+      .where(eq(accountBans.userId, ownerId)).orderBy(desc(accountBans.createdAt)),
   ]);
 
   const jsonBuf = (value: unknown) => Buffer.from(JSON.stringify(value, null, 2), "utf8");
@@ -357,12 +428,13 @@ async function buildAccountExportArchive(db: Database, ownerId: string, scratchP
     zip.addBuffer(jsonBuf(tokens), "mcp-tokens-metadata.json");
     zip.addBuffer(jsonBuf(tickets), "support-tickets.json");
     zip.addBuffer(jsonBuf(refRows), "referrals.json");
+    zip.addBuffer(jsonBuf(moderation), "account-moderation.json");
   }, scratchPath);
 
   return { bytes, sha256, fileName: `kisalora-account-export-${ownerId.slice(0, 8)}.zip` };
 }
 
-async function prepareUniverseExport(
+export async function prepareUniverseExport(
   db: Database | Transaction,
   job: Pick<typeof exportJobs.$inferSelect, "universeId" | "kind" | "spec">,
 ) {
@@ -403,10 +475,15 @@ async function prepareUniverseExport(
   function omit(asset: typeof storedImages.$inferSelect, reason: PortableOmission["reason"]) {
     omissions.push({ assetId: asset.id, title: asset.title || asset.originalName || asset.id, reason, references: [] });
   }
+  const maxSingleEntryBytes = getImportPortableMaxBytes();
   for (const asset of assetRows) {
     const objectKey = userMediaObjectKey(universe.ownerUserId, universe.id, asset.assetType, asset.id);
     if (job.kind === "portable_pack" && specAssetIds.length && !specAssetIds.includes(asset.id)) {
       omit(asset, "selection");
+      continue;
+    }
+    if (job.kind === "portable_pack" && asset.bytes > maxSingleEntryBytes) {
+      omit(asset, "limit");
       continue;
     }
     if (!(await storage.exists(objectKey))) {
@@ -616,7 +693,7 @@ export async function previewPortableExport(db: Database, ownerId: string, unive
   return { omissions, partialKey, includedAssets: stagedAssets.length };
 }
 
-async function buildUniverseExportArchive(db: Database, job: typeof exportJobs.$inferSelect, scratchPath: string) {
+export async function buildUniverseExportArchive(db: Database, job: Pick<typeof exportJobs.$inferSelect, "universeId" | "kind" | "spec">, scratchPath: string) {
   const { universe, stagedAssets, manifestBuffer, promptFiles, omissions, partialKey } = await prepareUniverseExport(db, job);
   if (omissions.length && job.spec.partialKey !== partialKey) {
     throw new ApiError(409, "PORTABLE_PARTIAL_REQUIRED", "errors.validation");
@@ -633,7 +710,31 @@ async function buildUniverseExportArchive(db: Database, job: typeof exportJobs.$
       zip.addReadStreamLazy(item.archivePath, { compress: false, size: item.asset.bytes }, (callback) => {
         void storage
           .get(item.objectKey)
-          .then((stream) => callback(null, stream))
+          .then((stream) => {
+            if (job.kind !== "portable_pack" || !item.asset.sha256) {
+              callback(null, stream);
+              return;
+            }
+            // Stream-verify SHA-256 on the fly instead of loading the entire ZIP into RAM.
+            const verifier = createHash("sha256");
+            const expectedHash = item.asset.sha256;
+            const checkStream = new Transform({
+              transform(chunk: Buffer, _enc, done) {
+                verifier.update(chunk);
+                done(null, chunk);
+              },
+              flush(done) {
+                const actualHash = verifier.digest("hex");
+                if (actualHash !== expectedHash) {
+                  done(new Error("Export media checksum mismatch."));
+                } else {
+                  done();
+                }
+              },
+            });
+            stream.on("error", (err) => checkStream.destroy(err));
+            callback(null, stream.pipe(checkStream));
+          })
           .catch((error: unknown) => {
             callback(error instanceof Error ? error : new Error("Failed reading stored media."), new PassThrough());
           });
@@ -641,15 +742,8 @@ async function buildUniverseExportArchive(db: Database, job: typeof exportJobs.$
     }
   }, scratchPath);
 
-  if (job.kind === "portable_pack") {
-    if (bytes > getImportPortableMaxBytes()) throw new ApiError(413, "PAYLOAD_TOO_LARGE", "errors.validation");
-    const entries = readZipArchive(await readFile(scratchPath));
-    for (const item of stagedAssets) {
-      const entry = entries.get(item.archivePath);
-      if (!entry || createHash("sha256").update(entry.data).digest("hex") !== item.asset.sha256) {
-        throw new Error("Export media checksum mismatch.");
-      }
-    }
+  if (job.kind === "portable_pack" && bytes > getImportPortableMaxBytes()) {
+    throw new ApiError(413, "PAYLOAD_TOO_LARGE", "errors.validation");
   }
   const slug = safeFileName(universe.name, "project");
   const fileName = job.kind === "portable_pack" ? `${slug}-portable${omissions.length ? "-partial" : ""}.zip` : `${slug}-assets.zip`;
@@ -697,6 +791,22 @@ export async function processNextExportJob(db: Database, now = new Date()): Prom
   const scratchPath = await createScratchFilePath(`export-${claim.id}-${claim.attemptToken}.zip`);
 
   try {
+    // Re-verify collaborator access & universe survival before generating non-account archives.
+    if (claim.kind !== "account_export" && claim.universeId) {
+      const [accessible] = await db
+        .select({ id: universes.id })
+        .from(universes)
+        .where(and(eq(universes.id, claim.universeId), isNull(universes.deletedAt), universeAccessCondition(claim.ownerUserId)))
+        .limit(1);
+      if (!accessible) {
+        await db
+          .update(exportJobs)
+          .set({ status: "EXPIRED", storageKey: null, errorCode: "ACCESS_REVOKED", attemptToken: null, updatedAt: new Date() })
+          .where(and(eq(exportJobs.id, claim.id), eq(exportJobs.attemptToken, claim.attemptToken!)));
+        return true;
+      }
+    }
+
     const built = claim.kind === "account_export"
       ? await buildAccountExportArchive(db, claim.ownerUserId, scratchPath)
       : await buildUniverseExportArchive(db, claim, scratchPath);
@@ -705,7 +815,7 @@ export async function processNextExportJob(db: Database, now = new Date()): Prom
     await getAssetStorage().putFile(storageKey, scratchPath, built.bytes, built.sha256, "application/zip");
 
     const finishedAt = new Date();
-    await db
+    const [updated] = await db
       .update(exportJobs)
       .set({
         status: "COMPLETED",
@@ -720,7 +830,14 @@ export async function processNextExportJob(db: Database, now = new Date()): Prom
         expiresAt: new Date(finishedAt.getTime() + EXPORT_TTL_MS),
         updatedAt: finishedAt,
       })
-      .where(and(eq(exportJobs.id, claim.id), eq(exportJobs.attemptToken, claim.attemptToken!)));
+      .where(and(eq(exportJobs.id, claim.id), eq(exportJobs.attemptToken, claim.attemptToken!)))
+      .returning({ id: exportJobs.id });
+
+    if (!updated) {
+      await getAssetStorage().delete(storageKey).catch(() => undefined);
+      log.warn("Discarded orphaned export archive after concurrent expiry or reclaim", { jobId: claim.id });
+      return true;
+    }
 
     log.info("Export job completed", {
       jobId: claim.id,
@@ -760,6 +877,16 @@ export async function openExportJobDownload(db: Database, ownerId: string, jobId
   if (job.expiresAt && job.expiresAt <= new Date()) {
     throw new ApiError(410, "EXPORT_EXPIRED", "errors.notFound");
   }
+  if (job.kind !== "account_export" && job.universeId) {
+    const [accessible] = await db
+      .select({ id: universes.id })
+      .from(universes)
+      .where(and(eq(universes.id, job.universeId), isNull(universes.deletedAt), universeAccessCondition(ownerId)))
+      .limit(1);
+    if (!accessible) {
+      throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+    }
+  }
 
   const fileName = (job.fileName || `export-${job.id.slice(0, 8)}.zip`).replace(/["\r\n]/g, "");
   const commonHeaders: Record<string, string> = {
@@ -775,11 +902,7 @@ export async function openExportJobDownload(db: Database, ownerId: string, jobId
     throw new ApiError(404, "NOT_FOUND", "errors.notFound");
   }
 
-  if (
-    process.env.NODE_ENV === "production"
-    && process.env.KISALORA_ENV !== "test"
-    && getStorageBackend() === "local"
-  ) {
+  if (shouldUseLocalAccelRedirect()) {
     const relativeExport = job.storageKey.replace(/^exports\//, "");
     return new Response(null, {
       status: 200,

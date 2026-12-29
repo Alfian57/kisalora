@@ -6,6 +6,8 @@ import { promisify } from "node:util";
 import { and, asc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { Database } from "@/db/connect";
 import { assetDependencies, renderJobs, storedImages, universes } from "@/db/schema";
+import { invalidateCacheTags } from "@/lib/cache/cache-service";
+import { CacheTag } from "@/lib/cache/tags";
 import { renderSourceIds } from "./manifest";
 import { renderComposition } from "./render-composition";
 import { assetFiles, commitStagedAsset, deleteAssetObject } from "@/modules/asset/storage";
@@ -126,6 +128,7 @@ export async function processNextRender(db: Database) {
     } catch {
       // Best-effort cleanup of exhausted poison-pill artifacts
     }
+    await invalidateCacheTags([CacheTag.universeAnalytics(claim.universeId)]).catch(() => undefined);
     return true;
   }
   let paths: Awaited<ReturnType<typeof assetFiles>> | undefined;
@@ -150,12 +153,31 @@ export async function processNextRender(db: Database) {
     ));
     if (sourceRows.length !== ids.length) throw new Error("Render sources changed before processing.");
     const assets = new Map(sourceRows.map((asset) => [asset.id, asset]));
-    await renderComposition(manifest, assets, paths.temporary, renderTimeoutMs);
+    const jobTimeoutMs = Math.max(renderTimeoutMs, Math.min(2 * 60 * 60_000, manifest.durationMs * 4));
+    const leaseHeartbeat = setInterval(() => {
+      void db
+        .update(renderJobs)
+        .set({ updatedAt: new Date() })
+        .where(
+          and(
+            eq(renderJobs.id, claim.id),
+            eq(renderJobs.status, "PROCESSING"),
+            eq(renderJobs.attempt, claim.attempt!),
+          ),
+        )
+        .catch(() => undefined);
+    }, 5 * 60_000);
+    leaseHeartbeat.unref?.();
+    try {
+      await renderComposition(manifest, assets, paths.temporary, jobTimeoutMs);
+    } finally {
+      clearInterval(leaseHeartbeat);
+    }
     const metadata = await probe(paths.temporary);
     if (metadata.width !== manifest.width || metadata.height !== manifest.height
       || Math.abs(metadata.durationMs - manifest.durationMs) > 1500) throw new Error("Rendered output does not match its timeline.");
     const fileStats = await stat(paths.temporary);
-    if (!fileStats.size || fileStats.size > 500_000_000) throw new Error("Rendered output exceeds the file limit.");
+    if (!fileStats.size || fileStats.size > 4_000_000_000) throw new Error("Rendered output exceeds the file limit.");
     const reservation = await db.select({ bytes: storedImages.bytes }).from(storedImages)
       .where(eq(storedImages.id, claim.outputAssetId)).limit(1);
     if (!reservation[0] || fileStats.size > reservation[0].bytes) throw new Error("Rendered output exceeded its reserved storage.");
@@ -171,6 +193,7 @@ export async function processNextRender(db: Database) {
     await fail(db, claim).catch(() => console.error("[render] Failed render needs storage reconciliation.", { jobId: claim.id }));
   } finally {
     if (paths) await rm(paths.temporary, { force: true }).catch(() => undefined);
+    await invalidateCacheTags([CacheTag.universeAnalytics(claim.universeId)]).catch(() => undefined);
   }
   return true;
 }

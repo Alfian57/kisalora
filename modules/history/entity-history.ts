@@ -524,11 +524,20 @@ export async function restoreStoryHistory(actorId: string, storyId: string, hist
     const existingSceneMap = new Set(existingScenes.map((row) => row.id));
     const snapSceneIds = new Set(snapScenes.map((row) => row.id));
 
-    // Shift all existing scene positions negative to avoid unique(story_id, position) collisions
+    // Shift all existing scene positions to collision-free positive high offsets to avoid unique(story_id, position) collisions
     if (existingScenes.length > 0) {
-      await tx.update(scenes)
-        .set({ position: sql`-(abs(${scenes.position}) + 10000)` })
-        .where(eq(scenes.storyId, storyId));
+      const sceneOffset = Math.max(0, ...existingScenes.map((row) => row.position)) + snapScenes.length + 10_000;
+      await tx.execute(sql`
+        WITH ranked AS (
+          SELECT id, row_number() OVER (ORDER BY position, id) AS rn
+          FROM scenes
+          WHERE story_id = ${storyId}
+        )
+        UPDATE scenes
+        SET position = ranked.rn + ${sceneOffset}
+        FROM ranked
+        WHERE scenes.id = ranked.id
+      `);
     }
 
     for (const existing of existingScenes) {
@@ -573,9 +582,18 @@ export async function restoreStoryHistory(actorId: string, storyId: string, hist
       const snapShotIds = new Set(snapShots.map((row) => row.id));
 
       if (existingShots.length > 0) {
-        await tx.update(shots)
-          .set({ position: sql`-(abs(${shots.position}) + 10000)` })
-          .where(eq(shots.sceneId, sc.id));
+        const shotOffset = snapShots.length + existingShots.length + 10_000;
+        await tx.execute(sql`
+          WITH ranked AS (
+            SELECT id, row_number() OVER (ORDER BY position, id) AS rn
+            FROM shots
+            WHERE scene_id = ${sc.id}
+          )
+          UPDATE shots
+          SET position = ranked.rn + ${shotOffset} + COALESCE((SELECT GREATEST(MAX(position), 0) FROM shots WHERE scene_id = ${sc.id}), 0)
+          FROM ranked
+          WHERE shots.id = ranked.id
+        `);
       }
 
       for (const existing of existingShots) {
@@ -710,7 +728,7 @@ export async function restoreTimelineHistory(actorId: string, storyId: string, h
       ...parsed,
       clips: parsed.clips.filter((clip) => {
         if (clip.shotId && !validShotIds.has(clip.shotId)) return false;
-        if (isTextTrack(clip.trackId)) return !clip.assetId && !clip.extractedAudio;
+        if (isTextTrack(clip.trackId) || clip.isAdjustmentLayer) return !clip.assetId && !clip.extractedAudio;
         const asset = clip.assetId ? sourceMap.get(clip.assetId) : undefined;
         if (!asset) return false;
         if (clip.trackId.startsWith("A")) {

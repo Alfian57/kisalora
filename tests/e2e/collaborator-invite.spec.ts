@@ -32,23 +32,26 @@ test.describe("T-11 & B-11: Collaborator invite UI, Editor AI gating, and Review
       await ownerPage.goto(`${projectPath}/collaboration`);
       await expect(ownerPage.getByRole("heading", { level: 1 })).toBeVisible();
 
-      const emailField = ownerPage.locator("main input[type='email']").first();
-      const roleSelect = ownerPage.locator("main select").first();
-      const inviteSubmit = ownerPage.locator("main form button[type='submit']").first();
+      const inviteTrigger = ownerPage.getByRole("button", { name: copy.collaboration.invite, exact: true }).first();
+      const inviteDialog = ownerPage.getByRole("dialog", { name: copy.collaboration.invite });
 
       // Invite Editor
-      await emailField.fill(editor.email);
-      await roleSelect.selectOption("editor");
-      await inviteSubmit.click();
+      await inviteTrigger.click();
+      await expect(inviteDialog).toBeVisible();
+      await inviteDialog.locator("input[name='email']").fill(editor.email);
+      await inviteDialog.locator("select[name='role']").selectOption("editor");
+      await inviteDialog.locator("button[type='submit']").click();
       const inviteLinkInput = ownerPage.getByLabel(copy.collaboration.inviteLink);
       await expect(inviteLinkInput).toBeVisible();
       await expect(inviteLinkInput).toHaveValue(/\/invitations\//);
       const editorInvitePath = (await inviteLinkInput.inputValue()).trim();
 
       // Invite Reviewer
-      await emailField.fill(reviewer.email);
-      await roleSelect.selectOption("reviewer");
-      await inviteSubmit.click();
+      await inviteTrigger.click();
+      await expect(inviteDialog).toBeVisible();
+      await inviteDialog.locator("input[name='email']").fill(reviewer.email);
+      await inviteDialog.locator("select[name='role']").selectOption("reviewer");
+      await inviteDialog.locator("button[type='submit']").click();
       await expect(inviteLinkInput).not.toHaveValue(editorInvitePath);
       await expect(inviteLinkInput).toHaveValue(/\/invitations\//);
       const reviewerInvitePath = (await inviteLinkInput.inputValue()).trim();

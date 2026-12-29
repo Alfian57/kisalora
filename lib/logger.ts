@@ -11,13 +11,24 @@ const levelWeight: Record<LogLevel, number> = {
 };
 
 const SENSITIVE_KEY_PATTERN =
-  /(pass(word|phrase)?|secret|token|authorization|cookie|api[-_]?key|webhook[-_]?key|signature|credit[-_]?card|cvv|prompt|script|text|email)/i;
+  /(pass(word|phrase)?|secret|token|authorization|cookie|api[-_]?key|xi[-_]?api[-_]?key|webhook[-_]?key|signature|credit[-_]?card|cvv|prompt|script|text|email|private[-_]?key|encrypted[-_]?key|credential[-_]?json|service[-_]?account)/i;
 
 const SECRET_VALUE_PATTERNS: ReadonlyArray<RegExp> = [
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
   /whsec_[A-Za-z0-9+/=_-]{8,}/g,
   /ksl_[A-Za-z0-9_-]{8,}/g,
+  /sk-or-v1-[A-Za-z0-9_-]{12,}/gi,
+  /sk-ant-[A-Za-z0-9_-]{12,}/gi,
+  /sk-proj-[A-Za-z0-9_-]{12,}/gi,
+  /sk-[A-Za-z0-9_-]{16,}/g,
+  /sk_[A-Za-z0-9]{16,}/g,
+  /AIza[0-9A-Za-z_-]{20,}/g,
+  /AKIA[0-9A-Z]{16}/g,
   /Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi,
-  /(sk|pk|dodo|fal)_(live|test)_[A-Za-z0-9_-]{8,}/gi,
+  /([?&]key=)[A-Za-z0-9._~+/=-]{8,}/gi,
+  /(sk|pk|dodo)_(live|test)_[A-Za-z0-9_-]{8,}/gi,
+  /postgres(?:ql)?:\/\/[^\s"'<>]+/gi,
+  /rediss?:\/\/[^\s"'<>]+/gi,
   /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,
 ];
 

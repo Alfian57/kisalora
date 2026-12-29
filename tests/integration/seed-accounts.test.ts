@@ -35,20 +35,20 @@ describe("seed accounts", () => {
       password: account.password,
     }).from(user).innerJoin(account, and(
       eq(account.userId, user.id), eq(account.providerId, "credential"),
-    )).where(inArray(user.email, ["kykyrizky57@gmail.com", "alfiangadingsaputra@gmail.com"]));
+    )).where(inArray(user.email, ["kykyrizky57@gmail.com", "kisalorastudio@gmail.com"]));
 
     expect(seeded.map(({ email, emailVerified, role, mustChangePassword }) => ({
       email, emailVerified, role, mustChangePassword,
     }))).toEqual(expect.arrayContaining([
       { email: "kykyrizky57@gmail.com", emailVerified: true, role: "user", mustChangePassword: true },
-      { email: "alfiangadingsaputra@gmail.com", emailVerified: true, role: "admin", mustChangePassword: true },
+      { email: "kisalorastudio@gmail.com", emailVerified: true, role: "admin", mustChangePassword: true },
     ]));
     for (const entry of seeded) {
       if (!entry.password) throw new Error("Expected a seeded password hash.");
       await expect(verifyPassword({ hash: entry.password, password: "password" })).resolves.toBe(true);
     }
 
-    const admin = seeded.find(({ email }) => email === "alfiangadingsaputra@gmail.com");
+    const admin = seeded.find(({ email }) => email === "kisalorastudio@gmail.com");
     if (!admin) throw new Error("Expected the seeded admin account.");
     const [bootstrap] = await setup.db.select({ id: auditLogs.id }).from(auditLogs)
       .where(and(eq(auditLogs.action, "ADMIN_BOOTSTRAP"), eq(auditLogs.entityId, admin.id)));

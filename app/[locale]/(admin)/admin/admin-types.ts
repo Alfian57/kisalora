@@ -4,7 +4,7 @@ import type { SupportChatSetting } from "@/modules/support/settings-contract";
 export type AdminSupportChatSummary = {
   settings: SupportChatSetting;
   updatedAt: string | null;
-  llmProviderMode: "mock" | "openrouter" | "direct";
+  llmProviderMode: "mock" | "live";
 };
 
 export type AdminPlanVersion = {
@@ -65,6 +65,7 @@ export type AdminAccount = {
   role: "user" | "admin";
   emailVerified: boolean;
   createdAt: string;
+  deletedAt: string | null;
   paymentMode: "mock" | "test" | "live";
   plan: string;
   periodEnd: string | null;

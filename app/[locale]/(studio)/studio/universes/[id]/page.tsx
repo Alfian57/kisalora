@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { getFormatter, getTranslations } from "next-intl/server";
+import { getFormatter, getMessages, getTranslations } from "next-intl/server";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { Icon } from "@/app/studio-icon";
 import { timecode } from "@/modules/timeline/editing";
 import { getUniverseAnalytics, type ShotStatusKey } from "@/modules/universe/analytics";
@@ -43,9 +44,11 @@ function formatDuration(ms: number) {
 }
 
 export default async function UniversePage({ params }: PageProps<"/[locale]/studio/universes/[id]">) {
-  const [{ id, locale }, at, pt, format] = await Promise.all([
-    params, getTranslations("analytics"), getTranslations("production"), getFormatter(),
+  const [{ id, locale }, at, pt, format, messages] = await Promise.all([
+    params, getTranslations("analytics"), getTranslations("production"), getFormatter(), getMessages(),
   ]);
+  const generationStatuses: Record<string, string> = messages.generation.status;
+  const renderStatuses: Record<string, string> = messages.renderExport.status;
   const { ownerId, universe, path } = await ownedUniverse(id);
   const data = await getUniverseAnalytics(ownerId, id);
   const { totals, limits, media, episodes, jobs } = data;
@@ -190,7 +193,7 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
 
   const networkTotal = totals.characterRelationships + totals.placeConnections + totals.worldRecords;
   const totalDurationText = formatDuration(Math.max(totals.storyboardMs, totals.timelineMs));
-  const formattedUpdated = format.dateTime(universe.updatedAt, { dateStyle: "medium", timeZone: "UTC" });
+  const formattedUpdated = format.dateTime(universe.updatedAt, { dateStyle: "medium", timeZone: "Asia/Jakarta" });
 
   return (
     <div className={styles.overview}>
@@ -226,7 +229,6 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
                   <strong>{item.title}</strong>
                   <small>{item.status}</small>
                 </span>
-                <Icon name="arrowRight" size={13} className={styles.pipelineArrow} />
               </Link>
             </li>
           ))}
@@ -443,31 +445,26 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
             </div>
             {jobs.renders.total > 0 ? (
               <div className={styles.statusRow}>
-                <span className={styles.statusItem}>
-                  <span className={`${styles.statusDot} ${jobs.renders.completed > 0 ? styles.statusDotOk : ""}`} aria-hidden="true" />
+                <span className={`${styles.statusItem} ${jobs.renders.completed > 0 ? styles.statusTextOk : ""}`}>
                   {at("jobsCompleted", { count: jobs.renders.completed })}
                 </span>
                 <span className={styles.metaSep} aria-hidden="true">·</span>
-                <span className={styles.statusItem}>
-                  <span className={`${styles.statusDot} ${styles.statusDotActive}`} aria-hidden="true" />
+                <span className={`${styles.statusItem} ${styles.statusTextActive}`}>
                   {at("jobsActive", { count: jobs.renders.active })}
                 </span>
                 <span className={styles.metaSep} aria-hidden="true">·</span>
-                <span className={styles.statusItem}>
-                  <span className={`${styles.statusDot} ${jobs.renders.failed > 0 ? styles.statusDotErr : ""}`} aria-hidden="true" />
+                <span className={`${styles.statusItem} ${jobs.renders.failed > 0 ? styles.statusTextErr : ""}`}>
                   {at("jobsFailed", { count: jobs.renders.failed })}
                 </span>
               </div>
             ) : (
-              <div className={styles.activityBoxEmpty}>
-                <span className={styles.activityBoxEmptyIcon} aria-hidden="true">
-                  <Icon name="film" size={16} />
-                </span>
-                <div>
-                  <strong>{at("noRendersTitle")}</strong>
-                  <p>{at("noRendersYet")}</p>
-                </div>
-              </div>
+              <StudioHubEmpty
+                embedded
+                headingLevel={3}
+                icon="film"
+                title={at("noRendersTitle")}
+                description={at("noRendersYet")}
+              />
             )}
           </div>
           <div className={styles.activityBox}>
@@ -477,31 +474,26 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
             </div>
             {jobs.generations.total > 0 ? (
               <div className={styles.statusRow}>
-                <span className={styles.statusItem}>
-                  <span className={`${styles.statusDot} ${jobs.generations.completed > 0 ? styles.statusDotOk : ""}`} aria-hidden="true" />
+                <span className={`${styles.statusItem} ${jobs.generations.completed > 0 ? styles.statusTextOk : ""}`}>
                   {at("jobsCompleted", { count: jobs.generations.completed })}
                 </span>
                 <span className={styles.metaSep} aria-hidden="true">·</span>
-                <span className={styles.statusItem}>
-                  <span className={`${styles.statusDot} ${styles.statusDotActive}`} aria-hidden="true" />
+                <span className={`${styles.statusItem} ${styles.statusTextActive}`}>
                   {at("jobsActive", { count: jobs.generations.active })}
                 </span>
                 <span className={styles.metaSep} aria-hidden="true">·</span>
-                <span className={styles.statusItem}>
-                  <span className={`${styles.statusDot} ${jobs.generations.failed > 0 ? styles.statusDotErr : ""}`} aria-hidden="true" />
+                <span className={`${styles.statusItem} ${jobs.generations.failed > 0 ? styles.statusTextErr : ""}`}>
                   {at("jobsFailed", { count: jobs.generations.failed })}
                 </span>
               </div>
             ) : (
-              <div className={styles.activityBoxEmpty}>
-                <span className={styles.activityBoxEmptyIcon} aria-hidden="true">
-                  <Icon name="sparkles" size={16} />
-                </span>
-                <div>
-                  <strong>{at("noGenerationsTitle")}</strong>
-                  <p>{at("noGenerationsYet")}</p>
-                </div>
-              </div>
+              <StudioHubEmpty
+                embedded
+                headingLevel={3}
+                icon="sparkles"
+                title={at("noGenerationsTitle")}
+                description={at("noGenerationsYet")}
+              />
             )}
           </div>
         </div>
@@ -510,28 +502,28 @@ export default async function UniversePage({ params }: PageProps<"/[locale]/stud
           <>
             <span className={styles.subSectionTitle}>{at("recentActivity")}</span>
             <ul className={styles.activityList}>
-              {jobs.recent.map((item) => (
-                <li key={`${item.kind}-${item.id}`}>
-                  <span className={styles.statusItem}>
-                    <span
-                      className={`${styles.statusDot} ${
-                        item.status === "completed" || item.status === "succeeded"
-                          ? styles.statusDotOk
-                          : item.status === "failed"
-                            ? styles.statusDotErr
-                            : styles.statusDotActive
-                      }`}
-                      aria-hidden="true"
-                    />
-                    <strong>{item.kind === "render" ? at("jobKindRender") : at("jobKindGeneration")}</strong>
-                    <span className={styles.metaSep} aria-hidden="true">·</span>
-                    <span className={styles.inlineMetric}>{item.status}</span>
-                  </span>
-                  <small className={styles.kpiSub}>
-                    {format.dateTime(new Date(item.createdAt), { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })}
-                  </small>
-                </li>
-              ))}
+              {jobs.recent.map((item) => {
+                const statusClass = item.status === "COMPLETED"
+                  ? styles.statusTextOk
+                  : item.status === "FAILED" || item.status === "CANCELLED"
+                    ? styles.statusTextErr
+                    : styles.statusTextActive;
+                const statusLabel = item.kind === "render"
+                  ? (renderStatuses[item.status] ?? generationStatuses[item.status] ?? item.status)
+                  : (generationStatuses[item.status] ?? renderStatuses[item.status] ?? item.status);
+                return (
+                  <li key={`${item.kind}-${item.id}`}>
+                    <span className={styles.statusItem}>
+                      <strong>{item.kind === "render" ? at("jobKindRender") : at("jobKindGeneration")}</strong>
+                      <span className={styles.metaSep} aria-hidden="true">·</span>
+                      <span className={`${styles.inlineMetric} ${statusClass}`}>{statusLabel}</span>
+                    </span>
+                    <small className={styles.kpiSub}>
+                      {format.dateTime(new Date(item.createdAt), { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" })} (UTC+7)
+                    </small>
+                  </li>
+                );
+              })}
             </ul>
           </>
         ) : (

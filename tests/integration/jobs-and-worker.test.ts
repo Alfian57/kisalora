@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Database } from "@/db/connect";
 import {
   creditGrants,
@@ -55,22 +55,30 @@ describe("jobs history pagination, isolation, and cancellation", () => {
       .returning({ id: universes.id });
     ownerUniverseId = u!.id;
 
-    await setup.db
-      .insert(generationModelCatalog)
-      .values({
-        code: "image-draft",
-        version: 1,
-        active: true,
-        enabled: true,
-        credits: 4,
-        kind: "image",
-        displayName: "Draft Image",
-        provider: "fal",
-        endpoint: "fal-ai/flux/schnell",
-        tier: "draft",
-        estimatedCostMicroUsd: 3_000,
-      })
-      .onConflictDoNothing({ target: [generationModelCatalog.code, generationModelCatalog.version] });
+    const [existingDraft] = await setup.db
+      .select({ version: generationModelCatalog.version })
+      .from(generationModelCatalog)
+      .where(and(eq(generationModelCatalog.code, "image-draft"), eq(generationModelCatalog.active, true)))
+      .limit(1);
+
+    if (!existingDraft) {
+      await setup.db
+        .insert(generationModelCatalog)
+        .values({
+          code: "image-draft",
+          version: 3,
+          active: true,
+          enabled: true,
+          credits: 4,
+          kind: "image",
+          displayName: "Z-Image Turbo (Fast Draft)",
+          provider: "alibaba",
+          endpoint: "alibaba/image/z-image-turbo",
+          tier: "draft",
+          estimatedCostMicroUsd: 15_000,
+        })
+        .onConflictDoNothing({ target: [generationModelCatalog.code, generationModelCatalog.version] });
+    }
 
     await setup.db.transaction(async (tx) => {
       await grantCredit(tx, ownerId, "WELCOME", "jobs-welcome", 100, null, "mock");

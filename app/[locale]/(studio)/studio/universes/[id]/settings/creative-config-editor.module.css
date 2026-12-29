@@ -155,12 +155,12 @@
 }
 
 .packCard:hover {
-  border-color: color-mix(in srgb, var(--studio-accent) 60%, var(--studio-border));
+  border-color: #3a604b;
 }
 
 .packCard[aria-pressed="true"] {
-  border-color: var(--studio-accent);
-  background: color-mix(in srgb, var(--studio-accent) 9%, var(--studio-bg));
+  border-color: #3a604b;
+  background: var(--studio-active);
 }
 
 .packTop {
@@ -223,7 +223,8 @@
 }
 
 .swatchBtn[aria-pressed="true"] {
-  border-color: var(--studio-accent);
+  border-color: #3a604b;
+  background: var(--studio-active);
 }
 
 .swatchChip {
@@ -236,9 +237,9 @@
 .axisRow,
 .taxRow {
   display: grid;
-  grid-template-columns: 1fr 1fr auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
   gap: 8px;
-  align-items: center;
+  align-items: end;
 }
 
 .taxRow input,

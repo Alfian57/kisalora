@@ -10,3 +10,7 @@ build
 docs/assets
 *.tsbuildinfo
 *.pem
+*.key
+*.p12
+vertex-ai-credentials.json
+deploy/backup.env

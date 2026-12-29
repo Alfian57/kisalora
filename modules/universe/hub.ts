@@ -18,6 +18,7 @@ export const projectHubQuery = z.object({
   sort: z.enum(["recent", "last", "byName", "newest"]).default("recent"),
   layout: z.enum(["grid", "list"]).default("grid"),
   cursor: z.uuid().optional(),
+  page: z.coerce.number().int().min(1).max(10_000).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(24),
 });
 export type ProjectHubQuery = z.output<typeof projectHubQuery>;
@@ -123,11 +124,11 @@ function projectSummary(userId: string) {
     id: universes.id, name: universes.name, genre: universes.genre, description: universes.description,
     archivedAt: universes.archivedAt, deletedAt: universes.deletedAt, createdAt: universes.createdAt,
     owned: sql<boolean>`${universes.ownerUserId} = ${userId}`,
+    directMember: sql<boolean>`exists (select 1 from universe_members um where um.universe_id = ${universes.id} and um.user_id = ${userId})`,
     folderId: universePreferences.folderId, favorite: universePreferences.favorite,
     lastMode: universePreferences.lastMode, lastOpenedAt: universePreferences.lastOpenedAt,
     playheadMs: universePreferences.playheadMs, lastStoryId: stories.id, lastStoryName: stories.title,
     updatedAt: projectUpdatedAt.mapWith(universes.updatedAt),
-    isSeededVerdantProject: sql<boolean>`false`,
     coverAssetId: sql<string | null>`(select a.id from stored_images a
       where a.universe_id = ${universes.id} and a.owner_user_id = ${universes.ownerUserId}
       and a.asset_type = 'image' and a.ready_at is not null and a.archived_at is null
@@ -219,8 +220,13 @@ export async function getProjectHubPage(userId: string, query: ProjectHubQuery, 
     foldersPromise, countsPromise, totalPromise, resumePromise,
   ]);
 
+  const totalPages = Math.max(1, Math.ceil(total / query.limit));
+  const useCursor = Boolean(query.cursor && !query.page);
+  const currentPage = useCursor ? 1 : Math.min(Math.max(1, query.page ?? 1), totalPages);
+  const offset = useCursor ? 0 : (currentPage - 1) * query.limit;
+
   let cursorWhere = undefined;
-  if (query.cursor) {
+  if (useCursor && query.cursor) {
     const [anchor] = await projectSummary(userId).where(and(where, eq(universes.id, query.cursor))).limit(1);
     if (anchor) {
       if (query.sort === "byName") {
@@ -238,15 +244,17 @@ export async function getProjectHubPage(userId: string, query: ProjectHubQuery, 
   }
   const lastOpenedSort = sql<Date>`coalesce(${universePreferences.lastOpenedAt}, 'epoch'::timestamptz)`;
   const ordered = projectSummary(userId).where(and(where, cursorWhere));
-  const rows = await (query.sort === "byName"
+  const sorted = query.sort === "byName"
     ? ordered.orderBy(asc(universes.name), asc(universes.id))
     : query.sort === "newest" ? ordered.orderBy(desc(universes.createdAt), desc(universes.id))
       : query.sort === "last" ? ordered.orderBy(desc(lastOpenedSort), desc(universes.id))
-        : ordered.orderBy(desc(projectUpdatedAt), desc(universes.id))).limit(query.limit + 1);
+        : ordered.orderBy(desc(projectUpdatedAt), desc(universes.id));
+  const rows = await sorted.limit(query.limit + 1).offset(offset);
   const projects = rows.slice(0, query.limit);
   const [all, favorites, shared, archived] = counts;
   return {
     folders, projects, resume: resume ?? null, total,
+    page: currentPage, totalPages, limit: query.limit,
     counts: { all, favorites, shared, archived },
     nextCursor: rows.length > query.limit ? projects.at(-1)?.id ?? null : null,
   };

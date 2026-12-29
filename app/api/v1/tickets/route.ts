@@ -1,6 +1,7 @@
 import { requireApiAccount } from "@/lib/auth/session";
 import { apiResponse, readJson, requireSameOrigin } from "@/lib/http";
 import { assertWritesEnabled } from "@/lib/maintenance";
+import { enforceDbRateLimit } from "@/lib/rate-limit";
 import {
   createTicketSchema,
   userTicketFilterSchema,
@@ -15,6 +16,7 @@ export function GET(request: Request) {
       status: url.searchParams.get("status") ?? undefined,
       q: url.searchParams.get("q") ?? undefined,
       cursor: url.searchParams.get("cursor") ?? undefined,
+      page: url.searchParams.get("page") ?? undefined,
       limit: url.searchParams.get("limit") ?? undefined,
     });
     return listUserTickets(account.id, filters);
@@ -26,6 +28,7 @@ export function POST(request: Request) {
     requireSameOrigin(request);
     await assertWritesEnabled();
     const account = await requireApiAccount();
+    await enforceDbRateLimit({ key: `tickets:create:${account.id}`, max: 10, windowSeconds: 3600 });
     const body = createTicketSchema.parse(await readJson(request, 24_576));
     return createUserTicket(account.id, body);
   }, 201);

@@ -1,9 +1,7 @@
 import "server-only";
-import { execFile as execFileCallback } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, statfs, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { and, count, eq, isNull, sql } from "drizzle-orm";
 import sharp from "sharp";
 import { z } from "zod";
@@ -31,6 +29,7 @@ import {
 import { ApiError } from "@/lib/api-error";
 import { getImportPortableMaxBytes, getScratchDir, getStorageBackend, getStorageDiskThresholds, getStorageRoot } from "@/lib/config";
 import { commitAssetBuffer, deleteStoredObject } from "@/modules/asset/storage";
+import { probeMedia } from "@/modules/asset/receive-media";
 import { userMediaObjectKey } from "@/modules/asset/storage-adapter";
 import { lockVerifiedOwner } from "@/modules/credit/ledger";
 import { enforceAccountCapacity, enforceCount, readEffectivePlan } from "@/modules/plans/entitlements";
@@ -53,27 +52,11 @@ import { worldProfileSchema } from "@/modules/world/world-profile";
 
 export { portableManifestSchema } from "./portable-manifest";
 
-
-const execFile = promisify(execFileCallback);
-
 const MAX_MEDIA_DURATION_MS = 3_600_000; // 60 min ceiling
-
-const ffprobeOutputSchema = z.object({
-  format: z.object({
-    format_name: z.string().optional(),
-    duration: z.string().optional(),
-  }).optional(),
-  streams: z.array(z.object({
-    codec_type: z.string().optional(),
-    width: z.number().int().positive().optional(),
-    height: z.number().int().positive().optional(),
-  })).default([]),
-});
 
 async function probeMediaBuffer(
   type: "audio" | "video",
   data: Buffer,
-  declaredMime: string,
 ): Promise<{ mime: string; width: number | null; height: number | null; durationMs: number }> {
   const scratchBase = getScratchDir();
   await mkdir(scratchBase, { recursive: true, mode: 0o750 });
@@ -81,47 +64,13 @@ async function probeMediaBuffer(
   const tempFile = join(tempDir, "media.bin");
   try {
     await writeFile(tempFile, data, { mode: 0o600 });
-    const { stdout } = await execFile(
-      "ffprobe",
-      [
-        "-v", "error",
-        "-protocol_whitelist", "file,pipe",
-        "-show_entries", "format=format_name,duration:stream=codec_type,width,height",
-        "-of", "json",
-        tempFile,
-      ],
-      { timeout: 15_000, maxBuffer: 512_000 },
-    );
-    const parsed = ffprobeOutputSchema.parse(JSON.parse(stdout) as unknown);
-    const formatNames = (parsed.format?.format_name ?? "").toLowerCase().split(",");
-    const durationSec = Number(parsed.format?.duration);
-    if (!Number.isFinite(durationSec) || durationSec <= 0) {
-      throw new ApiError(400, "INVALID_MEDIA", "errors.validation");
-    }
-    const durationMs = Math.min(MAX_MEDIA_DURATION_MS, Math.max(100, Math.round(durationSec * 1000)));
-
-    if (type === "audio") {
-      const hasAudio = parsed.streams.some((s) => s.codec_type === "audio");
-      if (!hasAudio) throw new ApiError(400, "INVALID_MEDIA", "errors.validation");
-      let mime = "audio/mpeg";
-      if (formatNames.includes("wav")) mime = "audio/wav";
-      else if (formatNames.some((f) => f === "mov" || f === "mp4" || f === "m4a")) mime = "audio/mp4";
-      else if (formatNames.includes("aac")) mime = "audio/aac";
-      else if (formatNames.includes("mp3")) mime = "audio/mpeg";
-      else if (ALLOWED_MIMES.audio.includes(declaredMime)) mime = declaredMime;
-      else throw new ApiError(400, "INVALID_MEDIA", "errors.validation");
-      return { mime, width: null, height: null, durationMs };
-    }
-
-    const videoStream = parsed.streams.find((s) => s.codec_type === "video" && s.width && s.height);
-    if (!videoStream || !videoStream.width || !videoStream.height) {
-      throw new ApiError(400, "INVALID_MEDIA", "errors.validation");
-    }
-    let mime = "video/mp4";
-    if (formatNames.some((f) => f === "webm" || f === "matroska")) mime = "video/webm";
-    else if (formatNames.some((f) => f === "mp4" || f === "mov" || f === "isom")) mime = "video/mp4";
-    else throw new ApiError(400, "INVALID_MEDIA", "errors.validation");
-    return { mime, width: videoStream.width, height: videoStream.height, durationMs };
+    const probed = await probeMedia(tempFile, type);
+    return {
+      mime: probed.mime,
+      width: probed.width,
+      height: probed.height,
+      durationMs: Math.min(MAX_MEDIA_DURATION_MS, probed.durationMs),
+    };
   } catch (error) {
     if (error instanceof ApiError) throw error;
     throw new ApiError(400, "INVALID_MEDIA", "errors.validation");
@@ -129,12 +78,6 @@ async function probeMediaBuffer(
     await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
   }
 }
-
-const ALLOWED_MIMES: Record<"image" | "audio" | "video", readonly string[]> = {
-  image: ["image/png", "image/jpeg", "image/webp"],
-  audio: ["audio/mpeg", "audio/wav", "audio/mp4", "audio/aac"],
-  video: ["video/mp4", "video/webm"],
-};
 
 function inspectPortableArchive(zipBuffer: Buffer) {
   if (!zipBuffer.length) {
@@ -146,7 +89,12 @@ function inspectPortableArchive(zipBuffer: Buffer) {
 
   let entries: ReturnType<typeof readZipArchive>;
   try {
-    entries = readZipArchive(zipBuffer);
+    const maxBytes = getImportPortableMaxBytes();
+    entries = readZipArchive(zipBuffer, {
+      maxTotalUncompressedBytes: maxBytes,
+      maxEntryBytes: maxBytes,
+      maxEntries: 250,
+    });
   } catch {
     throw new ApiError(400, "INVALID_ARCHIVE", "errors.validation");
   }
@@ -178,16 +126,15 @@ function inspectPortableArchive(zipBuffer: Buffer) {
       omissions.push({ assetId, title: assetId, reason: "missing", references });
     }
   }
-  if (manifest.schemaVersion === 2 && (manifest.complete === undefined
-    || (manifest.complete && omissions.length) || (!manifest.complete && !omissions.length))) {
+  if ((manifest.complete && omissions.length) || (!manifest.complete && !omissions.length)) {
     throw new ApiError(400, "INVALID_MANIFEST", "errors.validation");
   }
-  return { entries, manifest, omissions, legacy: manifest.schemaVersion === 1 };
+  return { entries, manifest, omissions };
 }
 
 export function previewPortableImport(zipBuffer: Buffer) {
-  const { omissions, legacy } = inspectPortableArchive(zipBuffer);
-  return { omissions, legacy, archiveKey: createHash("sha256").update(zipBuffer).digest("hex") };
+  const { omissions } = inspectPortableArchive(zipBuffer);
+  return { omissions, archiveKey: createHash("sha256").update(zipBuffer).digest("hex") };
 }
 
 export async function importPortableProjectZip(
@@ -195,24 +142,9 @@ export async function importPortableProjectZip(
   zipBuffer: Buffer,
   options?: { nameOverride?: string; acknowledgedArchiveKey?: string },
 ) {
-  const { entries, manifest, omissions, legacy } = inspectPortableArchive(zipBuffer);
-  const legacyCharacters = Map.groupBy(manifest.project.references?.characters ?? [], (row) => row.id ?? randomUUID());
-  const charList = manifest.project.characters ?? Array.from(legacyCharacters.values(), (group) => ({
-    ...group[0],
-    versions: group.flatMap((row, index) => row.versions ?? [{
-      id: row.versionId, version: row.version ?? index + 1, profile: row.profile,
-      label: row.label, identity: row.identity ?? row.name, appearance: row.appearance,
-      imageId: row.imageId, approvedAt: row.approvedAt,
-    }]),
-  }));
-  const legacyLocations = Map.groupBy(manifest.project.references?.locations ?? [], (row) => row.id ?? randomUUID());
-  const locList = manifest.project.locations ?? Array.from(legacyLocations.values(), (group) => ({
-    ...group[0],
-    versions: group.flatMap((row, index) => row.versions ?? [{
-      id: row.versionId, version: row.version ?? index + 1, description: row.description ?? row.name,
-      details: row.details, imageId: row.imageId, approvedAt: row.approvedAt,
-    }]),
-  }));
+  const { entries, manifest, omissions } = inspectPortableArchive(zipBuffer);
+  const charList = manifest.project.characters ?? [];
+  const locList = manifest.project.locations ?? [];
   const storyList = manifest.project.stories ?? [];
   const worldList = manifest.project.world ?? [];
   const voiceList = manifest.project.voiceProfiles ?? [];
@@ -257,7 +189,7 @@ export async function importPortableProjectZip(
       height = info.height;
       durationMs = null;
     } else if (assetMeta.type === "audio" || assetMeta.type === "video") {
-      const probed = await probeMediaBuffer(assetMeta.type, fileEntry.data, mime);
+      const probed = await probeMediaBuffer(assetMeta.type, fileEntry.data);
       mime = probed.mime;
       width = probed.width;
       height = probed.height;
@@ -276,7 +208,7 @@ export async function importPortableProjectZip(
     });
   }
 
-  if ((legacy || omissions.length) && options?.acknowledgedArchiveKey !== createHash("sha256").update(zipBuffer).digest("hex")) {
+  if (omissions.length && options?.acknowledgedArchiveKey !== createHash("sha256").update(zipBuffer).digest("hex")) {
     throw new ApiError(409, "IMPORT_REVIEW_REQUIRED", "errors.validation");
   }
   const totalImportBytes = preparedMedia.reduce((sum, m) => sum + m.data.length, 0);
@@ -372,33 +304,72 @@ export async function importPortableProjectZip(
       const universeId = createdUniverse!.id;
 
       const ids = new Map<string, string>();
-      function allocate(oldId: string | null | undefined) {
+      function allocate(kind: string, oldId: string | null | undefined) {
         if (!oldId) return randomUUID();
-        if (ids.has(oldId)) throw new ApiError(400, "INVALID_MANIFEST", "errors.validation");
+        const key = `${kind}:${oldId}`;
+        if (ids.has(key)) throw new ApiError(400, "INVALID_MANIFEST", "errors.validation");
         const id = randomUUID();
-        ids.set(oldId, id);
+        ids.set(key, id);
         return id;
       }
-      function mapped(oldId: string | null | undefined) {
-        return oldId ? ids.get(oldId) ?? null : null;
+      function mapped(kind: string, oldId: string | null | undefined) {
+        return oldId ? ids.get(`${kind}:${oldId}`) ?? null : null;
       }
-      for (const item of preparedMedia) allocate(item.oldId);
-      for (const group of [charList, locList, worldList, voiceList]) {
-        for (const entity of group) {
-          if (entity.id) allocate(entity.id);
-          for (const version of entity.versions ?? []) if (version.id) allocate(version.id);
-        }
+      const assetIdMap = new Map<string, string>();
+      const charIdMap = new Map<string, string>();
+      const charVerMap = new Map<string, string>();
+      const locIdMap = new Map<string, string>();
+      const locVerMap = new Map<string, string>();
+      const worldIdMap = new Map<string, string>();
+      const worldVerMap = new Map<string, string>();
+      const voiceIdMap = new Map<string, string>();
+      const voiceVerMap = new Map<string, string>();
+      const storyIdMap = new Map<string, string>();
+      const sceneIdMap = new Map<string, string>();
+      const shotIdMap = new Map<string, string>();
+
+      for (const item of preparedMedia) {
+        assetIdMap.set(item.oldId, allocate("asset", item.oldId));
+      }
+      for (const entity of charList) {
+        if (entity.id) charIdMap.set(entity.id, allocate("char", entity.id));
+        for (const version of entity.versions ?? []) if (version.id) charVerMap.set(version.id, allocate("charVer", version.id));
+      }
+      for (const entity of locList) {
+        if (entity.id) locIdMap.set(entity.id, allocate("loc", entity.id));
+        for (const version of entity.versions ?? []) if (version.id) locVerMap.set(version.id, allocate("locVer", version.id));
+      }
+      for (const entity of worldList) {
+        if (entity.id) worldIdMap.set(entity.id, allocate("world", entity.id));
+        for (const version of entity.versions ?? []) if (version.id) worldVerMap.set(version.id, allocate("worldVer", version.id));
+      }
+      for (const entity of voiceList) {
+        if (entity.id) voiceIdMap.set(entity.id, allocate("voice", entity.id));
+        for (const version of entity.versions ?? []) if (version.id) voiceVerMap.set(version.id, allocate("voiceVer", version.id));
       }
       for (const story of storyList) {
-        if (story.id) allocate(story.id);
+        if (story.id) storyIdMap.set(story.id, allocate("story", story.id));
         for (const scene of story.scenes ?? []) {
-          if (scene.id) allocate(scene.id);
+          if (scene.id) sceneIdMap.set(scene.id, allocate("scene", scene.id));
           for (const shot of scene.shots ?? []) {
-            if (shot.id) allocate(shot.id);
-            for (const line of shot.dialogue ?? []) if (line.id) allocate(line.id);
+            if (shot.id) shotIdMap.set(shot.id, allocate("shot", shot.id));
+            for (const line of shot.dialogue ?? []) if (line.id) allocate("dialogue", line.id);
           }
         }
       }
+      const fieldKind = (field: string): Map<string, string> => {
+        if (field === "sourceCharacterId" || field === "targetCharacterId" || field === "ownerId" || field === "characterId" || field === "linkedCharacterId") return charIdMap;
+        if (field === "characterVersionId" || field === "castVersionId" || field === "versionId") return charVerMap;
+        if (field === "sourceLocationId" || field === "targetLocationId" || field === "parentLocationId" || field === "locationId" || field === "linkedLocationId") return locIdMap;
+        if (field === "locationVersionId") return locVerMap;
+        if (field === "regionId" || field === "relatedRecordId" || field === "recordId") return worldIdMap;
+        if (field === "voiceProfileId") return voiceIdMap;
+        if (field === "voiceProfileVersionId") return voiceVerMap;
+        if (field === "storyId" || field === "linkedStoryId") return storyIdMap;
+        if (field === "sceneId" || field === "inheritedFromSceneId" || field === "bridgeSourceSceneId") return sceneIdMap;
+        if (field === "shotId" || field === "relayFromShotId") return shotIdMap;
+        return assetIdMap;
+      };
       // Remap structured creative links; omitted media become null or are removed from ID arrays.
       function remap(value: unknown, field = ""): unknown {
         if (Array.isArray(value)) {
@@ -408,7 +379,7 @@ export async function importPortableProjectZip(
         if (value && typeof value === "object") {
           return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, remap(item, key)]));
         }
-        if (typeof value === "string" && field.endsWith("Id")) return mapped(value);
+        if (typeof value === "string" && field.endsWith("Id")) return fieldKind(field).get(value) ?? null;
         return value;
       }
       function creative<T>(schema: z.ZodType<T>, value: unknown): T | undefined {
@@ -419,12 +390,11 @@ export async function importPortableProjectZip(
       }
 
       // Persist media into active storage backend (strict local OR s3)
-      const assetIdMap = new Map<string, string>();
       for (const item of preparedMedia) {
         const [insertedAsset] = await tx
           .insert(storedImages)
           .values({
-            id: mapped(item.oldId)!,
+            id: assetIdMap.get(item.oldId)!,
             ownerUserId: ownerId,
             universeId,
             assetType: item.meta.type,
@@ -455,14 +425,27 @@ export async function importPortableProjectZip(
       }
 
       for (const item of preparedMedia) {
-        const parentAssetId = mapped(item.meta.parentAssetId);
-        if (parentAssetId) await tx.update(storedImages).set({ parentAssetId }).where(eq(storedImages.id, mapped(item.oldId)!));
+        const parentAssetId = mapped("asset", item.meta.parentAssetId);
+        const itemId = mapped("asset", item.oldId)!;
+        if (parentAssetId) await tx.update(storedImages).set({ parentAssetId }).where(eq(storedImages.id, itemId));
       }
 
-      if (manifest.project.universe.coverAssetId) {
-        const mappedCover = assetIdMap.get(manifest.project.universe.coverAssetId);
-        if (mappedCover) {
-          await tx.update(universes).set({ coverAssetId: mappedCover }).where(eq(universes.id, universeId));
+      if (manifest.project.universe.coverAssetId || createdUniverse?.creativeConfig?.masterStyleAssetId) {
+        const mappedCover = manifest.project.universe.coverAssetId
+          ? assetIdMap.get(manifest.project.universe.coverAssetId)
+          : undefined;
+        const rawCreative = manifest.project.universe.creativeConfig;
+        const parsedCreative = rawCreative ? universeCreativeConfigSchema.safeParse(rawCreative) : null;
+        const patch: Partial<typeof universes.$inferInsert> = {};
+        if (mappedCover) patch.coverAssetId = mappedCover;
+        if (parsedCreative?.success && parsedCreative.data.masterStyleAssetId) {
+          patch.creativeConfig = normalizeCreativeConfig({
+            ...parsedCreative.data,
+            masterStyleAssetId: assetIdMap.get(parsedCreative.data.masterStyleAssetId) ?? null,
+          });
+        }
+        if (Object.keys(patch).length > 0) {
+          await tx.update(universes).set(patch).where(eq(universes.id, universeId));
         }
       }
 
@@ -470,14 +453,14 @@ export async function importPortableProjectZip(
       for (const vp of voiceList) {
         const [createdVp] = await tx
           .insert(voiceProfiles)
-          .values({ id: mapped(vp.id) ?? undefined, universeId, name: vp.name, code: vp.code, createdAt: now, updatedAt: now })
+          .values({ id: mapped("voice", vp.id) ?? undefined, universeId, name: vp.name, code: vp.code, createdAt: now, updatedAt: now })
           .returning();
         let activeVerId: string | null = null;
         for (const [idx, ver] of vp.versions.entries()) {
           const [createdVer] = await tx
             .insert(voiceProfileVersions)
             .values({
-              id: mapped(ver.id) ?? undefined,
+              id: mapped("voiceVer", ver.id) ?? undefined,
               profileId: createdVp!.id,
               version: ver.version || idx + 1,
               providerVoiceId: ver.providerVoiceId,
@@ -486,7 +469,7 @@ export async function importPortableProjectZip(
               pace: ver.pace,
               pitch: ver.pitch,
               notes: ver.notes,
-              sampleAssetId: mapped(ver.sampleAssetId),
+              sampleAssetId: mapped("asset", ver.sampleAssetId),
               approvedAt: ver.approvedAt ? new Date(ver.approvedAt) : null,
               createdAt: now,
             })
@@ -504,20 +487,20 @@ export async function importPortableProjectZip(
         const [createdChar] = await tx
           .insert(characters)
           .values({
-            id: mapped(ch.id) ?? undefined, universeId, name: ch.name, createdAt: now,
+            id: mapped("char", ch.id) ?? undefined, universeId, name: ch.name, createdAt: now,
             persona: creative(characterPersonaSchema.partial(), ch.persona),
-            graphX: ch.graphX, graphY: ch.graphY, voiceProfileId: mapped(ch.voiceProfileId),
+            graphX: ch.graphX, graphY: ch.graphY, voiceProfileId: mapped("voice", ch.voiceProfileId),
           })
           .returning();
         const versions: z.infer<typeof importedCharacterVersionSchema>[] = ch.versions?.length
           ? ch.versions
-          : [{ version: 1, identity: ch.identity ?? ch.name, appearance: ch.appearance ?? "", imageId: ch.imageId ?? null }];
+          : [{ version: 1, identity: ch.name, appearance: "", imageId: null }];
         let lastVerId: string | null = null;
         for (const [idx, ver] of versions.entries()) {
           const [createdVer] = await tx
             .insert(characterVersions)
             .values({
-              id: mapped(ver.id) ?? undefined,
+              id: mapped("charVer", ver.id) ?? undefined,
               characterId: createdChar!.id,
               version: ver.version || idx + 1,
               profile: creative(characterProfile, ver.profile),
@@ -542,17 +525,17 @@ export async function importPortableProjectZip(
       for (const loc of locList) {
         const [createdLoc] = await tx
           .insert(locations)
-          .values({ id: mapped(loc.id) ?? undefined, universeId, name: loc.name, createdAt: now,
+          .values({ id: mapped("loc", loc.id) ?? undefined, universeId, name: loc.name, createdAt: now,
             placeProfile: creative(placeProfileSchema.partial(), loc.placeProfile), mapX: loc.mapX, mapY: loc.mapY })
           .returning();
         const versions: z.infer<typeof importedLocationVersionSchema>[] = loc.versions?.length
           ? loc.versions
-          : [{ version: 1, description: loc.description ?? loc.name, imageId: loc.imageId ?? null }];
+          : [{ version: 1, description: loc.name, imageId: null }];
         for (const [idx, ver] of versions.entries()) {
           const [createdVer] = await tx
             .insert(locationVersions)
             .values({
-              id: mapped(ver.id) ?? undefined,
+              id: mapped("locVer", ver.id) ?? undefined,
               locationId: createdLoc!.id,
               version: ver.version || idx + 1,
               details: creative(locationDetails, ver.details),
@@ -570,14 +553,14 @@ export async function importPortableProjectZip(
       for (const rec of worldList) {
         const [createdRec] = await tx
           .insert(worldRecords)
-          .values({ id: mapped(rec.id) ?? undefined, universeId, kind: rec.kind,
+          .values({ id: mapped("world", rec.id) ?? undefined, universeId, kind: rec.kind,
             activeVersion: rec.activeVersion !== undefined ? rec.activeVersion : Math.max(0, ...rec.versions.filter((version) => version.approvedAt).map((version) => version.version)) || null,
             profile: creative(worldProfileSchema.partial(), rec.profile),
             archivedAt: rec.archivedAt ? new Date(rec.archivedAt) : null, createdAt: now })
           .returning();
         for (const [idx, ver] of rec.versions.entries()) {
           await tx.insert(worldRecordVersions).values({
-            id: mapped(ver.id) ?? undefined,
+            id: mapped("worldVer", ver.id) ?? undefined,
             recordId: createdRec!.id,
             version: ver.version || idx + 1,
             details: creative(recordDetails, ver.details),
@@ -595,7 +578,7 @@ export async function importPortableProjectZip(
         const [createdStory] = await tx
           .insert(stories)
           .values({
-            id: mapped(st.id) ?? undefined,
+            id: mapped("story", st.id) ?? undefined,
             universeId,
             title: st.title,
             season: st.season ?? null,
@@ -608,16 +591,15 @@ export async function importPortableProjectZip(
             updatedAt: now,
           })
           .returning();
-        const shotIdMap = new Map<string, string>();
         const groups = new Map<string, string>();
         for (const [sceneIdx, sc] of (st.scenes ?? []).entries()) {
           const [createdScene] = await tx
             .insert(scenes)
             .values({
-              id: mapped(sc.id) ?? undefined,
+              id: mapped("scene", sc.id) ?? undefined,
               storyId: createdStory!.id,
               before: sc.before, after: sc.after,
-              continuitySnapshot: sc.continuitySnapshot ? { ...sc.continuitySnapshot, inheritedFromSceneId: mapped(sc.continuitySnapshot.inheritedFromSceneId) } : undefined,
+              continuitySnapshot: sc.continuitySnapshot ? { ...sc.continuitySnapshot, inheritedFromSceneId: mapped("scene", sc.continuitySnapshot.inheritedFromSceneId) } : undefined,
               position: sceneIdx + 1,
               title: sc.title,
               summary: sc.summary ?? "",
@@ -628,26 +610,34 @@ export async function importPortableProjectZip(
             .returning();
           for (const [shotIdx, sh] of (sc.shots ?? []).entries()) {
             const raw = sh.production;
+            const picId = raw ? mapped("asset", raw.pictureId) : null;
+            const vidId = raw ? mapped("asset", raw.videoId) : null;
             const remappedProd: ShotProduction = raw ? {
               ...raw,
-              pictureId: mapped(raw.pictureId), videoId: mapped(raw.videoId),
-              takeIds: raw.takeIds?.flatMap((id) => mapped(id) ?? []),
-              castVersionIds: raw.castVersionIds?.flatMap((id) => mapped(id) ?? []),
+              pictureId: picId,
+              videoId: vidId,
+              previewPictureId: mapped("asset", raw.previewPictureId),
+              previewVideoId: mapped("asset", raw.previewVideoId),
+              takeIds: raw.takeIds?.flatMap((id) => mapped("asset", id) ?? []),
+              videoReferenceIds: raw.videoReferenceIds?.flatMap((id) => mapped("asset", id) ?? []),
+              castVersionIds: raw.castVersionIds?.flatMap((id) => mapped("charVer", id) ?? []),
               props: raw.props?.flatMap((prop) => {
-                const versionId = mapped(prop.versionId);
-                return versionId ? [{ ...prop, versionId, ownerId: mapped(prop.ownerId) }] : [];
+                const versionId = mapped("worldVer", prop.versionId);
+                return versionId ? [{ ...prop, versionId, ownerId: mapped("char", prop.ownerId) }] : [];
               }),
-              status: raw.status === "approved" && !mapped(raw.pictureId) && !mapped(raw.videoId) ? "draft" : raw.status,
+              status: raw.status === "approved" && !picId && !vidId ? "draft" : raw.status,
             } : {};
             const [createdShot] = await tx
               .insert(shots)
               .values({
-                id: mapped(sh.id) ?? undefined,
+                id: mapped("shot", sh.id) ?? undefined,
                 sceneId: createdScene!.id,
-                tailFrameAssetId: mapped(sh.tailFrameAssetId),
+                tailFrameAssetId: mapped("asset", sh.tailFrameAssetId),
                 continuityMeta: sh.continuityMeta ? {
-                  ...sh.continuityMeta, bridgeSourceSceneId: mapped(sh.continuityMeta.bridgeSourceSceneId),
-                  relayFromShotId: mapped(sh.continuityMeta.relayFromShotId), endFrameAssetId: mapped(sh.continuityMeta.endFrameAssetId),
+                  ...sh.continuityMeta,
+                  bridgeSourceSceneId: mapped("scene", sh.continuityMeta.bridgeSourceSceneId),
+                  relayFromShotId: mapped("shot", sh.continuityMeta.relayFromShotId),
+                  endFrameAssetId: mapped("asset", sh.continuityMeta.endFrameAssetId),
                 } : undefined,
                 position: shotIdx + 1,
                 title: sh.title,
@@ -660,17 +650,14 @@ export async function importPortableProjectZip(
                 createdAt: now,
               })
               .returning();
-            if (sh.id && createdShot) {
-              shotIdMap.set(sh.id, createdShot.id);
-            }
             for (const dlg of sh.dialogue ?? []) {
               const safeEnd = Math.min(dlg.endMs, sh.durationMs);
               if (safeEnd <= dlg.startMs) continue;
               await tx.insert(dialogueLines).values({
-                id: mapped(dlg.id) ?? undefined,
+                id: mapped("dialogue", dlg.id) ?? undefined,
                 storyId: createdStory!.id,
                 shotId: createdShot!.id,
-                voiceProfileVersionId: mapped(dlg.voiceProfileVersionId),
+                voiceProfileVersionId: mapped("voiceVer", dlg.voiceProfileVersionId),
                 speaker: dlg.speaker,
                 text: dlg.text,
                 spokenLanguage: dlg.spokenLanguage,
@@ -723,8 +710,8 @@ export async function importPortableProjectZip(
         if (values) await tx.insert(locationConnections).values({ ...values, universeId });
       }
       for (const slot of manifest.project.slots ?? []) {
-        const versionId = mapped(slot.versionId);
-        const assetId = mapped(slot.assetId);
+        const versionId = mapped("charVer", slot.versionId);
+        const assetId = mapped("asset", slot.assetId);
         if (versionId && assetId) await tx.insert(characterReferenceSlots).values({ versionId, assetId, slot: slot.slot, notes: slot.notes });
       }
       return {

@@ -1,11 +1,16 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { useState, type FormEvent } from "react";
+import { BrowseSearchInput } from "@/app/browse-search-input";
+import { useBrowseUrl, useLocalBrowseSearch } from "@/app/browse-url";
 import { FieldCaption } from "@/app/form-fields";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
 import { Icon } from "@/app/studio-icon";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
+import { StudioPagination } from "@/app/studio-pagination";
+import { Tooltip } from "@/app/studio-tooltip";
+import { useClientPagination } from "@/app/use-client-pagination";
 import dialogStyles from "@/app/dialog.module.css";
 import ui from "@/app/workspace.module.css";
 import { notifySuccess } from "@/lib/ui/toast";
@@ -20,25 +25,28 @@ export function AdminTemplatesConsole({ initialTemplates, sourceUniverses }: {
   sourceUniverses: AdminSourceUniverse[];
 }) {
   const router = useRouter();
+  const locale = useLocale();
+  const isId = locale === "id";
   const t = useTranslations("templates");
   const admin = useTranslations("admin");
+  const { params, pushLocal } = useBrowseUrl();
+  const { query, onSearch } = useLocalBrowseSearch("q");
+  const statusFilter = params.get("status") === "published" || params.get("status") === "draft" ? params.get("status") : "all";
+
   const [templates, setTemplates] = useState(initialTemplates);
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<TemplateSummary | null>(null);
   const [deleting, setDeleting] = useState<TemplateSummary | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const deleteDialogRef = useRef<HTMLDialogElement>(null);
 
-  useEffect(() => {
-    const el = deleteDialogRef.current;
-    if (!el) return;
-    if (deleting) {
-      if (!el.open) el.showModal();
-    } else if (el.open) {
-      el.close();
-    }
-  }, [deleting]);
+  const needle = query.toLowerCase();
+  const visible = templates.filter((item) => {
+    if (statusFilter === "published" && !item.published) return false;
+    if (statusFilter === "draft" && item.published) return false;
+    if (!needle) return true;
+    return `${item.name} ${item.description} ${item.genre} ${item.category}`.toLowerCase().includes(needle);
+  });
 
   async function togglePublish(item: TemplateSummary) {
     if (busyId) return;
@@ -86,24 +94,56 @@ export function AdminTemplatesConsole({ initialTemplates, sourceUniverses }: {
     }
   }
 
+  const publishedCount = templates.filter((item) => item.published).length;
+  const draftCount = templates.length - publishedCount;
+  const pagedVisible = useClientPagination(visible, 12);
+
   return (
     <div className={adminStyles.pageStack}>
       <AdminHeading
-        icon="copy"
         title={admin("templatesTitle")}
         description={t("adminSubtitle")}
-        action={
+        action={(
           <button type="button" className={ui.primary} onClick={() => setCreateOpen(true)}>
             <Icon name="plus" size={16} />{t("adminCreate")}
           </button>
-        }
+        )}
       />
+
+      {templates.length > 0 && (
+        <div className={`${ui.panel} ${adminStyles.filterBar}`}>
+          <div className={adminStyles.reviewTabs} role="tablist" aria-label={admin("templatesTitle")}>
+            <button type="button" role="tab" aria-selected={statusFilter === "all"} onClick={() => pushLocal({ status: null }, true)}>
+              <span>{isId ? "Semua" : "All"}</span>
+              <span className={adminStyles.reviewTabCount}>{templates.length}</span>
+            </button>
+            <button type="button" role="tab" aria-selected={statusFilter === "published"} onClick={() => pushLocal({ status: "published" }, true)}>
+              <span>{t("published")}</span>
+              <span className={adminStyles.reviewTabCount}>{publishedCount}</span>
+            </button>
+            <button type="button" role="tab" aria-selected={statusFilter === "draft"} onClick={() => pushLocal({ status: "draft" }, true)}>
+              <span>{t("draft")}</span>
+              <span className={adminStyles.reviewTabCount}>{draftCount}</span>
+            </button>
+          </div>
+          <div className={adminStyles.searchField}>
+            <Icon name="search" size={15} className={adminStyles.searchFieldIcon} />
+            <BrowseSearchInput
+              query={query}
+              onSearch={onSearch}
+              label={isId ? "Cari templat" : "Search templates"}
+              placeholder={isId ? "Cari nama, genre, atau kategori templat..." : "Search template name, genre, or category..."}
+            />
+          </div>
+        </div>
+      )}
 
       {error && <p className={dialogStyles.error} role="alert">{error}</p>}
 
-      {templates.length ? (
-        <div className={adminStyles.templateGrid}>
-          {templates.map((item) => (
+      {visible.length ? (
+        <>
+          <div className={adminStyles.templateGrid}>
+            {pagedVisible.items.map((item) => (
             <article key={item.id} className={adminStyles.templateCard}>
               <div className={adminStyles.templateCardTop}>
                 <h3>{item.name}</h3>
@@ -113,7 +153,11 @@ export function AdminTemplatesConsole({ initialTemplates, sourceUniverses }: {
               </div>
               {item.description && <p className={adminStyles.templateDesc}>{item.description}</p>}
               <div className={adminStyles.templateStatsLine}>
-                <span>{templateCategories.includes(item.category as (typeof templateCategories)[number]) ? t(`categories.${item.category}` as Parameters<typeof t>[0]) : item.category}</span>
+                <span>
+                  {templateCategories.includes(item.category as (typeof templateCategories)[number])
+                    ? t(`categories.${item.category}` as Parameters<typeof t>[0])
+                    : item.category}
+                </span>
                 <span aria-hidden="true">·</span>
                 <span>{t("statsCharacters", { count: item.stats.characters })}</span>
                 <span aria-hidden="true">·</span>
@@ -124,23 +168,57 @@ export function AdminTemplatesConsole({ initialTemplates, sourceUniverses }: {
                 <span>{t("statsAssets", { count: item.stats.assets })}</span>
               </div>
               <div className={adminStyles.templateCardActions}>
-                <button type="button" className={ui.secondary} disabled={busyId === item.id} onClick={() => togglePublish(item)}>
+                <button type="button" className={ui.secondary} disabled={busyId === item.id} onClick={() => void togglePublish(item)}>
                   <Icon name={item.published ? "eyeOff" : "eye"} size={14} />
                   {item.published ? t("unpublish") : t("publish")}
                 </button>
-                <button type="button" className={ui.secondary} disabled={busyId === item.id} onClick={() => setEditing(item)}>
-                  <Icon name="edit" size={14} />{t("edit")}
-                </button>
-                <button type="button" className={ui.danger} disabled={busyId === item.id}
-                  onClick={() => { setError(""); setDeleting(item); }}>
-                  <Icon name="trash" size={14} />{t("delete")}
-                </button>
+                <div className={adminStyles.inlineActionRow}>
+                  <Tooltip content={t("edit")} side="top">
+                    <button
+                      type="button"
+                      className={adminStyles.iconActionBtn}
+                      aria-label={`${t("edit")} ${item.name}`}
+                      disabled={busyId === item.id}
+                      onClick={() => setEditing(item)}
+                    >
+                      <Icon name="edit" size={15} />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content={t("delete")} side="top">
+                    <button
+                      type="button"
+                      className={adminStyles.iconActionBtn}
+                      data-tone="danger"
+                      aria-label={`${t("delete")} ${item.name}`}
+                      disabled={busyId === item.id}
+                      onClick={() => {
+                        setError("");
+                        setDeleting(item);
+                      }}
+                    >
+                      <Icon name="trash" size={15} />
+                    </button>
+                  </Tooltip>
+                </div>
               </div>
             </article>
           ))}
-        </div>
+          </div>
+          <StudioPagination
+            local
+            page={pagedVisible.pagination.page}
+            totalPages={pagedVisible.pagination.totalPages}
+            total={pagedVisible.pagination.total}
+            pageSize={pagedVisible.pagination.pageSize}
+            itemCount={pagedVisible.items.length}
+          />
+        </>
       ) : (
-        <AdminEmpty icon="folder" title={t("emptyGlobalAdmin")} description={t("adminSubtitle")} />
+        <AdminEmpty
+          icon={query ? "search" : "folder"}
+          title={query ? (isId ? "Tidak ada templat yang cocok" : "No matching templates") : t("emptyGlobalAdmin")}
+          description={query ? undefined : t("adminSubtitle")}
+        />
       )}
 
       {createOpen && (
@@ -170,8 +248,8 @@ export function AdminTemplatesConsole({ initialTemplates, sourceUniverses }: {
         />
       )}
 
-      <WorkspaceDialog
-        ref={deleteDialogRef}
+      <StudioActionDialog
+        open={Boolean(deleting)}
         busy={busyId === deleting?.id}
         title={t("deleteDialogTitle")}
         description={deleting ? t("deleteDialogBody", { name: deleting.name }) : undefined}
@@ -181,11 +259,11 @@ export function AdminTemplatesConsole({ initialTemplates, sourceUniverses }: {
           <button type="button" className={ui.secondary} onClick={() => setDeleting(null)} disabled={busyId === deleting?.id}>
             {t("cancel")}
           </button>
-          <button type="button" className={dialogStyles.destructive} onClick={confirmDelete} disabled={busyId === deleting?.id}>
+          <button type="button" className={dialogStyles.destructive} onClick={() => void confirmDelete()} disabled={busyId === deleting?.id}>
             {t("delete")}
           </button>
         </div>
-      </WorkspaceDialog>
+      </StudioActionDialog>
     </div>
   );
 }
@@ -196,7 +274,6 @@ function AdminEditTemplateDialog({ template, onClose, onSaved }: {
   onSaved: (updated: TemplateSummary) => void;
 }) {
   const t = useTranslations("templates");
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState(template.name);
   const [description, setDescription] = useState(template.description);
   const [genre, setGenre] = useState(template.genre);
@@ -204,11 +281,6 @@ function AdminEditTemplateDialog({ template, onClose, onSaved }: {
   const [published, setPublished] = useState(template.published);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    const el = dialogRef.current;
-    if (el && !el.open) el.showModal();
-  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -243,16 +315,16 @@ function AdminEditTemplateDialog({ template, onClose, onSaved }: {
   }
 
   return (
-    <WorkspaceDialog ref={dialogRef} wide busy={busy} title={t("editDialogTitle")} onClose={onClose}>
-      <form className={ui.form} onSubmit={submit} style={{ marginTop: "0.9rem" }}>
+    <StudioActionDialog open wide busy={busy} title={t("editDialogTitle")} onClose={onClose}>
+      <form className={`${ui.form} ${adminStyles.dialogForm}`} onSubmit={submit}>
         <div className={dialogStyles.cols2}>
           <label>
             <FieldCaption required>{t("name")}</FieldCaption>
-            <input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} disabled={busy} />
+            <input required placeholder={t("namePlaceholder")} maxLength={120} value={name} onChange={(e) => setName(e.target.value)} disabled={busy} />
           </label>
           <label>
             <FieldCaption>{t("genre")}</FieldCaption>
-            <input maxLength={80} value={genre} onChange={(e) => setGenre(e.target.value)} disabled={busy} />
+            <input placeholder={t("genrePlaceholder")} maxLength={80} value={genre} onChange={(e) => setGenre(e.target.value)} disabled={busy} />
           </label>
         </div>
         <div className={dialogStyles.cols2}>
@@ -264,14 +336,14 @@ function AdminEditTemplateDialog({ template, onClose, onSaved }: {
               ))}
             </select>
           </label>
-          <label className={dialogStyles.check} style={{ marginBlockStart: "1.1rem" }}>
+          <label className={`${dialogStyles.check} ${adminStyles.checkboxAligned}`}>
             <input type="checkbox" checked={published} onChange={(e) => setPublished(e.target.checked)} disabled={busy} />
             <span>{t("published")}</span>
           </label>
         </div>
         <label>
           <FieldCaption>{t("description")}</FieldCaption>
-          <textarea rows={3} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} disabled={busy} />
+          <textarea placeholder={t("descriptionPlaceholder")} rows={3} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} disabled={busy} />
         </label>
         {error && <p className={dialogStyles.error} role="alert">{error}</p>}
         <div className={dialogStyles.actions}>
@@ -281,6 +353,6 @@ function AdminEditTemplateDialog({ template, onClose, onSaved }: {
           </button>
         </div>
       </form>
-    </WorkspaceDialog>
+    </StudioActionDialog>
   );
 }

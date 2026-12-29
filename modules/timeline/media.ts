@@ -19,13 +19,27 @@ function toMedia(row: Pick<typeof storedImages.$inferSelect, keyof typeof fields
 }
 
 export async function listMedia(actorId: string, storyId: string, cursor?: string | null,
-  filter: { q?: string; type?: Media["type"]; ids?: string[] } = {}) {
+  filter: { q?: string; type?: Media["type"]; ids?: string[]; page?: number } = {}) {
   const { universeId } = await getStory(actorId, storyId);
   if (filter.ids?.length) {
-    return { items: await referencedMedia(actorId, universeId, new Set(filter.ids)), nextCursor: null };
+    const items = await referencedMedia(actorId, universeId, new Set(filter.ids));
+    return { items, nextCursor: null, total: items.length, page: 1, totalPages: 1, limit: items.length || 80 };
   }
-  const page = await browseAssets(actorId, universeId, assetQuery.parse({ limit: 80, q: filter.q, type: filter.type, cursor: cursor ?? undefined }));
-  return { items: await withEmbeddedAudio(universeId, page.items.map(toMedia)), nextCursor: page.nextCursor };
+  const page = await browseAssets(actorId, universeId, assetQuery.parse({
+    limit: 24,
+    q: filter.q,
+    type: filter.type,
+    cursor: cursor ?? undefined,
+    page: filter.page,
+  }));
+  return {
+    items: await withEmbeddedAudio(universeId, page.items.map(toMedia)),
+    nextCursor: page.nextCursor,
+    total: page.total,
+    page: page.page,
+    totalPages: page.totalPages,
+    limit: page.limit,
+  };
 }
 
 export async function referencedMedia(actorId: string, universeId: string, ids: Set<string>) {

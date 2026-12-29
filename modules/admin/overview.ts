@@ -15,8 +15,11 @@ import {
   getStorageRoot,
 } from "@/lib/config";
 import { ApiError } from "@/lib/http";
+import { jakartaStartOfDay, jakartaStartOfMonth } from "@/lib/time/jakarta";
 import { STORAGE_HEALTH_SETTING_KEY } from "@/modules/asset/housekeeping";
 import { DODO_RECONCILIATION_SETTING_KEY } from "@/modules/billing/reconciliation";
+import { getAllProvidersSpendSummary } from "@/modules/generation/budget";
+import { activeAiProviders } from "@/modules/generation/model-registry";
 
 const storageHealthSchema = z.object({
   lastRunAt: z.iso.datetime(),
@@ -93,19 +96,46 @@ export async function listOpenBillingReviews(role: string) {
     .where(isNull(billingReviews.resolvedAt)).orderBy(desc(billingReviews.createdAt)).limit(30);
 }
 
+export async function listOpenBillingReviewsPage(role: string, options: { page?: number; limit?: number } = {}) {
+  if (role !== "admin") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+  const db = getDatabase();
+  const limit = Math.min(Math.max(options.limit ?? 20, 1), 100);
+  const where = isNull(billingReviews.resolvedAt);
+  const [{ value: total = 0 } = { value: 0 }] = await db
+    .select({ value: sql<number>`count(*)::int` })
+    .from(billingReviews)
+    .where(where);
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const currentPage = Math.min(Math.max(1, options.page ?? 1), totalPages);
+  const items = await db.select({
+    id: billingReviews.id, ownerUserId: billingReviews.ownerUserId, email: user.email,
+    intentId: checkoutIntents.id, providerPaymentId: billingReviews.providerPaymentId,
+    reasonCode: billingReviews.reasonCode,
+    kind: checkoutIntents.kind, code: checkoutIntents.code,
+    priceCents: checkoutIntents.priceCents, currency: checkoutIntents.currency, providerMode: billingReviews.paymentMode,
+    createdAt: billingReviews.createdAt,
+  }).from(billingReviews).innerJoin(user, eq(user.id, billingReviews.ownerUserId))
+    .leftJoin(checkoutIntents, eq(checkoutIntents.id, billingReviews.intentId))
+    .where(where)
+    .orderBy(desc(billingReviews.createdAt), desc(billingReviews.id))
+    .limit(limit)
+    .offset((currentPage - 1) * limit);
+  return { items, total, page: currentPage, totalPages, limit };
+}
+
 export async function adminOperations(role: string) {
   if (role !== "admin") throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
   const db = getDatabase();
   const now = new Date();
-  const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const dayStart = jakartaStartOfDay(now);
+  const monthStart = jakartaStartOfMonth(now);
   const [
     [{ total: accounts }], [{ total: projects }], [images], [storage], queue, renderQueue,
     [{ pending: pendingOutbox }], [spend], heartbeat, [webhookCount], [{ total: webhookFailureCount }],
     latestWebhook, generationFailures, reconciliationJobs, renderFailures, recentJobs, recentRenders, recentWebhooks,
     failedWebhooks, reconciliationSetting, storageHealthSetting, backups, restore, disk,
   ] = await Promise.all([
-    db.select({ total: count() }).from(user),
+    db.select({ total: count() }).from(user).where(isNull(user.deletedAt)),
     db.select({ total: count() }).from(universes).where(isNull(universes.deletedAt)),
     db.select({ images: count(), bytes: sql<number>`coalesce(sum(${storedImages.bytes}), 0)`.mapWith(Number) })
       .from(storedImages).where(and(isNotNull(storedImages.readyAt), eq(storedImages.assetType, "image"))),
@@ -163,21 +193,40 @@ export async function adminOperations(role: string) {
   const backupStale = !backupTimestamp
     || (now.getTime() - new Date(backupTimestamp).getTime()) > 24 * 3_600_000
     || backups?.status === "failed";
-  const [todaySpend] = await db.select({ today: sql<number>`coalesce(sum(${generationJobs.providerBudget}), 0)`.mapWith(Number) })
-    .from(generationJobs).where(and(gte(generationJobs.createdAt, dayStart), isNotNull(generationJobs.providerBudget)));
-  const configuredBudget = (key: string) => {
-    const value = Number(process.env[key]);
-    return Number.isSafeInteger(value) && value > 0 ? value : null;
+  const [[todaySpend], providerSpendByProvider] = await Promise.all([
+    db.select({ today: sql<number>`coalesce(sum(${generationJobs.providerBudget}), 0)`.mapWith(Number) })
+      .from(generationJobs).where(and(gte(generationJobs.createdAt, dayStart), isNotNull(generationJobs.providerBudget))),
+    getAllProvidersSpendSummary(db, now),
+  ]);
+
+  const sumBudgetField = (field: "dailyBudgetMicroUsd" | "monthlyBudgetMicroUsd") => {
+    const values = activeAiProviders
+      .map((p) => providerSpendByProvider[p][field])
+      .filter((v): v is number => typeof v === "number" && v > 0);
+    return values.length > 0 ? values.reduce((acc, v) => acc + v, 0) : null;
   };
+  const ledgerTodayTotal = activeAiProviders.reduce(
+    (sum, p) => sum + providerSpendByProvider[p].todayCommittedMicroUsd + providerSpendByProvider[p].todayReservedMicroUsd,
+    0,
+  );
+  const ledgerMonthTotal = activeAiProviders.reduce(
+    (sum, p) => sum + providerSpendByProvider[p].monthCommittedMicroUsd + providerSpendByProvider[p].monthReservedMicroUsd,
+    0,
+  );
 
   return {
     accounts, universes: projects, images: images.images, imageBytes: images.bytes,
     media: { files: storage.files, bytes: storage.bytes },
     queue: { generation: queue, renders: renderQueue, pendingOutbox, generationFailures, reconciliationJobs, renderFailures, recentJobs, recentRenders },
-    provider: { generationMode: getGenerationProviderMode(), paymentMode: getPaymentProviderMode(),
-      estimatedSpendTodayMicroUsd: todaySpend?.today ?? 0, estimatedSpendMonthMicroUsd: spend.month,
-      dailyBudgetMicroUsd: configuredBudget("FAL_DAILY_BUDGET_MICRO_USD"),
-      monthlyBudgetMicroUsd: configuredBudget("FAL_MONTHLY_BUDGET_MICRO_USD") },
+    provider: {
+      generationMode: getGenerationProviderMode(),
+      paymentMode: getPaymentProviderMode(),
+      estimatedSpendTodayMicroUsd: Math.max(todaySpend?.today ?? 0, ledgerTodayTotal),
+      estimatedSpendMonthMicroUsd: Math.max(spend.month, ledgerMonthTotal),
+      dailyBudgetMicroUsd: sumBudgetField("dailyBudgetMicroUsd"),
+      monthlyBudgetMicroUsd: sumBudgetField("monthlyBudgetMicroUsd"),
+      byProvider: providerSpendByProvider,
+    },
     worker: { lastSeenAt: heartbeat[0]?.lastSeenAt ?? null },
     billing: { webhookCount: webhookCount.total, webhookFailureCount,
       latestWebhook: latestWebhook[0] ?? null, recentWebhooks, failedWebhooks,

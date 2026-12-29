@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useState, type FormEvent, type KeyboardEvent } from "react";
 import { useTranslations } from "next-intl";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
 import dialogStyles from "@/app/dialog.module.css";
 import {
   defaultPlaceProfile,
@@ -40,7 +40,6 @@ const builtinTypeSet = new Set<string>(placeTypes);
 
 export function PlaceDialog({ universeId, creativeConfig, editing, characters, stories, images, onClose, onSaved }: PlaceDialogProps) {
   const t = useTranslations("places");
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const initialProfile = editing?.placeProfile ?? defaultPlaceProfile();
   const customTypes = creativeConfig?.placeTypes ?? [];
   const typeOptions = [
@@ -66,11 +65,6 @@ export function PlaceDialog({ universeId, creativeConfig, editing, characters, s
   const [linkedStoryIds, setLinkedStoryIds] = useState<string[]>(initialProfile.linkedStoryIds);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    const el = dialogRef.current;
-    if (el && !el.open) el.showModal();
-  }, []);
 
   function commitTag() {
     const clean = tagDraft.trim();
@@ -234,8 +228,8 @@ export function PlaceDialog({ universeId, creativeConfig, editing, characters, s
   }
 
   return (
-    <WorkspaceDialog
-      ref={dialogRef}
+    <StudioActionDialog
+      open
       size="xl"
       busy={busy}
       title={editing ? t("editPlace") : t("addPlace")}
@@ -248,24 +242,28 @@ export function PlaceDialog({ universeId, creativeConfig, editing, characters, s
             <input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)}
               placeholder={t("placeNamePlaceholder")} disabled={busy} />
           </label>
-          <label className={relCss.field}>
-            <FieldCaption required>{t("placeType")}</FieldCaption>
-            <select value={placeType} onChange={(e) => setPlaceType(e.target.value)} disabled={busy}>
-              {typeOptions.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-              <option value="__custom__">+ {t("customTypeOption")}</option>
-            </select>
+          <div className={relCss.field}>
+            <label>
+              <FieldCaption required>{t("placeType")}</FieldCaption>
+              <select required value={placeType} onChange={(e) => setPlaceType(e.target.value)} disabled={busy}>
+                {typeOptions.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                <option value="__custom__">{t("customTypeOption")}</option>
+              </select>
+            </label>
             {placeType === "__custom__" && (
-              <input
-                value={customPlaceType}
-                maxLength={48}
-                required
-                disabled={busy}
-                placeholder={t("customTypePlaceholder")}
-                aria-label={t("customTypeOption")}
-                onChange={(e) => setCustomPlaceType(e.target.value)}
-              />
+              <label>
+                <FieldCaption required>{t("customTypeOption")}</FieldCaption>
+                <input
+                  value={customPlaceType}
+                  maxLength={48}
+                  required
+                  disabled={busy}
+                  placeholder={t("customTypePlaceholder")}
+                  onChange={(e) => setCustomPlaceType(e.target.value)}
+                />
+              </label>
             )}
-          </label>
+          </div>
         </div>
 
         <div className={editing ? undefined : dialogStyles.cols2}>
@@ -319,7 +317,7 @@ export function PlaceDialog({ universeId, creativeConfig, editing, characters, s
                     {item}
                     <Tooltip content={t("removeTag", { tag: item })} wrapDisabled>
                       <button type="button" aria-label={t("removeTag", { tag: item })}
-                        style={{ border: 0, background: "transparent", color: "inherit", padding: 0 }}
+                        className={css.tagRemoveBtn}
                         disabled={busy} onClick={() => setTags(tags.filter((v) => v !== item))}>
                         <Icon name="close" size={11} />
                       </button>
@@ -329,7 +327,7 @@ export function PlaceDialog({ universeId, creativeConfig, editing, characters, s
               </div>
             )}
             <div className={css.tagInputRow}>
-              <input value={tagDraft} maxLength={60} placeholder={t("tagPlaceholder")} disabled={busy}
+              <input value={tagDraft} maxLength={60} aria-label={t("tags")} placeholder={t("tagPlaceholder")} disabled={busy}
                 onChange={(e) => setTagDraft(e.target.value)} onKeyDown={handleTagKey} />
               <button type="button" className={relCss.btn} disabled={busy || !tagDraft.trim()} onClick={commitTag}>
                 {t("addTag")}
@@ -349,7 +347,7 @@ export function PlaceDialog({ universeId, creativeConfig, editing, characters, s
                   </label>
                 ))}
               </div>
-            ) : <small style={{ color: "var(--studio-muted)" }}>{t("noCharacters")}</small>}
+            ) : <small className={css.inlineMuted}>{t("noCharacters")}</small>}
           </div>
 
           <div className={relCss.field}>
@@ -364,7 +362,7 @@ export function PlaceDialog({ universeId, creativeConfig, editing, characters, s
                   </label>
                 ))}
               </div>
-            ) : <small style={{ color: "var(--studio-muted)" }}>{t("noStories")}</small>}
+            ) : <small className={css.inlineMuted}>{t("noStories")}</small>}
           </div>
         </div>
 
@@ -387,6 +385,6 @@ export function PlaceDialog({ universeId, creativeConfig, editing, characters, s
           </button>
         </div>
       </form>
-    </WorkspaceDialog>
+    </StudioActionDialog>
   );
 }

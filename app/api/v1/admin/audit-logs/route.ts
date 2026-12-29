@@ -14,6 +14,7 @@ export function GET(request: Request) {
       to: url.searchParams.get("to") || undefined,
       q: url.searchParams.get("q") || undefined,
       cursor: url.searchParams.get("cursor") || undefined,
+      page: url.searchParams.get("page") || undefined,
       limit: url.searchParams.get("limit") || undefined,
     });
     return listConfigAuditLogs(filters);

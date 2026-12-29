@@ -57,8 +57,8 @@ export function CreativeAction({ copy, file, label, path, payload }: {
   }
 
   return (
-    <div>
-      <button className={styles.secondary} disabled={busy} onClick={submit} type="button">{busy ? copy.busy : label}</button>
-    </div>
+    <button className={styles.secondary} disabled={busy} onClick={submit} type="button">
+      {busy ? copy.busy : label}
+    </button>
   );
 }

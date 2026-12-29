@@ -62,7 +62,8 @@ async function edit<T>(actorId: string, storyId: string, revision: number | null
 }
 
 async function persist({ tx, universeId, ownerId, current }: EditContext,
-  storyId: string, actorId: string, composition: Composition) {
+  storyId: string, actorId: string, rawComposition: Composition) {
+  const composition = compositionSchema.parse(rawComposition);
   const ids = [...new Set(composition.clips.flatMap(({ assetId }) => assetId ? [assetId] : []))];
   const assets = ids.length ? await tx.select({
     id: storedImages.id, type: storedImages.assetType, durationMs: storedImages.durationMs,

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, count, eq, inArray, isNull, max, sql } from "drizzle-orm";
+import { and, count, eq, ilike, inArray, isNull, max, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import { dialogueLines, scenes, shots, stories, storyTimelines, universes } from "@/db/schema";
@@ -25,8 +25,10 @@ export async function listStories(ownerId: string, universeId: string) {
 }
 
 export const storyBrowseQuery = z.object({
+  q: z.string().trim().max(120).optional(),
   season: z.coerce.number().int().min(0).max(9999).optional(),
   cursor: z.uuid().optional(),
+  page: z.coerce.number().int().min(1).max(10_000).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(24),
 });
 export type StoryBrowseQuery = z.output<typeof storyBrowseQuery>;
@@ -34,9 +36,11 @@ export type StoryBrowseQuery = z.output<typeof storyBrowseQuery>;
 export async function listStoryPage(ownerId: string, universeId: string, input: StoryBrowseQuery = storyBrowseQuery.parse({})) {
   const db = getDatabase();
   const limit = Math.min(Math.max(input.limit ?? 24, 1), 100);
+  const term = input.q?.trim().replace(/[\\%_]/g, "\\$&");
   const base = and(eq(stories.universeId, universeId), universeAccessCondition(ownerId),
     isNull(universes.deletedAt), isNull(stories.deletedAt), input.season === undefined ? undefined
-      : input.season === 0 ? isNull(stories.season) : eq(stories.season, input.season));
+      : input.season === 0 ? isNull(stories.season) : eq(stories.season, input.season),
+    term ? or(ilike(stories.title, `%${term}%`), ilike(stories.synopsis, `%${term}%`)) : undefined);
   const seasonKey = sql<number>`coalesce(${stories.season}, 0)`;
   const episodeKey = sql<number>`coalesce(${stories.episode}, 0)`;
   const [totalRow, seasonRows] = await Promise.all([
@@ -46,10 +50,16 @@ export async function listStoryPage(ownerId: string, universeId: string, input: 
       .where(and(eq(stories.universeId, universeId), universeAccessCondition(ownerId), isNull(universes.deletedAt), isNull(stories.deletedAt)))
       .groupBy(seasonKey),
   ]);
+  const total = totalRow[0]?.value ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const useCursor = Boolean(input.cursor && !input.page);
+  const currentPage = useCursor ? 1 : Math.min(Math.max(1, input.page ?? 1), totalPages);
+  const offset = useCursor ? 0 : (currentPage - 1) * limit;
+
   const cursorSeason = input.season === undefined ? sql``
     : input.season === 0 ? sql`and cursor_story.season is null`
       : sql`and cursor_story.season = ${input.season}`;
-  const cursorCondition = input.cursor ? sql`(${seasonKey}, ${episodeKey}, ${stories.createdAt}, ${stories.id}) > (
+  const cursorCondition = useCursor && input.cursor ? sql`(${seasonKey}, ${episodeKey}, ${stories.createdAt}, ${stories.id}) > (
     select coalesce(cursor_story.season, 0), coalesce(cursor_story.episode, 0), cursor_story.created_at, cursor_story.id
     from stories cursor_story
     where cursor_story.id = ${input.cursor} and cursor_story.universe_id = ${universeId}
@@ -60,11 +70,14 @@ export async function listStoryPage(ownerId: string, universeId: string, input: 
     season: stories.season, episode: stories.episode, id: stories.id, title: stories.title, language: stories.language, synopsis: stories.synopsis,
   }).from(stories).innerJoin(universes, eq(stories.universeId, universes.id))
     .where(and(base, cursorCondition))
-    .orderBy(seasonKey, episodeKey, stories.createdAt, stories.id).limit(limit + 1);
+    .orderBy(seasonKey, episodeKey, stories.createdAt, stories.id).limit(limit + 1).offset(offset);
   const page = rows.slice(0, limit);
   return {
     stories: page,
-    total: totalRow[0]?.value ?? 0,
+    total,
+    page: currentPage,
+    totalPages,
+    limit,
     seasons: seasonRows.map((row) => ({ season: row.season || null, count: row.count, maxEpisode: row.maxEpisode ?? 0 })),
     nextCursor: rows.length > limit ? page.at(-1)?.id ?? null : null,
   };
@@ -82,7 +95,8 @@ export async function getStory(ownerId: string, id: string) {
 export async function createStory(ownerId: string, universeId: string, input: z.infer<typeof storyInput>) {
   const { projectLanguage } = await getUniverse(ownerId, universeId);
   return editUniverseContent(ownerId, universeId, async (tx, limits) => {
-    const [{ used }] = await tx.select({ used: count() }).from(stories).where(eq(stories.universeId, universeId));
+    const [{ used }] = await tx.select({ used: count() }).from(stories)
+      .where(and(eq(stories.universeId, universeId), isNull(stories.deletedAt)));
     enforceCount(used, limits.stories);
     await checkEpisode(tx, universeId, input);
     const [story] = await tx.insert(stories).values({ ...input, universeId, language: projectLanguage }).returning();
@@ -96,14 +110,21 @@ export async function createStory(ownerId: string, universeId: string, input: z.
   }, true);
 }
 
-export async function createScene(ownerId: string, storyId: string, input: z.infer<typeof sceneInput>) {
+export async function createScene(ownerId: string, storyId: string, rawInput: z.input<typeof sceneInput>) {
+  const input = {
+    ...rawInput,
+    summary: rawInput.summary ?? "",
+    locationVersionId: rawInput.locationVersionId ?? null,
+    cameraAngleMode: rawInput.cameraAngleMode ?? "auto",
+    cameraAngle: rawInput.cameraAngle ?? null,
+  };
   const { universeId } = await getStory(ownerId, storyId);
   return editUniverseContent(ownerId, universeId, async (tx, limits) => {
     const [parent] = await tx.select({ id: stories.id }).from(stories)
       .where(and(eq(stories.id, storyId), isNull(stories.deletedAt)));
     if (!parent) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
     const [{ used, position }] = await tx.select({
-      used: count(),
+      used: sql<number>`count(*) FILTER (WHERE ${scenes.deletedAt} IS NULL)`.mapWith(Number),
       position: max(scenes.position),
     }).from(scenes).where(eq(scenes.storyId, storyId));
     enforceCount(used, limits.scenes);
@@ -133,7 +154,7 @@ export async function createShot(ownerId: string, sceneId: string, input: z.infe
       .where(and(eq(scenes.id, sceneId), isNull(scenes.deletedAt), isNull(stories.deletedAt)));
     if (!parent) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
     const [{ used, position }] = await tx.select({
-      used: count(),
+      used: sql<number>`count(*) FILTER (WHERE ${shots.deletedAt} IS NULL)`.mapWith(Number),
       position: max(shots.position),
     }).from(shots).where(eq(shots.sceneId, sceneId));
     enforceCount(used, limits.shots);

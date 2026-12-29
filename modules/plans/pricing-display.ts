@@ -1,4 +1,4 @@
-export const USD_TO_IDR_RATE = 17_000;
+export const USD_TO_IDR_RATE = 18_400;
 
 export const supportedDisplayCurrencies = ["USD", "IDR", "EUR", "GBP", "SGD", "MYR"] as const;
 export type DisplayCurrency = (typeof supportedDisplayCurrencies)[number];
@@ -12,6 +12,38 @@ export const DISPLAY_FX_RATES: Readonly<Record<DisplayCurrency, { rate: number; 
   MYR: { rate: 4.45, fractionDigits: 2 },
 };
 
+/**
+ * Curated psychological Indonesian Rupiah display anchors for canonical USD price points
+ * (based on Dec 2026 BI JISDOR ~Rp18,400/USD; checkout settles authoritatively in USD).
+ */
+const PSYCHOLOGICAL_IDR_BY_USD_CENTS: Readonly<Record<number, number>> = {
+  0: 0,
+  999: 185_000,
+  1299: 239_000,
+  2399: 439_000,
+  2799: 515_000,
+  2999: 549_000,
+  5999: 1_099_000,
+  6399: 1_179_000,
+  7999: 1_469_000,
+  11988: 2_219_000,
+  12999: 2_389_000,
+  28788: 5_269_000,
+  76788: 14_129_000,
+};
+
+export function psychologicalIdrAmount(priceCents: number): number {
+  if (priceCents <= 0) return 0;
+  const exact = PSYCHOLOGICAL_IDR_BY_USD_CENTS[priceCents];
+  if (exact !== undefined) return exact;
+  const raw = (priceCents / 100) * USD_TO_IDR_RATE;
+  if (raw < 10_000) return Math.round(raw / 500) * 500;
+  if (raw < 100_000) return Math.round(raw / 1_000) * 1_000;
+  // Round to attractive psychological ending (e.g., 189.000, 239.000, 549.000)
+  const nearestTenK = Math.round(raw / 10_000) * 10_000;
+  return Math.max(1_000, nearestTenK - 1_000);
+}
+
 export function displayCurrencyForLocale(locale: string): DisplayCurrency {
   return locale === "id" ? "IDR" : "USD";
 }
@@ -23,7 +55,11 @@ export function formatRegionalPrice(
 ): { amount: number; currency: DisplayCurrency; formatted: string } {
   const usd = priceCents / 100;
   const spec = DISPLAY_FX_RATES[currency] ?? DISPLAY_FX_RATES.USD;
-  const converted = spec.fractionDigits === 0 ? Math.round(usd * spec.rate) : Number((usd * spec.rate).toFixed(2));
+  const converted = currency === "IDR"
+    ? psychologicalIdrAmount(priceCents)
+    : spec.fractionDigits === 0
+      ? Math.round(usd * spec.rate)
+      : Number((usd * spec.rate).toFixed(2));
   const formatted = new Intl.NumberFormat(locale, {
     style: "currency",
     currency,
@@ -40,7 +76,7 @@ export function localizedPrice(priceCents: number, locale: string) {
 
   if (currency === "IDR") {
     return {
-      amount: Math.round(usd * USD_TO_IDR_RATE),
+      amount: psychologicalIdrAmount(priceCents),
       currency,
       prefix: "Rp" as const,
       options: {
@@ -73,7 +109,10 @@ export function localizedPrice(priceCents: number, locale: string) {
   };
 }
 
-export function formatExportDuration(seconds: number, locale: string) {
+export function formatExportDuration(seconds: number | null | undefined, locale: string) {
+  if (seconds === null || seconds === undefined || seconds <= 0) {
+    return locale.toLowerCase().startsWith("id") ? "Durasi bebas" : "Unlimited duration";
+  }
   const minutes = Math.floor(seconds / 60);
   const remaining = seconds % 60;
   const format = (value: number, unit: "minute" | "second") =>

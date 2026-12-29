@@ -14,7 +14,7 @@ const SYNONYMS: Record<string, readonly string[]> = {
   voucher: ["diskon", "discount", "promo", "coupon", "kupon", "kisalora10"],
   diskon: ["voucher", "discount", "promo", "coupon", "kupon", "kisalora10"],
   promo: ["voucher", "diskon", "discount", "kisalora10"],
-  model: ["kling", "seedance", "nano", "banana", "gpt", "claude", "gemini", "deepseek", "llm", "video", "image"],
+  model: ["veo", "nano", "banana", "gemini", "omni", "qwen", "wan", "happywan", "z-image", "elevenlabs", "scribe", "vertex", "alibaba", "llm", "video", "image", "audio"],
   avatar: ["foto", "profil", "profile", "crop", "lingkaran", "circle", "picture"],
   foto: ["avatar", "profil", "profile", "crop"],
   mcp: ["agent", "codex", "claude", "antigravity", "token", "endpoint"],

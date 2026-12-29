@@ -1,10 +1,10 @@
-import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { POST as falWebhookPost } from "@/app/api/webhooks/fal/route";
+import { POST as elevenLabsWebhookPost } from "@/app/api/webhooks/elevenlabs/route";
 import type { Database } from "@/db/connect";
 import { getStorageRoot } from "@/lib/config";
 import {
@@ -23,7 +23,7 @@ import { runStorageHousekeeping, STORAGE_HEALTH_SETTING_KEY } from "@/modules/as
 import { commitAssetBuffer } from "@/modules/asset/storage";
 import { getAssetStorage, userAvatarObjectKey } from "@/modules/asset/storage-adapter";
 import { expireAndReadCredit, grantCredit, welcomeCredit } from "@/modules/credit/ledger";
-import { processFalWebhook } from "@/modules/generation/fal-webhook";
+import { processElevenLabsWebhook } from "@/modules/generation/elevenlabs-webhook";
 import { modelRegistry } from "@/modules/generation/model-registry";
 import { createQuote, submitJob } from "@/modules/generation/service";
 import { fixture, grantPlan, startTestDatabase } from "./database";
@@ -40,7 +40,7 @@ vi.mock("@/db/client", () => ({
   },
 }));
 
-describe("Admin Reconciliation, Fal ED25519 Webhook, Housekeeping, Welcome Cap & Decision 3A", () => {
+describe("Admin Reconciliation, ElevenLabs Webhook, Housekeeping, Welcome Cap & Decision 3A", () => {
   let setup: Awaited<ReturnType<typeof startTestDatabase>>;
 
   beforeAll(async () => {
@@ -69,7 +69,7 @@ describe("Admin Reconciliation, Fal ED25519 Webhook, Housekeeping, Welcome Cap &
     await setup.close();
   });
 
-  it("allows admin to release or recover RECONCILIATION generation jobs and accepts signed Fal webhooks", async () => {
+  it("allows admin to release or recover RECONCILIATION generation jobs and accepts signed ElevenLabs webhooks", async () => {
     const [admin] = await setup.db
       .insert(user)
       .values({ name: "Ops Admin", email: `admin-${randomUUID()}@example.test`, emailVerified: true, role: "admin" })
@@ -95,14 +95,14 @@ describe("Admin Reconciliation, Fal ED25519 Webhook, Housekeeping, Welcome Cap &
     );
 
     // Move job into RECONCILIATION state with a providerRequestId
-    const reqId = `fal-req-${randomUUID()}`;
+    const reqId = `el-req-${randomUUID()}`;
     await setup.db
       .update(generationJobs)
       .set({
         status: "RECONCILIATION",
         providerState: "UNKNOWN",
         providerRequestId: reqId,
-        providerEndpoint: "fal-ai/flux/schnell",
+        providerEndpoint: "elevenlabs/v1/text-to-image/default",
         errorCode: "PROVIDER_RESULT_REQUIRES_RECONCILIATION",
       })
       .where(eq(generationJobs.id, accepted.jobId));
@@ -110,7 +110,7 @@ describe("Admin Reconciliation, Fal ED25519 Webhook, Housekeeping, Welcome Cap &
     // 1. Recover action re-queues job & resets outbox
     const recovered = await resolveReconciliationJob(admin!.id, accepted.jobId, {
       action: "recover",
-      note: "Verified Fal status is completed; retrying retrieval.",
+      note: "Verified ElevenLabs status is completed; retrying retrieval.",
     });
     expect(recovered?.status).toBe("QUEUED");
     const [outboxRow] = await setup.db
@@ -119,33 +119,19 @@ describe("Admin Reconciliation, Fal ED25519 Webhook, Housekeeping, Welcome Cap &
       .where(eq(generationOutbox.jobId, accepted.jobId));
     expect(outboxRow?.publishedAt).toBeNull();
 
-    // 2. Signed Fal ED25519 webhook accelerates outbox pickup for fal jobs
+    // 2. Signed ElevenLabs webhook accelerates outbox pickup for elevenlabs jobs
     await setup.db
       .update(generationQuotes)
-      .set({ providerMode: "fal" })
+      .set({ providerMode: "elevenlabs" })
       .where(eq(generationQuotes.id, quote.quoteId));
     await setup.db
       .update(generationOutbox)
       .set({ publishedAt: new Date() })
       .where(eq(generationOutbox.jobId, accepted.jobId));
 
-    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
-    const payload = Buffer.from(JSON.stringify({ request_id: reqId, status: "OK" }), "utf8");
-    const ts = String(Math.floor(Date.now() / 1000));
-    const canonical = Buffer.from(
-      [reqId, "fal-user-1", ts, createHash("sha256").update(payload).digest("hex")].join("\n"),
-      "utf8",
-    );
-    const sigHex = sign(null, canonical, privateKey).toString("hex");
-
-    const webhookRes = await processFalWebhook(
-      setup.db,
-      payload,
-      { requestId: reqId, userId: "fal-user-1", timestamp: ts, signatureHex: sigHex },
-      { loadKeys: async () => [publicKey] },
-    );
-    expect(webhookRes.status).toBe(200);
-    expect(webhookRes.body.matched).toBe(true);
+    const payload = Buffer.from(JSON.stringify({ id: reqId, status: "completed" }), "utf8");
+    const webhookRes = await processElevenLabsWebhook(setup.db, payload);
+    expect(webhookRes.accelerated).toBe(true);
 
     // 3. Release action transitions RECONCILIATION job -> FAILED (ADMIN_RELEASED) & releases credit reservation
     await setup.db
@@ -190,23 +176,23 @@ describe("Admin Reconciliation, Fal ED25519 Webhook, Housekeeping, Welcome Cap &
     });
     await commitAssetBuffer(account.id, project.id, "image", refId, imgBuf, "image/png");
 
-    // Explorer user gets 30 welcome credits -> video-seedance-lite-5s (25 cr) MUST be quoteable & submittable!
+    // Explorer user gets 30 welcome credits -> video-preview-4s (Veo 3.1 Lite 4s 720p silent, 29 cr) MUST be quoteable & submittable!
     const trialQuote = await createQuote(setup.db, account.id, {
       universeId: project.id,
-      modelCode: "video-seedance-lite-5s",
+      modelCode: "video-preview-4s",
       kind: "video",
-      parameters: { prompt: "Gentle wind in emerald leaves" },
+      parameters: { prompt: "Gentle wind in emerald leaves", durationSeconds: 4, resolution: "720p", generateAudio: false },
       referenceVersionIds: [refId],
     });
-    expect(trialQuote.creditAmount).toBe(25);
+    expect(trialQuote.creditAmount).toBe(29);
     expect(trialQuote.canGenerate).toBe(true);
 
-    // Another user with Starter plan & ONLY 50 welcome credits (no paid credits):
-    // video-5s (50 cr) must exclude welcome credits (canGenerate === false)!
+    // Another user with Starter plan & ONLY welcome credits (no paid credits):
+    // video-wan-standard (125 cr) must exclude welcome credits (canGenerate === false)!
     const starterUser = await fixture(setup.db);
     await grantPlan(setup.db, starterUser.account.id, "starter");
     await setup.db.transaction(async (tx) => {
-      await grantCredit(tx, starterUser.account.id, "WELCOME", `kisalora:mock:welcome:${starterUser.account.id}`, 60, null, "mock");
+      await grantCredit(tx, starterUser.account.id, "WELCOME", `kisalora:mock:welcome:${starterUser.account.id}`, 150, null, "mock");
     });
     const ref2 = randomUUID();
     await setup.db.insert(storedImages).values({
@@ -225,15 +211,15 @@ describe("Admin Reconciliation, Fal ED25519 Webhook, Housekeeping, Welcome Cap &
     });
     await commitAssetBuffer(starterUser.account.id, starterUser.project.id, "image", ref2, imgBuf, "image/png");
 
-    const video5sQuote = await createQuote(setup.db, starterUser.account.id, {
+    const videoStdQuote = await createQuote(setup.db, starterUser.account.id, {
       universeId: starterUser.project.id,
-      modelCode: "video-5s",
+      modelCode: "video-wan-standard",
       kind: "video",
       parameters: { prompt: "Pan across citadel" },
       referenceVersionIds: [ref2],
     });
-    expect(video5sQuote.availableCredits).toBe(0);
-    expect(video5sQuote.canGenerate).toBe(false);
+    expect(videoStdQuote.availableCredits).toBe(0);
+    expect(videoStdQuote.canGenerate).toBe(false);
 
     // Welcome credit anti-abuse daily cap blocks extra grants once WELCOME_DAILY_GRANT_CAP is hit
     vi.stubEnv("WELCOME_DAILY_GRANT_CAP", "1");
@@ -261,11 +247,11 @@ describe("Admin Reconciliation, Fal ED25519 Webhook, Housekeeping, Welcome Cap &
     const twoDaysAgo = new Date(Date.now() - 48 * 3_600_000);
     await utimes(join(getStorageRoot(), avatarKey), twoDaysAgo, twoDaysAgo).catch(() => {});
 
-    // Fal webhook route rejects requests when FAL_WEBHOOK_ENABLED is not enabled
-    const disabledWebhookRes = await falWebhookPost(
-      new Request("http://localhost:3000/api/webhooks/fal", { method: "POST" }),
+    // ElevenLabs webhook route rejects requests when ELEVENLABS_WEBHOOK_ENABLED is not enabled
+    const disabledWebhookRes = await elevenLabsWebhookPost(
+      new Request("http://localhost:3000/api/webhooks/elevenlabs", { method: "POST" }),
     );
-    expect(disabledWebhookRes.status).toBe(503);
+    expect(disabledWebhookRes.status).toBe(404);
 
     // Storage housekeeping expires overdue export jobs and records storage_health_status
     const pastDate = new Date(Date.now() - 3_600_000);

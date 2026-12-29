@@ -1,6 +1,12 @@
 {
   "screenDirection": "Arah gerak layar",
-  "screenDirections": {"neutral": "Netral / belum ditentukan", "left-to-right": "Kiri ke kanan", "right-to-left": "Kanan ke kiri", "toward-camera": "Menuju kamera", "away-from-camera": "Menjauhi kamera"},
+  "screenDirections": {
+    "neutral": "Netral / belum ditentukan",
+    "left-to-right": "Kiri ke kanan",
+    "right-to-left": "Kanan ke kiri",
+    "toward-camera": "Menuju kamera",
+    "away-from-camera": "Menjauhi kamera"
+  },
   "browser": "Jelajahi",
   "inspector": "Panel detail",
   "save": "Simpan perubahan",
@@ -331,5 +337,36 @@
   "resizePanelHeight": "Ubah tinggi {panel}",
   "placesMapHistoryLabel": "Peta & Koneksi Tempat",
   "relationshipsMapHistoryLabel": "Peta Hubungan Karakter",
-  "historyPreviewMapHint": "Mode pratinjau baca-saja. Pulihkan untuk mengembalikan peta ke kondisi ini."
+  "historyPreviewMapHint": "Mode pratinjau baca-saja. Pulihkan untuk mengembalikan peta ke kondisi ini.",
+  "cameraAngleMode": "Mode Sudut Kamera",
+  "cameraAnglePreset": "Sudut Kamera",
+  "cameraMovementPreset": "Gerakan Kamera",
+  "cameraLensPreset": "Preset Lensa",
+  "visualPrompt": "Prompt Visual",
+  "cameraModes": {
+    "auto": "Otomatis (Sutradara Pintar)",
+    "manual": "Pilih Manual"
+  },
+  "versionLabel": "Versi",
+  "activeVersionBadge": "Aktif",
+  "setActiveVersion": "Jadikan Aktif",
+  "versionActivated": "Versi aktif diperbarui.",
+  "newVersion": "Versi Baru",
+  "newVersionTitle": "Buat versi karakter",
+  "versionLabelInput": "Label versi (opsional)",
+  "versionLabelPlaceholder": "mis. Zirah Musim 2, Timeskip",
+  "versionCreated": "Versi karakter dibuat.",
+  "renameVersion": "Ubah Nama",
+  "renameVersionTitle": "Ubah nama versi",
+  "versionRenamed": "Nama versi diperbarui.",
+  "deleteVersion": "Hapus versi",
+  "deleteVersionConfirm": "Hapus versi karakter ini? Versi yang masih dipakai di shot aktif tidak dapat dihapus.",
+  "versionDeleted": "Versi dihapus.",
+  "approveDraftVersion": "Setujui Draf",
+  "versionApproved": "Versi disetujui.",
+  "deleteCharacter": "Hapus karakter",
+  "deleteCharacterConfirm": "Hapus permanen karakter ini beserta seluruh versinya? Karakter yang masih dipakai di shot aktif tidak dapat dihapus.",
+  "characterDeleted": "Karakter dihapus.",
+  "characterInUseError": "Lepaskan karakter ini dari shot aktif terlebih dahulu sebelum menghapus.",
+  "versionActionFailed": "Gagal menjalankan aksi versi."
 }

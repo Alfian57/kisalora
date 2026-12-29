@@ -4,14 +4,19 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { useBrowseUrl } from "@/app/browse-url";
 import { Icon } from "@/app/studio-icon";
+import { StudioPagination } from "@/app/studio-pagination";
+import { MediaPreviewSkeleton } from "@/app/studio-skeletons";
+import { parsePageParam } from "@/lib/pagination";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { terminalStatuses } from "@/modules/generation/contracts";
 import type { PlanLimits } from "@/modules/plans/catalog";
 import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import { ResizableColumns } from "../resizable-panels";
 import { AiPromptWorkbench } from "./ai-prompt-drawer";
+import { AudioLabPanel } from "./audio-lab-panel";
 import { SceneGeneratorPanel } from "./scene-generator-panel";
 import {
   UniverseContextPanel,
@@ -20,7 +25,7 @@ import {
 } from "./universe-context-panel";
 import css from "./ai-studio.module.css";
 
-type StudioTab = "image" | "video" | "scene" | "voice";
+type StudioTab = "image" | "video" | "scene" | "voice" | "audioLab";
 
 export type JobFeedItem = {
   id: string;
@@ -28,7 +33,7 @@ export type JobFeedItem = {
   modelCode: string;
   creditAmount: number;
   assetId: string | null;
-  provider: "mock" | "fal" | "openrouter" | "direct";
+  provider: "mock" | "elevenlabs" | "vertex" | "alibaba" | "openrouter" | "direct";
   createdAt: string;
   approvedAt: string | null;
   cancelRequestedAt: string | null;
@@ -44,7 +49,7 @@ type Props = {
   initialRefs?: string[];
   status: {
     available: boolean;
-    providerMode: "off" | "mock" | "fal";
+    providerMode: "off" | "mock" | "live";
     workerOnline: boolean;
     availableCredits: number;
     planCode: string;
@@ -58,10 +63,14 @@ type Props = {
   worldStyle: string;
   stories: Array<{ value: string; label: string }>;
   images: Array<{ id: string; title: string }>;
+  videos?: Array<{ id: string; title: string }>;
+  audios?: Array<{ id: string; title: string }>;
+  voiceOptions?: Array<{ id: string; label: string; group: "project" | "curated" }>;
   initialJobs: JobFeedItem[];
+  initialJobsPagination: { page: number; totalPages: number; total: number; limit: number };
 };
 
-const validTabs: readonly StudioTab[] = ["image", "video", "scene", "voice"];
+const validTabs: readonly StudioTab[] = ["image", "video", "scene", "voice", "audioLab"];
 
 export function AiStudioWorkspace({
   universeId,
@@ -80,11 +89,15 @@ export function AiStudioWorkspace({
   worldStyle,
   stories,
   images,
+  videos = [],
+  audios = [],
+  voiceOptions = [],
   initialJobs,
+  initialJobsPagination,
 }: Props) {
   const t = useTranslations("aiStudio");
   const router = useRouter();
-  const { params, push } = useBrowseUrl();
+  const { params, pushLocal } = useBrowseUrl();
   const urlTab = params.get("tab");
   const tab: StudioTab = validTabs.includes(urlTab as StudioTab)
     ? (urlTab as StudioTab)
@@ -94,36 +107,58 @@ export function AiStudioWorkspace({
 
   function selectTab(next: StudioTab) {
     if (next === tab && urlTab === next) return;
-    push({ tab: next });
+    pushLocal({ tab: next });
   }
   const [promptDraft, setPromptDraft] = useState(initialPrompt);
   const [scenePromptDraft, setScenePromptDraft] = useState(initialPrompt);
   const [selectedRefs, setSelectedRefs] = useState<string[]>(initialRefs);
   const [referenceLimit, setReferenceLimit] = useState(6);
   const [jobs, setJobs] = useState<JobFeedItem[]>(initialJobs);
+  const [jobsPagination, setJobsPagination] = useState(initialJobsPagination);
   const [approvedIds, setApprovedIds] = useState<Set<string>>(() => new Set());
 
+  const urlJobsPage = parsePageParam(params.get("jobsPage"), initialJobsPagination.page);
   const hasActiveJobs = jobs.some((job) => !terminalStatuses.has(job.status));
 
-  const refreshQueue = useCallback(async () => {
+  const refreshQueue = useCallback(async (targetPage = urlJobsPage) => {
     try {
-      const jobsRes = await fetch(`/api/v1/generation/jobs?limit=20&universeId=${encodeURIComponent(universeId)}`);
+      const jobsRes = await fetch(
+        `/api/v1/generation/jobs?limit=${initialJobsPagination.limit}&page=${targetPage}&universeId=${encodeURIComponent(universeId)}`,
+        { cache: "no-store" },
+      );
       if (jobsRes.ok) {
-        const json = (await jobsRes.json()) as { data?: { items: JobFeedItem[] } };
-        if (Array.isArray(json.data?.items)) {
-          setJobs(json.data.items);
+        const json = (await jobsRes.json()) as {
+          data?: JobFeedItem[];
+          meta?: { total?: number; page?: number; totalPages?: number; limit?: number };
+        };
+        if (Array.isArray(json.data)) {
+          setJobs(json.data);
+          if (json.meta && typeof json.meta.total === "number" && typeof json.meta.totalPages === "number") {
+            setJobsPagination({
+              page: json.meta.page ?? targetPage,
+              totalPages: json.meta.totalPages,
+              total: json.meta.total,
+              limit: json.meta.limit ?? initialJobsPagination.limit,
+            });
+          }
         }
       }
     } catch {
       // Ignore transient polling failures
     }
-  }, [universeId]);
+  }, [universeId, urlJobsPage, initialJobsPagination.limit]);
+
+  useEffect(() => {
+    if (urlJobsPage === jobsPagination.page) return;
+    const timer = window.setTimeout(() => { void refreshQueue(urlJobsPage); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [urlJobsPage, jobsPagination.page, refreshQueue]);
 
   useEffect(() => {
     if (!hasActiveJobs) return;
-    const timer = window.setInterval(() => { void refreshQueue(); }, 2500);
+    const timer = window.setInterval(() => { void refreshQueue(urlJobsPage); }, 2500);
     return () => window.clearInterval(timer);
-  }, [hasActiveJobs, refreshQueue]);
+  }, [hasActiveJobs, refreshQueue, urlJobsPage]);
 
   const activePromptDraft = tab === "scene" ? scenePromptDraft : promptDraft;
   const maxRefsForTab = tab === "voice" ? 0 : tab === "scene" ? 6 : referenceLimit;
@@ -175,7 +210,7 @@ export function AiStudioWorkspace({
     await refreshQueue();
   }
 
-  const provider = status.providerMode === "fal" ? "fal" as const : "mock" as const;
+  const provider = status.providerMode === "live" ? "live" as const : "mock" as const;
 
   return (
     <section className={css.workspace}>
@@ -186,7 +221,7 @@ export function AiStudioWorkspace({
         </div>
 
         <div className={css.tabs} role="tablist" aria-label={t("title")} data-tour="ai-tabs">
-          {(["image", "video", "scene", "voice"] as const).map((entry) => (
+          {(["image", "video", "scene", "voice", "audioLab"] as const).map((entry) => (
             <button
               key={entry}
               type="button"
@@ -199,7 +234,8 @@ export function AiStudioWorkspace({
                 name={
                   entry === "image" ? "image"
                     : entry === "video" ? "film"
-                      : entry === "scene" ? "storyboard" : "mic"
+                      : entry === "scene" ? "storyboard"
+                        : entry === "audioLab" ? "sliders" : "mic"
                 }
                 size={14}
               />
@@ -212,16 +248,17 @@ export function AiStudioWorkspace({
       <ResizableColumns
         storageKey="ai-studio"
         left={{
+          tourId: "ai-context",
           title: t("contextPanel"),
           icon: "layers",
           defaultWidth: 304,
           minWidth: 230,
           maxWidth: 440,
           content: (
-            <div data-tour="ai-context">
+            <div>
               <UniverseContextPanel
                 path={path}
-                activeTab={tab}
+                activeTab={tab === "audioLab" ? "voice" : tab}
                 promptDraft={activePromptDraft}
                 worldStyleTitle={worldStyleTitle}
                 worldStyle={worldStyle}
@@ -262,6 +299,21 @@ export function AiStudioWorkspace({
               />
             )}
 
+            {tab === "audioLab" && (
+              <AudioLabPanel
+                universeId={universeId}
+                path={path}
+                planCode={status.planCode}
+                limits={status.limits}
+                provider={provider}
+                editable={editable}
+                videos={videos}
+                audios={audios}
+                voiceOptions={voiceOptions}
+                onJobCreated={() => { void refreshQueue(); }}
+              />
+            )}
+
             {tab === "scene" && (
               <SceneGeneratorPanel
                 path={path}
@@ -279,26 +331,40 @@ export function AiStudioWorkspace({
           </div>
         }
         right={{
-          title: `${t("queuePanel")} (${jobs.length})`,
+          tourId: "ai-queue",
+          title: `${t("queuePanel")} (${jobsPagination.total})`,
           icon: "history",
           defaultWidth: 332,
           minWidth: 250,
           maxWidth: 480,
           content: (
-            <div className={css.queueList} data-tour="ai-queue">
+            <div className={css.queueList}>
               {jobs.length === 0 ? (
-                <p className={css.muted}>{t("emptyQueue")}</p>
+                <StudioHubEmpty embedded headingLevel={3} icon="history" title={t("queuePanel")} description={t("emptyQueue")} />
               ) : (
-                jobs.map((job) => (
-                  <JobCard
-                    key={job.id}
-                    job={job}
-                    path={path}
-                    approved={Boolean(job.approvedAt || (job.assetId && approvedIds.has(job.assetId)))}
-                    onApprove={approveAsset}
-                    onCancel={cancelJob}
+                <>
+                  {jobs.map((job) => (
+                    <JobCard
+                      key={job.id}
+                      job={job}
+                      path={path}
+                      approved={Boolean(job.approvedAt || (job.assetId && approvedIds.has(job.assetId)))}
+                      onApprove={approveAsset}
+                      onCancel={cancelJob}
+                    />
+                  ))}
+                  <StudioPagination
+                    compact
+                    local
+                    paramName="jobsPage"
+                    page={jobsPagination.page}
+                    totalPages={jobsPagination.totalPages}
+                    total={jobsPagination.total}
+                    pageSize={jobsPagination.limit}
+                    itemCount={jobs.length}
+                    onPageChange={(nextPage) => { void refreshQueue(nextPage); }}
                   />
-                ))
+                </>
               )}
             </div>
           ),
@@ -323,7 +389,7 @@ function JobCard({
 }) {
   const t = useTranslations("aiStudio");
   const isVideo = job.modelCode.startsWith("video");
-  const isAudio = job.modelCode.startsWith("voice");
+  const isAudio = job.modelCode.startsWith("voice") || job.modelCode.startsWith("audio");
   const mediaSrc = job.assetId ? `/api/v1/assets/${job.assetId}/content` : null;
 
   return (
@@ -331,13 +397,28 @@ function JobCard({
       <div className={css.jobHead}>
         <strong>{job.modelCode}</strong>
         <span className={job.status === "COMPLETED" ? css.statusDone : css.statusActive}>
-          <i className={css.statusDot} aria-hidden="true" />
           {job.cancelRequestedAt && !terminalStatuses.has(job.status) ? t("cancelRequested") : t(`status.${job.status}`)}
         </span>
       </div>
       <small className={css.muted}>
-        {job.provider === "mock" ? t("providerMock") : job.provider === "fal" ? t("providerFal") : job.provider === "openrouter" ? "OpenRouter" : "LLM"} · {job.creditAmount} cr
+        {job.provider === "mock"
+          ? t("providerMock")
+          : job.provider === "elevenlabs"
+            ? t("providerElevenLabs")
+            : job.provider === "vertex"
+              ? "Vertex AI"
+              : job.provider === "alibaba"
+                ? "Alibaba Model Studio"
+                : "LLM"} · {job.creditAmount} cr
       </small>
+      {!terminalStatuses.has(job.status) && (
+        <div className={css.jobMedia}>
+          <MediaPreviewSkeleton
+            kind={isAudio ? "audio" : isVideo ? "video" : "image"}
+            label={t(`status.${job.status}`)}
+          />
+        </div>
+      )}
       {mediaSrc && job.status === "COMPLETED" && (
         <div className={css.jobMedia}>
           {isVideo ? (

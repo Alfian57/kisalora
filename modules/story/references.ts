@@ -5,11 +5,14 @@ import { getDatabase } from "@/db/client";
 import {
   characters,
   characterVersions,
+  entityHistory,
   referenceSlots,
   characterReferenceSlots,
   locations,
   locationVersions,
+  scenes,
   shots,
+  stories,
   storedImages,
   universes,
 } from "@/db/schema";
@@ -80,7 +83,12 @@ export async function listReferences(ownerId: string, universeId: string) {
   };
 }
 
-export const characterBrowseQuery = z.object({ q: z.string().trim().max(120).default(""), cursor: z.uuid().optional(), limit: z.coerce.number().int().min(1).max(100).default(24) });
+export const characterBrowseQuery = z.object({
+  q: z.string().trim().max(120).default(""),
+  cursor: z.uuid().optional(),
+  page: z.coerce.number().int().min(1).max(10_000).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(24),
+});
 export type CharacterBrowseQuery = z.output<typeof characterBrowseQuery>;
 
 export async function browseCharacterPage(ownerId: string, universeId: string, query: CharacterBrowseQuery) {
@@ -93,15 +101,28 @@ export async function browseCharacterPage(ownerId: string, universeId: string, q
     ? or(ilike(characters.name, `%${term}%`), ilike(latestIdentity, `%${term}%`), ilike(latestRole, `%${term}%`)) : undefined);
   const totalRows = await db.select({ value: count() }).from(characters)
     .innerJoin(universes, eq(characters.universeId, universes.id)).where(where);
-  const cursorWhere = query.cursor ? sql`(${characters.createdAt}, ${characters.id}) > (
+  const total = totalRows[0]?.value ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / query.limit));
+  const useCursor = Boolean(query.cursor && !query.page);
+  const currentPage = useCursor ? 1 : Math.min(Math.max(1, query.page ?? 1), totalPages);
+  const offset = useCursor ? 0 : (currentPage - 1) * query.limit;
+
+  const cursorWhere = useCursor && query.cursor ? sql`(${characters.createdAt}, ${characters.id}) > (
     select cursor_character.created_at, cursor_character.id from characters cursor_character
     where cursor_character.id = ${query.cursor} and cursor_character.universe_id = ${universeId}
     limit 1
   )` : undefined;
   const rows = await db.select({ id: characters.id }).from(characters).innerJoin(universes, eq(characters.universeId, universes.id))
-    .where(and(where, cursorWhere)).orderBy(asc(characters.createdAt), asc(characters.id)).limit(query.limit + 1);
+    .where(and(where, cursorWhere)).orderBy(asc(characters.createdAt), asc(characters.id)).limit(query.limit + 1).offset(offset);
   const page = rows.slice(0, query.limit);
-  return { ids: page.map((row) => row.id), total: totalRows[0]?.value ?? 0, nextCursor: rows.length > query.limit ? page.at(-1)?.id ?? null : null };
+  return {
+    ids: page.map((row) => row.id),
+    total,
+    page: currentPage,
+    totalPages,
+    limit: query.limit,
+    nextCursor: rows.length > query.limit ? page.at(-1)?.id ?? null : null,
+  };
 }
 
 function referenceVersion(value: { id: string; version: number; revision: number; approvedAt: Date | null }) {
@@ -237,14 +258,17 @@ export async function addLocationVersion(ownerId: string, id: string, input: z.i
     .where(and(eq(locations.id, id), universeAccessCondition(ownerId)));
   if (!parent) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
   return editUniverseContent(ownerId, parent.universeId, async (tx, limits, projectOwnerId) => {
-    const [{ used }] = await tx.select({ used: count() }).from(locationVersions).where(eq(locationVersions.locationId, id));
+    const [{ used, maxNo }] = await tx.select({
+      used: count(),
+      maxNo: sql<number>`coalesce(max(${locationVersions.version}), 0)::int`,
+    }).from(locationVersions).where(eq(locationVersions.locationId, id));
     enforceCount(used, limits.versions);
     const normalized = normalizePrimaryAndRefs(input.imageId, input.details);
     await assertImages(tx, projectOwnerId, parent.universeId, normalized.allImageIds);
     if (id === normalized.container?.parentLocationId) throw invalidReference();
     await checkLinks(tx, parent.universeId, { locations: [normalized.container?.parentLocationId], regionId: normalized.container?.regionId });
     const [version] = await tx.insert(locationVersions)
-      .values({ ...input, imageId: normalized.imageId, details: normalized.container, locationId: id, version: used + 1, approvedAt: new Date() }).returning();
+      .values({ ...input, imageId: normalized.imageId, details: normalized.container, locationId: id, version: maxNo + 1, approvedAt: new Date() }).returning();
     await recordLocationSnapshot(tx, {
       locationId: id,
       actorUserId: ownerId,
@@ -554,6 +578,126 @@ export async function deleteCharacterVersion(actorId: string, versionId: string)
     await tx.delete(characterReferenceSlots).where(eq(characterReferenceSlots.versionId, versionId));
     await tx.delete(characterVersions).where(eq(characterVersions.id, versionId));
     return { deletedVersionId: versionId, activeVersionId: nextActiveVersionId };
+  });
+}
+
+export async function deleteCharacter(actorId: string, characterId: string) {
+  const [entry] = await getDatabase()
+    .select({ id: characters.id, universeId: characters.universeId })
+    .from(characters)
+    .innerJoin(universes, eq(universes.id, characters.universeId))
+    .where(and(eq(characters.id, characterId), universeAccessCondition(actorId), isNull(universes.deletedAt)))
+    .limit(1);
+  if (!entry) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+
+  return editUniverseContent(actorId, entry.universeId, async (tx) => {
+    const [locked] = await tx
+      .select({ id: characters.id })
+      .from(characters)
+      .where(and(eq(characters.id, characterId), eq(characters.universeId, entry.universeId)))
+      .for("update");
+    if (!locked) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+
+    const versions = await tx
+      .select({ id: characterVersions.id })
+      .from(characterVersions)
+      .where(eq(characterVersions.characterId, characterId));
+    const versionIds = versions.map((v) => v.id);
+
+    if (versionIds.length > 0) {
+      const [activeShot] = await tx
+        .select({ id: shots.id })
+        .from(shots)
+        .innerJoin(scenes, eq(scenes.id, shots.sceneId))
+        .innerJoin(stories, eq(stories.id, scenes.storyId))
+        .where(
+          and(
+            isNull(shots.deletedAt),
+            isNull(scenes.deletedAt),
+            isNull(stories.deletedAt),
+            or(
+              inArray(shots.characterVersionId, versionIds),
+              sql`exists (
+                select 1 from jsonb_array_elements_text(coalesce(${shots.production}->'castVersionIds', '[]'::jsonb)) as cid
+                where cid = ANY(ARRAY[${sql.join(versionIds.map((vid) => sql`${vid}`), sql`, `)}]::text[])
+              )`,
+            ),
+          ),
+        )
+        .limit(1);
+      if (activeShot) {
+        throw new ApiError(409, "CHARACTER_IN_USE", "errors.conflict");
+      }
+
+      // Clear NO ACTION FKs from soft-deleted shots before removing character versions.
+      await tx
+        .update(shots)
+        .set({ characterVersionId: null })
+        .where(inArray(shots.characterVersionId, versionIds));
+
+      await tx.delete(characterReferenceSlots).where(inArray(characterReferenceSlots.versionId, versionIds));
+      await tx.delete(characterVersions).where(eq(characterVersions.characterId, characterId));
+    }
+
+    await tx.delete(characters).where(eq(characters.id, characterId));
+    return { id: characterId, deleted: true as const };
+  });
+}
+
+export async function deleteLocation(actorId: string, locationId: string) {
+  const [entry] = await getDatabase()
+    .select({ id: locations.id, universeId: locations.universeId })
+    .from(locations)
+    .innerJoin(universes, eq(universes.id, locations.universeId))
+    .where(and(eq(locations.id, locationId), universeAccessCondition(actorId), isNull(universes.deletedAt)))
+    .limit(1);
+  if (!entry) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+
+  return editUniverseContent(actorId, entry.universeId, async (tx) => {
+    const [locked] = await tx
+      .select({ id: locations.id })
+      .from(locations)
+      .where(and(eq(locations.id, locationId), eq(locations.universeId, entry.universeId)))
+      .for("update");
+    if (!locked) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+
+    const versions = await tx
+      .select({ id: locationVersions.id })
+      .from(locationVersions)
+      .where(eq(locationVersions.locationId, locationId));
+    const versionIds = versions.map((v) => v.id);
+
+    if (versionIds.length > 0) {
+      const [activeScene] = await tx
+        .select({ id: scenes.id })
+        .from(scenes)
+        .innerJoin(stories, eq(stories.id, scenes.storyId))
+        .where(
+          and(
+            isNull(scenes.deletedAt),
+            isNull(stories.deletedAt),
+            inArray(scenes.locationVersionId, versionIds),
+          ),
+        )
+        .limit(1);
+      if (activeScene) {
+        throw new ApiError(409, "LOCATION_IN_USE", "errors.conflict");
+      }
+
+      // Clear NO ACTION FKs from soft-deleted scenes before removing location versions.
+      await tx
+        .update(scenes)
+        .set({ locationVersionId: null })
+        .where(inArray(scenes.locationVersionId, versionIds));
+
+      await tx.delete(locationVersions).where(eq(locationVersions.locationId, locationId));
+    }
+
+    await tx
+      .delete(entityHistory)
+      .where(and(eq(entityHistory.entityType, "location"), eq(entityHistory.entityId, locationId)));
+    await tx.delete(locations).where(eq(locations.id, locationId));
+    return { id: locationId, deleted: true as const };
   });
 }
 

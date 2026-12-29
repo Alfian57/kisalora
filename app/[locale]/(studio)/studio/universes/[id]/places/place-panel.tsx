@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/app/studio-icon";
 import { Tooltip } from "@/app/studio-tooltip";
+import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { EntityHistoryEntry, LocationHistorySnapshot } from "@/modules/history/entity-history";
 import {
   getPlaceCategoryPalette,
@@ -24,10 +25,11 @@ import {
 } from "../ai/reference-gallery-picker";
 import { Still, type Option } from "../creative-ui";
 import { EntityConnectionsPanel } from "../entity-connections-panel";
-import { HistoryPreviewBanner, StudioEmptyState } from "../studio-cards";
+import { HistoryPreviewBanner } from "../studio-cards";
+import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { PlaceInlineEditor } from "./place-inline-editor";
 import cardCss from "../studio-cards.module.css";
-import personaCss from "../characters/persona.module.css";
+import placeCss from "./places.module.css";
 import css from "../relationships/relationships.module.css";
 
 type Selection =
@@ -36,8 +38,11 @@ type Selection =
   | { kind: "edge"; id: string };
 
 type PanelProps = {
+  universeId?: string;
+  provider?: "mock" | "live";
   path: string;
   editable: boolean;
+  isOwner?: boolean;
   creativeConfig: NormalizedCreativeConfig;
   connectionsByPlace: Record<string, EntityConnections>;
   places: PlaceNodeItem[];
@@ -52,6 +57,8 @@ type PanelProps = {
   onSelectEdge: (id: string) => void;
   onSelectNode: (id: string) => void;
   onPlaceUpdated: (place: PlaceNodeItem) => void;
+  onApprovePlace?: (place: PlaceNodeItem) => void;
+  onDeletePlace?: (place: PlaceNodeItem) => void;
   onEditConnection: (conn: LocationConnectionItem) => void;
   onDeleteConnection: (conn: LocationConnectionItem) => void;
 };
@@ -59,16 +66,64 @@ type PanelProps = {
 const builtinTypeSet = new Set<string>(placeTypes);
 const builtinCatSet = new Set<string>(locationConnectionCategories);
 const builtinStatusSet = new Set<string>(locationConnectionStatuses);
+const perspectiveModeValues = ["three_quarter", "front_back", "wide"] as const;
+const builtinPerspectiveSet = new Set<string>(perspectiveModeValues);
+const environmentStateValues = ["base", "damaged", "night", "weather_shift", "custom"] as const;
+const builtinEnvStateSet = new Set<string>(environmentStateValues);
 
 export function PlacePanel({
-  path, editable, creativeConfig, connectionsByPlace, places, connections, filteredConnections,
+  universeId, provider = "mock",
+  path, editable, isOwner = false, creativeConfig, connectionsByPlace, places, connections, filteredConnections,
   characters, stories, images, selection,
   locationPreview, onExitLocationPreview,
-  onSelectEdge, onSelectNode, onPlaceUpdated, onEditConnection, onDeleteConnection,
+  onSelectEdge, onSelectNode, onPlaceUpdated, onApprovePlace, onDeletePlace, onEditConnection, onDeleteConnection,
 }: PanelProps) {
   const t = useTranslations("places");
   const pt = useTranslations("production");
   const [editingNode, setEditingNode] = useState(false);
+  const [smokeBusy, setSmokeBusy] = useState(false);
+  const [smokeConsent, setSmokeConsent] = useState(false);
+
+  async function runConsistencySmokeTest(locationVersionId: string) {
+    if (!universeId || smokeBusy) return;
+    if (provider === "live" && !smokeConsent) {
+      notifyError(t("smokeConsentRequired"));
+      return;
+    }
+    setSmokeBusy(true);
+    try {
+      const res = await fetch(`/api/v1/universes/${encodeURIComponent(universeId)}/consistency-test`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        body: JSON.stringify({
+          locationVersionId,
+          durationSeconds: 4,
+          ...(provider === "live" ? { providerProcessingAccepted: true } : {}),
+        }),
+      });
+      if (!res.ok) {
+        notifyError(t("smokeFailed"));
+        return;
+      }
+      notifySuccess(t("smokeQueued"));
+    } finally {
+      setSmokeBusy(false);
+    }
+  }
+
+  const perspectiveLabel = (mode: string) => (
+    builtinPerspectiveSet.has(mode)
+      ? t(`perspectiveModes.${mode as (typeof perspectiveModeValues)[number]}`)
+      : mode
+  );
+  const envStateLabel = (state: string) => (
+    builtinEnvStateSet.has(state)
+      ? t(`environmentStates.${state as (typeof environmentStateValues)[number]}`)
+      : state
+  );
 
   const typeLabel = (kind: string) => {
     const custom = creativeConfig.placeTypes.find((item) => item.slug === kind);
@@ -197,8 +252,8 @@ export function PlacePanel({
         <div className={css.panelHeader}>
           <div className={cardCss.cardHead}>
             <div className={css.chipRow}>
-              <span className={css.nodeAvatar} style={{ width: 44, height: 44 }}>
-                <Still id={displayImage} alt={displayName} icon="mapPin" />
+              <span className={`${css.nodeAvatar} ${css.nodeAvatarPanel}`} data-empty={!displayImage || undefined}>
+                <Still id={displayImage} alt={displayName} icon="mapPin" size={20} />
               </span>
               <div className={css.nodeMeta}>
                 <h2>{displayName}</h2>
@@ -206,17 +261,43 @@ export function PlacePanel({
               </div>
             </div>
             {canEdit && (
-              <Tooltip content={editingNode ? pt("close") : t("editPlace")}>
-                <button
-                  type="button"
-                  className={cardCss.iconEditBtn}
-                  data-active={editingNode || undefined}
-                  aria-label={editingNode ? pt("close") : t("editPlace")}
-                  onClick={() => setEditingNode((v) => !v)}
-                >
-                  <Icon name={editingNode ? "close" : "edit"} size={14} />
-                </button>
-              </Tooltip>
+              <div style={{ display: "flex", gap: 6 }}>
+                {!selectedNode.approved && onApprovePlace && (
+                  <Tooltip content={t("approvePlace")}>
+                    <button
+                      type="button"
+                      className={cardCss.iconEditBtn}
+                      aria-label={t("approvePlace")}
+                      onClick={() => onApprovePlace(selectedNode)}
+                    >
+                      <Icon name="check" size={14} />
+                    </button>
+                  </Tooltip>
+                )}
+                <Tooltip content={editingNode ? pt("close") : t("editPlace")}>
+                  <button
+                    type="button"
+                    className={cardCss.iconEditBtn}
+                    data-active={editingNode || undefined}
+                    aria-label={editingNode ? pt("close") : t("editPlace")}
+                    onClick={() => setEditingNode((v) => !v)}
+                  >
+                    <Icon name={editingNode ? "close" : "edit"} size={14} />
+                  </button>
+                </Tooltip>
+                {onDeletePlace && (
+                  <Tooltip content={t("deletePlace")}>
+                    <button
+                      type="button"
+                      className={cardCss.iconEditBtn}
+                      aria-label={t("deletePlace")}
+                      onClick={() => onDeletePlace(selectedNode)}
+                    >
+                      <Icon name="trash" size={14} />
+                    </button>
+                  </Tooltip>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -249,14 +330,11 @@ export function PlacePanel({
             {profile.tags.length > 0 && (
               <div className={cardCss.traitBox}>
                 <small>{t("tags")}</small>
-                <ul className={personaCss.traitList}>
+                <div className={placeCss.tagWrap}>
                   {profile.tags.map((item) => (
-                    <li key={item} className={personaCss.traitListItem} data-tone="green">
-                      <span className={personaCss.traitDot} aria-hidden="true" />
-                      <span>{item}</span>
-                    </li>
+                    <span key={item} className={placeCss.tagChip}>{item}</span>
                   ))}
-                </ul>
+                </div>
               </div>
             )}
 
@@ -335,6 +413,50 @@ export function PlacePanel({
               </div>
             )}
 
+            <div className={cardCss.traitBox}>
+              <small>{t("golden3Title")}</small>
+              <div className={placeCss.goldenRuleRow}>
+                <span className={selectedNode.details?.motivatedLightSource ? placeCss.goldenRuleOk : placeCss.goldenRuleMuted}>
+                  {selectedNode.details?.motivatedLightSource && <Icon name="check" size={12} />}
+                  {selectedNode.details?.motivatedLightSource ? t("golden3LightOk") : t("golden3LightUnset")}
+                </span>
+                <span className={selectedNode.details?.spatialAnchor ? placeCss.goldenRuleOk : placeCss.goldenRuleMuted}>
+                  {selectedNode.details?.spatialAnchor && <Icon name="check" size={12} />}
+                  {selectedNode.details?.spatialAnchor ? t("golden3AnchorOk") : t("golden3AnchorUnset")}
+                </span>
+              </div>
+              <span className={placeCss.goldenRuleMeta}>
+                {`${perspectiveLabel(selectedNode.details?.perspectiveMode ?? "three_quarter")} · ${envStateLabel(selectedNode.details?.environmentState ?? "base")}`}
+              </span>
+              {selectedNode.details?.spatialAnchor && (
+                <p>{`${t("golden3AnchorLabel")}: ${selectedNode.details.spatialAnchor}`}</p>
+              )}
+              {selectedNode.details?.motivatedLightSource && (
+                <p>{`${t("golden3LightLabel")}: ${selectedNode.details.motivatedLightSource}`}</p>
+              )}
+              {canEdit && isOwner && universeId && (
+                <div className={placeCss.smokeActions}>
+                  {provider === "live" && (
+                    <label className={placeCss.smokeConsent}>
+                      <input type="checkbox" checked={smokeConsent} onChange={(e) => setSmokeConsent(e.target.checked)} />
+                      <span>{t("smokeConsent")}</span>
+                    </label>
+                  )}
+                  <Tooltip content={t("smokeTooltip")} side="top">
+                    <button
+                      type="button"
+                      className={css.btn}
+                      disabled={smokeBusy}
+                      onClick={() => void runConsistencySmokeTest(selectedNode.versionId)}
+                    >
+                      <Icon name="film" size={13} />
+                      {smokeBusy ? t("smokeQueueing") : t("smokeButton")}
+                    </button>
+                  </Tooltip>
+                </div>
+              )}
+            </div>
+
             <EntityConnectionsPanel
               connections={connectionsByPlace[selectedNode.id]}
               aiStudioHref={`${path}/ai?tab=image&place=${encodeURIComponent(selectedNode.id)}`}
@@ -364,7 +486,7 @@ export function PlacePanel({
                   })}
                 </div>
               ) : (
-                <p className={css.bondRowSub}>{t("noPlaceConnections")}</p>
+                <StudioHubEmpty embedded headingLevel={3} icon="link" title={t("noPlaceConnections")} />
               )}
             </div>
           </>
@@ -403,10 +525,12 @@ export function PlacePanel({
           })}
         </div>
       ) : (
-        <StudioEmptyState
-          icon="mapPin"
-          title={t("overviewHeading")}
-          body={t("noPlaceConnections")}
+        <StudioHubEmpty
+          embedded
+          headingLevel={3}
+          icon="link"
+          title={connections.length ? t("noMatches") : t("noConnections")}
+          description={connections.length ? undefined : t("noConnectionsHint")}
         />
       )}
     </aside>

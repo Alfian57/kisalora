@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { and, count, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import {
@@ -30,6 +30,10 @@ export const updateTeamInput = z.strictObject({
 export const inviteTeamMemberInput = z.strictObject({
   email: z.string().trim().email().max(320),
   role: z.enum(["admin", "editor", "reviewer"]).default("editor"),
+});
+
+export const updateTeamMemberRoleInput = z.strictObject({
+  role: z.enum(["admin", "editor", "reviewer"]),
 });
 
 export const acceptTeamInviteInput = z.strictObject({
@@ -70,7 +74,8 @@ export async function listUserTeams(userId: string) {
   if (!memberships.length) return [];
   const orgIds = memberships.map((m) => m.organization.id);
 
-  const [allMembers, linkedUniverses] = await Promise.all([
+  const now = new Date();
+  const [allMembers, linkedUniverses, pendingInvites] = await Promise.all([
     db
       .select({
         organizationId: organizationMembers.organizationId,
@@ -91,16 +96,49 @@ export async function listUserTeams(userId: string) {
       })
       .from(universes)
       .where(and(inArray(universes.organizationId, orgIds), isNull(universes.deletedAt))),
+    db
+      .select({
+        id: organizationInvitations.id,
+        organizationId: organizationInvitations.organizationId,
+        email: organizationInvitations.email,
+        role: organizationInvitations.role,
+        expiresAt: organizationInvitations.expiresAt,
+        createdAt: organizationInvitations.createdAt,
+      })
+      .from(organizationInvitations)
+      .where(
+        and(
+          inArray(organizationInvitations.organizationId, orgIds),
+          isNull(organizationInvitations.acceptedAt),
+          isNull(organizationInvitations.revokedAt),
+          gt(organizationInvitations.expiresAt, now),
+        ),
+      )
+      .orderBy(desc(organizationInvitations.createdAt)),
   ]);
 
   const membersByOrg = Map.groupBy(allMembers, (m) => m.organizationId);
   const universesByOrg = Map.groupBy(linkedUniverses, (u) => u.organizationId ?? "");
+  const invitesByOrg = Map.groupBy(pendingInvites, (inv) => inv.organizationId);
 
   return memberships.map(({ organization, myRole }) => ({
     ...organization,
     myRole,
-    members: membersByOrg.get(organization.id) ?? [],
+    members: (membersByOrg.get(organization.id) ?? []).map((m) => ({
+      ...m,
+      email: myRole === "reviewer" && m.userId !== userId ? "" : m.email,
+    })),
     universes: universesByOrg.get(organization.id) ?? [],
+    invitations:
+      myRole === "owner" || myRole === "admin"
+        ? (invitesByOrg.get(organization.id) ?? []).map((inv) => ({
+            id: inv.id,
+            email: inv.email,
+            role: inv.role,
+            expiresAt: inv.expiresAt.toISOString(),
+            createdAt: inv.createdAt.toISOString(),
+          }))
+        : [],
   }));
 }
 
@@ -160,35 +198,173 @@ export async function updateTeam(
   input: z.infer<typeof updateTeamInput>,
 ) {
   const db = getDatabase();
+  return db.transaction(async (tx) => {
+    const [membership] = await tx
+      .select({ role: organizationMembers.role })
+      .from(organizationMembers)
+      .where(and(eq(organizationMembers.organizationId, orgId), eq(organizationMembers.userId, actorId)))
+      .limit(1);
+    if (!membership || (membership.role !== "owner" && membership.role !== "admin")) {
+      throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+    }
+    const [updated] = await tx
+      .update(organizations)
+      .set({
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.description !== undefined ? { description: input.description } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(organizations.id, orgId))
+      .returning();
+    if (!updated) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    await tx.insert(auditLogs).values({
+      actorUserId: actorId,
+      action: "team.updated",
+      entityType: "organization",
+      entityId: orgId,
+      details: { name: updated.name },
+    });
+    return updated;
+  });
+}
+
+export async function deleteTeam(ownerId: string, orgId: string) {
+  const db = getDatabase();
+  return db.transaction(async (tx) => {
+    const [removed] = await tx
+      .delete(organizations)
+      .where(and(eq(organizations.id, orgId), eq(organizations.ownerUserId, ownerId)))
+      .returning({ id: organizations.id, name: organizations.name });
+    if (!removed) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    await tx.insert(auditLogs).values({
+      actorUserId: ownerId,
+      action: "team.deleted",
+      entityType: "organization",
+      entityId: removed.id,
+      details: { name: removed.name },
+    });
+    return { id: removed.id, deleted: true };
+  });
+}
+
+export async function listTeamInvitations(actorId: string, orgId: string) {
+  const db = getDatabase();
   const [membership] = await db
     .select({ role: organizationMembers.role })
     .from(organizationMembers)
     .where(and(eq(organizationMembers.organizationId, orgId), eq(organizationMembers.userId, actorId)))
     .limit(1);
-  if (!membership || (membership.role !== "owner" && membership.role !== "admin")) {
+  if (!membership) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+  if (membership.role !== "owner" && membership.role !== "admin") {
     throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
   }
-  const [updated] = await db
-    .update(organizations)
-    .set({
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.description !== undefined ? { description: input.description } : {}),
-      updatedAt: new Date(),
+  const now = new Date();
+  const rows = await db
+    .select({
+      id: organizationInvitations.id,
+      email: organizationInvitations.email,
+      role: organizationInvitations.role,
+      expiresAt: organizationInvitations.expiresAt,
+      createdAt: organizationInvitations.createdAt,
     })
-    .where(eq(organizations.id, orgId))
-    .returning();
-  if (!updated) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
-  return updated;
+    .from(organizationInvitations)
+    .where(
+      and(
+        eq(organizationInvitations.organizationId, orgId),
+        isNull(organizationInvitations.acceptedAt),
+        isNull(organizationInvitations.revokedAt),
+        gt(organizationInvitations.expiresAt, now),
+      ),
+    )
+    .orderBy(desc(organizationInvitations.createdAt));
+  return rows.map((row) => ({
+    ...row,
+    expiresAt: row.expiresAt.toISOString(),
+    createdAt: row.createdAt.toISOString(),
+  }));
 }
 
-export async function deleteTeam(ownerId: string, orgId: string) {
+export async function revokeTeamInvitation(actorId: string, orgId: string, invitationId: string) {
   const db = getDatabase();
-  const [removed] = await db
-    .delete(organizations)
-    .where(and(eq(organizations.id, orgId), eq(organizations.ownerUserId, ownerId)))
-    .returning({ id: organizations.id });
-  if (!removed) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
-  return { id: removed.id, deleted: true };
+  const now = new Date();
+  return db.transaction(async (tx) => {
+    const [membership] = await tx
+      .select({ role: organizationMembers.role })
+      .from(organizationMembers)
+      .where(and(eq(organizationMembers.organizationId, orgId), eq(organizationMembers.userId, actorId)))
+      .limit(1);
+    if (!membership || (membership.role !== "owner" && membership.role !== "admin")) {
+      throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+    }
+    const [revoked] = await tx
+      .update(organizationInvitations)
+      .set({ revokedAt: now })
+      .where(
+        and(
+          eq(organizationInvitations.id, invitationId),
+          eq(organizationInvitations.organizationId, orgId),
+          isNull(organizationInvitations.acceptedAt),
+          isNull(organizationInvitations.revokedAt),
+        ),
+      )
+      .returning({ id: organizationInvitations.id, email: organizationInvitations.email });
+    if (!revoked) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    await tx.insert(auditLogs).values({
+      actorUserId: actorId,
+      action: "team.invitation.revoked",
+      entityType: "organization",
+      entityId: orgId,
+      details: { invitationId: revoked.id },
+    });
+    return { id: revoked.id, revoked: true as const };
+  });
+}
+
+export async function updateTeamMemberRole(
+  actorId: string,
+  orgId: string,
+  targetUserId: string,
+  input: z.infer<typeof updateTeamMemberRoleInput>,
+) {
+  const db = getDatabase();
+  return db.transaction(async (tx) => {
+    const [actorMembership] = await tx
+      .select({ role: organizationMembers.role })
+      .from(organizationMembers)
+      .where(and(eq(organizationMembers.organizationId, orgId), eq(organizationMembers.userId, actorId)))
+      .limit(1);
+    if (!actorMembership) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    if (actorMembership.role !== "owner" && actorMembership.role !== "admin") {
+      throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+    }
+    if (actorId === targetUserId) {
+      throw new ApiError(409, "CANNOT_CHANGE_OWN_ROLE", "errors.forbidden");
+    }
+    const [targetMembership] = await tx
+      .select({ role: organizationMembers.role })
+      .from(organizationMembers)
+      .where(and(eq(organizationMembers.organizationId, orgId), eq(organizationMembers.userId, targetUserId)))
+      .limit(1);
+    if (!targetMembership) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    if (targetMembership.role === "owner") {
+      throw new ApiError(409, "CANNOT_CHANGE_OWNER_ROLE", "errors.forbidden");
+    }
+    if (actorMembership.role === "admin" && (targetMembership.role === "admin" || input.role === "admin")) {
+      throw new ApiError(403, "FORBIDDEN", "errors.forbidden");
+    }
+    await tx
+      .update(organizationMembers)
+      .set({ role: input.role })
+      .where(and(eq(organizationMembers.organizationId, orgId), eq(organizationMembers.userId, targetUserId)));
+    await tx.insert(auditLogs).values({
+      actorUserId: actorId,
+      action: "team.member.role_updated",
+      entityType: "organization",
+      entityId: orgId,
+      details: { targetUserId, previousRole: targetMembership.role, role: input.role },
+    });
+    return { userId: targetUserId, role: input.role };
+  });
 }
 
 export async function inviteTeamMember(
@@ -419,11 +595,18 @@ export async function assignUniverseToTeam(
   const db = getDatabase();
   return db.transaction(async (tx) => {
     const [project] = await tx
-      .select({ id: universes.id })
+      .select({ id: universes.id, archivedAt: universes.archivedAt })
       .from(universes)
-      .where(and(eq(universes.id, universeId), eq(universes.ownerUserId, ownerId), isNull(universes.deletedAt)))
+      .where(
+        and(
+          eq(universes.id, universeId),
+          eq(universes.ownerUserId, ownerId),
+          isNull(universes.deletedAt),
+        ),
+      )
       .limit(1);
     if (!project) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    if (project.archivedAt) throw new ApiError(409, "UNIVERSE_ARCHIVED", "errors.conflict");
 
     if (organizationId) {
       const [membership] = await tx

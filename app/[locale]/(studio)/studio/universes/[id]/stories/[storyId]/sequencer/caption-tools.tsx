@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { z } from "zod";
+import { listEnvelopeSchema } from "@/lib/api-envelope";
 import { captionResultSchema } from "@/modules/generation/caption-contracts";
 import { timelineInput, type Snapshot } from "@/modules/timeline/contracts";
 import { FieldCaption } from "@/app/form-fields";
@@ -13,7 +14,7 @@ import { type Clip, type Composition } from "@/modules/timeline/composition";
 import { fits, locked, replaceCaptionsInRange } from "@/modules/timeline/editing";
 import { captionClipsToSrt, cuesToCaptionClips, parseSubtitles } from "@/modules/timeline/srt";
 import type { TextPreset } from "@/modules/timeline/text";
-import { RequestError, requestData } from "./requests";
+import { RequestError, requestData, requestEnvelope } from "./requests";
 import { Tool } from "./controls";
 import styles from "./editor.module.css";
 
@@ -23,12 +24,15 @@ const quoteResponseSchema = z.object({
   reason: z.enum(["ok", "plan_locked", "no_audio", "duration_exceeded", "insufficient_credits"]),
   credits: z.number(),
   durationMs: z.number(),
-  provider: z.enum(["mock", "fal"]),
+  provider: z.enum(["mock", "elevenlabs"]),
   modelCode: z.string(),
 });
 
 const generationAccepted = z.object({ jobId: z.uuid() });
 const captionJob = z.object({ status: z.string(), result: captionResultSchema.nullable() });
+const captionJobListEnvelope = listEnvelopeSchema(
+  z.object({ id: z.uuid(), feature: z.string().nullable(), status: z.string() }),
+);
 const CAPTION_PRESETS: readonly TextPreset[] = ["karaoke", "subtitle", "lowerThird", "badge"];
 const CAPTION_LANGUAGES = ["auto", "en", "id", "ja", "ko", "es", "fr"] as const;
 
@@ -113,11 +117,16 @@ export function CaptionTools({
   useEffect(() => {
     if (!owner || !aiAutoCaption) return;
     let active = true;
-    void fetch(`/api/v1/generation/jobs?storyId=${storyId}`).then((response) => response.json()).then((json: unknown) => {
-      const parsed = z.object({ data: z.object({ items: z.array(z.object({ id: z.uuid(), feature: z.string().nullable(), status: z.string() })) }) }).safeParse(json);
-      const latest = parsed.success ? parsed.data.data.items.find((item) => item.feature === "auto-caption" && ["QUEUED", "PROCESSING", "SAVING", "COMPLETED"].includes(item.status)) : null;
-      if (active && latest) setJobId(latest.id);
-    }).catch(() => undefined);
+    void requestEnvelope(`/api/v1/generation/jobs?storyId=${encodeURIComponent(storyId)}`, captionJobListEnvelope)
+      .then((envelope) => {
+        if (!active) return;
+        const captionJobs = envelope.data.filter((item) => item.feature === "auto-caption");
+        const inFlight = captionJobs.find((item) => ["QUEUED", "PROCESSING", "SAVING"].includes(item.status));
+        const completed = captionJobs.find((item) => item.status === "COMPLETED");
+        const target = inFlight ?? completed;
+        if (target) setJobId(target.id);
+      })
+      .catch(() => undefined);
     return () => { active = false; };
   }, [storyId, owner, aiAutoCaption]);
 
@@ -132,6 +141,9 @@ export function CaptionTools({
           setResult(job.result);
           setBusy(false);
           window.clearInterval(timer);
+        } else if (job.status === "COMPLETED") {
+          setBusy(false);
+          window.clearInterval(timer);
         } else if (["FAILED", "CANCELLED", "RECONCILIATION"].includes(job.status)) {
           setError(t("autoCaptionFailed")); setBusy(false); window.clearInterval(timer);
         } else setBusy(true);
@@ -143,7 +155,7 @@ export function CaptionTools({
   }, [jobId, t]);
 
   async function runAutoCaption() {
-    if (busy || !canEdit || !aiAutoCaption || !owner || captionsLocked || !quote?.allowed || (quote.provider === "fal" && !consent)) return;
+    if (busy || !canEdit || !aiAutoCaption || !owner || captionsLocked || !quote?.allowed || (quote.provider === "elevenlabs" && !consent)) return;
     setBusy(true); setError("");
     try {
       const saved = await flush();
@@ -258,9 +270,9 @@ export function CaptionTools({
         {importClips && <div className={styles.panelHint}>
           <p>{t("srtImportReview", { old: data.clips.filter((clip) => clip.trackId === "C1").length, incoming: importClips.length })}</p>
           <div className={styles.row}>
-            <button type="button" className={styles.tool} disabled={captionsLocked} onClick={() => applyImport(false)}>{t("srtMerge")}</button>
-            <button type="button" className={styles.tool} disabled={captionsLocked} onClick={() => applyImport(true)}>{t("srtReplace")}</button>
-            <button type="button" className={styles.tool} onClick={() => setImportClips(null)}>{t("cancel")}</button>
+            <button type="button" disabled={captionsLocked} onClick={() => applyImport(false)}>{t("srtMerge")}</button>
+            <button type="button" disabled={captionsLocked} onClick={() => applyImport(true)}>{t("srtReplace")}</button>
+            <button type="button" onClick={() => setImportClips(null)}>{t("cancel")}</button>
           </div>
         </div>}
       </div>
@@ -272,10 +284,10 @@ export function CaptionTools({
         </strong>
 
         {result && result.appliedRevision === undefined && <button type="button" className={styles.primary} disabled={busy || !canEdit}
-          onClick={() => void applyResult()}>{locale === "id" ? "Terapkan caption" : "Apply captions"} ({result.captions.length})</button>}
-        {activeQuote?.provider === "fal" && <label className={styles.row}>
+          onClick={() => void applyResult()}>{t("autoCaptionApply")} ({result.captions.length})</button>}
+        {activeQuote?.provider === "elevenlabs" && <label className={styles.row}>
           <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
-          {locale === "id" ? "Izinkan pemrosesan audio oleh provider AI" : "Allow audio processing by AI provider"}
+          {t("autoCaptionProviderConsent")}
         </label>}
         {!aiAutoCaption ? (
           <div className={styles.upgradeCallout}>
@@ -333,7 +345,7 @@ export function CaptionTools({
             </div>
             <label className={styles.row}>
               <FieldCaption>{t("autoCaptionWordsPerLine")}</FieldCaption>
-              <input
+              <input placeholder="6"
                 type="number"
                 min={2}
                 max={12}
@@ -359,7 +371,7 @@ export function CaptionTools({
             <button
               type="button"
               className={styles.primary}
-              disabled={busy || !canEdit || !owner || captionsLocked || !activeQuote?.allowed || (activeQuote.provider === "fal" && !consent)}
+              disabled={busy || !canEdit || !owner || captionsLocked || !activeQuote?.allowed || (activeQuote.provider === "elevenlabs" && !consent)}
               onClick={() => void runAutoCaption()}
             >
               <Icon name="sparkles" size={14} />

@@ -1,7 +1,21 @@
 import { accountMutation } from "@/lib/auth/api";
+import { requireApiAccount } from "@/lib/auth/session";
+import { apiResponse, readJson } from "@/lib/http";
 import { universeId } from "@/modules/universe/schemas";
-import { entryInput, savePortfolioEntry, unpublishPortfolioEntry } from "@/modules/portfolio/service";
-import { readJson } from "@/lib/http";
+import {
+  entryInput,
+  readUniversePortfolioEditor,
+  savePortfolioEntry,
+  unpublishPortfolioEntry,
+} from "@/modules/portfolio/service";
+
+export function GET(_request: Request, context: RouteContext<"/api/v1/universes/[id]/portfolio">) {
+  return apiResponse(async () => {
+    const account = await requireApiAccount();
+    const id = universeId.parse((await context.params).id);
+    return readUniversePortfolioEditor(account.id, id);
+  });
+}
 
 export function POST(request: Request, context: RouteContext<"/api/v1/universes/[id]/portfolio">) {
   return accountMutation(request, async (ownerId) => {

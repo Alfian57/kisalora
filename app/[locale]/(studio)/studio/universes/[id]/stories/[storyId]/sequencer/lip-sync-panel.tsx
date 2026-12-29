@@ -1,11 +1,13 @@
 "use client";
 
+import { FieldCaption } from "@/app/form-fields";
 import { useState } from "react";
 import { useInputQuote } from "@/lib/ui/use-input-quote";
 import type { ContinuityWarning } from "@/modules/story/production";
 import { LipSyncWarnings } from "@/app/lip-sync-warnings";
 import { useTranslations } from "next-intl";
 import styles from "@/app/workspace.module.css";
+import toolCss from "./sequencer-tools.module.css";
 
 type MediaOption = { id: string; name: string };
 
@@ -26,21 +28,21 @@ export function SequencerLipSyncPanel({
   universeId: string;
   videos: MediaOption[];
   audios: MediaOption[];
-  providerMode: "mock" | "fal";
+  providerMode: "mock" | "live";
 }) {
   const t = useTranslations("lipSync");
   const [videoRefId, setVideoRefId] = useState(videos[0]?.id ?? "");
   const [audioRefId, setAudioRefId] = useState(audios[0]?.id ?? "");
-  const [falConsent, setFalConsent] = useState(false);
+  const [providerConsent, setProviderConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   const effectiveVideoId = videos.some((v) => v.id === videoRefId) ? videoRefId : videos[0]?.id ?? "";
   const effectiveAudioId = audios.some((a) => a.id === audioRefId) ? audioRefId : audios[0]?.id ?? "";
-  const consentSatisfied = providerMode !== "fal" || falConsent;
+  const consentSatisfied = providerMode !== "live" || providerConsent;
 
   const [quote, setQuote] = useInputQuote<LipSyncQuote>(JSON.stringify({
-    universeId, effectiveVideoId, effectiveAudioId, providerMode, falConsent,
+    universeId, effectiveVideoId, effectiveAudioId, providerMode, providerConsent,
   }));
   const [acknowledgedQuoteId, setAcknowledgedQuoteId] = useState<string | null>(null);
   const needsAcknowledgment = quote?.warnings?.some((warning) => !warning.acknowledged);
@@ -48,7 +50,7 @@ export function SequencerLipSyncPanel({
 
   async function requestQuote() {
     if (!consentSatisfied) {
-      setNotice(t("falConsentLabel"));
+      setNotice(t("providerConsentLabel"));
       return;
     }
     setBusy(true);
@@ -62,7 +64,7 @@ export function SequencerLipSyncPanel({
           universeId,
           modelCode: "video-lipsync",
           kind: "video",
-          ...(providerMode === "fal" ? { providerProcessingAccepted: true } : {}),
+          ...(providerMode === "live" ? { providerProcessingAccepted: true } : {}),
           parameters: {
             videoReferenceId: effectiveVideoId,
             audioReferenceId: effectiveAudioId,
@@ -115,12 +117,13 @@ export function SequencerLipSyncPanel({
   }
 
   return (
-    <details className={styles.panel} style={{ marginTop: "0.75rem" }}>
-      <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: "0.86rem" }}>{t("buttonLabel")}</summary>
-      <div style={{ display: "grid", gap: "0.5rem", marginTop: "0.6rem" }}>
-        <label style={{ display: "grid", gap: "0.2rem", fontSize: "0.8rem" }}>
-          <span>{t("videoLabel")}</span>
+    <details className={`${styles.panel} ${toolCss.lipSyncDetails}`}>
+      <summary className={toolCss.lipSyncSummary}>{t("buttonLabel")}</summary>
+      <div className={toolCss.lipSyncBody}>
+        <label className={toolCss.lipSyncField}>
+          <FieldCaption required>{t("videoLabel")}</FieldCaption>
           <select
+            required
             className={styles.input}
             value={effectiveVideoId}
             onChange={(e) => {
@@ -131,9 +134,10 @@ export function SequencerLipSyncPanel({
             {videos.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
           </select>
         </label>
-        <label style={{ display: "grid", gap: "0.2rem", fontSize: "0.8rem" }}>
-          <span>{t("audioLabel")}</span>
+        <label className={toolCss.lipSyncField}>
+          <FieldCaption required>{t("audioLabel")}</FieldCaption>
           <select
+            required
             className={styles.input}
             value={effectiveAudioId}
             onChange={(e) => {
@@ -144,10 +148,10 @@ export function SequencerLipSyncPanel({
             {audios.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
         </label>
-        {providerMode === "fal" && (
-          <label style={{ display: "flex", gap: "0.4rem", alignItems: "center", fontSize: "0.78rem" }}>
-            <input type="checkbox" checked={falConsent} onChange={(e) => setFalConsent(e.target.checked)} />
-            <span>{t("falConsentLabel")}</span>
+        {providerMode === "live" && (
+          <label className={toolCss.lipSyncConsent}>
+            <input type="checkbox" checked={providerConsent} onChange={(e) => setProviderConsent(e.target.checked)} />
+            <span>{t("providerConsentLabel")}</span>
           </label>
         )}
         <button
@@ -159,7 +163,7 @@ export function SequencerLipSyncPanel({
           {t("quoteButton")}
         </button>
         {quote && (
-          <div style={{ display: "grid", gap: "0.4rem", fontSize: "0.8rem" }}>
+          <div className={toolCss.lipSyncQuote}>
             <span>{t("quoteSummary", { credits: quote.creditAmount, available: quote.availableCredits })}</span>
             <LipSyncWarnings warnings={quote.warnings ?? []} checked={acknowledgedQuoteId === quote.quoteId}
               onChange={(checked) => setAcknowledgedQuoteId(checked ? quote.quoteId : null)} />
@@ -173,7 +177,7 @@ export function SequencerLipSyncPanel({
             </button>
           </div>
         )}
-        {notice ? <p role="status" style={{ margin: 0, fontSize: "0.78rem" }}>{notice}</p> : null}
+        {notice ? <p role="status" className={toolCss.lipSyncNotice}>{notice}</p> : null}
       </div>
     </details>
   );

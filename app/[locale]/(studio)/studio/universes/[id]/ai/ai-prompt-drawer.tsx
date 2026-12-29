@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { z } from "zod";
 import { FieldCaption } from "@/app/form-fields";
+import { StudioActionDialog } from "@/app/studio-action-dialog";
 import { Icon } from "@/app/studio-icon";
-import { WorkspaceDialog } from "@/app/workspace-dialog";
+import { MediaPreviewSkeleton } from "@/app/studio-skeletons";
 import { useInputQuote } from "@/lib/ui/use-input-quote";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { LipSyncWarnings } from "@/app/lip-sync-warnings";
@@ -39,6 +40,16 @@ const quoteSchema = z.object({
     recommendedReferences: z.array(z.object({ assetId: z.string(), label: z.string() })).optional(),
     modelCode: z.string(),
     displayName: z.string().optional(),
+    reusableAsset: z.object({
+      id: z.string(),
+      title: z.string(),
+      assetType: z.string(),
+    }).nullable().optional(),
+    tokenMetrics: z.object({
+      estimatedPromptTokens: z.number(),
+      referenceCount: z.number(),
+      compactMode: z.boolean(),
+    }).optional(),
   }),
 });
 
@@ -49,7 +60,7 @@ const jobSchema = z.object({
     modelCode: z.string(),
     assetId: z.uuid().nullable(),
     errorCode: z.string().nullable(),
-    provider: z.enum(["mock", "fal"]),
+    provider: z.enum(["mock", "elevenlabs", "vertex", "alibaba", "openrouter", "direct"]),
   }),
 });
 
@@ -61,7 +72,7 @@ export type AiPromptWorkbenchProps = {
   path: string;
   planCode: string;
   limits: PlanLimits;
-  provider: "mock" | "fal";
+  provider: "mock" | "live";
   editable: boolean;
   images: Array<{ id: string; title: string }>;
   feature?: GenerationFeature;
@@ -81,6 +92,7 @@ export type AiPromptWorkbenchProps = {
   targetSlot?: string;
   autoPromptText?: string;
   compact?: boolean;
+  inDialog?: boolean;
   applyLabel?: string;
   onPromptChange?: (prompt: string) => void;
   onReferencesChange?: (references: string[]) => void;
@@ -115,6 +127,7 @@ export function AiPromptWorkbench({
   targetSlot,
   autoPromptText,
   compact = false,
+  inDialog = false,
   applyLabel,
   onPromptChange,
   onReferencesChange,
@@ -142,7 +155,7 @@ export function AiPromptWorkbench({
     (fixedKind ?? initialKind) === "audio"
       ? locale === "id" ? "voice-id" : "voice-en"
       : (fixedKind ?? initialKind) === "video"
-        ? "video-seedance-lite-5s"
+        ? "video-preview-4s"
         : (externalReferences?.length || initialReference) ? "image-reference" : "image-draft",
   );
   const selectedModel = availableModels.find((model) => model.code === selectedModelCode);
@@ -171,7 +184,11 @@ export function AiPromptWorkbench({
   }
   const initialCreativeLang: "en" | "id" = (defaultLanguage ?? locale).toLowerCase().startsWith("id") ? "id" : "en";
   const [aspectRatio, setAspectRatio] = useState<"1:1" | "16:9" | "9:16" | "4:3" | "3:4">("16:9");
-  const [durationSeconds, setDurationSeconds] = useState<number>(5);
+  const [locationMultiAngle, setLocationMultiAngle] = useState(false);
+  const [grayClayStep, setGrayClayStep] = useState<"" | "clay" | "textured">("");
+  const [expandingPrompt, setExpandingPrompt] = useState(false);
+  const [durationSeconds, setDurationSeconds] = useState<number>(4);
+  const [resolution, setResolution] = useState<"480p" | "720p" | "1080p" | "1K" | "2K" | "4K" | "">("");
   const [nativeAudio, setNativeAudio] = useState(false);
   const [acknowledgedQuoteId, setAcknowledgedQuoteId] = useState<string | null>(null);
   const [language, setLanguage] = useState<"en" | "id">(initialCreativeLang);
@@ -188,11 +205,77 @@ export function AiPromptWorkbench({
   const allowedRatios = selectedModel?.capabilities?.supportedAspectRatios ?? ["16:9", "9:16", "1:1", "4:3", "3:4"];
   useEffect(() => { onReferenceLimitChange?.(referenceLimit); }, [onReferenceLimitChange, referenceLimit]);
   const [quote, setQuote] = useInputQuote<z.infer<typeof quoteSchema>["data"] & { key: string }>(JSON.stringify({
-    universeId, activeKind, selectedModelCode, prompt, title, references, aspectRatio, durationSeconds, nativeAudio,
+    universeId, activeKind, selectedModelCode, prompt, title, references, aspectRatio, locationMultiAngle, grayClayStep, durationSeconds, resolution, nativeAudio,
     language, provider, consent, feature, characterVersionId, locationVersionId, worldRecordId, storyId,
     sceneId, targetSlot, modelReferenceLimit: selectedModel?.maxReferences, supportedRatios: allowedRatios, editable,
   }));
-  const consentSatisfied = provider !== "fal" || consent;
+  const consentSatisfied = provider !== "live" || consent;
+  const [autoBusy, setAutoBusy] = useState(false);
+
+  async function expandPromptForModel() {
+    if (expandingPrompt || busy || !prompt.trim() || !selectedModelCode || activeKind === "audio") return;
+    setExpandingPrompt(true);
+    try {
+      const res = await fetch("/api/v1/generation/expand-prompt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          modelCode: selectedModelCode,
+          kind: activeKind,
+          brief: prompt.trim(),
+        }),
+      });
+      if (!res.ok) {
+        notifyError(isId ? "Gagal mengoptimalkan prompt untuk model ini." : "Failed to expand prompt for this model.");
+        return;
+      }
+      const json = (await res.json()) as { data?: { expandedPrompt?: string; family?: string } };
+      if (json.data?.expandedPrompt) {
+        updatePrompt(json.data.expandedPrompt);
+        notifySuccess(
+          isId
+            ? `Prompt dioptimalkan untuk grammar ${json.data.family ?? selectedModelCode}!`
+            : `Prompt adapted for ${json.data.family ?? selectedModelCode} grammar!`,
+        );
+      }
+    } finally {
+      setExpandingPrompt(false);
+    }
+  }
+
+  async function applySmartAuto() {
+    if (autoBusy || busy) return;
+    setAutoBusy(true);
+    try {
+      const surface = activeKind === "video" ? "video" : activeKind === "audio" ? "audio_tts" : "image";
+      const res = await fetch(`/api/v1/universes/${encodeURIComponent(universeId)}/smart-auto`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ surface, intentText: prompt.trim(), locale: isId ? "id" : "en" }),
+      });
+      if (!res.ok) return;
+      const json = (await res.json()) as {
+        data?: {
+          modelCode?: string | null;
+          aspectRatio?: string;
+          durationSec?: number;
+          suggestedPrompt?: string;
+          rationale?: string;
+        };
+      };
+      const rec = json.data;
+      if (!rec) return;
+      if (rec.modelCode) setSelectedModelCode(rec.modelCode);
+      if (rec.aspectRatio && allowedRatios.includes(rec.aspectRatio as typeof aspectRatio)) {
+        setAspectRatio(rec.aspectRatio as typeof aspectRatio);
+      }
+      if (rec.durationSec && activeKind === "video") setDurationSeconds(rec.durationSec);
+      if (rec.suggestedPrompt && !prompt.trim()) updatePrompt(rec.suggestedPrompt);
+      if (rec.rationale) notifySuccess(rec.rationale);
+    } finally {
+      setAutoBusy(false);
+    }
+  }
   const pendingWarnings = quote?.warnings.filter((warning) => !warning.acknowledged) ?? [];
   const warningsAccepted = pendingWarnings.length === 0 || acknowledgedQuoteId === quote?.quoteId;
 
@@ -265,7 +348,7 @@ export function AiPromptWorkbench({
         activeKind === "audio"
           ? language === "id" ? "voice-id" : "voice-en"
           : activeKind === "video"
-            ? "video-seedance-lite-5s"
+            ? "video-preview-4s"
             : references.length > 0 ? "image-reference" : "image-draft"
       );
 
@@ -274,7 +357,10 @@ export function AiPromptWorkbench({
         : {
             ...(prompt.trim() ? { prompt: prompt.trim() } : {}),
             feature,
-            aspectRatio: allowedRatios.includes(aspectRatio) ? aspectRatio : allowedRatios[0],
+            aspectRatio: locationMultiAngle ? "16:9" : (allowedRatios.includes(aspectRatio) ? aspectRatio : allowedRatios[0]),
+            ...(resolution ? { resolution } : {}),
+            ...(locationMultiAngle && feature === "place" && activeKind === "image" ? { locationMultiAngle: true } : {}),
+            ...(grayClayStep && feature === "place" && activeKind === "image" ? { grayClayStep } : {}),
             ...(activeKind === "video" ? { durationSeconds, generateAudio: nativeAudio && Boolean(selectedModel?.capabilities?.supportsNativeAudio) } : {}),
             ...(title.trim() ? { title: title.trim() } : {}),
             ...(characterVersionId ? { characterVersionId } : {}),
@@ -297,7 +383,7 @@ export function AiPromptWorkbench({
           universeId,
           kind: activeKind,
           modelCode,
-          ...(provider === "fal" && consent ? { providerProcessingAccepted: true } : {}),
+          ...(provider === "live" && consent ? { providerProcessingAccepted: true } : {}),
           parameters,
           ...(hasEntityContext && !effectiveRefs.length && activeKind !== "audio" ? { referenceSelection: "auto" } : {}),
           referenceVersionIds: effectiveRefs,
@@ -344,7 +430,7 @@ export function AiPromptWorkbench({
         modelCode: quote.modelCode,
         assetId: null,
         errorCode: null,
-        provider,
+        provider: provider === "mock" ? "mock" : ((selectedModel?.provider as TrackedJob["provider"]) ?? "vertex"),
       });
       setQuote(null);
       notifySuccess(t("jobSubmitted"));
@@ -410,7 +496,7 @@ export function AiPromptWorkbench({
 
   return (
     <div className={compact ? css.compactWorkbench : css.formGrid}>
-      <form className={compact ? css.formGrid : css.card} onSubmit={requestQuote}>
+      <form className={compact ? css.formGrid : inDialog ? css.dialogForm : css.card} onSubmit={requestQuote}>
         {!fixedKind && (
           <div className={css.tabs} role="group">
             {(["image", "video", "audio"] as const).map((mode) => (
@@ -425,9 +511,10 @@ export function AiPromptWorkbench({
                   setError("");
                   setSelectedModelCode(
                     mode === "audio" ? (language === "id" ? "voice-id" : "voice-en")
-                      : mode === "video" ? "video-seedance-lite-5s"
+                      : mode === "video" ? "video-preview-4s"
                         : references.length > 0 ? "image-reference" : "image-draft",
                   );
+                  setResolution("");
                 }}
               >
                 <Icon name={mode === "image" ? "image" : mode === "video" ? "film" : "mic"} size={14} />
@@ -445,6 +532,7 @@ export function AiPromptWorkbench({
           onModelsLoaded={setAvailableModels}
           onChange={(code, model) => {
             setSelectedModelCode(code);
+            setResolution("");
             const nextSpec = model?.capabilities?.durationSpec;
             if (nextSpec) {
               setDurationSeconds(nextSpec.defaultSeconds);
@@ -457,13 +545,35 @@ export function AiPromptWorkbench({
           }}
         />
 
-        {autoPromptText && (
-          <div className={`${css.actions} ${css.actionsStart}`}>
+        <div className={`${css.actions} ${css.actionsStart}`}>
+          <button
+            type="button"
+            className={css.chip}
+            disabled={busy || autoBusy}
+            onClick={() => void applySmartAuto()}
+          >
+            <Icon name="sparkles" size={13} />
+            {autoBusy ? t("smartAutoLoading") : t("smartAutoButton")}
+          </button>
+          {autoPromptText && (
             <button type="button" className={css.chip} onClick={() => updatePrompt(autoPromptText)}>
               <Icon name="sparkles" size={13} />{t("autoPrompt")}
             </button>
-          </div>
-        )}
+          )}
+          {activeKind !== "audio" && (
+            <button
+              type="button"
+              className={css.chip}
+              disabled={busy || expandingPrompt || !prompt.trim()}
+              onClick={() => void expandPromptForModel()}
+            >
+              <Icon name="sparkles" size={13} />
+              {expandingPrompt
+                ? (isId ? "Mengadaptasi..." : "Adapting...")
+                : (isId ? "Adaptasi Grammar Model" : "Expand for Model Skill")}
+            </button>
+          )}
+        </div>
 
         <label className={css.field}>
           <FieldCaption required={activeKind === "audio" || !hasEntityContext}>
@@ -502,6 +612,38 @@ export function AiPromptWorkbench({
             </label>
           )}
 
+          {activeKind === "image" && selectedModel?.capabilities?.resolutionPricing && Object.keys(selectedModel.capabilities.resolutionPricing).length > 1 && (
+            <label className={css.field}>
+              <FieldCaption>{isId ? "Resolusi" : "Resolution"}</FieldCaption>
+              <select
+                value={resolution || Object.keys(selectedModel.capabilities.resolutionPricing)[0] || "1K"}
+                disabled={busy}
+                onChange={(e) => { setResolution(e.target.value as typeof resolution); setQuote(null); }}
+              >
+                {Object.entries(selectedModel.capabilities.resolutionPricing).map(([tier, tierPricing]) => (
+                  <option key={tier} value={tier}>
+                    {tier} ({(tierPricing as { credits?: number }).credits ?? selectedModel.credits} cr)
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          {activeKind === "video" && selectedModel?.capabilities?.videoRateByResolution && Object.keys(selectedModel.capabilities.videoRateByResolution).length > 1 && (
+            <label className={css.field}>
+              <FieldCaption>{isId ? "Resolusi" : "Resolution"}</FieldCaption>
+              <select
+                value={resolution || Object.keys(selectedModel.capabilities.videoRateByResolution)[0] || "720p"}
+                disabled={busy}
+                onChange={(e) => { setResolution(e.target.value as typeof resolution); setQuote(null); }}
+              >
+                {Object.keys(selectedModel.capabilities.videoRateByResolution).map((res) => (
+                  <option key={res} value={res}>{res}</option>
+                ))}
+              </select>
+            </label>
+          )}
+
           {activeKind === "video" && (
             <label className={css.field}>
               <FieldCaption>{isId ? "Durasi (dtk)" : "Duration (s)"}</FieldCaption>
@@ -512,7 +654,7 @@ export function AiPromptWorkbench({
                   ))}
                 </select>
               ) : (
-                <input
+                <input placeholder="5"
                   type="number"
                   min={selectedModel?.capabilities?.durationSpec?.minSeconds ?? 3}
                   max={selectedModel?.capabilities?.durationSpec?.maxSeconds ?? selectedModel?.durationSeconds ?? 10}
@@ -524,13 +666,53 @@ export function AiPromptWorkbench({
             </label>
           )}
 
-          {activeKind === "video" && selectedModel?.capabilities?.supportsNativeAudio && <label className={css.field}>
-            <span><input type="checkbox" checked={nativeAudio} disabled={busy} onChange={(event) => { setNativeAudio(event.target.checked); setQuote(null); }} /> {generation("nativeAudio")}</span>
-          </label>}
+          {activeKind === "video" && selectedModel?.capabilities?.supportsNativeAudio && (
+            <label className={`${css.checkRow} ${css.spanFull}`}>
+              <input type="checkbox" checked={nativeAudio} disabled={busy} onChange={(event) => { setNativeAudio(event.target.checked); setQuote(null); }} />
+              <span>{generation("nativeAudio")}</span>
+            </label>
+          )}
+          {activeKind === "image" && feature === "place" && (
+            <>
+              <label className={`${css.checkRow} ${css.spanFull}`}>
+                <input
+                  type="checkbox"
+                  checked={locationMultiAngle}
+                  disabled={busy}
+                  onChange={(event) => {
+                    const checked = event.target.checked;
+                    setLocationMultiAngle(checked);
+                    if (checked) setAspectRatio("16:9");
+                    setQuote(null);
+                  }}
+                />
+                <span>
+                  {isId
+                    ? "Multi-Angle Location Sheet (1 Gambar 16:9: Wide + Interior + Pencahayaan)"
+                    : "Multi-Angle Location Sheet (1 Image 16:9: Wide + Interior + Lighting)"}
+                </span>
+              </label>
+              <label className={`${css.field} ${css.spanFull}`}>
+                <FieldCaption>{isId ? "Alur Gray-Clay → Tekstur (Anti-Plastik)" : "Gray-Clay → Swatch Workflow (Anti-Plastic)"}</FieldCaption>
+                <select
+                  value={grayClayStep}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setGrayClayStep(e.target.value as "" | "clay" | "textured");
+                    setQuote(null);
+                  }}
+                >
+                  <option value="">{isId ? "Langsung Render Penuh" : "Direct Full Render"}</option>
+                  <option value="clay">{isId ? "Tahap 1: Layout Gray-Clay 3/4 Polos (Kunci Ruang 3D)" : "Step 1: Pure Gray-Clay 3/4 Layout (Lock 3D Space)"}</option>
+                  <option value="textured">{isId ? "Tahap 2: Terapkan Tekstur Material dari Referensi Clay" : "Step 2: Apply Material Swatches over Gray-Clay Ref"}</option>
+                </select>
+              </label>
+            </>
+          )}
           {activeKind === "audio" && (
             <label className={css.field}>
               <FieldCaption required>{t("languageLabel")}</FieldCaption>
-              <select value={language} disabled={busy} onChange={(e) => { setLanguage(e.target.value as "en" | "id"); setQuote(null); }}>
+              <select required value={language} disabled={busy} onChange={(e) => { setLanguage(e.target.value as "en" | "id"); setQuote(null); }}>
                 <option value="id">{t("indonesian")}</option>
                 <option value="en">{t("english")}</option>
               </select>
@@ -569,10 +751,10 @@ export function AiPromptWorkbench({
           </div>
         )}
 
-        {provider === "fal" && (
+        {provider === "live" && (
           <label className={css.checkRow}>
             <input type="checkbox" checked={consent} disabled={busy} required onChange={(e) => setConsent(e.target.checked)} />
-            <span>{t("providerConsent")}</span>
+            <FieldCaption required>{t("providerConsent")}</FieldCaption>
           </label>
         )}
 
@@ -593,6 +775,19 @@ export function AiPromptWorkbench({
 
         {quote && (
           <div className={css.quoteBox}>
+            {quote.reusableAsset && (
+              <div role="status" className={css.reuseBox}>
+                <strong>
+                  {isId
+                    ? "Aset identik sudah ada — pakai ulang 0 kredit!"
+                    : "Identical approved asset already exists — reuse for 0 credits!"}
+                </strong>
+                {" · "}
+                <Link href={`${path}/assets?asset=${quote.reusableAsset.id}`}>
+                  {quote.reusableAsset.title}
+                </Link>
+              </div>
+            )}
             <dl className={css.quoteStats}>
               <div><dt>{t("costLabel")}</dt><dd>{quote.creditAmount}</dd></div>
               <div><dt>{t("availableLabel")}</dt><dd>{quote.availableCredits}</dd></div>
@@ -601,12 +796,19 @@ export function AiPromptWorkbench({
                 <div><dt>{t("afterLabel")}</dt><dd>{quote.availableCredits - quote.creditAmount}</dd></div>
               )}
             </dl>
+            {quote.tokenMetrics && (
+              <p className={css.tokenNote}>
+                {isId
+                  ? `Hemat Token v5 · ~${quote.tokenMetrics.estimatedPromptTokens} token · ${quote.tokenMetrics.referenceCount} ref`
+                  : `Compact Token Engine v5 · ~${quote.tokenMetrics.estimatedPromptTokens} tokens · ${quote.tokenMetrics.referenceCount} ref`}
+              </p>
+            )}
             {quote.recommendedReferences?.length ? <p>{isId ? "Referensi yang digunakan" : "References used"} · {quote.recommendedReferences.map((ref) => ref.label).join(" · ")}</p> : null}
             {quote.contextSources && quote.contextSources.length > 0 && (
-              <div className={css.presetRow} aria-label="RAG Context">
+              <div className={css.sourceList} aria-label="RAG Context">
                 {quote.contextSources.map((src) => (
-                  <span key={`${src.kind}:${src.id}`} className={css.chip}>
-                    {src.kind}: {src.title}
+                  <span key={`${src.kind}:${src.id}`}>
+                    {`${src.kind}: ${src.title}`}
                   </span>
                 ))}
               </div>
@@ -636,13 +838,21 @@ export function AiPromptWorkbench({
             <strong>{activeJob.modelCode}</strong>
             <div className={css.actions}>
               {activeJob.provider === "mock" && (
-                <span className={css.pill}>{t("providerMock")}</span>
+                <span className={css.muted}>{t("providerMock")}</span>
               )}
-              <span className={`${css.pill} ${activeJob.status === "COMPLETED" ? css.pillGreen : css.pillGold}`}>
+              <span className={activeJob.status === "COMPLETED" ? css.statusDone : css.statusActive}>
                 {t(`status.${activeJob.status}`)}
               </span>
             </div>
           </div>
+          {!terminalStatuses.has(activeJob.status) && (
+            <div className={css.jobMedia}>
+              <MediaPreviewSkeleton
+                kind={activeKind}
+                label={t(`status.${activeJob.status}`)}
+              />
+            </div>
+          )}
           {mediaSrc && activeJob.status === "COMPLETED" && (
             <div className={css.jobMedia}>
               {activeKind === "image" ? (
@@ -683,28 +893,16 @@ export function AiPromptDialog({
   onClose,
   ...workbenchProps
 }: AiPromptWorkbenchProps & { open: boolean; title: string; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (open) {
-      if (!dialog.open) dialog.showModal();
-    } else if (dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
-
   return (
-    <WorkspaceDialog
-      ref={ref}
+    <StudioActionDialog
+      open={open}
       wide
       title={title}
       onClose={onClose}
     >
       <div className={css.drawerBody}>
-        <AiPromptWorkbench {...workbenchProps} />
+        <AiPromptWorkbench {...workbenchProps} inDialog />
       </div>
-    </WorkspaceDialog>
+    </StudioActionDialog>
   );
 }

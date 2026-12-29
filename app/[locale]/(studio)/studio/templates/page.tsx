@@ -2,7 +2,6 @@ import { getLocale, getMessages } from "next-intl/server";
 import { redirect } from "next/navigation";
 import { requireAuthenticatedAccount } from "@/lib/auth/session";
 import { listAvailableTemplates } from "@/modules/universe/templates";
-import { ImportPortableCard } from "../universes/new/import-portable-card";
 import { TemplatesHub } from "./templates-hub";
 
 export const instant = false;
@@ -15,13 +14,11 @@ export default async function StudioTemplatesPage() {
     ? { personal: [], global: [] }
     : await listAvailableTemplates(account.id);
   return (
-    <>
-      <TemplatesHub initial={initial} studioCopy={messages.studio} />
-      {!account.mustChangePassword && (
-        <div style={{ maxWidth: "44rem" }}>
-          <ImportPortableCard copy={messages.portableImport} locale={locale} />
-        </div>
-      )}
-    </>
+    <TemplatesHub
+      initial={initial}
+      studioCopy={messages.studio}
+      locale={locale}
+      portableImportCopy={account.mustChangePassword ? undefined : messages.portableImport}
+    />
   );
 }
