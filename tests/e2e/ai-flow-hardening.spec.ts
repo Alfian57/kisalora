@@ -9,6 +9,7 @@ import { createVerifiedUser, deleteFixtureUsers, projectLocale } from "./fixture
 test("onboarding choice, durable scene generation and reviewed commit", async ({ page }, info) => {
   const locale = projectLocale(info);
   const copy = locale === "id" ? id : en;
+  const ai = locale === "id" ? aiId : aiEn;
   const owner = await createVerifiedUser({ locale, freshOnboarding: true, plan: "creator", grantCredits: 50 });
   try {
     await page.goto(`/${locale}/sign-in`);
@@ -48,6 +49,7 @@ test("onboarding choice, durable scene generation and reviewed commit", async ({
     }, { timeout: 40000 }).toBe("COMPLETED");
     await page.goto(`/${locale}/studio/universes/${universeId}/ai?tab=scene`);
     await page.reload();
+    await page.getByLabel(ai.scene.episodeLabel).selectOption(story.id);
     await expect(page.getByRole("heading", { name: locale === "id" ? "Riwayat draft" : "Draft history" })).toBeVisible();
     await page.getByRole("button", { name: new RegExp(accepted.jobId.slice(0, 8)) }).click();
     const result = (await (await page.request.get(jobUrl)).json()).data.result;
