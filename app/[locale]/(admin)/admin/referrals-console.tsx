@@ -11,6 +11,7 @@ import { formatAppDateTime } from "@/lib/time/jakarta";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type messages from "@/messages/en.json";
 import { adminRequest } from "./admin-api";
+import { paymentModeLabel, referralStatusLabel } from "./admin-enum-labels";
 import { AdminEmpty, AdminHeading, AdminStatus } from "./admin-ui";
 import { useAdminReauth } from "./use-admin-reauth";
 import styles from "./admin.module.css";
@@ -59,6 +60,7 @@ export function AdminReferralsConsole({
   locale: Locale;
 }) {
   const router = useRouter();
+  const isId = locale === "id";
   const base = `/${locale}/admin/referrals`;
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [pending, setPending] = useState<{ id: string; action: "approve" | "reject"; code: string } | null>(null);
@@ -120,10 +122,10 @@ export function AdminReferralsConsole({
                       {copy.referralCode}: <code>{row.codeUsed}</code>
                     </strong>
                     <p className={styles.muted}>
-                      {formatAppDateTime(row.createdAt, locale)} · {row.paymentMode}
+                      {formatAppDateTime(row.createdAt, locale)} · {paymentModeLabel(row.paymentMode, isId)}
                     </p>
                   </div>
-                  <AdminStatus tone={statusTone(row.status)}>{row.status}</AdminStatus>
+                  <AdminStatus tone={statusTone(row.status)}>{referralStatusLabel(row.status, isId)}</AdminStatus>
                 </div>
 
                 <dl className={styles.sectionStack}>

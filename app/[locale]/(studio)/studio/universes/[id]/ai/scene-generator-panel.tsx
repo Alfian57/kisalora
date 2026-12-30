@@ -29,6 +29,22 @@ import { studioPath } from "@/modules/universe/preferences";
 import { ModelPicker } from "./model-picker";
 import css from "./ai-studio.module.css";
 
+const JOB_STATUS_KEYS = [
+  "QUEUED",
+  "PROCESSING",
+  "SAVING",
+  "COMPLETED",
+  "FAILED",
+  "CANCELLED",
+  "RECONCILIATION",
+] as const;
+type JobStatusKey = (typeof JOB_STATUS_KEYS)[number];
+const knownJobStatuses: ReadonlySet<string> = new Set(JOB_STATUS_KEYS);
+
+function isJobStatusKey(status: string): status is JobStatusKey {
+  return knownJobStatuses.has(status);
+}
+
 export type SceneGeneratorProps = {
   path: string;
   planCode: string;
@@ -511,7 +527,7 @@ export function SceneGeneratorPanel({
           <h3>{locale === "id" ? "Riwayat draft" : "Draft history"}</h3>
           {history.map((item) => <button key={item.id} type="button" className={css.btn} disabled={busy}
             onClick={() => { setBlueprint(null); setSaved(null); setBusy(true); setJob({ id: item.id, storyId }); }}>
-            {item.status} · {item.id.slice(0, 8)}
+            {isJobStatusKey(item.status) ? t(`status.${item.status}`) : item.status} · {item.id.slice(0, 8)}
           </button>)}
         </section>
       )}

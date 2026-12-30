@@ -17,6 +17,7 @@ import { enforceAccountCapacity, enforceCount, readEffectivePlan, type Transacti
 import { buildCreativeConfigFromPreset, getThemeStarterPack } from "./creative-config";
 import type { universeInput, universeListQuery, universeUpdate } from "./schemas";
 import { instantiateTemplate } from "./templates-apply";
+import type { TemplateOrigin } from "./template-contracts";
 import { seedVerdant } from "./verdant";
 import { lockVerifiedOwner } from "@/modules/credit/ledger";
 import { universeAccessCondition } from "./access";
@@ -134,16 +135,25 @@ export async function createUniverse(ownerId: string, input: z.infer<typeof univ
         ?? (resolvedPreset ? buildCreativeConfigFromPreset(resolvedPreset, presetLocale) : {});
       const pack = resolvedPreset ? getThemeStarterPack(resolvedPreset) : undefined;
       const presetGenre = pack ? (presetLocale === "id" ? pack.idCopy.genre : pack.en.genre) : "";
-      const [entry] = await tx.insert(universes).values({
-        ...details,
-        genre: details.genre || presetGenre,
-        creativeConfig: resolvedConfig,
-        ownerUserId: ownerId,
-      }).returning(fields);
-      if (folderId) await tx.insert(universePreferences).values({ userId: ownerId, universeId: entry.id, folderId });
+
+      let selectedTemplate: {
+        id: string;
+        scope: "personal" | "global";
+        ownerUserId: string | null;
+        sourceTemplateOrigin: TemplateOrigin;
+        sourceTemplateId: string | null;
+        snapshot: typeof projectTemplates.$inferSelect.snapshot;
+      } | undefined;
+      let sourceTemplateOrigin: TemplateOrigin = "original";
+      let sourceTemplateId: string | null = null;
+
       if (templateId) {
-        const [selectedTemplate] = await tx.select({
+        const [foundTemplate] = await tx.select({
           id: projectTemplates.id,
+          scope: projectTemplates.scope,
+          ownerUserId: projectTemplates.ownerUserId,
+          sourceTemplateOrigin: projectTemplates.sourceTemplateOrigin,
+          sourceTemplateId: projectTemplates.sourceTemplateId,
           snapshot: projectTemplates.snapshot,
         }).from(projectTemplates).where(and(
           eq(projectTemplates.id, templateId),
@@ -157,7 +167,32 @@ export async function createUniverse(ownerId: string, input: z.infer<typeof univ
             )`,
           ),
         )).limit(1);
-        if (!selectedTemplate) throw missing();
+        if (!foundTemplate) throw missing();
+        selectedTemplate = foundTemplate;
+        if (foundTemplate.scope === "global") {
+          sourceTemplateOrigin = "global_template";
+          sourceTemplateId = foundTemplate.id;
+        } else if (foundTemplate.ownerUserId !== ownerId) {
+          sourceTemplateOrigin = "marketplace_template";
+          sourceTemplateId = foundTemplate.id;
+        } else {
+          sourceTemplateOrigin = foundTemplate.sourceTemplateOrigin;
+          sourceTemplateId = foundTemplate.sourceTemplateId;
+        }
+      } else if (template !== "blank") {
+        sourceTemplateOrigin = "verdant";
+      }
+
+      const [entry] = await tx.insert(universes).values({
+        ...details,
+        genre: details.genre || presetGenre,
+        creativeConfig: resolvedConfig,
+        ownerUserId: ownerId,
+        sourceTemplateOrigin,
+        sourceTemplateId,
+      }).returning(fields);
+      if (folderId) await tx.insert(universePreferences).values({ userId: ownerId, universeId: entry.id, folderId });
+      if (selectedTemplate) {
         const { coverAssetId, masterStyleAssetId } = await instantiateTemplate(
           tx, ownerId, entry.id, selectedTemplate.id, selectedTemplate.snapshot, limits, written,
         );

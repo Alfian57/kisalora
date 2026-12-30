@@ -262,6 +262,7 @@ export default async function AdminSectionPage({ params, searchParams }: {
       const db = getDatabase();
       const isLogsTab = singleParam(search.tab) === "logs";
       const logPage = isLogsTab ? parsePageParam(search.page, 1) : 1;
+      const logCode = isLogsTab ? singleParam(search.code)?.trim().toUpperCase() || undefined : undefined;
       const logStatusRaw = singleParam(search.status);
       const logStatus = logStatusRaw === "RESERVED" || logStatusRaw === "REDEEMED" || logStatusRaw === "RELEASED" || logStatusRaw === "REFUNDED"
         ? logStatusRaw
@@ -270,6 +271,7 @@ export default async function AdminSectionPage({ params, searchParams }: {
       const [initialVouchers, initialLogsPage] = await Promise.all([
         listAdminVouchers(db),
         listVoucherRedemptionLogsPage(db, {
+          voucherCode: logCode,
           query: logQuery,
           status: logStatus,
           page: logPage,

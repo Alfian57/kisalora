@@ -190,7 +190,7 @@ bun run dev:all
 | **Mailpit Inbox (Dev Email)** | `http://127.0.0.1:8025` |
 | **Redis (Fail-Open)** | `127.0.0.1:6379` |
 
-For an optimized loopback production preview (web + worker), run `bun run start:all`. To run the worker standalone, use `bun run worker:dev`. Stop the containers when finished:
+For an optimized loopback production preview (web + worker) using your `env/.env.development` provider/URL settings, run `bun run start:all`. When `PAYMENT_PROVIDER_MODE=test` is enabled and you want to receive Dodo Payments test webhooks locally, run `bun run dodo:listen` (`dodo wh listen http://localhost:3000/api/webhooks/payment`) in a separate terminal. To run the worker standalone, use `bun run worker:dev`. Stop the containers when finished:
 
 ```bash
 docker compose --env-file env/.env.development -f compose.dev.yaml down
@@ -199,7 +199,7 @@ docker compose --env-file env/.env.development -f compose.dev.yaml down
 ### Seed Accounts, Sign-Up Flow & Sample Project
 
 - **Sign-up verification:** Register at `/en/sign-up` or `/id/sign-up` and enter the 10-minute verification code delivered to Mailpit (`http://127.0.0.1:8025`; resend cooldown: 2 minutes). Password reset emails deliver a signed reset link to Mailpit.
-- **Pre-verified dev seed accounts:** `kykyrizky57@gmail.com` (`user`) and `kisalorastudio@gmail.com` (`admin`) start with temporary local password `password` and enforce mandatory password rotation on first sign-in. Re-running seeds preserves rotated passwords.
+- **Pre-verified seed accounts:** `kykyrizky57@gmail.com` (`user`) and `kisalorastudio@gmail.com` (`admin`) are marked email-verified, start with initial password `password` across all environments, and enforce mandatory password rotation immediately after first sign-in. Re-running seeds preserves already-rotated passwords.
 - **Sample project:** Open Studio and select **Try a sample project** to create **The Verdant Archive** — a complete modern-fantasy short film with 3 characters (personas, relationships, master/accessory sheets), 3 mapped places, 5 world codex entries, an 8-shot storyboard, and a 47-second multi-track timeline ready to preview and render.
 - **Granting admin role locally:**
 

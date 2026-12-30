@@ -196,7 +196,7 @@ export default async function PublicPortfolioProjectPage({
 
       <div className={css.showcaseBodyGrid}>
         <div className={css.showcaseMainCol}>
-          <section className={css.panelCard} aria-labelledby="showcase-about">
+          <section className={`${css.panelCard} ${css.showcaseAboutCard}`} aria-labelledby="showcase-about">
             <h2 id="showcase-about">{t("aboutProject")}</h2>
             <p className={css.showcaseNarrative}>{data.entry.preview}</p>
             {data.entry.tags.length > 0 && (

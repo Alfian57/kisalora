@@ -1,0 +1,39 @@
+name: Setup Node and Bun runtime
+description: Install Node.js, Bun, and frozen workspace dependencies for CI jobs.
+
+inputs:
+  node:
+    description: "Whether to set up Node.js"
+    required: false
+    default: "true"
+  node-version:
+    description: "Node.js version"
+    required: false
+    default: "24"
+  bun-version:
+    description: "Bun version"
+    required: false
+    default: "1.4.5"
+  install-deps:
+    description: "Whether to run bun install --frozen-lockfile"
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node.js
+      if: ${{ inputs.node == 'true' }}
+      uses: actions/setup-node@v7
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Set up Bun
+      uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: ${{ inputs.bun-version }}
+
+    - name: Install dependencies
+      if: ${{ inputs.install-deps == 'true' }}
+      shell: bash
+      run: bun install --frozen-lockfile

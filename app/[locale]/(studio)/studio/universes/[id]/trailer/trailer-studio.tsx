@@ -4,12 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
-import { ConfirmationButton } from "@/app/confirmation-button";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
-import { StudioPagination } from "@/app/studio-pagination";
-import { formatAppDateTime } from "@/lib/time/jakarta";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import {
   TRAILER_PRESET_CATALOG,
@@ -20,21 +16,8 @@ import {
 } from "@/modules/trailer/contracts";
 import { studioPath } from "@/modules/universe/preferences";
 import css from "../production.module.css";
+import { TrailerHistoryPanel, type TrailerRow } from "./trailer-history";
 import trailer from "./trailer-studio.module.css";
-
-type TrailerRow = {
-  id: string;
-  title?: string;
-  storyId: string | null;
-  storyTitle: string | null;
-  storyDeleted?: boolean;
-  mode: string;
-  preset: string;
-  aspectRatio: string;
-  targetDurationSec: number;
-  status: string;
-  createdAt: string;
-};
 
 export function TrailerStudio({
   universeId,
@@ -149,20 +132,25 @@ export function TrailerStudio({
 
   return (
     <section className={`${css.workspace} ${trailer.workspace}`}>
-      <header className={css.tools}>
-        <Icon name="film" size={20} />
+      <header className={`${css.tools} ${trailer.toolbar}`}>
+        <Icon name="film" size={19} />
         <div className={trailer.headingGroup}>
           <h1>{heading}</h1>
           <p className={css.muted}>{t("subtitle", { name: universeName })}</p>
         </div>
         <span className={css.grow} />
-        <span className={trailer.mediaSummary}>{t("mediaReady", { visuals: visualCount, audio: audioCount })}</span>
+        <span className={trailer.mediaSummary}>
+          <Icon name="layers" size={14} />
+          <span>{t("mediaReady", { visuals: visualCount, audio: audioCount })}</span>
+        </span>
       </header>
 
       <div className={trailer.layout}>
-        <form className={`${css.panel} ${trailer.card}`} onSubmit={handleGenerate}>
+        <form className={trailer.formCard} onSubmit={handleGenerate}>
           <div className={trailer.presetGroup}>
-            <FieldCaption required>{t("presetLabel")}</FieldCaption>
+            <div className={trailer.sectionLabel}>
+              <FieldCaption required>{t("presetLabel")}</FieldCaption>
+            </div>
             <div className={trailer.presets} role="group" aria-label={t("presetLabel")}>
               {TRAILER_PRESET_CATALOG.map((item) => {
                 const selected = preset === item.code;
@@ -181,79 +169,94 @@ export function TrailerStudio({
                       }
                     }}
                   >
-                    <strong>{isId ? item.labelId : item.labelEn}</strong>
-
+                    <span className={trailer.presetTop}>
+                      <strong>{isId ? item.labelId : item.labelEn}</strong>
+                      {selected && <Icon name="check" size={14} />}
+                    </span>
+                    <span className={trailer.presetMeta}>
+                      {item.defaultAspectRatio} · {item.defaultDurationSec}s
+                    </span>
                   </button>
                 );
               })}
             </div>
-            {selectedPreset && <p className={trailer.hint}>{isId ? selectedPreset.descriptionId : selectedPreset.descriptionEn}</p>}
+            {selectedPreset && (
+              <div className={trailer.hint}>
+                <Icon name="sparkles" size={14} />
+                <p>{isId ? selectedPreset.descriptionId : selectedPreset.descriptionEn}</p>
+              </div>
+            )}
           </div>
 
-          <div className={trailer.fields}>
-            <label>
-              <FieldCaption required>{t("modeLabel")}</FieldCaption>
-              <select required value={mode} disabled={busy} onChange={(e) => setMode(e.target.value as TrailerMode)}>
-                <option value="remix_existing">{t("modes.remix_existing")}</option>
-                <option value="generate_fresh">{t("modes.generate_fresh")}</option>
-              </select>
-            </label>
+          <div className={trailer.sectionDivider}>
+            <div className={trailer.fields}>
+              <label>
+                <FieldCaption required>{t("modeLabel")}</FieldCaption>
+                <select required value={mode} disabled={busy} onChange={(e) => setMode(e.target.value as TrailerMode)}>
+                  <option value="remix_existing">{t("modes.remix_existing")}</option>
+                  <option value="generate_fresh">{t("modes.generate_fresh")}</option>
+                </select>
+              </label>
 
-            <label>
-              <FieldCaption required>{t("aspectLabel")}</FieldCaption>
-              <select required value={aspectRatio} disabled={busy || autoMode} onChange={(e) => setAspectRatio(e.target.value as TrailerAspectRatio)}>
-                {trailerAspectRatios.map((r) => (
-                  <option key={r} value={r}>{r}</option>
-                ))}
-              </select>
-            </label>
+              <label>
+                <FieldCaption required>{t("aspectLabel")}</FieldCaption>
+                <select required value={aspectRatio} disabled={busy || autoMode} onChange={(e) => setAspectRatio(e.target.value as TrailerAspectRatio)}>
+                  {trailerAspectRatios.map((r) => (
+                    <option key={r} value={r}>{r}</option>
+                  ))}
+                </select>
+              </label>
 
-            <label>
-              <FieldCaption required>{t("durationLabel")}</FieldCaption>
-              <input placeholder="15"
-                type="number"
-                required
-                min={10}
-                max={60}
-                value={targetDurationSec}
-                disabled={busy || autoMode}
-                onChange={(e) => setTargetDurationSec(Math.max(10, Math.min(60, Number(e.target.value) || 15)))}
-              />
-            </label>
+              <label>
+                <FieldCaption required>{t("durationLabel")}</FieldCaption>
+                <input
+                  placeholder="15"
+                  type="number"
+                  required
+                  min={10}
+                  max={60}
+                  value={targetDurationSec}
+                  disabled={busy || autoMode}
+                  onChange={(e) => setTargetDurationSec(Math.max(10, Math.min(60, Number(e.target.value) || 15)))}
+                />
+              </label>
+            </div>
           </div>
 
-          <div className={trailer.fields}>
-            <label>
-              <FieldCaption>{t("taglineLabel")}</FieldCaption>
-              <input
-                maxLength={160}
-                value={tagline}
-                disabled={busy}
-                placeholder={t("taglinePlaceholder")}
-                onChange={(e) => setTagline(e.target.value)}
-              />
-            </label>
-            <label>
-              <FieldCaption>{t("ctaLabel")}</FieldCaption>
-              <input
-                maxLength={80}
-                value={ctaText}
-                disabled={busy}
-                placeholder={t("ctaPlaceholder")}
-                onChange={(e) => setCtaText(e.target.value)}
-              />
-            </label>
-          </div>
+          <div className={trailer.sectionDivider}>
+            <div className={trailer.copyFields}>
+              <label>
+                <FieldCaption>{t("taglineLabel")}</FieldCaption>
+                <input
+                  maxLength={160}
+                  value={tagline}
+                  disabled={busy}
+                  placeholder={t("taglinePlaceholder")}
+                  onChange={(e) => setTagline(e.target.value)}
+                />
+              </label>
+              <label>
+                <FieldCaption>{t("ctaLabel")}</FieldCaption>
+                <input
+                  maxLength={80}
+                  value={ctaText}
+                  disabled={busy}
+                  placeholder={t("ctaPlaceholder")}
+                  onChange={(e) => setCtaText(e.target.value)}
+                />
+              </label>
+            </div>
 
-          {stories.length > 0 && (
-            <label>
-              <FieldCaption>{t("sourceStoryLabel")}</FieldCaption>
-              <select value={sourceStoryId} disabled={busy} onChange={(e) => setSourceStoryId(e.target.value)}>
-                <option value="">{t("allProjectMedia")}</option>
-                {stories.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
-              </select>
-            </label>
-          )}
+            {stories.length > 0 && (
+              <label>
+                <FieldCaption>{t("sourceStoryLabel")}</FieldCaption>
+                <select value={sourceStoryId} disabled={busy} onChange={(e) => setSourceStoryId(e.target.value)}>
+                  <option value="">{t("allProjectMedia")}</option>
+                  {stories.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
+                </select>
+              </label>
+            )}
+          </div>
 
           <div className={trailer.toggles}>
             <label className={trailer.toggleRow}>
@@ -267,77 +270,31 @@ export function TrailerStudio({
           </div>
 
           <div className={trailer.actions}>
-            <button type="submit" className={css.primary} disabled={!editable || busy}>
-              <Icon name="sparkles" size={15} />
-              {busy ? t("generating") : t("generateAction")}
-            </button>
             {lastCreatedStoryId && (
-              <>
+              <div className={trailer.resultLinks}>
                 <Link className={css.btn} href={studioPath(path, "edit", lastCreatedStoryId)}>
                   <Icon name="scissors" size={14} />{t("openInSequencer")}
                 </Link>
                 <Link className={css.btn} href={studioPath(path, "storyboard", lastCreatedStoryId)}>
                   <Icon name="storyboard" size={14} />{t("openStoryboard")}
                 </Link>
-              </>
+              </div>
             )}
+            <button type="submit" className={`${css.primary} ${trailer.submitBtn}`} disabled={!editable || busy}>
+              <Icon name="sparkles" size={15} />
+              {busy ? t("generating") : t("generateAction")}
+            </button>
           </div>
         </form>
 
-        <section className={`${css.panel} ${trailer.card}`}>
-          <h2 className={trailer.historyTitle}>{t("historyTitle")} ({Math.max(pagination.total, trailers.length)})</h2>
-          {trailers.length === 0 ? (
-            <StudioHubEmpty embedded headingLevel={3} icon="film" title={t("historyTitle")} description={t("historyEmpty")} />
-          ) : (
-            <>
-              <div className={trailer.historyList}>
-                {trailers.map((item) => (
-                  <article key={item.id} className={trailer.historyItem}>
-                    <div className={css.row}>
-                      <strong>{item.storyTitle ?? item.title ?? item.preset}</strong>
-                      <span className={`${css.muted} ${trailer.historyMeta}`}>
-                        {item.aspectRatio} · {item.targetDurationSec}s
-                      </span>
-                    </div>
-                    <small className={css.muted}>{formatAppDateTime(item.createdAt, isId ? "id" : "en")}</small>
-                    {item.storyDeleted && (
-                      <small className={css.muted} role="status">{t("storyDeletedBadge")}</small>
-                    )}
-                    <div className={`${css.row} ${trailer.historyActions}`}>
-                      {item.storyId && !item.storyDeleted && (
-                        <>
-                          <Link className={css.btn} href={studioPath(path, "edit", item.storyId)}>
-                            <Icon name="scissors" size={13} />{t("openInSequencer")}
-                          </Link>
-                          <Link className={css.btn} href={studioPath(path, "storyboard", item.storyId)}>
-                            <Icon name="storyboard" size={13} />{t("openStoryboard")}
-                          </Link>
-                        </>
-                      )}
-                      {editable && (
-                        <ConfirmationButton
-                          className={css.btn}
-                          label={t("deleteHistory")}
-                          message={t("deleteHistoryConfirm")}
-                          subject={item.storyTitle ?? item.title ?? item.preset}
-                          onConfirm={() => handleDelete(item.id)}
-                        />
-                      )}
-                    </div>
-                  </article>
-                ))}
-              </div>
-              <StudioPagination
-                compact
-                page={pagination.page}
-                totalPages={pagination.totalPages}
-                total={pagination.total}
-                pageSize={pagination.limit}
-                itemCount={trailers.length}
-              />
-            </>
-          )}
-        </section>
+        <TrailerHistoryPanel
+          path={path}
+          isId={isId}
+          editable={editable}
+          trailers={trailers}
+          pagination={pagination}
+          onDelete={handleDelete}
+        />
       </div>
     </section>
   );

@@ -3,6 +3,12 @@
 import { usePathname } from "next/navigation";
 import { Toaster } from "sonner";
 import { Icon } from "@/app/studio-icon";
+import { routing } from "@/i18n/routing";
+
+function hasFloatingSupportChat(pathname: string) {
+  const normalized = pathname.replace(/\/+$/, "") || "/";
+  return normalized === "/" || routing.locales.some((locale) => normalized === `/${locale}`);
+}
 
 export function StudioToaster({
   regionLabel,
@@ -12,7 +18,7 @@ export function StudioToaster({
   dismissLabel: string;
 }) {
   const pathname = usePathname() ?? "";
-  const isWorkspace = /\/(?:studio|admin)(?:\/|$)/.test(pathname);
+  const hasSupportChat = hasFloatingSupportChat(pathname);
 
   return (
     <Toaster
@@ -44,8 +50,8 @@ export function StudioToaster({
         ),
         close: <Icon name="close" size={12} />,
       }}
-      mobileOffset={isWorkspace ? { bottom: 16, right: 14, left: 14 } : { bottom: 74, right: 14, left: 14 }}
-      offset={isWorkspace ? { bottom: 20, right: 20 } : { bottom: 86, right: 22 }}
+      mobileOffset={hasSupportChat ? { bottom: 74, right: 14, left: 14 } : { bottom: 16, right: 14, left: 14 }}
+      offset={hasSupportChat ? { bottom: 86, right: 22 } : { bottom: 20, right: 20 }}
       position="bottom-right"
       theme="dark"
       toastOptions={{

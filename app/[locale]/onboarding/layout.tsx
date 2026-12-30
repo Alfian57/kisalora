@@ -27,15 +27,15 @@ async function OnboardingGate({ children }: { children: ReactNode }) {
       </main>
     );
   }
-  return <main style={{ padding: "2rem 1.25rem", minHeight: "100dvh" }}>{children}</main>;
+  return <main>{children}</main>;
 }
 
 export default async function OnboardingLayout({ children }: { children: ReactNode }) {
   const [locale, messages] = await Promise.all([getLocale(), getMessages()]);
-  const { studio, passwordChange, onboardingPage } = messages;
+  const { studio, passwordChange, onboardingPage, navigation } = messages;
   return (
     <div className={styles.studio} data-studio="">
-      <NextIntlClientProvider locale={locale} messages={{ studio, passwordChange, onboardingPage }}>
+      <NextIntlClientProvider locale={locale} messages={{ studio, passwordChange, onboardingPage, navigation }}>
         <Suspense fallback={<PageLoading label={studio.loading} />}>
           <OnboardingGate>{children}</OnboardingGate>
         </Suspense>

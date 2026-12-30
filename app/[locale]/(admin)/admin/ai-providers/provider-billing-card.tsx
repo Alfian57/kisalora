@@ -1,5 +1,6 @@
 "use client";
 
+import { Icon } from "@/app/studio-icon";
 import workspace from "@/app/workspace.module.css";
 import { formatAppDate } from "@/lib/time/jakarta";
 import type { AdminProviderSnapshot } from "@/modules/admin/ai-providers";
@@ -31,11 +32,13 @@ function BudgetMeter({
   return (
     <div className={styles.budgetMeter}>
       <div className={styles.budgetMeterHead}>
-        <span>{label}</span>
-        <span>
+        <span className={styles.budgetMeterLabel}>{label}</span>
+        <span className={styles.budgetMeterValues}>
           <strong>{formatUsd(total)}</strong>
-          {" / "}
-          {limit ? formatUsd(limit) : (isId ? "Belum diatur" : "Not set")}
+          <span className={styles.muted}>
+            {" / "}
+            {limit ? formatUsd(limit) : (isId ? "Belum diatur" : "Not set")}
+          </span>
         </span>
       </div>
       <div className={styles.budgetMeterTrack} aria-hidden="true">
@@ -45,9 +48,10 @@ function BudgetMeter({
           style={{ width: `${pct}%` }}
         />
       </div>
-      <small className={styles.muted}>
-        {isId ? "Tercatat" : "Committed"}: {formatUsd(committed)} · {isId ? "Reservasi aktif" : "Reserved"}: {formatUsd(reserved)}
-      </small>
+      <div className={styles.budgetMeterFoot}>
+        <span>{isId ? "Tercatat" : "Committed"}: {formatUsd(committed)}</span>
+        <span>{isId ? "Reservasi aktif" : "Reserved"}: {formatUsd(reserved)}</span>
+      </div>
     </div>
   );
 }
@@ -65,10 +69,11 @@ export function ProviderBillingCard({
 
   return (
     <section className={`${workspace.panel} ${styles.panelCard}`}>
-      <header className={styles.panelHeader}>
-        <div>
-          <h3 className={`${workspace.cardTitle} ${styles.cardTitleReset}`}>
-            {isId ? "Billing & Pengendalian Anggaran" : "Billing & Budget Guardrails"}
+      <header className={styles.aiCardHeader}>
+        <div className={styles.aiCardIntro}>
+          <h3 className={styles.aiCardTitle}>
+            <Icon name="wallet" size={17} />
+            <span>{isId ? "Billing & Pengendalian Anggaran" : "Billing & Budget Guardrails"}</span>
           </h3>
           <p className={styles.cardSubtext}>
             {isCreditPool
@@ -76,63 +81,62 @@ export function ProviderBillingCard({
               : (isId ? "Tagihan postpaid (pay-as-you-go) — dikendalikan ketat oleh batas anggaran server Kisalora." : "Postpaid pay-as-you-go billing — strictly capped server-side by Kisalora budget guardrails.")}
           </p>
         </div>
-        <div className={styles.statusGroup}>
+        <div className={styles.aiCardActions}>
           <AdminStatus tone={isCreditPool ? "success" : "warning"}>
             {isCreditPool ? (isId ? "Pool Kredit" : "Credit Pool") : "Postpaid"}
           </AdminStatus>
+          <span className={styles.aiModeSep} aria-hidden="true">·</span>
           <AdminStatus tone="neutral">
             {models.enabled} / {models.total} {isId ? "model aktif" : "models enabled"}
           </AdminStatus>
         </div>
       </header>
 
-      {isCreditPool && activeKey && (
-        <dl className={styles.voucherStatsGrid}>
-          <div>
+      {isCreditPool ? (
+        <dl className={styles.aiKpiGrid}>
+          <div className={styles.aiKpiTile}>
             <dt>{isId ? "Paket ElevenLabs" : "ElevenLabs Tier"}</dt>
-            <dd>{activeKey.cachedTier ?? "—"}</dd>
+            <dd>{activeKey?.cachedTier ?? "—"}</dd>
           </div>
-          <div>
+          <div className={styles.aiKpiTile}>
             <dt>{isId ? "Sisa Kredit Provider" : "Provider Credits Left"}</dt>
             <dd>
-              {activeKey.cachedRemainingCredits !== null
+              {activeKey && activeKey.cachedRemainingCredits !== null
                 ? activeKey.cachedRemainingCredits.toLocaleString(isId ? "id-ID" : "en-US")
                 : "—"}
-              {activeKey.cachedCreditLimit !== null
+              {activeKey && activeKey.cachedCreditLimit !== null
                 ? ` / ${activeKey.cachedCreditLimit.toLocaleString(isId ? "id-ID" : "en-US")}`
                 : ""}
             </dd>
           </div>
-          <div>
+          <div className={styles.aiKpiTile}>
             <dt>{isId ? "Reset Berikutnya" : "Next Reset"}</dt>
             <dd>
-              {activeKey.cachedNextResetAt
+              {activeKey?.cachedNextResetAt
                 ? formatAppDate(activeKey.cachedNextResetAt, isId ? "id" : "en")
                 : "—"}
             </dd>
           </div>
-          <div>
-            <dt>{isId ? "Batas per Job" : "Max Cost / Job"}</dt>
-            <dd>{formatUsd(spend.maxJobMicroUsd)}</dd>
-          </div>
-        </dl>
-      )}
-
-      {!isCreditPool && (
-        <dl className={styles.voucherStatsGrid}>
-          <div>
+          <div className={styles.aiKpiTile}>
             <dt>{isId ? "Batas Maks / Job" : "Max Cost / Job"}</dt>
             <dd>{formatUsd(spend.maxJobMicroUsd)}</dd>
           </div>
-          <div>
+        </dl>
+      ) : (
+        <dl className={styles.aiKpiGrid}>
+          <div className={styles.aiKpiTile}>
+            <dt>{isId ? "Batas Maks / Job" : "Max Cost / Job"}</dt>
+            <dd>{formatUsd(spend.maxJobMicroUsd)}</dd>
+          </div>
+          <div className={styles.aiKpiTile}>
             <dt>{isId ? "Hari Ini (Total)" : "Today (Total)"}</dt>
             <dd>{formatUsd(spend.todayCommittedMicroUsd + spend.todayReservedMicroUsd)}</dd>
           </div>
-          <div>
+          <div className={styles.aiKpiTile}>
             <dt>{isId ? "Bulan Ini (Total)" : "This Month (Total)"}</dt>
             <dd>{formatUsd(spend.monthCommittedMicroUsd + spend.monthReservedMicroUsd)}</dd>
           </div>
-          <div>
+          <div className={styles.aiKpiTile}>
             <dt>{isId ? "Region Aktif" : "Active Region"}</dt>
             <dd><code className={styles.tableMono}>{config.region}</code></dd>
           </div>

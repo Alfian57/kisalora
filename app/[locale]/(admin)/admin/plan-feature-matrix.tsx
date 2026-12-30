@@ -85,8 +85,8 @@ export function PlanFeatureMatrix({ plans, copy }: { plans: AdminPlanVersion[]; 
 
   return (
     <section aria-labelledby="admin-feature-matrix" className={`${workspace.panel} ${styles.matrixPanel}`}>
-      <header className={styles.panelHeader}>
-        <div>
+      <header className={styles.matrixHeader}>
+        <div className={styles.matrixIntro}>
           <h2 id="admin-feature-matrix" className={styles.sectionTitle}>{copy.featureMatrixTitle}</h2>
           <p className={styles.cardSubtext}>{copy.featureMatrixDescription}</p>
         </div>

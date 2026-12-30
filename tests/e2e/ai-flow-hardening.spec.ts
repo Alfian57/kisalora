@@ -9,6 +9,7 @@ import { createVerifiedUser, deleteFixtureUsers, projectLocale } from "./fixture
 test("onboarding choice, durable scene generation and reviewed commit", async ({ page }, info) => {
   const locale = projectLocale(info);
   const copy = locale === "id" ? id : en;
+  const ai = locale === "id" ? aiId : aiEn;
   const owner = await createVerifiedUser({ locale, freshOnboarding: true, plan: "creator", grantCredits: 50 });
   try {
     await page.goto(`/${locale}/sign-in`);
@@ -16,11 +17,12 @@ test("onboarding choice, durable scene generation and reviewed commit", async ({
     await page.getByLabel(copy.auth.password).and(page.locator("input")).fill(owner.password);
     await page.getByRole("button", { name: copy.auth.pages["sign-in"].submit }).click();
     await expect(page).toHaveURL(new RegExp(`/${locale}/onboarding$`));
-    await page.getByLabel(copy.onboardingPage.starterBlank).check();
-    await page.getByPlaceholder(copy.onboardingPage.projectNamePlaceholder).fill("Flow check");
     await page.getByRole("button", { name: copy.onboardingPage.continueButton }).click();
-    await expect(page).toHaveURL(/\/studio\/universes\/[a-f0-9-]{36}$/);
-    const universeId = new URL(page.url()).pathname.split("/").at(-1)!;
+    await expect(page).toHaveURL(new RegExp(`/${locale}/studio$`));
+    const projectLink = page.locator("main a[href*='/studio/universes/']").first();
+    await expect(projectLink).toBeVisible();
+    const projectHref = (await projectLink.getAttribute("href")) ?? "";
+    const universeId = new URL(projectHref, page.url()).pathname.split("/").at(-1)!;
     const headers = { Origin: new URL(page.url()).origin };
     const created = await page.request.post(`/api/v1/universes/${universeId}/stories`, {
       headers, data: { title: "A new episode", synopsis: "A traveler crosses a bridge." },
@@ -47,6 +49,7 @@ test("onboarding choice, durable scene generation and reviewed commit", async ({
     }, { timeout: 40000 }).toBe("COMPLETED");
     await page.goto(`/${locale}/studio/universes/${universeId}/ai?tab=scene`);
     await page.reload();
+    await page.getByLabel(ai.scene.episodeLabel).selectOption(story.id);
     await expect(page.getByRole("heading", { name: locale === "id" ? "Riwayat draft" : "Draft history" })).toBeVisible();
     await page.getByRole("button", { name: new RegExp(accepted.jobId.slice(0, 8)) }).click();
     const result = (await (await page.request.get(jobUrl)).json()).data.result;

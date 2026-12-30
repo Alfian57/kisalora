@@ -8,12 +8,16 @@ import { eq } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import { user } from "@/db/schema";
 import { accountCanChangePassword, requireAuthenticatedAccount } from "@/lib/auth/session";
+import { createLogger } from "@/lib/logger";
 import { readUsage } from "@/modules/credit/usage";
 import { userAvatarUrl } from "@/modules/asset/avatar";
 import { getStudioSidebarData, type StudioSidebarData } from "@/modules/universe/hub";
+import { ensureWelcomeSampleProject } from "@/modules/universe/onboarding";
 import { ForcedPasswordChangeDialog } from "@/app/password-change/forced-password-change-dialog";
 import { StudioRoot, type StudioAccount } from "./studio/chrome/studio-root";
 import styles from "./studio/chrome/studio.module.css";
+
+const log = createLogger("studio");
 
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
@@ -43,18 +47,36 @@ async function AccountWorkspace({ children }: { children: ReactNode }) {
       {children}
     </StudioRoot>;
   }
-  const [usage, canChangePassword, sidebar, userRow] = await Promise.all([
-    readUsage(getDatabase(), account.id),
+  const db = getDatabase();
+  const [userRow] = await db
+    .select({
+      tourState: user.tourState,
+      onboardingCompletedAt: user.onboardingCompletedAt,
+      sampleProjectSeededAt: user.sampleProjectSeededAt,
+    })
+    .from(user)
+    .where(eq(user.id, account.id))
+    .limit(1);
+
+  if (userRow?.onboardingCompletedAt && !userRow.sampleProjectSeededAt) {
+    await ensureWelcomeSampleProject(account.id, locale).catch((err) => {
+      log.warn("Auto-seeding welcome sample project failed", {
+        error: err instanceof Error ? err.message.slice(0, 160) : String(err).slice(0, 160),
+      });
+    });
+  }
+
+  const [usage, canChangePassword, sidebar] = await Promise.all([
+    readUsage(db, account.id),
     accountCanChangePassword(account.id),
     getStudioSidebarData(account.id),
-    getDatabase().select({ tourState: user.tourState }).from(user).where(eq(user.id, account.id)).limit(1),
   ]);
   return <StudioRoot account={{
     name: account.name, avatarUrl: userAvatarUrl(account.id, account.image),
     canChangePassword, plan: usage.plan, credits: usage.available, mock: usage.mock,
     projects: usage.projectCount, projectLimit: usage.projectLimit,
     storage: usage.storageBytes + usage.reservedStorageBytes, storageLimit: usage.storageLimitBytes,
-    tourState: userRow[0]?.tourState ?? {},
+    tourState: userRow?.tourState ?? {},
   }} sidebar={sidebar}>{children}</StudioRoot>;
 }
 

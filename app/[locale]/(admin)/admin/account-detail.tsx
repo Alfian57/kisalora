@@ -11,6 +11,7 @@ import type { Locale } from "@/i18n/routing";
 import { AdminHeading, AdminNumberInput, AdminStatus } from "./admin-ui";
 import { formatAdminQuantity } from "./admin-format";
 import { adminRequest } from "./admin-api";
+import { paymentModeLabel } from "./admin-enum-labels";
 import { AccountLedger } from "./account-ledger";
 import type { AdminAccount } from "./admin-types";
 import type { listAccountBanHistory } from "@/modules/account/moderation";
@@ -260,7 +261,7 @@ function AccountCard({ account, copy, locale, refresh }: {
           </div>
           <div className={styles.accountSummaryCard}>
             <dt>{copy.paymentModeLabel}</dt>
-            <dd>{account.paymentMode}</dd>
+            <dd>{paymentModeLabel(account.paymentMode, locale === "id")}</dd>
           </div>
           <div className={styles.accountSummaryCard}>
             <dt>{copy.periodEnd}</dt>

@@ -16,6 +16,7 @@ import {
 import { ApiError } from "@/lib/api-error";
 import { invalidateCacheTags } from "@/lib/cache/cache-service";
 import { CacheTag } from "@/lib/cache/tags";
+import { getPaymentProviderMode, paymentAvailable } from "@/lib/config";
 import { recordConfigAudit } from "@/modules/admin/audit-writer";
 import { dodoClient } from "@/modules/billing/dodo-provider";
 import { releaseGeneration } from "@/modules/generation/service";
@@ -55,7 +56,45 @@ export async function getAccountBanContext(userId: string, includeLatest = false
   const [appeal] = await db.select().from(accountBanAppeals).where(eq(accountBanAppeals.banId, ban.id)).limit(1);
   const result = appeal ? appealDto(appeal) : null;
   if (!activeBan && result?.status === "pending") result.status = "closed";
-  return { ban, active: Boolean(activeBan), appeal: result };
+
+  const providerMode = getPaymentProviderMode();
+  const billingMode = providerMode === "test" || providerMode === "live" ? providerMode : "mock";
+  const dodoEnabled = (providerMode === "test" || providerMode === "live") && paymentAvailable();
+  const [subscription] = activeBan
+    ? await db
+        .select({
+          periodStart: mockSubscriptions.periodStart,
+          periodEnd: mockSubscriptions.periodEnd,
+          endedAt: mockSubscriptions.endedAt,
+          cancelAtPeriodEnd: mockSubscriptions.cancelAtPeriodEnd,
+          providerCustomerId: mockSubscriptions.providerCustomerId,
+          providerSubscriptionId: mockSubscriptions.providerSubscriptionId,
+        })
+        .from(mockSubscriptions)
+        .where(and(eq(mockSubscriptions.ownerUserId, userId), eq(mockSubscriptions.paymentMode, billingMode)))
+        .limit(1)
+    : [];
+  const now = new Date();
+  const canCancelSubscription = Boolean(
+    paymentAvailable()
+      && subscription
+      && !subscription.endedAt
+      && subscription.periodStart <= now
+      && subscription.periodEnd > now
+      && !subscription.cancelAtPeriodEnd
+      && (billingMode === "mock" || Boolean(subscription.providerSubscriptionId)),
+  );
+  const canOpenBillingPortal = Boolean(
+    dodoEnabled
+      && (subscription?.providerCustomerId || subscription?.providerSubscriptionId),
+  );
+
+  return {
+    ban,
+    active: Boolean(activeBan),
+    appeal: result,
+    selfService: { canCancelSubscription, canOpenBillingPortal },
+  };
 }
 
 async function lockCustomer(tx: Transaction, userId: string) {

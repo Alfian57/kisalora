@@ -203,7 +203,9 @@ export async function expireAndReadCredit(tx: Transaction, ownerId: string, now:
 function grantOrder(a: GrantBalance, b: GrantBalance) {
   const expiryA = a.expiresAt?.getTime() ?? Number.MAX_SAFE_INTEGER;
   const expiryB = b.expiresAt?.getTime() ?? Number.MAX_SAFE_INTEGER;
-  return expiryA - expiryB || Number(a.source === "TOPUP") - Number(b.source === "TOPUP")
+  const isProtectedA = a.source === "TOPUP" || a.source === "MARKETPLACE";
+  const isProtectedB = b.source === "TOPUP" || b.source === "MARKETPLACE";
+  return expiryA - expiryB || Number(isProtectedA) - Number(isProtectedB)
     || a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id);
 }
 
@@ -213,7 +215,7 @@ export async function reserveCredits(
 ) {
   const balances = await expireAndReadCredit(tx, ownerId, now);
   const grants = balances.grants.filter((grant) => {
-    if (onlyPurchased && grant.source !== "TOPUP") return false;
+    if (onlyPurchased && grant.source !== "TOPUP" && grant.source !== "MARKETPLACE") return false;
     if (excludeWelcome && grant.source === "WELCOME") return false;
     return true;
   });

@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { FieldCaption } from "@/app/form-fields";
@@ -23,7 +22,6 @@ export function VerificationForm({ copy, email, retryAt, now, locale }: {
   now: number;
   locale: string;
 }) {
-  const router = useRouter();
   const hydrated = useHydrated();
   const [deadline, setDeadline] = useState(retryAt);
   const [currentTime, setCurrentTime] = useState(now);
@@ -48,6 +46,7 @@ export function VerificationForm({ copy, email, retryAt, now, locale }: {
     setError("");
     setStatus("");
     setBusy(true);
+    let navigating = false;
     try {
       const result = await fetch(base + "/" + action, {
         method: "POST",
@@ -72,8 +71,8 @@ export function VerificationForm({ copy, email, retryAt, now, locale }: {
         return;
       }
       if (action === "verify") {
-        router.replace(verifyResult.parse(payload).data.destination);
-        router.refresh();
+        navigating = true;
+        window.location.assign(verifyResult.parse(payload).data.destination);
       } else {
         setCurrentTime(Date.now());
         setDeadline(resendResult.parse(payload).data.retryAt);
@@ -82,7 +81,7 @@ export function VerificationForm({ copy, email, retryAt, now, locale }: {
     } catch {
       setError(copy.requestFailed);
     } finally {
-      setBusy(false);
+      if (!navigating) setBusy(false);
     }
   }
 

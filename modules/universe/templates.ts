@@ -8,11 +8,13 @@ import { cachedRead, invalidateCacheTags } from "@/lib/cache/cache-service";
 import { CacheTag } from "@/lib/cache/tags";
 import { copyUniverseAssetToTemplate, removeTemplateStorage } from "@/modules/asset/storage";
 import { lockVerifiedOwner } from "@/modules/credit/ledger";
+import { detectVerdantSnapshotSignature } from "@/modules/marketplace/origin-guard";
 import { enforceAccountCapacity, readEffectivePlan } from "@/modules/plans/entitlements";
 import {
   type AdminCreateTemplateInput,
   type AdminUpdateTemplateInput,
   type SaveTemplateInput,
+  type TemplateOrigin,
   type TemplateSummary,
   type UpdateTemplateInput,
 } from "./template-contracts";
@@ -23,6 +25,7 @@ const MAX_PERSONAL_TEMPLATES = 20;
 const summaryFields = {
   id: projectTemplates.id,
   scope: projectTemplates.scope,
+  sourceTemplateOrigin: projectTemplates.sourceTemplateOrigin,
   name: projectTemplates.name,
   description: projectTemplates.description,
   genre: projectTemplates.genre,
@@ -38,6 +41,7 @@ const summaryFields = {
 function toSummary(row: {
   id: string;
   scope: "personal" | "global";
+  sourceTemplateOrigin: TemplateOrigin;
   name: string;
   description: string;
   genre: string;
@@ -52,6 +56,7 @@ function toSummary(row: {
   return {
     id: row.id,
     scope: row.scope,
+    sourceTemplateOrigin: row.sourceTemplateOrigin,
     name: row.name,
     description: row.description,
     genre: row.genre,
@@ -117,7 +122,12 @@ export async function saveUniverseAsTemplate(ownerId: string, input: SaveTemplat
     return await getDatabase().transaction(async (tx) => {
       await lockVerifiedOwner(tx, ownerId);
 
-      const [project] = await tx.select({ id: universes.id, ownerUserId: universes.ownerUserId })
+      const [project] = await tx.select({
+        id: universes.id,
+        ownerUserId: universes.ownerUserId,
+        sourceTemplateOrigin: universes.sourceTemplateOrigin,
+        sourceTemplateId: universes.sourceTemplateId,
+      })
         .from(universes)
         .where(and(
           eq(universes.id, input.universeId),
@@ -146,10 +156,19 @@ export async function saveUniverseAsTemplate(ownerId: string, input: SaveTemplat
         await copyUniverseAssetToTemplate(ownerId, input.universeId, templateId, media.assetType, media.id);
       }
 
+      const derivedOrigin: TemplateOrigin =
+        project.sourceTemplateOrigin !== "original"
+          ? project.sourceTemplateOrigin
+          : detectVerdantSnapshotSignature(captured.snapshot)
+            ? "verdant"
+            : "original";
+
       const [created] = await tx.insert(projectTemplates).values({
         id: templateId,
         ownerUserId: ownerId,
         scope: "personal",
+        sourceTemplateOrigin: derivedOrigin,
+        sourceTemplateId: project.sourceTemplateId,
         name: input.name,
         description: input.description || captured.defaultDescription,
         genre: input.genre || captured.defaultGenre,

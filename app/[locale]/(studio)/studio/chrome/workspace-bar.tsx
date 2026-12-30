@@ -20,7 +20,7 @@ function localePath(path: string, locale: Locale) {
 }
 
 export function WorkspaceBar({ base, brandLabel, name, avatarUrl, accountLabel, canChangePassword, persistLocale = false,
-  project = false, sidebar, collapseButton, toggle, accountLinks, tools, children, signOutMessage }: {
+  project = false, sidebar, collapseButton, toggle, accountLinks, tools, center, children, signOutMessage }: {
   base: string;
   brandLabel: string;
   name: string;
@@ -34,6 +34,7 @@ export function WorkspaceBar({ base, brandLabel, name, avatarUrl, accountLabel, 
   toggle?: ReactNode;
   accountLinks: ReactNode;
   tools?: ReactNode;
+  center?: ReactNode;
   children?: ReactNode;
   signOutMessage?: string;
 }) {
@@ -78,9 +79,7 @@ export function WorkspaceBar({ base, brandLabel, name, avatarUrl, accountLabel, 
     }
   }
 
-  return <header className={styles.bar} data-project={project} data-hub-sidebar={Boolean(sidebar)}
-    data-sidebar-collapsed={sidebar?.collapsed ?? false}>
-    {toggle}
+  const brandSlot = (
     <div className={styles.brandRail}>
       <Link href={base} className={styles.brand} data-workspace-brand="" aria-label={`Kisalora · ${brandLabel}`}>
         <Image alt="" src={logo} width={32} height={32} sizes="32px" />
@@ -88,8 +87,9 @@ export function WorkspaceBar({ base, brandLabel, name, avatarUrl, accountLabel, 
       </Link>
       {collapseButton}
     </div>
-    {children}
-    {tools}
+  );
+
+  const accountSlot = (
     <div className={styles.accountCluster} data-tour="studio-account-menu">
       <Dropdown label={`${locale.toUpperCase()} — ${studio("locale")}`} align="end" className={styles.languagePicker}
         summary={<span className={styles.languageSummary}><Icon name="globe" size={15} /><span>{locale.toUpperCase()}</span></span>}>
@@ -108,5 +108,31 @@ export function WorkspaceBar({ base, brandLabel, name, avatarUrl, accountLabel, 
           destination={`/${locale}/sign-in`} failed={studio("signOutFailed")} label={studio("signOut")} />
       </Dropdown>
     </div>
+  );
+
+  return <header className={styles.bar} data-project={project} data-has-center={Boolean(center)}
+    data-hub-sidebar={Boolean(sidebar)} data-sidebar-collapsed={sidebar?.collapsed ?? false}>
+    {center ? (
+      <>
+        <div className={styles.barStart}>
+          {toggle}
+          {brandSlot}
+          {children}
+        </div>
+        <div className={styles.barCenter}>{center}</div>
+        <div className={styles.barEnd}>
+          {tools}
+          {accountSlot}
+        </div>
+      </>
+    ) : (
+      <>
+        {toggle}
+        {brandSlot}
+        {children}
+        {tools}
+        {accountSlot}
+      </>
+    )}
   </header>;
 }

@@ -115,8 +115,9 @@ export function StudioRoot({ account, sidebar, children, modal }: {
   );
 }
 
-export function StudioBar({ children, toggle, hubSidebar = false, sidebarCollapsed = false, activeTour, showTourButton = true }: {
+export function StudioBar({ children, center, toggle, hubSidebar = false, sidebarCollapsed = false, activeTour, showTourButton = true }: {
   children?: ReactNode;
+  center?: ReactNode;
   toggle?: ReactNode;
   sidebarCollapsed?: boolean;
   hubSidebar?: boolean;
@@ -149,7 +150,8 @@ export function StudioBar({ children, toggle, hubSidebar = false, sidebarCollaps
       accountLabel={account.plan}
       canChangePassword={account.canChangePassword}
       persistLocale
-      project={Boolean(children)}
+      project={Boolean(children || center)}
+      center={center}
       sidebar={hubSidebar ? { collapsed: sidebarCollapsed } : undefined}
       collapseButton={hubSidebar && (
         <Tooltip content={t(collapsed ? "expand" : "collapse")} side="bottom">
@@ -169,7 +171,7 @@ export function StudioBar({ children, toggle, hubSidebar = false, sidebarCollaps
       accountLinks={entries}
       tools={(
         <>
-          <div className={styles.tools} id="studio-actions" />
+          {!center && <div className={styles.tools} id="studio-actions" />}
           {showTourButton && !account.restricted && tour && (
             <Tooltip content={tourLabel} side="bottom">
               <button

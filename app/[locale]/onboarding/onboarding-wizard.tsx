@@ -1,9 +1,10 @@
 "use client";
 
-import { FieldCaption } from "@/app/form-fields";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useState } from "react";
+import { FieldCaption } from "@/app/form-fields";
+import { Icon } from "@/app/studio-icon";
 import {
   onboardingCreatorRoles,
   onboardingDiscoverySources,
@@ -17,21 +18,27 @@ import {
   type OnboardingPrimaryFormat,
   type OnboardingTeamSize,
 } from "@/db/schema";
+import { homePath, routing } from "@/i18n/routing";
 import type messages from "@/messages/en.json";
-import styles from "@/app/workspace.module.css";
+import emblem from "@/public/brand/kisalora-emblem-transparent.png";
+import { DiscoveryBrandIcon } from "./discovery-icons";
+import css from "./onboarding.module.css";
 
 type OnboardingCopy = typeof messages.onboardingPage;
 
+const languageNames = { en: "English", id: "Bahasa Indonesia" } as const;
+
 export function OnboardingWizard({
   copy,
+  languageNavLabel,
   initialLocale,
   initialGoal,
 }: {
   copy: OnboardingCopy;
+  languageNavLabel: string;
   initialLocale: "en" | "id";
   initialGoal: OnboardingGoal | null;
 }) {
-  const router = useRouter();
   const [goal, setGoal] = useState<OnboardingGoal>(initialGoal ?? "story");
   const [discoverySource, setDiscoverySource] = useState<OnboardingDiscoverySource>("youtube");
   const [discoverySourceDetail, setDiscoverySourceDetail] = useState("");
@@ -39,10 +46,6 @@ export function OnboardingWizard({
   const [experienceLevel, setExperienceLevel] = useState<OnboardingExperienceLevel>("beginner");
   const [primaryFormat, setPrimaryFormat] = useState<OnboardingPrimaryFormat>("vertical_shorts");
   const [teamSize, setTeamSize] = useState<OnboardingTeamSize>("solo");
-  const [locale, setLocale] = useState<"en" | "id">(initialLocale);
-  const [storyLanguage, setStoryLanguage] = useState<"en" | "id" | null>(null);
-  const [starterAction, setStarterAction] = useState<"sample" | "blank" | "skip">("sample");
-  const [projectName, setProjectName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,14 +55,11 @@ export function OnboardingWizard({
     { id: "characters", image: "/marketing/onboarding/characters.webp", title: copy.goalCharactersTitle, desc: copy.goalCharactersDesc },
   ];
 
-  async function finish(action: typeof starterAction) {
+  async function finish(action: "sample" | "skip") {
     if (busy) return;
-    if (action === "blank" && projectName.trim().length > 120) {
-      setError(copy.projectNameTooLong);
-      return;
-    }
     setBusy(true);
     setError(null);
+    let navigating = false;
     try {
       const response = await fetch("/api/v1/me/onboarding", {
         method: "POST",
@@ -72,199 +72,191 @@ export function OnboardingWizard({
           experienceLevel,
           primaryFormat,
           teamSize,
-          locale,
+          locale: initialLocale,
           starterAction: action,
-          ...(action === "blank" && projectName.trim() ? { projectName: projectName.trim() } : {}),
-          projectLanguage: storyLanguage ?? locale,
         }),
       });
       if (!response.ok) {
         setError(copy.errorGeneric);
         return;
       }
-      const body = (await response.json()) as { data?: { createdUniverseId?: string | null } };
-      const createdUniverseId = body.data?.createdUniverseId;
-      if (createdUniverseId) {
-        router.push(`/${locale}/studio/universes/${createdUniverseId}`);
-      } else {
-        router.push(`/${locale}/studio`);
-      }
-      router.refresh();
+      navigating = true;
+      window.location.assign(`/${initialLocale}/studio`);
     } catch {
       setError(copy.errorGeneric);
     } finally {
-      setBusy(false);
+      if (!navigating) setBusy(false);
     }
   }
 
   return (
-    <form
-      onSubmit={(event) => { event.preventDefault(); void finish(starterAction); }}
-      style={{ display: "grid", gap: "1.5rem", maxWidth: "64rem", margin: "0 auto" }}
-    >
-      <header style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "1rem", flexWrap: "wrap" }}>
-        <div>
-          <h1 className={styles.title}>{copy.title}</h1>
-          <p className={styles.intro}>{copy.subtitle}</p>
+    <div className={css.canvas}>
+      <form
+        className={css.shell}
+        onSubmit={(event) => { event.preventDefault(); void finish("sample"); }}
+      >
+        <div className={css.topBar}>
+          <div className={css.brandMark}>
+            <span className={css.brandEmblemBox} aria-hidden="true">
+              <Image src={emblem} alt="" width={24} height={24} sizes="24px" priority />
+            </span>
+            <span className={css.brandWordmark}>Kisalora</span>
+          </div>
+
+          <nav aria-label={languageNavLabel} className={css.localeNav}>
+            <Icon name="globe" size={15} />
+            {routing.locales.map((language) =>
+              language === initialLocale ? (
+                <span
+                  key={language}
+                  aria-current="page"
+                  className={css.localeItem}
+                  lang={language}
+                >
+                  <span aria-hidden="true">{language.toUpperCase()}</span>
+                  <span className="sr-only">{languageNames[language]}</span>
+                </span>
+              ) : (
+                <Link
+                  key={language}
+                  className={css.localeItem}
+                  aria-label={`${language.toUpperCase()} — ${languageNames[language]}`}
+                  href={`${homePath(language)}/onboarding`}
+                  hrefLang={language}
+                  lang={language}
+                >
+                  {language.toUpperCase()}
+                </Link>
+              ),
+            )}
+          </nav>
         </div>
-        <button type="button" className={styles.secondary} disabled={busy} onClick={() => void finish("skip")}>
-          {copy.skipLink}
-        </button>
-      </header>
 
-      <section className={styles.panel} aria-labelledby="onboarding-discovery-heading" style={{ display: "grid", gap: "1rem" }}>
-        <h2 id="onboarding-discovery-heading" style={{ margin: 0, fontSize: "1.05rem" }}>{copy.discoveryHeading}</h2>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
-          {onboardingDiscoverySources.map((src) => {
-            const active = discoverySource === src;
-            return (
-              <button
-                key={src}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setDiscoverySource(src)}
-                style={{
-                  padding: "0.5rem 0.9rem",
-                  borderRadius: "999px",
-                  border: active ? "2px solid #DFBE78" : "1px solid rgba(223,190,120,0.24)",
-                  background: active ? "rgba(223,190,120,0.14)" : "transparent",
-                  color: "inherit",
-                  cursor: "pointer",
-                  fontSize: "0.88rem",
-                  fontWeight: active ? 700 : 500,
-                }}
-              >
-                {copy.discoveryOptions[src]}
-              </button>
-            );
-          })}
+        <header className={css.hero}>
+          <h1 className={css.title}>{copy.title}</h1>
+          <p className={css.subtitle}>{copy.subtitle}</p>
+        </header>
+
+        <section className={css.sectionCard} aria-labelledby="onboarding-goal-heading">
+          <div className={css.sectionHead}>
+            <span className={css.sectionIcon} aria-hidden="true">
+              <Icon name="sparkles" size={18} />
+            </span>
+            <h2 id="onboarding-goal-heading" className={css.sectionTitle}>{copy.goalHeading}</h2>
+          </div>
+
+          <div className={css.goalGrid}>
+            {cards.map((card) => {
+              const active = goal === card.id;
+              return (
+                <button
+                  key={card.id}
+                  type="button"
+                  aria-pressed={active}
+                  className={css.goalCard}
+                  onClick={() => setGoal(card.id)}
+                >
+                  <span className={css.goalMedia}>
+                    <Image src={card.image} alt={card.title} width={640} height={360} sizes="(max-width: 900px) 100vw, 310px" />
+                    <span className={css.goalCheck} aria-hidden="true">
+                      <Icon name="check" size={14} />
+                    </span>
+                  </span>
+                  <span className={css.goalBody}>
+                    <strong className={css.goalTitle}>{card.title}</strong>
+                    <span className={css.goalDesc}>{card.desc}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className={css.sectionCard} aria-labelledby="onboarding-discovery-heading">
+          <div className={css.sectionHead}>
+            <span className={css.sectionIcon} aria-hidden="true">
+              <Icon name="users" size={18} />
+            </span>
+            <h2 id="onboarding-discovery-heading" className={css.sectionTitle}>{copy.discoveryHeading}</h2>
+          </div>
+
+          <div className={css.discoveryGrid}>
+            {onboardingDiscoverySources.map((src) => {
+              const active = discoverySource === src;
+              return (
+                <button
+                  key={src}
+                  type="button"
+                  aria-pressed={active}
+                  className={css.discoveryChip}
+                  onClick={() => setDiscoverySource(src)}
+                >
+                  <span className={css.discoveryIconBadge} aria-hidden="true">
+                    <DiscoveryBrandIcon source={src} className={css.discoveryIcon} />
+                  </span>
+                  <span>{copy.discoveryOptions[src]}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <input
+            type="text"
+            className={css.control}
+            maxLength={240}
+            value={discoverySourceDetail}
+            onChange={(e) => setDiscoverySourceDetail(e.target.value)}
+            placeholder={copy.discoveryDetailPlaceholder}
+            aria-label={copy.discoveryDetailPlaceholder}
+          />
+
+          <hr className={css.divider} />
+
+          <div className={css.profileGrid}>
+            <label className={css.field}>
+              <span className={css.fieldLabel}><FieldCaption>{copy.roleLabel}</FieldCaption></span>
+              <select className={css.control} value={creatorRole} onChange={(e) => setCreatorRole(e.target.value as OnboardingCreatorRole)}>
+                {onboardingCreatorRoles.map((r) => <option key={r} value={r}>{copy.roleOptions[r]}</option>)}
+              </select>
+            </label>
+            <label className={css.field}>
+              <span className={css.fieldLabel}><FieldCaption>{copy.experienceLabel}</FieldCaption></span>
+              <select className={css.control} value={experienceLevel} onChange={(e) => setExperienceLevel(e.target.value as OnboardingExperienceLevel)}>
+                {onboardingExperienceLevels.map((lvl) => <option key={lvl} value={lvl}>{copy.experienceOptions[lvl]}</option>)}
+              </select>
+            </label>
+            <label className={css.field}>
+              <span className={css.fieldLabel}><FieldCaption>{copy.formatLabel}</FieldCaption></span>
+              <select className={css.control} value={primaryFormat} onChange={(e) => setPrimaryFormat(e.target.value as OnboardingPrimaryFormat)}>
+                {onboardingPrimaryFormats.map((fmt) => <option key={fmt} value={fmt}>{copy.formatOptions[fmt]}</option>)}
+              </select>
+            </label>
+            <label className={css.field}>
+              <span className={css.fieldLabel}><FieldCaption>{copy.teamSizeLabel}</FieldCaption></span>
+              <select className={css.control} value={teamSize} onChange={(e) => setTeamSize(e.target.value as OnboardingTeamSize)}>
+                {onboardingTeamSizes.map((sz) => <option key={sz} value={sz}>{copy.teamSizeOptions[sz]}</option>)}
+              </select>
+            </label>
+          </div>
+        </section>
+
+        {error ? <p className={css.errorBanner} role="alert">{error}</p> : null}
+
+        <div className={css.footerActions}>
+          <button
+            type="button"
+            className={css.skipBtn}
+            disabled={busy}
+            onClick={() => void finish("skip")}
+          >
+            {copy.skipLink}
+          </button>
+          <button type="submit" className={css.continueBtn} disabled={busy}>
+            <span>{busy ? copy.saving : copy.continueButton}</span>
+            <Icon name="chevronRight" size={16} />
+          </button>
         </div>
-        <input
-          type="text"
-          className={styles.input}
-          maxLength={240}
-          value={discoverySourceDetail}
-          onChange={(e) => setDiscoverySourceDetail(e.target.value)}
-          placeholder={copy.discoveryDetailPlaceholder}
-          aria-label={copy.discoveryDetailPlaceholder}
-        />
-
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(13rem, 1fr))", gap: "0.85rem" }}>
-          <label style={{ display: "grid", gap: "0.35rem" }}>
-            <FieldCaption>{copy.roleLabel}</FieldCaption>
-            <select className={styles.input} value={creatorRole} onChange={(e) => setCreatorRole(e.target.value as OnboardingCreatorRole)}>
-              {onboardingCreatorRoles.map((r) => <option key={r} value={r}>{copy.roleOptions[r]}</option>)}
-            </select>
-          </label>
-          <label style={{ display: "grid", gap: "0.35rem" }}>
-            <FieldCaption>{copy.experienceLabel}</FieldCaption>
-            <select className={styles.input} value={experienceLevel} onChange={(e) => setExperienceLevel(e.target.value as OnboardingExperienceLevel)}>
-              {onboardingExperienceLevels.map((lvl) => <option key={lvl} value={lvl}>{copy.experienceOptions[lvl]}</option>)}
-            </select>
-          </label>
-          <label style={{ display: "grid", gap: "0.35rem" }}>
-            <FieldCaption>{copy.formatLabel}</FieldCaption>
-            <select className={styles.input} value={primaryFormat} onChange={(e) => setPrimaryFormat(e.target.value as OnboardingPrimaryFormat)}>
-              {onboardingPrimaryFormats.map((fmt) => <option key={fmt} value={fmt}>{copy.formatOptions[fmt]}</option>)}
-            </select>
-          </label>
-          <label style={{ display: "grid", gap: "0.35rem" }}>
-            <FieldCaption>{copy.teamSizeLabel}</FieldCaption>
-            <select className={styles.input} value={teamSize} onChange={(e) => setTeamSize(e.target.value as OnboardingTeamSize)}>
-              {onboardingTeamSizes.map((sz) => <option key={sz} value={sz}>{copy.teamSizeOptions[sz]}</option>)}
-            </select>
-          </label>
-        </div>
-      </section>
-
-      <section className={styles.panel} aria-labelledby="onboarding-goal-heading">
-        <h2 id="onboarding-goal-heading" style={{ marginTop: 0, fontSize: "1.05rem" }}>{copy.goalHeading}</h2>
-        <div style={{ display: "grid", gap: "1rem", gridTemplateColumns: "repeat(auto-fit, minmax(16rem, 1fr))" }}>
-          {cards.map((card) => {
-            const active = goal === card.id;
-            return (
-              <button
-                key={card.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setGoal(card.id)}
-                style={{
-                  textAlign: "left",
-                  padding: "0.85rem",
-                  borderRadius: "0.75rem",
-                  border: active ? "2px solid #DFBE78" : "1px solid rgba(223,190,120,0.25)",
-                  background: active ? "rgba(223,190,120,0.09)" : "transparent",
-                  color: "inherit",
-                  cursor: "pointer",
-                  display: "grid",
-                  gap: "0.65rem",
-                }}
-              >
-                <Image src={card.image} alt={card.title} width={640} height={360} style={{ width: "100%", height: "auto", borderRadius: "0.5rem" }} />
-                <strong style={{ fontSize: "1rem" }}>{card.title}</strong>
-                <span style={{ fontSize: "0.86rem", opacity: 0.85 }}>{card.desc}</span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      <section className={styles.panel} style={{ display: "grid", gap: "1rem" }}>
-        <label style={{ display: "grid", gap: "0.4rem", maxWidth: "18rem" }}>
-          <FieldCaption>{copy.languageLabel}</FieldCaption>
-          <select className={styles.input} value={locale} onChange={(event) => setLocale(event.target.value === "id" ? "id" : "en")}>
-            <option value="en">{copy.langEn}</option>
-            <option value="id">{copy.langId}</option>
-          </select>
-        </label>
-
-        <fieldset style={{ border: "none", padding: 0, margin: 0, display: "grid", gap: "0.5rem" }}>
-          <legend style={{ fontWeight: 600, marginBottom: "0.4rem" }}>{copy.starterHeading}</legend>
-          <label style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-            <input type="radio" name="starterAction" value="sample" checked={starterAction === "sample"} onChange={() => setStarterAction("sample")} />
-            <span>{copy.starterSample}</span>
-          </label>
-          <label style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-            <input type="radio" name="starterAction" value="blank" checked={starterAction === "blank"} onChange={() => setStarterAction("blank")} />
-            <span>{copy.starterBlank}</span>
-          </label>
-          {starterAction === "blank" && (
-            <>
-              <label className="studioField" style={{ maxWidth: "24rem", marginLeft: "1.5rem" }}>
-                <FieldCaption>{copy.projectNameLabel}</FieldCaption>
-                <input
-                type="text"
-                className={styles.input}
-                maxLength={120}
-                value={projectName}
-                onChange={(event) => setProjectName(event.target.value)}
-                placeholder={copy.projectNamePlaceholder}
-                aria-label={copy.projectNameLabel}
-              />
-              </label>
-              <label>
-                <FieldCaption>{copy.storyLanguageLabel}</FieldCaption>
-                <select className={styles.input} value={storyLanguage ?? locale} onChange={(event) => setStoryLanguage(event.target.value === "id" ? "id" : "en")}>
-                  <option value="en">{copy.langEn}</option>
-                  <option value="id">{copy.langId}</option>
-                </select>
-              </label>
-            </>
-          )}
-          <label style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-            <input type="radio" name="starterAction" value="skip" checked={starterAction === "skip"} onChange={() => setStarterAction("skip")} />
-            <span>{copy.starterSkip}</span>
-          </label>
-        </fieldset>
-      </section>
-
-      {error ? <p role="alert" style={{ color: "#FF9486", margin: 0 }}>{error}</p> : null}
-
-      <div style={{ display: "flex", gap: "0.75rem", alignItems: "center" }}>
-        <button type="submit" className={styles.primary} disabled={busy}>
-          {busy ? copy.saving : copy.continueButton}
-        </button>
-      </div>
-    </form>
+      </form>
+    </div>
   );
 }

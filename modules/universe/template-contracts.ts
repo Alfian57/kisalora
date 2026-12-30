@@ -22,6 +22,14 @@ import type { WorldProfile } from "@/modules/world/world-profile";
 export const templateScopes = ["personal", "global"] as const;
 export type TemplateScope = (typeof templateScopes)[number];
 
+export const templateOrigins = [
+  "original",
+  "verdant",
+  "global_template",
+  "marketplace_template",
+] as const;
+export type TemplateOrigin = (typeof templateOrigins)[number];
+
 export const templateCategories = [
   "general",
   "series",
@@ -204,6 +212,7 @@ export type TemplateSummary = {
   id: string;
   canEdit?: boolean;
   scope: TemplateScope;
+  sourceTemplateOrigin: TemplateOrigin;
   name: string;
   description: string;
   genre: string;

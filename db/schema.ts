@@ -20,6 +20,7 @@ import type { Composition, TimeRange } from "@/modules/timeline/composition";
 import type { UniverseCreativeConfig } from "@/modules/universe/creative-config";
 import type { StudioMode } from "@/modules/universe/preferences";
 import {
+  templateOrigins,
   templateScopes,
   type ProjectTemplateSnapshot, type TemplateStats,
 } from "@/modules/universe/template-contracts";
@@ -220,6 +221,8 @@ export const universes = pgTable("universes", {
   projectLanguage: varchar("project_language", { length: 35 }).notNull(),
   creativeConfig: jsonb("creative_config").$type<UniverseCreativeConfig>().notNull().default({}),
   coverAssetId: uuid("cover_asset_id").references((): AnyPgColumn => storedImages.id, { onDelete: "set null" }),
+  sourceTemplateOrigin: varchar("source_template_origin", { length: 24, enum: templateOrigins }).notNull().default("original"),
+  sourceTemplateId: uuid("source_template_id").references((): AnyPgColumn => projectTemplates.id, { onDelete: "set null" }),
   revision: integer("revision").notNull().default(1),
   archivedAt: time("archived_at"),
   deletedAt: time("deleted_at"),
@@ -228,6 +231,7 @@ export const universes = pgTable("universes", {
 }, (table) => [
   index("universes_owner_created_idx").on(table.ownerUserId, table.createdAt, table.id),
   index("universes_organization_idx").on(table.organizationId),
+  check("universes_source_template_origin_check", sql`${table.sourceTemplateOrigin} IN ('original', 'verdant', 'global_template', 'marketplace_template')`),
 ]);
 
 export const universeMemberRole = pgEnum("universe_member_role", ["editor", "reviewer"]);
@@ -765,6 +769,8 @@ export const projectTemplates = pgTable("project_templates", {
   id: uuid("id").primaryKey().defaultRandom(),
   ownerUserId: uuid("owner_user_id").references(() => user.id, { onDelete: "cascade" }),
   scope: varchar("scope", { length: 16, enum: templateScopes }).notNull(),
+  sourceTemplateOrigin: varchar("source_template_origin", { length: 24, enum: templateOrigins }).notNull().default("original"),
+  sourceTemplateId: uuid("source_template_id").references((): AnyPgColumn => projectTemplates.id, { onDelete: "set null" }),
   name: varchar("name", { length: 120 }).notNull(),
   description: text("description").notNull().default(""),
   genre: varchar("genre", { length: 80 }).notNull().default(""),
@@ -780,6 +786,7 @@ export const projectTemplates = pgTable("project_templates", {
   index("project_templates_owner_idx").on(table.ownerUserId, table.createdAt),
   index("project_templates_scope_published_idx").on(table.scope, table.published, table.createdAt),
   check("project_templates_scope_owner_check", sql`(${table.scope} = 'global' AND ${table.ownerUserId} IS NULL) OR (${table.scope} = 'personal' AND ${table.ownerUserId} IS NOT NULL)`),
+  check("project_templates_origin_check", sql`${table.sourceTemplateOrigin} IN ('original', 'verdant', 'global_template', 'marketplace_template')`),
   check("project_templates_name_check", sql`length(trim(${table.name})) > 0`),
   check("project_templates_category_check", sql`length(trim(${table.category})) > 0`),
   check("project_templates_revision_check", sql`${table.revision} > 0`),

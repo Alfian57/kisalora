@@ -298,11 +298,11 @@ export function GenerateImage({
           <div className={`${genCss.paramGrid} ${kind === "video" ? genCss.paramGridTwo : ""}`}>
             <label><FieldCaption>{isId ? "Rasio Aspek" : "Aspect Ratio"}</FieldCaption>
               <select disabled={busy} value={aspectRatio} onChange={(e) => { setAspectRatio(e.target.value as AspectRatio); setQuote(null); }}>
-                <option value="16:9">16:9 (Widescreen)</option>
-                <option value="9:16">9:16 (Vertical)</option>
-                <option value="1:1">1:1 (Square)</option>
-                <option value="4:3">4:3 (Classic)</option>
-                <option value="3:4">3:4 (Portrait)</option>
+                <option value="16:9">{isId ? "16:9 (Layar Lebar)" : "16:9 (Widescreen)"}</option>
+                <option value="9:16">{isId ? "9:16 (Vertikal)" : "9:16 (Vertical)"}</option>
+                <option value="1:1">{isId ? "1:1 (Persegi)" : "1:1 (Square)"}</option>
+                <option value="4:3">{isId ? "4:3 (Klasik)" : "4:3 (Classic)"}</option>
+                <option value="3:4">{isId ? "3:4 (Potret)" : "3:4 (Portrait)"}</option>
               </select>
             </label>
             {kind === "video" && !needsAudioReference && (

@@ -11,7 +11,7 @@ import { routing, type Locale } from "@/i18n/routing";
 import { getAuthConfig } from "@/lib/config";
 import { ApiError, readJson } from "@/lib/http";
 import { sendAuthMail } from "./mail";
-import { getActiveAccountBan } from "@/modules/account/moderation";
+import { resolvePostAuthDestination } from "./post-auth-destination";
 import { getAuth } from "./server";
 import { releaseVerificationMailCooldown, resendAvailableAt, reserveVerificationMail } from "./verification-limits";
 
@@ -28,6 +28,13 @@ const credentialInput = z.object({
   callbackURL: z.string().max(2048).optional(),
 });
 const signUpResult = z.object({ user: z.object({ id: z.uuid() }) });
+const signInResult = z.object({
+  user: z.object({
+    id: z.uuid(),
+    role: z.string().optional(),
+    mustChangePassword: z.boolean().optional(),
+  }),
+});
 const authError = z.object({ code: z.string() });
 
 type Pending = z.infer<typeof pendingSchema>;
@@ -98,7 +105,32 @@ export async function handleCredentialAuth(request: Request) {
   const { name, attributes } = cookieOptions();
   if (!signUp && response.ok) {
     if (cookieStore.has(name)) cookieStore.set(name, "", { ...attributes, maxAge: 0 });
-    return response;
+    const rawBytes = await response.arrayBuffer();
+    let parsedBody: unknown = null;
+    try {
+      parsedBody = JSON.parse(new TextDecoder().decode(rawBytes));
+    } catch {
+      parsedBody = null;
+    }
+    const parsedSignIn = signInResult.safeParse(parsedBody);
+    const responseHeaders = new Headers(response.headers);
+    if (parsedSignIn.success) {
+      const requestedLocale = request.headers.get("x-kisalora-locale");
+      const locale = routing.locales.find((entry) => entry === requestedLocale) ?? routing.defaultLocale;
+      const destination = await resolvePostAuthDestination({
+        userId: parsedSignIn.data.user.id,
+        role: parsedSignIn.data.user.role ?? "user",
+        mustChangePassword: Boolean(parsedSignIn.data.user.mustChangePassword),
+        locale,
+        requestedCallback: input?.success ? input.data.callbackURL : undefined,
+      });
+      responseHeaders.set("x-kisalora-destination", destination);
+    }
+    return new Response(rawBytes, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: responseHeaders,
+    });
   }
   if (!input?.success) return response;
 
@@ -189,9 +221,13 @@ export async function verifyEmailCode(otp: string, request: Request) {
   const localizedDestination = pending.destination.startsWith(`/${pending.locale}/`)
     ? `/${activeLocale}${pending.destination.slice(pending.locale.length + 1)}`
     : pending.destination;
-  const ban = verified?.role === "user" ? await getActiveAccountBan(account.id) : null;
-  const destination = ban ? `/${activeLocale}/account-banned` : verified?.role === "admin" ? `/${activeLocale}/admin`
-    : verified?.mustChangePassword ? `/${activeLocale}/studio` : localizedDestination;
+  const destination = await resolvePostAuthDestination({
+    userId: account.id,
+    role: verified?.role ?? "user",
+    mustChangePassword: Boolean(verified?.mustChangePassword),
+    locale: activeLocale,
+    requestedCallback: localizedDestination,
+  });
   return {
     cookies: response.headers.getSetCookie(),
     destination,

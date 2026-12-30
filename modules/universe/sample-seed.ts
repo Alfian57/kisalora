@@ -82,6 +82,8 @@ export async function seedWelcomeSampleProject(
         description: copy.description,
         genre: copy.genre,
         projectLanguage,
+        sourceTemplateOrigin: "verdant",
+        sourceTemplateId: null,
       }).returning({ id: universes.id });
 
       const coverAssetId = await seedVerdant(tx, ownerId, entry.id, projectLanguage, limits, written);

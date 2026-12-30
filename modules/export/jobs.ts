@@ -590,6 +590,8 @@ export async function prepareUniverseExport(
           projectLanguage: universe.projectLanguage,
           creativeConfig: universe.creativeConfig,
           coverAssetId: universe.coverAssetId,
+          sourceTemplateOrigin: universe.sourceTemplateOrigin,
+          sourceTemplateId: universe.sourceTemplateId,
         },
         characters: charRows.map((c) => ({
           ...c,

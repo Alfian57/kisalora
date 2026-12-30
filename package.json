@@ -6,6 +6,7 @@
     "dev": "bun --env-file=env/.env.development run next dev --hostname 127.0.0.1",
     "dev:all": "bun scripts/dev-runner.ts dev",
     "start:all": "bun scripts/dev-runner.ts start",
+    "dodo:listen": "bun --env-file=env/.env.development scripts/dodo-listen.ts",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",

@@ -17,6 +17,7 @@ const eslintConfig = defineConfig([
     "test-results/**",
     "reports/**",
     ".stryker-tmp/**",
+    ".vitest-reports/**",
     "next-env.d.ts",
   ]),
 ]);

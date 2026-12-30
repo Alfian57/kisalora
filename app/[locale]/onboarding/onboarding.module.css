@@ -1,0 +1,486 @@
+.canvas {
+  min-height: 100dvh;
+  background-color: var(--studio-bg);
+  background-image:
+    radial-gradient(ellipse 76% 42% at 50% -6%, rgb(29 53 45 / 0.56) 0%, rgb(16 37 31 / 0.22) 45%, transparent 74%),
+    radial-gradient(circle 28rem at 50% 0%, rgb(223 190 120 / 0.08) 0%, transparent 70%);
+  color: var(--studio-text);
+  padding: clamp(18px, 2.8vw, 32px) clamp(16px, 3vw, 32px) clamp(44px, 6vw, 72px);
+}
+
+.shell {
+  width: 100%;
+  max-width: 64rem;
+  margin-inline: auto;
+  display: grid;
+  gap: clamp(20px, 2.8vw, 28px);
+}
+
+/* Minimalist Top Bar: Brand + Bilingual Toggle */
+.topBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.brandMark {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--studio-text);
+  text-decoration: none;
+}
+
+.brandEmblemBox {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--studio-green) 36%, var(--studio-border));
+  background: linear-gradient(145deg, #162922 0%, #101214 100%);
+  flex: none;
+}
+
+.brandWordmark {
+  font-family: var(--font-cormorant, Georgia), serif;
+  font-size: 1.45rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  color: var(--studio-text);
+}
+
+.localeNav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-panel);
+  color: var(--studio-muted);
+}
+
+.localeNav > svg {
+  margin-inline: 8px 4px;
+  color: var(--studio-green);
+}
+
+.localeItem {
+  display: inline-grid;
+  place-items: center;
+  min-width: 36px;
+  min-height: 30px;
+  padding-inline: 9px;
+  border-radius: 999px;
+  color: var(--studio-muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-decoration: none;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+a.localeItem:hover {
+  background: var(--studio-raised);
+  color: var(--studio-text);
+}
+
+.localeItem[aria-current="page"] {
+  background: var(--studio-active);
+  color: var(--studio-green);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--studio-green) 38%, transparent);
+}
+
+/* Editorial Hero Header */
+.hero {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 10px;
+  padding-block: 4px 2px;
+}
+
+.title {
+  margin: 0;
+  font-family: var(--font-cormorant, Georgia), serif;
+  font-size: clamp(2rem, 3.8vw, 2.85rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
+  color: var(--studio-text);
+  text-wrap: balance;
+}
+
+.subtitle {
+  margin: 0;
+  max-width: 58ch;
+  color: var(--studio-muted);
+  font-size: 14.5px;
+  line-height: 1.65;
+  text-wrap: balance;
+}
+
+/* Unified Studio Section Cards */
+.sectionCard {
+  display: grid;
+  gap: 18px;
+  padding: clamp(18px, 2.4vw, 26px);
+  border-radius: 16px;
+  border: 1px solid var(--studio-border);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--studio-panel) 96%, #1c2420) 0%, var(--studio-panel) 100%);
+  box-shadow: 0 12px 36px rgb(0 0 0 / 0.26);
+}
+
+.sectionHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sectionIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--studio-green);
+  flex: none;
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--studio-text);
+}
+
+/* Creative Goal Cards */
+.goalGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.goalCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border-radius: 13px;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-bg);
+  color: inherit;
+  text-align: start;
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease, background 160ms ease;
+}
+
+.goalCard:hover {
+  border-color: #4b575b;
+  transform: translateY(-2px);
+}
+
+.goalCard[aria-pressed="true"] {
+  border-color: var(--studio-accent);
+  background: linear-gradient(175deg, color-mix(in srgb, var(--studio-active) 65%, var(--studio-bg)) 0%, var(--studio-bg) 100%);
+  box-shadow:
+    0 0 0 1px rgb(223 190 120 / 0.32),
+    0 16px 34px rgb(0 0 0 / 0.42);
+}
+
+.goalMedia {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #0b0d0e;
+}
+
+.goalMedia img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 280ms ease;
+}
+
+.goalCard:hover .goalMedia img {
+  transform: scale(1.03);
+}
+
+.goalMedia::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 48%, rgb(16 18 20 / 0.72) 100%);
+  pointer-events: none;
+}
+
+.goalCheck {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1.5px solid rgb(241 239 231 / 0.38);
+  background: rgb(16 18 20 / 0.72);
+  color: transparent;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.goalCard[aria-pressed="true"] .goalCheck {
+  border-color: var(--studio-accent);
+  background: var(--studio-accent);
+  color: #101412;
+}
+
+.goalBody {
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px 16px;
+}
+
+.goalTitle {
+  font-size: 0.98rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--studio-text);
+}
+
+.goalCard[aria-pressed="true"] .goalTitle {
+  color: var(--studio-accent);
+}
+
+.goalDesc {
+  color: var(--studio-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+/* Discovery Brand Chips */
+.discoveryGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.discoveryChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 40px;
+  padding: 6px 13px 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-bg);
+  color: var(--studio-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, transform 140ms ease, color 140ms ease;
+}
+
+.discoveryChip:hover {
+  border-color: #4b565b;
+  background: var(--studio-raised);
+  transform: translateY(-1px);
+}
+
+.discoveryChip[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--studio-accent) 68%, #3a604b);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--studio-active) 92%, var(--studio-bg)) 0%, var(--studio-bg) 100%);
+  color: var(--studio-text);
+  font-weight: 650;
+  box-shadow: inset 0 0 0 1px rgb(223 190 120 / 0.16);
+}
+
+.discoveryIconBadge {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.04);
+  color: var(--studio-accent);
+  flex: none;
+}
+
+.discoveryIcon {
+  display: block;
+  flex: none;
+}
+
+.divider {
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--studio-border) 72%, transparent);
+  margin: 0;
+}
+
+/* Profile Fields */
+.profileGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.5rem), 1fr));
+  gap: 14px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fieldLabel {
+  color: var(--studio-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.control {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: 1px solid #384044;
+  background-color: var(--studio-bg);
+  color: var(--studio-text);
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.45;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+select.control {
+  padding-inline-end: 2.25rem;
+}
+
+.control:hover:not(:disabled) {
+  border-color: #4f595e;
+}
+
+.control:focus-visible {
+  border-color: var(--studio-accent);
+  box-shadow: 0 0 0 2px rgb(223 190 120 / 0.16);
+  outline: none;
+}
+
+/* Error & Bottom-Right Action Row */
+.errorBanner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 11px 14px;
+  border-radius: 10px;
+  border: 1px solid rgb(255 148 134 / 0.42);
+  background: rgb(62 24 22 / 0.55);
+  color: var(--studio-danger);
+  font-size: 13px;
+}
+
+.footerActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.skipBtn,
+.continueBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 20px;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 140ms ease;
+}
+
+.skipBtn {
+  border: 1px solid var(--studio-border);
+  background: var(--studio-panel);
+  color: var(--studio-muted);
+}
+
+.skipBtn:hover:not(:disabled) {
+  border-color: #4c575c;
+  background: var(--studio-raised);
+  color: var(--studio-text);
+}
+
+.continueBtn {
+  border: 1px solid color-mix(in srgb, var(--studio-accent) 82%, #ffffff);
+  background: var(--studio-accent);
+  color: #101412;
+  font-weight: 700;
+  padding-inline: 24px;
+  box-shadow: 0 8px 24px rgb(223 190 120 / 0.16);
+}
+
+.continueBtn:hover:not(:disabled) {
+  background: #edd08f;
+  transform: translateY(-1px);
+}
+
+.skipBtn:disabled,
+.continueBtn:disabled {
+  opacity: 0.58;
+  cursor: default;
+  transform: none;
+}
+
+@media (max-width: 900px) {
+  .goalGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .localeItem {
+    min-width: 40px;
+    min-height: 36px;
+  }
+
+  .footerActions {
+    justify-content: flex-end;
+  }
+
+  .skipBtn,
+  .continueBtn {
+    flex: 1 1 auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .localeItem,
+  .goalCard,
+  .goalMedia img,
+  .goalCheck,
+  .discoveryChip,
+  .control,
+  .skipBtn,
+  .continueBtn {
+    transition: none;
+  }
+
+  .goalCard:hover,
+  .goalCard:hover .goalMedia img,
+  .discoveryChip:hover,
+  .continueBtn:hover {
+    transform: none;
+  }
+}

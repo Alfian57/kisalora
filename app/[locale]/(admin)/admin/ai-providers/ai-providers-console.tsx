@@ -11,10 +11,15 @@ import { AdminHeading, AdminStatus } from "../admin-ui";
 import styles from "../admin.module.css";
 import { ProviderBillingCard } from "./provider-billing-card";
 import { ProviderCredentialsCard } from "./provider-credentials-card";
+import { AiProviderLogo } from "./provider-logos";
 import { ProviderSettingsCard } from "./provider-settings-card";
 import { ReauthDialog } from "./reauth-dialog";
 
 const PROVIDER_TABS: readonly ActiveAiProvider[] = ["elevenlabs", "vertex", "alibaba"];
+
+function formatCompactUsd(microUsd: number): string {
+  return `$${(microUsd / 1_000_000).toFixed(microUsd >= 1_000_000 ? 2 : 4)}`;
+}
 
 export function AiProvidersConsole({
   initialOverview,
@@ -78,22 +83,25 @@ export function AiProvidersConsole({
         title={title}
         description={description}
         action={(
-          <div className={styles.statusGroup}>
-            <AdminStatus tone={overview.generationMode === "live" ? "success" : "warning"}>
-              Media: {overview.generationMode}
-            </AdminStatus>
-            <AdminStatus tone={overview.llmMode === "live" ? "success" : "warning"}>
-              LLM: {overview.llmMode}
-            </AdminStatus>
+          <div className={styles.aiHeaderMeta}>
+            <div className={styles.aiModePair}>
+              <AdminStatus tone={overview.generationMode === "live" ? "success" : "warning"}>
+                Media: {overview.generationMode}
+              </AdminStatus>
+              <span className={styles.aiModeSep} aria-hidden="true">·</span>
+              <AdminStatus tone={overview.llmMode === "live" ? "success" : "warning"}>
+                LLM: {overview.llmMode}
+              </AdminStatus>
+            </div>
             <button
               type="button"
-              className={overview.reauth.verified ? workspace.secondary : workspace.primary}
+              className={`${overview.reauth.verified ? workspace.secondary : workspace.primary} ${styles.aiActionBtn}`}
               onClick={() => {
                 pendingRetryRef.current = null;
                 setReauthOpen(true);
               }}
             >
-              <Icon name="lock" size={14} />
+              <Icon name={overview.reauth.verified ? "unlock" : "lock"} size={14} />
               {overview.reauth.verified
                 ? (isId ? "Sesi Sensitif Terbuka" : "Sensitive Controls Unlocked")
                 : (isId ? "Buka Akses Sensitif" : "Unlock Sensitive Controls")}
@@ -102,21 +110,35 @@ export function AiProvidersConsole({
         )}
       />
 
-      <div className={styles.reviewTabs} role="tablist" aria-label={title}>
+      <div className={styles.aiProviderTabs} role="tablist" aria-label={title}>
         {overview.providers.map((item) => {
           const selected = item.provider === activeTab;
           const activeKeyCount = item.keys.filter((k) => k.enabled).length;
+          const todaySpend = item.spend.todayCommittedMicroUsd + item.spend.todayReservedMicroUsd;
           return (
             <button
               key={item.provider}
               type="button"
               role="tab"
               aria-selected={selected}
+              className={styles.aiProviderTab}
               onClick={() => pushLocal({ provider: item.provider === "elevenlabs" ? null : item.provider })}
             >
-              <span>{item.displayName}</span>
-              <span className={styles.reviewTabCount}>
-                {item.config.enabled ? "ON" : "OFF"} · {activeKeyCount} {isId ? "kunci" : "keys"}
+              <span className={styles.aiProviderTabHead}>
+                <span className={styles.aiProviderTabName}>
+                  <AiProviderLogo provider={item.provider} size={18} />
+                  <span>{item.displayName}</span>
+                </span>
+                <AdminStatus tone={item.config.enabled ? "success" : "neutral"}>
+                  {item.config.enabled ? (isId ? "Aktif" : "Active") : (isId ? "Nonaktif" : "Off")}
+                </AdminStatus>
+              </span>
+              <span className={styles.aiProviderTabMeta}>
+                <span>{item.models.enabled}/{item.models.total} {isId ? "model" : "models"}</span>
+                <span aria-hidden="true">·</span>
+                <span>{activeKeyCount} {isId ? "kunci" : "keys"}</span>
+                <span aria-hidden="true">·</span>
+                <span>{formatCompactUsd(todaySpend)}</span>
               </span>
             </button>
           );

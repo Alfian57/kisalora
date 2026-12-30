@@ -2,10 +2,12 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  width: clamp(220px, 32vw, 520px);
+  max-width: 100%;
   min-height: 34px;
-  padding: 0 10px;
+  padding: 0 12px;
   border: 1px solid var(--studio-border);
-  border-radius: 7px;
+  border-radius: 8px;
   background: var(--studio-bg);
   color: var(--studio-muted);
   font-size: 12.5px;
@@ -20,11 +22,17 @@
 }
 
 .triggerText {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+  text-align: start;
 }
 
 .triggerShortcut {
-  padding-inline-start: 7px;
+  flex: none;
+  padding-inline-start: 8px;
   border-inline-start: 1px solid var(--studio-border);
   color: var(--studio-accent);
   font-family: var(--font-mono, ui-monospace, monospace);
@@ -164,7 +172,7 @@
   font-size: 11.5px;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 850px) {
   .triggerText {
     position: absolute;
     width: 1px;

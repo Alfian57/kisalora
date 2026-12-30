@@ -181,12 +181,15 @@ export function ProviderCredentialsCard({
 
   return (
     <section className={`${workspace.panel} ${styles.panelCard}`}>
-      <header className={styles.panelHeader}>
-        <div>
-          <h3 className={`${workspace.cardTitle} ${styles.cardTitleReset}`}>
-            {isVertex
-              ? (isId ? "Kredensial GCP Vertex AI" : "Vertex AI Credentials")
-              : (isId ? "Pool API Key Terenkripsi" : "Encrypted API Key Pool")}
+      <header className={styles.aiCardHeader}>
+        <div className={styles.aiCardIntro}>
+          <h3 className={styles.aiCardTitle}>
+            <Icon name="lock" size={17} />
+            <span>
+              {isVertex
+                ? (isId ? "Kredensial GCP Vertex AI" : "Vertex AI Credentials")
+                : (isId ? "Pool API Key Terenkripsi" : "Encrypted API Key Pool")}
+            </span>
           </h3>
           <p className={styles.cardSubtext}>
             {isVertex
@@ -198,7 +201,7 @@ export function ProviderCredentialsCard({
                   : "Raw secrets are encrypted at rest; primary active key stays sticky until failover.")}
           </p>
         </div>
-        <div className={styles.statusGroup}>
+        <div className={styles.aiCardActions}>
           <AdminStatus tone={isVertex ? (hasEnvFallback ? "success" : "neutral") : (keys.length > 0 ? "success" : "neutral")}>
             {isVertex
               ? (adcHint?.configured
@@ -208,7 +211,7 @@ export function ProviderCredentialsCard({
           </AdminStatus>
           <button
             type="button"
-            className={workspace.primary}
+            className={`${workspace.primary} ${styles.aiActionBtn}`}
             onClick={() => {
               setError("");
               setAddOpen(true);
@@ -266,13 +269,13 @@ export function ProviderCredentialsCard({
                 )}
 
                 <div className={styles.credCardActions}>
-                  <button type="button" className={workspace.secondary} disabled={busy} onClick={() => void checkKey(item.id)}>
+                  <button type="button" className={`${workspace.secondary} ${styles.credActionBtn}`} disabled={busy} onClick={() => void checkKey(item.id)}>
                     <Icon name="refresh" size={14} />{isId ? "Cek Kesehatan" : "Check Health"}
                   </button>
                   {!item.isActivePointer && item.enabled && (
                     <button
                       type="button"
-                      className={workspace.secondary}
+                      className={`${workspace.secondary} ${styles.credActionBtn}`}
                       disabled={busy}
                       onClick={() => void mutateKey(item.id, { makeActive: true }, isId ? "Dipilih sebagai utama." : "Set as primary active.")}
                     >
@@ -281,7 +284,7 @@ export function ProviderCredentialsCard({
                   )}
                   <button
                     type="button"
-                    className={workspace.secondary}
+                    className={`${workspace.secondary} ${styles.credActionBtn}`}
                     disabled={busy}
                     onClick={() =>
                       void mutateKey(
@@ -298,7 +301,7 @@ export function ProviderCredentialsCard({
                   {(inCooldown || item.consecutiveErrors > 0) && (
                     <button
                       type="button"
-                      className={workspace.secondary}
+                      className={`${workspace.secondary} ${styles.credActionBtn}`}
                       disabled={busy}
                       onClick={() => void mutateKey(item.id, { clearCooldown: true }, isId ? "Cooldown & error direset." : "Cooldown & error count reset.")}
                     >
@@ -307,19 +310,20 @@ export function ProviderCredentialsCard({
                   )}
                   <button
                     type="button"
-                    className={workspace.secondary}
+                    className={`${workspace.secondary} ${styles.credActionBtn}`}
                     disabled={busy}
                     onClick={() => {
                       setRotatingKey(item);
                       setRotateSecret("");
                     }}
                   >
+                    <Icon name="edit" size={14} />
                     {isId ? "Rotasi" : "Rotate"}
                   </button>
                   <Tooltip content={isId ? "Hapus kredensial" : "Delete credential"} side="top">
                     <button
                       type="button"
-                      className={styles.iconActionBtn}
+                      className={`${styles.iconActionBtn} ${styles.credDeleteBtn}`}
                       data-tone="danger"
                       aria-label={`${isId ? "Hapus" : "Delete"} ${item.label}`}
                       disabled={busy}

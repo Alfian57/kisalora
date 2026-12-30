@@ -864,7 +864,9 @@ export async function createQuote(
     // may spend welcome credits; all other video models exclude welcome credits.
     const excludeWelcome = input.kind === "video" && !mergedCapabilities.allowWelcomeCredits;
     const available = purchasedOnly
-      ? balances.grants.filter((grant) => grant.source === "TOPUP").reduce((total, grant) => total + grant.available, 0)
+      ? balances.grants
+          .filter((grant) => grant.source === "TOPUP" || grant.source === "MARKETPLACE")
+          .reduce((total, grant) => total + grant.available, 0)
       : excludeWelcome
         ? balances.grants.filter((grant) => grant.source !== "WELCOME").reduce((total, grant) => total + grant.available, 0)
         : balances.available;

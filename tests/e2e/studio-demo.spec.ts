@@ -26,8 +26,7 @@ test("choose and preview the Verdant sample on the project hub", async ({ page }
     await page.getByRole("button", { name: copy.auth.pages["sign-in"].submit }).click();
     await expect(page).toHaveURL(new RegExp(`/${locale}/onboarding$`));
     await page.getByRole("button", { name: copy.onboardingPage.continueButton }).click();
-    await expect(page).toHaveURL(/\/studio\/universes\//);
-    await page.goto(`/${locale}/studio`);
+    await expect(page).toHaveURL(new RegExp(`/${locale}/studio$`));
     const projectLink = page.locator("main a[href*='/studio/universes/']").first();
     await expect(projectLink).toBeVisible();
     const projectPath = new URL((await projectLink.getAttribute("href")) ?? "", page.url()).pathname;

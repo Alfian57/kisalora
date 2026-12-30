@@ -22,6 +22,11 @@ import styles from "./hub.module.css";
 
 const sorting = ["recent", "last", "byName", "newest"] as const;
 
+type CreateDialogRequest =
+  | { kind: "blank" }
+  | { kind: "verdant" }
+  | { kind: "template"; templateId: string };
+
 type ProjectHubProps = Omit<ProjectHubPageData, "resume"> & {
   resume: ProjectHubPageData["resume"] | null;
   view: ProjectHubView;
@@ -34,7 +39,7 @@ type ProjectHubProps = Omit<ProjectHubPageData, "resume"> & {
 export function ProjectHub({ projects, folders, counts, total, page, totalPages, limit, resume, view, studioCopy, portfolioCopy, portfolio, templates }: ProjectHubProps) {
   const t = useTranslations("hub");
   const st = useTranslations("studio");
-  const { params, push, replace } = useBrowseUrl();
+  const { params, push, replace, replaceLocal } = useBrowseUrl();
   const query = params.get("q") ?? "";
   const sort = sorting.find((item) => item === params.get("sort")) ?? "recent";
   const list = (params.get("layout") ?? "grid") === "list";
@@ -42,7 +47,18 @@ export function ProjectHub({ projects, folders, counts, total, page, totalPages,
   const [action, setAction] = useState<FolderAction | null>(null);
   const [saveTemplate, setSaveTemplate] = useState<SaveTemplateTarget | null>(null);
   const [publishTarget, setPublishTarget] = useState<PortfolioPublishTarget | null>(null);
-  const [createTemplate, setCreateTemplate] = useState<"blank" | "verdant" | null>(null);
+  const [createRequest, setCreateRequest] = useState<CreateDialogRequest | null>(null);
+  const urlTemplateId = params.get("templateId")?.trim() || null;
+  const urlTemplate = params.get("template");
+  const urlCreate = params.get("create");
+  const urlCreateRequest: CreateDialogRequest | null = urlTemplateId
+    ? { kind: "template", templateId: urlTemplateId }
+    : urlTemplate === "verdant"
+      ? { kind: "verdant" }
+      : urlCreate === "1"
+        ? { kind: "blank" }
+        : null;
+  const activeCreate = createRequest ?? urlCreateRequest;
   const updateSearch = useCallback((value: string) => replace({ q: value || null }, true), [replace]);
   const [searchReset, setSearchReset] = useState(0);
   const search = useRef<HTMLInputElement>(null);
@@ -66,12 +82,12 @@ export function ProjectHub({ projects, folders, counts, total, page, totalPages,
       {active === "all" && !selected && (resume || empty) && (
         <ContinueProject
           project={resume ?? undefined}
-          onCreateProject={(template) => setCreateTemplate(template ?? "blank")}
+          onCreateProject={(template) => setCreateRequest({ kind: template ?? "blank" })}
         />
       )}
       <header className={styles.heading}>
         <h2>{active ? t(active) : selected?.name}<small>{total}</small></h2>
-        <button type="button" aria-haspopup="dialog" className={styles.primary} data-tour="studio-create-project" onClick={() => setCreateTemplate("blank")}>
+        <button type="button" aria-haspopup="dialog" className={styles.primary} data-tour="studio-create-project" onClick={() => setCreateRequest({ kind: "blank" })}>
           <Icon name="plus" size={17} />{st("new")}
         </button>
       </header>
@@ -132,14 +148,18 @@ export function ProjectHub({ projects, folders, counts, total, page, totalPages,
           onClose={() => setPublishTarget(null)}
         />
       )}
-      {createTemplate && (
+      {activeCreate && (
         <UniverseCreateDialog
           open
           copy={studioCopy}
           folderId={selected?.id}
           templates={templates}
-          template={createTemplate === "verdant" ? "verdant" : undefined}
-          onClose={() => setCreateTemplate(null)}
+          template={activeCreate.kind === "verdant" ? "verdant" : undefined}
+          templateId={activeCreate.kind === "template" ? activeCreate.templateId : undefined}
+          onClose={() => {
+            setCreateRequest(null);
+            if (urlCreateRequest) replaceLocal({ create: null, template: null, templateId: null });
+          }}
         />
       )}
     </>

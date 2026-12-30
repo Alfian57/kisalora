@@ -20,6 +20,7 @@ import { decodeReferralCookie, REFERRAL_COOKIE_NAME } from "@/modules/referral/c
 import { attributeReferralOnSignup } from "@/modules/referral/service";
 import { getRegistrationPolicy, isDisposableEmail } from "@/modules/account/registration-policy";
 import { sendAuthMail } from "./mail";
+import { releasePasswordResetMailCooldown, reservePasswordResetMail } from "./password-reset-limits";
 
 const log = createLogger("auth");
 
@@ -27,17 +28,24 @@ function createAuth() {
   const settings = getAuthConfig();
   const useRedisSecondary = isRedisBackendActive();
 
-  function queuePasswordReset(email: string, url: string, request?: Request) {
+  async function queuePasswordReset(email: string, url: string, request?: Request) {
+    const ip = request ? resolveClientIp(request.headers) : "127.0.0.1";
+    const reservation = await reservePasswordResetMail(email, ip);
+    if (!reservation.send) {
+      log.info("Suppressed duplicate password reset email within cooldown/limit window");
+      return;
+    }
+
     after(async () => {
       try {
         await sendAuthMail(settings, "reset", email, url, request);
       } catch (err) {
+        await releasePasswordResetMailCooldown(email, reservation.reservedAt).catch(() => undefined);
         log.error("Transactional password reset email delivery failed", {
           error: err instanceof Error ? err.message.slice(0, 160) : String(err).slice(0, 160),
         });
       }
     });
-    return Promise.resolve();
   }
 
   return betterAuth({

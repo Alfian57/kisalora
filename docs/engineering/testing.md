@@ -93,11 +93,10 @@ Keep the final report to six lines or fewer. Include changed files, each verific
   - `bun run test:mutate` runs Stryker (`stryker.config.json`, unit runner) against `modules/billing/contracts.ts`, `modules/plans/pricing-display.ts`, `modules/plans/catalog.ts`, `lib/auth/session.ts`, and `lib/auth/api.ts` with `thresholds.break: 60`.
   - `bun run test:mutate:integration` runs Stryker (`stryker.integration.config.json`, integration runner) against `modules/credit/ledger.ts`. Not part of required CI.
 - **CI workflow (`.github/workflows/check.yml`)**:
-  - `web`: lint, typecheck, Drizzle zero-drift check, `test:coverage:unit`, production build.
-  - `integration`: PostgreSQL 17 + ffmpeg + `test:coverage:integration`.
-  - `e2e`: PostgreSQL 17 + Mailpit + production build (`next build` + `test:web:prod`) + Playwright matrix + failure artifacts.
-  - `e2e-cross-browser`: PostgreSQL 17 + Mailpit + production build + `webkit-mobile-safari` & `firefox-smoke`.
-  - `e2e-render`: PostgreSQL 17 + ffmpeg + production build + built worker + `system_heartbeats` readiness check + `KISALORA_E2E_RENDER=1` `studio-export.spec.ts`.
+  - `web-lint`, `web-typecheck` (with Drizzle zero-drift check), `web-unit` (`ffmpeg` + `test:coverage:unit`), `web-build` (`next build` + `worker:build` + no `server-only` check) run in parallel and converge into the required `web` gate job.
+  - `integration-shard` (3 parallel PostgreSQL 17 + Redis 7.4 + ffmpeg shards running `vitest run --shard=X/3 --reporter=blob --coverage`) + `integration` (merges all 3 Vitest blob reports via `--mergeReports` and enforces all global/per-module coverage thresholds).
+  - `mutation-shard` (3 balanced parallel Stryker shards at `--concurrency 4` using `stryker.ci-shard.config.mjs`) + `mutation` (merges shard reports via `scripts/ci/merge-mutation-reports.ts`, verifies complete coverage of `stryker.config.json#mutate`, and enforces `thresholds.break`).
+  - `e2e-build` builds `.next-test` and `build/worker` once and shares the archive with 7 parallel Playwright runners (`e2e` matrix splitting `en-desktop` across 2 shards plus `id-mobile`, `en-mobile`, `id-desktop`; `e2e-cross-browser` for `webkit-mobile-safari` & `firefox-smoke`; and `e2e-render` with `ffmpeg` + worker `system_heartbeats` check + `KISALORA_E2E_RENDER=1` `studio-export.spec.ts`), using Playwright browser caching and a conditional >20% disk guard.
   - `backup-restore`: disposable local Restic repo running `scripts/ops/backup.sh` and `scripts/ops/restore-drill.sh`.
   - `nginx`: renders `deploy/nginx.conf.template`, verifies direct `/_private_media/` denial, `X-Accel-Redirect` + `Range` 206, and security headers.
-  - `provider-sandbox-smoke`: optional manual `workflow_dispatch` job (`run_sandbox_smoke=true`) checking Dodo test mode and fal.ai queue connectivity without live billing or paid generation.
+  - `provider-sandbox-smoke`: optional manual `workflow_dispatch` job (`run_sandbox_smoke=true`) checking Dodo test mode and ElevenLabs subscription connectivity (`AI_PROVIDER_MODE=off`, `PAYMENT_PROVIDER_MODE=test`) without live billing or paid generation.

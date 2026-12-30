@@ -1,5 +1,5 @@
 {
-  "id": "b94978c6-eb1a-4c31-b288-98817abd3658",
+  "id": "e9024561-599e-408b-8dd7-5632331f3008",
   "prevId": "edaaed4d-504f-41e0-8a26-d09453430fcc",
   "version": "7",
   "dialect": "postgresql",
@@ -7432,6 +7432,19 @@
           "primaryKey": false,
           "notNull": true
         },
+        "source_template_origin": {
+          "name": "source_template_origin",
+          "type": "varchar(24)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'original'"
+        },
+        "source_template_id": {
+          "name": "source_template_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "name": {
           "name": "name",
           "type": "varchar(120)",
@@ -7570,6 +7583,19 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "project_templates_source_template_id_project_templates_id_fk": {
+          "name": "project_templates_source_template_id_project_templates_id_fk",
+          "tableFrom": "project_templates",
+          "tableTo": "project_templates",
+          "columnsFrom": [
+            "source_template_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -7579,6 +7605,10 @@
         "project_templates_scope_owner_check": {
           "name": "project_templates_scope_owner_check",
           "value": "(\"project_templates\".\"scope\" = 'global' AND \"project_templates\".\"owner_user_id\" IS NULL) OR (\"project_templates\".\"scope\" = 'personal' AND \"project_templates\".\"owner_user_id\" IS NOT NULL)"
+        },
+        "project_templates_origin_check": {
+          "name": "project_templates_origin_check",
+          "value": "\"project_templates\".\"source_template_origin\" IN ('original', 'verdant', 'global_template', 'marketplace_template')"
         },
         "project_templates_name_check": {
           "name": "project_templates_name_check",
@@ -11062,6 +11092,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "source_template_origin": {
+          "name": "source_template_origin",
+          "type": "varchar(24)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'original'"
+        },
+        "source_template_id": {
+          "name": "source_template_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "revision": {
           "name": "revision",
           "type": "integer",
@@ -11179,12 +11222,30 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
+        },
+        "universes_source_template_id_project_templates_id_fk": {
+          "name": "universes_source_template_id_project_templates_id_fk",
+          "tableFrom": "universes",
+          "tableTo": "project_templates",
+          "columnsFrom": [
+            "source_template_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "universes_source_template_origin_check": {
+          "name": "universes_source_template_origin_check",
+          "value": "\"universes\".\"source_template_origin\" IN ('original', 'verdant', 'global_template', 'marketplace_template')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.users": {

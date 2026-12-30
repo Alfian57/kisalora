@@ -12,8 +12,10 @@ test("create a project, upload media, download a private project ZIP, add dialog
   const copy = locale === "en" ? en : id;
   const dialogueCopy = copy.dialogue;
   async function dismissNotifications() {
-    for (const dismiss of await page.getByRole("button", { name: copy.notifications.dismiss, exact: true }).all()) {
-      await dismiss.click();
+    const dismissButtons = page.getByRole("button", { name: copy.notifications.dismiss, exact: true });
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      if ((await dismissButtons.count()) === 0) break;
+      await dismissButtons.first().click({ timeout: 2_000 }).catch(() => undefined);
     }
   }
   const owner = await createVerifiedUser({ locale, skipWelcomeSample: true });
@@ -27,8 +29,12 @@ test("create a project, upload media, download a private project ZIP, add dialog
     await expect(page).toHaveURL(new RegExp(`/${locale}/studio$`));
 
     await page.goto(`/${locale}/studio/universes/new`);
-    const projectName = page.getByRole("textbox", { name: copy.studio.name, exact: true });
-    const create = page.getByRole("button", { name: copy.studio.create, exact: true });
+    await expect(page).toHaveURL(new RegExp(`/${locale}/studio$`));
+    await page.getByRole("button", { name: copy.studio.new }).first().click();
+    const createDialog = page.getByRole("dialog", { name: copy.studio.new });
+    await expect(createDialog).toBeVisible();
+    const projectName = createDialog.getByRole("textbox", { name: copy.studio.name, exact: true });
+    const create = createDialog.getByRole("button", { name: copy.studio.create, exact: true });
     await page.route("**/api/v1/universes", (route) => route.fulfill({
       status: 422,
       contentType: "application/json",

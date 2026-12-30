@@ -19,6 +19,13 @@ import { parsePageParam } from "@/lib/pagination";
 import { formatAppDateTime, parseJakartaDateTime } from "@/lib/time/jakarta";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { adminRequest } from "./admin-api";
+import {
+  billingIntervalLabel,
+  itemKindLabel,
+  paymentModeLabel,
+  VOUCHER_LOG_STATUSES,
+  voucherLogStatusLabel,
+} from "./admin-enum-labels";
 import { AdminEmpty, AdminHeading, AdminStatus } from "./admin-ui";
 import { useAdminReauth } from "./use-admin-reauth";
 import styles from "./admin.module.css";
@@ -97,6 +104,7 @@ export function VouchersConsole({
   const router = useRouter();
   const { params, pushLocal } = useBrowseUrl();
   const activeTab: "vouchers" | "logs" = params.get("tab") === "logs" ? "logs" : "vouchers";
+  const logCode = (params.get("code") ?? "").trim().toUpperCase();
   const logStatus = params.get("status") ?? "";
   const urlPage = parsePageParam(params.get("page"), initialLogsPagination?.page ?? 1);
   const { query: logQuery, onSearch: onLogSearch } = useLocalBrowseSearch("q");
@@ -115,10 +123,11 @@ export function VouchersConsole({
   const initializedLogsRef = useRef(false);
   const pagedVouchers = useClientPagination(vouchers, 15, "page");
 
-  const refreshLogs = useCallback(async (q: string, st: string, targetPage: number) => {
+  const refreshLogs = useCallback(async (code: string, q: string, st: string, targetPage: number) => {
     setLoadingLogs(true);
     try {
       const qs = new URLSearchParams();
+      if (code.trim()) qs.set("code", code.trim());
       if (q.trim()) qs.set("q", q.trim());
       if (st) qs.set("status", st);
       qs.set("page", String(targetPage));
@@ -151,8 +160,8 @@ export function VouchersConsole({
       initializedLogsRef.current = true;
       return;
     }
-    void refreshLogs(logQuery, logStatus, urlPage);
-  }, [activeTab, logQuery, logStatus, urlPage, refreshLogs]);
+    void refreshLogs(logCode, logQuery, logStatus, urlPage);
+  }, [activeTab, logCode, logQuery, logStatus, urlPage, refreshLogs]);
 
   const { handleReauthError, reauthDialog } = useAdminReauth(isId);
 
@@ -216,8 +225,10 @@ export function VouchersConsole({
   }
 
   const csvQs = new URLSearchParams({ format: "csv" });
+  if (logCode) csvQs.set("code", logCode);
   if (logQuery.trim()) csvQs.set("q", logQuery.trim());
   if (logStatus) csvQs.set("status", logStatus);
+  const hasUnknownLogCode = Boolean(logCode) && !vouchers.some((v) => v.code === logCode);
 
   return (
     <div className={styles.pageStack}>
@@ -237,7 +248,7 @@ export function VouchersConsole({
           type="button"
           role="tab"
           aria-selected={activeTab === "vouchers"}
-          onClick={() => pushLocal({ tab: null, q: null, status: null }, true)}
+          onClick={() => pushLocal({ tab: null, code: null, q: null, status: null }, true)}
         >
           <span>{isId ? "Kelola Voucher" : "Manage Vouchers"}</span>
           <span className={styles.reviewTabCount}>{vouchers.length}</span>
@@ -267,15 +278,28 @@ export function VouchersConsole({
             </div>
 
             <select
+              aria-label={isId ? "Filter per voucher" : "Filter by voucher"}
+              value={logCode}
+              onChange={(e) => pushLocal({ code: e.target.value || null }, true)}
+            >
+              <option value="">{isId ? "Semua voucher" : "All vouchers"}</option>
+              {hasUnknownLogCode && <option value={logCode}>{logCode}</option>}
+              {vouchers.map((v) => (
+                <option key={v.id} value={v.code}>
+                  {v.code} — {v.name}
+                </option>
+              ))}
+            </select>
+
+            <select
               aria-label={isId ? "Filter status klaim" : "Filter claim status"}
               value={logStatus}
               onChange={(e) => pushLocal({ status: e.target.value || null }, true)}
             >
               <option value="">{isId ? "Semua status" : "All statuses"}</option>
-              <option value="REDEEMED">REDEEMED</option>
-              <option value="RESERVED">RESERVED</option>
-              <option value="RELEASED">RELEASED</option>
-              <option value="REFUNDED">REFUNDED</option>
+              {VOUCHER_LOG_STATUSES.map((st) => (
+                <option key={st} value={st}>{voucherLogStatusLabel(st, isId)}</option>
+              ))}
             </select>
 
             <Tooltip content={isId ? "Muat ulang log" : "Refresh logs"} side="top">
@@ -284,7 +308,7 @@ export function VouchersConsole({
                 className={styles.iconActionBtn}
                 aria-label={isId ? "Muat ulang log" : "Refresh logs"}
                 disabled={loadingLogs}
-                onClick={() => void refreshLogs(logQuery, logStatus, urlPage)}
+                onClick={() => void refreshLogs(logCode, logQuery, logStatus, urlPage)}
               >
                 <Icon name="refresh" size={15} />
               </button>
@@ -334,17 +358,17 @@ export function VouchersConsole({
                         </div>
                       </td>
                       <td>
-                        {row.itemKind ? `${row.itemKind}:${row.itemCode}` : "—"}
-                        {row.billingInterval ? ` (${row.billingInterval})` : ""}
+                        {row.itemKind ? `${itemKindLabel(row.itemKind, isId)}: ${row.itemCode}` : "—"}
+                        {row.billingInterval ? ` (${billingIntervalLabel(row.billingInterval, isId)})` : ""}
                       </td>
                       <td className={styles.tableAmount}>-${(row.discountCents / 100).toFixed(2)}</td>
                       <td className={styles.tableAmount}><strong>${(row.finalPriceCents / 100).toFixed(2)}</strong></td>
                       <td>
                         <AdminStatus tone={row.status === "REDEEMED" ? "success" : row.status === "RESERVED" ? "warning" : "neutral"}>
-                          {row.status}
+                          {voucherLogStatusLabel(row.status, isId)}
                         </AdminStatus>
                       </td>
-                      <td>{row.paymentMode}</td>
+                      <td>{paymentModeLabel(row.paymentMode, isId)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -394,18 +418,37 @@ export function VouchersConsole({
                       <AdminStatus tone={v.active ? "success" : "neutral"}>
                         {v.active ? (isId ? "Aktif" : "Active") : (isId ? "Nonaktif" : "Inactive")}
                       </AdminStatus>
-                      <button type="button" className={workspace.secondary} onClick={() => void toggleActive(v)}>
-                        {v.active ? (isId ? "Nonaktifkan" : "Disable") : (isId ? "Aktifkan" : "Enable")}
-                      </button>
                       <button
                         type="button"
-                        className={workspace.secondary}
-                        aria-label={`${isId ? "Hapus voucher" : "Delete voucher"} ${v.code}`}
-                        onClick={() => setDeleteTarget(v)}
+                        className={`${workspace.secondary} ${styles.voucherToggleBtn}`}
+                        onClick={() => void toggleActive(v)}
                       >
-                        <Icon name="trash" size={14} />
-                        {isId ? "Hapus" : "Delete"}
+                        {v.active ? (isId ? "Nonaktifkan" : "Disable") : (isId ? "Aktifkan" : "Enable")}
                       </button>
+                      <Tooltip content={isId ? "Ubah kode diskon Dodo" : "Edit Dodo discount code"} side="top">
+                        <button
+                          type="button"
+                          className={styles.iconActionBtn}
+                          aria-label={`${isId ? "Ubah kode Dodo" : "Edit Dodo code"} ${v.code}`}
+                          onClick={() => {
+                            setEditingDodo(v);
+                            setEditingDodoValue(v.dodoDiscountCode ?? "");
+                          }}
+                        >
+                          <Icon name="edit" size={14} />
+                        </button>
+                      </Tooltip>
+                      <Tooltip content={isId ? "Hapus voucher" : "Delete voucher"} side="top">
+                        <button
+                          type="button"
+                          className={styles.iconActionBtn}
+                          data-tone="danger"
+                          aria-label={`${isId ? "Hapus voucher" : "Delete voucher"} ${v.code}`}
+                          onClick={() => setDeleteTarget(v)}
+                        >
+                          <Icon name="trash" size={14} />
+                        </button>
+                      </Tooltip>
                     </div>
                   </header>
 
@@ -432,19 +475,6 @@ export function VouchersConsole({
                         <span className={styles.inlineActionRow}>
                           <span className={styles.tableMono}>{v.dodoDiscountCode || (isId ? "Belum diatur" : "Not set")}</span>
                           {v.dodoDiscountId && <AdminStatus tone="success">{v.dodoDiscountId.slice(0, 14)}</AdminStatus>}
-                          <Tooltip content={isId ? "Ubah kode diskon Dodo" : "Edit Dodo discount code"} side="top">
-                            <button
-                              type="button"
-                              className={styles.iconActionBtn}
-                              aria-label={`${isId ? "Ubah kode Dodo" : "Edit Dodo code"} ${v.code}`}
-                              onClick={() => {
-                                setEditingDodo(v);
-                                setEditingDodoValue(v.dodoDiscountCode ?? "");
-                              }}
-                            >
-                              <Icon name="edit" size={14} />
-                            </button>
-                          </Tooltip>
                         </span>
                       </dd>
                     </div>

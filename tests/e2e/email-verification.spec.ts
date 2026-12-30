@@ -12,7 +12,7 @@ test("resumes email verification after login and returns to the intended page", 
   const { auth: copy } = locale === "id" ? id : en;
   const email = "verification-" + randomUUID() + "@example.test";
   const password = "test-" + randomUUID();
-  const where = "/" + locale + "/studio/universes/new";
+  const where = "/" + locale + "/studio/templates";
   const app = new URL(info.project.use.baseURL ?? "http://127.0.0.1:3107");
   try {
     await page.goto("/" + locale + "/sign-up");

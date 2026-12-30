@@ -2,7 +2,7 @@
 
 import { createAuthClient } from "better-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import type { Locale } from "@/i18n/routing";
 import type messages from "@/messages/en.json";
 import { FieldCaption } from "@/app/form-fields";
@@ -16,6 +16,8 @@ import styles from "./auth.module.css";
 import type { AuthFlow } from "./flows";
 
 const auth = createAuthClient();
+const PASSWORD_RESET_COOLDOWN_MS = 120_000;
+
 export function AuthForm({ copy, flow, google, locale }: {
   copy: typeof messages.auth;
   flow: Exclude<AuthFlow, "verify-email" | "account-banned">;
@@ -37,14 +39,31 @@ export function AuthForm({ copy, flow, google, locale }: {
   const resetToken = search.get("token");
   const initialRef = search.get("ref")?.trim().toUpperCase() ?? "";
   const [referralCode, setReferralCode] = useState(initialRef);
+  const [resetDeadline, setResetDeadline] = useState(0);
+  const [resetNow, setResetNow] = useState(0);
+  const resetRemaining = flow === "forgot-password" ? Math.max(0, Math.ceil((resetDeadline - resetNow) / 1000)) : 0;
+
+  useEffect(() => {
+    if (resetRemaining <= 0) return;
+    const timer = window.setTimeout(() => setResetNow(Date.now()), 1000);
+    return () => window.clearTimeout(timer);
+  }, [resetDeadline, resetNow, resetRemaining]);
+
+  function startResetCooldown(ms: number) {
+    const now = Date.now();
+    setResetNow(now);
+    setResetDeadline(now + ms);
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy || resetRemaining > 0) return;
     const fields = new FormData(event.currentTarget);
     const email = String(fields.get("email") ?? "").trim();
     const password = String(fields.get("password") ?? "");
     setBusy(true);
     setError("");
+    let navigating = false;
 
     try {
       if (flow === "sign-up") {
@@ -63,11 +82,27 @@ export function AuthForm({ copy, flow, google, locale }: {
         const result = await auth.signUp.email({ name, email, password, callbackURL }, signUpOptions);
         if (result.error?.code === "DISPOSABLE_EMAIL_FORBIDDEN") setError(copy.accountBan.disposableEmail);
         else if (result.error) notifyError(copy.requestFailed);
-        else router.push(`${prefix}/verify-email`);
+        else {
+          navigating = true;
+          router.push(`${prefix}/verify-email`);
+        }
       } else if (flow === "sign-in") {
-        const result = await auth.signIn.email({ email, password, callbackURL }, options);
+        let resolvedDestination: string | null = null;
+        const result = await auth.signIn.email(
+          { email, password, callbackURL },
+          {
+            ...options,
+            onSuccess(ctx) {
+              const header = ctx.response.headers.get("x-kisalora-destination");
+              if (header && header.startsWith("/") && !header.startsWith("//") && !header.includes("\\")) {
+                resolvedDestination = header;
+              }
+            },
+          },
+        );
         if (result.error) {
           if (result.error.code === "EMAIL_NOT_VERIFIED") {
+            navigating = true;
             router.push(`${prefix}/verify-email`);
           } else {
             setError(copy.invalidSignIn);
@@ -78,12 +113,34 @@ export function AuthForm({ copy, flow, google, locale }: {
             && "mustChangePassword" in signedInUser
             && signedInUser.mustChangePassword === true;
           const isAdmin = signedInUser !== undefined && "role" in signedInUser && signedInUser.role === "admin";
-          window.location.assign(isAdmin ? `${prefix}/admin` : mustChangePassword ? `${prefix}/account-banned?callbackURL=${encodeURIComponent(`${prefix}/studio`)}` : accessURL);
+          const destination = resolvedDestination
+            ?? (isAdmin ? `${prefix}/admin` : mustChangePassword ? `${prefix}/studio` : accessURL);
+          navigating = true;
+          window.location.assign(destination);
         }
       } else if (flow === "forgot-password") {
-        const result = await auth.requestPasswordReset({ email, redirectTo: `${prefix}/reset-password` }, options);
-        if (result.error) notifyError(copy.requestFailed);
-        else notifySuccess(copy.mailSent);
+        let retryAfterSeconds: number | null = null;
+        const result = await auth.requestPasswordReset(
+          { email, redirectTo: `${prefix}/reset-password` },
+          {
+            ...options,
+            onError(ctx) {
+              const header = Number(ctx.response.headers.get("Retry-After"));
+              if (Number.isFinite(header) && header > 0) retryAfterSeconds = Math.ceil(header);
+            },
+          },
+        );
+        if (result.error) {
+          if (result.error.status === 429) {
+            startResetCooldown((retryAfterSeconds ?? 60) * 1000);
+            notifyError(copy.tooManyRequests);
+          } else {
+            notifyError(copy.requestFailed);
+          }
+        } else {
+          startResetCooldown(PASSWORD_RESET_COOLDOWN_MS);
+          notifySuccess(copy.mailSent);
+        }
       } else if (resetToken) {
         const result = await auth.resetPassword({ newPassword: password, token: resetToken }, options);
         if (result.error) notifyError(copy.invalidLink);
@@ -92,13 +149,15 @@ export function AuthForm({ copy, flow, google, locale }: {
     } catch {
       notifyError(copy.requestFailed);
     } finally {
-      setBusy(false);
+      if (!navigating) setBusy(false);
     }
   }
 
   async function signInWithGoogle() {
+    if (busy) return;
     setBusy(true);
     setError("");
+    let navigating = false;
     try {
       const trimmedRef = referralCode.trim().toUpperCase();
       if (flow === "sign-up" && trimmedRef) {
@@ -111,16 +170,17 @@ export function AuthForm({ copy, flow, google, locale }: {
       const result = await auth.signIn.social(
         {
           provider: "google",
-          callbackURL: accessURL,
+          callbackURL,
           errorCallbackURL: `${prefix}/${flow}?error=oauth`,
         },
         options,
       );
       if (result.error) notifyError(copy.requestFailed);
+      else navigating = true;
     } catch {
       notifyError(copy.requestFailed);
     } finally {
-      setBusy(false);
+      if (!navigating) setBusy(false);
     }
   }
 
@@ -200,8 +260,12 @@ export function AuthForm({ copy, flow, google, locale }: {
         </label>
       )}
       {error && <AuthFeedback tone="error">{error}</AuthFeedback>}
-      <button className={`${workspace.primary} ${styles.action}`} disabled={!hydrated || busy} type="submit">
-        {busy ? copy.working : copy.pages[flow].submit}
+      <button className={`${workspace.primary} ${styles.action}`} disabled={!hydrated || busy || resetRemaining > 0} type="submit">
+        {busy
+          ? copy.working
+          : resetRemaining > 0
+            ? copy.verification.resendIn.replace("{seconds}", String(resetRemaining))
+            : copy.pages[flow].submit}
       </button>
       {google && (flow === "sign-in" || flow === "sign-up") && (
         <>

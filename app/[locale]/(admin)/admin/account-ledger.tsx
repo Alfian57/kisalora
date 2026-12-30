@@ -10,6 +10,7 @@ import { parsePageParam } from "@/lib/pagination";
 import type messages from "@/messages/en.json";
 import workspace from "@/app/workspace.module.css";
 import { adminRequest } from "./admin-api";
+import { creditLedgerTypeLabel, creditSourceLabel } from "./admin-enum-labels";
 import { formatAdminQuantity } from "./admin-format";
 import { AdminEmpty } from "./admin-ui";
 import styles from "./admin.module.css";
@@ -45,6 +46,7 @@ export function AccountLedger({ accountId, copy, locale, revision }: {
   const key = `${accountId}:${revision}:${ledgerPage}:${attempt}`;
   const current = load?.key === key ? load : null;
   const quantity = formatAdminQuantity(locale, copy.quantity);
+  const isId = locale === "id";
   const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Jakarta" });
 
   useEffect(() => {
@@ -98,8 +100,8 @@ export function AccountLedger({ accountId, copy, locale, revision }: {
                     <td className={styles.tableDate}>
                       <time dateTime={entry.createdAt}>{dateTime.format(new Date(entry.createdAt))} (UTC+7)</time>
                     </td>
-                    <td>{entry.source}</td>
-                    <td>{entry.type}</td>
+                    <td>{creditSourceLabel(entry.source, isId)}</td>
+                    <td>{creditLedgerTypeLabel(entry.type, isId)}</td>
                     <td className={`${styles.tableAmount} ${entry.availableDelta > 0 ? styles.deltaPositive : entry.availableDelta < 0 ? styles.deltaNegative : ""}`}>
                       {quantity("credits", entry.availableDelta, true)}
                     </td>
