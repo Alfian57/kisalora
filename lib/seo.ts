@@ -2,7 +2,7 @@ import { createElement } from "react";
 import type { Metadata, MetadataRoute } from "next";
 import type { Locale } from "@/i18n/routing";
 
-export const CANONICAL_PRODUCTION_ORIGIN = "https://kisalora.tech";
+export const CANONICAL_PRODUCTION_ORIGIN = "https://kisalora.studio";
 const DEVELOPMENT_FALLBACK_ORIGIN = "http://127.0.0.1:3000";
 
 export const OG_VARIANTS = ["home", "about", "support", "legal", "creator", "default"] as const;
@@ -189,10 +189,10 @@ export function JsonLd({ data }: { data: Record<string, unknown> }) {
 export const STATIC_MARKETING_PATHS = [
   "",
   "/about",
-  "/marketplace",
   "/support",
   "/privacy",
   "/terms",
+  "/refund-policy",
   "/acceptable-use",
 ] as const;
 

@@ -62,6 +62,11 @@ export default async function LandingPage() {
         "@id": `${origin}/#organization`,
         name: "Kisalora",
         url: origin,
+        contactPoint: {
+          "@type": "ContactPoint",
+          contactType: "customer support",
+          email: "support@kisalora.studio",
+        },
         logo: {
           "@type": "ImageObject",
           url: `${origin}/brand/kisalora-icon-512.png`,

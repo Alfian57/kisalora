@@ -33,7 +33,7 @@ Similar capabilities exist in other creative AI products. Do not claim that no c
 6. Keep policies safe and single-VPS operable: avoid unconsented custom voice cloning, GPU model training clusters, and third-party social auto-posting OAuth in this release.
 
 ## Business model
-B2C freemium + paid subscription with recurring workspace entitlements and included credits + optional top-up, supplemented by implemented Phase 4 monetization and collaboration capabilities: **Creator Marketplace** (80% creator credit payout / 20% platform fee on moderated personal templates using non-welcome credits), **Regional Display Currencies** (`USD/IDR/EUR/GBP/SGD/MYR`, settled in USD), and **Organization / Team Workspaces** (Creator/Studio plans). Pricing and limits are canonical in 05-plans-pricing-credits.md.
+First-party B2C/prosumer SaaS sold directly by Kisalora via Dodo Payments (Merchant of Record): freemium Explorer tier + paid subscriptions (Starter, Creator, Studio) with recurring workspace entitlements and monthly AI credits + optional one-time AI credit top-up packs, alongside authenticated Studio features: **Creator Template Library** (moderated community project templates unlocked solely with closed-loop, non-cashable in-app credits—zero real-money peer-to-peer sales or cash payouts), **Regional Display Currencies** (`USD/IDR/EUR/GBP/SGD/MYR`, settled authoritatively in USD), and **Organization / Team Workspaces** (Creator/Studio plans). Pricing and limits are canonical in 05-plans-pricing-credits.md.
 
 Customer upgrades when producing more: more universes, assets, versions, story/shot capacity, advanced continuity, video access, more credits, premium generation and export limits. Keep real value available on free tier through manual work and a small verified one-time AI trial.
 
@@ -42,7 +42,7 @@ Customer upgrades when producing more: more universes, assets, versions, story/s
 - Time to first approved asset; time to first finished scene; percentage of activated users returning in 7/30 days.
 - Approved outputs / paid generations, regenerate rate, continuity warning resolution, prompt-pack exports/imports.
 - Paid conversion, churn/retention, ARPU, MRR, credit spend per plan, gross/contribution margin, free trial cost, refund/chargeback rate.
-- Survey whether time spent organizing context decreased, and whether customers would pay. Validate with real creator interviews and a landing waitlist before scaling advertising.
+- Survey whether time spent organizing context decreased, and whether customers find the studio valuable. Validate with real creator interviews and feedback before scaling advertising.
 - Never publish fabricated results, testimonials, usage statistics or "perfect consistency" claims.
 
 ## Launch/demo story

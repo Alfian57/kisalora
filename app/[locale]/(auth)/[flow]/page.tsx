@@ -57,7 +57,7 @@ async function LoginFields({ flow }: { flow: Exclude<AuthFlow, "account-banned">
 async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[flow]">) {
   const [{ flow }, query] = await Promise.all([params, searchParams]);
   if (!isAuthFlow(flow)) notFound();
-  const [locale, { auth, dialogs, navigation }] = await Promise.all([getLocale(), getMessages()]);
+  const [locale, { auth, dialogs, navigation, publicInfo }] = await Promise.all([getLocale(), getMessages()]);
   const home = homePath(locale);
   const rawCallback = typeof query.callbackURL === "string" ? query.callbackURL : Array.isArray(query.callbackURL) ? query.callbackURL[0] : "";
   let banContext: Awaited<ReturnType<typeof getAccountBanContext>> = null;
@@ -160,6 +160,17 @@ async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[f
               </>
             )}
           </div>}
+          {(flow === "sign-in" || flow === "sign-up") && (
+            <nav aria-label={publicInfo.relatedPolicies} className={styles.legalLinks}>
+              <a href={`${home}/terms`}>{publicInfo.pages.terms.title}</a>
+              <span aria-hidden="true">·</span>
+              <a href={`${home}/privacy`}>{publicInfo.pages.privacy.title}</a>
+              <span aria-hidden="true">·</span>
+              <a href={`${home}/refund-policy`}>{publicInfo.pages["refund-policy"].title}</a>
+              <span aria-hidden="true">·</span>
+              <a href={`${home}/acceptable-use`}>{publicInfo.pages["acceptable-use"].title}</a>
+            </nav>
+          )}
         </section>
       </div>
     </main>

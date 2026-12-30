@@ -49,6 +49,7 @@ import { estimateSpeechMs, isNarrator } from "@/modules/story/video-guardrails";
 import { castIds, type ContinuityWarning } from "@/modules/story/production";
 import { acknowledgeShotQuote, shotContinuity } from "@/modules/story/continuity";
 import { videoPreflight } from "./video-preflight";
+import { assertSafeGenerationInputs } from "./safety";
 import { captionTaskSchema } from "./caption-task";
 import {
   budgetQuoteForProvider,
@@ -412,6 +413,13 @@ export async function createQuote(
   now = new Date(),
 ) {
   ensureGeneration();
+  assertSafeGenerationInputs([
+    input.parameters.prompt,
+    input.parameters.text,
+    input.parameters.voiceDescription,
+    input.parameters.negativePrompt,
+    ...(input.parameters.dialogueInputs?.map((d) => d.text) ?? []),
+  ]);
   return db.transaction(async (tx) => {
     await lockVerifiedOwner(tx, ownerId);
     let uniqueRefIds = [...new Set(input.referenceVersionIds)];
@@ -787,6 +795,7 @@ export async function createQuote(
       ?? { assetId: id, role: "manual", label: namedReferences.find((ref) => ref.id === id)?.title
         || namedReferences.find((ref) => ref.id === id)?.name || id, reason: "Selected reference" });
     if (!compiledPrompt) throw new ApiError(422, "VALIDATION_ERROR", "errors.validation");
+    assertSafeGenerationInputs([compiledPrompt]);
 
     // One-Pass Base-Layer Edit Guard: warn if referencing an image edited >= 2 passes deep
     const editDepthWarnings: ContinuityWarning[] = [];

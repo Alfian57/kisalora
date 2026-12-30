@@ -36,6 +36,7 @@ import { editUniverseContent } from "@/modules/universe/service";
 import { llmBudgetQuote } from "./budget";
 import { getEffectiveProviderConfig } from "./providers/config-store";
 import { submitJob } from "./service";
+import { assertSafeGenerationInputs } from "./safety";
 import { sceneTaskSchema, type GroundedContext } from "./scene-task";
 import { getModelRegistryEntry } from "./model-registry";
 import { getLlmProviderMode } from "./providers/llm";
@@ -65,6 +66,7 @@ export async function quoteGeneratedScene(
   rawInput: SceneGeneratePreviewRawInput,
 ) {
   const input = sceneGeneratePreviewInput.parse(rawInput);
+  assertSafeGenerationInputs([input.prompt]);
   if (!generationAvailable()) {
     throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
   }

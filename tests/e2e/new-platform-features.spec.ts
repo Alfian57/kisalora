@@ -51,10 +51,8 @@ test.describe("New Platform Features E2E: Onboarding, Settings Privacy, Exports,
       await importDialog.getByRole("button", { name: copy.dialogs.cancel }).click();
       await expect(importDialog).toBeHidden();
 
-      // 5. Studio Marketplace & Public Marketplace pages render cleanly
+      // 5. Studio Creator Template Library page renders cleanly
       await page.goto(`/${locale}/studio/marketplace`);
-      await expect(page.getByRole("heading", { name: copy.marketplace.title })).toBeVisible();
-      await page.goto(`/${locale}/marketplace`);
       await expect(page.getByRole("heading", { name: copy.marketplace.title })).toBeVisible();
 
       // 6. Team Workspaces: create team & verify it appears

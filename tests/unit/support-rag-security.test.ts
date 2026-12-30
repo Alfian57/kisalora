@@ -13,7 +13,7 @@ import {
   sanitizeSupportOutput,
   supportChatInputSchema,
 } from "@/modules/support/chat-service";
-import { ALLOWED_PUBLIC_DOC_FILES, ALLOWED_SUPPORT_HREFS } from "@/modules/support/knowledge";
+import { ALLOWED_PUBLIC_DOC_FILES, ALLOWED_SUPPORT_HREFS, loadStaticSupportChunks } from "@/modules/support/knowledge";
 import {
   MIN_RAG_RELEVANCE_SCORE,
   localizeSupportHref,
@@ -230,6 +230,9 @@ describe("support chatbot RAG security", () => {
       "": "app/[locale]/(marketing)/page.tsx",
       "/support": "app/[locale]/(marketing)/support/page.tsx",
       "/privacy": "app/[locale]/(marketing)/privacy/page.tsx",
+      "/terms": "app/[locale]/(marketing)/terms/page.tsx",
+      "/refund-policy": "app/[locale]/(marketing)/refund-policy/page.tsx",
+      "/acceptable-use": "app/[locale]/(marketing)/acceptable-use/page.tsx",
       "/sign-in": "app/[locale]/(auth)/[flow]/page.tsx",
       "/sign-up": "app/[locale]/(auth)/[flow]/page.tsx",
       "/studio": "app/[locale]/(studio)/studio/page.tsx",
@@ -245,6 +248,21 @@ describe("support chatbot RAG security", () => {
       const pageFile = expectedRouteDirs[relative];
       expect(pageFile, `Unmapped support href: ${href}`).toBeDefined();
       expect(existsSync(resolve(process.cwd(), pageFile!)), `Missing route file: ${pageFile}`).toBe(true);
+    }
+  });
+
+  it("never exposes internal planning jargon or stale marketplace payout strings in public RAG chunks", async () => {
+    const chunks = await loadStaticSupportChunks();
+    const combined = chunks.map((c) => `${c.title}\n${c.text}`).join("\n");
+    for (const forbidden of [
+      "80% creator credit payout",
+      "20% platform fee",
+      "landing waitlist",
+      "Paddle is a potential alternative",
+      "implementation candidates, not verified commercial pricing",
+      "Creatify Aurora",
+    ]) {
+      expect(combined).not.toContain(forbidden);
     }
   });
 });

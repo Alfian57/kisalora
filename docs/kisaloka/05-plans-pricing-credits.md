@@ -87,7 +87,7 @@ External upload, manual editing, prompt export, Smart Collage packing, Sharp she
 | Studio Boost | `large` | 2,500 | $59.99 | Rp 1.099.000 |
 | Production Mega | `mega` | 6,000 | $129.99 | Rp 2.389.000 |
 
-No auto-charge/auto refill. Top-ups are available to every verified user (including Explorer/Free accounts), never expire, and are strictly preserved when Admin Scheduled Bonus Credit Resets replenish plan-bucket credits (`WELCOME`/`SUBSCRIPTION`/`BONUS_RESET`). Priced above Studio's effective $/credit so top-ups never cannibalize subscriptions. Show estimated consumption examples and actual currency/fees at provider checkout.
+No auto-charge/auto refill. Top-ups are available to every verified user (including Explorer/Free accounts), remain valid while the user's Kisalora account is active (non-transferable and non-cashable), and are strictly preserved when Admin Scheduled Bonus Credit Resets replenish plan-bucket credits (`WELCOME`/`SUBSCRIPTION`/`BONUS_RESET`). Priced above Studio's effective $/credit so top-ups never cannibalize subscriptions. Show estimated consumption examples and actual currency/fees at provider checkout.
 
 ## Unit economics (verified multi-provider baseline — ElevenLabs Creator + Vertex AI + Alibaba Model Studio + Dodo Payments)
 Assumptions: 100% credit burn, strict API cost ceiling `$0.0042/credit`, conservative Dodo international recurring + FX reserve `7.5% + $0.45/tx`, variable reserve (`$0.75` Starter / `$1.80` Creator / `$4.50` Studio). All paid tiers maintain >57% net contribution margin at 100% credit burn.

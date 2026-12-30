@@ -4,9 +4,9 @@ import Image from "next/image";
 import { getFormatter, getLocale, getMessages, getTranslations } from "next-intl/server";
 import { Icon } from "@/app/studio-icon";
 import { homePath } from "@/i18n/routing";
-import { paymentAvailable } from "@/lib/config";
+import { topUpCodes, topUps } from "@/modules/billing/contracts";
 import { getModelRegistryEntry } from "@/modules/generation/model-registry";
-import { ANNUAL_DISCOUNT_PERCENT, effectiveMonthlyPriceCents, resolvePlanPriceCents } from "@/modules/plans/catalog";
+import { effectiveMonthlyPriceCents, resolvePlanPriceCents } from "@/modules/plans/catalog";
 import type { CatalogPlan } from "@/modules/plans/service";
 import { localizedPrice } from "@/modules/plans/pricing-display";
 import closeCard from "@/public/marketing/landing/shot-s03.webp";
@@ -100,7 +100,6 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
   ]);
   const { plans } = landing;
   const signUp = `${homePath(locale)}/sign-up`;
-  const checkoutLive = paymentAvailable();
   const isId = locale === "id";
   const cards: PricingCardData[] = catalog.map((plan) => {
     const { code, priceCents, limits } = plan;
@@ -119,14 +118,10 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
     const countByKind = (kind: string) => allowedEntries.filter((e) => e.kind === kind).length;
     const ctaHref = code === "explorer"
       ? signUp
-      : checkoutLive
-        ? `${homePath(locale)}/sign-in?${new URLSearchParams({ callbackURL: `${homePath(locale)}/studio/billing?plan=${code}&interval=month` }).toString()}`
-        : null;
+      : `${homePath(locale)}/sign-in?${new URLSearchParams({ callbackURL: `${homePath(locale)}/studio/billing?plan=${code}&interval=month` }).toString()}`;
     const ctaAnnualHref = code === "explorer"
       ? signUp
-      : checkoutLive
-        ? `${homePath(locale)}/sign-in?${new URLSearchParams({ callbackURL: `${homePath(locale)}/studio/billing?plan=${code}&interval=year` }).toString()}`
-        : null;
+      : `${homePath(locale)}/sign-in?${new URLSearchParams({ callbackURL: `${homePath(locale)}/studio/billing?plan=${code}&interval=year` }).toString()}`;
     return {
       code,
       name: t(code),
@@ -175,8 +170,45 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
           annualLabel={isId ? "Tahunan" : "Annual"}
           cards={cards}
           monthlyLabel={isId ? "Bulanan" : "Monthly"}
-          saveBadge={isId ? `Hemat ${ANNUAL_DISCOUNT_PERCENT}%` : `Save ${ANNUAL_DISCOUNT_PERCENT}%`}
+          saveBadge={isId ? "Hemat hingga 23%" : "Save up to 23%"}
         />
+
+        <div className={styles.topUpsBlock} id="top-ups">
+          <div className={styles.topUpsHeader}>
+            <div>
+              <p className={styles.label}>{plans.topUpsLabel}</p>
+              <h3 className={styles.topUpsTitle}>{plans.topUpsTitle}</h3>
+            </div>
+            <p className={styles.topUpsSubtitle}>{plans.topUpsSubtitle}</p>
+          </div>
+          <div className={styles.topUpsGrid}>
+            {topUpCodes.map((code) => {
+              const pack = topUps[code];
+              const display = localizedPrice(pack.priceCents, locale);
+              const usdPrice = `$${(pack.priceCents / 100).toFixed(2)} USD`;
+              const topUpHref = `${homePath(locale)}/sign-in?${new URLSearchParams({ callbackURL: `${homePath(locale)}/studio/billing` }).toString()}`;
+              return (
+                <article className={styles.topUpCard} key={code}>
+                  <div className={styles.topUpMeta}>
+                    <h4>{pack.name}</h4>
+                    <span className={styles.topUpCredits}>
+                      {format.number(pack.credits)} {isId ? "kredit AI" : "AI credits"}
+                    </span>
+                  </div>
+                  <p className={styles.topUpPrice}>
+                    <span>{display.prefix}</span>
+                    {format.number(display.amount, display.numberOptions)}
+                  </p>
+                  {isId && <p className={styles.topUpUsd}>{usdPrice}</p>}
+                  <a className={styles.topUpAction} href={topUpHref}>
+                    {plans.topUpsCta} <span aria-hidden="true">↗</span>
+                  </a>
+                </article>
+              );
+            })}
+          </div>
+          <p className={styles.topUpsNote}>{plans.topUpsNote}</p>
+        </div>
 
         <details className={styles.comparison} suppressHydrationWarning>
           <summary>{publicInfo.comparison}</summary>

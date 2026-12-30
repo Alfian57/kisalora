@@ -180,8 +180,8 @@
     "plans": {
       "label": "Pricing",
       "title": "Choose a plan for your production.",
-      "preview": "Start storyboarding free with Explorer. Pricing and limits for Starter, Creator, and Studio are shown as a preview.",
-      "previewLabel": "Paid plan preview",
+      "preview": "Start storyboarding free with Explorer, or upgrade anytime to Starter, Creator, or Studio for higher limits and monthly AI credits. All paid plans and optional credit top-ups are billed in USD via Dodo Payments.",
+      "previewLabel": "All-in-one SaaS plan",
       "perMonth": "/ month",
       "recommended": "Recommended",
       "worlds": "Creative worlds",
@@ -195,7 +195,12 @@
       "explorer": "Build your first world and storyboard with your own assets.",
       "starter": "Room for several worlds, standard clips, and MP4 exports.",
       "creator": "More assets, versions, and continuity checks between scenes.",
-      "studio": "The most room for worlds, storage, and clip exports."
+      "studio": "The most room for worlds, storage, and clip exports.",
+      "topUpsLabel": "One-time top-ups",
+      "topUpsTitle": "Optional AI credit top-up packs",
+      "topUpsSubtitle": "Available on all plans including Explorer. One-time USD purchases billed via Dodo Payments—no recurring commitment.",
+      "topUpsNote": "Purchased top-up credits remain valid while your Kisalora account is active, are non-transferable, and have no cash value.",
+      "topUpsCta": "Buy in Studio Billing"
     },
     "faq": {
       "label": "Help & answers",
@@ -214,7 +219,7 @@
         },
         {
           "question": "What can I create for free?",
-          "answer": "With Explorer, you can build one creative world in any genre, design characters, upload references, plan storyboards, and export up to 3 watermarked 720p MP4 videos (up to 30 seconds each) per month. Paid plans remove the watermark and unlock 1080p, longer exports, AI Video, and AI Auto Caption."
+          "answer": "With Explorer, you can build one creative world in any genre, design up to 3 characters and 3 locations, upload references, plan storyboards, try AI generation with 30 one-time welcome credits (including a 4-second 720p AI video preview trial), and export unlimited watermarked 720p MP4 videos. Paid plans remove the watermark and unlock 1080p exports, monthly AI credits, more worlds, full reference kits, and AI Auto Caption."
         },
         {
           "question": "Can I bring assets from outside Kisalora?",
@@ -233,16 +238,16 @@
           "answer": "Reuse the same references for faces, outfits, and accessories each time a character appears. AI results can vary, so check those details before choosing a clip."
         },
         {
-          "question": "Can I use someone else's voice?",
-          "answer": "Use recordings you have permission to include in your project. Ask for the person's consent before imitating their voice."
+          "question": "How do AI voice and safety controls work, and is voice cloning allowed?",
+          "answer": "Kisalora supports curated synthetic voice presets, original fictional character voice design, dialogue dubbing, and timeline lip-sync strictly for original creative storytelling. Automated pre-generation safety screening and our Acceptable Use Policy strictly prohibit raw voice cloning, imitating real individuals or public figures, deepfakes, face-swapping, NSFW/adult content, and CSAM."
         },
         {
           "question": "What can I adjust before exporting a clip?",
           "answer": "On plans with MP4 export, you can edit multiple clips, mix audio and add subtitles. Export your timeline, a scene or a selected range."
         },
         {
-          "question": "When can I choose a paid plan?",
-          "answer": "Starter, Creator, and Studio are currently shown as a preview. See the pricing section above for the current plan details."
+          "question": "How do paid plans and billing work?",
+          "answer": "Start free with Explorer and upgrade to Starter, Creator, or Studio anytime from Studio Billing. Paid plans are available with monthly or annual billing in USD via Dodo Payments, and you can cancel renewal anytime before the next billing cycle."
         }
       ]
     },
@@ -407,7 +412,7 @@
     "title": "Plans and pricing",
     "description": "Start building your first world with Explorer.",
     "loading": "Loading plan details…",
-    "preview": "Paid plans are shown for preview. Checkout opens when those plans are available.",
+    "preview": "All plans include instant web studio access. Paid plans and extra credit packs are billed in USD via Dodo Payments.",
     "explorer": "Explorer",
     "starter": "Starter",
     "creator": "Creator",
@@ -418,7 +423,7 @@
     "universes": "{total, plural, one {# creative universe} other {# creative universes}}",
     "characters": "{total, plural, one {# character per universe} other {# characters per universe}}",
     "storage": "{size} of storage",
-    "credits": "{total, number} AI credits per month at launch",
+    "credits": "{total, number} AI credits per month",
     "creditsOnce": "{total, number} (one-time)",
     "creditsMonthly": "{total, number}/mo",
     "exportLimit": "{resolution}p · {duration, number} min"
@@ -1315,7 +1320,7 @@
       "TOPUP": "Top-up",
       "ADJUSTMENT": "Admin credit adjustment",
       "REFERRAL": "Referral reward",
-      "MARKETPLACE": "Marketplace creator payout",
+      "MARKETPLACE": "Community template credit reward",
       "BONUS_RESET": "Bonus credit reset"
     },
     "simulateBilling": "Simulate billing",
@@ -1323,7 +1328,7 @@
     "purchaseOptions": "Plans and credit packs",
     "dodoTestDescription": "Dodo Test Mode is active. Transactions are test transactions and do not charge real money.",
     "dodoLiveDescription": "Dodo Payments is configured. Credits are added only after a verified payment notification.",
-    "currencyEstimate": "IDR amounts are estimates at a fixed Rp17,000/USD rate; transactions and checkout are billed in USD.",
+    "currencyEstimate": "IDR amounts are estimates at an Rp18,400/USD reference rate; transactions and checkout are billed in USD.",
     "subscriptionManagementUnavailable": "Subscription changes and cancellation are not available in Kisalora yet.",
     "cycleEnds": "Current period ends {date}",
     "cancelsAtEnd": "Cancellation scheduled",
@@ -1400,7 +1405,7 @@
     "scheduledNextPeriod": "Scheduled for next period",
     "planChangeAlreadyScheduled": "Another plan change is already scheduled",
     "topUpTitle": "Extra credit top-ups",
-    "topUpSubtitle": "Available on all plans. Purchased credits never expire.",
+    "topUpSubtitle": "Available on all plans. Purchased top-up credits remain valid while your account is active (non-transferable, no cash value).",
     "emptyDescription": "Credit grants, reservations, and usage will appear here.",
     "billingInfo": "Billing mode details",
     "currencyInfo": "Currency estimate details",
@@ -1443,7 +1448,11 @@
   },
   "publicInfo": {
     "footer": "Kisalora information",
-    "draft": "Draft policy",
+    "draft": "Effective policy",
+    "relatedPolicies": "Policies & legal",
+    "merchantNote": "Merchant of Record: Dodo Payments",
+    "operatorNote": "Kisalora (Indonesia)",
+    "effectiveDate": "Effective: December 30, 2026",
     "onThisPage": "On this page",
     "comparison": "Compare plans",
     "feature": "Feature",
@@ -1521,7 +1530,7 @@
       "support": {
         "title": "Support",
         "heading": "Help with your studio.",
-        "introduction": "Find the steps to get back into your account, locate project files, or check your AI credit usage.",
+        "introduction": "Get help with your Kisalora account, creative projects, AI credits, billing, or refund requests. Reach our support team directly at support@kisalora.studio (typical response within 1–2 business days).",
         "topics": {
           "account": {
             "heading": "Account access",
@@ -1552,10 +1561,18 @@
           {
             "question": "When are AI credits used?",
             "answer": "AI generation uses credits. You can write a story, upload your own assets, and build a storyboard without spending AI credits."
+          },
+          {
+            "question": "How do I cancel my subscription or request a refund?",
+            "answer": "You can cancel recurring renewal anytime from Studio Billing or the Dodo Payments customer portal; your access continues through the end of the current cycle. Unused initial subscriptions and unopened credit packs are eligible for a refund within 14 days—email support@kisalora.studio with your account email and Dodo invoice ID."
           }
         ],
+        "contactTitle": "Contact support and billing",
+        "contactBody": "Need help with your account, invoices, cancellations, refunds, or policy questions? Email our team directly—no login required—and we typically respond within 1–2 business days.",
+        "contactEmail": "support@kisalora.studio",
+        "refundAction": "Read refund policy",
         "reportTitle": "Report portfolio content",
-        "reportBody": "Sign in, open the portfolio in question, and use the report form in its community section. Choose the relevant reason and describe the content you want reviewed.",
+        "reportBody": "Sign in, open the portfolio in question, and use the report form in its community section—or email support@kisalora.studio with the page URL and details for urgent content, copyright, or abuse review.",
         "reportPolicy": "Read the acceptable use policy"
       },
       "privacy": {
@@ -1569,15 +1586,15 @@
           },
           "ai-processing": {
             "heading": "Processing by AI providers",
-            "body": "When external generation is available and you approve processing, the text and references selected for the request go to the AI provider. The provider may retain request data and files according to its settings and terms."
+            "body": "When you run an AI generation job and approve processing, the text prompts and selected references for that request are sent to the configured AI model provider. Each provider processes and retains request data according to its API terms and data-handling policies."
           },
           "payments": {
             "heading": "Payment data",
-            "body": "When checkout is available, the payment provider processes payments on its checkout page. Kisalora records transaction identifiers, payment status, and credit changes to manage subscriptions and reconcile payments."
+            "body": "Paid subscriptions and AI credit packs are processed securely by Dodo Payments (our Merchant of Record) on its hosted checkout page. Kisalora does not store full payment card numbers; we record transaction identifiers, subscription status, and credit ledger entries to manage your plan, handle renewals or refunds, and reconcile payments."
           },
           "retention-and-options": {
             "heading": "Retention and your choices",
-            "body": "You can update your profile in Account settings and download original files or project JSON from the studio. Backups may retain copies after data is removed from the studio. Production retention details and the channel for privacy requests are pending review before paid access opens."
+            "body": "You can update your profile, download original files or project JSON, request a full Account Data Export ZIP, or permanently delete your account directly from Studio Account settings. Automated backups rotate on a rolling retention schedule after deletion. For privacy, data-access, or deletion requests, contact support@kisalora.studio."
           }
         },
         "action": "Open account settings"
@@ -1585,11 +1602,11 @@
       "terms": {
         "title": "Terms",
         "heading": "Terms of service",
-        "introduction": "These terms cover studio access, permission to use your materials, and what to check before choosing a paid plan.",
+        "introduction": "These terms govern your access to Kisalora Studio, content ownership, paid subscriptions and credit packs, refunds and cancellations, and closed-loop template credits.",
         "sections": {
           "studio-access": {
             "heading": "Studio access",
-            "body": "Keep access to your account secure and use the studio within your plan limits. During the preview, some AI generation and payment features may be available only in test mode."
+            "body": "Keep access to your account secure and use the studio within your active plan limits. AI generation, exports, and account features operate according to the quotas and model catalog listed on our pricing page."
           },
           "your-materials": {
             "heading": "Materials you use",
@@ -1601,10 +1618,46 @@
           },
           "plans-and-payments": {
             "heading": "Plans and payments",
-            "body": "Paid plan prices are currently shown as a preview. When checkout opens, review the price, billing period, renewal, and cancellation terms shown by the provider before confirming a purchase."
+            "body": "Kisalora is a first-party SaaS platform sold directly by Kisalora. All paid subscriptions (Starter, Creator, Studio) and optional AI credit top-up packs are billed in USD through Dodo Payments, acting as our Merchant of Record. Prices, billing intervals (monthly or annual), and feature quotas are displayed transparently before checkout. Community template unlocks in the Template Library use closed-loop, non-cashable in-app credits only—Kisalora never processes real-money peer-to-peer sales, third-party seller checkouts, or cash payouts."
+          },
+          "refund-and-cancellation": {
+            "heading": "Refunds and cancellation",
+            "body": "Paid subscriptions renew automatically each month or year in USD through Dodo Payments and can be cancelled anytime from Studio Billing or the Dodo customer portal. Eligibility for our 14-day unused refund window, non-refundable AI credit usage, and refund request procedures are detailed on our dedicated Refund Policy page."
           }
         },
         "action": "See Kisalora plans"
+      },
+      "refund-policy": {
+        "title": "Refund Policy",
+        "heading": "Refund & cancellation policy",
+        "introduction": "Understand how subscription renewals, cancellations, and refund requests work for Kisalora paid plans and AI credit top-up packs billed through Dodo Payments.",
+        "sections": {
+          "overview": {
+            "heading": "Billing & Merchant of Record",
+            "body": "Kisalora is a first-party SaaS platform. All paid subscriptions (Starter, Creator, Studio) and optional AI credit top-up packs are sold directly by Kisalora and processed in USD by Dodo Payments acting as our Merchant of Record. Dodo Payments handles payment processing, applicable sales tax or VAT calculation, official invoices, and refund settlement."
+          },
+          "subscription-cancellation": {
+            "heading": "Cancelling a subscription",
+            "body": "Paid subscriptions renew automatically at the start of each monthly or annual billing cycle unless cancelled beforehand. You can cancel recurring renewal anytime from Studio Billing or the Dodo Payments customer portal without contacting support. After cancellation, you will not be charged again and your paid plan quotas and remaining credits stay active through the end of your current paid billing period."
+          },
+          "refund-eligibility": {
+            "heading": "14-day refund eligibility",
+            "body": "We offer a 14-calendar-day refund window from the original purchase date for unused initial paid subscriptions (where no subscription AI credits or paid-tier generation/export quotas have been consumed) and completely unopened AI credit top-up packs. We also provide full refunds for verified duplicate charges, unauthorized billing errors, or confirmed technical failures that prevented access to your purchased plan or credits."
+          },
+          "non-refundable-items": {
+            "heading": "Consumed AI credits & partial periods",
+            "body": "Because AI image, video, voice, caption, and cloud rendering jobs incur immediate third-party compute expenses, subscriptions or credit top-up packs become non-refundable once any included AI credits have been spent, except where required by applicable consumer protection law. Unused days remaining in a cancelled billing cycle are not prorated, and closed-loop in-app template credits cannot be exchanged or refunded for cash."
+          },
+          "how-to-request": {
+            "heading": "How to request a refund",
+            "body": "To submit a refund request, email support@kisalora.studio with the email address registered to your Kisalora account, your Dodo Payments invoice or transaction ID, the purchase date, and a brief explanation of your request. Our support team reviews refund inquiries within 1–2 business days."
+          },
+          "processing-times": {
+            "heading": "Refund processing & entitlement reversal",
+            "body": "Approved refunds are processed through Dodo Payments back to your original payment method in USD. Depending on your bank or card issuer, refunded funds typically appear on your statement within 5–10 business days. When a refund is completed, the associated subscription tier or unspent credit balance is automatically reversed on your Kisalora account."
+          }
+        },
+        "action": "Contact billing support"
       },
       "acceptable-use": {
         "title": "Acceptable Use",
@@ -1612,12 +1665,12 @@
         "introduction": "Use Kisalora in ways that respect permission, privacy, and other people’s safety. This policy covers uploads, prompts, generated media, and portfolio activity.",
         "sections": {
           "permissions": {
-            "heading": "Permission for assets and likenesses",
-            "body": "Use assets you created, licensed, or received permission to use. Get consent before imitating a real person’s likeness or voice. You may not pass off synthetic content as authentic in order to deceive people."
+            "heading": "Original rights, non-impersonation, and intellectual property",
+            "body": "Use only original, licensed, or properly authorized assets. Kisalora applies automated pre-generation safety screening and strictly prohibits raw voice cloning, deepfakes, face-swapping, and any imitation or impersonation of real people, celebrities, or public figures. Built-in speech, original character voice design, dubbing, and dialogue lip-sync tools may only be used for original fictional storytelling without impersonating real individuals. You may not infringe copyrights, trademarks, or publicity rights, or pass off synthetic media as authentic news or documentary footage to deceive others."
           },
           "harmful-content": {
-            "heading": "Prohibited content and conduct",
-            "body": "The studio and portfolios may not be used to create or share illegal or exploitative material, threaten or harass others, or commit fraud."
+            "heading": "Strictly prohibited content and conduct",
+            "body": "Kisalora may not be used to generate, upload, store, or publish sexually explicit, adult, or NSFW content; non-consensual intimate imagery; child sexual exploitation or abuse material (CSAM); deepfakes or likeness manipulation; hate speech, harassment, graphic violence, or self-harm promotion; fraud, phishing, unauthorized web scraping, malware, or any illegal activity. Violations result in immediate content removal and account suspension or termination."
           },
           "fair-access": {
             "heading": "Fair access and usage limits",
@@ -1625,7 +1678,7 @@
           },
           "reporting": {
             "heading": "Reporting content",
-            "body": "If you find a problem on a public portfolio, sign in and use the report form on that portfolio. Describe the issue with enough detail to identify the material you’re reporting."
+            "body": "If you find prohibited content, copyright concerns, or policy violations on a public portfolio or template listing, sign in and use the report form on that page, or email support@kisalora.studio with the URL and details for urgent review."
           }
         },
         "action": "Open the reporting guide"
@@ -2104,7 +2157,7 @@
     "exportCancelled": "Export job cancelled.",
     "activeSubscriptionWarning": "You have an active {plan} subscription. Deleting your account will schedule automatic cancellation of recurring billing.",
     "activeSubscriptionConfirm": "I understand my active paid subscription will be cancelled and will not be refunded for the current billing cycle.",
-    "soldListingsWarning": "You have {count} sold marketplace listing(s). They will be unpublished while existing buyers keep access."
+    "soldListingsWarning": "You have {count} published community template(s) unlocked by other users. They will be unpublished while existing users keep access."
   },
   "exportQueue": {
     "expiredStatus": "Expired",
@@ -2187,7 +2240,7 @@
     "categoryPlaceholder": "e.g. animation",
     "insufficientCredits": "Insufficient credits",
     "searchPlaceholder": "Search template titles or summaries...",
-    "emptyCatalogTitle": "No marketplace templates yet",
+    "emptyCatalogTitle": "No community templates yet",
     "emptyCatalogDescription": "Templates approved by the moderation team will appear here.",
     "emptyMineTitle": "No submitted listings yet",
     "emptyMineDescription": "Publish a personal template to get started.",
@@ -2201,14 +2254,14 @@
     "priceReview": "Price",
     "eligibleBalance": "Eligible credits (excluding welcome & bonus reset credits)",
     "remainingBalance": "Remaining",
-    "title": "Creator Marketplace",
-    "subtitle": "Browse verified starter templates and asset packs shared by Kisalora creators, or publish your own original templates.",
+    "title": "Creator Template Library",
+    "subtitle": "Browse moderated starter templates shared by Kisalora creators. Templates unlock exclusively with closed-loop, non-cashable in-app credits—never real-money third-party transactions.",
     "browseTab": "Explore Listings",
     "browseEyebrow": "Community creations",
     "myListingsTab": "My Listings",
     "myListingsEyebrow": "Submission status",
     "publishTitle": "Publish a Personal Template",
-    "publishDescription": "Submit your original template for review before it appears in the creator marketplace.",
+    "publishDescription": "Submit your original template for moderation before it appears in the Creator Template Library. Unlocks use non-cashable in-app credits only.",
     "noPersonalTemplates": "Save a project as a personal template first.",
     "templateLabel": "Select your personal template",
     "titleLabel": "Listing title",
@@ -2223,36 +2276,36 @@
     "freeLabel": "Free",
     "creditsUnit": "credits",
     "purchasedBadge": "Owned",
-    "purchaseCountLabel": "Purchases",
+    "purchaseCountLabel": "Unlocks",
     "useTemplateButton": "Use in New Project",
-    "empty": "No approved marketplace listings match your filter yet.",
+    "empty": "No approved community templates match your filter yet.",
     "publishedNotice": "Submitted! Your listing is pending moderation review.",
     "purchasedNotice": "Template unlocked and ready to use!",
-    "errorGeneric": "Marketplace request failed.",
-    "moderationTitle": "Marketplace Listings",
+    "errorGeneric": "Template library request failed.",
+    "moderationTitle": "Community Template Submissions",
     "approveAction": "Approve",
     "rejectAction": "Reject",
     "unpublishAction": "Unpublish",
     "editListingAction": "Edit",
-    "editListingTitle": "Edit Marketplace Listing",
+    "editListingTitle": "Edit Template Submission",
     "resubmitAction": "Resubmit for Review",
     "deleteListingAction": "Delete",
-    "deleteListingConfirm": "Permanently remove this unsold marketplace listing?",
+    "deleteListingConfirm": "Permanently remove this unused template submission?",
     "moderationNoteLabel": "Moderation note",
-    "listingUpdatedNotice": "Listing updated.",
-    "listingDeletedNotice": "Listing deleted.",
-    "errorNotOriginal": "Templates derived from Kisalora starter templates, official templates, or other creators' marketplace templates cannot be published.",
-    "noPublishableTemplates": "Only original personal templates can be published. Templates cloned from Kisalora starter/official templates or purchased from the marketplace are not eligible.",
+    "listingUpdatedNotice": "Template submission updated.",
+    "listingDeletedNotice": "Template submission deleted.",
+    "errorNotOriginal": "Templates derived from Kisalora starter templates, official templates, or other creators' community templates cannot be published.",
+    "noPublishableTemplates": "Only original personal templates can be published. Templates cloned from Kisalora starter/official templates or unlocked from the community template library are not eligible.",
     "ineligibleTemplateSuffix": "Not eligible (derived template)",
     "originOriginal": "Original",
     "originVerdant": "Derived from Kisalora starter",
     "originGlobal": "Derived from official template",
-    "originMarketplace": "Derived from marketplace template",
+    "originMarketplace": "Derived from community template",
     "inspectAction": "Inspect template",
-    "inspectDialogTitle": "Inspect Marketplace Template",
+    "inspectDialogTitle": "Inspect Community Template",
     "inspectTemplateNameLabel": "Source template",
     "inspectOriginLabel": "Provenance",
-    "inspectSellerLabel": "Seller",
+    "inspectSellerLabel": "Creator",
     "inspectSummaryLabel": "Summary",
     "inspectCharactersLabel": "Characters",
     "inspectLocationsLabel": "Locations",
@@ -2260,7 +2313,7 @@
     "inspectStoriesLabel": "Stories",
     "inspectAssetsLabel": "Media assets",
     "inspectEmptySection": "None",
-    "moderationNotePlaceholder": "Optional note shown to the seller (e.g. reason for rejection)",
+    "moderationNotePlaceholder": "Optional note shown to the creator (e.g. reason for rejection)",
     "derivedOriginWarning": "Warning: This template is flagged as derived from a non-original source and should be rejected."
   },
   "teams": {
