@@ -1,6 +1,10 @@
 name: Deploy Production
 
 on:
+  workflow_run:
+    workflows: ["Build and scan release images"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       image_sha:
@@ -33,18 +37,42 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 30
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository
+      )
     steps:
       - name: Enforce main-only deployment guard
         env:
+          EVENT_NAME: ${{ github.event_name }}
           CONFIRM_INPUT: ${{ inputs.confirm }}
+          WORKFLOW_RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          WORKFLOW_RUN_EVENT: ${{ github.event.workflow_run.event }}
+          WORKFLOW_RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          WORKFLOW_RUN_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
         run: |
           set -euo pipefail
           if [[ "${GITHUB_REF}" != "refs/heads/main" ]]; then
             echo "::error::Production deployment is strictly restricted to branch 'main'. Current ref: ${GITHUB_REF}"
             exit 1
           fi
-          if [[ "${CONFIRM_INPUT}" != "DEPLOY" ]]; then
-            echo "::error::Confirmation input must equal DEPLOY."
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            if [[ "${CONFIRM_INPUT}" != "DEPLOY" ]]; then
+              echo "::error::Confirmation input must equal DEPLOY."
+              exit 1
+            fi
+          elif [[ "${EVENT_NAME}" == "workflow_run" ]]; then
+            if [[ "${WORKFLOW_RUN_BRANCH}" != "main" || "${WORKFLOW_RUN_EVENT}" != "push" || "${WORKFLOW_RUN_CONCLUSION}" != "success" || "${WORKFLOW_RUN_REPO}" != "${GITHUB_REPOSITORY}" ]]; then
+              echo "::error::Auto-deploy requires a successful push build on ${GITHUB_REPOSITORY}@main (got repo=${WORKFLOW_RUN_REPO}, branch=${WORKFLOW_RUN_BRANCH}, event=${WORKFLOW_RUN_EVENT}, conclusion=${WORKFLOW_RUN_CONCLUSION})."
+              exit 1
+            fi
+          else
+            echo "::error::Unsupported trigger event: ${EVENT_NAME}"
             exit 1
           fi
 
@@ -56,26 +84,51 @@ jobs:
       - name: Resolve and verify commit SHA belongs to main
         id: target
         env:
+          EVENT_NAME: ${{ github.event_name }}
           IMAGE_SHA_INPUT: ${{ inputs.image_sha }}
+          RUN_SEED_INPUT: ${{ inputs.run_seed }}
+          WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
-          SHA="${IMAGE_SHA_INPUT}"
-          if [[ -z "$SHA" ]]; then
-            SHA="${GITHUB_SHA}"
+          RUN_SEED="false"
+          if [[ "${EVENT_NAME}" == "workflow_run" ]]; then
+            SHA="${WORKFLOW_RUN_SHA}"
+          else
+            SHA="${IMAGE_SHA_INPUT}"
+            if [[ -z "$SHA" ]]; then
+              SHA="${GITHUB_SHA}"
+            fi
+            if [[ "${RUN_SEED_INPUT}" == "true" ]]; then
+              RUN_SEED="true"
+            fi
           fi
+
           if [[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::image_sha must be a full 40-character lowercase git commit SHA."
+            echo "::error::Target commit SHA must be a full 40-character lowercase git commit SHA (got: '${SHA}')."
             exit 1
           fi
           if ! git merge-base --is-ancestor "$SHA" origin/main; then
             echo "::error::Commit $SHA is not an ancestor of origin/main."
             exit 1
           fi
+
+          SKIP="false"
+          if [[ "${EVENT_NAME}" == "workflow_run" ]]; then
+            MAIN_HEAD="$(git rev-parse origin/main)"
+            if [[ "$SHA" != "$MAIN_HEAD" ]]; then
+              echo "::notice::Skipping superseded auto-deploy for ${SHA}; origin/main has already advanced to ${MAIN_HEAD}."
+              SKIP="true"
+            fi
+          fi
+
           REPO_LOWER="$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
           echo "repo=${REPO_LOWER}" >> "$GITHUB_OUTPUT"
+          echo "run_seed=${RUN_SEED}" >> "$GITHUB_OUTPUT"
+          echo "skip=${SKIP}" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GHCR and verify immutable release images exist
+        if: steps.target.outputs.skip != 'true'
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_REPO: ${{ steps.target.outputs.repo }}
@@ -93,6 +146,7 @@ jobs:
           done
 
       - name: Install cloudflared when Zero-Public-SSH tunnel mode is configured
+        if: steps.target.outputs.skip != 'true'
         env:
           CF_SSH_HOSTNAME: ${{ secrets.KISALORA_CF_SSH_HOSTNAME }}
         run: |
@@ -108,6 +162,7 @@ jobs:
           cloudflared --version
 
       - name: Execute restricted release helper on production VPS
+        if: steps.target.outputs.skip != 'true'
         env:
           SSH_KEY: ${{ secrets.KISALORA_DEPLOY_SSH_KEY }}
           SSH_HOST: ${{ secrets.KISALORA_DEPLOY_HOST }}
@@ -118,7 +173,7 @@ jobs:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
           RELEASE_SHA: ${{ steps.target.outputs.sha }}
-          RUN_SEED: ${{ inputs.run_seed }}
+          RUN_SEED: ${{ steps.target.outputs.run_seed }}
         run: |
           set -euo pipefail
           umask 077
@@ -167,6 +222,7 @@ jobs:
           fi
 
       - name: Public smoke verification
+        if: steps.target.outputs.skip != 'true'
         env:
           TARGET_SHA: ${{ steps.target.outputs.sha }}
         run: |
