@@ -1,12 +1,10 @@
 import { Suspense } from "react";
 import { getLocale, getMessages } from "next-intl/server";
 import { redirect } from "next/navigation";
+import { needsStudioOnboarding } from "@/lib/auth/post-auth-destination";
 import { requireAuthenticatedAccount } from "@/lib/auth/session";
 import { readPortfolioWorkspace } from "@/modules/portfolio/service";
 import { getProjectHubPage, projectHubQuery, type ProjectHubView } from "@/modules/universe/hub";
-import { getDatabase } from "@/db/client";
-import { and, eq, isNull } from "drizzle-orm";
-import { user, universes } from "@/db/schema";
 import { listAvailableTemplates } from "@/modules/universe/templates";
 import { ProjectHub } from "./hub/project-hub";
 import { ProjectHubSkeleton } from "./hub/project-hub-skeleton";
@@ -27,12 +25,7 @@ export async function ProjectHubPage({ searchParams, view }: { searchParams: Sea
   const parsed = projectHubQuery.safeParse(Object.fromEntries(Object.entries(search)
     .map(([key, value]) => [key, Array.isArray(value) ? value[0] : value])));
   const query = parsed.success ? parsed.data : projectHubQuery.parse({});
-  const db = getDatabase();
-  const [[onboarding], [existing]] = await Promise.all([
-    db.select({ completed: user.onboardingCompletedAt, seeded: user.sampleProjectSeededAt }).from(user).where(eq(user.id, account.id)),
-    db.select({ id: universes.id }).from(universes).where(and(eq(universes.ownerUserId, account.id), isNull(universes.deletedAt))).limit(1),
-  ]);
-  if (!onboarding?.completed && !onboarding?.seeded && !existing) redirect(`/${locale}/onboarding`);
+  if (await needsStudioOnboarding(account.id)) redirect(`/${locale}/onboarding`);
   const [data, templates, portfolioWorkspace] = await Promise.all([
     getProjectHubPage(account.id, query, view),
     listAvailableTemplates(account.id),

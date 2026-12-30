@@ -63,6 +63,7 @@ export function AuthForm({ copy, flow, google, locale }: {
     const password = String(fields.get("password") ?? "");
     setBusy(true);
     setError("");
+    let navigating = false;
 
     try {
       if (flow === "sign-up") {
@@ -81,11 +82,27 @@ export function AuthForm({ copy, flow, google, locale }: {
         const result = await auth.signUp.email({ name, email, password, callbackURL }, signUpOptions);
         if (result.error?.code === "DISPOSABLE_EMAIL_FORBIDDEN") setError(copy.accountBan.disposableEmail);
         else if (result.error) notifyError(copy.requestFailed);
-        else router.push(`${prefix}/verify-email`);
+        else {
+          navigating = true;
+          router.push(`${prefix}/verify-email`);
+        }
       } else if (flow === "sign-in") {
-        const result = await auth.signIn.email({ email, password, callbackURL }, options);
+        let resolvedDestination: string | null = null;
+        const result = await auth.signIn.email(
+          { email, password, callbackURL },
+          {
+            ...options,
+            onSuccess(ctx) {
+              const header = ctx.response.headers.get("x-kisalora-destination");
+              if (header && header.startsWith("/") && !header.startsWith("//") && !header.includes("\\")) {
+                resolvedDestination = header;
+              }
+            },
+          },
+        );
         if (result.error) {
           if (result.error.code === "EMAIL_NOT_VERIFIED") {
+            navigating = true;
             router.push(`${prefix}/verify-email`);
           } else {
             setError(copy.invalidSignIn);
@@ -96,7 +113,10 @@ export function AuthForm({ copy, flow, google, locale }: {
             && "mustChangePassword" in signedInUser
             && signedInUser.mustChangePassword === true;
           const isAdmin = signedInUser !== undefined && "role" in signedInUser && signedInUser.role === "admin";
-          window.location.assign(isAdmin ? `${prefix}/admin` : mustChangePassword ? `${prefix}/account-banned?callbackURL=${encodeURIComponent(`${prefix}/studio`)}` : accessURL);
+          const destination = resolvedDestination
+            ?? (isAdmin ? `${prefix}/admin` : mustChangePassword ? `${prefix}/studio` : accessURL);
+          navigating = true;
+          window.location.assign(destination);
         }
       } else if (flow === "forgot-password") {
         let retryAfterSeconds: number | null = null;
@@ -129,7 +149,7 @@ export function AuthForm({ copy, flow, google, locale }: {
     } catch {
       notifyError(copy.requestFailed);
     } finally {
-      setBusy(false);
+      if (!navigating) setBusy(false);
     }
   }
 
@@ -137,6 +157,7 @@ export function AuthForm({ copy, flow, google, locale }: {
     if (busy) return;
     setBusy(true);
     setError("");
+    let navigating = false;
     try {
       const trimmedRef = referralCode.trim().toUpperCase();
       if (flow === "sign-up" && trimmedRef) {
@@ -149,16 +170,17 @@ export function AuthForm({ copy, flow, google, locale }: {
       const result = await auth.signIn.social(
         {
           provider: "google",
-          callbackURL: accessURL,
+          callbackURL,
           errorCallbackURL: `${prefix}/${flow}?error=oauth`,
         },
         options,
       );
       if (result.error) notifyError(copy.requestFailed);
+      else navigating = true;
     } catch {
       notifyError(copy.requestFailed);
     } finally {
-      setBusy(false);
+      if (!navigating) setBusy(false);
     }
   }
 

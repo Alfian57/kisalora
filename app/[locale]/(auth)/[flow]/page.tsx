@@ -9,6 +9,7 @@ import { ContentSkeleton, SkeletonBlock } from "@/app/content-skeleton";
 import { Icon } from "@/app/studio-icon";
 import { homePath, routing } from "@/i18n/routing";
 import { getAuthConfig } from "@/lib/config";
+import { resolvePostAuthDestination } from "@/lib/auth/post-auth-destination";
 import { getVerificationPage } from "@/lib/auth/verification-flow";
 import { getVerifiedSessionAccount } from "@/lib/auth/session";
 import { getAccountBanContext } from "@/modules/account/moderation";
@@ -68,10 +69,14 @@ async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[f
     banContext = await getAccountBanContext(account.id, !rawCallback);
     if (banContext?.active && rawCallback) redirect(`${home}/account-banned`);
     if (!banContext) {
-      const candidate = rawCallback?.startsWith(`${home}/`) && !rawCallback.includes("\\") ? new URL(rawCallback, "https://kisalora.invalid") : null;
-      const safe = candidate?.origin === "https://kisalora.invalid" && candidate.pathname.startsWith(`${home}/`)
-        && candidate.pathname !== `${home}/account-banned`;
-      redirect(account.mustChangePassword || !safe ? `${home}/studio` : candidate.pathname + candidate.search + candidate.hash);
+      const destination = await resolvePostAuthDestination({
+        userId: account.id,
+        role: account.role,
+        mustChangePassword: account.mustChangePassword,
+        locale,
+        requestedCallback: rawCallback,
+      });
+      redirect(destination);
     }
   }
   const { title, description } = banContext && !banContext.active

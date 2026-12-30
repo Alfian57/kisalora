@@ -2,7 +2,6 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
@@ -40,7 +39,6 @@ export function OnboardingWizard({
   initialLocale: "en" | "id";
   initialGoal: OnboardingGoal | null;
 }) {
-  const router = useRouter();
   const [goal, setGoal] = useState<OnboardingGoal>(initialGoal ?? "story");
   const [discoverySource, setDiscoverySource] = useState<OnboardingDiscoverySource>("youtube");
   const [discoverySourceDetail, setDiscoverySourceDetail] = useState("");
@@ -61,6 +59,7 @@ export function OnboardingWizard({
     if (busy) return;
     setBusy(true);
     setError(null);
+    let navigating = false;
     try {
       const response = await fetch("/api/v1/me/onboarding", {
         method: "POST",
@@ -81,12 +80,12 @@ export function OnboardingWizard({
         setError(copy.errorGeneric);
         return;
       }
-      router.push(`/${initialLocale}/studio`);
-      router.refresh();
+      navigating = true;
+      window.location.assign(`/${initialLocale}/studio`);
     } catch {
       setError(copy.errorGeneric);
     } finally {
-      setBusy(false);
+      if (!navigating) setBusy(false);
     }
   }
 

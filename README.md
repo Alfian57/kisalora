@@ -190,7 +190,7 @@ bun run dev:all
 | **Mailpit Inbox (Dev Email)** | `http://127.0.0.1:8025` |
 | **Redis (Fail-Open)** | `127.0.0.1:6379` |
 
-For an optimized loopback production preview (web + worker), run `bun run start:all`. To run the worker standalone, use `bun run worker:dev`. Stop the containers when finished:
+For an optimized loopback production preview (web + worker) using your `env/.env.development` provider/URL settings, run `bun run start:all`. When `PAYMENT_PROVIDER_MODE=test` is enabled and you want to receive Dodo Payments test webhooks locally, run `bun run dodo:listen` (`dodo wh listen http://localhost:3000/api/webhooks/payment`) in a separate terminal. To run the worker standalone, use `bun run worker:dev`. Stop the containers when finished:
 
 ```bash
 docker compose --env-file env/.env.development -f compose.dev.yaml down
