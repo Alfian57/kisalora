@@ -8,19 +8,10 @@ import workspace from "@/app/workspace.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type messages from "@/messages/en.json";
 import { AdminEmpty, AdminStatus } from "./admin-ui";
+import { MarketplaceInspectDialog, originLabel, type ModerationItem } from "./marketplace-inspect-dialog";
 import styles from "./admin.module.css";
 
 type MarketplaceCopy = typeof messages.marketplace;
-
-type ModerationItem = {
-  id: string;
-  title: string;
-  summary: string;
-  category: string;
-  priceCredits: number;
-  status: string;
-  sellerEmail: string;
-};
 
 function listingStatusTone(status: string): "success" | "warning" | "danger" | "neutral" {
   const upper = status.toUpperCase();
@@ -61,20 +52,21 @@ export function MarketplaceModeration({
   const router = useRouter();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [inspecting, setInspecting] = useState<ModerationItem | null>(null);
 
-  async function decide(id: string, decision: "approve" | "reject" | "unpublish") {
+  async function decide(id: string, decision: "approve" | "reject" | "unpublish", note?: string): Promise<boolean> {
     setBusyId(id);
     setFeedback(null);
     try {
       const response = await fetch(`/api/v1/admin/marketplace/${id}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ decision }),
+        body: JSON.stringify(note ? { decision, note } : { decision }),
       });
       if (!response.ok) {
         setFeedback(copy.errorGeneric);
         notifyError(copy.errorGeneric);
-        return;
+        return false;
       }
       notifySuccess(
         decision === "approve"
@@ -84,9 +76,11 @@ export function MarketplaceModeration({
             : copy.unpublishAction,
       );
       router.refresh();
+      return true;
     } catch {
       setFeedback(copy.errorGeneric);
       notifyError(copy.errorGeneric);
+      return false;
     } finally {
       setBusyId(null);
     }
@@ -126,12 +120,27 @@ export function MarketplaceModeration({
                 <div className={styles.marketplaceTitleRow}>
                   <strong>{item.title}</strong>
                   <AdminStatus tone={listingStatusTone(item.status)}>{listingStatusLabel(item.status, copy)}</AdminStatus>
+                  <AdminStatus tone={item.sourceTemplateOrigin === "original" ? "success" : "danger"}>
+                    {originLabel(item.sourceTemplateOrigin, copy)}
+                  </AdminStatus>
                 </div>
                 <p className={styles.mutedBlock}>
-                  {item.sellerEmail} · {item.category} · {item.priceCredits} {copy.creditsUnit}
+                  {item.sellerEmail} · {item.category}{item.genre ? ` · ${item.genre}` : ""} · {item.priceCredits} {copy.creditsUnit}
+                </p>
+                {item.summary && <p className={styles.mutedBlock}>{item.summary}</p>}
+                <p className={styles.mutedBlock}>
+                  {copy.inspectCharactersLabel}: {item.stats.characters} · {copy.inspectLocationsLabel}: {item.stats.locations} · {copy.inspectWorldLabel}: {item.stats.worldRecords} · {copy.inspectStoriesLabel}: {item.stats.stories} · {copy.inspectAssetsLabel}: {item.stats.assets}
                 </p>
               </div>
               <div className={styles.marketplaceActions}>
+                <button
+                  type="button"
+                  className={workspace.secondary}
+                  disabled={busyId === item.id}
+                  onClick={() => setInspecting(item)}
+                >
+                  {copy.inspectAction}
+                </button>
                 <button
                   type="button"
                   className={workspace.primary}
@@ -161,6 +170,15 @@ export function MarketplaceModeration({
           ))}
         </ul>
       )}
+
+      <MarketplaceInspectDialog
+        key={inspecting?.id ?? "closed"}
+        item={inspecting}
+        copy={copy}
+        busy={Boolean(inspecting && busyId === inspecting.id)}
+        onClose={() => setInspecting(null)}
+        onDecide={decide}
+      />
 
       <StudioPagination
         paramName="marketplacePage"

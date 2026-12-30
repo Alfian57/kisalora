@@ -1,6 +1,6 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useMessages } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BrowseSearchInput } from "@/app/browse-search-input";
 import { useBrowseUrl, useLocalBrowseSearch } from "@/app/browse-url";
@@ -113,9 +113,9 @@ export function AuditLogsConsole({
   description: string;
 }) {
   const isId = locale === "id";
-  const t = useTranslations("admin");
-  const actionLabels = t.raw("auditActions") as Record<string, string>;
-  const entityLabels = t.raw("auditEntities") as Record<string, string>;
+  const messages = useMessages();
+  const actionLabels: Record<string, string> = messages.admin.auditActions;
+  const entityLabels: Record<string, string> = messages.admin.auditEntities;
   const { params, pushLocal } = useBrowseUrl();
   const entityType = params.get("entityType") ?? "";
   const page = parsePageParam(params.get("page"), initialPagination.page);

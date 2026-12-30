@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { referenceSlots } from "@/db/schema";
+import { templateOrigins } from "@/modules/universe/template-contracts";
 import { characterPersonaSchema } from "@/modules/story/persona";
 import { characterProfile, locationDetails, shotProduction } from "@/modules/story/production";
 import { recordInput } from "@/modules/world/contracts";
@@ -200,6 +201,8 @@ export const portableManifestSchema = z.object({
       projectLanguage: z.string().trim().min(2).max(35).default("en"),
       coverAssetId: z.string().nullable().optional(),
       creativeConfig: z.unknown().optional(),
+      sourceTemplateOrigin: z.enum(templateOrigins).optional(),
+      sourceTemplateId: z.uuid().nullable().optional(),
     }),
     characters: z.array(importedCharacterSchema).max(100).optional(),
     locations: z.array(importedLocationSchema).max(100).optional(),

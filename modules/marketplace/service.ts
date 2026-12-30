@@ -17,8 +17,22 @@ import { getActiveAccountBan, notActivelyBanned } from "@/modules/account/modera
 import { cachedRead, invalidateCacheTags } from "@/lib/cache/cache-service";
 import { CacheTag, hashCachePart } from "@/lib/cache/tags";
 import { expireAndReadCredit, grantCredit, lockVerifiedOwner } from "@/modules/credit/ledger";
+import {
+  detectDerivedTemplateOrigin,
+  extractTemplatePreview,
+  isRestrictedTemplateOrigin,
+  type MarketplaceTemplatePreview,
+} from "./origin-guard";
+
+export type { MarketplaceTemplatePreview };
 
 const PLATFORM_FEE_BPS = 2000; // 20% platform fee, 80% creator payout
+
+export const MARKETPLACE_EXCLUDED_CREDIT_SOURCES = new Set(["WELCOME", "BONUS_RESET"]);
+
+export function isMarketplaceEligibleCreditSource(source: string): boolean {
+  return !MARKETPLACE_EXCLUDED_CREDIT_SOURCES.has(source);
+}
 
 export const createListingInput = z.strictObject({
   templateId: z.uuid(),
@@ -281,12 +295,20 @@ export async function listUserMarketplaceData(ownerId: string) {
         name: projectTemplates.name,
         category: projectTemplates.category,
         genre: projectTemplates.genre,
+        sourceTemplateOrigin: projectTemplates.sourceTemplateOrigin,
       })
       .from(projectTemplates)
       .where(and(eq(projectTemplates.ownerUserId, ownerId), eq(projectTemplates.scope, "personal")))
       .orderBy(desc(projectTemplates.createdAt)),
   ]);
-  return { myListings, myPurchases, personalTemplates };
+  return {
+    myListings,
+    myPurchases,
+    personalTemplates: personalTemplates.map((tpl) => ({
+      ...tpl,
+      publishable: !isRestrictedTemplateOrigin(tpl.sourceTemplateOrigin),
+    })),
+  };
 }
 
 export async function publishMarketplaceListing(
@@ -302,6 +324,8 @@ export async function publishMarketplaceListing(
         id: projectTemplates.id,
         genre: projectTemplates.genre,
         scope: projectTemplates.scope,
+        sourceTemplateOrigin: projectTemplates.sourceTemplateOrigin,
+        snapshot: projectTemplates.snapshot,
       })
       .from(projectTemplates)
       .where(
@@ -313,6 +337,11 @@ export async function publishMarketplaceListing(
       )
       .limit(1);
     if (!tpl) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+
+    const derivedOrigin = await detectDerivedTemplateOrigin(tx, sellerId, tpl);
+    if (derivedOrigin !== null) {
+      throw new ApiError(403, "TEMPLATE_NOT_ORIGINAL", "marketplace.errorNotOriginal");
+    }
 
     const [existing] = await tx
       .select({ id: marketplaceListings.id })
@@ -372,6 +401,22 @@ export async function updateMarketplaceListing(
       ? "PENDING_REVIEW"
       : existing.status
   );
+  if (nextStatus === "PENDING_REVIEW") {
+    const [tpl] = await db
+      .select({
+        id: projectTemplates.id,
+        sourceTemplateOrigin: projectTemplates.sourceTemplateOrigin,
+        snapshot: projectTemplates.snapshot,
+      })
+      .from(projectTemplates)
+      .where(eq(projectTemplates.id, existing.templateId))
+      .limit(1);
+    if (!tpl) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+    const derivedOrigin = await db.transaction((tx) => detectDerivedTemplateOrigin(tx, sellerId, tpl));
+    if (derivedOrigin !== null) {
+      throw new ApiError(403, "TEMPLATE_NOT_ORIGINAL", "marketplace.errorNotOriginal");
+    }
+  }
   const [updated] = await db
     .update(marketplaceListings)
     .set({
@@ -416,25 +461,61 @@ export async function deleteMarketplaceListing(sellerId: string, listingId: stri
   return deleted;
 }
 
+const moderationSelectFields = {
+  id: marketplaceListings.id,
+  templateId: marketplaceListings.templateId,
+  templateName: projectTemplates.name,
+  sourceTemplateOrigin: projectTemplates.sourceTemplateOrigin,
+  title: marketplaceListings.title,
+  summary: marketplaceListings.summary,
+  category: marketplaceListings.category,
+  genre: marketplaceListings.genre,
+  priceCredits: marketplaceListings.priceCredits,
+  status: marketplaceListings.status,
+  moderationNote: marketplaceListings.moderationNote,
+  stats: projectTemplates.stats,
+  snapshot: projectTemplates.snapshot,
+  sellerEmail: user.email,
+  sellerName: user.name,
+  createdAt: marketplaceListings.createdAt,
+};
+
+function mapModerationRow(row: {
+  id: string;
+  templateId: string;
+  templateName: string;
+  sourceTemplateOrigin: typeof projectTemplates.$inferSelect.sourceTemplateOrigin;
+  title: string;
+  summary: string;
+  category: string;
+  genre: string;
+  priceCredits: number;
+  status: typeof marketplaceListings.$inferSelect.status;
+  moderationNote: string | null;
+  stats: typeof projectTemplates.$inferSelect.stats;
+  snapshot: typeof projectTemplates.$inferSelect.snapshot;
+  sellerEmail: string;
+  sellerName: string;
+  createdAt: Date;
+}) {
+  const { snapshot, ...rest } = row;
+  return {
+    ...rest,
+    preview: extractTemplatePreview(snapshot),
+  };
+}
+
 export async function listPendingMarketplaceModeration(page = 1, pendingOnly = true, includeNext = false) {
   const db = getDatabase();
-  return db
-    .select({
-      id: marketplaceListings.id,
-      title: marketplaceListings.title,
-      summary: marketplaceListings.summary,
-      category: marketplaceListings.category,
-      priceCredits: marketplaceListings.priceCredits,
-      status: marketplaceListings.status,
-      sellerEmail: user.email,
-      sellerName: user.name,
-      createdAt: marketplaceListings.createdAt,
-    })
+  const rows = await db
+    .select(moderationSelectFields)
     .from(marketplaceListings)
+    .innerJoin(projectTemplates, eq(projectTemplates.id, marketplaceListings.templateId))
     .innerJoin(user, eq(user.id, marketplaceListings.sellerUserId))
     .where(pendingOnly ? eq(marketplaceListings.status, "PENDING_REVIEW") : undefined)
     .orderBy(pendingOnly ? asc(marketplaceListings.createdAt) : desc(marketplaceListings.createdAt), asc(marketplaceListings.id))
     .limit(includeNext ? 51 : 50).offset((Math.max(1, page) - 1) * 50);
+  return rows.map(mapModerationRow);
 }
 
 export async function listPendingMarketplaceModerationPage(page = 1, pendingOnly = true, limit = 24) {
@@ -447,25 +528,16 @@ export async function listPendingMarketplaceModerationPage(page = 1, pendingOnly
     .where(where);
   const totalPages = Math.max(1, Math.ceil(total / safeLimit));
   const currentPage = Math.min(Math.max(1, page), totalPages);
-  const items = await db
-    .select({
-      id: marketplaceListings.id,
-      title: marketplaceListings.title,
-      summary: marketplaceListings.summary,
-      category: marketplaceListings.category,
-      priceCredits: marketplaceListings.priceCredits,
-      status: marketplaceListings.status,
-      sellerEmail: user.email,
-      sellerName: user.name,
-      createdAt: marketplaceListings.createdAt,
-    })
+  const rows = await db
+    .select(moderationSelectFields)
     .from(marketplaceListings)
+    .innerJoin(projectTemplates, eq(projectTemplates.id, marketplaceListings.templateId))
     .innerJoin(user, eq(user.id, marketplaceListings.sellerUserId))
     .where(where)
     .orderBy(pendingOnly ? asc(marketplaceListings.createdAt) : desc(marketplaceListings.createdAt), asc(marketplaceListings.id))
     .limit(safeLimit)
     .offset((currentPage - 1) * safeLimit);
-  return { items, total, page: currentPage, totalPages, limit: safeLimit };
+  return { items: rows.map(mapModerationRow), total, page: currentPage, totalPages, limit: safeLimit };
 }
 
 export async function moderateMarketplaceListing(
@@ -590,10 +662,10 @@ export async function purchaseMarketplaceListing(
       .returning();
 
     if (split.priceCredits > 0) {
-      // Anti-abuse: exclude WELCOME credits from marketplace credit transfers!
+      // Anti-abuse: exclude WELCOME and BONUS_RESET credits from marketplace credit transfers!
       const balances = await expireAndReadCredit(tx, buyerId, now);
       const eligibleGrants = balances.grants
-        .filter((g) => g.source !== "WELCOME" && g.available > 0)
+        .filter((g) => isMarketplaceEligibleCreditSource(g.source) && g.available > 0)
         .sort((a, b) => {
           const expA = a.expiresAt?.getTime() ?? Number.MAX_SAFE_INTEGER;
           const expB = b.expiresAt?.getTime() ?? Number.MAX_SAFE_INTEGER;

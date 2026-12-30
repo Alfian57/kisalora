@@ -4,6 +4,7 @@ import { expireAndReadCredit } from "@/modules/credit/ledger";
 import { getLocale, getMessages } from "next-intl/server";
 import { requireAccount } from "@/lib/auth/session";
 import {
+  isMarketplaceEligibleCreditSource,
   listMarketplaceListingsPage,
   listUserMarketplaceData,
 } from "@/modules/marketplace/service";
@@ -27,7 +28,9 @@ export default async function StudioMarketplacePage({ searchParams }: PageProps<
     listUserMarketplaceData(account.id),
     getDatabase().transaction((tx) => expireAndReadCredit(tx, account.id, new Date())),
   ]);
-  const eligibleCredits = balance.grants.filter((grant) => grant.source !== "WELCOME").reduce((sum, grant) => sum + grant.available, 0);
+  const eligibleCredits = balance.grants
+    .filter((grant) => isMarketplaceEligibleCreditSource(grant.source))
+    .reduce((sum, grant) => sum + grant.available, 0);
 
   return (
     <MarketplaceStudio

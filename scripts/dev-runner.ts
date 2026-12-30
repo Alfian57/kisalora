@@ -8,8 +8,10 @@ export type RunnerMode = "dev" | "start";
 
 const DEV_ENV_FILE = "env/.env.development";
 
+export type RunnerEnv = Partial<NodeJS.ProcessEnv>;
+
 export type ResolvedRunnerConfig = {
-  runtimeEnv: NodeJS.ProcessEnv;
+  runtimeEnv: RunnerEnv;
   effective: {
     kisaloraEnv: string;
     appUrl: string;
@@ -51,7 +53,7 @@ export function loadDevEnvFile(envFilePath: string): Record<string, string> {
 export function resolveRuntimeConfig(
   mode: RunnerMode,
   devEnv: Record<string, string>,
-  baseEnv: NodeJS.ProcessEnv = process.env,
+  baseEnv: RunnerEnv = process.env,
   cwd: string = process.cwd(),
 ): ResolvedRunnerConfig {
   const effectiveOf = (key: string): string | undefined => {
@@ -61,7 +63,7 @@ export function resolveRuntimeConfig(
     return fromFile || undefined;
   };
 
-  const runtimeEnv: NodeJS.ProcessEnv = { ...baseEnv };
+  const runtimeEnv: RunnerEnv = { ...baseEnv };
   const configuredKisaloraEnv = effectiveOf("KISALORA_ENV") ?? "development";
 
   if (mode === "start") {
@@ -147,9 +149,13 @@ function logRunner(lines: string[]) {
   }
 }
 
-function runStep(command: string, args: string[], env: NodeJS.ProcessEnv = process.env): Promise<void> {
+function toProcessEnv(env: RunnerEnv): NodeJS.ProcessEnv {
+  return { ...env, NODE_ENV: env.NODE_ENV ?? process.env.NODE_ENV };
+}
+
+function runStep(command: string, args: string[], env: RunnerEnv = process.env): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: "inherit", env });
+    const child = spawn(command, args, { stdio: "inherit", env: toProcessEnv(env) });
     child.on("error", reject);
     child.on("exit", (code, signal) => {
       if (code === 0) resolve();
@@ -167,8 +173,8 @@ function pipePrefixed(stream: NodeJS.ReadableStream | null, label: string, color
   });
 }
 
-function startService(label: string, colorCode: string, command: string, args: string[], env: NodeJS.ProcessEnv): ChildProcess {
-  const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], env });
+function startService(label: string, colorCode: string, command: string, args: string[], env: RunnerEnv): ChildProcess {
+  const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], env: toProcessEnv(env) });
   pipePrefixed(child.stdout, label, colorCode, process.stdout);
   pipePrefixed(child.stderr, label, colorCode, process.stderr);
   return child;

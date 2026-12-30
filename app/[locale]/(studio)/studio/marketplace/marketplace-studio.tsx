@@ -35,6 +35,7 @@ type PersonalTemplate = {
   id: string;
   name: string;
   category: string;
+  publishable: boolean;
 };
 
 type MyListing = {

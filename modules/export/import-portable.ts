@@ -15,6 +15,7 @@ import {
   locations,
   locationVersions,
   locationConnections,
+  projectTemplates,
   scenes,
   shots,
   storedImages,
@@ -32,7 +33,9 @@ import { commitAssetBuffer, deleteStoredObject } from "@/modules/asset/storage";
 import { probeMedia } from "@/modules/asset/receive-media";
 import { userMediaObjectKey } from "@/modules/asset/storage-adapter";
 import { lockVerifiedOwner } from "@/modules/credit/ledger";
+import { detectVerdantContentSignature } from "@/modules/marketplace/origin-guard";
 import { enforceAccountCapacity, enforceCount, readEffectivePlan } from "@/modules/plans/entitlements";
+import type { TemplateOrigin } from "@/modules/universe/template-contracts";
 import { characterProfile, locationDetails, type ShotProduction } from "@/modules/story/production";
 import { compositionSchema } from "@/modules/timeline/composition";
 import { normalizeCreativeConfig, universeCreativeConfigSchema } from "@/modules/universe/creative-config";
@@ -285,6 +288,44 @@ export async function importPortableProjectZip(
         }
       }
 
+      let importedOrigin: TemplateOrigin = manifest.project.universe.sourceTemplateOrigin ?? "original";
+      let importedSourceTemplateId: string | null = null;
+      if (manifest.project.universe.sourceTemplateId) {
+        const [referencedTemplate] = await tx
+          .select({
+            id: projectTemplates.id,
+            scope: projectTemplates.scope,
+            ownerUserId: projectTemplates.ownerUserId,
+            sourceTemplateOrigin: projectTemplates.sourceTemplateOrigin,
+          })
+          .from(projectTemplates)
+          .where(eq(projectTemplates.id, manifest.project.universe.sourceTemplateId))
+          .limit(1);
+        if (referencedTemplate) {
+          importedSourceTemplateId = referencedTemplate.id;
+          if (importedOrigin === "original") {
+            if (referencedTemplate.scope === "global") {
+              importedOrigin = "global_template";
+            } else if (referencedTemplate.ownerUserId !== ownerId) {
+              importedOrigin = "marketplace_template";
+            } else if (referencedTemplate.sourceTemplateOrigin !== "original") {
+              importedOrigin = referencedTemplate.sourceTemplateOrigin;
+            }
+          }
+        }
+      }
+      if (
+        importedOrigin === "original"
+        && detectVerdantContentSignature({
+          characterNames: charList.map((c) => c.name),
+          locationNames: locList.map((l) => l.name),
+          storyTitles: storyList.map((s) => s.title),
+          assetTags: manifest.assets.map((a) => a.tags ?? []),
+        })
+      ) {
+        importedOrigin = "verdant";
+      }
+
       const [createdUniverse] = await tx
         .insert(universes)
         .values({
@@ -293,6 +334,8 @@ export async function importPortableProjectZip(
           description: manifest.project.universe.description,
           genre: manifest.project.universe.genre,
           projectLanguage: manifest.project.universe.projectLanguage,
+          sourceTemplateOrigin: importedOrigin,
+          sourceTemplateId: importedSourceTemplateId,
           creativeConfig: (() => {
             const parsedCfg = universeCreativeConfigSchema.safeParse(manifest.project.universe.creativeConfig);
             return normalizeCreativeConfig(parsedCfg.success ? parsedCfg.data : undefined);

@@ -10,7 +10,7 @@ import type messages from "@/messages/en.json";
 import css from "./marketplace-studio.module.css";
 
 type MarketplaceCopy = typeof messages.marketplace;
-type PersonalTemplate = { id: string; name: string; category: string };
+type PersonalTemplate = { id: string; name: string; category: string; publishable: boolean };
 
 export function MarketplacePublishDialog({
   copy,
@@ -26,7 +26,8 @@ export function MarketplacePublishDialog({
   const dialogCopy = useTranslations("dialogs");
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const [templateId, setTemplateId] = useState(personalTemplates[0]?.id ?? "");
+  const eligibleTemplates = personalTemplates.filter((template) => template.publishable);
+  const [templateId, setTemplateId] = useState(eligibleTemplates[0]?.id ?? "");
   const [title, setTitle] = useState("");
   const [summary, setSummary] = useState("");
   const [category, setCategory] = useState("general");
@@ -52,7 +53,8 @@ export function MarketplacePublishDialog({
         }),
       });
       if (!response.ok) {
-        setError(copy.errorGeneric);
+        const body = (await response.json().catch(() => null)) as { error?: { code?: string } } | null;
+        setError(body?.error?.code === "TEMPLATE_NOT_ORIGINAL" ? copy.errorNotOriginal : copy.errorGeneric);
         return;
       }
       setTitle("");
@@ -77,7 +79,9 @@ export function MarketplacePublishDialog({
         aria-haspopup="dialog"
         onClick={() => {
           setError(null);
-          if (!personalTemplates.some((template) => template.id === templateId)) setTemplateId(personalTemplates[0]?.id ?? "");
+          if (!eligibleTemplates.some((template) => template.id === templateId)) {
+            setTemplateId(eligibleTemplates[0]?.id ?? "");
+          }
           dialog.current?.showModal();
         }}
       >
@@ -89,13 +93,19 @@ export function MarketplacePublishDialog({
         wide
         busy={busy}
         title={copy.publishTitle}
-        description={personalTemplates.length ? copy.publishDescription : copy.noPersonalTemplates}
+        description={
+          eligibleTemplates.length
+            ? copy.publishDescription
+            : personalTemplates.length
+              ? copy.noPublishableTemplates
+              : copy.noPersonalTemplates
+        }
         onClose={() => {
           setError(null);
           trigger.current?.focus();
         }}
       >
-        {personalTemplates.length === 0 ? (
+        {eligibleTemplates.length === 0 ? (
           <div className={css.emptyPublishActions}>
             <Link className={css.primaryButton} href={`/${locale}/studio/templates`} onClick={() => dialog.current?.close()}>{copy.openTemplates}</Link>
           </div>
@@ -103,7 +113,11 @@ export function MarketplacePublishDialog({
           <label className={css.field}>
             <FieldCaption required>{copy.templateLabel}</FieldCaption>
             <select value={templateId} onChange={(event) => setTemplateId(event.target.value)} required>
-              {personalTemplates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
+              {personalTemplates.map((template) => (
+                <option key={template.id} value={template.id} disabled={!template.publishable}>
+                  {template.publishable ? template.name : `${template.name} — ${copy.ineligibleTemplateSuffix}`}
+                </option>
+              ))}
             </select>
           </label>
           <label className={css.field}>

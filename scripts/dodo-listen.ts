@@ -2,14 +2,16 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+export type ListenEnv = Partial<NodeJS.ProcessEnv>;
+
 export type DodoListenConfig = {
   webhookUrl: string;
-  childEnv: NodeJS.ProcessEnv;
+  childEnv: ListenEnv;
   warnings: string[];
 };
 
 export function resolveDodoListenConfig(
-  env: NodeJS.ProcessEnv = process.env,
+  env: ListenEnv = process.env,
   explicitUrl?: string,
 ): DodoListenConfig {
   const rawAppUrl = env.APP_URL?.trim() || "http://localhost:3000";
@@ -29,7 +31,7 @@ export function resolveDodoListenConfig(
     );
   }
 
-  const childEnv: NodeJS.ProcessEnv = { ...env };
+  const childEnv: ListenEnv = { ...env };
   const explicitCliKey = env.DODO_PAYMENTS_API_KEY?.trim();
   const testApiKey = env.DODO_PAYMENTS_API_KEY_TEST?.trim();
   if (!explicitCliKey && testApiKey) {
@@ -49,7 +51,7 @@ async function main() {
 
   const child = spawn("dodo", ["wh", "listen", webhookUrl], {
     stdio: "inherit",
-    env: childEnv,
+    env: { ...childEnv, NODE_ENV: childEnv.NODE_ENV ?? process.env.NODE_ENV },
   });
 
   const forwardSignal = (signal: NodeJS.Signals) => {
