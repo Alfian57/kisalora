@@ -11,16 +11,16 @@ import {
 } from "@/lib/seo";
 
 describe("SEO utilities", () => {
-  it("resolves site origin from APP_URL, NEXT_PUBLIC_SITE_URL, or canonical kisalora.tech in production", () => {
+  it("resolves site origin from APP_URL, NEXT_PUBLIC_SITE_URL, or canonical kisalora.studio in production", () => {
     expect(getSiteOrigin({ NODE_ENV: "production" })).toBe(CANONICAL_PRODUCTION_ORIGIN);
-    expect(CANONICAL_PRODUCTION_ORIGIN).toBe("https://kisalora.tech");
+    expect(CANONICAL_PRODUCTION_ORIGIN).toBe("https://kisalora.studio");
     expect(getSiteOrigin({ NODE_ENV: "development" })).toBe("http://127.0.0.1:3000");
-    expect(getSiteOrigin({ NODE_ENV: "production", APP_URL: "https://studio.kisalora.tech/extra" }))
-      .toBe("https://studio.kisalora.tech");
-    expect(getSiteOrigin({ NODE_ENV: "production", NEXT_PUBLIC_SITE_URL: "https://kisalora.tech" }))
-      .toBe("https://kisalora.tech");
+    expect(getSiteOrigin({ NODE_ENV: "production", APP_URL: "https://studio.kisalora.studio/extra" }))
+      .toBe("https://studio.kisalora.studio");
+    expect(getSiteOrigin({ NODE_ENV: "production", NEXT_PUBLIC_SITE_URL: "https://kisalora.studio" }))
+      .toBe("https://kisalora.studio");
     expect(getSiteOrigin({ NODE_ENV: "production", APP_URL: "javascript:alert(1)" }))
-      .toBe("https://kisalora.tech");
+      .toBe("https://kisalora.studio");
   });
 
   it("builds canonical and hreflang alternates with x-default pointing to /en (never /)", () => {

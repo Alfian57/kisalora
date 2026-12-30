@@ -174,13 +174,13 @@
       "midjourney": "Untuk membuat gambar",
       "runway": "Untuk membuat klip video",
       "elevenlabs": "Untuk membuat narasi suara",
-      "method": "Harga bulanan reguler sebelum pajak, di luar promo dan diskon tahunan. Harga Rupiah merupakan perkiraan dari USD (kurs tetap Rp17.000/USD); pembayaran ditagih dalam USD. Cakupan fitur, model, kuota, dan lisensi berbeda di tiap paket.",
+      "method": "Harga bulanan reguler sebelum pajak, di luar promo dan diskon tahunan. Harga Rupiah merupakan perkiraan dari USD (kurs acuan Rp18.400/USD); pembayaran ditagih dalam USD. Cakupan fitur, model, kuota, dan lisensi berbeda di tiap paket.",
       "checkedOn": "Harga layanan lain diperiksa pada {date}."
     },
     "plans": {
       "label": "Harga",
       "title": "Pilih paket untuk produksimu.",
-      "preview": "Mulai storyboard gratis dengan Explorer, atau tingkatkan kapan saja ke Starter, Creator, atau Studio untuk kapasitas lebih besar dan kredit AI bulanan. Nominal Rupiah merupakan perkiraan (kurs tetap Rp17.000/USD) dan seluruh pembayaran ditagih dalam USD melalui Dodo Payments.",
+      "preview": "Mulai storyboard gratis dengan Explorer, atau tingkatkan kapan saja ke Starter, Creator, atau Studio untuk kapasitas lebih besar dan kredit AI bulanan. Nominal Rupiah merupakan perkiraan (kurs acuan Rp18.400/USD) dan seluruh pembayaran paket maupun top-up kredit ditagih dalam USD melalui Dodo Payments.",
       "previewLabel": "Paket SaaS serba ada",
       "perMonth": "/ bulan",
       "recommended": "Rekomendasi",
@@ -195,7 +195,12 @@
       "explorer": "Susun dunia dan storyboard pertama dengan aset pilihanmu.",
       "starter": "Ruang untuk beberapa dunia, klip standar, dan ekspor MP4.",
       "creator": "Lebih banyak aset, versi, dan pemeriksaan kontinuitas antaradegan.",
-      "studio": "Kapasitas terbesar untuk dunia, penyimpanan, dan ekspor klip."
+      "studio": "Kapasitas terbesar untuk dunia, penyimpanan, dan ekspor klip.",
+      "topUpsLabel": "Top-up sekali bayar",
+      "topUpsTitle": "Paket top-up kredit AI opsional",
+      "topUpsSubtitle": "Tersedia untuk semua paket termasuk Explorer. Pembelian sekali bayar dalam USD melalui Dodo Payments tanpa tagihan berulang.",
+      "topUpsNote": "Kredit top-up tetap berlaku selama akun Kisalora aktif, tidak dapat dipindahtangankan, dan tidak dapat diuangkan.",
+      "topUpsCta": "Beli di Tagihan Studio"
     },
     "faq": {
       "label": "Bantuan & panduan",
@@ -214,7 +219,7 @@
         },
         {
           "question": "Apa yang bisa saya buat secara gratis?",
-          "answer": "Dengan Explorer, kamu bisa membangun satu dunia kreatif untuk genre apa pun, merancang karakter, mengunggah referensi, menyusun storyboard, dan mengekspor hingga 3 video MP4 720p ber-watermark Kisalora (maksimal 30 detik per video) setiap bulan. Paket berbayar menghapus watermark dan membuka ekspor 1080p, durasi lebih panjang, AI Video, serta AI Auto Caption."
+          "answer": "Dengan Explorer, kamu bisa membangun satu dunia kreatif untuk genre apa pun, merancang hingga 3 karakter dan 3 lokasi, mengunggah referensi, menyusun storyboard, mencoba generasi AI dengan 30 kredit sambutan sekali pakai (termasuk uji coba preview video AI 720p 4 detik), serta mengekspor video MP4 720p ber-watermark Kisalora tanpa batas jumlah. Paket berbayar menghapus watermark dan membuka ekspor 1080p, kredit AI bulanan, lebih banyak dunia, kit referensi lengkap, serta AI Auto Caption."
         },
         {
           "question": "Bisakah saya membawa aset dari luar Kisalora?",
@@ -233,8 +238,8 @@
           "answer": "Pakai referensi wajah, pakaian, dan aksesori yang sama setiap kali karakter muncul. Hasil AI bisa bervariasi, jadi periksa detailnya sebelum memilih klip."
         },
         {
-          "question": "Bagaimana cara kerja profil suara AI, dan apakah kloning suara diperbolehkan?",
-          "answer": "Kisalora menyediakan profil suara sintetis terkurasi non-impersonasi untuk narasi dan dialog karakter fiksi orisinal. Kloning suara mentah, peniruan individu nyata atau tokoh publik, deepfake, dan face-swap dilarang keras sesuai Aturan Penggunaan kami."
+          "question": "Bagaimana cara kerja fitur suara AI & keamanan konten, dan apakah kloning suara diperbolehkan?",
+          "answer": "Kisalora mendukung preset suara sintetis terkurasi, desain suara karakter fiksi orisinal, sulih suara dialog, dan sinkronisasi bibir (lip-sync) khusus untuk produksi cerita fiksi orisinal. Penyaringan keamanan otomatis sebelum generasi dan Aturan Penggunaan kami melarang keras kloning suara mentah, peniruan individu nyata atau tokoh publik, deepfake, face-swap, konten NSFW/dewasa, serta CSAM."
         },
         {
           "question": "Apa yang bisa saya atur sebelum mengekspor klip?",
@@ -1323,7 +1328,7 @@
     "purchaseOptions": "Paket dan kredit",
     "dodoTestDescription": "Dodo Test Mode aktif. Transaksi ini hanya transaksi uji dan tidak menagih uang sungguhan.",
     "dodoLiveDescription": "Dodo Payments dikonfigurasi. Kredit hanya ditambahkan setelah notifikasi pembayaran terverifikasi.",
-    "currencyEstimate": "Harga Rupiah merupakan perkiraan (kurs tetap Rp17.000/USD); transaksi dan checkout ditagih dalam USD.",
+    "currencyEstimate": "Harga Rupiah merupakan perkiraan (kurs acuan Rp18.400/USD); transaksi dan checkout ditagih dalam USD.",
     "subscriptionManagementUnavailable": "Perubahan paket dan pembatalan langganan belum tersedia di Kisalora.",
     "cycleEnds": "Periode aktif berakhir {date}",
     "cancelsAtEnd": "Pembatalan terjadwal",
@@ -1400,7 +1405,7 @@
     "scheduledNextPeriod": "Dijadwalkan untuk periode berikutnya",
     "planChangeAlreadyScheduled": "Perubahan paket lain sudah dijadwalkan",
     "topUpTitle": "Top-up kredit tambahan",
-    "topUpSubtitle": "Tersedia untuk semua paket. Kredit top-up tidak kedaluwarsa.",
+    "topUpSubtitle": "Tersedia untuk semua paket. Kredit top-up tetap berlaku selama akun aktif (tidak dapat dipindahtangankan dan tidak dapat diuangkan).",
     "emptyDescription": "Pemberian, pencadangan, dan pemakaian kredit akan muncul di sini.",
     "billingInfo": "Informasi mode tagihan",
     "currencyInfo": "Informasi perkiraan mata uang",
@@ -1446,6 +1451,8 @@
     "draft": "Kebijakan berlaku",
     "relatedPolicies": "Kebijakan & hukum",
     "merchantNote": "Merchant of Record: Dodo Payments",
+    "operatorNote": "Kisalora (Indonesia)",
+    "effectiveDate": "Berlaku: 30 Desember 2026",
     "onThisPage": "Di halaman ini",
     "comparison": "Bandingkan paket",
     "feature": "Fitur",
@@ -1659,7 +1666,7 @@
         "sections": {
           "permissions": {
             "heading": "Hak orisinal, larangan impersonasi, dan kekayaan intelektual",
-            "body": "Gunakan hanya aset orisinal, berlisensi, atau yang izinnya sah. Kisalora melarang keras kloning suara mentah, deepfake, face-swap, serta segala bentuk peniruan atau impersonasi orang sungguhan, selebritas, maupun tokoh publik. Fitur suara bawaan dibatasi pada preset suara sintetis non-impersonasi untuk penceritaan kreatif orisinal. Kamu dilarang melanggar hak cipta, merek dagang, atau hak publisitas, serta dilarang menyajikan media sintetis seolah rekaman autentik untuk menipu pihak lain."
+            "body": "Gunakan hanya aset orisinal, berlisensi, atau yang izinnya sah. Kisalora menerapkan penyaringan keamanan otomatis sebelum generasi dan melarang keras kloning suara mentah, deepfake, face-swap, serta segala bentuk peniruan atau impersonasi orang sungguhan, selebritas, maupun tokoh publik. Fitur suara bawaan, desain suara karakter fiksi orisinal, sulih suara, dan sinkronisasi bibir hanya boleh digunakan untuk penceritaan fiksi orisinal tanpa meniru individu nyata. Kamu dilarang melanggar hak cipta, merek dagang, atau hak publisitas, serta dilarang menyajikan media sintetis seolah rekaman autentik untuk menipu pihak lain."
           },
           "harmful-content": {
             "heading": "Konten dan perilaku yang dilarang keras",
@@ -2233,7 +2240,7 @@
     "categoryPlaceholder": "mis. animasi",
     "insufficientCredits": "Kredit tidak mencukupi",
     "searchPlaceholder": "Cari judul atau ringkasan template...",
-    "emptyCatalogTitle": "Belum ada template di Marketplace",
+    "emptyCatalogTitle": "Belum ada template di Katalog Komunitas",
     "emptyCatalogDescription": "Template yang disetujui tim moderasi akan tampil di sini.",
     "emptyMineTitle": "Belum ada karya yang diajukan",
     "emptyMineDescription": "Publikasikan template personalmu untuk memulai.",
@@ -2271,31 +2278,31 @@
     "purchasedBadge": "Dimiliki",
     "purchaseCountLabel": "Dibuka",
     "useTemplateButton": "Gunakan di Proyek Baru",
-    "empty": "Belum ada template marketplace yang cocok dengan filter.",
+    "empty": "Belum ada template komunitas yang cocok dengan filter.",
     "publishedNotice": "Terkirim! Katalogmu sedang menunggu tinjauan moderasi.",
     "purchasedNotice": "Template berhasil dibuka dan siap digunakan!",
-    "errorGeneric": "Permintaan marketplace gagal.",
-    "moderationTitle": "Katalog Marketplace",
+    "errorGeneric": "Permintaan katalog template gagal.",
+    "moderationTitle": "Pengajuan Template Komunitas",
     "approveAction": "Setujui",
     "rejectAction": "Tolak",
     "unpublishAction": "Tarik Publikasi",
     "editListingAction": "Edit",
-    "editListingTitle": "Edit Katalog Marketplace",
+    "editListingTitle": "Edit Pengajuan Template",
     "resubmitAction": "Ajukan Ulang",
     "deleteListingAction": "Hapus",
-    "deleteListingConfirm": "Hapus permanen listing marketplace yang belum terjual ini?",
+    "deleteListingConfirm": "Hapus permanen pengajuan template yang belum dipakai ini?",
     "moderationNoteLabel": "Catatan moderasi",
-    "listingUpdatedNotice": "Listing diperbarui.",
-    "listingDeletedNotice": "Listing dihapus.",
-    "errorNotOriginal": "Template yang berasal dari template bawaan Kisalora, template resmi, atau template marketplace kreator lain tidak dapat dipublikasikan.",
-    "noPublishableTemplates": "Hanya template personal orisinal yang dapat dipublikasikan. Template hasil salinan dari template bawaan/resmi Kisalora atau pembelian marketplace tidak memenuhi syarat.",
+    "listingUpdatedNotice": "Pengajuan diperbarui.",
+    "listingDeletedNotice": "Pengajuan dihapus.",
+    "errorNotOriginal": "Template yang berasal dari template bawaan Kisalora, template resmi, atau template komunitas kreator lain tidak dapat dipublikasikan.",
+    "noPublishableTemplates": "Hanya template personal orisinal yang dapat dipublikasikan. Template hasil salinan dari template bawaan/resmi Kisalora atau dari katalog template komunitas tidak memenuhi syarat.",
     "ineligibleTemplateSuffix": "Tidak memenuhi syarat (template turunan)",
     "originOriginal": "Orisinal",
     "originVerdant": "Turunan starter Kisalora",
     "originGlobal": "Turunan template resmi",
-    "originMarketplace": "Turunan template marketplace",
+    "originMarketplace": "Turunan template komunitas",
     "inspectAction": "Tinjau isi",
-    "inspectDialogTitle": "Tinjau Isi Template Marketplace",
+    "inspectDialogTitle": "Tinjau Isi Template Komunitas",
     "inspectTemplateNameLabel": "Template sumber",
     "inspectOriginLabel": "Asal template",
     "inspectSellerLabel": "Kreator",

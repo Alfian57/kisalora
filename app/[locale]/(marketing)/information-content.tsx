@@ -299,6 +299,13 @@ export function PolicyContent({
                 <Icon name="check" size={15} />
                 <span>{copy.merchantNote}</span>
               </span>
+              <span className={styles.metaItem}>
+                <Icon name="globe" size={15} />
+                <span>{copy.operatorNote}</span>
+              </span>
+              <span className={styles.metaItem}>
+                <span>{copy.effectiveDate}</span>
+              </span>
               <a className={styles.metaLink} href={`mailto:${supportEmail}`}>
                 <Icon name="mail" size={15} />
                 <span>{supportEmail}</span>

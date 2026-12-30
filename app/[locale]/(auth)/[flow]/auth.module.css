@@ -296,6 +296,27 @@
   column-gap: .35rem;
 }
 
+.legalLinks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: .2rem .5rem;
+  color: var(--studio-muted);
+  font-size: .75rem;
+  text-align: center;
+}
+
+.legalLinks a {
+  color: var(--studio-muted);
+  text-underline-offset: .2em;
+}
+
+.legalLinks a:is(:hover, :focus-visible) {
+  color: var(--studio-text);
+  text-decoration: underline;
+}
+
 @media (hover: hover) and (pointer: fine) {
   .forgotLink { min-block-size: 1.75rem; }
 }

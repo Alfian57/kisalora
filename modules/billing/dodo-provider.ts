@@ -380,7 +380,11 @@ export async function createDodoSession(input: {
     cancel_url: checkoutReturnUrl(input.locale, "cancel", input.intentId),
     billing_currency: "USD",
     customization: { force_language: input.locale },
-    feature_flags: { allow_discount_code: false, allow_currency_selection: false },
+    feature_flags: {
+      allow_discount_code: false,
+      allow_currency_selection: false,
+      require_terms_acceptance: true,
+    },
     ...(input.dodoDiscountCode
       ? {
           discount_codes: [input.dodoDiscountCode],

@@ -61,6 +61,9 @@ export const ALLOWED_SUPPORT_HREFS: ReadonlySet<string> = new Set([
   "/en/studio/jobs", "/id/studio/jobs",
   "/en/support", "/id/support",
   "/en/privacy", "/id/privacy",
+  "/en/terms", "/id/terms",
+  "/en/refund-policy", "/id/refund-policy",
+  "/en/acceptable-use", "/id/acceptable-use",
   "/en/sign-up", "/id/sign-up",
   "/en/sign-in", "/id/sign-in",
 ]);
@@ -70,7 +73,14 @@ export const ALLOWED_SUPPORT_HREFS: ReadonlySet<string> = new Set([
  * never leaks into customer-facing replies.
  */
 const INTERNAL_SECTION_HEADING_PATTERN =
-  /\b(implemented|guardrail|schema|migration|acceptance|contract|ledger\s+table|webhook|idempotency|margin|unit\s+economics|cost\s+ceiling|admin-managed|reconciliation|database|api\s+endpoint|rate\s+limit|outbox|worker)\b/i;
+  /\b(implemented|guardrail|schema|migration|acceptance|contract|ledger\s+table|append-only\s+ledger|webhook|idempotency|margin|unit\s+economics|cost\s+ceiling|admin-managed|reconciliation|database|api\s+endpoint|rate\s+limit|outbox|worker|business\s+model|product\s+success\s+metrics|payment\s+provider\s+decision|entitlement\s+mechanics|operational\s+protection|reservation\s+transaction|export\s+and\s+backup|generation\s+provider\s+abstraction|job\s+lifecycle|data\s+transmission)\b/i;
+
+const PUBLIC_CHAT_EXCLUDED_MODELS: ReadonlySet<string> = new Set([
+  "audio-voice-changer",
+  "audio-voice-design",
+  "audio-dubbing",
+  "video-lipsync",
+]);
 
 function cleanMarkdown(raw: string): string {
   return raw
@@ -195,9 +205,9 @@ function staticFeatureChunks(): SupportChunk[] {
     },
     {
       id: "feature:credits:en",
-      title: "AI Credits & Top-Ups",
+      title: "AI Credits & Optional Top-Up Packs",
       source: "Billing & Credits",
-      text: "Every AI generation (image, video, voice, or storyboard LLM) reserves credits based on the selected model and commits them once finished. You can check your balance, transaction history, or purchase extra credits anytime in Studio Billing.",
+      text: "Every AI generation (image, video, voice, or storyboard LLM) reserves credits based on the selected model and commits them once finished. Optional one-time top-up packs are available on all plans in USD via Dodo Payments: Starter Boost ($9.99 / 300 credits), Creator Boost ($27.99 / 1,000 credits), Studio Boost ($59.99 / 2,500 credits), and Production Mega ($129.99 / 6,000 credits). Purchased top-up credits remain valid while your account is active and are non-transferable with no cash value.",
       href: "/en/studio/billing",
       locale: "en",
       topic: "credits",
@@ -205,12 +215,72 @@ function staticFeatureChunks(): SupportChunk[] {
     },
     {
       id: "feature:credits:id",
-      title: "Kredit AI & Top-Up",
+      title: "Kredit AI & Paket Top-Up Opsional",
       source: "Tagihan & Kredit",
-      text: "Setiap generasi AI (gambar, video, suara, atau LLM naskah) memotong kredit sesuai model yang dipilih. Jika proses gagal, kredit yang dicadangkan akan dikembalikan otomatis. Anda dapat melihat saldo, riwayat pemakaian, atau membeli top-up kredit di halaman Tagihan Studio.",
+      text: "Setiap generasi AI (gambar, video, suara, atau LLM naskah) memotong kredit sesuai model yang dipilih; jika gagal, kredit dikembalikan otomatis. Paket top-up sekali bayar dalam USD via Dodo Payments tersedia untuk semua paket: Starter Boost ($9.99 / 300 kredit), Creator Boost ($27.99 / 1.000 kredit), Studio Boost ($59.99 / 2.500 kredit), dan Production Mega ($129.99 / 6.000 kredit). Kredit top-up berlaku selama akun aktif, tidak dapat dipindahtangankan, dan tidak dapat diuangkan.",
       href: "/id/studio/billing",
       locale: "id",
       topic: "credits",
+      curated: true,
+    },
+    {
+      id: "feature:refund:en",
+      title: "Refund & Cancellation Policy",
+      source: "Refund Policy",
+      text: "All paid subscriptions and top-up packs are billed in USD through Dodo Payments (Merchant of Record). Cancel recurring renewal anytime from Studio Billing or the Dodo customer portal. Unused initial subscriptions and unopened credit top-up packs qualify for a 14-calendar-day refund—email support@kisalora.studio with your account email and Dodo invoice ID.",
+      href: "/en/refund-policy",
+      locale: "en",
+      topic: "faq",
+      curated: true,
+    },
+    {
+      id: "feature:refund:id",
+      title: "Kebijakan Refund & Pembatalan",
+      source: "Kebijakan Refund",
+      text: "Semua langganan berbayar dan paket top-up ditagih dalam USD melalui Dodo Payments (Merchant of Record). Perpanjangan otomatis dapat dibatalkan kapan saja di Tagihan Studio atau portal pelanggan Dodo. Langganan awal maupun paket top-up yang belum digunakan memenuhi syarat refund dalam 14 hari kalender—kirim email ke support@kisalora.studio dengan email akun dan ID faktur Dodo.",
+      href: "/id/refund-policy",
+      locale: "id",
+      topic: "faq",
+      curated: true,
+    },
+    {
+      id: "feature:safety:en",
+      title: "AI Safety, Non-Impersonation & Acceptable Use",
+      source: "Acceptable Use",
+      text: "Kisalora runs automated pre-generation safety screening and strictly prohibits NSFW/adult content, CSAM, deepfakes, face-swapping, raw voice cloning, real-person or celebrity impersonation, unauthorized scraping, and IP infringement. Voice and storytelling tools are designed strictly for original fictional productions.",
+      href: "/en/acceptable-use",
+      locale: "en",
+      topic: "privacy",
+      curated: true,
+    },
+    {
+      id: "feature:safety:id",
+      title: "Keamanan AI, Larangan Impersonasi & Aturan Penggunaan",
+      source: "Aturan Penggunaan",
+      text: "Kisalora menerapkan penyaringan keamanan otomatis sebelum generasi dan melarang keras konten NSFW/dewasa, CSAM, deepfake, face-swap, kloning suara mentah, peniruan orang nyata atau tokoh publik, scraping tanpa izin, serta pelanggaran hak cipta. Fitur suara dan produksi cerita diperuntukkan khusus bagi karya fiksi orisinal.",
+      href: "/id/acceptable-use",
+      locale: "id",
+      topic: "privacy",
+      curated: true,
+    },
+    {
+      id: "feature:templates:en",
+      title: "Creator Template Library (Closed-Loop Credits)",
+      source: "Studio Templates",
+      text: "Kisalora is a first-party SaaS studio. Inside Studio, creators can browse moderated community starter templates using closed-loop, non-cashable in-app credits only. Kisalora never processes third-party real-money sales or cash payouts.",
+      href: "/en/terms",
+      locale: "en",
+      topic: "workflow",
+      curated: true,
+    },
+    {
+      id: "feature:templates:id",
+      title: "Pustaka Template Komunitas (Kredit Tertutup)",
+      source: "Template Studio",
+      text: "Kisalora adalah platform SaaS pihak pertama. Di dalam Studio, kreator dapat membuka template starter komunitas yang telah dimoderasi hanya dengan kredit dalam aplikasi sistem tertutup yang tidak dapat diuangkan. Kisalora tidak memproses transaksi uang tunai pihak ketiga maupun pencairan dana.",
+      href: "/id/terms",
+      locale: "id",
+      topic: "workflow",
       curated: true,
     },
     {
@@ -429,6 +499,9 @@ async function loadPublicCatalogChunks(): Promise<SupportChunk[]> {
 
     const byKind = new Map<string, string[]>();
     for (const m of models) {
+      if (m.capabilities?.hiddenFromGenericPicker || PUBLIC_CHAT_EXCLUDED_MODELS.has(m.code)) {
+        continue;
+      }
       const list = byKind.get(m.kind) ?? [];
       list.push(`${m.displayName} (${m.credits} cr)`);
       byKind.set(m.kind, list);

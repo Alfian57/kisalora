@@ -180,7 +180,7 @@
     "plans": {
       "label": "Pricing",
       "title": "Choose a plan for your production.",
-      "preview": "Start storyboarding free with Explorer, or upgrade anytime to Starter, Creator, or Studio for higher limits and monthly AI credits. All paid plans are billed in USD via Dodo Payments.",
+      "preview": "Start storyboarding free with Explorer, or upgrade anytime to Starter, Creator, or Studio for higher limits and monthly AI credits. All paid plans and optional credit top-ups are billed in USD via Dodo Payments.",
       "previewLabel": "All-in-one SaaS plan",
       "perMonth": "/ month",
       "recommended": "Recommended",
@@ -195,7 +195,12 @@
       "explorer": "Build your first world and storyboard with your own assets.",
       "starter": "Room for several worlds, standard clips, and MP4 exports.",
       "creator": "More assets, versions, and continuity checks between scenes.",
-      "studio": "The most room for worlds, storage, and clip exports."
+      "studio": "The most room for worlds, storage, and clip exports.",
+      "topUpsLabel": "One-time top-ups",
+      "topUpsTitle": "Optional AI credit top-up packs",
+      "topUpsSubtitle": "Available on all plans including Explorer. One-time USD purchases billed via Dodo Payments—no recurring commitment.",
+      "topUpsNote": "Purchased top-up credits remain valid while your Kisalora account is active, are non-transferable, and have no cash value.",
+      "topUpsCta": "Buy in Studio Billing"
     },
     "faq": {
       "label": "Help & answers",
@@ -214,7 +219,7 @@
         },
         {
           "question": "What can I create for free?",
-          "answer": "With Explorer, you can build one creative world in any genre, design characters, upload references, plan storyboards, and export up to 3 watermarked 720p MP4 videos (up to 30 seconds each) per month. Paid plans remove the watermark and unlock 1080p, longer exports, AI Video, and AI Auto Caption."
+          "answer": "With Explorer, you can build one creative world in any genre, design up to 3 characters and 3 locations, upload references, plan storyboards, try AI generation with 30 one-time welcome credits (including a 4-second 720p AI video preview trial), and export unlimited watermarked 720p MP4 videos. Paid plans remove the watermark and unlock 1080p exports, monthly AI credits, more worlds, full reference kits, and AI Auto Caption."
         },
         {
           "question": "Can I bring assets from outside Kisalora?",
@@ -233,8 +238,8 @@
           "answer": "Reuse the same references for faces, outfits, and accessories each time a character appears. AI results can vary, so check those details before choosing a clip."
         },
         {
-          "question": "How do AI voice profiles work, and is voice cloning allowed?",
-          "answer": "Kisalora provides curated, non-impersonation synthetic voice profiles for original fictional narration and character dialogue. Raw voice cloning, imitating real individuals or public figures, deepfakes, and face-swapping are strictly prohibited under our Acceptable Use Policy."
+          "question": "How do AI voice and safety controls work, and is voice cloning allowed?",
+          "answer": "Kisalora supports curated synthetic voice presets, original fictional character voice design, dialogue dubbing, and timeline lip-sync strictly for original creative storytelling. Automated pre-generation safety screening and our Acceptable Use Policy strictly prohibit raw voice cloning, imitating real individuals or public figures, deepfakes, face-swapping, NSFW/adult content, and CSAM."
         },
         {
           "question": "What can I adjust before exporting a clip?",
@@ -1323,7 +1328,7 @@
     "purchaseOptions": "Plans and credit packs",
     "dodoTestDescription": "Dodo Test Mode is active. Transactions are test transactions and do not charge real money.",
     "dodoLiveDescription": "Dodo Payments is configured. Credits are added only after a verified payment notification.",
-    "currencyEstimate": "IDR amounts are estimates at a fixed Rp17,000/USD rate; transactions and checkout are billed in USD.",
+    "currencyEstimate": "IDR amounts are estimates at an Rp18,400/USD reference rate; transactions and checkout are billed in USD.",
     "subscriptionManagementUnavailable": "Subscription changes and cancellation are not available in Kisalora yet.",
     "cycleEnds": "Current period ends {date}",
     "cancelsAtEnd": "Cancellation scheduled",
@@ -1400,7 +1405,7 @@
     "scheduledNextPeriod": "Scheduled for next period",
     "planChangeAlreadyScheduled": "Another plan change is already scheduled",
     "topUpTitle": "Extra credit top-ups",
-    "topUpSubtitle": "Available on all plans. Purchased credits never expire.",
+    "topUpSubtitle": "Available on all plans. Purchased top-up credits remain valid while your account is active (non-transferable, no cash value).",
     "emptyDescription": "Credit grants, reservations, and usage will appear here.",
     "billingInfo": "Billing mode details",
     "currencyInfo": "Currency estimate details",
@@ -1446,6 +1451,8 @@
     "draft": "Effective policy",
     "relatedPolicies": "Policies & legal",
     "merchantNote": "Merchant of Record: Dodo Payments",
+    "operatorNote": "Kisalora (Indonesia)",
+    "effectiveDate": "Effective: December 30, 2026",
     "onThisPage": "On this page",
     "comparison": "Compare plans",
     "feature": "Feature",
@@ -1659,7 +1666,7 @@
         "sections": {
           "permissions": {
             "heading": "Original rights, non-impersonation, and intellectual property",
-            "body": "Use only original, licensed, or properly authorized assets. Kisalora strictly prohibits raw voice cloning, deepfakes, face-swapping, and any imitation or impersonation of real people, celebrities, or public figures. Built-in speech tools are limited to non-impersonation synthetic voice presets for original creative storytelling. You may not infringe copyrights, trademarks, or publicity rights, or pass off synthetic media as authentic news or documentary footage to deceive others."
+            "body": "Use only original, licensed, or properly authorized assets. Kisalora applies automated pre-generation safety screening and strictly prohibits raw voice cloning, deepfakes, face-swapping, and any imitation or impersonation of real people, celebrities, or public figures. Built-in speech, original character voice design, dubbing, and dialogue lip-sync tools may only be used for original fictional storytelling without impersonating real individuals. You may not infringe copyrights, trademarks, or publicity rights, or pass off synthetic media as authentic news or documentary footage to deceive others."
           },
           "harmful-content": {
             "heading": "Strictly prohibited content and conduct",
@@ -2233,7 +2240,7 @@
     "categoryPlaceholder": "e.g. animation",
     "insufficientCredits": "Insufficient credits",
     "searchPlaceholder": "Search template titles or summaries...",
-    "emptyCatalogTitle": "No marketplace templates yet",
+    "emptyCatalogTitle": "No community templates yet",
     "emptyCatalogDescription": "Templates approved by the moderation team will appear here.",
     "emptyMineTitle": "No submitted listings yet",
     "emptyMineDescription": "Publish a personal template to get started.",
@@ -2271,31 +2278,31 @@
     "purchasedBadge": "Owned",
     "purchaseCountLabel": "Unlocks",
     "useTemplateButton": "Use in New Project",
-    "empty": "No approved marketplace listings match your filter yet.",
+    "empty": "No approved community templates match your filter yet.",
     "publishedNotice": "Submitted! Your listing is pending moderation review.",
     "purchasedNotice": "Template unlocked and ready to use!",
-    "errorGeneric": "Marketplace request failed.",
-    "moderationTitle": "Marketplace Listings",
+    "errorGeneric": "Template library request failed.",
+    "moderationTitle": "Community Template Submissions",
     "approveAction": "Approve",
     "rejectAction": "Reject",
     "unpublishAction": "Unpublish",
     "editListingAction": "Edit",
-    "editListingTitle": "Edit Marketplace Listing",
+    "editListingTitle": "Edit Template Submission",
     "resubmitAction": "Resubmit for Review",
     "deleteListingAction": "Delete",
-    "deleteListingConfirm": "Permanently remove this unsold marketplace listing?",
+    "deleteListingConfirm": "Permanently remove this unused template submission?",
     "moderationNoteLabel": "Moderation note",
-    "listingUpdatedNotice": "Listing updated.",
-    "listingDeletedNotice": "Listing deleted.",
-    "errorNotOriginal": "Templates derived from Kisalora starter templates, official templates, or other creators' marketplace templates cannot be published.",
-    "noPublishableTemplates": "Only original personal templates can be published. Templates cloned from Kisalora starter/official templates or purchased from the marketplace are not eligible.",
+    "listingUpdatedNotice": "Template submission updated.",
+    "listingDeletedNotice": "Template submission deleted.",
+    "errorNotOriginal": "Templates derived from Kisalora starter templates, official templates, or other creators' community templates cannot be published.",
+    "noPublishableTemplates": "Only original personal templates can be published. Templates cloned from Kisalora starter/official templates or unlocked from the community template library are not eligible.",
     "ineligibleTemplateSuffix": "Not eligible (derived template)",
     "originOriginal": "Original",
     "originVerdant": "Derived from Kisalora starter",
     "originGlobal": "Derived from official template",
-    "originMarketplace": "Derived from marketplace template",
+    "originMarketplace": "Derived from community template",
     "inspectAction": "Inspect template",
-    "inspectDialogTitle": "Inspect Marketplace Template",
+    "inspectDialogTitle": "Inspect Community Template",
     "inspectTemplateNameLabel": "Source template",
     "inspectOriginLabel": "Provenance",
     "inspectSellerLabel": "Creator",

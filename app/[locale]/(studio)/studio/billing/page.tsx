@@ -7,9 +7,11 @@ import { requireAccount } from "@/lib/auth/session";
 import { getPaymentProviderMode, paymentAvailable } from "@/lib/config";
 import { parsePageParam } from "@/lib/pagination";
 import { formatAppDateTime } from "@/lib/time/jakarta";
+import { topUpCodes, topUps } from "@/modules/billing/contracts";
 import { findActivePromoVoucherForUser } from "@/modules/billing/vouchers";
 import { readLedger, readUsage } from "@/modules/credit/usage";
 import { pageInput } from "@/modules/generation/contracts";
+import { effectiveMonthlyPriceCents, resolvePlanPriceCents } from "@/modules/plans/catalog";
 import { formatExportDuration } from "@/modules/plans/pricing-display";
 import { activePlanCatalog } from "@/modules/plans/service";
 import { StudioHubEmpty, StudioHubHeader } from "../hub/studio-hub-ui";
@@ -181,7 +183,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
         </dl>
       </section>
 
-      {paymentAvailable() && paymentMode !== "off" && (
+      {paymentAvailable() && paymentMode !== "off" ? (
         <BillingControls
           ownerId={account.id}
           currentPlan={usage.plan}
@@ -192,6 +194,96 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
           selectedInterval={selectedInterval}
           purchasesPage={purchasesPage}
         />
+      ) : (
+        <section className={css.sectionBlock} aria-labelledby="catalog-overview-title">
+          <header className={css.sectionHeader}>
+            <h2 className={css.sectionTitle} id="catalog-overview-title">
+              {t("purchaseOptions")}
+            </h2>
+            <p className={css.sectionSubtitle}>
+              {isId
+                ? "Semua paket langganan berbayar dan paket top-up kredit AI ditagih dalam USD melalui Dodo Payments (Merchant of Record). Hubungi support@kisalora.studio untuk bantuan tagihan."
+                : "All paid subscriptions and optional AI credit top-up packs are billed in USD via Dodo Payments (Merchant of Record). Contact support@kisalora.studio for billing assistance."}
+            </p>
+          </header>
+
+          <div className={css.planGrid}>
+            {catalog.filter((plan) => plan.code !== "explorer").map((plan) => {
+              const annualTotal = resolvePlanPriceCents(plan, "year");
+              const annualEff = effectiveMonthlyPriceCents(plan, "year");
+              const isCurrent = usage.plan === plan.code;
+              return (
+                <article
+                  className={css.planCard}
+                  data-current={isCurrent || undefined}
+                  data-recommended={plan.code === "creator" || undefined}
+                  key={plan.code}
+                >
+                  <header className={css.planHeader}>
+                    <span className={`${css.planKicker} ${isCurrent ? css.planKickerActive : plan.code === "creator" ? css.planKickerRecommended : ""}`}>
+                      {isCurrent
+                        ? (isId ? "Paket aktif" : "Current plan")
+                        : plan.code === "creator"
+                          ? (isId ? "Rekomendasi" : "Recommended")
+                          : (isId ? "Paket berbayar" : "Paid tier")}
+                    </span>
+                    <h3>{pricing(plan.code)}</h3>
+                  </header>
+                  <div className={css.planPriceBlock}>
+                    <div className={css.planPriceLine}>
+                      <span className={css.planPrice}>${(plan.priceCents / 100).toFixed(2)}</span>
+                      <span className={css.planPeriod}>{isId ? "USD / bulan" : "USD / month"}</span>
+                    </div>
+                    <div className={css.planSubLine}>
+                      <span className={css.planCredits}>
+                        {format.number(plan.limits.credits)} {isId ? "kredit/bln" : "credits/mo"}
+                      </span>
+                      <span className={css.planSubDot} aria-hidden="true">·</span>
+                      <span className={css.planUsdQuiet}>
+                        {isId ? "Tahunan" : "Annual"}: ${(annualTotal / 100).toFixed(2)} (${(annualEff / 100).toFixed(2)}/mo)
+                      </span>
+                    </div>
+                  </div>
+                  <dl className={css.planSpecs}>
+                    <div className={css.planSpecRow}>
+                      <dt>{isId ? "Dunia kreatif" : "Creative worlds"}</dt>
+                      <dd>{format.number(plan.limits.universes)}</dd>
+                    </div>
+                    <div className={css.planSpecRow}>
+                      <dt>{isId ? "Penyimpanan" : "Storage"}</dt>
+                      <dd>{formatSize(plan.limits.storageBytes)}</dd>
+                    </div>
+                    <div className={css.planSpecRow}>
+                      <dt>{isId ? "Ekspor MP4" : "MP4 export"}</dt>
+                      <dd>{plan.limits.maxRenderHeight}p · {isId ? "Tanpa watermark" : "Watermark-free"}</dd>
+                    </div>
+                  </dl>
+                </article>
+              );
+            })}
+          </div>
+
+          <header className={css.sectionHeader}>
+            <h3 className={css.sectionTitle}>{t("topUpTitle")}</h3>
+            <p className={css.sectionSubtitle}>{t("topUpSubtitle")}</p>
+          </header>
+          <div className={css.packGrid}>
+            {topUpCodes.map((code) => {
+              const pack = topUps[code];
+              return (
+                <article className={css.packCard} key={code}>
+                  <header className={css.planHeader}>
+                    <h3>{pack.name}</h3>
+                    <p className={css.planDesc}>
+                      {format.number(pack.credits)} {isId ? "kredit AI sekali bayar" : "AI credits · one-time"}
+                    </p>
+                  </header>
+                  <p className={css.packPrice}>${(pack.priceCents / 100).toFixed(2)} USD</p>
+                </article>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       <section className={css.sectionBlock} aria-labelledby="ledger-title">
