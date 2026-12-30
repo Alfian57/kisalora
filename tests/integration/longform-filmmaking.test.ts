@@ -400,8 +400,35 @@ describe("Long-Form Filmmaking Pipeline Integration (Phases 1-3)", () => {
     expect("jobId" in designed && designed.jobId).toBeTruthy();
     expect(designed.voiceDescription).toContain("Warm measured alto");
 
+    // Arbitrary unverified provider voice IDs without a completed synthetic voice-design sample must be rejected.
+    await expect(
+      bindDesignedVoiceToCharacter(owner.id, createdChar.id, {
+        providerVoiceId: "ELdesignedKlaraV1928",
+        vibeNotes: designed.voiceDescription,
+      }),
+    ).rejects.toMatchObject({ status: 422, code: "UNSUPPORTED_VOICE" });
+
+    // Process the queued voice-design job so Kisalora records synthetic provenance + generatedVoiceId.
+    if (!("jobId" in designed) || !designed.jobId) {
+      throw new Error("Expected queued voice-design jobId");
+    }
+    const designJobId = designed.jobId;
+    await processGeneration(db, designJobId);
+    const [designedJob] = await db
+      .select({ result: generationJobs.result })
+      .from(generationJobs)
+      .where(eq(generationJobs.id, designJobId));
+    const [designedSample] = await db
+      .select({ id: storedImages.id })
+      .from(storedImages)
+      .where(eq(storedImages.generationJobId, designJobId));
+    const generatedVoiceId = (designedJob?.result as { generatedVoiceId?: string } | null)?.generatedVoiceId;
+    expect(generatedVoiceId).toBeTruthy();
+    expect(designedSample?.id).toBeTruthy();
+
     const bound = await bindDesignedVoiceToCharacter(owner.id, createdChar.id, {
-      providerVoiceId: "ELdesignedKlaraV1928",
+      providerVoiceId: generatedVoiceId!,
+      sampleAssetId: designedSample!.id,
       vibeNotes: designed.voiceDescription,
     });
     expect(bound.profileId).toBeTruthy();

@@ -233,7 +233,7 @@ export async function changeAccountBan(actorId: string, userId: string, input: A
   });
 
   const tagsToInvalidate = [
-    CacheTag.marketplace,
+    CacheTag.templateLibrary,
     ...(creatorSlug ? [CacheTag.portfolioCreator(creatorSlug)] : []),
   ];
   await invalidateCacheTags(tagsToInvalidate, { revalidateNext: true }).catch(() => undefined);
@@ -300,7 +300,7 @@ export async function reviewBanAppeal(actorId: string, appealId: string, input: 
         .where(eq(creatorProfiles.ownerUserId, targetUserId))
         .limit(1);
       await invalidateCacheTags(
-        [CacheTag.marketplace, ...(profile?.slug ? [CacheTag.portfolioCreator(profile.slug)] : [])],
+        [CacheTag.templateLibrary, ...(profile?.slug ? [CacheTag.portfolioCreator(profile.slug)] : [])],
         { revalidateNext: true },
       ).catch(() => undefined);
     }

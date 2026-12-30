@@ -57,7 +57,7 @@ export async function CreatorPageShell({
     const studioMessages = {
       dialogs: messages.dialogs,
       hub: messages.hub,
-      marketplace: messages.marketplace,
+      templateLibrary: messages.templateLibrary,
       passwordChange: messages.passwordChange,
       studio: messages.studio,
       teams: messages.teams,

@@ -7,18 +7,18 @@ import { FieldCaption } from "@/app/form-fields";
 import { Icon } from "@/app/studio-icon";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import type messages from "@/messages/en.json";
-import css from "./marketplace-studio.module.css";
+import css from "./template-library-studio.module.css";
 
-type MarketplaceCopy = typeof messages.marketplace;
+type TemplateLibraryCopy = typeof messages.templateLibrary;
 type PersonalTemplate = { id: string; name: string; category: string; publishable: boolean };
 
-export function MarketplacePublishDialog({
+export function TemplateLibraryPublishDialog({
   copy,
   locale,
   personalTemplates,
   onPublished,
 }: {
-  copy: MarketplaceCopy;
+  copy: TemplateLibraryCopy;
   locale: string;
   personalTemplates: PersonalTemplate[];
   onPublished: () => void;
@@ -31,7 +31,6 @@ export function MarketplacePublishDialog({
   const [title, setTitle] = useState("");
   const [summary, setSummary] = useState("");
   const [category, setCategory] = useState("general");
-  const [priceCredits, setPriceCredits] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -41,7 +40,7 @@ export function MarketplacePublishDialog({
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch("/api/v1/marketplace/listings", {
+      const response = await fetch("/api/v1/template-library/listings", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -49,7 +48,6 @@ export function MarketplacePublishDialog({
           title: title.trim(),
           summary: summary.trim(),
           category: category.trim() || "general",
-          priceCredits: Math.max(0, Math.min(2000, Math.round(priceCredits))),
         }),
       });
       if (!response.ok) {
@@ -60,7 +58,6 @@ export function MarketplacePublishDialog({
       setTitle("");
       setSummary("");
       setCategory("general");
-      setPriceCredits(0);
       dialog.current?.close();
       onPublished();
     } catch {
@@ -131,18 +128,6 @@ export function MarketplacePublishDialog({
           <label className={css.field}>
             <FieldCaption>{copy.categoryLabel}</FieldCaption>
             <input type="text" placeholder={copy.categoryPlaceholder} value={category} onChange={(event) => setCategory(event.target.value)} minLength={2} maxLength={48} />
-          </label>
-          <label className={css.field}>
-            <FieldCaption>{copy.priceLabel}</FieldCaption>
-            <input
-              type="number"
-              placeholder="0"
-              min={0}
-              max={2000}
-              step={1}
-              value={priceCredits}
-              onChange={(event) => setPriceCredits(Number(event.target.value) || 0)}
-            />
           </label>
           {error && <p className={css.formError} role="alert">{error}</p>}
           <div className={css.formActions}>

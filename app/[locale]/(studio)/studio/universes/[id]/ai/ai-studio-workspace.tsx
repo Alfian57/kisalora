@@ -51,6 +51,7 @@ type Props = {
     available: boolean;
     providerMode: "off" | "mock" | "live";
     workerOnline: boolean;
+    restrictedMediaAllowed: boolean;
     availableCredits: number;
     planCode: string;
     limits: PlanLimits;
@@ -310,6 +311,7 @@ export function AiStudioWorkspace({
                 videos={videos}
                 audios={audios}
                 voiceOptions={voiceOptions}
+                restrictedMediaAllowed={status.restrictedMediaAllowed}
                 onJobCreated={() => { void refreshQueue(); }}
               />
             )}

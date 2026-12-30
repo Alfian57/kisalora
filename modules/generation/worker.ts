@@ -27,6 +27,7 @@ import {
   voiceProfiles,
   voiceProfileVersions,
 } from "@/db/schema";
+import { ApiError } from "@/lib/api-error";
 import { fetchSafePublicHttps } from "@/lib/net/ssrf";
 import { invalidateCacheTags } from "@/lib/cache/cache-service";
 import { CacheTag } from "@/lib/cache/tags";
@@ -48,6 +49,8 @@ import { resolveElevenLabsOperation } from "./providers/elevenlabs";
 import { getMediaProviderAdapter, isActiveAiProvider } from "./providers/registry";
 import type { ExtractedStemFile } from "./providers/types";
 import { releaseGeneration } from "./service";
+import { moderateContent, ModerationError, CONTENT_POLICY_VERSION } from "./moderation";
+import { assertRestrictedMediaInputs, assertPermittedVoiceIds, mediaHasSyntheticProvenance, LIVE_SYNTHETIC_POLICY, MOCK_SYNTHETIC_POLICY } from "./content-policy";
 import { sliceAndLinkSheetOutputs } from "./sheet-slicer";
 
 export const generationQueue = "generation-media";
@@ -536,6 +539,8 @@ async function processStructuredTask(
       if (!started) throw new Error("Generation job was cancelled before provider dispatch.");
       providerDispatchStarted = true;
     };
+    await moderateContent({ live: quote.providerMode !== "mock", stage: "input", texts: [quote.compiledPrompt, quote.negativePrompt, quote.parameters.prompt, quote.parameters.text] });
+    await db.update(generationJobs).set({ moderationPolicyVersion: CONTENT_POLICY_VERSION }).where(eq(generationJobs.id, claim.id));
     let result: Record<string, unknown>;
     if (quote.kind === "llm") {
       await markSubmitting();
@@ -555,6 +560,7 @@ async function processStructuredTask(
         },
       });
     }
+    await moderateContent({ live: quote.providerMode !== "mock", stage: "output", texts: [JSON.stringify(result)] });
     await db.transaction(async (tx) => {
       const current = await lockJob(tx, claim.ownerUserId, claim.id);
       if (current?.attemptToken !== claim.attemptToken) return;
@@ -586,19 +592,25 @@ async function processStructuredTask(
       if (current?.attemptToken !== claim.attemptToken) return;
       const now = new Date();
       const isLive = quote.providerMode !== "mock";
-      if (isLive && current.providerState === "SUBMITTING" && !current.providerRequestId && !isDefinitiveClientError) {
+      if (error instanceof ModerationError && (error.stage === "output" || error.status === 422)) {
+        if (error.stage === "output" && providerDispatchStarted) await settleProviderSpendForJob(tx, claim.id, "COMMITTED", { actualMicroUsd: current.providerBudget ?? undefined, now });
+        await releaseGeneration(tx, claim.ownerUserId, claim.id, "FAILED", now, error.code);
+      } else if (isLive && current.providerState === "SUBMITTING" && !current.providerRequestId && !isDefinitiveClientError) {
         await tx.update(generationJobs).set({
           status: "RECONCILIATION", providerState: "UNKNOWN", errorCode: "PROVIDER_SUBMISSION_UNKNOWN",
           leaseUntil: null, attemptToken: null, updatedAt: now,
         }).where(eq(generationJobs.id, claim.id));
       } else if (isDefinitiveClientError || current.cancelRequestedAt || current.attempts >= maxAttempts) {
+        const failureCode = error instanceof ModerationError || (isDefinitiveClientError && error instanceof ApiError)
+          ? error.code
+          : "GENERATION_FAILED";
         await releaseGeneration(
           tx,
           claim.ownerUserId,
           claim.id,
           current.cancelRequestedAt ? "CANCELLED" : "FAILED",
           now,
-          current.cancelRequestedAt ? null : "GENERATION_FAILED",
+          current.cancelRequestedAt ? null : failureCode,
         );
       } else {
         await tx.update(generationJobs).set({ leaseUntil: now, updatedAt: now }).where(eq(generationJobs.id, claim.id));
@@ -685,6 +697,26 @@ export async function processGeneration(db: Database, id: string) {
       extraAudioReferences.push({ path: mat.path, mime: mimeById.get(aId) ?? "audio/mpeg" });
     }
     const primaryRefPath = resolvedRefs[0]?.path;
+    const live = isActiveAiProvider(input.providerMode);
+    const provenanceCheckIds = [
+      ...input.referenceIds,
+      ...(input.endReferenceId ? [input.endReferenceId] : []),
+      ...(input.audioReferenceId ? [input.audioReferenceId] : []),
+      ...(input.videoReferenceId ? [input.videoReferenceId] : []),
+      ...(input.parameters.videoReferenceIds ?? []),
+      ...(input.parameters.audioReferenceIds ?? []),
+    ];
+    if (!claim.providerRequestId) {
+      await assertRestrictedMediaInputs(db, claim.ownerUserId, claim.universeId, input.modelCode, provenanceCheckIds, live, input.kind === "video" && Boolean(audioReference || videoReference || extraAudioReferences.length || extraVideoReferences.length));
+      await assertPermittedVoiceIds(db, claim.universeId, [input.parameters.voiceProfileCode,
+        ...(input.parameters.dialogueInputs?.map((line) => line.voiceId) ?? [])], live);
+      await moderateContent({ live, stage: "input", texts: [input.prompt, input.negativePrompt, input.parameters.text,
+        input.parameters.voiceDescription, input.parameters.sampleText, input.parameters.lyricsText,
+        ...(input.parameters.dialogueInputs?.map((line) => line.text) ?? [])],
+        media: [...resolvedRefs, endReference, videoReference, maskReference, ...extraVideoReferences] });
+      await db.update(generationJobs).set({ moderationPolicyVersion: CONTENT_POLICY_VERSION })
+        .where(and(eq(generationJobs.id, claim.id), eq(generationJobs.attemptToken, claim.attemptToken)));
+    }
 
     if (isActiveAiProvider(input.providerMode)) {
       const outcome = await executeLiveProviderMedia(
@@ -712,6 +744,7 @@ export async function processGeneration(db: Database, id: string) {
           )
         : { bytes: outcome.bytes, sha256: outcome.sha256 };
       const metadata = await probeOutput(temporary, input.kind);
+      await moderateContent({ live: true, stage: "output", media: [{ path: temporary, mime: metadata.mime }] });
       await saveOutput(db, claim, input, output, temporary, fileData.bytes, fileData.sha256, metadata, extraStemTemps);
     } else {
       let metadata: OutputMetadata;
@@ -786,7 +819,18 @@ export async function processGeneration(db: Database, id: string) {
         .where(eq(generationQuotes.id, current.quoteId))
         .limit(1);
       const isNonMockProvider = Boolean(quoteMeta && quoteMeta.providerMode !== "mock");
-      if (isNonMockProvider && current.providerState === "SUCCEEDED") {
+      const isDefinitiveClientError = error instanceof ApiError && error.status >= 400 && error.status < 500;
+      const hasDispatchedToProvider = Boolean(
+        current.providerRequestId || current.providerState === "SUBMITTING" || current.providerState === "SUCCEEDED",
+      );
+      if (error instanceof ModerationError && (error.stage === "output" || error.status === 422)) {
+        await cleanupOutput(tx, claim.ownerUserId, claim.universeId, id, claim.attemptToken).catch(() => undefined);
+        if (current.providerState === "SUCCEEDED") await settleProviderSpendForJob(tx, id, "COMMITTED", { actualMicroUsd: current.providerBudget ?? undefined, now });
+        await releaseGeneration(tx, claim.ownerUserId, id, "FAILED", now, error.code);
+      } else if (isDefinitiveClientError && !hasDispatchedToProvider) {
+        await cleanupOutput(tx, claim.ownerUserId, claim.universeId, id, claim.attemptToken).catch(() => undefined);
+        await releaseGeneration(tx, claim.ownerUserId, id, "FAILED", now, error.code);
+      } else if (isNonMockProvider && current.providerState === "SUCCEEDED") {
         await tx.update(generationJobs).set({
           status: "RECONCILIATION", providerState: "SUCCEEDED", errorCode: "PROVIDER_RESULT_REQUIRES_RECONCILIATION",
           leaseUntil: null, attemptToken: null, updatedAt: now,
@@ -809,13 +853,16 @@ export async function processGeneration(db: Database, id: string) {
         await cleanupOutput(tx, claim.ownerUserId, claim.universeId, id, claim.attemptToken).catch(() => {
           console.error("[generation] Private output needs storage reconciliation.", { jobId: id });
         });
+        const failureCode = error instanceof ModerationError || (isDefinitiveClientError && error instanceof ApiError)
+          ? error.code
+          : "GENERATION_FAILED";
         await releaseGeneration(
           tx,
           claim.ownerUserId,
           id,
           current.cancelRequestedAt ? "CANCELLED" : "FAILED",
           now,
-          current.cancelRequestedAt ? null : "GENERATION_FAILED",
+          current.cancelRequestedAt ? null : failureCode,
         );
       } else {
         await tx.update(generationJobs).set({ leaseUntil: now, updatedAt: now }).where(eq(generationJobs.id, id));
@@ -939,7 +986,15 @@ async function saveOutput(
     const derivedTitle = input.parameters.title?.trim()
       || input.prompt.replace(/\s+/g, " ").trim().slice(0, 72)
       || `AI ${input.kind}`;
+    const provenanceIds = [...input.referenceIds,
+      ...[input.endReferenceId, input.audioReferenceId, input.videoReferenceId].filter((id): id is string => Boolean(id)),
+      ...(input.parameters.videoReferenceIds ?? []), ...(input.parameters.audioReferenceIds ?? [])];
+    const synthetic = current.moderationPolicyVersion === CONTENT_POLICY_VERSION && await mediaHasSyntheticProvenance(tx, claim.ownerUserId, claim.universeId, provenanceIds, input.providerMode !== "mock");
+    const syntheticPolicyVersion = synthetic
+      ? (input.providerMode === "mock" ? MOCK_SYNTHETIC_POLICY : LIVE_SYNTHETIC_POLICY)
+      : null;
     await tx.update(storedImages).set({
+      syntheticPolicyVersion,
       originalName: `kisalora-${input.providerMode}-${claim.id}.${extension(input.kind)}`,
       title: derivedTitle.slice(0, 120),
       folder: defaultFolder.slice(0, 80),
@@ -1095,7 +1150,7 @@ async function saveOutput(
       leaseUntil: null,
       updatedAt: now,
     }).where(eq(generationJobs.id, claim.id));
-    return { derivedTitle, defaultFolder, now, existingResult: current.result ?? null };
+    return { derivedTitle, defaultFolder, now, existingResult: current.result ?? null, syntheticPolicyVersion };
   });
 
   if (!committedInfo) return;
@@ -1115,6 +1170,7 @@ async function saveOutput(
             sheetTitle: committedInfo.derivedTitle,
             folder: committedInfo.defaultFolder,
             characterVersionId: input.parameters.characterVersionId,
+            syntheticPolicyVersion: committedInfo.syntheticPolicyVersion,
             sheetLayout: input.parameters.sheetLayout!,
             now: committedInfo.now,
           });
@@ -1140,6 +1196,7 @@ async function saveOutput(
             videoPath: mat.path,
             videoTitle: committedInfo.derivedTitle,
             folder: committedInfo.defaultFolder,
+            syntheticPolicyVersion: committedInfo.syntheticPolicyVersion,
             now: committedInfo.now,
           }),
         );
@@ -1190,6 +1247,7 @@ async function saveOutput(
               folder: committedInfo.defaultFolder.slice(0, 80),
               tags: ["stem-separation", stem.label.toLowerCase()],
               parentAssetId: input.imageId,
+              syntheticPolicyVersion: committedInfo.syntheticPolicyVersion,
               mime: stemMeta.mime,
               bytes: stemStat.size,
               sha256: stemSha,

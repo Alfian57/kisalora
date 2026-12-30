@@ -2,13 +2,13 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { and, count, desc, eq, isNull } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
-import { auditLogs, marketplaceListings, marketplacePurchases, projectTemplates, universes, user } from "@/db/schema";
+import { auditLogs, communityTemplateListings, communityTemplateUnlocks, projectTemplates, universes, user } from "@/db/schema";
 import { ApiError } from "@/lib/http";
 import { cachedRead, invalidateCacheTags } from "@/lib/cache/cache-service";
 import { CacheTag } from "@/lib/cache/tags";
 import { copyUniverseAssetToTemplate, removeTemplateStorage } from "@/modules/asset/storage";
 import { lockVerifiedOwner } from "@/modules/credit/ledger";
-import { detectVerdantSnapshotSignature } from "@/modules/marketplace/origin-guard";
+import { detectVerdantSnapshotSignature } from "@/modules/template-library/origin-guard";
 import { enforceAccountCapacity, readEffectivePlan } from "@/modules/plans/entitlements";
 import {
   type AdminCreateTemplateInput,
@@ -99,11 +99,11 @@ export async function listAvailableTemplates(userId: string) {
       .where(and(eq(projectTemplates.scope, "personal"), eq(projectTemplates.ownerUserId, userId)))
       .orderBy(desc(projectTemplates.updatedAt), desc(projectTemplates.id)),
     db.select(summaryFields)
-      .from(marketplacePurchases)
-      .innerJoin(marketplaceListings, eq(marketplaceListings.id, marketplacePurchases.listingId))
-      .innerJoin(projectTemplates, eq(projectTemplates.id, marketplaceListings.templateId))
-      .where(eq(marketplacePurchases.buyerUserId, userId))
-      .orderBy(desc(marketplacePurchases.createdAt)),
+      .from(communityTemplateUnlocks)
+      .innerJoin(communityTemplateListings, eq(communityTemplateListings.id, communityTemplateUnlocks.listingId))
+      .innerJoin(projectTemplates, eq(projectTemplates.id, communityTemplateListings.templateId))
+      .where(eq(communityTemplateUnlocks.memberUserId, userId))
+      .orderBy(desc(communityTemplateUnlocks.createdAt)),
     listCachedGlobalTemplates(),
   ]);
   const seen = new Set(personalRows.map((r) => r.id));
@@ -229,20 +229,20 @@ export async function deletePersonalTemplate(ownerId: string, templateId: string
       .for("update");
     if (!tpl) throw missing();
 
-    // Lock any marketplace listings pointing at this template to serialize against concurrent purchases
+    // Lock any templateLibrary listings pointing at this template to serialize against concurrent purchases
     const listings = await tx
-      .select({ id: marketplaceListings.id })
-      .from(marketplaceListings)
-      .where(eq(marketplaceListings.templateId, templateId))
+      .select({ id: communityTemplateListings.id })
+      .from(communityTemplateListings)
+      .where(eq(communityTemplateListings.templateId, templateId))
       .for("update");
 
-    const [{ purchaseCount }] = await tx
-      .select({ purchaseCount: count() })
-      .from(marketplacePurchases)
-      .innerJoin(marketplaceListings, eq(marketplaceListings.id, marketplacePurchases.listingId))
-      .where(eq(marketplaceListings.templateId, templateId));
-    if (Number(purchaseCount) > 0) {
-      throw new ApiError(409, "TEMPLATE_HAS_MARKETPLACE_PURCHASES", "errors.conflict");
+    const [{ unlockCount }] = await tx
+      .select({ unlockCount: count() })
+      .from(communityTemplateUnlocks)
+      .innerJoin(communityTemplateListings, eq(communityTemplateListings.id, communityTemplateUnlocks.listingId))
+      .where(eq(communityTemplateListings.templateId, templateId));
+    if (Number(unlockCount) > 0) {
+      throw new ApiError(409, "TEMPLATE_HAS_COMMUNITY_UNLOCKS", "errors.conflict");
     }
 
     await tx.delete(projectTemplates).where(eq(projectTemplates.id, templateId));
@@ -250,7 +250,7 @@ export async function deletePersonalTemplate(ownerId: string, templateId: string
   });
   await removeTemplateStorage(deletedId.id).catch(() => undefined);
   if (deletedId.hadListing) {
-    await invalidateCacheTags([CacheTag.marketplace], { revalidateNext: true }).catch(() => undefined);
+    await invalidateCacheTags([CacheTag.templateLibrary], { revalidateNext: true }).catch(() => undefined);
   }
   return { id: deletedId.id, deleted: true as const };
 }

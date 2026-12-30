@@ -8,6 +8,7 @@ import { Tooltip } from "@/app/studio-tooltip";
 import { getDatabase } from "@/db/client";
 import { locationConnections } from "@/db/schema";
 import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
+import { modelPermittedByContentPolicy } from "@/modules/generation/content-policy";
 import { ApiError } from "@/lib/http";
 import { mediaIndex } from "@/modules/asset/service";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
@@ -274,6 +275,7 @@ export default async function StoryboardPage({ params, searchParams }: PageProps
         videoClips={active.filter((r) => r.assetType === "video").map((r) => ({ value: r.id, label: r.title || r.originalName || r.id }))}
         audioClips={active.filter((r) => r.assetType === "audio").map((r) => ({ value: r.id, label: r.title || r.originalName || r.id }))}
         canGenerate={owner && generationAvailable()}
+        lipSyncAllowed={modelPermittedByContentPolicy("video-lipsync", getGenerationProviderMode() === "live")}
         providerMode={getGenerationProviderMode() === "live" ? "live" : "mock"}
         copy={{
           visualConsistency: copy.visualConsistency,

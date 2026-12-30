@@ -26,7 +26,7 @@ export const templateOrigins = [
   "original",
   "verdant",
   "global_template",
-  "marketplace_template",
+  "community_template",
 ] as const;
 export type TemplateOrigin = (typeof templateOrigins)[number];
 

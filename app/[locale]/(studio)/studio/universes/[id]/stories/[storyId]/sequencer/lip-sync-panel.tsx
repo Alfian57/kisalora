@@ -75,7 +75,14 @@ export function SequencerLipSyncPanel({
       });
       if (!res.ok) {
         const failure = await res.json().catch(() => null) as { error?: { code?: string } } | null;
-        setNotice(failure?.error?.code === "DIALOGUE_OUT_OF_RANGE" ? t("audioTooLong") : t("errorGeneric"));
+        const code = failure?.error?.code;
+        setNotice(code === "DIALOGUE_OUT_OF_RANGE"
+          ? t("audioTooLong")
+          : code === "CONTENT_POLICY_VIOLATION"
+            ? t("contentPolicyViolation")
+            : code === "MODERATION_UNAVAILABLE"
+              ? t("moderationUnavailable")
+              : t("errorGeneric"));
         return;
       }
       const body = (await res.json()) as { data?: LipSyncQuote };
@@ -107,7 +114,13 @@ export function SequencerLipSyncPanel({
         setQuote(null);
         setNotice(t("queuedNotice"));
       } else {
-        setNotice(t("errorGeneric"));
+        const failure = await res.json().catch(() => null) as { error?: { code?: string } } | null;
+        const code = failure?.error?.code;
+        setNotice(code === "CONTENT_POLICY_VIOLATION"
+          ? t("contentPolicyViolation")
+          : code === "MODERATION_UNAVAILABLE"
+            ? t("moderationUnavailable")
+            : t("errorGeneric"));
       }
     } catch {
       setNotice(t("errorGeneric"));

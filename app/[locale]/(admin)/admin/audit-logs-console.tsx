@@ -41,7 +41,7 @@ const AUDIT_ENTITY_FILTERS = [
   "portfolio_report",
   "support_chat",
   "support_ticket",
-  "marketplace_listing",
+  "community_template_listing",
   "referral",
   "team",
   "export_job",

@@ -189,6 +189,7 @@ export async function sliceAndLinkSheetOutputs(
     sheetTitle: string;
     folder: string;
     characterVersionId?: string;
+    syntheticPolicyVersion?: string | null;
     sheetLayout: {
       cols: number;
       rows: number;
@@ -254,6 +255,7 @@ export async function sliceAndLinkSheetOutputs(
                 : ["casting-funnel", "sheet-slice"],
           folder: input.folder.slice(0, 80),
           parentAssetId: input.sheetAssetId,
+          syntheticPolicyVersion: input.syntheticPolicyVersion ?? null,
           mime: panel.mime,
           bytes: panel.bytes,
           sha256: panel.sha256,

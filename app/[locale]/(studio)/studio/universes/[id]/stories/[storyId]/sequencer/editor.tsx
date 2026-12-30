@@ -563,12 +563,12 @@ export function Editor(project: EditorProps) {
                         />
                         {effectiveCanEdit && project.owner && (
                           <>
-                            <SequencerLipSyncPanel
+                            {project.restrictedMediaAllowed && <SequencerLipSyncPanel
                               universeId={project.projectId}
                               videos={videoMedia}
                               audios={audioMedia}
                               providerMode={project.aiProvider}
-                            />
+                            />}
                             <SequencerFilmmakingTools
                               universeId={project.projectId}
                               storyId={project.storyId}

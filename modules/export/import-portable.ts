@@ -33,7 +33,7 @@ import { commitAssetBuffer, deleteStoredObject } from "@/modules/asset/storage";
 import { probeMedia } from "@/modules/asset/receive-media";
 import { userMediaObjectKey } from "@/modules/asset/storage-adapter";
 import { lockVerifiedOwner } from "@/modules/credit/ledger";
-import { detectVerdantContentSignature } from "@/modules/marketplace/origin-guard";
+import { detectVerdantContentSignature } from "@/modules/template-library/origin-guard";
 import { enforceAccountCapacity, enforceCount, readEffectivePlan } from "@/modules/plans/entitlements";
 import type { TemplateOrigin } from "@/modules/universe/template-contracts";
 import { characterProfile, locationDetails, type ShotProduction } from "@/modules/story/production";
@@ -307,7 +307,7 @@ export async function importPortableProjectZip(
             if (referencedTemplate.scope === "global") {
               importedOrigin = "global_template";
             } else if (referencedTemplate.ownerUserId !== ownerId) {
-              importedOrigin = "marketplace_template";
+              importedOrigin = "community_template";
             } else if (referencedTemplate.sourceTemplateOrigin !== "original") {
               importedOrigin = referencedTemplate.sourceTemplateOrigin;
             }

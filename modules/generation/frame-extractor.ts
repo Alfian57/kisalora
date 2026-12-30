@@ -25,6 +25,7 @@ export async function extractAndPersistVideoTailFrame(
     videoTitle: string;
     folder: string;
     shotId?: string | null;
+    syntheticPolicyVersion?: string | null;
     now: Date;
   },
 ): Promise<string | null> {
@@ -75,6 +76,7 @@ export async function extractAndPersistVideoTailFrame(
           tags: ["tail-frame", "continuity-relay"],
           folder: input.folder.slice(0, 80),
           parentAssetId: input.videoAssetId,
+          syntheticPolicyVersion: input.syntheticPolicyVersion ?? null,
           bytes: 1,
         })
         .returning({ id: storedImages.id });

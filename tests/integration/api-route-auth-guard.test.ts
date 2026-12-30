@@ -56,8 +56,6 @@ const MUTATION_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const PUBLIC_OR_ALTERNATE_AUTH_ROUTES: Record<string, string> = {
   // Public plan catalog displayed on marketing and pricing pages.
   "GET app/api/v1/plans/route.ts": "public plan catalog",
-  // Public approved Creator Marketplace listings displayed on marketing and studio pages.
-  "GET app/api/v1/marketplace/route.ts": "public approved marketplace catalog",
   // Pre-verification endpoints authenticated by an encrypted HTTP-only continuation cookie.
   "POST app/api/v1/auth/email-verification/resend/route.ts": "continuation cookie auth (pre-verification)",
   "POST app/api/v1/auth/email-verification/verify/route.ts": "continuation cookie auth (pre-verification)",

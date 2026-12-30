@@ -180,7 +180,8 @@
     "plans": {
       "label": "Pricing",
       "title": "Choose a plan for your production.",
-      "preview": "Start storyboarding free with Explorer, or upgrade anytime to Starter, Creator, or Studio for higher limits and monthly AI credits. All paid plans and optional credit top-ups are billed in USD via Dodo Payments.",
+      "preview": "Start storyboarding free with Explorer. Starter, Creator, and Studio offer higher workspace limits and monthly AI credits. Paid plans and optional credit top-ups are billed in USD through Dodo Payments when checkout is enabled.",
+      "checkoutPending": "Explorer is available now; live checkout is pending payment activation.",
       "previewLabel": "All-in-one SaaS plan",
       "perMonth": "/ month",
       "recommended": "Recommended",
@@ -200,7 +201,7 @@
       "topUpsTitle": "Optional AI credit top-up packs",
       "topUpsSubtitle": "Available on all plans including Explorer. One-time USD purchases billed via Dodo Payments—no recurring commitment.",
       "topUpsNote": "Purchased top-up credits remain valid while your Kisalora account is active, are non-transferable, and have no cash value.",
-      "topUpsCta": "Buy in Studio Billing"
+      "topUpsCta": "View in Studio Billing"
     },
     "faq": {
       "label": "Help & answers",
@@ -215,7 +216,7 @@
       "items": [
         {
           "question": "How do I make a long-form video or a series?",
-          "answer": "Storyboard your scenes, then generate a clip for each shot on a plan that includes video. Assemble clips in the Studio timeline. Export a scene or time range when your episode exceeds the plan’s MP4 length limit."
+          "answer": "Storyboard your scenes, then generate a clip for each shot on a plan that includes video. Assemble clips in the Studio timeline and export the full timeline, a single scene, or a selected time range."
         },
         {
           "question": "What can I create for free?",
@@ -239,7 +240,7 @@
         },
         {
           "question": "How do AI voice and safety controls work, and is voice cloning allowed?",
-          "answer": "Kisalora supports curated synthetic voice presets, original fictional character voice design, dialogue dubbing, and timeline lip-sync strictly for original creative storytelling. Automated pre-generation safety screening and our Acceptable Use Policy strictly prohibit raw voice cloning, imitating real individuals or public figures, deepfakes, face-swapping, NSFW/adult content, and CSAM."
+          "answer": "Kisalora supports curated synthetic voices and original fictional character voice design. Voice Changer, Dubbing and Lip Sync are restricted to verified Kisalora-generated synthetic media and are unavailable in production pending Dodo Payments approval. Kisalora prohibits real-person impersonation, voice cloning, deepfakes, face-swapping and adult content. Live generation requires safety moderation."
         },
         {
           "question": "What can I adjust before exporting a clip?",
@@ -247,7 +248,7 @@
         },
         {
           "question": "How do paid plans and billing work?",
-          "answer": "Start free with Explorer and upgrade to Starter, Creator, or Studio anytime from Studio Billing. Paid plans are available with monthly or annual billing in USD via Dodo Payments, and you can cancel renewal anytime before the next billing cycle."
+          "answer": "Explorer is available free. Paid subscriptions and top-ups use Dodo Payments when live checkout is enabled. Paid access is activated after verified payment, with monthly or annual billing; recurring renewal can be cancelled in Studio Billing or the Dodo customer portal."
         }
       ]
     },
@@ -792,11 +793,11 @@
       "template_global_created": "Official template created",
       "template_global_updated": "Official template updated",
       "template_global_deleted": "Official template deleted",
-      "marketplace_listing_submitted": "Marketplace listing submitted",
-      "marketplace_listing_approve": "Marketplace listing approved",
-      "marketplace_listing_reject": "Marketplace listing rejected",
-      "marketplace_listing_unpublish": "Marketplace listing unpublished",
-      "marketplace_listing_purchased": "Marketplace template purchased",
+      "template_library_listing_submitted": "Community template listing submitted",
+      "template_library_listing_approve": "Community template listing approved",
+      "template_library_listing_reject": "Community template listing rejected",
+      "template_library_listing_unpublish": "Community template listing unpublished",
+      "template_library_listing_unlocked": "Community template unlocked",
       "portfolio_comment_approved": "Portfolio comment approved",
       "portfolio_comment_rejected": "Portfolio comment rejected",
       "portfolio_report_reviewed": "Portfolio report reviewed",
@@ -831,8 +832,8 @@
       "registration_policy": "Registration policy",
       "support_chat": "Support chat",
       "support_ticket": "Support ticket",
-      "marketplace_listing": "Marketplace listing",
-      "marketplace_purchase": "Marketplace purchase",
+      "community_template_listing": "Community template listing",
+      "community_template_unlock": "Community template unlock",
       "referral": "Referral",
       "team": "Team",
       "export_job": "Data export",
@@ -1157,7 +1158,7 @@
     "title": "Create media for your universe",
     "simulation": "Mock outputs are generated locally and labeled. When live AI providers are enabled, prompts and selected references are sent to the model's provider (Vertex AI, Alibaba Model Studio, or ElevenLabs) for processing.",
     "mock": "Mock",
-    "providerConsent": "I agree to send this prompt and the selected approved media to the active AI provider (Vertex AI, Alibaba Model Studio, or ElevenLabs) for processing. Mock mode never sends these files.",
+    "providerConsent": "I agree to send this prompt and selected media to Dodo Payments for safety screening and the configured AI provider for processing. Mock generation is local unless Dodo test moderation is explicitly enabled.",
     "jobs": "Jobs",
     "output": "Media type",
     "image": "Image",
@@ -1185,6 +1186,9 @@
     "jobLimit": "Wait for a job to finish before starting another.",
     "storageLimit": "There is insufficient storage for this media file.",
     "failed": "The request could not be completed. Try again shortly.",
+    "contentPolicyViolation": "This request did not pass safety and content policy checks. Review your prompt, references, or model eligibility.",
+    "moderationUnavailable": "Content safety screening is temporarily unavailable. Try again shortly.",
+    "unsupportedVoice": "Select a curated voice or an approved synthetic character voice designed in this project.",
     "refreshFailed": "Job status could not be refreshed. Retrying.",
     "working": "Working…",
     "empty": "No image jobs yet. Start one from a universe’s asset library.",
@@ -1320,7 +1324,6 @@
       "TOPUP": "Top-up",
       "ADJUSTMENT": "Admin credit adjustment",
       "REFERRAL": "Referral reward",
-      "MARKETPLACE": "Community template credit reward",
       "BONUS_RESET": "Bonus credit reset"
     },
     "simulateBilling": "Simulate billing",
@@ -1491,7 +1494,7 @@
       },
       {
         "question": "Do my credits cover images, clips, and speech separately?",
-        "answer": "They share one balance. For example, draft images start at 4 credits, a 4-second 720p preview video starts at 29 credits, and ElevenLabs voice starts at 24–38 credits per 1,000 characters."
+        "answer": "They share one balance. For example, draft images start at 4 credits, a 4-second 720p preview video starts at 29 credits, and ElevenLabs voice starts at 21–45 credits per 1,000 characters."
       },
       {
         "question": "Can I download my files?",
@@ -1586,7 +1589,7 @@
           },
           "ai-processing": {
             "heading": "Processing by AI providers",
-            "body": "When you run an AI generation job and approve processing, the text prompts and selected references for that request are sent to the configured AI model provider. Each provider processes and retains request data according to its API terms and data-handling policies."
+            "body": "When you authorize live AI processing, selected prompts and media are sent to the configured AI provider. Dodo Payments Moderation screens text and images, including sampled video frames and generated visual output, to enforce our content policy. Dodo retains live moderation verdict, timestamp and request ID for billing and usage, and states that it does not store screened content. AI providers handle request data under their API terms; moderation may block generation or output."
           },
           "payments": {
             "heading": "Payment data",
@@ -1602,7 +1605,7 @@
       "terms": {
         "title": "Terms",
         "heading": "Terms of service",
-        "introduction": "These terms govern your access to Kisalora Studio, content ownership, paid subscriptions and credit packs, refunds and cancellations, and closed-loop template credits.",
+        "introduction": "These terms cover Studio access, content ownership, subscriptions, credit packs, refunds, cancellations, and free community templates.",
         "sections": {
           "studio-access": {
             "heading": "Studio access",
@@ -1618,7 +1621,7 @@
           },
           "plans-and-payments": {
             "heading": "Plans and payments",
-            "body": "Kisalora is a first-party SaaS platform sold directly by Kisalora. All paid subscriptions (Starter, Creator, Studio) and optional AI credit top-up packs are billed in USD through Dodo Payments, acting as our Merchant of Record. Prices, billing intervals (monthly or annual), and feature quotas are displayed transparently before checkout. Community template unlocks in the Template Library use closed-loop, non-cashable in-app credits only—Kisalora never processes real-money peer-to-peer sales, third-party seller checkouts, or cash payouts."
+            "body": "Kisalora develops and provides a first-party creative SaaS. Dodo Payments is the Merchant of Record and authorized reseller for subscriptions and optional AI credit packs billed in USD. Paid access is activated after a verified payment. The Creator Template Library provides free, moderated community templates, with no purchase, credit transfer, creator payout, or third-party checkout."
           },
           "refund-and-cancellation": {
             "heading": "Refunds and cancellation",
@@ -1646,7 +1649,7 @@
           },
           "non-refundable-items": {
             "heading": "Consumed AI credits & partial periods",
-            "body": "Because AI image, video, voice, caption, and cloud rendering jobs incur immediate third-party compute expenses, subscriptions or credit top-up packs become non-refundable once any included AI credits have been spent, except where required by applicable consumer protection law. Unused days remaining in a cancelled billing cycle are not prorated, and closed-loop in-app template credits cannot be exchanged or refunded for cash."
+            "body": "AI jobs incur third-party costs. Subscriptions and credit packs become non-refundable after any included AI credits are spent, except where applicable consumer law requires otherwise. Unused days in a cancelled billing cycle are not prorated. Community templates are free."
           },
           "how-to-request": {
             "heading": "How to request a refund",
@@ -1666,7 +1669,7 @@
         "sections": {
           "permissions": {
             "heading": "Original rights, non-impersonation, and intellectual property",
-            "body": "Use only original, licensed, or properly authorized assets. Kisalora applies automated pre-generation safety screening and strictly prohibits raw voice cloning, deepfakes, face-swapping, and any imitation or impersonation of real people, celebrities, or public figures. Built-in speech, original character voice design, dubbing, and dialogue lip-sync tools may only be used for original fictional storytelling without impersonating real individuals. You may not infringe copyrights, trademarks, or publicity rights, or pass off synthetic media as authentic news or documentary footage to deceive others."
+            "body": "Use only original, licensed or properly authorized assets for fictional storytelling. Live AI is screened before generation, and visual or text output is screened before delivery. Raw voice cloning, real-person impersonation, deepfakes, face-swapping, IP infringement and deceptive synthetic media are prohibited. Voice Changer, Dubbing and Lip Sync are unavailable in production pending explicit Dodo Payments approval and restricted to Kisalora-generated, verified synthetic references. Curated voices and original character voice design are permitted within these safeguards."
           },
           "harmful-content": {
             "heading": "Strictly prohibited content and conduct",
@@ -2234,11 +2237,10 @@
     "empty": "No voice profiles in this universe yet.",
     "errorGeneric": "Could not save voice profile."
   },
-  "marketplace": {
+  "templateLibrary": {
     "titlePlaceholder": "e.g. Fantasy short film starter kit",
     "summaryPlaceholder": "Describe the template and what creators can use it for",
     "categoryPlaceholder": "e.g. animation",
-    "insufficientCredits": "Insufficient credits",
     "searchPlaceholder": "Search template titles or summaries...",
     "emptyCatalogTitle": "No community templates yet",
     "emptyCatalogDescription": "Templates approved by the moderation team will appear here.",
@@ -2251,36 +2253,28 @@
     "nextPage": "Next page",
     "allListings": "All listings",
     "pendingOnly": "Pending review",
-    "priceReview": "Price",
-    "eligibleBalance": "Eligible credits (excluding welcome & bonus reset credits)",
-    "remainingBalance": "Remaining",
     "title": "Creator Template Library",
-    "subtitle": "Browse moderated starter templates shared by Kisalora creators. Templates unlock exclusively with closed-loop, non-cashable in-app credits—never real-money third-party transactions.",
+    "subtitle": "Browse free, moderated community templates created by Kisalora users.",
     "browseTab": "Explore Listings",
     "browseEyebrow": "Community creations",
     "myListingsTab": "My Listings",
     "myListingsEyebrow": "Submission status",
     "publishTitle": "Publish a Personal Template",
-    "publishDescription": "Submit your original template for moderation before it appears in the Creator Template Library. Unlocks use non-cashable in-app credits only.",
+    "publishDescription": "Submit your original template for moderation. Approved templates are shared for free.",
     "noPersonalTemplates": "Save a project as a personal template first.",
     "templateLabel": "Select your personal template",
     "titleLabel": "Listing title",
     "summaryLabel": "Summary",
     "categoryLabel": "Category",
-    "priceLabel": "Price (credits, 0 for free)",
     "publishButton": "Submit for Moderation",
     "statusPending": "Pending review",
     "statusUnpublished": "Unpublished",
     "statusApproved": "Approved",
-    "purchaseButton": "Unlock Template",
     "freeLabel": "Free",
-    "creditsUnit": "credits",
-    "purchasedBadge": "Owned",
-    "purchaseCountLabel": "Unlocks",
+    "unlockCountLabel": "Unlocks",
     "useTemplateButton": "Use in New Project",
     "empty": "No approved community templates match your filter yet.",
     "publishedNotice": "Submitted! Your listing is pending moderation review.",
-    "purchasedNotice": "Template unlocked and ready to use!",
     "errorGeneric": "Template library request failed.",
     "moderationTitle": "Community Template Submissions",
     "approveAction": "Approve",
@@ -2300,7 +2294,7 @@
     "originOriginal": "Original",
     "originVerdant": "Derived from Kisalora starter",
     "originGlobal": "Derived from official template",
-    "originMarketplace": "Derived from community template",
+    "originTemplateLibrary": "Derived from community template",
     "inspectAction": "Inspect template",
     "inspectDialogTitle": "Inspect Community Template",
     "inspectTemplateNameLabel": "Source template",
@@ -2314,7 +2308,10 @@
     "inspectAssetsLabel": "Media assets",
     "inspectEmptySection": "None",
     "moderationNotePlaceholder": "Optional note shown to the creator (e.g. reason for rejection)",
-    "derivedOriginWarning": "Warning: This template is flagged as derived from a non-original source and should be rejected."
+    "derivedOriginWarning": "Warning: This template is flagged as derived from a non-original source and should be rejected.",
+    "unlockButton": "Unlock Template",
+    "unlockedNotice": "Template unlocked and ready to use!",
+    "unlockedBadge": "Owned"
   },
   "teams": {
     "leaveConfirm": "You will lose team access.",
@@ -2411,7 +2408,9 @@
     "provenanceEmpty": "No recorded AI or render provenance links yet.",
     "queuedNotice": "Lip Sync job queued! Track progress on the Jobs page.",
     "errorGeneric": "Could not start Lip Sync job.",
-    "providerConsentLabel": "I agree to send selected text/media to the active AI provider for processing."
+    "contentPolicyViolation": "This Lip Sync request did not pass safety and synthetic provenance policy checks.",
+    "moderationUnavailable": "Content safety screening is temporarily unavailable. Try again shortly.",
+    "providerConsentLabel": "I agree to safety screening by Dodo Payments and AI provider processing of selected media."
   },
   "currencySelector": {
     "regularMonthly": "Regular monthly price",

@@ -251,7 +251,7 @@ describe("support chatbot RAG security", () => {
     }
   });
 
-  it("never exposes internal planning jargon or stale marketplace payout strings in public RAG chunks", async () => {
+  it("never exposes internal planning jargon, CLI/env internals, or stale payout strings in public RAG chunks", async () => {
     const chunks = await loadStaticSupportChunks();
     const combined = chunks.map((c) => `${c.title}\n${c.text}`).join("\n");
     for (const forbidden of [
@@ -261,6 +261,14 @@ describe("support chatbot RAG security", () => {
       "Paddle is a potential alternative",
       "implementation candidates, not verified commercial pricing",
       "Creatify Aurora",
+      "dodo-catalog.ts",
+      "env/.env.production",
+      "DODO_MODERATION_MODE",
+      "DODO_RESTRICTED_MEDIA_APPROVED",
+      "MODEL_API_COST_CEILING",
+      "/api/v1/admin/vouchers/logs",
+      "zero_amount_payment_method_optional",
+      "video-lipsync",
     ]) {
       expect(combined).not.toContain(forbidden);
     }

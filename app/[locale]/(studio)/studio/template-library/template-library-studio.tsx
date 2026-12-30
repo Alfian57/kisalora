@@ -3,22 +3,21 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
-import { ConfirmationButton, ConfirmationDialog } from "@/app/confirmation-button";
+import { ConfirmationButton } from "@/app/confirmation-button";
 import type messages from "@/messages/en.json";
-import css from "./marketplace-studio.module.css";
-import { MarketplaceEditDialog, type EditableListing } from "./marketplace-edit-dialog";
-import { MarketplacePublishDialog } from "./marketplace-publish-dialog";
+import css from "./template-library-studio.module.css";
+import { TemplateLibraryEditDialog, type EditableListing } from "./template-library-edit-dialog";
+import { TemplateLibraryPublishDialog } from "./template-library-publish-dialog";
 import { BrowseLink } from "@/app/browse-link";
 import { BrowseSearchInput } from "@/app/browse-search-input";
 import { useBrowseUrl } from "@/app/browse-url";
 import { Icon } from "@/app/studio-icon";
 import { StudioPagination } from "@/app/studio-pagination";
-import { Tooltip } from "@/app/studio-tooltip";
 import { useClientPagination } from "@/app/use-client-pagination";
 import { StudioHubHeader, StudioHubEmpty } from "../hub/studio-hub-ui";
 import hub from "../hub/studio-hub-ui.module.css";
 
-type MarketplaceCopy = typeof messages.marketplace;
+type TemplateLibraryCopy = typeof messages.templateLibrary;
 
 type PublicListing = {
   id: string;
@@ -26,8 +25,8 @@ type PublicListing = {
   title: string;
   summary: string;
   category: string;
-  priceCredits: number;
-  sellerName: string;
+
+  creatorName: string;
   owned: boolean;
 };
 
@@ -45,11 +44,11 @@ type MyListing = {
   category: string;
   status: string;
   moderationNote?: string | null;
-  priceCredits: number;
-  purchaseCount: number;
+
+  unlockCount: number;
 };
 
-function listingStatusLabel(status: string, copy: MarketplaceCopy): string {
+function listingStatusLabel(status: string, copy: TemplateLibraryCopy): string {
   if (status === "PENDING_REVIEW") return copy.statusPending;
   if (status === "UNPUBLISHED") return copy.statusUnpublished;
   if (status === "APPROVED") return copy.statusApproved;
@@ -57,11 +56,11 @@ function listingStatusLabel(status: string, copy: MarketplaceCopy): string {
   return status;
 }
 
-export function MarketplaceStudio({
+export function TemplateLibraryStudio({
   copy,
   locale,
   listings,
-  eligibleCredits,
+
   personalTemplates,
   myListings,
   tab,
@@ -72,10 +71,10 @@ export function MarketplaceStudio({
   pageSize,
   focusedListing,
 }: {
-  copy: MarketplaceCopy;
+  copy: TemplateLibraryCopy;
   locale: string;
   listings: PublicListing[];
-  eligibleCredits: number;
+
   personalTemplates: PersonalTemplate[];
   myListings: MyListing[];
   tab: "browse" | "mine";
@@ -90,13 +89,13 @@ export function MarketplaceStudio({
   const { push, replace } = useBrowseUrl();
   const { items: pagedMine, pagination: minePagination } = useClientPagination(myListings, 12);
   const updateSearch = useCallback((value: string) => replace({ q: value || null, listing: null, tab: "browse" }, true), [replace]);
-  const pathname = `/${locale}/studio/marketplace`;
+  const pathname = `/${locale}/studio/template-library`;
   const [searchReset, setSearchReset] = useState(0);
   function resetFilters() {
     setSearchReset((value) => value + 1);
     push({ q: null, listing: null }, true);
   }
-  const [purchase, setPurchase] = useState<PublicListing | null>(null);
+
   const [editingListing, setEditingListing] = useState<EditableListing | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -106,7 +105,7 @@ export function MarketplaceStudio({
     setBusyId(listingId);
     setStatusMessage(null);
     try {
-      const response = await fetch(`/api/v1/marketplace/listings/${encodeURIComponent(listingId)}`, {
+      const response = await fetch(`/api/v1/template-library/listings/${encodeURIComponent(listingId)}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ status }),
@@ -129,7 +128,7 @@ export function MarketplaceStudio({
     setBusyId(listingId);
     setStatusMessage(null);
     try {
-      const response = await fetch(`/api/v1/marketplace/listings/${encodeURIComponent(listingId)}`, {
+      const response = await fetch(`/api/v1/template-library/listings/${encodeURIComponent(listingId)}`, {
         method: "DELETE",
       });
       if (!response.ok) {
@@ -146,25 +145,20 @@ export function MarketplaceStudio({
     }
   }
 
-  async function handlePurchase(item: PublicListing) {
+  async function handleUnlock(item: PublicListing) {
     const listingId = item.id;
-    if (busyId || item.priceCredits > eligibleCredits) return copy.errorGeneric;
+    if (busyId) return copy.errorGeneric;
     setBusyId(listingId);
     setStatusMessage(null);
     try {
-      const response = await fetch(`/api/v1/marketplace/listings/${listingId}/purchase`, {
+      const response = await fetch(`/api/v1/template-library/listings/${listingId}/unlock`, {
         method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "idempotency-key": `mkt-${listingId}-${crypto.randomUUID()}`,
-        },
-        body: JSON.stringify({ expectedPriceCredits: item.priceCredits }),
       });
       if (!response.ok) {
         setStatusMessage(copy.errorGeneric);
         return copy.errorGeneric;
       }
-      setStatusMessage(copy.purchasedNotice);
+      setStatusMessage(copy.unlockedNotice);
       router.refresh();
     } catch {
       setStatusMessage(copy.errorGeneric);
@@ -179,7 +173,7 @@ export function MarketplaceStudio({
       <StudioHubHeader
         title={copy.title}
         description={copy.subtitle}
-        actions={<MarketplacePublishDialog
+        actions={<TemplateLibraryPublishDialog
           copy={copy}
           locale={locale}
           personalTemplates={personalTemplates}
@@ -206,10 +200,6 @@ export function MarketplaceStudio({
         )}
       </div>
 
-      {purchase && <ConfirmationDialog title={copy.purchaseButton} label={copy.purchaseButton}
-        message={`${copy.priceReview} ${purchase.priceCredits} ${copy.creditsUnit} · ${copy.eligibleBalance} ${eligibleCredits} · ${copy.remainingBalance} ${eligibleCredits - purchase.priceCredits}`}
-        subject={purchase.title} onConfirm={() => handlePurchase(purchase)} onClose={() => setPurchase(null)} />}
-
       {statusMessage && <p className={css.notice} role="status">{statusMessage}</p>}
 
       {tab === "browse" ? (
@@ -228,34 +218,28 @@ export function MarketplaceStudio({
                 <article id={`listing-${item.id}`} key={item.id} className={css.listingCard}>
                   <div className={css.listingTopline}>
                     <span className={css.category}>{item.category}</span>
-                    <strong className={css.price}>{item.priceCredits === 0 ? copy.freeLabel : `${item.priceCredits} ${copy.creditsUnit}`}</strong>
+                    <strong className={css.price}>{copy.freeLabel}</strong>
                   </div>
                   <div className={css.listingCopy}>
                     <h3>{item.title}</h3>
                     {item.summary && <p>{item.summary}</p>}
                   </div>
                   <div className={css.listingFooter}>
-                    <span className={css.seller}>{item.sellerName}</span>
+                    <span className={css.seller}>{item.creatorName}</span>
                     {item.owned ? (
                       <Link className={css.primaryButton} href={`/${locale}/studio?templateId=${item.templateId}`}>
                         {copy.useTemplateButton}
                       </Link>
                     ) : (
-                      <Tooltip
-                        content={copy.insufficientCredits}
-                        description={`${copy.eligibleBalance}: ${eligibleCredits}`}
-                        disabled={item.priceCredits <= eligibleCredits}
-                        wrapDisabled
-                      >
-                        <button
+                      <button
                           type="button"
                           className={css.primaryButton}
-                          disabled={Boolean(busyId) || item.priceCredits > eligibleCredits}
-                          onClick={() => item.priceCredits ? setPurchase(item) : void handlePurchase(item)}
+                          disabled={Boolean(busyId)}
+                          onClick={() => void handleUnlock(item)}
                         >
-                          {copy.purchaseButton}
+                          {copy.unlockButton}
                         </button>
-                      </Tooltip>
+
                     )}
                   </div>
                 </article>
@@ -291,8 +275,8 @@ export function MarketplaceStudio({
                       </p>
                     )}
                     <div className={css.myListingStats}>
-                      <span>{item.priceCredits === 0 ? copy.freeLabel : `${item.priceCredits} ${copy.creditsUnit}`}</span>
-                      <span>{copy.purchaseCountLabel}: {item.purchaseCount}</span>
+                      <span>{copy.freeLabel}</span>
+                      <span>{copy.unlockCountLabel}: {item.unlockCount}</span>
                     </div>
                     <div className={css.myListingStats}>
                       <button
@@ -304,7 +288,7 @@ export function MarketplaceStudio({
                           title: item.title,
                           summary: item.summary,
                           category: item.category,
-                          priceCredits: item.priceCredits,
+
                         })}
                       >
                         {copy.editListingAction}
@@ -329,7 +313,7 @@ export function MarketplaceStudio({
                           {copy.resubmitAction}
                         </button>
                       )}
-                      {item.purchaseCount === 0 && (
+                      {item.unlockCount === 0 && (
                         <ConfirmationButton
                           className={css.secondaryButton}
                           disabled={Boolean(busyId)}
@@ -344,7 +328,7 @@ export function MarketplaceStudio({
                   </article>
                 ))}
               </div>
-              <MarketplaceEditDialog
+              <TemplateLibraryEditDialog
                 listing={editingListing}
                 copy={copy}
                 onClose={() => setEditingListing(null)}

@@ -7,6 +7,7 @@ import { getDatabase } from "@/db/client";
 import { activePlanCatalog } from "@/modules/plans/service";
 import { effectiveMonthlyPriceCents, resolvePlanPriceCents } from "@/modules/plans/catalog";
 import { formatExportDuration } from "@/modules/plans/pricing-display";
+import { modelPermittedByContentPolicy } from "@/modules/generation/content-policy";
 import { getModelRegistryEntry } from "@/modules/generation/model-registry";
 import { billingActivity } from "@/modules/billing/service";
 import { listTopUpPacks } from "@/modules/billing/topups";
@@ -86,7 +87,7 @@ export async function BillingControls({
       const isRecommended = code === "creator" && !isCurrent;
       const allowedEntries = (plan.limits.allowedModelCodes ?? [])
         .map((m) => getModelRegistryEntry(m))
-        .filter((e): e is NonNullable<typeof e> => Boolean(e));
+        .filter((e): e is NonNullable<typeof e> => e !== undefined && modelPermittedByContentPolicy(e.code, true));
       const imgCount = allowedEntries.filter((e) => e.kind === "image").length;
       const vidCount = allowedEntries.filter((e) => e.kind === "video").length;
       const audioCount = allowedEntries.filter((e) => e.kind === "audio").length;

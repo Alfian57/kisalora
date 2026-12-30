@@ -194,7 +194,10 @@ export function GenerateImage({
       if (!response.ok) {
         const code = await requestError(response);
         notifyError(code === "DIALOGUE_OUT_OF_RANGE" ? copy.warnings.dialogueTiming
-          : code === "VOICE_VERSION_UNAVAILABLE" || code === "UNSUPPORTED_VOICE_LANGUAGE" ? copy.voiceUnavailable : copy.failed);
+          : code === "CONTENT_POLICY_VIOLATION" ? copy.contentPolicyViolation
+            : code === "MODERATION_UNAVAILABLE" ? copy.moderationUnavailable
+              : code === "UNSUPPORTED_VOICE" ? copy.unsupportedVoice
+                : code === "VOICE_VERSION_UNAVAILABLE" || code === "UNSUPPORTED_VOICE_LANGUAGE" ? copy.voiceUnavailable : copy.failed);
         return;
       }
       const { data } = quoteResponse.parse(await response.json());
@@ -227,6 +230,12 @@ export function GenerateImage({
           setQuoteError(copy.insufficient);
         } else if (code === "STORAGE_QUOTA_EXCEEDED") {
           setQuoteError(copy.storageLimit);
+        } else if (code === "CONTENT_POLICY_VIOLATION") {
+          setQuoteError(copy.contentPolicyViolation);
+        } else if (code === "MODERATION_UNAVAILABLE") {
+          setQuoteError(copy.moderationUnavailable);
+        } else if (code === "UNSUPPORTED_VOICE") {
+          setQuoteError(copy.unsupportedVoice);
         } else {
           setQuoteError(copy.failed);
         }

@@ -90,7 +90,7 @@ const NON_JSON_OR_PARAM_ONLY_MUTATIONS = new Set([
   "POST app/api/v1/generation/jobs/[id]/cancel/route.ts",
   "POST app/api/v1/render/jobs/[id]/cancel/route.ts",
   "POST app/api/v1/locations/[id]/history/[historyId]/restore/route.ts",
-  "POST app/api/v1/marketplace/listings/[id]/purchase/route.ts",
+  "POST app/api/v1/template-library/listings/[id]/unlock/route.ts",
   "POST app/api/v1/stories/[id]/history/[historyId]/restore/route.ts",
   "POST app/api/v1/stories/[id]/timeline/history/[historyId]/restore/route.ts",
   "POST app/api/v1/stories/[id]/timeline/checkpoints/[checkpointId]/restore/route.ts",

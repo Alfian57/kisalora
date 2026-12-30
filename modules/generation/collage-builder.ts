@@ -130,7 +130,11 @@ export async function buildAndPersistReferenceCollage(
   if (!project) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
   const rows = await db
-    .select({ id: storedImages.id, title: storedImages.title })
+    .select({
+      id: storedImages.id,
+      title: storedImages.title,
+      syntheticPolicyVersion: storedImages.syntheticPolicyVersion,
+    })
     .from(storedImages)
     .where(
       and(
@@ -165,6 +169,10 @@ export async function buildAndPersistReferenceCollage(
   const folder = project.projectLanguage === "id" ? "Kolase Referensi" : "Reference Collages";
   const label = input.title?.trim() || `Smart Reference Collage (${orderedIds.length} refs)`;
 
+  const syntheticVersions = new Set(rows.map((row) => row.syntheticPolicyVersion));
+  const inheritedSyntheticPolicyVersion =
+    syntheticVersions.size === 1 ? ([...syntheticVersions][0] ?? null) : null;
+
   return db.transaction(async (tx) => {
     await lockVerifiedOwner(tx, ownerId);
     await tx.execute(sql`SELECT pg_advisory_xact_lock(382414034)`);
@@ -187,6 +195,7 @@ export async function buildAndPersistReferenceCollage(
         universeId,
         assetType: "image",
         renderSource: "extract",
+        syntheticPolicyVersion: inheritedSyntheticPolicyVersion,
         originalName: `collage-${randomUUID()}.webp`,
         title: label.slice(0, 120),
         tags: ["smart-collage", "reference-pack"],

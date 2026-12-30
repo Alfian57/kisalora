@@ -11,8 +11,8 @@ import {
   creatorProfiles,
   exportJobs,
   generationJobs,
-  marketplaceListings,
-  marketplacePurchases,
+  communityTemplateListings,
+  communityTemplateUnlocks,
   mcpTokens,
   mockSubscriptions,
   organizationMembers,
@@ -173,7 +173,7 @@ export async function deleteUserAccount(
     }
   }
 
-  // Step 3: Transactional DB scrub preserving append-only ledger, intents, audit logs, and buyer-purchased marketplace templates.
+  // Step 3: Transactional DB scrub preserving append-only ledger, intents, audit logs, and buyer-purchased templateLibrary templates.
   const cleanupInfo = await db.transaction(async (tx) => {
     const [existingProfile] = await tx
       .select({ id: creatorProfiles.id, slug: creatorProfiles.slug })
@@ -196,13 +196,13 @@ export async function deleteUserAccount(
       .for("update");
     const personalTemplateIds = ownedTemplates.map((t) => t.id);
 
-    // Lock seller's marketplace listings FOR UPDATE so no concurrent purchase can commit before delete/unpublish.
+    // Lock seller's templateLibrary listings FOR UPDATE so no concurrent purchase can commit before delete/unpublish.
     let hadListings = false;
     if (personalTemplateIds.length > 0) {
       const lockedListings = await tx
-        .select({ id: marketplaceListings.id })
-        .from(marketplaceListings)
-        .where(inArray(marketplaceListings.templateId, personalTemplateIds))
+        .select({ id: communityTemplateListings.id })
+        .from(communityTemplateListings)
+        .where(inArray(communityTemplateListings.templateId, personalTemplateIds))
         .for("update");
       hadListings = lockedListings.length > 0;
     }
@@ -210,10 +210,10 @@ export async function deleteUserAccount(
       ? new Set(
           (
             await tx
-              .selectDistinct({ templateId: marketplaceListings.templateId })
-              .from(marketplacePurchases)
-              .innerJoin(marketplaceListings, eq(marketplaceListings.id, marketplacePurchases.listingId))
-              .where(inArray(marketplaceListings.templateId, personalTemplateIds))
+              .selectDistinct({ templateId: communityTemplateListings.templateId })
+              .from(communityTemplateUnlocks)
+              .innerJoin(communityTemplateListings, eq(communityTemplateListings.id, communityTemplateUnlocks.listingId))
+              .where(inArray(communityTemplateListings.templateId, personalTemplateIds))
           ).map((row) => row.templateId),
         )
       : new Set<string>();
@@ -266,9 +266,9 @@ export async function deleteUserAccount(
 
     if (preserved.length > 0) {
       await tx
-        .update(marketplaceListings)
+        .update(communityTemplateListings)
         .set({ status: "UNPUBLISHED", updatedAt: now })
-        .where(inArray(marketplaceListings.templateId, preserved));
+        .where(inArray(communityTemplateListings.templateId, preserved));
       // Keep scope='personal' and ownerUserId referencing the anonymized "Deleted User" row
       // to satisfy project_templates_scope_owner_check without leaking paid templates into Admin Global Templates.
       await tx
@@ -333,7 +333,7 @@ export async function deleteUserAccount(
     ...cleanupInfo.removable.map((tplId) => removeTemplateStorage(tplId)),
   ]);
 
-  // Step 5: Invalidate public portfolio & marketplace caches so deleted profiles/listings stop serving immediately.
+  // Step 5: Invalidate public portfolio & templateLibrary caches so deleted profiles/listings stop serving immediately.
   const tagsToInvalidate: string[] = [];
   if (cleanupInfo.profileSlug) {
     tagsToInvalidate.push(CacheTag.portfolioCreator(cleanupInfo.profileSlug));
@@ -342,7 +342,7 @@ export async function deleteUserAccount(
     }
   }
   if (cleanupInfo.hadListings) {
-    tagsToInvalidate.push(CacheTag.marketplace);
+    tagsToInvalidate.push(CacheTag.templateLibrary);
   }
   if (tagsToInvalidate.length > 0) {
     await invalidateCacheTags(tagsToInvalidate, { revalidateNext: true }).catch(() => undefined);

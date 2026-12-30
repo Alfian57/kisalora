@@ -5,7 +5,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import yazl from "yazl";
 import type { Database } from "@/db/connect";
 import {
-  billingReviews,
   characters,
   characterVersions,
   generationJobs,
@@ -24,13 +23,13 @@ import { expireAndReadCredit, grantCredit, reserveCredits, settleCredits } from 
 import { createCreditResetSchedule, executeCreditResetSchedule } from "@/modules/credit/reset-scheduler";
 import { importPortableProjectZip } from "@/modules/export/import-portable";
 import {
-  deleteMarketplaceListing,
-  listMarketplaceListings,
-  listPendingMarketplaceModerationPage,
-  moderateMarketplaceListing,
-  publishMarketplaceListing,
-  purchaseMarketplaceListing,
-} from "@/modules/marketplace/service";
+  deleteTemplateLibraryListing,
+  listTemplateLibraryListings,
+  listPendingTemplateLibraryModerationPage,
+  moderateTemplateLibraryListing,
+  publishTemplateLibraryListing,
+  unlockTemplateLibraryListing,
+} from "@/modules/template-library/service";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { analyzeShotVisualConsistency } from "@/modules/story/visual-consistency";
 import {
@@ -68,7 +67,7 @@ vi.mock("@/db/client", () => ({
   },
 }));
 
-describe("Phase 4 Integration: Marketplace, Visual Consistency & Team Workspaces", () => {
+describe("Phase 4 Integration: TemplateLibrary, Visual Consistency & Team Workspaces", () => {
   let setup: Awaited<ReturnType<typeof startTestDatabase>>;
 
   beforeAll(async () => {
@@ -80,7 +79,7 @@ describe("Phase 4 Integration: Marketplace, Visual Consistency & Team Workspaces
     await setup.close();
   });
 
-  it("runs Creator Marketplace publish -> admin approve -> paid purchase 80/20 split -> template instantiation", async () => {
+  it("runs Creator Template Library publish -> admin approve -> free unlock without credit transfer -> template instantiation", async () => {
     const [admin] = await setup.db
       .insert(user)
       .values({ name: "Mod Admin", email: `mod-${randomUUID()}@example.test`, emailVerified: true, role: "admin" })
@@ -89,7 +88,7 @@ describe("Phase 4 Integration: Marketplace, Visual Consistency & Team Workspaces
     const buyer = await fixture(setup.db);
     await grantPlan(setup.db, buyer.account.id, "creator");
 
-    // Give buyer 30 welcome credits ONLY first -> must NOT allow paying for marketplace listing!
+    // Seed welcome credits to verify free template unlocks leave balances untouched.
     await setup.db.transaction(async (tx) => {
       await grantCredit(tx, buyer.account.id, "WELCOME", `mkt-welcome-${buyer.account.id}`, 100, null, "mock");
     });
@@ -128,53 +127,34 @@ describe("Phase 4 Integration: Marketplace, Visual Consistency & Team Workspaces
       })
       .returning();
 
-    const listing = await publishMarketplaceListing(seller.account.id, {
+    const listing = await publishTemplateLibraryListing(seller.account.id, {
       templateId: personalTpl!.id,
       title: "Emerald Noir Starter Pack",
       summary: "Complete lighting and story kit",
       category: "starter",
-      priceCredits: 100,
+
     });
     expect(listing.status).toBe("PENDING_REVIEW");
-    expect(await listMarketplaceListings()).toHaveLength(0);
+    expect(await listTemplateLibraryListings()).toHaveLength(0);
 
-    await moderateMarketplaceListing(admin!.id, listing.id, {
+    await moderateTemplateLibraryListing(admin!.id, listing.id, {
       decision: "approve",
       note: "Original content verified.",
     });
-    expect(await listMarketplaceListings()).toHaveLength(1);
+    expect(await listTemplateLibraryListings()).toHaveLength(1);
 
-    // Self-purchase blocked
-    await expect(
-      purchaseMarketplaceListing(seller.account.id, listing.id, `self-${randomUUID()}`),
-    ).rejects.toMatchObject({ status: 409, code: "SELF_PURCHASE_FORBIDDEN" });
-
-    // Buyer with only WELCOME credits blocked (anti-abuse!)
-    await expect(
-      purchaseMarketplaceListing(buyer.account.id, listing.id, `welcome-only-${randomUUID()}`),
-    ).rejects.toMatchObject({ status: 403, code: "INSUFFICIENT_CREDITS" });
-
-    // Grant paid subscription credits to buyer -> purchase succeeds with 80/20 split!
-    await setup.db.transaction(async (tx) => {
-      await grantCredit(tx, buyer.account.id, "SUBSCRIPTION", `mkt-paid-${buyer.account.id}`, 150, null, "mock");
-    });
-
-    const buyKey = `buy-${randomUUID()}`;
-    const result = await purchaseMarketplaceListing(buyer.account.id, listing.id, buyKey);
+    await expect(unlockTemplateLibraryListing(seller.account.id, listing.id)).rejects.toMatchObject({ status: 409, code: "SELF_UNLOCK_FORBIDDEN" });
+    const result = await unlockTemplateLibraryListing(buyer.account.id, listing.id);
     expect(result.duplicate).toBe(false);
-    expect(result.purchase.sellerPayoutCredits).toBe(80);
-    expect(result.purchase.platformFeeCredits).toBe(20);
-
-    // Idempotent retry does not double-charge
-    const retry = await purchaseMarketplaceListing(buyer.account.id, listing.id, buyKey);
+    expect(result.unlock.memberUserId).toBe(buyer.account.id);
+    const retry = await unlockTemplateLibraryListing(buyer.account.id, listing.id);
     expect(retry.duplicate).toBe(true);
-
-    // Verify seller received 80 credits and buyer spent 100 paid credits (leaving 100 welcome + 50 paid = 150)
+    expect(retry.unlock.id).toBe(result.unlock.id);
     await setup.db.transaction(async (tx) => {
       const sellerBal = await expireAndReadCredit(tx, seller.account.id, new Date());
       const buyerBal = await expireAndReadCredit(tx, buyer.account.id, new Date());
-      expect(sellerBal.available).toBe(80);
-      expect(buyerBal.available).toBe(150);
+      expect(sellerBal.available).toBe(0);
+      expect(buyerBal.available).toBe(100);
     });
 
     // Buyer can now instantiate the purchased personal template into a brand new universe!
@@ -189,41 +169,22 @@ describe("Phase 4 Integration: Marketplace, Visual Consistency & Team Workspaces
     expect(createdUniverse.name).toBe("My Noir World");
 
     // H3: Seller cannot hard-delete a listing or personal template once buyers have purchased it
-    await expect(deleteMarketplaceListing(seller.account.id, listing.id)).rejects.toMatchObject({
+    await expect(deleteTemplateLibraryListing(seller.account.id, listing.id)).rejects.toMatchObject({
       status: 409,
-      code: "LISTING_HAS_PURCHASES",
+      code: "LISTING_HAS_UNLOCKS",
     });
     await expect(deletePersonalTemplate(seller.account.id, personalTpl!.id)).rejects.toMatchObject({
       status: 409,
-      code: "TEMPLATE_HAS_MARKETPLACE_PURCHASES",
+      code: "TEMPLATE_HAS_COMMUNITY_UNLOCKS",
     });
 
-    // M2: Account with an open billing review cannot purchase marketplace listings
-    const frozenBuyer = await fixture(setup.db);
-    await setup.db.transaction(async (tx) => {
-      await grantCredit(tx, frozenBuyer.account.id, "SUBSCRIPTION", `mkt-frozen-${frozenBuyer.account.id}`, 150, null, "mock");
-    });
-    await setup.db.insert(billingReviews).values({
-      ownerUserId: frozenBuyer.account.id,
-      providerPaymentId: `pay-frozen-${randomUUID()}`,
-      paymentMode: "mock",
-      reasonCode: "DISPUTE_OPENED",
-    });
-    await expect(
-      purchaseMarketplaceListing(frozenBuyer.account.id, listing.id, `frozen-${randomUUID()}`),
-    ).rejects.toMatchObject({ status: 403, code: "BILLING_REVIEW" });
-
-    // Buyer with only BONUS_RESET credits is also blocked from marketplace purchases
-    const bonusOnlyBuyer = await fixture(setup.db);
-    await setup.db.transaction(async (tx) => {
-      await grantCredit(tx, bonusOnlyBuyer.account.id, "BONUS_RESET", `mkt-bonus-${bonusOnlyBuyer.account.id}`, 500, null, "mock");
-    });
-    await expect(
-      purchaseMarketplaceListing(bonusOnlyBuyer.account.id, listing.id, `bonus-only-${randomUUID()}`),
-    ).rejects.toMatchObject({ status: 403, code: "INSUFFICIENT_CREDITS" });
+    // A free unlock works even when no credits are available.
+    const freeBuyer = await fixture(setup.db);
+    const freeUnlock = await unlockTemplateLibraryListing(freeBuyer.account.id, listing.id);
+    expect(freeUnlock.duplicate).toBe(false);
   });
 
-  it("preserves earned MARKETPLACE credits across Starter monthly expiry, renewal, bonus resets, and purchased-only video reservations", async () => {
+  it("preserves purchased TOPUP credits across Starter monthly expiry, renewal, bonus resets, and purchased-only video reservations", async () => {
     const [admin] = await setup.db
       .insert(user)
       .values({ name: "Reset Admin", email: `reset-admin-${randomUUID()}@example.test`, emailVerified: true, role: "admin" })
@@ -243,7 +204,7 @@ describe("Phase 4 Integration: Marketplace, Visual Consistency & Team Workspaces
 
     await setup.db.transaction(async (tx) => {
       await grantCredit(tx, creator.account.id, "SUBSCRIPTION", `starter-m1-${creator.account.id}`, 450, month1End, "mock");
-      await grantCredit(tx, creator.account.id, "MARKETPLACE", `mkt-earned-${creator.account.id}`, 10_000, null, "mock");
+      await grantCredit(tx, creator.account.id, "TOPUP", `mkt-earned-${creator.account.id}`, 10_000, null, "mock");
     });
 
     const createJobRow = async () => {
@@ -277,28 +238,28 @@ describe("Phase 4 Integration: Marketplace, Visual Consistency & Team Workspaces
       return job!.id;
     };
 
-    // Spending 100 credits in month 1 must consume SUBSCRIPTION before non-expiring MARKETPLACE
+    // Spending 100 credits in month 1 must consume SUBSCRIPTION before non-expiring TOPUP
     const spendJob1 = await createJobRow();
     await setup.db.transaction(async (tx) => {
       await reserveCredits(tx, creator.account.id, spendJob1, 100, month1Start, false, false);
       await settleCredits(tx, creator.account.id, spendJob1, "COMMIT", month1Start);
       const bal = await expireAndReadCredit(tx, creator.account.id, month1Start);
       const subAvail = bal.grants.filter((g) => g.source === "SUBSCRIPTION").reduce((s, g) => s + g.available, 0);
-      const mktAvail = bal.grants.filter((g) => g.source === "MARKETPLACE").reduce((s, g) => s + g.available, 0);
+      const mktAvail = bal.grants.filter((g) => g.source === "TOPUP").reduce((s, g) => s + g.available, 0);
       expect(subAvail).toBe(350);
       expect(mktAvail).toBe(10_000);
       expect(bal.available).toBe(10_350);
     });
 
-    // After month 1 expires, leftover 350 SUBSCRIPTION expires while 10,000 MARKETPLACE stays untouched
+    // After month 1 expires, leftover 350 SUBSCRIPTION expires while 10,000 TOPUP stays untouched
     await setup.db.transaction(async (tx) => {
       const expiredBal = await expireAndReadCredit(tx, creator.account.id, month2Mid);
-      const mktAvail = expiredBal.grants.filter((g) => g.source === "MARKETPLACE").reduce((s, g) => s + g.available, 0);
+      const mktAvail = expiredBal.grants.filter((g) => g.source === "TOPUP").reduce((s, g) => s + g.available, 0);
       expect(mktAvail).toBe(10_000);
       expect(expiredBal.available).toBe(10_000);
     });
 
-    // onlyPurchased filter accepts MARKETPLACE credits alongside TOPUP
+    // onlyPurchased filter accepts TOPUP credits 
     const videoJob = await createJobRow();
     await setup.db.transaction(async (tx) => {
       await reserveCredits(tx, creator.account.id, videoJob, 50, month2Mid, true, true);
@@ -313,13 +274,13 @@ describe("Phase 4 Integration: Marketplace, Visual Consistency & Team Workspaces
       await settleCredits(tx, creator.account.id, spendJob2, "COMMIT", month2Mid);
     });
 
-    // Admin Scheduled Bonus Credit Reset tops up ONLY Starter's 450 plan bucket (+200) without touching 10,000 MARKETPLACE
+    // Admin Scheduled Bonus Credit Reset tops up ONLY Starter's 450 plan bucket (+200) without touching 10,000 TOPUP
     const schedule = await createCreditResetSchedule(
       setup.db,
       admin!.id,
       {
         name: "Starter Safety Check",
-        description: "Verify marketplace credits survive bonus reset",
+        description: "Verify top-up credits survive bonus reset",
         scheduleType: "once",
         runAtJakarta: "2026-02-10T10:00",
         hourJakarta: 10,
@@ -335,13 +296,13 @@ describe("Phase 4 Integration: Marketplace, Visual Consistency & Team Workspaces
 
     await setup.db.transaction(async (tx) => {
       const afterReset = await expireAndReadCredit(tx, creator.account.id, month2Mid);
-      const mktAvail = afterReset.grants.filter((g) => g.source === "MARKETPLACE").reduce((s, g) => s + g.available, 0);
+      const mktAvail = afterReset.grants.filter((g) => g.source === "TOPUP").reduce((s, g) => s + g.available, 0);
       expect(mktAvail).toBe(10_000);
       expect(afterReset.available).toBe(10_450);
     });
   });
 
-  it("blocks reselling Kisalora Verdant starter, official global templates, and purchased marketplace templates across clones and portable ZIP imports, while exposing inspection previews to moderators", async () => {
+  it("blocks reselling Kisalora Verdant starter, official global templates, and purchased templateLibrary templates across clones and portable ZIP imports, while exposing inspection previews to moderators", async () => {
     const [admin] = await setup.db
       .insert(user)
       .values({ name: "Catalog Admin", email: `catalog-admin-${randomUUID()}@example.test`, emailVerified: true, role: "admin" })
@@ -351,7 +312,7 @@ describe("Phase 4 Integration: Marketplace, Visual Consistency & Team Workspaces
     await grantPlan(setup.db, attacker.account.id, "studio");
     await grantPlan(setup.db, originalSeller.account.id, "creator");
 
-    // 1. Built-in Verdant starter -> save as personal template -> BLOCKED from marketplace
+    // 1. Built-in Verdant starter -> save as personal template -> BLOCKED from templateLibrary
     const verdantUniverse = await createUniverse(attacker.account.id, {
       name: "My Verdant Copy",
       description: "",
@@ -369,12 +330,12 @@ describe("Phase 4 Integration: Marketplace, Visual Consistency & Team Workspaces
     });
     expect(verdantPersonalTpl.sourceTemplateOrigin).toBe("verdant");
     await expect(
-      publishMarketplaceListing(attacker.account.id, {
+      publishTemplateLibraryListing(attacker.account.id, {
         templateId: verdantPersonalTpl.id,
         title: "Disguised Verdant Pack",
         summary: "Trying to resell built-in starter",
         category: "starter",
-        priceCredits: 50,
+
       }),
     ).rejects.toMatchObject({ status: 403, code: "TEMPLATE_NOT_ORIGINAL" });
 
@@ -397,12 +358,12 @@ describe("Phase 4 Integration: Marketplace, Visual Consistency & Team Workspaces
     });
     expect(secondHopTpl.sourceTemplateOrigin).toBe("verdant");
     await expect(
-      publishMarketplaceListing(attacker.account.id, {
+      publishTemplateLibraryListing(attacker.account.id, {
         templateId: secondHopTpl.id,
         title: "Laundered Pack",
         summary: "Second hop attempt",
         category: "starter",
-        priceCredits: 50,
+
       }),
     ).rejects.toMatchObject({ status: 403, code: "TEMPLATE_NOT_ORIGINAL" });
 
@@ -437,16 +398,16 @@ describe("Phase 4 Integration: Marketplace, Visual Consistency & Team Workspaces
     });
     expect(fromGlobalPersonalTpl.sourceTemplateOrigin).toBe("global_template");
     await expect(
-      publishMarketplaceListing(attacker.account.id, {
+      publishTemplateLibraryListing(attacker.account.id, {
         templateId: fromGlobalPersonalTpl.id,
         title: "Not Official Sci-Fi",
         summary: "Trying to sell global template",
         category: "series",
-        priceCredits: 75,
+
       }),
     ).rejects.toMatchObject({ status: 403, code: "TEMPLATE_NOT_ORIGINAL" });
 
-    // 3. Purchased Marketplace Template from another creator -> instantiate -> save as personal -> BLOCKED
+    // 3. Purchased TemplateLibrary Template from another creator -> instantiate -> save as personal -> BLOCKED
     const originalUniverse = await createUniverse(originalSeller.account.id, {
       name: "Original Creator World",
       description: "Handcrafted original universe",
@@ -487,16 +448,16 @@ describe("Phase 4 Integration: Marketplace, Visual Consistency & Team Workspaces
       includeMedia: true,
     });
 
-    const originalListing = await publishMarketplaceListing(originalSeller.account.id, {
+    const originalListing = await publishTemplateLibraryListing(originalSeller.account.id, {
       templateId: originalTpl.id,
       title: "Original Mystery Kit",
       summary: "Handcrafted detective universe",
       category: "starter",
-      priceCredits: 0,
+
     });
 
     // Verify Admin Moderation Queue includes full inspection preview & provenance metadata!
-    const modPage = await listPendingMarketplaceModerationPage(1, true, 24);
+    const modPage = await listPendingTemplateLibraryModerationPage(1, true, 24);
     const modItem = modPage.items.find((row) => row.id === originalListing.id);
     expect(modItem).toBeDefined();
     expect(modItem?.templateId).toBe(originalTpl.id);
@@ -505,10 +466,10 @@ describe("Phase 4 Integration: Marketplace, Visual Consistency & Team Workspaces
     expect(modItem?.preview.characters).toEqual(["Detective Iris"]);
     expect(modItem?.preview.assets).toHaveLength(1);
 
-    await moderateMarketplaceListing(admin!.id, originalListing.id, { decision: "approve" });
+    await moderateTemplateLibraryListing(admin!.id, originalListing.id, { decision: "approve" });
 
     // Attacker unlocks the free listing -> instantiates -> saves as personal -> tries to resell -> BLOCKED
-    await purchaseMarketplaceListing(attacker.account.id, originalListing.id, `unlock-free-${randomUUID()}`);
+    await unlockTemplateLibraryListing(attacker.account.id, originalListing.id);
     const fromPurchasedUniverse = await createUniverse(attacker.account.id, {
       name: "Copied Mystery World",
       description: "",
@@ -525,14 +486,14 @@ describe("Phase 4 Integration: Marketplace, Visual Consistency & Team Workspaces
       category: "starter",
       includeMedia: false,
     });
-    expect(fromPurchasedTpl.sourceTemplateOrigin).toBe("marketplace_template");
+    expect(fromPurchasedTpl.sourceTemplateOrigin).toBe("community_template");
     await expect(
-      publishMarketplaceListing(attacker.account.id, {
+      publishTemplateLibraryListing(attacker.account.id, {
         templateId: fromPurchasedTpl.id,
         title: "Resold Mystery Kit",
-        summary: "Trying to resell purchased marketplace pack",
+        summary: "Trying to resell purchased templateLibrary pack",
         category: "starter",
-        priceCredits: 200,
+
       }),
     ).rejects.toMatchObject({ status: 403, code: "TEMPLATE_NOT_ORIGINAL" });
 
@@ -559,16 +520,16 @@ describe("Phase 4 Integration: Marketplace, Visual Consistency & Team Workspaces
     });
     expect(zipTpl.sourceTemplateOrigin).toBe("verdant");
     await expect(
-      publishMarketplaceListing(attacker.account.id, {
+      publishTemplateLibraryListing(attacker.account.id, {
         templateId: zipTpl.id,
         title: "ZIP Disguised Verdant",
         summary: "",
         category: "starter",
-        priceCredits: 40,
+
       }),
     ).rejects.toMatchObject({ status: 403, code: "TEMPLATE_NOT_ORIGINAL" });
 
-    // 5. Defense-in-depth: even a legacy 'original' personal template reusing another seller's marketplace asset sha256 is BLOCKED
+    // 5. Defense-in-depth: even a legacy 'original' personal template reusing another seller's templateLibrary asset sha256 is BLOCKED
     const [tamperedAssetTpl] = await setup.db
       .insert(projectTemplates)
       .values({
@@ -615,12 +576,12 @@ describe("Phase 4 Integration: Marketplace, Visual Consistency & Team Workspaces
       })
       .returning();
     await expect(
-      publishMarketplaceListing(attacker.account.id, {
+      publishTemplateLibraryListing(attacker.account.id, {
         templateId: tamperedAssetTpl!.id,
         title: "Reuploaded Asset Pack",
         summary: "",
         category: "starter",
-        priceCredits: 50,
+
       }),
     ).rejects.toMatchObject({ status: 403, code: "TEMPLATE_NOT_ORIGINAL" });
   });

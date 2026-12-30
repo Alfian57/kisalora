@@ -2295,6 +2295,343 @@
       },
       "isRLSEnabled": false
     },
+    "public.community_template_listings": {
+      "name": "community_template_listings",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "creator_user_id": {
+          "name": "creator_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "template_id": {
+          "name": "template_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slug": {
+          "name": "slug",
+          "type": "varchar(80)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "varchar(120)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "summary": {
+          "name": "summary",
+          "type": "varchar(1000)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "category": {
+          "name": "category",
+          "type": "varchar(48)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'general'"
+        },
+        "genre": {
+          "name": "genre",
+          "type": "varchar(80)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "status": {
+          "name": "status",
+          "type": "varchar(24)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'PENDING_REVIEW'"
+        },
+        "moderation_note": {
+          "name": "moderation_note",
+          "type": "varchar(500)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reviewed_by": {
+          "name": "reviewed_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reviewed_at": {
+          "name": "reviewed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "unlock_count": {
+          "name": "unlock_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "community_template_listings_status_cat_idx": {
+          "name": "community_template_listings_status_cat_idx",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "category",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "community_template_listings_creator_idx": {
+          "name": "community_template_listings_creator_idx",
+          "columns": [
+            {
+              "expression": "creator_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "community_template_listings_creator_user_id_users_id_fk": {
+          "name": "community_template_listings_creator_user_id_users_id_fk",
+          "tableFrom": "community_template_listings",
+          "tableTo": "users",
+          "columnsFrom": [
+            "creator_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "community_template_listings_template_id_project_templates_id_fk": {
+          "name": "community_template_listings_template_id_project_templates_id_fk",
+          "tableFrom": "community_template_listings",
+          "tableTo": "project_templates",
+          "columnsFrom": [
+            "template_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "community_template_listings_reviewed_by_users_id_fk": {
+          "name": "community_template_listings_reviewed_by_users_id_fk",
+          "tableFrom": "community_template_listings",
+          "tableTo": "users",
+          "columnsFrom": [
+            "reviewed_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "community_template_listings_template_id_unique": {
+          "name": "community_template_listings_template_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "template_id"
+          ]
+        },
+        "community_template_listings_slug_unique": {
+          "name": "community_template_listings_slug_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "slug"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "community_template_listings_status_check": {
+          "name": "community_template_listings_status_check",
+          "value": "\"community_template_listings\".\"status\" IN ('PENDING_REVIEW', 'APPROVED', 'REJECTED', 'UNPUBLISHED')"
+        },
+        "community_template_listings_title_check": {
+          "name": "community_template_listings_title_check",
+          "value": "length(trim(\"community_template_listings\".\"title\")) > 0"
+        },
+        "community_template_listings_slug_check": {
+          "name": "community_template_listings_slug_check",
+          "value": "\"community_template_listings\".\"slug\" ~ '^[a-z0-9]+(-[a-z0-9]+)*$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.community_template_unlocks": {
+      "name": "community_template_unlocks",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "listing_id": {
+          "name": "listing_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "member_user_id": {
+          "name": "member_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "community_template_unlocks_listing_member_idx": {
+          "name": "community_template_unlocks_listing_member_idx",
+          "columns": [
+            {
+              "expression": "listing_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "member_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "community_template_unlocks_member_idx": {
+          "name": "community_template_unlocks_member_idx",
+          "columns": [
+            {
+              "expression": "member_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "community_template_unlocks_listing_id_community_template_listings_id_fk": {
+          "name": "community_template_unlocks_listing_id_community_template_listings_id_fk",
+          "tableFrom": "community_template_unlocks",
+          "tableTo": "community_template_listings",
+          "columnsFrom": [
+            "listing_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "community_template_unlocks_member_user_id_users_id_fk": {
+          "name": "community_template_unlocks_member_user_id_users_id_fk",
+          "tableFrom": "community_template_unlocks",
+          "tableTo": "users",
+          "columnsFrom": [
+            "member_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.creator_profiles": {
       "name": "creator_profiles",
       "schema": "",
@@ -4065,6 +4402,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "moderation_policy_version": {
+          "name": "moderation_policy_version",
+          "type": "varchar(48)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "result": {
           "name": "result",
           "type": "jsonb",
@@ -5252,446 +5595,6 @@
         "locations_place_revision_check": {
           "name": "locations_place_revision_check",
           "value": "\"locations\".\"place_revision\" > 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.marketplace_listings": {
-      "name": "marketplace_listings",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "seller_user_id": {
-          "name": "seller_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "template_id": {
-          "name": "template_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "slug": {
-          "name": "slug",
-          "type": "varchar(80)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "title": {
-          "name": "title",
-          "type": "varchar(120)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "summary": {
-          "name": "summary",
-          "type": "varchar(1000)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "category": {
-          "name": "category",
-          "type": "varchar(48)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'general'"
-        },
-        "genre": {
-          "name": "genre",
-          "type": "varchar(80)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "price_credits": {
-          "name": "price_credits",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "status": {
-          "name": "status",
-          "type": "varchar(24)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'PENDING_REVIEW'"
-        },
-        "moderation_note": {
-          "name": "moderation_note",
-          "type": "varchar(500)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reviewed_by": {
-          "name": "reviewed_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reviewed_at": {
-          "name": "reviewed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "purchase_count": {
-          "name": "purchase_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "marketplace_listings_status_cat_idx": {
-          "name": "marketplace_listings_status_cat_idx",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "category",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "marketplace_listings_seller_idx": {
-          "name": "marketplace_listings_seller_idx",
-          "columns": [
-            {
-              "expression": "seller_user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "marketplace_listings_seller_user_id_users_id_fk": {
-          "name": "marketplace_listings_seller_user_id_users_id_fk",
-          "tableFrom": "marketplace_listings",
-          "tableTo": "users",
-          "columnsFrom": [
-            "seller_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "marketplace_listings_template_id_project_templates_id_fk": {
-          "name": "marketplace_listings_template_id_project_templates_id_fk",
-          "tableFrom": "marketplace_listings",
-          "tableTo": "project_templates",
-          "columnsFrom": [
-            "template_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "marketplace_listings_reviewed_by_users_id_fk": {
-          "name": "marketplace_listings_reviewed_by_users_id_fk",
-          "tableFrom": "marketplace_listings",
-          "tableTo": "users",
-          "columnsFrom": [
-            "reviewed_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "marketplace_listings_template_id_unique": {
-          "name": "marketplace_listings_template_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "template_id"
-          ]
-        },
-        "marketplace_listings_slug_unique": {
-          "name": "marketplace_listings_slug_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "slug"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "marketplace_listings_price_check": {
-          "name": "marketplace_listings_price_check",
-          "value": "\"marketplace_listings\".\"price_credits\" >= 0 AND \"marketplace_listings\".\"price_credits\" <= 2000"
-        },
-        "marketplace_listings_status_check": {
-          "name": "marketplace_listings_status_check",
-          "value": "\"marketplace_listings\".\"status\" IN ('PENDING_REVIEW', 'APPROVED', 'REJECTED', 'UNPUBLISHED')"
-        },
-        "marketplace_listings_title_check": {
-          "name": "marketplace_listings_title_check",
-          "value": "length(trim(\"marketplace_listings\".\"title\")) > 0"
-        },
-        "marketplace_listings_slug_check": {
-          "name": "marketplace_listings_slug_check",
-          "value": "\"marketplace_listings\".\"slug\" ~ '^[a-z0-9]+(-[a-z0-9]+)*$'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.marketplace_purchases": {
-      "name": "marketplace_purchases",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "listing_id": {
-          "name": "listing_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "buyer_user_id": {
-          "name": "buyer_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "seller_user_id": {
-          "name": "seller_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "price_credits": {
-          "name": "price_credits",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "seller_payout_credits": {
-          "name": "seller_payout_credits",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "platform_fee_credits": {
-          "name": "platform_fee_credits",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "idempotency_key": {
-          "name": "idempotency_key",
-          "type": "varchar(128)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "seller_grant_id": {
-          "name": "seller_grant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "marketplace_purchases_listing_buyer_idx": {
-          "name": "marketplace_purchases_listing_buyer_idx",
-          "columns": [
-            {
-              "expression": "listing_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "buyer_user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "marketplace_purchases_buyer_key_idx": {
-          "name": "marketplace_purchases_buyer_key_idx",
-          "columns": [
-            {
-              "expression": "buyer_user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "idempotency_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "marketplace_purchases_seller_idx": {
-          "name": "marketplace_purchases_seller_idx",
-          "columns": [
-            {
-              "expression": "seller_user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "marketplace_purchases_listing_id_marketplace_listings_id_fk": {
-          "name": "marketplace_purchases_listing_id_marketplace_listings_id_fk",
-          "tableFrom": "marketplace_purchases",
-          "tableTo": "marketplace_listings",
-          "columnsFrom": [
-            "listing_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "marketplace_purchases_buyer_user_id_users_id_fk": {
-          "name": "marketplace_purchases_buyer_user_id_users_id_fk",
-          "tableFrom": "marketplace_purchases",
-          "tableTo": "users",
-          "columnsFrom": [
-            "buyer_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "marketplace_purchases_seller_user_id_users_id_fk": {
-          "name": "marketplace_purchases_seller_user_id_users_id_fk",
-          "tableFrom": "marketplace_purchases",
-          "tableTo": "users",
-          "columnsFrom": [
-            "seller_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "marketplace_purchases_seller_grant_id_credit_grants_id_fk": {
-          "name": "marketplace_purchases_seller_grant_id_credit_grants_id_fk",
-          "tableFrom": "marketplace_purchases",
-          "tableTo": "credit_grants",
-          "columnsFrom": [
-            "seller_grant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "marketplace_purchases_distinct_users_check": {
-          "name": "marketplace_purchases_distinct_users_check",
-          "value": "\"marketplace_purchases\".\"buyer_user_id\" <> \"marketplace_purchases\".\"seller_user_id\""
-        },
-        "marketplace_purchases_split_check": {
-          "name": "marketplace_purchases_split_check",
-          "value": "\"marketplace_purchases\".\"price_credits\" >= 0 AND \"marketplace_purchases\".\"seller_payout_credits\" >= 0 AND \"marketplace_purchases\".\"platform_fee_credits\" >= 0 AND \"marketplace_purchases\".\"seller_payout_credits\" + \"marketplace_purchases\".\"platform_fee_credits\" = \"marketplace_purchases\".\"price_credits\""
         }
       },
       "isRLSEnabled": false
@@ -7608,7 +7511,7 @@
         },
         "project_templates_origin_check": {
           "name": "project_templates_origin_check",
-          "value": "\"project_templates\".\"source_template_origin\" IN ('original', 'verdant', 'global_template', 'marketplace_template')"
+          "value": "\"project_templates\".\"source_template_origin\" IN ('original', 'verdant', 'global_template', 'community_template')"
         },
         "project_templates_name_check": {
           "name": "project_templates_name_check",
@@ -9154,6 +9057,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "''"
+        },
+        "synthetic_policy_version": {
+          "name": "synthetic_policy_version",
+          "type": "varchar(48)",
+          "primaryKey": false,
+          "notNull": false
         },
         "archived_at": {
           "name": "archived_at",
@@ -11243,7 +11152,7 @@
       "checkConstraints": {
         "universes_source_template_origin_check": {
           "name": "universes_source_template_origin_check",
-          "value": "\"universes\".\"source_template_origin\" IN ('original', 'verdant', 'global_template', 'marketplace_template')"
+          "value": "\"universes\".\"source_template_origin\" IN ('original', 'verdant', 'global_template', 'community_template')"
         }
       },
       "isRLSEnabled": false

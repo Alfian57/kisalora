@@ -8,6 +8,7 @@ import {
   shots,
   scenes,
   dialogueLines,
+  generationJobs,
   stories,
   storedImages,
   universes,
@@ -18,9 +19,10 @@ import {
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { getGenerationProviderMode } from "@/lib/config";
+import { isCuratedVoiceId, LIVE_SYNTHETIC_POLICY, MOCK_SYNTHETIC_POLICY } from "@/modules/generation/content-policy";
+import { moderateContent } from "@/modules/generation/moderation";
 import {
   createElevenLabsVoiceFromPreview,
-  ELEVENLABS_VOICE_NAME_TO_ID,
   isKnownElevenLabsVoice,
 } from "@/modules/generation/providers/elevenlabs";
 import { buildScopedIdempotencyKey, findExistingIdempotentJob } from "@/modules/generation/character-slot";
@@ -253,38 +255,31 @@ export async function bindDesignedVoiceToCharacter(
     throw new ApiError(422, "UNSUPPORTED_VOICE", "errors.validation");
   }
 
+  const live = getGenerationProviderMode() === "live";
+  const curated = isCuratedVoiceId(rawVoiceId);
   let sampleAssetId: string | null = null;
-  if (input.sampleAssetId) {
-    const [asset] = await db
-      .select({ id: storedImages.id })
-      .from(storedImages)
-      .where(
-        and(
-          eq(storedImages.id, input.sampleAssetId),
-          eq(storedImages.universeId, ch.universeId),
-          eq(storedImages.assetType, "audio"),
-          isNotNull(storedImages.readyAt),
-          isNull(storedImages.archivedAt),
-        ),
-      )
-      .limit(1);
-    if (!asset) throw new ApiError(422, "INVALID_REFERENCE", "errors.validation");
-    sampleAssetId = asset.id;
+  if (!curated) {
+    if (!input.sampleAssetId) throw new ApiError(422, "UNSUPPORTED_VOICE", "errors.validation");
+    const [preview] = await db.select({ id: storedImages.id, result: generationJobs.result })
+      .from(storedImages).innerJoin(generationJobs, eq(storedImages.generationJobId, generationJobs.id))
+      .where(and(eq(storedImages.id, input.sampleAssetId), eq(storedImages.ownerUserId, ownerId),
+        eq(storedImages.universeId, ch.universeId), eq(storedImages.assetType, "audio"),
+        eq(storedImages.syntheticPolicyVersion, live ? LIVE_SYNTHETIC_POLICY : MOCK_SYNTHETIC_POLICY),
+        isNotNull(storedImages.readyAt), isNull(storedImages.archivedAt),
+        eq(generationJobs.ownerUserId, ownerId), eq(generationJobs.modelCode, "audio-voice-design"),
+        eq(generationJobs.status, "COMPLETED"))).limit(1);
+    const result = z.object({ generatedVoiceId: z.string() }).safeParse(preview?.result);
+    if (!preview || !result.success || result.data.generatedVoiceId !== rawVoiceId) {
+      throw new ApiError(422, "UNSUPPORTED_VOICE", "errors.validation");
+    }
+    sampleAssetId = preview.id;
   }
-
-  // In live mode, promote temporary ElevenLabs preview IDs from /v1/text-to-voice/design
-  // into a permanent ElevenLabs voice via POST /v1/text-to-voice before persisting.
-  const isCuratedOrPreset =
-    rawVoiceId.toLowerCase() === "default"
-    || Boolean(ELEVENLABS_VOICE_NAME_TO_ID[rawVoiceId.toLowerCase()])
-    || Boolean(findCuratedVoice(rawVoiceId))
-    || rawVoiceId.startsWith("mockvoice");
   let resolvedProviderVoiceId = rawVoiceId;
-  if (getGenerationProviderMode() === "live" && !isCuratedOrPreset) {
+  if (live && !curated) {
+    const description = input.vibeNotes?.trim() || `${ch.name} original fictional character voice from Kisalora Studio.`;
+    await moderateContent({ live: true, stage: "input", texts: [ch.name, description] });
     const promoted = await createElevenLabsVoiceFromPreview(db, {
-      name: `${ch.name} (Kisalora)`.slice(0, 100),
-      description: input.vibeNotes?.trim() || `${ch.name} custom character voice from Kisalora Studio.`,
-      generatedVoiceId: rawVoiceId,
+      name: `${ch.name} (Kisalora)`.slice(0, 100), description, generatedVoiceId: rawVoiceId,
     });
     resolvedProviderVoiceId = promoted.voiceId;
   }

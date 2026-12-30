@@ -10,6 +10,7 @@ import {
   reserveProviderSpend,
 } from "@/modules/generation/budget";
 import { getModelRegistryEntry, type ModelKind } from "@/modules/generation/model-registry";
+import { moderateContent, ModerationError } from "@/modules/generation/moderation";
 import { getEffectiveProviderConfig } from "@/modules/generation/providers/config-store";
 import { generateLlmCompletion, getLlmProviderMode, type LlmProviderMode } from "@/modules/generation/providers/llm";
 import { resolveCurrentMonthlyWindow } from "@/modules/plans/catalog";
@@ -270,6 +271,19 @@ export async function expandPromptWithModelSkill(input: {
 
   const providerMode = getLlmProviderMode();
   if (providerMode === "mock") {
+    await moderateContent({
+      live: false,
+      stage: "input",
+      texts: [
+        input.brief,
+        input.spatialAnchor,
+        input.motivatedLightSource,
+        input.blocking,
+        input.microBeats?.contact,
+        input.microBeats?.draw,
+        input.microBeats?.release,
+      ],
+    });
     const deterministic = [
       input.brief.trim(),
       skill.prefixDirective,
@@ -308,6 +322,7 @@ export async function expandPromptWithModelSkill(input: {
   const fallbackExpanded = `${input.brief.trim()} ${skill.prefixDirective}`.slice(0, maxChars);
   const expanderEntry = getModelRegistryEntry("llm-qwen-flash");
   let spendId: string | null = null;
+  let estimatedSpendMicroUsd = 0;
 
   if (input.db) {
     const providerCfg = await getEffectiveProviderConfig(input.db, "alibaba");
@@ -317,6 +332,7 @@ export async function expandPromptWithModelSkill(input: {
       "alibaba",
       providerCfg.maxJobMicroUsd,
     );
+    estimatedSpendMicroUsd = estimatedMicroUsd;
     const reserved = await input.db.transaction((tx) =>
       reserveProviderSpend(tx, {
         provider: "alibaba",
@@ -365,7 +381,11 @@ export async function expandPromptWithModelSkill(input: {
     };
   } catch (error) {
     if (input.db && spendId) {
-      await releaseProviderSpendById(input.db, spendId).catch(() => undefined);
+      if (error instanceof ModerationError && error.stage === "output") {
+        await commitProviderSpendById(input.db, spendId, { actualMicroUsd: estimatedSpendMicroUsd }).catch(() => undefined);
+      } else {
+        await releaseProviderSpendById(input.db, spendId).catch(() => undefined);
+      }
     }
     throw error;
   }

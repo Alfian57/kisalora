@@ -51,44 +51,34 @@ CREATE TABLE "export_jobs" (
 	CONSTRAINT "export_jobs_attempts_check" CHECK ("export_jobs"."attempts" >= 0)
 );
 --> statement-breakpoint
-CREATE TABLE "marketplace_listings" (
+CREATE TABLE "community_template_listings" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"seller_user_id" uuid NOT NULL,
+	"creator_user_id" uuid NOT NULL,
 	"template_id" uuid NOT NULL,
 	"slug" varchar(80) NOT NULL,
 	"title" varchar(120) NOT NULL,
 	"summary" varchar(1000) DEFAULT '' NOT NULL,
 	"category" varchar(48) DEFAULT 'general' NOT NULL,
 	"genre" varchar(80) DEFAULT '' NOT NULL,
-	"price_credits" integer DEFAULT 0 NOT NULL,
 	"status" varchar(24) DEFAULT 'PENDING_REVIEW' NOT NULL,
 	"moderation_note" varchar(500),
 	"reviewed_by" uuid,
 	"reviewed_at" timestamp with time zone,
-	"purchase_count" integer DEFAULT 0 NOT NULL,
+	"unlock_count" integer DEFAULT 0 NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "marketplace_listings_template_id_unique" UNIQUE("template_id"),
-	CONSTRAINT "marketplace_listings_slug_unique" UNIQUE("slug"),
-	CONSTRAINT "marketplace_listings_price_check" CHECK ("marketplace_listings"."price_credits" >= 0 AND "marketplace_listings"."price_credits" <= 2000),
-	CONSTRAINT "marketplace_listings_status_check" CHECK ("marketplace_listings"."status" IN ('PENDING_REVIEW', 'APPROVED', 'REJECTED', 'UNPUBLISHED')),
-	CONSTRAINT "marketplace_listings_title_check" CHECK (length(trim("marketplace_listings"."title")) > 0),
-	CONSTRAINT "marketplace_listings_slug_check" CHECK ("marketplace_listings"."slug" ~ '^[a-z0-9]+(-[a-z0-9]+)*$')
+	CONSTRAINT "community_template_listings_template_id_unique" UNIQUE("template_id"),
+	CONSTRAINT "community_template_listings_slug_unique" UNIQUE("slug"),
+	CONSTRAINT "community_template_listings_status_check" CHECK ("community_template_listings"."status" IN ('PENDING_REVIEW', 'APPROVED', 'REJECTED', 'UNPUBLISHED')),
+	CONSTRAINT "community_template_listings_title_check" CHECK (length(trim("community_template_listings"."title")) > 0),
+	CONSTRAINT "community_template_listings_slug_check" CHECK ("community_template_listings"."slug" ~ '^[a-z0-9]+(-[a-z0-9]+)*$')
 );
 --> statement-breakpoint
-CREATE TABLE "marketplace_purchases" (
+CREATE TABLE "community_template_unlocks" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"listing_id" uuid NOT NULL,
-	"buyer_user_id" uuid NOT NULL,
-	"seller_user_id" uuid NOT NULL,
-	"price_credits" integer NOT NULL,
-	"seller_payout_credits" integer NOT NULL,
-	"platform_fee_credits" integer NOT NULL,
-	"idempotency_key" varchar(128) NOT NULL,
-	"seller_grant_id" uuid,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "marketplace_purchases_distinct_users_check" CHECK ("marketplace_purchases"."buyer_user_id" <> "marketplace_purchases"."seller_user_id"),
-	CONSTRAINT "marketplace_purchases_split_check" CHECK ("marketplace_purchases"."price_credits" >= 0 AND "marketplace_purchases"."seller_payout_credits" >= 0 AND "marketplace_purchases"."platform_fee_credits" >= 0 AND "marketplace_purchases"."seller_payout_credits" + "marketplace_purchases"."platform_fee_credits" = "marketplace_purchases"."price_credits")
+	"member_user_id" uuid NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "organization_invitations" (
@@ -171,13 +161,11 @@ ALTER TABLE "asset_dependencies" ADD CONSTRAINT "asset_dependencies_source_asset
 ALTER TABLE "asset_dependencies" ADD CONSTRAINT "asset_dependencies_target_asset_id_stored_images_id_fk" FOREIGN KEY ("target_asset_id") REFERENCES "public"."stored_images"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "export_jobs" ADD CONSTRAINT "export_jobs_owner_user_id_users_id_fk" FOREIGN KEY ("owner_user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "export_jobs" ADD CONSTRAINT "export_jobs_universe_id_universes_id_fk" FOREIGN KEY ("universe_id") REFERENCES "public"."universes"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "marketplace_listings" ADD CONSTRAINT "marketplace_listings_seller_user_id_users_id_fk" FOREIGN KEY ("seller_user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "marketplace_listings" ADD CONSTRAINT "marketplace_listings_template_id_project_templates_id_fk" FOREIGN KEY ("template_id") REFERENCES "public"."project_templates"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "marketplace_listings" ADD CONSTRAINT "marketplace_listings_reviewed_by_users_id_fk" FOREIGN KEY ("reviewed_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "marketplace_purchases" ADD CONSTRAINT "marketplace_purchases_listing_id_marketplace_listings_id_fk" FOREIGN KEY ("listing_id") REFERENCES "public"."marketplace_listings"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "marketplace_purchases" ADD CONSTRAINT "marketplace_purchases_buyer_user_id_users_id_fk" FOREIGN KEY ("buyer_user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "marketplace_purchases" ADD CONSTRAINT "marketplace_purchases_seller_user_id_users_id_fk" FOREIGN KEY ("seller_user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "marketplace_purchases" ADD CONSTRAINT "marketplace_purchases_seller_grant_id_credit_grants_id_fk" FOREIGN KEY ("seller_grant_id") REFERENCES "public"."credit_grants"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "community_template_listings" ADD CONSTRAINT "community_template_listings_creator_user_id_users_id_fk" FOREIGN KEY ("creator_user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "community_template_listings" ADD CONSTRAINT "community_template_listings_template_id_project_templates_id_fk" FOREIGN KEY ("template_id") REFERENCES "public"."project_templates"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "community_template_listings" ADD CONSTRAINT "community_template_listings_reviewed_by_users_id_fk" FOREIGN KEY ("reviewed_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "community_template_unlocks" ADD CONSTRAINT "community_template_unlocks_listing_id_community_template_listings_id_fk" FOREIGN KEY ("listing_id") REFERENCES "public"."community_template_listings"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "community_template_unlocks" ADD CONSTRAINT "community_template_unlocks_member_user_id_users_id_fk" FOREIGN KEY ("member_user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "organization_invitations" ADD CONSTRAINT "organization_invitations_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "organization_invitations" ADD CONSTRAINT "organization_invitations_invited_by_users_id_fk" FOREIGN KEY ("invited_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "organization_members" ADD CONSTRAINT "organization_members_organization_id_organizations_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -194,11 +182,10 @@ CREATE INDEX "asset_dependencies_universe_idx" ON "asset_dependencies" USING btr
 CREATE UNIQUE INDEX "export_jobs_owner_key" ON "export_jobs" USING btree ("owner_user_id","idempotency_key");--> statement-breakpoint
 CREATE INDEX "export_jobs_owner_created_idx" ON "export_jobs" USING btree ("owner_user_id","created_at");--> statement-breakpoint
 CREATE INDEX "export_jobs_status_created_idx" ON "export_jobs" USING btree ("status","created_at");--> statement-breakpoint
-CREATE INDEX "marketplace_listings_status_cat_idx" ON "marketplace_listings" USING btree ("status","category","created_at");--> statement-breakpoint
-CREATE INDEX "marketplace_listings_seller_idx" ON "marketplace_listings" USING btree ("seller_user_id","created_at");--> statement-breakpoint
-CREATE UNIQUE INDEX "marketplace_purchases_listing_buyer_idx" ON "marketplace_purchases" USING btree ("listing_id","buyer_user_id");--> statement-breakpoint
-CREATE UNIQUE INDEX "marketplace_purchases_buyer_key_idx" ON "marketplace_purchases" USING btree ("buyer_user_id","idempotency_key");--> statement-breakpoint
-CREATE INDEX "marketplace_purchases_seller_idx" ON "marketplace_purchases" USING btree ("seller_user_id","created_at");--> statement-breakpoint
+CREATE INDEX "community_template_listings_status_cat_idx" ON "community_template_listings" USING btree ("status","category","created_at");--> statement-breakpoint
+CREATE INDEX "community_template_listings_creator_idx" ON "community_template_listings" USING btree ("creator_user_id","created_at");--> statement-breakpoint
+CREATE UNIQUE INDEX "community_template_unlocks_listing_member_idx" ON "community_template_unlocks" USING btree ("listing_id","member_user_id");--> statement-breakpoint
+CREATE INDEX "community_template_unlocks_member_idx" ON "community_template_unlocks" USING btree ("member_user_id","created_at");--> statement-breakpoint
 CREATE UNIQUE INDEX "organization_invitations_active_email" ON "organization_invitations" USING btree ("organization_id","email") WHERE "organization_invitations"."accepted_at" IS NULL AND "organization_invitations"."revoked_at" IS NULL;--> statement-breakpoint
 CREATE INDEX "organization_invitations_org_idx" ON "organization_invitations" USING btree ("organization_id","created_at");--> statement-breakpoint
 CREATE INDEX "organization_members_user_idx" ON "organization_members" USING btree ("user_id","organization_id");--> statement-breakpoint

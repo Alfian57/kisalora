@@ -162,9 +162,9 @@ describe("Redis cache service, circuit breaker, config validation, and redaction
     });
 
     const initial = await cachedRead({
-      namespace: "marketplace",
+      namespace: "templateLibrary",
       key: "page:1",
-      tags: [CacheTag.marketplace],
+      tags: [CacheTag.templateLibrary],
       ttlSeconds: 120,
       staleSeconds: 1,
       jitterRatio: 0,
@@ -177,9 +177,9 @@ describe("Redis cache service, circuit breaker, config validation, and redaction
     const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => realNow() + 2_000);
     try {
       const staleResult = await cachedRead({
-        namespace: "marketplace",
+        namespace: "templateLibrary",
         key: "page:1",
-        tags: [CacheTag.marketplace],
+        tags: [CacheTag.templateLibrary],
         ttlSeconds: 120,
         staleSeconds: 1,
         jitterRatio: 0,
@@ -191,9 +191,9 @@ describe("Redis cache service, circuit breaker, config validation, and redaction
       await new Promise((resolve) => setTimeout(resolve, 25));
 
       const refreshed = await cachedRead({
-        namespace: "marketplace",
+        namespace: "templateLibrary",
         key: "page:1",
-        tags: [CacheTag.marketplace],
+        tags: [CacheTag.templateLibrary],
         ttlSeconds: 120,
         staleSeconds: 1,
         jitterRatio: 0,

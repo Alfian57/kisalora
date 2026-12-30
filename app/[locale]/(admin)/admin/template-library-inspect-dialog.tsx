@@ -4,12 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { WorkspaceDialog } from "@/app/workspace-dialog";
 import workspace from "@/app/workspace.module.css";
 import type messages from "@/messages/en.json";
-import type { MarketplaceTemplatePreview } from "@/modules/marketplace/origin-guard";
+import type { TemplateLibraryTemplatePreview } from "@/modules/template-library/origin-guard";
 import type { TemplateOrigin, TemplateStats } from "@/modules/universe/template-contracts";
 import { AdminStatus } from "./admin-ui";
 import styles from "./admin.module.css";
 
-type MarketplaceCopy = typeof messages.marketplace;
+type TemplateLibraryCopy = typeof messages.templateLibrary;
 
 export type ModerationItem = {
   id: string;
@@ -20,29 +20,28 @@ export type ModerationItem = {
   summary: string;
   category: string;
   genre: string;
-  priceCredits: number;
   status: string;
   moderationNote: string | null;
   stats: TemplateStats;
-  preview: MarketplaceTemplatePreview;
-  sellerEmail: string;
-  sellerName: string;
+  preview: TemplateLibraryTemplatePreview;
+  creatorEmail: string;
+  creatorName: string;
 };
 
-export function originLabel(origin: TemplateOrigin, copy: MarketplaceCopy): string {
+export function originLabel(origin: TemplateOrigin, copy: TemplateLibraryCopy): string {
   switch (origin) {
     case "verdant":
       return copy.originVerdant;
     case "global_template":
       return copy.originGlobal;
-    case "marketplace_template":
-      return copy.originMarketplace;
+    case "community_template":
+      return copy.originTemplateLibrary;
     default:
       return copy.originOriginal;
   }
 }
 
-export function MarketplaceInspectDialog({
+export function TemplateLibraryInspectDialog({
   item,
   copy,
   busy,
@@ -50,7 +49,7 @@ export function MarketplaceInspectDialog({
   onDecide,
 }: {
   item: ModerationItem | null;
-  copy: MarketplaceCopy;
+  copy: TemplateLibraryCopy;
   busy: boolean;
   onClose: () => void;
   onDecide: (id: string, decision: "approve" | "reject" | "unpublish", note?: string) => Promise<boolean>;
@@ -76,21 +75,21 @@ export function MarketplaceInspectDialog({
       wide
       busy={busy}
       title={copy.inspectDialogTitle}
-      description={item ? `${item.title} · ${item.priceCredits} ${copy.creditsUnit}` : undefined}
+      description={item ? item.title : undefined}
       onClose={onClose}
     >
       {item && (
-        <div className={styles.marketplaceInspectBody}>
+        <div className={styles.templateLibraryInspectBody}>
           {derived && (
             <p className={styles.error} role="alert">
               {copy.derivedOriginWarning}
             </p>
           )}
 
-          <dl className={styles.marketplaceInspectMeta}>
+          <dl className={styles.templateLibraryInspectMeta}>
             <div>
               <dt>{copy.inspectSellerLabel}</dt>
-              <dd>{item.sellerName} ({item.sellerEmail})</dd>
+              <dd>{item.creatorName} ({item.creatorEmail})</dd>
             </div>
             <div>
               <dt>{copy.inspectTemplateNameLabel}</dt>
@@ -111,17 +110,17 @@ export function MarketplaceInspectDialog({
           </dl>
 
           {item.summary && (
-            <div className={styles.marketplaceInspectSection}>
+            <div className={styles.templateLibraryInspectSection}>
               <strong>{copy.inspectSummaryLabel}</strong>
               <p className={styles.mutedBlock}>{item.summary}</p>
             </div>
           )}
 
-          <div className={styles.marketplaceInspectGrid}>
-            <div className={styles.marketplaceInspectSection}>
+          <div className={styles.templateLibraryInspectGrid}>
+            <div className={styles.templateLibraryInspectSection}>
               <strong>{copy.inspectCharactersLabel} ({item.stats.characters})</strong>
               {item.preview.characters.length > 0 ? (
-                <ul className={styles.marketplacePreviewList}>
+                <ul className={styles.templateLibraryPreviewList}>
                   {item.preview.characters.map((name, idx) => <li key={`${name}-${idx}`}>{name}</li>)}
                 </ul>
               ) : (
@@ -129,10 +128,10 @@ export function MarketplaceInspectDialog({
               )}
             </div>
 
-            <div className={styles.marketplaceInspectSection}>
+            <div className={styles.templateLibraryInspectSection}>
               <strong>{copy.inspectLocationsLabel} ({item.stats.locations})</strong>
               {item.preview.locations.length > 0 ? (
-                <ul className={styles.marketplacePreviewList}>
+                <ul className={styles.templateLibraryPreviewList}>
                   {item.preview.locations.map((name, idx) => <li key={`${name}-${idx}`}>{name}</li>)}
                 </ul>
               ) : (
@@ -140,10 +139,10 @@ export function MarketplaceInspectDialog({
               )}
             </div>
 
-            <div className={styles.marketplaceInspectSection}>
+            <div className={styles.templateLibraryInspectSection}>
               <strong>{copy.inspectWorldLabel} ({item.stats.worldRecords})</strong>
               {item.preview.worldRecords.length > 0 ? (
-                <ul className={styles.marketplacePreviewList}>
+                <ul className={styles.templateLibraryPreviewList}>
                   {item.preview.worldRecords.map((rec, idx) => (
                     <li key={`${rec.title}-${idx}`}>{rec.title} ({rec.kind})</li>
                   ))}
@@ -153,10 +152,10 @@ export function MarketplaceInspectDialog({
               )}
             </div>
 
-            <div className={styles.marketplaceInspectSection}>
+            <div className={styles.templateLibraryInspectSection}>
               <strong>{copy.inspectStoriesLabel} ({item.stats.stories})</strong>
               {item.preview.stories.length > 0 ? (
-                <ul className={styles.marketplacePreviewList}>
+                <ul className={styles.templateLibraryPreviewList}>
                   {item.preview.stories.map((st, idx) => (
                     <li key={`${st.title}-${idx}`}>{st.title} ({st.sceneCount}/{st.shotCount})</li>
                   ))}
@@ -167,10 +166,10 @@ export function MarketplaceInspectDialog({
             </div>
           </div>
 
-          <div className={styles.marketplaceInspectSection}>
+          <div className={styles.templateLibraryInspectSection}>
             <strong>{copy.inspectAssetsLabel} ({item.stats.assets})</strong>
             {item.preview.assets.length > 0 ? (
-              <ul className={styles.marketplacePreviewList}>
+              <ul className={styles.templateLibraryPreviewList}>
                 {item.preview.assets.map((asset, idx) => (
                   <li key={`${asset.title}-${idx}`}>
                     {asset.title} [{asset.assetType}]
@@ -183,7 +182,7 @@ export function MarketplaceInspectDialog({
             )}
           </div>
 
-          <label className={styles.marketplaceNoteField}>
+          <label className={styles.templateLibraryNoteField}>
             <span>{copy.moderationNoteLabel}</span>
             <textarea
               rows={2}
@@ -195,7 +194,7 @@ export function MarketplaceInspectDialog({
             />
           </label>
 
-          <div className={styles.marketplaceActions}>
+          <div className={styles.templateLibraryActions}>
             <button
               type="button"
               className={workspace.primary}

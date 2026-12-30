@@ -32,6 +32,7 @@ export function ShotAiTools({
   videoClips,
   audioClips,
   canGenerate,
+  lipSyncAllowed,
   providerMode,
   copy,
 }: {
@@ -41,6 +42,7 @@ export function ShotAiTools({
   videoClips: Array<{ value: string; label: string }>;
   audioClips: Array<{ value: string; label: string }>;
   canGenerate: boolean;
+  lipSyncAllowed: boolean;
   providerMode: "mock" | "live";
   copy: ShotToolsCopy;
 }) {
@@ -78,7 +80,13 @@ export function ShotAiTools({
         body: JSON.stringify(visionConsent ? { providerProcessingAccepted: true } : {}),
       });
       if (!response.ok) {
-        setVcError(copy.visualConsistency.errorGeneric);
+        const failure = await response.json().catch(() => null) as { error?: { code?: string } } | null;
+        const code = failure?.error?.code;
+        setVcError(code === "CONTENT_POLICY_VIOLATION"
+          ? copy.lipSync.contentPolicyViolation
+          : code === "MODERATION_UNAVAILABLE"
+            ? copy.lipSync.moderationUnavailable
+            : copy.visualConsistency.errorGeneric);
         return;
       }
       const body = (await response.json()) as { data?: VisualConsistencyReport };
@@ -108,7 +116,10 @@ export function ShotAiTools({
       });
       const failure = response.ok ? null : await response.json().catch(() => null) as { error?: { code?: string } } | null;
       setTtsNotice(response.ok ? copy.voiceProfiles.dialogueQueued
-        : failure?.error?.code === "CONTINUITY_WARNING" ? copy.voiceProfiles.dialogueReviewQuote : copy.voiceProfiles.errorGeneric);
+        : failure?.error?.code === "CONTINUITY_WARNING" ? copy.voiceProfiles.dialogueReviewQuote
+          : failure?.error?.code === "CONTENT_POLICY_VIOLATION" ? copy.lipSync.contentPolicyViolation
+            : failure?.error?.code === "MODERATION_UNAVAILABLE" ? copy.lipSync.moderationUnavailable
+              : copy.voiceProfiles.errorGeneric);
     } catch {
       setTtsNotice(copy.voiceProfiles.errorGeneric);
     } finally {
@@ -145,7 +156,14 @@ export function ShotAiTools({
       });
       if (!quoteRes.ok) {
         const failure = await quoteRes.json().catch(() => null) as { error?: { code?: string } } | null;
-        setLipNotice(failure?.error?.code === "DIALOGUE_OUT_OF_RANGE" ? copy.lipSync.audioTooLong : copy.lipSync.errorGeneric);
+        const code = failure?.error?.code;
+        setLipNotice(code === "DIALOGUE_OUT_OF_RANGE"
+          ? copy.lipSync.audioTooLong
+          : code === "CONTENT_POLICY_VIOLATION"
+            ? copy.lipSync.contentPolicyViolation
+            : code === "MODERATION_UNAVAILABLE"
+              ? copy.lipSync.moderationUnavailable
+              : copy.lipSync.errorGeneric);
         return;
       }
       const body = (await quoteRes.json()) as { data?: LipSyncQuote };
@@ -177,7 +195,13 @@ export function ShotAiTools({
         setLipQuote(null);
         setLipNotice(copy.lipSync.queuedNotice);
       } else {
-        setLipNotice(copy.lipSync.errorGeneric);
+        const failure = await submitRes.json().catch(() => null) as { error?: { code?: string } } | null;
+        const code = failure?.error?.code;
+        setLipNotice(code === "CONTENT_POLICY_VIOLATION"
+          ? copy.lipSync.contentPolicyViolation
+          : code === "MODERATION_UNAVAILABLE"
+            ? copy.lipSync.moderationUnavailable
+            : copy.lipSync.errorGeneric);
       }
     } catch {
       setLipNotice(copy.lipSync.errorGeneric);
@@ -238,7 +262,7 @@ export function ShotAiTools({
         </div>
       ) : null}
 
-      {canGenerate && providerMode === "live" && (dialogueLines.length > 0 || (videoClips.length > 0 && audioClips.length > 0)) && (
+      {canGenerate && providerMode === "live" && (dialogueLines.length > 0 || (lipSyncAllowed && videoClips.length > 0 && audioClips.length > 0)) && (
         <label className={toolCss.checkLabel}>
           <input
             type="checkbox"
@@ -268,7 +292,7 @@ export function ShotAiTools({
         </div>
       )}
 
-      {canGenerate && videoClips.length > 0 && audioClips.length > 0 && (
+      {canGenerate && lipSyncAllowed && videoClips.length > 0 && audioClips.length > 0 && (
         <div className={toolCss.gridTight}>
           <div className={toolCss.rowEnd}>
             <label className={toolCss.fieldCol}>

@@ -24,6 +24,7 @@ export type EditorProps = {
   planCode: string;
   aiLimits: PlanLimits;
   aiProvider: "mock" | "live";
+  restrictedMediaAllowed: boolean;
   resume: { playheadMs: number; selectedClipId: string | null };
   mode: "edit" | "export" | "audio";
 };

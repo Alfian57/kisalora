@@ -60,7 +60,6 @@ export function CharacterDirectorTools({
   const [designedJobStatus, setDesignedJobStatus] = useState<string>("");
   const [designedAssetId, setDesignedAssetId] = useState<string | null>(null);
   const [designedVoiceId, setDesignedVoiceId] = useState<string | null>(null);
-  const [providerVoiceIdInput, setProviderVoiceIdInput] = useState("");
 
   useEffect(() => {
     if (!designedJobId) return;
@@ -84,7 +83,6 @@ export function CharacterDirectorTools({
         const voiceId = json.data?.generatedVoiceId ?? json.data?.result?.generatedVoiceId ?? null;
         if (voiceId) {
           setDesignedVoiceId(voiceId);
-          setProviderVoiceIdInput((prev) => prev || voiceId);
         }
         if (["COMPLETED", "FAILED", "CANCELLED", "RECONCILIATION"].includes(status)) {
           window.clearInterval(timer);
@@ -479,24 +477,7 @@ export function CharacterDirectorTools({
               )}
             </div>
           )}
-          <div className={css.directorBindRow}>
-            <label className={`studioField ${css.directorBindField}`}>
-              <FieldCaption required>{isId ? "ID suara" : "Voice ID"}</FieldCaption>
-              <input required
-                value={providerVoiceIdInput}
-                onChange={(e) => setProviderVoiceIdInput(e.target.value)}
-                placeholder={isId ? "Tempel ElevenLabs generated_voice_id untuk dikunci..." : "Paste ElevenLabs generated_voice_id to bind..."}
-              />
-            </label>
-            <button
-              type="button"
-              className={prodCss.btn}
-              disabled={Boolean(busy) || !providerVoiceIdInput.trim()}
-              onClick={() => void bindVoice(providerVoiceIdInput.trim(), designedAssetId)}
-            >
-              {isId ? "Kunci Voice ID ke Karakter" : "Bind Voice ID to Character"}
-            </button>
-          </div>
+
         </div>
       )}
 
