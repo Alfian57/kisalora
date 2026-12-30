@@ -329,28 +329,458 @@
   .artDescription { font-size: .8125rem; }
 }
 
+@media (width >= 54rem) {
+  .page[data-studio][data-flow="account-banned"] {
+    block-size: 100dvh;
+    overflow: hidden;
+  }
+
+  .access[data-flow="account-banned"] {
+    block-size: 100dvh;
+    min-block-size: 0;
+    padding: 1rem var(--access-gutter) 1rem;
+    overflow-y: auto;
+  }
+
+  .formArea[data-flow="account-banned"] {
+    inline-size: min(100%, 35rem);
+    margin: 0 auto;
+    gap: .75rem;
+  }
+
+  .formArea[data-flow="account-banned"] .intro {
+    gap: .3rem;
+  }
+
+  .formArea[data-flow="account-banned"] .title {
+    font-size: clamp(1.45rem, 2.05vw, 1.85rem);
+  }
+
+  .formArea[data-flow="account-banned"] .intro p {
+    max-inline-size: 52ch;
+    font-size: .8125rem;
+    line-height: 1.45;
+  }
+}
+
+@media (width >= 54rem) and (height < 46rem) {
+  .access[data-flow="account-banned"] {
+    padding-block: .65rem;
+  }
+  .formArea[data-flow="account-banned"] {
+    gap: .5rem;
+  }
+  .banStack {
+    gap: .5rem;
+  }
+  .banSummary,
+  .banCard {
+    padding: .62rem .85rem;
+  }
+  .appealMessage {
+    min-block-size: 3.6rem;
+    max-block-size: 4.5rem;
+  }
+}
+
+.banStack {
+  display: grid;
+  gap: .65rem;
+  min-inline-size: 0;
+}
+
 .banSummary {
   display: grid;
-  gap: .75rem;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: .75rem 1.25rem;
   margin: 0;
-  padding: 1rem;
+  padding: .75rem .95rem;
   border: 1px solid var(--studio-border);
   border-radius: .75rem;
   background: var(--studio-panel);
   overflow-wrap: anywhere;
 }
-.banSummary :is(dt, h3) { color: var(--studio-muted); font-size: .8rem; font-weight: 600; margin: 0 0 .25rem; }
-.banSummary :is(dd, p, h2) { margin: 0; white-space: pre-wrap; }
-.banSummary h2, .appealHeading { font-size: 1rem; font-weight: 650; margin: 0; }
-.appealMessage {
-  width: 100%;
-  min-height: 7rem;
-  resize: vertical;
-  padding: .75rem;
+
+.banSummary[data-state="active"] {
+  border-color: color-mix(in srgb, var(--studio-danger) 30%, var(--studio-border));
+  background: linear-gradient(160deg, color-mix(in srgb, #321817 45%, var(--studio-panel)) 0%, var(--studio-panel) 100%);
+}
+
+.banSummary[data-state="restored"] {
+  border-color: color-mix(in srgb, var(--studio-green) 38%, var(--studio-border));
+  background: linear-gradient(160deg, color-mix(in srgb, var(--studio-active) 55%, var(--studio-panel)) 0%, var(--studio-panel) 100%);
+}
+
+.banMetaItem {
+  display: grid;
+  align-content: start;
+  gap: .25rem;
+  min-inline-size: 0;
+}
+
+.banMetaItem dt {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  color: var(--studio-muted);
+  font-size: .74rem;
+  font-weight: 600;
+  margin: 0;
+}
+
+.banSummary[data-state="active"] .banMetaItem:first-child dt svg { color: var(--studio-danger); }
+.banSummary[data-state="restored"] .banMetaItem:first-child dt svg { color: var(--studio-green); }
+
+.banMetaItem dd {
+  margin: 0;
+  color: var(--studio-text);
+  font-size: .84rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.banReasonValue {
+  max-block-size: 3.75rem;
+  overflow-y: auto;
+}
+
+.banDurationValue {
+  font-weight: 600;
+}
+
+.banCard {
+  display: grid;
+  gap: .55rem;
+  padding: .8rem .95rem;
   border: 1px solid var(--studio-border);
-  border-radius: .625rem;
-  background: var(--studio-raised);
+  border-radius: .75rem;
+  background: var(--studio-panel);
+  overflow-wrap: anywhere;
+}
+
+.banCardHead {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  color: var(--studio-text);
+}
+
+.banCardHead svg {
+  color: var(--studio-green);
+  flex: none;
+}
+
+.banCardHead h2 {
+  margin: 0;
+  font-size: .9rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.banHint {
+  margin: 0;
+  color: var(--studio-muted);
+  font-size: .76rem;
+  line-height: 1.45;
+}
+
+.banStatusText {
+  margin: 0;
+  font-size: .84rem;
+  line-height: 1.45;
+  color: var(--studio-text);
+}
+
+.banStatusText[data-status="accepted"] { color: var(--studio-green); font-weight: 600; }
+.banStatusText[data-status="rejected"] { color: var(--studio-danger); font-weight: 600; }
+.banStatusText[data-status="pending"] { color: var(--studio-accent); font-weight: 600; }
+
+.banDecisionBox {
+  display: grid;
+  gap: .25rem;
+  padding: .6rem .75rem;
+  border: 1px solid var(--studio-border);
+  border-radius: .5rem;
+  background: var(--studio-bg);
+}
+
+.banDecisionBox h3 {
+  margin: 0;
+  color: var(--studio-muted);
+  font-size: .73rem;
+  font-weight: 600;
+}
+
+.banDecisionBox p {
+  margin: 0;
+  color: var(--studio-text);
+  font-size: .82rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  max-block-size: 4rem;
+  overflow-y: auto;
+}
+
+.banField {
+  display: grid;
+  gap: .3rem;
+  min-inline-size: 0;
+  font-size: .78rem;
+  font-weight: 600;
+}
+
+.banField input {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 2.5rem;
+  padding: .5rem .75rem;
+  border: 1px solid #3f474b;
+  border-radius: .55rem;
+  background: var(--studio-bg);
   color: var(--studio-text);
   font: inherit;
+  font-size: .875rem;
+  font-weight: 400;
 }
-.appealMessage:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: 2px; }
+
+.banField input:focus-visible {
+  border-color: var(--studio-accent);
+  outline: none;
+}
+
+.appealMessage {
+  inline-size: 100%;
+  min-block-size: 4.5rem;
+  max-block-size: 5.5rem;
+  resize: none;
+  padding: .55rem .75rem;
+  border: 1px solid #3f474b;
+  border-radius: .55rem;
+  background: var(--studio-bg);
+  color: var(--studio-text);
+  font: inherit;
+  font-size: .84rem;
+  line-height: 1.45;
+}
+
+.appealMessage:focus-visible {
+  border-color: var(--studio-accent);
+  outline: none;
+}
+
+.banPrimary,
+.banSecondary,
+.banServiceBtn,
+.banServiceDanger,
+.banDangerBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+  border-radius: .55rem;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.25;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, filter 140ms ease;
+}
+
+.banPrimary {
+  min-block-size: 2.45rem;
+  padding: .5rem .95rem;
+  border: 1px solid color-mix(in srgb, var(--studio-accent) 82%, #ffffff);
+  background: var(--studio-accent);
+  color: #101412;
+  font-size: .84rem;
+  font-weight: 700;
+}
+
+.banPrimary:hover:not(:disabled) {
+  background: #edd08f;
+}
+
+.banSecondary {
+  min-block-size: 2.35rem;
+  padding: .45rem .85rem;
+  border: 1px solid var(--studio-border);
+  background: var(--studio-panel);
+  color: var(--studio-text);
+  font-size: .82rem;
+}
+
+.banSecondary:hover:not(:disabled) {
+  border-color: #4b565b;
+  background: var(--studio-raised);
+}
+
+.banServiceGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .45rem;
+}
+
+.banServiceBtn,
+.banServiceDanger {
+  min-block-size: 2.25rem;
+  padding: .4rem .65rem;
+  font-size: .78rem;
+  justify-content: flex-start;
+  text-align: start;
+}
+
+.banServiceBtn {
+  border: 1px solid var(--studio-border);
+  background: var(--studio-bg);
+  color: var(--studio-text);
+}
+
+.banServiceBtn svg { color: var(--studio-muted); flex: none; }
+.banServiceBtn:hover:not(:disabled) {
+  border-color: #4b565b;
+  background: var(--studio-raised);
+}
+.banServiceBtn:hover:not(:disabled) svg { color: var(--studio-accent); }
+
+.banServiceDanger,
+.banDangerBtn {
+  border: 1px solid rgb(255 148 134 / 0.34);
+  background: rgb(56 24 23 / 0.55);
+  color: var(--studio-danger);
+}
+
+.banServiceDanger svg,
+.banDangerBtn svg { color: var(--studio-danger); flex: none; }
+
+.banServiceDanger:hover:not(:disabled),
+.banDangerBtn:hover:not(:disabled) {
+  border-color: rgb(255 148 134 / 0.58);
+  background: rgb(74 28 26 / 0.78);
+}
+
+.banDangerBtn {
+  min-block-size: 2.35rem;
+  padding: .45rem .9rem;
+  font-size: .82rem;
+}
+
+.banPrimary:disabled,
+.banSecondary:disabled,
+.banServiceBtn:disabled,
+.banServiceDanger:disabled,
+.banDangerBtn:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+.banPrimary:focus-visible,
+.banSecondary:focus-visible,
+.banServiceBtn:focus-visible,
+.banServiceDanger:focus-visible,
+.banDangerBtn:focus-visible,
+.banDialogClose:focus-visible {
+  outline: 2px solid var(--studio-accent);
+  outline-offset: 2px;
+}
+
+.banFooterActions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .55rem;
+}
+
+.banDialog {
+  position: fixed;
+  inset: 0;
+  inline-size: min(calc(100% - 2rem), 27rem);
+  block-size: fit-content;
+  max-block-size: calc(100dvh - 2rem);
+  margin: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 1.15rem 1.2rem;
+  border: 1px solid var(--studio-border);
+  border-radius: .85rem;
+  background: var(--studio-panel);
+  color: var(--studio-text);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.65);
+}
+
+.banDialog[open] {
+  display: grid;
+  gap: .85rem;
+}
+
+.banDialog::backdrop {
+  background: rgb(8 10 12 / 0.74);
+  backdrop-filter: blur(4px);
+}
+
+.banDialogHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+}
+
+.banDialogTitleRow {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+}
+
+.banDialogTitleRow svg { color: var(--studio-danger); flex: none; }
+.banDialogTitleRow h2 { margin: 0; font-size: 1rem; font-weight: 650; }
+
+.banDialogClose {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border: 1px solid var(--studio-border);
+  border-radius: .45rem;
+  background: var(--studio-bg);
+  color: var(--studio-muted);
+  cursor: pointer;
+}
+
+.banDialogClose:hover:not(:disabled) {
+  border-color: #4b565b;
+  color: var(--studio-text);
+}
+
+.banDialogForm {
+  display: grid;
+  gap: .75rem;
+}
+
+.banDialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: .55rem;
+  padding-top: .2rem;
+}
+
+@media (width < 54rem) {
+  .formArea[data-flow="account-banned"] {
+    inline-size: min(100%, 34rem);
+  }
+}
+
+@media (width < 34rem) {
+  .banSummary,
+  .banServiceGrid,
+  .banFooterActions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .banPrimary,
+  .banSecondary,
+  .banServiceBtn,
+  .banServiceDanger,
+  .banDangerBtn {
+    transition: none;
+  }
+}

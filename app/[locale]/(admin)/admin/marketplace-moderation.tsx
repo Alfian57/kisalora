@@ -23,10 +23,28 @@ type ModerationItem = {
 };
 
 function listingStatusTone(status: string): "success" | "warning" | "danger" | "neutral" {
-  if (status === "published" || status === "approved") return "success";
-  if (status === "pending_review" || status === "pending") return "warning";
-  if (status === "rejected") return "danger";
+  const upper = status.toUpperCase();
+  if (upper === "PUBLISHED" || upper === "APPROVED") return "success";
+  if (upper === "PENDING_REVIEW" || upper === "PENDING") return "warning";
+  if (upper === "REJECTED") return "danger";
   return "neutral";
+}
+
+function listingStatusLabel(status: string, copy: MarketplaceCopy): string {
+  switch (status.toUpperCase()) {
+    case "APPROVED":
+    case "PUBLISHED":
+      return copy.statusApproved;
+    case "PENDING_REVIEW":
+    case "PENDING":
+      return copy.statusPending;
+    case "REJECTED":
+      return copy.statusRejected;
+    case "UNPUBLISHED":
+      return copy.statusUnpublished;
+    default:
+      return status;
+  }
 }
 
 export function MarketplaceModeration({
@@ -107,7 +125,7 @@ export function MarketplaceModeration({
               <div className={styles.marketplaceInfo}>
                 <div className={styles.marketplaceTitleRow}>
                   <strong>{item.title}</strong>
-                  <AdminStatus tone={listingStatusTone(item.status)}>{item.status}</AdminStatus>
+                  <AdminStatus tone={listingStatusTone(item.status)}>{listingStatusLabel(item.status, copy)}</AdminStatus>
                 </div>
                 <p className={styles.mutedBlock}>
                   {item.sellerEmail} · {item.category} · {item.priceCredits} {copy.creditsUnit}

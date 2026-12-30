@@ -511,7 +511,7 @@ export function SceneGeneratorPanel({
           <h3>{locale === "id" ? "Riwayat draft" : "Draft history"}</h3>
           {history.map((item) => <button key={item.id} type="button" className={css.btn} disabled={busy}
             onClick={() => { setBlueprint(null); setSaved(null); setBusy(true); setJob({ id: item.id, storyId }); }}>
-            {item.status} · {item.id.slice(0, 8)}
+            {t.has(`status.${item.status}`) ? t(`status.${item.status}` as Parameters<typeof t>[0]) : item.status} · {item.id.slice(0, 8)}
           </button>)}
         </section>
       )}

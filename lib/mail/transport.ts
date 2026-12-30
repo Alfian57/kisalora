@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createTransport, type Transporter } from "nodemailer";
 import { getAuthConfig, getScratchDir, getStorageBackend, getStorageRoot } from "@/lib/config";
 import { createLogger } from "@/lib/logger";
-import { buildBonusCreditResetEmail, type MailLocale } from "@/lib/mail/templates";
+import { buildBonusCreditResetEmail, MAIL_LOGO_CID, type MailLocale } from "@/lib/mail/templates";
 
 const log = createLogger("mail");
 
@@ -13,6 +13,24 @@ type SmtpConfig = Extract<MailSettings["mail"], { transport: "smtp" }>;
 
 let cachedPoolKey = "";
 let cachedTransporter: Transporter | null = null;
+let cachedMailLogo: Buffer | null | undefined;
+
+async function getMailLogoBuffer(): Promise<Buffer | null> {
+  if (cachedMailLogo !== undefined) return cachedMailLogo;
+  for (const relativePath of [
+    "public/brand/kisalora-emblem-mail.png",
+    "public/brand/kisalora-emblem-transparent.png",
+  ]) {
+    try {
+      cachedMailLogo = await readFile(resolve(process.cwd(), relativePath));
+      return cachedMailLogo;
+    } catch {
+      // Try next fallback asset
+    }
+  }
+  cachedMailLogo = null;
+  return null;
+}
 
 function getPooledTransporter(mail: SmtpConfig): Transporter {
   const secure = mail.secure ?? mail.port === 465;
@@ -76,6 +94,8 @@ export async function dispatchTransactionalMail(
   }
 
   const transporter = getPooledTransporter(settings.mail);
+  const needsLogo = params.html.includes(`cid:${MAIL_LOGO_CID}`);
+  const logoBuffer = needsLogo ? await getMailLogoBuffer() : null;
   try {
     await transporter.sendMail({
       from: { name: "Kisalora", address: settings.mail.from },
@@ -83,6 +103,17 @@ export async function dispatchTransactionalMail(
       subject: safeSubject,
       text: params.text,
       html: params.html,
+      ...(logoBuffer
+        ? {
+            attachments: [{
+              filename: "kisalora-emblem.png",
+              content: logoBuffer,
+              cid: MAIL_LOGO_CID,
+              contentType: "image/png",
+              contentDisposition: "inline",
+            }],
+          }
+        : {}),
     });
   } catch (error) {
     log.error("SMTP transactional mail delivery failed", {

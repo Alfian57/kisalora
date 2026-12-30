@@ -88,6 +88,32 @@
   font-size: 13px;
   font-weight: 550;
 }
+.bar[data-has-center="true"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr);
+  align-items: center;
+  padding-inline: 0;
+}
+.barStart,
+.barEnd {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  height: 100%;
+}
+.barStart { justify-content: flex-start; }
+.barCenter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  width: 100%;
+}
+.barEnd {
+  justify-content: flex-end;
+  padding-inline-end: 18px;
+}
 .brand {
   display: inline-flex;
   align-items: center;
@@ -287,11 +313,29 @@
 @media (max-width: 1060px) {
   .bar[data-project="true"] .brand span, .balance small { display: none; }
   .bar[data-project="true"] { gap: 8px; }
+  .bar[data-has-center="true"] .barStart,
+  .bar[data-has-center="true"] .barEnd { gap: 8px; }
 }
 @media (max-width: 850px) {
   .hubShell { display: block; }
   .hubMain { padding: 19px 16px 90px; }
   .bar { gap: 6px; padding-inline: 9px; }
+  .bar[data-has-center="true"] {
+    display: flex;
+    padding-inline: 9px;
+  }
+  .bar[data-has-center="true"] .barStart {
+    flex: 0 1 auto;
+    gap: 6px;
+  }
+  .bar[data-has-center="true"] .barCenter {
+    flex: 1 1 auto;
+  }
+  .bar[data-has-center="true"] .barEnd {
+    flex: 0 0 auto;
+    gap: 6px;
+    padding-inline-end: 0;
+  }
   .bar[data-project="true"] .brandRail, .bar[data-project="true"] .balance { display: none; }
   .bar[data-hub-sidebar="true"] .brandRail { flex: 0 0 auto; border: 0; padding-inline-end: 0; overflow: visible; }
   .bar[data-hub-sidebar="true"] .brand { flex: 0 0 auto; border: 0; padding-inline-end: 0; overflow: visible; }
@@ -307,6 +351,8 @@
 @media (max-width: 560px) {
   .bar .balance { display: none; }
   .bar[data-project="true"] { gap: 3px; padding-inline: 5px; }
+  .bar[data-has-center="true"] .barStart,
+  .bar[data-has-center="true"] .barEnd { gap: 3px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .studio *, .studio *::before, .studio *::after { transition: none !important; scroll-behavior: auto !important; }

@@ -236,7 +236,7 @@ export function MarketplaceStudio({
                   <div className={css.listingFooter}>
                     <span className={css.seller}>{item.sellerName}</span>
                     {item.owned ? (
-                      <Link className={css.primaryButton} href={`/${locale}/studio/universes/new?templateId=${item.templateId}`}>
+                      <Link className={css.primaryButton} href={`/${locale}/studio?templateId=${item.templateId}`}>
                         {copy.useTemplateButton}
                       </Link>
                     ) : (

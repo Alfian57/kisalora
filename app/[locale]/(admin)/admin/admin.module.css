@@ -811,6 +811,22 @@ dialog.mobileDrawer {
 .deltaNegative { color: var(--studio-danger); font-weight: 600; }
 
 /* Inline audit log change details */
+.auditActionLabel {
+  display: inline-block;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--studio-text);
+  line-height: 1.35;
+}
+
+.auditEntityLabel {
+  display: inline-block;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--studio-muted);
+  line-height: 1.35;
+}
+
 .auditActionCode {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.76rem;
@@ -1313,16 +1329,178 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   align-items: center;
 }
 
-/* AI Provider budget meters & credentials */
+/* AI Providers console, budget meters & credentials */
+.aiHeaderMeta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem 0.9rem;
+}
+
+.aiModePair {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.aiModeSep {
+  color: var(--studio-border);
+  font-size: 0.85rem;
+}
+
+.aiActionBtn {
+  block-size: 36px;
+  min-block-size: 36px;
+  padding-inline: 0.85rem;
+  white-space: nowrap;
+}
+
+.aiProviderTabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.aiProviderTab {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.9rem 1.05rem;
+  border: 1px solid var(--studio-border);
+  border-radius: 0.75rem;
+  background: var(--studio-panel);
+  color: var(--studio-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+}
+
+.aiProviderTab:hover {
+  border-color: #4a5458;
+  background: var(--studio-raised);
+}
+
+.aiProviderTab[aria-selected="true"] {
+  border-color: color-mix(in srgb, var(--studio-accent) 62%, var(--studio-green));
+  background: linear-gradient(155deg, color-mix(in srgb, var(--studio-active) 76%, var(--studio-panel)) 0%, var(--studio-panel) 100%);
+  box-shadow: inset 0 0 0 1px rgb(223 190 120 / 0.14);
+}
+
+.aiProviderTab:focus-visible {
+  outline: 2px solid var(--studio-accent);
+  outline-offset: 2px;
+}
+
+.aiProviderTabHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.aiProviderTabName {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.9rem;
+  font-weight: 650;
+  color: var(--studio-text);
+  min-width: 0;
+}
+
+.aiProviderTabMeta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  color: var(--studio-muted);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.aiCardHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+}
+
+.aiCardIntro {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.aiCardTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+  color: var(--studio-text);
+}
+
+.aiCardTitle svg {
+  color: var(--studio-green);
+  flex: none;
+}
+
+.aiCardActions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.65rem;
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.aiKpiGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.aiKpiTile {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--studio-border);
+  border-radius: 0.625rem;
+  background: var(--studio-bg);
+  min-width: 0;
+}
+
+.aiKpiTile dt {
+  margin: 0;
+  color: var(--studio-muted);
+  font-size: 0.73rem;
+  font-weight: 500;
+}
+
+.aiKpiTile dd {
+  margin: 0;
+  color: var(--studio-text);
+  font-size: 0.92rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
 .budgetGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1rem;
+  gap: 0.75rem;
 }
 
 .budgetMeter {
   display: grid;
-  gap: 0.35rem;
+  gap: 0.5rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--studio-border);
+  border-radius: 0.625rem;
+  background: var(--studio-bg);
 }
 
 .budgetMeterHead {
@@ -1330,18 +1508,29 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   justify-content: space-between;
   align-items: baseline;
   gap: 0.5rem;
-  font-size: 0.84rem;
+  font-size: 0.82rem;
+}
+
+.budgetMeterLabel {
+  color: var(--studio-text);
+  font-weight: 600;
+}
+
+.budgetMeterValues {
+  font-variant-numeric: tabular-nums;
+  color: var(--studio-text);
 }
 
 .budgetMeterTrack {
-  height: 7px;
-  border-radius: 4px;
+  height: 6px;
+  border-radius: 999px;
   background: var(--studio-raised);
   overflow: hidden;
 }
 
 .budgetMeterFill {
   height: 100%;
+  border-radius: 999px;
   background: var(--studio-green);
   transition: width 180ms ease;
 }
@@ -1354,18 +1543,105 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   background: var(--studio-danger);
 }
 
-.credList {
+.budgetMeterFoot {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  color: var(--studio-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.aiHealthNote {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+  color: var(--studio-muted);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.aiHealthNote svg {
+  flex: none;
+  color: var(--studio-muted);
+}
+
+.aiSwitchBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 0.95rem;
+  border: 1px solid var(--studio-border);
+  border-radius: 0.625rem;
+  background: var(--studio-bg);
+}
+
+.aiSwitchCopy {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.aiSwitchCopy strong {
+  font-size: 0.85rem;
+  font-weight: 650;
+  color: var(--studio-text);
+}
+
+.aiFieldGroup {
   display: grid;
   gap: 0.65rem;
 }
 
+.aiSectionSubhead {
+  margin: 0;
+  color: var(--studio-muted);
+  font-size: 0.75rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.aiDivider {
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--studio-border) 72%, transparent);
+  margin: 0;
+}
+
+.aiInlineSwitchField {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 38px;
+  align-self: end;
+  padding: 0.45rem 0.75rem;
+  border: 1px solid #42494c;
+  border-radius: 7px;
+  background: var(--studio-bg);
+}
+
+.aiInlineSwitchLabel {
+  color: var(--studio-text);
+  font-size: 0.82rem;
+  font-weight: 550;
+}
+
+.credList {
+  display: grid;
+  gap: 0.7rem;
+}
+
 .credCard {
   display: grid;
-  gap: 0.6rem;
-  padding: 0.9rem 1rem;
+  gap: 0.65rem;
+  padding: 0.95rem 1.05rem;
   border-radius: 0.65rem;
   border: 1px solid var(--studio-border);
-  background: var(--studio-subtle);
+  background: var(--studio-bg);
 }
 
 .credCardHead {
@@ -1393,13 +1669,44 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   flex-wrap: wrap;
   align-items: center;
   gap: 0.45rem;
-  padding-block-start: 0.55rem;
+  padding-block-start: 0.6rem;
   border-block-start: 1px solid color-mix(in srgb, var(--studio-border) 65%, transparent);
+}
+
+.credActionBtn {
+  block-size: 34px;
+  min-block-size: 34px;
+  padding-inline: 0.7rem;
+  font-size: 0.8rem;
+}
+
+.credDeleteBtn {
+  inline-size: 34px;
+  block-size: 34px;
+  margin-inline-start: auto;
 }
 
 .credErrorText {
   color: var(--studio-danger);
   font-size: 0.78rem;
+}
+
+@media (max-width: 960px) {
+  .aiProviderTabs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .aiKpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .aiCardHeader {
+    flex-wrap: wrap;
+  }
+  .budgetGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Voucher & Credit Reset cards */
@@ -1411,7 +1718,7 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
 
 .voucherHeader {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.75rem 1rem;
@@ -1420,6 +1727,7 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
 .voucherIdentity {
   display: grid;
   gap: 0.2rem;
+  flex: 1 1 16rem;
   min-width: 0;
 }
 
@@ -1443,8 +1751,16 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
 .voucherHeaderActions {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 0.55rem 0.75rem;
+  flex-wrap: nowrap;
+  gap: 0.5rem;
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.voucherToggleBtn {
+  block-size: 36px;
+  min-block-size: 36px;
+  padding-inline: 0.85rem;
 }
 
 .voucherStatsGrid {
@@ -1750,7 +2066,13 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
 
 /* Feature matrix table */
 .matrixPanel { display: grid; gap: 1rem; }
-.matrixActions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem; }
+.matrixHeader { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem 1.25rem; }
+.matrixIntro { flex: 1 1 18rem; min-width: 0; }
+.matrixActions { display: flex; align-items: center; justify-content: flex-end; gap: 0.7rem; flex: none; margin-inline-start: auto; white-space: nowrap; }
+@media (max-width: 720px) {
+  .matrixHeader { flex-wrap: wrap; align-items: flex-start; }
+  .matrixActions { flex-wrap: wrap; }
+}
 .matrixScroll { overflow-x: auto; border: 1px solid var(--studio-border); border-radius: 0.65rem; background: var(--studio-subtle); }
 .matrixTable { width: 100%; border-collapse: collapse; min-width: 560px; font-size: 0.84rem; }
 .matrixTable th, .matrixTable td { padding: 0.62rem 0.85rem; border-bottom: 1px solid color-mix(in srgb, var(--studio-border) 75%, transparent); text-align: start; }
@@ -1760,6 +2082,12 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
 .matrixGroupRow th { background: color-mix(in srgb, var(--studio-green) 8%, var(--studio-panel)); color: var(--studio-green); font-size: 0.73rem; letter-spacing: 0.06em; text-transform: uppercase; padding-block: 0.5rem; }
 .matrixFeatureCell { font-weight: 500; color: var(--studio-text); }
 .matrixToggleCell { text-align: center !important; }
+.adminForm label.matrixSwitch {
+  display: inline-flex;
+  flex: none;
+  gap: 0;
+}
+
 .matrixSwitch { position: relative; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .matrixSwitch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .matrixSwitchTrack { width: 38px; height: 22px; border-radius: 999px; background: #2c3336; border: 1px solid #444e52; position: relative; transition: background 0.16s, border-color 0.16s; }
@@ -1962,6 +2290,7 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   .templateCard,
   .chatSessionItem,
   .reviewTabs :is(button, a),
+  .aiProviderTab,
   .iconActionBtn,
   .matrixSwitchTrack,
   .matrixSwitchTrack::after,

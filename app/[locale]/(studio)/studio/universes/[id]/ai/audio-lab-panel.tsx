@@ -444,12 +444,12 @@ export function AudioLabPanel({
           <label className={css.field}>
             <FieldCaption>{t("audioLab.targetLanguage")}</FieldCaption>
             <select value={targetLang} disabled={busy} onChange={(e) => setTargetLang(e.target.value)}>
-              <option value="en">English (en)</option>
-              <option value="id">Indonesian (id)</option>
-              <option value="ja">Japanese (ja)</option>
-              <option value="ko">Korean (ko)</option>
-              <option value="es">Spanish (es)</option>
-              <option value="fr">French (fr)</option>
+              <option value="en">{isId ? "Inggris (en)" : "English (en)"}</option>
+              <option value="id">{isId ? "Indonesia (id)" : "Indonesian (id)"}</option>
+              <option value="ja">{isId ? "Jepang (ja)" : "Japanese (ja)"}</option>
+              <option value="ko">{isId ? "Korea (ko)" : "Korean (ko)"}</option>
+              <option value="es">{isId ? "Spanyol (es)" : "Spanish (es)"}</option>
+              <option value="fr">{isId ? "Prancis (fr)" : "French (fr)"}</option>
             </select>
           </label>
         )}

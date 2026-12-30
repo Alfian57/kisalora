@@ -230,6 +230,7 @@
 .inspector { border-inline-start: var(--line); padding: 15px; }
 .stage { padding: clamp(16px, 2vw, 30px); }
 .stage > .stack { max-width: 1120px; width: 100%; margin-inline: auto; }
+.stage > .storiesStack { max-width: none; margin-inline: 0; }
 .rail { display: grid; gap: 3px; align-content: start; }
 .inset { padding: 10px; }
 .stack, .form { display: grid; align-content: start; gap: 14px; }
@@ -253,7 +254,7 @@
 }
 .episodeGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 390px));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   gap: 16px;
   align-content: start;
 }
@@ -310,9 +311,17 @@
   padding-top: 10px;
   border-top: 1px solid rgb(255 255 255 / 6%);
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
+}
+.workspace .episodeActions .episodeIconBtn {
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+  border-radius: 8px;
+  flex: none;
 }
 .workspace details {
   border: var(--line);
@@ -537,5 +546,6 @@
   .inspector, .stage { padding: 12px; }
   .columns { padding-block-end: max(84px, env(safe-area-inset-bottom)); }
   .workspace :is(.btn,.tab,.primary,summary,.choice) { min-height: 42px; }
+  .workspace .episodeActions .episodeIconBtn { width: 42px; height: 42px; min-height: 42px; }
   .workspace :is(input:not([type=checkbox]),select,textarea) { min-height: 44px; font-size: 16px; }
 }

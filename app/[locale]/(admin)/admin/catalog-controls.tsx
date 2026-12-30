@@ -176,7 +176,11 @@ function PlanDraftForm({ active, copy, initial }: { active: AdminPlanVersion[]; 
                 }}
                 value={code}
               >
-                {active.map(({ code: planCode }) => <option key={planCode} value={planCode}>{planCode}</option>)}
+                {active.map(({ code: planCode }) => (
+                  <option key={planCode} value={planCode}>
+                    {planCode.charAt(0).toUpperCase() + planCode.slice(1)}
+                  </option>
+                ))}
               </select>
             </label>
             <label>

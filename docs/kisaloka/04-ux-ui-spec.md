@@ -13,12 +13,12 @@ Use the approved PNG logo first, palette and live text from 02, actual hero illu
 | /support | Self-service help for accounts, projects, billing and portfolio reporting |
 | /privacy, /terms, /acceptable-use | Draft policies with section links (review before publication) |
 | /sign-in, /sign-up, /verify-email, /forgot-password, /reset-password | Auth |
-| /onboarding | Standalone onboarding wizard outside `(studio)` chrome (goal cards with generated Forest/Gold/Ivory WebP artwork, language, starter choice) |
+| /onboarding | Standalone onboarding wizard outside `(studio)` chrome (goal cards with generated Forest/Gold/Ivory WebP artwork, discovery & creator profile survey, bilingual toggle, automatic welcome sample project) |
 | /studio | Project hub |
 | /studio/marketplace | Creator Marketplace browse, unlock/purchase, and personal template publishing |
 | /studio/teams | Organization / Team Workspaces (create teams, invite/accept tokens, link/unlink projects) |
 | /studio/templates | Personal and official project templates library + Portable Project Pack ZIP import |
-| /studio/universes/new | Create project from built-in, official, personal, or purchased Marketplace template + Portable Project Pack ZIP import |
+| /studio/universes/new | Redirects to `/studio` (dialog-based project creation; preserves `?templateId`/`?template`/`?folder` query parameters; Portable Project Pack ZIP import lives on `/studio/templates`) |
 | /studio/universes/[id] | Project analytics dashboard (4-stage Production Workflow Pipeline, KPIs, quota meters, shot/media/episode/worldbuilding charts, and direct project actions) |
 | /studio/universes/[id]/settings | Dedicated project settings and Creative Theme Customization (owner-only) |
 | /studio/universes/[id]/characters | Character library, detailed persona studio and references |

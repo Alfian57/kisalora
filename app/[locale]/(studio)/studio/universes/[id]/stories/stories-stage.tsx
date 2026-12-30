@@ -9,6 +9,7 @@ import { BrowseSearchInput } from "@/app/browse-search-input";
 import { useBrowseUrl } from "@/app/browse-url";
 import { Icon } from "@/app/studio-icon";
 import { StudioPagination } from "@/app/studio-pagination";
+import { Tooltip } from "@/app/studio-tooltip";
 import { StudioHubEmpty } from "@/app/[locale]/(studio)/studio/hub/studio-hub-ui";
 import { studioPath } from "@/modules/universe/preferences";
 import { Still } from "../creative-ui";
@@ -80,7 +81,7 @@ export function StoriesStage({
 
   return (
     <div className={css.stage} data-tour="stories-grid">
-      <div className={css.stack}>
+      <div className={`${css.stack} ${css.storiesStack}`}>
         <div className={css.storiesBar}>
           <BrowseSearchInput
             query={query}
@@ -136,16 +137,33 @@ export function StoriesStage({
                       </p>
                     </div>
                     <div className={css.episodeActions}>
-                      <Link className={css.primary} href={studioPath(path, "storyboard", story.id)}>
-                        <Icon name="storyboard" size={14} />
-                        {c("storyboard")}
-                      </Link>
-                      <Link className={css.btn} href={studioPath(path, "script", story.id)}>
-                        {t("script")}
-                      </Link>
-                      <Link className={css.btn} href={studioPath(path, "edit", story.id)}>
-                        {t("sequence")}
-                      </Link>
+                      <Tooltip content={c("storyboard")} side="top">
+                        <Link
+                          className={`${css.primary} ${css.episodeIconBtn}`}
+                          href={studioPath(path, "storyboard", story.id)}
+                          aria-label={c("storyboard")}
+                        >
+                          <Icon name="storyboard" size={16} />
+                        </Link>
+                      </Tooltip>
+                      <Tooltip content={t("script")} side="top">
+                        <Link
+                          className={`${css.btn} ${css.episodeIconBtn}`}
+                          href={studioPath(path, "script", story.id)}
+                          aria-label={t("script")}
+                        >
+                          <Icon name="script" size={16} />
+                        </Link>
+                      </Tooltip>
+                      <Tooltip content={t("sequence")} side="top">
+                        <Link
+                          className={`${css.btn} ${css.episodeIconBtn}`}
+                          href={studioPath(path, "edit", story.id)}
+                          aria-label={t("sequence")}
+                        >
+                          <Icon name="scissors" size={16} />
+                        </Link>
+                      </Tooltip>
                     </div>
                   </article>
                 ))}

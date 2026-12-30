@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BrowseSearchInput } from "@/app/browse-search-input";
 import { useBrowseUrl, useLocalBrowseSearch } from "@/app/browse-url";
@@ -23,6 +24,46 @@ export type AuditLogRow = {
   actorName: string | null;
   actorEmail: string | null;
 };
+
+const AUDIT_ENTITY_FILTERS = [
+  "plan",
+  "generation_model",
+  "ai_provider",
+  "ai_provider_key",
+  "elevenlabs_api_key",
+  "voucher",
+  "credit_reset_schedule",
+  "credit_topup_pack",
+  "project_template",
+  "credit_grant",
+  "billing_review",
+  "portfolio_comment",
+  "portfolio_report",
+  "support_chat",
+  "support_ticket",
+  "marketplace_listing",
+  "referral",
+  "team",
+  "export_job",
+  "mcp",
+  "account",
+  "registration_policy",
+] as const;
+
+function normalizeAuditKey(value: string): string {
+  return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+}
+
+function formatAuditLabel(value: string, labels: Record<string, string>): string {
+  const key = normalizeAuditKey(value);
+  const translated = labels[key];
+  if (translated) return translated;
+  const words = key.split("_").filter(Boolean);
+  if (words.length === 0) return value;
+  return words
+    .map((word, index) => (index === 0 ? word[0]!.toUpperCase() + word.slice(1) : word))
+    .join(" ");
+}
 
 function formatDetailValue(value: string | number | boolean | null): string {
   if (value === null) return "—";
@@ -72,6 +113,9 @@ export function AuditLogsConsole({
   description: string;
 }) {
   const isId = locale === "id";
+  const t = useTranslations("admin");
+  const actionLabels = t.raw("auditActions") as Record<string, string>;
+  const entityLabels = t.raw("auditEntities") as Record<string, string>;
   const { params, pushLocal } = useBrowseUrl();
   const entityType = params.get("entityType") ?? "";
   const page = parsePageParam(params.get("page"), initialPagination.page);
@@ -132,20 +176,11 @@ export function AuditLogsConsole({
           onChange={(e) => pushLocal({ entityType: e.target.value || null }, true)}
         >
           <option value="">{isId ? "Semua kategori" : "All categories"}</option>
-          <option value="plan">plan</option>
-          <option value="generation_model">generation_model</option>
-          <option value="elevenlabs_api_key">elevenlabs_api_key</option>
-          <option value="voucher">voucher</option>
-          <option value="credit_reset_schedule">credit_reset_schedule</option>
-          <option value="credit_topup_pack">credit_topup_pack</option>
-          <option value="project_template">project_template</option>
-          <option value="credit_grant">credit_grant</option>
-          <option value="billing_review">billing_review</option>
-          <option value="portfolio_comment">portfolio_comment</option>
-          <option value="portfolio_report">portfolio_report</option>
-          <option value="mcp">mcp</option>
-          <option value="account">account</option>
-          <option value="registration_policy">registration_policy</option>
+          {AUDIT_ENTITY_FILTERS.map((entity) => (
+            <option key={entity} value={entity}>
+              {formatAuditLabel(entity, entityLabels)}
+            </option>
+          ))}
         </select>
 
         <div className={styles.searchField}>
@@ -189,9 +224,17 @@ export function AuditLogsConsole({
               {items.map((row) => (
                 <tr key={row.id}>
                   <td className={styles.tableDate}>{fmt.format(new Date(row.createdAt))} (UTC+7)</td>
-                  <td><span className={styles.auditActionCode}>{row.action}</span></td>
-                  <td><span className={styles.auditEntityCode}>{row.entityType}</span></td>
-                  <td>{row.actorEmail ?? row.actorName ?? "system"}</td>
+                  <td>
+                    <Tooltip content={row.action} side="top">
+                      <span className={styles.auditActionLabel}>{formatAuditLabel(row.action, actionLabels)}</span>
+                    </Tooltip>
+                  </td>
+                  <td>
+                    <Tooltip content={row.entityType} side="top">
+                      <span className={styles.auditEntityLabel}>{formatAuditLabel(row.entityType, entityLabels)}</span>
+                    </Tooltip>
+                  </td>
+                  <td>{row.actorEmail ?? row.actorName ?? (isId ? "Sistem" : "System")}</td>
                   <td><AuditDetailsInline row={row} /></td>
                 </tr>
               ))}

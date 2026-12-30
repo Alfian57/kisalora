@@ -16,6 +16,7 @@ import { formatAppDateTime } from "@/lib/time/jakarta";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import { planCodes, type PlanCode } from "@/modules/plans/catalog";
 import { adminRequest } from "./admin-api";
+import { creditResetRunStatusLabel } from "./admin-enum-labels";
 import { AdminEmpty, AdminHeading, AdminStatus } from "./admin-ui";
 import { useAdminReauth } from "./use-admin-reauth";
 import styles from "./admin.module.css";
@@ -228,7 +229,7 @@ export function CreditResetsConsole({
                   {s.runs.slice(0, 4).map((run) => (
                     <div key={run.id} className={styles.runHistoryRow}>
                       <AdminStatus tone={run.status === "COMPLETED" ? "success" : run.status === "FAILED" ? "danger" : "warning"}>
-                        {run.status}
+                        {creditResetRunStatusLabel(run.status, isId)}
                       </AdminStatus>
                       <span>{formatAppDateTime(run.startedAt, fmtLocale)}</span>
                       <span>

@@ -9,7 +9,7 @@ import { OnboardingWizard } from "./onboarding-wizard";
 export const instant = false;
 
 export default async function OnboardingPage() {
-  const [locale, { onboardingPage: copy }] = await Promise.all([getLocale(), getMessages()]);
+  const [locale, { onboardingPage: copy, navigation }] = await Promise.all([getLocale(), getMessages()]);
   const account = await requireAccount(locale);
   const [row] = await getDatabase()
     .select({ onboardingGoal: user.onboardingGoal, completed: user.onboardingCompletedAt })
@@ -17,12 +17,16 @@ export default async function OnboardingPage() {
     .where(eq(user.id, account.id))
     .limit(1);
 
-  if (row?.completed) redirect(`/${locale}/studio/universes/new`);
+  if (row?.completed) redirect(`/${locale}/studio`);
+
+  const safeLocale = locale === "id" ? "id" : "en";
 
   return (
     <OnboardingWizard
+      key={safeLocale}
       copy={copy}
-      initialLocale={locale === "id" ? "id" : "en"}
+      languageNavLabel={navigation.language}
+      initialLocale={safeLocale}
       initialGoal={row?.onboardingGoal ?? null}
     />
   );

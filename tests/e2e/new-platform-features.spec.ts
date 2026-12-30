@@ -9,7 +9,7 @@ test.describe("New Platform Features E2E: Onboarding, Settings Privacy, Exports,
     const copy = locale === "id" ? id : en;
     const owner = await createVerifiedUser({
       locale,
-      skipWelcomeSample: true,
+      freshOnboarding: true,
       plan: "creator",
       grantCredits: 200,
     });
@@ -26,10 +26,8 @@ test.describe("New Platform Features E2E: Onboarding, Settings Privacy, Exports,
       await expect(page.getByRole("heading", { name: copy.onboardingPage.title })).toBeVisible();
       await expect(page.getByRole("button", { name: new RegExp(copy.onboardingPage.goalVideoTitle) })).toBeVisible();
       await page.getByRole("button", { name: new RegExp(copy.onboardingPage.goalVideoTitle) }).click();
-      await page.getByLabel(copy.onboardingPage.starterBlank).check();
-      await page.getByPlaceholder(copy.onboardingPage.projectNamePlaceholder).fill("E2E Emerald World");
       await page.getByRole("button", { name: copy.onboardingPage.continueButton }).click();
-      await expect(page).toHaveURL(new RegExp(`/${locale}/studio/universes/`));
+      await expect(page).toHaveURL(new RegExp(`/${locale}/studio$`));
 
       // 2. Settings: Self-Service Account Data Export & Account Deletion UI
       await page.goto(`/${locale}/studio/settings`);
@@ -42,8 +40,10 @@ test.describe("New Platform Features E2E: Onboarding, Settings Privacy, Exports,
       await page.goto(`/${locale}/studio/jobs?view=exports`);
       await expect(page.locator("main")).toContainText(copy.exportQueue.kindAccount);
 
-      // 4. New Universe page includes Portable Project Pack (.zip) import form
+      // 4. Legacy /studio/universes/new redirects to Studio Hub; Templates page hosts Portable Project Pack (.zip) import form
       await page.goto(`/${locale}/studio/universes/new`);
+      await expect(page).toHaveURL(new RegExp(`/${locale}/studio$`));
+      await page.goto(`/${locale}/studio/templates`);
       await expect(page.getByRole("heading", { name: copy.portableImport.title })).toBeVisible();
 
       // 5. Studio Marketplace & Public Marketplace pages render cleanly

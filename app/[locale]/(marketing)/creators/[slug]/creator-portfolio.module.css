@@ -726,29 +726,38 @@
   display: grid;
   grid-template-columns: minmax(0, 1.9fr) minmax(260px, 1fr);
   gap: 20px;
-  align-items: start;
+  align-items: stretch;
 }
 
-.showcaseMainCol,
-.showcaseRail {
-  display: grid;
+.showcaseMainCol {
+  display: flex;
+  flex-direction: column;
   gap: 16px;
   min-inline-size: 0;
 }
 
 .showcaseRail {
+  display: grid;
+  gap: 16px;
+  min-inline-size: 0;
+  align-self: start;
   position: sticky;
   inset-block-start: 68px;
 }
 
 .panelCard {
   display: grid;
+  align-content: start;
   gap: 12px;
   padding: 18px 20px;
   border-radius: 12px;
   border: 1px solid var(--studio-border);
   background: var(--studio-panel);
   min-inline-size: 0;
+}
+
+.showcaseAboutCard {
+  flex: 1 0 auto;
 }
 
 .showcaseNarrative {

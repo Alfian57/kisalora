@@ -56,7 +56,7 @@ async function LoginFields({ flow }: { flow: Exclude<AuthFlow, "account-banned">
 async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[flow]">) {
   const [{ flow }, query] = await Promise.all([params, searchParams]);
   if (!isAuthFlow(flow)) notFound();
-  const [locale, { auth, navigation }] = await Promise.all([getLocale(), getMessages()]);
+  const [locale, { auth, dialogs, navigation }] = await Promise.all([getLocale(), getMessages()]);
   const home = homePath(locale);
   const rawCallback = typeof query.callbackURL === "string" ? query.callbackURL : Array.isArray(query.callbackURL) ? query.callbackURL[0] : "";
   let banContext: Awaited<ReturnType<typeof getAccountBanContext>> = null;
@@ -88,14 +88,14 @@ async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[f
   const callbackSuffix = rawCallback ? `?${new URLSearchParams({ callbackURL: rawCallback }).toString()}` : "";
 
   return (
-    <main className={`${chrome.studio} ${styles.page}`} data-studio="">
+    <main className={`${chrome.studio} ${styles.page}`} data-flow={flow} data-studio="">
       <AuthAmbientPanel copy={auth.preview}>
         <a className={`${chrome.brand} ${styles.artBrand}`} href={home}>
           <Image alt="" src={logo} width={32} height={32} sizes="32px" />
           <span>Kisalora Studio</span>
         </a>
       </AuthAmbientPanel>
-      <div className={styles.access}>
+      <div className={styles.access} data-flow={flow}>
         <header className={styles.toolbar}>
           <nav aria-label={navigation.language} className={styles.languages}>
             <Icon name="globe" size={15} />
@@ -117,7 +117,7 @@ async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[f
             ))}
           </nav>
         </header>
-        <section className={styles.formArea} aria-labelledby="auth-title">
+        <section className={styles.formArea} data-flow={flow} aria-labelledby="auth-title">
           <header className={styles.intro}>
             <h1 className={styles.title} id="auth-title">{title}</h1>
             <p>{description}</p>
@@ -129,7 +129,17 @@ async function AuthPageContent({ params, searchParams }: PageProps<"/[locale]/[f
             <SkeletonBlock className={styles.loadingButton} />
             <SkeletonBlock className={styles.loadingDivider} />
           </ContentSkeleton>}>
-            {flow === "account-banned" ? banContext && <BanAppealForm key={banContext.ban.id} {...banContext} copy={auth.accountBan} locale={locale} /> : <LoginFields flow={flow} />}
+            {flow === "account-banned"
+              ? banContext && (
+                  <BanAppealForm
+                    key={banContext.ban.id}
+                    {...banContext}
+                    copy={auth.accountBan}
+                    dialogCopy={{ cancel: dialogs.cancel, close: dialogs.close }}
+                    locale={locale}
+                  />
+                )
+              : <LoginFields flow={flow} />}
           </Suspense>
           {flow !== "account-banned" && <div className={styles.links}>
             {flow === "sign-in" ? (

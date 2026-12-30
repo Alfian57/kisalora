@@ -200,6 +200,13 @@ export function ProjectWorkspace({ children, project, projects }: WorkspaceProps
       <StudioBar
         activeTour={activeTourId ?? undefined}
         showTourButton={Boolean(activeTourId)}
+        center={(
+          <UniverseCommandPalette
+            universeId={project.id}
+            projectPath={project.path}
+            isOwner={owner}
+          />
+        )}
         toggle={
           <Tooltip content={t("nav")} side="bottom">
             <button className={styles.menuToggle} ref={menu} type="button" aria-haspopup="dialog" aria-label={t("nav")}
@@ -214,12 +221,7 @@ export function ProjectWorkspace({ children, project, projects }: WorkspaceProps
         </Tooltip>
         <ProjectSwitcher type="project" current={project}
           items={projects.map((item) => ({ ...item, path: `${base}/universes/${item.id}` }))}
-          action={{ label: st("new"), href: `${base}/universes/new` }} />
-        <UniverseCommandPalette
-          universeId={project.id}
-          projectPath={project.path}
-          isOwner={owner}
-        />
+          action={{ label: st("new"), href: `${base}?create=1` }} />
         {!canEdit && <span className={styles.readOnly}>{t("readOnly")}</span>}
       </StudioBar>
       <div className={styles.workbench}>

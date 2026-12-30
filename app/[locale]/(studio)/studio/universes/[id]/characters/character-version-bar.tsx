@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { ConfirmationButton } from "@/app/confirmation-button";
 import { FieldCaption } from "@/app/form-fields";
@@ -10,6 +10,7 @@ import { Icon } from "@/app/studio-icon";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type { Person } from "../reference-data";
 import css from "../production.module.css";
+import tabCss from "./character-tabs.module.css";
 
 export function CharacterVersionBar({
   person,
@@ -29,6 +30,7 @@ export function CharacterVersionBar({
   const router = useRouter();
   const t = useTranslations("production");
   const d = useTranslations("dialogs");
+  const versionSelectId = useId();
 
   const [busy, setBusy] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
@@ -178,10 +180,14 @@ export function CharacterVersionBar({
   }
 
   return (
-    <div className={css.row} style={{ flexWrap: "wrap", gap: "0.5rem" }}>
-      <label className={css.row} style={{ gap: "0.35rem" }}>
-        <small className={css.muted}>{t("versionLabel")}</small>
+    <div className={tabCss.versionBar}>
+      <div className={tabCss.versionField}>
+        <label htmlFor={versionSelectId} className={tabCss.versionLabel}>
+          {t("versionLabel")}
+        </label>
         <select
+          id={versionSelectId}
+          className={tabCss.versionSelect}
           aria-label={t("versionLabel")}
           value={person.versionId}
           disabled={busy}
@@ -199,7 +205,7 @@ export function CharacterVersionBar({
             );
           })}
         </select>
-      </label>
+      </div>
 
       {editable && (
         <>

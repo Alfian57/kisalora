@@ -29,8 +29,12 @@ test("create a project, upload media, download a private project ZIP, add dialog
     await expect(page).toHaveURL(new RegExp(`/${locale}/studio$`));
 
     await page.goto(`/${locale}/studio/universes/new`);
-    const projectName = page.getByRole("textbox", { name: copy.studio.name, exact: true });
-    const create = page.getByRole("button", { name: copy.studio.create, exact: true });
+    await expect(page).toHaveURL(new RegExp(`/${locale}/studio$`));
+    await page.getByRole("button", { name: copy.studio.new }).first().click();
+    const createDialog = page.getByRole("dialog", { name: copy.studio.new });
+    await expect(createDialog).toBeVisible();
+    const projectName = createDialog.getByRole("textbox", { name: copy.studio.name, exact: true });
+    const create = createDialog.getByRole("button", { name: copy.studio.create, exact: true });
     await page.route("**/api/v1/universes", (route) => route.fulfill({
       status: 422,
       contentType: "application/json",
