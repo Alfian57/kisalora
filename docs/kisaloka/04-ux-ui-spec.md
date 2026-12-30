@@ -8,14 +8,13 @@ Use the approved PNG logo first, palette and live text from 02, actual hero illu
 |---|---|
 | / | Public landing (includes Regional Display Currency selector in `/#pricing`) |
 | /#pricing | Plan cards, Regional Display Currency bar (`USD/IDR/EUR/GBP/SGD/MYR`), expandable limits comparison, and nearby FAQ. Old `/pricing` links redirect here. |
-| /marketplace | Public Creator Marketplace catalog of approved community starter templates |
 | /about | Product introduction, example scene and Explorer sign-up |
-| /support | Self-service help for accounts, projects, billing and portfolio reporting |
-| /privacy, /terms, /acceptable-use | Draft policies with section links (review before publication) |
+| /support | Self-service help for accounts, projects, billing, public email support, and portfolio reporting |
+| /privacy, /terms, /refund-policy, /acceptable-use | Effective legal policies (Privacy, Terms, Refund Policy, Acceptable Use) with section links |
 | /sign-in, /sign-up, /verify-email, /forgot-password, /reset-password | Auth |
 | /onboarding | Standalone onboarding wizard outside `(studio)` chrome (goal cards with generated Forest/Gold/Ivory WebP artwork, discovery & creator profile survey, bilingual toggle, automatic welcome sample project) |
 | /studio | Project hub |
-| /studio/marketplace | Creator Marketplace browse, unlock/purchase, and personal template publishing |
+| /studio/marketplace | Creator Template Library browse, closed-loop credit unlock, and personal template publishing |
 | /studio/teams | Organization / Team Workspaces (create teams, invite/accept tokens, link/unlink projects) |
 | /studio/templates | Personal and official project templates library + Portable Project Pack ZIP import |
 | /studio/universes/new | Redirects to `/studio` (dialog-based project creation; preserves `?templateId`/`?template`/`?folder` query parameters; Portable Project Pack ZIP import lives on `/studio/templates`) |
@@ -54,7 +53,7 @@ Kisalora strictly separates **full-screen branded loading screens** from **dynam
      - Landing page opening-scene cover (`HeroVideo` in `app/[locale]/(marketing)/hero-video.tsx` when desktop autoplay waits >200 ms, dismissed on playback, error, cancellation, or after 2.2 s).
      - Root locale route transitions (`app/[locale]/loading.tsx`).
      - Persistent app/workspace shell entry boundaries before chrome mounts (`app/[locale]/(studio)/layout.tsx`, `app/[locale]/(studio)/studio/universes/[id]/layout.tsx`, `app/[locale]/(admin)/admin/layout.tsx`).
-     - Standalone full-viewport routes outside persistent Studio/Admin chrome (`app/[locale]/(auth)/[flow]/page.tsx` outer `<Suspense>`, `app/[locale]/onboarding/layout.tsx` and `loading.tsx`, `app/[locale]/(marketing)/invitations/[token]/page.tsx`, `app/[locale]/(marketing)/marketplace/loading.tsx`, `app/[locale]/(marketing)/creators/[slug]/loading.tsx`, `app/[locale]/(marketing)/creators/[slug]/[projectSlug]/loading.tsx`, and `app/[locale]/(marketing)/creators/[slug]/creator-shell.tsx`).
+     - Standalone full-viewport routes outside persistent Studio/Admin chrome (`app/[locale]/(auth)/[flow]/page.tsx` outer `<Suspense>`, `app/[locale]/onboarding/layout.tsx` and `loading.tsx`, `app/[locale]/(marketing)/invitations/[token]/page.tsx`, `app/[locale]/(marketing)/creators/[slug]/loading.tsx`, `app/[locale]/(marketing)/creators/[slug]/[projectSlug]/loading.tsx`, and `app/[locale]/(marketing)/creators/[slug]/creator-shell.tsx`).
 
 2. **Dynamic component & in-shell content skeletons (`ContentSkeleton` in `app/content-skeleton.tsx`, `app/studio-skeletons.tsx`, and feature skeletons)**:
    - **Only** used for dynamic components and content regions inside an **already-rendered page or persistent shell**:

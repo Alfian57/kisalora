@@ -180,8 +180,8 @@
     "plans": {
       "label": "Harga",
       "title": "Pilih paket untuk produksimu.",
-      "preview": "Mulai storyboard gratis dengan Explorer. Harga dan kapasitas Starter, Creator, dan Studio ditampilkan sebagai pratinjau; nominal Rupiah merupakan perkiraan (kurs tetap Rp17.000/USD) dan pembayaran ditagih dalam USD.",
-      "previewLabel": "Pratinjau paket berbayar",
+      "preview": "Mulai storyboard gratis dengan Explorer, atau tingkatkan kapan saja ke Starter, Creator, atau Studio untuk kapasitas lebih besar dan kredit AI bulanan. Nominal Rupiah merupakan perkiraan (kurs tetap Rp17.000/USD) dan seluruh pembayaran ditagih dalam USD melalui Dodo Payments.",
+      "previewLabel": "Paket SaaS serba ada",
       "perMonth": "/ bulan",
       "recommended": "Rekomendasi",
       "worlds": "Dunia kreatif",
@@ -233,16 +233,16 @@
           "answer": "Pakai referensi wajah, pakaian, dan aksesori yang sama setiap kali karakter muncul. Hasil AI bisa bervariasi, jadi periksa detailnya sebelum memilih klip."
         },
         {
-          "question": "Bolehkah saya memakai suara orang lain?",
-          "answer": "Gunakan rekaman yang izinnya mencakup proyekmu. Jika ingin meniru suara seseorang, minta persetujuannya terlebih dahulu."
+          "question": "Bagaimana cara kerja profil suara AI, dan apakah kloning suara diperbolehkan?",
+          "answer": "Kisalora menyediakan profil suara sintetis terkurasi non-impersonasi untuk narasi dan dialog karakter fiksi orisinal. Kloning suara mentah, peniruan individu nyata atau tokoh publik, deepfake, dan face-swap dilarang keras sesuai Aturan Penggunaan kami."
         },
         {
           "question": "Apa yang bisa saya atur sebelum mengekspor klip?",
           "answer": "Jika paketmu mendukung ekspor MP4, kamu bisa menyunting beberapa klip, mencampur audio, dan menambahkan subtitel. Ekspor seluruh timeline, satu adegan, atau rentang waktu."
         },
         {
-          "question": "Kapan saya bisa memilih paket berbayar?",
-          "answer": "Starter, Creator, dan Studio masih ditampilkan sebagai pratinjau. Bagian harga di atas memuat rincian paket saat ini."
+          "question": "Bagaimana cara kerja paket berbayar dan penagihan?",
+          "answer": "Mulai gratis dengan Explorer dan tingkatkan ke Starter, Creator, atau Studio kapan saja dari halaman Tagihan Studio. Paket berbayar tersedia dengan tagihan bulanan atau tahunan dalam USD melalui Dodo Payments, dan perpanjangan dapat dibatalkan kapan saja sebelum siklus berikutnya."
         }
       ]
     },
@@ -407,7 +407,7 @@
     "title": "Paket dan harga",
     "description": "Mulai bangun dunia pertamamu dengan Explorer.",
     "loading": "Memuat detail paket…",
-    "preview": "Paket berbayar ditampilkan sebagai pratinjau. Pembayaran dibuka saat paket tersedia.",
+    "preview": "Semua paket mencakup akses studio web secara langsung. Paket berbayar dan paket top-up kredit ditagih dalam USD melalui Dodo Payments.",
     "explorer": "Explorer",
     "starter": "Starter",
     "creator": "Creator",
@@ -418,7 +418,7 @@
     "universes": "{total, number} dunia kreatif",
     "characters": "{total, number} karakter per dunia",
     "storage": "Penyimpanan {size}",
-    "credits": "{total, number} kredit AI per bulan saat peluncuran",
+    "credits": "{total, number} kredit AI per bulan",
     "creditsOnce": "{total, number} (sekali)",
     "creditsMonthly": "{total, number}/bln",
     "exportLimit": "{resolution}p · {duration, number} mnt"
@@ -1315,7 +1315,7 @@
       "TOPUP": "Top-up",
       "ADJUSTMENT": "Kompensasi kredit admin",
       "REFERRAL": "Hadiah referral",
-      "MARKETPLACE": "Pendapatan kreator marketplace",
+      "MARKETPLACE": "Bonus kredit template komunitas",
       "BONUS_RESET": "Bonus reset kredit"
     },
     "simulateBilling": "Simulasikan tagihan",
@@ -1443,7 +1443,9 @@
   },
   "publicInfo": {
     "footer": "Informasi Kisalora",
-    "draft": "Draf kebijakan",
+    "draft": "Kebijakan berlaku",
+    "relatedPolicies": "Kebijakan & hukum",
+    "merchantNote": "Merchant of Record: Dodo Payments",
     "onThisPage": "Di halaman ini",
     "comparison": "Bandingkan paket",
     "feature": "Fitur",
@@ -1521,7 +1523,7 @@
       "support": {
         "title": "Bantuan",
         "heading": "Panduan memakai studio.",
-        "introduction": "Temukan langkah untuk masuk kembali, menemukan file proyek, atau memeriksa pemakaian kredit AI.",
+        "introduction": "Temukan bantuan untuk akun Kisalora, proyek kreatif, kredit AI, penagihan, atau permintaan pengembalian dana. Hubungi tim dukungan kami langsung melalui email di support@kisalora.studio (respons biasanya dalam 1–2 hari kerja).",
         "topics": {
           "account": {
             "heading": "Akses akun",
@@ -1552,10 +1554,18 @@
           {
             "question": "Kapan kredit AI digunakan?",
             "answer": "Kredit digunakan saat kamu membuat media dengan AI. Kamu bisa menulis cerita, mengunggah aset milikmu, dan menyusun storyboard tanpa memakai kredit AI."
+          },
+          {
+            "question": "Bagaimana cara membatalkan langganan atau mengajukan refund?",
+            "answer": "Kamu dapat membatalkan perpanjangan otomatis kapan saja melalui Tagihan Studio atau portal pelanggan Dodo Payments; akses tetap aktif hingga akhir periode berjalan. Langganan awal atau paket top-up kredit yang belum terpakai memenuhi syarat refund dalam 14 hari—kirim email ke support@kisalora.studio disertai email akun dan ID faktur Dodo."
           }
         ],
+        "contactTitle": "Hubungi dukungan dan penagihan",
+        "contactBody": "Butuh bantuan terkait akun, faktur, pembatalan, pengembalian dana, atau pertanyaan kebijakan? Kirim email langsung ke tim kami—tanpa perlu masuk akun—dan kami biasanya merespons dalam 1–2 hari kerja.",
+        "contactEmail": "support@kisalora.studio",
+        "refundAction": "Baca kebijakan refund",
         "reportTitle": "Laporkan konten portofolio",
-        "reportBody": "Masuk, buka halaman portofolio yang dimaksud, lalu gunakan formulir laporan di bagian komunitas. Pilih alasan yang sesuai dan jelaskan bagian yang perlu ditinjau.",
+        "reportBody": "Masuk, buka halaman portofolio yang dimaksud, lalu gunakan formulir laporan di bagian komunitas—atau kirim email ke support@kisalora.studio disertai URL halaman dan rinciannya untuk peninjauan segera atas konten, hak cipta, atau penyalahgunaan.",
         "reportPolicy": "Baca aturan penggunaan"
       },
       "privacy": {
@@ -1569,15 +1579,15 @@
           },
           "ai-processing": {
             "heading": "Pemrosesan oleh penyedia AI",
-            "body": "Saat generasi eksternal tersedia dan kamu menyetujui pemrosesannya, teks dan referensi yang dipilih untuk permintaan tersebut dikirim ke penyedia AI. Penyedia dapat menyimpan data permintaan dan file sesuai pengaturan serta ketentuan layanannya."
+            "body": "Saat kamu menjalankan pekerjaan generasi AI dan menyetujui pemrosesannya, prompt teks dan referensi terpilih untuk permintaan tersebut dikirim ke penyedia model AI yang dikonfigurasi. Setiap penyedia memproses dan menyimpan data permintaan sesuai ketentuan API dan kebijakan penanganan datanya."
           },
           "payments": {
             "heading": "Data pembayaran",
-            "body": "Jika checkout tersedia, penyedia pembayaran memproses pembayaran di halaman checkout. Kisalora mencatat pengenal transaksi, status pembayaran, dan perubahan kredit untuk mengelola langganan dan mencocokkan pembayaran."
+            "body": "Langganan berbayar dan paket kredit AI diproses secara aman oleh Dodo Payments (Merchant of Record kami) melalui halaman checkout resminya. Kisalora tidak menyimpan nomor penuh kartu pembayaranmu; kami hanya mencatat pengenal transaksi, status langganan, serta buku besar kredit untuk mengelola paket, perpanjangan atau pengembalian dana, dan rekonsiliasi pembayaran."
           },
           "retention-and-options": {
             "heading": "Penyimpanan dan pilihanmu",
-            "body": "Kamu bisa memperbarui profil di Pengaturan akun dan mengunduh file asli atau JSON proyek dari studio. Salinan cadangan dapat menyimpan data setelah data dihapus dari studio. Rincian retensi produksi dan saluran permintaan privasi masih menunggu peninjauan sebelum akses berbayar dibuka."
+            "body": "Kamu dapat memperbarui profil, mengunduh file asli atau JSON proyek, meminta arsip ZIP Ekspor Data Akun, atau menghapus akun secara permanen langsung dari Pengaturan Akun di studio. Salinan cadangan otomatis mengikuti jadwal retensi bergulir setelah penghapusan. Untuk permintaan terkait privasi, akses data, atau penghapusan data, hubungi support@kisalora.studio."
           }
         },
         "action": "Buka pengaturan akun"
@@ -1585,11 +1595,11 @@
       "terms": {
         "title": "Ketentuan",
         "heading": "Ketentuan layanan",
-        "introduction": "Ketentuan ini membahas akses ke studio, izin atas materi yang kamu gunakan, dan hal yang perlu diperiksa sebelum menggunakan paket berbayar.",
+        "introduction": "Ketentuan ini mengatur akses ke Studio Kisalora, hak atas materi yang digunakan, langganan berbayar dan paket kredit, pengembalian dana dan pembatalan, serta kredit template tertutup.",
         "sections": {
           "studio-access": {
             "heading": "Akses ke studio",
-            "body": "Jaga akses ke akunmu dan gunakan studio sesuai batas paket. Selama pratinjau, beberapa fitur generasi AI dan pembayaran dapat tersedia hanya dalam mode uji."
+            "body": "Jaga keamanan akses akunmu dan gunakan studio sesuai batas paket aktif. Fitur generasi AI, ekspor, dan akun beroperasi sesuai kuota serta katalog model yang tercantum di halaman harga."
           },
           "your-materials": {
             "heading": "Materi yang kamu gunakan",
@@ -1601,10 +1611,46 @@
           },
           "plans-and-payments": {
             "heading": "Paket dan pembayaran",
-            "body": "Harga paket berbayar saat ini ditampilkan sebagai pratinjau. Saat checkout dibuka, periksa harga, periode tagihan, serta ketentuan perpanjangan dan pembatalan yang ditampilkan penyedia sebelum mengonfirmasi pembelian."
+            "body": "Kisalora adalah platform SaaS pihak pertama yang dijual langsung oleh Kisalora. Seluruh langganan berbayar (Starter, Creator, Studio) dan paket top-up kredit AI opsional ditagih dalam USD melalui Dodo Payments sebagai Merchant of Record kami. Harga, siklus tagihan (bulanan atau tahunan), serta kuota fitur ditampilkan secara transparan sebelum checkout. Pembukaan akses template komunitas di Katalog Template hanya menggunakan kredit dalam aplikasi sistem tertutup yang tidak dapat diuangkan—Kisalora tidak pernah memproses transaksi uang tunai antarpengguna, checkout penjual pihak ketiga, ataupun pencairan uang tunai."
+          },
+          "refund-and-cancellation": {
+            "heading": "Pengembalian dana dan pembatalan",
+            "body": "Langganan berbayar diperpanjang otomatis setiap bulan atau tahun dalam USD melalui Dodo Payments dan dapat dibatalkan kapan saja melalui Tagihan Studio atau portal pelanggan Dodo. Ketentuan lengkap mengenai jendela refund 14 hari, pemakaian kredit AI yang tidak dapat dikembalikan, serta prosedur pengajuan refund dijelaskan di halaman Kebijakan Refund terpisah kami."
           }
         },
         "action": "Lihat paket Kisalora"
+      },
+      "refund-policy": {
+        "title": "Kebijakan Refund",
+        "heading": "Kebijakan refund & pembatalan",
+        "introduction": "Pahami cara kerja perpanjangan langganan, pembatalan, dan pengajuan pengembalian dana untuk paket berbayar serta paket top-up kredit AI Kisalora yang ditagih melalui Dodo Payments.",
+        "sections": {
+          "overview": {
+            "heading": "Penagihan & Merchant of Record",
+            "body": "Kisalora adalah platform SaaS pihak pertama. Seluruh langganan berbayar (Starter, Creator, Studio) dan paket top-up kredit AI opsional dijual langsung oleh Kisalora serta diproses dalam USD oleh Dodo Payments sebagai Merchant of Record kami. Dodo Payments menangani pemrosesan pembayaran, perhitungan pajak/PPN yang berlaku, penerbitan faktur resmi, dan penyelesaian pengembalian dana."
+          },
+          "subscription-cancellation": {
+            "heading": "Pembatalan langganan",
+            "body": "Langganan berbayar diperpanjang secara otomatis pada awal setiap siklus bulanan atau tahunan kecuali dibatalkan sebelumnya. Kamu dapat membatalkan perpanjangan otomatis kapan saja melalui halaman Tagihan Studio atau portal pelanggan Dodo Payments tanpa harus menghubungi dukungan. Setelah dibatalkan, tidak ada tagihan berikutnya dan kuota paket serta sisa kreditmu tetap aktif hingga akhir periode berjalan."
+          },
+          "refund-eligibility": {
+            "heading": "Syarat pengembalian dana 14 hari",
+            "body": "Kami menyediakan jendela pengembalian dana (refund) selama 14 hari kalender sejak tanggal pembelian awal untuk langganan berbayar pertama yang belum digunakan (belum ada kredit AI langganan maupun kuota generasi/ekspor berbayar yang terpakai) serta paket top-up kredit AI yang sepenuhnya belum digunakan. Kami juga memberikan pengembalian dana penuh untuk tagihan ganda terverifikasi, kesalahan penagihan tidak sah, atau gangguan teknis terkonfirmasi yang menghalangi akses paket atau kreditmu."
+          },
+          "non-refundable-items": {
+            "heading": "Kredit AI terpakai & sisa periode berjalan",
+            "body": "Karena setiap proses generasi gambar, video, suara, subtitle AI, dan render cloud menimbulkan biaya komputasi pihak ketiga secara langsung, langganan atau paket top-up kredit tidak dapat dikembalikan setelah sebagian kredit AI di dalamnya digunakan, kecuali diwajibkan oleh hukum perlindungan konsumen yang berlaku. Sisa hari pada siklus penagihan yang telah dibatalkan tidak dihitung prorata, dan kredit template dalam aplikasi tertutup tidak dapat ditukar atau diuangkan."
+          },
+          "how-to-request": {
+            "heading": "Cara mengajukan pengembalian dana",
+            "body": "Untuk mengajukan pengembalian dana, kirim email ke support@kisalora.studio dengan menyertakan alamat email akun Kisalora kamu, ID faktur atau transaksi Dodo Payments, tanggal pembelian, serta penjelasan singkat permintaanmu. Tim dukungan kami meninjau setiap permintaan pengembalian dana dalam 1–2 hari kerja."
+          },
+          "processing-times": {
+            "heading": "Waktu proses & penyesuaian akses",
+            "body": "Pengembalian dana yang disetujui diproses melalui Dodo Payments kembali ke metode pembayaran awalmu dalam mata uang USD. Bergantung pada bank atau penerbit kartu, dana biasanya muncul pada rekening atau tagihan dalam 5–10 hari kerja. Setelah refund selesai diproses, akses paket berbayar atau saldo kredit terkait otomatis disesuaikan kembali pada akun Kisalora milikmu."
+          }
+        },
+        "action": "Hubungi dukungan tagihan"
       },
       "acceptable-use": {
         "title": "Aturan Penggunaan",
@@ -1612,12 +1658,12 @@
         "introduction": "Gunakan Kisalora untuk membuat karya yang menghormati izin, privasi, dan keselamatan orang lain. Aturan ini mencakup unggahan, prompt, hasil generasi, dan aktivitas di portofolio.",
         "sections": {
           "permissions": {
-            "heading": "Izin atas materi dan identitas",
-            "body": "Gunakan aset asli, berlisensi, atau yang sudah kamu peroleh izinnya. Minta izin sebelum meniru wajah atau suara orang sungguhan. Hindari menyajikan konten sintetis dengan cara yang membuat orang percaya bahwa konten itu asli demi menipu mereka."
+            "heading": "Hak orisinal, larangan impersonasi, dan kekayaan intelektual",
+            "body": "Gunakan hanya aset orisinal, berlisensi, atau yang izinnya sah. Kisalora melarang keras kloning suara mentah, deepfake, face-swap, serta segala bentuk peniruan atau impersonasi orang sungguhan, selebritas, maupun tokoh publik. Fitur suara bawaan dibatasi pada preset suara sintetis non-impersonasi untuk penceritaan kreatif orisinal. Kamu dilarang melanggar hak cipta, merek dagang, atau hak publisitas, serta dilarang menyajikan media sintetis seolah rekaman autentik untuk menipu pihak lain."
           },
           "harmful-content": {
-            "heading": "Konten dan perilaku yang dilarang",
-            "body": "Dilarang menggunakan studio atau portofolio untuk membuat atau membagikan materi ilegal atau eksploitatif, mengancam atau melecehkan orang lain, dan melakukan penipuan."
+            "heading": "Konten dan perilaku yang dilarang keras",
+            "body": "Kisalora dilarang digunakan untuk membuat, mengunggah, menyimpan, atau menerbitkan konten seksual eksplisit, dewasa, atau NSFW; citra intim tanpa persetujuan; materi eksploitasi atau pelecehan anak (CSAM); deepfake atau manipulasi wajah/identitas; ujaran kebencian, pelecehan, kekerasan ekstrem, atau ajakan melukai diri; serta penipuan, phishing, scraping tanpa izin, malware, atau aktivitas ilegal lainnya. Pelanggaran berakibat penghapusan konten segera dan penangguhan atau penghentian akun."
           },
           "fair-access": {
             "heading": "Akses dan batas penggunaan",
@@ -1625,7 +1671,7 @@
           },
           "reporting": {
             "heading": "Cara melaporkan konten",
-            "body": "Jika kamu menemukan masalah pada portofolio publik, masuk dan gunakan formulir laporan di portofolio tersebut. Jelaskan masalahnya secara spesifik agar bagian yang dilaporkan mudah ditemukan."
+            "body": "Jika kamu menemukan konten terlarang, dugaan pelanggaran hak cipta, atau pelanggaran kebijakan di portofolio publik maupun katalog template, masuk dan gunakan formulir laporan di halaman tersebut, atau kirim email ke support@kisalora.studio disertai URL dan rincian untuk peninjauan segera."
           }
         },
         "action": "Buka panduan pelaporan"
@@ -2104,7 +2150,7 @@
     "exportCancelled": "Antrean ekspor dibatalkan.",
     "activeSubscriptionWarning": "Kamu memiliki langganan aktif paket {plan}. Menghapus akun akan menjadwalkan penghentian penagihan berulang secara otomatis.",
     "activeSubscriptionConfirm": "Saya memahami langganan berbayar aktif saya akan dibatalkan tanpa pengembalian dana untuk periode berjalan.",
-    "soldListingsWarning": "Kamu memiliki {count} listing marketplace yang pernah terjual. Listing akan ditarik dari publikasi sementara pembeli lama tetap memiliki akses."
+    "soldListingsWarning": "Kamu memiliki {count} template komunitas terbit yang telah dibuka oleh pengguna lain. Template akan ditarik dari publikasi sementara pengguna lama tetap memiliki akses."
   },
   "exportQueue": {
     "expiredStatus": "Kedaluwarsa",
@@ -2201,14 +2247,14 @@
     "priceReview": "Harga",
     "eligibleBalance": "Kredit yang dapat dipakai (di luar kredit sambutan & reset bonus)",
     "remainingBalance": "Sisa saldo",
-    "title": "Marketplace Kreator",
-    "subtitle": "Jelajahi template dan paket aset terkurasi dari kreator Kisalora, atau publikasikan template orisinalmu.",
+    "title": "Katalog Template Kreator",
+    "subtitle": "Jelajahi template awal terkurasi dari kreator Kisalora. Template dibuka secara eksklusif memakai kredit dalam aplikasi tertutup yang tidak dapat diuangkan—bukan transaksi uang tunai pihak ketiga.",
     "browseTab": "Jelajahi Katalog",
     "browseEyebrow": "Karya komunitas",
     "myListingsTab": "Karya Saya",
     "myListingsEyebrow": "Status pengajuan",
     "publishTitle": "Publikasikan Template Personal",
-    "publishDescription": "Ajukan template orisinalmu untuk ditinjau sebelum tampil di katalog kreator.",
+    "publishDescription": "Ajukan template orisinalmu untuk dimoderasi sebelum tampil di Katalog Template Kreator. Pembukaan akses hanya memakai kredit dalam aplikasi yang tidak dapat diuangkan.",
     "noPersonalTemplates": "Simpan proyek sebagai template personal terlebih dahulu.",
     "templateLabel": "Pilih template personalmu",
     "titleLabel": "Judul katalog",
@@ -2223,7 +2269,7 @@
     "freeLabel": "Gratis",
     "creditsUnit": "kredit",
     "purchasedBadge": "Dimiliki",
-    "purchaseCountLabel": "Pembelian",
+    "purchaseCountLabel": "Dibuka",
     "useTemplateButton": "Gunakan di Proyek Baru",
     "empty": "Belum ada template marketplace yang cocok dengan filter.",
     "publishedNotice": "Terkirim! Katalogmu sedang menunggu tinjauan moderasi.",
@@ -2252,7 +2298,7 @@
     "inspectDialogTitle": "Tinjau Isi Template Marketplace",
     "inspectTemplateNameLabel": "Template sumber",
     "inspectOriginLabel": "Asal template",
-    "inspectSellerLabel": "Penjual",
+    "inspectSellerLabel": "Kreator",
     "inspectSummaryLabel": "Ringkasan",
     "inspectCharactersLabel": "Karakter",
     "inspectLocationsLabel": "Lokasi",
@@ -2260,7 +2306,7 @@
     "inspectStoriesLabel": "Cerita",
     "inspectAssetsLabel": "Aset media",
     "inspectEmptySection": "Tidak ada",
-    "moderationNotePlaceholder": "Catatan opsional untuk penjual (mis. alasan penolakan)",
+    "moderationNotePlaceholder": "Catatan opsional untuk kreator (mis. alasan penolakan)",
     "derivedOriginWarning": "Peringatan: Template ini ditandai berasal dari sumber non-orisinal dan sebaiknya ditolak."
   },
   "teams": {

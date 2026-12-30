@@ -4,7 +4,6 @@ import Image from "next/image";
 import { getFormatter, getLocale, getMessages, getTranslations } from "next-intl/server";
 import { Icon } from "@/app/studio-icon";
 import { homePath } from "@/i18n/routing";
-import { paymentAvailable } from "@/lib/config";
 import { getModelRegistryEntry } from "@/modules/generation/model-registry";
 import { ANNUAL_DISCOUNT_PERCENT, effectiveMonthlyPriceCents, resolvePlanPriceCents } from "@/modules/plans/catalog";
 import type { CatalogPlan } from "@/modules/plans/service";
@@ -100,7 +99,6 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
   ]);
   const { plans } = landing;
   const signUp = `${homePath(locale)}/sign-up`;
-  const checkoutLive = paymentAvailable();
   const isId = locale === "id";
   const cards: PricingCardData[] = catalog.map((plan) => {
     const { code, priceCents, limits } = plan;
@@ -119,14 +117,10 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
     const countByKind = (kind: string) => allowedEntries.filter((e) => e.kind === kind).length;
     const ctaHref = code === "explorer"
       ? signUp
-      : checkoutLive
-        ? `${homePath(locale)}/sign-in?${new URLSearchParams({ callbackURL: `${homePath(locale)}/studio/billing?plan=${code}&interval=month` }).toString()}`
-        : null;
+      : `${homePath(locale)}/sign-in?${new URLSearchParams({ callbackURL: `${homePath(locale)}/studio/billing?plan=${code}&interval=month` }).toString()}`;
     const ctaAnnualHref = code === "explorer"
       ? signUp
-      : checkoutLive
-        ? `${homePath(locale)}/sign-in?${new URLSearchParams({ callbackURL: `${homePath(locale)}/studio/billing?plan=${code}&interval=year` }).toString()}`
-        : null;
+      : `${homePath(locale)}/sign-in?${new URLSearchParams({ callbackURL: `${homePath(locale)}/studio/billing?plan=${code}&interval=year` }).toString()}`;
     return {
       code,
       name: t(code),

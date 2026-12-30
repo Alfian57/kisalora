@@ -13,7 +13,7 @@ import informationStyles from "./site-information.module.css";
 import { LandingHeader } from "./landing-header";
 import landingStyles from "./landing.module.css";
 
-export const informationPages = ["about", "support", "privacy", "terms", "acceptable-use"] as const;
+export const informationPages = ["about", "support", "privacy", "terms", "refund-policy", "acceptable-use"] as const;
 export type InformationPage = (typeof informationPages)[number];
 
 export async function PublicFooter({

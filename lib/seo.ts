@@ -189,10 +189,10 @@ export function JsonLd({ data }: { data: Record<string, unknown> }) {
 export const STATIC_MARKETING_PATHS = [
   "",
   "/about",
-  "/marketplace",
   "/support",
   "/privacy",
   "/terms",
+  "/refund-policy",
   "/acceptable-use",
 ] as const;
 
