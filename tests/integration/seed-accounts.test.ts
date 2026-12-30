@@ -60,6 +60,11 @@ describe("seed accounts", () => {
     await setup.db.update(account).set({ password: rotatedHash }).where(eq(account.userId, regularUser.id));
     await setup.db.update(user).set({ mustChangePassword: false }).where(eq(user.id, regularUser.id));
 
+    // Simulate an unrotated seeded admin whose password was previously set to a different secret and unverified
+    const oldAdminHash = await hashPassword("old-unrotated-vault-password-1234");
+    await setup.db.update(account).set({ password: oldAdminHash }).where(eq(account.userId, admin.id));
+    await setup.db.update(user).set({ emailVerified: false, mustChangePassword: true }).where(eq(user.id, admin.id));
+
     await seedAccounts(setup.db, { user: "password", admin: "password" });
     const [preserved] = await setup.db.select({
       password: account.password,
@@ -68,17 +73,21 @@ describe("seed accounts", () => {
       eq(account.userId, user.id), eq(account.providerId, "credential"),
     )).where(eq(user.email, "kykyrizky57@gmail.com"));
     expect(preserved).toEqual({ password: rotatedHash, mustChangePassword: false });
+
+    const [reconciledAdmin] = await setup.db.select({
+      password: account.password,
+      emailVerified: user.emailVerified,
+      mustChangePassword: user.mustChangePassword,
+    }).from(user).innerJoin(account, and(
+      eq(account.userId, user.id), eq(account.providerId, "credential"),
+    )).where(eq(user.email, "kisalorastudio@gmail.com"));
+    expect(reconciledAdmin?.emailVerified).toBe(true);
+    expect(reconciledAdmin?.mustChangePassword).toBe(true);
+    if (!reconciledAdmin?.password) throw new Error("Expected reconciled admin password hash.");
+    await expect(verifyPassword({ hash: reconciledAdmin.password, password: "password" })).resolves.toBe(true);
   });
 
-  it("uses local defaults and reads distinct protected files in production", async () => {
-    await expect(getSeedAccountPasswords({ KISALORA_ENV: "development" })).resolves.toEqual({ user: "password", admin: "password" });
-    await expect(getSeedAccountPasswords({ KISALORA_ENV: "test" })).resolves.toEqual({ user: "password", admin: "password" });
-    await expect(getSeedAccountPasswords({ KISALORA_ENV: "test", NODE_ENV: "production" })).rejects.toThrow();
-    const production = { KISALORA_ENV: "production", NODE_ENV: "production" };
-    await expect(getSeedAccountPasswords(production, async () => "identical-seed-password")).rejects.toThrow();
-    await expect(getSeedAccountPasswords(production, async (name) => name + "-test-value\n")).resolves.toEqual({
-      user: "seed-creator-password-test-value",
-      admin: "seed-admin-password-test-value",
-    });
+  it("always uses the default initial seed password across all environments", async () => {
+    await expect(getSeedAccountPasswords()).resolves.toEqual({ user: "password", admin: "password" });
   });
 });

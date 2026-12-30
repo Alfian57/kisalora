@@ -61,9 +61,6 @@ services:
     extends: { service: migrate }
     profiles: ["maintenance"]
     command: ["bun", "run", "db:seed:prod"]
-    secrets:
-      - seed-creator-password
-      - seed-admin-password
 
   smtp:
     image: ghcr.io/bokysan/postfix:v5.2.1
@@ -360,9 +357,3 @@ networks:
       config:
         - subnet: ${SMTP_SUBMISSION_SUBNET:-172.31.253.0/29}
   smtp_egress:
-
-secrets:
-  seed-creator-password:
-    file: ${SEED_CREATOR_SECRET_FILE:-/srv/kisalora/secrets/seed-creator-password}
-  seed-admin-password:
-    file: ${SEED_ADMIN_SECRET_FILE:-/srv/kisalora/secrets/seed-admin-password}

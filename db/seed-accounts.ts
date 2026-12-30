@@ -1,37 +1,13 @@
-import { readFile } from "node:fs/promises";
 import { and, eq, sql } from "drizzle-orm";
 import { hashPassword } from "better-auth/crypto";
-import { z } from "zod";
 import type { Database } from "./connect";
 import { account, auditLogs, user } from "./schema";
 import { pickRandomDefaultAvatar } from "@/modules/asset/avatar";
 
-const secretPassword = z.string().min(12).max(128);
-const localSeedPassword = "password";
+const defaultSeedPassword = "password";
 
-export async function getSeedAccountPasswords(
-  env: { KISALORA_ENV?: string; NODE_ENV?: string } = process.env,
-  readSecret = (name: string) => readFile("/run/secrets/" + name, "utf8"),
-) {
-  const deployment = env.KISALORA_ENV?.trim()
-    ?? (env.NODE_ENV === "production" ? "production" : "development");
-  if (deployment === "development" || deployment === "test") {
-    if (env.NODE_ENV === "production") {
-      throw new Error("Production builds cannot use development seed credentials.");
-    }
-    return { user: localSeedPassword, admin: localSeedPassword };
-  }
-
-  const [creator, administrator] = await Promise.all([
-    readSecret("seed-creator-password"),
-    readSecret("seed-admin-password"),
-  ]).catch(() => { throw new Error("Mount the creator and admin password files as seed service secrets."); });
-  const userPassword = secretPassword.safeParse(creator.trim());
-  const adminPassword = secretPassword.safeParse(administrator.trim());
-  if (!userPassword.success || !adminPassword.success || userPassword.data === adminPassword.data) {
-    throw new Error("Seed password files must contain distinct 12–128 character passwords.");
-  }
-  return { user: userPassword.data, admin: adminPassword.data };
+export async function getSeedAccountPasswords() {
+  return { user: defaultSeedPassword, admin: defaultSeedPassword };
 }
 
 const seeds = [
@@ -48,7 +24,10 @@ export type SeededAccount = {
 
 export async function seedAccounts(
   db: Database,
-  passwords: { user: string; admin: string },
+  passwords: { user: string; admin: string } = {
+    user: defaultSeedPassword,
+    admin: defaultSeedPassword,
+  },
 ): Promise<SeededAccount[]> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(382414036)`);
@@ -59,19 +38,43 @@ export async function seedAccounts(
         email: user.email,
         role: user.role,
         emailVerified: user.emailVerified,
+        mustChangePassword: user.mustChangePassword,
         locale: user.locale,
         image: user.image,
       }).from(user).where(eq(user.email, seed.email)).for("update");
       if (existing) {
         const [marker] = await tx.select({ id: auditLogs.id }).from(auditLogs)
           .where(and(eq(auditLogs.entityId, existing.id), eq(auditLogs.action, "SEED_ACCOUNT"))).limit(1);
-        if (!marker || existing.role !== seed.role || !existing.emailVerified) {
+        if (!marker || existing.role !== seed.role) {
           throw new Error("An existing account conflicts with the seed identity. Review the accounts before retrying.");
         }
+        const now = new Date();
+        const updates: Partial<typeof user.$inferInsert> = {};
+        if (!existing.emailVerified) {
+          updates.emailVerified = true;
+        }
         if (!existing.image) {
+          updates.image = pickRandomDefaultAvatar(seed.role);
+        }
+        if (Object.keys(updates).length > 0) {
           await tx.update(user)
-            .set({ image: pickRandomDefaultAvatar(seed.role), updatedAt: new Date() })
+            .set({ ...updates, updatedAt: now })
             .where(eq(user.id, existing.id));
+        }
+        if (existing.mustChangePassword) {
+          const hashedPassword = await hashPassword(passwords[seed.role]);
+          const updatedAccounts = await tx.update(account)
+            .set({ password: hashedPassword, updatedAt: now })
+            .where(and(eq(account.userId, existing.id), eq(account.providerId, "credential")))
+            .returning({ id: account.id });
+          if (updatedAccounts.length === 0) {
+            await tx.insert(account).values({
+              accountId: existing.id,
+              providerId: "credential",
+              userId: existing.id,
+              password: hashedPassword,
+            });
+          }
         }
         seeded.push({ id: existing.id, email: existing.email, role: existing.role, locale: existing.locale });
         continue;

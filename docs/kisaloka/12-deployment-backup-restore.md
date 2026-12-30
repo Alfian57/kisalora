@@ -27,7 +27,7 @@ Prepare a sender domain you control. Set `MAIL_FROM` to an address on `MAIL_SEND
 
 Create `/srv/kisalora/secrets/dkim` as a protected directory. In production set `COMPOSE_PROFILES=production-mail`. The SMTP service generates and persists a signing key and public DNS record for selector `kisalora`. Publish the generated public TXT record at `kisalora._domainkey.<sender-domain>` and configure DMARC for the same domain. Web uses plain SMTP on a dedicated internal Docker network shared only with Postfix. Postfix uses a separate network for internet egress, requires TLS for delivery to recipient mail servers, and keeps queued mail on a dedicated volume. Verify delivery to Gmail and inspect SPF, DKIM, and DMARC results in the received headers before opening public sign-ups. See [Postfix Basic Configuration](https://www.postfix.org/BASIC_CONFIGURATION_README.html) and [Gmail sender guidelines](https://support.google.com/mail/answer/81126).
 
-Create distinct random 12–128-character passwords in the protected files named by `SEED_CREATOR_SECRET_FILE` and `SEED_ADMIN_SECRET_FILE`. Keep the files readable by UID 1000 in the seed container and inaccessible to unrelated users. On a new database, the seed service creates the verified user `kykyrizky57@gmail.com` and admin `kisalorastudio@gmail.com`. Both must rotate the initial password after sign-in. Keep staging and production password files separate.
+On a new database, the seed service creates the pre-verified user `kykyrizky57@gmail.com` and admin `kisalorastudio@gmail.com` with the initial password `password` and `mustChangePassword: true`. Both accounts are forced to rotate their password immediately after first sign-in, and re-running the seed service preserves any already-rotated passwords while reconciling unrotated seed accounts.
 
 ```bash
 docker compose --env-file env/.env.production -f compose.deploy.yaml up -d --wait postgres redis smtp
@@ -35,8 +35,6 @@ docker compose --env-file env/.env.production -f compose.deploy.yaml run --rm mi
 docker compose --env-file env/.env.production -f compose.deploy.yaml run --rm seed
 docker compose --env-file env/.env.production -f compose.deploy.yaml up -d --wait web worker nginx
 ```
-
-For a database with the legacy seed accounts, take a backup and place their current passwords in the two seed secret files. Run `docker compose --env-file env/.env.production -f compose.deploy.yaml run --rm seed bun run db:seed:prod --replace-legacy` while the web service is stopped for maintenance. The transaction checks the current credentials, expected roles, and address conflicts, then moves the legacy users to the new addresses with their IDs and data intact. Existing sessions, links for password reset, and social login links tied to the previous identity are revoked. Sign in with the current password to rotate it.
 
 The readiness endpoint returns `200` after auth configuration, the plan catalog, and writable storage are available. For production, check SMTP separately by testing registration and reset delivery, inspecting Postfix service health and queue length, and investigating deferred or rejected deliveries. Keep OTPs, password-reset links, and private DKIM keys out of logs and public artifacts.
 
