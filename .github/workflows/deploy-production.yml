@@ -78,13 +78,18 @@ jobs:
       - name: Log in to GHCR and verify immutable release images exist
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_REPO: ${{ steps.target.outputs.repo }}
+          TARGET_SHA: ${{ steps.target.outputs.sha }}
         run: |
           set -euo pipefail
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
           for target in web worker database; do
-            IMAGE="ghcr.io/${{ steps.target.outputs.repo }}/kisalora-${target}:${{ steps.target.outputs.sha }}"
+            IMAGE="ghcr.io/${TARGET_REPO}/kisalora-${target}:${TARGET_SHA}"
             echo "Verifying $IMAGE"
-            docker manifest inspect "$IMAGE" >/dev/null
+            if ! docker manifest inspect "$IMAGE" >/dev/null; then
+              echo "::error::Immutable image $IMAGE not found in GHCR. Wait for 'Build and scan release images' on main to finish for SHA ${TARGET_SHA}."
+              exit 1
+            fi
           done
 
       - name: Install cloudflared when Zero-Public-SSH tunnel mode is configured
@@ -96,7 +101,9 @@ jobs:
             echo "Zero-Public-SSH tunnel mode not configured; skipping cloudflared installation."
             exit 0
           fi
-          curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared
+          curl -fsSL --retry 3 --retry-delay 2 \
+            https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 \
+            -o /usr/local/bin/cloudflared
           chmod +x /usr/local/bin/cloudflared
           cloudflared --version
 
@@ -115,12 +122,12 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          if [[ -z "${SSH_KEY:-}" || -z "${SSH_KNOWN_HOSTS:-}" ]]; then
-            echo "::error::KISALORA_DEPLOY_SSH_KEY and KISALORA_DEPLOY_KNOWN_HOSTS must be configured."
+          if [[ -z "${SSH_KEY:-}" || -z "${SSH_KNOWN_HOSTS:-}" || -z "${SSH_USER:-}" ]]; then
+            echo "::error::Missing required production secrets: KISALORA_DEPLOY_SSH_KEY, KISALORA_DEPLOY_KNOWN_HOSTS, and KISALORA_DEPLOY_USER must all be configured."
             exit 1
           fi
-          printf '%s\n' "$SSH_KEY" > "$RUNNER_TEMP/deploy_key"
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
+          printf '%s\n' "$SSH_KEY" | tr -d '\r' > "$RUNNER_TEMP/deploy_key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" | tr -d '\r' > "$RUNNER_TEMP/known_hosts"
           chmod 600 "$RUNNER_TEMP/deploy_key" "$RUNNER_TEMP/known_hosts"
 
           ARGS="${RELEASE_SHA}"
@@ -128,48 +135,66 @@ jobs:
             ARGS="${ARGS} --seed"
           fi
 
+          SSH_OPTS=(
+            -F /dev/null
+            -i "$RUNNER_TEMP/deploy_key"
+            -o BatchMode=yes
+            -o StrictHostKeyChecking=yes
+            -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts"
+            -o ConnectTimeout=20
+            -o ServerAliveInterval=15
+            -o ServerAliveCountMax=40
+          )
+
           if [[ -n "${CF_SSH_HOSTNAME:-}" ]]; then
             if [[ -z "${CF_ACCESS_CLIENT_ID:-}" || -z "${CF_ACCESS_CLIENT_SECRET:-}" ]]; then
               echo "::error::CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET must be set when KISALORA_CF_SSH_HOSTNAME is configured."
               exit 1
             fi
-            ssh -F /dev/null \
-              -i "$RUNNER_TEMP/deploy_key" \
-              -o BatchMode=yes \
-              -o StrictHostKeyChecking=yes \
-              -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" \
+            ssh "${SSH_OPTS[@]}" \
               -o ProxyCommand="cloudflared access ssh --hostname ${CF_SSH_HOSTNAME} --id ${CF_ACCESS_CLIENT_ID} --secret ${CF_ACCESS_CLIENT_SECRET}" \
               "${SSH_USER}@${CF_SSH_HOSTNAME}" \
               "${ARGS}"
           else
-            ssh -F /dev/null \
-              -i "$RUNNER_TEMP/deploy_key" \
+            if [[ -z "${SSH_HOST:-}" ]]; then
+              echo "::error::KISALORA_DEPLOY_HOST must be configured when KISALORA_CF_SSH_HOSTNAME is not set."
+              exit 1
+            fi
+            ssh "${SSH_OPTS[@]}" \
               -p "${SSH_PORT:-22}" \
-              -o BatchMode=yes \
-              -o StrictHostKeyChecking=yes \
-              -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" \
               "${SSH_USER}@${SSH_HOST}" \
               "${ARGS}"
           fi
 
       - name: Public smoke verification
+        env:
+          TARGET_SHA: ${{ steps.target.outputs.sha }}
         run: |
           set -euo pipefail
-          for i in $(seq 1 18); do
-            if curl -fsS https://kisalora.studio/healthz >/dev/null 2>&1 \
-              && curl -fsS https://kisalora.studio/readyz | grep -q '"ready"'; then
-              break
+          READY_OK=false
+          READY_BODY=""
+          for _ in $(seq 1 24); do
+            if curl -fsS --max-time 10 https://kisalora.studio/healthz >/dev/null 2>&1; then
+              READY_BODY="$(curl -fsS --max-time 10 https://kisalora.studio/readyz 2>/dev/null || true)"
+              if echo "$READY_BODY" | grep -q '"ready"'; then
+                READY_OK=true
+                break
+              fi
             fi
             sleep 5
           done
-          curl -fsS https://kisalora.studio/healthz
-          curl -fsS https://kisalora.studio/readyz | grep -q '"ready"'
-          METRICS_CODE="$(curl -s -o /dev/null -w '%{http_code}' https://kisalora.studio/api/internal/metrics)"
+          if [[ "$READY_OK" != "true" ]]; then
+            echo "::error::Public /readyz check failed after 120s. Last response: ${READY_BODY:-<empty>}"
+            exit 1
+          fi
+          echo "Healthz: $(curl -fsS --max-time 10 https://kisalora.studio/healthz)"
+          echo "Readyz:  ${READY_BODY}"
+          METRICS_CODE="$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' https://kisalora.studio/api/internal/metrics)"
           if [[ "$METRICS_CODE" != "404" ]]; then
             echo "::error::Internal metrics endpoint must return 404 publicly, got ${METRICS_CODE}"
             exit 1
           fi
-          echo "Production smoke checks passed for SHA ${{ steps.target.outputs.sha }}"
+          echo "Production smoke checks passed for SHA ${TARGET_SHA}"
 
       - name: Scrub temporary SSH key material
         if: always()

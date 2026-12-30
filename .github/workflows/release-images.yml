@@ -38,6 +38,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Free runner disk space for multi-stage Docker build and Trivy scan
+        run: |
+          set -euo pipefail
+          AVAIL_KB="$(df -Pk / | awk 'NR==2 { print $4 }')"
+          echo "Available root disk before cleanup: $((AVAIL_KB / 1024 / 1024)) GiB"
+          if [ "${AVAIL_KB}" -lt 26214400 ]; then
+            sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
+          fi
+          df -h /
+
       - uses: docker/setup-buildx-action@v4
 
       - name: Normalize GHCR repository name
@@ -74,6 +84,13 @@ jobs:
           severity: CRITICAL,HIGH
           exit-code: "0"
 
+      - name: Reclaim disk space before pushing to GHCR
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          rm -rf "${RUNNER_TEMP}/kisalora-${{ matrix.target }}.tar" "${RUNNER_TEMP}/trivy-cache"
+          df -h /
+
       - name: Push scanned image to GHCR (${{ matrix.target }})
         if: github.event_name == 'push'
         uses: docker/build-push-action@v7
@@ -93,3 +110,7 @@ jobs:
           path: ${{ runner.temp }}/kisalora-${{ matrix.target }}.tar
           compression-level: 0
           retention-days: 7
+
+      - name: Clean up temporary image tar and Trivy cache
+        if: always()
+        run: rm -rf "${RUNNER_TEMP}/kisalora-${{ matrix.target }}.tar" "${RUNNER_TEMP}/trivy-cache"

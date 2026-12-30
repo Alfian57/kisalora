@@ -62,7 +62,10 @@ jobs:
         run: |
           set -euo pipefail
           bun run worker:build
-          ! grep -q "server-only" build/worker/index.mjs
+          if grep -q "server-only" build/worker/index.mjs; then
+            echo "::error::build/worker/index.mjs must not import server-only"
+            exit 1
+          fi
 
   web:
     needs: [web-lint, web-typecheck, web-unit, web-build]
@@ -110,7 +113,6 @@ jobs:
           --health-retries 12
       redis:
         image: redis:7.4-alpine
-        command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru --save "" --appendonly no
         ports:
           - 16379:6379
         options: >-
@@ -192,7 +194,10 @@ jobs:
           mkdir -p .local/test-storage
           STORAGE_ROOT="$PWD/.local/test-storage" bun --env-file=env/.env.test run build
           bun run worker:build
-          ! grep -q "server-only" build/worker/index.mjs
+          if grep -q "server-only" build/worker/index.mjs; then
+            echo "::error::build/worker/index.mjs must not import server-only"
+            exit 1
+          fi
           tar -cf "$RUNNER_TEMP/e2e-build.tar" .next-test build/worker
       - name: Upload E2E build archive
         uses: actions/upload-artifact@v7
@@ -252,7 +257,6 @@ jobs:
           --health-retries 12
       redis:
         image: redis:7.4-alpine
-        command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru --save "" --appendonly no
         ports:
           - 16379:6379
         options: >-
@@ -305,7 +309,7 @@ jobs:
           STORAGE_ROOT="$PWD/.local/test-storage" bun run test:web:prod > .local/e2e-web.log 2>&1 &
           WEB_PID=$!
           trap 'kill $WEB_PID $WORKER_PID 2>/dev/null || true' EXIT
-          for i in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:3107/readyz >/dev/null 2>&1; then
               break
             fi
@@ -360,7 +364,6 @@ jobs:
           --health-retries 12
       redis:
         image: redis:7.4-alpine
-        command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru --save "" --appendonly no
         ports:
           - 16379:6379
         options: >-
@@ -408,7 +411,7 @@ jobs:
           STORAGE_ROOT="$PWD/.local/test-storage" bun run test:web:prod > .local/e2e-cross-web.log 2>&1 &
           WEB_PID=$!
           trap 'kill $WEB_PID 2>/dev/null || true' EXIT
-          for i in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:3107/readyz >/dev/null 2>&1; then
               break
             fi
@@ -446,7 +449,6 @@ jobs:
           --health-retries 12
       redis:
         image: redis:7.4-alpine
-        command: redis-server --maxmemory 128mb --maxmemory-policy allkeys-lru --save "" --appendonly no
         ports:
           - 16379:6379
         options: >-
@@ -499,7 +501,7 @@ jobs:
           STORAGE_ROOT="$PWD/.local/test-storage" bun run test:web:prod > .local/e2e-web.log 2>&1 &
           WEB_PID=$!
           trap 'kill $WEB_PID $WORKER_PID 2>/dev/null || true' EXIT
-          for i in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:3107/readyz >/dev/null 2>&1; then
               break
             fi
@@ -507,7 +509,7 @@ jobs:
           done
           curl -fsS http://127.0.0.1:3107/readyz
           kill -0 "$WORKER_PID"
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             HB="$(bun --env-file=env/.env.test -e 'import { openTestDb } from "./tests/e2e/fixtures"; const { db, pool } = openTestDb(); const r = await db.execute("SELECT count(*)::int AS c FROM system_heartbeats"); console.log(r.rows[0]?.c ?? 0); await pool.end();')"
             if [ "${HB:-0}" -ge 1 ]; then break; fi
             sleep 1
@@ -575,7 +577,8 @@ jobs:
           export RESTORE_ROOT="$DRILL_ROOT/restored"
           export KISALORA_BACKUP_DB_MODE=url
           export KISALORA_COMPOSE_CONTROL=0
-          export KISALORA_OPERATIONS_GID="$(id -g)"
+          KISALORA_OPERATIONS_GID="$(id -g)"
+          export KISALORA_OPERATIONS_GID
           mkdir -p "$STORAGE_ROOT/users" "$KISALORA_BACKUP_ROOT" "$KISALORA_OPERATIONS_HOST"
           node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))" > "$RESTIC_PASSWORD_FILE"
           chmod 0600 "$RESTIC_PASSWORD_FILE"
@@ -629,6 +632,7 @@ jobs:
           mkdir -p "$WORK/tls" "$WORK/users/u1/w1/images"
           printf 'private-media-bytes-0123456789' > "$WORK/users/u1/w1/images/sample.bin"
           openssl req -x509 -newkey rsa:2048 -nodes -keyout "$WORK/tls/privkey.pem" -out "$WORK/tls/fullchain.pem" -days 1 -subj "/CN=kisalora.test" 2>/dev/null
+          # shellcheck disable=SC2016
           KISALORA_DOMAIN=kisalora.test envsubst '${KISALORA_DOMAIN}' < deploy/nginx.conf.template > "$WORK/nginx.conf"
           sed -i "s|/tmp/|$WORK/|g; s|/run/tls/|$WORK/tls/|g; s|/srv/kisalora/storage/users/|$WORK/users/|g; s|http://web:3000|http://127.0.0.1:13000|g; s|resolver 127.0.0.11 valid=10s ipv6=off;||g" "$WORK/nginx.conf"
           mkdir -p "$WORK/client_body" "$WORK/proxy" "$WORK/fastcgi" "$WORK/uwsgi" "$WORK/scgi"
@@ -656,7 +660,7 @@ jobs:
           EOF
           node "$WORK/upstream.cjs" &
           UPSTREAM_PID=$!
-          for i in $(seq 1 20); do
+          for _ in $(seq 1 20); do
             curl -fsS http://127.0.0.1:13000/ >/dev/null 2>&1 && break
             sleep 0.25
           done
@@ -664,7 +668,7 @@ jobs:
           nginx -t -c "$WORK/nginx.conf"
           nginx -c "$WORK/nginx.conf" -g "daemon off;" &
           NGINX_PID=$!
-          for i in $(seq 1 20); do
+          for _ in $(seq 1 20); do
             curl -ksS https://127.0.0.1:8443/ --resolve kisalora.test:8443:127.0.0.1 >/dev/null 2>&1 && break
             sleep 0.25
           done
@@ -773,6 +777,7 @@ jobs:
           test "$PAYMENT_PROVIDER_MODE" = "test"
           test -n "${ELEVENLABS_API_KEY:-}"
           test -n "${DODO_PAYMENTS_API_KEY_TEST:-}"
+          # shellcheck disable=SC2016
           bun -e '
             import { dodoClient } from "./modules/billing/dodo-provider";
             const client = dodoClient("test");
