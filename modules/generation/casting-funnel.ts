@@ -21,6 +21,7 @@ import {
   reserveProviderSpend,
 } from "@/modules/generation/budget";
 import { getModelRegistryEntry } from "@/modules/generation/model-registry";
+import { moderateContent, ModerationError } from "@/modules/generation/moderation";
 import { getEffectiveProviderConfig } from "@/modules/generation/providers/config-store";
 import {
   extractJsonObject,
@@ -476,6 +477,12 @@ export async function translateStoryboardSketchToShots(
   }
 
   if (llmMode === "mock") {
+    await moderateContent({
+      live: false,
+      stage: "input",
+      texts: [input.sceneNotes, input.spatialAnchor],
+      inlineImages: [{ base64Data: normalizedJpeg.toString("base64") }],
+    });
     const mock = buildMockSketchShots(
       input.desiredShotCount,
       input.sceneNotes ?? "",
@@ -554,8 +561,15 @@ export async function translateStoryboardSketchToShots(
       sketchDimensions: { width, height },
       ...parsed,
     };
-  } catch {
-    await releaseProviderSpendById(db, spendId).catch(() => undefined);
+  } catch (error) {
+    if (error instanceof ModerationError && error.stage === "output") {
+      await commitProviderSpendById(db, spendId, { actualMicroUsd: estimatedCost }).catch(() => undefined);
+    } else {
+      await releaseProviderSpendById(db, spendId).catch(() => undefined);
+    }
+    if (error instanceof ModerationError || error instanceof ApiError) {
+      throw error;
+    }
     const fallback = buildMockSketchShots(
       input.desiredShotCount,
       input.sceneNotes ?? "",

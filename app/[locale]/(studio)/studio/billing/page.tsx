@@ -10,6 +10,7 @@ import { formatAppDateTime } from "@/lib/time/jakarta";
 import { topUpCodes, topUps } from "@/modules/billing/contracts";
 import { findActivePromoVoucherForUser } from "@/modules/billing/vouchers";
 import { readLedger, readUsage } from "@/modules/credit/usage";
+import { modelPermittedByContentPolicy } from "@/modules/generation/content-policy";
 import { pageInput } from "@/modules/generation/contracts";
 import { effectiveMonthlyPriceCents, resolvePlanPriceCents } from "@/modules/plans/catalog";
 import { formatExportDuration } from "@/modules/plans/pricing-display";
@@ -21,7 +22,7 @@ import { CheckoutReturnBanner } from "./checkout-return-banner";
 import { BillingControls } from "./simulation-controls";
 
 const entryType = z.enum(["GRANT", "RESERVE", "COMMIT", "RELEASE", "EXPIRE", "ADJUSTMENT"]);
-const sourceType = z.enum(["WELCOME", "SUBSCRIPTION", "TOPUP", "ADJUSTMENT", "REFERRAL", "MARKETPLACE", "BONUS_RESET"]);
+const sourceType = z.enum(["WELCOME", "SUBSCRIPTION", "TOPUP", "ADJUSTMENT", "REFERRAL", "BONUS_RESET"]);
 
 export const instant = false;
 
@@ -69,7 +70,7 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
   const projectRatio = usage.projectLimit > 0 ? Math.min(100, Math.round((usage.projectCount / usage.projectLimit) * 100)) : 0;
   const storageRatio = usage.storageLimitBytes > 0 ? Math.min(100, Math.round((usage.storageBytes / usage.storageLimitBytes) * 100)) : 0;
 
-  const modelCount = limits?.allowedModelCodes?.length ?? 0;
+  const modelCount = (limits?.allowedModelCodes ?? []).filter((code) => modelPermittedByContentPolicy(code, true)).length;
   const exportLabel = limits && limits.renders !== 0
     ? `${limits.maxRenderHeight}p · ${formatExportDuration(limits.maxRenderSeconds, locale)}${limits.renderWatermark ? (isId ? " (watermark)" : " (watermarked)") : ""}`
     : publicInfo.notAvailable;
@@ -202,8 +203,8 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
             </h2>
             <p className={css.sectionSubtitle}>
               {isId
-                ? "Semua paket langganan berbayar dan paket top-up kredit AI ditagih dalam USD melalui Dodo Payments (Merchant of Record). Hubungi support@kisalora.studio untuk bantuan tagihan."
-                : "All paid subscriptions and optional AI credit top-up packs are billed in USD via Dodo Payments (Merchant of Record). Contact support@kisalora.studio for billing assistance."}
+                ? "Explorer tersedia gratis saat ini; checkout berbayar menunggu aktivasi pembayaran. Saat aktif, semua paket langganan berbayar dan top-up kredit AI ditagih dalam USD melalui Dodo Payments (Merchant of Record). Hubungi support@kisalora.studio untuk bantuan tagihan."
+                : "Explorer is available now; live checkout is pending payment activation. When enabled, all paid subscriptions and optional AI credit top-up packs are billed in USD via Dodo Payments (Merchant of Record). Contact support@kisalora.studio for billing assistance."}
             </p>
           </header>
 

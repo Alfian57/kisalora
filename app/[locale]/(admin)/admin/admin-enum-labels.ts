@@ -107,9 +107,6 @@ export function creditSourceLabel(source: string, isId: boolean): string {
     case "REFERRAL":
     case "REFERRAL_REWARD":
       return isId ? "Hadiah referral" : "Referral reward";
-    case "MARKETPLACE":
-    case "MARKETPLACE_SALE":
-      return isId ? "Penjualan marketplace" : "Marketplace sale";
     case "RESET":
     case "SCHEDULED_RESET":
       return isId ? "Reset terjadwal" : "Scheduled reset";

@@ -1,11 +1,11 @@
 import "server-only";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import type { Transaction } from "@/db/connect";
-import { marketplaceListings, projectTemplates } from "@/db/schema";
+import { communityTemplateListings, projectTemplates } from "@/db/schema";
 import type { ProjectTemplateSnapshot, TemplateOrigin } from "@/modules/universe/template-contracts";
 import { verdantCopy } from "@/modules/universe/verdant-copy";
 
-export type MarketplaceTemplatePreview = {
+export type TemplateLibraryTemplatePreview = {
   characters: string[];
   locations: string[];
   worldRecords: Array<{ kind: string; title: string }>;
@@ -132,27 +132,27 @@ export async function detectDerivedTemplateOrigin(
     }
   }
 
-  const otherMarketplaceTemplates = await tx
+  const otherTemplateLibraryTemplates = await tx
     .select({ snapshot: projectTemplates.snapshot })
-    .from(marketplaceListings)
-    .innerJoin(projectTemplates, eq(projectTemplates.id, marketplaceListings.templateId))
+    .from(communityTemplateListings)
+    .innerJoin(projectTemplates, eq(projectTemplates.id, communityTemplateListings.templateId))
     .where(
       and(
-        ne(marketplaceListings.sellerUserId, sellerId),
+        ne(communityTemplateListings.creatorUserId, sellerId),
         ne(projectTemplates.id, template.id),
-        inArray(marketplaceListings.status, ["APPROVED", "PENDING_REVIEW"]),
+        inArray(communityTemplateListings.status, ["APPROVED", "PENDING_REVIEW"]),
       ),
     );
-  for (const row of otherMarketplaceTemplates) {
+  for (const row of otherTemplateLibraryTemplates) {
     if (hasSharedAssetHash(candidateHashes, row.snapshot)) {
-      return "marketplace_template";
+      return "community_template";
     }
   }
 
   return null;
 }
 
-export function extractTemplatePreview(snapshot: ProjectTemplateSnapshot): MarketplaceTemplatePreview {
+export function extractTemplatePreview(snapshot: ProjectTemplateSnapshot): TemplateLibraryTemplatePreview {
   return {
     characters: snapshot.characters.slice(0, PREVIEW_ITEM_LIMIT).map((c) => c.name),
     locations: snapshot.locations.slice(0, PREVIEW_ITEM_LIMIT).map((l) => l.name),

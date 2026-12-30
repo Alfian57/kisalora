@@ -32,6 +32,7 @@ import {
   reserveProviderSpend,
 } from "@/modules/generation/budget";
 import { getModelRegistryEntry } from "@/modules/generation/model-registry";
+import { ModerationError } from "@/modules/generation/moderation";
 import { getEffectiveProviderConfig } from "@/modules/generation/providers/config-store";
 import { extractJsonObject, generateLlmCompletion, getLlmProviderMode } from "@/modules/generation/providers/llm";
 import type { LlmImageInput } from "@/modules/generation/providers/types";
@@ -454,6 +455,7 @@ export async function analyzeShotVisualConsistency(
       mode = "vision_llm";
     } else {
       let spendId: string | null = null;
+      let estimatedCost = 0;
       let actualMicroUsd: number | undefined;
       let succeeded = false;
       try {
@@ -464,6 +466,7 @@ export async function analyzeShotVisualConsistency(
             ? envOverride
             : (visionEntry?.estimatedCostMicroUsd ?? 6500);
         const cost = llmBudgetQuote(unitMicroUsd, 1, "vertex", vertexMaxJobMicroUsd);
+        estimatedCost = cost;
         const reserved = await db.transaction(async (tx) => {
           await lockVerifiedOwner(tx, row.ownerUserId);
           const now = new Date();
@@ -578,9 +581,13 @@ export async function analyzeShotVisualConsistency(
         });
       } catch (err) {
         if (spendId && !succeeded) {
-          await releaseProviderSpendById(db, spendId).catch(() => undefined);
+          if (err instanceof ModerationError && err.stage === "output") {
+            await commitProviderSpendById(db, spendId, { actualMicroUsd: estimatedCost }).catch(() => undefined);
+          } else {
+            await releaseProviderSpendById(db, spendId).catch(() => undefined);
+          }
         }
-        if (err instanceof ApiError && err.code === "PLAN_LIMIT_REACHED") {
+        if (err instanceof ModerationError || (err instanceof ApiError && err.code === "PLAN_LIMIT_REACHED")) {
           throw err;
         }
         finalRecs = [...recommendations, "Vision review unavailable; review character identity manually."];

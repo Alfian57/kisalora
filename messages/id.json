@@ -180,7 +180,8 @@
     "plans": {
       "label": "Harga",
       "title": "Pilih paket untuk produksimu.",
-      "preview": "Mulai storyboard gratis dengan Explorer, atau tingkatkan kapan saja ke Starter, Creator, atau Studio untuk kapasitas lebih besar dan kredit AI bulanan. Nominal Rupiah merupakan perkiraan (kurs acuan Rp18.400/USD) dan seluruh pembayaran paket maupun top-up kredit ditagih dalam USD melalui Dodo Payments.",
+      "preview": "Mulai storyboard gratis dengan Explorer. Starter, Creator, dan Studio menawarkan batas workspace lebih besar dan kredit AI bulanan. Paket berbayar dan top-up kredit ditagih dalam USD melalui Dodo Payments saat checkout diaktifkan; nominal Rupiah merupakan perkiraan.",
+      "checkoutPending": "Explorer sudah tersedia; checkout live menunggu aktivasi pembayaran.",
       "previewLabel": "Paket SaaS serba ada",
       "perMonth": "/ bulan",
       "recommended": "Rekomendasi",
@@ -200,7 +201,7 @@
       "topUpsTitle": "Paket top-up kredit AI opsional",
       "topUpsSubtitle": "Tersedia untuk semua paket termasuk Explorer. Pembelian sekali bayar dalam USD melalui Dodo Payments tanpa tagihan berulang.",
       "topUpsNote": "Kredit top-up tetap berlaku selama akun Kisalora aktif, tidak dapat dipindahtangankan, dan tidak dapat diuangkan.",
-      "topUpsCta": "Beli di Tagihan Studio"
+      "topUpsCta": "Lihat di Tagihan Studio"
     },
     "faq": {
       "label": "Bantuan & panduan",
@@ -215,7 +216,7 @@
       "items": [
         {
           "question": "Bagaimana cara membuat video panjang atau serial?",
-          "answer": "Susun adegan di storyboard, lalu buat klip per shot dengan paket yang mendukung video. Rangkai klip di timeline Studio. Ekspor per adegan atau rentang waktu jika episode melebihi batas durasi MP4 paketmu."
+          "answer": "Susun adegan di storyboard, lalu buat klip per shot dengan paket yang mendukung video. Rangkai klip di timeline Studio, lalu ekspor seluruh timeline, satu adegan, atau rentang waktu pilihanmu."
         },
         {
           "question": "Apa yang bisa saya buat secara gratis?",
@@ -239,7 +240,7 @@
         },
         {
           "question": "Bagaimana cara kerja fitur suara AI & keamanan konten, dan apakah kloning suara diperbolehkan?",
-          "answer": "Kisalora mendukung preset suara sintetis terkurasi, desain suara karakter fiksi orisinal, sulih suara dialog, dan sinkronisasi bibir (lip-sync) khusus untuk produksi cerita fiksi orisinal. Penyaringan keamanan otomatis sebelum generasi dan Aturan Penggunaan kami melarang keras kloning suara mentah, peniruan individu nyata atau tokoh publik, deepfake, face-swap, konten NSFW/dewasa, serta CSAM."
+          "answer": "Kisalora mendukung preset suara sintetis terkurasi dan desain suara karakter fiksi orisinal. Voice Changer, Dubbing, dan Lip Sync dibatasi pada media sintetis terverifikasi buatan Kisalora dan belum tersedia di produksi hingga Dodo Payments menyetujui fitur tersebut. Kisalora melarang impersonasi orang nyata, kloning suara, deepfake, face-swap, dan konten dewasa. Generasi live wajib melalui moderasi keamanan."
         },
         {
           "question": "Apa yang bisa saya atur sebelum mengekspor klip?",
@@ -247,7 +248,7 @@
         },
         {
           "question": "Bagaimana cara kerja paket berbayar dan penagihan?",
-          "answer": "Mulai gratis dengan Explorer dan tingkatkan ke Starter, Creator, atau Studio kapan saja dari halaman Tagihan Studio. Paket berbayar tersedia dengan tagihan bulanan atau tahunan dalam USD melalui Dodo Payments, dan perpanjangan dapat dibatalkan kapan saja sebelum siklus berikutnya."
+          "answer": "Explorer tersedia gratis. Langganan berbayar dan top-up diproses melalui Dodo Payments saat checkout live aktif. Akses berbayar aktif setelah pembayaran terverifikasi dengan tagihan bulanan atau tahunan; perpanjangan otomatis dapat dibatalkan di Tagihan Studio atau portal pelanggan Dodo."
         }
       ]
     },
@@ -792,11 +793,11 @@
       "template_global_created": "Template resmi dibuat",
       "template_global_updated": "Template resmi diperbarui",
       "template_global_deleted": "Template resmi dihapus",
-      "marketplace_listing_submitted": "Listing marketplace diajukan",
-      "marketplace_listing_approve": "Listing marketplace disetujui",
-      "marketplace_listing_reject": "Listing marketplace ditolak",
-      "marketplace_listing_unpublish": "Listing marketplace ditarik",
-      "marketplace_listing_purchased": "Template marketplace dibeli",
+      "template_library_listing_submitted": "Listing template komunitas diajukan",
+      "template_library_listing_approve": "Listing template komunitas disetujui",
+      "template_library_listing_reject": "Listing template komunitas ditolak",
+      "template_library_listing_unpublish": "Listing template komunitas ditarik",
+      "template_library_listing_unlocked": "Template komunitas dibuka",
       "portfolio_comment_approved": "Komentar portofolio disetujui",
       "portfolio_comment_rejected": "Komentar portofolio ditolak",
       "portfolio_report_reviewed": "Laporan portofolio ditinjau",
@@ -831,8 +832,8 @@
       "registration_policy": "Kebijakan registrasi",
       "support_chat": "Support Chat",
       "support_ticket": "Tiket bantuan",
-      "marketplace_listing": "Listing marketplace",
-      "marketplace_purchase": "Pembelian marketplace",
+      "community_template_listing": "Listing template komunitas",
+      "community_template_unlock": "Akses template komunitas",
       "referral": "Referral",
       "team": "Tim",
       "export_job": "Ekspor data",
@@ -1157,7 +1158,7 @@
     "title": "Buat media untuk duniamu",
     "simulation": "Keluaran mock dibuat secara lokal dan diberi label. Saat mode AI live aktif, prompt dan media referensi terpilih dikirim ke provider model (Vertex AI, Alibaba Model Studio, atau ElevenLabs) untuk diproses.",
     "mock": "Simulasi",
-    "providerConsent": "Saya setuju mengirim prompt dan media terpilih yang sudah disetujui ke provider AI aktif (Vertex AI, Alibaba Model Studio, atau ElevenLabs) untuk diproses. Mode mock tidak pernah mengirim file ini.",
+    "providerConsent": "Saya menyetujui pengiriman prompt dan media terpilih ke Dodo Payments untuk pemeriksaan keamanan serta penyedia AI yang dikonfigurasi untuk pemrosesan. Generasi mock berlangsung lokal kecuali moderasi Dodo test diaktifkan secara eksplisit.",
     "jobs": "Pekerjaan",
     "output": "Jenis media",
     "image": "Gambar",
@@ -1185,6 +1186,9 @@
     "jobLimit": "Tunggu pekerjaan selesai sebelum memulai yang baru.",
     "storageLimit": "Ruang penyimpanan tidak cukup untuk file media ini.",
     "failed": "Permintaan gagal diselesaikan. Coba lagi sebentar.",
+    "contentPolicyViolation": "Permintaan ini tidak lolos pemeriksaan keamanan dan kebijakan konten. Periksa kembali prompt, referensi, atau ketersediaan model.",
+    "moderationUnavailable": "Pemeriksaan keamanan konten sedang tidak tersedia. Coba lagi sebentar.",
+    "unsupportedVoice": "Pilih suara terkurasi atau profil suara karakter sintetis yang telah disetujui di proyek ini.",
     "refreshFailed": "Status gagal diperbarui. Mencoba lagi.",
     "working": "Memproses…",
     "empty": "Belum ada pekerjaan gambar. Mulai dari pustaka aset di duniamu.",
@@ -1320,7 +1324,6 @@
       "TOPUP": "Top-up",
       "ADJUSTMENT": "Kompensasi kredit admin",
       "REFERRAL": "Hadiah referral",
-      "MARKETPLACE": "Bonus kredit template komunitas",
       "BONUS_RESET": "Bonus reset kredit"
     },
     "simulateBilling": "Simulasikan tagihan",
@@ -1491,7 +1494,7 @@
       },
       {
         "question": "Apakah gambar, klip, dan suara punya saldo terpisah?",
-        "answer": "Ketiganya memakai saldo yang sama. Contohnya, draft gambar mulai dari 4 kredit, preview video 720p 4 detik mulai dari 29 kredit, dan suara ElevenLabs mulai dari 24–38 kredit per 1.000 karakter."
+        "answer": "Ketiganya memakai saldo yang sama. Contohnya, draft gambar mulai dari 4 kredit, preview video 720p 4 detik mulai dari 29 kredit, dan suara ElevenLabs mulai dari 21–45 kredit per 1.000 karakter."
       },
       {
         "question": "Bisakah saya mengunduh file sendiri?",
@@ -1586,7 +1589,7 @@
           },
           "ai-processing": {
             "heading": "Pemrosesan oleh penyedia AI",
-            "body": "Saat kamu menjalankan pekerjaan generasi AI dan menyetujui pemrosesannya, prompt teks dan referensi terpilih untuk permintaan tersebut dikirim ke penyedia model AI yang dikonfigurasi. Setiap penyedia memproses dan menyimpan data permintaan sesuai ketentuan API dan kebijakan penanganan datanya."
+            "body": "Saat kamu menyetujui pemrosesan AI live, prompt dan media terpilih dikirim ke penyedia AI. Dodo Payments Moderation memeriksa teks dan gambar, termasuk sampel frame video dan hasil visual, untuk menegakkan aturan konten. Dodo menyimpan keputusan moderasi live, waktu dan ID permintaan untuk tagihan dan penggunaan, serta menyatakan tidak menyimpan konten yang diperiksa. Penyedia AI memproses data sesuai ketentuan API mereka; moderasi dapat memblokir generasi atau hasilnya."
           },
           "payments": {
             "heading": "Data pembayaran",
@@ -1602,7 +1605,7 @@
       "terms": {
         "title": "Ketentuan",
         "heading": "Ketentuan layanan",
-        "introduction": "Ketentuan ini mengatur akses ke Studio Kisalora, hak atas materi yang digunakan, langganan berbayar dan paket kredit, pengembalian dana dan pembatalan, serta kredit template tertutup.",
+        "introduction": "Ketentuan ini mencakup akses Studio, kepemilikan konten, langganan, paket kredit, refund, pembatalan, dan template komunitas gratis.",
         "sections": {
           "studio-access": {
             "heading": "Akses ke studio",
@@ -1618,7 +1621,7 @@
           },
           "plans-and-payments": {
             "heading": "Paket dan pembayaran",
-            "body": "Kisalora adalah platform SaaS pihak pertama yang dijual langsung oleh Kisalora. Seluruh langganan berbayar (Starter, Creator, Studio) dan paket top-up kredit AI opsional ditagih dalam USD melalui Dodo Payments sebagai Merchant of Record kami. Harga, siklus tagihan (bulanan atau tahunan), serta kuota fitur ditampilkan secara transparan sebelum checkout. Pembukaan akses template komunitas di Katalog Template hanya menggunakan kredit dalam aplikasi sistem tertutup yang tidak dapat diuangkan—Kisalora tidak pernah memproses transaksi uang tunai antarpengguna, checkout penjual pihak ketiga, ataupun pencairan uang tunai."
+            "body": "Kisalora mengembangkan dan menyediakan SaaS kreatif pihak pertama. Dodo Payments bertindak sebagai Merchant of Record dan penjual resmi langganan dan paket kredit AI opsional yang ditagih dalam USD. Akses berbayar diaktifkan setelah pembayaran terverifikasi. Creator Template Library menyediakan template komunitas gratis yang dimoderasi, tanpa pembelian, transfer kredit, pembayaran ke kreator, atau checkout pihak ketiga."
           },
           "refund-and-cancellation": {
             "heading": "Pengembalian dana dan pembatalan",
@@ -1646,7 +1649,7 @@
           },
           "non-refundable-items": {
             "heading": "Kredit AI terpakai & sisa periode berjalan",
-            "body": "Karena setiap proses generasi gambar, video, suara, subtitle AI, dan render cloud menimbulkan biaya komputasi pihak ketiga secara langsung, langganan atau paket top-up kredit tidak dapat dikembalikan setelah sebagian kredit AI di dalamnya digunakan, kecuali diwajibkan oleh hukum perlindungan konsumen yang berlaku. Sisa hari pada siklus penagihan yang telah dibatalkan tidak dihitung prorata, dan kredit template dalam aplikasi tertutup tidak dapat ditukar atau diuangkan."
+            "body": "Job AI menimbulkan biaya pihak ketiga. Langganan dan paket top-up tidak dapat di-refund setelah kredit AI terpakai, kecuali diwajibkan aturan perlindungan konsumen. Sisa hari periode yang dibatalkan tidak diprorata. Template komunitas gratis."
           },
           "how-to-request": {
             "heading": "Cara mengajukan pengembalian dana",
@@ -1666,7 +1669,7 @@
         "sections": {
           "permissions": {
             "heading": "Hak orisinal, larangan impersonasi, dan kekayaan intelektual",
-            "body": "Gunakan hanya aset orisinal, berlisensi, atau yang izinnya sah. Kisalora menerapkan penyaringan keamanan otomatis sebelum generasi dan melarang keras kloning suara mentah, deepfake, face-swap, serta segala bentuk peniruan atau impersonasi orang sungguhan, selebritas, maupun tokoh publik. Fitur suara bawaan, desain suara karakter fiksi orisinal, sulih suara, dan sinkronisasi bibir hanya boleh digunakan untuk penceritaan fiksi orisinal tanpa meniru individu nyata. Kamu dilarang melanggar hak cipta, merek dagang, atau hak publisitas, serta dilarang menyajikan media sintetis seolah rekaman autentik untuk menipu pihak lain."
+            "body": "Gunakan hanya aset orisinal, berlisensi, atau berizin untuk produksi cerita fiksi. AI live diperiksa sebelum generasi, dan hasil visual atau teks diperiksa sebelum diterima. Kloning suara mentah, impersonasi orang nyata, deepfake, face-swap, pelanggaran hak cipta, dan media sintetis menipu dilarang. Voice Changer, Dubbing, dan Lip Sync belum tersedia di produksi hingga persetujuan khusus Dodo Payments dan dibatasi pada referensi sintetis terverifikasi buatan Kisalora. Preset suara terkurasi dan desain suara karakter orisinal diperbolehkan dalam batas pengamanan ini."
           },
           "harmful-content": {
             "heading": "Konten dan perilaku yang dilarang keras",
@@ -2234,11 +2237,10 @@
     "empty": "Belum ada profil suara di dunia ini.",
     "errorGeneric": "Gagal menyimpan profil suara."
   },
-  "marketplace": {
+  "templateLibrary": {
     "titlePlaceholder": "mis. Paket awal film fantasi",
     "summaryPlaceholder": "Jelaskan isi dan kegunaan template",
     "categoryPlaceholder": "mis. animasi",
-    "insufficientCredits": "Kredit tidak mencukupi",
     "searchPlaceholder": "Cari judul atau ringkasan template...",
     "emptyCatalogTitle": "Belum ada template di Katalog Komunitas",
     "emptyCatalogDescription": "Template yang disetujui tim moderasi akan tampil di sini.",
@@ -2251,36 +2253,28 @@
     "nextPage": "Halaman berikutnya",
     "allListings": "Semua pengajuan",
     "pendingOnly": "Menunggu moderasi",
-    "priceReview": "Harga",
-    "eligibleBalance": "Kredit yang dapat dipakai (di luar kredit sambutan & reset bonus)",
-    "remainingBalance": "Sisa saldo",
     "title": "Katalog Template Kreator",
-    "subtitle": "Jelajahi template awal terkurasi dari kreator Kisalora. Template dibuka secara eksklusif memakai kredit dalam aplikasi tertutup yang tidak dapat diuangkan—bukan transaksi uang tunai pihak ketiga.",
+    "subtitle": "Jelajahi template komunitas gratis yang dibuat pengguna Kisalora dan telah dimoderasi.",
     "browseTab": "Jelajahi Katalog",
     "browseEyebrow": "Karya komunitas",
     "myListingsTab": "Karya Saya",
     "myListingsEyebrow": "Status pengajuan",
     "publishTitle": "Publikasikan Template Personal",
-    "publishDescription": "Ajukan template orisinalmu untuk dimoderasi sebelum tampil di Katalog Template Kreator. Pembukaan akses hanya memakai kredit dalam aplikasi yang tidak dapat diuangkan.",
+    "publishDescription": "Ajukan template orisinalmu untuk moderasi. Template yang disetujui dibagikan secara gratis.",
     "noPersonalTemplates": "Simpan proyek sebagai template personal terlebih dahulu.",
     "templateLabel": "Pilih template personalmu",
     "titleLabel": "Judul katalog",
     "summaryLabel": "Ringkasan",
     "categoryLabel": "Kategori",
-    "priceLabel": "Harga (kredit, 0 untuk gratis)",
     "publishButton": "Ajukan Moderasi",
     "statusPending": "Menunggu moderasi",
     "statusUnpublished": "Tidak dipublikasikan",
     "statusApproved": "Disetujui",
-    "purchaseButton": "Buka Akses Template",
     "freeLabel": "Gratis",
-    "creditsUnit": "kredit",
-    "purchasedBadge": "Dimiliki",
-    "purchaseCountLabel": "Dibuka",
+    "unlockCountLabel": "Dibuka",
     "useTemplateButton": "Gunakan di Proyek Baru",
     "empty": "Belum ada template komunitas yang cocok dengan filter.",
     "publishedNotice": "Terkirim! Katalogmu sedang menunggu tinjauan moderasi.",
-    "purchasedNotice": "Template berhasil dibuka dan siap digunakan!",
     "errorGeneric": "Permintaan katalog template gagal.",
     "moderationTitle": "Pengajuan Template Komunitas",
     "approveAction": "Setujui",
@@ -2300,7 +2294,7 @@
     "originOriginal": "Orisinal",
     "originVerdant": "Turunan starter Kisalora",
     "originGlobal": "Turunan template resmi",
-    "originMarketplace": "Turunan template komunitas",
+    "originTemplateLibrary": "Turunan template komunitas",
     "inspectAction": "Tinjau isi",
     "inspectDialogTitle": "Tinjau Isi Template Komunitas",
     "inspectTemplateNameLabel": "Template sumber",
@@ -2314,7 +2308,10 @@
     "inspectAssetsLabel": "Aset media",
     "inspectEmptySection": "Tidak ada",
     "moderationNotePlaceholder": "Catatan opsional untuk kreator (mis. alasan penolakan)",
-    "derivedOriginWarning": "Peringatan: Template ini ditandai berasal dari sumber non-orisinal dan sebaiknya ditolak."
+    "derivedOriginWarning": "Peringatan: Template ini ditandai berasal dari sumber non-orisinal dan sebaiknya ditolak.",
+    "unlockButton": "Buka Akses Template",
+    "unlockedNotice": "Template berhasil dibuka dan siap digunakan!",
+    "unlockedBadge": "Dimiliki"
   },
   "teams": {
     "leaveConfirm": "Aksesmu ke tim akan dicabut.",
@@ -2411,7 +2408,9 @@
     "provenanceEmpty": "Belum ada tautan riwayat generasi AI atau render.",
     "queuedNotice": "Pekerjaan Lip Sync masuk antrean! Pantau di halaman Pekerjaan.",
     "errorGeneric": "Gagal memulai pekerjaan Lip Sync.",
-    "providerConsentLabel": "Saya setuju mengirim teks/media terpilih ke provider AI aktif untuk diproses."
+    "contentPolicyViolation": "Permintaan Lip Sync ini tidak lolos pemeriksaan keamanan dan kebijakan provenance sintetis.",
+    "moderationUnavailable": "Pemeriksaan keamanan konten sedang tidak tersedia. Coba lagi sebentar.",
+    "providerConsentLabel": "Saya menyetujui pemeriksaan keamanan oleh Dodo Payments dan pemrosesan media terpilih oleh penyedia AI."
   },
   "currencySelector": {
     "regularMonthly": "Harga bulanan reguler",

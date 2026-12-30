@@ -161,9 +161,9 @@ export async function createUniverse(ownerId: string, input: z.infer<typeof univ
             and(eq(projectTemplates.scope, "global"), eq(projectTemplates.published, true)),
             and(eq(projectTemplates.scope, "personal"), eq(projectTemplates.ownerUserId, ownerId)),
             sql`EXISTS (
-              SELECT 1 FROM marketplace_purchases mp
-              INNER JOIN marketplace_listings ml ON ml.id = mp.listing_id
-              WHERE ml.template_id = ${projectTemplates.id} AND mp.buyer_user_id = ${ownerId}
+              SELECT 1 FROM community_template_unlocks mp
+              INNER JOIN community_template_listings ml ON ml.id = mp.listing_id
+              WHERE ml.template_id = ${projectTemplates.id} AND mp.member_user_id = ${ownerId}
             )`,
           ),
         )).limit(1);
@@ -173,7 +173,7 @@ export async function createUniverse(ownerId: string, input: z.infer<typeof univ
           sourceTemplateOrigin = "global_template";
           sourceTemplateId = foundTemplate.id;
         } else if (foundTemplate.ownerUserId !== ownerId) {
-          sourceTemplateOrigin = "marketplace_template";
+          sourceTemplateOrigin = "community_template";
           sourceTemplateId = foundTemplate.id;
         } else {
           sourceTemplateOrigin = foundTemplate.sourceTemplateOrigin;

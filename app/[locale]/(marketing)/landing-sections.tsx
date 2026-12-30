@@ -1,3 +1,5 @@
+import { modelPermittedByContentPolicy } from "@/modules/generation/content-policy";
+import { paymentAvailable } from "@/lib/config";
 import { formatExportDuration } from "@/modules/plans/pricing-display";
 import { Cormorant_Garamond } from "next/font/google";
 import Image from "next/image";
@@ -114,7 +116,7 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
     });
     const allowedEntries = (limits.allowedModelCodes ?? [])
       .map((m) => getModelRegistryEntry(m))
-      .filter((e): e is NonNullable<typeof e> => Boolean(e));
+      .filter((e): e is NonNullable<typeof e> => e !== undefined && modelPermittedByContentPolicy(e.code, true));
     const countByKind = (kind: string) => allowedEntries.filter((e) => e.kind === kind).length;
     const ctaHref = code === "explorer"
       ? signUp
@@ -130,6 +132,8 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
       monthlyPrice: priceCents ? format.number(monthlyDisplay.amount, monthlyDisplay.numberOptions) : t("free"),
       annualMonthlyPrice: priceCents ? format.number(annualMonthlyDisplay.amount, annualMonthlyDisplay.numberOptions) : t("free"),
       annualTotalLabel: format.number(annualTotalDisplay.amount, annualTotalDisplay.options),
+      monthlyUsdRef: isId && priceCents ? `$${(priceCents / 100).toFixed(2)} USD / bulan` : null,
+      annualUsdRef: isId && annualCents ? `$${(annualCents / 100).toFixed(2)} USD / tahun` : null,
       perMonth: plans.perMonth,
       billedAnnuallyLabel: isId ? "Ditagih tahunan" : "Billed annually",
       recommendedLabel: plans.recommended,
@@ -164,7 +168,7 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
             <p className={styles.label}>{plans.label}</p>
             <h2 className={styles.display} id="pricing-title">{plans.title}</h2>
           </div>
-          <p className={styles.introCopy}>{plans.preview}</p>
+          <p className={styles.introCopy}>{plans.preview} {!paymentAvailable() && plans.checkoutPending}</p>
         </div>
         <PricingCardsClient
           annualLabel={isId ? "Tahunan" : "Annual"}

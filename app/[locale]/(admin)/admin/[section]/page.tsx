@@ -25,7 +25,7 @@ import { getAdminAnalytics, type AnalyticsRange } from "@/modules/admin/analytic
 import { getAdminAiProvidersOverview } from "@/modules/admin/ai-providers";
 import { getDatabase } from "@/db/client";
 import { getPaymentProviderMode, paymentAvailable } from "@/lib/config";
-import { listPendingMarketplaceModerationPage } from "@/modules/marketplace/service";
+import { listPendingTemplateLibraryModerationPage } from "@/modules/template-library/service";
 import { portfolioModerationQueuePage } from "@/modules/portfolio/service";
 import { listAccountReferrals, listAdminFlaggedReferrals } from "@/modules/referral/service";
 import { listAdminSourceUniverses, listAdminTemplates } from "@/modules/universe/templates";
@@ -38,7 +38,7 @@ import { PlanCatalogControls } from "../catalog-controls";
 import { ModelSettings } from "../model-settings";
 import { AdminHeading } from "../admin-ui";
 import styles from "../admin.module.css";
-import { MarketplaceModeration } from "../marketplace-moderation";
+import { TemplateLibraryModeration } from "../template-library-moderation";
 import { PortfolioModeration } from "../portfolio-moderation";
 import { SupportChatMonitor } from "../support-chat-monitor";
 import { AdminTicketsConsole } from "../tickets-console";
@@ -62,7 +62,7 @@ export default async function AdminSectionPage({ params, searchParams }: {
   params: Promise<{ section: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const [{ section }, locale, { admin, portfolio, marketplace }] = await Promise.all([params, getLocale(), getMessages()]);
+  const [{ section }, locale, { admin, portfolio, templateLibrary }] = await Promise.all([params, getLocale(), getMessages()]);
   const account = await requireAdminAccount(locale);
   if (account.mustChangePassword) redirect(`/${locale}/admin`);
 
@@ -368,11 +368,11 @@ export default async function AdminSectionPage({ params, searchParams }: {
       const search = await searchParams;
       const commentsPage = parsePageParam(search.page, 1);
       const reportsPage = parsePageParam(search.reportsPage, 1);
-      const marketplacePage = parsePageParam(search.marketplacePage, 1);
-      const pendingOnly = singleParam(search.marketplaceStatus) !== "all";
-      const [portfolioQueue, marketplaceQueue] = await Promise.all([
+      const templateLibraryPage = parsePageParam(search.templateLibraryPage, 1);
+      const pendingOnly = singleParam(search.templateLibraryStatus) !== "all";
+      const [portfolioQueue, templateLibraryQueue] = await Promise.all([
         portfolioModerationQueuePage({ commentsPage, reportsPage, limit: 20 }),
-        listPendingMarketplaceModerationPage(marketplacePage, pendingOnly, 24),
+        listPendingTemplateLibraryModerationPage(templateLibraryPage, pendingOnly, 24),
       ]);
       return (
         <div className={styles.pageStack}>
@@ -407,14 +407,14 @@ export default async function AdminSectionPage({ params, searchParams }: {
               copy={portfolio}
             />
           </Suspense>
-          <MarketplaceModeration
-            copy={marketplace}
-            items={marketplaceQueue.items}
+          <TemplateLibraryModeration
+            copy={templateLibrary}
+            items={templateLibraryQueue.items}
             pagination={{
-              page: marketplaceQueue.page,
-              totalPages: marketplaceQueue.totalPages,
-              total: marketplaceQueue.total,
-              limit: marketplaceQueue.limit,
+              page: templateLibraryQueue.page,
+              totalPages: templateLibraryQueue.totalPages,
+              total: templateLibraryQueue.total,
+              limit: templateLibraryQueue.limit,
             }}
             pendingOnly={pendingOnly}
           />

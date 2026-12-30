@@ -40,7 +40,7 @@ export function dodoClient(mode = dodoMode(), options?: { requireWebhookKey?: bo
     bearerToken: apiKey,
     ...(webhookKey ? { webhookKey } : {}),
     environment: mode === "test" ? "test_mode" : "live_mode",
-    maxRetries: 1,
+    maxRetries: 2,
     timeout: 15_000,
   });
   if (cachedDodoClients.size >= 8) {

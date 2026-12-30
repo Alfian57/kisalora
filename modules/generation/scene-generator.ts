@@ -37,6 +37,7 @@ import { llmBudgetQuote } from "./budget";
 import { getEffectiveProviderConfig } from "./providers/config-store";
 import { submitJob } from "./service";
 import { assertSafeGenerationInputs } from "./safety";
+import { moderationMode } from "./moderation";
 import { sceneTaskSchema, type GroundedContext } from "./scene-task";
 import { getModelRegistryEntry } from "./model-registry";
 import { getLlmProviderMode } from "./providers/llm";
@@ -79,6 +80,7 @@ export async function quoteGeneratedScene(
 
   const now = new Date();
   const llmMode = getLlmProviderMode();
+  moderationMode(llmMode !== "mock");
   if (llmMode !== "mock" && !input.providerProcessingAccepted) {
     throw new ApiError(422, "PROVIDER_CONSENT_REQUIRED", "errors.providerConsentRequired");
   }

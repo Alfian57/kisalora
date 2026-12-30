@@ -3,7 +3,7 @@ import { and, count, desc, eq, gt, isNull } from "drizzle-orm";
 import { getLocale, getMessages } from "next-intl/server";
 import styles from "@/app/workspace.module.css";
 import { getDatabase } from "@/db/client";
-import { exportJobs, marketplaceListings, mockSubscriptions, plans } from "@/db/schema";
+import { exportJobs, communityTemplateListings, mockSubscriptions, plans } from "@/db/schema";
 import { requireAccount } from "@/lib/auth/session";
 import { userAvatarUrl } from "@/modules/asset/avatar";
 import { listMcpTokens, type McpTokenSummary } from "@/modules/mcp/tokens";
@@ -51,8 +51,8 @@ export default async function SettingsPage() {
       .where(and(eq(mockSubscriptions.ownerUserId, account.id), isNull(mockSubscriptions.endedAt))),
     db
       .select({ total: count() })
-      .from(marketplaceListings)
-      .where(and(eq(marketplaceListings.sellerUserId, account.id), gt(marketplaceListings.purchaseCount, 0))),
+      .from(communityTemplateListings)
+      .where(and(eq(communityTemplateListings.creatorUserId, account.id), gt(communityTemplateListings.unlockCount, 0))),
   ]);
   const activePaidSub = activeSubs.find((sub) => sub.planCode !== "explorer" && !sub.cancelAtPeriodEnd) ?? null;
   const soldListingsCount = Number(soldListings?.total ?? 0);

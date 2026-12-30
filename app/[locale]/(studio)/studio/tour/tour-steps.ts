@@ -62,8 +62,8 @@ export const tourSteps: Record<TourId, readonly TourStep[]> = {
       placement: "right",
       titleEn: "Workspace Tools & Community",
       titleId: "Alat Ruang Kerja & Komunitas",
-      bodyEn: "Access your Creator Portfolio, Marketplace, Team Workspaces, Jobs Queue, MCP Setup, Credit Referrals, and Support Tickets.",
-      bodyId: "Akses Portofolio Kreator, Marketplace, Ruang Kerja Tim, Antrean Proses, Pengaturan MCP, Referral Kredit, dan Tiket Dukungan.",
+      bodyEn: "Access your Creator Portfolio, Creator Template Library, Team Workspaces, Jobs Queue, MCP Setup, Credit Referrals, and Support Tickets.",
+      bodyId: "Akses Portofolio Kreator, Katalog Template Kreator, Ruang Kerja Tim, Antrean Proses, Pengaturan MCP, Referral Kredit, dan Tiket Dukungan.",
     },
     {
       id: "studio-credits",

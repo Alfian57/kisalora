@@ -7,7 +7,7 @@ import {
   exportJobs,
   generationJobs,
   generationQuotes,
-  marketplaceListings,
+  communityTemplateListings,
   mockSubscriptions,
   projectTemplates,
   referrals,
@@ -23,12 +23,12 @@ import { createCheckout, simulateCheckout } from "@/modules/billing/service";
 import { grantCredit } from "@/modules/credit/ledger";
 import { cancelExportJob, enqueueExportJob } from "@/modules/export/jobs";
 import {
-  listMarketplaceListings,
-  moderateMarketplaceListing,
-  publishMarketplaceListing,
-  purchaseMarketplaceListing,
-  updateMarketplaceListing,
-} from "@/modules/marketplace/service";
+  listTemplateLibraryListings,
+  moderateTemplateLibraryListing,
+  publishTemplateLibraryListing,
+  unlockTemplateLibraryListing,
+  updateTemplateLibraryListing,
+} from "@/modules/template-library/service";
 import {
   listPublishedPortfolios,
   publicPortfolio,
@@ -132,7 +132,7 @@ import * as accountExportRoute from "@/app/api/v1/account/export/route";
 import * as exportDetailRoute from "@/app/api/v1/exports/[id]/route";
 import * as portableLegacyRoute from "@/app/api/v1/universes/[id]/exports/portable/route";
 
-describe("Stage 3 Integration: Account, Marketplace, Teams, Ops & Support Flows (FLOW-007, 009-012, 014-016)", () => {
+describe("Stage 3 Integration: Account, TemplateLibrary, Teams, Ops & Support Flows (FLOW-007, 009-012, 014-016)", () => {
   let setup: Awaited<ReturnType<typeof startTestDatabase>>;
   let adminUser: NonNullable<MockSessionAccount>;
 
@@ -212,7 +212,7 @@ describe("Stage 3 Integration: Account, Marketplace, Teams, Ops & Support Flows 
     expect(ok.status).toBe(200);
   });
 
-  it("FLOW-009: banning excludes user from public portfolio, marketplace & referrals; permanent ban cancels active jobs & sub; banned user retains GDPR/billing self-service only", async () => {
+  it("FLOW-009: banning excludes user from public portfolio, templateLibrary & referrals; permanent ban cancels active jobs & sub; banned user retains GDPR/billing self-service only", async () => {
     const creator = await fixture(setup.db);
     const buyer = await fixture(setup.db);
     const referee = await fixture(setup.db);
@@ -222,7 +222,7 @@ describe("Stage 3 Integration: Account, Marketplace, Teams, Ops & Support Flows 
       await grantCredit(tx, buyer.account.id, "TOPUP", `ban-buyer-${buyer.account.id}`, 100, null, "mock");
     });
 
-    // Public portfolio + approved marketplace listing + active referral code
+    // Public portfolio + approved templateLibrary listing + active referral code
     const u = await createUniverse(creator.account.id, {
       name: "Banned World",
       description: "Will be hidden on ban",
@@ -271,14 +271,14 @@ describe("Stage 3 Integration: Account, Marketplace, Teams, Ops & Support Flows 
         },
       })
       .returning();
-    const listing = await publishMarketplaceListing(creator.account.id, {
+    const listing = await publishTemplateLibraryListing(creator.account.id, {
       templateId: tpl!.id,
       title: "Banned Seller Listing",
       summary: "Public before ban",
       category: "starter",
-      priceCredits: 10,
+
     });
-    await moderateMarketplaceListing(adminUser.id, listing.id, { decision: "approve" });
+    await moderateTemplateLibraryListing(adminUser.id, listing.id, { decision: "approve" });
 
     const refCode = await ensureUserReferralCode(setup.db, creator.account.id, "Creator");
     expect(await lookupActiveReferralCode(setup.db, refCode)).not.toBeNull();
@@ -351,11 +351,11 @@ describe("Stage 3 Integration: Account, Marketplace, Teams, Ops & Support Flows 
     const publishedList = await listPublishedPortfolios({ viewerId: buyer.account.id });
     expect(publishedList.items.map((p) => p.slug)).not.toContain(slug);
 
-    // Marketplace catalog & purchase exclude banned seller
-    const catalog = await listMarketplaceListings({});
+    // TemplateLibrary catalog & purchase exclude banned seller
+    const catalog = await listTemplateLibraryListings({});
     expect(catalog.map((l) => l.id)).not.toContain(listing.id);
     await expect(
-      purchaseMarketplaceListing(buyer.account.id, listing.id, `ban-buy-${randomUUID()}`),
+      unlockTemplateLibraryListing(buyer.account.id, listing.id),
     ).rejects.toMatchObject({ status: 404 });
 
     // Referrals exclude banned referrer
@@ -440,7 +440,7 @@ describe("Stage 3 Integration: Account, Marketplace, Teams, Ops & Support Flows 
     expect(matured).toBe(0);
   });
 
-  it("FLOW-010: updateMarketplaceListing clears summary to empty string, resets APPROVED -> PENDING_REVIEW, and clears moderationNote", async () => {
+  it("FLOW-010: updateTemplateLibraryListing clears summary to empty string, resets APPROVED -> PENDING_REVIEW, and clears moderationNote", async () => {
     const seller = await fixture(setup.db);
     const [tpl] = await setup.db
       .insert(projectTemplates)
@@ -476,19 +476,19 @@ describe("Stage 3 Integration: Account, Marketplace, Teams, Ops & Support Flows 
       })
       .returning();
 
-    const listing = await publishMarketplaceListing(seller.account.id, {
+    const listing = await publishTemplateLibraryListing(seller.account.id, {
       templateId: tpl!.id,
       title: "Original Title",
       summary: "Original summary text",
       category: "starter",
-      priceCredits: 5,
+
     });
-    await moderateMarketplaceListing(adminUser.id, listing.id, {
+    await moderateTemplateLibraryListing(adminUser.id, listing.id, {
       decision: "approve",
       note: "Looks good initially",
     });
 
-    const updated = await updateMarketplaceListing(seller.account.id, listing.id, {
+    const updated = await updateTemplateLibraryListing(seller.account.id, listing.id, {
       title: "Revised Title",
       summary: "",
     });
@@ -496,9 +496,9 @@ describe("Stage 3 Integration: Account, Marketplace, Teams, Ops & Support Flows 
     expect(updated.status).toBe("PENDING_REVIEW");
 
     const [row] = await setup.db
-      .select({ moderationNote: marketplaceListings.moderationNote, status: marketplaceListings.status })
-      .from(marketplaceListings)
-      .where(eq(marketplaceListings.id, listing.id));
+      .select({ moderationNote: communityTemplateListings.moderationNote, status: communityTemplateListings.status })
+      .from(communityTemplateListings)
+      .where(eq(communityTemplateListings.id, listing.id));
     expect(row?.moderationNote).toBeNull();
     expect(row?.status).toBe("PENDING_REVIEW");
   });

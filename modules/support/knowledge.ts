@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import enMessages from "@/messages/en.json";
 import idMessages from "@/messages/id.json";
 import { getDatabase } from "@/db/client";
+import { modelPermittedByContentPolicy } from "@/modules/generation/content-policy";
 import { listModels } from "@/modules/generation/service";
 import { activePlanCatalog } from "@/modules/plans/service";
 import { PERMANENT_VOUCHER_CODE } from "@/modules/billing/vouchers";
@@ -73,11 +74,10 @@ export const ALLOWED_SUPPORT_HREFS: ReadonlySet<string> = new Set([
  * never leaks into customer-facing replies.
  */
 const INTERNAL_SECTION_HEADING_PATTERN =
-  /\b(implemented|guardrail|schema|migration|acceptance|contract|ledger\s+table|append-only\s+ledger|webhook|idempotency|margin|unit\s+economics|cost\s+ceiling|admin-managed|reconciliation|database|api\s+endpoint|rate\s+limit|outbox|worker|business\s+model|product\s+success\s+metrics|payment\s+provider\s+decision|entitlement\s+mechanics|operational\s+protection|reservation\s+transaction|export\s+and\s+backup|generation\s+provider\s+abstraction|job\s+lifecycle|data\s+transmission)\b/i;
+  /\b(implemented|guardrail|schema|migration|acceptance|contract|ledger\s+table|append-only\s+ledger|webhook|idempotency|margin|unit\s+economics|cost\s+ceiling|admin-managed|reconciliation|database|api\s+endpoint|rate\s+limit|outbox|worker|business\s+model|product\s+success\s+metrics|payment\s+provider\s+decision|entitlement\s+mechanics|operational\s+protection|reservation\s+transaction|export\s+and\s+backup|generation\s+provider\s+abstraction|job\s+lifecycle|data\s+transmission|dodo\s+catalogue\s+provisioning|dodo\s+content\s+safety|ai\s+credit\s+catalog|lifecycle)\b/i;
 
 const PUBLIC_CHAT_EXCLUDED_MODELS: ReadonlySet<string> = new Set([
   "audio-voice-changer",
-  "audio-voice-design",
   "audio-dubbing",
   "video-lipsync",
 ]);
@@ -247,7 +247,7 @@ function staticFeatureChunks(): SupportChunk[] {
       id: "feature:safety:en",
       title: "AI Safety, Non-Impersonation & Acceptable Use",
       source: "Acceptable Use",
-      text: "Kisalora runs automated pre-generation safety screening and strictly prohibits NSFW/adult content, CSAM, deepfakes, face-swapping, raw voice cloning, real-person or celebrity impersonation, unauthorized scraping, and IP infringement. Voice and storytelling tools are designed strictly for original fictional productions.",
+      text: "Kisalora runs automated pre-generation safety screening and strictly prohibits NSFW/adult content, CSAM, deepfakes, face-swapping, raw voice cloning, real-person or celebrity impersonation, unauthorized scraping, and IP infringement. Voice tools are for fictional production. Live Voice Changer, Dubbing and Lip Sync remain locked pending approval and require synthetic provenance.",
       href: "/en/acceptable-use",
       locale: "en",
       topic: "privacy",
@@ -257,7 +257,7 @@ function staticFeatureChunks(): SupportChunk[] {
       id: "feature:safety:id",
       title: "Keamanan AI, Larangan Impersonasi & Aturan Penggunaan",
       source: "Aturan Penggunaan",
-      text: "Kisalora menerapkan penyaringan keamanan otomatis sebelum generasi dan melarang keras konten NSFW/dewasa, CSAM, deepfake, face-swap, kloning suara mentah, peniruan orang nyata atau tokoh publik, scraping tanpa izin, serta pelanggaran hak cipta. Fitur suara dan produksi cerita diperuntukkan khusus bagi karya fiksi orisinal.",
+      text: "Kisalora menerapkan penyaringan keamanan otomatis sebelum generasi dan melarang keras konten NSFW/dewasa, CSAM, deepfake, face-swap, kloning suara mentah, peniruan orang nyata atau tokoh publik, scraping tanpa izin, serta pelanggaran hak cipta. Fitur suara diperuntukkan bagi cerita fiksi. Voice Changer, Dubbing, dan Lip Sync terkunci di produksi hingga persetujuan dan memerlukan provenance sintetis.",
       href: "/id/acceptable-use",
       locale: "id",
       topic: "privacy",
@@ -265,9 +265,9 @@ function staticFeatureChunks(): SupportChunk[] {
     },
     {
       id: "feature:templates:en",
-      title: "Creator Template Library (Closed-Loop Credits)",
+      title: "Creator Template Library (Free Community Templates)",
       source: "Studio Templates",
-      text: "Kisalora is a first-party SaaS studio. Inside Studio, creators can browse moderated community starter templates using closed-loop, non-cashable in-app credits only. Kisalora never processes third-party real-money sales or cash payouts.",
+      text: "Kisalora is a first-party SaaS studio. Inside Studio, creators can publish and unlock moderated community templates for free. Template sharing does not use credits, payments, or creator payouts.",
       href: "/en/terms",
       locale: "en",
       topic: "workflow",
@@ -275,9 +275,9 @@ function staticFeatureChunks(): SupportChunk[] {
     },
     {
       id: "feature:templates:id",
-      title: "Pustaka Template Komunitas (Kredit Tertutup)",
+      title: "Pustaka Template Komunitas Gratis",
       source: "Template Studio",
-      text: "Kisalora adalah platform SaaS pihak pertama. Di dalam Studio, kreator dapat membuka template starter komunitas yang telah dimoderasi hanya dengan kredit dalam aplikasi sistem tertutup yang tidak dapat diuangkan. Kisalora tidak memproses transaksi uang tunai pihak ketiga maupun pencairan dana.",
+      text: "Kisalora adalah platform SaaS pihak pertama. Di Studio, kreator dapat menerbitkan dan membuka template komunitas yang telah dimoderasi secara gratis, tanpa penggunaan kredit, pembayaran, atau pencairan kreator.",
       href: "/id/terms",
       locale: "id",
       topic: "workflow",
@@ -460,7 +460,9 @@ async function loadPublicCatalogChunks(): Promise<SupportChunk[]> {
       const planName = plan.code.charAt(0).toUpperCase() + plan.code.slice(1);
       const priceEn = plan.priceCents === 0 ? "Free" : `$${(plan.priceCents / 100).toFixed(2)}/mo`;
       const priceId = plan.priceCents === 0 ? "Gratis" : `$${(plan.priceCents / 100).toFixed(2)}/bulan`;
-      const modelCount = plan.limits.allowedModelCodes?.length ?? 0;
+      const modelCount = (plan.limits.allowedModelCodes ?? [])
+        .filter((code) => modelPermittedByContentPolicy(code, true))
+        .length;
 
       const renderDurationEn = plan.limits.maxRenderSeconds === null ? "unlimited duration" : `up to ${plan.limits.maxRenderSeconds}s`;
       const renderDurationId = plan.limits.maxRenderSeconds === null ? "durasi tanpa batas" : `maks ${plan.limits.maxRenderSeconds} dtk`;

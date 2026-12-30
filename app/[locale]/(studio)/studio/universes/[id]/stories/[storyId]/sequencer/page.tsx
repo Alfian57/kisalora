@@ -1,6 +1,7 @@
+import { modelPermittedByContentPolicy } from "@/modules/generation/content-policy";
 import { notFound } from "next/navigation";
 import { getDatabase } from "@/db/client";
-import { getGenerationProviderMode } from "@/lib/config";
+import { generationAvailable, getGenerationProviderMode } from "@/lib/config";
 import { ApiError } from "@/lib/http";
 import { parsePageParam } from "@/lib/pagination";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
@@ -90,6 +91,7 @@ export default async function SequencerPage({ params, searchParams }:
       planCode={plan.code}
       aiLimits={limits}
       aiProvider={aiProvider}
+      restrictedMediaAllowed={generationAvailable() && modelPermittedByContentPolicy("video-lipsync", aiProvider === "live")}
       initial={{ ...timeline, checkpoints: timeline.checkpoints.map((entry) => ({
         ...entry, createdAt: entry.createdAt.toISOString(),
       })) }} />

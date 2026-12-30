@@ -210,10 +210,9 @@ export const captionTaskSchema = z.object({
   composition: compositionSchema, endpoint: z.string(),
 });
 
-export async function executeCaptionTask(db: Database, quote: typeof generationQuotes.$inferSelect, _providerRequest?: {
+export async function executeCaptionTask(db: Database, quote: typeof generationQuotes.$inferSelect, providerRequest?: {
   requestId: string | null; endpoint: string | null; onSubmitted: (requestId: string, endpoint: string) => Promise<void>;
 }) {
-  void _providerRequest;
   const task = captionTaskSchema.parse(quote.taskInput);
   const { input, composition } = task;
   const selection = selectTargetAudioClips(composition, input);
@@ -227,6 +226,7 @@ export async function executeCaptionTask(db: Database, quote: typeof generationQ
   if (provider === "elevenlabs") {
     const mixed = await extractMixedAudioToMp3(selection, new Map(assets.map((asset) => [asset.id, asset])));
     try {
+      await providerRequest?.onSubmitted?.(`scribe:${quote.id}`, task.endpoint);
       const result = await transcribeElevenLabsScribe(db, { audioPath: mixed.mp3Path, mime: "audio/mpeg", language: input.language });
       words = result.words.length ? result.words : tokenizeToWords(result.text, 0, selection.durationMs);
     } finally { await rm(mixed.folder, { recursive: true, force: true }); }

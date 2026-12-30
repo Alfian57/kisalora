@@ -7,7 +7,7 @@ export const CacheTag = {
   aiProvider: (provider: string) => `ai-provider:${provider.trim().toLowerCase()}`,
   supportSettings: "support-settings",
   globalTemplates: "templates:global",
-  marketplace: "marketplace",
+  templateLibrary: "templateLibrary",
   portfolioCreator: (slug: string) => `portfolio:creator:${slug.trim().toLowerCase()}`,
   portfolioEntry: (creatorSlug: string, projectSlug: string) =>
     `portfolio:entry:${creatorSlug.trim().toLowerCase()}:${projectSlug.trim().toLowerCase()}`,

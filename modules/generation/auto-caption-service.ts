@@ -16,6 +16,7 @@ import { compositionSchema } from "@/modules/timeline/composition";
 import { budgetQuoteForProvider } from "./budget";
 import { getEffectiveProviderConfig } from "./providers/config-store";
 import { getModelRegistryEntry } from "./model-registry";
+import { moderationMode } from "./moderation";
 import { captionResultSchema } from "./caption-contracts";
 import { assetFields, captionTaskSchema, hasAudio, selectTargetAudioClips, type AutoCaptionInput } from "./caption-task";
 import { submitJob } from "./service";
@@ -26,6 +27,7 @@ export async function quoteAutoCaption(ownerId: string, storyId: string, input: 
   if (!generationAvailable()) throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
   const db = getDatabase();
   const provider = getGenerationProviderMode() === "live" ? "elevenlabs" as const : "mock" as const;
+  moderationMode(provider === "elevenlabs");
   const registry = getModelRegistryEntry("audio-scribe");
   const now = new Date();
 

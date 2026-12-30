@@ -50,6 +50,8 @@ import { castIds, type ContinuityWarning } from "@/modules/story/production";
 import { acknowledgeShotQuote, shotContinuity } from "@/modules/story/continuity";
 import { videoPreflight } from "./video-preflight";
 import { assertSafeGenerationInputs } from "./safety";
+import { assertModelContentPolicy, assertRestrictedMediaInputs, assertPermittedVoiceIds, modelPermittedByContentPolicy } from "./content-policy";
+import { moderationMode } from "./moderation";
 import { captionTaskSchema } from "./caption-task";
 import {
   budgetQuoteForProvider,
@@ -242,6 +244,9 @@ export async function getGenerationWorkspaceStatus(
   const workerOnline = Boolean(lastSeen && now.getTime() - lastSeen.getTime() < 30_000);
   return {
     available: generationAvailable(),
+    restrictedMediaAllowed: enrichedModels.some(
+      (model) => model.code === "audio-dubbing" || model.code === "audio-voice-changer",
+    ),
     providerMode: getGenerationProviderMode(),
     workerOnline,
     workerLastSeenAt: lastSeen ? lastSeen.toISOString() : null,
@@ -269,6 +274,7 @@ export async function listModels(db: Database): Promise<PublicModelEntry[]> {
     const kind = (row.kind || registry.kind) as ModelKind;
     const providerKey = (row.provider || registry.provider) as ActiveAiProvider;
     const isLiveForKind = kind === "llm" ? llmMode === "live" : mode === "live";
+    if (!modelPermittedByContentPolicy(row.code, isLiveForKind)) return [];
     if (isLiveForKind && enabledProviders.get(providerKey) === false) return [];
     if (isLiveForKind && kind !== "llm" && !configuredModelCost(row.code, row.estimatedCostMicroUsd)) return [];
     const capabilities: ModelCapabilities = {
@@ -417,6 +423,8 @@ export async function createQuote(
     input.parameters.prompt,
     input.parameters.text,
     input.parameters.voiceDescription,
+    input.parameters.sampleText,
+    input.parameters.lyricsText,
     input.parameters.negativePrompt,
     ...(input.parameters.dialogueInputs?.map((d) => d.text) ?? []),
   ]);
@@ -579,6 +587,7 @@ export async function createQuote(
     const targetProvider = (catalogModel.provider || registry.provider) as ActiveAiProvider;
     const isLiveKind = input.kind === "llm" ? getLlmProviderMode() === "live" : mode === "live";
     const quoteProviderMode: "mock" | ActiveAiProvider = isLiveKind ? targetProvider : "mock";
+    assertModelContentPolicy(input.modelCode, isLiveKind);
     let providerCfgMaxJob: number | null = null;
     if (isLiveKind) {
       const providerCfg = await getEffectiveProviderConfig(tx, targetProvider);
@@ -588,6 +597,13 @@ export async function createQuote(
         throw new ApiError(422, "PROVIDER_CONSENT_REQUIRED", "errors.providerConsentRequired");
       }
     }
+    moderationMode(isLiveKind);
+    await assertRestrictedMediaInputs(tx, ownerId, input.universeId, input.modelCode, [
+      ...uniqueRefIds, ...[endReferenceId, audioReferenceId, videoReferenceId].filter((id): id is string => Boolean(id)),
+      ...extraVideoRefIds, ...extraAudioRefIds,
+    ], isLiveKind, input.kind === "video" && Boolean(audioReferenceId || videoReferenceId || extraAudioRefIds.length || extraVideoRefIds.length));
+    await assertPermittedVoiceIds(tx, input.universeId, [input.parameters.voiceProfileCode,
+      ...(input.parameters.dialogueInputs?.map((line) => line.voiceId) ?? [])], isLiveKind);
 
     const mergedCapabilities: ModelCapabilities = {
       ...registry.capabilities,
@@ -874,7 +890,7 @@ export async function createQuote(
     const excludeWelcome = input.kind === "video" && !mergedCapabilities.allowWelcomeCredits;
     const available = purchasedOnly
       ? balances.grants
-          .filter((grant) => grant.source === "TOPUP" || grant.source === "MARKETPLACE")
+          .filter((grant) => grant.source === "TOPUP")
           .reduce((total, grant) => total + grant.available, 0)
       : excludeWelcome
         ? balances.grants.filter((grant) => grant.source !== "WELCOME").reduce((total, grant) => total + grant.available, 0)
@@ -1097,6 +1113,14 @@ export async function submitJob(
         ? [quote.referenceId]
         : [];
     const refIds = quote.endReferenceId ? [...new Set([...baseRefs, quote.endReferenceId])] : baseRefs;
+    const live = quote.providerMode !== "mock";
+    moderationMode(live);
+    await assertRestrictedMediaInputs(tx, ownerId, quote.universeId, quote.modelCode, [
+      ...refIds, ...[quote.audioReferenceId, quote.videoReferenceId].filter((id): id is string => Boolean(id)),
+      ...(quote.parameters.videoReferenceIds ?? []), ...(quote.parameters.audioReferenceIds ?? []),
+    ], live, quote.kind === "video" && Boolean(quote.audioReferenceId || quote.videoReferenceId || quote.parameters.audioReferenceIds?.length || quote.parameters.videoReferenceIds?.length));
+    await assertPermittedVoiceIds(tx, quote.universeId, [quote.parameters.voiceProfileCode,
+      ...(quote.parameters.dialogueInputs?.map((line) => line.voiceId) ?? [])], live);
     await requireGenerationProject(
       tx,
       ownerId,

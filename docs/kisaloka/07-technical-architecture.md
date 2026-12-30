@@ -39,7 +39,7 @@ app/
   api/v1/...
   api/webhooks/...
 components/{ui,layout,shared}/
-modules/{account,admin,ai,asset,billing,credit,export,generation,history,marketplace,mcp,plans,portfolio,referral,render,story,support,teams,timeline,universe,voice,world}/
+modules/{account,admin,ai,asset,billing,credit,export,generation,history,template-library,mcp,plans,portfolio,referral,render,story,support,teams,timeline,universe,voice,world}/
 lib/{auth,cache,crypto,net,ui,api-error.ts,config.ts,http.ts,logger.ts,maintenance.ts,rate-limit.ts,seo.ts}
 db/{schema,migrations,seeders}/
 workers/
@@ -98,8 +98,14 @@ ALIBABA_MODEL_STUDIO_REGION=ap-southeast-1
 ALIBABA_DAILY_BUDGET_MICRO_USD=
 ALIBABA_MONTHLY_BUDGET_MICRO_USD=
 PAYMENT_PROVIDER_MODE=mock
-DODO_PAYMENTS_API_KEY=
-DODO_WEBHOOK_SECRET=
+DODO_PAYMENTS_API_KEY_TEST=
+DODO_PAYMENTS_WEBHOOK_KEY_TEST=
+DODO_BUSINESS_ID_TEST=
+DODO_PAYMENTS_API_KEY_LIVE=
+DODO_PAYMENTS_WEBHOOK_KEY_LIVE=
+DODO_BUSINESS_ID_LIVE=
+DODO_MODERATION_MODE=off
+DODO_RESTRICTED_MEDIA_APPROVED=false
 MAIL_TRANSPORT=smtp
 SMTP_HOST=
 SMTP_PORT=

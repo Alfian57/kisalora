@@ -8,10 +8,10 @@ import workspace from "@/app/workspace.module.css";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
 import type messages from "@/messages/en.json";
 import { AdminEmpty, AdminStatus } from "./admin-ui";
-import { MarketplaceInspectDialog, originLabel, type ModerationItem } from "./marketplace-inspect-dialog";
+import { TemplateLibraryInspectDialog, originLabel, type ModerationItem } from "./template-library-inspect-dialog";
 import styles from "./admin.module.css";
 
-type MarketplaceCopy = typeof messages.marketplace;
+type TemplateLibraryCopy = typeof messages.templateLibrary;
 
 function listingStatusTone(status: string): "success" | "warning" | "danger" | "neutral" {
   const upper = status.toUpperCase();
@@ -21,7 +21,7 @@ function listingStatusTone(status: string): "success" | "warning" | "danger" | "
   return "neutral";
 }
 
-function listingStatusLabel(status: string, copy: MarketplaceCopy): string {
+function listingStatusLabel(status: string, copy: TemplateLibraryCopy): string {
   switch (status.toUpperCase()) {
     case "APPROVED":
     case "PUBLISHED":
@@ -38,13 +38,13 @@ function listingStatusLabel(status: string, copy: MarketplaceCopy): string {
   }
 }
 
-export function MarketplaceModeration({
+export function TemplateLibraryModeration({
   copy,
   items,
   pagination,
   pendingOnly,
 }: {
-  copy: MarketplaceCopy;
+  copy: TemplateLibraryCopy;
   items: ModerationItem[];
   pagination: { page: number; totalPages: number; total: number; limit: number };
   pendingOnly: boolean;
@@ -58,7 +58,7 @@ export function MarketplaceModeration({
     setBusyId(id);
     setFeedback(null);
     try {
-      const response = await fetch(`/api/v1/admin/marketplace/${id}`, {
+      const response = await fetch(`/api/v1/admin/template-library/${id}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(note ? { decision, note } : { decision }),
@@ -87,20 +87,20 @@ export function MarketplaceModeration({
   }
 
   return (
-    <section aria-labelledby="marketplace-moderation-title" className={styles.sectionStack}>
+    <section aria-labelledby="template-library-moderation-title" className={styles.sectionStack}>
       <header className={styles.toolbarRow}>
-        <h2 id="marketplace-moderation-title" className={styles.sectionTitle}>
+        <h2 id="template-library-moderation-title" className={styles.sectionTitle}>
           {copy.moderationTitle}
         </h2>
         <div className={styles.reviewTabs} role="navigation" aria-label={copy.moderationTitle}>
           <BrowseLink
-            changes={{ marketplaceStatus: null, marketplacePage: null }}
+            changes={{ templateLibraryStatus: null, templateLibraryPage: null }}
             aria-current={pendingOnly ? "page" : undefined}
           >
             {copy.pendingOnly}
           </BrowseLink>
           <BrowseLink
-            changes={{ marketplaceStatus: "all", marketplacePage: null }}
+            changes={{ templateLibraryStatus: "all", templateLibraryPage: null }}
             aria-current={!pendingOnly ? "page" : undefined}
           >
             {copy.allListings}
@@ -113,11 +113,11 @@ export function MarketplaceModeration({
       {items.length === 0 ? (
         <AdminEmpty icon="folder" title={copy.empty} />
       ) : (
-        <ul className={styles.marketplaceList}>
+        <ul className={styles.templateLibraryList}>
           {items.map((item) => (
-            <li key={item.id} className={styles.marketplaceRow}>
-              <div className={styles.marketplaceInfo}>
-                <div className={styles.marketplaceTitleRow}>
+            <li key={item.id} className={styles.templateLibraryRow}>
+              <div className={styles.templateLibraryInfo}>
+                <div className={styles.templateLibraryTitleRow}>
                   <strong>{item.title}</strong>
                   <AdminStatus tone={listingStatusTone(item.status)}>{listingStatusLabel(item.status, copy)}</AdminStatus>
                   <AdminStatus tone={item.sourceTemplateOrigin === "original" ? "success" : "danger"}>
@@ -125,14 +125,14 @@ export function MarketplaceModeration({
                   </AdminStatus>
                 </div>
                 <p className={styles.mutedBlock}>
-                  {item.sellerEmail} · {item.category}{item.genre ? ` · ${item.genre}` : ""} · {item.priceCredits} {copy.creditsUnit}
+                  {item.creatorEmail} · {item.category}{item.genre ? ` · ${item.genre}` : ""}
                 </p>
                 {item.summary && <p className={styles.mutedBlock}>{item.summary}</p>}
                 <p className={styles.mutedBlock}>
                   {copy.inspectCharactersLabel}: {item.stats.characters} · {copy.inspectLocationsLabel}: {item.stats.locations} · {copy.inspectWorldLabel}: {item.stats.worldRecords} · {copy.inspectStoriesLabel}: {item.stats.stories} · {copy.inspectAssetsLabel}: {item.stats.assets}
                 </p>
               </div>
-              <div className={styles.marketplaceActions}>
+              <div className={styles.templateLibraryActions}>
                 <button
                   type="button"
                   className={workspace.secondary}
@@ -171,7 +171,7 @@ export function MarketplaceModeration({
         </ul>
       )}
 
-      <MarketplaceInspectDialog
+      <TemplateLibraryInspectDialog
         key={inspecting?.id ?? "closed"}
         item={inspecting}
         copy={copy}
@@ -181,7 +181,7 @@ export function MarketplaceModeration({
       />
 
       <StudioPagination
-        paramName="marketplacePage"
+        paramName="templateLibraryPage"
         page={pagination.page}
         totalPages={pagination.totalPages}
         total={pagination.total}

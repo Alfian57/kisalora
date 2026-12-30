@@ -198,13 +198,13 @@ describe("Voice Profiles, Direct Dialogue TTS Auto-Link, and AI Lip Sync Integra
       await renderMockVoice(2, tmpAud);
       const vidBuf = await readFile(tmpVid);
 
-      const videoAssetId = randomUUID();
+      const uploadedVideoId = randomUUID();
       await setup.db.insert(storedImages).values({
-        id: videoAssetId,
+        id: uploadedVideoId,
         ownerUserId: account.id,
         universeId: project.id,
         assetType: "video",
-        originalName: "source-clip.mp4",
+        originalName: "uploaded-source-clip.mp4",
         mime: "video/mp4",
         bytes: vidBuf.length,
         sha256: "d".repeat(64),
@@ -214,7 +214,71 @@ describe("Voice Profiles, Direct Dialogue TTS Auto-Link, and AI Lip Sync Integra
         readyAt: new Date(),
         approvedAt: new Date(),
       });
-      await commitAssetBuffer(account.id, project.id, "video", videoAssetId, vidBuf, "video/mp4");
+      await commitAssetBuffer(account.id, project.id, "video", uploadedVideoId, vidBuf, "video/mp4");
+
+      // Non-synthetic / user-uploaded video must be rejected by Lip Sync provenance policy.
+      await expect(
+        createQuote(setup.db, account.id, {
+          universeId: project.id,
+          shotId: shot!.id,
+          modelCode: "video-lipsync",
+          kind: "video",
+          parameters: {
+            videoReferenceId: uploadedVideoId,
+            audioReferenceId: updatedLine!.audioId!,
+            title: "Blocked Non-Synthetic Lip Sync",
+          },
+          referenceVersionIds: [],
+        }),
+      ).rejects.toMatchObject({ status: 422, code: "CONTENT_POLICY_VIOLATION" });
+
+      // Generate a Kisalora synthetic video clip (which carries verified MOCK_SYNTHETIC_POLICY provenance).
+      const syntheticImgQuote = await createQuote(setup.db, account.id, {
+        universeId: project.id,
+        modelCode: "image-draft",
+        kind: "image",
+        parameters: { prompt: "Kisalora animated character speaking calmly" },
+        referenceVersionIds: [],
+      });
+      const syntheticImgJob = await submitJob(
+        setup.db,
+        account.id,
+        { quoteId: syntheticImgQuote.quoteId, acknowledgedWarningIds: [] },
+        `lipsync-ref-img-${randomUUID()}`,
+      );
+      await processGeneration(setup.db, syntheticImgJob.jobId);
+      const [syntheticImg] = await setup.db
+        .select({ id: storedImages.id })
+        .from(storedImages)
+        .where(eq(storedImages.generationJobId, syntheticImgJob.jobId));
+      await setup.db
+        .update(storedImages)
+        .set({ approvedAt: new Date() })
+        .where(eq(storedImages.id, syntheticImg!.id));
+
+      const syntheticVidQuote = await createQuote(setup.db, account.id, {
+        universeId: project.id,
+        modelCode: "video-preview-4s",
+        kind: "video",
+        parameters: { prompt: "Kisalora animated character talking softly", durationSeconds: 4 },
+        referenceVersionIds: [syntheticImg!.id],
+      });
+      const syntheticVidJob = await submitJob(
+        setup.db,
+        account.id,
+        { quoteId: syntheticVidQuote.quoteId, acknowledgedWarningIds: syntheticVidQuote.warnings.map((w) => w.id) },
+        `lipsync-ref-vid-${randomUUID()}`,
+      );
+      await processGeneration(setup.db, syntheticVidJob.jobId);
+      const [syntheticVid] = await setup.db
+        .select({ id: storedImages.id })
+        .from(storedImages)
+        .where(eq(storedImages.generationJobId, syntheticVidJob.jobId));
+      const videoAssetId = syntheticVid!.id;
+      await setup.db
+        .update(storedImages)
+        .set({ approvedAt: new Date() })
+        .where(eq(storedImages.id, videoAssetId));
 
       const lipQuote = await createQuote(setup.db, account.id, {
         universeId: project.id,

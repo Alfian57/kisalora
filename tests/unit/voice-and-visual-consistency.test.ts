@@ -5,7 +5,6 @@ import {
   getModelRegistryEntry,
   MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT,
 } from "@/modules/generation/model-registry";
-import { calculateMarketplaceSplit } from "@/modules/marketplace/service";
 import { formatRegionalPrice, supportedDisplayCurrencies } from "@/modules/plans/pricing-display";
 import { compareImageStats, extractImageVisualStats } from "@/modules/story/visual-consistency";
 import {
@@ -101,25 +100,11 @@ describe("Voice Catalog, Veo 3.1 Fast, LatentSync Lip Sync, Visual Consistency &
     expect(diff.lightingScore).toBeLessThan(40);
   });
 
-  it("formats regional display currencies and computes exact 80/20 marketplace splits", () => {
+  it("formats regional display currencies", () => {
     for (const currency of supportedDisplayCurrencies) {
       const formatted = formatRegionalPrice(2900, currency, "en");
       expect(formatted.amount).toBeGreaterThan(0);
       expect(formatted.formatted.length).toBeGreaterThan(2);
     }
-
-    expect(calculateMarketplaceSplit(0)).toEqual({
-      priceCredits: 0,
-      sellerPayoutCredits: 0,
-      platformFeeCredits: 0,
-    });
-    const split100 = calculateMarketplaceSplit(100);
-    expect(split100).toEqual({
-      priceCredits: 100,
-      sellerPayoutCredits: 80,
-      platformFeeCredits: 20,
-    });
-    const split77 = calculateMarketplaceSplit(77);
-    expect(split77.sellerPayoutCredits + split77.platformFeeCredits).toBe(77);
   });
 });

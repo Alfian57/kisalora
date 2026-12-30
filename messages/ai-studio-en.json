@@ -58,7 +58,7 @@
   "english": "English",
   "indonesian": "Indonesian",
   "premiumToggle": "Use Premium AI Model (higher fidelity & credit cost)",
-  "providerConsent": "I understand the prompt and selected reference will be sent to the model's AI provider (Vertex AI, Alibaba Model Studio, or ElevenLabs) for generation.",
+  "providerConsent": "I agree to safety screening by Dodo Payments and processing of the prompt and selected references by the model's AI provider (Vertex AI, Alibaba Model Studio, or ElevenLabs).",
   "stylePresets": "Quick Style Presets",
   "presets": {
     "cinematic": "Cinematic 35mm film still, dramatic lighting, shallow depth of field",
@@ -80,6 +80,9 @@
   "jobSubmitted": "AI generation job queued.",
   "jobCompleted": "AI generation finished!",
   "requestFailed": "The AI request could not be completed.",
+  "contentPolicyViolation": "This request did not pass safety and content policy checks. Review your prompt, references, or model eligibility.",
+  "moderationUnavailable": "Content safety screening is temporarily unavailable. Try again shortly.",
+  "unsupportedVoice": "Select a curated voice or an approved synthetic character voice designed in this project.",
   "approveFailed": "Could not approve the asset.",
   "cancelFailed": "Could not request cancellation.",
   "cancelRequested": "Cancellation requested",
@@ -207,7 +210,7 @@
   "smartAutoLoading": "Optimizing...",
   "audioLab": {
     "heading": "ElevenLabs Advanced Audio Lab",
-    "description": "Create studio sound effects, original AI music, multi-speaker dialogues, stem separation, voice conversion, dubbing, and custom voice designs.",
+    "description": "Create studio sound effects, original AI music, multi-speaker dialogues, stem separation, audio isolation, and original fictional character voice designs.",
     "promptLabel": "Audio Description / Script",
     "promptPlaceholder": "Describe the sound effect, music vibe, voice character, or dialogue...",
     "dialogueLabel": "Multi-Speaker Script (Speaker: Line)",

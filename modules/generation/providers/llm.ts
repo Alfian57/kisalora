@@ -1,4 +1,5 @@
 import { getGenerationProviderMode } from "@/lib/config";
+import { moderateContent } from "../moderation";
 import { getModelRegistryEntry } from "../model-registry";
 import { completeAlibabaLlm } from "./alibaba";
 import type { LlmRequest, LlmResponse } from "./types";
@@ -43,8 +44,12 @@ export async function generateLlmCompletion(
   const mode = getLlmProviderMode();
   const entry = getModelRegistryEntry(request.modelCode);
   const resolvedProvider = request.provider ?? entry?.provider ?? "mock";
+  const nonSystemMessages = request.messages.filter((message) => message.role !== "system");
+  const texts = nonSystemMessages.map((message) => message.content);
+  const inlineImages = nonSystemMessages.flatMap((message) => message.images ?? []);
 
   if (mode === "mock" || resolvedProvider === "mock") {
+    await moderateContent({ live: false, stage: "input", texts, inlineImages });
     return { text: mockFallback(), provider: "mock", model: request.modelCode };
   }
 
@@ -53,19 +58,12 @@ export async function generateLlmCompletion(
     throw new Error(`Database handle is required for live LLM call to '${request.modelCode}'.`);
   }
 
-  if (resolvedProvider === "vertex") {
-    return completeVertexLlm(db, {
-      ...request,
-      endpoint: request.endpoint || entry?.endpoint,
-    });
-  }
-
-  if (resolvedProvider === "alibaba") {
-    return completeAlibabaLlm(db, {
-      ...request,
-      endpoint: request.endpoint || entry?.endpoint,
-    });
-  }
-
-  throw new Error(`Unsupported LLM provider '${resolvedProvider}' for model '${request.modelCode}'.`);
+  await moderateContent({ live: true, stage: "input", texts, inlineImages });
+  const params = { ...request, endpoint: request.endpoint || entry?.endpoint };
+  const result = resolvedProvider === "vertex"
+    ? await completeVertexLlm(db, params)
+    : resolvedProvider === "alibaba" ? await completeAlibabaLlm(db, params) : null;
+  if (!result) throw new Error(`Unsupported LLM provider '${resolvedProvider}' for model '${request.modelCode}'.`);
+  await moderateContent({ live: true, stage: "output", texts: [result.text] });
+  return result;
 }

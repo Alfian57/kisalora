@@ -3,8 +3,8 @@ import en from "@/messages/en.json";
 import id from "@/messages/id.json";
 import { createVerifiedUser, deleteFixtureUsers, projectLocale } from "./fixtures";
 
-test.describe("New Platform Features E2E: Onboarding, Settings Privacy, Exports, Marketplace & Teams", () => {
-  test("verifies onboarding artworks & goal save, settings data export, jobs exports tab, marketplace, teams, and billing currency UI", async ({ page }, info) => {
+test.describe("New Platform Features E2E: Onboarding, Settings Privacy, Exports, TemplateLibrary & Teams", () => {
+  test("verifies onboarding artworks & goal save, settings data export, jobs exports tab, templateLibrary, teams, and billing currency UI", async ({ page }, info) => {
     const locale = projectLocale(info);
     const copy = locale === "id" ? id : en;
     const owner = await createVerifiedUser({
@@ -52,8 +52,8 @@ test.describe("New Platform Features E2E: Onboarding, Settings Privacy, Exports,
       await expect(importDialog).toBeHidden();
 
       // 5. Studio Creator Template Library page renders cleanly
-      await page.goto(`/${locale}/studio/marketplace`);
-      await expect(page.getByRole("heading", { name: copy.marketplace.title })).toBeVisible();
+      await page.goto(`/${locale}/studio/template-library`);
+      await expect(page.getByRole("heading", { name: copy.templateLibrary.title })).toBeVisible();
 
       // 6. Team Workspaces: create team & verify it appears
       await page.goto(`/${locale}/studio/teams`);

@@ -12,6 +12,7 @@ import {
   reserveProviderSpend,
 } from "@/modules/generation/budget";
 import { getEffectiveProviderConfig } from "@/modules/generation/providers/config-store";
+import { ModerationError } from "@/modules/generation/moderation";
 import { generateLlmCompletion, getLlmProviderMode } from "@/modules/generation/providers/llm";
 import {
   detectSupportLanguage,
@@ -399,6 +400,7 @@ export async function handleSupportChat({
 
   const db = getDatabase();
   let spendId: string | null = null;
+  let reservedEstimatedMicroUsd = 0;
   try {
     const providerCfg = await getEffectiveProviderConfig(db, runtimeModel.provider);
     const estimatedMicroUsd = llmBudgetQuote(
@@ -407,6 +409,7 @@ export async function handleSupportChat({
       runtimeModel.provider,
       providerCfg.maxJobMicroUsd,
     );
+    reservedEstimatedMicroUsd = estimatedMicroUsd;
     const reserved = await db.transaction((tx) =>
       reserveProviderSpend(tx, {
         provider: runtimeModel.provider,
@@ -479,9 +482,13 @@ export async function handleSupportChat({
       modelUsed: isLive ? response.model : `${runtimeModel.modelCode} (mock)`,
       latencyMs: Date.now() - startedAt,
     };
-  } catch {
+  } catch (error) {
     if (spendId) {
-      await releaseProviderSpendById(db, spendId).catch(() => undefined);
+      if (error instanceof ModerationError && error.stage === "output") {
+        await commitProviderSpendById(db, spendId, { actualMicroUsd: reservedEstimatedMicroUsd }).catch(() => undefined);
+      } else {
+        await releaseProviderSpendById(db, spendId).catch(() => undefined);
+      }
     }
     return {
       reply: deterministic(),

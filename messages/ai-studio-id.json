@@ -58,7 +58,7 @@
   "english": "Bahasa Inggris",
   "indonesian": "Bahasa Indonesia",
   "premiumToggle": "Gunakan Model AI Premium (detail lebih tinggi & biaya kredit lebih besar)",
-  "providerConsent": "Saya memahami prompt dan referensi terpilih akan dikirim ke provider AI model (Vertex AI, Alibaba Model Studio, atau ElevenLabs) untuk diproses.",
+  "providerConsent": "Saya menyetujui pemeriksaan keamanan oleh Dodo Payments dan pemrosesan prompt serta referensi terpilih oleh provider AI model (Vertex AI, Alibaba Model Studio, atau ElevenLabs).",
   "stylePresets": "Preset Gaya Cepat",
   "presets": {
     "cinematic": "Frame film sinematik 35mm, pencahayaan dramatis, depth of field dangkal",
@@ -80,6 +80,9 @@
   "jobSubmitted": "Pekerjaan AI masuk ke antrean.",
   "jobCompleted": "Generasi AI selesai!",
   "requestFailed": "Permintaan AI tidak dapat diselesaikan.",
+  "contentPolicyViolation": "Permintaan ini tidak lolos pemeriksaan keamanan dan kebijakan konten. Periksa kembali prompt, referensi, atau ketersediaan model.",
+  "moderationUnavailable": "Pemeriksaan keamanan konten sedang tidak tersedia. Coba lagi sebentar.",
+  "unsupportedVoice": "Pilih suara terkurasi atau profil suara karakter sintetis yang telah disetujui di proyek ini.",
   "approveFailed": "Aset gagal disetujui.",
   "cancelFailed": "Permintaan pembatalan gagal.",
   "cancelRequested": "Pembatalan diminta",
@@ -207,7 +210,7 @@
   "smartAutoLoading": "Mengoptimalkan...",
   "audioLab": {
     "heading": "Lab Audio Lanjutan ElevenLabs",
-    "description": "Buat efek suara studio, musik AI orisinal, dialog multi-pembicara, pemisahan stem, pengubah suara, dubbing, dan desain suara kustom.",
+    "description": "Buat efek suara studio, musik AI orisinal, dialog multi-pembicara, pemisahan stem, isolasi audio, dan desain suara karakter fiksi orisinal.",
     "promptLabel": "Deskripsi Audio / Naskah",
     "promptPlaceholder": "Jelaskan efek suara, nuansa musik, karakter suara, atau naskah...",
     "dialogueLabel": "Naskah Multi-Pembicara (Pembicara: Kalimat)",

@@ -231,7 +231,7 @@ export const universes = pgTable("universes", {
 }, (table) => [
   index("universes_owner_created_idx").on(table.ownerUserId, table.createdAt, table.id),
   index("universes_organization_idx").on(table.organizationId),
-  check("universes_source_template_origin_check", sql`${table.sourceTemplateOrigin} IN ('original', 'verdant', 'global_template', 'marketplace_template')`),
+  check("universes_source_template_origin_check", sql`${table.sourceTemplateOrigin} IN ('original', 'verdant', 'global_template', 'community_template')`),
 ]);
 
 export const universeMemberRole = pgEnum("universe_member_role", ["editor", "reviewer"]);
@@ -682,6 +682,7 @@ export const storedImages = pgTable("stored_images", {
   parentAssetId: uuid("parent_asset_id").references((): AnyPgColumn => storedImages.id),
   originPrompt: text("origin_prompt").notNull().default(""),
   originProvider: varchar("origin_provider", { length: 160 }).notNull().default(""),
+  syntheticPolicyVersion: varchar("synthetic_policy_version", { length: 48 }),
   archivedAt: time("archived_at"),
   mime: varchar("mime", { length: 40 }),
   bytes: bigint("bytes", { mode: "number" }).notNull(),
@@ -786,7 +787,7 @@ export const projectTemplates = pgTable("project_templates", {
   index("project_templates_owner_idx").on(table.ownerUserId, table.createdAt),
   index("project_templates_scope_published_idx").on(table.scope, table.published, table.createdAt),
   check("project_templates_scope_owner_check", sql`(${table.scope} = 'global' AND ${table.ownerUserId} IS NULL) OR (${table.scope} = 'personal' AND ${table.ownerUserId} IS NOT NULL)`),
-  check("project_templates_origin_check", sql`${table.sourceTemplateOrigin} IN ('original', 'verdant', 'global_template', 'marketplace_template')`),
+  check("project_templates_origin_check", sql`${table.sourceTemplateOrigin} IN ('original', 'verdant', 'global_template', 'community_template')`),
   check("project_templates_name_check", sql`length(trim(${table.name})) > 0`),
   check("project_templates_category_check", sql`length(trim(${table.category})) > 0`),
   check("project_templates_revision_check", sql`${table.revision} > 0`),
@@ -1059,6 +1060,7 @@ export const generationJobs = pgTable("generation_jobs", {
   providerRequestId: varchar("provider_request_id", { length: 160 }),
   providerKeyId: uuid("provider_key_id").references((): AnyPgColumn => providerApiKeys.id, { onDelete: "set null" }),
   errorCode: varchar("error_code", { length: 48 }),
+  moderationPolicyVersion: varchar("moderation_policy_version", { length: 48 }),
   result: jsonb("result").$type<unknown>(),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -1583,57 +1585,46 @@ export const assetDependencies = pgTable("asset_dependencies", {
   check("asset_dependencies_relation_check", sql`${table.relation} IN ('reference_to_output', 'video_to_tail_frame', 'clip_to_render', 'video_to_lipsync', 'audio_to_lipsync')`),
 ]);
 
-// ── Phase 4: Creator Marketplace ──
+// ── Phase 4: Creator TemplateLibrary ──
 
-export const marketplaceListingStatuses = ["PENDING_REVIEW", "APPROVED", "REJECTED", "UNPUBLISHED"] as const;
-export type MarketplaceListingStatus = (typeof marketplaceListingStatuses)[number];
+export const templateLibraryListingStatuses = ["PENDING_REVIEW", "APPROVED", "REJECTED", "UNPUBLISHED"] as const;
+export type TemplateLibraryListingStatus = (typeof templateLibraryListingStatuses)[number];
 
-export const marketplaceListings = pgTable("marketplace_listings", {
+export const communityTemplateListings = pgTable("community_template_listings", {
   id: uuid("id").primaryKey().defaultRandom(),
-  sellerUserId: uuid("seller_user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  creatorUserId: uuid("creator_user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
   templateId: uuid("template_id").notNull().unique().references(() => projectTemplates.id, { onDelete: "cascade" }),
   slug: varchar("slug", { length: 80 }).notNull().unique(),
   title: varchar("title", { length: 120 }).notNull(),
   summary: varchar("summary", { length: 1000 }).notNull().default(""),
   category: varchar("category", { length: 48 }).notNull().default("general"),
   genre: varchar("genre", { length: 80 }).notNull().default(""),
-  priceCredits: integer("price_credits").notNull().default(0),
-  status: varchar("status", { length: 24 }).$type<MarketplaceListingStatus>().notNull().default("PENDING_REVIEW"),
+
+  status: varchar("status", { length: 24 }).$type<TemplateLibraryListingStatus>().notNull().default("PENDING_REVIEW"),
   moderationNote: varchar("moderation_note", { length: 500 }),
   reviewedBy: uuid("reviewed_by").references(() => user.id, { onDelete: "set null" }),
   reviewedAt: time("reviewed_at"),
-  purchaseCount: integer("purchase_count").notNull().default(0),
+  unlockCount: integer("unlock_count").notNull().default(0),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (table) => [
-  index("marketplace_listings_status_cat_idx").on(table.status, table.category, table.createdAt),
-  index("marketplace_listings_seller_idx").on(table.sellerUserId, table.createdAt),
-  check("marketplace_listings_price_check", sql`${table.priceCredits} >= 0 AND ${table.priceCredits} <= 2000`),
-  check("marketplace_listings_status_check", sql`${table.status} IN ('PENDING_REVIEW', 'APPROVED', 'REJECTED', 'UNPUBLISHED')`),
-  check("marketplace_listings_title_check", sql`length(trim(${table.title})) > 0`),
-  check("marketplace_listings_slug_check", sql`${table.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),
+  index("community_template_listings_status_cat_idx").on(table.status, table.category, table.createdAt),
+  index("community_template_listings_creator_idx").on(table.creatorUserId, table.createdAt),
+
+  check("community_template_listings_status_check", sql`${table.status} IN ('PENDING_REVIEW', 'APPROVED', 'REJECTED', 'UNPUBLISHED')`),
+  check("community_template_listings_title_check", sql`length(trim(${table.title})) > 0`),
+  check("community_template_listings_slug_check", sql`${table.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),
 ]);
 
-export const marketplacePurchases = pgTable("marketplace_purchases", {
+export const communityTemplateUnlocks = pgTable("community_template_unlocks", {
   id: uuid("id").primaryKey().defaultRandom(),
-  listingId: uuid("listing_id").notNull().references(() => marketplaceListings.id, { onDelete: "cascade" }),
-  buyerUserId: uuid("buyer_user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
-  sellerUserId: uuid("seller_user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
-  priceCredits: integer("price_credits").notNull(),
-  sellerPayoutCredits: integer("seller_payout_credits").notNull(),
-  platformFeeCredits: integer("platform_fee_credits").notNull(),
-  idempotencyKey: varchar("idempotency_key", { length: 128 }).notNull(),
-  sellerGrantId: uuid("seller_grant_id").references(() => creditGrants.id, { onDelete: "set null" }),
+  listingId: uuid("listing_id").notNull().references(() => communityTemplateListings.id, { onDelete: "cascade" }),
+  memberUserId: uuid("member_user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+
   createdAt: createdAt(),
 }, (table) => [
-  uniqueIndex("marketplace_purchases_listing_buyer_idx").on(table.listingId, table.buyerUserId),
-  uniqueIndex("marketplace_purchases_buyer_key_idx").on(table.buyerUserId, table.idempotencyKey),
-  index("marketplace_purchases_seller_idx").on(table.sellerUserId, table.createdAt),
-  check("marketplace_purchases_distinct_users_check", sql`${table.buyerUserId} <> ${table.sellerUserId}`),
-  check(
-    "marketplace_purchases_split_check",
-    sql`${table.priceCredits} >= 0 AND ${table.sellerPayoutCredits} >= 0 AND ${table.platformFeeCredits} >= 0 AND ${table.sellerPayoutCredits} + ${table.platformFeeCredits} = ${table.priceCredits}`,
-  ),
+  uniqueIndex("community_template_unlocks_listing_member_idx").on(table.listingId, table.memberUserId),
+  index("community_template_unlocks_member_idx").on(table.memberUserId, table.createdAt),
 ]);
 
 // ── Phase 4: Organization / Team Workspaces ──

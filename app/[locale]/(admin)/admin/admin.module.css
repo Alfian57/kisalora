@@ -2016,8 +2016,8 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
 }
 .moderationActions { padding-block-start: 0.8rem; border-block-start: 1px solid var(--studio-border); }
 
-/* Marketplace moderation list */
-.marketplaceList {
+/* TemplateLibrary moderation list */
+.templateLibraryList {
   display: grid;
   gap: 0.65rem;
   margin: 0;
@@ -2025,7 +2025,7 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   list-style: none;
 }
 
-.marketplaceRow {
+.templateLibraryRow {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -2037,38 +2037,38 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   background: var(--studio-panel);
 }
 
-.marketplaceInfo {
+.templateLibraryInfo {
   display: grid;
   gap: 0.25rem;
   min-width: 0;
 }
 
-.marketplaceTitleRow {
+.templateLibraryTitleRow {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
   gap: 0.5rem 0.75rem;
 }
 
-.marketplaceTitleRow strong {
+.templateLibraryTitleRow strong {
   font-size: 0.95rem;
   color: var(--studio-text);
 }
 
-.marketplaceActions {
+.templateLibraryActions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.45rem;
 }
 
-.marketplaceInspectBody {
+.templateLibraryInspectBody {
   display: grid;
   gap: 0.9rem;
   margin-block-start: 0.75rem;
 }
 
-.marketplaceInspectMeta {
+.templateLibraryInspectMeta {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
   gap: 0.65rem 1rem;
@@ -2079,25 +2079,25 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   background: var(--studio-subtle);
 }
 
-.marketplaceInspectMeta dt {
+.templateLibraryInspectMeta dt {
   font-size: 0.75rem;
   opacity: 0.72;
   margin-block-end: 0.2rem;
 }
 
-.marketplaceInspectMeta dd {
+.templateLibraryInspectMeta dd {
   margin: 0;
   font-size: 0.86rem;
   word-break: break-word;
 }
 
-.marketplaceInspectGrid {
+.templateLibraryInspectGrid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
   gap: 0.75rem;
 }
 
-.marketplaceInspectSection {
+.templateLibraryInspectSection {
   display: grid;
   gap: 0.35rem;
   align-content: start;
@@ -2108,7 +2108,7 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   font-size: 0.84rem;
 }
 
-.marketplacePreviewList {
+.templateLibraryPreviewList {
   margin: 0;
   padding-inline-start: 1.1rem;
   display: grid;
@@ -2117,13 +2117,13 @@ dialog.planDialog { inline-size: min(calc(100% - 2rem), 62rem); }
   opacity: 0.9;
 }
 
-.marketplaceNoteField {
+.templateLibraryNoteField {
   display: grid;
   gap: 0.35rem;
   font-size: 0.84rem;
 }
 
-.marketplaceNoteField textarea {
+.templateLibraryNoteField textarea {
   width: 100%;
   padding: 0.55rem 0.7rem;
   border-radius: 0.5rem;

@@ -6,26 +6,25 @@ import { FieldCaption } from "@/app/form-fields";
 import { StudioActionDialog } from "@/app/studio-action-dialog";
 import dialogStyles from "@/app/dialog.module.css";
 import type messages from "@/messages/en.json";
-import css from "./marketplace-studio.module.css";
+import css from "./template-library-studio.module.css";
 
-type MarketplaceCopy = typeof messages.marketplace;
+type TemplateLibraryCopy = typeof messages.templateLibrary;
 
 export type EditableListing = {
   id: string;
   title: string;
   summary: string;
   category: string;
-  priceCredits: number;
 };
 
-export function MarketplaceEditDialog({
+export function TemplateLibraryEditDialog({
   listing,
   copy,
   onClose,
   onSaved,
 }: {
   listing: EditableListing | null;
-  copy: MarketplaceCopy;
+  copy: TemplateLibraryCopy;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -33,7 +32,6 @@ export function MarketplaceEditDialog({
   const [title, setTitle] = useState(listing?.title ?? "");
   const [summary, setSummary] = useState(listing?.summary ?? "");
   const [category, setCategory] = useState(listing?.category ?? "general");
-  const [priceCredits, setPriceCredits] = useState(listing?.priceCredits ?? 0);
   const [prevId, setPrevId] = useState(listing?.id ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +41,6 @@ export function MarketplaceEditDialog({
     setTitle(listing?.title ?? "");
     setSummary(listing?.summary ?? "");
     setCategory(listing?.category ?? "general");
-    setPriceCredits(listing?.priceCredits ?? 0);
     setError(null);
   }
 
@@ -53,14 +50,13 @@ export function MarketplaceEditDialog({
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch(`/api/v1/marketplace/listings/${encodeURIComponent(listing.id)}`, {
+      const response = await fetch(`/api/v1/template-library/listings/${encodeURIComponent(listing.id)}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           title: title.trim(),
           summary: summary.trim(),
           category: category.trim() || "general",
-          priceCredits: Math.max(0, Math.min(2000, Math.round(priceCredits))),
         }),
       });
       if (!response.ok) {
@@ -94,19 +90,7 @@ export function MarketplaceEditDialog({
         </label>
         <label className={css.field}>
           <FieldCaption>{copy.categoryLabel}</FieldCaption>
-          <input maxLength={48} value={category} disabled={busy} onChange={(e) => setCategory(e.target.value)} />
-        </label>
-        <label className={css.field}>
-          <FieldCaption required>{copy.priceLabel}</FieldCaption>
-          <input
-            type="number"
-            required
-            min={0}
-            max={2000}
-            value={priceCredits}
-            disabled={busy}
-            onChange={(e) => setPriceCredits(Number(e.target.value) || 0)}
-          />
+          <input minLength={2} maxLength={48} value={category} disabled={busy} onChange={(e) => setCategory(e.target.value)} />
         </label>
         {error && <p className={dialogStyles.error} role="alert">{error}</p>}
         <div className={dialogStyles.actions}>

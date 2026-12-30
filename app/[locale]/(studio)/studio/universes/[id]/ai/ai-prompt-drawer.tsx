@@ -394,6 +394,12 @@ export function AiPromptWorkbench({
         const code = body?.error?.code;
         if (code === "PLAN_LIMIT_REACHED") {
           setError(t("lockedBody", { plan: planCode }));
+        } else if (code === "CONTENT_POLICY_VIOLATION") {
+          setError(t("contentPolicyViolation"));
+        } else if (code === "MODERATION_UNAVAILABLE") {
+          setError(t("moderationUnavailable"));
+        } else if (code === "UNSUPPORTED_VOICE") {
+          setError(t("unsupportedVoice"));
         } else {
           setError(body?.error?.message || t("requestFailed"));
         }
@@ -419,8 +425,17 @@ export function AiPromptWorkbench({
         body: JSON.stringify({ quoteId: quote.quoteId, acknowledgedWarningIds: pendingWarnings.map((warning) => warning.id) }),
       });
       if (!response.ok) {
-        const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
-        setError(body?.error?.message || t("requestFailed"));
+        const body = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+        const code = body?.error?.code;
+        if (code === "CONTENT_POLICY_VIOLATION") {
+          setError(t("contentPolicyViolation"));
+        } else if (code === "MODERATION_UNAVAILABLE") {
+          setError(t("moderationUnavailable"));
+        } else if (code === "UNSUPPORTED_VOICE") {
+          setError(t("unsupportedVoice"));
+        } else {
+          setError(body?.error?.message || t("requestFailed"));
+        }
         return;
       }
       const json = (await response.json()) as { data: { jobId: string; status: TrackedJob["status"] } };

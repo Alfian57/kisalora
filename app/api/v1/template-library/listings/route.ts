@@ -3,14 +3,14 @@ import { requireApiAccount } from "@/lib/auth/session";
 import { apiResponse, readJson } from "@/lib/http";
 import {
   createListingInput,
-  listUserMarketplaceData,
-  publishMarketplaceListing,
-} from "@/modules/marketplace/service";
+  listUserTemplateLibraryData,
+  publishTemplateLibraryListing,
+} from "@/modules/template-library/service";
 
 export function GET() {
   return apiResponse(async () => {
     const { id } = await requireApiAccount();
-    return listUserMarketplaceData(id);
+    return listUserTemplateLibraryData(id);
   });
 }
 
@@ -19,7 +19,7 @@ export function POST(request: Request) {
     request,
     async (sellerId) => {
       const input = createListingInput.parse(await readJson(request));
-      return publishMarketplaceListing(sellerId, input);
+      return publishTemplateLibraryListing(sellerId, input);
     },
     201,
   );

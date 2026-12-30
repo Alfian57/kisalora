@@ -158,7 +158,17 @@ export function GenerationJobCard({ initial, project, copy, ui, locale }: {
     {job.modelCode === "audio-voice-design" && hasResult && job.assetId && (
       <audio controls preload="none" src={`/api/v1/assets/${job.assetId}/content`} />
     )}
-    {job.status === "FAILED" && <p>{copy.released}</p>}
+    {job.status === "FAILED" && (
+      <p>
+        {job.errorCode === "CONTENT_POLICY_VIOLATION"
+          ? `${copy.contentPolicyViolation} ${copy.released}`
+          : job.errorCode === "MODERATION_UNAVAILABLE"
+            ? `${copy.moderationUnavailable} ${copy.released}`
+            : job.errorCode === "UNSUPPORTED_VOICE"
+              ? `${copy.unsupportedVoice} ${copy.released}`
+              : copy.released}
+      </p>
+    )}
     {job.status === "CANCELLED" && <p>{ui.cancelled}</p>}
     {job.status === "RECONCILIATION" && <p>{copy.review}</p>}
     {cannotCancel && active && <p className={styles.cardText}>{ui.cannotCancel}</p>}

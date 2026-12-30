@@ -252,6 +252,10 @@ const execFile = promisify(execFileCallback);
     const { db } = setup;
     const { account, project } = await fixture(db);
     try {
+      vi.stubEnv("KISALORA_ENV", "production");
+      vi.stubEnv("NODE_ENV", "production");
+      vi.stubEnv("PAYMENT_PROVIDER_MODE", "live");
+      vi.stubEnv("DODO_MODERATION_MODE", "live");
       vi.stubEnv("AI_PROVIDER_MODE", "live");
       vi.stubEnv("AI_ENABLED_MODELS", "image-draft");
       vi.stubEnv("AI_COST_MICRO_USD_IMAGE_DRAFT", "15000");
@@ -264,6 +268,10 @@ const execFile = promisify(execFileCallback);
       };
       await expect(createQuote(db, account.id, quoteInput.parse(input)))
         .rejects.toMatchObject({ code: "PROVIDER_CONSENT_REQUIRED" });
+      vi.stubEnv("DODO_MODERATION_MODE", "off");
+      await expect(createQuote(db, account.id, quoteInput.parse({ ...input, providerProcessingAccepted: true })))
+        .rejects.toMatchObject({ code: "MODERATION_UNAVAILABLE" });
+      vi.stubEnv("DODO_MODERATION_MODE", "live");
       const quote = await createQuote(db, account.id, quoteInput.parse({ ...input, providerProcessingAccepted: true }));
       const job = await submitJob(db, account.id, { quoteId: quote.quoteId, acknowledgedWarningIds: [] }, randomUUID());
       await db.update(generationJobs).set({

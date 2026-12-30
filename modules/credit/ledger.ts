@@ -33,7 +33,6 @@ export type CreditGrantSource =
   | "TOPUP"
   | "ADJUSTMENT"
   | "REFERRAL"
-  | "MARKETPLACE"
   | "BONUS_RESET";
 
 export async function grantCredit(
@@ -203,8 +202,8 @@ export async function expireAndReadCredit(tx: Transaction, ownerId: string, now:
 function grantOrder(a: GrantBalance, b: GrantBalance) {
   const expiryA = a.expiresAt?.getTime() ?? Number.MAX_SAFE_INTEGER;
   const expiryB = b.expiresAt?.getTime() ?? Number.MAX_SAFE_INTEGER;
-  const isProtectedA = a.source === "TOPUP" || a.source === "MARKETPLACE";
-  const isProtectedB = b.source === "TOPUP" || b.source === "MARKETPLACE";
+  const isProtectedA = a.source === "TOPUP";
+  const isProtectedB = b.source === "TOPUP";
   return expiryA - expiryB || Number(isProtectedA) - Number(isProtectedB)
     || a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id);
 }
@@ -215,7 +214,7 @@ export async function reserveCredits(
 ) {
   const balances = await expireAndReadCredit(tx, ownerId, now);
   const grants = balances.grants.filter((grant) => {
-    if (onlyPurchased && grant.source !== "TOPUP" && grant.source !== "MARKETPLACE") return false;
+    if (onlyPurchased && grant.source !== "TOPUP") return false;
     if (excludeWelcome && grant.source === "WELCOME") return false;
     return true;
   });

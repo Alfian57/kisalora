@@ -12,6 +12,8 @@ export interface PricingCardData {
   monthlyPrice: string;
   annualMonthlyPrice: string;
   annualTotalLabel: string;
+  monthlyUsdRef?: string | null;
+  annualUsdRef?: string | null;
   perMonth: string;
   billedAnnuallyLabel: string;
   recommendedLabel: string;
@@ -91,6 +93,9 @@ export function PricingCardsClient({
                   <p className={styles.annualSubNote}>
                     {card.billedAnnuallyLabel}: <strong>{card.annualTotalLabel}</strong>
                   </p>
+                )}
+                {(isAnnual ? card.annualUsdRef : card.monthlyUsdRef) && (
+                  <p className={styles.topUpUsd}>{isAnnual ? card.annualUsdRef : card.monthlyUsdRef}</p>
                 )}
               </header>
               <p className={styles.planDescription}>{card.description}</p>
