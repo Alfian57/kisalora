@@ -52,6 +52,7 @@ export function SceneAnimaticPlayer({
   scene,
   editable,
   canGenerate,
+  dialogueBatchAllowed,
   provider,
   sequencerHref,
   selectedShotId,
@@ -60,11 +61,13 @@ export function SceneAnimaticPlayer({
   scene: Scene;
   editable: boolean;
   canGenerate: boolean;
+  dialogueBatchAllowed?: boolean;
   provider: "mock" | "live";
   sequencerHref?: string;
   selectedShotId?: string;
   onChanged: () => void;
 }) {
+  const canBatchDialogue = dialogueBatchAllowed ?? canGenerate;
   const isId = useLocale() === "id";
   const shots = scene.shots;
   const [open, setOpen] = useState(false);
@@ -177,7 +180,11 @@ export function SceneAnimaticPlayer({
       });
       if (!res.ok) {
         const code = await requestError(res);
-        notifyError(code || (isId ? "Gagal membuat preview scene." : "Failed to start scene preview."));
+        notifyError(
+          code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED"
+            ? (isId ? "Provider AI yang dibutuhkan sedang dinonaktifkan sementara." : "The required AI provider is temporarily disabled.")
+            : code || (isId ? "Gagal membuat preview scene." : "Failed to start scene preview."),
+        );
         return;
       }
       notifySuccess(
@@ -218,7 +225,7 @@ export function SceneAnimaticPlayer({
 
       {!open && (
         <div className={toolCss.rowCompact}>
-          {editable && canGenerate && (
+          {editable && (canGenerate || (canBatchDialogue && totalDialogueLines > 0)) && (
             <>
               {provider === "live" && (
                 <label className={`${toolCss.checkLabel} ${toolCss.checkLabelFull}`}>
@@ -226,20 +233,22 @@ export function SceneAnimaticPlayer({
                   <span>{isId ? "Setuju pemrosesan AI eksternal untuk preview ini" : "Accept external AI processing for this preview"}</span>
                 </label>
               )}
-              <button
-                type="button"
-                className={css.primary}
-                disabled={Boolean(busyAction)}
-                onClick={() => void runSceneAction("sheet")}
-              >
-                <Icon name="sparkles" size={14} />
-                {busyAction === "sheet"
-                  ? (isId ? "Memproses Sheet..." : "Generating Sheet...")
-                  : (isId
-                      ? `1. Buat Storyboard Sheet 1 Gambar (${Math.min(shots.length, 6)} shot · ~7 cr)`
-                      : `1. Generate 1-Image Storyboard Sheet (${Math.min(shots.length, 6)} shots · ~7 cr)`)}
-              </button>
-              {totalDialogueLines > 0 && (
+              {canGenerate && (
+                <button
+                  type="button"
+                  className={css.primary}
+                  disabled={Boolean(busyAction)}
+                  onClick={() => void runSceneAction("sheet")}
+                >
+                  <Icon name="sparkles" size={14} />
+                  {busyAction === "sheet"
+                    ? (isId ? "Memproses Sheet..." : "Generating Sheet...")
+                    : (isId
+                        ? `1. Buat Storyboard Sheet 1 Gambar (${Math.min(shots.length, 6)} shot)`
+                        : `1. Generate 1-Image Storyboard Sheet (${Math.min(shots.length, 6)} shots)`)}
+                </button>
+              )}
+              {canBatchDialogue && totalDialogueLines > 0 && (
                 <button
                   type="button"
                   className={css.tab}
@@ -381,7 +390,7 @@ export function SceneAnimaticPlayer({
           </div>
 
           <div className={toolCss.rowCompact}>
-            {editable && canGenerate && (
+            {editable && (canGenerate || (canBatchDialogue && totalDialogueLines > 0)) && (
               <>
                 {provider === "live" && (
                   <label className={`${toolCss.checkLabel} ${toolCss.checkLabelFull}`}>
@@ -389,20 +398,22 @@ export function SceneAnimaticPlayer({
                     <span>{isId ? "Setuju pemrosesan AI eksternal untuk preview ini" : "Accept external AI processing for this preview"}</span>
                   </label>
                 )}
-                <button
-                  type="button"
-                  className={css.tab}
-                  disabled={Boolean(busyAction)}
-                  onClick={() => void runSceneAction("sheet")}
-                >
-                  <Icon name="sparkles" size={14} />
-                  {busyAction === "sheet"
-                    ? (isId ? "Memproses Sheet..." : "Generating Sheet...")
-                    : (isId
-                        ? `Storyboard Sheet 1 Gambar (${Math.min(shots.length, 6)} shot · ~7 cr)`
-                        : `1-Image Storyboard Sheet (${Math.min(shots.length, 6)} shots · ~7 cr)`)}
-                </button>
-                {totalDialogueLines > 0 && (
+                {canGenerate && (
+                  <button
+                    type="button"
+                    className={css.tab}
+                    disabled={Boolean(busyAction)}
+                    onClick={() => void runSceneAction("sheet")}
+                  >
+                    <Icon name="sparkles" size={14} />
+                    {busyAction === "sheet"
+                      ? (isId ? "Memproses Sheet..." : "Generating Sheet...")
+                      : (isId
+                          ? `Storyboard Sheet 1 Gambar (${Math.min(shots.length, 6)} shot)`
+                          : `1-Image Storyboard Sheet (${Math.min(shots.length, 6)} shots)`)}
+                  </button>
+                )}
+                {canBatchDialogue && totalDialogueLines > 0 && (
                   <button
                     type="button"
                     className={css.tab}

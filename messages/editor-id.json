@@ -456,6 +456,7 @@
   "autoCaptionEmpty": "Tidak terdeteksi suara percakapan pada rentang terpilih.",
   "autoCaptionNoCredits": "Kredit AI berbayar tidak mencukupi untuk Auto Caption.",
   "autoCaptionFailed": "AI Auto Caption gagal diproses. Silakan coba lagi.",
+  "autoCaptionProviderDisabled": "AI Auto Caption sedang tidak tersedia karena provider audio sedang dinonaktifkan.",
   "lang_auto": "Deteksi otomatis",
   "lang_en": "Bahasa Inggris",
   "lang_id": "Bahasa Indonesia",

@@ -650,7 +650,7 @@ export const vertexMediaAdapter: MediaProviderAdapter = {
             shouldFailover: false,
           });
         },
-        { preferredKeyId: options.keyId ?? null },
+        { preferredKeyId: options.keyId ?? null, allowDisabled: true },
       );
 
       if (poll.done) {

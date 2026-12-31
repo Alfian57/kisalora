@@ -21,7 +21,7 @@ import styles from "./editor.module.css";
 const quoteResponseSchema = z.object({
   quoteId: z.uuid().nullable(),
   allowed: z.boolean(),
-  reason: z.enum(["ok", "plan_locked", "no_audio", "duration_exceeded", "insufficient_credits"]),
+  reason: z.enum(["ok", "plan_locked", "no_audio", "duration_exceeded", "insufficient_credits", "provider_disabled"]),
   credits: z.number(),
   durationMs: z.number(),
   provider: z.enum(["mock", "elevenlabs"]),
@@ -111,6 +111,7 @@ export function CaptionTools({
     no_audio: t("autoCaptionEmpty"),
     duration_exceeded: t("autoCaptionDurationExceeded"),
     insufficient_credits: t("autoCaptionNoCredits"),
+    provider_disabled: t("autoCaptionProviderDisabled"),
     ok: "",
   }[activeQuote.reason] : "";
 
@@ -177,7 +178,13 @@ export function CaptionTools({
       setResult(null); setJobId(accepted.jobId);
     } catch (err) {
       if (err instanceof RequestError) setPendingSubmission(null);
-      setError(err instanceof RequestError && err.code === "INSUFFICIENT_CREDITS" ? t("autoCaptionNoCredits") : t("autoCaptionFailed"));
+      setError(
+        err instanceof RequestError && err.code === "INSUFFICIENT_CREDITS"
+          ? t("autoCaptionNoCredits")
+          : err instanceof RequestError && (err.code === "PROVIDER_DISABLED" || err.code === "MODEL_DISABLED")
+            ? t("autoCaptionProviderDisabled")
+            : t("autoCaptionFailed"),
+      );
       setBusy(false);
     }
   }

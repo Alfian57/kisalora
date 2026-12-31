@@ -57,7 +57,11 @@ export function ShotPreviewActions({
       });
       if (!res.ok) {
         const code = await requestError(res);
-        notifyError(code || (isId ? "Gagal mengantrekan batch video." : "Failed to queue video batch."));
+        notifyError(
+          code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED"
+            ? (isId ? "Provider video AI sedang dinonaktifkan sementara." : "Video AI providers are temporarily unavailable.")
+            : code || (isId ? "Gagal mengantrekan batch video." : "Failed to queue video batch."),
+        );
         return;
       }
       notifySuccess(
@@ -99,13 +103,22 @@ export function ShotPreviewActions({
       });
       if (!res.ok) {
         const code = await requestError(res);
-        notifyError(code || (isId ? "Gagal membuat Draft Preview." : "Failed to queue Draft Preview."));
+        notifyError(
+          code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED"
+            ? (isId ? "Provider video AI sedang dinonaktifkan sementara." : "Video AI providers are temporarily unavailable.")
+            : code || (isId ? "Gagal membuat Draft Preview." : "Failed to queue Draft Preview."),
+        );
         return;
       }
+      const json = (await res.json().catch(() => null)) as {
+        data?: { modelDisplayName?: string; creditsReserved?: number };
+      } | null;
+      const modelLabel = json?.data?.modelDisplayName;
+      const cr = json?.data?.creditsReserved;
       notifySuccess(
         isId
-          ? "Preview Motion Hemat (720p · 4d · 29 cr) masuk antrean!"
-          : "Draft Motion Preview (720p · 4s · 29 cr) queued!",
+          ? `Preview Motion Hemat${modelLabel ? ` (${modelLabel}${typeof cr === "number" ? ` · ${cr} cr` : ""})` : ""} masuk antrean!`
+          : `Draft Motion Preview${modelLabel ? ` (${modelLabel}${typeof cr === "number" ? ` · ${cr} cr` : ""})` : ""} queued!`,
       );
       router.refresh();
     } catch {
@@ -188,7 +201,7 @@ export function ShotPreviewActions({
             <Icon name="film" size={14} />
             {busy === "draft"
               ? (isId ? "Mengantrekan Draft..." : "Queueing Draft...")
-              : (isId ? "Cek Gerak Hemat (720p · 4d · 29 cr)" : "Draft Motion Check (720p · 4s · 29 cr)")}
+              : (isId ? "Cek Gerak Hemat (4d)" : "Draft Motion Check (4s)")}
           </button>
         )}
         {hasDraftPic && (

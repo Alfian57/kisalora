@@ -862,6 +862,16 @@ export async function createElevenLabsVoiceFromPreview(
   input: { name: string; description: string; generatedVoiceId: string },
 ): Promise<{ voiceId: string }> {
   const config = await getEffectiveProviderConfig(db, "elevenlabs");
+  if (!config.enabled) {
+    throw new ProviderApiError({
+      provider: "elevenlabs",
+      message: "ElevenLabs provider is disabled.",
+      status: 503,
+      code: "PROVIDER_DISABLED",
+      category: "MODEL_PERMISSION",
+      shouldFailover: false,
+    });
+  }
   const baseUrl = buildElevenLabsApiBaseUrl(config.endpointConfig);
   const voiceName = input.name.trim().slice(0, 100) || "Kisalora Character Voice";
   const rawDesc = input.description.trim();

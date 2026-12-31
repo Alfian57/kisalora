@@ -52,6 +52,8 @@ export function StoryboardDesk({
   toolbarSlot,
   shotStageSlot,
   animaticCanGenerate = false,
+  dialogueBatchAllowed,
+  sketchToShotsAllowed = true,
   providerMode = "mock",
 }: {
   board: Board;
@@ -80,6 +82,8 @@ export function StoryboardDesk({
   toolbarSlot: ReactNode;
   shotStageSlot: ReactNode;
   animaticCanGenerate?: boolean;
+  dialogueBatchAllowed?: boolean;
+  sketchToShotsAllowed?: boolean;
   providerMode?: "mock" | "live";
 }) {
   const router = useRouter();
@@ -365,10 +369,12 @@ export function StoryboardDesk({
                             <Icon name="film" size={14} />
                             {isId ? "Previs 3D Gray-Box" : "3D Gray-Box Previs"}
                           </button>
-                          <button type="button" className={css.tab} onClick={() => setSketchOpen(true)}>
-                            <Icon name="sparkles" size={14} />
-                            {isId ? "Sketsa ke Shot" : "Sketch to Shots"}
-                          </button>
+                          {sketchToShotsAllowed && (
+                            <button type="button" className={css.tab} onClick={() => setSketchOpen(true)}>
+                              <Icon name="sparkles" size={14} />
+                              {isId ? "Sketsa ke Shot" : "Sketch to Shots"}
+                            </button>
+                          )}
                         </>
                       )}
                     </>
@@ -406,6 +412,7 @@ export function StoryboardDesk({
                     scene={scene}
                     editable={editable}
                     canGenerate={animaticCanGenerate}
+                    dialogueBatchAllowed={dialogueBatchAllowed ?? animaticCanGenerate}
                     provider={providerMode}
                     sequencerHref={sceneContext?.sequencerHref}
                     selectedShotId={shot?.id}

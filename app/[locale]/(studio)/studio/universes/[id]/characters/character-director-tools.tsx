@@ -6,6 +6,7 @@ import { useLocale } from "next-intl";
 import { useEffect, useState } from "react";
 import { Icon } from "@/app/studio-icon";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import type { AiCapabilityFlags } from "@/modules/generation/provider-availability";
 import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import prodCss from "../production.module.css";
 import css from "./character-tabs.module.css";
@@ -21,6 +22,7 @@ type Props = {
   videoIdAssetId?: string | null;
   editable: boolean;
   aiAllowed: boolean;
+  aiCapabilities?: AiCapabilityFlags;
   provider: "mock" | "live";
   onMutated?: () => void;
 };
@@ -36,10 +38,14 @@ export function CharacterDirectorTools({
   videoIdAssetId,
   editable,
   aiAllowed,
+  aiCapabilities,
   provider,
   onMutated,
 }: Props) {
   const isId = useLocale() === "id";
+  const imageAllowed = aiAllowed && (aiCapabilities?.image ?? true);
+  const videoAllowed = aiAllowed && (aiCapabilities?.video ?? true);
+  const voiceDesignAllowed = aiAllowed && (aiCapabilities?.voiceDesign ?? true);
   const router = useRouter();
   const [openTool, setOpenTool] = useState<"" | "casting" | "lineup" | "voice" | "videoId">("");
   const [busy, setBusy] = useState("");
@@ -152,13 +158,21 @@ export function CharacterDirectorTools({
         }),
       });
       if (!res.ok) {
-        notifyError(isId ? "Gagal membuat 4-Face Casting Funnel." : "Failed to queue 4-Face Casting Funnel.");
+        const err = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
+        const code = err?.error?.code;
+        notifyError(
+          code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED"
+            ? (isId ? "Provider gambar AI sedang dinonaktifkan sementara." : "Image AI providers are temporarily unavailable.")
+            : (isId ? "Gagal membuat 4-Face Casting Funnel." : "Failed to queue 4-Face Casting Funnel."),
+        );
         return;
       }
+      const json = (await res.json().catch(() => null)) as { data?: { creditsReserved?: number } } | null;
+      const cr = json?.data?.creditsReserved;
       notifySuccess(
         isId
-          ? "4-Face Casting Funnel (4 cr) masuk antrean — 4 wajah akan di-slice otomatis (0 cr)."
-          : "4-Face Casting Funnel (4 cr) queued — 4 faces will auto-slice (0 cr).",
+          ? `4-Face Casting Funnel${typeof cr === "number" ? ` (${cr} cr)` : ""} masuk antrean — 4 wajah akan di-slice otomatis (0 cr).`
+          : `4-Face Casting Funnel${typeof cr === "number" ? ` (${cr} cr)` : ""} queued — 4 faces will auto-slice (0 cr).`,
       );
       setOpenTool("");
       router.refresh();
@@ -204,11 +218,21 @@ export function CharacterDirectorTools({
         }),
       });
       if (!res.ok) {
-        notifyError(isId ? "Gagal membuat Supporting Cast Lineup." : "Failed to queue Supporting Cast Lineup.");
+        const err = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
+        const code = err?.error?.code;
+        notifyError(
+          code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED"
+            ? (isId ? "Provider gambar AI sedang dinonaktifkan sementara." : "Image AI providers are temporarily unavailable.")
+            : (isId ? "Gagal membuat Supporting Cast Lineup." : "Failed to queue Supporting Cast Lineup."),
+        );
         return;
       }
+      const json = (await res.json().catch(() => null)) as { data?: { creditsReserved?: number } } | null;
+      const cr = json?.data?.creditsReserved;
       notifySuccess(
-        isId ? "Supporting Cast Lineup (7 cr) masuk antrean!" : "Supporting Cast Lineup (7 cr) queued!",
+        isId
+          ? `Supporting Cast Lineup${typeof cr === "number" ? ` (${cr} cr)` : ""} masuk antrean!`
+          : `Supporting Cast Lineup${typeof cr === "number" ? ` (${cr} cr)` : ""} queued!`,
       );
       setOpenTool("");
       router.refresh();
@@ -238,7 +262,13 @@ export function CharacterDirectorTools({
         }),
       });
       if (!res.ok) {
-        notifyError(isId ? "Gagal merancang suara berbasis persona." : "Failed to design persona voice.");
+        const err = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
+        const code = err?.error?.code;
+        notifyError(
+          code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED"
+            ? (isId ? "Provider audio AI sedang dinonaktifkan sementara." : "Audio AI provider is temporarily disabled.")
+            : (isId ? "Gagal merancang suara berbasis persona." : "Failed to design persona voice."),
+        );
         return;
       }
       const json = (await res.json()) as {
@@ -306,7 +336,13 @@ export function CharacterDirectorTools({
         }),
       });
       if (!res.ok) {
-        notifyError(isId ? "Gagal membuat Character Video ID." : "Failed to queue Character Video ID.");
+        const err = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
+        const code = err?.error?.code;
+        notifyError(
+          code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED"
+            ? (isId ? "Provider video AI sedang dinonaktifkan sementara." : "Video AI providers are temporarily unavailable.")
+            : (isId ? "Gagal membuat Character Video ID." : "Failed to queue Character Video ID."),
+        );
         return;
       }
       notifySuccess(
@@ -346,22 +382,28 @@ export function CharacterDirectorTools({
           )}
           {aiAllowed && (
             <>
-              <button type="button" className={prodCss.btn} onClick={() => setOpenTool(openTool === "casting" ? "" : "casting")}>
-                {isId ? "4-Face Casting (4 cr)" : "4-Face Casting (4 cr)"}
-              </button>
-              <button type="button" className={prodCss.btn} onClick={() => setOpenTool(openTool === "lineup" ? "" : "lineup")}>
-                {isId ? "Supporting Lineup (7 cr)" : "Supporting Lineup (7 cr)"}
-              </button>
-              {characterId && (
+              {imageAllowed && (
+                <>
+                  <button type="button" className={prodCss.btn} onClick={() => setOpenTool(openTool === "casting" ? "" : "casting")}>
+                    {isId ? "4-Face Casting" : "4-Face Casting"}
+                  </button>
+                  <button type="button" className={prodCss.btn} onClick={() => setOpenTool(openTool === "lineup" ? "" : "lineup")}>
+                    {isId ? "Supporting Lineup" : "Supporting Lineup"}
+                  </button>
+                </>
+              )}
+              {characterId && voiceDesignAllowed && (
                 <button type="button" className={prodCss.btn} onClick={() => setOpenTool(openTool === "voice" ? "" : "voice")}>
                   {isId ? "Persona Voice Design" : "Persona Voice Design"}
                 </button>
               )}
-              <button type="button" className={prodCss.btn} onClick={() => setOpenTool(openTool === "videoId" ? "" : "videoId")}>
-                {videoIdAssetId
-                  ? (isId ? "Regenerasi Video ID" : "Regenerate Video ID")
-                  : (isId ? "Character Video ID" : "Character Video ID")}
-              </button>
+              {videoAllowed && (
+                <button type="button" className={prodCss.btn} onClick={() => setOpenTool(openTool === "videoId" ? "" : "videoId")}>
+                  {videoIdAssetId
+                    ? (isId ? "Regenerasi Video ID" : "Regenerate Video ID")
+                    : (isId ? "Character Video ID" : "Character Video ID")}
+                </button>
+              )}
             </>
           )}
         </div>

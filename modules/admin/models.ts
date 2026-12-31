@@ -6,7 +6,8 @@ import { generationModelCatalog } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { invalidateCacheTags } from "@/lib/cache/cache-service";
 import { CacheTag } from "@/lib/cache/tags";
-import { MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT, getModelRegistryEntry } from "@/modules/generation/model-registry";
+import { MODEL_API_COST_CEILING_MICRO_USD_PER_CREDIT, getModelRegistryEntry, type ActiveAiProvider } from "@/modules/generation/model-registry";
+import { getProviderAvailabilityMap } from "@/modules/generation/provider-availability";
 import { recordConfigAudit } from "./audit";
 
 export const modelUpdateInput = z.strictObject({
@@ -17,19 +18,27 @@ export const modelUpdateInput = z.strictObject({
 });
 
 export async function listModelVersions() {
-  const rows = await getDatabase()
-    .select()
-    .from(generationModelCatalog)
-    .orderBy(asc(generationModelCatalog.sortOrder), asc(generationModelCatalog.code), desc(generationModelCatalog.version));
+  const db = getDatabase();
+  const [rows, availability] = await Promise.all([
+    db
+      .select()
+      .from(generationModelCatalog)
+      .orderBy(asc(generationModelCatalog.sortOrder), asc(generationModelCatalog.code), desc(generationModelCatalog.version)),
+    getProviderAvailabilityMap(db),
+  ]);
   return rows.map((row) => {
     const registry = getModelRegistryEntry(row.code);
     const costMicroUsd = row.estimatedCostMicroUsd || registry?.estimatedCostMicroUsd || 0;
     const costPerCreditMicroUsd = row.credits > 0 ? Math.round(costMicroUsd / row.credits) : 0;
+    const provider = (row.provider || registry?.provider || "elevenlabs") as ActiveAiProvider;
+    const providerEnabled = availability[provider] !== false;
     return {
       ...row,
       displayName: row.displayName || registry?.displayName || row.code,
       kind: row.kind || registry?.kind || "image",
-      provider: row.provider || registry?.provider || "elevenlabs",
+      provider,
+      providerEnabled,
+      effectiveEnabled: row.enabled && providerEnabled,
       endpoint: row.endpoint || registry?.endpoint || "",
       tier: row.tier || registry?.tier || "standard",
       estimatedCostMicroUsd: costMicroUsd,

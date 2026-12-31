@@ -64,6 +64,14 @@ import { getEffectiveProviderConfig, listEffectiveProviderConfigs } from "./prov
 import { listCachedEnabledModelRows } from "./catalog-cache";
 import { isActiveAiProvider } from "./providers/registry";
 import {
+  applyProviderFallbacksToPlans,
+  computeAiCapabilityFlags,
+  getProviderAvailabilityMap,
+  isExplorerFallbackVideoActive,
+  resolveEffectiveModelMonthlyUsage,
+  splitProvidersByStatus,
+} from "./provider-availability";
+import {
   generationCreditCost,
   generationPricingEstimate,
   imageSize,
@@ -206,7 +214,7 @@ export async function getGenerationWorkspaceStatus(
     .limit(1);
   if (!project) throw missing();
 
-  const [baseModels, heartbeatRows, planAndBalance, catalogPlans] = await Promise.all([
+  const [baseModels, heartbeatRows, planAndBalance, rawCatalogPlans, providerAvailability] = await Promise.all([
     listModels(db),
     db
       .select({ lastSeenAt: systemHeartbeats.lastSeenAt })
@@ -226,11 +234,17 @@ export async function getGenerationWorkspaceStatus(
       return { plan, availableCredits: balances.available, modelUsage };
     }),
     readActivePlanList(db),
+    getProviderAvailabilityMap(db),
   ]);
 
+  const catalogPlans = applyProviderFallbacksToPlans(rawCatalogPlans, providerAvailability);
   const enrichedModels: PublicModelEntry[] = baseModels.map((model) => {
     const cap = planAndBalance.plan.limits.modelMonthlyCaps?.[model.code] ?? null;
-    const used = planAndBalance.modelUsage.get(model.code) ?? 0;
+    const used = resolveEffectiveModelMonthlyUsage(
+      model.code,
+      planAndBalance.plan.limits,
+      planAndBalance.modelUsage,
+    );
     return {
       ...model,
       allowedByPlan: isModelAllowedForPlan(planAndBalance.plan.limits, model.code),
@@ -242,12 +256,16 @@ export async function getGenerationWorkspaceStatus(
 
   const lastSeen = heartbeatRows[0]?.lastSeenAt ?? null;
   const workerOnline = Boolean(lastSeen && now.getTime() - lastSeen.getTime() < 30_000);
+  const { enabledProviders, disabledProviders } = splitProvidersByStatus(providerAvailability);
   return {
     available: generationAvailable(),
     restrictedMediaAllowed: enrichedModels.some(
       (model) => model.code === "audio-dubbing" || model.code === "audio-voice-changer",
     ),
     providerMode: getGenerationProviderMode(),
+    enabledProviders,
+    disabledProviders,
+    capabilities: computeAiCapabilityFlags(enrichedModels),
     workerOnline,
     workerLastSeenAt: lastSeen ? lastSeen.toISOString() : null,
     availableCredits: planAndBalance.availableCredits,
@@ -275,7 +293,7 @@ export async function listModels(db: Database): Promise<PublicModelEntry[]> {
     const providerKey = (row.provider || registry.provider) as ActiveAiProvider;
     const isLiveForKind = kind === "llm" ? llmMode === "live" : mode === "live";
     if (!modelPermittedByContentPolicy(row.code, isLiveForKind)) return [];
-    if (isLiveForKind && enabledProviders.get(providerKey) === false) return [];
+    if (enabledProviders.get(providerKey) === false) return [];
     if (isLiveForKind && kind !== "llm" && !configuredModelCost(row.code, row.estimatedCostMicroUsd)) return [];
     const capabilities: ModelCapabilities = {
       ...registry.capabilities,
@@ -310,19 +328,25 @@ export async function listModelsForAccount(db: Database, ownerId: string, univer
       eq(universes.id, universeId), eq(universes.ownerUserId, ownerId), isNull(universes.deletedAt)));
     if (!project) throw missing();
   }
-  const [models, catalogPlans, effective] = await Promise.all([
+  const [models, rawCatalogPlans, effective, providerAvailability] = await Promise.all([
     listModels(db),
     readActivePlanList(db),
     db.transaction((tx) => readEffectivePlan(tx, ownerId)),
+    getProviderAvailabilityMap(db),
   ]);
+  const catalogPlans = applyProviderFallbacksToPlans(rawCatalogPlans, providerAvailability);
   const enriched: PublicModelEntry[] = models.map((model) => ({
     ...model,
     allowedByPlan: isModelAllowedForPlan(effective.limits, model.code),
     requiredPlan: requiredPlanForModel(model.code, catalogPlans),
     monthlyCap: effective.limits.modelMonthlyCaps?.[model.code] ?? null,
   }));
+  const { enabledProviders, disabledProviders } = splitProvidersByStatus(providerAvailability);
   return {
     planCode: effective.code,
+    enabledProviders,
+    disabledProviders,
+    capabilities: computeAiCapabilityFlags(enriched),
     models: enriched,
     groups: groupModelsByKind(enriched),
   };
@@ -553,7 +577,7 @@ export async function createQuote(
     if (typeof modelCap === "number") {
       const start = resolveCurrentMonthlyWindow(periodStart, now).start;
       const usageMap = await readModelMonthlyUsage(tx, ownerId, start);
-      if ((usageMap.get(input.modelCode) ?? 0) >= modelCap) {
+      if (resolveEffectiveModelMonthlyUsage(input.modelCode, limits, usageMap) >= modelCap) {
         throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
       }
     }
@@ -588,10 +612,10 @@ export async function createQuote(
     const isLiveKind = input.kind === "llm" ? getLlmProviderMode() === "live" : mode === "live";
     const quoteProviderMode: "mock" | ActiveAiProvider = isLiveKind ? targetProvider : "mock";
     assertModelContentPolicy(input.modelCode, isLiveKind);
+    const providerCfg = await getEffectiveProviderConfig(tx, targetProvider);
+    if (!providerCfg.enabled) throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
     let providerCfgMaxJob: number | null = null;
     if (isLiveKind) {
-      const providerCfg = await getEffectiveProviderConfig(tx, targetProvider);
-      if (!providerCfg.enabled) throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
       providerCfgMaxJob = providerCfg.maxJobMicroUsd;
       if (input.kind !== "llm" && input.providerProcessingAccepted !== true) {
         throw new ApiError(422, "PROVIDER_CONSENT_REQUIRED", "errors.providerConsentRequired");
@@ -885,9 +909,18 @@ export async function createQuote(
           })
         : null;
     const purchasedOnly = input.kind === "video" && !limits.standardVideo;
-    // Explorer 1x/month draft video trial (models with allowWelcomeCredits=true, e.g. video-preview-4s = 29 cr)
-    // may spend welcome credits; all other video models exclude welcome credits.
-    const excludeWelcome = input.kind === "video" && !mergedCapabilities.allowWelcomeCredits;
+    // Explorer 1x/month draft video trial (models with allowWelcomeCredits=true, e.g. video-preview-4s = 29 cr,
+    // or fallback video-happywan-draft when Vertex AI is disabled) may spend welcome credits.
+    const providerAvailability = input.kind === "video" && !mergedCapabilities.allowWelcomeCredits
+      ? await getProviderAvailabilityMap(tx)
+      : null;
+    const allowExplorerFallbackWelcome =
+      providerAvailability !== null
+      && isExplorerFallbackVideoActive(input.modelCode, providerAvailability);
+    const excludeWelcome =
+      input.kind === "video"
+      && !mergedCapabilities.allowWelcomeCredits
+      && !allowExplorerFallbackWelcome;
     const available = purchasedOnly
       ? balances.grants
           .filter((grant) => grant.source === "TOPUP")
@@ -1101,6 +1134,11 @@ export async function submitJob(
     ) {
       throw new ApiError(409, "QUOTE_EXPIRED", "errors.quoteExpired");
     }
+    const targetProvider = (catalogModel.provider || registry.provider) as ActiveAiProvider;
+    const targetProviderCfg = await getEffectiveProviderConfig(tx, targetProvider);
+    if (!targetProviderCfg.enabled) {
+      throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+    }
     const [usedQuote] = await tx
       .select({ id: generationJobs.id })
       .from(generationJobs)
@@ -1161,7 +1199,7 @@ export async function submitJob(
     if (typeof modelCap === "number") {
       const start = resolveCurrentMonthlyWindow(periodStart, now).start;
       const usageMap = await readModelMonthlyUsage(tx, ownerId, start);
-      if ((usageMap.get(quote.modelCode) ?? 0) >= modelCap) {
+      if (resolveEffectiveModelMonthlyUsage(quote.modelCode, limits, usageMap) >= modelCap) {
         throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
       }
     }
@@ -1218,9 +1256,15 @@ export async function submitJob(
         now,
       });
     }
+    const submitProviderAvailability = quote.kind === "video" && !submitCaps.allowWelcomeCredits
+      ? await getProviderAvailabilityMap(tx)
+      : null;
+    const allowSubmitFallbackWelcome =
+      submitProviderAvailability !== null
+      && isExplorerFallbackVideoActive(quote.modelCode, submitProviderAvailability);
     const excludeWelcome =
       quote.parameters.feature === "auto-caption"
-      || (quote.kind === "video" && !submitCaps.allowWelcomeCredits);
+      || (quote.kind === "video" && !submitCaps.allowWelcomeCredits && !allowSubmitFallbackWelcome);
     await reserveCredits(
       tx,
       ownerId,

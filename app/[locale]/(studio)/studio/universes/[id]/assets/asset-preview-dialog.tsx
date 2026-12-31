@@ -24,6 +24,7 @@ export type PreviewAssetItem = {
 };
 
 export function AssetPreviewDialog({
+  universeId,
   items,
   activeId,
   currentInspectorId,
@@ -37,6 +38,7 @@ export function AssetPreviewDialog({
   onNavigate,
   onToggleSelect,
 }: {
+  universeId?: string;
   items: PreviewAssetItem[];
   activeId: string | null;
   currentInspectorId: string | null;
@@ -264,6 +266,7 @@ export function AssetPreviewDialog({
       {inpaintOpen && canInpaint && item.assetType === "image" && item.approved && !item.archived && (
         <InpaintMaskDialog
           open={inpaintOpen}
+          universeId={universeId}
           assetId={item.id}
           assetName={item.name}
           provider={provider}

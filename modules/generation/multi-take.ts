@@ -26,6 +26,11 @@ import {
 } from "./character-slot";
 import { buildAndPersistReferenceCollage } from "./collage-builder";
 import { getModelRegistryEntry, planVideoBeatSegments } from "./model-registry";
+import {
+  DEFAULT_MASK_INPAINT_PRIORITY,
+  DEFAULT_VIDEO_DRAFT_PRIORITY,
+  resolveAvailableModel,
+} from "./provider-availability";
 import { createQuote, submitJob } from "./service";
 
 /**
@@ -77,7 +82,21 @@ export async function queueShotMultiTakeOrChunk(
     .limit(1);
   if (!row) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
-  const modelCode = input.modelCode || "video-preview-4s";
+  const effective = await db.transaction((tx) => readEffectivePlan(tx, ownerId));
+  let modelCode = input.modelCode?.trim() || "";
+  if (!modelCode) {
+    const resolved = await resolveAvailableModel(db, {
+      kind: "video",
+      preferredCodes: DEFAULT_VIDEO_DRAFT_PRIORITY,
+      allowedModelCodes: effective.limits.allowedModelCodes,
+      excludeHidden: true,
+      predicate: (m) => m.code !== "video-lipsync" && !m.capabilities.requiresVideoInput,
+    });
+    if (!resolved) {
+      throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+    }
+    modelCode = resolved.code;
+  }
   const reg = getModelRegistryEntry(modelCode);
   if (!reg || reg.kind !== "video") {
     throw new ApiError(422, "VALIDATION_ERROR", "errors.validation");
@@ -189,18 +208,16 @@ export async function queueShotMultiTakeOrChunk(
 
   // Multi-Take Batch (2-3 parallel takes with distinct seeds)
   const requestedCount = Math.min(3, Math.max(2, Math.round(input.takeCount ?? 2)));
-  const [{ limits }, activeRows] = await Promise.all([
-    db.transaction((tx) => readEffectivePlan(tx, ownerId)),
-    db
-      .select({ active: count() })
-      .from(generationJobs)
-      .where(
-        and(
-          eq(generationJobs.ownerUserId, ownerId),
-          inArray(generationJobs.status, ["QUEUED", "PROCESSING", "SAVING", "RECONCILIATION"]),
-        ),
+  const activeRows = await db
+    .select({ active: count() })
+    .from(generationJobs)
+    .where(
+      and(
+        eq(generationJobs.ownerUserId, ownerId),
+        inArray(generationJobs.status, ["QUEUED", "PROCESSING", "SAVING", "RECONCILIATION"]),
       ),
-  ]);
+    );
+  const { limits } = effective;
   const budgetSlots = Math.max(1, limits.jobs - Number(activeRows[0]?.active ?? 0));
   const actualCount = Math.min(requestedCount, budgetSlots);
   const batchId = randomUUID().slice(0, 24);
@@ -299,7 +316,20 @@ export async function queueAssetMaskInpaint(
   },
   idempotencyKey: string,
 ) {
-  const chosenModelCode = input.modelCode?.trim() || "image-nano-banana-3";
+  let chosenModelCode = input.modelCode?.trim() || "";
+  if (!chosenModelCode) {
+    const effective = await db.transaction((tx) => readEffectivePlan(tx, ownerId));
+    const resolved = await resolveAvailableModel(db, {
+      kind: "image",
+      preferredCodes: DEFAULT_MASK_INPAINT_PRIORITY,
+      allowedModelCodes: effective.limits.allowedModelCodes,
+      predicate: (m) => Boolean(m.capabilities.supportsMaskInpaint),
+    });
+    if (!resolved) {
+      throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+    }
+    chosenModelCode = resolved.code;
+  }
   const chosenEntry = getModelRegistryEntry(chosenModelCode);
   if (!chosenEntry || chosenEntry.kind !== "image" || !chosenEntry.capabilities.supportsMaskInpaint) {
     throw new ApiError(422, "VALIDATION_ERROR", "errors.validation");

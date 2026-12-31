@@ -35,6 +35,7 @@ import { getStory } from "@/modules/story/service";
 import { editUniverseContent } from "@/modules/universe/service";
 import { llmBudgetQuote } from "./budget";
 import { getEffectiveProviderConfig } from "./providers/config-store";
+import { DEFAULT_PROMPT_EXPANDER_LLM_PRIORITY, resolveAvailableModel } from "./provider-availability";
 import { submitJob } from "./service";
 import { assertSafeGenerationInputs } from "./safety";
 import { moderationMode } from "./moderation";
@@ -66,6 +67,8 @@ export async function quoteGeneratedScene(
   storyId: string,
   rawInput: SceneGeneratePreviewRawInput,
 ) {
+  const callerSpecifiedModel =
+    typeof rawInput.modelCode === "string" && rawInput.modelCode.trim().length > 0;
   const input = sceneGeneratePreviewInput.parse(rawInput);
   assertSafeGenerationInputs([input.prompt]);
   if (!generationAvailable()) {
@@ -73,9 +76,11 @@ export async function quoteGeneratedScene(
   }
   const db = getDatabase();
   const story = await getStory(ownerId, storyId);
-  const registry = getModelRegistryEntry(input.modelCode);
-  if (!registry || registry.kind !== "llm") {
-    throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
+  if (callerSpecifiedModel) {
+    const explicitRegistry = getModelRegistryEntry(input.modelCode);
+    if (!explicitRegistry || explicitRegistry.kind !== "llm") {
+      throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
+    }
   }
 
   const now = new Date();
@@ -103,8 +108,26 @@ export async function quoteGeneratedScene(
     if (recent >= 30) throw new ApiError(429, "RATE_LIMITED", "errors.rateLimited", 60);
     const { limits, periodStart } = await readEffectivePlan(tx, ownerId, now);
     await enforceAccountCapacity(tx, ownerId, limits);
-    if (!limits.aiSceneGenerator || !isModelAllowedForPlan(limits, input.modelCode)) {
+    if (!limits.aiSceneGenerator) {
       throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+    }
+    let resolvedModelCode = input.modelCode;
+    if (!callerSpecifiedModel) {
+      const picked = await resolveAvailableModel(tx, {
+        kind: "llm",
+        allowedModelCodes: limits.allowedModelCodes,
+        preferredCodes: DEFAULT_PROMPT_EXPANDER_LLM_PRIORITY,
+      });
+      if (!picked) {
+        throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+      }
+      resolvedModelCode = picked.code;
+    } else if (!isModelAllowedForPlan(limits, resolvedModelCode)) {
+      throw new ApiError(403, "PLAN_LIMIT_REACHED", "errors.planLimit");
+    }
+    const registry = getModelRegistryEntry(resolvedModelCode);
+    if (!registry || registry.kind !== "llm") {
+      throw new ApiError(400, "VALIDATION_ERROR", "errors.validation");
     }
     const [{ usedScenes }] = await tx
       .select({ usedScenes: count() })
@@ -207,7 +230,7 @@ export async function quoteGeneratedScene(
       .from(generationModelCatalog)
       .where(
         and(
-          eq(generationModelCatalog.code, input.modelCode),
+          eq(generationModelCatalog.code, resolvedModelCode),
           eq(generationModelCatalog.active, true),
           eq(generationModelCatalog.enabled, true),
         ),
@@ -235,7 +258,7 @@ export async function quoteGeneratedScene(
       maxLength: 6000,
     });
 
-    const normalizedInput = { ...input, shotCount: Math.min(input.shotCount, limits.shots, 10) };
+    const normalizedInput = { ...input, modelCode: resolvedModelCode, shotCount: Math.min(input.shotCount, limits.shots, 10) };
     const loc = rag.locations[0] ?? null;
     const context: GroundedContext = {
       storyTitle: story.title, worldStyle: rag.style?.description ?? story.style ?? "",
@@ -255,14 +278,14 @@ export async function quoteGeneratedScene(
       remainingSceneSlots: Math.max(0, limits.scenes - usedScenes), maxShotsPerScene: limits.shots,
     });
     const targetProvider = catalogModel.provider || registry.provider;
+    if (targetProvider !== "vertex" && targetProvider !== "alibaba") {
+      throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
+    }
+    const providerCfg = await getEffectiveProviderConfig(tx, targetProvider);
+    if (!providerCfg.enabled) throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
     const providerMode = llmMode === "live" ? targetProvider : "mock";
     let providerCost: number | null = null;
     if (llmMode === "live") {
-      if (targetProvider !== "vertex" && targetProvider !== "alibaba") {
-        throw new ApiError(503, "MODEL_DISABLED", "errors.modelDisabled");
-      }
-      const providerCfg = await getEffectiveProviderConfig(tx, targetProvider);
-      if (!providerCfg.enabled) throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
       providerCost = llmBudgetQuote(
         catalogModel.estimatedCostMicroUsd ?? registry.estimatedCostMicroUsd,
         2,
@@ -271,7 +294,7 @@ export async function quoteGeneratedScene(
       );
     }
     const [quote] = await tx.insert(generationQuotes).values({
-      ownerUserId: ownerId, universeId: story.universeId, modelCode: input.modelCode,
+      ownerUserId: ownerId, universeId: story.universeId, modelCode: resolvedModelCode,
       modelVersion: catalogModel.version, kind: "llm", providerMode,
       providerConsentVersion: llmMode === "mock" ? null : "ai-providers-v2",
       parameters: { prompt: input.prompt, feature: "scene", language: input.language, storyId },

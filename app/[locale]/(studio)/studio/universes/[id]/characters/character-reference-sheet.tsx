@@ -8,6 +8,7 @@ import { StudioActionDialog } from "@/app/studio-action-dialog";
 import { QuoteBreakdownSkeleton } from "@/app/studio-skeletons";
 import { Tooltip } from "@/app/studio-tooltip";
 import { notifyError, notifySuccess } from "@/lib/ui/toast";
+import type { AiCapabilityFlags } from "@/modules/generation/provider-availability";
 import type { CustomTaxonomyItem, NormalizedCreativeConfig } from "@/modules/universe/creative-config";
 import { CharacterCustomLooks, type CustomLookItem } from "./character-custom-looks";
 import { CharacterDirectorTools } from "./character-director-tools";
@@ -43,6 +44,7 @@ export function CharacterReferenceSheet({
   versionId,
   editable,
   aiAllowed = false,
+  aiCapabilities,
   provider,
   customLookKinds = [],
   slots,
@@ -61,6 +63,7 @@ export function CharacterReferenceSheet({
   versionId: string;
   editable: boolean;
   aiAllowed?: boolean;
+  aiCapabilities?: AiCapabilityFlags;
   provider: "mock" | "live";
   customLookKinds?: CustomTaxonomyItem[];
   slots: SlotItem[];
@@ -74,6 +77,7 @@ export function CharacterReferenceSheet({
   const t = useTranslations("production");
   const router = useRouter();
   const isId = locale === "id";
+  const imageAiAllowed = aiAllowed && (aiCapabilities?.image ?? true);
 
   const [generatingSlots, setGeneratingSlots] = useState<Record<string, string>>({});
   const [sheetMode, setSheetMode] = useState<"headless_3panel" | "classic_turnaround">(
@@ -252,6 +256,8 @@ export function CharacterReferenceSheet({
         notifyError(
           code === "INSUFFICIENT_CREDITS"
             ? isId ? "Kredit tidak mencukupi untuk generate gambar ini." : "Not enough credits to generate this image."
+            : code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED"
+              ? isId ? "Provider gambar AI sedang dinonaktifkan sementara." : "Image AI providers are temporarily unavailable."
             : code === "JOB_LIMIT_REACHED"
               ? isId ? "Batas antrean aktif tercapai." : "Active job limit reached."
               : isId ? `Gagal menjadwalkan generate ${label}.` : `Failed to start generation for ${label}.`,
@@ -307,12 +313,18 @@ export function CharacterReferenceSheet({
         }),
       });
       if (!res.ok) {
+        const err = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
+        const code = err?.error?.code;
         setGeneratingSlots((prev) => {
           const next = { ...prev };
           for (const s of missingSlots) delete next[s];
           return next;
         });
-        notifyError(isId ? `Gagal menjadwalkan ${label}.` : `Failed to queue ${label}.`);
+        notifyError(
+          code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED"
+            ? (isId ? "Provider gambar AI sedang dinonaktifkan sementara." : "Image AI providers are temporarily unavailable.")
+            : (isId ? `Gagal menjadwalkan ${label}.` : `Failed to queue ${label}.`),
+        );
         return;
       }
       const json = (await res.json()) as {
@@ -393,7 +405,7 @@ export function CharacterReferenceSheet({
           </small>
         </div>
         <div className={css.sectionHeaderRight}>
-          {editable && aiAllowed && filledConsolidated < 2 && (
+          {editable && imageAiAllowed && filledConsolidated < 2 && (
             <button
               type="button"
               className={prodCss.btn}
@@ -508,7 +520,7 @@ export function CharacterReferenceSheet({
                     <option key={img.value} value={img.value}>{img.label}</option>
                   ))}
                 </select>
-                {aiAllowed && (
+                {imageAiAllowed && (
                   <button
                     type="button"
                     className={prodCss.primary}
@@ -627,7 +639,7 @@ export function CharacterReferenceSheet({
                     <option key={img.value} value={img.value}>{img.label}</option>
                   ))}
                 </select>
-                {aiAllowed && (
+                {imageAiAllowed && (
                   <button
                     type="button"
                     className={prodCss.btn}
@@ -691,6 +703,7 @@ export function CharacterReferenceSheet({
         videoIdAssetId={videoIdAssetId}
         editable={editable}
         aiAllowed={aiAllowed}
+        aiCapabilities={aiCapabilities}
         provider={provider}
         onMutated={onMutated}
       />
@@ -699,7 +712,7 @@ export function CharacterReferenceSheet({
         universeId={universeId}
         versionId={versionId}
         editable={editable}
-        aiAllowed={aiAllowed}
+        aiAllowed={imageAiAllowed}
         provider={provider}
         customLookKinds={customLookKinds}
         looks={looks}

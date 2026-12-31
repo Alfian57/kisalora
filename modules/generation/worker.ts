@@ -46,6 +46,7 @@ import {
   type ModelCapabilities,
 } from "./model-registry";
 import { resolveElevenLabsOperation } from "./providers/elevenlabs";
+import { getEffectiveProviderConfig } from "./providers/config-store";
 import { getMediaProviderAdapter, isActiveAiProvider } from "./providers/registry";
 import type { ExtractedStemFile } from "./providers/types";
 import { releaseGeneration } from "./service";
@@ -342,9 +343,6 @@ async function executeLiveProviderMedia(
   | { kind: "direct_file"; bytes: number; sha256: string; additionalStems?: ExtractedStemFile[] }
 > {
   const adapter = getMediaProviderAdapter(provider);
-  if (!(await adapter.isConfigured(db))) {
-    throw new Error(`AI provider '${provider}' is disabled or not configured.`);
-  }
   const endpoint = input.endpoint;
   const operation = input.capabilities.operation ?? resolveElevenLabsOperation(input.modelCode, input.capabilities);
   let requestId = claim.providerRequestId;
@@ -357,6 +355,13 @@ async function executeLiveProviderMedia(
   };
 
   if (!requestId) {
+    const providerCfg = await getEffectiveProviderConfig(db, provider);
+    if (!providerCfg.enabled) {
+      throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+    }
+    if (!(await adapter.isConfigured(db))) {
+      throw new Error(`AI provider '${provider}' is disabled or not configured.`);
+    }
     if (configuredModelCost(input.modelCode, input.estimatedCostMicroUsd) === null || claim.providerBudget === null) {
       throw new Error("The provider model or cost has not been approved.");
     }
@@ -531,6 +536,18 @@ async function processStructuredTask(
     if (quote.providerMode !== "mock" && !claim.providerRequestId && !claim.providerBudget) {
       throw new Error("Provider processing is unavailable.");
     }
+    if (!claim.providerRequestId) {
+      const taskRegistry = getModelRegistryEntry(quote.modelCode);
+      const taskProvider = isActiveAiProvider(quote.providerMode)
+        ? quote.providerMode
+        : taskRegistry?.provider;
+      if (taskProvider) {
+        const providerCfg = await getEffectiveProviderConfig(db, taskProvider);
+        if (!providerCfg.enabled) {
+          throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+        }
+      }
+    }
     const markSubmitting = async () => {
       if (quote.providerMode === "mock" || claim.providerRequestId || providerDispatchStarted) return;
       const [started] = await db.update(generationJobs).set({ providerState: "SUBMITTING", updatedAt: new Date() })
@@ -585,8 +602,12 @@ async function processStructuredTask(
   } catch (error) {
     console.error("[generation] Structured task error.", { jobId: claim.id, ...safeWorkerError(error) });
     const statusProp = (error as { status?: unknown } | null)?.status;
+    const errorCodeProp = (error as { code?: unknown } | null)?.code;
+    const isProviderDisabledError =
+      errorCodeProp === "PROVIDER_DISABLED" || errorCodeProp === "MODEL_DISABLED";
     const isDefinitiveClientError =
-      typeof statusProp === "number" && statusProp >= 400 && statusProp < 500;
+      (typeof statusProp === "number" && statusProp >= 400 && statusProp < 500)
+      || (isProviderDisabledError && !claim.providerRequestId);
     await db.transaction(async (tx) => {
       const current = await lockJob(tx, claim.ownerUserId, claim.id);
       if (current?.attemptToken !== claim.attemptToken) return;
@@ -601,9 +622,13 @@ async function processStructuredTask(
           leaseUntil: null, attemptToken: null, updatedAt: now,
         }).where(eq(generationJobs.id, claim.id));
       } else if (isDefinitiveClientError || current.cancelRequestedAt || current.attempts >= maxAttempts) {
-        const failureCode = error instanceof ModerationError || (isDefinitiveClientError && error instanceof ApiError)
-          ? error.code
-          : "GENERATION_FAILED";
+        const failureCode =
+          error instanceof ModerationError
+          || (isDefinitiveClientError && error instanceof ApiError)
+            ? error.code
+            : isProviderDisabledError && typeof errorCodeProp === "string"
+              ? errorCodeProp
+              : "GENERATION_FAILED";
         await releaseGeneration(
           tx,
           claim.ownerUserId,
@@ -747,6 +772,13 @@ export async function processGeneration(db: Database, id: string) {
       await moderateContent({ live: true, stage: "output", media: [{ path: temporary, mime: metadata.mime }] });
       await saveOutput(db, claim, input, output, temporary, fileData.bytes, fileData.sha256, metadata, extraStemTemps);
     } else {
+      const mockRegistry = getModelRegistryEntry(input.modelCode);
+      if (mockRegistry) {
+        const providerCfg = await getEffectiveProviderConfig(db, mockRegistry.provider);
+        if (!providerCfg.enabled) {
+          throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+        }
+      }
       let metadata: OutputMetadata;
       if (input.kind === "image") {
         const bytes = await renderMockImage(input.prompt, primaryRefPath, input.parameters.sheetLayout);
@@ -819,7 +851,12 @@ export async function processGeneration(db: Database, id: string) {
         .where(eq(generationQuotes.id, current.quoteId))
         .limit(1);
       const isNonMockProvider = Boolean(quoteMeta && quoteMeta.providerMode !== "mock");
-      const isDefinitiveClientError = error instanceof ApiError && error.status >= 400 && error.status < 500;
+      const errorCodeProp = (error as { code?: unknown } | null)?.code;
+      const isProviderDisabledError =
+        errorCodeProp === "PROVIDER_DISABLED" || errorCodeProp === "MODEL_DISABLED";
+      const isDefinitiveClientError =
+        (error instanceof ApiError && error.status >= 400 && error.status < 500)
+        || isProviderDisabledError;
       const hasDispatchedToProvider = Boolean(
         current.providerRequestId || current.providerState === "SUBMITTING" || current.providerState === "SUCCEEDED",
       );
@@ -829,7 +866,12 @@ export async function processGeneration(db: Database, id: string) {
         await releaseGeneration(tx, claim.ownerUserId, id, "FAILED", now, error.code);
       } else if (isDefinitiveClientError && !hasDispatchedToProvider) {
         await cleanupOutput(tx, claim.ownerUserId, claim.universeId, id, claim.attemptToken).catch(() => undefined);
-        await releaseGeneration(tx, claim.ownerUserId, id, "FAILED", now, error.code);
+        const failCode = error instanceof ApiError
+          ? error.code
+          : typeof errorCodeProp === "string"
+            ? errorCodeProp
+            : "GENERATION_FAILED";
+        await releaseGeneration(tx, claim.ownerUserId, id, "FAILED", now, failCode);
       } else if (isNonMockProvider && current.providerState === "SUCCEEDED") {
         await tx.update(generationJobs).set({
           status: "RECONCILIATION", providerState: "SUCCEEDED", errorCode: "PROVIDER_RESULT_REQUIRES_RECONCILIATION",

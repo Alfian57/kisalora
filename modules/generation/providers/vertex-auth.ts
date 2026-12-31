@@ -319,10 +319,10 @@ function resolveProjectId(
 export async function executeWithVertexAuth<T>(
   db: Database,
   operation: (ctx: VertexAuthContext) => Promise<T>,
-  options?: { preferredKeyId?: string | null },
+  options?: { preferredKeyId?: string | null; allowDisabled?: boolean },
 ): Promise<{ result: T; keyId: string | null }> {
   const config = await getEffectiveProviderConfig(db, "vertex");
-  if (!config.enabled) {
+  if (!config.enabled && !options?.allowDisabled) {
     throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
   }
 
@@ -444,7 +444,7 @@ export async function testVertexConnection(
       projectId = resolveProjectId(config, minted.projectId, cred.metadata);
       authSource = "db_pool";
     } else {
-      const { result } = await executeWithVertexAuth(db, async (ctx) => ctx);
+      const { result } = await executeWithVertexAuth(db, async (ctx) => ctx, { allowDisabled: true });
       accessToken = result.accessToken;
       projectId = result.projectId;
       authSource = result.authSource;

@@ -3,6 +3,10 @@ import type { Transaction } from "@/db/connect";
 import { mockSubscriptions, plans, storedImages, universes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
 import { getPaymentProviderMode } from "@/lib/config";
+import {
+  applyProviderFallbacksToPlanLimits,
+  getProviderAvailabilityMap,
+} from "@/modules/generation/provider-availability";
 import { planLimits, type PlanLimits } from "./catalog";
 
 export type { Transaction } from "@/db/connect";
@@ -26,7 +30,9 @@ export async function readEffectivePlan(tx: Transaction, ownerId: string, now = 
   if (!plan || !parsed.success) {
     throw new ApiError(503, "PLAN_UNAVAILABLE", "errors.unavailable");
   }
-  return { ...plan, limits: parsed.data };
+  const providerAvailability = await getProviderAvailabilityMap(tx);
+  const effectiveLimits = applyProviderFallbacksToPlanLimits(parsed.data, providerAvailability);
+  return { ...plan, limits: effectiveLimits };
 }
 
 export function enforceCount(used: number, limit: number) {

@@ -4,7 +4,13 @@ import { resolve } from "node:path";
 import enMessages from "@/messages/en.json";
 import idMessages from "@/messages/id.json";
 import { getDatabase } from "@/db/client";
+import { cachedRead } from "@/lib/cache/cache-service";
+import { CacheTag } from "@/lib/cache/tags";
 import { modelPermittedByContentPolicy } from "@/modules/generation/content-policy";
+import {
+  applyProviderFallbacksToPlanLimits,
+  getProviderAvailabilityMap,
+} from "@/modules/generation/provider-availability";
 import { listModels } from "@/modules/generation/service";
 import { activePlanCatalog } from "@/modules/plans/service";
 import { PERMANENT_VOUCHER_CODE } from "@/modules/billing/vouchers";
@@ -407,8 +413,6 @@ function staticFeatureChunks(): SupportChunk[] {
 }
 
 let cachedStaticChunks: SupportChunk[] | null = null;
-let cachedDynamicChunks: { at: number; chunks: SupportChunk[] } | null = null;
-const DYNAMIC_TTL_MS = 60_000;
 
 export async function loadStaticSupportChunks(): Promise<SupportChunk[]> {
   if (cachedStaticChunks) return cachedStaticChunks;
@@ -446,95 +450,109 @@ const KIND_LABELS_EN: Record<string, string> = {
 };
 
 async function loadPublicCatalogChunks(): Promise<SupportChunk[]> {
-  const now = Date.now();
-  if (cachedDynamicChunks && now - cachedDynamicChunks.at < DYNAMIC_TTL_MS) {
-    return cachedDynamicChunks.chunks;
-  }
-  const chunks: SupportChunk[] = [];
   try {
-    const [plans, models] = await Promise.all([
-      activePlanCatalog(),
-      listModels(getDatabase()),
-    ]);
-    for (const plan of plans) {
-      const planName = plan.code.charAt(0).toUpperCase() + plan.code.slice(1);
-      const priceEn = plan.priceCents === 0 ? "Free" : `$${(plan.priceCents / 100).toFixed(2)}/mo`;
-      const priceId = plan.priceCents === 0 ? "Gratis" : `$${(plan.priceCents / 100).toFixed(2)}/bulan`;
-      const modelCount = (plan.limits.allowedModelCodes ?? [])
-        .filter((code) => modelPermittedByContentPolicy(code, true))
-        .length;
+    return await cachedRead({
+      namespace: "support",
+      key: "dynamic-catalog",
+      tags: [CacheTag.plans, CacheTag.aiModels, CacheTag.aiProviders],
+      ttlSeconds: 600,
+      staleSeconds: 120,
+      l1TtlSeconds: 15,
+      loader: async () => {
+        const chunks: SupportChunk[] = [];
+        const db = getDatabase();
+        const [plans, models, providerAvailability] = await Promise.all([
+          activePlanCatalog(),
+          listModels(db),
+          getProviderAvailabilityMap(db),
+        ]);
+        const enabledCodes = new Set(models.map((m) => m.code));
+        for (const plan of plans) {
+          const effectiveLimits = applyProviderFallbacksToPlanLimits(plan.limits, providerAvailability);
+          const planName = plan.code.charAt(0).toUpperCase() + plan.code.slice(1);
+          const priceEn = plan.priceCents === 0 ? "Free" : `$${(plan.priceCents / 100).toFixed(2)}/mo`;
+          const priceId = plan.priceCents === 0 ? "Gratis" : `$${(plan.priceCents / 100).toFixed(2)}/bulan`;
+          const modelCount = (effectiveLimits.allowedModelCodes ?? [])
+            .filter((code) => enabledCodes.has(code) && modelPermittedByContentPolicy(code, true))
+            .length;
 
-      const renderDurationEn = plan.limits.maxRenderSeconds === null ? "unlimited duration" : `up to ${plan.limits.maxRenderSeconds}s`;
-      const renderDurationId = plan.limits.maxRenderSeconds === null ? "durasi tanpa batas" : `maks ${plan.limits.maxRenderSeconds} dtk`;
-      const renderCountEn = plan.limits.renders === null ? "Unlimited MP4 exports" : `${plan.limits.renders} MP4 exports/month`;
-      const renderCountId = plan.limits.renders === null ? "Ekspor MP4 tanpa batas" : `${plan.limits.renders} ekspor MP4/bulan`;
-      const renderEn = plan.limits.renders !== 0
-        ? `${renderCountEn} (${renderDurationEn}, ${plan.limits.maxRenderHeight}p, ${plan.limits.renderWatermark ? "with Kisalora watermark" : "watermark-free"})`
-        : "no MP4 exports";
-      const renderId = plan.limits.renders !== 0
-        ? `${renderCountId} (${renderDurationId}, ${plan.limits.maxRenderHeight}p, ${plan.limits.renderWatermark ? "dengan watermark Kisalora" : "tanpa watermark"})`
-        : "tanpa ekspor MP4";
-      const captionEn = plan.limits.aiAutoCaption ? "AI Auto Caption included" : "AI Auto Caption requires a paid plan";
-      const captionId = plan.limits.aiAutoCaption ? "AI Auto Caption tersedia" : "AI Auto Caption khusus paket berbayar";
+          const renderDurationEn = effectiveLimits.maxRenderSeconds === null ? "unlimited duration" : `up to ${effectiveLimits.maxRenderSeconds}s`;
+          const renderDurationId = effectiveLimits.maxRenderSeconds === null ? "durasi tanpa batas" : `maks ${effectiveLimits.maxRenderSeconds} dtk`;
+          const renderCountEn = effectiveLimits.renders === null ? "Unlimited MP4 exports" : `${effectiveLimits.renders} MP4 exports/month`;
+          const renderCountId = effectiveLimits.renders === null ? "Ekspor MP4 tanpa batas" : `${effectiveLimits.renders} ekspor MP4/bulan`;
+          const renderEn = effectiveLimits.renders !== 0
+            ? `${renderCountEn} (${renderDurationEn}, ${effectiveLimits.maxRenderHeight}p, ${effectiveLimits.renderWatermark ? "with Kisalora watermark" : "watermark-free"})`
+            : "no MP4 exports";
+          const renderId = effectiveLimits.renders !== 0
+            ? `${renderCountId} (${renderDurationId}, ${effectiveLimits.maxRenderHeight}p, ${effectiveLimits.renderWatermark ? "dengan watermark Kisalora" : "tanpa watermark"})`
+            : "tanpa ekspor MP4";
+          const captionEn = effectiveLimits.aiAutoCaption && enabledCodes.has("audio-scribe")
+            ? "AI Auto Caption included"
+            : "AI Auto Caption requires a paid plan";
+          const captionId = effectiveLimits.aiAutoCaption && enabledCodes.has("audio-scribe")
+            ? "AI Auto Caption tersedia"
+            : "AI Auto Caption khusus paket berbayar";
 
-      chunks.push({
-        id: `plan:${plan.code}:en`,
-        title: `${planName} Plan (${priceEn})`,
-        source: "Plans & Credits",
-        text: `${plan.limits.credits} AI credits, up to ${plan.limits.universes} projects, ${plan.limits.characters} characters per project, ${plan.limits.stories} stories, ${renderEn}, ${captionEn}, and ${modelCount} AI models.`,
-        href: "/en/studio/billing",
-        locale: "en",
-        topic: "plans",
-        curated: true,
-      });
-      chunks.push({
-        id: `plan:${plan.code}:id`,
-        title: `Paket ${planName} (${priceId})`,
-        source: "Paket & Kredit",
-        text: `${plan.limits.credits} kredit AI, hingga ${plan.limits.universes} proyek, ${plan.limits.characters} karakter per proyek, ${plan.limits.stories} cerita, ${renderId}, ${captionId}, dan ${modelCount} model AI.`,
-        href: "/id/studio/billing",
-        locale: "id",
-        topic: "plans",
-        curated: true,
-      });
-    }
+          chunks.push({
+            id: `plan:${plan.code}:en`,
+            title: `${planName} Plan (${priceEn})`,
+            source: "Plans & Credits",
+            text: `${effectiveLimits.credits} AI credits, up to ${effectiveLimits.universes} projects, ${effectiveLimits.characters} characters per project, ${effectiveLimits.stories} stories, ${renderEn}, ${captionEn}, and ${modelCount} AI models.`,
+            href: "/en/studio/billing",
+            locale: "en",
+            topic: "plans",
+            curated: true,
+          });
+          chunks.push({
+            id: `plan:${plan.code}:id`,
+            title: `Paket ${planName} (${priceId})`,
+            source: "Paket & Kredit",
+            text: `${effectiveLimits.credits} kredit AI, hingga ${effectiveLimits.universes} proyek, ${effectiveLimits.characters} karakter per proyek, ${effectiveLimits.stories} cerita, ${renderId}, ${captionId}, dan ${modelCount} model AI.`,
+            href: "/id/studio/billing",
+            locale: "id",
+            topic: "plans",
+            curated: true,
+          });
+        }
 
-    const byKind = new Map<string, string[]>();
-    for (const m of models) {
-      if (m.capabilities?.hiddenFromGenericPicker || PUBLIC_CHAT_EXCLUDED_MODELS.has(m.code)) {
-        continue;
-      }
-      const list = byKind.get(m.kind) ?? [];
-      list.push(`${m.displayName} (${m.credits} cr)`);
-      byKind.set(m.kind, list);
-    }
-    for (const [kind, names] of byKind.entries()) {
-      chunks.push({
-        id: `models:${kind}:en`,
-        title: `AI ${KIND_LABELS_EN[kind] ?? kind.toUpperCase()} Models`,
-        source: "AI Model Catalog",
-        text: `Available models: ${names.join(", ")}.`,
-        href: "/en/studio",
-        locale: "en",
-        topic: "models",
-        curated: true,
-      });
-      chunks.push({
-        id: `models:${kind}:id`,
-        title: `Model AI ${KIND_LABELS_ID[kind] ?? kind.toUpperCase()}`,
-        source: "Katalog Model AI",
-        text: `Model yang tersedia: ${names.join(", ")}.`,
-        href: "/id/studio",
-        locale: "id",
-        topic: "models",
-        curated: true,
-      });
-    }
+        const byKind = new Map<string, string[]>();
+        for (const m of models) {
+          if (m.capabilities?.hiddenFromGenericPicker || PUBLIC_CHAT_EXCLUDED_MODELS.has(m.code)) {
+            continue;
+          }
+          const list = byKind.get(m.kind) ?? [];
+          list.push(`${m.displayName} (${m.credits} cr)`);
+          byKind.set(m.kind, list);
+        }
+        for (const [kind, names] of byKind.entries()) {
+          chunks.push({
+            id: `models:${kind}:en`,
+            title: `AI ${KIND_LABELS_EN[kind] ?? kind.toUpperCase()} Models`,
+            source: "AI Model Catalog",
+            text: `Available models: ${names.join(", ")}.`,
+            href: "/en/studio",
+            locale: "en",
+            topic: "models",
+            curated: true,
+          });
+          chunks.push({
+            id: `models:${kind}:id`,
+            title: `Model AI ${KIND_LABELS_ID[kind] ?? kind.toUpperCase()}`,
+            source: "Katalog Model AI",
+            text: `Model yang tersedia: ${names.join(", ")}.`,
+            href: "/id/studio",
+            locale: "id",
+            topic: "models",
+            curated: true,
+          });
+        }
+        return chunks;
+      },
+    });
   } catch {
     // Graceful fallback when DB is unavailable in isolated unit tests
+    return [];
   }
-  cachedDynamicChunks = { at: now, chunks };
-  return chunks;
 }
 
 export async function getSupportKnowledgeBase(): Promise<SupportChunk[]> {

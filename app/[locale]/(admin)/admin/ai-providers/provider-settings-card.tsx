@@ -69,8 +69,64 @@ export function ProviderSettingsCard({
   const [dailyUsd, setDailyUsd] = useState(microToUsdInput(config.dailyBudgetMicroUsd));
   const [monthlyUsd, setMonthlyUsd] = useState(microToUsdInput(config.monthlyBudgetMicroUsd));
   const [saving, setSaving] = useState(false);
+  const [toggling, setToggling] = useState(false);
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState("");
+
+  async function toggleEnabledImmediately(nextEnabled: boolean) {
+    if (toggling || saving) return;
+    setToggling(true);
+    setError("");
+    const previous = enabled;
+    setEnabled(nextEnabled);
+    try {
+      await adminRequest(
+        `/api/v1/admin/ai-providers/${provider}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ enabled: nextEnabled }),
+        },
+        z.unknown(),
+      );
+      notifySuccess(
+        nextEnabled
+          ? (isId ? `${snapshot.displayName} diaktifkan kembali.` : `${snapshot.displayName} enabled.`)
+          : (isId ? `${snapshot.displayName} dinonaktifkan. Model pengguna langsung menyesuaikan.` : `${snapshot.displayName} disabled. User models adjusted immediately.`),
+      );
+      await onUpdated();
+    } catch (err) {
+      setEnabled(previous);
+      if (err instanceof AdminApiError && err.code === "ADMIN_REAUTH_REQUIRED") {
+        onReauthRequired(() => toggleEnabledImmediately(nextEnabled));
+        return;
+      }
+      setError(
+        err instanceof AdminApiError
+          ? err.message
+          : (isId ? "Gagal mengubah status provider." : "Failed to toggle provider status."),
+      );
+    } finally {
+      setToggling(false);
+    }
+  }
+
+  const kindParts = [
+    snapshot.models.byKind.image > 0 ? `${snapshot.models.byKind.image} ${isId ? "Gambar" : "Image"}` : "",
+    snapshot.models.byKind.video > 0 ? `${snapshot.models.byKind.video} Video` : "",
+    snapshot.models.byKind.llm > 0 ? `${snapshot.models.byKind.llm} LLM` : "",
+    snapshot.models.byKind.audio > 0 ? `${snapshot.models.byKind.audio} Audio` : "",
+  ].filter(Boolean);
+  const impactNote = provider === "vertex"
+    ? (isId
+        ? "Saat nonaktif: model Vertex AI disembunyikan, paket Explorer beralih ke HappyWan Draft (Alibaba), dan fitur Draft Motion, Mask Inpaint, Vision QA, serta Sketch-to-Shots otomatis memakai Alibaba Cloud. Tes Koneksi tetap dapat dijalankan kapan saja."
+        : "When off: Vertex AI models are hidden, Explorer falls back to HappyWan Draft (Alibaba), and Draft Motion, Mask Inpaint, Vision QA, and Sketch-to-Shots automatically route to Alibaba Cloud. Connection tests remain available.")
+    : provider === "alibaba"
+      ? (isId
+          ? "Saat nonaktif: model Alibaba disembunyikan, dan fitur Prompt Expander, Casting Funnel, serta Support Chat otomatis beralih ke Google Vertex AI (jika aktif)."
+          : "When off: Alibaba models are hidden, and Prompt Expander, Casting Funnel, and Support Chat automatically route to Google Vertex AI (if enabled).")
+      : (isId
+          ? "Saat nonaktif: seluruh fitur Audio Lab, TTS Dialog, Persona Voice Design, Lip Sync, Audio Isolation, dan AI Auto Caption disembunyikan sementara dari Studio."
+          : "When off: Audio Lab, Dialogue TTS, Persona Voice Design, Lip Sync, Audio Isolation, and AI Auto Caption are temporarily unavailable in Studio.");
 
   async function saveConfig() {
     setSaving(true);
@@ -213,22 +269,31 @@ export function ProviderSettingsCard({
         <div className={styles.aiSwitchCopy}>
           <strong>{isId ? `Aktifkan provider ${snapshot.displayName}` : `Enable ${snapshot.displayName} provider`}</strong>
           <span className={styles.muted}>
-            {isId
-              ? "Izinkan rute generasi produksi dan layanan terkait memakai provider ini."
-              : "Allow production generation jobs and related services to route to this provider."}
+            {kindParts.length > 0
+              ? `${snapshot.models.configuredEnabled}/${snapshot.models.total} ${isId ? "model terkonfigurasi" : "configured models"} (${kindParts.join(" · ")}) — `
+              : ""}
+            {impactNote}
           </span>
         </div>
         <label className={styles.matrixSwitch}>
           <input
             type="checkbox"
             checked={enabled}
-            disabled={saving}
+            disabled={saving || toggling}
             aria-label={isId ? `Aktifkan provider ${snapshot.displayName}` : `Enable ${snapshot.displayName} provider`}
-            onChange={(e) => setEnabled(e.target.checked)}
+            onChange={(e) => void toggleEnabledImmediately(e.target.checked)}
           />
           <span className={styles.matrixSwitchTrack} aria-hidden="true" />
         </label>
       </div>
+
+      {!enabled && (
+        <p className={styles.notice} data-tone="warning" role="status">
+          {isId
+            ? `${snapshot.displayName} sedang NONAKTIF. Pengaturan aktif/nonaktif masing-masing model tetap tersimpan dan akan pulih otomatis saat provider ini dinyalakan kembali.`
+            : `${snapshot.displayName} is currently DISABLED. Individual per-model toggles are preserved and will restore automatically when re-enabled.`}
+        </p>
+      )}
 
       <div className={styles.aiFieldGroup}>
         <h4 className={styles.aiSectionSubhead}>

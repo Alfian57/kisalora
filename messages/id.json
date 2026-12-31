@@ -1189,6 +1189,7 @@
     "contentPolicyViolation": "Permintaan ini tidak lolos pemeriksaan keamanan dan kebijakan konten. Periksa kembali prompt, referensi, atau ketersediaan model.",
     "moderationUnavailable": "Pemeriksaan keamanan konten sedang tidak tersedia. Coba lagi sebentar.",
     "unsupportedVoice": "Pilih suara terkurasi atau profil suara karakter sintetis yang telah disetujui di proyek ini.",
+    "providerDisabled": "Provider atau model AI ini sedang tidak tersedia sementara. Silakan pilih model lain yang aktif.",
     "refreshFailed": "Status gagal diperbarui. Mencoba lagi.",
     "working": "Memproses…",
     "empty": "Belum ada pekerjaan gambar. Mulai dari pustaka aset di duniamu.",
@@ -2410,6 +2411,7 @@
     "errorGeneric": "Gagal memulai pekerjaan Lip Sync.",
     "contentPolicyViolation": "Permintaan Lip Sync ini tidak lolos pemeriksaan keamanan dan kebijakan provenance sintetis.",
     "moderationUnavailable": "Pemeriksaan keamanan konten sedang tidak tersedia. Coba lagi sebentar.",
+    "providerDisabled": "Provider AI untuk Lip Sync sedang tidak tersedia sementara.",
     "providerConsentLabel": "Saya menyetujui pemeriksaan keamanan oleh Dodo Payments dan pemrosesan media terpilih oleh penyedia AI."
   },
   "currencySelector": {

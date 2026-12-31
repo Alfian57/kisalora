@@ -148,9 +148,10 @@ export function GenerateImage({
       const prodModel =
         availableModels.find((m) => m.kind === "video" && m.code === "video-wan-standard" && m.allowedByPlan !== false)
         ?? availableModels.find((m) => m.kind === "video" && m.code === "video-omni-flash" && m.allowedByPlan !== false)
-        ?? availableModels.find((m) => m.kind === "video" && m.code !== "video-preview-4s" && m.allowedByPlan !== false);
-      setSelectedModelCode(prodModel?.code ?? "video-wan-standard");
-      if (prodModel) setSelectedModel(prodModel);
+        ?? availableModels.find((m) => m.kind === "video" && m.code !== "video-preview-4s" && m.allowedByPlan !== false)
+        ?? availableModels.find((m) => m.kind === "video" && m.allowedByPlan !== false);
+      setSelectedModelCode(prodModel?.code ?? "");
+      setSelectedModel(prodModel);
       sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     };
     window.addEventListener("kisalora:upgrade-shot-production", onUpgrade);
@@ -194,6 +195,7 @@ export function GenerateImage({
       if (!response.ok) {
         const code = await requestError(response);
         notifyError(code === "DIALOGUE_OUT_OF_RANGE" ? copy.warnings.dialogueTiming
+          : code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED" ? copy.providerDisabled
           : code === "CONTENT_POLICY_VIOLATION" ? copy.contentPolicyViolation
             : code === "MODERATION_UNAVAILABLE" ? copy.moderationUnavailable
               : code === "UNSUPPORTED_VOICE" ? copy.unsupportedVoice
@@ -230,6 +232,8 @@ export function GenerateImage({
           setQuoteError(copy.insufficient);
         } else if (code === "STORAGE_QUOTA_EXCEEDED") {
           setQuoteError(copy.storageLimit);
+        } else if (code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED") {
+          setQuoteError(copy.providerDisabled);
         } else if (code === "CONTENT_POLICY_VIOLATION") {
           setQuoteError(copy.contentPolicyViolation);
         } else if (code === "MODERATION_UNAVAILABLE") {
@@ -465,7 +469,7 @@ export function GenerateImage({
           </label>
         )}
         <div className={styles.actions}>
-          <button className={styles.secondary} disabled={busy || (needsAudioReference && !audioReferenceId) || (needsReference && references.length === 0 && !autoReferences)} type="submit">{copy.estimate}</button>
+          <button className={styles.secondary} disabled={busy || (!line && !selectedModel) || (needsAudioReference && !audioReferenceId) || (needsReference && references.length === 0 && !autoReferences)} type="submit">{copy.estimate}</button>
         </div>
         {busy && !quote && <p role="status">{copy.working}</p>}
       </form>

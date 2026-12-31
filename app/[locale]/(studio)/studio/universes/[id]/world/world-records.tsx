@@ -28,6 +28,7 @@ import { WorldDetailsTab } from "./world-details-tab";
 import { WorldProfileStudio } from "./world-profile-studio";
 import { ResizableColumns } from "../resizable-panels";
 import { AiPromptDialog } from "../ai/ai-prompt-drawer";
+import type { AiCapabilityFlags } from "@/modules/generation/provider-availability";
 import type { PlanLimits } from "@/modules/plans/catalog";
 import css from "../production.module.css";
 import tabCss from "../characters/character-tabs.module.css";
@@ -35,6 +36,7 @@ import tabCss from "../characters/character-tabs.module.css";
 type Props = {
   id: string; path: string; usage: Usage; isOwner?: boolean; editable: boolean; images: Option[]; stories: Option[];
   plan: { code: string; limits: PlanLimits }; provider: "mock" | "live";
+  aiCapabilities?: AiCapabilityFlags;
   creativeConfig: NormalizedCreativeConfig;
   connectionsByWorld: Record<string, EntityConnections>;
   connectionsByPlace: Record<string, EntityConnections>;
@@ -49,7 +51,7 @@ const builtinKinds = ["location", ...recordKinds] as const;
 const builtinKindSet = new Set<string>(builtinKinds);
 
 export function WorldRecords({
-  id, path, usage, isOwner = false, editable, images, stories, plan, provider,
+  id, path, usage, isOwner = false, editable, images, stories, plan, provider, aiCapabilities,
   creativeConfig, connectionsByWorld, connectionsByPlace,
   people, locations, records, initial,
   browserItems, browserCounts, browserTotal, browserPage, browserTotalPages, browserLimit,
@@ -104,7 +106,13 @@ export function WorldRecords({
         ),
       });
       if (!res.ok) {
-        notifyError(isId ? "Gagal menjadwalkan Props Sheet." : "Failed to queue Props Sheet.");
+        const body = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
+        const code = body?.error?.code;
+        notifyError(
+          code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED"
+            ? ai("providerDisabled")
+            : (isId ? "Gagal menjadwalkan Props Sheet." : "Failed to queue Props Sheet."),
+        );
         return;
       }
       const json = (await res.json()) as { data?: { creditsReserved?: number; propIds?: string[] } };
@@ -319,7 +327,7 @@ export function WorldRecords({
           {t("timeline")}
         </button>
         <span className={css.grow} />
-        {editable && isOwner && activeProps.length >= 2 && (
+        {editable && isOwner && (aiCapabilities?.image ?? true) && activeProps.length >= 2 && (
           <button
             type="button"
             className={css.tab}
@@ -794,6 +802,7 @@ export function WorldRecords({
           images={images.map((item) => ({ id: item.value, title: item.label }))}
           feature="world"
           fixedKind="image"
+          promptExpandAvailable={aiCapabilities?.promptExpand ?? true}
           worldRecordId={entry?.id}
           locationVersionId={place?.versionId}
           initialTitle={name ?? ""}

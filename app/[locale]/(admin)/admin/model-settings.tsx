@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLocale } from "next-intl";
 import { useState, type FormEvent } from "react";
@@ -79,16 +80,25 @@ export function ModelSettings({
   const { query, onSearch } = useLocalBrowseSearch("q");
   const rawKind = params.get("kind");
   const kindFilter: KindFilter = modelKinds.includes(rawKind as ModelKind) ? (rawKind as ModelKind) : "all";
+  const rawProvider = params.get("provider");
+  const providerFilter =
+    rawProvider === "vertex" || rawProvider === "alibaba" || rawProvider === "elevenlabs"
+      ? rawProvider
+      : "all";
   const [syncing, setSyncing] = useState(false);
   const [editing, setEditing] = useState<AdminModelVersion | null>(null);
   const [togglingCode, setTogglingCode] = useState<string | null>(null);
 
   const active = models.filter((model) => model.active);
+  const disabledProviderKeys = [...new Set(
+    active.filter((m) => m.providerEnabled === false && m.provider).map((m) => m.provider!),
+  )];
   const llmModels = active.filter((model) => (model.kind ?? "image") === "llm");
   const needle = query.toLowerCase();
   const filtered = active.filter((model) => {
     const kind = (model.kind ?? "image") as ModelKind;
     if (kindFilter !== "all" && kind !== kindFilter) return false;
+    if (providerFilter !== "all" && model.provider !== providerFilter) return false;
     if (!needle) return true;
     return `${model.displayName ?? ""} ${model.code} ${model.provider ?? ""} ${model.tier ?? ""}`
       .toLowerCase()
@@ -167,6 +177,17 @@ export function ModelSettings({
         )}
       />
 
+      {disabledProviderKeys.length > 0 && (
+        <p className={styles.notice} data-tone="warning" role="status">
+          {isId
+            ? `Provider AI sedang nonaktif: ${disabledProviderKeys.map(providerLabel).join(", ")}. Model dari provider tersebut otomatis disembunyikan dari pengguna meski saklar modelnya tetap tersimpan. `
+            : `Disabled AI providers: ${disabledProviderKeys.map(providerLabel).join(", ")}. Models from these providers are hidden from users while preserving their individual toggles. `}
+          <Link href={`/${locale}/admin/ai-providers`} style={{ textDecoration: "underline" }}>
+            {isId ? "Kelola Provider AI" : "Manage AI Providers"}
+          </Link>
+        </p>
+      )}
+
       <SupportChatModelCard copy={copy} llmModels={llmModels} summary={supportChat} />
 
       <div className={`${workspace.panel} ${styles.filterBar}`}>
@@ -197,6 +218,17 @@ export function ModelSettings({
             );
           })}
         </div>
+
+        <select
+          aria-label={isId ? "Filter provider AI" : "Filter AI provider"}
+          value={providerFilter}
+          onChange={(e) => pushLocal({ provider: e.target.value === "all" ? null : e.target.value }, true)}
+        >
+          <option value="all">{isId ? "Semua Provider" : "All Providers"}</option>
+          <option value="vertex">{providerLabel("vertex")}</option>
+          <option value="alibaba">{providerLabel("alibaba")}</option>
+          <option value="elevenlabs">{providerLabel("elevenlabs")}</option>
+        </select>
 
         <div className={styles.searchField}>
           <Icon name="search" size={15} className={styles.searchFieldIcon} />
@@ -298,9 +330,15 @@ export function ModelSettings({
                                 />
                                 <span className={styles.matrixSwitchTrack} aria-hidden="true" />
                               </label>
-                              <AdminStatus tone={model.enabled ? "success" : "neutral"}>
-                                {model.enabled ? copy.modelOn : copy.modelOff}
-                              </AdminStatus>
+                              {model.providerEnabled === false ? (
+                                <AdminStatus tone="warning">
+                                  {isId ? "Provider Nonaktif" : "Provider Off"}
+                                </AdminStatus>
+                              ) : (
+                                <AdminStatus tone={model.enabled ? "success" : "neutral"}>
+                                  {model.enabled ? copy.modelOn : copy.modelOff}
+                                </AdminStatus>
+                              )}
                             </div>
                           </td>
                           <td className={styles.tableActionsCell}>

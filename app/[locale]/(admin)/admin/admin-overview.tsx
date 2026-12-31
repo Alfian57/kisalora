@@ -183,7 +183,12 @@ export function AdminOverview({ copy, locale, overview, statuses }: {
               const todayTotal = p.todayCommittedMicroUsd + p.todayReservedMicroUsd;
               return (
                 <div key={providerKey}>
-                  <dt>{label}</dt>
+                  <dt>
+                    {label}{" "}
+                    <AdminStatus tone={p.enabled ? "success" : "warning"}>
+                      {p.enabled ? (locale === "id" ? "Aktif" : "Active") : (locale === "id" ? "Nonaktif" : "Off")}
+                    </AdminStatus>
+                  </dt>
                   <dd>{money(todayTotal)} / {money(monthTotal)}</dd>
                   <dd className={styles.factNote}>
                     {copy.dailyBudget}: {budget(p.dailyBudgetMicroUsd)} · {copy.monthlyBudget}: {budget(p.monthlyBudgetMicroUsd)}

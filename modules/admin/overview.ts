@@ -19,7 +19,8 @@ import { jakartaStartOfDay, jakartaStartOfMonth } from "@/lib/time/jakarta";
 import { STORAGE_HEALTH_SETTING_KEY } from "@/modules/asset/housekeeping";
 import { DODO_RECONCILIATION_SETTING_KEY } from "@/modules/billing/reconciliation";
 import { getAllProvidersSpendSummary } from "@/modules/generation/budget";
-import { activeAiProviders } from "@/modules/generation/model-registry";
+import { activeAiProviders, type ActiveAiProvider } from "@/modules/generation/model-registry";
+import { getProviderAvailabilityMap } from "@/modules/generation/provider-availability";
 
 const storageHealthSchema = z.object({
   lastRunAt: z.iso.datetime(),
@@ -193,11 +194,22 @@ export async function adminOperations(role: string) {
   const backupStale = !backupTimestamp
     || (now.getTime() - new Date(backupTimestamp).getTime()) > 24 * 3_600_000
     || backups?.status === "failed";
-  const [[todaySpend], providerSpendByProvider] = await Promise.all([
+  const [[todaySpend], providerSpendByProvider, providerAvailability] = await Promise.all([
     db.select({ today: sql<number>`coalesce(sum(${generationJobs.providerBudget}), 0)`.mapWith(Number) })
       .from(generationJobs).where(and(gte(generationJobs.createdAt, dayStart), isNotNull(generationJobs.providerBudget))),
     getAllProvidersSpendSummary(db, now),
+    getProviderAvailabilityMap(db),
   ]);
+  const byProviderWithStatus = {} as Record<
+    ActiveAiProvider,
+    (typeof providerSpendByProvider)[ActiveAiProvider] & { enabled: boolean }
+  >;
+  for (const provider of activeAiProviders) {
+    byProviderWithStatus[provider] = {
+      ...providerSpendByProvider[provider],
+      enabled: providerAvailability[provider],
+    };
+  }
 
   const sumBudgetField = (field: "dailyBudgetMicroUsd" | "monthlyBudgetMicroUsd") => {
     const values = activeAiProviders
@@ -225,7 +237,7 @@ export async function adminOperations(role: string) {
       estimatedSpendMonthMicroUsd: Math.max(spend.month, ledgerMonthTotal),
       dailyBudgetMicroUsd: sumBudgetField("dailyBudgetMicroUsd"),
       monthlyBudgetMicroUsd: sumBudgetField("monthlyBudgetMicroUsd"),
-      byProvider: providerSpendByProvider,
+      byProvider: byProviderWithStatus,
     },
     worker: { lastSeenAt: heartbeat[0]?.lastSeenAt ?? null },
     billing: { webhookCount: webhookCount.total, webhookFailureCount,

@@ -16,6 +16,7 @@ type Props = {
   clips: Clip[];
   activeClip?: Clip;
   providerMode: "mock" | "live";
+  audioIsolationAllowed?: boolean;
   flush: () => Promise<unknown>;
   onTimelineUpdated: (next: { revision: number; composition: Composition }) => void;
 };
@@ -27,6 +28,7 @@ export function SequencerFilmmakingTools({
   clips,
   activeClip,
   providerMode,
+  audioIsolationAllowed = true,
   flush,
   onTimelineUpdated,
 }: Props) {
@@ -160,7 +162,13 @@ export function SequencerFilmmakingTools({
         }),
       });
       if (!quoteRes.ok) {
-        notifyError(isId ? "Gagal membuat estimasi Audio Isolation (pilih klip audio)." : "Failed to quote Audio Isolation (select an audio asset clip).");
+        const body = (await quoteRes.json().catch(() => null)) as { error?: { code?: string } } | null;
+        const code = body?.error?.code;
+        notifyError(
+          code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED"
+            ? (isId ? "Provider audio AI sedang dinonaktifkan sementara." : "The audio AI provider is temporarily disabled.")
+            : (isId ? "Gagal membuat estimasi Audio Isolation (pilih klip audio)." : "Failed to quote Audio Isolation (select an audio asset clip)."),
+        );
         return;
       }
       const quoteJson = (await quoteRes.json()) as { data?: { quoteId: string } };
@@ -278,7 +286,7 @@ export function SequencerFilmmakingTools({
       </div>
 
       {/* Audio Noise Mitigation */}
-      {activeClip?.assetId && activeClip.trackId.startsWith("A") && (
+      {audioIsolationAllowed && activeClip?.assetId && activeClip.trackId.startsWith("A") && (
         <div className={toolCss.sectionDivider}>
           <strong className={toolCss.heading}>{isId ? "Isolasi Noise Audio Klip Aktif" : "Active Audio Clip Noise Isolation"}</strong>
           {providerMode === "live" && (

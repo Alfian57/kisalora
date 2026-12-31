@@ -21,17 +21,17 @@ export default defineConfig({
     {
       name: "id-mobile",
       use: { ...devices["Pixel 7"] },
-      testIgnore: /(admin-access|admin-console|account-moderation|ai-flow-hardening|auth-password-reset|email-verification|collaborator-invite|password-change-dialog|billing-checkout)\.spec\.ts/,
+      testIgnore: /(admin-access|admin-console|account-moderation|ai-flow-hardening|auth-password-reset|email-verification|collaborator-invite|password-change-dialog|billing-checkout|provider-toggle)\.spec\.ts/,
     },
     {
       name: "en-mobile",
       use: { ...devices["Pixel 7"] },
-      testIgnore: /(admin-access|admin-console|account-moderation|ai-flow-hardening|auth-password-reset|email-verification|collaborator-invite|password-change-dialog|billing-checkout|studio-power-suite|new-platform-features|project-hub-navigation|studio-workflows)\.spec\.ts/,
+      testIgnore: /(admin-access|admin-console|account-moderation|ai-flow-hardening|auth-password-reset|email-verification|collaborator-invite|password-change-dialog|billing-checkout|provider-toggle|studio-power-suite|new-platform-features|project-hub-navigation|studio-workflows)\.spec\.ts/,
     },
     {
       name: "id-desktop",
       use: { ...devices["Desktop Chrome"] },
-      testIgnore: /(admin-access|admin-console|account-moderation|ai-flow-hardening|auth-password-reset|email-verification|collaborator-invite|password-change-dialog|billing-checkout|studio-power-suite|new-platform-features|project-hub-navigation|studio-workflows|jobs-and-portfolio)\.spec\.ts/,
+      testIgnore: /(admin-access|admin-console|account-moderation|ai-flow-hardening|auth-password-reset|email-verification|collaborator-invite|password-change-dialog|billing-checkout|provider-toggle|studio-power-suite|new-platform-features|project-hub-navigation|studio-workflows|jobs-and-portfolio)\.spec\.ts/,
     },
     {
       name: "webkit-mobile-safari",

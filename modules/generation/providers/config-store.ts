@@ -457,7 +457,12 @@ export async function updateProviderConfig(
     return after;
   });
 
-  await invalidateCacheTags([CacheTag.aiProviders, CacheTag.aiProvider(provider), CacheTag.aiModels]);
+  await invalidateCacheTags([
+    CacheTag.aiProviders,
+    CacheTag.aiProvider(provider),
+    CacheTag.aiModels,
+    CacheTag.supportSettings,
+  ]);
   return saved;
 }
 

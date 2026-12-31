@@ -1189,6 +1189,7 @@
     "contentPolicyViolation": "This request did not pass safety and content policy checks. Review your prompt, references, or model eligibility.",
     "moderationUnavailable": "Content safety screening is temporarily unavailable. Try again shortly.",
     "unsupportedVoice": "Select a curated voice or an approved synthetic character voice designed in this project.",
+    "providerDisabled": "This AI provider or model is temporarily unavailable. Please choose another available model.",
     "refreshFailed": "Job status could not be refreshed. Retrying.",
     "working": "Working…",
     "empty": "No image jobs yet. Start one from a universe’s asset library.",
@@ -2410,6 +2411,7 @@
     "errorGeneric": "Could not start Lip Sync job.",
     "contentPolicyViolation": "This Lip Sync request did not pass safety and synthetic provenance policy checks.",
     "moderationUnavailable": "Content safety screening is temporarily unavailable. Try again shortly.",
+    "providerDisabled": "The AI provider required for Lip Sync is temporarily unavailable.",
     "providerConsentLabel": "I agree to safety screening by Dodo Payments and AI provider processing of selected media."
   },
   "currencySelector": {

@@ -63,6 +63,7 @@ export function AssetColumns({
   copy,
   editable,
   isOwner = false,
+  canInpaint,
   provider = "mock",
 }: {
   universeId: string;
@@ -89,6 +90,7 @@ export function AssetColumns({
   copy: typeof messages.assets;
   editable: boolean;
   isOwner?: boolean;
+  canInpaint?: boolean;
   provider?: "mock" | "live";
 }) {
   const router = useRouter();
@@ -200,6 +202,7 @@ export function AssetColumns({
           archivedView={archivedView}
           editable={editable}
           isOwner={isOwner}
+          canInpaint={canInpaint ?? (isOwner && editable)}
           provider={provider}
           pagination={pagination}
           copy={copy}

@@ -65,6 +65,7 @@ export function AudioLabPanel({
   audios,
   voiceOptions = [],
   restrictedMediaAllowed,
+  availableModelCodes,
   onJobCreated,
 }: {
   universeId: string;
@@ -77,6 +78,7 @@ export function AudioLabPanel({
   audios: MediaOption[];
   voiceOptions?: VoiceOption[];
   restrictedMediaAllowed: boolean;
+  availableModelCodes?: string[];
   onJobCreated?: (jobId: string) => void;
 }) {
   const locale = useLocale();
@@ -84,11 +86,23 @@ export function AudioLabPanel({
   const t = useTranslations("aiStudio");
   const router = useRouter();
   const { params, pushLocal } = useBrowseUrl();
+  const availableSet = useMemo(
+    () => (availableModelCodes ? new Set(availableModelCodes) : null),
+    [availableModelCodes],
+  );
   const urlTool = params.get("audioTool") as AudioToolId | null;
-  const allowedTool = (id: AudioToolId) => restrictedMediaAllowed || (id !== "voice_changer" && id !== "dubbing");
-  const validTool = urlTool && urlTool in TOOL_MODEL_MAP && allowedTool(urlTool) ? urlTool : "sfx";
+  const allowedTool = (id: AudioToolId) =>
+    (restrictedMediaAllowed || (id !== "voice_changer" && id !== "dubbing"))
+    && (!availableSet || availableSet.has(TOOL_MODEL_MAP[id]));
+  const allToolIds: readonly AudioToolId[] = [
+    "sfx", "music", "dialogue", "tts", "video_to_music",
+    "stem_separation", "audio_isolation", "voice_changer", "voice_design", "dubbing",
+  ];
+  const visibleToolIds = allToolIds.filter((id) => allowedTool(id));
+  const fallbackTool: AudioToolId = visibleToolIds[0] ?? "sfx";
+  const validTool = urlTool && urlTool in TOOL_MODEL_MAP && allowedTool(urlTool) ? urlTool : fallbackTool;
   const [tool, setTool] = useState<AudioToolId>(validTool);
-  if (urlTool && validTool !== tool) {
+  if ((urlTool && validTool !== tool) || (visibleToolIds.length > 0 && !allowedTool(tool))) {
     setTool(validTool);
   }
   const [prompt, setPrompt] = useState("");
@@ -149,6 +163,18 @@ export function AudioLabPanel({
         <p className={css.muted}>{t("lockedBody", { plan: planCode })}</p>
         <Link className={css.btn} href={`/${locale}/studio/billing`}>{t("openBilling")}</Link>
       </div>
+    );
+  }
+
+  if (visibleToolIds.length === 0) {
+    return (
+      <StudioHubEmpty
+        embedded
+        headingLevel={3}
+        icon="mic"
+        title={t("audioLab.heading")}
+        description={t("providerDisabled")}
+      />
     );
   }
 
@@ -260,6 +286,7 @@ export function AudioLabPanel({
         const body = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
         const code = body?.error?.code;
         if (code === "PLAN_LIMIT_REACHED") setError(t("lockedBody", { plan: planCode }));
+        else if (code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED") setError(t("providerDisabled"));
         else if (code === "CONTENT_POLICY_VIOLATION") setError(t("contentPolicyViolation"));
         else if (code === "MODERATION_UNAVAILABLE") setError(t("moderationUnavailable"));
         else if (code === "UNSUPPORTED_VOICE") setError(t("unsupportedVoice"));
@@ -288,7 +315,8 @@ export function AudioLabPanel({
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
         const code = body?.error?.code;
-        if (code === "CONTENT_POLICY_VIOLATION") setError(t("contentPolicyViolation"));
+        if (code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED") setError(t("providerDisabled"));
+        else if (code === "CONTENT_POLICY_VIOLATION") setError(t("contentPolicyViolation"));
         else if (code === "MODERATION_UNAVAILABLE") setError(t("moderationUnavailable"));
         else if (code === "UNSUPPORTED_VOICE") setError(t("unsupportedVoice"));
         else setError(body?.error?.message || t("requestFailed"));

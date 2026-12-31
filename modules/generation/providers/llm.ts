@@ -1,7 +1,9 @@
+import { ApiError } from "@/lib/api-error";
 import { getGenerationProviderMode } from "@/lib/config";
 import { moderateContent } from "../moderation";
 import { getModelRegistryEntry } from "../model-registry";
 import { completeAlibabaLlm } from "./alibaba";
+import { getEffectiveProviderConfig } from "./config-store";
 import type { LlmRequest, LlmResponse } from "./types";
 import { completeVertexLlm } from "./vertex";
 
@@ -47,6 +49,16 @@ export async function generateLlmCompletion(
   const nonSystemMessages = request.messages.filter((message) => message.role !== "system");
   const texts = nonSystemMessages.map((message) => message.content);
   const inlineImages = nonSystemMessages.flatMap((message) => message.images ?? []);
+
+  if (
+    request.db
+    && (resolvedProvider === "vertex" || resolvedProvider === "alibaba")
+  ) {
+    const providerCfg = await getEffectiveProviderConfig(request.db, resolvedProvider);
+    if (!providerCfg.enabled) {
+      throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+    }
+  }
 
   if (mode === "mock" || resolvedProvider === "mock") {
     await moderateContent({ live: false, stage: "input", texts, inlineImages });

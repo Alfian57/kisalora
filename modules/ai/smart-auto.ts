@@ -4,8 +4,7 @@ import { z } from "zod";
 import { getDatabase } from "@/db/client";
 import { universes } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
-import { listCachedEnabledModelRows } from "@/modules/generation/catalog-cache";
-import { listEffectiveProviderConfigs } from "@/modules/generation/providers/config-store";
+import { listModels } from "@/modules/generation/service";
 import { isModelAllowedForPlan } from "@/modules/plans/catalog";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
 import { resolveAutoCameraDirection, type CameraAnglePreset } from "@/modules/story/camera-angles";
@@ -58,16 +57,16 @@ export type SmartAutoRecommendation = {
 };
 
 const PREFERRED_MODELS_BY_SURFACE: Record<SmartAutoSurface, readonly string[]> = {
-  image: ["image-wan-standard", "image-reference", "image-qwen-text", "image-draft"],
-  video: ["video-preview-4s", "video-happywan-draft", "video-omni-flash", "video-wan-standard"],
+  image: ["image-wan-standard", "image-reference", "image-qwen-text", "image-draft", "image-nano-banana-3", "image-wan-pro"],
+  video: ["video-preview-4s", "video-happywan-draft", "video-omni-flash", "video-wan-standard", "video-veo-fast-8s", "video-veo-pro-8s"],
   audio_tts: ["voice-en", "voice-id", "voice-flash", "voice-v3"],
   audio_sfx: ["audio-sfx"],
   audio_music: ["audio-music"],
   audio_dialogue: ["audio-dialogue"],
-  scene: ["llm-qwen-flash", "llm-gemini-flash-lite", "llm-qwen-plus", "llm-gemini-flash"],
-  trailer: ["video-omni-flash", "video-wan-standard", "video-preview-4s", "audio-music"],
-  character: ["image-wan-standard", "image-reference", "image-nano-banana-3", "image-draft"],
-  location: ["image-wan-standard", "image-reference", "image-qwen-text", "image-draft"],
+  scene: ["llm-qwen-flash", "llm-gemini-flash-lite", "llm-qwen-plus", "llm-gemini-flash", "llm-qwen-max", "llm-gemini-pro"],
+  trailer: ["video-omni-flash", "video-happywan-draft", "video-wan-standard", "video-preview-4s", "video-veo-fast-8s", "video-veo-pro-8s"],
+  character: ["image-wan-standard", "image-reference", "image-nano-banana-3", "image-qwen-text", "image-draft", "image-wan-pro"],
+  location: ["image-wan-standard", "image-reference", "image-qwen-text", "image-nano-banana-3", "image-draft", "image-wan-pro"],
 };
 
 function pickAspectRatio(surface: SmartAutoSurface, platform?: string, intent = ""): string {
@@ -114,16 +113,19 @@ export async function resolveSmartAuto(
     .limit(1);
   if (!universe) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
 
-  const [effective, rawActiveModels, providerRows] = await Promise.all([
+  const [effective, activeModels] = await Promise.all([
     db.transaction((tx) => readEffectivePlan(tx, universe.ownerUserId)),
-    listCachedEnabledModelRows(db),
-    listEffectiveProviderConfigs(db),
+    listModels(db),
   ]);
 
-  const disabledProviders = new Set<string>(providerRows.filter((p) => !p.enabled).map((p) => p.provider));
-  const activeModels = rawActiveModels.filter((m) => !disabledProviders.has(m.provider));
-
-  const activeByCode = new Map(activeModels.map((m) => [m.code, m]));
+  const genericModels = activeModels.filter(
+    (m) =>
+      m.code !== "video-lipsync"
+      && m.code !== "audio-scribe"
+      && !m.capabilities?.hiddenFromGenericPicker
+      && !m.capabilities?.requiresVideoInput,
+  );
+  const activeByCode = new Map(genericModels.map((m) => [m.code, m]));
   const preferred = PREFERRED_MODELS_BY_SURFACE[input.surface];
   let chosen = preferred
     .map((code) => activeByCode.get(code))
@@ -136,7 +138,7 @@ export async function resolveSmartAuto(
         : input.surface.startsWith("audio_")
           ? "audio"
           : "image";
-    chosen = activeModels.find((m) => m.kind === fallbackKind && isModelAllowedForPlan(effective.limits, m.code));
+    chosen = genericModels.find((m) => m.kind === fallbackKind && isModelAllowedForPlan(effective.limits, m.code));
   }
 
   const aspectRatio = pickAspectRatio(input.surface, input.targetPlatform, input.intentText);

@@ -54,7 +54,8 @@ export async function POST(request: Request) {
     const db = getDatabase();
     const providerCfg = await getEffectiveProviderConfig(db, "elevenlabs");
     const webhookOn = Boolean(providerCfg.endpointConfig.webhookEnabled) || isElevenLabsWebhookEnabled();
-    if (getGenerationProviderMode() !== "live" || !providerCfg.enabled || !webhookOn) {
+    // Keep accepting signed webhooks for already-submitted in-flight jobs even if ElevenLabs is disabled for new requests.
+    if (getGenerationProviderMode() !== "live" || !webhookOn) {
       return NextResponse.json({ error: "Webhook disabled" }, { status: 404 });
     }
     const ip = extractClientIp(request.headers);

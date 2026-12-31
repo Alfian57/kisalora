@@ -70,7 +70,12 @@ export type AdminProviderSnapshot = {
   config: SerializedProviderConfig;
   keys: SerializedProviderKey[];
   spend: ProviderSpendSummary;
-  models: { total: number; enabled: number };
+  models: {
+    total: number;
+    enabled: number;
+    configuredEnabled: number;
+    byKind: { image: number; video: number; llm: number; audio: number };
+  };
   hasEnvFallback: boolean;
   adcHint?: { configured: boolean; source: "credentials_file" | "gcp_env" | "none" };
 };
@@ -108,23 +113,46 @@ export async function getAdminAiProvidersOverview(
     db
       .select({
         provider: generationModelCatalog.provider,
+        kind: generationModelCatalog.kind,
         total: count(),
         enabled: sql<number>`count(*) FILTER (WHERE ${generationModelCatalog.enabled} = true)`.mapWith(Number),
       })
       .from(generationModelCatalog)
       .where(eq(generationModelCatalog.active, true))
-      .groupBy(generationModelCatalog.provider),
+      .groupBy(generationModelCatalog.provider, generationModelCatalog.kind),
     isAdminReauthActive().catch(() => ({ verified: false, ttlSeconds: 900 })),
   ]);
 
-  const countByProvider = new Map(modelCounts.map((row) => [row.provider, row]));
+  const countsByProvider = new Map<
+    string,
+    { total: number; configuredEnabled: number; byKind: { image: number; video: number; llm: number; audio: number } }
+  >();
+  for (const row of modelCounts) {
+    const entry = countsByProvider.get(row.provider) ?? {
+      total: 0,
+      configuredEnabled: 0,
+      byKind: { image: 0, video: 0, llm: 0, audio: 0 },
+    };
+    const rowTotal = Number(row.total ?? 0);
+    const rowEnabled = Number(row.enabled ?? 0);
+    entry.total += rowTotal;
+    entry.configuredEnabled += rowEnabled;
+    if (row.kind === "image" || row.kind === "video" || row.kind === "llm" || row.kind === "audio") {
+      entry.byKind[row.kind] += rowEnabled;
+    }
+    countsByProvider.set(row.provider, entry);
+  }
   const adcHint = detectServerAdcHint();
 
   const providers: AdminProviderSnapshot[] = configs.map((cfg) => {
     const providerKeys = allKeys
       .filter((k) => k.provider === cfg.provider)
       .map(serializeProviderKey);
-    const counts = countByProvider.get(cfg.provider);
+    const counts = countsByProvider.get(cfg.provider) ?? {
+      total: 0,
+      configuredEnabled: 0,
+      byKind: { image: 0, video: 0, llm: 0, audio: 0 },
+    };
     const hasEnvFallback = cfg.provider === "vertex" ? adcHint.configured : false;
 
     return {
@@ -139,8 +167,10 @@ export async function getAdminAiProvidersOverview(
       keys: providerKeys,
       spend: spendSummary[cfg.provider],
       models: {
-        total: Number(counts?.total ?? 0),
-        enabled: Number(counts?.enabled ?? 0),
+        total: counts.total,
+        enabled: cfg.enabled ? counts.configuredEnabled : 0,
+        configuredEnabled: counts.configuredEnabled,
+        byKind: counts.byKind,
       },
       hasEnvFallback,
       ...(cfg.provider === "vertex" ? { adcHint } : {}),

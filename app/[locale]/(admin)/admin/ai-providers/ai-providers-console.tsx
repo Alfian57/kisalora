@@ -76,6 +76,7 @@ export function AiProvidersConsole({
 
   const activeSnapshot =
     overview.providers.find((p) => p.provider === activeTab) ?? overview.providers[0];
+  const disabledProviders = overview.providers.filter((p) => !p.config.enabled);
 
   return (
     <div className={styles.pageStack}>
@@ -110,6 +111,14 @@ export function AiProvidersConsole({
         )}
       />
 
+      {disabledProviders.length > 0 && (
+        <p className={styles.notice} data-tone="warning" role="status">
+          {isId
+            ? `Provider nonaktif: ${disabledProviders.map((p) => p.displayName).join(", ")}. Semua model milik provider tersebut disembunyikan dari pengguna, dan fitur otomatis beralih ke provider aktif yang tersisa.`
+            : `Disabled providers: ${disabledProviders.map((p) => p.displayName).join(", ")}. Models from disabled providers are hidden from users, and automated AI features automatically adapt to remaining active providers.`}
+        </p>
+      )}
+
       <div className={styles.aiProviderTabs} role="tablist" aria-label={title}>
         {overview.providers.map((item) => {
           const selected = item.provider === activeTab;
@@ -134,7 +143,11 @@ export function AiProvidersConsole({
                 </AdminStatus>
               </span>
               <span className={styles.aiProviderTabMeta}>
-                <span>{item.models.enabled}/{item.models.total} {isId ? "model" : "models"}</span>
+                <span>
+                  {item.config.enabled
+                    ? `${item.models.enabled}/${item.models.total} ${isId ? "model aktif" : "active models"}`
+                    : `0/${item.models.total} ${isId ? "aktif" : "active"}`}
+                </span>
                 <span aria-hidden="true">·</span>
                 <span>{activeKeyCount} {isId ? "kunci" : "keys"}</span>
                 <span aria-hidden="true">·</span>

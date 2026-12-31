@@ -12,7 +12,7 @@ import { universeId } from "@/modules/universe/schemas";
 const draftPreviewInput = z.strictObject({
   action: z.enum(["generate", "promote"]).default("generate"),
   promoteKind: z.enum(["picture", "video"]).optional(),
-  durationSeconds: z.number().int().min(4).max(6).optional(),
+  durationSeconds: z.number().int().min(2).max(6).optional(),
   prompt: z.string().trim().max(1400).optional(),
   quoteOnly: z.boolean().optional(),
   providerProcessingAccepted: z.literal(true).optional(),

@@ -11,6 +11,10 @@ import {
 } from "@/modules/generation/budget";
 import { getModelRegistryEntry, type ModelKind } from "@/modules/generation/model-registry";
 import { moderateContent, ModerationError } from "@/modules/generation/moderation";
+import {
+  DEFAULT_PROMPT_EXPANDER_LLM_PRIORITY,
+  resolveAvailableModel,
+} from "@/modules/generation/provider-availability";
 import { getEffectiveProviderConfig } from "@/modules/generation/providers/config-store";
 import { generateLlmCompletion, getLlmProviderMode, type LlmProviderMode } from "@/modules/generation/providers/llm";
 import { resolveCurrentMonthlyWindow } from "@/modules/plans/catalog";
@@ -269,6 +273,17 @@ export async function expandPromptWithModelSkill(input: {
     }
   }
 
+  const resolvedExpander = input.db
+    ? await resolveAvailableModel(input.db, {
+        kind: "llm",
+        preferredCodes: DEFAULT_PROMPT_EXPANDER_LLM_PRIORITY,
+        ignoreGenerationOff: true,
+      })
+    : null;
+  if (input.db && (!resolvedExpander || (resolvedExpander.provider !== "vertex" && resolvedExpander.provider !== "alibaba"))) {
+    throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+  }
+
   const providerMode = getLlmProviderMode();
   if (providerMode === "mock") {
     await moderateContent({
@@ -320,26 +335,31 @@ export async function expandPromptWithModelSkill(input: {
     .join("\n");
 
   const fallbackExpanded = `${input.brief.trim()} ${skill.prefixDirective}`.slice(0, maxChars);
-  const expanderEntry = getModelRegistryEntry("llm-qwen-flash");
+  const defaultEntry = getModelRegistryEntry("llm-qwen-flash");
+  const expanderCode = resolvedExpander?.code ?? "llm-qwen-flash";
+  const expanderProvider: "vertex" | "alibaba" =
+    resolvedExpander?.provider === "vertex" ? "vertex" : "alibaba";
+  const expanderEndpoint = resolvedExpander?.endpoint ?? defaultEntry?.endpoint ?? "qwen-3.8-flash";
+  const expanderCost = resolvedExpander?.estimatedCostMicroUsd ?? defaultEntry?.estimatedCostMicroUsd ?? 1000;
   let spendId: string | null = null;
   let estimatedSpendMicroUsd = 0;
 
   if (input.db) {
-    const providerCfg = await getEffectiveProviderConfig(input.db, "alibaba");
+    const providerCfg = await getEffectiveProviderConfig(input.db, expanderProvider);
     const estimatedMicroUsd = llmBudgetQuote(
-      expanderEntry?.estimatedCostMicroUsd ?? 1000,
+      expanderCost,
       1,
-      "alibaba",
+      expanderProvider,
       providerCfg.maxJobMicroUsd,
     );
     estimatedSpendMicroUsd = estimatedMicroUsd;
     const reserved = await input.db.transaction((tx) =>
       reserveProviderSpend(tx, {
-        provider: "alibaba",
+        provider: expanderProvider,
         ownerUserId: input.userId ?? null,
         feature: "expand_prompt",
-        modelCode: "llm-qwen-flash",
-        modelVersion: 1,
+        modelCode: expanderCode,
+        modelVersion: resolvedExpander?.version ?? 1,
         estimatedMicroUsd,
         now,
       }),
@@ -351,9 +371,9 @@ export async function expandPromptWithModelSkill(input: {
     const completion = await generateLlmCompletion(
       {
         db: input.db,
-        modelCode: "llm-qwen-flash",
-        provider: "alibaba",
-        endpoint: expanderEntry?.endpoint ?? "qwen-3.8-flash",
+        modelCode: expanderCode,
+        provider: expanderProvider,
+        endpoint: expanderEndpoint,
         messages: [
           { role: "system", content: systemInstruction },
           { role: "user", content: userPayload },
@@ -365,7 +385,7 @@ export async function expandPromptWithModelSkill(input: {
     );
 
     if (input.db && spendId) {
-      const actualMicroUsd = calculateLlmActualMicroUsd("llm-qwen-flash", completion.usage);
+      const actualMicroUsd = calculateLlmActualMicroUsd(expanderCode, completion.usage);
       await commitProviderSpendById(input.db, spendId, {
         actualMicroUsd,
         inputTokens: completion.usage?.inputTokens,

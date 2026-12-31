@@ -10,6 +10,7 @@ import { useBrowseUrl } from "@/app/browse-url";
 import { BrowseSearchInput } from "@/app/browse-search-input";
 import type { CharacterHistoryEntry } from "@/modules/story/character-history";
 import type { RelationshipItem } from "@/modules/story/relationship-contracts";
+import type { AiCapabilityFlags } from "@/modules/generation/provider-availability";
 import type { PlanLimits } from "@/modules/plans/catalog";
 import type { EntityConnections } from "@/modules/universe/connections";
 import type { NormalizedCreativeConfig } from "@/modules/universe/creative-config";
@@ -55,6 +56,7 @@ const tabIcons: Record<CharacterTab, IconName> = {
 type Desk = {
   id: string; path: string; usage: Usage; isOwner?: boolean; editable: boolean; images: Option[]; videos?: Option[]; stories: Option[];
   planCode: string; limits: PlanLimits; provider: "mock" | "live";
+  aiCapabilities?: AiCapabilityFlags;
   creativeConfig: NormalizedCreativeConfig;
   universeRevision: number;
   connectionsByCharacter: Record<string, EntityConnections>;
@@ -65,7 +67,7 @@ type Desk = {
 };
 
 export function CharacterDesk({
-  id, path, usage, isOwner = false, editable, images, videos = [], stories, planCode, limits, provider,
+  id, path, usage, isOwner = false, editable, images, videos = [], stories, planCode, limits, provider, aiCapabilities,
   creativeConfig, universeRevision, connectionsByCharacter,
   people, relationships, browserIds, browserTotal, browserPage, browserTotalPages, browserLimit, slots,
   initial, initialVersion, initialTab, initialHistory,
@@ -497,6 +499,7 @@ export function CharacterDesk({
                 versionId={displayPerson.versionId}
                 editable={canEditNow}
                 aiAllowed={canEditNow && isOwner}
+                aiCapabilities={aiCapabilities}
                 provider={provider}
                 customLookKinds={creativeConfig.customLookKinds}
                 slots={displayPerson.slots.map((s) => ({
@@ -610,6 +613,7 @@ export function CharacterDesk({
         images={images.map((item) => ({ id: item.value, title: item.label }))}
         feature="character"
         fixedKind="image"
+        promptExpandAvailable={aiCapabilities?.promptExpand ?? true}
         characterVersionId={person?.versionId}
         initialReference=""
         initialTitle={person ? `${person.name} Portrait` : ""}

@@ -25,6 +25,7 @@ import {
   createElevenLabsVoiceFromPreview,
   isKnownElevenLabsVoice,
 } from "@/modules/generation/providers/elevenlabs";
+import { assertProviderEnabled, resolveAvailableModel } from "@/modules/generation/provider-availability";
 import { buildScopedIdempotencyKey, findExistingIdempotentJob } from "@/modules/generation/character-slot";
 import { createQuote, submitJob } from "@/modules/generation/service";
 import { editUniverseContent, getUniverse } from "@/modules/universe/service";
@@ -250,6 +251,7 @@ export async function bindDesignedVoiceToCharacter(
     .where(and(eq(characters.id, characterId), eq(universes.ownerUserId, ownerId), isNull(universes.deletedAt)))
     .limit(1);
   if (!ch) throw new ApiError(404, "NOT_FOUND", "errors.notFound");
+  await assertProviderEnabled(db, "elevenlabs");
   const rawVoiceId = input.providerVoiceId.trim();
   if (!isKnownElevenLabsVoice(rawVoiceId)) {
     throw new ApiError(422, "UNSUPPORTED_VOICE", "errors.validation");
@@ -691,7 +693,15 @@ export async function quoteDialogueAudio(
     throw new ApiError(409, "VOICE_VERSION_UNAVAILABLE", "errors.validation");
   }
 
-  const modelCode = resolvedLanguage === "id" ? "voice-id" : "voice-en";
+  const preferredTtsCodes = resolvedLanguage === "id"
+    ? (["voice-id", "voice-flash", "voice-v3", "voice-en"] as const)
+    : (["voice-en", "voice-flash", "voice-v3", "voice-id"] as const);
+  const resolvedTts = await resolveAvailableModel(db, {
+    kind: "audio",
+    preferredCodes: preferredTtsCodes,
+    predicate: (m) => m.capabilities.operation === "tts",
+  });
+  const modelCode = resolvedTts?.code ?? (resolvedLanguage === "id" ? "voice-id" : "voice-en");
   const quote = await createQuote(db, ownerId, {
     universeId,
     shotId: line.shotId,

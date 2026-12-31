@@ -13,7 +13,11 @@ import {
   universes,
 } from "@/db/schema";
 import { ApiError } from "@/lib/api-error";
-import { getModelRegistryEntry } from "@/modules/generation/model-registry";
+import { getModelRegistryEntry, resolveEffectiveDurationSeconds } from "@/modules/generation/model-registry";
+import {
+  DEFAULT_VIDEO_DRAFT_PRIORITY,
+  resolveAvailableModel,
+} from "@/modules/generation/provider-availability";
 import { createQuote, listModels, submitJob, type PublicModelEntry } from "@/modules/generation/service";
 import { buildLookbookSheetPrompt, computeSheetGrid } from "@/modules/generation/sheet-slicer";
 import { readEffectivePlan } from "@/modules/plans/entitlements";
@@ -96,8 +100,8 @@ export function selectCharacterImageModel(
   const basePriority = preferSheet2k
     ? ["image-wan-standard", "image-reference", "image-qwen-text", "image-nano-banana-3", "image-draft", "image-wan-pro"]
     : referenceCount > 0
-      ? ["image-wan-standard", "image-reference", "image-nano-banana-3", "image-qwen-text", "image-draft"]
-      : ["image-wan-standard", "image-draft", "image-qwen-text", "image-reference", "image-nano-banana-3"];
+      ? ["image-wan-standard", "image-reference", "image-nano-banana-3", "image-qwen-text", "image-wan-pro", "image-draft"]
+      : ["image-wan-standard", "image-draft", "image-qwen-text", "image-reference", "image-nano-banana-3", "image-wan-pro"];
   const priority = preferredOverride ? [preferredOverride, ...basePriority] : basePriority;
   for (const code of priority) {
     const match = eligible.find((m) => m.code === code);
@@ -768,8 +772,27 @@ export async function generateCharacterVideoId(
     throw new ApiError(422, "INVALID_REFERENCE", "errors.invalidReference");
   }
 
-  const modelCode = input.modelCode || "video-preview-4s";
-  const durationSeconds = Math.min(6, Math.max(4, input.durationSeconds ?? 4));
+  const effective = await db.transaction((tx) => readEffectivePlan(tx, ownerId));
+  let modelCode = input.modelCode?.trim() || "";
+  let chosenCapabilities = modelCode ? getModelRegistryEntry(modelCode)?.capabilities : undefined;
+  if (!modelCode) {
+    const resolved = await resolveAvailableModel(db, {
+      kind: "video",
+      preferredCodes: DEFAULT_VIDEO_DRAFT_PRIORITY,
+      allowedModelCodes: effective.limits.allowedModelCodes,
+      excludeHidden: true,
+      predicate: (m) => m.code !== "video-lipsync" && !m.capabilities.requiresVideoInput,
+    });
+    if (!resolved) {
+      throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+    }
+    modelCode = resolved.code;
+    chosenCapabilities = resolved.capabilities;
+  }
+  const requestedDuration = Math.min(6, Math.max(2, input.durationSeconds ?? 4));
+  const durationSeconds = chosenCapabilities
+    ? resolveEffectiveDurationSeconds(chosenCapabilities, requestedDuration)
+    : requestedDuration;
   const prompt = [
     `2-panel split-screen Character Video ID clip for ${entry.characterName} on a clean neutral #808080 gray studio backdrop.`,
     `Left panel: high-resolution close-up of ${entry.characterName} speaking naturally${input.spokenLine ? ` ("${input.spokenLine.slice(0, 120)}")` : ""} with authentic micro-expressions.`,

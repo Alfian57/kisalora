@@ -9,7 +9,7 @@ import { universeId } from "@/modules/universe/schemas";
 const consistencyTestInput = z.strictObject({
   characterVersionId: z.uuid().optional(),
   locationVersionId: z.uuid().optional(),
-  durationSeconds: z.number().int().min(4).max(6).optional(),
+  durationSeconds: z.number().int().min(2).max(6).optional(),
   quoteOnly: z.boolean().optional(),
   providerProcessingAccepted: z.literal(true).optional(),
 });

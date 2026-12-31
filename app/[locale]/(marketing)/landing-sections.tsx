@@ -1,4 +1,11 @@
+import { getDatabase } from "@/db/client";
 import { modelPermittedByContentPolicy } from "@/modules/generation/content-policy";
+import {
+  applyProviderFallbacksToPlanLimits,
+  getProviderAvailabilityMap,
+  listEffectiveAvailableModels,
+  type ProviderAvailabilityMap,
+} from "@/modules/generation/provider-availability";
 import { paymentAvailable } from "@/lib/config";
 import { estimatePlanOutputSummary, formatExportDuration, localizedPrice } from "@/modules/plans/pricing-display";
 import { Cormorant_Garamond } from "next/font/google";
@@ -99,11 +106,27 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
   const [locale, t, format, { landing, publicInfo }] = await Promise.all([
     getLocale(), getTranslations("pricing"), getFormatter(), getMessages(),
   ]);
+  let activeModelCodes: Set<string> | null = null;
+  let providerAvailability: ProviderAvailabilityMap | null = null;
+  try {
+    const db = getDatabase();
+    const [effectiveModels, availability] = await Promise.all([
+      listEffectiveAvailableModels(db, { ignoreGenerationOff: true }),
+      getProviderAvailabilityMap(db),
+    ]);
+    activeModelCodes = new Set(effectiveModels.map((m) => m.code));
+    providerAvailability = availability;
+  } catch {
+    // Fallback to static registry during isolated/build-time render when DB is unavailable
+  }
   const { plans } = landing;
   const signUp = `${homePath(locale)}/sign-up`;
   const isId = locale === "id";
   const cards: PricingCardData[] = catalog.map((plan) => {
-    const { code, priceCents, limits } = plan;
+    const { code, priceCents } = plan;
+    const limits = providerAvailability
+      ? applyProviderFallbacksToPlanLimits(plan.limits, providerAvailability)
+      : plan.limits;
     const annualCents = resolvePlanPriceCents(plan, "year");
     const annualMonthlyCents = effectiveMonthlyPriceCents(plan, "year");
     const monthlyDisplay = localizedPrice(priceCents, locale);
@@ -114,6 +137,7 @@ export async function PricingSection({ catalog }: { catalog: CatalogPlan[] }) {
       style: "unit", unit: storage < 1e9 ? "megabyte" : "gigabyte",
     });
     const allowedEntries = (limits.allowedModelCodes ?? [])
+      .filter((m) => !activeModelCodes || activeModelCodes.has(m))
       .map((m) => getModelRegistryEntry(m))
       .filter((e): e is NonNullable<typeof e> => e !== undefined && modelPermittedByContentPolicy(e.code, true));
     const countByKind = (kind: string) => allowedEntries.filter((e) => e.kind === kind).length;

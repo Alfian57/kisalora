@@ -1,5 +1,5 @@
 import { asc, eq } from "drizzle-orm";
-import type { Database } from "@/db/connect";
+import type { Database, Transaction } from "@/db/connect";
 import { generationModelCatalog } from "@/db/schema";
 import { cachedRead } from "@/lib/cache/cache-service";
 import { CacheTag } from "@/lib/cache/tags";
@@ -27,7 +27,7 @@ export type CachedModelCatalogRow = {
  * Filters (`enabled`, `kind`, provider availability) are evaluated in memory on the tiny (~25 row) array
  * so all callers share one ultra-high-hit-rate cache entry.
  */
-export async function listCachedActiveModelRows(db: Database): Promise<CachedModelCatalogRow[]> {
+export async function listCachedActiveModelRows(db: Database | Transaction): Promise<CachedModelCatalogRow[]> {
   return cachedRead({
     namespace: "ai-models",
     key: "active-rows",
@@ -61,7 +61,7 @@ export async function listCachedActiveModelRows(db: Database): Promise<CachedMod
   });
 }
 
-export async function listCachedEnabledModelRows(db: Database): Promise<CachedModelCatalogRow[]> {
+export async function listCachedEnabledModelRows(db: Database | Transaction): Promise<CachedModelCatalogRow[]> {
   const all = await listCachedActiveModelRows(db);
   return all.filter((row) => row.enabled);
 }

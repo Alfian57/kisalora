@@ -93,6 +93,7 @@ export type AiPromptWorkbenchProps = {
   autoPromptText?: string;
   compact?: boolean;
   inDialog?: boolean;
+  promptExpandAvailable?: boolean;
   applyLabel?: string;
   onPromptChange?: (prompt: string) => void;
   onReferencesChange?: (references: string[]) => void;
@@ -128,6 +129,7 @@ export function AiPromptWorkbench({
   autoPromptText,
   compact = false,
   inDialog = false,
+  promptExpandAvailable = true,
   applyLabel,
   onPromptChange,
   onReferencesChange,
@@ -226,7 +228,13 @@ export function AiPromptWorkbench({
         }),
       });
       if (!res.ok) {
-        notifyError(isId ? "Gagal mengoptimalkan prompt untuk model ini." : "Failed to expand prompt for this model.");
+        const body = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
+        const code = body?.error?.code;
+        notifyError(
+          code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED"
+            ? t("providerDisabled")
+            : (isId ? "Gagal mengoptimalkan prompt untuk model ini." : "Failed to expand prompt for this model."),
+        );
         return;
       }
       const json = (await res.json()) as { data?: { expandedPrompt?: string; family?: string } };
@@ -394,6 +402,8 @@ export function AiPromptWorkbench({
         const code = body?.error?.code;
         if (code === "PLAN_LIMIT_REACHED") {
           setError(t("lockedBody", { plan: planCode }));
+        } else if (code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED") {
+          setError(t("providerDisabled"));
         } else if (code === "CONTENT_POLICY_VIOLATION") {
           setError(t("contentPolicyViolation"));
         } else if (code === "MODERATION_UNAVAILABLE") {
@@ -427,7 +437,9 @@ export function AiPromptWorkbench({
       if (!response.ok) {
         const body = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
         const code = body?.error?.code;
-        if (code === "CONTENT_POLICY_VIOLATION") {
+        if (code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED") {
+          setError(t("providerDisabled"));
+        } else if (code === "CONTENT_POLICY_VIOLATION") {
           setError(t("contentPolicyViolation"));
         } else if (code === "MODERATION_UNAVAILABLE") {
           setError(t("moderationUnavailable"));
@@ -445,7 +457,7 @@ export function AiPromptWorkbench({
         modelCode: quote.modelCode,
         assetId: null,
         errorCode: null,
-        provider: provider === "mock" ? "mock" : ((selectedModel?.provider as TrackedJob["provider"]) ?? "vertex"),
+        provider: provider === "mock" ? "mock" : ((selectedModel?.provider as TrackedJob["provider"]) ?? "alibaba"),
       });
       setQuote(null);
       notifySuccess(t("jobSubmitted"));
@@ -549,7 +561,9 @@ export function AiPromptWorkbench({
             setSelectedModelCode(code);
             setResolution("");
             const nextSpec = model?.capabilities?.durationSpec;
-            if (nextSpec) {
+            if (code === "video-happywan-draft" && planCode === "explorer") {
+              setDurationSeconds(3);
+            } else if (nextSpec) {
               setDurationSeconds(nextSpec.defaultSeconds);
             } else if (model?.durationSeconds) {
               setDurationSeconds(model.durationSeconds);
@@ -575,11 +589,11 @@ export function AiPromptWorkbench({
               <Icon name="sparkles" size={13} />{t("autoPrompt")}
             </button>
           )}
-          {activeKind !== "audio" && (
+          {activeKind !== "audio" && promptExpandAvailable && (
             <button
               type="button"
               className={css.chip}
-              disabled={busy || expandingPrompt || !prompt.trim()}
+              disabled={busy || expandingPrompt || !prompt.trim() || !selectedModel}
               onClick={() => void expandPromptForModel()}
             >
               <Icon name="sparkles" size={13} />

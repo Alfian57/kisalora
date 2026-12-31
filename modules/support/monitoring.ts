@@ -338,8 +338,16 @@ export async function getSupportChatMetrics(): Promise<SupportChatMetrics> {
   const totalUserTurns = Number(mRow?.total ?? 0);
   const liveTurns = Number(mRow?.live_turns ?? 0);
 
-  const activeSettingLabel =
-    chatSettings.settings.mode === "rag_only"
+  const effectiveRuntime = chatSettings.effectiveRuntime;
+  const activeSettingLabel = effectiveRuntime
+    ? effectiveRuntime.mode === "rag_only"
+      ? effectiveRuntime.fallbackFromModelCode
+        ? "RAG-only (fallback)"
+        : "RAG-only"
+      : effectiveRuntime.fallbackFromModelCode
+        ? `${effectiveRuntime.modelCode ?? "llm-qwen-flash"} (fallback)`
+        : effectiveRuntime.modelCode ?? chatSettings.settings.modelCode ?? "llm-qwen-flash"
+    : chatSettings.settings.mode === "rag_only"
       ? "RAG-only"
       : chatSettings.settings.modelCode ?? "llm-qwen-flash";
 

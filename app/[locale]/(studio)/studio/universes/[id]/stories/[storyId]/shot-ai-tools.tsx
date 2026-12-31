@@ -32,6 +32,7 @@ export function ShotAiTools({
   videoClips,
   audioClips,
   canGenerate,
+  dialogueTtsAllowed = true,
   lipSyncAllowed,
   providerMode,
   copy,
@@ -42,6 +43,7 @@ export function ShotAiTools({
   videoClips: Array<{ value: string; label: string }>;
   audioClips: Array<{ value: string; label: string }>;
   canGenerate: boolean;
+  dialogueTtsAllowed?: boolean;
   lipSyncAllowed: boolean;
   providerMode: "mock" | "live";
   copy: ShotToolsCopy;
@@ -116,6 +118,7 @@ export function ShotAiTools({
       });
       const failure = response.ok ? null : await response.json().catch(() => null) as { error?: { code?: string } } | null;
       setTtsNotice(response.ok ? copy.voiceProfiles.dialogueQueued
+        : failure?.error?.code === "PROVIDER_DISABLED" || failure?.error?.code === "MODEL_DISABLED" ? copy.lipSync.providerDisabled
         : failure?.error?.code === "CONTINUITY_WARNING" ? copy.voiceProfiles.dialogueReviewQuote
           : failure?.error?.code === "CONTENT_POLICY_VIOLATION" ? copy.lipSync.contentPolicyViolation
             : failure?.error?.code === "MODERATION_UNAVAILABLE" ? copy.lipSync.moderationUnavailable
@@ -159,6 +162,8 @@ export function ShotAiTools({
         const code = failure?.error?.code;
         setLipNotice(code === "DIALOGUE_OUT_OF_RANGE"
           ? copy.lipSync.audioTooLong
+          : code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED"
+            ? copy.lipSync.providerDisabled
           : code === "CONTENT_POLICY_VIOLATION"
             ? copy.lipSync.contentPolicyViolation
             : code === "MODERATION_UNAVAILABLE"
@@ -197,11 +202,13 @@ export function ShotAiTools({
       } else {
         const failure = await submitRes.json().catch(() => null) as { error?: { code?: string } } | null;
         const code = failure?.error?.code;
-        setLipNotice(code === "CONTENT_POLICY_VIOLATION"
-          ? copy.lipSync.contentPolicyViolation
-          : code === "MODERATION_UNAVAILABLE"
-            ? copy.lipSync.moderationUnavailable
-            : copy.lipSync.errorGeneric);
+        setLipNotice(code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED"
+          ? copy.lipSync.providerDisabled
+          : code === "CONTENT_POLICY_VIOLATION"
+            ? copy.lipSync.contentPolicyViolation
+            : code === "MODERATION_UNAVAILABLE"
+              ? copy.lipSync.moderationUnavailable
+              : copy.lipSync.errorGeneric);
       }
     } catch {
       setLipNotice(copy.lipSync.errorGeneric);
@@ -262,7 +269,7 @@ export function ShotAiTools({
         </div>
       ) : null}
 
-      {canGenerate && providerMode === "live" && (dialogueLines.length > 0 || (lipSyncAllowed && videoClips.length > 0 && audioClips.length > 0)) && (
+      {canGenerate && providerMode === "live" && ((dialogueTtsAllowed && dialogueLines.length > 0) || (lipSyncAllowed && videoClips.length > 0 && audioClips.length > 0)) && (
         <label className={toolCss.checkLabel}>
           <input
             type="checkbox"
@@ -273,7 +280,7 @@ export function ShotAiTools({
         </label>
       )}
 
-      {canGenerate && dialogueLines.length > 0 && (
+      {canGenerate && dialogueTtsAllowed && dialogueLines.length > 0 && (
         <div className={toolCss.gridTight}>
           {dialogueLines.map((line) => (
             <div key={line.id} className={toolCss.dialogueRow}>

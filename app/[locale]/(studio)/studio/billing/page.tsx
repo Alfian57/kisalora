@@ -12,6 +12,11 @@ import { findActivePromoVoucherForUser } from "@/modules/billing/vouchers";
 import { readLedger, readUsage } from "@/modules/credit/usage";
 import { modelPermittedByContentPolicy } from "@/modules/generation/content-policy";
 import { pageInput } from "@/modules/generation/contracts";
+import {
+  applyProviderFallbacksToPlanLimits,
+  getProviderAvailabilityMap,
+  listEffectiveAvailableModels,
+} from "@/modules/generation/provider-availability";
 import { effectiveMonthlyPriceCents, resolvePlanPriceCents } from "@/modules/plans/catalog";
 import { estimatePlanOutputSummary, formatExportDuration } from "@/modules/plans/pricing-display";
 import { activePlanCatalog } from "@/modules/plans/service";
@@ -40,10 +45,12 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
   const db = getDatabase();
   const page = pageInput.safeParse(query);
   const purchasesPage = parsePageParam(query.purchasesPage, 1);
-  const [usage, catalog, history] = await Promise.all([
+  const [usage, catalog, history, effectiveModels, providerAvailability] = await Promise.all([
     readUsage(db, account.id),
     activePlanCatalog(),
     readLedger(db, account.id, page.success ? page.data : { limit: 20 }),
+    listEffectiveAvailableModels(db, { ignoreGenerationOff: true }),
+    getProviderAvailabilityMap(db),
   ]);
   const paymentMode = getPaymentProviderMode();
   const promo = paymentAvailable() && paymentMode !== "off"
@@ -70,7 +77,13 @@ export default async function BillingPage({ searchParams }: PageProps<"/[locale]
   const projectRatio = usage.projectLimit > 0 ? Math.min(100, Math.round((usage.projectCount / usage.projectLimit) * 100)) : 0;
   const storageRatio = usage.storageLimitBytes > 0 ? Math.min(100, Math.round((usage.storageBytes / usage.storageLimitBytes) * 100)) : 0;
 
-  const modelCount = (limits?.allowedModelCodes ?? []).filter((code) => modelPermittedByContentPolicy(code, true)).length;
+  const activeModelCodes = new Set(effectiveModels.map((m) => m.code));
+  const effectivePlanLimits = limits
+    ? applyProviderFallbacksToPlanLimits(limits, providerAvailability)
+    : undefined;
+  const modelCount = (effectivePlanLimits?.allowedModelCodes ?? [])
+    .filter((code) => activeModelCodes.has(code) && modelPermittedByContentPolicy(code, true))
+    .length;
   const exportLabel = limits && limits.renders !== 0
     ? `${limits.maxRenderHeight}p · ${formatExportDuration(limits.maxRenderSeconds, locale)}${limits.renderWatermark ? (isId ? " (watermark)" : " (watermarked)") : ""}`
     : publicInfo.notAvailable;

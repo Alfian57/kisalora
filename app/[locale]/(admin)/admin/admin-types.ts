@@ -5,6 +5,14 @@ export type AdminSupportChatSummary = {
   settings: SupportChatSetting;
   updatedAt: string | null;
   llmProviderMode: "mock" | "live";
+  effectiveRuntime?: {
+    mode: "rag_only" | "catalog";
+    modelCode: string | null;
+    provider: "elevenlabs" | "vertex" | "alibaba" | null;
+    displayName: string;
+    fallbackFromModelCode: string | null;
+    fallbackReason: "provider_disabled" | "model_disabled" | null;
+  };
 };
 
 export type AdminPlanVersion = {
@@ -37,6 +45,8 @@ export type AdminModelVersion = {
   displayName?: string;
   kind?: "image" | "video" | "llm" | "audio";
   provider?: string;
+  providerEnabled?: boolean;
+  effectiveEnabled?: boolean;
   endpoint?: string;
   tier?: "draft" | "standard" | "premium";
   estimatedCostMicroUsd?: number;

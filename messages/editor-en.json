@@ -456,6 +456,7 @@
   "autoCaptionEmpty": "No audible speech detected in the selected range.",
   "autoCaptionNoCredits": "Insufficient paid AI credits for Auto Caption.",
   "autoCaptionFailed": "AI Auto Caption failed. Please try again.",
+  "autoCaptionProviderDisabled": "AI Auto Caption is temporarily unavailable because the audio provider is disabled.",
   "lang_auto": "Auto-detect",
   "lang_en": "English",
   "lang_id": "Indonesian",

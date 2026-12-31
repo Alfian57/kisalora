@@ -26,6 +26,7 @@ import { EntityHistoryPanel } from "../entity-history-panel";
 import { ResizableColumns } from "../resizable-panels";
 import { HistoryPreviewBanner } from "../studio-cards";
 import { AiPromptDialog } from "../ai/ai-prompt-drawer";
+import type { AiCapabilityFlags } from "@/modules/generation/provider-availability";
 import type { PlanLimits } from "@/modules/plans/catalog";
 import { NODE_HEIGHT, NODE_WIDTH, type NodePoint, type PositionMap } from "../relationships/graph-layout";
 import relCss from "../relationships/relationships.module.css";
@@ -50,6 +51,7 @@ type WorkspaceProps = {
   planCode: string;
   limits: PlanLimits;
   provider: "mock" | "live";
+  aiCapabilities?: AiCapabilityFlags;
 };
 
 type Selection =
@@ -103,7 +105,7 @@ function autoPlacePositions(nodes: PlaceNodeItem[], edges: LocationConnectionIte
 
 export function PlacesWorkspace({
   universeId, path, isOwner = false, editable, creativeConfig, connectionsByPlace,
-  initialPlaces, initialConnections, characters, stories, images, planCode, limits, provider,
+  initialPlaces, initialConnections, characters, stories, images, planCode, limits, provider, aiCapabilities,
 }: WorkspaceProps) {
   const t = useTranslations("places");
   const pt = useTranslations("production");
@@ -651,6 +653,7 @@ export function PlacesWorkspace({
                   <PlacePanel
                     universeId={universeId}
                     provider={provider}
+                    videoTestAllowed={aiCapabilities?.video ?? true}
                     path={path}
                     editable={effectiveEditable}
                     isOwner={isOwner}
@@ -809,6 +812,7 @@ export function PlacesWorkspace({
           images={images.map((item) => ({ id: item.value, title: item.label }))}
           feature="place"
           fixedKind="image"
+          promptExpandAvailable={aiCapabilities?.promptExpand ?? true}
           locationVersionId={selection.kind === "node" ? places.find((pl) => pl.id === selection.id)?.versionId : undefined}
           initialTitle={selection.kind === "node" ? (placeNameMap.get(selection.id) ?? "") : ""}
           initialPrompt={(() => {

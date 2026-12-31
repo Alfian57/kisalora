@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useLocale } from "next-intl";
-import { useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { z } from "zod";
 import { FieldCaption } from "@/app/form-fields";
 import { StudioActionDialog } from "@/app/studio-action-dialog";
 import dialogStyles from "@/app/dialog.module.css";
@@ -13,14 +14,44 @@ import css from "./inpaint-mask-dialog.module.css";
 const MASK_W = 768;
 const MASK_H = 432;
 
+const inpaintModelSchema = z.object({
+  code: z.string(),
+  displayName: z.string(),
+  provider: z.string(),
+  credits: z.number(),
+  allowedByPlan: z.boolean().optional(),
+  capabilities: z.object({
+    supportsMaskInpaint: z.boolean().optional(),
+  }).passthrough().optional(),
+});
+
+const modelsPayloadSchema = z.object({
+  data: z.object({
+    groups: z.object({
+      image: z.array(inpaintModelSchema),
+    }),
+  }),
+});
+
+type InpaintModelOption = z.infer<typeof inpaintModelSchema>;
+
+function providerLabel(provider: string, isId: boolean): string {
+  if (provider === "vertex") return "Vertex AI";
+  if (provider === "alibaba") return "Alibaba Model Studio";
+  if (provider === "mock") return isId ? "Simulasi" : "Mock";
+  return provider;
+}
+
 export function InpaintMaskDialog({
   open,
+  universeId,
   assetId,
   assetName,
   provider = "mock",
   onClose,
 }: {
   open: boolean;
+  universeId?: string;
   assetId: string;
   assetName: string;
   provider?: "mock" | "live";
@@ -33,10 +64,40 @@ export function InpaintMaskDialog({
   const [brushSize, setBrushSize] = useState(28);
   const [drawing, setDrawing] = useState(false);
   const [hasStroke, setHasStroke] = useState(false);
-  const [modelCode, setModelCode] = useState<"image-nano-banana-3" | "image-wan-pro">("image-nano-banana-3");
+  const [availableModels, setAvailableModels] = useState<InpaintModelOption[]>([]);
+  const [modelsLoaded, setModelsLoaded] = useState(false);
+  const [modelCode, setModelCode] = useState<string>("");
   const [prompt, setPrompt] = useState("");
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    const url = `/api/v1/ai/models${universeId ? `?universeId=${encodeURIComponent(universeId)}` : ""}`;
+    fetch(url, { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: unknown) => {
+        if (!active || !json) return;
+        const parsed = modelsPayloadSchema.safeParse(json);
+        if (!parsed.success) return;
+        const eligible = parsed.data.data.groups.image.filter(
+          (m) => m.capabilities?.supportsMaskInpaint === true,
+        );
+        setAvailableModels(eligible);
+        const preferred = eligible.find((m) => m.allowedByPlan !== false) ?? eligible[0];
+        setModelCode((prev) => (prev && eligible.some((m) => m.code === prev) ? prev : (preferred?.code ?? "")));
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setModelsLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, universeId]);
+
+  const selectedModel = availableModels.find((m) => m.code === modelCode);
 
   function clearMask() {
     const ctx = canvasRef.current?.getContext("2d");
@@ -62,7 +123,7 @@ export function InpaintMaskDialog({
 
   async function submitInpaint() {
     const canvas = canvasRef.current;
-    if (!canvas || !hasStroke || !prompt.trim() || busy) return;
+    if (!canvas || !hasStroke || !prompt.trim() || !selectedModel || busy) return;
     if (provider === "live" && !consent) {
       notifyError(isId ? "Setujui pemrosesan AI eksternal terlebih dahulu." : "Accept external AI processing first.");
       return;
@@ -79,7 +140,7 @@ export function InpaintMaskDialog({
         body: JSON.stringify({
           maskBase64Png,
           prompt: prompt.trim(),
-          modelCode,
+          modelCode: selectedModel.code,
           ...(provider === "live" && consent ? { providerProcessingAccepted: true } : {}),
         }),
       });
@@ -90,6 +151,12 @@ export function InpaintMaskDialog({
           notifyError(isId ? "Kredit tidak mencukupi untuk Mask Inpainting." : "Not enough credits for Mask Inpainting.");
         } else if (code === "PLAN_LIMIT_REACHED") {
           notifyError(isId ? "Paketmu belum mencakup model ini." : "Your current plan does not include this model.");
+        } else if (code === "PROVIDER_DISABLED" || code === "MODEL_DISABLED") {
+          notifyError(
+            isId
+              ? "Provider atau model Mask Inpainting ini sedang tidak tersedia."
+              : "This Mask Inpainting provider or model is currently unavailable.",
+          );
         } else if (code === "PROVIDER_CONSENT_REQUIRED") {
           notifyError(isId ? "Setujui pemrosesan AI eksternal terlebih dahulu." : "Accept external AI processing first.");
         } else {
@@ -97,11 +164,10 @@ export function InpaintMaskDialog({
         }
         return;
       }
-      const modelLabel = modelCode === "image-wan-pro" ? "Wan 2.7 Image Pro" : "Nano Banana 3";
       notifySuccess(
         isId
-          ? `Localized Mask Inpainting (${modelLabel}) masuk antrean!`
-          : `Localized Mask Inpainting (${modelLabel}) queued!`,
+          ? `Localized Mask Inpainting (${selectedModel.displayName}) masuk antrean!`
+          : `Localized Mask Inpainting (${selectedModel.displayName}) queued!`,
       );
       router.refresh();
       onClose();
@@ -152,13 +218,23 @@ export function InpaintMaskDialog({
         <div className={css.controls}>
           <label className={css.controlGroup}>
             <FieldCaption required>Model</FieldCaption>
-            <select required value={modelCode} disabled={busy} onChange={(e) => setModelCode(e.target.value as typeof modelCode)}>
-              <option value="image-nano-banana-3">
-                {isId ? "Nano Banana 3 · Vertex AI (14 cr)" : "Nano Banana 3 · Vertex AI (14 cr)"}
-              </option>
-              <option value="image-wan-pro">
-                {isId ? "Wan 2.7 Image Pro · Alibaba (19 cr)" : "Wan 2.7 Image Pro · Alibaba (19 cr)"}
-              </option>
+            <select
+              required
+              value={modelCode}
+              disabled={busy || !modelsLoaded || availableModels.length === 0}
+              onChange={(e) => setModelCode(e.target.value)}
+            >
+              {!modelsLoaded && (
+                <option value="">{isId ? "Memuat model..." : "Loading models..."}</option>
+              )}
+              {modelsLoaded && availableModels.length === 0 && (
+                <option value="">{isId ? "Tidak ada model Mask Inpaint aktif" : "No active Mask Inpaint models"}</option>
+              )}
+              {availableModels.map((model) => (
+                <option key={model.code} value={model.code} disabled={model.allowedByPlan === false}>
+                  {`${model.displayName} · ${providerLabel(model.provider, isId)} (${model.credits} cr)${model.allowedByPlan === false ? (isId ? " · Upgrade" : " · Upgrade") : ""}`}
+                </option>
+              ))}
             </select>
           </label>
           <label className={css.controlGroup}>
@@ -170,6 +246,14 @@ export function InpaintMaskDialog({
           </button>
         </div>
 
+        {modelsLoaded && availableModels.length === 0 && (
+          <p role="status" className={css.hint}>
+            {isId
+              ? "Mask Inpainting sedang tidak tersedia karena semua provider gambar yang mendukungnya dinonaktifkan."
+              : "Mask Inpainting is currently unavailable because all supporting image providers are disabled."}
+          </p>
+        )}
+
         <label className="studioField">
           <FieldCaption required>{isId ? "Instruksi perbaikan" : "Inpaint instruction"}</FieldCaption>
           <input
@@ -177,6 +261,7 @@ export function InpaintMaskDialog({
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             maxLength={1500}
+            disabled={busy || !selectedModel}
             placeholder={
               isId
                 ? "Instruksi perbaikan area mask (mis. hapus objek acak dan cocokkan lantai batu asli)..."
@@ -185,10 +270,14 @@ export function InpaintMaskDialog({
           />
         </label>
 
-        {provider === "live" && (
+        {provider === "live" && selectedModel && (
           <label className={css.consentRow}>
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-            <span>{isId ? "Setuju pemrosesan AI eksternal (Vertex AI / Alibaba Model Studio)" : "Accept external AI processing (Vertex AI / Alibaba Model Studio)"}</span>
+            <span>
+              {isId
+                ? `Setuju pemrosesan AI eksternal (${providerLabel(selectedModel.provider, isId)})`
+                : `Accept external AI processing (${providerLabel(selectedModel.provider, isId)})`}
+            </span>
           </label>
         )}
 
@@ -199,7 +288,7 @@ export function InpaintMaskDialog({
           <button
             type="button"
             className={prodCss.primary}
-            disabled={!hasStroke || !prompt.trim() || (provider === "live" && !consent) || busy}
+            disabled={!hasStroke || !prompt.trim() || !selectedModel || selectedModel.allowedByPlan === false || (provider === "live" && !consent) || busy}
             onClick={() => void submitInpaint()}
           >
             {busy ? (isId ? "Mengantrekan..." : "Queueing...") : (isId ? "Jalankan Mask Inpaint" : "Run Mask Inpaint")}

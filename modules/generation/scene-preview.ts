@@ -28,7 +28,11 @@ import {
   findExistingIdempotentJob,
   selectCharacterImageModel,
 } from "./character-slot";
-import { getModelRegistryEntry, resolveEffectiveDurationSeconds } from "./model-registry";
+import { resolveEffectiveDurationSeconds } from "./model-registry";
+import {
+  DEFAULT_VIDEO_DRAFT_PRIORITY,
+  resolveAvailableModel,
+} from "./provider-availability";
 import { resolveElevenLabsVoiceId } from "./providers/elevenlabs";
 import { createQuote, listModels, submitJob } from "./service";
 import {
@@ -361,7 +365,22 @@ export async function quoteAndQueueShotDraftMotion(
     startFrameId = approvedFrame?.id ?? null;
   }
 
-  const durationSeconds = Math.min(6, Math.max(4, Math.round(input.durationSeconds ?? 4)));
+  const effective = await db.transaction((tx) => readEffectivePlan(tx, ownerId));
+  const chosenVideo = await resolveAvailableModel(db, {
+    kind: "video",
+    preferredCodes: DEFAULT_VIDEO_DRAFT_PRIORITY,
+    allowedModelCodes: effective.limits.allowedModelCodes,
+    excludeHidden: true,
+    predicate: (m) => m.code !== "video-lipsync" && !m.capabilities.requiresVideoInput,
+  });
+  if (!chosenVideo) {
+    throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+  }
+
+  const requestedDuration = Math.min(6, Math.max(2, Math.round(input.durationSeconds ?? 4)));
+  const durationSeconds = resolveEffectiveDurationSeconds(chosenVideo.capabilities, requestedDuration);
+  const maxRefs = chosenVideo.capabilities.maxReferences ?? 0;
+  const effectiveRefs = startFrameId && maxRefs > 0 ? [startFrameId] : [];
   const camHints = [
     row.production?.cameraAngle,
     row.production?.cameraMovement ?? row.production?.movement,
@@ -395,10 +414,10 @@ export async function quoteAndQueueShotDraftMotion(
   const quote = await createQuote(db, ownerId, {
     universeId: row.universeId,
     shotId,
-    modelCode: "video-preview-4s",
+    modelCode: chosenVideo.code,
     kind: "video",
     referenceSelection: "manual",
-    referenceVersionIds: startFrameId ? [startFrameId] : [],
+    referenceVersionIds: effectiveRefs,
     providerProcessingAccepted: input.providerProcessingAccepted,
     parameters: {
       feature: "shot",
@@ -417,7 +436,8 @@ export async function quoteAndQueueShotDraftMotion(
   if (input.quoteOnly) {
     return {
       quote,
-      modelCode: "video-preview-4s",
+      modelCode: chosenVideo.code,
+      modelDisplayName: chosenVideo.displayName,
       shotId,
       startFrameId,
     };
@@ -442,7 +462,8 @@ export async function quoteAndQueueShotDraftMotion(
     jobId: job.jobId,
     status: job.status,
     creditsReserved: job.creditsReserved,
-    modelCode: "video-preview-4s",
+    modelCode: chosenVideo.code,
+    modelDisplayName: chosenVideo.displayName,
     shotId,
     startFrameId,
   };
@@ -982,11 +1003,21 @@ export async function runPreProductionConsistencyTest(
     }
   }
 
-  const previewModel = getModelRegistryEntry("video-preview-4s");
-  const maxPreviewRefs = previewModel?.capabilities.maxReferences ?? 1;
+  const effective = await db.transaction((tx) => readEffectivePlan(tx, ownerId));
+  const previewModel = await resolveAvailableModel(db, {
+    kind: "video",
+    preferredCodes: DEFAULT_VIDEO_DRAFT_PRIORITY,
+    allowedModelCodes: effective.limits.allowedModelCodes,
+    excludeHidden: true,
+    predicate: (m) => m.code !== "video-lipsync" && !m.capabilities.requiresVideoInput,
+  });
+  if (!previewModel) {
+    throw new ApiError(503, "PROVIDER_DISABLED", "errors.modelDisabled");
+  }
+  const maxPreviewRefs = previewModel.capabilities.maxReferences ?? 1;
 
   let approvedRefs: string[] = [];
-  if (refCandidates.length > 0) {
+  if (refCandidates.length > 0 && maxPreviewRefs > 0) {
     const valid = await db
       .select({ id: storedImages.id })
       .from(storedImages)
@@ -1005,10 +1036,8 @@ export async function runPreProductionConsistencyTest(
     approvedRefs = refCandidates.filter((id) => validSet.has(id)).slice(0, maxPreviewRefs);
   }
 
-  const requestedDuration = Math.min(6, Math.max(4, Math.round(input.durationSeconds ?? 4)));
-  const durationSeconds = previewModel
-    ? resolveEffectiveDurationSeconds(previewModel.capabilities, requestedDuration)
-    : requestedDuration;
+  const requestedDuration = Math.min(6, Math.max(2, Math.round(input.durationSeconds ?? 4)));
+  const durationSeconds = resolveEffectiveDurationSeconds(previewModel.capabilities, requestedDuration);
   const subject = charName || "the lead character";
   const setting = locName || "the primary location";
   const prompt = [
@@ -1046,7 +1075,7 @@ export async function runPreProductionConsistencyTest(
   const folder = project.projectLanguage === "id" ? "Uji Konsistensi" : "Consistency Tests";
   const quote = await createQuote(db, ownerId, {
     universeId,
-    modelCode: "video-preview-4s",
+    modelCode: previewModel.code,
     kind: "video",
     referenceSelection: "manual",
     referenceVersionIds: approvedRefs,
@@ -1066,7 +1095,7 @@ export async function runPreProductionConsistencyTest(
   });
 
   if (input.quoteOnly) {
-    return { quote, modelCode: "video-preview-4s", referenceIds: approvedRefs };
+    return { quote, modelCode: previewModel.code, modelDisplayName: previewModel.displayName, referenceIds: approvedRefs };
   }
 
   const resolvedKey = fullKey ?? buildScopedIdempotencyKey("constest", [
@@ -1085,7 +1114,8 @@ export async function runPreProductionConsistencyTest(
     jobId: job.jobId,
     status: job.status,
     creditsReserved: job.creditsReserved,
-    modelCode: "video-preview-4s",
+    modelCode: previewModel.code,
+    modelDisplayName: previewModel.displayName,
     referenceCount: approvedRefs.length,
   };
 }

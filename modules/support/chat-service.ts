@@ -339,7 +339,7 @@ export async function handleSupportChat({
       detectedLocale: replyLocale,
       status: "answered",
       responseMode: "rag_only",
-      modelUsed: "rag-only",
+      modelUsed: runtimeModel.fallbackFromModelCode ? "rag-provider-fallback" : "rag-only",
       latencyMs: Date.now() - startedAt,
     };
   }

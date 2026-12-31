@@ -140,7 +140,13 @@ export function ModelPicker({
   );
 
   useEffect(() => {
-    if (!filtered.length) return;
+    if (loading) return;
+    if (!filtered.length) {
+      if (value !== "") {
+        onChange("", undefined);
+      }
+      return;
+    }
     const current = filtered.find((m) => m.code === value);
     if (!current || current.allowedByPlan === false) {
       const preferred =
@@ -151,7 +157,7 @@ export function ModelPicker({
         onChange(preferred.code, preferred);
       }
     }
-  }, [filtered, recommendedCode, value, onChange]);
+  }, [loading, filtered, recommendedCode, value, onChange]);
 
   const selected = filtered.find((m) => m.code === value);
   const groupTitle =
@@ -231,6 +237,13 @@ export function ModelPicker({
           onChange(code, picked);
         }}
       />
+      {!loading && filtered.length === 0 && (
+        <small className={css.muted} role="status">
+          {isId
+            ? "Semua model untuk kategori ini sedang tidak tersedia saat ini."
+            : "No models are currently available for this category."}
+        </small>
+      )}
       {filtered.some((m) => m.allowedByPlan === false) && (
         <small className={css.muted} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
           <Icon name="lock" size={12} />
